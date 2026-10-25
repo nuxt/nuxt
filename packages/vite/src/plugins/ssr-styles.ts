@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, relative, resolve } from 'pathe'
 import { genArrayFromRaw, genImport, genObjectFromRawEntries } from 'knitwork'
 import { filename as _filename } from 'pathe/utils'
 import { setBuildOutput } from '@nuxt/kit'
-import { bundlerDiagnostics, useServerBuild, waitForClientBuild } from '@nuxt/kit/internal'
+import { addClientBuildState, bundlerDiagnostics, useServerBuild, waitForClientBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtPage } from '@nuxt/schema'
 import { generateTransform, rolldownString } from 'rolldown-string'
 import { parseSync } from 'rolldown/utils'
@@ -58,6 +58,8 @@ function wrapStringGenerateScopedName (
   return (localName, resourcePath) => generate(localName, resourcePath.replace(QUERY_RE, ''))
 }
 
+type SavedSets = Array<[string, string[]]>
+
 export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   if (nuxt.options.dev) { return }
 
@@ -70,6 +72,20 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   const cssSourcesByCSSFile = new Map<string, Set<string>>()
   const clientCSSMap: Record<string, Set<string>> = {}
   const emptyCSSModules = new Set<string>()
+
+  // The ssr build reads all three maps above, which only the client build fills in.
+  addClientBuildState<Record<'clientCSSMap' | 'clientImporters' | 'cssSourcesByCSSFile', SavedSets>>('ssr-styles', {
+    save: () => ({
+      clientCSSMap: Object.entries(clientCSSMap).map(([id, files]) => [id, [...files]]),
+      clientImporters: [...clientImporters].map(([id, importers]) => [id, [...importers]]),
+      cssSourcesByCSSFile: [...cssSourcesByCSSFile].map(([file, sources]) => [file, [...sources]]),
+    }),
+    restore: (state) => {
+      for (const [id, files] of state.clientCSSMap) { clientCSSMap[id] = new Set(files) }
+      for (const [id, importers] of state.clientImporters) { clientImporters.set(id, new Set(importers)) }
+      for (const [file, sources] of state.cssSourcesByCSSFile) { cssSourcesByCSSFile.set(file, new Set(sources)) }
+    },
+  }, nuxt)
 
   const stripQuery = (id: string) => id.replace(QUERY_RE, '')
 

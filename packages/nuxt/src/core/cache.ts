@@ -2,19 +2,28 @@ import { mkdir, open, readFile, stat, unlink, writeFile } from 'node:fs/promises
 import type { FileHandle } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { createIsIgnored, setBuildOutput } from '@nuxt/kit'
-import { buildDiagnostics, resolveBuildId } from '@nuxt/kit/internal'
+import { buildDiagnostics, resolveBuildId, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfig, NuxtConfigLayer } from '@nuxt/schema'
 import { hash, serialize } from 'ohash'
 import { glob } from 'tinyglobby'
 import { consola } from 'consola'
-import { dirname, join, relative, resolve } from 'pathe'
+import { basename, dirname, join, relative, resolve } from 'pathe'
 import { packTar, unpackTar } from 'modern-tar'
+import type { Plugin as VitePlugin } from 'vite'
 
 export async function getVueHash (nuxt: Nuxt) {
   const hash = await getVueBuildHash(nuxt)
 
   const cacheFile = join(getCacheDir(nuxt), 'vue', hash + '.tar')
   const buildIdCacheFile = cacheFile.replace('.tar', '.buildid')
+  const clientCacheFile = cacheFile.replace('.tar', '.client.tar')
+  const clientStateFile = cacheFile.replace('.tar', '.client.json')
+
+  // When the server builds as a Vite environment the client bundle is written to
+  // `output.publicDir`, outside `buildDir`, so it needs its own cache entry.
+  const cachesClientAssets = !useServerBuild(nuxt).buildsSeparately
+  let clientTar: Uint8Array | undefined
+  let clientState: Record<string, unknown> | undefined
 
   return {
     hash,
@@ -22,6 +31,10 @@ export async function getVueHash (nuxt: Nuxt) {
       const start = Date.now()
       await persistBuildOutputs(nuxt)
       await writeCache(nuxt.options.buildDir, nuxt.options.buildDir, cacheFile)
+      if (cachesClientAssets && clientTar) {
+        await writeFile(clientCacheFile, clientTar)
+        await writeFile(clientStateFile, JSON.stringify({ version: nuxt._version, state: saveClientBuildState(nuxt) }))
+      }
 
       // Cache buildId so it can be restored before modules are initialised on the next build
       await mkdir(dirname(buildIdCacheFile), { recursive: true })
@@ -32,6 +45,12 @@ export async function getVueHash (nuxt: Nuxt) {
     },
     async restoreCache () {
       const start = Date.now()
+      if (cachesClientAssets) {
+        clientState = existsSync(clientCacheFile) ? await readClientState(clientStateFile, nuxt._version) : undefined
+        if (!clientState) {
+          return false
+        }
+      }
       const res = await restoreCacheFromFile(nuxt.options.buildDir, cacheFile)
       const elapsed = Date.now() - start
       if (res) {
@@ -39,6 +58,44 @@ export async function getVueHash (nuxt: Nuxt) {
         consola.success(`Restored Vue client and server builds from cache in \`${elapsed}ms\`.`)
       }
       return res
+    },
+    clientCachePlugin (options: { restore: boolean }): VitePlugin {
+      return {
+        name: 'nuxt:build-cache:client',
+        sharedDuringBuild: true,
+        // ahead of the server builder, which builds the environments from a `pre` hook of its own
+        enforce: 'pre',
+        // Snapshot the client output as soon as it is written, before the server builder
+        // adds public assets and prerendered pages to the same directory or moves files
+        // out of it.
+        writeBundle: {
+          order: 'post',
+          async handler () {
+            if (this.environment?.name === 'client' && !options.restore) {
+              const publicDir = useServerBuild(nuxt).output.publicDir()
+              clientTar = await packFiles(publicDir, publicDir, ['**/*'])
+            }
+          },
+        },
+        // The server still needs to build on a cache hit. Its orchestrator skips any
+        // environment reporting `isBuilt`, so flagging the client environment leaves
+        // the others to build as usual.
+        ...options.restore
+          ? {
+              buildApp: {
+                order: 'pre',
+                async handler (builder) {
+                  await restoreCacheFromFile(useServerBuild(nuxt).output.publicDir(), clientCacheFile)
+                  restoreClientBuildState(clientState!, nuxt)
+                  const client = builder.environments.client
+                  if (client) {
+                    client.isBuilt = true
+                  }
+                },
+              },
+            }
+          : {},
+      }
     },
   }
 }
@@ -97,17 +154,26 @@ export async function restoreCachedBuildId (nuxt: Nuxt) {
 
 export async function cleanupCaches (nuxt: Nuxt) {
   const start = Date.now()
-  const caches = await glob(['*/*.tar', '*/*.buildid'], {
+  const caches = await glob(['*/*.tar', '*/*.client.json', '*/*.buildid'], {
     cwd: getCacheDir(nuxt),
     absolute: true,
   })
-  if (caches.length >= 10) {
-    const cachesWithMeta = await Promise.all(caches.map(async (cache) => {
-      return [cache, await stat(cache).then(r => r.mtime.getTime()).catch(() => 0)] as const
-    }))
-    cachesWithMeta.sort((a, b) => a[1] - b[1])
-    for (const [cache] of cachesWithMeta.slice(0, cachesWithMeta.length - 10)) {
-      await unlink(cache)
+  const entries = new Map<string, { files: string[], mtime: number }>()
+  for (const cache of caches) {
+    const name = basename(cache)
+    const key = join(dirname(cache), name.slice(0, name.indexOf('.')))
+    const mtime = await stat(cache).then(r => r.mtime.getTime()).catch(() => 0)
+    const entry = entries.get(key) ?? { files: [], mtime: 0 }
+    entry.files.push(cache)
+    entry.mtime = Math.max(entry.mtime, mtime)
+    entries.set(key, entry)
+  }
+  if (entries.size > 10) {
+    const sorted = [...entries.values()].sort((a, b) => a.mtime - b.mtime)
+    for (const { files } of sorted.slice(0, sorted.length - 10)) {
+      for (const file of files) {
+        await unlink(file)
+      }
     }
     const elapsed = Date.now() - start
     consola.success(`Cleaned up old build caches in \`${elapsed}ms\`.`)
@@ -296,6 +362,16 @@ async function readFileWithMeta (dir: string, fileName: string, count = 0): Prom
   }
 }
 
+async function readClientState (file: string, version: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const { version: savedVersion, state } = JSON.parse(await readFile(file, 'utf8')) ?? {}
+    if (savedVersion !== version) { return }
+    return state && typeof state === 'object' && !Array.isArray(state) ? state : undefined
+  } catch {
+    return undefined
+  }
+}
+
 async function restoreCacheFromFile (cwd: string, cacheFile: string) {
   if (!existsSync(cacheFile)) {
     return false
@@ -340,11 +416,17 @@ async function restoreCacheFromFile (cwd: string, cacheFile: string) {
 }
 
 async function writeCache (cwd: string, sources: string | string[], cacheFile: string) {
+  const tarData = await packFiles(cwd, sources, ['**/*', '!analyze/**', '!app-secret'])
+  await mkdir(dirname(cacheFile), { recursive: true })
+  await writeFile(cacheFile, tarData)
+}
+
+async function packFiles (cwd: string, sources: string | string[], patterns: string[]): Promise<Uint8Array> {
   const fileEntries = await readFilesRecursive(sources, {
-    patterns: ['**/*', '!analyze/**', '!app-secret'],
+    patterns,
     cwd,
   })
-  const tarData = await packTar(fileEntries.map(({ name, data, attrs }) => ({
+  return packTar(fileEntries.map(({ name, data, attrs }) => ({
     header: {
       name,
       size: data.byteLength,
@@ -352,8 +434,6 @@ async function writeCache (cwd: string, sources: string | string[], cacheFile: s
     },
     body: data,
   })))
-  await mkdir(dirname(cacheFile), { recursive: true })
-  await writeFile(cacheFile, tarData)
 }
 
 function getCacheDir (nuxt: Nuxt) {

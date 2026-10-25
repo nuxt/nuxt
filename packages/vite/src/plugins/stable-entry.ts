@@ -1,5 +1,5 @@
 import { setBuildOutput } from '@nuxt/kit'
-import { waitForClientBuild } from '@nuxt/kit/internal'
+import { addClientBuildState, waitForClientBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import escapeStringRegexp from 'escape-string-regexp'
 import { generateTransform, rolldownString } from 'rolldown-string'
@@ -19,6 +19,10 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   setBuildOutput('entryChunkName', () => {
     const body = () => `export const entryFileName = ${JSON.stringify(entryFileName)}`
     return appliesToClient ? waitForClientBuild(nuxt).then(body) : body()
+  }, nuxt)
+  addClientBuildState<string | undefined>('stable-entry', {
+    save: () => entryFileName,
+    restore: (name) => { entryFileName = name },
   }, nuxt)
 
   return {

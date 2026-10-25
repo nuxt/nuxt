@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import type { EventType } from '@parcel/watcher'
 import type { FSWatcher } from 'chokidar'
 import { createIsIgnored, directoryToURL, getAddDependencyCommand, getLayerDirectories, importModule, recoverThrottledChanges, writeTypes } from '@nuxt/kit'
-import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics, isWithinDir } from '@nuxt/kit/internal'
+import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
 import { debounce } from 'perfect-debounce'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
@@ -112,14 +112,25 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
   }
 
   if (!nuxt.options._prepare && !nuxt.options.dev && nuxt.options.experimental.buildCache) {
-    const { restoreCache, collectCache } = await getVueHash(nuxt)
-    if (await restoreCache()) {
+    const { restoreCache, collectCache, clientCachePlugin } = await getVueHash(nuxt)
+    const hit = await restoreCache()
+
+    if (hit && useServerBuild(nuxt).buildsSeparately) {
+      // nitro builds from `build:done` when the server is built separately
       await nuxt.callHook('build:done')
       await nuxt.callHook('close', nuxt)
       return
     }
-    nuxt.hooks.hookOnce('build:done', () => collectCache())
-    nuxt.hooks.hookOnce('close', () => cleanupCaches(nuxt))
+
+    if (!useServerBuild(nuxt).buildsSeparately) {
+      // the server builder builds as part of the vite build, so a cache hit still has to run it
+      nuxt.options.vite.plugins.push(clientCachePlugin({ restore: hit }))
+    }
+
+    if (!hit) {
+      nuxt.hooks.hookOnce('build:done', () => collectCache())
+      nuxt.hooks.hookOnce('close', () => cleanupCaches(nuxt))
+    }
   }
 
   await nuxt.callHook('build:before')
