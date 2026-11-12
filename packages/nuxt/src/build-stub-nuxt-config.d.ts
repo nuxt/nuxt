@@ -41,6 +41,7 @@ export {
   anyValue as purgeCachedData,
   anyValue as rawVaporSlotKey,
   anyValue as remoteComponentIslands,
+  anyValue as routeChunkHints,
   anyValue as spaLoadingTemplateOutside,
   anyValue as ssrErrorBoundary,
   anyValue as stripNeverHydratedData,

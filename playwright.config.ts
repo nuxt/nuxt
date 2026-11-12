@@ -26,7 +26,7 @@ const e2eMatrix: E2eMatrixEntry[] = [
 ]
 
 const devOnlyTests = ['hmr', 'dev-error-*']
-const builtOnlyTests = ['clear-error', 'spa-preloader-*', 'server-page-css', 'chunk-error', 'no-scripts*']
+const builtOnlyTests = ['clear-error', 'spa-preloader-*', 'server-page-css', 'chunk-error', 'no-scripts*', 'route-chunk-hints']
 const viteOnlyTests = ['server-page-css', 'no-scripts*', 'dev-error-*']
 /** Suites of client runtime behaviour, which does not depend on the builder. */
 const runtimeTests = ['clear-error', 'nested-suspense', 'navigation-repaint', 'nuxt-time', 'preview', 'server-path-fallback', 'spa-preloader-*', 'suspense', 'ui-templates', 'webmcp']

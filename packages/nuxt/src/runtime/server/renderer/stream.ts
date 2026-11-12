@@ -5,7 +5,7 @@ import { streamingIifeCode } from 'unhead/stream/iife'
 import type { Link } from 'unhead/types'
 
 import type { NuxtPayload, NuxtRenderHTMLContext, NuxtSSRContext } from '#app/types'
-import { NUXT_CSP, NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS_PROD, componentIslandsActive, iifeChunkFileName, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
+import { NUXT_CSP, NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS_PROD, NUXT_PRELOAD_MODULES, componentIslandsActive, iifeChunkFileName, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 import { callAppErrorHook } from '../../../app/internal/error-hook'
@@ -20,6 +20,7 @@ import { applyRenderOptions, joinTags, normalizeChunks, renderAppTeleports, rend
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { refreshDevClientCss } from './dev-css'
 import { renderInlineStyles } from './inline-styles'
+import { pushPreloadHints } from './preload-hints'
 import { renderPayloadJsonScript } from './payload'
 import { addIslandClientRuntimeModuleIds } from './island-modules'
 import { rendererDiagnostics, streamingDevDiagnostics } from './diagnostics'
@@ -79,6 +80,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
 
   if (entryFileName && !NO_SCRIPTS) {
     pushEntryImportMap(instance, event, ssrContext)
+  }
+  if (NUXT_PRELOAD_MODULES && !NO_SCRIPTS) {
+    pushPreloadHints(event, ssrContext, rendererContext)
   }
 
   if (payloadExtraction && !payloadInline && !NO_SCRIPTS) {
