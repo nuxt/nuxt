@@ -80,13 +80,11 @@ function decodeURIComponentSafe (value: string) {
   }
 }
 
-const CookieDefaults = {
+const baseCookieOptions = {
   path: '/',
-  watch: true,
   decode: val => val ? decodeURIComponentSafe(val) : val,
   encode: val => encodeURIComponent(val),
-  refresh: false,
-} satisfies UseCookieOptions<any>
+} satisfies CookieOptions<any>
 
 /**
  * The serializer `useCookie` used by default before Nuxt 5: values are stored as JSON, except
@@ -182,13 +180,15 @@ interface CreatedCookie<T> {
 }
 
 function resolveCookieOptions<T> (name: string, _opts?: UseCookieOptions<T>) {
-  const opts = { ...CookieDefaults, ..._opts?.$cookie?.options, ..._opts }
+  const instance: $Cookie<any> = _opts?.$cookie ?? $cookie
+  const opts = { watch: true, refresh: false, ...baseCookieOptions, ...instance.options, ..._opts }
   opts.filter ??= key => key === name
   return opts
 }
 
 function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCookie<T> {
   let opts = resolveCookieOptions(name, _opts)
+  let instance: $Cookie<any> = opts.$cookie ?? $cookie
 
   const nuxtApp = import.meta.server ? useNuxtApp() : undefined!
 
@@ -200,21 +200,20 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   }
 
   const readInitialValue = () => {
-    const jar = import.meta.client ? readClientCookieJar() : readServerCookieJar(nuxtApp)
-    const rawValue = opts.filter!(name) ? jar[name] : undefined
-    const decoded = rawValue === undefined ? undefined : opts.decode(rawValue)
+    const hasCookie = opts.filter!(name) && instance.has(name)
+    const decoded = hasCookie ? instance.get(name, { ...opts, default: undefined } as CookieOptions) : undefined
     const delay = getDelay()
     const hasExpired = delay !== undefined && delay <= 0
     const value = klona(hasExpired ? undefined : decoded ?? opts.default?.())
     const shouldWrite = import.meta.client && !opts.readonly && (
-      rawValue !== undefined
+      hasCookie
         ? hasExpired || decoded === undefined || decoded === null
         : hasExpired ? opts.default !== undefined : unref(value) !== undefined && unref(value) !== null
     )
-    return { rawValue, decoded, delay, hasExpired, value, shouldWrite }
+    return { hasCookie, decoded, delay, hasExpired, value, shouldWrite }
   }
 
-  const { rawValue, decoded, delay, hasExpired, value: cookieValue, shouldWrite: shouldSetInitialClientCookie } = readInitialValue()
+  const { hasCookie, decoded, delay, hasExpired, value: cookieValue, shouldWrite: shouldSetInitialClientCookie } = readInitialValue()
   const cookies: Record<string, unknown> = { [name]: decoded }
   let sync: CreatedCookie<T>['sync'] = () => {}
 
@@ -227,7 +226,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       ? cookieServerRef<T | undefined>(name, cookieValue, opts, nuxtApp, () => { assignedSinceWrite = true })
       : ref<T | undefined>(cookieValue)
 
-  if (import.meta.server && !opts.readonly && rawValue === undefined) {
+  if (import.meta.server && !opts.readonly && !hasCookie) {
     const initialValue = cookie.value
     if (initialValue !== undefined && initialValue !== null) {
       updateServerCookieJar(nuxtApp, name, opts.encode(initialValue as T))
@@ -253,13 +252,8 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       if (!force) {
         if (opts.readonly || isEqual(cookie.value, cookies[name])) { return }
       }
-      const encoded = cookie.value === null || cookie.value === undefined
-        ? undefined
-        : opts.encode(cookie.value as T)
-      writeClientCookie(name, encoded, opts)
-
+      instance.set(name, cookie.value, opts as CookieOptions)
       cookies[name] = klona(cookie.value)
-      channel?.postMessage({ value: encoded ?? cookie.value })
     }
 
     let cookieWatcher: WatchHandle | undefined
@@ -268,6 +262,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       if (data.refresh) { invalidateClientCookieJar() }
       const raw = data.refresh ? (opts.filter!(name) ? readClientCookieJar()[name] : undefined) : data.value
       const value = raw === undefined && data.refresh ? undefined : opts.decode(raw)
+      if (isEqual(value, cookie.value)) { return }
       cookie.value = value
       cookies[name] = klona(value)
       skipRefresh = true
@@ -320,7 +315,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
 
     if (shouldSetInitialClientCookie) {
       callback(shouldSetInitialClientCookie)
-    } else if (rawValue === undefined) {
+    } else if (!hasCookie) {
       cookies[name] = klona(cookie.value)
     }
 
@@ -330,6 +325,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       const keepLocal = unsaved && opts.watch !== true
       if (unsaved && !keepLocal) { callback() }
       opts = resolveCookieOptions(name, nextOpts)
+      instance = opts.$cookie ?? $cookie
       if (keepLocal || !opts.filter!(name) || !isWriteVisibleToDocument(opts)) { return }
       const next = readInitialValue()
       const nextValue = unref(next.value)
@@ -342,7 +338,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       if (next.shouldWrite) {
         callback(true)
       } else {
-        cookies[name] = klona(next.rawValue === undefined ? cookie.value : next.decoded)
+        cookies[name] = klona(!next.hasCookie ? cookie.value : next.decoded)
       }
     }
   } else if (import.meta.server) {
@@ -369,10 +365,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
         }
       }
       nuxtApp._cookies[name] = cookie.value
-      const encoded = cookie.value === null || cookie.value === undefined
-        ? undefined
-        : opts.encode(cookie.value as T)
-      writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, opts)
+      nuxtApp.runWithContext(() => instance.set(name, cookie.value, opts as CookieOptions))
     }
 
     let valueAtLastWrite = cookies[name]
@@ -733,15 +726,15 @@ function readCookieJar (): Record<string, string | undefined> {
 
 function createCookieUtil (defaults: CookieOptions): $Cookie<any> {
   const read = (raw: string | undefined, opts?: CookieOptions) => {
-    const { decode = CookieDefaults.decode, default: getDefault } = { ...defaults, ...opts }
+    const { decode = baseCookieOptions.decode, default: getDefault } = { ...defaults, ...opts }
     const value = raw === undefined ? undefined : decode(raw)
     return value ?? (getDefault ? unref(getDefault()) : value)
   }
 
   const write = (name: string, value: unknown, opts?: CookieOptions) => {
-    const { encode = CookieDefaults.encode, default: _default, ...options } = { ...defaults, ...opts }
+    const { encode = baseCookieOptions.encode, default: _default, ...options } = { ...defaults, ...opts }
     const encoded = value === null || value === undefined ? undefined : encode(value)
-    const writeOpts = { path: CookieDefaults.path, ...options }
+    const writeOpts = { path: baseCookieOptions.path, ...options }
 
     if (import.meta.client) {
       writeClientCookie(name, encoded, writeOpts)
@@ -777,4 +770,4 @@ function createCookieUtil (defaults: CookieOptions): $Cookie<any> {
  *
  * @since 5.0.0
  */
-export const $cookie: $Cookie = /* @__PURE__ */ createCookieUtil({})
+export const $cookie: $Cookie = /* @__PURE__ */ createCookieUtil(baseCookieOptions)
