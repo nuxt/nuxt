@@ -9,7 +9,7 @@ import type { SSRError } from './error'
 import type { NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtSSRContext, SerializedErrorCause } from '#app/types'
 import { traceAsync } from '../../../app/internal/tracing'
 import { callAppErrorHook } from '../../../app/internal/error-hook'
-import { PAGE_HINTS_PREFIX } from '../../../app/internal/preload-hints-shared'
+import { HINTS_PREFIX } from '../../../app/internal/preload-hints-shared'
 
 import { renderPayloadResponse } from './payload'
 import { createSSRContext, rethrowWithResponseHeaders, returnRenderResponse, setSSRError } from './app'
@@ -33,7 +33,7 @@ import { extractCspNonce } from './csp-nonce'
 import { allowInlineScripts, applyCsp, createCspRenderState, isStoredResponse } from './csp'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { renderStreamedResponse } from './stream'
-import { pushPreloadHints, renderPageHintsResponse } from './preload-hints'
+import { pushPreloadHints, renderHintsResponse } from './preload-hints'
 import { NUXT_CSP, NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRELOAD_MODULES, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, appComponentHead, componentIslands, componentIslandsActive, islandInProcess, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
@@ -65,8 +65,8 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
     return Promise.resolve(runtime.renderIsland(event))
   }
 
-  if (NUXT_PRELOAD_MODULES && event.url.pathname.startsWith(PAGE_HINTS_PREFIX)) {
-    return renderPageHintsResponse(instance, event)
+  if (NUXT_PRELOAD_MODULES && event.url.pathname.startsWith(HINTS_PREFIX)) {
+    return renderHintsResponse(instance, event)
   }
 
   const isErrorRoute = event.url.pathname.startsWith('/__nuxt_error')
@@ -306,7 +306,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     pushEntryImportMap(instance, event, ssrContext)
   }
   if (NUXT_PRELOAD_MODULES && !NO_SCRIPTS) {
-    pushPreloadHints(event, ssrContext, rendererContext)
+    pushPreloadHints(event, ssrContext)
   }
   // an inlined payload needs no separate fetch for the initial load
   if (payloadExtraction && !payloadInline && !NO_SCRIPTS) {
