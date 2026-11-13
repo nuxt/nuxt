@@ -46,6 +46,12 @@ describe('navigateTo on the server', () => {
     },
   )
 
+  it('requires `external` to open an external URL', () => {
+    vi.stubGlobal('__TEST_SERVER__', true)
+    expect(() => navigateTo('https://example.com', { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    expect(nuxtApp.ssrContext['~renderResponse']).toBeUndefined()
+  })
+
   it('redirects without the `open` option', async () => {
     vi.stubGlobal('__TEST_SERVER__', true)
     await navigateTo('/internal')

@@ -236,6 +236,9 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
     if (protocol !== null) {
       throw navigationDiagnostics.NUXT_E2002({ toPath, protocol })
     }
+    if (!options.external && isAbsoluteHref(toPath)) {
+      throw navigationDiagnostics.NUXT_E2001({ toPath })
+    }
 
     if (import.meta.server) {
       return Promise.resolve()
