@@ -82,6 +82,7 @@ interface FixtureMatrixEntry {
   legacyErrors?: boolean
   legacyComponentResolution?: boolean
   nitro?: 2
+  classicRouter?: boolean
 }
 
 const fixtureMatrix: FixtureMatrixEntry[] = [
@@ -126,14 +127,19 @@ const nitropackMatrix: FixtureMatrixEntry[] = [
 // Nitro v3 only: suites for the vite server builder and the nitro v3 compatibility layers
 const nitroV3OnlySuites = ['test/vite-server-*.test.ts', 'test/nitro-vite-environment.test.ts', 'test/nitro-legacy.test.ts', 'test/nitro-module-compat.test.ts', 'test/server-module-imports.test.ts', 'test/unhead-duplicate.test.ts']
 
+// re-runs the basic fixture on the classic router, with `experimental.experimentalRouter` disabled
+const classicRouterMatrix: FixtureMatrixEntry[] = [
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', classicRouter: true },
+]
+
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
   if (entry.legacyErrors) { return legacyErrorInclude }
-  if (entry.legacyComponentResolution) { return ['test/basic.test.ts'] }
+  if (entry.legacyComponentResolution || entry.classicRouter) { return ['test/basic.test.ts'] }
   return ['test/*.test.ts']
 }
 
 function fixtureProjectName (entry: FixtureMatrixEntry) {
-  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}${entry.legacyErrors ? '-legacy-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}`
+  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}${entry.legacyErrors ? '-legacy-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}${entry.classicRouter ? '-classic-router' : ''}`
 }
 
 function fixtureProjectEnv (entry: FixtureMatrixEntry) {
@@ -145,6 +151,7 @@ function fixtureProjectEnv (entry: FixtureMatrixEntry) {
     ...entry.legacyErrors ? { TEST_ERROR_RENDERING: 'legacy-errors' } : {},
     ...entry.legacyComponentResolution ? { TEST_COMPONENT_RESOLUTION: 'legacy' } : {},
     ...entry.nitro ? { TEST_NITRO_MAJOR: String(entry.nitro) } : {},
+    ...entry.classicRouter ? { TEST_ROUTER: 'classic' } : {},
   }
 }
 
@@ -236,7 +243,7 @@ export default defineConfig({
           benchmark: { include: ['test/bench/renderer.bench.ts'] },
         },
       },
-      ...[...fixtureMatrix, ...legacyErrorMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix].map(entry => ({
+      ...[...fixtureMatrix, ...legacyErrorMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix, ...classicRouterMatrix].map(entry => ({
         plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)' })],
         test: {
           name: fixtureProjectName(entry),
