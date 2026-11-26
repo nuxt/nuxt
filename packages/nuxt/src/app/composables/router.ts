@@ -217,6 +217,12 @@ function encodeForHtmlAttr (value: string): string {
   return value.replace(HTML_ATTR_UNSAFE_RE, c => HTML_ATTR_ENCODE_MAP[c]!)
 }
 
+/** The full path of a location with its query stringified by the router, which may keep the encoding of a string location. */
+function normalizeFullPath (router: Router, to: string): string {
+  const target = router.resolve(to)
+  return router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/'
+}
+
 /**
  * A helper that aids in programmatic navigation within your Nuxt application.
  *
@@ -331,11 +337,10 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
         // vue-router normalises queries so in this case we need to resolve instead of directly comparing
         let expectedPath = fullPath
         if (typeof to === 'string' && toPath.includes('?')) {
-          const target = router.resolve(to)
-          expectedPath = router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/'
+          expectedPath = normalizeFullPath(router, to)
           location = joinURL(baseURL(), expectedPath)
         }
-        router.afterEach(final => final.fullPath === expectedPath ? redirect(false) : undefined)
+        router.afterEach(final => normalizeFullPath(router, final.fullPath) === expectedPath ? redirect(false) : undefined)
         return to
       }
       return redirect(!inMiddleware ? undefined : /* abort route navigation */ false)

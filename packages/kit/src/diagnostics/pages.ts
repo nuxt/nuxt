@@ -200,5 +200,15 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { key: string }) => `Use only quoted strings in \`${p.key}\` and put it after any spread, or set it with the \`pages:extend\` hook.`,
       docs: false,
     },
+    NUXT_B4041: {
+      why: (p: { file: string, keys: string[] }) => `The \`router.options\` file at \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the experimental router does not support, so the classic router is used.`,
+      fix: 'Remove the option from `router.options`: add routes with the `pages:extend` hook and handle query parsing in your components. Or set `experimental.experimentalRouter` to `false` to keep the classic router.',
+      docs: false,
+    },
+    NUXT_B4042: {
+      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the experimental router ignores it.`,
+      fix: 'Use a string literal, or set the route path with the `pages:extend` hook.',
+      docs: false,
+    },
   },
 })

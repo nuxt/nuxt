@@ -107,6 +107,7 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     templateRouteInjection: true,
     restoreState: false,
     noVueServer: false,
+    experimentalRouter: true,
     templateDiagnostics: true,
     webmcp: false,
     crossOriginPrefetch: false,
