@@ -81,6 +81,7 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     restoreState: false,
     noVueServer: false,
     staticRoutes: false,
+    experimentalRouter: true,
     early404: false,
     templateDiagnostics: true,
     webmcp: false,
