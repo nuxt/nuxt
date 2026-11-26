@@ -190,5 +190,15 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Write `**` instead, such as `/docs/**` instead of `/docs/:path(.*)`, which matches the same paths, including `/docs`. A `**:path` does not match `/docs`. To match one segment, use a named parameter such as `/docs/:path`. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
       docs: false,
     },
+    NUXT_B4037: {
+      why: (p: { file: string, keys: string[] }) => `The \`router.options\` file at \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the experimental router does not support, so the classic router is used.`,
+      fix: 'Remove the option from `router.options`: add routes with the `pages:extend` hook and handle query parsing in your components. Or set `experimental.experimentalRouter` to `false` to keep the classic router.',
+      docs: false,
+    },
+    NUXT_B4038: {
+      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the experimental router ignores it.`,
+      fix: 'Use a string literal, or set the route path with the `pages:extend` hook.',
+      docs: false,
+    },
   },
 })
