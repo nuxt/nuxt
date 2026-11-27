@@ -129,6 +129,7 @@ const cases: Record<string, NuxtConfig> = {
   'aliases, ignore, extensions and watch': { alias: { '#custom': '/custom' }, ignore: ['**/*.foo'], ignorePrefix: '_', extensions: ['.md'], watch: ['a', /b/] },
   'allowed hosts': { devServer: { host: 'example.com', allowedHosts: ['a.example.com'] }, vite: { server: { allowedHosts: ['b.example.com'] } } },
   'route rules and prerender': { routeRules: { '/a': { ssr: false } }, prerender: { routes: ['/a'] } as never, nitro: { routeRules: { '/b': { prerender: true } }, prerender: { crawlLinks: true } } },
+  'prerender lists in both prerender and nitro': { prerender: { routes: ['/a', '/b'], ignore: ['/skip'] }, nitro: { prerender: { routes: ['/b', '/c'], ignore: ['/also-skip'] } } },
   'runtime config': { runtimeConfig: { secret: null as never, public: { value: undefined as never, nested: { value: null as never } } } },
   'vue options': { vue: { compilerOptions: { comments: true }, propsDestructure: false, transformAssetUrls: { img: ['data-src'] } } },
   'structured vue asset urls': { vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } as never } },

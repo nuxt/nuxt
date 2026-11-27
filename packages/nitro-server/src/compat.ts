@@ -13,7 +13,7 @@ import type { ResolverOptions } from 'exsolve'
 import escapeRE from 'escape-string-regexp'
 import { getLayerDirectories, isNuxtMajorVersion, resolveAlias } from '@nuxt/kit'
 import { isWithinDir, parseNodeModulePath, trackPendingTemplate } from '@nuxt/kit/internal'
-import type { NitroLegacyOptions, Nuxt, ResolvedNitroLegacyOptions, ServerApi } from '@nuxt/schema'
+import type { Nuxt, ResolvedNitroLegacyOptions, ServerApi } from '@nuxt/schema'
 import type { Nitro, NitroConfig, NitroOptions } from 'nitro/types'
 
 import { GLOB_SUFFIX_RE, distDir, nitroImplicitDependencies, toArray } from './utils.ts'
@@ -23,13 +23,20 @@ import { migratedPlugins, serverApiOf } from './registrations.ts'
 
 const LEGACY_KEYS = ['imports', 'h3', 'specifiers', 'runtimeConfig', 'config'] as const
 
+/** Every `nitroLegacy` toggle enabled, as with `nitroLegacy: true`. */
+export const ALL_NITRO_LEGACY_OPTIONS: Readonly<ResolvedNitroLegacyOptions> = Object.freeze({ imports: true, h3: true, specifiers: true, runtimeConfig: true, config: true })
+
 /**
- * Resolve `nitroLegacy`. `true` enables every toggle; an object enables every
- * toggle it does not explicitly disable.
+ * The `nitroLegacy` toggles of the app. Nuxt 4 keeps the option as configured, where `true`
+ * enables every toggle and an object enables every toggle it does not disable.
  */
-export function resolveNitroLegacyOptions (input: boolean | NitroLegacyOptions | undefined): ResolvedNitroLegacyOptions {
+export function resolveNitroLegacyOptions (nuxt: Nuxt): ResolvedNitroLegacyOptions {
+  if (!isNuxtMajorVersion(4, nuxt)) {
+    return nuxt.options.nitroLegacy
+  }
+  const input: unknown = nuxt.options.nitroLegacy
   const enabled = input === true || (!!input && typeof input === 'object')
-  const overrides = input && typeof input === 'object' ? input : {}
+  const overrides = (input && typeof input === 'object' ? input : {}) as Partial<ResolvedNitroLegacyOptions>
   return Object.fromEntries(LEGACY_KEYS.map(key => [key, overrides[key] ?? enabled])) as ResolvedNitroLegacyOptions
 }
 
@@ -716,7 +723,7 @@ export async function getServerImportsPresets (legacy: ResolvedNitroLegacyOption
  * of copied nitro internals, `useStorage` cache key layout, render-hook body replacement.
  *
  * Removal checklist: this module and `runtime/compat/*`; the `nitroLegacy` option
- * (`augments.ts`, `schema/config/nitro.ts`); the aliases `getLegacyNitroAliases` adds; the
+ * (`schema/types/nitro.ts`, `nuxt/config/resolve/nitro.ts`); the aliases `getLegacyNitroAliases` adds; the
  * `#nuxt-compat/*` virtuals and their `tsdown` externals; the declarations `tsdown` builds
  * for `runtime/compat`; the `render:before` and `render:response` hooks, their types in `augments.ts`
  * and `templates.ts`, `rememberRenderBody` in `utils/renderer/options.ts` and the `hasLegacyHookListener`
