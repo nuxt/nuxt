@@ -23,7 +23,7 @@ export function createImportProtectionPatterns (nuxt: { options: NuxtOptions }, 
   const context = contextFlags[options.context]
 
   patterns.push([
-    /^(nuxt|nuxt3|nuxt-nightly)$/,
+    /^(nuxt|nuxt-nightly)$/,
     `\`nuxt\` or \`nuxt-nightly\` cannot be imported directly in ${context}.`,
     options.context === 'nuxt-app'
       ? ['Import runtime Nuxt composables from `#app` or `#imports` instead.']
