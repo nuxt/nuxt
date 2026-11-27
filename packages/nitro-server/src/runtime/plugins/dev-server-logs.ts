@@ -52,20 +52,23 @@ const plugin: ReturnType<typeof definePlugin> = definePlugin((nitroApp) => {
     if (!ctx) { return }
 
     const rawStack = captureRawStackTrace()
-    if (!rawStack || rawStack.includes('runtime/vite-node.mjs')) { return }
+    if (!rawStack) { return }
 
     const trace: ParsedTrace[] = []
     let filename = ''
+    let caller: string | undefined
     for (const entry of parseRawStackTrace(rawStack)) {
-      if (entry.source === import.meta.url) { continue }
+      if (entry.source === import.meta.url || CONSOLA_RE.test(entry.source)) { continue }
+      caller ??= entry.source
       if (EXCLUDE_TRACE_RE.test(entry.source)) { continue }
 
-      filename ||= entry.source.replace(withTrailingSlash(rootDir), '')
-      trace.push({
-        ...entry,
-        source: entry.source.startsWith('file://') ? entry.source.replace('file://', '') : entry.source,
-      })
+      const source = entry.source.startsWith('file://') ? entry.source.replace('file://', '') : entry.source
+      filename ||= source.replace(withTrailingSlash(rootDir), '')
+      trace.push({ ...entry, source })
     }
+
+    // logged by the vite-node entry itself, such as its hmr summary
+    if (caller && VITE_NODE_ENTRY_RE.test(caller)) { return }
 
     const log = {
       ..._log,
@@ -108,7 +111,9 @@ const plugin: ReturnType<typeof definePlugin> = definePlugin((nitroApp) => {
 
 export default plugin
 
-const EXCLUDE_TRACE_RE = /\/node_modules\/(?:.*\/)?(?:nuxt|nuxt-nightly|nuxt-edge|nuxt3|consola|@vue)\/|core\/runtime\/nitro/
+const CONSOLA_RE = /\/node_modules\/(?:.*\/)?consola\//
+const EXCLUDE_TRACE_RE = /\/node_modules\/(?:.*\/)?(?:nuxt|nuxt-nightly|@vue)\/|\/nitro-server(?:-nightly)?\/(?:dist|src)\/runtime\//
+const VITE_NODE_ENTRY_RE = /\/vite-node-entry\.(?:mjs|ts)\b/
 
 function onConsoleLog (callback: (log: LogObject) => void) {
   consola.addReporter({
