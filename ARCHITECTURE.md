@@ -56,6 +56,7 @@ Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatche
 
 - **`@nuxt/vite-builder`:**
   - `src/vite.ts` builds one Vite config with `client` and `ssr` environments (`src/shared/client.ts`, `src/shared/server.ts`).
+  - `src/vue.ts` supplies the Vue part of that config: the plugins that resolve and compile Vue files, the Vue packages in `resolve.dedupe`, `ssr.noExternal` and the client `optimizeDeps.exclude`, and the dev plugin that reports Vue compiler warnings.
   - It registers the Nuxt plugins from `src/plugins/`, one feature per file: client manifest, SSR styles, public dirs, dev server, optimize-deps hints, type checking, and so on.
   - It then runs `createBuilder().buildApp()` for a build, or `createServer()` plus warmup in dev.
 - **`@nuxt/webpack-builder`:**
