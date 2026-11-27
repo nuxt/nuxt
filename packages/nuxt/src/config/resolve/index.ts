@@ -49,7 +49,7 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
   const experimental = resolveExperimental(input, { ...env, ...core })
   const app = resolveApp(input, { ...paths, ...env })
   const nitro = resolveNitro(input, app)
-  const builders = resolveBuilders(input, { ...paths, ...env, ...core, ...experimental, ...app })
+  const builders = resolveBuilders(input)
 
   const options: Omit<NuxtOptions, UnresolvedKeys | LaterKeys> = {
     ...resolveInternal(input),

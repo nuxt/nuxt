@@ -43,14 +43,13 @@ describe('getPostcssConfig', () => {
         rootDir,
         alias: { '~~': rootDir },
         modulesDir: [join(rootDir, 'node_modules')],
-        webpack: { postcss: {}, cssSourceMap: false },
         postcss: { plugins: { 'autoprefixer': false, 'postcss-import': false, 'postcss-url': false, ...plugins } },
       },
     } as unknown as Nuxt
   }
 
   async function resolvePlugins (plugins: Record<string, unknown>, nuxt = createNuxt(plugins)) {
-    const config = await getPostcssConfig(nuxt)
+    const config = await getPostcssConfig(nuxt, { cssSourceMap: false })
     return config && config.postcssOptions.plugins
   }
 
@@ -106,6 +105,19 @@ describe('getPostcssConfig', () => {
     expect(await resolvePlugins({ 'postcss-url': {} })).toEqual([expect.objectContaining({ postcssPlugin: 'postcss-url' })])
     expect(missingPlugin).not.toHaveBeenCalled()
     expect(missingDefault).not.toHaveBeenCalled()
+  })
+
+  it('merges `webpack.postcss.postcssOptions` on top of `postcss`', async () => {
+    const nuxt = createNuxt({ '~~/postcss/plugin': {} })
+    const config = await getPostcssConfig(nuxt, {
+      cssSourceMap: true,
+      postcss: { execute: true, postcssOptions: { to: 'out.css', plugins: { '~~/postcss/plugin': false, 'tailwindcss': {} } } },
+    })
+    expect(config).toMatchObject({
+      execute: true,
+      sourceMap: true,
+      postcssOptions: { to: 'out.css', plugins: [{ postcssPlugin: 'tailwindcss' }] },
+    })
   })
 
   it('does not report a subpath that resolves but fails to load as missing', async () => {

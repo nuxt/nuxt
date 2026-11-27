@@ -49,7 +49,6 @@ describe('resolved options', () => {
   it('narrow the shorthand of nested options', () => {
     expectTypeOf<'local'>().not.toExtend<NuxtOptions['experimental']['componentIslands']>()
     expectTypeOf<true>().not.toExtend<NuxtOptions['build']['analyze']>()
-    expectTypeOf<true>().not.toExtend<NuxtOptions['webpack']['analyze']>()
   })
 
   it('guarantee the vite objects and arrays modules write into', () => {
@@ -65,7 +64,13 @@ describe('resolved options', () => {
     expectTypeOf<NuxtOptions['vite']['root']>().toBeNullable()
   })
 
-  it('keep the per-environment webpack config', () => {
+  it('guarantee the webpack objects and arrays modules write into', () => {
+    expectTypeOf<NuxtOptions['webpack']['plugins']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['webpack']['loaders']['vue']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['webpack']['loaders']['css']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['webpack']['cssSourceMap']>().toEqualTypeOf<boolean | undefined>()
+    expectTypeOf<true>().toExtend<NuxtOptions['webpack']['analyze']>()
+    expectTypeOf<NuxtOptions['esbuild']['options']>().not.toBeNullable()
     expectTypeOf<NuxtOptions['webpack']>().toHaveProperty('$client')
     expectTypeOf<NuxtOptions['webpack']>().toHaveProperty('$server')
   })

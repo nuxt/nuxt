@@ -2311,7 +2311,7 @@ export interface ConfigSchema {
 
   esbuild: {
   /**
-   * Configure shared esbuild options used within Nuxt and passed to other builders, such as Vite or Webpack.
+   * Configure the esbuild options used by the webpack and rspack builders, which merge `webpack.loaders.esbuild` on top.
    */
     options: EsbuildTransformOptions
   }
@@ -2348,6 +2348,8 @@ export interface ConfigSchema {
    * Nuxt uses `webpack-bundle-analyzer` to visualize your bundles and how to optimize them.
    *
    * Set to `true` to enable bundle analysis, or pass an object with options: [for webpack](https://github.com/webpack/webpack-bundle-analyzer#options-for-plugin) or [for vite](https://github.com/btd/rollup-plugin-visualizer#options).
+   *
+   * Merged on top of `build.analyze`.
    *
    * @example
    * ```js
@@ -2462,6 +2464,7 @@ export interface ConfigSchema {
      */
     loaders: {
       /**
+       * Merged on top of `esbuild.options`.
        * @see [esbuild loader](https://github.com/privatenumber/esbuild-loader)
        */
       esbuild: Omit<LoaderOptions, 'loader'>
@@ -2500,6 +2503,8 @@ export interface ConfigSchema {
 
       /**
        * See [vue-loader](https://github.com/vuejs/vue-loader) for available options.
+       *
+       * Merged on top of the `vue.compilerOptions`, `vue.transformAssetUrls` and `vue.propsDestructure` options.
        */
       vue: Partial<VueLoaderOptions>
 
@@ -2595,6 +2600,8 @@ export interface ConfigSchema {
 
     /**
      * Customize PostCSS Loader. same options as [`postcss-loader` options](https://github.com/webpack/postcss-loader#options)
+     *
+     * `postcssOptions` is merged on top of the `postcss` options.
      */
     postcss: { execute?: boolean, postcssOptions: ProcessOptions & { plugins: Record<string, unknown> & { autoprefixer?: AutoprefixerOptions, cssnano?: CssnanoOptions } }, sourceMap?: boolean, implementation?: any }
 

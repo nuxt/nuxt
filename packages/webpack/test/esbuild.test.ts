@@ -8,7 +8,7 @@ function excludeFor (transpile: RegExp[] = []) {
     isServer: true,
     transpile,
     config: { optimization: { minimizer: [] }, module: { rules: [] } },
-    nuxt: { options: { webpack: { loaders: { esbuild: {} } } } },
+    userConfig: { loaders: { esbuild: {} } },
   } as unknown as WebpackConfigContext
   esbuild(ctx)
   return (ctx.config.module!.rules![0] as { exclude: (file: string) => boolean }).exclude

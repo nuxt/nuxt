@@ -145,29 +145,56 @@ describe('components', () => {
 })
 
 describe('webpack', () => {
+  it('creates the objects that modules write into', () => {
+    const { webpack, esbuild } = resolveConfig({})
+    expect(webpack).toEqual({
+      plugins: [],
+      loaders: { esbuild: {}, file: {}, fontUrl: {}, imgUrl: {}, pugPlain: {}, vue: {}, css: {}, cssModules: {}, less: {}, sass: {}, scss: {}, stylus: {}, vueStyle: {} },
+    })
+    expect(esbuild).toEqual({ options: {} })
+  })
+
+  it('keeps the configured values', () => {
+    const plugins = [{}]
+    const { webpack } = resolveConfig({ webpack: { plugins, extractCSS: false, loaders: { vue: { compilerOptions: { comments: true } } } } })
+    expect(webpack.plugins).toBe(plugins)
+    expect(webpack.extractCSS).toBe(false)
+    expect(webpack.loaders.vue).toEqual({ compilerOptions: { comments: true } })
+  })
+
   it.each([true, false])('keeps `url: %s` on the css loaders', (url) => {
     const { result, warnings } = withWarnings(() => resolveConfig({ webpack: { loaders: { css: { url }, cssModules: { url } } } }))
     expect(result.webpack.loaders.css.url).toBe(url)
     expect(result.webpack.loaders.cssModules.url).toBe(url)
-    expect(result.webpack.loaders.css.importLoaders).toBe(0)
-    expect(result.webpack.loaders.cssModules.modules).toEqual({ localIdentName: '[local]_[hash:base64:5]' })
     expect(warnings).not.toContain('NUXT_B5041')
   })
 
-  it('merges a partial css loader `url` object with the default filter', () => {
-    const { css } = resolveConfig({ webpack: { loaders: { css: { url: {} } } } }).webpack.loaders
-    expect(css.url).toEqual({ filter: expect.any(Function) })
-  })
-
-  it('keeps `optimization: false`', () => {
-    const { result, warnings } = withWarnings(() => resolveConfig({ webpack: { optimization: false } }))
-    expect(result.webpack.optimization).toBe(false)
+  it('keeps `optimization: false` and `optimization.splitChunks: false`', () => {
+    const { result, warnings } = withWarnings(() => [
+      resolveConfig({ webpack: { optimization: false } }).webpack.optimization,
+      resolveConfig({ webpack: { optimization: { splitChunks: false } } }).webpack.optimization,
+    ])
+    expect(result).toEqual([false, { splitChunks: false }])
     expect(warnings).not.toContain('NUXT_B5041')
   })
 
-  it('keeps `optimization.splitChunks: false`', () => {
-    const { optimization } = resolveConfig({ webpack: { optimization: { splitChunks: false } } }).webpack
-    expect(optimization).toMatchObject({ splitChunks: false, runtimeChunk: 'single', minimize: true })
+  it('removes invalid values with a warning', () => {
+    const config = {
+      webpack: {
+        plugins: 'plugin',
+        optimization: { splitChunks: 'all' },
+        loaders: { css: { url: 'yes' }, cssModules: { modules: 'local' }, scss: 'scss' },
+      },
+      esbuild: { options: 'esnext' },
+    } as unknown as NuxtConfig
+    const { result, warnings } = withWarnings(() => resolveConfig(config))
+    expect(result.webpack.plugins).toEqual([])
+    expect(result.webpack.optimization).toEqual({})
+    expect(result.webpack.loaders).toMatchObject({ css: {}, cssModules: {}, scss: {} })
+    expect(result.esbuild.options).toEqual({})
+    for (const path of ['webpack.plugins', 'webpack.optimization.splitChunks', 'webpack.loaders.css.url', 'webpack.loaders.cssModules.modules', 'webpack.loaders.scss', 'esbuild.options']) {
+      expect(warnings).toContain(`\`${path}\` was set to`)
+    }
   })
 })
 

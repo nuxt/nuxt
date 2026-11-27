@@ -20,15 +20,17 @@ import { formatCompilationErrors } from './utils/errors.ts'
 import { isSameOriginRequest } from './utils/same-origin.ts'
 import { client } from './configs/client.ts'
 import { server } from './configs/server.ts'
-import { applyPresets, createWebpackConfigContext } from './utils/config.ts'
+import { applyPresets, createWebpackConfigContext, resolveWebpackOptions } from './utils/config.ts'
+import type { WebpackOptions } from './utils/config.ts'
 
 import { builder, webpack } from './builder.ts'
 
 /** Generate the configuration of the client and server builds, calling the `config` and `configResolved` hooks. */
 export async function resolveConfigs (nuxt: Nuxt): Promise<Configuration[]> {
+  const webpackOptions = resolveWebpackOptions(nuxt)
   const webpackConfigs = await Promise.all([client, ...(nuxt.options.ssr ? [server] : [])].map(async (preset) => {
-    const ctx = createWebpackConfigContext(nuxt)
-    ctx.userConfig = defu(nuxt.options.webpack[`$${preset.name as 'client' | 'server'}`], ctx.userConfig)
+    const ctx = createWebpackConfigContext(nuxt, webpackOptions)
+    ctx.userConfig = defu(nuxt.options.webpack[`$${preset.name as 'client' | 'server'}`], ctx.userConfig) as WebpackOptions
     await applyPresets(ctx, [preset])
     return ctx.config
   }))

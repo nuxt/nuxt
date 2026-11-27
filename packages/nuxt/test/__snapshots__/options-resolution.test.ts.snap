@@ -62,7 +62,6 @@ exports[`options resolution > resolves analyze enabled 1`] = `
 {
   "changes": {
     "build.analyze.enabled": true,
-    "webpack.analyze.enabled": true,
   },
   "diagnostics": [],
 }
@@ -165,7 +164,6 @@ exports[`options resolution > resolves custom buildDir 1`] = `
       "**/-*.*",
     ],
     "typesDir": "<tmp>/project/build",
-    "webpack.analyze.filename": "<tmp>/project/build/analyze/{name}.html",
   },
   "diagnostics": [],
 }
@@ -363,12 +361,7 @@ exports[`options resolution > resolves defaults 1`] = `
     },
     "envName": "production",
     "esbuild": {
-      "options": {
-        "jsxFactory": "h",
-        "jsxFragment": "Fragment",
-        "target": "esnext",
-        "tsconfigRaw": {},
-      },
+      "options": {},
     },
     "experimental": {
       "alwaysRunFetchOnKeyChange": false,
@@ -764,129 +757,22 @@ exports[`options resolution > resolves defaults 1`] = `
       },
     },
     "webpack": {
-      "aggressiveCodeRemoval": false,
-      "analyze": {
-        "filename": "<tmp>/project/.nuxt/analyze/{name}.html",
-        "projectRoot": "<tmp>/project",
-        "template": "treemap",
-      },
-      "cssSourceMap": false,
-      "devMiddleware": {
-        "stats": "none",
-      },
-      "experiments": {},
-      "extractCSS": true,
-      "filenames": {
-        "app": "[Function app]",
-        "chunk": "[Function chunk]",
-        "css": "[Function css]",
-        "font": "[Function font]",
-        "img": "[Function img]",
-        "video": "[Function video]",
-      },
-      "friendlyErrors": true,
-      "hotMiddleware": {},
       "loaders": {
-        "css": {
-          "esModule": false,
-          "importLoaders": 0,
-          "sourceMap": false,
-          "url": {
-            "filter": "[Function filter]",
-          },
-        },
-        "cssModules": {
-          "esModule": false,
-          "importLoaders": 0,
-          "modules": {
-            "localIdentName": "[local]_[hash:base64:5]",
-          },
-          "sourceMap": false,
-          "url": {
-            "filter": "[Function filter]",
-          },
-        },
-        "esbuild": {
-          "jsxFactory": "h",
-          "jsxFragment": "Fragment",
-          "target": "esnext",
-          "tsconfigRaw": {},
-        },
-        "file": {
-          "esModule": false,
-          "limit": 1000,
-        },
-        "fontUrl": {
-          "esModule": false,
-          "limit": 1000,
-        },
-        "imgUrl": {
-          "esModule": false,
-          "limit": 1000,
-        },
-        "less": {
-          "sourceMap": false,
-        },
+        "css": {},
+        "cssModules": {},
+        "esbuild": {},
+        "file": {},
+        "fontUrl": {},
+        "imgUrl": {},
+        "less": {},
         "pugPlain": {},
-        "sass": {
-          "sassOptions": {
-            "indentedSyntax": true,
-          },
-          "sourceMap": false,
-        },
-        "scss": {
-          "sourceMap": false,
-        },
-        "stylus": {
-          "sourceMap": false,
-        },
-        "vue": {
-          "compilerOptions": {},
-          "propsDestructure": true,
-          "transformAssetUrls": {
-            "image": [
-              "xlink:href",
-              "href",
-            ],
-            "img": [
-              "src",
-            ],
-            "source": [
-              "src",
-            ],
-            "use": [
-              "xlink:href",
-              "href",
-            ],
-            "video": [
-              "src",
-              "poster",
-            ],
-          },
-        },
-        "vueStyle": {
-          "sourceMap": false,
-        },
+        "sass": {},
+        "scss": {},
+        "stylus": {},
+        "vue": {},
+        "vueStyle": {},
       },
-      "optimization": {
-        "minimize": true,
-        "runtimeChunk": "single",
-        "splitChunks": {
-          "automaticNameDelimiter": "/",
-          "cacheGroups": {},
-          "chunks": "all",
-        },
-      },
-      "optimizeCSS": false,
       "plugins": [],
-      "postcss": {
-        "postcssOptions": {
-          "plugins": {},
-        },
-      },
-      "profile": false,
-      "serverURLPolyfill": "url",
-      "warningIgnoreFilters": [],
     },
     "workspaceDir": "<tmp>/project",
   },
@@ -911,8 +797,6 @@ exports[`options resolution > resolves dev 1`] = `
     "optimization.treeShake.composables.server.vue": "<removed>",
     "runtimeConfig.app.buildId": "dev",
     "sourcemap.client": true,
-    "webpack.cssSourceMap": true,
-    "webpack.optimization.minimize": false,
   },
   "diagnostics": [],
 }
@@ -1088,8 +972,6 @@ exports[`options resolution > resolves no app directory 1`] = `
     "serverDir": "<tmp>/project-without-app/server",
     "srcDir": "<tmp>/project-without-app",
     "typesDir": "<tmp>/project-without-app/.nuxt",
-    "webpack.analyze.filename": "<tmp>/project-without-app/.nuxt/analyze/{name}.html",
-    "webpack.analyze.projectRoot": "<tmp>/project-without-app",
     "workspaceDir": "<tmp>/project-without-app",
   },
   "diagnostics": [],
@@ -1468,12 +1350,6 @@ exports[`options resolution > resolves vue options 1`] = `
     "vue.transformAssetUrls.img": [
       "data-src",
     ],
-    "webpack.loaders.vue.compilerOptions": "<removed>",
-    "webpack.loaders.vue.compilerOptions.comments": true,
-    "webpack.loaders.vue.propsDestructure": false,
-    "webpack.loaders.vue.transformAssetUrls.img": [
-      "data-src",
-    ],
   },
   "diagnostics": [],
 }
@@ -1494,8 +1370,9 @@ exports[`options resolution > resolves webpack overrides 1`] = `
   "changes": {
     "builder": "@nuxt/webpack-builder",
     "experimental.nitroViteEnvironment": false,
-    "webpack.analyze.enabled": false,
+    "webpack.analyze": false,
     "webpack.cssSourceMap": true,
+    "webpack.optimizeCSS": false,
   },
   "diagnostics": [],
 }

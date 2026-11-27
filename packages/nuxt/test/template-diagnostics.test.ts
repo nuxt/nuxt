@@ -493,6 +493,6 @@ describe('template diagnostics in a Nuxt app', () => {
   it('can be disabled', async () => {
     const { nuxt } = await loadApp(pages, { experimental: { templateDiagnostics: false, compilerComponentResolution: false } })
     expect(nuxt.options.vite.vue.template.compilerOptions?.nodeTransforms).toBeUndefined()
-    expect(nuxt.options.webpack.loaders.vue.compilerOptions!.nodeTransforms).toBeUndefined()
+    expect(nuxt.options.webpack.loaders.vue.compilerOptions?.nodeTransforms).toBeUndefined()
   })
 })
