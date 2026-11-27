@@ -44,7 +44,7 @@ export function addAppPlugin (nuxt: Nuxt, name: string, options?: Omit<NuxtPlugi
 }
 
 function isPagesEnabled (nuxt: Nuxt) {
-  return nuxt.options.pages !== false && (nuxt.options.pages as { enabled?: boolean } | undefined)?.enabled !== false
+  return nuxt.options.pages.enabled !== false
 }
 
 /**

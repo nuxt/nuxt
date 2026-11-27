@@ -11,7 +11,7 @@ import { findWorkspaceDir } from 'pkg-types'
 import { _generateTypes } from '../../kit/src/template.ts'
 import { configDiagnostics } from '@nuxt/kit/internal'
 import { loadNuxt } from '../src/index.ts'
-import type { NitroConfig, NuxtConfig } from '../schema.ts'
+import type { NitroConfig, NuxtConfig, NuxtOptions } from '../schema.ts'
 import type { NuxtPerfProfiler } from '../src/core/perf.ts'
 
 const repoRoot = await findWorkspaceDir()
@@ -432,19 +432,18 @@ describe('loadNuxt', () => {
   })
 })
 
-const pagesDetectionTests: [test: string, overrides: NuxtConfig, result: NuxtConfig['pages']][] = [
+const pagesDetectionTests: [test: string, overrides: NuxtConfig, result: NuxtOptions['pages']][] = [
   ['pages dir', {}, { enabled: true }],
   ['pages dir empty', { dir: { pages: 'empty-dir' } }, { enabled: false }],
   ['user config', { pages: false }, { enabled: false }],
   ['user config', { pages: { enabled: false } }, { enabled: false }],
-  ['user config', { pages: { enabled: true, pattern: '**/*{.vue}' } }, { enabled: true, pattern: '**/*{.vue}' }],
+  ['user config', { pages: { enabled: true, pattern: '**/*{.vue}' } }, { enabled: true, pattern: ['**/*{.vue}'] }],
 ]
 
 const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./pages-fixture', import.meta.url))))
 describe('pages detection', () => {
   it.each(pagesDetectionTests)('%s `%s`', async (_, overrides, result) => {
     const nuxt = await loadNuxt({ cwd: pagesFixtureDir, overrides, ready: true })
-    // @ts-expect-error should resolve to object?
     expect(nuxt.options.pages).toMatchObject(result)
     await nuxt.close()
   })
