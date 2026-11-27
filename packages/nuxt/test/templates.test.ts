@@ -8,7 +8,7 @@ import ts from 'typescript'
 // it does in production; otherwise the test would see partially-initialised
 // exports and crash before any assertions run.
 import '../src/core/app.ts'
-import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchTemplate, pluginsDeclaration, publicPathTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
+import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
 
 import type { Nuxt, NuxtApp, NuxtPlugin } from 'nuxt/schema'
 import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
@@ -175,6 +175,24 @@ describe('schemaTemplate', () => {
     })
     expect(ts.transpileModule(contents, { reportDiagnostics: true }).diagnostics).toEqual([])
     expect(contents).toContain('interface SharedRuntimeConfig {\n  apiKey: string,\n}')
+  })
+})
+
+describe('schemaNodeTemplate', () => {
+  it('leaves the resolved type of `devtools` and `telemetry` to `NuxtOptions`', async () => {
+    const _installedModules = ['devtools', 'telemetry', 'myModule'].map(configKey => ({ meta: { name: `@nuxt/${configKey}`, configKey } }))
+    const contents = await schemaNodeTemplate.getContents!({
+      nuxt: makeNuxt({ rootDir: '/project', buildDir: '/project/.nuxt', extensions: ['.ts'], _installedModules } as unknown as Partial<Nuxt['options']>),
+      app: makeApp(),
+      options: {},
+    })
+    const block = (name: string) => contents.match(new RegExp(`interface ${name} \\{([^]*?)\n  \\}`))![1]
+
+    expect(block('NuxtOptions')).not.toContain('["devtools"]')
+    expect(block('NuxtOptions')).not.toContain('["telemetry"]')
+    expect(block('NuxtOptions')).toContain('["myModule"]: ')
+    expect(block('NuxtConfig')).toContain('["devtools"]?: ')
+    expect(block('NuxtConfig')).toContain('["telemetry"]?: ')
   })
 })
 

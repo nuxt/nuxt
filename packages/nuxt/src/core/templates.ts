@@ -205,6 +205,9 @@ export { }
 }
 
 const IMPORT_NAME_RE = /\.\w+$/
+
+/** Module config keys that Nuxt itself resolves, so `NuxtOptions` already declares their type. */
+const RESOLVED_MODULE_CONFIG_KEYS = new Set(['devtools', 'telemetry'])
 const GIT_RE = /^git\+/
 export const schemaTemplate: NuxtTemplate = {
   filename: 'types/runtime-config.d.ts',
@@ -272,6 +275,10 @@ export const schemaNodeTemplate: NuxtTemplate = {
 
     const moduleOptionsInterface = (options: { addJSDocTags: boolean, unresolved: boolean }) => [
       ...modules.flatMap(([configKey, importName, mod]) => {
+        if (!options.unresolved && RESOLVED_MODULE_CONFIG_KEYS.has(mod.meta.configKey ?? '')) {
+          return []
+        }
+
         let link: string | undefined
 
         // If it's not a local module, provide a link based on its name

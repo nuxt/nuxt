@@ -14,7 +14,7 @@ import { configDiagnostics, createServerBuild, installModules, isWithinDir } fro
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
-import { formatDate, resolveCompatibilityDatesFromEnv } from 'compatx'
+import { formatDate } from 'compatx'
 import type { DateString } from 'compatx'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
@@ -136,8 +136,6 @@ async function initNuxt (nuxt: Nuxt) {
       nuxt._devServerListener = server
     })
   }
-
-  nuxt.options.compatibilityDate = resolveCompatibilityDatesFromEnv(nuxt.options.compatibilityDate)
 
   if (!nuxt.options.compatibilityDate.default) {
     nuxt.options.compatibilityDate.default = fallbackCompatibilityDate
@@ -362,11 +360,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Nuxt DevTools only works for Vite
   if (options.builder === '@nuxt/vite-builder') {
-    const isDevToolsEnabled = typeof options.devtools === 'boolean'
-      ? options.devtools
-      : options.devtools?.enabled !== false
-
-    if (isDevToolsEnabled && !options._modules.some(m => m === '@nuxt/devtools-onboard' || m === '@nuxt/devtools' || m === '@nuxt/devtools-nightly' || m === '@nuxt/devtools-edge')) {
+    if (options.devtools.enabled && !options._modules.some(m => m === '@nuxt/devtools-onboard' || m === '@nuxt/devtools' || m === '@nuxt/devtools-nightly' || m === '@nuxt/devtools-edge')) {
       options._modules.push('@nuxt/devtools-onboard')
     }
   }
@@ -413,7 +407,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   )
   options.alias['vue-demi'] = resolve(options.appDir, 'compat/vue-demi')
   options.alias['@vue/composition-api'] = resolve(options.appDir, 'compat/capi')
-  if (options.telemetry !== false && !process.env.NUXT_TELEMETRY_DISABLED) {
+  if (options.telemetry.enabled !== false && !process.env.NUXT_TELEMETRY_DISABLED) {
     options._modules.push('@nuxt/telemetry')
   }
   if (options.experimental.typescriptPlugin) {
