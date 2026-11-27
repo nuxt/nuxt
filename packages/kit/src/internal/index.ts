@@ -56,6 +56,8 @@ export { DEFAULT_JS_FILE_EXTENSIONS, DEFAULT_JSX_FILE_EXTENSIONS } from '../cons
 
 export { createServerBuild, resolveNitroDeployCommand, setServerBuild, useServerBuild } from './server-build.ts'
 
+export { resolveAllowedHosts } from './allowed-hosts.ts'
+
 export { reportNitroPrerender, startBuildEnvironment } from './build-report.ts'
 export type { BuildEnvironmentReport } from './build-report.ts'
 

@@ -89,7 +89,7 @@ export function resolveCore (input: RawConfig, resolved: PathOptions & EnvOption
       : { server: true, client: dev, ...objectOrEmpty(input.sourcemap) },
     build: resolveBuild(input.build, rootDir, analyzeDir),
     optimization: resolveOptimization(input.optimization, dev),
-    devServer: resolveDevServer(input.devServer, input.vite?.server?.allowedHosts),
+    devServer: resolveDevServer(input.devServer),
     typescript: resolveTypeScript(input.typescript),
     postcss: {
       ...withDefaults('postcss', input.postcss, { plugins: {} }),
@@ -221,7 +221,7 @@ function resolveOptimization (value: unknown, dev: boolean): NuxtOptions['optimi
   }
 }
 
-function resolveDevServer (value: unknown, viteAllowedHosts: unknown): NuxtOptions['devServer'] {
+function resolveDevServer (value: unknown): NuxtOptions['devServer'] {
   const devServer = withDefaults('devServer', value, {
     https: false,
     port: Number(process.env.NUXT_PORT || process.env.NITRO_PORT || process.env.PORT || 3000),
@@ -237,12 +237,8 @@ function resolveDevServer (value: unknown, viteAllowedHosts: unknown): NuxtOptio
     : process.env.NUXT_HOST || process.env.NITRO_HOST || process.env.HOST || undefined
 
   let allowedHosts: true | string[] = true
-  if (devServer.allowedHosts !== true && viteAllowedHosts !== true) {
-    const hosts = [
-      ...Array.isArray(devServer.allowedHosts) ? devServer.allowedHosts : [],
-      ...Array.isArray(viteAllowedHosts) ? viteAllowedHosts : [],
-      host,
-    ]
+  if (devServer.allowedHosts !== true) {
+    const hosts = [...Array.isArray(devServer.allowedHosts) ? devServer.allowedHosts : [], host]
     allowedHosts = [...new Set(hosts.filter((h): h is string => typeof h === 'string' && !!h))]
   }
 

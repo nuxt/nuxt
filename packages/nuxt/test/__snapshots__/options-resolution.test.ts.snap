@@ -46,10 +46,10 @@ exports[`options resolution > resolves allowed hosts 1`] = `
   "changes": {
     "devServer.allowedHosts": [
       "a.example.com",
-      "b.example.com",
       "example.com",
     ],
     "devServer.host": "example.com",
+    "vite.server": "<removed>",
     "vite.server.allowedHosts": [
       "b.example.com",
     ],
@@ -80,7 +80,6 @@ exports[`options resolution > resolves base URL and assets dir 1`] = `
     "runtimeConfig.app.baseURL": "/base/",
     "runtimeConfig.app.buildAssetsDir": "/assets/",
     "runtimeConfig.app.cdnURL": "https://cdn.example.com",
-    "vite.build.assetsDir": "assets/",
   },
   "diagnostics": [],
 }
@@ -166,11 +165,6 @@ exports[`options resolution > resolves custom buildDir 1`] = `
       "**/-*.*",
     ],
     "typesDir": "<tmp>/project/build",
-    "vite.server.fs.allow": [
-      "<tmp>/project/build",
-      "<tmp>/project/app",
-      "<tmp>/project",
-    ],
     "webpack.analyze.filename": "<tmp>/project/build/analyze/{name}.html",
   },
   "diagnostics": [],
@@ -210,12 +204,6 @@ exports[`options resolution > resolves custom srcDir 1`] = `
     "alias.~": "<tmp>/project/src/",
     "dir.app": "<tmp>/project/src",
     "srcDir": "<tmp>/project/src",
-    "vite.root": "<tmp>/project/src",
-    "vite.server.fs.allow": [
-      "<tmp>/project/.nuxt",
-      "<tmp>/project/src",
-      "<tmp>/project",
-    ],
   },
   "diagnostics": [],
 }
@@ -235,7 +223,6 @@ exports[`options resolution > resolves debug enabled 1`] = `
     "debug.templates": true,
     "debug.watchers": true,
     "experimental.debugModuleMutation": true,
-    "vite.define.__VUE_PROD_HYDRATION_MISMATCH_DETAILS__": true,
   },
   "diagnostics": [],
 }
@@ -724,87 +711,18 @@ exports[`options resolution > resolves defaults 1`] = `
       "vite": {},
     },
     "vite": {
-      "build": {
-        "assetsDir": "_nuxt/",
-        "emptyOutDir": false,
-      },
-      "cacheDir": "<tmp>/project/node_modules/.cache/vite",
-      "clearScreen": true,
-      "define": {
-        "__VUE_OPTIONS_API__": false,
-        "__VUE_PROD_DEVTOOLS__": false,
-        "__VUE_PROD_HYDRATION_MISMATCH_DETAILS__": false,
-        "import.meta.dev": false,
-        "import.meta.test": false,
-        "process.dev": false,
-        "process.test": false,
-      },
-      "mode": "production",
+      "build": {},
+      "define": {},
       "optimizeDeps": {
-        "exclude": [
-          "vue-demi",
-        ],
+        "exclude": [],
+        "include": [],
       },
-      "publicDir": false,
-      "resolve": {
-        "extensions": [
-          ".mjs",
-          ".js",
-          ".cjs",
-          ".mts",
-          ".ts",
-          ".cts",
-          ".tsx",
-          ".jsx",
-          ".vue",
-          ".json",
-        ],
-      },
-      "root": "<tmp>/project/app",
-      "server": {
-        "fs": {
-          "allow": [
-            "<tmp>/project/.nuxt",
-            "<tmp>/project/app",
-            "<tmp>/project",
-          ],
-        },
-      },
+      "plugins": [],
+      "resolve": {},
+      "server": {},
       "vue": {
-        "features": {
-          "propsDestructure": true,
-        },
-        "isProduction": true,
         "script": {},
-        "template": {
-          "compilerOptions": {},
-          "transformAssetUrls": {
-            "image": [
-              "xlink:href",
-              "href",
-            ],
-            "img": [
-              "src",
-            ],
-            "source": [
-              "src",
-            ],
-            "use": [
-              "xlink:href",
-              "href",
-            ],
-            "video": [
-              "src",
-              "poster",
-            ],
-          },
-        },
-      },
-      "vueJsx": {
-        "defineComponentName": [
-          "defineComponent",
-          "defineNuxtComponent",
-        ],
+        "template": {},
       },
     },
     "vue": {
@@ -993,10 +911,6 @@ exports[`options resolution > resolves dev 1`] = `
     "optimization.treeShake.composables.server.vue": "<removed>",
     "runtimeConfig.app.buildId": "dev",
     "sourcemap.client": true,
-    "vite.define.import.meta.dev": true,
-    "vite.define.process.dev": true,
-    "vite.mode": "development",
-    "vite.vue.isProduction": false,
     "webpack.cssSourceMap": true,
     "webpack.optimization.minimize": false,
   },
@@ -1074,7 +988,9 @@ exports[`options resolution > resolves invalid log level 1`] = `
 
 exports[`options resolution > resolves invalid vite publicDir 1`] = `
 {
-  "changes": {},
+  "changes": {
+    "vite.publicDir": "static",
+  },
   "diagnostics": [
     "NUXT_B5014",
   ],
@@ -1172,12 +1088,6 @@ exports[`options resolution > resolves no app directory 1`] = `
     "serverDir": "<tmp>/project-without-app/server",
     "srcDir": "<tmp>/project-without-app",
     "typesDir": "<tmp>/project-without-app/.nuxt",
-    "vite.cacheDir": "<tmp>/project-without-app/node_modules/.cache/vite",
-    "vite.root": "<tmp>/project-without-app",
-    "vite.server.fs.allow": [
-      "<tmp>/project-without-app/.nuxt",
-      "<tmp>/project-without-app",
-    ],
     "webpack.analyze.filename": "<tmp>/project-without-app/.nuxt/analyze/{name}.html",
     "webpack.analyze.projectRoot": "<tmp>/project-without-app",
     "workspaceDir": "<tmp>/project-without-app",
@@ -1417,8 +1327,6 @@ exports[`options resolution > resolves test 1`] = `
     "nitro.runtimeConfig.app.buildId": "test",
     "runtimeConfig.app.buildId": "test",
     "test": true,
-    "vite.define.import.meta.test": true,
-    "vite.define.process.test": true,
   },
   "diagnostics": [],
 }
@@ -1528,12 +1436,13 @@ exports[`options resolution > resolves view transitions in experimental 1`] = `
 exports[`options resolution > resolves vite overrides 1`] = `
 {
   "changes": {
+    "vite.build": "<removed>",
     "vite.build.assetsDir": "static",
+    "vite.define": "<removed>",
     "vite.define.FOO": "1",
     "vite.mode": "staging",
     "vite.optimizeDeps.exclude": [
       "x",
-      "vue-demi",
     ],
     "vite.root": "/custom-root",
   },
@@ -1553,12 +1462,6 @@ exports[`options resolution > resolves vite server builder 1`] = `
 exports[`options resolution > resolves vue options 1`] = `
 {
   "changes": {
-    "vite.vue.features.propsDestructure": false,
-    "vite.vue.template.compilerOptions": "<removed>",
-    "vite.vue.template.compilerOptions.comments": true,
-    "vite.vue.template.transformAssetUrls.img": [
-      "data-src",
-    ],
     "vue.compilerOptions": "<removed>",
     "vue.compilerOptions.comments": true,
     "vue.propsDestructure": false,

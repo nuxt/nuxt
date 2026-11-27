@@ -1030,7 +1030,7 @@ export interface ConfigSchema {
      *
      * An entry with a leading `.` also allows its subdomains. Set to `true` to allow any host.
      *
-     * Includes `devServer.host` and `vite.server.allowedHosts`.
+     * Includes `devServer.host`. Each builder also allows the hosts in `vite.server.allowedHosts`.
      */
     allowedHosts: string[] | true
 
@@ -2327,6 +2327,9 @@ export interface ConfigSchema {
    *
    * @see [Vite configuration docs](https://vite.dev/config/) for more information.
    * Please note that not all vite options are supported in Nuxt.
+   *
+   * `nuxt.options.vite` holds only what is configured here or by modules. `@nuxt/vite-builder` fills in
+   * its defaults (such as `root`, `mode`, `define` and `vue`) when it creates the Vite config.
    */
   vite: ViteOptions
 

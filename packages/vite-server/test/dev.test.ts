@@ -34,11 +34,11 @@ async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErro
       _layers: options.rootDir ? [{ config: { rootDir: options.rootDir } }] : [],
       app: { baseURL: options.baseURL ?? '/' },
       devServer: { errorChannel: '/__nuxt_dev__/error' },
-      vite: {},
+      vite: { plugins: [] },
     },
     hook: (name: string, fn: (server: unknown) => void) => name === 'vite:serverCreated' && fn(viteServer),
   } as unknown as Nuxt
-  setupDevServer(nuxt, '/app/.nuxt/vite-server/server-entry.mjs')
+  setupDevServer(nuxt, '/app/index.html', '/app/.nuxt/vite-server/server-entry.mjs')
   if (options.rootDir) {
     const plugin = (nuxt.options.vite.plugins as Plugin[]).find(plugin => plugin.name === 'nuxt:vite-server:dev')!
     ;(plugin.configureServer as { handler: (server: unknown) => () => void }).handler({ ...viteServer, environments: {} })()

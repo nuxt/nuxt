@@ -28,7 +28,7 @@ describe('vite dev server allowedHosts', () => {
       cwd: rootDir,
       dev: true,
       overrides: {
-        devServer: { host: 'my-machine.lan' },
+        devServer: { host: 'my-machine.lan', allowedHosts: ['proxy.test'] },
         vite: { server: { allowedHosts: ['proxy.test'] } },
       },
     })

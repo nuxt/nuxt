@@ -1,4 +1,4 @@
-import type { Nuxt } from 'nuxt/schema'
+import type { Nuxt, ViteConfig } from 'nuxt/schema'
 import { resolve } from 'pathe'
 import type { EnvironmentOptions } from 'vite'
 
@@ -27,7 +27,7 @@ export function ssr (nuxt: Nuxt) {
   }
 }
 
-export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
+export function ssrEnvironment (nuxt: Nuxt, serverEntry: string, viteConfig: Pick<ViteConfig, 'mode' | 'build'>) {
   const isEnvApi = !useServerBuild(nuxt).buildsSeparately
   const legacyExternals = isEnvApi
     ? []
@@ -46,7 +46,7 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
     build: {
       // we'll display this in nitro build output
       reportCompressedSize: false,
-      sourcemap: nuxt.options.sourcemap.server ? nuxt.options.vite.build?.sourcemap ?? (nuxt.options.sourcemap.server === 'nosource' ? true : nuxt.options.sourcemap.server) : false,
+      sourcemap: nuxt.options.sourcemap.server ? viteConfig.build?.sourcemap ?? (nuxt.options.sourcemap.server === 'nosource' ? true : nuxt.options.sourcemap.server) : false,
       outDir: resolve(nuxt.options.buildDir, 'dist/server'),
       ssr: true,
       rolldownOptions: {
@@ -68,7 +68,7 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
       },
     },
     define: {
-      'process.env.NODE_ENV': JSON.stringify(nuxt.options.vite.mode),
+      'process.env.NODE_ENV': JSON.stringify(viteConfig.mode),
       'process.server': true,
       'process.client': false,
       'process.browser': false,

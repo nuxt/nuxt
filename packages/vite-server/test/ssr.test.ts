@@ -16,7 +16,7 @@ function createNuxt (dev: boolean): Nuxt {
       buildDir: '/app/.nuxt',
       appDir: '/app/node_modules/nuxt/dist/app',
       app: { baseURL: '/' },
-      vite: {},
+      vite: { plugins: [] },
       nitro: {},
       features: {},
       experimental: {},

@@ -52,6 +52,19 @@ describe('resolved options', () => {
     expectTypeOf<true>().not.toExtend<NuxtOptions['webpack']['analyze']>()
   })
 
+  it('guarantee the vite objects and arrays modules write into', () => {
+    expectTypeOf<NuxtOptions['vite']['plugins']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['define']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['resolve']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['build']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['server']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['vue']['template']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['vue']['script']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['optimizeDeps']['include']>().toEqualTypeOf<string[]>()
+    expectTypeOf<NuxtOptions['vite']['optimizeDeps']['exclude']>().toEqualTypeOf<string[]>()
+    expectTypeOf<NuxtOptions['vite']['root']>().toBeNullable()
+  })
+
   it('keep the per-environment webpack config', () => {
     expectTypeOf<NuxtOptions['webpack']>().toHaveProperty('$client')
     expectTypeOf<NuxtOptions['webpack']>().toHaveProperty('$server')

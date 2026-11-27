@@ -1,22 +1,19 @@
 import process from 'node:process'
-import { existsSync } from 'node:fs'
-import { relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import type { NuxtOptions } from '@nuxt/schema'
 
-import { DEFAULT_JS_FILE_EXTENSIONS } from '../constants.ts'
 import { optionsDiagnostics } from '../diagnostics.ts'
 import { isObject, objectOrEmpty, withDefaults } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
 
 export type BuilderOptions = Pick<NuxtOptions, 'vite' | 'webpack' | 'esbuild' | 'oxc' | 'rsbuild'>
 
-type Resolved = Pick<NuxtOptions, 'rootDir' | 'srcDir' | 'buildDir' | 'workspaceDir' | 'dev' | 'test' | 'debug' | 'builder' | 'vue' | 'app' | 'build' | 'postcss' | 'experimental'>
+type Resolved = Pick<NuxtOptions, 'dev' | 'builder' | 'vue' | 'build' | 'postcss' | 'experimental'>
 
 export function resolveBuilders (input: RawConfig, resolved: Resolved): BuilderOptions {
   const esbuild = resolveEsbuild(input.esbuild, resolved)
   return {
-    vite: resolveVite(input.vite, resolved),
+    vite: resolveVite(input.vite),
     webpack: resolveWebpack(input.webpack, resolved, esbuild.options),
     esbuild,
     oxc: withDefaults('oxc', input.oxc, {
@@ -57,98 +54,37 @@ function resolveEsbuild (value: unknown, resolved: Resolved): NuxtOptions['esbui
   } as NuxtOptions['esbuild']
 }
 
-function resolveVite (value: unknown, resolved: Resolved): NuxtOptions['vite'] {
-  const { rootDir, srcDir, buildDir, workspaceDir, dev, test, debug, vue } = resolved
+function resolveVite (value: unknown): NuxtOptions['vite'] {
   const vite = objectOrEmpty(value)
   if (vite.publicDir) {
     optionsDiagnostics.NUXT_B5014()
   }
 
   const viteVue = objectOrEmpty(vite.vue)
-  const template = objectOrEmpty(viteVue.template)
-  const script = objectOrEmpty(viteVue.script)
-  const features = objectOrEmpty(viteVue.features)
-  const vueJsx = objectOrEmpty(vite.vueJsx)
   const optimizeDeps = objectOrEmpty(vite.optimizeDeps)
-  const build = objectOrEmpty(vite.build)
-  const server = objectOrEmpty(vite.server)
-  const fs = objectOrEmpty(server.fs)
 
   return {
     ...vite,
-    root: typeof vite.root === 'string' ? vite.root : srcDir,
-    mode: typeof vite.mode === 'string' ? vite.mode : (dev ? 'development' : 'production'),
-    define: {
-      '__VUE_OPTIONS_API__': vue.optionsApi,
-      '__VUE_PROD_DEVTOOLS__': false,
-      '__VUE_PROD_HYDRATION_MISMATCH_DETAILS__': Boolean(debug && debug.hydration),
-      'process.dev': dev,
-      'import.meta.dev': dev,
-      'process.test': test,
-      'import.meta.test': test,
-      ...objectOrEmpty(vite.define),
-    },
-    resolve: withDefaults('vite.resolve', vite.resolve, {
-      extensions: [...DEFAULT_JS_FILE_EXTENSIONS, '.vue', '.json'],
-    }),
-    // missing from the `vite` types so that it is not configured directly
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    publicDir: false as never,
+    plugins: arrayOrEmpty(vite.plugins),
+    define: { ...objectOrEmpty(vite.define) },
+    resolve: withDefaults('vite.resolve', vite.resolve, {}),
     vue: {
       ...viteVue,
-      isProduction: typeof viteVue.isProduction === 'boolean' ? viteVue.isProduction : !dev,
-      template: {
-        ...template,
-        compilerOptions: template.compilerOptions ?? vue.compilerOptions,
-        transformAssetUrls: template.transformAssetUrls ?? vue.transformAssetUrls,
-      },
-      script: {
-        ...script,
-        hoistStatic: typeof script.hoistStatic === 'boolean' ? script.hoistStatic : vue.compilerOptions?.hoistStatic,
-      },
-      features: {
-        ...features,
-        propsDestructure: typeof features.propsDestructure === 'boolean'
-          ? features.propsDestructure
-          : Boolean((vue as { script?: { propsDestructure?: boolean } }).script?.propsDestructure ?? vue.propsDestructure),
-      },
-    },
-    vueJsx: {
-      // TODO: investigate type divergence between types for @vue/compiler-core and @vue/babel-plugin-jsx
-      isCustomElement: vue.compilerOptions?.isCustomElement as undefined | ((tag: string) => boolean),
-      ...vueJsx,
-      defineComponentName: [...new Set([...vueJsx.defineComponentName ?? ['defineComponent'], 'defineNuxtComponent'])],
+      template: { ...objectOrEmpty(viteVue.template) },
+      script: { ...objectOrEmpty(viteVue.script) },
     },
     optimizeDeps: {
       ...optimizeDeps,
-      exclude: [...Array.isArray(optimizeDeps.exclude) ? optimizeDeps.exclude : [], 'vue-demi'],
+      include: arrayOrEmpty(optimizeDeps.include),
+      exclude: arrayOrEmpty(optimizeDeps.exclude),
     },
-    clearScreen: vite.clearScreen === undefined ? true : vite.clearScreen,
-    build: {
-      ...build,
-      assetsDir: typeof build.assetsDir === 'string' ? build.assetsDir : resolved.app.buildAssetsDir.replace(/^\/+/, ''),
-      emptyOutDir: build.emptyOutDir === undefined ? false : build.emptyOutDir,
-    },
-    server: {
-      ...server,
-      fs: {
-        ...fs,
-        allow: [...new Set([buildDir, srcDir, rootDir, workspaceDir, ...Array.isArray(fs.allow) ? fs.allow : []])],
-      },
-    },
-    cacheDir: typeof vite.cacheDir === 'string' ? vite.cacheDir : resolveViteCacheDir(rootDir, workspaceDir),
+    build: { ...objectOrEmpty(vite.build) },
+    server: { ...objectOrEmpty(vite.server) },
   } as NuxtOptions['vite']
 }
 
-function resolveViteCacheDir (rootDir: string, workspaceDir: string): string {
-  if (existsSync(resolve(rootDir, 'node_modules'))) {
-    return resolve(rootDir, 'node_modules/.cache/vite')
-  }
-  const relativeRoot = relative(workspaceDir, rootDir)
-  if (!relativeRoot || relativeRoot.startsWith('..')) {
-    return resolve(rootDir, 'node_modules/.cache/vite')
-  }
-  return resolve(workspaceDir, 'node_modules/.cache/vite', relativeRoot)
+function arrayOrEmpty (value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
 }
 
 const STYLE_LOADERS = ['css', 'cssModules', 'less', 'sass', 'scss', 'stylus', 'vueStyle'] as const
