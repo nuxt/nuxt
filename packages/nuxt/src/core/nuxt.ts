@@ -115,6 +115,7 @@ const fallbackCompatibilityDate = '2025-07-15' as DateString
 
 // TODO: remove in Nuxt 6, with `NUXT_B5030`
 const REMOVED_EXPERIMENTAL_OPTIONS = ['externalVue', 'renderJsonPayloads', 'routeTypedFetch', 'viteEnvironmentApi']
+const REMOVED_OPTIONS = ['generate']
 
 let warnedAboutCompatDate = false
 
@@ -350,7 +351,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   // Temporary until finding better placement for each
   options.appDir = options.alias['#app'] = withTrailingSlash(resolve(distDir, 'app'))
   options.alias['nuxt/app'] ||= options.appDir
-  options._majorVersion = 4
 
   // De-duplicate key arrays
   for (const key in options.app.head || {}) {
@@ -422,9 +422,12 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
     }
   }
 
-  const removedExperimental = REMOVED_EXPERIMENTAL_OPTIONS.filter(key => key in options.experimental)
-  if (removedExperimental.length > 0) {
-    configDiagnostics.NUXT_B5030({ options: removedExperimental.map(key => `\`experimental.${key}\``).join(', ') })
+  const removedOptions = [
+    ...REMOVED_OPTIONS.filter(key => key in options),
+    ...REMOVED_EXPERIMENTAL_OPTIONS.filter(key => key in options.experimental).map(key => `experimental.${key}`),
+  ]
+  if (removedOptions.length > 0) {
+    configDiagnostics.NUXT_B5030({ options: removedOptions.map(key => `\`${key}\``).join(', ') })
   }
 
   // Ensure we share key config between Nuxt and Nitro

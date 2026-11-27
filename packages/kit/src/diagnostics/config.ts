@@ -109,8 +109,8 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B5030: {
-      why: (p: { options: string }) => `These experimental options were removed in Nuxt 5 and are ignored: ${p.options}. The behaviour they controlled is no longer configurable.`,
-      fix: 'Remove them from `experimental` in your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
+      why: (p: { options: string }) => `These options were removed in Nuxt 5 and are ignored: ${p.options}.`,
+      fix: 'Remove them from your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
       docs: false,
     },
     NUXT_B5031: {

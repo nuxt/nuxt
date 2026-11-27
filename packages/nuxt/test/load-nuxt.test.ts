@@ -166,14 +166,14 @@ describe('loadNuxt', () => {
     expect(report.totalDuration).toBeGreaterThanOrEqual(config!.duration)
   })
 
-  it('reports experimental options that were removed', async () => {
+  it('reports options that were removed', async () => {
     const report = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] },
+      overrides: { generate: { routes: ['/'] }, experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
-    expect(report).toHaveBeenCalledWith({ options: '`experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
+    expect(report).toHaveBeenCalledWith({ options: '`generate`, `experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
     report.mockRestore()
   })
 
