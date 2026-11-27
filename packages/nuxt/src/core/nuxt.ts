@@ -23,9 +23,6 @@ import { link } from 'clickable-path'
 import type { DevServerHandler, NitroConfig, Nuxt, NuxtHooks, NuxtOptions, ServerHandler } from 'nuxt/schema'
 
 import { installNuxtModule } from './features.ts'
-import pagesModule from '../pages/module.ts'
-import metaModule from '../head/module.ts'
-import componentsModule from '../components/module.ts'
 import importsModule from '../imports/module.ts'
 import compilerModule from '../compiler/module.ts'
 import webmcpModule from '../webmcp/module.ts'
@@ -49,7 +46,8 @@ import { setupTypes } from './typescript.ts'
 import { addCoreBuildPlugins } from './build-plugins.ts'
 import { checkPeerVersion } from './peer-version.ts'
 import { getNitroRuntime } from '../config/resolve/server-builder.ts'
-import { checkVueVersion } from './vue-version.ts'
+import type { NuxtFramework } from './framework.ts'
+import { vueFramework } from './vue.ts'
 import { addAppPlugin, addBuiltinsAfterModules, addBuiltinsAfterServer, addBuiltinsBeforeModules } from './builtins.ts'
 import { stripDebugProxies, trackModuleMutations } from './debug-module-mutation.ts'
 
@@ -121,6 +119,8 @@ export function createNuxt (options: NuxtOptions): Nuxt {
   return nuxt
 }
 
+const framework: NuxtFramework = vueFramework
+
 const fallbackCompatibilityDate = '2025-07-15' as DateString
 
 // TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
@@ -178,6 +178,7 @@ async function initNuxt (nuxt: Nuxt) {
     installNuxtModule('@nuxt/scripts')
   }
 
+  await framework.setup(nuxt)
   addCoreBuildPlugins(nuxt)
 
   if (nuxt.options.dev) {
@@ -284,15 +285,14 @@ async function initNuxt (nuxt: Nuxt) {
 
   if (!nuxt.options._prepare) {
     checkRuntimeConfig(nuxt)
-    await checkPeerVersion(nuxt, 'vue')
-    checkVueVersion(nuxt)
     const runtime = getNitroRuntime(nuxt.options.server.builder)
     if (runtime) {
       await checkPeerVersion(nuxt, runtime.name)
     }
   }
 
-  await addBuiltinsAfterModules(nuxt)
+  addBuiltinsAfterModules(nuxt)
+  await framework.afterModules(nuxt)
 
   nuxt.hooks.hook('builder:watch', (event, relativePath) => {
     const path = resolve(nuxt.options.srcDir, relativePath)
@@ -385,7 +385,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
     options.imports.presets.push(scriptsStubsPreset)
   }
 
-  await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })
+  await framework.extendOptions(options)
 
   await ensureServerBuilderRuntime(options)
 
@@ -400,7 +400,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
 
   // Add core modules
-  options._modules.push(pagesModule, metaModule, componentsModule)
   options._modules.push(compilerModule)
   if (options.experimental.webmcp) {
     options._modules.push(webmcpModule)
@@ -423,8 +422,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
     'mocked-exports',
     'std-env', // we need to statically replace process.env when used in runtime code
   )
-  options.alias['vue-demi'] = resolve(options.appDir, 'compat/vue-demi')
-  options.alias['@vue/composition-api'] = resolve(options.appDir, 'compat/capi')
   if (options.telemetry.enabled !== false) {
     options._modules.push('@nuxt/telemetry')
   }
