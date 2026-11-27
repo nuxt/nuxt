@@ -1293,7 +1293,11 @@ exports[`options resolution > resolves inline styles disabled 1`] = `
 exports[`options resolution > resolves invalid booleans 1`] = `
 {
   "changes": {},
-  "diagnostics": [],
+  "diagnostics": [
+    "NUXT_B5041",
+    "NUXT_B5041",
+    "NUXT_B5041",
+  ],
 }
 `;
 
@@ -1431,7 +1435,10 @@ exports[`options resolution > resolves invalid strings 1`] = `
       "pages",
     ],
   },
-  "diagnostics": [],
+  "diagnostics": [
+    "NUXT_B5041",
+    "NUXT_B5041",
+  ],
 }
 `;
 
@@ -1447,7 +1454,9 @@ exports[`options resolution > resolves invalid vite publicDir 1`] = `
 exports[`options resolution > resolves invalid watcher 1`] = `
 {
   "changes": {},
-  "diagnostics": [],
+  "diagnostics": [
+    "NUXT_B5041",
+  ],
 }
 `;
 
