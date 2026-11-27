@@ -99,7 +99,7 @@ const cases: Record<string, NuxtConfig> = {
   'custom serverDir and dirs': { serverDir: 'api', dir: { app: 'client', public: 'static', modules: 'mods', shared: 'common' } },
   'components disabled': { components: false },
   'components as array': { components: ['~/widgets'] },
-  'components as object': { components: { global: true } as never },
+  'components as object': { components: { global: true } },
   'pages enabled': { pages: true },
   'pages as object': { pages: { pattern: ['**/*.vue'] } },
   'devtools enabled': { devtools: { enabled: true } },

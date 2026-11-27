@@ -322,7 +322,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   }
 
   const nitroConfig: NitroConfig = defu(nuxt.options.nitro, globalTypescriptDefaults, {
-    debug: nuxt.options.debug ? nuxt.options.debug.nitro : false,
+    debug: nuxt.options.debug ? nuxt.options.debug.nitro as boolean : false,
     rootDir: nuxt.options.rootDir,
     workspaceDir: nuxt.options.workspaceDir,
     srcDir: nuxt.options.serverDir,
@@ -368,7 +368,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     esbuild: {
       options: { exclude: excludePattern },
     },
-    analyze: !nuxt.options.test && nuxt.options.build.analyze && (nuxt.options.build.analyze === true || nuxt.options.build.analyze.enabled)
+    analyze: !nuxt.options.test && nuxt.options.build.analyze && ((nuxt.options.build.analyze as unknown) === true || nuxt.options.build.analyze.enabled)
       ? {
           template: 'treemap',
           projectRoot: nuxt.options.rootDir,
