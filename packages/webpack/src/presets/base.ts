@@ -6,7 +6,7 @@ import { resolveModulePath } from 'exsolve'
 import TimeFixPlugin from 'time-fix-plugin'
 import type { Configuration } from 'webpack'
 import { directoryToURL, logger } from '@nuxt/kit'
-import { DEFAULT_JS_FILE_EXTENSIONS, parseNodeModulePath } from '@nuxt/kit/internal'
+import { DEFAULT_JS_FILE_EXTENSIONS, parseNodeModulePath, resolveAppEntry } from '@nuxt/kit/internal'
 import { joinURL } from 'ufo'
 import type { NuxtOptions } from '@nuxt/schema'
 import { defu } from 'defu'
@@ -44,7 +44,7 @@ function baseConfig (ctx: WebpackConfigContext) {
 
   ctx.config = defu({}, {
     name: ctx.name,
-    entry: { app: [resolve(ctx.options.appDir, (ctx.options.experimental.asyncEntry || ctx.isDev) ? 'entry.async' : 'entry')] },
+    entry: { app: [resolveAppEntry(ctx.nuxt)] },
     module: {
       rules,
       // Nuxt resolves some virtual module exports lazily (e.g. `?inline` CSS), so missing exports
