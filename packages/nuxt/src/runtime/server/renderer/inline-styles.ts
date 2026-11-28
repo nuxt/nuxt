@@ -1,4 +1,4 @@
-import type { Style } from '@unhead/vue/types'
+import type { Style } from 'unhead/types'
 import { getSSRStyles } from './build-files'
 
 export async function renderInlineStyles (usedModules: Set<string> | string[]): Promise<Style[]> {

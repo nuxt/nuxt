@@ -1,5 +1,6 @@
-import { createHead, prepareHeadInput } from '@unhead/vue/server'
-import type { CreateServerHeadOptions } from '@unhead/vue/server'
+import { createHead } from '@unhead/vue/server'
+import { prepareHeadInput } from 'unhead/server'
+import type { CreateServerHeadOptions } from 'unhead/types'
 import { createStreamableHead } from '@unhead/vue/stream/server'
 import type { NuxtPayload, NuxtSSRContext } from '#app/types'
 import { NUXT_NO_SSR, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SSR_STREAMING, appHead, unheadOptions } from 'nuxt/internal/renderer-config'

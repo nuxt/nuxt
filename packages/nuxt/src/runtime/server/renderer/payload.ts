@@ -1,6 +1,6 @@
 import { stringify, uneval } from 'devalue'
 import { isReactive, isShallow, reactive, shallowReactive, toRaw } from 'vue'
-import type { Script } from '@unhead/vue'
+import type { Script } from 'unhead/types'
 
 import type { NuxtPayload, NuxtSSRContext } from '#app/types'
 import type { CachedResponse, RendererEvent } from './runtime'
