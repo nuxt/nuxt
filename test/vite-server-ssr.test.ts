@@ -75,6 +75,13 @@ describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
     expect(await $fetch<string>('/')).toContain('<meta name="renderer-document" content="true"></head>')
   })
 
+  it('matches the route rules a module declares a key for', async () => {
+    const html = await $fetch<string>('/rules')
+
+    expect(html).toContain('<meta name="route-rule-scope" content="every route">')
+    expect(html).toContain('<meta name="route-rule-label" content="from a route rule">')
+  })
+
   it('answers a JSON client with the error as JSON', async () => {
     const response = await fetch('/not-a-page', { headers: { accept: 'application/json' } })
 
@@ -200,6 +207,13 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
 
   it('calls `render:document` once every `render:html` hook has run', () => {
     expect(html).toContain('<meta name="renderer-document" content="true"></head>')
+  })
+
+  it('matches the route rules a module declares a key for', async () => {
+    const rendered = await (await render('/rules')).text()
+
+    expect(rendered).toContain('<meta name="route-rule-scope" content="every route">')
+    expect(rendered).toContain('<meta name="route-rule-label" content="from a route rule">')
   })
 
   it('renders a route ruled `noScripts` without scripts', async () => {

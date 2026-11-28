@@ -15,7 +15,10 @@ export interface NuxtRenderer {
   fetch: (event: ReturnType<typeof createRequestEvent>) => Promise<Response>
 }
 
-/** Route rules matched for a path, as the build's compiled matcher resolves them. */
+/**
+ * Route rules matched for a path, as the build's compiled matcher resolves them. Keys a
+ * module declares through `RouteRuleConfigExtensions` are carried as well.
+ */
 export type MatchRouteRules = (path: string) => {
   ssr?: boolean
   streaming?: boolean
