@@ -16,12 +16,11 @@ import { resolveDevAllowedHosts } from 'nuxt/internal/dev-error'
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, logger, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, bundlerDiagnostics, getServerRuntime, hasDecoratorSyntax, reportNitroPrerender, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, setServerBuild, startBuildEnvironment } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, bundlerDiagnostics, getServerRuntime, hasDecoratorSyntax, reportNitroPrerender, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader, setResponseStatus } from 'h3'
 import { isWindows } from 'std-env'
-import { rou3PatternToURLPattern } from 'unrouting'
 import { ImpoundPlugin } from 'impound'
 import { resolveModulePath } from 'exsolve'
 import { runtimeDependencies } from 'nitropack/runtime/meta'
@@ -278,7 +277,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       // to them.
       const noScriptsPatterns = [...new Set(Object.entries(nitro.options.routeRules)
         .filter(([_route, rules]) => rules.noScripts)
-        .map(([route]) => rou3PatternToURLPattern(route, { wildcard: 'segment' }).pattern))]
+        .map(([route]) => routeToHrefMatches(route, { wildcard: 'segment' })))]
       // `href_matches` patterns for every page route, provided by the pages
       // module; pages served without scripts scope their blanket speculation
       // rules to these (safe-to-GET) same-origin navigations

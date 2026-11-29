@@ -69,7 +69,6 @@
     "unenv": "catalog:build",
     "unimport": "catalog:build",
     "unplugin": "catalog:build",
-    "unrouting": "catalog:build",
     "unstorage": "catalog:nitro",
     "vue": "catalog:app-runtime",
     "vue-bundle-renderer": "catalog:app-runtime",

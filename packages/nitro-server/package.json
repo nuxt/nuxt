@@ -67,7 +67,6 @@
     "ufo": "catalog:app-runtime",
     "unctx": "catalog:app-runtime",
     "unimport": "catalog:build",
-    "unrouting": "catalog:build",
     "unstorage": "catalog:nitro-runtime",
     "vue": "catalog:app-runtime",
     "vue-bundle-renderer": "catalog:app-runtime",

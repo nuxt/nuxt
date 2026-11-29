@@ -63,8 +63,8 @@ describe('prerendering pages covered by route rules', () => {
         '/files/**:id',
       ])
       expect(nitro.options._noScriptsPagePatterns).toStrictEqual([
-        '/package-code/:org?/:name/v/:version/:filePath(.*)',
-        '/docs/*',
+        '/package-code/:org?/:name/v/:version/:filePath(.*)?',
+        '/docs{/*}?',
       ])
     } finally {
       await nuxt.close()

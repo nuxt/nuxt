@@ -108,6 +108,7 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): { ex
     webmcp: false,
     clientFallback: false,
     crossOriginPrefetch: false,
+    speculationRules: true,
     deferPrefetchHints: true,
     viewTransition: false,
     writeEarlyHints: false,

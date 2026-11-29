@@ -149,10 +149,13 @@ describe('nitro config', () => {
       const code = await rendererConfig()
       const patterns: string[] = JSON.parse(/^export const NUXT_NO_SCRIPTS_PATTERNS = (.+)$/m.exec(code)![1]!)
 
-      expect(patterns).toEqual(['/foo/*'])
+      expect(patterns).toEqual(['/foo{/*}?'])
       const pattern = new URLPattern({ pathname: patterns[0] })
+      expect(pattern.test('https://example.com/foo')).toBe(true)
+      expect(pattern.test('https://example.com/foo/')).toBe(true)
       expect(pattern.test('https://example.com/foo/bar')).toBe(true)
       expect(pattern.test('https://example.com/foo/bar/baz')).toBe(true)
+      expect(pattern.test('https://example.com/foobar')).toBe(false)
       expect(pattern.test('https://example.com/scripted/bar')).toBe(false)
     })
   }, 60_000)
@@ -167,7 +170,7 @@ describe('nitro config', () => {
     await withNitro({ routeRules }, async (_nitro, nitroConfig) => {
       const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
       const code = await rendererConfig()
-      expect(JSON.parse(/^export const NUXT_NO_SCRIPTS_PATTERNS = (.+)$/m.exec(code)![1]!)).toEqual(['/bar'])
+      expect(JSON.parse(/^export const NUXT_NO_SCRIPTS_PATTERNS = (.+)$/m.exec(code)![1]!)).toEqual(['/bar{/}?'])
     })
   }, 60_000)
 

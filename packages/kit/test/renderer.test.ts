@@ -62,15 +62,18 @@ describe('getRendererConfig', () => {
     const code = getRendererConfig({}, nuxt({
       ssr: false,
       features: { inlineStyles: true, noScripts: 'production' },
-      experimental: { payloadExtraction: true, spaLoadingTemplateLocation: 'body' },
+      experimental: { payloadExtraction: true, spaLoadingTemplateLocation: 'body', speculationRules: false },
     }))
 
     expect(code).toContain('export const NUXT_NO_SSR = true')
     expect(code).toContain('export const NUXT_INLINE_STYLES = true')
     expect(code).toContain('export const NUXT_NO_SCRIPTS_PROD = true')
+    expect(code).toContain('export const NUXT_SPECULATION_RULES = false')
     expect(code).toContain('export const NUXT_PAYLOAD_INLINE = false')
     expect(code).toContain('export const spaLoadingTemplateOutside = true')
     expect(code).toContain('export const appRootAttrs = {"id":"__nuxt"}')
+
+    expect(getRendererConfig({}, nuxt({ experimental: { speculationRules: true } }))).toContain('export const NUXT_SPECULATION_RULES = true')
   })
 
   it('provides `NUXT_JSON_PAYLOADS` to a host that can render JS payloads', () => {

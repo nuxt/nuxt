@@ -117,9 +117,10 @@ describe('nitro config', () => {
       const code = await rendererConfig()
       const patterns: string[] = JSON.parse(/^export const NUXT_NO_SCRIPTS_PATTERNS = (.+)$/m.exec(code)![1]!)
 
-      expect(patterns).toEqual(['/foo/([^\\/]*)'])
+      expect(patterns).toEqual(['/foo/([^\\/]*){/}?'])
       const pattern = new URLPattern({ pathname: patterns[0] })
       expect(pattern.test('https://example.com/foo/bar')).toBe(true)
+      expect(pattern.test('https://example.com/foo/bar/')).toBe(true)
       expect(pattern.test('https://example.com/foo/bar/baz')).toBe(false)
       expect(pattern.test('https://example.com/scripted/bar')).toBe(false)
     })
