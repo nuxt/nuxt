@@ -486,9 +486,9 @@ describe('custom slot route', () => {
 
   it('only calls `parseQuery` from the router options when the link has a query', async () => {
     const parseQuery = vi.fn(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     routerOptions.parseQuery = parseQuery
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     onTestFinished(() => { delete routerOptions.parseQuery })
     let slotQuery: Record<string, unknown> | undefined
     const el = await mountSuspended(defineComponent({
