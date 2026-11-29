@@ -218,6 +218,7 @@ export default defineResolvers({
       },
     },
     crossOriginPrefetch: false,
+    speculationRules: true,
     deferPrefetchHints: true,
 
     /**

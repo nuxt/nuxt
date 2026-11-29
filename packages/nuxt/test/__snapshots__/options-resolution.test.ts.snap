@@ -680,6 +680,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "serverPathFallback": true,
       "sharedPrerenderData": true,
       "spaLoadingTemplateLocation": "body",
+      "speculationRules": true,
       "ssrErrorBoundary": false,
       "ssrStreaming": {
         "botRegex": /bot\\\\b\\|crawl\\|spider\\|slurp\\|facebookexternalhit\\|google\\\\b\\|bing\\\\b\\|yandex\\\\b\\|baidu\\\\b\\|duckduck/i,
@@ -1394,6 +1395,7 @@ exports[`options resolution > resolves invalid namespaces 1`] = `
     "experimental.serverPathFallback": "<removed>",
     "experimental.sharedPrerenderData": "<removed>",
     "experimental.spaLoadingTemplateLocation": "<removed>",
+    "experimental.speculationRules": "<removed>",
     "experimental.ssrErrorBoundary": "<removed>",
     "experimental.ssrStreaming.botRegex": "<removed>",
     "experimental.ssrStreaming.enabled": "<removed>",
