@@ -116,7 +116,7 @@ export function useCookie<T = string | null | undefined> (name: string, _opts?: 
  */
 function useAppCookie<T> (nuxtApp: NuxtApp, name: string, _opts?: UseCookieOptions<T>): CookieRef<T> {
   const refs = nuxtApp._cookieRefs ||= new Map()
-  const key = sharedCookieKey(name, _opts)
+  const key = sharedCookieKey(name, resolveCookieOptions(name, _opts))
   const shared = refs.get(key)
   if (shared) {
     shared.sync(_opts)
@@ -132,13 +132,14 @@ function useAppCookie<T> (nuxtApp: NuxtApp, name: string, _opts?: UseCookieOptio
 
 /**
  * Calls share a ref when they refer to the same cookie and agree on how the ref itself behaves.
- * Every other option is taken from the most recent call.
+ * Every other option is taken from the most recent call. Expects resolved options, since a default
+ * such as `watch` decides which ref is created.
  */
-function sharedCookieKey (name: string, opts: UseCookieOptions<any> = {}) {
+function sharedCookieKey (name: string, opts: UseCookieOptions<any>) {
   return [
     cookieKey(name, opts),
     !!opts.readonly,
-    opts.watch ?? true,
+    opts.watch,
     !!opts.refresh,
     // an expiring ref runs its own timer and a plain ref does not, and the kind is fixed when the
     // ref is created, so it has to match what `createCookie` picks

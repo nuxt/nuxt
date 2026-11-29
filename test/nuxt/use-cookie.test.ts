@@ -843,6 +843,16 @@ describe('useCookie outside components', () => {
     expect(cookie.value).toBe('value')
   })
 
+  it('should write when a later call enables the watcher', async () => {
+    useCookie('outside-component-watch-option', { watch: undefined })
+
+    const cookie = useCookie('outside-component-watch-option', { watch: true })
+    cookie.value = 'written'
+    await nextTick()
+
+    expect(document.cookie).toContain('outside-component-watch-option=written')
+  })
+
   it('should not share cookie refs created in another scope', () => {
     const liveCookieListeners = trackCookieStoreListeners()
     const scope = effectScope()
