@@ -13,8 +13,7 @@ export function routeToHrefMatches (route: string, options?: Rou3PatternToURLPat
   if (pattern === '/' || pattern === '/*') { return pattern }
   // a rest wildcard also matches its own prefix, which the pattern does not
   if (pattern.endsWith('/*')) { return `${pattern.slice(0, -2)}{/*}?` }
-  // likewise a trailing parameter whose regex matches the empty string (`/docs/:slug(.*)`)
-  const trailingParam = /\/:\w+\((.*)\)$/.exec(pattern)?.[1]
-  if (trailingParam?.endsWith('*')) { return `${pattern}?` }
+  // likewise a catch-all parameter (`/docs/:slug(.*)`), which rou3 matches with no segment
+  if (/\/:[^/()]+\(\.\*\)$/.test(pattern)) { return `${pattern}?` }
   return `${pattern.endsWith('/') ? pattern.slice(0, -1) : pattern}{/}?`
 }

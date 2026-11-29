@@ -55,6 +55,15 @@ describe('routeToHrefMatches', () => {
     expect(matches(pattern, '/files')).toBe(false)
   })
 
+  it('requires a trailing parameter that can be empty but is not a catch-all', () => {
+    const pattern = routeToHrefMatches('/files/:id(\\d*)')
+
+    expect(pattern).toBe('/files/:id(\\d*){/}?')
+    expect(matches(pattern, '/files/1')).toBe(true)
+    expect(matches(pattern, '/files/1/')).toBe(true)
+    expect(matches(pattern, '/files')).toBe(false)
+  })
+
   it('leaves the patterns that already match alone', () => {
     expect(routeToHrefMatches('/')).toBe('/')
     expect(routeToHrefMatches('/**')).toBe('/*')
