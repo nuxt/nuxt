@@ -327,6 +327,22 @@ describe('loadNuxt', () => {
     await nuxt.close()
   })
 
+  it('maps hoisted types the project depends on directly to the copy the project resolves', async () => {
+    const nuxt = await loadNuxt({ cwd: repoRoot, ready: true })
+    onTestFinished(() => nuxt.close())
+    expect(nuxt._dependencies?.has('vue')).toBe(true)
+    expect(nuxt._dependencies?.has('vue-router')).toBe(true)
+    const { tsConfig, serverTsConfig, sharedTsConfig, nodeTsConfig } = await _generateTypes(nuxt)
+
+    const typesDir = nuxt.options.typesDir || nuxt.options.buildDir
+    for (const pkg of ['vue', 'vue-router']) {
+      const pkgDir = realpathSync(dirname(resolveModulePath(`${pkg}/package.json`, { from: pathToFileURL(repoRoot + '/') })))
+      for (const config of [tsConfig, serverTsConfig, sharedTsConfig, nodeTsConfig]) {
+        expect(resolve(typesDir, config.compilerOptions?.paths?.[pkg]?.[0] ?? '') + '/').toContain(pkgDir + '/')
+      }
+    }
+  })
+
   it('resolves nitro aliases pointing at bare module specifiers', async () => {
     const nuxt = await loadNuxt({
       cwd: repoRoot,

@@ -227,9 +227,6 @@ async function resolveTypescriptPaths (nuxt: Nuxt, options?: ResolveTypePathsOpt
     const [_pkg = pkg] = NESTED_PKG_RE.test(pkg) ? pkg.split('/') : [pkg]
     const nightly = nightlies.get(_pkg)
 
-    // packages in `package.json` can be resolved by TypeScript itself
-    if (nuxt._dependencies?.has(_pkg) && !nightly) { continue }
-
     if (nightly) {
       const nightlyPkg = pkg.replace(_pkg, nightly)
       packagesToResolve.push(nightlyPkg)
