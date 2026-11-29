@@ -114,7 +114,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     if (isEnvApi) {
       nitro.hooks.hook('compiled', () => writeAppManifest('public'))
     }
-    nitro.hooks.hook('prerender:done', () => writeAppManifest(isEnvApi ? 'public' : undefined))
+    nitro.hooks.hook('prerender:done', () => writeAppManifest('public'))
   })
 }
 

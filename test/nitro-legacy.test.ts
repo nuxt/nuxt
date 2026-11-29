@@ -116,6 +116,16 @@ describe.skipIf(!runsOncePerViteBuilderInMatrix)('nitro v2 compatibility', () =>
     expect(mounts).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(?:build|cache|data|root|src):$/)]))
   })
 
+  it.skipIf(isDev)('serves public assets to the routes it prerenders', async () => {
+    expect(await $fetch('/prerendered')).toContain('asset: served from the public directory')
+  })
+
+  it.skipIf(isDev)('lists the routes it prerendered in the app manifest', async () => {
+    const { id } = await $fetch<{ id: string }>('/_nuxt/builds/latest.json')
+    const manifest = await $fetch<{ prerendered: string[] }>(`/_nuxt/builds/meta/${id}.json`)
+    expect(manifest.prerendered).toEqual(['/prerendered'])
+  })
+
   it.skipIf(!isDev)('mounts the Nitro v2 storage in development', async () => {
     const { mounts } = await $fetch<{ mounts: string[] }>('/api/storage')
     expect(mounts).toEqual(expect.arrayContaining(['build:', 'cache:', 'data:', 'root:', 'src:']))
