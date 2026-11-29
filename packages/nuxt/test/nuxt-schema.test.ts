@@ -215,7 +215,7 @@ describe('nuxt.schema', () => {
         'phantom/node_modules/@phantom/package/index.js': `exports.value = 'phantom'`,
         'nuxt.schema.ts': `import { value } from '@phantom/package'\nexport default defineNuxtSchema({ appConfig: { phantom: { $default: value } } })`,
       })
-      const result = await prepare(rootDir, { env: { NODE_PATH: join(rootDir, 'phantom/node_modules') } })
+      const result = await prepare(rootDir, { env: { NODE_PATH: join(rootDir, 'phantom/node_modules'), NODE_OPTIONS: '' } })
 
       expect(result.schema.properties.appConfig.properties.phantom).toMatchObject({ default: 'phantom' })
       expect(result.logs).toContain('NUXT_B5037')

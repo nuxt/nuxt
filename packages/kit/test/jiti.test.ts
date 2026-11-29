@@ -217,13 +217,14 @@ describe('jiti fallback', { concurrent: false, timeout: 60_000 }, () => {
       'node_modules/@phantom/package/package.json': { name: '@phantom/package', version: '1.0.0', main: 'index.js' },
       'node_modules/@phantom/package/index.js': 'exports.value = \'phantom\'\n',
     })
-    // `require.resolve`, which jiti falls back to, reads `NODE_PATH`. `import()` does not.
+    // `require.resolve`, which jiti falls back to, reads `NODE_PATH`. `import()` does not, unless a
+    // hook preloaded through `NODE_OPTIONS` adds it (as pnpm does under its global virtual store).
     await writeFiles(join(dir, 'configs/phantom-package/layer'), {
       'nuxt.config.ts': 'import { value } from \'@phantom/package\'\nexport default { runtimeConfig: { layer: value } }\n',
     })
     const result = await loadConfig('phantom-package', 'import { value } from \'@phantom/package\'\nexport default { extends: [\'./layer\'], runtimeConfig: { value } }\n', {
       pkg: { devDependencies: { jiti: '^2.7.0' } },
-      env: { NODE_PATH: join(dir, 'node-path/node_modules') },
+      env: { NODE_PATH: join(dir, 'node-path/node_modules'), NODE_OPTIONS: '' },
     })
     expect(result).toMatchObject({ ok: true, value: 'phantom' })
     expect(result.logs.match(/NUXT_B5023/g)).toHaveLength(2)
@@ -240,7 +241,7 @@ describe('jiti fallback', { concurrent: false, timeout: 60_000 }, () => {
       'node_modules/phantom-module/package.json': { name: 'phantom-module', type: 'module' },
       'node_modules/phantom-module/index.mjs': 'import { value } from \'@phantom/module-dependency\'\nexport default value\n',
     })
-    const result = await loadModule('node_modules/phantom-module/index.mjs', { env: { NODE_PATH: join(dir, 'node-path/node_modules') } })
+    const result = await loadModule('node_modules/phantom-module/index.mjs', { env: { NODE_PATH: join(dir, 'node-path/node_modules'), NODE_OPTIONS: '' } })
     expect(result).toMatchObject({ ok: true, module: 'function' })
     expect(result.logs).toContain('NUXT_B8023')
     expect(result.logs).toMatch(/fix: `@phantom\/module-dependency` is not a dependency of `phantom-module`, which imports it\. Report it to the author of `phantom-module`, and until then run `.* -D @phantom\/module-dependency` to add it to your project\.\n/)
