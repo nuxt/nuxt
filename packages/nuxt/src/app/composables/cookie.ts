@@ -140,8 +140,9 @@ function sharedCookieKey (name: string, opts: UseCookieOptions<any> = {}) {
     !!opts.readonly,
     opts.watch ?? true,
     !!opts.refresh,
-    // an expiring ref runs its own timer, a session ref does not
-    opts.expires !== undefined || opts.maxAge !== undefined,
+    // an expiring ref runs its own timer and a plain ref does not, and the kind is fixed when the
+    // ref is created, so it has to match what `createCookie` picks
+    !!opts.expires || (opts.maxAge !== undefined && opts.maxAge > 0),
   ].join(';')
 }
 

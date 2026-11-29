@@ -794,6 +794,20 @@ describe('useCookie outside components', () => {
     expect(document.cookie).not.toContain('encoded-second')
   })
 
+  it('should not reuse a plain ref for an expiring call', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+
+    const removed = useCookie('outside-component-expiry-kind', { maxAge: 0, default: () => 'value' })
+    const expiring = useCookie('outside-component-expiry-kind', { maxAge: 60, default: () => 'value' })
+
+    expect(expiring).not.toBe(removed)
+
+    expiring.value = 'value'
+    vi.advanceTimersByTime(60_000)
+    expect(expiring.value).toBeUndefined()
+  })
+
   it('should not share cookie refs created in another scope', () => {
     const liveCookieListeners = trackCookieStoreListeners()
     const scope = effectScope()
