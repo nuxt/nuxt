@@ -29,8 +29,8 @@ describe.skipIf(!runsOnceInMatrix)('client chunk hashes', () => {
           },
         },
       })
-      const files = (await readdir(join(outputDir, 'public/_nuxt'))).filter(file => /^[\w.-]+-\w{8}\.js$/.test(file)).sort()
-      expect(files.length).toBeGreaterThan(0)
+      const files = (await readdir(join(outputDir, 'public/_nuxt'))).filter(file => file.endsWith('.js')).sort()
+      expect(files.some(file => /^entry-.+\.js$/.test(file))).toBe(true)
       builds.push(files)
     }
 
