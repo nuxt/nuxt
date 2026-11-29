@@ -808,6 +808,22 @@ describe('useCookie outside components', () => {
     expect(expiring.value).toBeUndefined()
   })
 
+  it('should apply new options when a nested change is pending', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+
+    const cookie = useCookie('outside-component-pending-options', { default: () => ({ count: 1 }), watch: 'shallow', maxAge: 60 })
+    await nextTick()
+    cookie.value.count++
+
+    expect(useCookie('outside-component-pending-options', { default: () => ({ count: 1 }), watch: 'shallow', maxAge: 3600 })).toBe(cookie)
+
+    cookie.value = { ...cookie.value }
+    vi.advanceTimersByTime(120_000)
+
+    expect(cookie.value).toEqual({ count: 2 })
+  })
+
   it('should not share cookie refs created in another scope', () => {
     const liveCookieListeners = trackCookieStoreListeners()
     const scope = effectScope()

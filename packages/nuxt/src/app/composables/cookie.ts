@@ -295,13 +295,12 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
     }
 
     sync = (nextOpts) => {
-      if (!opts.readonly && !isEqual(cookie.value, cookies[name])) {
-        // keep an assignment the cookie does not reflect yet
-        if (opts.watch !== true) { return }
-        callback()
-      }
+      const unsaved = !opts.readonly && !isEqual(cookie.value, cookies[name])
+      // a nested change that the watcher will not write is kept instead of overwritten
+      const keepLocal = unsaved && opts.watch !== true
+      if (unsaved && !keepLocal) { callback() }
       opts = resolveCookieOptions(name, nextOpts)
-      if (!opts.filter!(name) || !isWriteVisibleToDocument(opts)) { return }
+      if (keepLocal || !opts.filter!(name) || !isWriteVisibleToDocument(opts)) { return }
       const next = readInitialValue()
       const nextValue = unref(next.value)
       if (!isEqual(cookie.value, nextValue)) {
