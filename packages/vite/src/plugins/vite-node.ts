@@ -13,6 +13,7 @@ import { resolvePath, setBuildOutput, tryUseNuxt, useNitro } from '@nuxt/kit'
 import { bundlerDiagnostics, useServerBuild } from '@nuxt/kit/internal'
 import type { EnvironmentModuleNode, ModuleNode, PluginContainer, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import type { FetchResult } from 'vite-node'
+import type { ExternalOption } from 'rollup'
 import { ViteNodeServer } from 'vite-node/server'
 import type { Nitro } from 'nitropack/types'
 import { normalizeViteManifest } from 'vue-bundle-renderer'
@@ -228,7 +229,7 @@ export function ViteNodePlugin (nuxt: Nuxt): VitePlugin | undefined {
   const externalRuntimeUrls = new Set([runnerResolvedPath, serverResolvedPath, fetchResolvedPath, sourceMapPluginPath, warmupPluginPath].map(p => pathToFileURL(p).href))
   const rollupConfig = (nitro.options.rollupConfig ||= {} as NonNullable<typeof nitro.options.rollupConfig>)
   const existingExternal = rollupConfig.external
-  rollupConfig.external = (id, ...args) => {
+  rollupConfig.external = ((id, ...args) => {
     if (externalRuntimeUrls.has(id)) {
       return true
     }
@@ -237,7 +238,7 @@ export function ViteNodePlugin (nuxt: Nuxt): VitePlugin | undefined {
     }
     const patterns = existingExternal == null ? [] : (Array.isArray(existingExternal) ? existingExternal : [existingExternal])
     return patterns.some(e => typeof e === 'string' ? e === id : e.test(id))
-  }
+  }) satisfies ExternalOption
 
   const serverEntryCode = `export { default } from ${JSON.stringify(pathToFileURL(serverResolvedPath).href)}`
   setBuildOutput('serverEntry', () => serverEntryCode)

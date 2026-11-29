@@ -1,4 +1,3 @@
-// @ts-expect-error untyped css file
+/// <reference types="vite/client" />
 import '@unocss/reset/tailwind.css'
-// @ts-expect-error untyped css file
 import 'uno.css'
