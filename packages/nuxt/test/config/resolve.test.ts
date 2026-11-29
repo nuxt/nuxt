@@ -186,6 +186,11 @@ describe('webpack', () => {
     const { optimization } = resolveConfig({ webpack: { optimization: { splitChunks: false } } }).webpack
     expect(optimization).toMatchObject({ splitChunks: false, runtimeChunk: 'single', minimize: true })
   })
+
+  it('ignores `vue.propsDestructure`, and keeps a value set on the loader', () => {
+    expect(resolveConfig({ vue: { propsDestructure: false } }).webpack.loaders.vue.propsDestructure).toBe(true)
+    expect(resolveConfig({ webpack: { loaders: { vue: { propsDestructure: false } } } }).webpack.loaders.vue.propsDestructure).toBe(false)
+  })
 })
 
 describe('debug', () => {

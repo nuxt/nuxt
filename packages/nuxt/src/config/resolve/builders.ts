@@ -190,7 +190,7 @@ function resolveWebpackLoaders (value: unknown, resolved: Resolved, esbuildOptio
     vue: assign(input.vue, {
       transformAssetUrls: vueLoader.transformAssetUrls ?? (isObject(vue) ? vue.transformAssetUrls : defaultTransformAssetUrls()),
       compilerOptions: vueLoader.compilerOptions ?? (isObject(vue) ? vue.compilerOptions : {}),
-      // `vue.propsDestructure` resolved to its default here, whatever it was set to
+      // `vue.propsDestructure` has never applied to this option, and reading it here would change existing webpack builds
       propsDestructure: Boolean(vueLoader.propsDestructure ?? true),
     }),
   })
