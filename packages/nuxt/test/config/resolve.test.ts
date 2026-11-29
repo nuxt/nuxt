@@ -121,11 +121,11 @@ describe('invalid values', () => {
     expect(warnings).toContain(warning)
   })
 
-  it.each<NuxtConfig>([
-    {},
-    { ssr: undefined, appId: undefined, router: undefined },
-    { ssr: false, appId: 'my-app', dir: { pages: 'routes' }, router: { options: { hashMode: true } } },
-  ])('does not warn about %j', (config) => {
+  it.each<[string, NuxtConfig]>([
+    ['an empty config', {}],
+    ['keys set to undefined', { ssr: undefined, appId: undefined, router: undefined }],
+    ['valid values', { ssr: false, appId: 'my-app', dir: { pages: 'routes' }, router: { options: { hashMode: true } } }],
+  ])('does not warn about %s', (_, config) => {
     expect(withWarnings(() => resolveConfig(config)).warnings).not.toContain('NUXT_B5041')
   })
 })
@@ -134,14 +134,14 @@ describe('components', () => {
   const defaultDirs = [{ path: '~/components/global', global: true }, '~/components']
 
   it.each([
-    [undefined, { dirs: defaultDirs }],
-    [true, { dirs: defaultDirs }],
-    [false, { dirs: [] }],
-    [['~/widgets'], { dirs: ['~/widgets'] }],
-    [{ global: true }, { dirs: defaultDirs, global: true }],
-    [{ dirs: undefined, global: true }, { dirs: defaultDirs, global: true }],
-    [{ dirs: [] }, { dirs: [] }],
-  ])('resolves %j', (components, expected) => {
+    ['unset', undefined, { dirs: defaultDirs }],
+    ['true', true, { dirs: defaultDirs }],
+    ['false', false, { dirs: [] }],
+    ['a list of dirs', ['~/widgets'], { dirs: ['~/widgets'] }],
+    ['global: true', { global: true }, { dirs: defaultDirs, global: true }],
+    ['global: true with dirs undefined', { dirs: undefined, global: true }, { dirs: defaultDirs, global: true }],
+    ['an empty list of dirs', { dirs: [] }, { dirs: [] }],
+  ])('resolves %s', (_, components, expected) => {
     expect(resolveConfig({ components }).components).toEqual(expected)
   })
 })
