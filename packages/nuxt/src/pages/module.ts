@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, defineNuxtModule, ensureDependencyInstalled, findPath, getLayerDirectories, isIgnored, resolvePath, resolveTypePaths, tryUseNitro } from '@nuxt/kit'
-import { createNormalizedRouteRulesRouter, isWithinDir, mergeMethodRouteRulesRoutes, normalizeRouteRuleLookupPath, normalizeRouteRulePath, pageDiagnostics, parseRouteRulesRoute, resolveRouteRulesRoutes } from '@nuxt/kit/internal'
+import { createNormalizedRouteRulesRouter, isWithinDir, mergeMethodRouteRulesRoutes, normalizeRouteRuleLookupPath, normalizeRouteRulePath, pageDiagnostics, parseRouteRulesRoute, resolveRouteRulesRoutes, routeToHrefMatches } from '@nuxt/kit/internal'
 import { join, relative, resolve } from 'pathe'
 import { genInlineTypeImport, genObjectKey, genString, genTypeImport } from 'knitwork'
 import { joinURL } from 'ufo'
@@ -10,7 +10,6 @@ import { distDir } from '../dirs.ts'
 import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
 import { addRoute, createRouter, findRoute } from 'rou3'
-import { rou3PatternToURLPattern } from 'unrouting'
 import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, createPagesContext, invalidatePageSymlink, normalizeRoutes, resolveRoutePaths } from './utils.ts'
 import type { PagesContext } from './utils.ts'
 import { resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
@@ -457,7 +456,7 @@ export default defineNuxtModule({
     nuxt.hook('nitro:build:before', (nitro) => {
       const urlPatterns = new Set<string>()
       for (const route of toRou3RoutePatterns(nuxt.apps.default?.pages || [], { skipCollapsed: true })) {
-        urlPatterns.add(rou3PatternToURLPattern(route).pattern)
+        urlPatterns.add(routeToHrefMatches(route))
       }
       ;(nitro.options as { _noScriptsPagePatterns?: string[] })._noScriptsPagePatterns = [...urlPatterns]
     })

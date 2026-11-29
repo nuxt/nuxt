@@ -54,6 +54,7 @@ export type RendererConfigName =
   | 'NUXT_NO_SCRIPTS_PROD'
   | 'NUXT_INLINE_STYLES'
   | 'NUXT_VIEW_TRANSITIONS'
+  | 'NUXT_SPECULATION_RULES'
   | 'NUXT_NO_SCRIPTS_PATTERNS'
   | 'NUXT_PAGE_PATTERNS'
   | 'NUXT_EARLY_404'
@@ -123,6 +124,7 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_NO_SCRIPTS_PROD: String(noScripts === 'production'),
     NUXT_INLINE_STYLES: String(!!nuxt.options.features.inlineStyles),
     NUXT_VIEW_TRANSITIONS: String(!!(app.viewTransition && typeof app.viewTransition === 'object' && app.viewTransition.enabled)),
+    NUXT_SPECULATION_RULES: String(nuxt.options.experimental.speculationRules !== false),
     NUXT_NO_SCRIPTS_PATTERNS: '[]',
     NUXT_PAGE_PATTERNS: '[]',
     NUXT_EARLY_404: 'false',

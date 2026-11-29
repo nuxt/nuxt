@@ -50,6 +50,7 @@
     "tinyexec": "catalog:build",
     "tinyglobby": "catalog:build",
     "unctx": "catalog:build",
+    "unrouting": "catalog:build",
     "verkit": "catalog:build"
   },
   "peerDependencies": {

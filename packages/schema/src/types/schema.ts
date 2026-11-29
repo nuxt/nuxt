@@ -1339,6 +1339,18 @@ export interface ConfigSchema {
     crossOriginPrefetch: boolean
 
     /**
+     * Emit a speculation rules tag for routes served without scripts, so supporting browsers
+     * prefetch and prerender the next navigation. Scripted pages that can link to those routes
+     * emit their own rules.
+     *
+     * Set this to `false` to omit the tag. Matching every link against every rule takes time on
+     * a page with many links.
+     *
+     * @default true
+     */
+    speculationRules: boolean
+
+    /**
      * Whether to render `<link rel="prefetch">` hints inert and activate them once the app is ready, so they do not compete with the page's own resources while it loads.
      *
      * @default true
