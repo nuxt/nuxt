@@ -303,7 +303,9 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       if (keepLocal || !opts.filter!(name) || !isWriteVisibleToDocument(opts)) { return }
       const next = readInitialValue()
       const nextValue = unref(next.value)
-      if (!isEqual(cookie.value, nextValue)) {
+      // the setter is what restarts the expiration timer, so a cookie that has to be written back
+      // goes through it even when the value has not changed
+      if (!isEqual(cookie.value, nextValue) || next.shouldWrite) {
         cookie.value = nextValue
         skipRefresh = true
       }

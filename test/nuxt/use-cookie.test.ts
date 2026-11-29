@@ -824,6 +824,25 @@ describe('useCookie outside components', () => {
     expect(cookie.value).toEqual({ count: 2 })
   })
 
+  it('should restart the expiration timer when a removed cookie is written back', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+
+    const cookie = useCookie('outside-component-rearm', { default: () => 'value', maxAge: 60 })
+    cookie.value = 'value'
+
+    document.cookie = 'outside-component-rearm=; expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/'
+    await nextTick()
+    expect(document.cookie).not.toContain('outside-component-rearm=')
+
+    expect(useCookie('outside-component-rearm', { default: () => 'value', maxAge: 3600 })).toBe(cookie)
+    expect(document.cookie).toContain('outside-component-rearm=value')
+
+    vi.advanceTimersByTime(120_000)
+
+    expect(cookie.value).toBe('value')
+  })
+
   it('should not share cookie refs created in another scope', () => {
     const liveCookieListeners = trackCookieStoreListeners()
     const scope = effectScope()
