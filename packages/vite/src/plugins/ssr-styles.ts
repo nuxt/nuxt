@@ -741,7 +741,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           },
           async handler (code, id, meta?: unknown) {
             if (environment.name === 'client') {
-              // The plugin runs before the CSS transforms, so `code` is the source.
+              // Vite ignores `enforce` on plugins returned from `applyToEnvironment`, so
+              // this runs after `vite:css` compiled the source: `code` is the processed CSS.
               if (isCSS(id) && !code.trim()) {
                 emptyCSSModules.add(id)
               }
