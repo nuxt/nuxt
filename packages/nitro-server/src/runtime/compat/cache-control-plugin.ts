@@ -1,10 +1,8 @@
 import { definePlugin } from 'nitro'
 import type { H3Event } from 'nitro/h3'
 
+import { CACHE_RULE_CACHE_CONTROL_RE } from '../utils/cache-control.ts'
 import { legacyCacheControl } from './cache.ts'
-
-/** The `cache-control` h3 writes for every response a cache route rule serves. */
-const RULE_CACHE_CONTROL_RE = /^public, max-age=(\d+), s-maxage=\1$/
 
 /** A request the cache route rule passes straight to the handler. */
 function bypassesCache (request: Request): boolean {
@@ -23,7 +21,7 @@ export default definePlugin((nitroApp) => {
     if (!cache || cache.sendCacheControl !== undefined || response.status === 304 || bypassesCache((event as H3Event).req) || Object.keys(rules.headers || {}).some(name => name.toLowerCase() === 'cache-control')) {
       return
     }
-    if (!RULE_CACHE_CONTROL_RE.test(response.headers.get('cache-control') || '')) {
+    if (!CACHE_RULE_CACHE_CONTROL_RE.test(response.headers.get('cache-control') || '')) {
       return
     }
     response.headers.set('cache-control', legacyCacheControl(cache) ?? 'public')

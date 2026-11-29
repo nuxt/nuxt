@@ -3,6 +3,9 @@ import type { H3Event } from 'nitro/h3'
 const DIRECTIVE_RE = /[\s,]*([^\s=,"]+)(?:=("(?:[^"\\]|\\.)*"|[^\s,]*))?\s*(?:,[\s,]*|$)/y
 const ZERO_RE = /^0+$/
 
+/** The `cache-control` h3 writes for every response a cache route rule serves. */
+export const CACHE_RULE_CACHE_CONTROL_RE = /^public, max-age=(\d+), s-maxage=\1$/
+
 /** The `cache-control` of the `headers` route rule matched for the request. */
 export function ruleCacheControl (event: H3Event): string | undefined {
   const headers = event.context?.routeRules?.headers as Record<string, string> | undefined
@@ -11,6 +14,21 @@ export function ruleCacheControl (event: H3Event): string | undefined {
       return headers[name]?.trim()
     }
   }
+}
+
+/**
+ * The `cache-control` of a document served by a cache route rule: browsers revalidate it, and
+ * shared caches keep the lifetime of the rule. A shared cache may serve the document stale for the
+ * TTL, or for `staleMaxAge`, while it revalidates it, where the rule serves stale responses.
+ */
+export function documentCacheControl (options: { maxAge?: number, staleMaxAge?: number, swr?: boolean }): string {
+  const maxAge = options.maxAge ?? 1
+  const staleMaxAge = options.staleMaxAge ?? maxAge
+  const directives = ['public', 'max-age=0', 'must-revalidate', `s-maxage=${maxAge}`]
+  if (options.swr && staleMaxAge > 0) {
+    directives.push(`stale-while-revalidate=${staleMaxAge}`)
+  }
+  return directives.join(', ')
 }
 
 /**
