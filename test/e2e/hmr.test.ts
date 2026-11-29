@@ -96,7 +96,7 @@ test('hot reloading route rules', async ({ fetch }) => {
 })
 
 test('SSR picks up a noScripts route rule added in dev', async ({ fetch }) => {
-  const speculatesRouteRules = () => fetch('/').then(r => r.text()).then(html => html.includes('"href_matches":"/route-rules"'))
+  const speculatesRouteRules = () => fetch('/').then(r => r.text()).then(html => html.includes('"href_matches":"/route-rules{/}?"'))
   await poll(speculatesRouteRules).toBe(false)
 
   fixture.replace('app/pages/route-rules.vue', 'headers: {', 'noScripts: true,\n  headers: {')

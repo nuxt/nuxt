@@ -144,9 +144,9 @@ describe('pages module route patterns', () => {
         '/**',
       ])
       expect(nitro.options._noScriptsPagePatterns).toStrictEqual([
-        '/package-code/:org?/:name/v/:version/:filePath(.*)',
-        '/docs/:slug(.*)',
-        '/files/:id(.*)/raw',
+        '/package-code/:org?/:name/v/:version/:filePath(.*)?',
+        '/docs/:slug(.*)?',
+        '/files/:id(.*)/raw{/}?',
       ])
     } finally {
       await nuxt.close()
