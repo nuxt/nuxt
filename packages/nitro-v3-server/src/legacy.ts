@@ -12,8 +12,8 @@ export function setupLegacyDevAndBuild (nuxt: Nuxt & { _nitro?: Nitro }, nitro: 
   const devMiddlewareHandler = dynamicEventHandler()
   nitro.options.devHandlers.unshift({ route: '', handler: devMiddlewareHandler })
 
-  // Copy public assets after prerender so app manifest can be present
   if (!nuxt.options.dev) {
+    nitro.hooks.hook('prerender:init', () => copyPublicAssets(nitro))
     nitro.hooks.hook('build:config', async (nitro) => {
       await copyPublicAssets(nitro)
       await nuxt.callHook('nitro:build:public-assets', nitro)
