@@ -9,7 +9,9 @@ type NitroKeys =
 
 export type NitroOptions = Pick<NuxtOptions, NitroKeys>
 
-type Resolved = Pick<NuxtOptions, 'runtimeConfig' | '_nitroMajor'> & { compatibilityVersion: number, nitroAutoImports: boolean }
+type Resolved = Pick<NuxtOptions, 'runtimeConfig' | '_nitroMajor' | 'server'> & { compatibilityVersion: number, nitroAutoImports: boolean }
+
+const NITRO_BUILDER = '@nuxt/nitro-server'
 
 export function resolveNitro (input: RawConfig, resolved: Resolved): NitroOptions {
   const routeRules = input.routeRules === undefined ? {} : input.routeRules
@@ -17,6 +19,10 @@ export function resolveNitro (input: RawConfig, resolved: Resolved): NitroOption
   const tracingChannel = resolveTracingChannel(input.tracingChannel)
   const nitro = objectOrEmpty(input.nitro)
   const { runtimeConfig } = resolved
+  const nitroPrerender = {
+    ...prerender,
+    ...(nitro.prerender && typeof nitro.prerender === 'object' ? nitro.prerender : {}),
+  }
 
   return {
     routeRules,
@@ -42,13 +48,28 @@ export function resolveNitro (input: RawConfig, resolved: Resolved): NitroOption
         ...routeRules,
         ...(nitro.routeRules && typeof nitro.routeRules === 'object' ? nitro.routeRules : {}),
       },
-      prerender: {
-        ...prerender,
-        ...(nitro.prerender && typeof nitro.prerender === 'object' ? nitro.prerender : {}),
-      },
+      prerender: withGenerateRoutes(nitroPrerender, input, resolved),
       tracingChannel: resolveNitroTracingChannel(nitro.tracingChannel, tracingChannel),
     }),
   }
+}
+
+/**
+ * The Nitro v3 builder no longer adds `generate.routes` to the routes it prerenders, while 4.x
+ * still supports the option. Give them to the builder that would otherwise drop them; the
+ * nitropack builder reads `generate.routes` itself.
+ */
+function withGenerateRoutes (prerender: RawConfig, input: RawConfig, resolved: Resolved): RawConfig {
+  const builder = resolved.server?.builder
+  if (builder !== NITRO_BUILDER || resolved._nitroMajor !== 3) {
+    return prerender
+  }
+  const routes = objectOrEmpty(input.generate).routes
+  if (!Array.isArray(routes) || !routes.length) {
+    return prerender
+  }
+  const existing = Array.isArray(prerender.routes) ? prerender.routes : []
+  return { ...prerender, routes: [...new Set([...existing, ...routes])] }
 }
 
 function resolveNitroLegacy (value: unknown, resolved: Resolved): NitroOptions['nitroLegacy'] {

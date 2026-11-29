@@ -320,3 +320,23 @@ describe('resolved options', () => {
     expect(findShared(resolveConfig({ rootDir: '/project' }), objects)).toEqual([])
   })
 })
+
+describe('nitro.prerender.routes', () => {
+  const prerenderRoutes = (config: NuxtConfig) => (resolveConfig(config).nitro as { prerender?: { routes?: unknown[] } }).prerender?.routes
+
+  it('keeps `generate.routes` for the Nitro v3 builder', () => {
+    expect(prerenderRoutes({ _nitroMajor: 3, generate: { routes: ['/a', '/b'] } } as NuxtConfig)).toEqual(['/a', '/b'])
+  })
+
+  it('adds them to `prerender.routes` without repeating a route', () => {
+    expect(prerenderRoutes({ _nitroMajor: 3, generate: { routes: ['/a', '/b'] }, prerender: { routes: ['/b', '/c'] } } as NuxtConfig)).toEqual(['/b', '/c', '/a'])
+  })
+
+  it('leaves them to the nitropack builder', () => {
+    expect(prerenderRoutes({ _nitroMajor: 2, generate: { routes: ['/a'] } } as NuxtConfig)).toBeUndefined()
+  })
+
+  it('leaves them to a custom server builder', () => {
+    expect(prerenderRoutes({ _nitroMajor: 3, server: { builder: 'vite' }, generate: { routes: ['/a'] } } as NuxtConfig)).toBeUndefined()
+  })
+})

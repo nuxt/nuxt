@@ -23,6 +23,9 @@ type UnresolvedKeys = 'extends' | 'theme' | 'telemetry' | 'pages' | 'compatibili
 /** Options set by `loadNuxtConfig` or by the internal modules. */
 type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas'
 
+/** Options 4.x resolves to `undefined`, and which `nuxt.options` therefore always carries. */
+const UNSET_KEYS = ['extends', 'theme', 'telemetry', 'pages', 'compatibilityDate', 'hooks', 'ignoreOptions', '_loadOptions', '_nuxtConfigFile'] as const
+
 function readPackageJson (path: string): Record<string, Record<string, string> | undefined> | undefined {
   try {
     return JSON.parse(readFileSync(path, 'utf8'))
@@ -95,7 +98,7 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
   const core = resolveCore(input, { ...paths, ...env, sharedDir, compatibilityVersion })
   const { nitroAutoImports, ...experimental } = resolveExperimental(input, { ...env, ...core, ...paths, compatibilityVersion })
   const app = resolveApp(input, { ...paths, ...env, compatibilityVersion })
-  const nitro = resolveNitro(input, { runtimeConfig: app.runtimeConfig, _nitroMajor: internal._nitroMajor, compatibilityVersion, nitroAutoImports })
+  const nitro = resolveNitro(input, { runtimeConfig: app.runtimeConfig, _nitroMajor: internal._nitroMajor, compatibilityVersion, nitroAutoImports, server: core.server })
   const builders = resolveBuilders(input, { ...paths, ...env, ...core, ...experimental, ...app, compatibilityVersion })
 
   const options: Omit<NuxtOptions, UnresolvedKeys | LaterKeys> = {
