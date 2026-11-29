@@ -45,6 +45,14 @@ declare module '@nuxt/schema' {
       }
     }
   }
+  interface ServerPaths {
+    '/api/augmented': true
+    '/api/augmented-mixed': true
+    '/api/augmented-request': true
+    [path: `/api/augmented/${string}`]: true
+
+    '/api/not-in-server-routes': true
+  }
 }
 
 declare module 'nuxt/app' {
@@ -94,12 +102,9 @@ describe('API routes', () => {
     expectTypeOf($fetch('/api/augmented', { method: 'post' })).toEqualTypeOf<Promise<{ created: true }>>()
     // a concrete segment resolves through the augmented parameter
     expectTypeOf($fetch('/api/augmented/anything')).toEqualTypeOf<Promise<number>>()
-    // a segment known only at runtime does not, where the route is contributed by augmentation: the
-    // emitted path union covers generated routes only, so the request falls to the signature that
-    // validates the path, and intersecting the validator onto the parameter stops a template
-    // literal from inferring as one. Concrete paths to augmented routes and template paths to
-    // generated routes both work; only the two together do not.
-    expectTypeOf($fetch(`/api/augmented/${String(Math.random())}`)).toEqualTypeOf<Promise<unknown>>()
+    // A segment known only at runtime retains its response type when the route pattern
+    // is declared in ServerPaths and its endpoint is defined in ServerRoutes.
+    expectTypeOf($fetch(`/api/augmented/${String(Math.random())}`)).toEqualTypeOf<Promise<number>>()
   })
 
   it('registers scanned routes, including those from layers and modules', () => {
@@ -126,6 +131,16 @@ describe('API routes', () => {
     expectTypeOf(useFetch('/api/augmented', { method: 'post' }).data).toEqualTypeOf<Ref<{ created: true } | DefaultAsyncDataValue>>()
     expectTypeOf(useFetch('/api/augmented', { pick: ['augmented'] }).data).toEqualTypeOf<Ref<{ augmented: true } | DefaultAsyncDataValue>>()
     expectTypeOf(useRequestFetch()('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
+  })
+
+  it('includes augmented paths in typed fetch requests', () => {
+    expectTypeOf($fetch('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
+    expectTypeOf<'/api/augmented'>().toExtend<TypedFetchRequest>()
+  })
+
+  it('rejects unregistered routes in strict mode', () => {
+    // @ts-expect-error this test is not defined in server routes so it should error
+    $fetch('/api/not-in-server-routes')
   })
 
   it('generates types for routes', () => {

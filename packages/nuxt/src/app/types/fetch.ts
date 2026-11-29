@@ -1,6 +1,7 @@
 import type { FetchRequest, FetchResponse, FetchOptions as OFetchOptions } from 'ofetch'
 import type { AnyHTTPMethod, LooseTypedHeaders, TypedFetchErrorBody, TypedFetchPath, TypedFetchRequestBody, TypedFetchRequestHeaders, TypedFetchRequestQuery, TypedFetchRequires, TypedFetchResponseBody, ValidFetchInput } from 'fetchdts'
 import type { ErrorBody, Methods, Path, RequestBody, RequestHeaders, RequestQuery, Requires, Response, StrictFetchPaths, ValidInput } from '#build/server-routes'
+import type { ServerPaths } from '@nuxt/schema'
 
 /** A lowercased HTTP method a server route can be registered for. */
 export type ServerRouteMethod = 'get' | 'head' | 'patch' | 'post' | 'put' | 'delete' | 'connect' | 'options' | 'trace'
@@ -71,7 +72,7 @@ export type ValidTypedFetchPath<Request, Method extends AnyServerRouteMethod> =
  * The path union is emitted as source by the route compiler, so it needs no normalising before it
  * is used as a constraint here.
  */
-export type TypedFetchRequest = Path | Exclude<FetchRequest, string>
+export type TypedFetchRequest = Path | Exclude<FetchRequest, string> | Extract<keyof ServerPaths, string>
 
 /**
  * The type a request to `Request` resolves to, or `Default` where no route matches.
