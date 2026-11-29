@@ -16,6 +16,7 @@ export async function installNuxtModule (name: string) {
   const rootDir = nuxt.options.rootDir
 
   for (const parent of nuxt.options.modulesDir) {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     if (await resolvePackageJSON(name, { parent }).catch(() => null)) {
       return true
     }

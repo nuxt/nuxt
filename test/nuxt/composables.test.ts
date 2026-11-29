@@ -166,6 +166,7 @@ describe('composables', () => {
 
 describe('errors', () => {
   it('createError', () => {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     expect(createError({ statusCode: 404 }).toJSON()).toMatchInlineSnapshot(`
       {
         "message": "",
@@ -196,6 +197,7 @@ describe('errors', () => {
   })
 
   it('isNuxtError', () => {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     const error = createError({ statusCode: 404 })
     expect(isNuxtError(error)).toBe(true)
     expect(isNuxtError(new Error('test'))).toBe(false)
@@ -225,6 +227,7 @@ describe('errors', () => {
     })
 
     it('should keep the details of an HTTP error the app raised', () => {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       const nuxtError = createError({ statusCode: 404, message: 'missing', data: { id: 1 } })
       expect(createErrorFromThrown(nuxtError)).toBe(nuxtError)
       expect(nuxtError.unhandled).toBe(false)

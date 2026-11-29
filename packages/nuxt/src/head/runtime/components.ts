@@ -276,8 +276,10 @@ export const Link: DefineSetupFnComponent<LinkComponentProps> = defineComponent(
     title: String,
     type: String,
     /** @deprecated **/
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     methods: String,
     /** @deprecated **/
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     target: String as PropType<Target>,
   },
   setup (props) {
@@ -417,6 +419,7 @@ export const Style: DefineSetupFnComponent<StyleComponentProps, {}, SlotWithDefa
     nonce: String,
     title: String,
     /** @deprecated **/
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     scoped: {
       type: Boolean,
       default: undefined,

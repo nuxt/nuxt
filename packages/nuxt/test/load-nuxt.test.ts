@@ -429,8 +429,10 @@ describe('loadNuxt', () => {
             '#probe/base-url': './probe-target',
           },
           typescript: {
+            // eslint-disable-next-line @typescript-eslint/no-deprecated
             tsConfig: {
               compilerOptions: {
+                // eslint-disable-next-line @typescript-eslint/no-deprecated
                 baseUrl: 'legacy-base',
               },
             },
@@ -469,6 +471,7 @@ describe('loadNuxt', () => {
       cwd: repoRoot,
       ready: true,
       overrides: {
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
         nitro: { typescript: { tsConfig: { compilerOptions: { noPropertyAccessFromIndexSignature: false } } } },
       },
     })

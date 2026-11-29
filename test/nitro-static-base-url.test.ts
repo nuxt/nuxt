@@ -13,7 +13,9 @@ describe.skipIf(!runsOnceInMatrix)('static output base URLs', () => {
   it.skipIf(isNitroV3).each<[name: string, overrides: NuxtConfig, routes: string[], indexRoute: string]>([
     ['root enabled', {}, ['/'], '/'],
     ['both index routes configured', {}, ['/', '/index.html'], '/'],
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     ['root ignored', { nitro: { prerender: { ignore: [/^\/$/] } } }, ['/'], '/index.html'],
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     ['root ignored by function', { nitro: { prerender: { ignore: [(path: string) => path === '/'] } } }, ['/'], '/index.html'],
     ['root disabled by route rule', { routeRules: { '/': { prerender: false } } }, ['/'], '/index.html'],
   ])('renders index.html from a single route when %s', async (name, overrides, routes, indexRoute) => {
@@ -28,6 +30,7 @@ describe.skipIf(!runsOnceInMatrix)('static output base URLs', () => {
         nitro: {
           ...overrides.nitro,
           static: true,
+          // eslint-disable-next-line @typescript-eslint/no-deprecated
           prerender: { ...overrides.nitro?.prerender, routes },
           output: { dir: join(cacheDir, 'output') },
         },

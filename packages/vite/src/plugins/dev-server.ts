@@ -44,7 +44,9 @@ export function DevServerPlugin (nuxt: Nuxt): Plugin {
         const hmrServer = nuxt._devServerListener
         const serverDefaults: Omit<ServerOptions, 'hmr'> & { hmr: Exclude<ServerOptions['hmr'], boolean> } = {
           hmr: {
+            // eslint-disable-next-line @typescript-eslint/no-deprecated
             protocol: nuxt.options.devServer.https ? 'wss' : undefined,
+            // eslint-disable-next-line @typescript-eslint/no-deprecated
             server: hmrServer,
             // compile errors are shown by Nuxt's own overlay
             overlay: false,

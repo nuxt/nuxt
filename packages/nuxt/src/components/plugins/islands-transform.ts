@@ -59,6 +59,7 @@ export const IslandsTransformPlugin = (options: ServerOnlyComponentTransformPlug
     return {
       name: 'nuxt:server-only-component-transform',
       enforce: 'pre',
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       transformInclude (id) {
         if (!isVue(id)) { return false }
         if (isVite && options.selectiveClient === 'deep') { return true }

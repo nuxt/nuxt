@@ -67,6 +67,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
   return {
     name: 'nuxt:imports-transform',
     enforce: 'post',
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     transformInclude: id => isTransformed(options, id),
     async transform (code, id) {
       id = normalize(id)

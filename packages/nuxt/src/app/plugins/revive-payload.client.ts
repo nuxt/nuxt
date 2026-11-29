@@ -43,6 +43,7 @@ if (componentIslands) {
             if (nuxtApp.payload.data[key] !== promise) { return resolve(nuxtApp.payload.data[key]) }
             return fetch(url, { signal }).then((r) => {
               if (!r.ok) {
+                // eslint-disable-next-line @typescript-eslint/no-deprecated
                 throw createError({ statusCode: r.status, statusMessage: r.statusText })
               }
               return r.json()

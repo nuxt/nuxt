@@ -76,8 +76,10 @@ describe('client chunks', () => {
     const { chunks, chunkOf } = await build(app, {
       vite: {
         build: {
+          // eslint-disable-next-line @typescript-eslint/no-deprecated
           rollupOptions: {
             output: {
+              // eslint-disable-next-line @typescript-eslint/no-deprecated
               manualChunks: id => id.includes('AppHeader') ? 'header' : undefined,
             },
           },

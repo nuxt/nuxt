@@ -49,6 +49,7 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
     await buildInProcess(rootDir, {
       css: ['~/assets/empty-global.css', '~/assets/global.css'],
       buildDir,
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       nitro: { output: { dir: globalOutputDir }, prerender: { routes: ['/'] } },
     })
 
