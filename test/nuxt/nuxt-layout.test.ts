@@ -10,6 +10,8 @@ import layouts from '#build/layouts.mjs'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { useRoute } from '#app/composables/router'
 import { resolveLayoutName, useLayout } from '#app/composables/layout'
+import type { LayoutMeta } from '#app/components/injections'
+import { LayoutMetaSymbol } from '#app/components/injections'
 
 describe('NuxtLayout', () => {
   let router: ReturnType<typeof useRouter>
@@ -310,6 +312,50 @@ describe('layout switching', () => {
   })
 })
 
+describe('LayoutProvider isCurrent', () => {
+  // #37286
+  it('is only current for routes without a layout when the layout is false', async () => {
+    const router = useRouter(  
+
+    router.addRoute({
+      name: 'is-current-start',
+      path: '/is-current-start',
+      // @ts-expect-error dynamically-added layout is not typed
+      meta: { layout: false },
+      component: defineComponent({
+        setup: () => () => h('div', 'start'),
+      }),
+    })
+
+      await navigateTo('/is-current-start')
+      await flushPromises()
+
+        let layoutMeta: LayoutMeta | null = null
+          const Probe = defineComponent({
+            setup () {
+              layoutMeta = inject(LayoutMetaSymbol, null)
+                return () => h('div', 'probe')
+            },
+          })
+            const el = await mountSuspended({
+              setup: () => () => h(NuxtLayout, {}, { default: () => h(Probe) }),
+            })
+              await flushPromises()
+
+                expect(layoutMeta).not.toBeNull()
+                  // A route that also has no layout is still current in this layout.
+    expect(layoutMeta!.isCurrent(route('/is-current-start', { layout: false }))).toBe(true)
+      // A route with a (possibly async) layout is not current here: the new
+    // page must wait for its own layout instead of rendering in this one.
+    expect(layoutMeta!.isCurrent(route('/async', { layout: 'layout-async' }))).toBe(false)
+      // A route without layout meta resolves to the default layout.
+    expect(layoutMeta!.isCurrent(route('/default'))).toBe(false)
+
+      el.unmount()
+        router.removeRoute('is-current-start')
+  })
+})
+  
 describe('layout hydration', () => {
   it('should release the hydration guard when unmounted before its suspense resolves', async () => {
     const nuxtApp = useNuxtApp()
