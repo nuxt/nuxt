@@ -11,6 +11,7 @@ import type { DevServerLog, NuxtPayload, NuxtSSRContext, NuxtServerRuntimeHooks,
 import type { RouteMiddleware } from './composables/router'
 import type { AsyncDataExecuteOptions, AsyncDataRequestStatus } from './composables/asyncData'
 import type { NuxtAppManifestMeta } from './composables/manifest'
+import type { UseCookieOptions } from './composables/cookie'
 import { traceAsync } from './internal/tracing'
 import { guardedServerConfig } from './internal/runtime-config'
 import type { PrefetchScheduler } from './internal/prefetch'
@@ -78,6 +79,8 @@ interface _NuxtApp {
   '_cookiesChanged'?: Record<string, boolean>
   /** @internal */
   '_cookieWriters'?: Set<() => void>
+  /** @internal */
+  '_cookieRefs'?: Map<string, { cookie: Ref<any>, sync: (opts?: UseCookieOptions<any>) => void }>
   /**
    * The id of the Nuxt application.
    * @internal */
