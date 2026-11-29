@@ -1179,9 +1179,8 @@ describe('routing utilities: `navigateTo`', () => {
     expect(location.query).toEqual(router.resolve('/?flag&empty=').query)
   })
   it('navigateTo should use `parseQuery` from the router options when replacing within middleware', () => {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     routerOptions.parseQuery = search => ({ search })
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     onTestFinished(() => { delete routerOptions.parseQuery })
     const nuxtApp = useNuxtApp()
     nuxtApp._processingMiddleware = true
@@ -1376,9 +1375,9 @@ describe('routing utilities: `resolveRouteObject`', () => {
   })
   it('resolveRouteObject should only call `parseQuery` from the router options when the path has a query', () => {
     const parseQuery = vi.fn(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     routerOptions.parseQuery = parseQuery
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     onTestFinished(() => { delete routerOptions.parseQuery })
     expect(resolveRouteObject({ path: '/test', query: { a: '1' } })).toBe('/test?a=1')
     expect(parseQuery).not.toHaveBeenCalled()
