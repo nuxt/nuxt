@@ -1,7 +1,7 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { computed, effectScope, nextTick, ref } from 'vue'
 
 const MAX_TIMEOUT_DELAY = 2_147_483_647
 
@@ -639,5 +639,228 @@ describe('useCookie expiration timeout', () => {
 
     vi.advanceTimersByTime(1000)
     expect(cookie.value).toBe('session')
+  })
+})
+
+describe('useCookie outside components', () => {
+  function trackCookieStoreListeners () {
+    const added = vi.spyOn(globalThis.cookieStore, 'addEventListener')
+    const removed = vi.spyOn(globalThis.cookieStore, 'removeEventListener')
+    onTestFinished(() => {
+      added.mockRestore()
+      removed.mockRestore()
+    })
+    const changes = (spy: typeof added) => spy.mock.calls.filter(([type]) => type === 'change').length
+    return () => changes(added) - changes(removed)
+  }
+
+  it('should not add client subscriptions on every navigation', async () => {
+    const nuxtApp = useNuxtApp()
+    const router = useRouter()
+    const values: unknown[] = []
+    const unregister = addRouteMiddleware(async () => {
+      values.push(useCookie('middleware-cookie').value)
+      values.push(useCookie('middleware-cookie-expires', { expires: new Date(Date.now() + 60_000) }).value)
+      await nextTick()
+      values.push(useCookie('middleware-cookie-after-await', { maxAge: 60 }).value)
+    }, { global: true })
+    onTestFinished(unregister)
+
+    await router.push({ path: '/', query: { middlewareCookie: 'warm' } })
+
+    const liveCookieListeners = trackCookieStoreListeners()
+    const writers = nuxtApp._cookieWriters?.size ?? 0
+    const effects = nuxtApp._scope.effects.length
+
+    for (let i = 0; i < 3; i++) {
+      await router.push({ path: '/', query: { middlewareCookie: String(i) } })
+    }
+
+    expect(values).toHaveLength(12)
+    expect(liveCookieListeners()).toBe(0)
+    expect(nuxtApp._cookieWriters?.size ?? 0).toBe(writers)
+    expect(nuxtApp._scope.effects.length).toBe(effects)
+  })
+
+  it('should read the current cookie value on every call', async () => {
+    document.cookie = 'outside-component-read=first'
+    const cookie = useCookie('outside-component-read')
+    expect(cookie.value).toBe('first')
+
+    await nextTick()
+    document.cookie = 'outside-component-read=second'
+    expect(useCookie('outside-component-read')).toBe(cookie)
+    expect(cookie.value).toBe('second')
+
+    await nextTick()
+    document.cookie = 'outside-component-read=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+    expect(useCookie('outside-component-read')).toBe(cookie)
+    expect(cookie.value).toBeUndefined()
+  })
+
+  it('should apply the default again once the cookie is removed', async () => {
+    const cookie = useCookie<string | null>('outside-component-default', { default: () => 'fallback' })
+    expect(cookie.value).toBe('fallback')
+
+    cookie.value = null
+    await vi.waitFor(() => expect(document.cookie).not.toContain('outside-component-default='))
+
+    expect(useCookie('outside-component-default', { default: () => 'fallback' })).toBe(cookie)
+    expect(cookie.value).toBe('fallback')
+    expect(document.cookie).toContain('outside-component-default=fallback')
+  })
+
+  it('should unwrap a ref returned by `default` on every call', async () => {
+    const cookie = useCookie<string | null>('outside-component-ref-default', { default: () => ref('fallback') })
+    cookie.value = null
+    await vi.waitFor(() => expect(document.cookie).not.toContain('outside-component-ref-default='))
+
+    useCookie('outside-component-ref-default', { default: () => ref('fallback') })
+    expect(cookie.value).toBe('fallback')
+  })
+
+  it('should use the latest `expires` date', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+
+    const cookie = useCookie('outside-component-expires', { default: () => 'value', expires: new Date(Date.now() + 1000) })
+    expect(cookie.value).toBe('value')
+
+    vi.advanceTimersByTime(1000)
+    await Promise.resolve()
+    expect(useCookie('outside-component-expires', { default: () => 'value', expires: new Date(Date.now() + 1000) })).toBe(cookie)
+    expect(cookie.value).toBe('value')
+    expect(document.cookie).toContain('outside-component-expires=value')
+  })
+
+  it('should not write a nested change when `watch` is not deep', async () => {
+    const cookie = useCookie('outside-component-shallow', { default: () => ({ count: 1 }), watch: 'shallow' })
+    await nextTick()
+    cookie.value.count++
+
+    useCookie('outside-component-shallow', { default: () => ({ count: 1 }), watch: 'shallow' })
+    expect(cookie.value.count).toBe(2)
+    expect(document.cookie).toContain('outside-component-shallow=' + encodeURIComponent(JSON.stringify({ count: 1 })))
+  })
+
+  it('should keep an assignment that has not been written yet', () => {
+    useCookie('outside-component-pending').value = 'assigned'
+
+    expect(useCookie('outside-component-pending').value).toBe('assigned')
+    expect(document.cookie).toContain('outside-component-pending=assigned')
+  })
+
+  it('should keep writing a cookie ref created in route middleware', async () => {
+    const router = useRouter()
+    let cookie: { value: string | null | undefined } | undefined
+    const unregister = addRouteMiddleware(() => {
+      cookie ||= useCookie('middleware-kept-cookie')
+      cookie.value = 'written'
+    }, { global: true })
+    onTestFinished(unregister)
+
+    await router.push({ path: '/', query: { middlewareCookieKept: '1' } })
+    expect(document.cookie).toContain('middleware-kept-cookie=written')
+
+    unregister()
+    cookie!.value = 'after-the-navigation'
+    await nextTick()
+
+    expect(document.cookie).toContain('middleware-kept-cookie=after-the-navigation')
+  })
+
+  it('should keep a separate ref for calls with different behaviour', () => {
+    const writable = useCookie('shared-behaviour-cookie')
+
+    expect(useCookie('shared-behaviour-cookie')).toBe(writable)
+    expect(useCookie('shared-behaviour-cookie', { readonly: true })).not.toBe(writable)
+    expect(useCookie('shared-behaviour-cookie', { watch: false })).not.toBe(writable)
+    expect(useCookie('shared-behaviour-cookie', { maxAge: 60 })).not.toBe(writable)
+  })
+
+  it('should not keep options a later call left out', async () => {
+    const encode = (value: string | null | undefined) => `encoded-${value}`
+    const cookie = useCookie<string | null>('outside-component-options', { encode, default: () => 'first' })
+    await nextTick()
+    expect(document.cookie).toContain('outside-component-options=encoded-first')
+
+    const shared = useCookie<string | null>('outside-component-options')
+    expect(shared).toBe(cookie)
+
+    shared.value = 'second'
+    await nextTick()
+
+    expect(document.cookie).toContain('outside-component-options=second')
+    expect(document.cookie).not.toContain('encoded-second')
+  })
+
+  it('should not reuse a plain ref for an expiring call', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+
+    const removed = useCookie('outside-component-expiry-kind', { maxAge: 0, default: () => 'value' })
+    const expiring = useCookie('outside-component-expiry-kind', { maxAge: 60, default: () => 'value' })
+
+    expect(expiring).not.toBe(removed)
+
+    expiring.value = 'value'
+    vi.advanceTimersByTime(60_000)
+    expect(expiring.value).toBeUndefined()
+  })
+
+  it('should apply new options when a nested change is pending', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+
+    const cookie = useCookie('outside-component-pending-options', { default: () => ({ count: 1 }), watch: 'shallow', maxAge: 60 })
+    await nextTick()
+    cookie.value.count++
+
+    expect(useCookie('outside-component-pending-options', { default: () => ({ count: 1 }), watch: 'shallow', maxAge: 3600 })).toBe(cookie)
+
+    cookie.value = { ...cookie.value }
+    vi.advanceTimersByTime(120_000)
+
+    expect(cookie.value).toEqual({ count: 2 })
+  })
+
+  it('should restart the expiration timer when a removed cookie is written back', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+
+    const cookie = useCookie('outside-component-rearm', { default: () => 'value', maxAge: 60 })
+    cookie.value = 'value'
+
+    document.cookie = 'outside-component-rearm=; expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/'
+    await nextTick()
+    expect(document.cookie).not.toContain('outside-component-rearm=')
+
+    expect(useCookie('outside-component-rearm', { default: () => 'value', maxAge: 3600 })).toBe(cookie)
+    expect(document.cookie).toContain('outside-component-rearm=value')
+
+    vi.advanceTimersByTime(120_000)
+
+    expect(cookie.value).toBe('value')
+  })
+
+  it('should write when a later call enables the watcher', async () => {
+    useCookie('outside-component-watch-option', { watch: undefined })
+
+    const cookie = useCookie('outside-component-watch-option', { watch: true })
+    cookie.value = 'written'
+    await nextTick()
+
+    expect(document.cookie).toContain('outside-component-watch-option=written')
+  })
+
+  it('should not share cookie refs created in another scope', () => {
+    const liveCookieListeners = trackCookieStoreListeners()
+    const scope = effectScope()
+    const [first, second] = scope.run(() => [useCookie('scoped-cookie'), useCookie('scoped-cookie')])!
+
+    expect(first).not.toBe(second)
+    expect(liveCookieListeners()).toBe(2)
+    scope.stop()
+    expect(liveCookieListeners()).toBe(0)
   })
 })
