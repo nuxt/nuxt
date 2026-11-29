@@ -50,7 +50,7 @@ export class NuxtError<DataT = unknown> extends Error implements _NuxtErrorContr
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     const status = sanitizeStatusCode(details.status || details.statusCode || cause?.status || cause?.statusCode, 500)
     // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const statusText = sanitizeStatusMessage(details.statusText ?? details.statusMessage ?? cause?.statusText ?? cause?.statusMessage)
+    const statusText = sanitizeStatusMessage(details.statusText || details.statusMessage || cause?.statusText || cause?.statusMessage)
 
     super(
       (typeof message === 'string' ? message : '') ||
