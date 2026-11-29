@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { glob } from 'tinyglobby'
 import { describe, expect, it } from 'vitest'
+import { extractCodes } from '../../../scripts/check-diagnostics-drift.ts'
 
 // Build-time (NUXT_B) catalogs.
 import { buildDiagnostics, bundlerDiagnostics, componentDiagnostics, configDiagnostics, headDiagnostics, pageDiagnostics, pluginDiagnostics } from '@nuxt/kit/internal'
@@ -22,8 +23,9 @@ import { nitroBuildDiagnostics } from '../../nitro-server/src/diagnostics.ts'
 import { prerenderDiagnostics, rendererDiagnostics } from '../src/runtime/server/renderer/diagnostics.ts'
 import { runtimeConfigDiagnostics } from '../src/runtime/server/runtime-config/diagnostics.ts'
 
-// Schema continues kit's B5xxx configuration range, so it has to be swept too.
+// Schema and `nuxt/config` continue kit's B5xxx configuration range, so they have to be swept too.
 import { schemaDiagnostics } from '../../schema/src/diagnostics.ts'
+import { optionsDiagnostics } from '../src/config/diagnostics.ts'
 
 const catalogs = {
   buildDiagnostics,
@@ -48,7 +50,11 @@ const catalogs = {
   runtimeConfigDiagnostics,
   prerenderDiagnostics,
   schemaDiagnostics,
+  optionsDiagnostics,
 }
+
+/** Catalogs of the two resolvers of `nuxt.config`, which report the same problems with the same codes. */
+const resolverCatalogs = ['schemaDiagnostics', 'optionsDiagnostics']
 
 const packagesDir = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -64,10 +70,20 @@ describe('diagnostics catalog', () => {
     }
 
     const duplicates = [...owners]
-      .filter(([_code, names]) => names.length > 1)
+      .filter(([_code, names]) => names.length > 1 && !(names.length === 2 && names.every(name => resolverCatalogs.includes(name))))
       .map(([code, names]) => `${code} is defined in ${names.join(' and ')}`)
 
     expect(duplicates).toStrictEqual([])
+  })
+
+  it('gives the codes shared by `@nuxt/schema` and `nuxt/config` the same meaning', () => {
+    const [schemaCodes, optionsCodes] = ['../../schema/src/diagnostics.ts', '../src/config/diagnostics.ts']
+      .map(file => extractCodes({ [file]: readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf-8') }))
+    const shared = [...schemaCodes!.keys()].filter(code => optionsCodes!.has(code))
+    expect(shared.length).toBeGreaterThan(0)
+    for (const code of shared) {
+      expect(optionsCodes!.get(code)!.why, code).toBe(schemaCodes!.get(code)!.why)
+    }
   })
 
   it.each(Object.entries(catalogs))('%s lists its codes in ascending order', (_name, catalog) => {

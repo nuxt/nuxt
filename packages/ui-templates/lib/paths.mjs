@@ -10,6 +10,7 @@ export const generatedTemplateCopies = {
   'packages/nuxt/src/runtime/server/renderer/error-template.ts': 'templates/error-500.ts',
   'packages/kit/src/internal/templates/spa-loading-icon.ts': 'templates/spa-loading-icon.ts',
   'packages/schema/src/templates/loading.ts': 'templates/loading.ts',
+  'packages/nuxt/src/config/templates/loading.ts': 'templates/loading.ts',
 }
 
 /**
