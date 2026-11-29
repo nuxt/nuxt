@@ -80,6 +80,10 @@ export function withDefaults (path: string, value: unknown, defaults: RawConfig)
   }
   const result: RawConfig = { ...value }
   for (const key in defaults) {
+    // a default named like one of these would set the prototype of `result` rather than a key on it
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      continue
+    }
     if (isPlainObject(defaults[key]) && Object.keys(defaults[key]).length) {
       result[key] = withDefaults(`${path}.${key}`, value[key], defaults[key])
     } else if (result[key] === undefined) {
