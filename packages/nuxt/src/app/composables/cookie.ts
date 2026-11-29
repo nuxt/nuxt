@@ -150,9 +150,14 @@ interface CreatedCookie<T> {
   sync: (opts?: UseCookieOptions<T>) => void
 }
 
-function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCookie<T> {
+function resolveCookieOptions<T> (name: string, _opts?: UseCookieOptions<T>) {
   const opts = { ...CookieDefaults, ..._opts }
   opts.filter ??= key => key === name
+  return opts
+}
+
+function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCookie<T> {
+  let opts = resolveCookieOptions(name, _opts)
 
   const nuxtApp = import.meta.server ? useNuxtApp() : undefined!
 
@@ -294,7 +299,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
         if (opts.watch !== true) { return }
         callback()
       }
-      Object.assign(opts, nextOpts)
+      opts = resolveCookieOptions(name, nextOpts)
       if (!opts.filter!(name) || !isWriteVisibleToDocument(opts)) { return }
       const next = readInitialValue()
       const nextValue = unref(next.value)

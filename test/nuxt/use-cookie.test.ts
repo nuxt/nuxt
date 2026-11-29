@@ -778,6 +778,22 @@ describe('useCookie outside components', () => {
     expect(useCookie('shared-behaviour-cookie', { maxAge: 60 })).not.toBe(writable)
   })
 
+  it('should not keep options a later call left out', async () => {
+    const encode = (value: string | null | undefined) => `encoded-${value}`
+    const cookie = useCookie<string | null>('outside-component-options', { encode, default: () => 'first' })
+    await nextTick()
+    expect(document.cookie).toContain('outside-component-options=encoded-first')
+
+    const shared = useCookie<string | null>('outside-component-options')
+    expect(shared).toBe(cookie)
+
+    shared.value = 'second'
+    await nextTick()
+
+    expect(document.cookie).toContain('outside-component-options=second')
+    expect(document.cookie).not.toContain('encoded-second')
+  })
+
   it('should not share cookie refs created in another scope', () => {
     const liveCookieListeners = trackCookieStoreListeners()
     const scope = effectScope()
