@@ -19,7 +19,7 @@ ignoreWorkspaceCycles: true
 overrides:
   "@nuxt/kit": "workspace:*"
   "@nuxt/schema": "workspace:*"
-  "@types/node": "24.19.2"
+  "@types/node": "24.19.4"
   "@vue/compiler-sfc": "3.5.46"
   fork-ts-checker-webpack-plugin>minimatch: "^11.0.9"
   nuxt: "workspace:*"
@@ -47,8 +47,6 @@ minimumReleaseAgeExclude:
   - unrouting
   - unimport
   - oxc-walker@1.1.1
-  - vue-router@5.5.1
-  - vite-plugin-checker@1.0.0
   - vite@8.4.0
   - vue
   - '@vue/*'
@@ -66,18 +64,16 @@ minimumReleaseAgeExclude:
   - unwasm
   - fetchdts@0.2.0
   - package-manager-detector@1.9.0
-  # manual bump to 2.13.6; drop once it clears the release-age window
-  - nitropack@2.13.6
 
 catalogs:
   # imported in the nuxt app runtime (packages/nuxt/src/app, head/runtime, pages/runtime)
   app-runtime:
-    '@unhead/vue': ^3.5.3
+    '@unhead/vue': ^3.5.4
     '@vue/shared': ^3.5.46
     consola: ^3.4.2
     cookie-es: ^3.1.1
     defu: ^6.1.7
-    devalue: ^6.0.3
+    devalue: ^6.0.4
     errx: ^0.2.2
     fnv1a-64: ^0.1.2
     hookable: ^6.1.2
@@ -91,10 +87,10 @@ catalogs:
     perfect-debounce: ^2.1.0
     ufo: ^1.6.4
     unctx: ^3.0.1
-    unhead: ^3.5.3
+    unhead: ^3.5.4
     vue: ^3.5.46
     vue-bundle-renderer: ^2.5.0
-    vue-router: ^5.5.1
+    vue-router: ^5.5.3
 
   # imported in the server runtime (packages/nuxt/src/runtime/server, packages/nitro-server/src/runtime)
   nitro-runtime:
@@ -127,11 +123,11 @@ catalogs:
     # resolution is pinned via the vite override above
     vite: ^8.4.0
     vite-node: ^6.0.0
-    vite-plugin-checker: ^1.0.0
+    vite-plugin-checker: ^1.1.0
 
   # webpack/rspack pipeline
   webpack:
-    '@rsbuild/core': ~2.3.3
+    '@rsbuild/core': ~2.3.5
     css-loader: ^7.1.5
     css-minimizer-webpack-plugin: ^8.0.0
     esbuild-loader: ^4.5.0
@@ -143,7 +139,7 @@ catalogs:
     pug-plain-loader: ^1.1.0
     raw-loader: ^4.0.2
     time-fix-plugin: ^2.0.7
-    ts-checker-rspack-plugin: ^1.8.0
+    ts-checker-rspack-plugin: ^1.9.0
     url-loader: ^4.1.1
     webpack: ^5.113.0
     webpack-bundle-analyzer: ^5.4.3
@@ -155,11 +151,11 @@ catalogs:
   build:
     '@dxup/nuxt': ^0.5.11
     '@jridgewell/sourcemap-codec': ^1.6.0
-    '@nuxt/cli': ^4.1.0
-    '@nuxt/devtools-onboard': ^4.2.0
-    '@nuxt/telemetry': ^2.9.1
+    '@nuxt/cli': ^4.1.1
+    '@nuxt/devtools-onboard': ^4.2.2
+    '@nuxt/telemetry': ^2.9.2
     '@vue/shared': ^3.5.46
-    autoprefixer: ^10.7.0
+    autoprefixer: ^10.7.1
     c12: 4.0.0-rc.4
     chokidar: ^6.0.0
     clickable-path: ^0.1.1
@@ -177,16 +173,16 @@ catalogs:
     generic-names: ^4.0.0
     get-port-please: ^3.2.0
     giget: ^3.3.1
-    ignore: ^7.0.16
+    ignore: ^7.0.17
     impound: ^1.2.1
     jiti: ^2.7.0
-    js-tokens: ^10.0.1
+    js-tokens: ^10.0.2
     klona: ^2.0.6
     knitwork: ^1.3.0
     microdiff: ^1.6.0
     mlly: ^1.8.2
     mocked-exports: ^0.1.1
-    modern-tar: ^0.8.6
+    modern-tar: ^0.8.7
     nostics: ^1.4.0
     ohash: ^2.0.12
     package-manager-detector: ^1.9.0
@@ -195,7 +191,7 @@ catalogs:
     pathe: ^2.0.3
     picomatch: ^4.0.7
     pkg-types: ^2.4.0
-    postcss: ^8.5.33
+    postcss: ^8.5.34
     postcss-import: ^17.0.1
     postcss-import-resolver: ^2.0.0
     postcss-loader: ^8.2.2
@@ -204,17 +200,17 @@ catalogs:
     scule: ^1.3.0
     seroval: ^1.8.2
     std-env: ^4.3.0
-    tinyexec: ^1.3.1
+    tinyexec: ^1.4.0
     tinyglobby: ^0.2.17
     ufo: ^1.6.4
     ultrahtml: ^1.7.0
     rou3: ^1.0.0
     unctx: ^3.0.1
-    undici: ^8.13.1
+    undici: ^8.14.0
     unenv: ^2.0.0-rc.25
     unimport: ^7.0.3
     unplugin: ^3.7.0
-    unrouting: ^0.3.2
+    unrouting: ^0.3.3
     untyped: ^2.0.0
     verkit: ^0.5.0
     vue-bundle-renderer: ^2.5.0
@@ -222,50 +218,50 @@ catalogs:
   # dev/test/workspace tooling (pinned)
   dev:
     '@arethetypeswrong/cli': 0.18.5
-    '@babel/core': 8.1.3
+    '@babel/core': 8.1.4
     '@babel/plugin-proposal-decorators': 8.0.2
     '@babel/plugin-syntax-jsx': 8.0.1
     '@babel/plugin-syntax-typescript': 8.0.3
     '@codspeed/core': 6.1.1
     '@codspeed/vitest-plugin': 6.1.1
     '@eslint/markdown': 9.0.0
-    '@flakiness/playwright': 2.0.3
+    '@flakiness/playwright': 2.1.0
     '@flakiness/vitest': 1.12.0
-    '@nuxt/devtools': 4.2.0
+    '@nuxt/devtools': 4.2.2
     '@nuxt/eslint-config': 1.17.0
-    '@nuxt/scripts': 1.3.12
+    '@nuxt/scripts': 1.3.14
     '@nuxt/test-utils': 4.4.0
     '@parcel/watcher': 2.6.0
     '@playwright/test': 1.65.1
-    '@rollup/plugin-babel': 7.1.0
+    '@rollup/plugin-babel': 7.2.0
     '@rsbuild/plugin-pug': 2.0.0
     '@rsbuild/plugin-type-check': 1.6.1
     '@rsdoctor/types': 1.6.5
-    '@rspack/core': 2.3.3
+    '@rspack/core': 2.3.4
     '@testing-library/vue': 8.1.0
     '@types/babel__core': 7.20.5
-    '@types/estree': 1.0.10
+    '@types/estree': 1.0.11
     '@types/hash-sum': 1.0.2
-    '@types/node': 24.19.2
+    '@types/node': 24.19.4
     '@types/picomatch': 4.0.3
     '@types/pug': 2.0.10
     '@types/webpack-bundle-analyzer': 4.7.0
     '@types/webpack-hot-middleware': 2.25.12
-    '@typescript-eslint/parser': 8.73.0
+    '@typescript-eslint/parser': 8.74.0
     '@unocss/reset': 66.13.0
     '@valibot/to-json-schema': 1.8.0
     '@vitejs/plugin-vue-jsx': 5.1.6
-    '@vitest/coverage-v8': 5.1.1
+    '@vitest/coverage-v8': 5.1.2
     '@vue/compiler-core': 3.5.46
     '@vue/devtools-api': 8.2.1
     '@vue/language-core': 3.3.14
     '@vue/test-utils': 2.6.0
     acorn: 8.19.0
     arktype: 2.2.10
-    beasties: 0.5.5
+    beasties: 0.5.7
     case-police: 2.2.1
     esbuild: 0.28.2
-    eslint: 10.15.0
+    eslint: 10.16.0
     eslint-plugin-import-x: 4.18.1
     eslint-plugin-no-only-tests: 3.4.0
     eslint-plugin-perfectionist: 5.14.0
@@ -274,29 +270,29 @@ catalogs:
     h3: ^2.0.8
     h3-next: 'npm:h3@^2.0.8'
     happy-dom: 21.0.4
-    html-validate: 11.21.1
+    html-validate: 11.23.0
     htmlnano: 3.7.0
     installed-check: 11.0.0
-    knip: 6.47.0
-    markdownlint-cli: 0.50.0
+    knip: 6.49.0
+    markdownlint-cli: 0.50.1
     nano-staged: 1.0.2
-    nitropack: 2.13.6
+    nitropack: 2.14.0
     nuxt-content-twoslash: 0.4.0
     oxc-transform: 0.159.0
-    pkg-pr-new: 0.0.94
+    pkg-pr-new: 0.0.95
     playwright-core: 1.65.1
     prettier: 3.10.1
     pug: 3.0.4
-    rollup: 4.68.8
-    rollup-plugin-visualizer: 7.1.3
+    rollup: 4.68.9
+    rollup-plugin-visualizer: 7.3.0
     sherif: 1.13.0
     simple-git-hooks: 2.14.0
-    tinyexec: 1.3.1
+    tinyexec: 1.4.0
     tsdown: 0.23.7
     typescript: 6.0.3
     unocss: 66.13.0
     valibot: 1.5.0
-    vitest: 5.1.1
+    vitest: 5.1.2
     vitest-environment-nuxt: 2.0.0
     vue-sfc-transformer: 0.3.5
     vue-tsc: 3.3.14
