@@ -175,8 +175,13 @@ const LayoutProvider = defineComponent({
     const name = props.name
     if (props.shouldProvide) {
       provide(LayoutMetaSymbol, {
-        // When name=false, always return true so NuxtPage doesn't skip rendering
-        isCurrent: (route: RouteLocationNormalizedLoaded) => name === false || name === props.resolveRouteLayout(route),
+        // When this layout is `false`, it is current only for routes that also
+        // have no layout. Otherwise navigating to a route with a (possibly
+        // async) layout would render the new page inside this outgoing layout
+        // while the new layout is still pending (#37286).
+        isCurrent: (route: RouteLocationNormalizedLoaded) => name === false
+          ? props.resolveRouteLayout(route) === false
+            : name === props.resolveRouteLayout(route),
       })
     }
 
