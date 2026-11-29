@@ -53,7 +53,7 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
         output: {
           entryFileNames: '[name].mjs',
           format: 'module',
-          polyfillRequire: !useServerBuild(nuxt).buildsSeparately, // Let the server builder resolve intermediate require() calls.
+          polyfillRequire: true,
           ...nuxt.options.sourcemap.server === 'nosource' ? { sourcemapExcludeSources: true } : {},
         },
         onwarn (warning, rollupWarn) {
