@@ -459,6 +459,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "serverPathFallback": true,
       "sharedPrerenderData": true,
       "spaLoadingTemplateLocation": "body",
+      "speculationRules": true,
       "ssrErrorBoundary": true,
       "ssrStreaming": {
         "botRegex": /bot\\\\b\\|crawl\\|spider\\|slurp\\|facebookexternalhit\\|google\\\\b\\|bing\\\\b\\|yandex\\\\b\\|baidu\\\\b\\|duckduck/i,
