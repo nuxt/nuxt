@@ -10,13 +10,14 @@ const QUERY_RE = /\?.*$/
 // encode the vfs key as a path relative to `rootDir` so that the same Nuxt
 // source produces byte-identical output across machines. Keys in the build
 // directory are encoded relative to it, since its name is configuration rather
-// than source
+// than source. A root-relative path that starts with the build prefix is marked
+// as relative so it cannot be read as a key in the build directory
 export function toVirtualId (absolutePath: string, nuxt: Nuxt): string {
-  return PREFIX + encodeURIComponent(
-    isWithinDir(absolutePath, nuxt.options.buildDir)
-      ? BUILD_PREFIX + relative(nuxt.options.buildDir, absolutePath)
-      : relative(nuxt.options.rootDir, absolutePath),
-  )
+  const inBuildDir = isWithinDir(absolutePath, nuxt.options.buildDir)
+  const path = inBuildDir
+    ? BUILD_PREFIX + relative(nuxt.options.buildDir, absolutePath)
+    : relative(nuxt.options.rootDir, absolutePath)
+  return PREFIX + encodeURIComponent(!inBuildDir && path.startsWith(BUILD_PREFIX) ? './' + path : path)
 }
 
 export function fromVirtualId (id: string, nuxt: Nuxt): string {

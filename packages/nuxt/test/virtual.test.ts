@@ -125,6 +125,7 @@ describe('virtual fs plugin', () => {
     expect(fromVirtualId(virtualId, nuxt)).toBe('/root/.nuxt-other/foo.ts')
     expect(fromVirtualId(`\0${virtualId}?macro=true`, nuxt)).toBe('/root/.nuxt-other/foo.ts?macro=true')
     expect(fromVirtualId(toVirtualId('/root/src/foo.ts', nuxt), nuxt)).toBe('/root/src/foo.ts')
+    expect(fromVirtualId(toVirtualId('/root/#build/foo.ts', nuxt), nuxt)).toBe('/root/#build/foo.ts')
   })
 
   it('should not treat directories sharing a name prefix with the build directory as vfs directories', () => {
