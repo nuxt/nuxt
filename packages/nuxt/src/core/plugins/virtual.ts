@@ -7,15 +7,9 @@ import { createUnplugin } from 'unplugin'
 import escapeStringRegexp from 'escape-string-regexp'
 import { withTrailingSlash } from 'ufo'
 import { combineRE } from '../utils/plugins.ts'
-import { toVirtualId } from '../utils/virtual.ts'
+import { fromVirtualId, toVirtualId } from '../utils/virtual.ts'
 
 const PREFIX_RE = /^\/?virtual:nuxt:/
-
-function fromVirtualId (id: string, nuxt: Nuxt): string {
-  const search = id.match(QUERY_RE)?.[0] || ''
-  const relativePart = withoutQuery(decodeURIComponent(withoutPrefix(id)))
-  return resolve(nuxt.options.rootDir, relativePart) + search
-}
 
 interface VirtualFSPluginOptions {
   mode: 'client' | 'server'
@@ -137,10 +131,6 @@ export const VirtualFSPlugin = (nuxt: Nuxt, options: VirtualFSPluginOptions) => 
     },
   }
 })
-
-function withoutPrefix (id: string) {
-  return id.replace(PREFIX_RE, '')
-}
 
 const QUERY_RE = /\?.*$/
 

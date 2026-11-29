@@ -3,9 +3,11 @@ import type { Plugin } from 'vite'
 import type { Nuxt } from 'nuxt/schema'
 
 import { DollarFetchGlobalPlugin } from '../src/core/plugins/fetch-global.ts'
+import { toVirtualId } from '../src/core/utils/virtual.ts'
 
 const nuxt = { options: { rootDir: '/project', buildDir: '/project/.nuxt', sourcemap: { client: false } } } as unknown as Nuxt
 const plugin = DollarFetchGlobalPlugin(nuxt).raw({}, { framework: 'vite', versions: {} }) as Plugin
+const buildFileId = (file: string) => toVirtualId(`/project/.nuxt/${file}`, nuxt)
 
 async function transform (code: string, id = '/project/app/plugins/test.ts') {
   const { handler, filter } = plugin.transform as { handler: (code: string, id: string) => Promise<{ code: string } | undefined>, filter: { code: { include: RegExp } } }
@@ -47,10 +49,10 @@ describe('fetch global plugin', () => {
     expect(await transform('module.exports = () => $fetch(\'/api\')', '/project/node_modules/legacy/index.js')).toBeUndefined()
     expect(await transform('export const $fetch = createFetch()\nexport default $fetch', '/project/node_modules/ofetch/dist/index.mjs')).toBeUndefined()
     expect(await transform('import { $fetch } from \'#build/fetch\'\nglobalThis.$fetch ||= $fetch', '/project/.nuxt/fetch-global.mjs')).toBeUndefined()
-    expect(await transform('import { $fetch } from \'#build/fetch\'\nglobalThis.$fetch ||= $fetch', `virtual:nuxt:${encodeURIComponent('.nuxt/fetch-global.mjs')}`)).toBeUndefined()
-    expect(await transform('import { $fetch } from \'#build/fetch\'\nglobalThis.$fetch ||= $fetch\nexport { $fetch }', `virtual:nuxt:${encodeURIComponent('.nuxt/fetch.mjs')}`)).toBeUndefined()
-    expect(await transform('export const $fetch = (() => globalThis.$fetch ||= create())()', `/virtual:nuxt:${encodeURIComponent('.nuxt/fetch.client.mjs')}?v=1`)).toBeUndefined()
-    expect(await transform('import { $fetch } from \'#build/fetch\'\nglobalThis.$fetch ||= $fetch', `/project/_virtual_${encodeURIComponent(`virtual:nuxt:${encodeURIComponent('.nuxt/fetch-global.mjs')}`)}`)).toBeUndefined()
-    expect(await transform('export const $fetch = (() => globalThis.$fetch ||= create())()', `/project/node_modules/.virtual/${encodeURIComponent(`virtual:nuxt:${encodeURIComponent('.nuxt/fetch.client.mjs')}`)}`)).toBeUndefined()
+    expect(await transform('import { $fetch } from \'#build/fetch\'\nglobalThis.$fetch ||= $fetch', buildFileId('fetch-global.mjs'))).toBeUndefined()
+    expect(await transform('import { $fetch } from \'#build/fetch\'\nglobalThis.$fetch ||= $fetch\nexport { $fetch }', buildFileId('fetch.mjs'))).toBeUndefined()
+    expect(await transform('export const $fetch = (() => globalThis.$fetch ||= create())()', `/${buildFileId('fetch.client.mjs')}?v=1`)).toBeUndefined()
+    expect(await transform('import { $fetch } from \'#build/fetch\'\nglobalThis.$fetch ||= $fetch', `/project/_virtual_${encodeURIComponent(buildFileId('fetch-global.mjs'))}`)).toBeUndefined()
+    expect(await transform('export const $fetch = (() => globalThis.$fetch ||= create())()', `/project/node_modules/.virtual/${encodeURIComponent(buildFileId('fetch.client.mjs'))}`)).toBeUndefined()
   })
 })

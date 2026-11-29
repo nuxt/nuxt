@@ -1,10 +1,11 @@
 import MagicString from 'magic-string'
 import { createUnimport } from 'unimport'
 import { createUnplugin } from 'unplugin'
-import { normalize, resolve } from 'pathe'
+import { normalize } from 'pathe'
 import type { Nuxt } from 'nuxt/schema'
 
 import { JS_ID_RE, VUE_SCRIPT_TEMPLATE_ID_FILTER } from '../utils/plugins.ts'
+import { fromVirtualId } from '../utils/virtual.ts'
 
 const DOLLAR_FETCH_RE = /\$fetch\b/
 const GLOBAL_DOLLAR_FETCH_RE = /\b(?:globalThis|window|self)\s*\??\.\s*\$fetch\b|\b(?:globalThis|window|self)(?:\?\.)?\[\s*(['"`])\$fetch\1\s*\]/
@@ -40,7 +41,7 @@ export const DollarFetchGlobalPlugin = (nuxt: Nuxt) => createUnplugin(() => {
         const path = id.replace(/\?.*$/, '')
         const virtual = path.match(VIRTUAL_ID_RE)
         const file = virtual
-          ? resolve(nuxt.options.rootDir, decodeURIComponent(virtual[1] === ':' ? virtual[2]! : decodeURIComponent(virtual[2]!)))
+          ? fromVirtualId('virtual:nuxt:' + (virtual[1] === ':' ? virtual[2]! : decodeURIComponent(virtual[2]!)), nuxt)
           : normalize(path)
         if (fetchTemplates.has(file) || OFETCH_RE.test(file) || (!ESM_RE.test(code) && CJS_RE.test(code))) {
           return
