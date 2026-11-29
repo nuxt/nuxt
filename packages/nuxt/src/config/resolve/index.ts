@@ -111,6 +111,11 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
     ...nitro,
     ...builders,
   }
+  for (const key of UNSET_KEYS) {
+    if (!(key in options)) {
+      (options as Record<string, unknown>)[key] = undefined
+    }
+  }
   return options as NuxtOptions
 }
 

@@ -49,7 +49,7 @@ function comparable (value: unknown, ancestors: unknown[] = []): unknown {
   }
 }
 
-type Outcome = { value: unknown, codes: string[] } | { error: string }
+type Outcome = { value: unknown, keys: string[], codes: string[] } | { error: string }
 
 function capture (fn: () => unknown): Promise<Outcome> {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -57,7 +57,11 @@ function capture (fn: () => unknown): Promise<Outcome> {
   const codes = () => [...warn.mock.calls, ...error.mock.calls].flatMap(call => String(call[0]).match(/NUXT_[A-Z]\d+/g) ?? []).sort()
   return Promise.resolve()
     .then(fn)
-    .then(value => ({ value: comparable(value), codes: codes() }), (err: Error) => ({ error: err.name }))
+    .then(value => ({
+      value: comparable(value),
+      keys: value && typeof value === 'object' ? Object.keys(value).sort() : [],
+      codes: codes(),
+    }), (err: Error) => ({ error: err.name }))
     .finally(() => {
       warn.mockRestore()
       error.mockRestore()
@@ -68,6 +72,10 @@ function capture (fn: () => unknown): Promise<Outcome> {
  * Both resolvers produce the same options and the same diagnostics, apart from `NUXT_B5041`
  * warnings, which only `resolveNuxtOptions` reports. Inputs that `NuxtConfigSchema` fails to
  * resolve are skipped.
+ *
+ * The top-level keys are compared as well as their values: `comparable` drops `undefined`
+ * entries, so a key that `NuxtConfigSchema` resolves to `undefined` is invisible in the value
+ * comparison, even though it is still a key on `nuxt.options`.
  */
 async function expectParity (config: NuxtConfig, resolve: (config: NuxtConfig) => unknown, schema: Record<string, any>) {
   const expected = await capture(() => applyDefaults(schema, clone(config) as never))
@@ -76,6 +84,9 @@ async function expectParity (config: NuxtConfig, resolve: (config: NuxtConfig) =
   }
   const actual = await capture(() => resolve(config))
   expect('value' in actual ? actual.value : actual).toEqual(expected.value)
+  if ('keys' in actual) {
+    expect(actual.keys).toEqual(expected.keys)
+  }
   if ('codes' in actual) {
     expect(actual.codes.filter(code => code !== 'NUXT_B5041')).toEqual(expected.codes)
   }
