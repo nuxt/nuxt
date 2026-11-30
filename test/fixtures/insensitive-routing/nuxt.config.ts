@@ -4,7 +4,7 @@ export default withMatrix({
   ...(isNuxtPrepare ? {} : { buildDir: `.nuxt-${projectSuffix}` }),
   router: {
     options: {
-      sensitive: false,
+      caseSensitive: false,
     },
   },
   routeRules: {

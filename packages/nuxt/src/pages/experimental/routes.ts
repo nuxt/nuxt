@@ -1,18 +1,23 @@
 import { createRouterMatcher } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { genImport, genObjectFromRawEntries } from 'knitwork'
+import { withTrailingSlash } from 'ufo'
 import type { NuxtPage } from 'nuxt/schema'
 import { toArray } from '../../utils.ts'
 import { collectStaticPagePaths, normalizeRouteEntries } from '../utils.ts'
 import type { NormalizeRoutesOptions, NormalizedRouteEntry } from '../utils.ts'
 import { tokenizeRoutePath } from './path-tokens.ts'
 
+export type TrailingSlash = 'always' | 'never' | 'ignore'
+
 type ClassicMatcher = ReturnType<ReturnType<typeof createRouterMatcher>['getRoutes']>[number]
 
 export interface ExperimentalRoutesOptions extends NormalizeRoutesOptions {
   /** Whether paths are matched case-sensitively. */
-  sensitive: boolean
-  /** Module exporting `StaticPathMatcher` and `DynamicPathMatcher`. */
+  caseSensitive: boolean
+  /** How paths match a trailing slash. Catch-all routes always ignore it. */
+  trailingSlash: TrailingSlash
+  /** Module exporting `StaticPathMatcher`. */
   matchersModule: string
   /** Called for a page whose `definePageMeta` sets `path` or `alias` with a value unknown at build time. */
   onRuntimePath?: (page: NuxtPage, keys: string[]) => void
@@ -25,7 +30,7 @@ export interface ExperimentalRoutesOptions extends NormalizeRoutesOptions {
  */
 export function genExperimentalRoutes (pages: NuxtPage[], imports: Set<string>, options: ExperimentalRoutesOptions): string {
   const entries = normalizeRouteEntries(pages, imports, options)
-  const matcher = createRouterMatcher(toClassicRecords(entries, options.onRuntimePath, { next: 0 }), { sensitive: options.sensitive, strict: false })
+  const matcher = createRouterMatcher(toClassicRecords(entries, options.onRuntimePath, { next: 0 }), { sensitive: options.caseSensitive, strict: false })
 
   const ranked = matcher.getRoutes()
   const matchers = new Map<ClassicMatcher['record'], ClassicMatcher>()
@@ -39,8 +44,7 @@ export function genExperimentalRoutes (pages: NuxtPage[], imports: Set<string>, 
   const code: string[] = []
   const paths = new Map<string, string>()
   const records = new Map<ClassicMatcher, string>()
-  let usesStatic = false
-  let usesDynamic = false
+  const matcherImports = new Set<string>()
 
   const pathId = (m: ClassicMatcher) => {
     const path = m.record.path
@@ -48,9 +52,8 @@ export function genExperimentalRoutes (pages: NuxtPage[], imports: Set<string>, 
     if (!id) {
       id = `p${paths.size}`
       paths.set(path, id)
-      const expression = genPathMatcher(m)
-      usesStatic ||= expression.startsWith('new StaticPathMatcher')
-      usesDynamic ||= expression.startsWith('new DynamicPathMatcher')
+      const expression = genPathMatcher(m, options)
+      matcherImports.add(expression.slice(4, expression.indexOf('(')))
       code.push(`const ${id} = ${expression}`)
     }
     return id
@@ -74,15 +77,15 @@ export function genExperimentalRoutes (pages: NuxtPage[], imports: Set<string>, 
 
   const rankedIds = ranked.map(recordId)
 
-  const matcherImports = [...usesStatic ? ['StaticPathMatcher'] : [], ...usesDynamic ? ['DynamicPathMatcher'] : []]
+  const prerenderPaths = [...collectStaticPagePaths(pages)]
   return [
-    ...matcherImports.length ? [genImport(options.matchersModule, matcherImports)] : [],
-    genImport('vue-router/experimental', ['createFixedResolver', 'normalizeRouteRecord']),
+    ...matcherImports.has('StaticPathMatcher') ? [genImport(options.matchersModule, ['StaticPathMatcher'])] : [],
+    genImport('vue-router/experimental', ['createFixedResolver', 'normalizeRouteRecord', ...[...matcherImports].filter(name => name !== 'StaticPathMatcher')]),
     ...imports,
     ...code,
     `export const records = [${rankedIds.join(', ')}]`,
     'export const resolver = createFixedResolver(records)',
-    `export const prerenderPaths = ${JSON.stringify([...collectStaticPagePaths(pages)])}`,
+    `export const prerenderPaths = ${JSON.stringify(options.trailingSlash === 'always' ? prerenderPaths.map(path => withTrailingSlash(path)) : prerenderPaths)}`,
     ROUTES_HMR_CODE,
   ].join('\n')
 }
@@ -128,19 +131,29 @@ function genRecordFields (entry: NormalizedRouteEntry): [string, string][] {
   return fields
 }
 
-/** A path matcher for the record, from the regexp and keys the classic parser produced for its full path. */
-function genPathMatcher (m: ClassicMatcher): string {
+/**
+ * A path matcher for the record, from the regexp and keys the classic parser produced for its full
+ * path. The regexp accepts an optional trailing slash, which the matcher of vue-router rejects or
+ * requires for `trailingSlash: 'never'` or `'always'`.
+ */
+function genPathMatcher (m: ClassicMatcher, { caseSensitive, trailingSlash }: ExperimentalRoutesOptions): string {
   const segments = tokenizeRoutePath(m.record.path)
   if (!m.keys.length) {
-    return `new StaticPathMatcher(${JSON.stringify('/' + segments.map(segment => segment.join('')).join('/'))})`
+    const path = '/' + segments.map(segment => segment.join('')).join('/')
+    const args = `${JSON.stringify(trailingSlash === 'always' ? withTrailingSlash(path) : path)}${caseSensitive ? '' : ', true'}`
+    return trailingSlash === 'ignore' ? `new StaticPathMatcher(${args})` : `new MatcherPatternPathStatic(${args})`
   }
+  const last = segments.findLast(segment => segment.length)?.at(-1)
+  const isSplat = typeof last === 'object' && last.regexp === '.*'
   const params = genObjectFromRawEntries(m.keys.map(key => [key.name, JSON.stringify(key.repeatable || key.optional ? [0, +key.repeatable, ...key.optional ? [1] : []] : [])]))
   const parts = segments.map((segment) => {
     // strings are static parts, 1 a param whose slashes are encoded, 0 a param that keeps them
     const parts = segment.map(token => typeof token === 'string' ? token : token.regexp ? 0 : 1)
     return parts.length === 1 ? parts[0] : parts
   })
-  return `new DynamicPathMatcher(/${m.re.source}/${m.re.flags}, ${params}, ${JSON.stringify(parts)})`
+  // `null` keeps the trailing slash a catch-all param matched
+  const trailingSlashArg = isSplat || trailingSlash === 'ignore' ? 'null' : String(trailingSlash === 'always')
+  return `new MatcherPatternPathDynamic(/${m.re.source}/${m.re.flags}, ${params}, ${JSON.stringify(parts)}, ${trailingSlashArg})`
 }
 
 const ROUTES_HMR_CODE = /* js */`

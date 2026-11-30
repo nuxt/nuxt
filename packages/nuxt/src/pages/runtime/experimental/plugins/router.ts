@@ -1,8 +1,10 @@
 import type { Router } from 'vue-router'
 import { RouterView } from 'vue-router'
 import { RouterLink, experimental_createRouter } from 'vue-router/experimental'
+import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
 
 import { defineNuxtPlugin } from '#app/nuxt'
+import type { NuxtApp } from '#app/nuxt'
 import { setupNuxtRouter } from '../../router-plugin'
 
 import { handleHotUpdate, resolver } from '#build/routes'
@@ -33,5 +35,6 @@ export default defineNuxtPlugin({
     }
 
     return router
-  }),
+    // `$router` has the type of the experimental router
+  }) as unknown as (nuxtApp: NuxtApp) => Promise<{ provide: { router: EXPERIMENTAL_Router } }>,
 })

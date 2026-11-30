@@ -61,6 +61,8 @@ const commonSettings: NuxtConfig = {
     appManifest: process.env.TEST_MANIFEST !== 'manifest-off',
     serverPathFallback: false,
     staticRoutes: false,
+    // the runtime tests add routes with `router.addRoute()`
+    experimentalRouter: false,
   },
   imports: {
     polyfills: false,

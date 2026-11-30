@@ -9,6 +9,9 @@ import { linkToAlias } from '../utils.ts'
 import { unwrapStaticExpression } from '../core/utils/parse-utils.ts'
 import type { Nuxt } from 'nuxt/schema'
 
+/** Router options that are compiled into the routes, so a `router.options` file cannot set them. */
+const BUILD_TIME_ROUTER_OPTIONS = ['sensitive', 'caseSensitive', 'trailingSlash']
+
 /** Contents of `#build/router.options.mjs`, merging `router.options` config with every `router.options` file. */
 export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string) {
   const routerOptionsFiles = await resolveRouterOptions(nuxt, builtInRouterOptions)
@@ -16,8 +19,9 @@ export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string
     if (file.path === builtInRouterOptions) { continue }
     const code = await readFile(file.path, 'utf-8').catch(() => undefined)
     const keys = code === undefined ? undefined : getRouterOptionsKeys(code, file.path)
-    if (keys?.has('sensitive')) {
-      throw pageDiagnostics.NUXT_B4023({ file: linkToAlias(file.path, nuxt) }, { method: 'error' })
+    const key = BUILD_TIME_ROUTER_OPTIONS.find(key => keys?.has(key))
+    if (key) {
+      throw pageDiagnostics.NUXT_B4023({ file: linkToAlias(file.path, nuxt), key }, { method: 'error' })
     }
     if (keys?.has('strict')) {
       throw pageDiagnostics.NUXT_B4037({ file: linkToAlias(file.path, nuxt) }, { method: 'error' })
@@ -43,7 +47,7 @@ export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string
     '...configRouterOptions,',
     ...routerOptionsFiles.map((_, index) => `...routerOptions${index},`),
     `strict: ${!!nuxt.options.router.options.strict},`,
-    `sensitive: ${!!nuxt.options.router.options.sensitive},`,
+    `sensitive: ${!!nuxt.options.router.options.caseSensitive},`,
     '}',
   ].join('\n')
 }
@@ -80,13 +84,13 @@ export async function findRoutesModifyingRouterOptions (nuxt: Nuxt, builtInRoute
   }
 }
 
-/** The first `router.options` file that sets any of `keys`, or that cannot be analysed, with the keys it sets. */
+/** The first `router.options` file that sets any of `keys`, with the keys it sets. Files that cannot be analysed are skipped. */
 export async function findUnsupportedRouterOptions (nuxt: Nuxt, builtInRouterOptions: string, keys: string[]): Promise<{ file: string, keys: string[] } | undefined> {
   for (const file of await resolveRouterOptions(nuxt, builtInRouterOptions)) {
     if (file.optional) { continue }
     const code = await readFile(file.path, 'utf-8').catch(() => undefined)
     const fileKeys = code === undefined ? undefined : getRouterOptionsKeys(code, file.path)
-    const unsupported = fileKeys ? keys.filter(key => fileKeys.has(key)) : keys
+    const unsupported = keys.filter(key => fileKeys?.has(key))
     if (unsupported.length) { return { file: file.path, keys: unsupported } }
   }
 }

@@ -78,7 +78,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     nitro.hooks.hook('rollup:before', async (nitro) => {
       // Add pages prerendered but not covered by route rules
       const prerenderedRoutes = new Set<string>()
-      const fold = !nuxt.options.router.options.sensitive
+      const fold = !nuxt.options.router.options.caseSensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
       if (nitro._prerenderedRoutes?.length) {
         const payloadSuffix = '/_payload.json'
@@ -138,7 +138,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
       const generatedKeys: string[] = []
       const contributions: Array<[payloadKey: string, dynamic: boolean, defaults: Record<string, any>]> = []
       const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
-      const fold = !nuxt.options.router.options.sensitive
+      const fold = !nuxt.options.router.options.caseSensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
       const routeRules = { ...nitro.options.routeRules }
       // the most specific key goes first, so its rules take precedence for a payload key several keys lift onto

@@ -20,7 +20,7 @@ vi.mock('@nuxt/kit', async importOriginal => ({
 function compileMatcher (routeRules: Record<string, Record<string, unknown>>, { baseURL = '/', sensitive = true } = {}) {
   templates.length = 0
   addRouteRulesTemplate()
-  const nuxt = { options: { routeRules, app: { baseURL }, router: { options: { sensitive } } } } as unknown as Nuxt
+  const nuxt = { options: { routeRules, app: { baseURL }, router: { options: { caseSensitive: sensitive } } } } as unknown as Nuxt
   return evaluateRouteRulesMatcher(templates[0]!.getContents({ nuxt }))
 }
 
@@ -251,7 +251,7 @@ describe('needsRouteRuleReadings', () => {
   ])('emits the readings adjustment in a matcher (dev: %s, rules: %o)', (dev, routeRules, emitted) => {
     templates.length = 0
     addRouteRulesTemplate()
-    const nuxt = { options: { dev, routeRules, app: { baseURL: '/' }, router: { options: { sensitive: true } } } } as unknown as Nuxt
+    const nuxt = { options: { dev, routeRules, app: { baseURL: '/' }, router: { options: { caseSensitive: true } } } } as unknown as Nuxt
 
     expect(templates[0]!.getContents({ nuxt }).includes('withoutSharedCaching')).toBe(emitted)
   })
@@ -264,7 +264,7 @@ describe('vite server build-time route rules matcher', () => {
       '/:locale/admin/**': { appMiddleware: 'auth' },
       '/admin/**': { appMiddleware: ['auth'] },
       '/admin/login': { appMiddleware: { auth: false } },
-    }, app: { baseURL: '/' }, router: { options: { sensitive: false } } } } as unknown as Nuxt
+    }, app: { baseURL: '/' }, router: { options: { caseSensitive: false } } } } as unknown as Nuxt
     const match = createRouteRulesMatcher(nuxt)
     for (const path of ['/en/admin%2Fusers', '/en/admin/users', '/admin/users']) {
       expect(match(path).appMiddleware, path).toEqual({ auth: true })

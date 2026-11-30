@@ -14,7 +14,7 @@ const PAGE_ONLY_ROUTE_RULES = new Set(['ssr', 'streaming', 'appLayout', 'appMidd
  */
 export function canRenderIslandsInProcess (nuxt: Nuxt, nitro: Nitro, builtInDirs: string[]): boolean {
   const isBuiltInServerPath = (path: string | undefined) => !!path && (builtInDirs.some(dir => isWithinDir(path, dir)) || path === '#internal/nuxt/dev-assets-404')
-  const fold = !nuxt.options.router.options.sensitive
+  const fold = !nuxt.options.router.options.caseSensitive
   const baseURL = nuxt.options.app.baseURL || '/'
   const matchedIslandRules = createNormalizedRouteRulesRouter(nitro.routing.routeRules.routes, '', fold)
     .matchAll('', normalizeRouteRuleLookupPath('/__nuxt_island/_.json', fold))
