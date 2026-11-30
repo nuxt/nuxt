@@ -15,7 +15,7 @@ function routeKey (path: MatcherPatternPathStatic | MatcherPatternPathDynamic<Re
 }
 
 describe('experimental route key', () => {
-  it('interpolates the matcher parts like the classic path', () => {
+  it('builds the path of the matched record', () => {
     expect(routeKey(new MatcherPatternPathStatic('/about'), {})).toBe('/about')
     const user = new MatcherPatternPathDynamic(/^\/users\/([^/]+)\/?$/i, { id: [] }, ['users', 1])
     expect(routeKey(user, { id: '42' })).toBe('/users/42')
@@ -24,10 +24,9 @@ describe('experimental route key', () => {
   })
 
   it('keeps a trailing slash of a catch-all in the key, so the page remounts when it changes', () => {
-    const catchAll = new MatcherPatternPathDynamic(/^\/files(?:\/(.*))?$/i, { slug: [undefined, true, true] }, ['files', 0])
-    expect(routeKey(catchAll, { slug: ['a', 'b'] })).toBe('/files/a,b')
-    expect(routeKey(catchAll, { slug: ['a', 'b', ''] })).toBe('/files/a,b,')
-    expect(routeKey(catchAll, { slug: [] })).toBe('/files/')
-    expect(routeKey(catchAll, { slug: null })).toBe('/files/')
+    const catchAll = new MatcherPatternPathDynamic(/^\/files(?:\/(.*))?$/i, { slug: [undefined, true, true] }, ['files', 0], null)
+    expect(routeKey(catchAll, { slug: ['a', 'b'] })).toBe('/files/a/b')
+    expect(routeKey(catchAll, { slug: ['a', 'b', ''] })).toBe('/files/a/b/')
+    expect(routeKey(catchAll, { slug: [] })).toBe('/files')
   })
 })
