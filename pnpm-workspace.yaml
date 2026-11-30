@@ -48,6 +48,7 @@ minimumReleaseAgeExclude:
   - unimport
   - oxc-walker@1.1.1
   - vite@8.4.0
+  - vue-router@5.6.0
   - vue
   - '@vue/*'
   # nitro prereleases and the unjs/h3 packages they pin are released in lockstep
@@ -90,7 +91,7 @@ catalogs:
     unhead: ^3.5.4
     vue: ^3.5.46
     vue-bundle-renderer: ^2.5.0
-    vue-router: ^5.5.3
+    vue-router: ^5.6.0
 
   # imported in the server runtime (packages/nuxt/src/runtime/server, packages/nitro-server/src/runtime)
   nitro-runtime:
