@@ -117,13 +117,13 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B4022: {
-      why: (p: { route: string, part: string }) => `The route rule \`${p.route}\` has a regex constraint that depends on letter case (\`${p.part}\`), so it cannot be matched with \`router.options.sensitive: false\`.`,
-      fix: 'Request paths are lower-cased before they are matched, so write the constraint for lower-case letters (such as `[a-z]` instead of `[A-Z]`), or set `router.options.sensitive` to `true`.',
+      why: (p: { route: string, part: string }) => `The route rule \`${p.route}\` has a regex constraint that depends on letter case (\`${p.part}\`), so it cannot be matched with \`router.options.caseSensitive: false\`.`,
+      fix: 'Request paths are lower-cased before they are matched, so write the constraint for lower-case letters (such as `[a-z]` instead of `[A-Z]`), or set `router.options.caseSensitive` to `true`.',
       docs: false,
     },
     NUXT_B4023: {
-      why: (p: { file: string }) => `The \`router.options\` file at \`${p.file}\` sets \`sensitive\`, which is only read from \`router.options.sensitive\` in \`nuxt.config\`.`,
-      fix: 'Move `sensitive` to `router.options` in your `nuxt.config`.',
+      why: (p: { file: string, key: string }) => `The \`router.options\` file at \`${p.file}\` sets \`${p.key}\`, which is only read from \`router.options.${p.key}\` in \`nuxt.config\`.`,
+      fix: (p: { key: string }) => `Move \`${p.key}\` to \`router.options\` in your \`nuxt.config\`.`,
       docs: false,
     },
     NUXT_B4024: {
@@ -156,13 +156,18 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B4030: {
-      why: (p: { file: string, keys: string[] }) => `The \`router.options\` file at \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the experimental router does not support, so the classic router is used.`,
-      fix: 'Remove the option from `router.options`: add routes with the `pages:extend` hook and handle query parsing in your components. Or set `experimental.experimentalRouter` to `false` to keep the classic router.',
+      why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the experimental router does not support.`,
+      fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components. Or set `experimental.experimentalRouter` to `false`.',
       docs: false,
     },
     NUXT_B4031: {
       why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the experimental router ignores it.`,
       fix: 'Use a string literal, or set the route path with the `pages:extend` hook.',
+      docs: false,
+    },
+    NUXT_B4032: {
+      why: '`experimental.defaults.nuxtLink.trailingSlash` is ignored: the experimental router builds link paths with `router.options.trailingSlash`.',
+      fix: 'Remove `experimental.defaults.nuxtLink.trailingSlash` and set `router.options.trailingSlash` in `nuxt.config`.',
       docs: false,
     },
   },

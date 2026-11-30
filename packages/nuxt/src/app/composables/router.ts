@@ -1,6 +1,7 @@
 import { getCurrentInstance, getCurrentScope, hasInjectionContext, inject, onScopeDispose } from 'vue'
 import type { ComponentInternalInstance, EffectScope } from 'vue'
 import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, Router, useRoute as _useRoute, useRouter as _useRouter } from 'vue-router'
+import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
 import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
 import type { NuxtLayouts } from '../../pages/runtime/composables'
@@ -26,14 +27,29 @@ import { parseQuery, stringifyQuery } from '#build/pages'
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface RemovedRouterMethods {}
 
-type NuxtUseRouter = keyof RemovedRouterMethods extends never
-  ? typeof _useRouter
-  : () => Router & { [K in keyof RemovedRouterMethods & keyof Router]: never }
+/** Augmented by Nuxt with `experimental: true` when `experimental.experimentalRouter` is enabled. */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface NuxtRouterTypes {}
+
+/** Whether the app uses the experimental router of vue-router. */
+export type IsExperimentalRouter = NuxtRouterTypes extends { experimental: true } ? true : false
+
+type NuxtUseRouter = IsExperimentalRouter extends true
+  ? () => EXPERIMENTAL_Router
+  : keyof RemovedRouterMethods extends never
+    ? typeof _useRouter
+    : () => Router & { [K in keyof RemovedRouterMethods & keyof Router]: never }
 
 /** @since 3.0.0 */
 export const useRouter: NuxtUseRouter = (() => {
   return useNuxtApp()?.$router as unknown as Router
 }) as unknown as NuxtUseRouter
+
+/**
+ * The router with the classic type, for Nuxt code that runs with both routers.
+ * @internal
+ */
+export const useClassicRouter = useRouter as unknown as () => Router
 
 /**
  * Whether the current effect scope is (a descendant of) the component instance's scope.
@@ -299,7 +315,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
     return to
   }
 
-  const router = useRouter()
+  const router = useClassicRouter()
 
   const nuxtApp = useNuxtApp()
 

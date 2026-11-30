@@ -55,7 +55,7 @@ describe('vite server prerender', () => {
       options: {
         app: { baseURL: '/base/' },
         routeRules: {},
-        router: { options: { sensitive: false, hashMode: false } },
+        router: { options: { caseSensitive: false, hashMode: false } },
         nitro: { prerender: { concurrency: 2, interval: 5, failOnError: false } },
         prerender: { routes, crawlLinks: true },
         experimental: { prerenderErrorPages: false },

@@ -5,6 +5,22 @@ export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes'>> 
   routes?: (_routes: _RouterOptions['routes']) => _RouterOptions['routes'] | Promise<_RouterOptions['routes']>
   hashMode?: boolean
   scrollBehaviorType?: 'smooth' | 'auto'
+  /**
+   * Whether page paths match case-sensitively. Replaces `sensitive`, which the experimental
+   * router does not support. Only read from `router.options` in `nuxt.config`.
+   *
+   * @default true
+   */
+  caseSensitive?: boolean
+  /**
+   * How the experimental router matches a trailing slash: `'never'` only matches paths without
+   * one, `'always'` only paths with one, which it also adds to the paths it builds, and `'ignore'`
+   * matches both. Catch-all routes ignore it. The router does not redirect a path that does not
+   * match. Replaces `strict`. Only read from `router.options` in `nuxt.config`.
+   *
+   * @default 'never'
+   */
+  trailingSlash?: 'always' | 'never' | 'ignore'
 }
 
 export type RouterConfig = RouterOptions
@@ -12,7 +28,7 @@ export type RouterConfig = RouterOptions
 /**
  * Only JSON serializable router options are configurable from nuxt config
  */
-export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'end' | 'sensitive' | 'strict' | 'hashMode' | 'scrollBehaviorType'>
+export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'end' | 'sensitive' | 'caseSensitive' | 'strict' | 'trailingSlash' | 'hashMode' | 'scrollBehaviorType'>
 
 /**
  * Create a NuxtLink component with given options as defaults.
@@ -34,6 +50,7 @@ export interface NuxtLinkOptions {
   /**
    * An option to either add or remove trailing slashes in the `href`.
    * If unset or not matching the valid values `append` or `remove`, it will be ignored.
+   * Not supported by the experimental router, which builds paths with `router.options.trailingSlash`.
    */
   trailingSlash?: 'append' | 'remove'
   /** A class to apply to active links. */

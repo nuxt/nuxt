@@ -75,7 +75,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     nitro.hooks.hook('rollup:before', async (nitro) => {
       // Add pages prerendered but not covered by route rules
       const prerenderedRoutes = new Set<string>()
-      const fold = !nuxt.options.router.options.sensitive
+      const fold = !nuxt.options.router.options.caseSensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
       if (nitro._prerenderedRoutes?.length) {
         const payloadSuffix = '/_payload.json'
@@ -132,7 +132,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
       const generatedKeys: string[] = []
       const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
       const payloadSuffix = '/_payload.json'
-      const fold = !nuxt.options.router.options.sensitive
+      const fold = !nuxt.options.router.options.caseSensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
       for (const [route, value] of Object.entries(nitro.options.routeRules)) {
         if (route !== '/__nuxt_error' && !CATCH_ALL_RE.test(route) && !route.endsWith(payloadSuffix)) {

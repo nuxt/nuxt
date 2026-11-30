@@ -955,7 +955,7 @@ export const routeRulesTemplate: NuxtTemplate = {
         wildcardRedirects ? `export default path => resolveWildcardRedirect(${rules}, path)` : `export default () => (${rules})`,
       ].filter(Boolean).join('\n')
     }
-    const fold = !nuxt.options.router.options.sensitive
+    const fold = !nuxt.options.router.options.caseSensitive
     if (fold) {
       for (const { route } of routes) { matching.assertCaseIndependentRouteRuleKey(route) }
     }

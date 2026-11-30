@@ -5,7 +5,7 @@ import { tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { renderDiagnostics } from '../diagnostics/render'
 import { prefetchGroup } from '../internal/prefetch-util'
 import { toArray } from '../utils'
-import { useRouter } from './router'
+import { useClassicRouter } from './router'
 
 /**
  * Preload a component or components that have been globally registered.
@@ -56,7 +56,7 @@ function loadRouteComponents (matched: RouteRecordNormalized[]): Promise<unknown
 }
 
 /** @since 3.0.0 */
-export async function preloadRouteComponents (to: RouteLocationRaw, router: Router = useRouter()): Promise<void> {
+export async function preloadRouteComponents (to: RouteLocationRaw, router: Router = useClassicRouter()): Promise<void> {
   if (import.meta.server) { return }
 
   const { matched } = router.resolve(to)

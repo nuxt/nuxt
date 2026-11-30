@@ -469,6 +469,21 @@ describe('router.options.sensitive', () => {
   })
 })
 
+describe('router.options.caseSensitive', () => {
+  it('defaults to `sensitive`', () => {
+    expect((resolveConfig({})).router.options.caseSensitive).toBe(true)
+    expect((resolveConfig({ router: { options: { sensitive: false } } })).router.options.caseSensitive).toBe(false)
+    expect((resolveConfig({ router: { options: { sensitive: false, caseSensitive: true } } })).router.options.caseSensitive).toBe(true)
+  })
+})
+
+describe('router.options.trailingSlash', () => {
+  it('defaults to `never`', () => {
+    expect((resolveConfig({})).router.options.trailingSlash).toBe('never')
+    expect((resolveConfig({ router: { options: { trailingSlash: 'ignore' } } })).router.options.trailingSlash).toBe('ignore')
+  })
+})
+
 describe('vue.transformAssetUrls', () => {
   const defaultTags = {
     video: ['src', 'poster'],
