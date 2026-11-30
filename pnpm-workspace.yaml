@@ -229,7 +229,7 @@ catalogs:
     '@flakiness/vitest': 1.12.0
     '@nuxt/devtools': 4.2.2
     '@nuxt/eslint-config': 1.17.0
-    '@nuxt/scripts': 1.3.14
+    '@nuxt/scripts': 1.3.15
     '@nuxt/test-utils': 4.4.0
     '@parcel/watcher': 2.6.0
     '@playwright/test': 1.65.1
@@ -283,7 +283,7 @@ catalogs:
     playwright-core: 1.65.1
     prettier: 3.10.1
     pug: 3.0.4
-    rollup: 4.68.9
+    rollup: 4.69.0
     rollup-plugin-visualizer: 7.3.0
     sherif: 1.13.0
     simple-git-hooks: 2.14.0
