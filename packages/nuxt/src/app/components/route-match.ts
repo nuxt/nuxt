@@ -1,5 +1,5 @@
 import type { RouteLocationGeneric } from 'vue-router'
-import type { MatcherPatternPathDynamic, MatcherPatternPathStatic } from 'vue-router/experimental'
+import type { MatcherPatternPath } from 'vue-router/experimental'
 import { experimentalRouter } from '#build/nuxt.config.mjs'
 
 /** An absolute path with no query, hash or percent-encoding: its `href` is the history base plus the path. */
@@ -8,6 +8,7 @@ export function isPlainAbsolutePath (to: string): boolean {
 }
 
 const PARAM_SEGMENT_RE = /^:\w+\(\)$/
+const NON_ASCII_RE = /[^\x20-\x7E]/
 const routePatternCache = new WeakMap<RouteLocationGeneric['matched'], string[][] | null>()
 
 /**
@@ -17,13 +18,19 @@ const routePatternCache = new WeakMap<RouteLocationGeneric['matched'], string[][
  */
 export function mayMatchCurrentRoute (currentRoute: RouteLocationGeneric, path: string): boolean {
   const matched = currentRoute.matched
+  // the experimental router stores a matcher as `path`, shared by the records of the same path
+  if (experimentalRouter) {
+    // matchers compare percent-encoded paths
+    if (NON_ASCII_RE.test(path)) { return true }
+    const matches = (record: RouteLocationGeneric['matched'][number]) => (record.path as unknown as MatcherPatternPath).match(path) !== null
+    return matched.some(record => matches(record) || (!!record.aliasOf && matches(record.aliasOf)))
+  }
   let patterns = routePatternCache.get(matched)
   if (patterns === undefined) {
     patterns = []
     for (const record of matched) {
       if (record.aliasOf || (record as { alias?: unknown }).alias) { patterns = null; break }
-      const segments = experimentalRouter ? matcherSegments(record.path as unknown as MatcherPatternPathStatic | MatcherPatternPathDynamic<Record<string, unknown>>) : splitSegments(record.path)
-      if (!segments) { patterns = null; break }
+      const segments = splitSegments(record.path)
       for (const segment of segments) {
         if (segment.includes(':') ? !PARAM_SEGMENT_RE.test(segment) : /[?*+()]/.test(segment)) { patterns = null; break }
       }
@@ -50,25 +57,6 @@ export function mayMatchCurrentRoute (currentRoute: RouteLocationGeneric, path: 
     return true
   }
   return false
-}
-
-/**
- * The segments of a path matcher of the experimental router, as `splitSegments` returns them for
- * the classic path, or `undefined` for a param that is optional, repeatable or shares its segment.
- */
-function matcherSegments (matcher: MatcherPatternPathStatic | MatcherPatternPathDynamic<Record<string, unknown>>): string[] | undefined {
-  if (!('pathParts' in matcher)) { return splitSegments(matcher.path) }
-  const names = Object.keys(matcher.params)
-  const segments: string[] = ['']
-  let index = 0
-  for (const part of matcher.pathParts) {
-    if (typeof part === 'string') { segments.push(part); continue }
-    if (Array.isArray(part)) { return }
-    const [, repeatable, optional] = matcher.params[names[index++]!]!
-    if (repeatable || optional) { return }
-    segments.push(':_()')
-  }
-  return segments
 }
 
 /** The number of segments `splitSegments` returns for `path`. */
