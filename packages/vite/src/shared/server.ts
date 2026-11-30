@@ -56,6 +56,7 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
           polyfillRequire: true,
           ...nuxt.options.sourcemap.server === 'nosource' ? { sourcemapExcludeSources: true } : {},
         },
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
         onwarn (warning, rollupWarn) {
           if (warning.code && 'UNUSED_EXTERNAL_IMPORT' === warning.code) {
             return

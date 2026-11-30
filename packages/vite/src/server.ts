@@ -39,6 +39,7 @@ export async function buildServer (nuxt: Nuxt, ctx: ViteBuildContext) {
       ? joinURL(nuxt.options.app.baseURL.replace(/^\.\//, '/') || '/', nuxt.options.app.buildAssetsDir)
       : undefined,
     css: {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       devSourcemap: !!nuxt.options.sourcemap.server,
     },
     plugins: [

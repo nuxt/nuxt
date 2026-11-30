@@ -41,6 +41,7 @@ export async function buildClient (nuxt: Nuxt, ctx: ViteBuildContext) {
       ? joinURL(nuxt.options.app.baseURL.replace(/^\.\//, '/') || '/', nuxt.options.app.buildAssetsDir)
       : './',
     css: {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       devSourcemap: !!nuxt.options.sourcemap.client,
     },
     cacheDir: resolve(nuxt.options.rootDir, ctx.config.cacheDir ?? 'node_modules/.cache/vite', 'client'),

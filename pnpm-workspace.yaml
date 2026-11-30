@@ -57,7 +57,6 @@ minimumReleaseAgeExclude:
   - package-manager-detector@1.9.0
   # manual bump to 2.14.0 (and the @vercel/nft it requires); drop once they clear the release-age window
   - nitropack@2.14.0
-  - '@vercel/nft@1.11.12'
 
 catalogs:
   app-runtime:

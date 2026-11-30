@@ -85,6 +85,7 @@ describe.skipIf(!runsOnceInMatrix)('pure vite prerendered build under a base URL
     await buildInProcess(rootDir, {
       buildDir,
       app: { baseURL: '/app/' },
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       nitro: { static: true, output: { dir: join(publicDir, '..') }, prerender: { routes: ['/users/42'], ignore: ['/request'] } },
     })
   }, 240 * 1000)

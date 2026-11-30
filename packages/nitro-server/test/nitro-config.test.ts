@@ -691,6 +691,7 @@ describe('nitro config', () => {
   it.each([
     [{ typescript: { tsConfig: { compilerOptions: { tsBuildInfoFile: './global.tsbuildinfo' } } } }, './global.tsbuildinfo'],
     [{ typescript: { serverTsConfig: { compilerOptions: { tsBuildInfoFile: './server.tsbuildinfo' } } } }, './server.tsbuildinfo'],
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     [{ nitro: { typescript: { tsConfig: { compilerOptions: { tsBuildInfoFile: './nitro.tsbuildinfo' } } } } }, './nitro.tsbuildinfo'],
   ] satisfies Array<[NuxtConfig, string]>)('keeps a server build info file set by the project (%j)', async (overrides, tsBuildInfoFile) => {
     await withNitro(overrides, (nitro) => {

@@ -250,6 +250,7 @@ describe('`sendRedirect`', () => {
 
 describe('errors', () => {
   it('constructs an error the server runtime recognises as its own', () => {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     const error = createError({ status: 404, statusMessage: 'Not Found' })
     expect((error.constructor as { __h3_error__?: boolean }).__h3_error__).toBe(true)
     expect(error).toMatchObject({ status: 404, statusText: 'Not Found' })

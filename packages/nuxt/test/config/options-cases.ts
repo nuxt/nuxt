@@ -49,6 +49,7 @@ export const cases: Record<string, NuxtConfig> = {
   'spaLoadingTemplate path': { spaLoadingTemplate: 'loading.html' },
   'spaLoadingTemplate enabled': { spaLoadingTemplate: true },
   'head with viewport': { app: { head: { meta: [{ name: 'viewport', content: 'width=500' }], charset: 'latin1' } } },
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   'root and teleport ids disabled': { app: { rootId: false as never, teleportId: false } },
   'view transitions in app': { app: { viewTransition: true } },
   'view transitions in experimental': { experimental: { viewTransition: { enabled: 'always', types: ['slide'] } } },
@@ -72,6 +73,7 @@ export const cases: Record<string, NuxtConfig> = {
   'analyze enabled': { build: { analyze: true } },
   'aliases, ignore, extensions and watch': { alias: { '#custom': '/custom' }, ignore: ['**/*.foo'], ignorePrefix: '_', extensions: ['.md'], watch: ['a', /b/] },
   'allowed hosts': { devServer: { host: 'example.com', allowedHosts: ['a.example.com'] }, vite: { server: { allowedHosts: ['b.example.com'] } } },
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   'route rules and prerender': { routeRules: { '/a': { ssr: false } }, prerender: { routes: ['/a'] } as never, nitro: { routeRules: { '/b': { prerender: true } }, prerender: { crawlLinks: true } } },
   'runtime config': { runtimeConfig: { secret: null as never, public: { value: undefined as never, nested: { value: null as never } } } },
   'vue options': { vue: { compilerOptions: { comments: true }, propsDestructure: false, transformAssetUrls: { img: ['data-src'] } } },
