@@ -25,6 +25,12 @@ vi.mock('vue', async () => {
   }
 })
 
+const config = vi.hoisted(() => ({ experimentalRouter: false }))
+vi.mock('#build/nuxt.config.mjs', async (original) => {
+  const mod = await original<Record<string, unknown>>()
+  return { ...mod, get experimentalRouter () { return config.experimentalRouter } }
+})
+
 // Mocks Nuxt `useRouter()` and `navigateTo()`
 const navigateToMock = vi.fn()
 vi.mock('../src/app/composables/router', () => ({
@@ -32,7 +38,7 @@ vi.mock('../src/app/composables/router', () => ({
     return withQuery(to.path || '', to.query || {}) + (to.hash || '')
   },
   navigateTo: (...args: unknown[]) => navigateToMock(...args),
-  useRouter: () => ({
+  useClassicRouter: () => ({
     resolve: (route: string | RouteLocation): Partial<RouteLocation> & { href: string } => {
       if (typeof route === 'string') {
         return { path: route, href: route }
@@ -433,6 +439,19 @@ describe('nuxt-link:propsOrAttributes', () => {
 
         // An invalid `trailingSlash` value is treated as unset and ignored
         expect(nuxtLink({ to: '/to/', external: true, trailingSlash: 'invalid' as NuxtLinkProps['trailingSlash'] }).props.href).toBe('/to/')
+      })
+
+      it('leaves the trailing slash to the experimental router', () => {
+        config.experimentalRouter = true
+        try {
+          expect(nuxtLink({ to: '/to' }, { trailingSlash: 'append' }).props.to).toEqual('/to')
+          expect(nuxtLink({ to: '/to/', trailingSlash: 'remove' }).props.to).toEqual('/to/')
+          expect(nuxtLink({ to: { name: 'to' } }, { trailingSlash: 'append' }).props.to).toEqual({ name: 'to' })
+          expect(nuxtLink({ to: '/to', target: '_blank' }, { trailingSlash: 'append' }).props.href).toBe('/to')
+          expect(nuxtLink({ to: '/to', external: true }, { trailingSlash: 'append' }).props.href).toBe('/to')
+        } finally {
+          config.experimentalRouter = false
+        }
       })
     })
   })

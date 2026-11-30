@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { NuxtPage } from 'nuxt/schema'
 import type { EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
-import routerOptions from '#build/router.options.mjs'
 import { genExperimentalRoutes } from '../src/pages/experimental/routes.ts'
+import type { ExperimentalRoutesOptions } from '../src/pages/experimental/routes.ts'
 
 vi.mock('@nuxt/kit', async (original) => {
   const mod = await original<typeof import('@nuxt/kit')>()
@@ -42,9 +42,12 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 type Resolver = EXPERIMENTAL_RouterOptions['resolver']
 type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], resolver: Resolver, prerenderPaths: string[] }
 
-function generate (pages: NuxtPage[], sensitive = false, onRuntimePath?: (page: NuxtPage, keys: string[]) => void): string {
+type MatchOptions = Partial<Pick<ExperimentalRoutesOptions, 'caseSensitive' | 'trailingSlash'>>
+
+function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = 'ignore' }: MatchOptions = {}, onRuntimePath?: (page: NuxtPage, keys: string[]) => void): string {
   return genExperimentalRoutes(pages, new Set(), {
-    sensitive,
+    caseSensitive,
+    trailingSlash,
     matchersModule,
     clientComponentRuntime: '/client',
     serverComponentRuntime: '/server',
@@ -53,11 +56,10 @@ function generate (pages: NuxtPage[], sensitive = false, onRuntimePath?: (page: 
   })
 }
 
-async function load (pages: NuxtPage[], sensitive = false): Promise<{ code: string } & RoutesModule> {
-  const code = generate(pages, sensitive)
+async function load (pages: NuxtPage[], options?: MatchOptions): Promise<{ code: string } & RoutesModule> {
+  const code = generate(pages, options)
   const file = join(dir, `routes-${Math.random().toString(36).slice(2)}.mjs`)
   writeFileSync(file, code)
-  routerOptions.sensitive = sensitive
   const mod = await import(/* @vite-ignore */ pathToFileURL(file).href) as RoutesModule
   return { code, ...mod }
 }
@@ -130,10 +132,60 @@ describe('experimental routes', () => {
   })
 
   it('respects case sensitivity', async () => {
-    const { resolver } = await load(pages, true)
+    const { resolver } = await load(pages, { caseSensitive: true })
     expect(resolver.resolve('/ABOUT').name).toBe('slug')
     expect(resolver.resolve('/USERS/1').name).toBe('slug')
     expect(resolver.resolve('/users/1').name).toBe('users-id')
+  })
+
+  it('ignores a trailing slash by default', async () => {
+    const { resolver } = await load(pages)
+    expect(resolver.resolve('/about/').name).toBe('about')
+    expect(resolver.resolve('/opt/').name).toBe('opt')
+    expect(resolver.resolve('/opt/1/').params).toEqual({ x: '1' })
+    expect(resolver.resolve({ name: 'about', params: {} }).path).toBe('/about')
+  })
+
+  it('rejects a trailing slash with trailingSlash: never', async () => {
+    const { resolver } = await load(pages, { trailingSlash: 'never' })
+    const name = (path: `/${string}`) => resolver.resolve(path).name
+    expect(name('/')).toBe('index')
+    expect(name('/about')).toBe('about')
+    expect(name('/ABOUT')).toBe('about')
+    expect(name('/about/')).toBe('slug')
+    expect(name('/users/42')).toBe('users-id')
+    expect(name('/users/42/')).toBe('slug')
+    expect(name('/opt')).toBe('opt')
+    expect(name('/opt/')).toBe('slug')
+    expect(name('/parent')).toBe('parent-index')
+    expect(name('/parent/')).toBe('slug')
+    // catch-all routes ignore the option
+    expect(resolver.resolve('/files/a/').params).toEqual({ path: 'a/' })
+    expect(resolver.resolve({ name: 'opt', params: { x: '1' } }).path).toBe('/opt/1')
+  })
+
+  it('requires a trailing slash with trailingSlash: always', async () => {
+    const { resolver, prerenderPaths } = await load(pages, { trailingSlash: 'always' })
+    const name = (path: `/${string}`) => resolver.resolve(path).name
+    const build = (name: string, params: Record<string, unknown> = {}) => resolver.resolve({ name, params }).path
+    expect(name('/')).toBe('index')
+    expect(name('/about/')).toBe('about')
+    expect(name('/about')).toBe('slug')
+    expect(name('/users/42/')).toBe('users-id')
+    expect(name('/users/42')).toBe('slug')
+    expect(name('/opt/')).toBe('opt')
+    expect(name('/opt/1/')).toBe('opt')
+    expect(name('/opt/1')).toBe('slug')
+    expect(name('/parent/child/')).toBe('parent-child')
+    expect(name('/parent/child')).toBe('slug')
+    expect(build('index')).toBe('/')
+    expect(build('about')).toBe('/about/')
+    expect(build('users-id', { id: '42' })).toBe('/users/42/')
+    expect(build('opt')).toBe('/opt/')
+    expect(build('parent-index')).toBe('/parent/')
+    expect(build('files', { path: 'a/b' })).toBe('/files/a/b')
+    expect(build('slug', { slug: ['a'] })).toBe('/a')
+    expect(prerenderPaths).toEqual(['/', '/about/', '/parent/', '/parent/child/', '/old/'])
   })
 
   it('lists static paths to prerender and keeps components lazy', async () => {
@@ -150,9 +202,9 @@ describe('experimental routes', () => {
     const { useNuxt } = await import('@nuxt/kit')
     dynamicPageMetaCache(useNuxt()).set('/app/pages/dynamic.vue', new Set(['path']))
     const reported: [string | undefined, string[]][] = []
-    const code = generate([{ name: 'dynamic', path: '/dynamic', file: '/app/pages/dynamic.vue' }], false, (page, keys) => reported.push([page.file, keys]))
+    const code = generate([{ name: 'dynamic', path: '/dynamic', file: '/app/pages/dynamic.vue' }], {}, (page, keys) => reported.push([page.file, keys]))
     expect(reported).toEqual([['/app/pages/dynamic.vue', ['path']]])
     // the path scanned from the file is compiled instead of the runtime value
-    expect(code).toContain('new StaticPathMatcher("/dynamic")')
+    expect(code).toContain('new StaticPathMatcher("/dynamic", true)')
   })
 })

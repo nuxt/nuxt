@@ -133,6 +133,10 @@ export default withMatrix({
       },
     },
   },
+  router: {
+    // the tests reach some pages with a trailing slash, as with the classic router
+    options: { trailingSlash: 'ignore' },
+  },
   appConfig: {
     fromNuxtConfig: true,
     nested: {

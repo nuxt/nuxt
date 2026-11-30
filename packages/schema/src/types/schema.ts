@@ -1290,9 +1290,11 @@ export interface ConfigSchema {
      *
      * The experimental router changes some behavior: query values are always arrays,
      * `route.hash` and string locations stay percent-encoded, a location without `path` or
-     * `name` keeps the current query, and `strict`, `end`, `parseQuery` and `routes` in
-     * `app/router.options` are not supported. Nuxt falls back to the classic router, with a
-     * warning, when a `router.options` file sets one of these options.
+     * `name` keeps the current query, a trailing slash does not match by default, and
+     * `routes`, `sensitive`, `strict`, `end` and `parseQuery` are not supported: the build fails
+     * when a `router.options` file sets `routes`, `strict`, `end` or `parseQuery`, or when
+     * `router.options` in `nuxt.config` sets `sensitive`, `strict` or `end`. Use
+     * `router.options.caseSensitive` and `router.options.trailingSlash` instead.
      *
      * Defaults to `true` when `future.compatibilityVersion` is `5` or higher.
      */
@@ -2247,7 +2249,8 @@ export interface ConfigSchema {
    * @note Only JSON serializable options should be passed by Nuxt config.
    * For more control, you can use `app/router.options.ts` file.
    *
-   * @note `sensitive` defaults to `true`, and can only be set here, not in `app/router.options.ts`.
+   * @note `caseSensitive` (or `sensitive` with the classic router) defaults to `true`, and
+   * `caseSensitive` and `trailingSlash` can only be set here, not in `app/router.options.ts`.
    *
    * @see [Vue Router documentation](https://router.vuejs.org/api/interfaces/routeroptions)
    */

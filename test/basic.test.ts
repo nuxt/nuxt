@@ -1158,14 +1158,14 @@ describe('nuxt links', () => {
   it.skipIf(!once)('respects external links in edge cases', async () => {
     const html = await $fetch<string>('/nuxt-link/custom-external')
     const hrefs = html.match(/<a[^>]*href="[^"]+"/g)
-    expect(hrefs).toMatchInlineSnapshot(`
-      [
-        "<a href="https://thehackernews.com/2024/01/urgent-upgrade-gitlab-critical.html"",
-        "<a href="https://thehackernews.com/2024/01/urgent-upgrade-gitlab-critical.html"",
-        "<a href="/missing-page/"",
-        "<a href="/missing-page/"",
-      ]
-    `)
+    // the experimental router does not support the `trailingSlash` of `<NuxtLink>`
+    const missingPage = `<a href="/missing-page${classicRouter ? '/' : ''}"`
+    expect(hrefs).toEqual([
+      '<a href="https://thehackernews.com/2024/01/urgent-upgrade-gitlab-critical.html"',
+      '<a href="https://thehackernews.com/2024/01/urgent-upgrade-gitlab-critical.html"',
+      missingPage,
+      missingPage,
+    ])
 
     const { page, consoleLogs } = await renderPage('/nuxt-link/custom-external')
     const warnings = consoleLogs.filter(c => c.text.includes('No match found for location'))

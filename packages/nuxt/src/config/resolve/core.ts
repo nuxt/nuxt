@@ -295,11 +295,15 @@ function resolveRouter (value: unknown): NuxtOptions['router'] {
   const router = withDefaults('router', value, {
     options: { hashMode: false, scrollBehaviorType: 'auto' },
   })
+  const sensitive = bool('router.options.sensitive', router.options.sensitive, true)
+  const trailingSlash = router.options.trailingSlash
   return {
     ...router,
     options: {
       ...router.options,
-      sensitive: bool('router.options.sensitive', router.options.sensitive, true),
+      sensitive,
+      caseSensitive: typeof router.options.caseSensitive === 'boolean' ? router.options.caseSensitive : sensitive,
+      trailingSlash: trailingSlash === 'always' || trailingSlash === 'ignore' ? trailingSlash : 'never',
     },
   }
 }
