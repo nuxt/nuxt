@@ -20,7 +20,8 @@ import type { RouteLocation, RouteLocationGeneric, RouteLocationRaw, RouteLocati
 import { hasProtocol, joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
-import { encodeRoutePath, navigateTo, resolveRouteObject, useRouter } from '../composables/router'
+import { encodeRoutePath, navigateTo, resolveRouteObject, useClassicRouter } from '../composables/router'
+import type { IsExperimentalRouter } from '../composables/router'
 import { useNuxtApp } from '../nuxt'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 import { canPrefetch, prefetchGroup } from '../internal/prefetch-util'
@@ -29,7 +30,7 @@ import type { NuxtApp } from '../nuxt'
 import { renderDiagnostics } from '../diagnostics/render'
 import { navigationDiagnostics } from '../diagnostics/navigation'
 
-import { componentIslands, nuxtLinkDefaults } from '#build/nuxt.config.mjs'
+import { componentIslands, experimentalRouter, nuxtLinkDefaults } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 
 import { hashMode } from '#build/router.options.mjs'
@@ -95,9 +96,10 @@ export interface NuxtLinkProps<CustomProp extends boolean = false> extends Omit<
   noPrefetch?: boolean
   /**
    * An option to either add or remove trailing slashes in the `href` for this specific link.
-   * Overrides the global `trailingSlash` option if provided.
+   * Overrides the global `trailingSlash` option if provided. Not supported by the experimental
+   * router, which builds paths with `router.options.trailingSlash`.
    */
-  trailingSlash?: 'append' | 'remove'
+  trailingSlash?: IsExperimentalRouter extends true ? never : 'append' | 'remove'
 }
 
 type RouterLinkSlot = NonNullable<ComponentSlots<typeof RouterLink>['default']>
@@ -151,6 +153,11 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     }
   }
 
+  /** The `trailingSlash` of a link. The experimental router builds paths with its own. */
+  function linkTrailingSlash (trailingSlash: NuxtLinkOptions['trailingSlash']): NuxtLinkOptions['trailingSlash'] {
+    return experimentalRouter ? undefined : trailingSlash ?? options.trailingSlash
+  }
+
   function isHashLinkWithoutHashMode (link: unknown): link is string {
     return !hashMode && typeof link === 'string' && link.startsWith('#')
   }
@@ -158,7 +165,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
   function resolveTrailingSlashBehavior (to: string, resolve: Router['resolve'], trailingSlash?: NuxtLinkOptions['trailingSlash']): string
   function resolveTrailingSlashBehavior (to: RouteLocationRaw, resolve: Router['resolve'], trailingSlash?: NuxtLinkOptions['trailingSlash']): Exclude<RouteLocationRaw, string>
   function resolveTrailingSlashBehavior (to: RouteLocationRaw | undefined, resolve: Router['resolve'], trailingSlash?: NuxtLinkOptions['trailingSlash']): RouteLocationRaw | RouteLocation | undefined {
-    const effectiveTrailingSlash = trailingSlash ?? options.trailingSlash
+    const effectiveTrailingSlash = linkTrailingSlash(trailingSlash)
     if (!to || (effectiveTrailingSlash !== 'append' && effectiveTrailingSlash !== 'remove')) {
       return to
     }
@@ -184,7 +191,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
    * which it never reads.
    */
   function useLinkTarget (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }, attrs?: Record<string, unknown>) {
-    const router = useRouter()
+    const router = useClassicRouter()
     // the history base accounts for the app base and for hash mode
     const rootedHref = router.options?.history?.createHref ?? ((path: string) => joinURL(baseURL(), path))
 
@@ -226,7 +233,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
 
     // Resolves `to` value if it's a route location object
     const href = computed(() => {
-      const effectiveTrailingSlash = unref(props.trailingSlash) ?? options.trailingSlash
+      const effectiveTrailingSlash = linkTrailingSlash(unref(props.trailingSlash))
       if (!to.value || isAbsoluteUrl.value || isHashLinkWithoutHashMode(to.value)) {
         const raw = to.value as string
         return typeof raw === 'string' ? sanitizeAnchorHref(raw) : raw
@@ -275,7 +282,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
   }
 
   function useNuxtLink (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }) {
-    const router = useRouter()
+    const router = useClassicRouter()
     const target = useLinkTarget(props)
 
     const builtinRouterLink = resolveComponent('RouterLink') as string | typeof RouterLink
@@ -318,7 +325,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     let isActive = false
     let isExactActive = false
     // the router used without pages has no `history`
-    if (typeof rawTo === 'string' && router.options.history && isPlainAbsolutePath(rawTo) && !hashMode && !props.trailingSlash && !options.trailingSlash && !mayMatchCurrentRoute(currentRoute, rawTo)) {
+    if (typeof rawTo === 'string' && router.options.history && isPlainAbsolutePath(rawTo) && !hashMode && !linkTrailingSlash(props.trailingSlash) && !mayMatchCurrentRoute(currentRoute, rawTo)) {
       href = router.options.history.base + rawTo
     } else {
       route = router.resolve(resolveTrailingSlashBehavior(rawTo, router.resolve, props.trailingSlash))
@@ -400,7 +407,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     const rawTo = props?.to
     if (!props || !rawTo || !isStaticInternalLink(props, rawTo, props.attrs?.download !== undefined)) { return }
     const nuxtApp = (parent.appContext.app as { $nuxt?: NuxtApp }).$nuxt
-    const router = (nuxtApp?.$router ?? useRouter()) as Router
+    const router = (nuxtApp?.$router ?? useClassicRouter()) as Router
     const link = resolveStaticLink(props, router, rawTo)
     return {
       link,
@@ -517,13 +524,13 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
       },
       // Behavior
       trailingSlash: {
-        type: String as PropType<NuxtLinkProps['trailingSlash']>,
+        type: String as unknown as PropType<NuxtLinkProps['trailingSlash']>,
         required: false,
       },
     },
     useLink: useNuxtLink,
     setup (props, { slots, attrs }) {
-      const router = useRouter()
+      const router = useClassicRouter()
       const nuxtApp = import.meta.server && componentIslands ? useNuxtApp() : undefined
 
       // On the server an internal link resolves to static markup, so it is rendered directly:

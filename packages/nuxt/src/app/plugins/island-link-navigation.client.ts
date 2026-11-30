@@ -1,6 +1,6 @@
 import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
-import { useRouter } from '../composables/router'
+import { useClassicRouter } from '../composables/router'
 import { onNuxtReady } from '../composables/ready'
 import { prefetchRouteComponents } from '../composables/preload'
 import { guardEvent, useObserver } from '../components/nuxt-link'
@@ -14,7 +14,7 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
   setup (nuxtApp) {
     if (!componentIslands) { return }
 
-    const router = useRouter()
+    const router = useClassicRouter()
 
     function resolveInternalLink (anchor: HTMLAnchorElement) {
       const href = anchor.getAttribute('href')

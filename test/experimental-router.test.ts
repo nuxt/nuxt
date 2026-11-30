@@ -21,8 +21,9 @@ describe.skipIf(!shouldRun)('experimental.experimentalRouter', () => {
     expect(user).toContain('tracked-by-middleware')
   })
 
-  it('accepts a trailing slash', async () => {
-    expect(await $fetch<string>('/users/42/')).toContain('experimental-router-user-42')
+  it('does not match a trailing slash by default', async () => {
+    // the catch-all page matches instead
+    expect(await $fetch<string>('/users/42/')).toContain('catch-all:users|42|')
   })
 
   it('parses every query value into an array', async () => {

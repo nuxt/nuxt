@@ -288,7 +288,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         NUXT_PAGE_PATTERNS: JSON.stringify(pagePatterns),
         NUXT_EARLY_404: String(early404Patterns.length > 0),
         NUXT_PAGE_MATCHER: compilePageMatcher(early404Patterns),
-        NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.sensitive),
+        NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.caseSensitive),
         NUXT_RUNTIME_PAYLOAD_EXTRACTION: String(runtimePayloadExtraction()),
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
@@ -648,7 +648,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.rollupConfig!.plugins!.push(unheadDedupePlugin(nuxt.options.appDir))
 
   nitroConfig.rollupConfig!.plugins!.push(routeRulesRoutingPlugin(() => nitro, {
-    fold: !nuxt.options.router.options.sensitive,
+    fold: !nuxt.options.router.options.caseSensitive,
     generatedPayloadKeys: () => nuxt.options._payloadRouteRuleKeys,
     dynamicPayloadKeys: () => nuxt.options._dynamicPayloadRouteRuleKeys,
     payloadFilename: nuxt4Host && (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? '_payload.js' : '_payload.json',
@@ -721,7 +721,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     assertSupportedRouteRuleKey(key, 'any')
   }
   if (nuxt.options.experimental.componentIslands) {
-    keepCachedIslandQuery(nitroConfig, !nuxt.options.router.options.sensitive)
+    keepCachedIslandQuery(nitroConfig, !nuxt.options.router.options.caseSensitive)
   }
   normalizeAppMiddlewareRules(nitroConfig.routeRules)
   const unusedVariants = collectServerRegistrations(nuxt, nitroConfig)
