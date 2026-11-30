@@ -598,6 +598,13 @@ describe('layouts', () => {
     h(NuxtLayout, { fallback: 'custom' })
     // @ts-expect-error Invalid layout
     h(NuxtLayout, { fallback: 'invalid-layout' })
+
+    h(NuxtLayout, { name: 'with-props', aProp: 42 })
+    h(NuxtLayout, { aProp: 42 })
+    // @ts-expect-error Invalid layout prop type
+    h(NuxtLayout, { name: 'with-props', aProp: 'string-instead-of-number' })
+    // @ts-expect-error Unknown layout prop
+    h(NuxtLayout, { unknownProp: true })
   })
 
   it('setPageLayout recognizes named layouts and props', () => {

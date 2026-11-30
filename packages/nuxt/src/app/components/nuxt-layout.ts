@@ -42,6 +42,15 @@ const nuxtLayoutProps = {
   },
 }
 
+type AllKeys<T> = T extends unknown ? keyof T : never
+type LayoutProps = {
+  [K in AllKeys<NuxtLayouts[keyof NuxtLayouts]> as string extends K ? never : number extends K ? never : symbol extends K ? never : K]?: NuxtLayouts[keyof NuxtLayouts] extends infer L
+    ? L extends unknown
+      ? K extends keyof L ? L[K] : never
+      : never
+    : never
+}
+
 export default defineComponent({
   name: 'NuxtLayout',
   inheritAttrs: false,
@@ -142,7 +151,7 @@ export default defineComponent({
       }).default()
     }
   },
-}) as DefineComponent<ExtractPublicPropTypes<typeof nuxtLayoutProps>>
+}) as DefineComponent<ExtractPublicPropTypes<typeof nuxtLayoutProps> & Omit<LayoutProps, keyof typeof nuxtLayoutProps>>
 
 const LayoutProvider = defineComponent({
   name: 'NuxtLayoutProvider',
