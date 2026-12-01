@@ -1017,7 +1017,15 @@ describe.skipIf(!oncePerServer)('reserved island prop keys', () => {
     }
 
     const result = await $fetch<NuxtIslandResponse>(islandURL('CustomElementRoot', { props: { title: 'ok' } }))
-    expect(result.html).toContain('title="ok"')
+    if (islandsV2) {
+      // v2 drops undeclared props, so check that the root and a declared prop still render instead.
+      expect(result.html).toContain('custom element root')
+      expect(result.html).not.toContain('title="ok"')
+      const declared = await $fetch<NuxtIslandResponse>(islandURL('AsPropComponent', { props: { as: 'section' } }))
+      expect(declared.html).toContain('as: section')
+    } else {
+      expect(result.html).toContain('title="ok"')
+    }
   })
 
   it('renders a top-level `as` prop the island declares', async () => {
