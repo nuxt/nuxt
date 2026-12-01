@@ -110,6 +110,60 @@ export interface ServerRouteHandler {
 }
 
 /**
+ * Metadata fields a module can attach to a server route, registered through module
+ * augmentation — the Nuxt-side mirror of `RouteMetadataExtension` in `fetchdts`.
+ *
+ * Only the names are read: registering `cacheKeys` accepts `cacheKeysType` in a
+ * {@link ServerRouteMetadataEntry}, and the compiler emits it as `cacheKeys` in the
+ * generated route schema. The type written beside a field here is ignored; the emitted
+ * type is the source string the entry supplies.
+ *
+ * @example
+ * ```ts
+ * declare module 'nuxt/schema' {
+ *   interface ServerRouteMetadata {
+ *     cacheKeys: unknown
+ *   }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface ServerRouteMetadata {}
+
+/**
+ * Custom type metadata a module attaches to a server route Nuxt already discovered,
+ * through the `server:routes:metadata` hook.
+ *
+ * The metadata is carried into the generated route schema, keyed by the route's path
+ * and HTTP method, so the module can read it back from `ServerRoutes` — for example,
+ * a caching module attaches the typed list of cache keys to invalidate after
+ * `POST /api/articles` and reads it as the `cacheKeys` field of that endpoint.
+ */
+export interface ServerRouteMetadataEntry {
+  /**
+   * The route as originally written, e.g. `'/api/articles'`. It must match a route the
+   * configured `server.builder` reported; entries naming no reported route are dropped.
+   */
+  route: string
+  /**
+   * Uppercase HTTP method the metadata applies to. When omitted, it applies to every
+   * method the route serves. A method the route does not serve is ignored, so metadata
+   * never invents an endpoint the route does not have.
+   */
+  method?: string
+  /**
+   * Metadata fields as type source, keyed `<field>Type` for a field registered on
+   * {@link ServerRouteMetadata} — e.g. `{ cacheKeysType: 'string[]' }`.
+   */
+  metadata: Partial<Record<`${keyof ServerRouteMetadata & string}Type`, string>>
+  /**
+   * Import statements to emit in the generated module, so the metadata types resolve
+   * there — e.g. `import type { CacheKeys } from 'my-module/types'`.
+   */
+  imports?: string[]
+}
+
+/**
  * Nuxt-owned per-request state, carried on the request event's context under `nuxt`.
  *
  * This is the channel the app layer and the SSR renderer use to communicate with the

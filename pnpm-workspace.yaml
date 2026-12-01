@@ -62,7 +62,7 @@ minimumReleaseAgeExclude:
   - unenv
   - unstorage
   - unwasm
-  - fetchdts@0.2.0
+  - fetchdts@0.2.2
   - package-manager-detector@1.9.0
 
 catalogs:
@@ -169,7 +169,7 @@ catalogs:
     errx: ^0.2.2
     escape-string-regexp: ^5.0.0
     exsolve: ^1.2.0
-    fetchdts: ^0.2.0
+    fetchdts: ^0.2.2
     generic-names: ^4.0.0
     get-port-please: ^3.2.0
     giget: ^3.3.1

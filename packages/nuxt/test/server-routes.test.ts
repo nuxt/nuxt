@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Nuxt, ServerRouteHandler, ServerRouteSegment } from 'nuxt/schema'
+import type { Nuxt, ServerRouteHandler, ServerRouteMetadataEntry, ServerRouteSegment } from 'nuxt/schema'
 
-import { ALL_METHODS, buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRoutes } from '../src/core/utils/server-routes'
+import { ALL_METHODS, buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRouteMetadata, resolveServerRoutes } from '../src/core/utils/server-routes'
 
 const dynamic = { type: 'dynamic' } as const
 const wildcard = { type: 'wildcard' } as const
@@ -88,10 +88,11 @@ describe('collectServerRoutes', () => {
 })
 
 describe('resolveServerRoutes', () => {
-  function fakeNuxt (contributed: ServerRouteHandler[]) {
+  function fakeNuxt (contributed: ServerRouteHandler[], metadata: ServerRouteMetadataEntry[] = []) {
     return {
-      callHook: (name: string, routes: ServerRouteHandler[]) => {
-        if (name === 'server:routes') { routes.push(...contributed) }
+      callHook: (name: string, arg: ServerRouteHandler[] | ServerRouteMetadataEntry[]) => {
+        if (name === 'server:routes') { (arg as ServerRouteHandler[]).push(...contributed) }
+        if (name === 'server:routes:metadata') { (arg as ServerRouteMetadataEntry[]).push(...metadata) }
         return Promise.resolve()
       },
     } as unknown as Nuxt
@@ -109,6 +110,13 @@ describe('resolveServerRoutes', () => {
     expect((await resolveServerRoutes(fakeNuxt([]))).routes).toEqual([])
   })
 
+  it('passes on metadata entries from the metadata hook', async () => {
+    const entry: ServerRouteMetadataEntry = { route: '/api/articles', method: 'POST', metadata: { cacheKeysType: 'string[]' } }
+    expect((await resolveServerRoutes(fakeNuxt([
+      { segments: [path('/api/articles')], route: '/api/articles', method: 'post', handler: '/articles.post.ts' },
+    ], [entry]))).metadata).toEqual([entry])
+  })
+
   it('passes on how the builder reads request shapes', async () => {
     const nuxt = {
       callHook: (name: string, _routes: ServerRouteHandler[], context: { requestTypes?: { module: string } }) => {
@@ -124,8 +132,8 @@ describe('resolveServerRoutes', () => {
 describe('buildServerRoutes', () => {
   const typesDir = '/project/.nuxt/types'
 
-  function routes (input: Parameters<typeof buildServerRoutes>[0]) {
-    return buildServerRoutes(input, typesDir)
+  function routes (input: Parameters<typeof buildServerRoutes>[0], metadata?: Parameters<typeof buildServerRoutes>[3]) {
+    return buildServerRoutes(input, typesDir, undefined, metadata)
   }
 
   it('passes segments through as the builder reported them', () => {
@@ -196,6 +204,48 @@ describe('buildServerRoutes', () => {
     })
   })
 
+  it('attaches metadata to the method it names', () => {
+    const [route] = routes([
+      { segments: [path('/api/a')], routes: ['/api/a'], handlers: { get: ['/project/server/a.get.ts'], post: ['/project/server/a.post.ts'] } },
+    ], [{ route: '/api/a', method: 'POST', metadata: { cacheKeysType: 'string[]' } }])
+
+    expect(route!.metadata!.POST).toEqual({
+      responseType: 'Serialize<Awaited<ReturnType<typeof import("../../server/a").default>>>',
+      cacheKeysType: 'string[]',
+    })
+    expect(route!.metadata!.GET).toEqual({
+      responseType: 'Serialize<Awaited<ReturnType<typeof import("../../server/a").default>>>',
+    })
+  })
+
+  it('attaches metadata to every method when none is named', () => {
+    const [route] = routes([
+      { segments: [path('/api/a')], routes: ['/api/a'], handlers: { get: ['/project/server/a.get.ts'], post: ['/project/server/a.post.ts'] } },
+    ], [{ route: '/api/a', metadata: { cacheKeysType: 'string[]' } }])
+
+    expect(route!.metadata!.GET).toMatchObject({ cacheKeysType: 'string[]' })
+    expect(route!.metadata!.POST).toMatchObject({ cacheKeysType: 'string[]' })
+  })
+
+  it('attaches metadata to the ALL entry of a handler answering every method', () => {
+    const [route] = routes([
+      { segments: [path('/api/a')], routes: ['/api/a'], handlers: { [ALL_METHODS]: ['/project/server/a.ts'] } },
+    ], [{ route: '/api/a', method: 'DELETE', metadata: { cacheKeysType: 'string[]' } }])
+
+    expect(route!.metadata!.ALL).toMatchObject({ cacheKeysType: 'string[]' })
+  })
+
+  it('drops metadata naming no route or an unserved method', () => {
+    const [route] = routes([
+      { segments: [path('/api/a')], routes: ['/api/a'], handlers: { get: ['/project/server/a.get.ts'] } },
+    ], [
+      { route: '/api/missing', metadata: { cacheKeysType: 'string[]' } },
+      { route: '/api/a', method: 'DELETE', metadata: { cacheKeysType: 'string[]' } },
+    ])
+
+    expect(Object.keys(route!.metadata!.GET!)).toEqual(['responseType'])
+  })
+
   it('omits request shapes when the builder declares none', () => {
     const [route] = routes([
       { segments: [path('/api/a')], routes: [], handlers: { post: ['/project/server/a.post.ts'] } },
@@ -210,6 +260,36 @@ describe('buildServerRoutes', () => {
     ], typesDir, { module: '@builder/request-types', body: 'BodyOf' })
 
     expect(route!.metadata!.POST!.bodyType).toBeUndefined()
+  })
+})
+
+describe('resolveServerRouteMetadata', () => {
+  const collected = collectServerRoutes([
+    { segments: [path('/api/articles')], route: '/api/articles', method: 'get', handler: '/articles.get.ts' },
+    { segments: [path('/api/articles')], route: '/api/articles', method: 'post', handler: '/articles.post.ts' },
+    { segments: [path('/api/any')], handler: '/any.ts' },
+  ])
+
+  it('keeps entries naming a route Nuxt collected', () => {
+    const entry: ServerRouteMetadataEntry = { route: '/api/articles', method: 'POST', metadata: { cacheKeysType: 'string[]' } }
+    expect(resolveServerRouteMetadata(collected, [entry])).toEqual([entry])
+  })
+
+  it('drops entries naming no reported route', () => {
+    expect(resolveServerRouteMetadata(collected, [
+      { route: '/api/missing', metadata: { cacheKeysType: 'string[]' } },
+    ])).toEqual([])
+  })
+
+  it('drops entries for a method the route does not serve', () => {
+    expect(resolveServerRouteMetadata(collected, [
+      { route: '/api/articles', method: 'DELETE', metadata: { cacheKeysType: 'string[]' } },
+    ])).toEqual([])
+  })
+
+  it('keeps entries for a handler answering every method', () => {
+    const entry: ServerRouteMetadataEntry = { route: '/api/any', method: 'DELETE', metadata: { cacheKeysType: 'string[]' } }
+    expect(resolveServerRouteMetadata(collected, [entry])).toEqual([entry])
   })
 })
 
@@ -308,6 +388,19 @@ describe('emitServerRoutesModule', () => {
       expect(specifier).not.toMatch(/'fetchdts/)
     }
     expect(module).toContain('from \'#app/types\'')
+  })
+
+  it('emits custom metadata as a field of the endpoint, with its imports', () => {
+    const withMetadata = buildServerRoutes(collectServerRoutes([
+      { route: '/api/articles', method: 'post', segments: [path('/api'), path('/articles')], handler: '/project/server/api/articles.post.ts' },
+    ]), '/project/.nuxt', undefined, [
+      { route: '/api/articles', method: 'POST', metadata: { cacheKeysType: 'string[]' }, imports: ['import type { CacheKeys } from \'my-module/types\''] },
+    ])
+
+    const module = emitServerRoutesModule({ routes: withMetadata, imports: ['import type { CacheKeys } from \'my-module/types\''], strict: true })
+
+    expect(module).toContain('"cacheKeys": string[]')
+    expect(module).toContain('import type { CacheKeys } from \'my-module/types\'')
   })
 
   it('emits the resolved answer for `strictRouteTypes` rather than a flag to branch on', () => {

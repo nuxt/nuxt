@@ -1,7 +1,7 @@
 import { relative } from 'pathe'
 import { compileRoutes } from 'fetchdts/compiler'
 import type { Route } from 'fetchdts/compiler'
-import type { Nuxt, NuxtPage, ServerRequestTypes, ServerRouteHandler, ServerRouteSegment } from 'nuxt/schema'
+import type { Nuxt, NuxtPage, ServerRequestTypes, ServerRouteHandler, ServerRouteMetadataEntry, ServerRouteSegment } from 'nuxt/schema'
 
 /** The key used for handlers that answer every method, rather than one in particular. */
 export const ALL_METHODS = 'default'
@@ -98,7 +98,7 @@ function methodKey (method: string) {
  * only known at runtime to the union of the static siblings it could have matched, and matches a
  * catch-all against its own prefix. None of that is Nuxt's to compute.
  */
-export function buildServerRoutes (routes: ServerRouteInfo[], typesDir: string, requestTypes?: ServerRequestTypes): Route[] {
+export function buildServerRoutes (routes: ServerRouteInfo[], typesDir: string, requestTypes?: ServerRequestTypes, routeMetadata?: ServerRouteMetadataEntry[]): Route[] {
   return routes.map((route) => {
     const metadata: Route['metadata'] = {}
     for (const [method, handlers] of Object.entries(route.handlers)) {
@@ -111,8 +111,62 @@ export function buildServerRoutes (routes: ServerRouteInfo[], typesDir: string, 
         ...handler && requestTypes?.headers ? { headersType: `${requestTypes.headers}<${handler}>` } : {},
       }
     }
+    // metadata a module attached to this route, keyed by the route as originally written.
+    // the entries are merged as plain fields: `fetchdts` only types the fields registered
+    // on its own `RouteMetadataExtension`, while a module registers its fields on
+    // `ServerRouteMetadata`, so the compiler — which emits every string field it is given —
+    // is the authority on what reaches the schema, not the static type of `Route`.
+    const built = metadata as Record<string, Record<string, string> | undefined>
+    for (const entry of metadataEntriesForRoute(route, routeMetadata)) {
+      for (const key of metadataTargetKeys(metadata, entry.method)) {
+        Object.assign(built[key] as Record<string, string>, entry.metadata as Record<string, string>)
+      }
+    }
     return { segments: route.segments, metadata }
   })
+}
+
+/**
+ * Whether a metadata entry applies to a collected route: the route must be one the entry
+ * names, and the method must be one the route serves (or answered by a handler for every
+ * method). Entries naming no reported route, or a method the route does not serve, are
+ * dropped, so metadata never invents an endpoint the route does not have.
+ */
+function entryMatchesRoute (route: ServerRouteInfo, entry: ServerRouteMetadataEntry): boolean {
+  if (!route.routes.includes(entry.route)) { return false }
+  if (!entry.method) { return true }
+  const method = entry.method.toLowerCase()
+  return Object.hasOwn(route.handlers, method) || Object.hasOwn(route.handlers, ALL_METHODS)
+}
+
+/**
+ * The metadata entries applying to a collected route, in hook order. Later entries win
+ * where they attach the same field to the same method.
+ */
+function metadataEntriesForRoute (route: ServerRouteInfo, entries?: ServerRouteMetadataEntry[]): ServerRouteMetadataEntry[] {
+  return entries?.filter(entry => entryMatchesRoute(route, entry)) ?? []
+}
+
+/**
+ * The method keys of a built route the metadata applies to: the named method where the
+ * route serves it, the `ALL` entry where a handler answers every method, or every method
+ * the route serves when the entry names none.
+ */
+function metadataTargetKeys (metadata: Route['metadata'], method?: string): string[] {
+  const keys = Object.keys(metadata)
+  if (!method) { return keys }
+  const key = method.toUpperCase()
+  if (Object.hasOwn(metadata, key)) { return [key] }
+  if (Object.hasOwn(metadata, 'ALL')) { return ['ALL'] }
+  return []
+}
+
+/**
+ * The metadata entries that apply to at least one collected route, for the imports their
+ * types need in the generated module. Entries naming no reported route contribute nothing.
+ */
+export function resolveServerRouteMetadata (routes: ServerRouteInfo[], entries?: ServerRouteMetadataEntry[]): ServerRouteMetadataEntry[] {
+  return entries?.filter(entry => routes.some(route => entryMatchesRoute(route, entry))) ?? []
 }
 
 /**
@@ -122,11 +176,13 @@ export function buildServerRoutes (routes: ServerRouteInfo[], typesDir: string, 
  * segments a pattern resolves to are its router's to decide. Without a builder that answers
  * `server:routes` there are no routes to type.
  */
-export async function resolveServerRoutes (nuxt: Nuxt): Promise<{ routes: ServerRouteInfo[], requestTypes?: ServerRequestTypes }> {
+export async function resolveServerRoutes (nuxt: Nuxt): Promise<{ routes: ServerRouteInfo[], requestTypes?: ServerRequestTypes, metadata: ServerRouteMetadataEntry[] }> {
   const handlers: ServerRouteHandler[] = []
   const context: { requestTypes?: ServerRequestTypes } = {}
   await nuxt.callHook('server:routes', handlers, context)
-  return { routes: collectServerRoutes(handlers), requestTypes: context.requestTypes }
+  const metadata: ServerRouteMetadataEntry[] = []
+  await nuxt.callHook('server:routes:metadata', metadata)
+  return { routes: collectServerRoutes(handlers), requestTypes: context.requestTypes, metadata }
 }
 
 /**
@@ -179,6 +235,8 @@ export function emitServerRoutesModule (opts: {
   requestTypes?: ServerRequestTypes
   /** Whether a path the route set does not describe is an error. */
   strict: boolean
+  /** Import statements to emit for custom route metadata types. */
+  imports?: string[]
 }): string {
   const extractors = [...new Set([opts.requestTypes?.body, opts.requestTypes?.query, opts.requestTypes?.headers, opts.requestTypes?.response].filter(Boolean))]
 
@@ -195,6 +253,7 @@ export function emitServerRoutesModule (opts: {
         'import type { ServerRoutes } from \'@nuxt/schema\'',
         'import type { Serialize } from \'#app/types\'',
         ...extractors.length && opts.requestTypes ? [`import type { ${extractors.sort().join(', ')} } from '${opts.requestTypes.module}'`] : [],
+        ...opts.imports ?? [],
       ],
     }).code,
     'declare module \'@nuxt/schema\' {',

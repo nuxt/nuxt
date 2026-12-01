@@ -9,7 +9,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { pkgDir } from '../dirs.ts'
 import { findVitePlusConfig } from './external-config-files.ts'
-import { buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRoutes } from './utils/server-routes.ts'
+import { buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRouteMetadata, resolveServerRoutes } from './utils/server-routes.ts'
 
 const builderEnvTypes: Record<string, string> = {
   // defaults from `builder` based on package name
@@ -43,19 +43,26 @@ export function setupTypes (nuxt: Nuxt) {
     getContents: async ({ app, nuxt }) => {
       // handler specifiers are relative to the emitted file, at the root of the build directory
       const emittedFrom = nuxt.options.buildDir
-      const { routes, requestTypes } = await resolveServerRoutes(nuxt)
+      const { routes, requestTypes, metadata } = await resolveServerRoutes(nuxt)
 
       // under `'isomorphic'` the pages the Vue router serves are part of the route set: nitro does
       // not know about the renderer, so a page's path is otherwise invisible and would be rejected
-      const pages = nuxt.options.experimental.strictRouteTypes === 'isomorphic'
-        ? buildServerRoutes(collectServerRoutes(collectPageRoutes(app.pages || [])), emittedFrom)
-            .map(route => ({ ...route, metadata: { GET: { responseType: 'string' } } }))
+      const pageRoutes = nuxt.options.experimental.strictRouteTypes === 'isomorphic'
+        ? collectServerRoutes(collectPageRoutes(app.pages || []))
+        : []
+      // metadata only reaches the schema where it names a route Nuxt collected, so the
+      // entries are resolved against the server routes and the pages together
+      const matchedMetadata = resolveServerRouteMetadata([...routes, ...pageRoutes], metadata)
+      const pages = pageRoutes.length
+        ? buildServerRoutes(pageRoutes, emittedFrom, undefined, matchedMetadata)
+            .map(route => ({ ...route, metadata: { ...route.metadata, GET: { ...route.metadata?.GET, responseType: 'string' } } }))
         : []
 
       return emitServerRoutesModule({
-        routes: buildServerRoutes(routes, emittedFrom, requestTypes),
+        routes: buildServerRoutes(routes, emittedFrom, requestTypes, matchedMetadata),
         pages,
         requestTypes,
+        imports: [...new Set(matchedMetadata.flatMap(entry => entry.imports ?? []))].sort(),
         strict: nuxt.options.experimental.strictRouteTypes !== false,
       })
     },
