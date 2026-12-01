@@ -18,5 +18,11 @@
     >
       to remote island page
     </NuxtLink>
+    <NuxtLink
+      id="to-remote-island-guards"
+      to="/remote-island-guards"
+    >
+      to remote island guards page
+    </NuxtLink>
   </div>
 </template>

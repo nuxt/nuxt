@@ -280,6 +280,7 @@ export default defineConfig({
         resolve: {
           alias: {
             '#build/nuxt.config.mjs': resolve('./test/mocks/nuxt-config'),
+            '#build/fetch': resolve('./test/mocks/fetch'),
             '#build/router.options.mjs': resolve('./test/mocks/router-options'),
             '#build/route-rules.mjs': resolve('./test/mocks/route-rules'),
             '#app-manifest': resolve('./test/mocks/app-manifest'),

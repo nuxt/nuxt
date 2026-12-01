@@ -1346,6 +1346,44 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     await page.locator('#remote-failing-fallback').getByText('Remote island failed: true').waitFor()
     await page.close()
   })
+
+  it.skipIf(!islandsV2)('refuses a redirecting remote island and filters a remote island\'s head', async () => {
+    const html = await $fetch<string>('/remote-island-guards')
+    expect(html).toContain('Redirecting island failed: true')
+    expect(html).not.toContain('block:redirecting-island')
+    expect(html).toContain('hostile island')
+    expect(html).toContain('#hostile-island { color: rgb(1, 2, 3) }')
+    expect(html).toContain('<link rel="stylesheet" href="/hostile-island.css">')
+    // The host's own stylesheet tag is kept, and the deeply nested remote nonce did not fail the page.
+    expect(html).toContain('<link rel="stylesheet" href="/host-style.css">')
+    for (const hostile of ['__hostileScript', '__hostileOnload', '__hostilePayload', 'hostile-meta', 'hostile.test', 'data-hostile', 'hostile-island.ico', 'media="not all"', '[[[[']) {
+      expect(html).not.toContain(hostile)
+    }
+
+    const { page } = await renderPage('/remote-island-guards')
+    await page.locator('#hostile-island').waitFor()
+    expect(await page.evaluate(() => ({
+      globals: ['__hostileScript', '__hostilePayload'].filter(name => Object.hasOwn(window, name)),
+      hostStyles: [...document.querySelectorAll('link[href="/host-style.css"]')].map(link => link.getAttribute('media')),
+    }))).toEqual({ globals: [], hostStyles: [null] })
+    await page.close()
+  })
+
+  it.skipIf(!islandsV2)('applies the remote island guards during client-side navigation', async () => {
+    const { page } = await renderPage('/nav')
+    await page.click('#to-remote-island-guards')
+    await page.locator('#redirecting-fallback').getByText('Redirecting island failed: true').waitFor()
+    await page.locator('#hostile-island').waitFor()
+    expect(await page.evaluate(() => ({
+      script: Object.hasOwn(window, '__hostileScript'),
+      meta: !!document.querySelector('meta[name="hostile-meta"]'),
+      base: !!document.querySelector('base'),
+      htmlAttrs: document.documentElement.hasAttribute('data-hostile'),
+      color: getComputedStyle(document.querySelector('#hostile-island')!).color,
+      hostStyles: [...document.querySelectorAll('link[href="/host-style.css"]')].map(link => link.getAttribute('media')),
+    }))).toEqual({ script: false, meta: false, base: false, htmlAttrs: false, color: 'rgb(1, 2, 3)', hostStyles: [null] })
+    await page.close()
+  })
 })
 
 /**

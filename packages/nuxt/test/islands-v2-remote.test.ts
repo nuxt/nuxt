@@ -6,7 +6,7 @@ import { isIslandsV2 } from '@nuxt/kit/internal'
 
 import { htmlToVNode } from '../src/app/components/islands-v2/dom-to-vnode.ts'
 import { createRemoteImportFn } from '../src/app/components/islands-v2/import-fn.ts'
-import { encodeMarker, isChunkPath, isMarkerNonce, ownSlots, readChunkPaths, readMarkerNonces } from '../src/app/components/islands-v2/shared.ts'
+import { encodeMarker, isChunkPath, isMarkerNonce, ownSlots, readBoundedText, readChunkPaths, readMarkerNonces, readRemoteHead } from '../src/app/components/islands-v2/shared.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
 vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
@@ -94,6 +94,90 @@ describe('ownSlots', () => {
 
   it.each(['toString', 'hasOwnProperty', '_', 'missing'])('drops them for %s', (name) => {
     expect(ownSlots(slots, name)).toEqual({})
+  })
+})
+
+describe('readRemoteHead', () => {
+  it('keeps styles and links that load a stylesheet or preload a style, font or image', () => {
+    const head = {
+      style: ['a { color: red }', { innerHTML: 'b { color: blue }', media: 'print', id: 'x' }, { textContent: 'c {}' }],
+      link: [
+        { rel: 'stylesheet', href: '/a.css', crossorigin: 'anonymous', key: 'host-key' },
+        { rel: ' Preload ', href: '/font.woff2', as: 'font', type: 'font/woff2' },
+        { rel: 'prefetch', href: '/img.png', as: 'IMAGE' },
+      ],
+    }
+    expect(readRemoteHead(head)).toEqual({
+      style: [{ textContent: 'a { color: red }' }, { innerHTML: 'b { color: blue }', media: 'print' }, { textContent: 'c {}' }],
+      link: [
+        { rel: 'stylesheet', href: '/a.css', crossorigin: 'anonymous' },
+        { rel: ' Preload ', href: '/font.woff2', as: 'font', type: 'font/woff2' },
+        { rel: 'prefetch', href: '/img.png', as: 'IMAGE' },
+      ],
+    })
+  })
+
+  it('drops tags and attributes that can run script or rewrite the page', () => {
+    const head = {
+      title: 'hostile',
+      titleTemplate: '%s',
+      script: [{ innerHTML: 'alert(1)' }, { src: 'https://evil.test/x.js' }],
+      noscript: [{ innerHTML: '<img src=x>' }],
+      meta: [{ 'http-equiv': 'refresh', 'content': '0;url=https://evil.test' }],
+      base: { href: 'https://evil.test/' },
+      htmlAttrs: { onload: 'alert(1)' },
+      bodyAttrs: { class: 'x' },
+      style: [{ onload: 'alert(1)' }, { textContent: { css: 1 } }, 1, null],
+      link: [
+        { rel: 'stylesheet', href: '/a.css', onload: 'alert(1)', onerror: 'alert(1)', innerHTML: 'x', referrerpolicy: 'unsafe-url' },
+        { rel: 'modulepreload', href: '/x.js' },
+        { rel: 'preload', href: '/x.js', as: 'script' },
+        { rel: 'preload', href: '/x.js' },
+        { rel: 'icon', href: '/favicon.ico' },
+        { rel: 'canonical', href: 'https://evil.test' },
+        { rel: 'stylesheet' },
+        { rel: 'stylesheet alternate', href: '/a.css' },
+        'stylesheet',
+      ],
+    }
+    expect(readRemoteHead(head)).toEqual({ link: [{ rel: 'stylesheet', href: '/a.css' }] })
+  })
+
+  it('ignores inherited keys and invalid input', () => {
+    const link = Object.create({ rel: 'stylesheet', href: '/inherited.css' })
+    expect(readRemoteHead({ link: [link] })).toEqual({})
+    expect(readRemoteHead(JSON.parse('{"__proto__":{"link":[]},"link":{"rel":"stylesheet","href":"/a.css"}}'))).toEqual({})
+    expect(readRemoteHead(undefined)).toEqual({})
+    expect(readRemoteHead('x')).toEqual({})
+  })
+})
+
+describe('readBoundedText', () => {
+  const streamOf = (...chunks: string[]) => new Response(new ReadableStream({
+    start (controller) {
+      for (const chunk of chunks) { controller.enqueue(new TextEncoder().encode(chunk)) }
+      controller.close()
+    },
+  })).body
+
+  it('reads a body up to the limit', async () => {
+    // `é` is two bytes, so the body is 10 bytes long.
+    expect(await readBoundedText(streamOf('{"a":', '"é"}'), 10)).toBe('{"a":"é"}')
+    expect(await readBoundedText(streamOf('{"a":', '"é"}'), 9)).toBeUndefined()
+    expect(await readBoundedText(null, 1)).toBe('')
+  })
+
+  it('stops reading once the body grows past the limit', async () => {
+    const pulled: number[] = []
+    let n = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull (controller) {
+        pulled.push(n++)
+        controller.enqueue(new Uint8Array(4))
+      },
+    })
+    expect(await readBoundedText(body, 10)).toBeUndefined()
+    expect(pulled.length).toBeLessThan(6)
   })
 })
 
