@@ -139,6 +139,21 @@ describe('resolveViteOptions', () => {
     expect(vite.vue.template?.compilerOptions?.nodeTransforms).toEqual([first, second])
   })
 
+  it('merges the tags of `vite.vue.template.transformAssetUrls` given as `{ base, includeAbsolute, tags }`', () => {
+    const vite = resolveVite({ vite: { vue: { template: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } } } } })
+    expect(vite.vue.template?.transformAssetUrls).toEqual({
+      includeAbsolute: true,
+      tags: {
+        video: ['src', 'poster'],
+        source: ['src'],
+        img: ['src'],
+        image: ['xlink:href', 'href'],
+        use: ['xlink:href', 'href'],
+        BImg: ['src'],
+      },
+    })
+  })
+
   it('uses a `vite.vue.template.transformAssetUrls` that is not an object as it is', () => {
     expect(resolveVite({ vite: { vue: { template: { transformAssetUrls: false } } } }).vue.template?.transformAssetUrls).toBe(false)
   })

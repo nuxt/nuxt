@@ -93,11 +93,27 @@ function mergeCompilerOptions (base: CompilerOptions, options: CompilerOptions |
   return { ...base, ...options, ...nodeTransforms.length ? { nodeTransforms } : {} }
 }
 
+type AssetUrlOptions = Exclude<TransformAssetUrls, boolean | undefined>
+
 function mergeTransformAssetUrls (base: TransformAssetUrls, options: TransformAssetUrls): TransformAssetUrls {
   if (options === undefined) {
     return base
   }
-  return typeof base === 'object' && typeof options === 'object' ? { ...base, ...options } : options
+  if (typeof base !== 'object' || typeof options !== 'object') {
+    return options
+  }
+  if (isTagConfig(base) && isTagConfig(options)) {
+    return { ...base, ...options }
+  }
+  const baseOptions = isTagConfig(base) ? { tags: base } : base
+  const overrides = isTagConfig(options) ? { tags: options } : options
+  return { ...baseOptions, ...overrides, tags: { ...baseOptions.tags, ...overrides.tags } }
+}
+
+/** Whether the options are a map of tags to attributes, as `@vue/compiler-sfc` tells them apart from `{ base, includeAbsolute, tags }`. */
+function isTagConfig (options: AssetUrlOptions): options is Record<string, string[]> {
+  const values = Object.values(options)
+  return !values.length || values.some(Array.isArray)
 }
 
 function resolveViteCacheDir (rootDir: string, workspaceDir: string): string {
