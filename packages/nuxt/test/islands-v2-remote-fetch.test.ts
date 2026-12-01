@@ -163,6 +163,36 @@ describe('guarded remote island fetch', () => {
     expect(prerenderRoutes).toHaveBeenCalledWith(expect.stringMatching(/^\/__nuxt_island\/Remote_/))
     expect(prerenderRoutes).toHaveBeenCalledWith(['/a'])
   })
+
+  it.each(['../admin', 'a/b', 'a?x=1', 'a#x', 'a%2F', 'a b', 'a\n', '_a', '1a', ''])('refuses the island name %j before any request, for remote, local and legacy islands', async (name) => {
+    // A remote and a local islands v2 instance, then a legacy one without the v2 options.
+    const cases: [Record<string, unknown>, Partial<IslandFetchOptions>][] = [[{}, {}], [{ source: undefined }, {}], [{ source: undefined }, { guardRemote: false }]]
+    for (const [props, options] of cases) {
+      raw.mockClear()
+      const error = await fetchWith(Response.json({ html: 'x' }), { ...props, name }, options)
+      expect(error).toMatchObject({ status: 400, message: 'Invalid island component name' })
+      expect(raw).not.toHaveBeenCalled()
+      expect(prerenderRoutes).not.toHaveBeenCalled()
+      expect(error.apply).not.toHaveBeenCalled()
+    }
+  })
+
+  it('builds the request from the name it validated when the name changes while the payload is awaited', async () => {
+    const { useIslandFetch } = await import('../src/app/components/island-fetch.ts')
+    const props = { name: 'Remote', source: 'https://remote.test' }
+    nuxtApp.payload.data = new Proxy({}, {
+      get: () => Promise.resolve().then(() => { props.name = '../admin' }),
+    })
+    raw.mockResolvedValue(Response.json({ html: 'x' }))
+    const { fetchComponent } = useIslandFetch({ props, emit: () => {}, toPayload: data => ({ revive: data, data }), apply: () => {}, guardRemote: true })
+    await fetchComponent()
+    expect(raw).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/remote\.test\/__nuxt_island\/Remote_/), expect.anything())
+  })
+
+  it.each(['Remote', 'page_users-id', 'Foo.Bar', 'a_b-c'])('fetches the island name %j', async (name) => {
+    expect(await fetchWith(Response.json({ html: 'x' }), { name })).not.toHaveProperty('status')
+    expect(raw).toHaveBeenCalledWith(expect.stringContaining(`/__nuxt_island/${name}_`), expect.anything())
+  })
 })
 
 /**

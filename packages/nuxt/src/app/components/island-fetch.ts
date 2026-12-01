@@ -10,7 +10,7 @@ import { useNuxtApp } from '../nuxt'
 import { createError } from '../composables/error'
 import { prerenderRoutes, useRequestFetch } from '../composables/ssr'
 import { injectHead } from '../composables/head'
-import { getIslandHash, serializeIslandProps } from '../island-hash'
+import { ISLAND_NAME_RE, getIslandHash, serializeIslandProps } from '../island-hash'
 import { renderDiagnostics } from '../diagnostics/render'
 import { PROTOTYPE_KEYS, readBoundedText, readChunkPaths, readMarkerNonces, readRemoteHead } from './islands-v2/shared'
 
@@ -103,6 +103,12 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   }
 
   async function _fetchComponent (force: boolean): Promise<NuxtIslandResponse> {
+    // The name is read once, as it may change while the payload is awaited.
+    const name = props.name
+    if (typeof name !== 'string' || !ISLAND_NAME_RE.test(name)) {
+      throw createError({ status: 400, statusText: 'Invalid island component name' })
+    }
+
     const key = islandKey.value
 
     if (!force) {
@@ -112,7 +118,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
     // The serving app computes the hash without `source`, which it does not know;
     // only the payload key includes it.
-    const requestKey = props.source ? `${props.name}_${getIslandHash({ name: props.name, props: serializedProps.value, context: props.context })}` : key
+    const requestKey = props.source ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
     const url = remoteComponentIslands && props.source ? joinURL(props.source, `/__nuxt_island/${requestKey}.json`) : `/__nuxt_island/${requestKey}.json`
     const guarded = isGuarded()
     if (import.meta.server && import.meta.prerender && !guarded) {

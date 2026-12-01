@@ -5,7 +5,7 @@ import type { H3Event } from 'nitro/h3'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { FastResponse } from 'srvx'
-import { filterIslandProps, getIslandHash } from '#app/island-hash'
+import { ISLAND_NAME_RE, filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
 import { mergeIslandHead } from '../utils/island-head'
@@ -213,8 +213,6 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   return islandResponse
 }
 
-const VALID_COMPONENT_NAME_RE = /^[a-z][\w.-]*$/i
-
 async function drainBody (event: H3Event) {
   if (!event.req.body) { return }
   const reader = event.req.body.getReader()
@@ -298,7 +296,7 @@ async function getIslandContext (event: H3Event): Promise<NuxtIslandContext> {
   const hashId = componentParts.length > 1 ? componentParts.pop() : undefined
   const componentName = componentParts.join('_')
 
-  if (!componentName || !VALID_COMPONENT_NAME_RE.test(componentName)) {
+  if (!componentName || !ISLAND_NAME_RE.test(componentName)) {
     throw new HTTPError({ status: 400, statusText: 'Invalid island component name' })
   }
 
