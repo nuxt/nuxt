@@ -61,6 +61,7 @@ Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatche
 - **`@nuxt/webpack-builder`:**
   - Bundler implementations are injected through `builder-registry.ts`, so the same presets (`src/presets/*`, composed in `src/configs/{client,server}.ts`) also produce Rspack configs.
   - `utils/options.ts` maps Nuxt options to bundler options and is shared with rsbuild.
+  - `resolveWebpackOptions` in `utils/config.ts` applies the defaults of the `webpack` and `esbuild` options, which `nuxt.options` holds as configured, and the presets read the result from `ctx.userConfig`.
 - **`@nuxt/rspack-builder`** registers the Rspack implementations (`impl.ts`). Its `rsbuild.ts` hands the webpack-style configs to Rsbuild, which runs the dev server and compilers.
 - **`@nuxt/rsbuild-builder`:**
   - It builds a native Rsbuild config (`config.ts`) and adds Nuxt behaviour as Rsbuild plugins (`src/plugins/`).

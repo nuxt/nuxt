@@ -171,7 +171,15 @@ type Override<T, Overrides> = {
     : T[K]
 }
 
-type WebpackAnalyzeOptions = Exclude<ConfigSchema['webpack']['analyze'], boolean>
+type WebpackLoaders = ConfigSchema['webpack']['loaders']
+
+/** `webpack` as configured: `plugins` and the loader objects always exist, and the webpack and rspack builders apply the defaults. */
+type ResolvedWebpackOptions = Partial<Omit<ConfigSchema['webpack'], 'loaders' | 'plugins'>> & {
+  plugins: ConfigSchema['webpack']['plugins']
+  loaders: { [K in keyof WebpackLoaders]: Partial<WebpackLoaders[K]> }
+  $client?: Partial<ConfigSchema['webpack']>
+  $server?: Partial<ConfigSchema['webpack']>
+}
 
 /** `vite` as resolved: the objects and arrays that modules write into always exist. */
 type ResolvedViteOptions = ViteOptions & {
@@ -218,10 +226,7 @@ interface ResolvedConfigSchema {
 
 /** Resolved options, available as `nuxt.options`. */
 export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack' | 'vite'>, ResolvedConfigSchema> {
-  webpack: Override<ConfigSchema['webpack'], { analyze: WebpackAnalyzeOptions }> & {
-    $client: ConfigSchema['webpack']
-    $server: ConfigSchema['webpack']
-  }
+  webpack: ResolvedWebpackOptions
   vite: ResolvedViteOptions
   _layers: readonly NuxtConfigLayer[]
   /** Schemas declared in `runtimeConfig` or with `updateRuntimeConfig()`. */

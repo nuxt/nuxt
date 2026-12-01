@@ -1,21 +1,16 @@
-import process from 'node:process'
-import { defu } from 'defu'
 import type { NuxtOptions } from '@nuxt/schema'
 
 import { optionsDiagnostics } from '../diagnostics.ts'
-import { isObject, objectOrEmpty, withDefaults } from '../validate.ts'
+import { isObject, isPlainObject, objectOrEmpty, warnInvalid, withDefaults } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
 
 export type BuilderOptions = Pick<NuxtOptions, 'vite' | 'webpack' | 'esbuild' | 'oxc' | 'rsbuild'>
 
-type Resolved = Pick<NuxtOptions, 'dev' | 'builder' | 'vue' | 'build' | 'postcss' | 'experimental'>
-
-export function resolveBuilders (input: RawConfig, resolved: Resolved): BuilderOptions {
-  const esbuild = resolveEsbuild(input.esbuild, resolved)
+export function resolveBuilders (input: RawConfig): BuilderOptions {
   return {
     vite: resolveVite(input.vite),
-    webpack: resolveWebpack(input.webpack, resolved, esbuild.options),
-    esbuild,
+    webpack: resolveWebpack(input.webpack),
+    esbuild: resolveEsbuild(input.esbuild),
     oxc: withDefaults('oxc', input.oxc, {
       transform: {
         options: {
@@ -29,29 +24,9 @@ export function resolveBuilders (input: RawConfig, resolved: Resolved): BuilderO
   }
 }
 
-function resolveEsbuild (value: unknown, resolved: Resolved): NuxtOptions['esbuild'] {
+function resolveEsbuild (value: unknown): NuxtOptions['esbuild'] {
   const esbuild = objectOrEmpty(value)
-  const options = withDefaults('esbuild.options', esbuild.options, { jsxFactory: 'h', jsxFragment: 'Fragment' })
-  const decorators = resolved.experimental.decorators === true
-
-  // Only lower to es2024 for non-vite builders (webpack/rspack) where esbuild handles decorator
-  // lowering. The vite builder uses Babel instead.
-  // https://github.com/vitejs/vite-plugin-vue/issues/528
-  const target = typeof options.target === 'string'
-    ? options.target
-    : resolved.builder !== '@nuxt/vite-builder' && decorators ? 'es2024' : 'esnext'
-
-  const tsconfigRaw = typeof options.tsconfigRaw === 'string' ? JSON.parse(options.tsconfigRaw) : objectOrEmpty(options.tsconfigRaw)
-
-  return {
-    ...esbuild,
-    options: {
-      ...options,
-      target,
-      // `experimentalDecorators` would select the legacy decorators transform
-      tsconfigRaw: decorators ? defu({ compilerOptions: { experimentalDecorators: false } }, tsconfigRaw) : tsconfigRaw,
-    },
-  } as NuxtOptions['esbuild']
+  return { ...esbuild, options: withDefaults('esbuild.options', esbuild.options, {}) } as NuxtOptions['esbuild']
 }
 
 function resolveVite (value: unknown): NuxtOptions['vite'] {
@@ -87,115 +62,47 @@ function arrayOrEmpty (value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-const STYLE_LOADERS = ['css', 'cssModules', 'less', 'sass', 'scss', 'stylus', 'vueStyle'] as const
-const CSS_LOADERS = ['css', 'cssModules'] as const
+const WEBPACK_LOADERS = ['esbuild', 'file', 'fontUrl', 'imgUrl', 'pugPlain', 'vue', 'css', 'cssModules', 'less', 'sass', 'scss', 'stylus', 'vueStyle'] as const
 
-function resolveWebpack (value: unknown, resolved: Resolved, esbuildOptions: NuxtOptions['esbuild']['options']): NuxtOptions['webpack'] {
-  const { dev, vue } = resolved
-  const webpack = withDefaults('webpack', value, {
-    profile: process.argv.includes('--profile'),
-    extractCSS: true,
-    serverURLPolyfill: 'url',
-    filenames: {
-      app: ({ isDev }: { isDev: boolean }) => isDev ? '[name].js' : '[contenthash:7].js',
-      chunk: ({ isDev }: { isDev: boolean }) => isDev ? '[name].js' : '[contenthash:7].js',
-      css: ({ isDev }: { isDev: boolean }) => isDev ? '[name].css' : 'css/[contenthash:7].css',
-      img: ({ isDev }: { isDev: boolean }) => isDev ? '[path][name].[ext]' : 'img/[name].[contenthash:7].[ext]',
-      font: ({ isDev }: { isDev: boolean }) => isDev ? '[path][name].[ext]' : 'fonts/[name].[contenthash:7].[ext]',
-      video: ({ isDev }: { isDev: boolean }) => isDev ? '[path][name].[ext]' : 'videos/[name].[contenthash:7].[ext]',
-    },
-    plugins: [],
-    aggressiveCodeRemoval: false,
-    devMiddleware: { stats: 'none' },
-    hotMiddleware: {},
-    friendlyErrors: true,
-    warningIgnoreFilters: [],
-    experiments: {},
-  })
-
-  const loaders = withDefaults('webpack.loaders', webpack.loaders, {
-    file: { esModule: false, limit: 1000 },
-    fontUrl: { esModule: false, limit: 1000 },
-    imgUrl: { esModule: false, limit: 1000 },
-    pugPlain: {},
-    css: {
-      importLoaders: 0,
-      esModule: false,
-    },
-    cssModules: {
-      importLoaders: 0,
-      esModule: false,
-      modules: {
-        localIdentName: '[local]_[hash:base64:5]',
-      },
-    },
-    less: {},
-    sass: {
-      sassOptions: {
-        indentedSyntax: true,
-      },
-    },
-    scss: {},
-    stylus: {},
-    vueStyle: {},
-  })
-  for (const name of CSS_LOADERS) {
-    const loader = loaders[name]
-    loaders[name] = {
-      ...loader,
-      url: typeof loader.url === 'boolean'
-        ? loader.url
-        : withDefaults(`webpack.loaders.${name}.url`, loader.url, {
-            filter: (url: string, _resourcePath: string) => url[0] !== '/',
-          }),
-    }
+/** Removes `parent[key]` unless it is `undefined`, a plain object or one of `values`, with a warning unless it is `null`. */
+function dropInvalidObject (path: string, parent: RawConfig, key: string, values: readonly unknown[] = []): void {
+  const value = parent[key]
+  if (value === undefined || values.includes(value) || isPlainObject(value)) {
+    return
   }
-  for (const name of STYLE_LOADERS) {
-    const loader = loaders[name]
-    if (loader && loader.sourceMap === undefined) {
-      loaders[name] = { ...loader, sourceMap: false }
-    }
+  if (value !== null) {
+    warnInvalid(`${path}.${key}`, value, 'an object')
   }
-  const vueLoader = objectOrEmpty(loaders.vue)
-  loaders.esbuild = defu(objectOrEmpty(loaders.esbuild), esbuildOptions)
-  loaders.vue = {
-    ...vueLoader,
-    transformAssetUrls: vueLoader.transformAssetUrls ?? vue.transformAssetUrls,
-    compilerOptions: vueLoader.compilerOptions ?? vue.compilerOptions,
-    propsDestructure: Boolean(vueLoader.propsDestructure ?? vue.propsDestructure),
+  delete parent[key]
+}
+
+/**
+ * The `webpack` options as configured, with `plugins` and the loader objects that modules write into.
+ * The webpack and rspack builders apply the defaults.
+ */
+function resolveWebpack (value: unknown): NuxtOptions['webpack'] {
+  const webpack = withDefaults('webpack', value, {})
+  const loaders = withDefaults('webpack.loaders', webpack.loaders, {})
+  for (const name of WEBPACK_LOADERS) {
+    loaders[name] = withDefaults(`webpack.loaders.${name}`, loaders[name], {})
   }
-
-  const optimization = webpack.optimization === false
-    ? false
-    : withDefaults('webpack.optimization', webpack.optimization, {
-        runtimeChunk: 'single',
-      })
-  const postcss = objectOrEmpty(webpack.postcss)
-  const postcssOptions = objectOrEmpty(postcss.postcssOptions)
-
+  dropInvalidObject('webpack.loaders.css', loaders.css, 'url', [true, false])
+  dropInvalidObject('webpack.loaders.cssModules', loaders.cssModules, 'url', [true, false])
+  dropInvalidObject('webpack.loaders.cssModules', loaders.cssModules, 'modules')
+  dropInvalidObject('webpack.loaders.sass', loaders.sass, 'sassOptions')
+  dropInvalidObject('webpack', webpack, 'filenames')
+  dropInvalidObject('webpack', webpack, 'devMiddleware')
+  dropInvalidObject('webpack', webpack, 'optimization', [false])
+  if (webpack.optimization) {
+    webpack.optimization = { ...webpack.optimization }
+    dropInvalidObject('webpack.optimization', webpack.optimization, 'splitChunks', [false])
+  }
+  if (webpack.plugins != null && !Array.isArray(webpack.plugins)) {
+    warnInvalid('webpack.plugins', webpack.plugins, 'an array')
+  }
   return {
     ...webpack,
-    analyze: defu(typeof webpack.analyze === 'boolean' ? { enabled: webpack.analyze } : objectOrEmpty(webpack.analyze), resolved.build.analyze),
-    cssSourceMap: typeof webpack.cssSourceMap === 'boolean' ? webpack.cssSourceMap : dev,
+    plugins: Array.isArray(webpack.plugins) ? webpack.plugins : [],
     loaders,
-    optimizeCSS: webpack.optimizeCSS === false || isObject(webpack.optimizeCSS) ? webpack.optimizeCSS : false,
-    optimization: optimization && {
-      ...optimization,
-      minimize: typeof optimization.minimize === 'boolean' ? optimization.minimize : !dev,
-      splitChunks: optimization.splitChunks === false
-        ? false
-        : withDefaults('webpack.optimization.splitChunks', optimization.splitChunks, {
-            chunks: 'all',
-            automaticNameDelimiter: '/',
-            cacheGroups: {},
-          }),
-    },
-    postcss: {
-      ...postcss,
-      postcssOptions: {
-        ...postcssOptions,
-        plugins: isObject(postcssOptions.plugins) ? postcssOptions.plugins : resolved.postcss.plugins,
-      },
-    },
   } as NuxtOptions['webpack']
 }
