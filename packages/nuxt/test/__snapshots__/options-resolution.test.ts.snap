@@ -1951,6 +1951,95 @@ exports[`options resolution > resolves strict route types without route typed fe
 }
 `;
 
+exports[`options resolution > resolves structured vue asset urls 1`] = `
+{
+  "changes": {
+    "vite.vue.template.transformAssetUrls.image": "<removed>",
+    "vite.vue.template.transformAssetUrls.img": "<removed>",
+    "vite.vue.template.transformAssetUrls.includeAbsolute": true,
+    "vite.vue.template.transformAssetUrls.source": "<removed>",
+    "vite.vue.template.transformAssetUrls.tags.BImg": [
+      "src",
+    ],
+    "vite.vue.template.transformAssetUrls.tags.image": [
+      "xlink:href",
+      "href",
+    ],
+    "vite.vue.template.transformAssetUrls.tags.img": [
+      "src",
+    ],
+    "vite.vue.template.transformAssetUrls.tags.source": [
+      "src",
+    ],
+    "vite.vue.template.transformAssetUrls.tags.use": [
+      "xlink:href",
+      "href",
+    ],
+    "vite.vue.template.transformAssetUrls.tags.video": [
+      "src",
+      "poster",
+    ],
+    "vite.vue.template.transformAssetUrls.use": "<removed>",
+    "vite.vue.template.transformAssetUrls.video": "<removed>",
+    "vue.transformAssetUrls.image": "<removed>",
+    "vue.transformAssetUrls.img": "<removed>",
+    "vue.transformAssetUrls.includeAbsolute": true,
+    "vue.transformAssetUrls.source": "<removed>",
+    "vue.transformAssetUrls.tags.BImg": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.image": [
+      "xlink:href",
+      "href",
+    ],
+    "vue.transformAssetUrls.tags.img": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.source": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.use": [
+      "xlink:href",
+      "href",
+    ],
+    "vue.transformAssetUrls.tags.video": [
+      "src",
+      "poster",
+    ],
+    "vue.transformAssetUrls.use": "<removed>",
+    "vue.transformAssetUrls.video": "<removed>",
+    "webpack.loaders.vue.transformAssetUrls.image": "<removed>",
+    "webpack.loaders.vue.transformAssetUrls.img": "<removed>",
+    "webpack.loaders.vue.transformAssetUrls.includeAbsolute": true,
+    "webpack.loaders.vue.transformAssetUrls.source": "<removed>",
+    "webpack.loaders.vue.transformAssetUrls.tags.BImg": [
+      "src",
+    ],
+    "webpack.loaders.vue.transformAssetUrls.tags.image": [
+      "xlink:href",
+      "href",
+    ],
+    "webpack.loaders.vue.transformAssetUrls.tags.img": [
+      "src",
+    ],
+    "webpack.loaders.vue.transformAssetUrls.tags.source": [
+      "src",
+    ],
+    "webpack.loaders.vue.transformAssetUrls.tags.use": [
+      "xlink:href",
+      "href",
+    ],
+    "webpack.loaders.vue.transformAssetUrls.tags.video": [
+      "src",
+      "poster",
+    ],
+    "webpack.loaders.vue.transformAssetUrls.use": "<removed>",
+    "webpack.loaders.vue.transformAssetUrls.video": "<removed>",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves test 1`] = `
 {
   "changes": {

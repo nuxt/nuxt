@@ -6,14 +6,53 @@ import { schemaDiagnostics } from '../diagnostics.ts'
 import type { AppHeadMetaObject } from '../types/head.ts'
 import type { NuxtAppConfig, ViewTransitionOptions } from '../types/config.ts'
 
+function isPlainObject (value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function withDefaultTags (value: unknown) {
+  const tags: Record<string, string[]> = {
+    video: ['src', 'poster'],
+    source: ['src'],
+    img: ['src'],
+    image: ['xlink:href', 'href'],
+    use: ['xlink:href', 'href'],
+  }
+  if (value === undefined) {
+    return tags
+  }
+  if (!value || typeof value !== 'object') {
+    return value
+  }
+  const result = (isPlainObject(value) ? { ...value } : value) as Record<string, unknown>
+  for (const key in tags) {
+    if (result[key] === undefined) {
+      result[key] = tags[key]
+    }
+  }
+  return result
+}
+
+/**
+ * Whether the options are the `{ base, includeAbsolute, tags }` form, as `@vue/compiler-sfc` tells them
+ * apart from a map of tags to attributes.
+ */
+function isStructuredAssetUrls (value: unknown): value is Record<string, unknown> {
+  if (!isPlainObject(value)) {
+    return false
+  }
+  const values = Object.values(value)
+  return values.length > 0 && !values.some(Array.isArray)
+}
+
 export default defineResolvers({
   vue: {
     transformAssetUrls: {
-      video: ['src', 'poster'],
-      source: ['src'],
-      img: ['src'],
-      image: ['xlink:href', 'href'],
-      use: ['xlink:href', 'href'],
+      $resolve: val => (isStructuredAssetUrls(val) ? { ...val, tags: withDefaultTags(val.tags) } : withDefaultTags(val)) as never,
     },
     compilerOptions: {},
     runtimeCompiler: booleanOr(false),

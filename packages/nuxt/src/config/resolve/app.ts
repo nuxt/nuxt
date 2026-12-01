@@ -24,6 +24,18 @@ export function resolveApp (input: RawConfig, resolved: Pick<NuxtOptions, 'dev' 
   }
 }
 
+/**
+ * Whether the options are the `{ base, includeAbsolute, tags }` form, as `@vue/compiler-sfc` tells them
+ * apart from a map of tags to attributes.
+ */
+function isStructuredAssetUrls (value: unknown): value is Record<string, unknown> {
+  if (!isPlainObject(value)) {
+    return false
+  }
+  const values = Object.values(value)
+  return values.length > 0 && !values.some(Array.isArray)
+}
+
 function resolveVue (value: unknown, compatibilityVersion: number): NuxtOptions['vue'] {
   const vue = objectOrEmpty(value)
   return assign(withDefaults(value, {
@@ -32,6 +44,12 @@ function resolveVue (value: unknown, compatibilityVersion: number): NuxtOptions[
     propsDestructure: true,
     config: {},
   }), {
+    ...isStructuredAssetUrls(vue.transformAssetUrls) && {
+      transformAssetUrls: {
+        ...vue.transformAssetUrls,
+        tags: withDefaults(vue.transformAssetUrls.tags, defaultTransformAssetUrls()),
+      },
+    },
     runtimeCompiler: bool('vue.runtimeCompiler', vue.runtimeCompiler, false),
     // Options API support is compiled out of the client bundle from v5 onwards.
     optionsApi: bool('vue.optionsApi', vue.optionsApi, compatibilityVersion < 5),
