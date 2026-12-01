@@ -131,6 +131,7 @@ const cases: Record<string, NuxtConfig> = {
   'route rules and prerender': { routeRules: { '/a': { ssr: false } }, prerender: { routes: ['/a'] } as never, nitro: { routeRules: { '/b': { prerender: true } }, prerender: { crawlLinks: true } } },
   'runtime config': { runtimeConfig: { secret: null as never, public: { value: undefined as never, nested: { value: null as never } } } },
   'vue options': { vue: { compilerOptions: { comments: true }, propsDestructure: false, transformAssetUrls: { img: ['data-src'] } } },
+  'structured vue asset urls': { vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } as never } },
   'vite overrides': { vite: { root: '/custom-root', mode: 'staging', define: { FOO: '1' }, optimizeDeps: { exclude: ['x'] }, build: { assetsDir: 'static' } } },
   'webpack overrides': { builder: 'webpack', webpack: { analyze: false, cssSourceMap: true, optimizeCSS: false, loaders: { scss: {} } } },
   'compatibility version 4': { future: { compatibilityVersion: 4 as never } },

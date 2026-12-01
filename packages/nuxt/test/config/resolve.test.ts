@@ -226,6 +226,49 @@ describe('router.options.sensitive', () => {
   })
 })
 
+describe('vue.transformAssetUrls', () => {
+  const defaultTags = {
+    video: ['src', 'poster'],
+    source: ['src'],
+    img: ['src'],
+    image: ['xlink:href', 'href'],
+    use: ['xlink:href', 'href'],
+  }
+
+  it('merges the default tags into the tags of the structured form', () => {
+    const options = resolveConfig({ vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'], img: [] } } as never } })
+    expect(options.vue.transformAssetUrls).toEqual({
+      includeAbsolute: true,
+      tags: { ...defaultTags, img: [], BImg: ['src'] },
+    })
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['base', { base: '/base/' }],
+    ['includeAbsolute', { includeAbsolute: true }],
+  ])('adds the default tags to the structured form given only %s', (_, transformAssetUrls) => {
+    expect(resolveConfig({ vue: { transformAssetUrls: transformAssetUrls as never } }).vue.transformAssetUrls).toEqual({
+      ...transformAssetUrls,
+      tags: defaultTags,
+    })
+  })
+
+  it('merges the tag map form over the default tags', () => {
+    expect(resolveConfig({ vue: { transformAssetUrls: { img: ['data-src'], video: [] } } }).vue.transformAssetUrls).toEqual({
+      ...defaultTags,
+      img: ['data-src'],
+      video: [],
+    })
+  })
+
+  it('replaces tags that are not an object with the default tags, and says so', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({ vue: { transformAssetUrls: { includeAbsolute: true, tags: 'src' } as never } }))
+    expect(result.vue.transformAssetUrls).toEqual({ includeAbsolute: true, tags: defaultTags })
+    expect(warnings).toContain('NUXT_B5041')
+    expect(warnings).toContain('`vue.transformAssetUrls.tags` was set to')
+  })
+})
+
 describe('devServer', () => {
   afterEach(() => {
     vi.unstubAllEnvs()

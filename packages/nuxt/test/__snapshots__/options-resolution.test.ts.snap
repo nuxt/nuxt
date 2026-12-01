@@ -1201,6 +1201,41 @@ exports[`options resolution > resolves ssr streaming enabled 1`] = `
 }
 `;
 
+exports[`options resolution > resolves structured vue asset urls 1`] = `
+{
+  "changes": {
+    "vue.transformAssetUrls.image": "<removed>",
+    "vue.transformAssetUrls.img": "<removed>",
+    "vue.transformAssetUrls.includeAbsolute": true,
+    "vue.transformAssetUrls.source": "<removed>",
+    "vue.transformAssetUrls.tags.BImg": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.image": [
+      "xlink:href",
+      "href",
+    ],
+    "vue.transformAssetUrls.tags.img": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.source": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.use": [
+      "xlink:href",
+      "href",
+    ],
+    "vue.transformAssetUrls.tags.video": [
+      "src",
+      "poster",
+    ],
+    "vue.transformAssetUrls.use": "<removed>",
+    "vue.transformAssetUrls.video": "<removed>",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves test 1`] = `
 {
   "changes": {
