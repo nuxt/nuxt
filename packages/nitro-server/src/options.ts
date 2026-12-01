@@ -8,7 +8,8 @@ import type { NitroConfig } from 'nitro/types'
  */
 export function resolveNitroRuntimeConfig (runtimeConfig: NitroConfig['runtimeConfig']): NitroConfig['runtimeConfig'] {
   const app = runtimeConfig?.app as { baseURL?: unknown } | undefined
-  const nitro = runtimeConfig?.nitro as Record<string, unknown> | undefined
+  const nitroValue = runtimeConfig?.nitro as unknown
+  const nitro = nitroValue && typeof nitroValue === 'object' ? nitroValue as Record<string, unknown> : undefined
   const relativeBaseURL = typeof app?.baseURL === 'string' && app.baseURL.startsWith('./')
   if (!runtimeConfig || (!relativeBaseURL && nitro && 'envPrefix' in nitro)) {
     return runtimeConfig

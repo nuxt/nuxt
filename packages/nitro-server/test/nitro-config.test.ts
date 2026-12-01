@@ -732,4 +732,9 @@ describe('nitro config from nuxt options', () => {
     expect(resolved).toMatchObject({ app: { baseURL: '/' }, nitro: { envPrefix: 'NUXT_' } })
     expect(resolveNitroRuntimeConfig(resolved)).toBe(resolved)
   })
+
+  it.each(['NUXT_', 1, true, []])('replaces `runtimeConfig.nitro` set to %j with the default prefix', (nitro) => {
+    const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro } as unknown as NitroConfig['runtimeConfig']
+    expect(resolveNitroRuntimeConfig(runtimeConfig)).toMatchObject({ nitro: { envPrefix: 'NUXT_' } })
+  })
 })
