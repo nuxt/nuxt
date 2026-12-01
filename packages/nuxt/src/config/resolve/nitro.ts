@@ -4,6 +4,7 @@ import { defu } from 'defu'
 import { optionsDiagnostics } from '../diagnostics.ts'
 import { bool, isObject, objectOrEmpty, warnInvalid } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
+import { withFallbackValues } from './app.ts'
 
 type NitroKeys =
   | 'routeRules' | 'prerender' | 'nitroLegacy' | 'serverHandlers' | 'devServerHandlers'
@@ -22,7 +23,7 @@ export function resolveNitro (input: RawConfig, resolved: Pick<NuxtOptions, 'run
   const routeRules = { ...objectOrEmpty(input.routeRules), ...objectOrEmpty(nitro.routeRules) }
   const prerender = resolvePrerender(input.prerender, nitro.prerender)
   const runtimeConfig = isObject(nitro.runtimeConfig) && Object.keys(nitro.runtimeConfig).length > 0
-    ? defu(nitro.runtimeConfig, resolved.runtimeConfig) as NuxtOptions['runtimeConfig']
+    ? defu(withFallbackValues(nitro.runtimeConfig), resolved.runtimeConfig) as NuxtOptions['runtimeConfig']
     : resolved.runtimeConfig
 
   return {

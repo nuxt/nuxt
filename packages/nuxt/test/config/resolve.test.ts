@@ -153,6 +153,14 @@ describe('nitro', () => {
     expect(warnings).toContain('NUXT_B5042')
   })
 
+  it('gives an empty `nitro.runtimeConfig` value the same fallback as a top-level one', () => {
+    const options = resolveConfig({
+      runtimeConfig: { token: null, public: { key: undefined } } as never,
+      nitro: { runtimeConfig: { other: null, public: { nitroKey: undefined, list: [null] } } } as unknown as NuxtConfig['nitro'],
+    })
+    expect(options.runtimeConfig).toMatchObject({ token: '', other: '', public: { key: '', nitroKey: '', list: [''] } })
+  })
+
   it('combines `prerender.routes` and `nitro.prerender.routes`, deduplicated', () => {
     const { result, warnings } = withWarnings(() => resolveConfig({
       prerender: { routes: ['/a', '/b'] },

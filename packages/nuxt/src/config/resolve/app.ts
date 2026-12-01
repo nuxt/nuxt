@@ -182,7 +182,7 @@ function resolveRuntimeConfig (value: unknown, app: NuxtOptions['app'], buildId:
   }) as NuxtOptions['runtimeConfig']
 }
 
-function withFallbackValues (value: Record<string, any>): Record<string, any> {
+export function withFallbackValues (value: Record<string, any>): Record<string, any> {
   const copy: Record<string, any> = Array.isArray(value) ? [] : {}
   for (const key in value) {
     const entry = value[key]
