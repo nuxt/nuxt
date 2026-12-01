@@ -462,9 +462,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
 
   return {
     name: 'ssr-styles',
-    apply (_config) {
-      // when env. api is enabled, the applyToEnvironment hook will check for ssr
-      // and inlineStyles, and so this is only needed for the legacy config api
+    apply () {
+      // skip the plugin when both ssr and inlineStyles are disabled
       return Boolean(nuxt.options.ssr || nuxt.options.features.inlineStyles)
     },
     config (config) {
@@ -487,7 +486,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
       }
     },
     applyToEnvironment (environment) {
-      // when ssr and inline styles are both disabled, this plugin is not needed
+      // when ssr and inline styles are both disabled, this plugin is not needed at ssr
       if (environment.name === 'ssr' && !nuxt.options.ssr && !nuxt.options.features.inlineStyles) { return false }
       return {
         name: `nuxt:ssr-styles:${environment.name}`,
