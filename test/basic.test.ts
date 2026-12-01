@@ -198,6 +198,10 @@ describe('renderer plugins', () => {
     expect((await res.text()).match(/<meta name="renderer-plugin">/g)).toHaveLength(1)
   })
 
+  it.skipIf(!oncePerServer)('should resolve a module registered with `addServerTemplate()`', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from a server template">')
+  })
+
   it.skipIf(!oncePerServer)('should run for a route with an `ssr: false` route rule', async () => {
     const html = await $fetch<string>('/route-rules/spa')
     expect(html).toContain('<div id="__nuxt"></div>')
@@ -304,10 +308,17 @@ describe('route rules', () => {
   })
 
   it.skipIf(!once)('should apply route rules to a catch-all page when the path has encoded slashes', async () => {
-    for (const path of ['/catchall/route-rules/layout', '/catchall/route-rules%2Flayout', '/catchall/route-rules%2flayout']) {
+    for (const path of ['/catchall/route-rules/layout', '/catchall/route-rules%2Flayout', '/catchall/route-rules%2flayout', '/catchall//route-rules/layout', '/catchall/%2Froute-rules/layout']) {
       const res = await fetch(path)
       expect(res.headers.get('x-catchall-route-rules'), path).toEqual('applied')
       expect(await res.text(), path).toContain('Custom Layout')
+    }
+  })
+
+  it.skipIf(!once)('should not server-render a catch-all page with `ssr: false` when the path has encoded slashes', async () => {
+    for (const path of ['/catchall/client-only/page', '/catchall/client-only%2Fpage', '/catchall/client-only%2fpage', '/catchall//client-only/page', '/catchall/%2Fclient-only/page']) {
+      const { script } = parseData(await $fetch<string>(path))
+      expect(script.serverRendered, path).toEqual(false)
     }
   })
 
@@ -695,7 +706,8 @@ describe('pages', () => {
   it.skipIf(!once)('/legacy-async-data-fail', async () => {
     const response = await fetch('/legacy-async-data-fail').then(r => r.text())
     expect(response).not.toContain('don\'t look at this')
-    expect(response).toContain('OH NNNNNNOOOOOOOOOOO')
+    expect(response).toContain('This is the error page')
+    expect(response).not.toContain('OH NNNNNNOOOOOOOOOOO')
   })
 
   it.skipIf(!oncePerEnv)('client only page', async () => {
@@ -864,6 +876,19 @@ describe('pages', () => {
       return [!!layout && layout === document.querySelector('.count'), !!page && page === document.querySelector('#set-page-layout')]
     })
     expect(reused).toEqual([true, true])
+
+    await page.close()
+  })
+
+  it.skipIf(!oncePerManifest)('refetches on watch rather than replaying extracted payload data', async () => {
+    const { page } = await renderPage('/prerender/test')
+
+    await page.evaluate(() => (window.useNuxtApp!() as unknown as { $router: { push: (to: string) => void } }).$router.push('/prerender/watch-cache'))
+    await page.waitForFunction(() => document.querySelector('#value')?.textContent?.trim() === 'n=0')
+
+    await page.click('#bump')
+    await page.waitForFunction(() => document.querySelector('#value')?.textContent?.trim() !== 'n=0', undefined, { timeout: 5000 })
+    expect((await page.innerText('#value')).trim()).toBe('n=1')
 
     await page.close()
   })
@@ -1259,8 +1284,9 @@ describe.skipIf(!once)('navigate', () => {
     ['/navigate-to-error', 302, '/setup-should-not-run'],
     ['/redirect-with-encode', 302, encodeURI('/cœur') + '?redirected=' + encodeURIComponent('https://google.com')],
     ['/navigate-to-redirect', 307, '/'],
-    ['/navigate-to-encoded-query', 302, '/?callback=%2Fother'],
-    ['/navigate-to-encoded-space', 302, '/?q=a%20b'],
+    ['/navigate-to-encoded-query', 302, '/?callback=/other'],
+    ['/navigate-to-encoded-query-code', 307, '/?callback=/other'],
+    ['/navigate-to-encoded-space', 302, '/?q=a+b'],
     ['/navigate-to-external/', 302, 'https://example.com/?redirect=false#test'],
     ['/navigate-to-api', 302, '/api/test'],
   ])('redirects %s with %i to %s', async (path, status, location) => {
@@ -1368,6 +1394,46 @@ describe.skipIf(!errorProjects)('errors', () => {
     })
     expect(res.status).toBe(400)
     expect(res.headers.get('content-type')).toContain(legacyErrorRendering ? 'text/html' : 'application/json')
+  })
+
+  it.skipIf(isDev)('should not let a missing build asset be cached', async () => {
+    const res = await fetch('/_nuxt/missing-chunk.js')
+    expect(res.status).toBe(404)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('should not let an error from a cached route be cached', async () => {
+    const counts: number[] = []
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch('/api/cached-error', { headers: { accept: 'application/json' } })
+      expect(res.status).toBe(404)
+      expect(res.headers.get('cache-control')).toBe('no-cache')
+      counts.push((await res.json()).data.count)
+    }
+    expect(counts[1]).toBe(counts[0]! + 1)
+  })
+
+  it('should not let a page error be cached', async () => {
+    for (const accept of ['text/html', 'application/json']) {
+      const res = await fetch('/error/not-found', { headers: { accept } })
+      expect(res.status).toBe(404)
+      expect(res.headers.get('cache-control')).toBe('no-cache')
+    }
+  })
+
+  it('should not let a page error outside a route rule be cached', async () => {
+    for (const path of ['/page-that-does-not-exist', '/error-cause']) {
+      for (const accept of ['text/html', 'application/json']) {
+        const res = await fetch(path, { headers: { accept } })
+        expect([res.status, res.headers.get('cache-control')]).toEqual([path === '/error-cause' ? 500 : 404, 'no-cache'])
+      }
+    }
+  })
+
+  it('should keep the route rule cache-control on an error response a handler returns', async () => {
+    const res = await fetch('/api/returned-error')
+    expect(res.status).toBe(404)
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60')
   })
 
   it.skipIf(!legacyErrorRendering)('should render a JSON error page', async () => {
@@ -1492,6 +1558,55 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(json).not.toMatch(/upstream-failure|upstream-token|upstream-secret/)
   })
 
+  it('should mask non-HTTP errors thrown in useAsyncData outside development', async () => {
+    const thrownError = isDev ? '500 connect ECONNREFUSED 10.0.0.3:5432 thrown-secret' : '500 Internal Server Error'
+    const html = await $fetch<string>('/error/upstream-async-data')
+    if (!isDev) {
+      expect(html).not.toMatch(/10\.0\.0\.3|thrown-secret/)
+    }
+    expect(html.match(/id="thrown-error"[^>]*>([^<]*)</)![1]!.trim()).toBe(thrownError)
+    expect(html.match(/id="http-error"[^>]*>([^<]*)</)![1]!.trim()).toBe('422 Invalid input invalid-input')
+    expect(html).toContain('upstream-secret')
+
+    const { page } = await renderPage('/error/upstream-async-data')
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+    expect(await page.innerText('#thrown-error')).toBe(thrownError)
+    expect(await page.innerText('#http-error')).toBe('422 Invalid input invalid-input')
+    expect(await page.innerText('#fetch-error')).toMatch(/^502 .*upstream-secret/)
+    await page.close()
+  })
+
+  it('should keep the status and data of a fetch error caught by a server-side error boundary', async () => {
+    const thrownError = isDev ? '500 connect ECONNREFUSED 10.0.0.3:5432 thrown-secret' : '500 Internal Server Error'
+    const noStatusError = isDev ? '500 network failure no-status-secret' : '500 Internal Server Error'
+
+    const html = await $fetch<string>('/error/error-boundary-fetch')
+    expect(html).toContain('422 missing-fetch-error')
+    if (!isDev) {
+      expect(html).not.toMatch(/thrown-secret|no-status-secret/)
+    }
+    expect(html.match(/id="thrown-error"[^>]*>([^<]*)</)![1]!.trim()).toBe(thrownError)
+    expect(html.match(/id="fetch-no-status-error"[^>]*>([^<]*)</)![1]!.trim()).toBe(noStatusError)
+
+    const { script: payload } = parseData(html)
+    const fetchError = Object.values(payload.state).find((value: any) => value?.data?.reason === 'missing-fetch-error')
+    expect(fetchError).toMatchObject({
+      status: 422,
+      message: expect.stringContaining('/api/error-boundary-fetch'),
+      data: { reason: 'missing-fetch-error' },
+    })
+    if (!isDev) {
+      expect(JSON.stringify(payload)).not.toMatch(/thrown-secret|no-status-secret/)
+    }
+
+    const { page } = await renderPage('/error/error-boundary-fetch')
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+    expect(await page.innerText('#fetch-error')).toContain('422 missing-fetch-error')
+    expect(await page.innerText('#thrown-error')).toBe(thrownError)
+    expect(await page.innerText('#fetch-no-status-error')).toBe(noStatusError)
+    await page.close()
+  })
+
   it.skipIf(!legacyErrorRendering)('should not allow accessing error route directly', async () => {
     const res = await fetch('/__nuxt_error', {
       headers: {
@@ -1555,6 +1670,57 @@ describe.skipIf(!once)('error boundaries', () => {
     await page.getByText('This is the error rendering').first().waitFor()
     expect(pageErrors).toEqual([])
     expect(consoleLogs.filter(log => log.type === 'error' || log.type === 'warning')).toEqual([])
+    await page.close()
+  })
+
+  it('should catch server-side errors within error boundaries', async () => {
+    const res = await fetch('/error/error-boundary-ssr')
+    expect(res.status).toBe(200)
+    const html = await res.text()
+
+    expect(html).toContain('Content outside the boundary is still rendered')
+    expect(html).not.toContain('nuxt-error-page')
+
+    expect(html).toContain('sync boundary caught: ')
+    expect(html).not.toContain('ssr-boundary-sync-default')
+    expect(html).toContain('async boundary caught: ')
+    expect(html).not.toContain('ssr-boundary-async-default')
+    expect(html).toContain('nested async boundary caught an error')
+    expect(html).not.toContain('break-in-async-setup-wrapper')
+
+    expect(html).toContain('nuxt error caught: 418 I am a teapot {&quot;flavour&quot;:&quot;earl grey&quot;}')
+
+    expect(html).toContain('retry boundary caught an error')
+    expect(html).not.toContain('ssr-boundary-retry-default')
+    if (isDev) {
+      expect(html).toContain('retry-fails boundary caught: thrown on server')
+    } else {
+      expect(html).toContain('retry-fails boundary caught: Internal Server Error')
+      expect(html).not.toContain('thrown on server')
+    }
+
+    expect(html).toContain('Sugar Counter 12 x 2 = 24')
+    expect(html).not.toContain('this should never render')
+
+    const { page, pageErrors, consoleLogs } = await renderPage('/error/error-boundary-ssr')
+
+    expect(await page.locator('.ssr-boundary-sync-error').count()).toBe(1)
+    expect(await page.locator('.ssr-boundary-nuxt-error').innerText()).toContain('418 I am a teapot {"flavour":"earl grey"}')
+
+    await page.locator('.ssr-boundary-retry-default').waitFor()
+    expect(await page.locator('.ssr-boundary-retry-error').count()).toBe(0)
+    await page.getByText('retry-fails boundary caught: thrown on client').waitFor()
+
+    await page.locator('#clear-sync-error').click()
+    await page.locator('.ssr-boundary-sync-default').waitFor()
+    expect(await page.locator('.ssr-boundary-sync-error').count()).toBe(0)
+
+    await page.locator('#ssr-boundary-counter button').click()
+    expect(await page.locator('#ssr-boundary-counter').innerText()).toContain('Sugar Counter 13 x 2 = 26')
+
+    expect(pageErrors).toEqual([])
+    expect(consoleLogs.filter(l => l.type === 'error').map(l => l.text)).toEqual([])
+    expect(consoleLogs.filter(l => l.type === 'warning' && l.text.includes('Hydration')).map(l => l.text)).toEqual([])
     await page.close()
   })
 })
@@ -1985,6 +2151,30 @@ describe.skipIf(isDev || isWindows)('prefetching', () => {
     await expectNoClientErrors('/prefetch/server-components')
   })
 
+  it.skipIf(!once)('should fetch deferred prefetch hints only once the app is ready', async () => {
+    const html = await $fetch<string>('/')
+    const deferred = html.match(/<template data-nuxt-prefetch>(.*?)<\/template>/s)?.[1] ?? ''
+    const hints = [...deferred.matchAll(/ href="([^"]+)"/g)].map(m => m[1]!)
+    expect(hints.length).toBeGreaterThan(0)
+
+    const staticPage = await createPage(undefined, { javaScriptEnabled: false })
+    const staticRequests: string[] = []
+    staticPage.on('request', req => staticRequests.push(new URL(req.url()).pathname))
+    await staticPage.goto(url('/'), { waitUntil: 'networkidle' })
+    expect(staticRequests).toContain('/')
+    expect(staticRequests.filter(path => hints.includes(path))).toEqual([])
+    await staticPage.close()
+
+    const page = await createPage('/')
+    await page.waitForFunction(hints => hints.every(href => performance.getEntriesByName(new URL(href, location.href).href).length), hints)
+    const timings = await page.evaluate(hints => ({
+      entryLoaded: (performance.getEntriesByName(document.querySelector<HTMLScriptElement>('script[type="module"][src]')!.src)[0] as PerformanceResourceTiming).responseEnd,
+      hintsStarted: Math.min(...hints.map(href => performance.getEntriesByName(new URL(href, location.href).href)[0]!.startTime)),
+    }), hints)
+    expect(timings.hintsStarted).toBeGreaterThanOrEqual(timings.entryLoaded)
+    await page.close()
+  })
+
   it.skipIf(!once)('should prefetch everything needed when NuxtLink is used', async () => {
     const { page, requests } = await renderPage()
 
@@ -2412,6 +2602,23 @@ describe.skipIf(isWindows)('payload rendering', () => {
     expect(data.data).toBeDefined()
     expect(data.data['swr-in-spa-data']).toEqual({ ok: true })
   })
+
+  it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {
+    for (const path of ['/payload-rules/redirect', '/payload-rules/redirect/_payload.json']) {
+      const res = await fetch(path, { redirect: 'manual' })
+      expect(res.status, path).toBe(307)
+      expect(res.headers.get('location'), path).toBe('/')
+    }
+    for (const path of ['/payload-rules/proxy', '/payload-rules/proxy/_payload.json']) {
+      expect(await $fetch<string>(path), path).toBe('Hello API')
+    }
+    for (const path of ['/payload-rules/headers', '/payload-rules/headers/_payload.json']) {
+      const res = await fetch(path)
+      expect(res.status, path).toBe(200)
+      expect(res.headers.get('x-payload-rules'), path).toBe('applied')
+      expect(await res.text(), path).toContain('payload-rules-headers')
+    }
+  })
 })
 
 describe.skipIf(!oncePerContext)('async context', () => {
@@ -2484,7 +2691,7 @@ describe.skipIf(!once)('teleports', () => {
 describe.skipIf(!oncePerBuild)('experimental', () => {
   it('decorators support works', async () => {
     const html = await $fetch('/experimental/decorators')
-    expect(html).toContain('decorated-decorated')
+    expect(html).toContain('decorated-decorated-<span>decorated</span>-decorated')
     await expectNoClientErrors('/experimental/decorators')
   })
 

@@ -29,6 +29,19 @@ describe('keyed functions plugin - reactive getter (dev mode)', () => {
     expect(await transform(code)).toContain('/* nuxt-injected */')
   })
 
+  it('should pick up a renamed keyed function', async () => {
+    const keyedFunctions: KeyedFunction[] = [
+      { name: 'useFoo', source: '#app/composables/data', argumentLength: 1 },
+    ]
+    const transform = createTransform({ keyedFunctions, getKeyedFunctions: () => keyedFunctions, dev: true })
+
+    expect(await transform(`import { useFoo } from '#app/composables/data'\nuseFoo()`)).toContain('/* nuxt-injected */')
+
+    keyedFunctions.splice(0, 1, { name: 'useBar', source: '#app/composables/data', argumentLength: 1 })
+    expect(await transform(`import { useBar } from '#app/composables/data'\nuseBar()`)).toContain('/* nuxt-injected */')
+    expect(await transform(`import { useFoo } from '#app/composables/data'\nuseFoo()`)).toBeUndefined()
+  })
+
   it('should use static code filter in production mode', () => {
     const keyedFunctions: KeyedFunction[] = [
       { name: 'useExisting', source: '#app', argumentLength: 1 },
@@ -136,6 +149,14 @@ useKeyTwo(() => {})
 
   it('should not treat script tags in a module string as an SFC script block', async () => {
     expect(await transform(`const html = '<script>0</script>'\nimport { useKey } from '#app'\nuseKey()`)).toContain(`useKey('$HJiaryoL2y' /* nuxt-injected */)`)
+  })
+
+  it('should not treat script tags in a compiled Vue module as an SFC script block', async () => {
+    expect(await transform(`import { useKey } from '#app'\nuseKey()\nconst text = _createTextVNode("<script setup>0</script>")`, 'page.vue')).toMatchInlineSnapshot(`
+      "import { useKey } from '#app'
+      useKey('$seCKjW67AB' /* nuxt-injected */)
+      const text = _createTextVNode("<script setup>0</script>")"
+    `)
   })
 
   it('should use different hash for each call of the same function', async () => {
@@ -446,7 +467,7 @@ useKeyTwo(...args)
 })
 
 describe('core keyed functions', () => {
-  // these entries must match those in `packages/schema/src/config/build.ts`, as some values are
+  // these entries must match those in `packages/nuxt/src/config/resolve/core.ts`, as some values are
   // hard-coded in the plugin implementation
   const transform = createTransform({
     keyedFunctions: [

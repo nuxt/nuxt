@@ -3,7 +3,6 @@ import { computed, getCurrentInstance, onBeforeUnmount, ref, toRaw, watch } from
 import { debounce } from 'perfect-debounce'
 import type { ActiveHeadEntry, SerializableHead } from '@unhead/vue'
 import { joinURL } from 'ufo'
-import { randomUUID } from 'uncrypto'
 
 import type { NuxtIslandResponse } from '../types'
 import { useNuxtApp } from '../nuxt'
@@ -69,7 +68,7 @@ const TRUSTED_KEY_SUFFIX = '_trusted'
 const HEAD_CONTENT_KEYS: ReadonlySet<string> = new Set(['textContent', 'innerHTML'])
 
 let id = 1
-const getId = import.meta.client ? () => (id++).toString() : randomUUID
+const getId = import.meta.client ? () => (id++).toString() : crypto.randomUUID.bind(crypto)
 
 export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   const { props, emit } = options

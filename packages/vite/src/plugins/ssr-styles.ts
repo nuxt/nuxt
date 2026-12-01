@@ -12,9 +12,9 @@ import genericNames from 'generic-names'
 
 import { IS_CSS_RE, isCSS, isVue, parseModuleId } from '../utils/index.ts'
 import { withInlineQuery } from '../utils/inline-styles.ts'
-import { resolveClientEntry } from '../utils/config.ts'
+import { resolveClientEntry, resolveServerEntry } from '../utils/config.ts'
 import escapeStringRegexp from 'escape-string-regexp'
-import { addClientBuildState, useServerBuild } from '@nuxt/kit/internal'
+import { addClientBuildState, bundlerDiagnostics, useServerBuild, waitForClientBuild } from '@nuxt/kit/internal'
 
 const SUPPORTED_FILES_RE = /\.(?:vue|(?:[cm]?j|t)sx?)$/
 const QUERY_RE = /\?.+$/
@@ -24,6 +24,9 @@ const STYLE_QUERY_RE = /[?&]type=style/
 // style blocks the server bundle reads exports from: `?inline` (inlined styles, custom elements) and CSS modules
 const STYLE_WITH_EXPORTS_RE = /[?&]inline(?:&|$)|\.module\.\w+$/
 const EMPTY_STYLE_ID = '\0nuxt:ssr-styles:empty'
+const CLIENT_BUILD_ID = '\0nuxt:ssr-styles:client-build'
+const CLIENT_BUILD_ID_RE = new RegExp(`^${escapeStringRegexp(CLIENT_BUILD_ID)}$`)
+const EMPTY_STYLE_ID_RE = new RegExp(`^${escapeStringRegexp(EMPTY_STYLE_ID)}$`)
 
 /**
  * Wrap a string `generateScopedName` pattern into a function that strips any
@@ -62,10 +65,11 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   // Client module graph (ids and importers with any query stripped), used to
   // check which components a CSS source can be reached from.
   const clientImporters = new Map<string, Set<string>>()
-  // For each emitted CSS asset (base file name), the CSS source module ids
-  // bundled into it.
+  // For each emitted CSS asset (base file name), the non-empty CSS source module
+  // ids bundled into it.
   const cssSourcesByCSSFile = new Map<string, Set<string>>()
   const clientCSSMap: Record<string, Set<string>> = {}
+  const emptyCSSModules = new Set<string>()
 
   // The ssr build reads all three maps above, which only the client build fills in.
   addClientBuildState<Record<'clientCSSMap' | 'clientImporters' | 'cssSourcesByCSSFile', SavedSets>>('ssr-styles', {
@@ -205,6 +209,12 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
       }
     }
 
+    // The SSR entry is not an entry in the client manifest when a module rewires only the client input.
+    const ssrEntryId = relativeToSrcDir(ssrEntry)
+    if (chunksWithInlinedCSS.has(ssrEntryId)) {
+      entryIds.add(ssrEntryId)
+    }
+
     for (const id of chunksWithInlinedCSS) {
       const chunk = manifest[id]
       if (!chunk) {
@@ -298,6 +308,11 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   // modules whose reachability was still unknown when they were transformed
   const deferredExtractions = new Map<string, Map<string, string>>()
 
+  // ssr modules transformed before the client build finished. They are extracted from the
+  // load hook of a module the ssr entry imports, as chunks can only be emitted while the
+  // module graph is loading.
+  let pendingExtractions: Array<[id: string, code: string]> | undefined
+
   // Server pages (.server.vue) are not in the components list but still need
   // their CSS extracted for inline delivery via the island handler.
   const flattenPages = (pages?: NuxtPage[]): NuxtPage[] =>
@@ -306,7 +321,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   const serverPages = pages.filter(({ mode, file }) => mode === 'server' && file)
   const serverPagePaths = new Set(serverPages.map(({ file }) => file!))
 
-  let entry: string
+  let clientEntry: string
+  let ssrEntry: string
 
   // stubbed out of the client build, so like an island they have no chunk to link from
   const noScriptsPagePaths = new Set(nuxt.options._noScriptsPageSources.map(src => resolve(nuxt.options.srcDir, src)))
@@ -342,11 +358,11 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   async function extractInlineStyles (ctx: Rollup.PluginContext, id: string, code: string, mayDefer = false): Promise<void> {
     const { pathname, search } = parseModuleId(id)
 
-    if (!(id in clientCSSMap) && !isInlineOnlyModule(pathname) && !isVue(pathname)) { return }
+    const isEntryModule = pathname === ssrEntry
+
+    if (!isEntryModule && !(id in clientCSSMap) && !isInlineOnlyModule(pathname) && !isVue(pathname)) { return }
 
     if (MACRO_QUERY_RE.test(search) || NUXT_COMPONENT_QUERY_RE.test(search)) { return }
-
-    const isEntryModule = pathname === entry
 
     let inlineOnlyExtracted = false
     if (!isEntryModule && !isInlineOnlyModule(pathname)) {
@@ -393,7 +409,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
       return `${chunkNamePrefix}-styles-${styleCtr}.mjs`
     }
 
-    const ids = clientCSSMap[id] || []
+    const ids = (isEntryModule ? clientCSSMap[clientEntry] : clientCSSMap[id]) || []
     for (const file of ids) {
       if (isEntryModule && typeof options.shouldInline === 'function' && !options.shouldInline(file)) { continue }
       if (emittedIds.has(file)) { continue }
@@ -473,7 +489,11 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
       modules.generateScopedName = wrapStringGenerateScopedName(modules.generateScopedName, hashPrefix)
     },
     configResolved (config) {
-      entry = resolveClientEntry(config)
+      clientEntry = resolveClientEntry(config)
+      const ssrInput = config.environments.ssr?.build.rolldownOptions.input ?? config.build.rolldownOptions.input
+      ssrEntry = typeof ssrInput === 'string' || (!Array.isArray(ssrInput) && !!ssrInput?.server)
+        ? resolveServerEntry(config)
+        : clientEntry
     },
     applyToEnvironment (environment) {
       if (environment.name !== 'client' && environment.name !== 'ssr') { return false }
@@ -481,6 +501,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         name: `nuxt:ssr-styles:${environment.name}`,
         enforce: 'pre',
         buildStart () {
+          if (this.environment.name === 'ssr') {
+            pendingExtractions = nuxt._clientBuild ? [] : undefined
+          }
           if (!envApi && this.environment.name === 'ssr') {
             const stylesPath = resolve(this.environment.config.build.outDir, 'styles.mjs')
             setBuildOutput('ssrStyles', () => [
@@ -493,10 +516,13 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           order: 'pre',
           filter: {
             id: {
-              include: [/^#build\/css$/, /\.vue$/, IS_CSS_RE],
+              include: [/^#build\/css$/, /\.vue$/, IS_CSS_RE, CLIENT_BUILD_ID_RE],
             },
           },
           async handler (id, importer, _options) {
+            if (id === CLIENT_BUILD_ID) {
+              return { id, moduleSideEffects: false }
+            }
             if (environment.name === 'ssr' && STYLE_QUERY_RE.test(id) && !STYLE_WITH_EXPORTS_RE.test(id)) {
               return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
             }
@@ -517,10 +543,23 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           },
         },
         load: {
-          filter: { id: new RegExp(`^${escapeStringRegexp(EMPTY_STYLE_ID)}$`) },
-          handler () {
+          filter: { id: [EMPTY_STYLE_ID_RE, CLIENT_BUILD_ID_RE] },
+          async handler (id) {
+            if (id === CLIENT_BUILD_ID) {
+              await waitForClientBuild(nuxt, this.environment.name)
+              while (pendingExtractions?.length) {
+                const [id, code] = pendingExtractions.shift()!
+                await extractInlineStyles(this, id, code, true)
+              }
+              pendingExtractions = undefined
+            }
             return 'export {}'
           },
+        },
+        buildEnd (error) {
+          if (!error && this.environment.name === 'ssr' && pendingExtractions) {
+            throw bundlerDiagnostics.NUXT_B7039({ entry: ssrEntry }, { method: 'error' })
+          }
         },
         generateBundle (outputOptions, bundle) {
           if (environment.name === 'client') {
@@ -539,7 +578,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               }
               const cssSources = new Set<string>()
               for (const moduleId of chunk.moduleIds) {
-                if (isCSS(moduleId)) {
+                // An empty source, such as the empty global stylesheet a module can
+                // register, is not a reason to keep a stylesheet link.
+                if (isCSS(moduleId) && !emptyCSSModules.has(moduleId)) {
                   cssSources.add(stripQuery(moduleId))
                 }
               }
@@ -559,7 +600,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
 
           const emitted: Record<string, string> = {}
           const usedNames = new Set<string>()
-          for (const [file, { files, inBundle }] of Object.entries(cssMap)) {
+          // sorted, as modules are transformed in no fixed order
+          for (const [file, { files, inBundle }] of Object.entries(cssMap).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
             // File has been tree-shaken out of build (or there are no styles to inline)
             if (!files.length || !inBundle) { continue }
             const baseName = filename(file)
@@ -572,8 +614,10 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               ? outputOptions.assetFileNames
               : outputOptions.assetFileNames({
                   type: 'asset',
+                  // eslint-disable-next-line @typescript-eslint/no-deprecated
                   name: assetName,
                   names: [assetName],
+                  // eslint-disable-next-line @typescript-eslint/no-deprecated
                   originalFileName: assetName,
                   originalFileNames: [assetName],
                   source: '',
@@ -648,7 +692,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           }
         },
         renderChunk (_code, chunk) {
-          const isEntry = chunk.facadeModuleId === entry
+          const isEntry = chunk.facadeModuleId === (environment.name === 'client' ? clientEntry : ssrEntry)
           if (isEntry) {
             clientCSSMap[chunk.facadeModuleId!] ||= new Set()
           }
@@ -690,16 +734,21 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           filter: {
             id: {
               include: environment.name === 'client'
-                ? new RegExp('^' + escapeStringRegexp(entry) + '$')
+                ? [new RegExp('^' + escapeStringRegexp(clientEntry) + '$'), IS_CSS_RE]
                 : undefined,
               exclude: environment.name === 'client' ? [] : [/\?.*macro=/, /\?.*nuxt_component=/],
             },
           },
           async handler (code, id, meta?: unknown) {
             if (environment.name === 'client') {
+              // Vite ignores `enforce` on plugins returned from `applyToEnvironment`, so
+              // this runs after `vite:css` compiled the source: `code` is the processed CSS.
+              if (isCSS(id) && !code.trim()) {
+                emptyCSSModules.add(id)
+              }
               // We will either teleport global CSS to the 'entry' chunk on the server side
               // or include it here in the client build so it is emitted in the CSS.
-              if (id === entry && (options.shouldInline === true || (typeof options.shouldInline === 'function' && options.shouldInline(id)))) {
+              if (id === clientEntry && (options.shouldInline === true || (typeof options.shouldInline === 'function' && options.shouldInline(id)))) {
                 const idClientCSSMap = clientCSSMap[id] ||= new Set()
                 if (!options.globalCSS.length) { return }
 
@@ -719,6 +768,14 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
                   idClientCSSMap.add(resolved.id)
                 }
                 return generateTransform(s, id)
+              }
+              return
+            }
+
+            if (pendingExtractions) {
+              pendingExtractions.push([id, code])
+              if (stripQuery(id) === ssrEntry) {
+                return { code: `${code}\nimport ${JSON.stringify(CLIENT_BUILD_ID)}`, map: null }
               }
               return
             }

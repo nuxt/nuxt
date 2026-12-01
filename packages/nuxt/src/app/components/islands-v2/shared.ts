@@ -1,6 +1,5 @@
 import type { Slots, VNode } from 'vue'
 import type { SerializableHead } from '@unhead/vue'
-import { randomUUID } from 'uncrypto'
 
 /**
  * Data of a component marker, the comment pair written around each `v-load-client` component:
@@ -265,7 +264,7 @@ export function encodeMarker (value: unknown): string {
  * Create a random nonce for one render: a UUID v4 without dashes (122 random bits as hex).
  */
 export function createMarkerNonce (): string {
-  return randomUUID().replaceAll('-', '')
+  return crypto.randomUUID().replaceAll('-', '')
 }
 
 function toArray (value: unknown): unknown[] {

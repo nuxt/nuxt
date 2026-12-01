@@ -35,12 +35,7 @@
     "test:attw": "node ../../scripts/test-attw.ts"
   },
   "dependencies": {
-    "@vue/shared": "catalog:build",
-    "defu": "catalog:build",
-    "nostics": "catalog:build",
-    "pathe": "catalog:build",
-    "pkg-types": "catalog:build",
-    "std-env": "catalog:build"
+    "pkg-types": "catalog:build"
   },
   "devDependencies": {
     "@rsbuild/core": "catalog:webpack",
@@ -91,5 +86,8 @@
       "./package.json": "./package.json"
     },
     "types": "./dist/index.d.mts"
+  },
+  "inlinedDependencies": {
+    "untyped": "2.0.0"
   }
 }

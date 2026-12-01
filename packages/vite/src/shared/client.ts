@@ -1,9 +1,9 @@
-import type { Nuxt } from 'nuxt/schema'
+import type { Nuxt, ViteConfig } from 'nuxt/schema'
 import { resolve } from 'pathe'
 
 import { getTranspileStrings } from '../utils/transpile.ts'
 
-export const clientEnvironment = (nuxt: Nuxt, entry: string) => {
+export const clientEnvironment = (nuxt: Nuxt, entry: string, viteConfig: Pick<ViteConfig, 'mode' | 'build'>) => {
   return {
     optimizeDeps: {
       entries: [entry],
@@ -67,7 +67,7 @@ export const clientEnvironment = (nuxt: Nuxt, entry: string) => {
       ],
     },
     define: {
-      'process.env.NODE_ENV': JSON.stringify(nuxt.options.vite.mode),
+      'process.env.NODE_ENV': JSON.stringify(viteConfig.mode),
       'process.server': false,
       'process.client': true,
       'process.browser': true,
@@ -83,7 +83,7 @@ export const clientEnvironment = (nuxt: Nuxt, entry: string) => {
       ...nuxt.options.experimental.clientNodeCompat ? { global: 'globalThis' } : {},
     },
     build: {
-      sourcemap: nuxt.options.sourcemap.client ? nuxt.options.vite.build?.sourcemap ?? (nuxt.options.sourcemap.client === 'nosource' ? true : nuxt.options.sourcemap.client) : false,
+      sourcemap: nuxt.options.sourcemap.client ? viteConfig.build?.sourcemap ?? (nuxt.options.sourcemap.client === 'nosource' ? true : nuxt.options.sourcemap.client) : false,
       manifest: 'manifest.json',
       outDir: resolve(nuxt.options.buildDir, 'dist/client'),
       rolldownOptions: {

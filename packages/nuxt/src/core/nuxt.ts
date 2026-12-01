@@ -3,13 +3,14 @@ import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { performance } from 'node:perf_hooks'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import type { Hookable } from 'hookable'
 import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, nuxtCtx, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, installModules, isIslandsV2 } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, installModules, isIslandsV2, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -28,6 +29,7 @@ import metaModule from '../head/module.ts'
 import componentsModule from '../components/module.ts'
 import importsModule from '../imports/module.ts'
 import compilerModule from '../compiler/module.ts'
+import webmcpModule from '../webmcp/module.ts'
 
 import { resolveDevAppSecret } from './app-secret.ts'
 import { assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
@@ -37,16 +39,17 @@ import { runtimeDependencies } from '../../meta.js'
 import pkg from '../../package.json' with { type: 'json' }
 import { scriptsStubsPreset } from '../imports/presets.ts'
 import { linkToAlias, logger } from '../utils.ts'
-import { installProxyDispatcher } from './utils/proxy.ts'
+import { setupProxyFromEnv } from './utils/proxy.ts'
 import { NavigateToEarlyReturnPlugin } from './plugins/navigate-to.ts'
 import { addModuleTranspiles, resolveModules } from './modules.ts'
 import { bundleServer } from './server.ts'
-import { NuxtPerfProfiler } from './perf.ts'
+import { NuxtPerfProfiler, claimCliStartTime } from './perf.ts'
 import schemaModule from './schema.ts'
 import { setupTemplateDiagnostics } from './template-diagnostics.ts'
 import { setupTypes } from './typescript.ts'
 import { addCoreBuildPlugins } from './build-plugins.ts'
 import { checkPeerVersion } from './peer-version.ts'
+import { checkVueVersion } from './vue-version.ts'
 import { addAppPlugin, addBuiltinsAfterModules, addBuiltinsAfterServer, addBuiltinsBeforeModules } from './builtins.ts'
 import { stripDebugProxies, trackModuleMutations } from './debug-module-mutation.ts'
 
@@ -148,7 +151,7 @@ async function initNuxt (nuxt: Nuxt) {
   // Restart Nuxt when layer directories are added or removed
   const layersDir = withTrailingSlash(resolve(nuxt.options.rootDir, 'layers'))
   nuxt.hook('builder:watch', (event, relativePath) => {
-    if ((event === 'addDir' || event === 'unlinkDir') && resolve(nuxt.options.srcDir, relativePath).startsWith(layersDir)) {
+    if ((event === 'addDir' || event === 'unlinkDir') && isWithinDir(resolve(nuxt.options.srcDir, relativePath), layersDir)) {
       return nuxt.callHook('restart', { hard: true })
     }
   })
@@ -169,8 +172,8 @@ async function initNuxt (nuxt: Nuxt) {
 
   if (nuxt.options.dev) {
     // warn when layouts are defined without `<NuxtLayout>` being instantiated
-    addAppPlugin(nuxt, 'check-if-layout-used')
-    addAppPlugin(nuxt, 'warn.dev.server')
+    addAppPlugin(nuxt, 'check-if-layout-used', { _skipTypes: true })
+    addAppPlugin(nuxt, 'warn.dev.server', { _skipTypes: true })
   }
 
   // Registered before `installModules` so module `build:manifest` hooks can attach to these
@@ -182,8 +185,13 @@ async function initNuxt (nuxt: Nuxt) {
     })
 
     // Do not prefetch the default error page chunks
+    // Vite manifest keys are relative to the Vite root, webpack ones to `srcDir`
+    let manifestRoot = nuxt.options.srcDir
+    nuxt.hook('vite:configResolved', (config) => {
+      manifestRoot = config.root || manifestRoot
+    })
     nuxt.hook('build:manifest', (manifest) => {
-      const errorPageSources = new Set(['error-404.vue', 'error-500.vue'].map(f => relative(nuxt.options.vite.root || nuxt.options.srcDir, resolve(nuxt.options.appDir, 'components', f))))
+      const errorPageSources = new Set(['error-404.vue', 'error-500.vue'].map(f => relative(manifestRoot, resolve(nuxt.options.appDir, 'components', f))))
       for (const chunk of Object.values(manifest)) {
         if (chunk.isEntry && chunk.dynamicImports) {
           chunk.dynamicImports = chunk.dynamicImports.filter(i => !errorPageSources.has(i))
@@ -218,7 +226,7 @@ async function initNuxt (nuxt: Nuxt) {
   const locallyScannedLayersDirs = layerDirs.map(l => join(l.root, 'layers/'))
   const rootWithTrailingSlash = withTrailingSlash(nuxt.options.rootDir)
   for (const dirs of layerDirs) {
-    if (dirs.root !== rootWithTrailingSlash && locallyScannedLayersDirs.every(dir => !dirs.root.startsWith(dir))) {
+    if (dirs.root !== rootWithTrailingSlash && locallyScannedLayersDirs.every(dir => !isWithinDir(dirs.root, dir))) {
       nuxt.options.modulesDir.push(join(dirs.root, 'node_modules'))
     }
   }
@@ -266,6 +274,7 @@ async function initNuxt (nuxt: Nuxt) {
   if (!nuxt.options._prepare) {
     checkRuntimeConfig(nuxt)
     await checkPeerVersion(nuxt, 'vue')
+    checkVueVersion(nuxt)
   }
 
   await addBuiltinsAfterModules(nuxt)
@@ -321,22 +330,23 @@ async function initNuxt (nuxt: Nuxt) {
 }
 
 export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
-  await installProxyDispatcher()
+  setupProxyFromEnv()
 
   // Early-init profiler when CLI passes perf overrides (captures config loading).
   // Otherwise, create after config resolves from nuxt.config / env vars.
   let perf: NuxtPerfProfiler | undefined
-  const cliStartTime = (globalThis as any).__nuxt_cli__?.startTime as number | undefined
   const perfOverride = typeof opts.overrides?.debug === 'object' && opts.overrides.debug.perf
   if (perfOverride) {
-    perf = new NuxtPerfProfiler({ startTime: cliStartTime })
+    perf = new NuxtPerfProfiler({ startTime: claimCliStartTime() })
     perf.startPhase('config')
   }
 
+  const configStartTime = performance.now()
   const options = await loadNuxtConfig(opts)
 
   if (!perf && typeof options.debug === 'object' && options.debug.perf) {
-    perf = new NuxtPerfProfiler({ startTime: cliStartTime })
+    perf = new NuxtPerfProfiler({ startTime: claimCliStartTime(), startupEndTime: configStartTime })
+    perf.recordPhase('config', configStartTime)
   }
   perf?.endPhase('config')
 
@@ -345,7 +355,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   options.alias['nuxt/app'] ||= options.appDir
   // islands v2 depends on Vite-only plugins (`#islands-v2-manifest`, `v-load-client`)
   if (isIslandsV2(options.experimental.componentIslands) && options.builder !== '@nuxt/vite-builder') {
-    throw configDiagnostics.NUXT_B5035({ builder: typeof options.builder === 'string' ? options.builder : 'a custom builder' })
+    throw configDiagnostics.NUXT_B5042({ builder: typeof options.builder === 'string' ? options.builder : 'a custom builder' }, { method: 'error' })
   }
   options._majorVersion = 4
 
@@ -386,6 +396,9 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   // Add core modules
   options._modules.push(pagesModule, metaModule, componentsModule)
   options._modules.push(compilerModule)
+  if (options.experimental.webmcp) {
+    options._modules.push(webmcpModule)
+  }
   const importIncludes: RegExp[] = []
   for (const layer of options._layers) {
     if (layer.cwd && layer.cwd.includes('node_modules')) {
@@ -443,6 +456,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
   createPortalProperties(options.devServerHandlers, options, ['nitro.devHandlers', 'devServerHandlers'])
   createPortalProperties(nitroOptions.tracingChannel, options, ['nitro.tracingChannel', 'tracingChannel'])
+  createPortalProperties(nitroOptions.virtual ?? options._serverTemplates, options, ['nitro.virtual', '_serverTemplates'])
   const serverTsConfig = defu(options.typescript.serverTsConfig, nitroOptions.typescript?.tsConfig)
   createPortalProperties(serverTsConfig, options, ['nitro.typescript.tsConfig', 'typescript.serverTsConfig'])
 
@@ -553,7 +567,7 @@ function warnUnresolvableGlobalCss (nuxt: Nuxt) {
     // build-dir entries are generated later in startup, and bare specifiers may
     // be resolved by builder-specific aliases, so neither can be checked here
     const resolved = resolveAlias(entry, nuxt.options.alias)
-    if (isAbsolute(resolved) && !resolved.startsWith(nuxt.options.buildDir) && !existsSync(resolved)) {
+    if (isAbsolute(resolved) && !isWithinDir(resolved, nuxt.options.buildDir) && !existsSync(resolved)) {
       configDiagnostics.NUXT_B5026({ entry, resolved: resolved === entry ? undefined : linkToAlias(resolved, nuxt) })
     }
   }

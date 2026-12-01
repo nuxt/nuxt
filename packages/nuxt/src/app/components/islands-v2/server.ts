@@ -28,7 +28,7 @@ import {
   VNODE_RESERVED_PROPS,
   encodeMarker,
 } from './shared'
-import type { SSRBuffer, SSRBufferItem } from '../utils'
+import type { SSRBuffer, SSRBufferItem } from '../ssr-buffer'
 import type { NuxtSSRContext } from '../../types'
 
 /**

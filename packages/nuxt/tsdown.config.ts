@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { defineConfig } from 'tsdown'
 import { vueSfcPlugin } from 'vue-sfc-transformer/rolldown'
 
+import { failOnInvalidAnnotation } from '../../scripts/tsdown-plugins.ts'
+
 let distCleaned: Promise<void> | undefined
 function cleanDist (outDir: string) {
   distCleaned ??= rm(outDir, { recursive: true, force: true })
@@ -16,6 +18,7 @@ const RUNTIME_TREES = [
   'src/components/runtime',
   'src/pages/runtime',
   'src/compiler/runtime',
+  'src/webmcp/runtime',
   'src/runtime/server',
   'src/server',
 ]
@@ -48,8 +51,11 @@ export default defineConfig([
   {
     dts: { generator: 'oxc' },
     entry: 'src/index.ts',
+    plugins: [failOnInvalidAnnotation()],
     deps: {
-      onlyBundle: [],
+      // `untyped` is inlined because its package pulls in `jiti` for a loader entry point Nuxt
+      // never imports.
+      onlyBundle: ['untyped'],
       neverBundle: [
         /^nuxt(\/|$)/,
         '@nuxt/schema',
@@ -72,6 +78,22 @@ export default defineConfig([
     },
   },
   {
+    // types are declared by hand in `config.d.ts`, so that `DefineNuxtConfig` stays augmentable
+    dts: false,
+    entry: { config: 'src/config/index.ts' },
+    plugins: [failOnInvalidAnnotation()],
+    deps: {
+      // only `escapeHtml` is used, and loading the CommonJS build of `@vue/shared` costs more than inlining it
+      alwaysBundle: ['@vue/shared'],
+      onlyBundle: ['@vue/shared'],
+    },
+    alias: { '@vue/shared': '@vue/shared/dist/shared.esm-bundler.js' },
+    clean: false,
+    hooks: {
+      'build:prepare': ({ options }) => cleanDist(options.outDir),
+    },
+  },
+  {
     unbundle: true,
     clean: false,
     hooks: {
@@ -85,6 +107,7 @@ export default defineConfig([
     entry: RUNTIME_ENTRY_GLOBS,
     outDir: 'dist',
     plugins: [
+      failOnInvalidAnnotation(),
       vueSfcPlugin({
         srcDir: 'src',
         cwd: import.meta.dirname,

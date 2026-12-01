@@ -7,13 +7,12 @@ import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRuntimeConfigSchema, isIslandsV2, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, genNormalizePathCode, getRuntimeConfigSchema, isIslandsV2, isWildcardRedirect, mergeMethodRouteRulesRoutes, resolveRouteRulesRoutes, resolveWildcardRedirect, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
-import { annotatePlugins, checkForCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
+import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
 import { setPluginDependenciesForMode } from './plugins/plugin-metadata.ts'
 import { EXTENSION_RE, resolveNuxtIslandPath } from './utils/index.ts'
-import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, createNormalizedRouteRulesRouter, genNormalizePathCode, isWildcardRedirect, mergeMethodRouteRulesRoutes, resolveRouteRulesRoutes, resolveWildcardRedirect } from './utils/route-rules.ts'
 import type { Nuxt, NuxtApp, NuxtOptions, NuxtTemplate } from 'nuxt/schema'
 import type { Nitro } from 'nitro/types'
 
@@ -121,9 +120,9 @@ function createPluginTemplate (mode: 'client' | 'server'): NuxtTemplate {
     async getContents ({ nuxt, app }) {
       // in dev, plugins for the other mode are annotated too, for the cross-mode dependency warning
       const allPlugins = await annotatePlugins(nuxt, app.plugins.filter(p => nuxt.options.dev || p.mode !== excludedMode))
-      const plugins = sortPluginsByDependsOn(filterPluginDependencies(allPlugins.filter(p => p.mode !== excludedMode), { warn: nuxt.options.dev, mode, allPlugins }))
+      const isProductionBuild = !nuxt.options.dev && !nuxt.options._prepare
+      const plugins = sortPluginsByDependsOn(breakCircularDependencies(filterPluginDependencies(allPlugins.filter(p => p.mode !== excludedMode), { warn: nuxt.options.dev, mode, allPlugins }), isProductionBuild ? () => {} : undefined))
       setPluginDependenciesForMode(nuxt, mode, plugins)
-      checkForCircularDependencies(plugins)
       const exports: string[] = []
       const imports: string[] = []
       for (const plugin of plugins) {
@@ -159,7 +158,7 @@ export const pluginsDeclaration: NuxtTemplate = {
       return app.templates.some(t => t.write && path === t.dst) || existsSync(path)
     }
 
-    for (const plugin of await annotatePlugins(nuxt, app.plugins)) {
+    for (const plugin of await annotatePlugins(nuxt, app.plugins.filter(plugin => !plugin._skipTypes))) {
       if (plugin.name) {
         pluginNames.push(`'${plugin.name}'`)
       }
@@ -731,6 +730,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const payloadExtraction = ${payloadExtraction}`,
       `export const prefetchPreloadTags = ${!!ctx.nuxt.options.experimental.prefetchPreloadTags}`,
       `export const cookieStore = ${!!ctx.nuxt.options.experimental.cookieStore}`,
+      `export const ssrErrorBoundary = ${!!ctx.nuxt.options.experimental.ssrErrorBoundary}`,
       `export const appManifest = ${!!ctx.nuxt.options.experimental.appManifest}`,
       `export const serverPathFallback = ${!!ctx.nuxt.options.experimental.serverPathFallback}`,
       `export const remoteComponentIslands = ${typeof ctx.nuxt.options.experimental.componentIslands === 'object' && ctx.nuxt.options.experimental.componentIslands.remoteIsland}`,
@@ -740,6 +740,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const nuxtLinkDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.nuxtLink)}`,
       `export const asyncDataDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.useAsyncData)}`,
       `export const useStateDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.useState)}`,
+      `export const navigateToDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.navigateTo)}`,
       `export const fetchDefaults = ${JSON.stringify(fetchDefaults)}`,
       `export const vueAppRootContainer = ${ctx.nuxt.options.app.rootAttrs.id ? `'#${ctx.nuxt.options.app.rootAttrs.id}'` : `'body > ${ctx.nuxt.options.app.rootTag}'`}`,
       `export const viewTransition = ${ctx.nuxt.options.experimental.viewTransition}`,
@@ -857,17 +858,20 @@ export const routeRulesTemplate: NuxtTemplate = {
     for (const { route } of allRoutes) { assertEncodingIndependentRouteRuleKey(route) }
     const routes = allRoutes
       .filter(({ route, data }) => route !== '/__nuxt_error' && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
+    const hasRedirects = `export const hasRedirects = ${routes.some(({ data }) => !!data.redirect)}`
     if (!routes.length) {
-      return `export default () => ({})`
+      return [hasRedirects, `export default () => ({})`].join('\n')
     }
     const merged = mergeMethodRouteRulesRoutes(routes)
     const wildcardRedirects = routes.some(({ data }) => isWildcardRedirect(data.redirect))
     const resolverCode = wildcardRedirects ? `const resolveWildcardRedirect = ${resolveWildcardRedirect.toString()}` : ''
     if (merged.length === 1 && merged[0]!.route === '/**') {
       const rules = serializeAppRouteRules(merged[0]!.data)
-      return wildcardRedirects
-        ? [resolverCode, `export default path => resolveWildcardRedirect(${rules}, path)`].join('\n')
-        : `export default () => (${rules})`
+      return [
+        hasRedirects,
+        resolverCode,
+        wildcardRedirects ? `export default path => resolveWildcardRedirect(${rules}, path)` : `export default () => (${rules})`,
+      ].filter(Boolean).join('\n')
     }
     const fold = !nuxt.options.router.options.sensitive
     if (fold) {
@@ -880,6 +884,7 @@ export const routeRulesTemplate: NuxtTemplate = {
       bundlerDiagnostics.NUXT_B7022({ existing, route, canFold: fold })
     })
     return [
+      hasRedirects,
       `import { defu } from ${JSON.stringify(defuPath)}`,
       `const matcher = ${router.compileToString({ matchAll: true, serialize: serializeAppRouteRules })}`,
       genNormalizePathCode(fold),

@@ -16,13 +16,14 @@ import { renderDiagnostics } from '../src/app/diagnostics/render.ts'
 import { manifestDiagnostics } from '../src/app/diagnostics/manifest.ts'
 import { unheadDiagnostics } from '../src/app/diagnostics/head.ts'
 import { stateDiagnostics } from '../src/app/diagnostics/state.ts'
+import { agentToolDiagnostics } from '../src/app/diagnostics/agent-tools.ts'
 import { serverDiagnostics } from '../../nitro-server/src/runtime/diagnostics.ts'
 import { nitroBuildDiagnostics } from '../../nitro-server/src/diagnostics.ts'
-import { rendererDiagnostics } from '../src/runtime/server/renderer/diagnostics.ts'
-import { prerenderDiagnostics, runtimeConfigDiagnostics } from '../src/runtime/server/runtime-config/diagnostics.ts'
+import { prerenderDiagnostics, rendererDiagnostics } from '../src/runtime/server/renderer/diagnostics.ts'
+import { runtimeConfigDiagnostics } from '../src/runtime/server/runtime-config/diagnostics.ts'
 
-// Schema continues kit's B5xxx configuration range, so it has to be swept too.
-import { schemaDiagnostics } from '../../schema/src/diagnostics.ts'
+// `nuxt/config` continues kit's B5xxx configuration range, so it has to be swept too.
+import { optionsDiagnostics } from '../src/config/diagnostics.ts'
 
 const catalogs = {
   buildDiagnostics,
@@ -40,12 +41,13 @@ const catalogs = {
   manifestDiagnostics,
   unheadDiagnostics,
   stateDiagnostics,
+  agentToolDiagnostics,
   serverDiagnostics,
   nitroBuildDiagnostics,
   rendererDiagnostics,
   runtimeConfigDiagnostics,
   prerenderDiagnostics,
-  schemaDiagnostics,
+  optionsDiagnostics,
 }
 
 const packagesDir = fileURLToPath(new URL('../..', import.meta.url))

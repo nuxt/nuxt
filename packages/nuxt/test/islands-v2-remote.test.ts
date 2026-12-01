@@ -19,7 +19,7 @@ describe('isIslandsV2', () => {
     expect(isIslandsV2({ version: 'v2', remoteIsland: true })).toBe(true)
   })
 
-  it.each([true, false, 'auto', 'local+remote', { remoteIsland: true }, { selectiveClient: 'deep' }] as const)('rejects %j', (value) => {
+  it.each([true, false, 'auto', { remoteIsland: true }, { selectiveClient: 'deep' }] as const)('rejects %j', (value) => {
     expect(isIslandsV2(value)).toBe(false)
   })
 })

@@ -40,7 +40,7 @@
     "test:attw": "node ../../scripts/test-attw.ts"
   },
   "dependencies": {
-    "@ampproject/remapping": "catalog:build",
+    "@jridgewell/sourcemap-codec": "catalog:build",
     "@nuxt/kit": "workspace:*",
     "@unhead/vue": "catalog:app-runtime",
     "consola": "catalog:app-runtime",
@@ -52,6 +52,7 @@
     "exsolve": "catalog:build",
     "flru": "catalog:nitro-runtime",
     "impound": "catalog:build",
+    "js-tokens": "catalog:build",
     "klona": "catalog:app-runtime",
     "magic-string": "catalog:vite",
     "mocked-exports": "catalog:build",
@@ -66,11 +67,9 @@
     "srvx": "catalog:nitro-runtime",
     "std-env": "catalog:build",
     "ufo": "catalog:app-runtime",
-    "unctx": "catalog:app-runtime",
     "unenv": "catalog:build",
     "unimport": "catalog:build",
     "unplugin": "catalog:build",
-    "unrouting": "catalog:build",
     "unstorage": "catalog:nitro-runtime",
     "vue-bundle-renderer": "catalog:app-runtime",
     "vue-devtools-stub": "catalog:vue"
@@ -80,7 +79,7 @@
     "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
     "nuxt": "workspace:^",
-    "vue": "^3.5.45"
+    "vue": "^3.5.46"
   },
   "peerDependenciesMeta": {
     "@babel/plugin-proposal-decorators": {
@@ -102,11 +101,12 @@
     "hookable": "catalog:app-runtime",
     "nuxt": "workspace:*",
     "tsdown": "catalog:dev",
+    "typescript": "catalog:dev",
     "vitest": "catalog:dev",
     "vue": "catalog:app-runtime"
   },
   "engines": {
-    "node": "^22.22.0 || ^24.11.0 || >=26.0.0"
+    "node": "^22.22.0 || ^24.15.0 || >=26.0.0"
   },
   "publishConfig": {
     "exports": {

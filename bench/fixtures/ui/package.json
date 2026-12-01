@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@iconify-json/lucide": "1.2.153",
-    "@iconify-json/simple-icons": "1.2.102",
-    "@nuxt/ui": "4.12.0",
+    "@iconify-json/lucide": "1.2.161",
+    "@iconify-json/simple-icons": "1.2.104",
+    "@nuxt/ui": "4.13.1",
     "tailwindcss": "4.3.5"
   }
 }

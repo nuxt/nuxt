@@ -59,11 +59,28 @@ describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
     expect(await $fetch<string>('/')).toContain('<meta name="renderer-document" content="true"></head>')
   })
 
+  it('resolves a module registered with `addServerTemplate()`', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from a server template">')
+  })
+
+  it('matches the route rules a module declares a key for', async () => {
+    const html = await $fetch<string>('/rules')
+
+    expect(html).toContain('<meta name="route-rule-scope" content="every route">')
+    expect(html).toContain('<meta name="route-rule-label" content="from a route rule">')
+  })
+
   it('renders the error page for a request that accepts JSON', async () => {
     const response = await fetch('/not-a-page', { headers: { accept: 'application/json' } })
 
     expect(response.status).toBe(404)
     expect(response.headers.get('content-type')).toBe('text/html;charset=utf-8')
+  })
+
+  it('reloads a module registered with `addServerTemplate()` when its contents change', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template"')
+    expect(await $fetch<string>('/__renderer-plugin/update-template')).toBe('updated')
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from an updated server template">')
   })
 })
 
@@ -169,6 +186,17 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
     expect(html).toContain('<meta name="renderer-document" content="true"></head>')
   })
 
+  it('resolves a module registered with `addServerTemplate()`', () => {
+    expect(html).toContain('<meta name="server-template" content="from a server template">')
+  })
+
+  it('matches the route rules a module declares a key for', async () => {
+    const rendered = await (await render('/rules')).text()
+
+    expect(rendered).toContain('<meta name="route-rule-scope" content="every route">')
+    expect(rendered).toContain('<meta name="route-rule-label" content="from a route rule">')
+  })
+
   it('renders a route ruled `noScripts` without scripts', async () => {
     const rendered = await (await render('/no-scripts')).text()
 
@@ -223,5 +251,9 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
 
     expect(specifiers.size).toBeGreaterThan(0)
     expect([...specifiers].filter(specifier => !specifier.startsWith('node:') && !specifier.startsWith('.'))).toEqual([])
+  })
+
+  it('bundles `#shared` imports instead of leaving them as bare paths', () => {
+    expect(html).toContain('<p id="shared-import">imported from #shared</p>')
   })
 })

@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { applyDefaults } from 'untyped'
 import { createUnimport } from 'unimport'
-import { NuxtConfigSchema } from '@nuxt/schema'
-import type { NuxtOptions } from '@nuxt/schema'
 
+import { resolveNuxtOptions } from '../src/config/index.ts'
 import { TreeShakeComposablesPlugin } from '../src/core/plugins/tree-shake.ts'
 import { defaultPresets } from '../src/imports/presets.ts'
 import { pagesImportPresets } from '../src/pages/module.ts'
@@ -13,6 +11,19 @@ describe('tree-shake', () => {
   const transformPlugin: any = TreeShakeComposablesPlugin({
     composables: { 'vue': ['onMounted'] },
   }).raw({}, {} as any)
+
+  it('should not transform vue\'s runtime packages', () => {
+    const exclude: RegExp[] = transformPlugin.transform.filter.id.exclude
+    const isExcluded = (id: string) => exclude.some(re => re.test(id))
+    expect(isExcluded('/app/node_modules/.pnpm/@vue+runtime-core@3.5.0/node_modules/@vue/runtime-core/dist/runtime-core.esm-bundler.js')).toBe(true)
+    expect(isExcluded('/app/node_modules/@vue/runtime-vapor/dist/runtime-vapor.esm-bundler.js')).toBe(true)
+    expect(isExcluded('C:\\app\\node_modules\\@vue\\reactivity\\dist\\reactivity.esm-bundler.js')).toBe(true)
+    expect(isExcluded('/app/node_modules/vue/dist/vue.runtime.esm-bundler.js')).toBe(true)
+    expect(isExcluded('/app/node_modules/nuxt/dist/app/components/nuxt-layout.js')).toBe(false)
+    expect(isExcluded('/app/node_modules/vue-router/dist/vue-router.mjs')).toBe(false)
+    expect(isExcluded('/app/node_modules/@vueuse/core/index.mjs')).toBe(false)
+    expect(isExcluded('/app/pages/index.vue?vue&type=script&setup=true&lang.ts')).toBe(false)
+  })
 
   it('should tree shake composables from source code', async () => {
     const code = `
@@ -73,7 +84,7 @@ describe('tree-shake', () => {
   })
 
   it('should tree-shake the default #app composables when they are auto-imported', async () => {
-    const { optimization } = await applyDefaults(NuxtConfigSchema, { dev: false }) as unknown as NuxtOptions
+    const { optimization } = resolveNuxtOptions({ dev: false })
     const ctx = createUnimport({ presets: [...defaultPresets, ...pagesImportPresets] })
     const transform = async (composables: Record<string, string[]>) => {
       const { code } = await ctx.injectImports(composables['#app']!.map(name => `${name}()`).join('\n'))

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { relative, resolve } from 'pathe'
 import { resolvePath } from '@nuxt/kit'
-import { resolveSpaLoadingTemplate } from '@nuxt/kit/internal'
+import { buildClientAndServer, resolveSpaLoadingTemplate } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { joinURL } from 'ufo'
 import type { Plugin } from 'vite'
@@ -15,12 +15,11 @@ import { rendersSpaDocument } from './spa-document.ts'
  * root of the client output. A project may put a real file here to take over the
  * document entirely, as it would in any other Vite app; otherwise it is generated.
  */
-export function documentPath (nuxt: Nuxt): string {
-  return resolve(nuxt.options.vite.root || nuxt.options.srcDir, 'index.html')
+export function documentPath (root: string): string {
+  return resolve(root, 'index.html')
 }
 
-export async function resolveDocument (nuxt: Nuxt): Promise<string> {
-  const path = documentPath(nuxt)
+export async function resolveDocument (nuxt: Nuxt, path: string): Promise<string> {
   if (existsSync(path)) {
     return readFile(path, 'utf-8')
   }
@@ -37,9 +36,7 @@ export async function resolveDocument (nuxt: Nuxt): Promise<string> {
  * Provides the generated document as the contents of the HTML build input, so that
  * nothing has to be written into the project to build it.
  */
-export function DocumentPlugin (nuxt: Nuxt): Plugin {
-  const path = documentPath(nuxt)
-
+export function DocumentPlugin (nuxt: Nuxt, path: string): Plugin {
   return {
     name: 'nuxt:vite-server:document',
     apply: 'build',
@@ -51,7 +48,7 @@ export function DocumentPlugin (nuxt: Nuxt): Plugin {
     },
     load: {
       filter: { id: new RegExp(`^${escape(path)}$`) },
-      handler: () => resolveDocument(nuxt),
+      handler: () => resolveDocument(nuxt, path),
     },
   }
 }
@@ -85,8 +82,9 @@ export function EntryImportMapPlugin (): Plugin {
 }
 
 /**
- * Builds the client environment, and marks the ssr environment as built when nothing
- * will render on the server, so that the orchestrator skips it.
+ * Builds the client and ssr environments, concurrently with `experimental.parallelBuild`,
+ * and marks the ssr environment as built when nothing will render on the server, so that
+ * the orchestrator skips it.
  *
  * A `buildApp` hook rather than a `builder.buildApp` config option, so that a plugin
  * bringing its own deploy target (`@cloudflare/vite-plugin`, for one) keeps its own
@@ -110,6 +108,10 @@ export function BuildEnvironmentsPlugin (nuxt: Nuxt): Plugin {
         if (ssr && nuxt.options.ssr === false && !rendersSpaDocument(nuxt)) {
           // nothing renders on the server, so the orchestrator can skip the environment
           ssr.isBuilt = true
+        }
+        if (nuxt.options.experimental.parallelBuild && !rendersSpaDocument(nuxt) && client && ssr && !client.isBuilt && !ssr.isBuilt) {
+          await buildClientAndServer(builder, client, ssr, nuxt)
+          return
         }
         // the document the client build emits is rendered with what the ssr environment builds
         for (const environment of rendersSpaDocument(nuxt) ? [ssr, client] : [client, ssr]) {

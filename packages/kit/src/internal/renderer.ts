@@ -54,6 +54,7 @@ export type RendererConfigName =
   | 'NUXT_NO_SCRIPTS_PROD'
   | 'NUXT_INLINE_STYLES'
   | 'NUXT_VIEW_TRANSITIONS'
+  | 'NUXT_SPECULATION_RULES'
   | 'NUXT_NO_SCRIPTS_PATTERNS'
   | 'NUXT_PAGE_PATTERNS'
   | 'NUXT_EARLY_404'
@@ -61,6 +62,7 @@ export type RendererConfigName =
   | 'NUXT_SPA_PAGE_MATCHER'
   | 'NUXT_INLINE_ERROR_RENDERING'
   | 'PARSE_ERROR_DATA'
+  | 'NUXT_JSON_PAYLOADS'
   | 'NUXT_PAYLOAD_EXTRACTION'
   | 'NUXT_PAYLOAD_INLINE'
   | 'NUXT_RUNTIME_PAYLOAD_EXTRACTION'
@@ -109,7 +111,10 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
   const streaming = nuxt.options.experimental.ssrStreaming
   const streamingEnabled = typeof streaming === 'object' && !!streaming.enabled
 
-  const values: Record<RendererConfigName, string> = {
+  // deprecated or absent depending on the Nuxt version
+  const { parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { parseErrorData?: boolean, renderJsonPayloads?: boolean }
+
+  const values: Record<Exclude<RendererConfigName, 'NUXT_JSON_PAYLOADS'>, string> & { NUXT_JSON_PAYLOADS?: string } = {
     NUXT_NO_SSR: String(nuxt.options.ssr === false),
     NUXT_PRERENDER_ERROR_PAGES: '[]',
     NUXT_PRERENDER_NO_SSR_ROUTES: '[]',
@@ -119,14 +124,15 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_NO_SCRIPTS_PROD: String(noScripts === 'production'),
     NUXT_INLINE_STYLES: String(!!nuxt.options.features.inlineStyles),
     NUXT_VIEW_TRANSITIONS: String(!!(app.viewTransition && typeof app.viewTransition === 'object' && app.viewTransition.enabled)),
+    NUXT_SPECULATION_RULES: String(nuxt.options.experimental.speculationRules !== false),
     NUXT_NO_SCRIPTS_PATTERNS: '[]',
     NUXT_PAGE_PATTERNS: '[]',
     NUXT_EARLY_404: 'false',
     NUXT_PAGE_MATCHER: 'undefined',
     NUXT_SPA_PAGE_MATCHER: 'undefined',
     NUXT_INLINE_ERROR_RENDERING: String(!!nuxt.options.experimental.inlineErrorRendering),
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    PARSE_ERROR_DATA: String(!!nuxt.options.experimental.parseErrorData),
+    PARSE_ERROR_DATA: String(!!parseErrorData),
+    ...renderJsonPayloads === undefined ? {} : { NUXT_JSON_PAYLOADS: String(!!renderJsonPayloads) },
     NUXT_PAYLOAD_EXTRACTION: String(payloadExtraction !== false),
     NUXT_PAYLOAD_INLINE: String(payloadExtraction !== true),
     NUXT_RUNTIME_PAYLOAD_EXTRACTION: 'false',
@@ -152,7 +158,7 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
   const lines = [
     ...options.prelude ? [options.prelude] : [],
     `export { default as unheadOptions } from ${JSON.stringify(options.unheadOptions || '#build/unhead-options.mjs')}`,
-    `export { iifeChunkFileName, renderSSRHeadOptions } from ${JSON.stringify(options.headConfig || '#build/unhead.config.mjs')}`,
+    `export { appComponentHead, iifeChunkFileName, renderSSRHeadOptions } from ${JSON.stringify(options.headConfig || '#build/unhead.config.mjs')}`,
   ]
   for (const name in values) {
     const key = name as RendererConfigName
@@ -231,9 +237,10 @@ export interface NuxtServerRuntime {
   /** See {@link SERVER_RUNTIME_VERSION}. */
   version: number
   /**
-   * Modules the renderer imports and the builder must resolve, keyed by specifier. A builder
-   * registers each one however its bundler prefers (a virtual module, an alias, a file it
-   * writes) without knowing what any of them mean.
+   * Modules the builder must resolve, keyed by specifier: those the renderer imports, and
+   * those registered with `addServerTemplate()`. A builder registers each one however its
+   * bundler prefers (a virtual module, an alias, a file it writes) without knowing what any
+   * of them mean.
    */
   modules: Record<string, NuxtServerRuntimeModule>
   /**
@@ -259,8 +266,8 @@ export interface ServerRuntimeOptions extends Omit<RendererConfigOptions, 'overr
 
 /**
  * Everything core provides for a server builder to stand up the SSR renderer with: the
- * modules the renderer imports, the defines it must be compiled with, and the specifier
- * its server entry creates the renderer from.
+ * modules the renderer imports and those registered with `addServerTemplate()`, the defines
+ * it must be compiled with, and the specifier its server entry creates the renderer from.
  *
  * Core owns the set of modules, so a builder that iterates them keeps working when the set
  * changes; {@link SERVER_RUNTIME_VERSION} is what tells it when it cannot.
@@ -289,6 +296,10 @@ export function getServerRuntime (options: ServerRuntimeOptions = {}, nuxt: Nuxt
   modules[DEV_ERROR_SPECIFIER] = { code: () => nuxt.options.dev ? `export * from ${JSON.stringify(resolveNuxtModule(DEV_ERROR_SPECIFIER, nuxt))}` : 'export {}' }
   modules[SERVER_RUNTIME_CONFIG_SPECIFIER] = { code: () => `export { useRuntimeConfig } from ${JSON.stringify(useServerBuild(nuxt).runtime.runtimeConfig)}` }
   modules[RENDERER_PLUGINS_SPECIFIER] = { code: () => getRendererPlugins(nuxt) }
+
+  for (const [specifier, template] of Object.entries(nuxt.options._serverTemplates || {})) {
+    modules[specifier] = { code: () => typeof template === 'function' ? template() : template }
+  }
 
   return {
     version: SERVER_RUNTIME_VERSION,

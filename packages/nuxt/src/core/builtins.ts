@@ -6,7 +6,7 @@ import type { PackageJson } from 'pkg-types'
 import { resolveModulePath } from 'exsolve'
 import { satisfies } from 'verkit'
 import type { AddComponentOptions } from '@nuxt/kit'
-import type { Nuxt } from 'nuxt/schema'
+import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
@@ -16,7 +16,8 @@ type BuiltinComponent = [name: string, file: string, options?: Partial<AddCompon
 
 const builtinComponents: BuiltinComponent[] = [
   ['NuxtLayout', 'nuxt-layout'],
-  ['NuxtErrorBoundary', 'nuxt-error-boundary'],
+  ['NuxtErrorBoundary', 'nuxt-error-boundary.vue', { _raw: true, mode: 'client' }],
+  ['NuxtErrorBoundary', 'nuxt-error-boundary.server', { _raw: true, mode: 'server', declarationPath: 'nuxt-error-boundary.vue' }],
   ['ClientOnly', 'client-only'],
   ['DevOnly', 'dev-only'],
   ['ServerPlaceholder', 'server-placeholder'],
@@ -35,11 +36,12 @@ function addBuiltinComponent (nuxt: Nuxt, [name, file, options]: BuiltinComponen
     filePath: resolve(nuxt.options.appDir, 'components', file),
     ...name in BUILTIN_COMPONENT_META && { meta: getBuiltinComponentMeta(name as BuiltinComponentName) },
     ...options,
+    ...options?.declarationPath && { declarationPath: resolve(nuxt.options.appDir, 'components', options.declarationPath) },
   })
 }
 
-export function addAppPlugin (nuxt: Nuxt, name: string) {
-  addPlugin(resolve(nuxt.options.appDir, 'plugins', name))
+export function addAppPlugin (nuxt: Nuxt, name: string, options?: Omit<NuxtPlugin, 'src'>) {
+  addPlugin({ ...options, src: resolve(nuxt.options.appDir, 'plugins', name) })
 }
 
 function isPagesEnabled (nuxt: Nuxt) {
@@ -61,7 +63,9 @@ export function addBuiltinsBeforeModules (nuxt: Nuxt) {
     addBuiltinComponent(nuxt, component)
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   if (nuxt.options.experimental.clientFallback) {
+    configDiagnostics.NUXT_B5035()
     for (const mode of ['client', 'server'] as const) {
       addBuiltinComponent(nuxt, ['NuxtClientFallback', `client-fallback.${mode}`, { _raw: true, mode }])
     }
@@ -86,7 +90,7 @@ export function addBuiltinsBeforeModules (nuxt: Nuxt) {
 
   // https://developer.chrome.com/docs/devtools/performance/extension
   if (nuxt.options.experimental.browserDevtoolsTiming) {
-    addAppPlugin(nuxt, 'browser-devtools-timing.client')
+    addAppPlugin(nuxt, 'browser-devtools-timing.client', { _skipTypes: true })
   }
 }
 

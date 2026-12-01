@@ -1,5 +1,5 @@
 import type { Ref, WatchHandle } from 'vue'
-import { customRef, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
+import { customRef, getCurrentScope, onScopeDispose, ref, unref, watch } from 'vue'
 import { parse, parseSetCookie, serialize } from 'cookie-es'
 import type { CookieSerializeOptions } from '../types/cookie'
 import type { NuxtRequestEvent } from '@nuxt/schema'
@@ -99,26 +99,69 @@ const store = import.meta.client && cookieStore ? globalThis.cookieStore : undef
 export function useCookie<T = string | null | undefined> (name: string, _opts?: UseCookieOptions<T> & { readonly?: false }): CookieRef<T>
 export function useCookie<T = string | null | undefined> (name: string, _opts: UseCookieOptions<T> & { readonly: true }): Readonly<CookieRef<T>>
 export function useCookie<T = string | null | undefined> (name: string, _opts?: UseCookieOptions<T>): CookieRef<T> {
-  const opts = { ...CookieDefaults, ..._opts }
-  opts.filter ??= key => key === name
-
-  const nuxtApp = import.meta.server ? useNuxtApp() : undefined!
-
-  const jar = import.meta.client ? readClientCookieJar() : readServerCookieJar(nuxtApp)
-  const rawValue = opts.filter(name) ? jar[name] : undefined
-  const cookies: Record<string, unknown> = { [name]: rawValue === undefined ? undefined : opts.decode(rawValue) }
-
-  let delay: number | undefined
-
-  if (opts.maxAge !== undefined) {
-    delay = opts.maxAge * 1000 // convert to ms for setTimeout
-  } else if (opts.expires) {
-    const expires = resolveExpires(opts.expires)
-    if (expires) {
-      // getTime() already returns time in ms
-      delay = expires.getTime() - Date.now()
+  if (import.meta.client) {
+    const nuxtApp = tryUseNuxtApp()
+    const scope = getCurrentScope()
+    if (nuxtApp?._scope.active && (!scope || scope === nuxtApp._scope)) {
+      return useAppCookie(nuxtApp, name, _opts)
     }
   }
+  return createCookie(name, _opts).cookie
+}
+
+/**
+ * Cookie refs created outside a component share one ref per cookie for the lifetime of the app, so
+ * that calls repeated on every navigation (for example in route middleware) do not add a listener
+ * each time.
+ */
+function useAppCookie<T> (nuxtApp: NuxtApp, name: string, _opts?: UseCookieOptions<T>): CookieRef<T> {
+  const refs = nuxtApp._cookieRefs ||= new Map()
+  const key = sharedCookieKey(name, resolveCookieOptions(name, _opts))
+  const shared = refs.get(key)
+  if (shared) {
+    shared.sync(_opts)
+    return shared.cookie as CookieRef<T>
+  }
+  const created = nuxtApp._scope.run(() => {
+    onScopeDispose(() => refs.delete(key))
+    return createCookie(name, _opts)
+  })!
+  refs.set(key, created)
+  return created.cookie
+}
+
+/**
+ * Calls share a ref when they refer to the same cookie and agree on how the ref itself behaves.
+ * Every other option is taken from the most recent call. Expects resolved options, since a default
+ * such as `watch` decides which ref is created.
+ */
+function sharedCookieKey (name: string, opts: UseCookieOptions<any>) {
+  return [
+    cookieKey(name, opts),
+    !!opts.readonly,
+    opts.watch,
+    !!opts.refresh,
+    // an expiring ref runs its own timer and a plain ref does not, and the kind is fixed when the
+    // ref is created, so it has to match what `createCookie` picks
+    !!opts.expires || (opts.maxAge !== undefined && opts.maxAge > 0),
+  ].join(';')
+}
+
+interface CreatedCookie<T> {
+  cookie: CookieRef<T>
+  sync: (opts?: UseCookieOptions<T>) => void
+}
+
+function resolveCookieOptions<T> (name: string, _opts?: UseCookieOptions<T>) {
+  const opts = { ...CookieDefaults, ..._opts }
+  opts.filter ??= key => key === name
+  return opts
+}
+
+function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCookie<T> {
+  let opts = resolveCookieOptions(name, _opts)
+
+  const nuxtApp = import.meta.server ? useNuxtApp() : undefined!
 
   const getDelay = () => {
     if (opts.maxAge !== undefined) { return opts.maxAge * 1000 }
@@ -127,16 +170,32 @@ export function useCookie<T = string | null | undefined> (name: string, _opts?: 
     return expires ? expires.getTime() - Date.now() : undefined
   }
 
-  const hasExpired = delay !== undefined && delay <= 0
-  const cookieValueIsNullish = cookies[name] === undefined || cookies[name] === null
-  const shouldSetInitialClientCookie = import.meta.client && !opts.readonly && (hasExpired || cookieValueIsNullish) && !(rawValue === undefined && cookieValueIsNullish && opts.default === undefined)
-  const cookieValue = klona(hasExpired ? undefined : (cookies[name] as any) ?? opts.default?.())
+  const readInitialValue = () => {
+    const jar = import.meta.client ? readClientCookieJar() : readServerCookieJar(nuxtApp)
+    const rawValue = opts.filter!(name) ? jar[name] : undefined
+    const decoded = rawValue === undefined ? undefined : opts.decode(rawValue)
+    const delay = getDelay()
+    const hasExpired = delay !== undefined && delay <= 0
+    const value = klona(hasExpired ? undefined : (decoded as any) ?? opts.default?.())
+    const shouldWrite = import.meta.client && !opts.readonly && (
+      rawValue !== undefined
+        ? hasExpired || decoded === undefined || decoded === null
+        : hasExpired ? opts.default !== undefined : unref(value) !== undefined && unref(value) !== null
+    )
+    return { rawValue, decoded, delay, hasExpired, value, shouldWrite }
+  }
+
+  const { rawValue, decoded, delay, hasExpired, value: cookieValue, shouldWrite: shouldSetInitialClientCookie } = readInitialValue()
+  const cookies: Record<string, unknown> = { [name]: decoded }
+  let sync: CreatedCookie<T>['sync'] = () => {}
+
+  let assignedSinceWrite = false
 
   // use a custom ref to expire the cookie on client side otherwise use a plain ref (or cookieServerRef on the server to track writes for the `refresh` option)
-  const cookie = import.meta.client && (typeof opts.expires === 'function' || (delay && !hasExpired))
+  const cookie = import.meta.client && (opts.expires || (delay && !hasExpired))
     ? cookieRef<T | undefined>(cookieValue, delay, getDelay, opts.watch && opts.watch !== 'shallow')
     : import.meta.server
-      ? cookieServerRef<T | undefined>(name, cookieValue, opts, nuxtApp)
+      ? cookieServerRef<T | undefined>(name, cookieValue, opts, nuxtApp, () => { assignedSinceWrite = true })
       : ref<T | undefined>(cookieValue)
 
   if (import.meta.server && !opts.readonly && rawValue === undefined) {
@@ -171,7 +230,7 @@ export function useCookie<T = string | null | undefined> (name: string, _opts?: 
       writeClientCookie(name, encoded, opts)
 
       cookies[name] = klona(cookie.value)
-      channel?.postMessage({ value: opts.encode(cookie.value as T) })
+      channel?.postMessage({ value: encoded ?? cookie.value })
     }
 
     let cookieWatcher: WatchHandle | undefined
@@ -232,9 +291,33 @@ export function useCookie<T = string | null | undefined> (name: string, _opts?: 
 
     if (shouldSetInitialClientCookie) {
       callback(shouldSetInitialClientCookie)
+    } else if (rawValue === undefined) {
+      cookies[name] = klona(cookie.value)
+    }
+
+    sync = (nextOpts) => {
+      const unsaved = !opts.readonly && !isEqual(cookie.value, cookies[name])
+      // a nested change that the watcher will not write is kept instead of overwritten
+      const keepLocal = unsaved && opts.watch !== true
+      if (unsaved && !keepLocal) { callback() }
+      opts = resolveCookieOptions(name, nextOpts)
+      if (keepLocal || !opts.filter!(name) || !isWriteVisibleToDocument(opts)) { return }
+      const next = readInitialValue()
+      const nextValue = unref(next.value)
+      // the setter is what restarts the expiration timer, so a cookie that has to be written back
+      // goes through it even when the value has not changed
+      if (!isEqual(cookie.value, nextValue) || next.shouldWrite) {
+        cookie.value = nextValue
+        skipRefresh = true
+      }
+      if (next.shouldWrite) {
+        callback(true)
+      } else {
+        cookies[name] = klona(next.rawValue === undefined ? cookie.value : next.decoded)
+      }
     }
   } else if (import.meta.server) {
-    const writeFinalCookieValue = () => {
+    const writeCookieValue = () => {
       const valueIsSame = isEqual(cookie.value, cookies[name])
 
       if (
@@ -262,6 +345,21 @@ export function useCookie<T = string | null | undefined> (name: string, _opts?: 
         : opts.encode(cookie.value as T)
       writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, opts)
     }
+
+    let valueAtLastWrite = cookies[name]
+    const writeFinalCookieValue = () => {
+      if (!nuxtApp.ssrContext?.['~headersSent']) {
+        writeCookieValue()
+      } else if (import.meta.dev && !opts.readonly && (!isEqual(cookie.value ?? null, valueAtLastWrite ?? null) || (opts.refresh && assignedSinceWrite))) {
+        stateDiagnostics.NUXT_E7012({ name })
+      }
+      if (import.meta.dev) {
+        valueAtLastWrite = klona(cookie.value)
+      }
+      assignedSinceWrite = false
+    }
+    const writers = nuxtApp._cookieWriters ||= new Set()
+    writers.add(writeFinalCookieValue)
     const unhook = nuxtApp.hooks.hookOnce('app:rendered', writeFinalCookieValue)
     nuxtApp.hooks.hookOnce('app:error', () => {
       unhook() // don't write cookie subsequently when app:rendered is called
@@ -269,7 +367,7 @@ export function useCookie<T = string | null | undefined> (name: string, _opts?: 
     })
   }
 
-  return cookie as CookieRef<T>
+  return { cookie: cookie as CookieRef<T>, sync }
 }
 /** @since 3.10.0 */
 export function refreshCookie (name: string): void {
@@ -397,12 +495,20 @@ function toSerializeOptions (opts: UseCookieOptions): CookieSerializeOptions {
   }
 }
 
+function serializeOrThrow (name: string, value: string, opts: CookieSerializeOptions) {
+  try {
+    return serialize(name, value, opts)
+  } catch (cause) {
+    throw stateDiagnostics.NUXT_E7011({ name, reason: cause instanceof Error ? cause.message : String(cause), cause })
+  }
+}
+
 function serializeCookie (name: string, value: string | undefined, opts: UseCookieOptions = {}) {
   const serializeOpts = toSerializeOptions(opts)
   if (value === undefined) {
-    return serialize(name, '', { ...serializeOpts, maxAge: -1 })
+    return serializeOrThrow(name, '', { ...serializeOpts, maxAge: -1 })
   }
-  return serialize(name, value, serializeOpts)
+  return serializeOrThrow(name, value, serializeOpts)
 }
 
 function writeClientCookie (name: string, value: string | undefined, opts: UseCookieOptions = {}) {
@@ -442,7 +548,7 @@ function cookieKey (name: string, opts: { domain?: string, path?: string }) {
 }
 
 function setResponseCookie (event: NuxtRequestEvent, name: string, value: string, opts: CookieSerializeOptions) {
-  const newCookie = serialize(name, value, { path: '/', ...opts })
+  const newCookie = serializeOrThrow(name, value, { path: '/', ...opts })
   const currentCookies = event.res.headers.getSetCookie()
 
   if (currentCookies.length === 0) {
@@ -533,7 +639,7 @@ function cookieRef<T> (value: T | undefined, initialDelay: number | undefined, g
  * This is required for the `refresh` option to ensure the cookie is
  * re-written on SSR even when the value remains unchanged.
  */
-function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookieOptions<any> & { encode: (value: any) => string }, nuxtApp: NuxtApp) {
+function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookieOptions<any> & { encode: (value: any) => string }, nuxtApp: NuxtApp, onAssign: () => void) {
   const internalRef = ref(value)
 
   return customRef((track, trigger) => {
@@ -543,6 +649,7 @@ function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookie
         return internalRef.value
       },
       set (newValue) {
+        onAssign()
         nuxtApp._cookiesChanged ||= {}
         nuxtApp._cookiesChanged[name] = true
 

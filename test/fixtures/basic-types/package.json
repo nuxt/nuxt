@@ -4,7 +4,7 @@
   "name": "fixture-basic-types",
   "scripts": {
     "build": "nuxt build",
-    "test:types": "nuxt prepare && npx vue-tsc -b --noEmit"
+    "test:types": "nuxt prepare && vue-tsc -b --noEmit"
   },
   "dependencies": {
     "hook-augmenting-module": "workspace:*",
@@ -17,6 +17,6 @@
     "vitest": "catalog:dev"
   },
   "engines": {
-    "node": "^22.21.0 || ^24.11.0 || >=26.0.0"
+    "node": "^22.21.0 || ^24.15.0 || >=26.0.0"
   }
 }

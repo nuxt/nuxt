@@ -9,19 +9,25 @@ import { filename } from 'pathe/utils'
 import { hash } from 'ohash'
 import { defu } from 'defu'
 import { addFile, buildTree, compileParsePath, removeFile, toVueRouter4 } from 'unrouting'
-import type { BuildTreeOptions, InputFile, RouteTree, VueRouterEmitOptions } from 'unrouting'
+import type { BuildTreeOptions, InputFile, RouteNode, RouteTree, VueRouterEmitOptions } from 'unrouting'
 
 import { linkToAlias, toArray } from '../utils.ts'
-import { defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, getRouteMeta, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
+import { reportScanProblem } from '../core/scan-problems.ts'
+import { getAppStructureVersion } from '../core/app.ts'
+import type { ScanReporter } from '../core/scan-problems.ts'
+import { defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, getRouteMeta, locatePageMetaKey, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 
 /** A persistent route tree, updated incrementally as page files are added and removed in development. */
 export interface PagesContext {
-  /** Emit NuxtPage[] from the current tree state. */
-  emit: () => NuxtPage[]
+  /**
+   * Emit NuxtPage[] from the current tree state. Its route name collisions go to `report`,
+   * and with no `report` they are logged only when the tree changed.
+   */
+  emit: (report?: ScanReporter) => NuxtPage[]
   /** Add a file to the tree (incremental). */
   addFile: (filePath: string, priority?: number) => void
-  /** Remove a file from the tree. Returns `true` if the file was found and removed. */
+  /** Remove a file from the tree, restoring any file it overrode. Returns `true` if the file was found and removed. */
   removeFile: (filePath: string) => boolean
   /** Replace the tree contents from a fresh file list. */
   rebuild: (files: InputFile[]) => void
@@ -35,6 +41,9 @@ export interface PagesContextOptions {
 }
 
 export function createPagesContext (options: PagesContextOptions = {}): PagesContext {
+  // an unchanged tree is emitted from cache, which reports no collisions, so they are kept
+  let changed = true
+  let collisions: Array<{ file: string, existingFile: string }> = []
   const modes = options.shouldUseServerComponents ? ['server', 'client'] : ['client']
   const treeOptions: BuildTreeOptions = {
     roots: options.roots,
@@ -43,7 +52,7 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
   }
   const emitOptions: VueRouterEmitOptions = {
     onDuplicateRouteName: (_name, file, existingFile) => {
-      pageDiagnostics.NUXT_B4004({ file: linkToAlias(file), existingFile: linkToAlias(existingFile) })
+      collisions.push({ file, existingFile })
     },
     attrs: { mode: modes },
   }
@@ -52,27 +61,66 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
 
   let tree: RouteTree = buildTree([], treeOptions)
   const trackedFiles = new Set<string>()
+  const priorities = new Map<string, number>()
+
+  /** Re-add tracked files that a higher-priority file for the same route kept out of the tree. */
+  function restoreShadowedFiles () {
+    const inTree = new Set<string>()
+    const collect = (node: RouteNode) => {
+      for (const file of node.files) {
+        inTree.add(file.path)
+      }
+      for (const child of node.children.values()) {
+        collect(child)
+      }
+    }
+    collect(tree.root)
+    for (const [path, priority] of priorities) {
+      if (!inTree.has(path)) {
+        addFile(tree, { path, priority }, compiledParse)
+      }
+    }
+  }
 
   return {
-    emit () {
-      return toVueRouter4(tree, emitOptions)
+    emit (report) {
+      const recomputed = changed
+      if (recomputed) {
+        collisions = []
+      }
+      const pages = toVueRouter4(tree, emitOptions)
+      changed = false
+      if (report || recomputed) {
+        for (const { file, existingFile } of collisions) {
+          (report ?? reportScanProblem)(`NUXT_B4004\0${file}\0${existingFile}`, [file, existingFile], () => pageDiagnostics.NUXT_B4004({ file: linkToAlias(file), existingFile: linkToAlias(existingFile) }))
+        }
+      }
+      return pages
     },
     addFile (filePath: string, priority = 0) {
+      changed = true
       addFile(tree, { path: filePath, priority }, compiledParse)
       trackedFiles.add(filePath)
+      priorities.set(filePath, priority)
     },
     removeFile (filePath: string) {
+      trackedFiles.delete(filePath)
+      priorities.delete(filePath)
       const removed = removeFile(tree, filePath)
       if (removed) {
-        trackedFiles.delete(filePath)
+        changed = true
+        restoreShadowedFiles()
       }
       return removed
     },
     rebuild (files: InputFile[]) {
+      changed = true
       tree = buildTree(files, treeOptions)
       trackedFiles.clear()
+      priorities.clear()
       for (const f of files) {
         trackedFiles.add(f.path)
+        priorities.set(f.path, f.priority ?? 0)
       }
     },
     trackedFiles,
@@ -80,7 +128,7 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
 }
 
 /** Scan the pages directories of every layer and resolve the full route tree. */
-export async function resolvePagesRoutes (pattern: string | string[], nuxt = useNuxt(), ctx?: PagesContext, originalPagePaths?: WeakMap<NuxtPage, string>): Promise<NuxtPage[]> {
+export async function resolvePagesRoutes (pattern: string | string[], nuxt = useNuxt(), ctx?: PagesContext, originalPagePaths?: WeakMap<NuxtPage, string>, report?: ScanReporter): Promise<NuxtPage[]> {
   const pagesDirs = getLayerDirectories(nuxt).map(d => d.appPages)
 
   const inputFiles: InputFile[] = []
@@ -95,11 +143,11 @@ export async function resolvePagesRoutes (pattern: string | string[], nuxt = use
   const pagesCtx = ctx ?? createPagesContext({ roots: pagesDirs, shouldUseServerComponents: !!nuxt.options.experimental.componentIslands })
   pagesCtx.rebuild(inputFiles)
 
-  return augmentAndResolve(pagesCtx.emit(), pagesCtx.trackedFiles, nuxt, originalPagePaths)
+  return augmentAndResolve(pagesCtx.emit(report), pagesCtx.trackedFiles, nuxt, originalPagePaths, report)
 }
 
 /** Augment pages with their extracted page metadata and run the `pages:extend` and `pages:resolved` hooks. */
-export async function augmentAndResolve (pages: NuxtPage[], trackedFiles: Set<string>, nuxt = useNuxt(), originalPagePaths?: WeakMap<NuxtPage, string>): Promise<NuxtPage[]> {
+export async function augmentAndResolve (pages: NuxtPage[], trackedFiles: Set<string>, nuxt = useNuxt(), originalPagePaths?: WeakMap<NuxtPage, string>, report: ScanReporter = reportScanProblem): Promise<NuxtPage[]> {
   const shouldAugment = nuxt.options.experimental.scanPageMeta || nuxt.options.experimental.typedPages
 
   if (shouldAugment === false) {
@@ -130,7 +178,7 @@ export async function augmentAndResolve (pages: NuxtPage[], trackedFiles: Set<st
 
   await nuxt.callHook('pages:resolved', pages)
 
-  warnOnDuplicateRouteNames(pages, generatedNames, dynamicPageMetaCache(nuxt))
+  warnOnDuplicateRouteNames(pages, generatedNames, dynamicPageMetaCache(nuxt), { vfs: nuxt.vfs, trackedFiles }, report)
 
   return pages
 }
@@ -155,9 +203,22 @@ interface NamedRoute {
  * Warn when a route name is reused, as Vue Router replaces the earlier route with that name.
  * Collisions between names that are all still generated from file paths are left to `NUXT_B4004`.
  */
-function warnOnDuplicateRouteNames (pages: NuxtPage[], generatedNames: WeakMap<NuxtPage, string | undefined>, dynamicPageMeta: Map<string, ReadonlySet<string>>) {
+function warnOnDuplicateRouteNames (pages: NuxtPage[], generatedNames: WeakMap<NuxtPage, string | undefined>, dynamicPageMeta: Map<string, ReadonlySet<string>>, sources: { vfs: Record<string, string>, trackedFiles: Set<string> }, report: ScanReporter) {
   const isExplicit = (route: NuxtPage) => !generatedNames.has(route) || generatedNames.get(route) !== route.name
   const seen = new Map<string, NamedRoute>()
+
+  /** Where the page names `route`, when its name comes from `definePageMeta` in a page of the tree. */
+  function locate (route: NuxtPage, file: string): string {
+    if (!route.name || !generatedNames.has(route) || generatedNames.get(route) === route.name) {
+      return file
+    }
+    try {
+      const contents = sources.vfs[file] ?? (sources.trackedFiles.has(file) ? fs.readFileSync(file, 'utf-8') : undefined)
+      return (contents !== undefined && locatePageMetaKey(contents, file, 'name', route.name)) || file
+    } catch {
+      return file
+    }
+  }
 
   function walk (routes: NuxtPage[], parentPath: string) {
     for (const route of routes) {
@@ -165,13 +226,14 @@ function warnOnDuplicateRouteNames (pages: NuxtPage[], generatedNames: WeakMap<N
       if (route.name && route.file && !getDynamicPageMeta(route, dynamicPageMeta).has('name')) {
         const existing = seen.get(route.name)
         if (existing && existing.route !== route && (isExplicit(route) || isExplicit(existing.route))) {
-          pageDiagnostics.NUXT_B4028({
-            name: route.name,
+          const { name, file } = route
+          report(`NUXT_B4028\0${name}\0${path}\0${file}\0${existing.path}\0${existing.file}`, [locate(route, file), locate(existing.route, existing.file)], () => pageDiagnostics.NUXT_B4028({
+            name,
             path,
-            file: linkToAlias(route.file),
+            file: linkToAlias(file),
             existingPath: existing.path,
             existingFile: linkToAlias(existing.file),
-          })
+          }))
         }
         seen.set(route.name, { route, file: route.file, path })
       }
@@ -256,7 +318,7 @@ export function getPageComponentNames (pages: NuxtPage[], nuxt = useNuxt()): Map
   const visit = (page: NuxtPage) => {
     if (page.file && PAGE_COMPONENT_FILE_RE.test(page.file)) {
       const file = normalize(page.file)
-      const name = page.name && !getDynamicPageMeta(page, dynamicPageMeta).has('name') && !isSymlink(file)
+      const name = page.name && !getDynamicPageMeta(page, dynamicPageMeta).has('name') && !isSymlink(file, nuxt)
         ? page.name
         : undefined
       if (!pageNames.has(file)) {
@@ -285,12 +347,30 @@ export function getPageComponentNames (pages: NuxtPage[], nuxt = useNuxt()): Map
   return pageNames
 }
 
-function isSymlink (file: string): boolean {
-  try {
-    return normalize(fs.realpathSync(file)) !== file
-  } catch {
-    return false
+const symlinkCache = new WeakMap<Nuxt, { version: number, files: Map<string, boolean> }>()
+
+/** Drop the cached symlink check for `file`, which an in-place change does not invalidate. */
+export function invalidatePageSymlink (nuxt: Nuxt, file: string): void {
+  symlinkCache.get(nuxt)?.files.delete(normalize(file))
+}
+
+function isSymlink (file: string, nuxt: Nuxt): boolean {
+  const version = getAppStructureVersion(nuxt)
+  let cache = symlinkCache.get(nuxt)
+  if (!cache || cache.version !== version) {
+    cache = { version, files: new Map() }
+    symlinkCache.set(nuxt, cache)
   }
+  let result = cache.files.get(file)
+  if (result === undefined) {
+    try {
+      result = normalize(fs.realpathSync(file)) !== file
+    } catch {
+      return false
+    }
+    cache.files.set(file, result)
+  }
+  return result
 }
 
 function serializeRouteValue (value: any, skipSerialisation = false) {

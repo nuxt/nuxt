@@ -14,10 +14,12 @@ import { traceAsync } from '#app/internal/tracing'
 import { islandsV2Enabled, runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { createMarkerNonce, createMarkerSet } from '#app/components/islands-v2/shared'
 import { serverDiagnostics } from '../diagnostics'
-import { createSSRContext, rethrowWithResponseHeaders, returnRenderResponse } from 'nuxt/internal/renderer/app'
+import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
+import { createSSRContext } from 'nuxt/internal/renderer/app'
+import { patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
-import { isStyleOfModule, patchDevClientCss } from 'nuxt/internal/renderer/dev-css'
+import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { urlHash } from 'nuxt/internal/renderer/url'
 import { createEvent } from '../utils/base'
 import { applyIslandPrerenderHints } from '../utils/prerender'
@@ -60,11 +62,9 @@ export default {
       const islandPath = event.url.pathname
       const stack = prerenderRenderingURLs!.getStore()
       if (stack?.includes(islandPath)) {
-        const chain = [...stack, islandPath].map(url => `"${url}"`).join(' -> ')
-        throw new HTTPError({
-          status: 508,
-          statusText: `Loop detected while prerendering island "${islandPath}" (${chain}).`,
-        })
+        const chain = [...stack, islandPath].map(url => `\`${url}\``).join(' -> ')
+        prerenderDiagnostics.NUXT_E8019({ url: islandPath, chain })
+        return new FastResponse(null, { status: 508, statusText: 'Loop Detected' })
       }
 
       // Only a render holding no claim of its own may wait on another, or two nested island
@@ -156,7 +156,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   await ssrContext.nuxt?.hooks.callHook('app:rendered', { ssrContext, renderResult })
 
   if (ssrContext['~renderResponse']) {
-    return { raw: ssrContext['~renderResponse'] }
+    return { raw: toRenderResponse(rendererInstance.options, ssrContext['~renderResponse']) }
   }
 
   // Handle errors

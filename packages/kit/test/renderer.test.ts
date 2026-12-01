@@ -53,22 +53,33 @@ describe('getRendererConfig', () => {
     const stub = readFileSync(new URL('../../nuxt/src/runtime/server/renderer-config.ts', import.meta.url), 'utf-8')
     const expected = [...stub.matchAll(/^export const (\w+)/gm)].map(match => match[1])
 
-    expect(exportedNames(getRendererConfig({}, nuxt())).sort()).toEqual(expected.sort())
+    const experimental = expected.includes('NUXT_JSON_PAYLOADS') ? { renderJsonPayloads: true } : {}
+
+    expect(exportedNames(getRendererConfig({}, nuxt({ experimental }))).sort()).toEqual(expected.sort())
   })
 
   it('derives what it can from the resolved configuration', () => {
     const code = getRendererConfig({}, nuxt({
       ssr: false,
       features: { inlineStyles: true, noScripts: 'production' },
-      experimental: { payloadExtraction: true, spaLoadingTemplateLocation: 'body' },
+      experimental: { payloadExtraction: true, spaLoadingTemplateLocation: 'body', speculationRules: false },
     }))
 
     expect(code).toContain('export const NUXT_NO_SSR = true')
     expect(code).toContain('export const NUXT_INLINE_STYLES = true')
     expect(code).toContain('export const NUXT_NO_SCRIPTS_PROD = true')
+    expect(code).toContain('export const NUXT_SPECULATION_RULES = false')
     expect(code).toContain('export const NUXT_PAYLOAD_INLINE = false')
     expect(code).toContain('export const spaLoadingTemplateOutside = true')
     expect(code).toContain('export const appRootAttrs = {"id":"__nuxt"}')
+
+    expect(getRendererConfig({}, nuxt({ experimental: { speculationRules: true } }))).toContain('export const NUXT_SPECULATION_RULES = true')
+  })
+
+  it('provides `NUXT_JSON_PAYLOADS` to a host that can render JS payloads', () => {
+    expect(exportedNames(getRendererConfig({}, nuxt()))).not.toContain('NUXT_JSON_PAYLOADS')
+    expect(getRendererConfig({}, nuxt({ experimental: { renderJsonPayloads: false } }))).toContain('export const NUXT_JSON_PAYLOADS = false')
+    expect(getRendererConfig({}, nuxt({ experimental: { renderJsonPayloads: true } }))).toContain('export const NUXT_JSON_PAYLOADS = true')
   })
 
   it('defaults the constants a server builder resolves for itself, and takes overrides', () => {
@@ -84,7 +95,7 @@ describe('getRendererConfig', () => {
     const code = getRendererConfig({}, nuxt())
 
     expect(code).toContain(`export { default as unheadOptions } from "#build/unhead-options.mjs"`)
-    expect(code).toContain(`export { iifeChunkFileName, renderSSRHeadOptions } from "#build/unhead.config.mjs"`)
+    expect(code).toContain(`export { appComponentHead, iifeChunkFileName, renderSSRHeadOptions } from "#build/unhead.config.mjs"`)
 
     expect(getRendererConfig({ unheadOptions: '#custom', headConfig: '#custom-config' }, nuxt())).toContain(`from "#custom-config"`)
   })
@@ -170,6 +181,24 @@ describe('getServerRuntime', () => {
     expect(await modules['nuxt/internal/manifest']!.code()).toBe(manifest)
     expect(modules['nuxt/internal/manifest']!.output).toBe('clientManifest')
     expect(modules['nuxt/internal/renderer-config']!.output).toBeUndefined()
+  })
+
+  it('provides the modules registered with `addServerTemplate()`', async () => {
+    const { modules } = getServerRuntime({}, nuxt({
+      buildOutputs: buildOutputs(),
+      _serverTemplates: {
+        '#string': 'export const a = 1',
+        '#sync': () => 'export const b = 2',
+        '#async': () => Promise.resolve('export const c = 3'),
+        'nuxt/internal/styles': 'export default { replaced: true }',
+      },
+    }))
+
+    expect(await modules['#string']!.code()).toBe('export const a = 1')
+    expect(await modules['#sync']!.code()).toBe('export const b = 2')
+    expect(await modules['#async']!.code()).toBe('export const c = 3')
+    expect(modules['#string']!.output).toBeUndefined()
+    expect(await modules['nuxt/internal/styles']!.code()).toBe('export default { replaced: true }')
   })
 
   it('resolves the renderer config overrides each time the module is read', async () => {
