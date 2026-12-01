@@ -1011,6 +1011,17 @@ describe.skipIf(!oncePerServer)('reserved island prop keys', () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('AsPropComponent', { props: { as: 'section' } }))
     expect(result.html).toContain('as: section')
   })
+
+  it('applies request props the island does not declare as root attributes only with legacy islands', async () => {
+    const props = { as: 'section', id: 'injected-id', onclick: 'injected()', innerHTML: 'injected-html' }
+    const result = await $fetch<NuxtIslandResponse>(islandURL('AsPropComponent', { props }))
+    if (islandsV2) {
+      expect(result.html).toContain('as: section')
+      expect(result.html).not.toContain('injected')
+    } else {
+      expect(result.html).toContain('id="injected-id"')
+    }
+  })
 })
 
 describe.skipIf(!oncePerServer)('page-island middleware', () => {

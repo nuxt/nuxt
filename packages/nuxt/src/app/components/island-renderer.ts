@@ -5,7 +5,7 @@ import { useNuxtApp } from '../nuxt'
 import { createError } from '../composables/error'
 import { useRoute } from '../composables/router'
 import { renderDiagnostics } from '../diagnostics/render'
-import { findReservedRootIslandPropKey } from '../island-props'
+import { findReservedRootIslandPropKey, pickDeclaredIslandProps } from '../island-props'
 
 import { islandComponents, pageIslandRoutes, providePageIslandDepth } from '#build/components.islands.mjs'
 
@@ -64,7 +64,8 @@ const IslandRenderer = defineComponent({
 
     return () => {
       const islands = ssrContext?.islands
-      const vnode = createVNode(resolved, islands ? { ...props.context.props } : { ...props.context.props, 'data-island-uid': '' })
+      // Legacy islands keep attribute fallthrough, which existing apps may rely on.
+      const vnode = createVNode(resolved, islands ? pickDeclaredIslandProps(props.context.props, resolved) : { ...props.context.props, 'data-island-uid': '' })
       if (islands) { islands.root = vnode }
       return vnode
     }
