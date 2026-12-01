@@ -171,7 +171,32 @@ type Override<T, Overrides> = {
     : T[K]
 }
 
-type WebpackAnalyzeOptions = Exclude<ConfigSchema['webpack']['analyze'], boolean>
+type WebpackLoaders = ConfigSchema['webpack']['loaders']
+
+/** `webpack` as configured: `plugins` and the loader objects always exist, and the webpack and rspack builders apply the defaults. */
+type ResolvedWebpackOptions = Partial<Omit<ConfigSchema['webpack'], 'loaders' | 'plugins'>> & {
+  plugins: ConfigSchema['webpack']['plugins']
+  loaders: { [K in keyof WebpackLoaders]: Partial<WebpackLoaders[K]> }
+  $client?: Partial<ConfigSchema['webpack']>
+  $server?: Partial<ConfigSchema['webpack']>
+}
+
+/** `vite` as resolved: the objects and arrays that modules write into always exist. */
+type ResolvedViteOptions = ViteOptions & {
+  plugins: NonNullable<ViteOptions['plugins']>
+  define: NonNullable<ViteOptions['define']>
+  resolve: NonNullable<ViteOptions['resolve']>
+  vue: VuePluginOptions & {
+    template: NonNullable<VuePluginOptions['template']>
+    script: NonNullable<VuePluginOptions['script']>
+  }
+  optimizeDeps: NonNullable<ViteOptions['optimizeDeps']> & {
+    include: string[]
+    exclude: string[]
+  }
+  build: NonNullable<ViteOptions['build']>
+  server: NonNullable<ViteOptions['server']>
+}
 
 /** Properties of `ConfigSchema` whose resolved value is narrower than the value accepted in `nuxt.config`. */
 interface ResolvedConfigSchema {
@@ -200,11 +225,9 @@ interface ResolvedConfigSchema {
 }
 
 /** Resolved options, available as `nuxt.options`. */
-export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack'>, ResolvedConfigSchema> {
-  webpack: Override<ConfigSchema['webpack'], { analyze: WebpackAnalyzeOptions }> & {
-    $client: ConfigSchema['webpack']
-    $server: ConfigSchema['webpack']
-  }
+export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack' | 'vite'>, ResolvedConfigSchema> {
+  webpack: ResolvedWebpackOptions
+  vite: ResolvedViteOptions
   _layers: readonly NuxtConfigLayer[]
   /** Schemas declared in `runtimeConfig` or with `updateRuntimeConfig()`. */
   _runtimeConfigSchemas?: RuntimeConfigSchemaEntry[]

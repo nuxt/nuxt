@@ -89,7 +89,7 @@ function basePlugins (ctx: WebpackConfigContext) {
     ctx.config.plugins.push(new FriendlyErrorsPlugin())
   }
 
-  if (ctx.nuxt.options.webpack.profile) {
+  if (ctx.userConfig.profile) {
     // Webpackbar
     const colors = {
       client: 'green',

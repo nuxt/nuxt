@@ -117,7 +117,6 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   if (nuxt.options.dev) {
     nitro.options.plugins.push(resolve(distDir, 'runtime/plugins/dev-ssr-sourcemap'))
 
-    nuxt.options.vite.plugins ||= []
     nuxt.options.vite.plugins.push(DevClientCssPlugin(nuxt))
 
     const globalCssCode = JSON.stringify(resolveGlobalCss(nuxt).map(e => e.url))
@@ -141,7 +140,6 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
     ].join('\n')
   }
 
-  nuxt.options.vite.plugins ||= []
   if (nuxt.options.dev) {
     nuxt.options.vite.plugins.push(DevRequestUrlPlugin())
   }

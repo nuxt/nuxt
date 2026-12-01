@@ -185,8 +185,13 @@ async function initNuxt (nuxt: Nuxt) {
     })
 
     // Do not prefetch the default error page chunks
+    // Vite manifest keys are relative to the Vite root, webpack ones to `srcDir`
+    let manifestRoot = nuxt.options.srcDir
+    nuxt.hook('vite:configResolved', (config) => {
+      manifestRoot = config.root || manifestRoot
+    })
     nuxt.hook('build:manifest', (manifest) => {
-      const errorPageSources = new Set(['error-404.vue', 'error-500.vue'].map(f => relative(nuxt.options.vite.root || nuxt.options.srcDir, resolve(nuxt.options.appDir, 'components', f))))
+      const errorPageSources = new Set(['error-404.vue', 'error-500.vue'].map(f => relative(manifestRoot, resolve(nuxt.options.appDir, 'components', f))))
       for (const chunk of Object.values(manifest)) {
         if (chunk.isEntry && chunk.dynamicImports) {
           chunk.dynamicImports = chunk.dynamicImports.filter(i => !errorPageSources.has(i))

@@ -97,6 +97,6 @@ function createCssLoadersRule (ctx: WebpackConfigContext, cssLoaderOptions: any)
 }
 
 async function createPostcssLoadersRule (ctx: WebpackConfigContext) {
-  const config = await getPostcssConfig(ctx.nuxt)
+  const config = await getPostcssConfig(ctx.nuxt, ctx.userConfig)
   return config ? { loader: 'postcss-loader', options: config } : undefined
 }

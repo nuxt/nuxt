@@ -42,7 +42,7 @@ const SERVER_RUNTIME_DEPS = [
   'unctx',
 ]
 
-export function setupDevServer (nuxt: Nuxt, serverEntry?: string): void {
+export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: string): void {
   let viteServer: ViteDevServer | undefined
   nuxt.hook('vite:serverCreated', (server) => {
     viteServer = server as ViteDevServer
@@ -54,7 +54,7 @@ export function setupDevServer (nuxt: Nuxt, serverEntry?: string): void {
 
   // the same document the client build takes as its HTML input, minus the build
   const shell = async (url: string, request: Request) => {
-    const html = await resolveDocument(nuxt)
+    const html = await resolveDocument(nuxt, document)
     const transformed = viteServer ? await viteServer.transformIndexHtml(url, html) : html
     return new Response(await withDevBadge(nuxt, transformed, errorChannel, request, viteServer?.config.html?.cspNonce), {
       headers: { 'content-type': 'text/html;charset=utf-8' },
@@ -111,7 +111,6 @@ export function setupDevServer (nuxt: Nuxt, serverEntry?: string): void {
     && (req.method === 'GET' || req.method === 'HEAD')
     && (req.headers['sec-fetch-mode'] === 'navigate' || !!req.headers.accept?.includes('text/html'))
 
-  nuxt.options.vite.plugins ||= []
   nuxt.options.vite.plugins.push({
     name: 'nuxt:vite-server:dev',
     enforce: 'pre',

@@ -49,10 +49,28 @@ describe('resolved options', () => {
   it('narrow the shorthand of nested options', () => {
     expectTypeOf<'local'>().not.toExtend<NuxtOptions['experimental']['componentIslands']>()
     expectTypeOf<true>().not.toExtend<NuxtOptions['build']['analyze']>()
-    expectTypeOf<true>().not.toExtend<NuxtOptions['webpack']['analyze']>()
   })
 
-  it('keep the per-environment webpack config', () => {
+  it('guarantee the vite objects and arrays modules write into', () => {
+    expectTypeOf<NuxtOptions['vite']['plugins']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['define']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['resolve']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['build']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['server']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['vue']['template']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['vue']['script']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['optimizeDeps']['include']>().toEqualTypeOf<string[]>()
+    expectTypeOf<NuxtOptions['vite']['optimizeDeps']['exclude']>().toEqualTypeOf<string[]>()
+    expectTypeOf<NuxtOptions['vite']['root']>().toBeNullable()
+  })
+
+  it('guarantee the webpack objects and arrays modules write into', () => {
+    expectTypeOf<NuxtOptions['webpack']['plugins']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['webpack']['loaders']['vue']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['webpack']['loaders']['css']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['webpack']['cssSourceMap']>().toEqualTypeOf<boolean | undefined>()
+    expectTypeOf<true>().toExtend<NuxtOptions['webpack']['analyze']>()
+    expectTypeOf<NuxtOptions['esbuild']['options']>().not.toBeNullable()
     expectTypeOf<NuxtOptions['webpack']>().toHaveProperty('$client')
     expectTypeOf<NuxtOptions['webpack']>().toHaveProperty('$server')
   })

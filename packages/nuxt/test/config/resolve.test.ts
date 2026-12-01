@@ -1,15 +1,13 @@
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { normalize, resolve } from 'pathe'
+import { normalize } from 'pathe'
 import type { NuxtConfig, NuxtOptions } from '@nuxt/schema'
 
 import { resolveNuxtOptions } from '../../src/config/index.ts'
 
-const existingPaths = new Set<string>()
-
 vi.mock('node:fs', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs')>(),
-  existsSync: (id: string) => existingPaths.has(id) || id.endsWith('app'),
+  existsSync: (id: string) => id.endsWith('app'),
 }))
 
 const resolveConfig = resolveNuxtOptions
@@ -147,29 +145,56 @@ describe('components', () => {
 })
 
 describe('webpack', () => {
+  it('creates the objects that modules write into', () => {
+    const { webpack, esbuild } = resolveConfig({})
+    expect(webpack).toEqual({
+      plugins: [],
+      loaders: { esbuild: {}, file: {}, fontUrl: {}, imgUrl: {}, pugPlain: {}, vue: {}, css: {}, cssModules: {}, less: {}, sass: {}, scss: {}, stylus: {}, vueStyle: {} },
+    })
+    expect(esbuild).toEqual({ options: {} })
+  })
+
+  it('keeps the configured values', () => {
+    const plugins = [{}]
+    const { webpack } = resolveConfig({ webpack: { plugins, extractCSS: false, loaders: { vue: { compilerOptions: { comments: true } } } } })
+    expect(webpack.plugins).toBe(plugins)
+    expect(webpack.extractCSS).toBe(false)
+    expect(webpack.loaders.vue).toEqual({ compilerOptions: { comments: true } })
+  })
+
   it.each([true, false])('keeps `url: %s` on the css loaders', (url) => {
     const { result, warnings } = withWarnings(() => resolveConfig({ webpack: { loaders: { css: { url }, cssModules: { url } } } }))
     expect(result.webpack.loaders.css.url).toBe(url)
     expect(result.webpack.loaders.cssModules.url).toBe(url)
-    expect(result.webpack.loaders.css.importLoaders).toBe(0)
-    expect(result.webpack.loaders.cssModules.modules).toEqual({ localIdentName: '[local]_[hash:base64:5]' })
     expect(warnings).not.toContain('NUXT_B5041')
   })
 
-  it('merges a partial css loader `url` object with the default filter', () => {
-    const { css } = resolveConfig({ webpack: { loaders: { css: { url: {} } } } }).webpack.loaders
-    expect(css.url).toEqual({ filter: expect.any(Function) })
-  })
-
-  it('keeps `optimization: false`', () => {
-    const { result, warnings } = withWarnings(() => resolveConfig({ webpack: { optimization: false } }))
-    expect(result.webpack.optimization).toBe(false)
+  it('keeps `optimization: false` and `optimization.splitChunks: false`', () => {
+    const { result, warnings } = withWarnings(() => [
+      resolveConfig({ webpack: { optimization: false } }).webpack.optimization,
+      resolveConfig({ webpack: { optimization: { splitChunks: false } } }).webpack.optimization,
+    ])
+    expect(result).toEqual([false, { splitChunks: false }])
     expect(warnings).not.toContain('NUXT_B5041')
   })
 
-  it('keeps `optimization.splitChunks: false`', () => {
-    const { optimization } = resolveConfig({ webpack: { optimization: { splitChunks: false } } }).webpack
-    expect(optimization).toMatchObject({ splitChunks: false, runtimeChunk: 'single', minimize: true })
+  it('removes invalid values with a warning', () => {
+    const config = {
+      webpack: {
+        plugins: 'plugin',
+        optimization: { splitChunks: 'all' },
+        loaders: { css: { url: 'yes' }, cssModules: { modules: 'local' }, scss: 'scss' },
+      },
+      esbuild: { options: 'esnext' },
+    } as unknown as NuxtConfig
+    const { result, warnings } = withWarnings(() => resolveConfig(config))
+    expect(result.webpack.plugins).toEqual([])
+    expect(result.webpack.optimization).toEqual({})
+    expect(result.webpack.loaders).toMatchObject({ css: {}, cssModules: {}, scss: {} })
+    expect(result.esbuild.options).toEqual({})
+    for (const path of ['webpack.plugins', 'webpack.optimization.splitChunks', 'webpack.loaders.css.url', 'webpack.loaders.cssModules.modules', 'webpack.loaders.scss', 'esbuild.options']) {
+      expect(warnings).toContain(`\`${path}\` was set to`)
+    }
   })
 })
 
@@ -215,13 +240,12 @@ describe('devServer', () => {
 
   it.each<[string, NuxtConfig, string[] | true]>([
     ['defaults to an empty list', {}, []],
-    ['includes devServer.host and vite.server.allowedHosts', {
-      devServer: { host: 'my-machine.lan', allowedHosts: ['.example.com'] },
-      vite: { server: { allowedHosts: ['proxy.test', 'my-machine.lan'] } },
-    }, ['.example.com', 'proxy.test', 'my-machine.lan']],
+    ['includes devServer.host', {
+      devServer: { host: 'my-machine.lan', allowedHosts: ['.example.com', 'my-machine.lan'] },
+    }, ['.example.com', 'my-machine.lan']],
     ['includes devServer.host when no other option lists it', { devServer: { host: 'my-machine.lan' } }, ['my-machine.lan']],
     ['allows any host when devServer.allowedHosts is true', { devServer: { allowedHosts: true } }, true],
-    ['allows any host when vite.server.allowedHosts is true', { vite: { server: { allowedHosts: true } } }, true],
+    ['leaves vite.server.allowedHosts to the builders', { vite: { server: { allowedHosts: true } } }, []],
   ])('`allowedHosts` %s', (_, config, expected) => {
     expect((resolveConfig(config)).devServer.allowedHosts).toEqual(expected)
   })
@@ -243,28 +267,6 @@ describe('postcss.order', () => {
     } finally {
       error.mockRestore()
     }
-  })
-})
-
-describe('vite.cacheDir', () => {
-  afterEach(() => {
-    existingPaths.clear()
-  })
-
-  it.each<[string, NuxtConfig, string]>([
-    ['under workspaceDir when rootDir matches workspaceDir', { rootDir: '/project', workspaceDir: '/project' }, resolve('/project', 'node_modules/.cache/vite')],
-    ['under workspaceDir when nested rootDir has no node_modules', { rootDir: '/project/src', workspaceDir: '/project' }, resolve('/project', 'node_modules/.cache/vite/src')],
-    ['per app in a workspace', { rootDir: '/project/apps/foo', workspaceDir: '/project' }, resolve('/project', 'node_modules/.cache/vite/apps/foo')],
-    ['per app in a workspace, without collisions', { rootDir: '/project/apps_foo', workspaceDir: '/project' }, resolve('/project', 'node_modules/.cache/vite/apps_foo')],
-    ['under rootDir when workspaceDir is not an ancestor', { rootDir: '/project/src', workspaceDir: '/project/src/nested' }, resolve('/project/src', 'node_modules/.cache/vite')],
-    ['to an explicit vite.cacheDir', { rootDir: '/project/src', workspaceDir: '/project', vite: { cacheDir: '/custom/cache' } }, '/custom/cache'],
-  ])('resolves %s', (_, config, expected) => {
-    expect((resolveConfig(config)).vite.cacheDir).toBe(expected)
-  })
-
-  it('resolves under rootDir when it has its own node_modules', () => {
-    existingPaths.add(resolve('/project/apps/foo', 'node_modules'))
-    expect((resolveConfig({ rootDir: '/project/apps/foo', workspaceDir: '/project' })).vite.cacheDir).toBe(resolve('/project/apps/foo', 'node_modules/.cache/vite'))
   })
 })
 
