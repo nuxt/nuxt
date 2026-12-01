@@ -84,7 +84,7 @@ function createCssLoadersRule (ctx: WebpackConfigContext, cssLoaderOptions: any,
   if (ctx.isServer) {
     // https://webpack.js.org/loaders/css-loader/#exportonlylocals
     const serverOptions = options.modules
-      ? { ...options, modules: { exportOnlyLocals: true, ...options.modules } }
+      ? { ...options, modules: { ...options.modules, exportOnlyLocals: options.modules.exportOnlyLocals ?? true } }
       : options
     return [{ loader: 'css-loader', options: serverOptions }]
   }

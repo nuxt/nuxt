@@ -57,4 +57,16 @@ describe('style', () => {
     expect(webpackOptions.loaders.cssModules.importLoaders).toBe(0)
     expect(webpackOptions.loaders.cssModules.modules).toEqual({ localIdentName: '[local]_[hash:base64:5]' })
   })
+
+  it.each([
+    [undefined, true],
+    [false, false],
+    [true, true],
+  ])('resolves a server `exportOnlyLocals: %s` to `%s`', async (exportOnlyLocals, expected) => {
+    const nuxt = createNuxt({ webpack: { loaders: { cssModules: { modules: { exportOnlyLocals } as never } } } })
+    const server = resolveStyleContext(nuxt, 'server')
+    await style(server)
+
+    expect(cssLoaderOptions(server, /\.css$/i, 'module').modules).toMatchObject({ exportOnlyLocals: expected })
+  })
 })
