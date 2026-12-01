@@ -24,19 +24,42 @@ export function resolveApp (input: RawConfig, resolved: Pick<NuxtOptions, 'dev' 
   }
 }
 
+function defaultTransformAssetUrls () {
+  return {
+    video: ['src', 'poster'],
+    source: ['src'],
+    img: ['src'],
+    image: ['xlink:href', 'href'],
+    use: ['xlink:href', 'href'],
+  }
+}
+
+/**
+ * Whether the options are the `{ base, includeAbsolute, tags }` form, as `@vue/compiler-sfc` tells them
+ * apart from a map of tags to attributes.
+ */
+function isStructuredAssetUrls (value: unknown): boolean {
+  if (!isPlainObject(value)) {
+    return false
+  }
+  const values = Object.values(value)
+  return values.length > 0 && !values.some(Array.isArray)
+}
+
 function resolveVue (value: unknown): NuxtOptions['vue'] {
+  const assetUrlOptions = objectOrEmpty(value).transformAssetUrls
   const vue = withDefaults('vue', value, {
-    transformAssetUrls: {
-      video: ['src', 'poster'],
-      source: ['src'],
-      img: ['src'],
-      image: ['xlink:href', 'href'],
-      use: ['xlink:href', 'href'],
-    },
+    transformAssetUrls: defaultTransformAssetUrls(),
     compilerOptions: {},
     propsDestructure: true,
     config: {},
   })
+  if (isStructuredAssetUrls(assetUrlOptions)) {
+    vue.transformAssetUrls = {
+      ...assetUrlOptions,
+      tags: withDefaults('vue.transformAssetUrls.tags', assetUrlOptions.tags, defaultTransformAssetUrls()),
+    }
+  }
   return {
     ...vue,
     runtimeCompiler: bool('vue.runtimeCompiler', vue.runtimeCompiler, false),
