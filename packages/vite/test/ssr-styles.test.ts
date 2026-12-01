@@ -76,6 +76,22 @@ async function render () {
   }
 }
 
+function inspectSsrPlugins (viteEnvironmentApi: boolean, onPlugins: (names: string[]) => void): Plugin {
+  return {
+    name: 'test:inspect-ssr-plugins',
+    configResolved (config) {
+      if (!viteEnvironmentApi && config.build.ssr) {
+        onPlugins(config.plugins.map(p => p.name))
+      }
+    },
+    buildStart () {
+      if (viteEnvironmentApi && this.environment.name === 'ssr') {
+        onPlugins(this.environment.plugins.map(p => p.name))
+      }
+    },
+  }
+}
+
 describe('ssr styles', () => {
   afterAll(async () => {
     await rm(tmpDir, { recursive: true, force: true })
@@ -176,4 +192,44 @@ describe('ssr styles', () => {
     const inlined = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
     expect(inlined).toContain('.rewired{color:#abcdef}')
   }, 240 * 1000)
+
+  it.each([false, true])(
+    'inlines styles when ssr is false and inlineStyles is true (viteEnvironmentApi: %s)',
+    async (viteEnvironmentApi) => {
+      await rm(tmpDir, { recursive: true, force: true })
+      await writeApp()
+      await mkdir(join(tmpDir, 'app/assets'), { recursive: true })
+      await writeFile(join(tmpDir, 'app/assets/main.css'), '.spa-global{color:#abcdef}')
+
+      let ssrPluginNames: string[] = []
+      await build(
+        { ssr: false, features: { inlineStyles: true }, experimental: { viteEnvironmentApi }, css: ['~/assets/main.css'] },
+        [inspectSsrPlugins(viteEnvironmentApi, (names) => { ssrPluginNames = names })],
+      )
+
+      expect(ssrPluginNames).toContain(viteEnvironmentApi ? 'nuxt:ssr-styles:ssr' : 'ssr-styles')
+
+      const html = await render()
+      const inlined = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
+      expect(inlined).toContain('.spa-global{color:#abcdef}')
+    },
+    240 * 1000,
+  )
+
+  it.each([false, true])(
+    'does not include ssr styles plugin in ssr environment when ssr is false and inlineStyles is false (viteEnvironmentApi: %s)',
+    async (viteEnvironmentApi) => {
+      await rm(tmpDir, { recursive: true, force: true })
+      await writeApp()
+
+      let ssrPluginNames: string[] = []
+      await build(
+        { ssr: false, features: { inlineStyles: false }, experimental: { viteEnvironmentApi } },
+        [inspectSsrPlugins(viteEnvironmentApi, (names) => { ssrPluginNames = names })],
+      )
+
+      expect(ssrPluginNames).not.toContain(viteEnvironmentApi ? 'nuxt:ssr-styles:ssr' : 'ssr-styles')
+    },
+    240 * 1000,
+  )
 })
