@@ -111,11 +111,32 @@ function mergeCompilerOptions (base: RawOptions, options: RawOptions | undefined
   return { ...base, ...options, ...nodeTransforms.length ? { nodeTransforms } : {} }
 }
 
+type AssetUrlOptions = Record<string, any>
+
+/** Whether the options are a map of tags to attributes, as `@vue/compiler-sfc` tells them apart from `{ base, includeAbsolute, tags }`. */
+function isTagConfig (options: unknown): options is AssetUrlOptions {
+  if (!options || typeof options !== 'object') {
+    return false
+  }
+  const values = Object.values(options)
+  return !values.length || values.some(Array.isArray)
+}
+
 function mergeTransformAssetUrls (base: unknown, options: unknown): unknown {
   if (options === undefined) {
     return base
   }
-  return typeof base === 'object' && typeof options === 'object' ? { ...base, ...options } : options
+  if (!base || typeof base !== 'object' || !options || typeof options !== 'object') {
+    return options
+  }
+  const baseTags = isTagConfig(base)
+  const overrideTags = isTagConfig(options)
+  if (baseTags && overrideTags) {
+    return { ...base, ...options }
+  }
+  const baseOptions = (baseTags ? { tags: base } : base) as AssetUrlOptions
+  const overrides = (overrideTags ? { tags: options } : options) as AssetUrlOptions
+  return { ...baseOptions, ...overrides, tags: { ...baseOptions.tags, ...overrides.tags } }
 }
 
 const STYLE_LOADERS = ['css', 'cssModules', 'less', 'sass', 'scss', 'stylus', 'vueStyle'] as const

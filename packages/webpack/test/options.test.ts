@@ -89,6 +89,21 @@ describe('resolveWebpackOptions', () => {
     expect(resolve({ webpack: { loaders: { vue: { transformAssetUrls: false as never } } } }).loaders.vue.transformAssetUrls).toBe(false)
   })
 
+  it('merges the tags of `webpack.loaders.vue.transformAssetUrls` given as `{ base, includeAbsolute, tags }`', () => {
+    const { vue } = resolve({ webpack: { loaders: { vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } } } } }).loaders
+    expect(vue.transformAssetUrls).toEqual({
+      includeAbsolute: true,
+      tags: { video: ['src', 'poster'], source: ['src'], img: ['src'], image: ['xlink:href', 'href'], use: ['xlink:href', 'href'], BImg: ['src'] },
+    })
+  })
+
+  it('merges a tag map `webpack.loaders.vue.transformAssetUrls` into `vue.transformAssetUrls` given as `{ base, includeAbsolute, tags }`', () => {
+    const options = resolve({ webpack: { loaders: { vue: { transformAssetUrls: { img: ['data-src'] } } } } }, (nuxt) => {
+      nuxt.options.vue.transformAssetUrls = { includeAbsolute: true, tags: { BImg: ['src'] } } as never
+    })
+    expect(options.loaders.vue.transformAssetUrls).toEqual({ includeAbsolute: true, tags: { BImg: ['src'], img: ['data-src'] } })
+  })
+
   it('reads the options written after config load', () => {
     const options = resolve({}, (nuxt) => {
       nuxt.options.webpack.extractCSS = false
