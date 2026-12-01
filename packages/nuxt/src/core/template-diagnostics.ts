@@ -65,8 +65,8 @@ export function setupTemplateDiagnostics (nuxt: Nuxt): void {
   })
 
   nuxt.hook('build:before', () => {
-    // both default to the `vue.compilerOptions` object, so each is replaced rather than mutated
-    const template = (nuxt.options.vite.vue ||= {}).template ||= {}
+    // each may be the `vue.compilerOptions` object, so each is replaced rather than mutated
+    const template = nuxt.options.vite.vue.template
     template.compilerOptions = withDiagnostics(template.compilerOptions)
     const loader = nuxt.options.webpack.loaders.vue
     loader.compilerOptions = withDiagnostics(loader.compilerOptions)

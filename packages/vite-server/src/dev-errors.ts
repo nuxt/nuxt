@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import process from 'node:process'
 import type { Nuxt } from '@nuxt/schema'
-import { ERROR_CHANNEL_ENV, clearErrorReport, createDevErrorReporter, createErrorReport, renderDevBadge, resolveDevAllowedHosts, setErrorChannelAccess, setErrorChannelForwarding, useErrorChannel } from 'nuxt/internal/dev-error'
+import { ERROR_CHANNEL_ENV, clearErrorReport, createDevErrorReporter, createErrorReport, renderDevBadge, setErrorChannelAccess, setErrorChannelForwarding, useErrorChannel } from 'nuxt/internal/dev-error'
 import type { ErrorChannelAccess } from 'nuxt/internal/dev-error'
+import { resolveAllowedHosts } from '@nuxt/kit/internal'
 import { isFileLoadingAllowed } from 'vite'
 import type { ViteDevServer } from 'vite'
 
@@ -19,7 +20,7 @@ export function errorChannelAccess (nuxt: Nuxt, server: ViteDevServer): ErrorCha
   const { allow, strict } = server.config.server.fs
   return {
     root: strict === false ? false : allow,
-    allowedHosts: resolveDevAllowedHosts(nuxt.options, server.config.server.allowedHosts),
+    allowedHosts: resolveAllowedHosts(nuxt.options, server.config.server.allowedHosts),
   }
 }
 

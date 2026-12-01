@@ -20,6 +20,7 @@ import { clientEnvironment } from './shared/client.ts'
 import { createViteLogger, logLevelMap } from './utils/logger.ts'
 import { DevErrorsDevToolsPlugin, DevErrorsPlugin, DevRequestErrorsPlugin, createDevErrorReporter, isTransformError } from './dev-errors.ts'
 import { createSourcemapIgnoreList, getAncestorModulesDirs, removeNestedDirs, sanitizeFilePath } from './utils/index.ts'
+import { resolveViteOptions } from './utils/options.ts'
 import { OptimizeDepsHintPlugin, optimizerCallbacks, userOptimizeDepsInclude } from './plugins/optimize-deps-hint.ts'
 
 import { VueJsxPlugin } from './plugins/vue-jsx.ts'
@@ -79,7 +80,8 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
     ]),
   ]).filter(d => existsSync(d))
 
-  const { $client, $server, ...viteConfig } = nuxt.options.vite
+  const { $client, $server } = nuxt.options.vite
+  const viteConfig = resolveViteOptions(nuxt)
 
   let fsDeny: string[] | undefined
   if (nuxt.options.dev) {
@@ -168,14 +170,14 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           dev: {
             warmup: warmupEntries(nuxt, entry),
           },
-          ...clientEnvironment(nuxt, entry),
+          ...clientEnvironment(nuxt, entry, viteConfig),
         },
         ssr: {
           consumer: 'server',
           dev: {
             warmup: warmupEntries(nuxt, serverEntry),
           },
-          ...ssrEnvironment(nuxt, serverEntry),
+          ...ssrEnvironment(nuxt, serverEntry, viteConfig),
         },
       },
       ssr: ssr(nuxt),

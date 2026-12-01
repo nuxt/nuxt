@@ -692,7 +692,6 @@ export default defineNuxtModule({
       ].join('\n'),
     })
 
-    nuxt.options.vite.resolve ||= {}
     nuxt.options.vite.resolve.dedupe ||= []
     nuxt.options.vite.resolve.dedupe.push('vue-router')
 

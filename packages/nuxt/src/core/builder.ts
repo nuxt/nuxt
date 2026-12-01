@@ -112,7 +112,6 @@ export async function build (nuxt: Nuxt): Promise<void> {
       // to run it. The plugin is registered at the root rather than with
       // `addVitePlugin`, which in this path scopes plugins to the client and
       // ssr environments, where its app-level `buildApp` hook is never called.
-      nuxt.options.vite.plugins ||= []
       nuxt.options.vite.plugins.push(clientCachePlugin({ restore: hit }))
     }
 

@@ -2,12 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Nuxt } from '@nuxt/schema'
 import type { RsbuildDevServer, RsbuildInstance } from '@rsbuild/core'
 import { logger } from '@nuxt/kit'
-import { bundlerDiagnostics } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, resolveAllowedHosts } from '@nuxt/kit/internal'
 import type { H3Event as H3V1Event } from 'h3'
 import type { H3Event as H3V2Event } from 'h3-next'
 import { joinURL } from 'ufo'
 
-import { isSameOriginRequest, resolveAllowedHosts } from '../../webpack/src/utils/same-origin.ts'
+import { isSameOriginRequest } from '../../webpack/src/utils/same-origin.ts'
 
 /**
  * Path of the HMR WebSocket. It is kept under the build assets directory, so the

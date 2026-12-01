@@ -66,7 +66,7 @@ export default defineNuxtModule({
     }) as T
 
     nuxt.hook('build:before', () => {
-      const template = (nuxt.options.vite.vue ||= {}).template ||= {}
+      const template = nuxt.options.vite.vue.template
       template.compilerOptions = withTransform(template.compilerOptions)
       const loader = nuxt.options.webpack.loaders.vue
       loader.compilerOptions = withTransform(loader.compilerOptions)

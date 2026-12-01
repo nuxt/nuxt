@@ -445,9 +445,8 @@ function normalizeDirs (dir: undefined | boolean | Partial<ComponentsOptions> | 
 }
 
 function addTemplateNodeTransform (nuxt: Nuxt, resolver: ComponentResolver) {
-  const vite = nuxt.options.vite.vue ||= {}
-  vite.template ||= {}
-  vite.template.compilerOptions = withNodeTransform(vite.template.compilerOptions, resolver)
+  const template = nuxt.options.vite.vue.template
+  template.compilerOptions = withNodeTransform(template.compilerOptions, resolver)
 
   const vueLoader = nuxt.options.webpack.loaders.vue
   vueLoader.compilerOptions = withNodeTransform(vueLoader.compilerOptions, resolver)

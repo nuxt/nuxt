@@ -1,15 +1,13 @@
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { normalize, resolve } from 'pathe'
+import { normalize } from 'pathe'
 import type { NuxtConfig, NuxtOptions } from '@nuxt/schema'
 
 import { resolveNuxtOptions } from '../../src/config/index.ts'
 
-const existingPaths = new Set<string>()
-
 vi.mock('node:fs', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs')>(),
-  existsSync: (id: string) => existingPaths.has(id) || id.endsWith('app'),
+  existsSync: (id: string) => id.endsWith('app'),
 }))
 
 const resolveConfig = resolveNuxtOptions
@@ -215,13 +213,12 @@ describe('devServer', () => {
 
   it.each<[string, NuxtConfig, string[] | true]>([
     ['defaults to an empty list', {}, []],
-    ['includes devServer.host and vite.server.allowedHosts', {
-      devServer: { host: 'my-machine.lan', allowedHosts: ['.example.com'] },
-      vite: { server: { allowedHosts: ['proxy.test', 'my-machine.lan'] } },
-    }, ['.example.com', 'proxy.test', 'my-machine.lan']],
+    ['includes devServer.host', {
+      devServer: { host: 'my-machine.lan', allowedHosts: ['.example.com', 'my-machine.lan'] },
+    }, ['.example.com', 'my-machine.lan']],
     ['includes devServer.host when no other option lists it', { devServer: { host: 'my-machine.lan' } }, ['my-machine.lan']],
     ['allows any host when devServer.allowedHosts is true', { devServer: { allowedHosts: true } }, true],
-    ['allows any host when vite.server.allowedHosts is true', { vite: { server: { allowedHosts: true } } }, true],
+    ['leaves vite.server.allowedHosts to the builders', { vite: { server: { allowedHosts: true } } }, []],
   ])('`allowedHosts` %s', (_, config, expected) => {
     expect((resolveConfig(config)).devServer.allowedHosts).toEqual(expected)
   })
@@ -243,28 +240,6 @@ describe('postcss.order', () => {
     } finally {
       error.mockRestore()
     }
-  })
-})
-
-describe('vite.cacheDir', () => {
-  afterEach(() => {
-    existingPaths.clear()
-  })
-
-  it.each<[string, NuxtConfig, string]>([
-    ['under workspaceDir when rootDir matches workspaceDir', { rootDir: '/project', workspaceDir: '/project' }, resolve('/project', 'node_modules/.cache/vite')],
-    ['under workspaceDir when nested rootDir has no node_modules', { rootDir: '/project/src', workspaceDir: '/project' }, resolve('/project', 'node_modules/.cache/vite/src')],
-    ['per app in a workspace', { rootDir: '/project/apps/foo', workspaceDir: '/project' }, resolve('/project', 'node_modules/.cache/vite/apps/foo')],
-    ['per app in a workspace, without collisions', { rootDir: '/project/apps_foo', workspaceDir: '/project' }, resolve('/project', 'node_modules/.cache/vite/apps_foo')],
-    ['under rootDir when workspaceDir is not an ancestor', { rootDir: '/project/src', workspaceDir: '/project/src/nested' }, resolve('/project/src', 'node_modules/.cache/vite')],
-    ['to an explicit vite.cacheDir', { rootDir: '/project/src', workspaceDir: '/project', vite: { cacheDir: '/custom/cache' } }, '/custom/cache'],
-  ])('resolves %s', (_, config, expected) => {
-    expect((resolveConfig(config)).vite.cacheDir).toBe(expected)
-  })
-
-  it('resolves under rootDir when it has its own node_modules', () => {
-    existingPaths.add(resolve('/project/apps/foo', 'node_modules'))
-    expect((resolveConfig({ rootDir: '/project/apps/foo', workspaceDir: '/project' })).vite.cacheDir).toBe(resolve('/project/apps/foo', 'node_modules/.cache/vite'))
   })
 })
 

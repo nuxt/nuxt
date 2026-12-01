@@ -15,12 +15,11 @@ import { rendersSpaDocument } from './spa-document.ts'
  * root of the client output. A project may put a real file here to take over the
  * document entirely, as it would in any other Vite app; otherwise it is generated.
  */
-export function documentPath (nuxt: Nuxt): string {
-  return resolve(nuxt.options.vite.root || nuxt.options.srcDir, 'index.html')
+export function documentPath (root: string): string {
+  return resolve(root, 'index.html')
 }
 
-export async function resolveDocument (nuxt: Nuxt): Promise<string> {
-  const path = documentPath(nuxt)
+export async function resolveDocument (nuxt: Nuxt, path: string): Promise<string> {
   if (existsSync(path)) {
     return readFile(path, 'utf-8')
   }
@@ -37,9 +36,7 @@ export async function resolveDocument (nuxt: Nuxt): Promise<string> {
  * Provides the generated document as the contents of the HTML build input, so that
  * nothing has to be written into the project to build it.
  */
-export function DocumentPlugin (nuxt: Nuxt): Plugin {
-  const path = documentPath(nuxt)
-
+export function DocumentPlugin (nuxt: Nuxt, path: string): Plugin {
   return {
     name: 'nuxt:vite-server:document',
     apply: 'build',
@@ -51,7 +48,7 @@ export function DocumentPlugin (nuxt: Nuxt): Plugin {
     },
     load: {
       filter: { id: new RegExp(`^${escape(path)}$`) },
-      handler: () => resolveDocument(nuxt),
+      handler: () => resolveDocument(nuxt, path),
     },
   }
 }

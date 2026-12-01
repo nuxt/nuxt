@@ -53,7 +53,6 @@ export function setupSSR (nuxt: Nuxt, outputDir: string): { entry: string, handl
   const serverDir = resolve(outputDir, 'server')
   const { entry, handler } = addServerEntry(nuxt, serverRuntime, prerender, addRouteRulesTemplate())
 
-  nuxt.options.vite.plugins ||= []
   nuxt.options.vite.plugins.push(
     AppServerEnvironmentsPlugin(nuxt),
     ServerEnvironmentPlugin(nuxt, serverRuntime, entry, serverDir, prerender),

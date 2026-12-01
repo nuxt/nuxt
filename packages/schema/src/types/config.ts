@@ -173,6 +173,23 @@ type Override<T, Overrides> = {
 
 type WebpackAnalyzeOptions = Exclude<ConfigSchema['webpack']['analyze'], boolean>
 
+/** `vite` as resolved: the objects and arrays that modules write into always exist. */
+type ResolvedViteOptions = ViteOptions & {
+  plugins: NonNullable<ViteOptions['plugins']>
+  define: NonNullable<ViteOptions['define']>
+  resolve: NonNullable<ViteOptions['resolve']>
+  vue: VuePluginOptions & {
+    template: NonNullable<VuePluginOptions['template']>
+    script: NonNullable<VuePluginOptions['script']>
+  }
+  optimizeDeps: NonNullable<ViteOptions['optimizeDeps']> & {
+    include: string[]
+    exclude: string[]
+  }
+  build: NonNullable<ViteOptions['build']>
+  server: NonNullable<ViteOptions['server']>
+}
+
 /** Properties of `ConfigSchema` whose resolved value is narrower than the value accepted in `nuxt.config`. */
 interface ResolvedConfigSchema {
   vue: { config?: Partial<Filter<VueAppConfig, string | boolean>> }
@@ -200,11 +217,12 @@ interface ResolvedConfigSchema {
 }
 
 /** Resolved options, available as `nuxt.options`. */
-export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack'>, ResolvedConfigSchema> {
+export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack' | 'vite'>, ResolvedConfigSchema> {
   webpack: Override<ConfigSchema['webpack'], { analyze: WebpackAnalyzeOptions }> & {
     $client: ConfigSchema['webpack']
     $server: ConfigSchema['webpack']
   }
+  vite: ResolvedViteOptions
   _layers: readonly NuxtConfigLayer[]
   /** Schemas declared in `runtimeConfig` or with `updateRuntimeConfig()`. */
   _runtimeConfigSchemas?: RuntimeConfigSchemaEntry[]
