@@ -6,7 +6,7 @@ import { rolldown } from 'rolldown'
 import type { Nuxt } from '@nuxt/schema'
 import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs } from '../src/auto-imports.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from '../src/auto-imports-plugin.ts'
-import { getServerImportsPresets, resolveNitroLegacyOptions } from '../src/compat.ts'
+import { ALL_NITRO_LEGACY_OPTIONS, getServerImportsPresets } from '../src/compat.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { getH3ImportsPreset, nuxtServerImportsPreset, v2ImportsPreset } from '../src/imports.ts'
 import { getLayerNodeModulesExcludePattern } from '../src/utils.ts'
@@ -109,7 +109,7 @@ describe('createServerAutoImports', () => {
     const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
     const autoImports = createServerAutoImports(
       mockNuxt(),
-      { autoImport: true, presets: await getServerImportsPresets(resolveNitroLegacyOptions(true)) },
+      { autoImport: true, presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS) },
       typesDir,
     )
 

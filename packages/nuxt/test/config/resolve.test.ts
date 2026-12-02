@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalize } from 'pathe'
-import type { NuxtConfig, NuxtOptions } from '@nuxt/schema'
+import type { NitroConfig, NuxtConfig, NuxtOptions } from '@nuxt/schema'
 
 import { resolveNuxtOptions } from '../../src/config/index.ts'
 
@@ -112,6 +112,8 @@ describe('invalid values', () => {
     [{ dir: { pages: ['pages'] as never } }, options => options.dir.pages, 'pages', '`dir.pages` was set to an array, but it has to be a string'],
     [{ router: 'hash' as never }, options => options.router.options.hashMode, false, '`router` was set to `"hash"`, but it has to be an object'],
     [{ experimental: { watcher: 'fsevents' as never } }, options => options.experimental.watcher, 'builder', '`experimental.watcher` was set to `"fsevents"`, but it has to be one of'],
+    [{ nitroLegacy: 'yes' as never }, options => options.nitroLegacy.h3, false, '`nitroLegacy` was set to `"yes"`, but it has to be a boolean or an object'],
+    [{ nitroLegacy: { h3: 'off' as never } }, options => options.nitroLegacy.h3, true, '`nitroLegacy.h3` was set to `"off"`, but it has to be a boolean'],
   ])('replaces %j with the default and warns', (config, read, expected, warning) => {
     const { result, warnings } = withWarnings(() => resolveConfig(config))
     expect(read(result)).toEqual(expected)
@@ -125,6 +127,113 @@ describe('invalid values', () => {
     ['valid values', { ssr: false, appId: 'my-app', dir: { pages: 'routes' }, router: { options: { hashMode: true } } }],
   ])('does not warn about %s', (_, config) => {
     expect(withWarnings(() => resolveConfig(config)).warnings).not.toContain('NUXT_B5041')
+  })
+})
+
+describe('nitro', () => {
+  it('shares `routeRules`, `prerender` and `runtimeConfig` with the `nitro` namespace, folding in its values', () => {
+    const { result: options, warnings } = withWarnings(() => resolveConfig({
+      routeRules: { '/a': { ssr: false }, '/c': { swr: 60 } },
+      prerender: { routes: ['/a'], crawlLinks: true },
+      runtimeConfig: { secret: 'a', public: { fromNuxt: true } },
+      nitro: {
+        routeRules: { '/b': { prerender: true }, '/c': { cache: false } },
+        prerender: { routes: ['/b'] },
+        runtimeConfig: { public: { fromNitro: true } },
+      } as unknown as NuxtConfig['nitro'],
+    }))
+    expect(options.routeRules).toEqual({ '/a': { ssr: false }, '/b': { prerender: true }, '/c': { cache: false } })
+    expect(options.prerender).toEqual({ routes: ['/a', '/b'], crawlLinks: true })
+    expect(options.runtimeConfig).toMatchObject({ secret: 'a', public: { fromNuxt: true, fromNitro: true } })
+    expect(options.runtimeConfig).not.toHaveProperty('nitro')
+    const nitro = options.nitro as NitroConfig
+    expect(nitro.routeRules).toBe(options.routeRules)
+    expect(nitro.prerender).toBe(options.prerender)
+    expect(nitro.runtimeConfig).toBe(options.runtimeConfig)
+    expect(warnings).toContain('NUXT_B5042')
+  })
+
+  it('gives an empty `nitro.runtimeConfig` value the same fallback as a top-level one', () => {
+    const options = resolveConfig({
+      runtimeConfig: { token: null, public: { key: undefined } } as never,
+      nitro: { runtimeConfig: { other: null, public: { nitroKey: undefined, list: [null] } } } as unknown as NuxtConfig['nitro'],
+    })
+    expect(options.runtimeConfig).toMatchObject({ token: '', other: '', public: { key: '', nitroKey: '', list: [''] } })
+  })
+
+  it('combines `prerender.routes` and `nitro.prerender.routes`, deduplicated', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({
+      prerender: { routes: ['/a', '/b'] },
+      nitro: { prerender: { routes: ['/b', '/c'] } } as NuxtConfig['nitro'],
+    }))
+    expect(result.prerender.routes).toEqual(['/a', '/b', '/c'])
+    expect(warnings.match(/NUXT_B5042/g)).toHaveLength(1)
+    expect(warnings).toContain('`prerender.routes` is set in both `prerender` and `nitro.prerender`')
+  })
+
+  it('combines `prerender.ignore` by identity', () => {
+    const pattern = /^\/a/
+    const skip = (path: string) => path === '/b'
+    const { result, warnings } = withWarnings(() => resolveConfig({
+      prerender: { ignore: ['/x', pattern] },
+      nitro: { prerender: { ignore: [pattern, skip] } } as NuxtConfig['nitro'],
+    }))
+    expect(result.prerender.ignore).toEqual(['/x', pattern, skip])
+    expect(warnings).toContain('`prerender.ignore` is set in both `prerender` and `nitro.prerender`')
+  })
+
+  it('does not warn when only `nitro.prerender` sets a list', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({ nitro: { prerender: { routes: ['/b'], crawlLinks: true } } as NuxtConfig['nitro'] }))
+    expect(result.prerender).toStrictEqual({ routes: ['/b'], crawlLinks: true })
+    expect(warnings).not.toContain('NUXT_B5042')
+  })
+
+  it('leaves the lists out when neither side sets them', () => {
+    expect(resolveConfig({}).prerender).toStrictEqual({})
+    expect(Object.keys(resolveConfig({}).prerender)).toStrictEqual([])
+  })
+
+  it('replaces the other `prerender` keys', () => {
+    const options = resolveConfig({ prerender: { crawlLinks: false }, nitro: { prerender: { crawlLinks: true } } as NuxtConfig['nitro'] })
+    expect(options.prerender).toEqual({ crawlLinks: true })
+  })
+
+  it('drops a list that is not an array', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({
+      prerender: { routes: '/a' } as unknown as NuxtConfig['prerender'],
+      nitro: { prerender: { ignore: '/b' } } as unknown as NuxtConfig['nitro'],
+    }))
+    expect(result.prerender).toStrictEqual({})
+    expect(warnings).toContain('`prerender.routes` was set to `"/a"`, but it has to be an array of routes')
+    expect(warnings).toContain('`nitro.prerender.ignore` was set to `"/b"`, but it has to be an array of patterns or matchers')
+  })
+
+  it('keeps a valid list when the other slot holds an invalid value', () => {
+    const { result } = withWarnings(() => resolveConfig({ prerender: { routes: ['/a'] }, nitro: { prerender: { routes: '/b' } } as unknown as NuxtConfig['nitro'] }))
+    expect(result.prerender).toStrictEqual({ routes: ['/a'] })
+  })
+
+  it('keeps `tracingChannel` separate from `nitro.tracingChannel`', () => {
+    const options = resolveConfig({ tracingChannel: true, nitro: { tracingChannel: { srvx: false } } as NuxtConfig['nitro'] })
+    expect(options.tracingChannel).toEqual({ nuxt: true, srvx: true, h3: true, unstorage: true })
+    expect((options.nitro as NitroConfig).tracingChannel).toEqual({ srvx: false })
+  })
+
+  it('guarantees the containers modules write into', () => {
+    const plugins = ['~/server/plugin']
+    const { nitro } = resolveConfig({ nitro: { plugins } })
+    expect(nitro.plugins).toBe(plugins)
+    expect(nitro).toMatchObject({ handlers: [], devHandlers: [] })
+  })
+
+  it.each<[NuxtConfig['nitroLegacy'], NuxtOptions['nitroLegacy']]>([
+    [undefined, { imports: false, h3: false, specifiers: false, runtimeConfig: false, config: false }],
+    [false, { imports: false, h3: false, specifiers: false, runtimeConfig: false, config: false }],
+    [true, { imports: true, h3: true, specifiers: true, runtimeConfig: true, config: true }],
+    [{ h3: false }, { imports: true, h3: false, specifiers: true, runtimeConfig: true, config: true }],
+    [{}, { imports: true, h3: true, specifiers: true, runtimeConfig: true, config: true }],
+  ])('resolves `nitroLegacy: %j`', (nitroLegacy, expected) => {
+    expect(resolveConfig({ nitroLegacy }).nitroLegacy).toEqual(expected)
   })
 })
 

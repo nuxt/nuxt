@@ -9,9 +9,11 @@ import { createNitro } from 'nitro/builder'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { Nitro, NitroConfig } from 'nitro/types'
 import { resolveModulePath } from 'exsolve'
+import { defu } from 'defu'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID } from '../src/runtime-config.ts'
 import { distDir } from '../src/utils.ts'
+import { resolveNitroRuntimeConfig } from '../src/options.ts'
 
 const fixtureDir = resolve(import.meta.dirname, '../../../test/fixtures/minimal')
 
@@ -622,4 +624,117 @@ describe('nitro config', () => {
       expect(nuxt.serverBuild.deploy?.command?.()).toBeUndefined()
     })
   }, 60_000)
+})
+
+describe('nitro config from nuxt options', () => {
+  it('passes the rules a module reads and replaces through `nitro.routeRules` to Nitro', async () => {
+    const seen: string[] = []
+    const securityModule = (_options: unknown, nuxt: Nuxt) => {
+      const nitroOptions = nuxt.options.nitro as NitroConfig & { routeRules: Record<string, any> }
+      nitroOptions.routeRules = defu({ '/**': { headers: { 'x-frame-options': 'DENY' } } }, nitroOptions.routeRules)
+      for (const route in nitroOptions.routeRules) {
+        seen.push(route)
+        const rule = nitroOptions.routeRules[route]
+        if (rule?.security) {
+          nitroOptions.routeRules[route] = defu({ headers: rule.security.headers }, rule)
+        }
+      }
+    }
+    await withNitro({
+      modules: [securityModule],
+      routeRules: { '/**': { cors: true }, '/api/**': { security: { headers: { 'x-api': '1' } } } as never },
+    }, (_nitro, nitroConfig, nuxt) => {
+      expect(seen).toEqual(['/**', '/api/**'])
+      expect(nitroConfig.routeRules!['/**']).toMatchObject({ cors: true, headers: { 'x-frame-options': 'DENY' } })
+      expect(nitroConfig.routeRules!['/api/**']).toMatchObject({ headers: { 'x-api': '1' } })
+      expect((nuxt.options.nitro as NitroConfig).routeRules).toBe(nuxt.options.routeRules)
+    })
+  })
+
+  it('passes the routes a module adds and filters through `nitro.prerender.routes` to Nitro', async () => {
+    const sitemapModule = (_options: unknown, nuxt: Nuxt) => {
+      const nitroOptions = nuxt.options.nitro as NitroConfig & { prerender: { routes?: string[] } }
+      nitroOptions.prerender ||= {}
+      nitroOptions.prerender.routes ||= []
+      nitroOptions.prerender.routes.push('/sitemap.xml', '/__sitemap__/debug.json')
+      nitroOptions.prerender.routes = nitroOptions.prerender.routes.filter(route => route !== '/__sitemap__/debug.json')
+    }
+    await withNitro({ modules: [sitemapModule], prerender: { routes: ['/a'] } }, (nitro, _nitroConfig, nuxt) => {
+      expect(nitro.options.prerender.routes).toEqual(expect.arrayContaining(['/a', '/sitemap.xml']))
+      expect(nitro.options.prerender.routes).not.toContain('/__sitemap__/debug.json')
+      expect(nuxt.options.prerender.routes).toEqual(['/a', '/sitemap.xml'])
+    })
+  })
+
+  it('folds `nitro.routeRules` and `nitro.prerender` into the top-level options', async () => {
+    await withNitro({
+      routeRules: { '/a': { ssr: false }, '/c': { swr: 60 } },
+      prerender: { routes: ['/a'], crawlLinks: true },
+      nitro: { routeRules: { '/b': { prerender: true }, '/c': { cache: false } }, prerender: { routes: ['/b', '/a'] } } as NuxtConfig['nitro'],
+    }, (nitro, nitroConfig, nuxt) => {
+      expect(nuxt.options.routeRules).toEqual({ '/a': { ssr: false }, '/b': { prerender: true }, '/c': { cache: false } })
+      expect(nuxt.options.prerender).toEqual({ routes: ['/a', '/b'], crawlLinks: true })
+      expect(nitro.options.prerender.routes).toEqual(['/a', '/b'])
+      expect(nitroConfig.routeRules!['/c']).toEqual({ cache: false })
+      expect(nitroConfig.prerender).toMatchObject({ routes: ['/a', '/b'], crawlLinks: true })
+    })
+  })
+
+  it('derives the runtime config Nitro receives after the `nitro:config` hook', async () => {
+    const runtimeConfigModule = (_options: unknown, nuxt: Nuxt) => {
+      ;((nuxt.options.nitro as NitroConfig).runtimeConfig as Record<string, unknown>).early = 'a'
+      nuxt.hook('nitro:config', () => {
+        nuxt.options.runtimeConfig.late = 'b'
+      })
+    }
+    await withNitro({
+      modules: [runtimeConfigModule],
+      app: { baseURL: './sub/' },
+      runtimeConfig: { public: { fromNuxt: true } },
+      nitro: { runtimeConfig: { public: { fromNitro: true } } as never },
+    }, (nitro, _nitroConfig, nuxt) => {
+      expect(nitro.options.runtimeConfig).toMatchObject({
+        early: 'a',
+        late: 'b',
+        public: { fromNuxt: true, fromNitro: true },
+        app: { baseURL: '/sub/' },
+        nitro: { envPrefix: 'NUXT_' },
+      })
+      expect(nuxt.options.runtimeConfig.app.baseURL).toBe('./sub/')
+      expect(nuxt.options.runtimeConfig).not.toHaveProperty('nitro')
+      expect((nuxt.options.nitro as NitroConfig).runtimeConfig).toBe(nuxt.options.runtimeConfig)
+    })
+  })
+
+  it('merges `nitro.tracingChannel` over `tracingChannel`', async () => {
+    await withNitro({
+      tracingChannel: { h3: false },
+      nitro: { tracingChannel: { srvx: false } } as NuxtConfig['nitro'],
+    }, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.tracingChannel).toEqual({ nuxt: true, srvx: false, h3: false, unstorage: true })
+      expect(nuxt.options.tracingChannel).toEqual({ nuxt: true, srvx: true, h3: false, unstorage: true })
+    })
+    await withNitro({ nitro: { tracingChannel: true } as NuxtConfig['nitro'] }, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.tracingChannel).toEqual({})
+      expect(nuxt.options.tracingChannel).toBe(false)
+    })
+    await withNitro({ tracingChannel: true, nitro: { tracingChannel: false } as NuxtConfig['nitro'] }, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.tracingChannel).toBe(false)
+      expect(nuxt.options.tracingChannel).toEqual({ nuxt: true, srvx: true, h3: true, unstorage: true })
+    })
+  })
+
+  it('passes on a runtime config already resolved for Nitro', () => {
+    const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro: { envPrefix: 'NUXT_' } } as NitroConfig['runtimeConfig']
+    expect(resolveNitroRuntimeConfig(runtimeConfig)).toBe(runtimeConfig)
+    const relative = { ...runtimeConfig!, app: { ...runtimeConfig!.app, baseURL: './' }, nitro: {} } as NitroConfig['runtimeConfig']
+    const resolved = resolveNitroRuntimeConfig(relative)
+    expect(resolved).toMatchObject({ app: { baseURL: '/' }, nitro: { envPrefix: 'NUXT_' } })
+    expect(resolveNitroRuntimeConfig(resolved)).toBe(resolved)
+  })
+
+  it.each(['NUXT_', 1, true, []])('replaces `runtimeConfig.nitro` set to %j with the default prefix', (nitro) => {
+    const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro } as unknown as NitroConfig['runtimeConfig']
+    expect(resolveNitroRuntimeConfig(runtimeConfig)).toMatchObject({ nitro: { envPrefix: 'NUXT_' } })
+  })
 })
