@@ -106,11 +106,6 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Remove the root-level catch-all page, or disable `experimental.early404`.',
       docs: false,
     },
-    NUXT_B4020: {
-      why: (p: { file: string }) => `The \`router.options\` file at \`${p.file}\` may modify \`routes\`, which cannot be reflected in the build-time route patterns, so \`experimental.early404\` has been disabled.`,
-      fix: 'Add or change routes with the `pages:extend` hook instead of `routes` in `router.options`, or disable `experimental.early404`.',
-      docs: false,
-    },
     NUXT_B4021: {
       why: (p: { paths: string }) => `\`ssr: false\` and \`noScripts\` both apply to ${p.paths}, which leaves nothing to render the route: the server emits an empty shell and no client bundle is loaded to fill it.`,
       fix: 'Remove one of the two rules.',
@@ -190,28 +185,23 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Write `**` instead, such as `/docs/**` instead of `/docs/:path(.*)`, which matches the same paths, including `/docs`. A `**:path` does not match `/docs`. To match one segment, use a named parameter such as `/docs/:path`. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
       docs: false,
     },
-    NUXT_B4037: {
-      why: (p: { file: string }) => `The \`router.options\` file at \`${p.file}\` sets \`strict\`, which is only read from \`router.options.strict\` in \`nuxt.config\`.`,
-      fix: 'Move `strict` to `router.options` in your `nuxt.config`.',
-      docs: false,
-    },
     NUXT_B4038: {
       why: (p: { key: string, file: string }) => `\`definePageMeta\` sets \`${p.key}\` to a value that is only known at runtime (reading \`${p.file}\`). Route rules, prerendering and early 404 responses are set up when the app is built, so they cannot take it into account.`,
       fix: (p: { key: string }) => `Use only quoted strings in \`${p.key}\` and put it after any spread, or set it with the \`pages:extend\` hook.`,
       docs: false,
     },
     NUXT_B4041: {
-      why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the experimental router does not support.`,
-      fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components. Or set `experimental.experimentalRouter` to `false`.',
+      why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the router does not support.`,
+      fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components.',
       docs: false,
     },
     NUXT_B4042: {
-      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the experimental router ignores it.`,
+      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the router ignores it.`,
       fix: 'Use a string literal, or set the route path with the `pages:extend` hook.',
       docs: false,
     },
     NUXT_B4039: {
-      why: '`experimental.defaults.nuxtLink.trailingSlash` is ignored: the experimental router builds link paths with `router.options.trailingSlash`.',
+      why: '`experimental.defaults.nuxtLink.trailingSlash` is ignored: the router builds link paths with `router.options.trailingSlash`.',
       fix: 'Remove `experimental.defaults.nuxtLink.trailingSlash` and set `router.options.trailingSlash` in `nuxt.config`.',
       docs: false,
     },

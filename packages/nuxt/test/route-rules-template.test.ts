@@ -34,7 +34,7 @@ async function getRouteRulesTemplate (sensitive: boolean, baseURL?: string, rout
 /** The template for `routeRules`, as the server builder has recorded `payloadRouteRuleKeys` as generated. */
 function getRouteRulesTemplateWithGeneratedKeys (routeRules: Record<string, any>, payloadRouteRuleKeys: string[] = []) {
   const nuxt = {
-    options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: payloadRouteRuleKeys },
+    options: { app: { baseURL: '/' }, router: { options: { caseSensitive: false } }, routeRules, _payloadRouteRuleKeys: payloadRouteRuleKeys },
   } as unknown as Nuxt
   return routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
 }
@@ -345,7 +345,7 @@ describe('route rule redirects', () => {
 })
 
 describe('router options template', () => {
-  async function getRouterOptionsTemplate (code: string, routerOptions: RouterConfigSerializable = {}) {
+  async function getRouterOptionsTemplate (code: string, routerOptions: RouterConfigSerializable & Record<string, unknown> = {}) {
     const dir = await mkdtemp(join(tmpdir(), 'nuxt-router-options-'))
     const file = join(dir, 'router.options.ts')
     await writeFile(file, code)
@@ -354,7 +354,6 @@ describe('router options template', () => {
       ready: true,
       overrides: {
         router: { options: { caseSensitive: true, ...routerOptions } },
-        experimental: { experimentalRouter: true },
         hooks: { 'pages:routerOptions' ({ files }) { files.push({ path: file }) } },
       },
     }).catch(async (error) => {
@@ -371,7 +370,7 @@ describe('router options template', () => {
   }
 
   it.each([
-    ['sensitive', 'NUXT_B4023'],
+    ['caseSensitive', 'NUXT_B4023'],
     ['trailingSlash', 'NUXT_B4023'],
   ])('rejects router options files that set `%s`', async (option, code) => {
     const logs = captureConsole()
@@ -383,19 +382,14 @@ describe('router options template', () => {
     logs.expectDiagnostics(code)
   })
 
-  it('rejects options the experimental router does not support', async () => {
+  it('rejects options the router does not support', async () => {
     await expect(getRouterOptionsTemplate('export default { routes: () => [] }')).rejects.toMatchObject({ code: 'NUXT_B4041' })
     await expect(getRouterOptionsTemplate('export default {}', { strict: true })).rejects.toMatchObject({ code: 'NUXT_B4041' })
     await expect(getRouterOptionsTemplate('export default {}', { sensitive: false })).rejects.toMatchObject({ code: 'NUXT_B4041' })
   })
 
-  it('uses `sensitive` from the config', async () => {
-    const contents = await getRouterOptionsTemplate('const options = { sensitive: false }\nexport default options')
-    expect(contents.trim().split('\n').slice(-2)).toEqual(['sensitive: true,', '}'])
-  })
-
-  it('sets `sensitive` only once', async () => {
+  it('sets `caseSensitive` only once', async () => {
     const contents = await getRouterOptionsTemplate('export default {}')
-    expect(contents.match(/\bsensitive\b/g)).toHaveLength(1)
+    expect(contents.match(/\bcaseSensitive\b/g)).toHaveLength(1)
   })
 })

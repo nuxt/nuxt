@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { RouteLocationGeneric, RouteRecordNormalized } from 'vue-router'
+import type { RouteLocationGeneric } from 'vue-router'
+import { MatcherPatternPathDynamic, MatcherPatternPathStatic } from 'vue-router/experimental'
+import type { MatcherPatternPath } from 'vue-router/experimental'
 
 import { isPlainAbsolutePath, mayMatchCurrentRoute } from '../src/app/components/route-match'
-
-function currentRoute (...paths: string[]): RouteLocationGeneric {
-  return { matched: paths.map(path => ({ path })) } as unknown as RouteLocationGeneric
-}
 
 describe('isPlainAbsolutePath', () => {
   it.each([
@@ -16,44 +14,41 @@ describe('isPlainAbsolutePath', () => {
     ['/a?x=1', false],
     ['/a#top', false],
     ['/a%20b', false],
+    // the router encodes these
+    ['/a b', false],
+    ['/a"b', false],
+    ['/café', false],
   ])('%s -> %s', (path, expected) => {
     expect(isPlainAbsolutePath(path)).toBe(expected)
   })
 })
 
+type Record = { path: MatcherPatternPath, aliasOf?: Record }
+
+function currentRoute (...records: Record[]): RouteLocationGeneric {
+  return { matched: records } as unknown as RouteLocationGeneric
+}
+
+const asRoutes = (records: Record[]) => records as unknown as Parameters<typeof mayMatchCurrentRoute>[2]
+
+const users = new MatcherPatternPathStatic('/users')
+const user = new MatcherPatternPathDynamic(/^\/users\/([^/]+)$/i, { id: [] }, ['users', 1], false)
+
 describe('mayMatchCurrentRoute', () => {
-  it('matches the root record', () => {
-    expect(mayMatchCurrentRoute(currentRoute('/'), '/')).toBe(true)
-    expect(mayMatchCurrentRoute(currentRoute('/'), '/a')).toBe(false)
+  it('matches a path any matched record matches', () => {
+    const routes = asRoutes([{ path: users }, { path: user }])
+    const route = currentRoute({ path: users }, { path: user })
+    expect(mayMatchCurrentRoute(route, '/users', routes)).toBe(true)
+    expect(mayMatchCurrentRoute(route, '/users/42', routes)).toBe(true)
+    expect(mayMatchCurrentRoute(route, '/users/42/', routes)).toBe(false)
+    expect(mayMatchCurrentRoute(route, '/about', routes)).toBe(false)
   })
 
-  it('matches static segments regardless of case and trailing slash', () => {
-    const route = currentRoute('/about')
-    expect(mayMatchCurrentRoute(route, '/about')).toBe(true)
-    expect(mayMatchCurrentRoute(route, '/About/')).toBe(true)
-    expect(mayMatchCurrentRoute(route, '/about/team')).toBe(false)
-    expect(mayMatchCurrentRoute(route, '/contact')).toBe(false)
-  })
-
-  it('matches param segments against any non-empty segment', () => {
-    const route = currentRoute('/users', '/users/:id()')
-    expect(mayMatchCurrentRoute(route, '/users/42')).toBe(true)
-    expect(mayMatchCurrentRoute(route, '/users')).toBe(true)
-    expect(mayMatchCurrentRoute(route, '/users//')).toBe(false)
-    expect(mayMatchCurrentRoute(route, '/posts/42')).toBe(false)
-  })
-
-  it.each([
-    '/docs/:slug()?',
-    '/docs/:slug(.*)*',
-    '/docs/:slug(\\d+)',
-    '/docs/:a()-:b()',
-  ])('stays conservative for %s', (path) => {
-    expect(mayMatchCurrentRoute(currentRoute(path), '/elsewhere')).toBe(true)
-  })
-
-  it('stays conservative for alias records', () => {
-    const route = { matched: [{ path: '/a', aliasOf: { path: '/b' } } as unknown as RouteRecordNormalized] } as unknown as RouteLocationGeneric
-    expect(mayMatchCurrentRoute(route, '/elsewhere')).toBe(true)
+  it('does not rule out any path when a route is an alias', () => {
+    const about = { path: new MatcherPatternPathStatic('/about') }
+    const routes = asRoutes([about, { path: new MatcherPatternPathStatic('/a-propos'), aliasOf: about }])
+    // the alias resolves to its own record, which `matched` of the original does not list
+    expect(mayMatchCurrentRoute(currentRoute(about), '/a-propos', routes)).toBe(true)
+    expect(mayMatchCurrentRoute(currentRoute(about), '/contact', routes)).toBe(true)
   })
 })

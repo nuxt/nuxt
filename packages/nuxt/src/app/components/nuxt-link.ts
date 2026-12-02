@@ -287,7 +287,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     let isActive = false
     let isExactActive = false
     // the router used without pages has no `history`
-    if (typeof rawTo === 'string' && router.options.history && isPlainAbsolutePath(rawTo) && !hashMode && !mayMatchCurrentRoute(currentRoute, rawTo)) {
+    if (typeof rawTo === 'string' && router.options.history && isPlainAbsolutePath(rawTo) && !hashMode && !mayMatchCurrentRoute(currentRoute, rawTo, router.getRoutes())) {
       href = router.options.history.base + rawTo
     } else {
       route = router.resolve(rawTo)
@@ -879,7 +879,7 @@ function isSameRouteRecord (a: RouteRecordNormalized, b: RouteRecordNormalized):
   return (a.aliasOf || a) === (b.aliasOf || b)
 }
 
-/** The path of the record, a string or (with the experimental router) a matcher shared by records of the same path. */
+/** The path matcher of the record, shared by the records of the same path. */
 function getOriginalPath (record: RouteRecordNormalized | undefined): unknown {
   return record ? (record.aliasOf ? record.aliasOf.path : record.path) : ''
 }
@@ -972,7 +972,7 @@ function includesParams (outer: RouteParamsGeneric, inner: RouteParamsGeneric): 
         return false
       }
     } else if (innerValue !== outerValue) {
-      // an optional param the experimental router leaves out is `null` on both sides
+      // an optional param the router leaves out is `null` on both sides
       return false
     }
   }

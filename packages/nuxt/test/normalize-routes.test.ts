@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { parseSync } from 'rolldown/utils'
 import type { NuxtPage } from 'nuxt/schema'
-import { normalizeRoutes } from '../src/pages/utils.ts'
+import { normalizeRoutes } from './utils.ts'
 
 vi.mock('@nuxt/kit', async (original) => {
   const mod = await original<typeof import('@nuxt/kit')>()
@@ -34,12 +34,11 @@ function allPages (pages: NuxtPage[]): NuxtPage[] {
 
 describe('normalizeRoutes', () => {
   it('should emit parseable route definitions for any page tree', () => {
-    fc.assert(fc.property(fc.array(page, { minLength: 1, maxLength: 3 }), fc.boolean(), fc.boolean(), (pages, overrideMeta, memoize) => {
+    fc.assert(fc.property(fc.array(page, { minLength: 1, maxLength: 3 }), fc.boolean(), (pages, overrideMeta) => {
       const metaImports = new Set<string>()
       const { routes, imports } = normalizeRoutes(pages, metaImports, {
         clientComponentRuntime: '<client>',
         serverComponentRuntime: '<server>',
-        routeComponentRuntime: memoize ? '<route-component>' : undefined,
         overrideMeta,
       })
 
