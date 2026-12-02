@@ -134,7 +134,7 @@ export default withMatrix({
     },
   },
   router: {
-    // the tests reach some pages with a trailing slash, as with the classic router
+    // the tests reach some pages with a trailing slash
     options: { trailingSlash: 'ignore' },
   },
   appConfig: {
@@ -169,7 +169,6 @@ export default withMatrix({
     inlineStyles: id => !!id,
   },
   experimental: {
-    experimentalRouter: process.env.TEST_ROUTER !== 'classic',
     nitroAutoImports: true,
     runtimeBaseURL: true,
     decorators: true,

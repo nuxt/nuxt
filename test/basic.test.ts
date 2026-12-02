@@ -7,7 +7,7 @@ import { join } from 'pathe'
 import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
-import { asyncContext, builder, classicRouter, isBuilt, isDev, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv, runsOncePerViteBuilderInMatrix as oncePerServer } from './matrix'
+import { asyncContext, builder, isBuilt, isDev, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv, runsOncePerViteBuilderInMatrix as oncePerServer } from './matrix'
 import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
 const legacyVariant = legacyErrorRendering || legacyComponentResolution
@@ -405,18 +405,6 @@ describe('pages', () => {
     expect(await page.getByTestId('spa-plugin-redirect-page').textContent()).toContain('protected')
     expect(pageErrors).toEqual([])
     await page.close()
-  })
-
-  it.skipIf(!once)('allows routes to be added dynamically', async () => {
-    const response = await fetch('/add-route-test')
-    const html = await response.text()
-    if (classicRouter) {
-      expect(html).toContain('Hello Nuxt 3!')
-    } else {
-      // the experimental router has a fixed route table: `router.addRoute()` throws in the plugin's guard
-      expect(response.status).toBe(404)
-      expect(html).not.toContain('Hello Nuxt 3!')
-    }
   })
 
   it.skipIf(!once)('includes page metadata from pages added in pages:extend hook', async () => {
@@ -1148,8 +1136,8 @@ describe('nuxt links', () => {
     await expect.poll(() => link('child').getAttribute('aria-current')).toBe('page')
     expect(await link('child').getAttribute('class')).toBe('foo-active-class bar-exact-active-class')
     expect(await link('self').getAttribute('aria-current')).toBeNull()
-    // the experimental router keeps an optional param left out as `null`, which does not include the current value
-    expect(await link('self').getAttribute('class')).toBe(classicRouter ? 'foo-active-class' : null)
+    // an optional param left out is `null`, which does not include the current value
+    expect(await link('self').getAttribute('class')).toBeNull()
 
     expect(pageErrors).toEqual([])
     await page.close()
