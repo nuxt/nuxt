@@ -1,77 +1,89 @@
-import { createRouterMatcher } from 'vue-router'
-import type { RouteRecordRaw } from 'vue-router'
+import { comparePathScore, compileStringPathMatcher } from 'vue-router/unplugin'
+import type { CompiledPathMatcher } from 'vue-router/unplugin'
 import { genImport, genObjectFromRawEntries } from 'knitwork'
 import { withTrailingSlash } from 'ufo'
 import type { NuxtPage } from 'nuxt/schema'
 import { toArray } from '../utils.ts'
 import { collectStaticPagePaths, normalizeRouteEntries } from './utils.ts'
 import type { NormalizeRoutesOptions, NormalizedRouteEntry } from './utils.ts'
-import { tokenizeRoutePath } from './path-tokens.ts'
 
 export type TrailingSlash = 'always' | 'never' | 'ignore'
-
-type ClassicMatcher = ReturnType<ReturnType<typeof createRouterMatcher>['getRoutes']>[number]
 
 export interface RoutesOptions extends NormalizeRoutesOptions {
   /** Whether paths are matched case-sensitively. */
   caseSensitive: boolean
   /** How paths match a trailing slash. Catch-all routes always ignore it. */
   trailingSlash: TrailingSlash
-  /** Module exporting `StaticPathMatcher`. */
-  matchersModule: string
   /** Called for a page whose `definePageMeta` sets `path` or `alias` with a value unknown at build time. */
   onRuntimePath?: (page: NuxtPage, keys: string[]) => void
 }
 
+/** A record of the resolver: a page at one of its full paths (the page path or an alias). */
+interface FlatRecord {
+  entry: NormalizedRouteEntry
+  path: string
+  parent?: FlatRecord
+  aliasOf?: FlatRecord
+  children?: FlatRecord[]
+}
+
 /**
- * Compiles the page routes for `createFixedResolver()` from `vue-router/experimental`: a
- * record per route, in the order the classic router would match them, with path matchers
- * built from the regexps of the classic path parser.
+ * Compiles the page routes for `createFixedResolver()` from `vue-router/experimental`, with the
+ * path matchers and ranking of `vue-router/unplugin`.
  */
 export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: RoutesOptions): string {
   const entries = normalizeRouteEntries(pages, imports, options)
-  const matcher = createRouterMatcher(toClassicRecords(entries, options.onRuntimePath, { next: 0 }), { sensitive: options.caseSensitive, strict: false })
+  const reported = new Set<NormalizedRouteEntry>()
+  const matchable: FlatRecord[] = []
+  flattenEntries(entries, undefined, undefined, matchable, (entry) => {
+    const runtimeKeys = ['path', 'alias'].filter(key => entry.dynamic.has(key))
+    if (runtimeKeys.length && !reported.has(entry)) {
+      reported.add(entry)
+      options.onRuntimePath?.(entry.page, runtimeKeys)
+    }
+  })
 
-  const ranked = matcher.getRoutes()
-  const matchers = new Map<ClassicMatcher['record'], ClassicMatcher>()
-  const collect = (m: ClassicMatcher) => {
-    if (matchers.has(m.record)) { return }
-    matchers.set(m.record, m)
-    if (m.parent) { collect(m.parent) }
+  const compiled = new Map<string, CompiledPathMatcher & { id: string }>()
+  const compile = (path: string) => {
+    let matcher = compiled.get(path)
+    if (!matcher) {
+      matcher = { ...compileStringPathMatcher(path, options), id: `p${compiled.size}` }
+      compiled.set(path, matcher)
+    }
+    return matcher
   }
-  ranked.forEach(collect)
+  // like the resolver vue-router generates for file-based routes; the sort is stable, so an index
+  // child, emitted before its parent, matches first
+  const depth = (path: string) => path.split('/').filter(Boolean).length
+  const ranked = matchable.sort((a, b) => comparePathScore(compile(a.path).score, compile(b.path).score) || depth(b.path) - depth(a.path))
 
   const code: string[] = []
-  const paths = new Map<string, string>()
-  const records = new Map<ClassicMatcher, string>()
   const matcherImports = new Set<string>()
-
-  const pathId = (m: ClassicMatcher) => {
-    const path = m.record.path
-    let id = paths.get(path)
-    if (!id) {
-      id = `p${paths.size}`
-      paths.set(path, id)
-      const expression = genPathMatcher(m, options)
-      matcherImports.add(expression.slice(4, expression.indexOf('(')))
-      code.push(`const ${id} = ${expression}`)
+  const paths = new Set<string>()
+  const pathId = (path: string) => {
+    const matcher = compile(path)
+    if (!paths.has(path)) {
+      paths.add(path)
+      matcher.imports.forEach(name => matcherImports.add(name))
+      code.push(`const ${matcher.id} = ${matcher.code}`)
     }
-    return id
+    return matcher.id
   }
 
-  const recordId = (m: ClassicMatcher): string => {
-    let id = records.get(m)
+  const records = new Map<FlatRecord, string>()
+  const recordId = (record: FlatRecord): string => {
+    let id = records.get(record)
     if (id) { return id }
-    const parent = m.parent ? recordId(m.parent) : undefined
-    const aliasOf = m.record.aliasOf ? recordId(matchers.get(m.record.aliasOf)!) : undefined
+    const parent = record.parent && recordId(record.parent)
+    const aliasOf = record.aliasOf && recordId(record.aliasOf)
     id = `r${records.size}`
-    records.set(m, id)
-    const path = pathId(m)
-    const record = aliasOf
+    records.set(record, id)
+    const path = pathId(record.path)
+    const fields = aliasOf
       // an alias shares everything but its path and position in the tree with the original
       ? `{ ...${aliasOf}, path: ${path}, parent: ${parent ?? 'undefined'}, aliasOf: ${aliasOf} }`
-      : genObjectFromRawEntries([...genRecordFields((m.record.meta as { entry: NormalizedRouteEntry }).entry), ['path', path], ...parent ? [['parent', parent] as [string, string]] : []])
-    code.push(`const ${id} = normalizeRouteRecord(${record})`)
+      : genObjectFromRawEntries([...genRecordFields(record.entry), ['path', path], ...parent ? [['parent', parent] as [string, string]] : []])
+    code.push(`const ${id} = normalizeRouteRecord(${fields})`)
     return id
   }
 
@@ -79,40 +91,43 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
 
   const prerenderPaths = [...collectStaticPagePaths(pages)]
   return [
-    ...matcherImports.has('StaticPathMatcher') ? [genImport(options.matchersModule, ['StaticPathMatcher'])] : [],
-    genImport('vue-router/experimental', ['createFixedResolver', 'normalizeRouteRecord', ...[...matcherImports].filter(name => name !== 'StaticPathMatcher')]),
+    genImport('vue-router/experimental', ['createFixedResolver', 'normalizeRouteRecord', ...matcherImports]),
     ...imports,
     ...code,
     `export const records = [${rankedIds.join(', ')}]`,
     'export const resolver = createFixedResolver(records)',
     `export const prerenderPaths = ${JSON.stringify(options.trailingSlash === 'always' ? prerenderPaths.map(path => withTrailingSlash(path)) : prerenderPaths)}`,
-    `export const pagePaths = ${JSON.stringify([...new Set(ranked.filter(m => !m.record.path.includes('(.*)')).map(m => m.record.path))])}`,
+    `export const pagePaths = ${JSON.stringify([...new Set(ranked.map(record => record.path).filter(path => !path.includes('(.*)')))])}`,
     ROUTES_HMR_CODE,
   ].join('\n')
 }
 
 /**
- * Routes for the classic matcher, which ranks them and parses their paths. Each record links back
- * to its entry. Named records get a unique placeholder name, as the matcher drops a record whose
- * name is already taken.
+ * Expands the entries into a record per full path, as the classic `addRoute()` did: an alias of a
+ * parent gets a copy of each child, aliased to the original child. Matchable records are pushed
+ * after their children.
  */
-function toClassicRecords (entries: NormalizedRouteEntry[], onRuntimePath: RoutesOptions['onRuntimePath'], names: { next: number }): RouteRecordRaw[] {
-  return entries.map((entry) => {
+function flattenEntries (entries: NormalizedRouteEntry[], parent: FlatRecord | undefined, originals: FlatRecord[] | undefined, matchable: FlatRecord[], visit: (entry: NormalizedRouteEntry) => void): FlatRecord[] {
+  return entries.map((entry, i) => {
+    visit(entry)
     const { page, route } = entry
-    const runtimeKeys = ['path', 'alias'].filter(key => entry.dynamic.has(key))
-    if (runtimeKeys.length) { onRuntimePath?.(page, runtimeKeys) }
-    const alias = toArray(page.alias).filter(Boolean) as string[]
-    return {
-      path: page.path,
-      ...alias.length ? { alias } : {},
-      // the classic matcher skips records with none of these, as the resolver does
-      ...route.name !== undefined ? { name: `_${names.next++}` } : {},
-      ...route.component || route.components ? { component: {} } : {},
-      ...route.redirect !== undefined ? { redirect: '/' } : {},
-      meta: { entry },
-      ...entry.children ? { children: toClassicRecords(entry.children, onRuntimePath, names) } : {},
-    } as RouteRecordRaw
+    const isMatchable = route.name !== undefined || !!(route.component || route.components) || route.redirect !== undefined
+    const original = originals?.[i]
+    let main: FlatRecord | undefined
+    for (const path of [page.path, ...toArray(page.alias).filter(Boolean) as string[]]) {
+      const record: FlatRecord = { entry, path: parent && path[0] !== '/' ? joinPath(parent.path, path) : path, parent, aliasOf: original ?? main }
+      main ??= record
+      if (entry.children) {
+        record.children = flattenEntries(entry.children, record, original ? original.children : record === main ? undefined : main.children, matchable, visit)
+      }
+      if (isMatchable) { matchable.push(record) }
+    }
+    return main!
   })
+}
+
+function joinPath (parentPath: string, path: string): string {
+  return parentPath + (path && (parentPath.endsWith('/') ? '' : '/') + path)
 }
 
 function genRecordFields (entry: NormalizedRouteEntry): [string, string][] {
@@ -130,31 +145,6 @@ function genRecordFields (entry: NormalizedRouteEntry): [string, string][] {
     if (route.props !== undefined) { fields.push(['props', `{ default: ${route.props} }`]) }
   }
   return fields
-}
-
-/**
- * A path matcher for the record, from the regexp and keys the classic parser produced for its full
- * path. The regexp accepts an optional trailing slash, which the matcher of vue-router rejects or
- * requires for `trailingSlash: 'never'` or `'always'`.
- */
-function genPathMatcher (m: ClassicMatcher, { caseSensitive, trailingSlash }: RoutesOptions): string {
-  const segments = tokenizeRoutePath(m.record.path)
-  if (!m.keys.length) {
-    const path = '/' + segments.map(segment => segment.join('')).join('/')
-    const args = `${JSON.stringify(trailingSlash === 'always' ? withTrailingSlash(path) : path)}${caseSensitive ? '' : ', true'}`
-    return trailingSlash === 'ignore' ? `new StaticPathMatcher(${args})` : `new MatcherPatternPathStatic(${args})`
-  }
-  const last = segments.findLast(segment => segment.length)?.at(-1)
-  const isSplat = typeof last === 'object' && last.regexp === '.*'
-  const params = genObjectFromRawEntries(m.keys.map(key => [key.name, JSON.stringify(key.repeatable || key.optional ? [0, +key.repeatable, ...key.optional ? [1] : []] : [])]))
-  const parts = segments.map((segment) => {
-    // strings are static parts, 1 a param whose slashes are encoded, 0 a param that keeps them
-    const parts = segment.map(token => typeof token === 'string' ? token : token.regexp ? 0 : 1)
-    return parts.length === 1 ? parts[0] : parts
-  })
-  // `null` keeps the trailing slash a catch-all param matched
-  const trailingSlashArg = isSplat || trailingSlash === 'ignore' ? 'null' : String(trailingSlash === 'always')
-  return `new MatcherPatternPathDynamic(/${m.re.source}/${m.re.flags}, ${params}, ${JSON.stringify(parts)}, ${trailingSlashArg})`
 }
 
 const ROUTES_HMR_CODE = /* js */`

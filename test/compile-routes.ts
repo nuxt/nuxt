@@ -1,5 +1,6 @@
 import { createRouterMatcher } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
+import { comparePathScore, compileStringPathMatcher } from 'vue-router/unplugin'
 import { MatcherPatternPathDynamic, MatcherPatternPathStatic, normalizeRouteRecord } from 'vue-router/experimental'
 import type { EXPERIMENTAL_RouteRecordNormalized_Matchable, MatcherPatternPath } from 'vue-router/experimental'
 
@@ -11,43 +12,29 @@ import type { EXPERIMENTAL_RouteRecordNormalized_Matchable, MatcherPatternPath }
 type ClassicMatcher = ReturnType<ReturnType<typeof createRouterMatcher>['getRoutes']>[number]
 type Record = EXPERIMENTAL_RouteRecordNormalized_Matchable
 
-const PARAM_RE = /:(\w+)(?:\(((?:\\.|[^\\)])*)\))?([*+?])?/g
+const matcherClasses = { MatcherPatternPathDynamic, MatcherPatternPathStatic }
 
-function pathParts (path: string) {
-  return path.replace(/^\//, '').split('/').map((segment) => {
-    const parts: Array<string | 0 | 1> = []
-    let last = 0
-    for (const match of segment.matchAll(PARAM_RE)) {
-      if (match.index > last) { parts.push(segment.slice(last, match.index)) }
-      // 0 keeps the slashes of a param with a custom regexp
-      parts.push(match[2] ? 0 : 1)
-      last = match.index + match[0].length
-    }
-    if (last < segment.length || !parts.length) { parts.push(segment.slice(last)) }
-    return parts.length === 1 ? parts[0]! : parts
-  })
+function compile (path: string) {
+  const { code, imports, score } = compileStringPathMatcher(path, { caseSensitive: true, trailingSlash: 'ignore' })
+  const matcher = new Function(...imports, `return ${code}`)(...imports.map(name => matcherClasses[name as keyof typeof matcherClasses])) as MatcherPatternPath
+  return { matcher, score }
 }
 
-function pathMatcher (m: ClassicMatcher) {
-  const path = m.record.path
-  if (!m.keys.length) { return new MatcherPatternPathStatic(path) }
-  const isSplat = path.endsWith('(.*)*') || path.endsWith('(.*)')
-  const params = Object.fromEntries(m.keys.map(key => [key.name, key.repeatable || key.optional ? [undefined, key.repeatable, key.optional] : []]))
-  // `null` keeps the trailing slash a catch-all matched
-  return new MatcherPatternPathDynamic(m.re, params as any, pathParts(path), isSplat ? null : false)
-}
-
-/** Compiles classic records, ranked as the classic router would rank them. */
+/** Compiles classic records, ranked as Nuxt ranks the page routes. */
 export function compileRoutes (routes: RouteRecordRaw[]): Record[] {
-  const ranked = createRouterMatcher(routes, { strict: false, sensitive: true }).getRoutes()
-  const records = new Map<ClassicMatcher, Record>()
   // records of the same path share their matcher, as in the routes Nuxt generates
-  const matchers = new Map<string, MatcherPatternPath>()
-  const pathMatcherFor = (m: ClassicMatcher) => {
-    let matcher = matchers.get(m.record.path)
-    if (!matcher) { matchers.set(m.record.path, matcher = pathMatcher(m)) }
-    return matcher
+  const compiled = new Map<string, ReturnType<typeof compile>>()
+  const compiledFor = (m: ClassicMatcher) => {
+    let result = compiled.get(m.record.path)
+    if (!result) { compiled.set(m.record.path, result = compile(m.record.path)) }
+    return result
   }
+  const pathMatcherFor = (m: ClassicMatcher) => compiledFor(m).matcher
+  const depth = (m: ClassicMatcher) => m.record.path.split('/').filter(Boolean).length
+  // the classic matcher expands aliases and puts index children first; the sort is stable
+  const ranked = [...createRouterMatcher(routes, {}).getRoutes()]
+    .sort((a, b) => comparePathScore(compiledFor(a).score, compiledFor(b).score) || depth(b) - depth(a))
+  const records = new Map<ClassicMatcher, Record>()
   const toRecord = (m: ClassicMatcher): Record => {
     let record = records.get(m)
     if (record) { return record }
