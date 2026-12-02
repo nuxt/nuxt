@@ -124,7 +124,7 @@ export function resolveServerHandlerRoutes (nitro: Nitro): Array<[route: string,
 export function getRouteRulesModule (nuxt: Nuxt, nitro: Nitro): string {
   return [
     `export const serverHandlerRoutes = ${JSON.stringify(resolveServerHandlerRoutes(nitro))}`,
-    genServerRouteRulesCode(nitro.options.routeRules, !nuxt.options.router.options.sensitive, nuxt.options._payloadRouteRuleKeys, nuxt.options._dynamicPayloadRouteRuleKeys),
+    genServerRouteRulesCode(nitro.options.routeRules, !nuxt.options.router.options.caseSensitive, nuxt.options._payloadRouteRuleKeys, nuxt.options._dynamicPayloadRouteRuleKeys),
     `export const normalizeRouteRulePath = normalizePath`,
     `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
     `export { matchPayloadRouteRuleKeys, matchRouteRuleKeys, routePathReadings }`,

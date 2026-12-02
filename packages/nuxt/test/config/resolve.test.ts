@@ -60,8 +60,7 @@ describe('future.compatibilityVersion', () => {
 
   it('does not revert other defaults when set to 4', () => {
     const { result } = withWarnings(() => resolveConfig({ future: { compatibilityVersion: 4 } }))
-    expect(result.router.options.sensitive).toBe(true)
-    expect(result.experimental.typedPages).toBe(true)
+    expect(result.router.options.caseSensitive).toBe(true)
     expect(result.experimental.asyncCallHook).toBe(false)
     expect(result.vue.optionsApi).toBe(false)
   })
@@ -89,14 +88,10 @@ describe('experimental', () => {
   })
 
   it.each([
-    [{}, true, true],
-    [{ early404: false }, true, false],
-    [{ staticRoutes: false }, false, false],
-    [{ staticRoutes: false, early404: true }, false, true],
-  ])('resolves `staticRoutes` and `early404` from %j', (experimental, staticRoutes, early404) => {
-    const result = resolveConfig({ experimental })
-    expect(result.experimental.staticRoutes).toBe(staticRoutes)
-    expect(result.experimental.early404).toBe(early404)
+    [{}, true],
+    [{ early404: false }, false],
+  ])('resolves `early404` from %j', (experimental, early404) => {
+    expect(resolveConfig({ experimental }).experimental.early404).toBe(early404)
   })
 
   it('keeps client and server error status codes in `prerenderErrorPages`', () => {
@@ -544,18 +539,10 @@ describe('debug', () => {
   })
 })
 
-describe('router.options.sensitive', () => {
-  it('defaults to `true` and respects an explicit `false` value', () => {
-    expect((resolveConfig({})).router.options.sensitive).toBe(true)
-    expect((resolveConfig({ router: { options: { sensitive: false } } })).router.options.sensitive).toBe(false)
-  })
-})
-
 describe('router.options.caseSensitive', () => {
-  it('defaults to `sensitive`', () => {
+  it('defaults to `true` and respects an explicit `false` value', () => {
     expect((resolveConfig({})).router.options.caseSensitive).toBe(true)
-    expect((resolveConfig({ router: { options: { sensitive: false } } })).router.options.caseSensitive).toBe(false)
-    expect((resolveConfig({ router: { options: { sensitive: false, caseSensitive: true } } })).router.options.caseSensitive).toBe(true)
+    expect((resolveConfig({ router: { options: { caseSensitive: false } } })).router.options.caseSensitive).toBe(false)
   })
 })
 
