@@ -6,7 +6,7 @@ import { useRouter } from '#app/composables/router'
 import { compileRoutes } from '../../compile-routes'
 
 /**
- * Stand-ins for `addRoute()` and friends, which the experimental router does not have.
+ * Stand-ins for `router.addRoute()` and friends, which the experimental router does not have.
  * They compile classic records into a fixed resolver and swap it in with `_hmrReplaceResolver()`.
  */
 
