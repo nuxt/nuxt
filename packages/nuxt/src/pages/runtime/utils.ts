@@ -3,7 +3,6 @@ import type { VNode } from 'vue'
 import type { ComponentSlots } from 'vue-component-type-helpers'
 import type { RouteLocationMatched, RouteLocationNormalizedLoaded, RouterView } from 'vue-router'
 import type { MatcherPatternPath } from 'vue-router/experimental'
-import { experimentalRouter } from '#build/nuxt.config.mjs'
 
 type RouterViewSlot = NonNullable<ComponentSlots<typeof RouterView>['default']>
 export type RouterViewSlotProps = Parameters<RouterViewSlot>[0]
@@ -25,19 +24,9 @@ export type MakeSerializableObject<T> = T extends Function | symbol
         : never
     }
 
-const ROUTE_KEY_PARENTHESES_RE = /(:\w+)\([^)]+\)/g
-const ROUTE_KEY_SYMBOLS_RE = /(:\w+)[?+*]/g
-const ROUTE_KEY_NORMAL_RE = /:\w+/g
-const interpolatePath = (route: RouteLocationNormalizedLoaded, match: RouteLocationMatched) => {
-  // the experimental router stores a matcher as `path`
-  if (experimentalRouter) {
-    return (match.path as unknown as MatcherPatternPath).build(route.params)
-  }
-  return match.path
-    .replace(ROUTE_KEY_PARENTHESES_RE, '$1')
-    .replace(ROUTE_KEY_SYMBOLS_RE, '$1')
-    .replace(ROUTE_KEY_NORMAL_RE, r => (route.params as Record<string, unknown>)[r.slice(1)]?.toString() || '')
-}
+// the experimental router stores a matcher as `path`
+const interpolatePath = (route: RouteLocationNormalizedLoaded, match: RouteLocationMatched) =>
+  (match.path as unknown as MatcherPatternPath).build(route.params)
 
 export const generateRouteKey = (routeProps: RouterViewSlotProps, override?: string | ((route: RouteLocationNormalizedLoaded) => string)): string | false | undefined => {
   const matchedRoute = routeProps.route.matched.find(m => m.components?.default === routeProps.Component.type)
@@ -47,17 +36,4 @@ export const generateRouteKey = (routeProps: RouterViewSlotProps, override?: str
 
 export const wrapInKeepAlive = (props: any, children: any): { default: () => VNode } => {
   return { default: () => import.meta.client && props ? h(KeepAlive, props === true ? {} : props, children) : children }
-}
-
-/**
- * Shares a lazy route component import between every router created from the route table,
- * as vue-router only caches the resolved component per router.
- * @internal
- */
-export function memoizeRouteComponent<T> (load: () => Promise<T>): () => Promise<T> {
-  let promise: Promise<T> | undefined
-  return () => promise ||= load().catch((error) => {
-    promise = undefined
-    throw error
-  })
 }

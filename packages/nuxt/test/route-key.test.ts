@@ -1,10 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { RouteLocationMatched, RouteLocationNormalizedLoaded } from 'vue-router'
 import { MatcherPatternPathDynamic, MatcherPatternPathStatic } from 'vue-router/experimental'
 import { generateRouteKey } from '../src/pages/runtime/utils.ts'
 import type { RouterViewSlotProps } from '../src/pages/runtime/utils.ts'
-
-vi.mock('#build/nuxt.config.mjs', () => ({ experimentalRouter: true }))
 
 const Component = {}
 

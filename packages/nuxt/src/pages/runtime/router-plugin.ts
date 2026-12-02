@@ -17,7 +17,7 @@ import { navigationDiagnostics } from '../../app/diagnostics/navigation'
 import routerOptions, { hashMode } from '#build/router.options.mjs'
 import { globalMiddleware, namedMiddleware } from '#build/middleware'
 import { pageIslandRoutes } from '#build/components.islands.mjs'
-import { serverPathFallback, staticRoutes, tracingChannelNuxt } from '#build/nuxt.config.mjs'
+import { serverPathFallback, tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 import { traceAsync } from '#app/internal/tracing'
 import { toArray } from '#app/utils'
@@ -97,10 +97,9 @@ export function setupNuxtRouter (createNuxtRouter: NuxtRouterFactory): (nuxtApp:
 
     const router = await createNuxtRouter({ history, scrollBehavior, nuxtApp })
 
-    if (staticRoutes) {
-      for (const method of ROUTE_TABLE_METHODS) {
-        router[method] = () => { throw navigationDiagnostics.NUXT_E2014({ method }) }
-      }
+    // the route table is compiled at build time
+    for (const method of ROUTE_TABLE_METHODS) {
+      router[method] = () => { throw navigationDiagnostics.NUXT_E2014({ method }) }
     }
 
     if (import.meta.client && 'scrollRestoration' in window.history) {

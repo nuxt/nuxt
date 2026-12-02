@@ -3,16 +3,16 @@ import type { RouteRecordRaw } from 'vue-router'
 import { genImport, genObjectFromRawEntries } from 'knitwork'
 import { withTrailingSlash } from 'ufo'
 import type { NuxtPage } from 'nuxt/schema'
-import { toArray } from '../../utils.ts'
-import { collectStaticPagePaths, normalizeRouteEntries } from '../utils.ts'
-import type { NormalizeRoutesOptions, NormalizedRouteEntry } from '../utils.ts'
+import { toArray } from '../utils.ts'
+import { collectStaticPagePaths, normalizeRouteEntries } from './utils.ts'
+import type { NormalizeRoutesOptions, NormalizedRouteEntry } from './utils.ts'
 import { tokenizeRoutePath } from './path-tokens.ts'
 
 export type TrailingSlash = 'always' | 'never' | 'ignore'
 
 type ClassicMatcher = ReturnType<ReturnType<typeof createRouterMatcher>['getRoutes']>[number]
 
-export interface ExperimentalRoutesOptions extends NormalizeRoutesOptions {
+export interface RoutesOptions extends NormalizeRoutesOptions {
   /** Whether paths are matched case-sensitively. */
   caseSensitive: boolean
   /** How paths match a trailing slash. Catch-all routes always ignore it. */
@@ -28,7 +28,7 @@ export interface ExperimentalRoutesOptions extends NormalizeRoutesOptions {
  * record per route, in the order the classic router would match them, with path matchers
  * built from the regexps of the classic path parser.
  */
-export function genExperimentalRoutes (pages: NuxtPage[], imports: Set<string>, options: ExperimentalRoutesOptions): string {
+export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: RoutesOptions): string {
   const entries = normalizeRouteEntries(pages, imports, options)
   const matcher = createRouterMatcher(toClassicRecords(entries, options.onRuntimePath, { next: 0 }), { sensitive: options.caseSensitive, strict: false })
 
@@ -86,6 +86,7 @@ export function genExperimentalRoutes (pages: NuxtPage[], imports: Set<string>, 
     `export const records = [${rankedIds.join(', ')}]`,
     'export const resolver = createFixedResolver(records)',
     `export const prerenderPaths = ${JSON.stringify(options.trailingSlash === 'always' ? prerenderPaths.map(path => withTrailingSlash(path)) : prerenderPaths)}`,
+    `export const pagePaths = ${JSON.stringify([...new Set(ranked.filter(m => !m.record.path.includes('(.*)')).map(m => m.record.path))])}`,
     ROUTES_HMR_CODE,
   ].join('\n')
 }
@@ -95,7 +96,7 @@ export function genExperimentalRoutes (pages: NuxtPage[], imports: Set<string>, 
  * to its entry. Named records get a unique placeholder name, as the matcher drops a record whose
  * name is already taken.
  */
-function toClassicRecords (entries: NormalizedRouteEntry[], onRuntimePath: ExperimentalRoutesOptions['onRuntimePath'], names: { next: number }): RouteRecordRaw[] {
+function toClassicRecords (entries: NormalizedRouteEntry[], onRuntimePath: RoutesOptions['onRuntimePath'], names: { next: number }): RouteRecordRaw[] {
   return entries.map((entry) => {
     const { page, route } = entry
     const runtimeKeys = ['path', 'alias'].filter(key => entry.dynamic.has(key))
@@ -136,7 +137,7 @@ function genRecordFields (entry: NormalizedRouteEntry): [string, string][] {
  * path. The regexp accepts an optional trailing slash, which the matcher of vue-router rejects or
  * requires for `trailingSlash: 'never'` or `'always'`.
  */
-function genPathMatcher (m: ClassicMatcher, { caseSensitive, trailingSlash }: ExperimentalRoutesOptions): string {
+function genPathMatcher (m: ClassicMatcher, { caseSensitive, trailingSlash }: RoutesOptions): string {
   const segments = tokenizeRoutePath(m.record.path)
   if (!m.keys.length) {
     const path = '/' + segments.map(segment => segment.join('')).join('/')

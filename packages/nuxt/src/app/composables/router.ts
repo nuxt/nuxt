@@ -1,6 +1,6 @@
 import { getCurrentInstance, getCurrentScope, hasInjectionContext, inject, onScopeDispose } from 'vue'
 import type { ComponentInternalInstance, EffectScope } from 'vue'
-import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, Router, useRoute as _useRoute, useRouter as _useRouter } from 'vue-router'
+import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, Router, useRoute as _useRoute } from 'vue-router'
 import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
 import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
@@ -19,34 +19,13 @@ import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
 import { parseQuery, stringifyQuery } from '#build/pages'
 
-/**
- * Augmented by Nuxt with the router methods that `experimental.staticRoutes` or
- * `experimental.early404` remove from the router returned by `useRouter`, as the
- * route table they change is fixed at build time.
- */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface RemovedRouterMethods {}
-
-/** Augmented by Nuxt with `experimental: true` when `experimental.experimentalRouter` is enabled. */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface NuxtRouterTypes {}
-
-/** Whether the app uses the experimental router of vue-router. */
-export type IsExperimentalRouter = NuxtRouterTypes extends { experimental: true } ? true : false
-
-type NuxtUseRouter = IsExperimentalRouter extends true
-  ? () => EXPERIMENTAL_Router
-  : keyof RemovedRouterMethods extends never
-    ? typeof _useRouter
-    : () => Router & { [K in keyof RemovedRouterMethods & keyof Router]: never }
-
 /** @since 3.0.0 */
-export const useRouter: NuxtUseRouter = (() => {
-  return useNuxtApp()?.$router as unknown as Router
-}) as unknown as NuxtUseRouter
+export const useRouter = (): EXPERIMENTAL_Router => {
+  return useNuxtApp()?.$router as unknown as EXPERIMENTAL_Router
+}
 
 /**
- * The router with the classic type, for Nuxt code that runs with both routers.
+ * The router with the type of the classic router, for helpers that accept both.
  * @internal
  */
 export const useClassicRouter = useRouter as unknown as () => Router

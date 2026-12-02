@@ -4,7 +4,7 @@ import { normalize, relative } from 'pathe'
 import { joinURL } from 'ufo'
 import { getLayerDirectories, resolveFiles, resolvePath, tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
-import { genArrayFromRaw, genDynamicImport, genImport, genSafeVariableName } from 'knitwork'
+import { genDynamicImport, genImport, genSafeVariableName } from 'knitwork'
 import { filename } from 'pathe/utils'
 import { hash } from 'ohash'
 import { defu } from 'defu'
@@ -394,8 +394,6 @@ export interface NormalizeRoutesOptions {
   restrictedPages?: ReadonlyMap<NuxtPage, keyof typeof PAGE_STUBS>
   serverComponentRuntime: string
   clientComponentRuntime: string
-  /** Module exporting `memoizeRouteComponent`, used to share lazy page imports between server requests. */
-  routeComponentRuntime?: string
   /** Page files with a build-time `__name`, threaded through nested routes. */
   pageComponentNames?: Map<string, string | undefined>
 }
@@ -442,17 +440,6 @@ function normalizeComponent (page: NuxtPage, pageImport: string, routeName: stri
     return assignName ? `${component}.then((c) => ${withName('c')})` : component
   }
   return assignName ? `${pageImport}.then((m) => ${withName('m.default')})` : pageImport
-}
-
-function serializeRouteEntries (entries: NormalizedRouteEntry[]): string {
-  return genArrayFromRaw(entries.map(({ route, children }) => children ? { ...route, children: serializeRouteEntries(children) } : route))
-}
-
-export function normalizeRoutes (routes: NuxtPage[], metaImports: Set<string> = new Set(), options: NormalizeRoutesOptions): { imports: Set<string>, routes: string } {
-  return {
-    imports: metaImports,
-    routes: serializeRouteEntries(normalizeRouteEntries(routes, metaImports, options)),
-  }
 }
 
 /** The route records of `routes` with every field serialized, adding the imports they need to `metaImports`. */
@@ -539,11 +526,7 @@ export function normalizeRouteEntries (routes: NuxtPage[], metaImports: Set<stri
     const assignName = nuxt.options.experimental.normalizePageNames && pageNames.get(file) === undefined
       ? { name: metaRouteName, syncImport: isSyncImport ? pageImportName : undefined }
       : undefined
-    let component = restrictToEnvironment(normalizeComponent(page, pageImport, route.name, islandKey, assignName))
-    if (options.routeComponentRuntime && !isSyncImport) {
-      metaImports.add(genImport(options.routeComponentRuntime, [{ name: 'memoizeRouteComponent', as: '_memoizeRouteComponent' }]))
-      component = `import.meta.server ? _memoizeRouteComponent(${component}) : ${component}`
-    }
+    const component = restrictToEnvironment(normalizeComponent(page, pageImport, route.name, islandKey, assignName))
 
     // Named views from the `name@view.vue` filename convention. The scanner
     // emits `components: { default: <file>, <view>: <file> }`.

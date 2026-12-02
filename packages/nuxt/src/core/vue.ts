@@ -8,7 +8,6 @@ import { satisfies } from 'verkit'
 import type { Nuxt } from 'nuxt/schema'
 
 import pagesModule from '../pages/module.ts'
-import experimentalPagesModule from '../pages/experimental/module.ts'
 import metaModule from '../head/module.ts'
 import componentsModule from '../components/module.ts'
 import { toArray } from '../utils.ts'
@@ -23,7 +22,7 @@ export const vueFramework: NuxtFramework = {
   async extendOptions (options) {
     await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })
 
-    options._modules.push(options.experimental.experimentalRouter ? experimentalPagesModule : pagesModule, metaModule, componentsModule)
+    options._modules.push(pagesModule, metaModule, componentsModule)
 
     options.alias['vue-demi'] = resolve(options.appDir, 'compat/vue-demi')
     options.alias['@vue/composition-api'] = resolve(options.appDir, 'compat/capi')

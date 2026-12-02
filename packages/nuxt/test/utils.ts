@@ -1,4 +1,8 @@
 import { fileURLToPath } from 'node:url'
+import { genArrayFromRaw } from 'knitwork'
+import type { NuxtPage } from 'nuxt/schema'
+import { normalizeRouteEntries } from '../src/pages/utils.ts'
+import type { NormalizeRoutesOptions, NormalizedRouteEntry } from '../src/pages/utils.ts'
 
 export const componentsFixtureDir = fileURLToPath(new URL('components-fixture', import.meta.url))
 
@@ -27,4 +31,16 @@ export function clean (string?: string) {
 
   const re = new RegExp(`^\\s{${indent}}`)
   return lines.map(l => l.replace(re, '')).join('\n')
+}
+
+function serializeRouteEntries (entries: NormalizedRouteEntry[]): string {
+  return genArrayFromRaw(entries.map(({ route, children }) => children ? { ...route, children: serializeRouteEntries(children) } : route))
+}
+
+/** The route records of `routes` serialized as code, with the imports they need. */
+export function normalizeRoutes (routes: NuxtPage[], metaImports: Set<string> = new Set(), options: NormalizeRoutesOptions): { imports: Set<string>, routes: string } {
+  return {
+    imports: metaImports,
+    routes: serializeRouteEntries(normalizeRouteEntries(routes, metaImports, options)),
+  }
 }
