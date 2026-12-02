@@ -372,9 +372,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
 
   if (!options._modules.some(m => m === '@nuxt/scripts' || m === '@nuxt/scripts-nightly')) {
-    options.imports = defu(options.imports, {
-      presets: [scriptsStubsPreset],
-    })
+    options.imports.presets.push(scriptsStubsPreset)
   }
 
   await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })
@@ -451,7 +449,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
     options.devServerHandlers.unshift(...nitroOptions.devHandlers as DevServerHandler[])
   }
   createPortalProperties(options.devServerHandlers, options, ['nitro.devHandlers', 'devServerHandlers'])
-  createPortalProperties(nitroOptions.tracingChannel, options, ['nitro.tracingChannel', 'tracingChannel'])
   createPortalProperties(nitroOptions.virtual ?? options._serverTemplates, options, ['nitro.virtual', '_serverTemplates'])
   const serverTsConfig = defu(options.typescript.serverTsConfig, nitroOptions.typescript?.tsConfig)
   createPortalProperties(serverTsConfig, options, ['nitro.typescript.tsConfig', 'typescript.serverTsConfig'])

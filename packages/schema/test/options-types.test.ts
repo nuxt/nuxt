@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 
-import type { ComponentsOptions, NuxtBuilder, NuxtConfig, NuxtDebugOptions, NuxtModule, NuxtOptions, TracingChannelOptions, ViewTransitionOptions } from '../src/index.ts'
+import type { ComponentsOptions, ImportsOptions, NuxtBuilder, NuxtConfig, NuxtDebugOptions, NuxtImport, NuxtModule, NuxtOptions, ResolvedNitroLegacyOptions, TracingChannelOptions, ViewTransitionOptions } from '../src/index.ts'
 
 describe('nuxt.config input', () => {
   it('accepts shorthand values', () => {
@@ -19,6 +19,11 @@ describe('nuxt.config input', () => {
     expectTypeOf<{ tracingChannel: true }>().toExtend<NuxtConfig>()
     expectTypeOf<{ nitroLegacy: true }>().toExtend<NuxtConfig>()
     expectTypeOf<{ nitroLegacy: { h3: false } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ unhead: { legacy: true } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ pages: true }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ pages: { pattern: '**/*.vue' } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ imports: { autoImport: false } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ compiler: { scan: false } }>().toExtend<NuxtConfig>()
   })
 })
 
@@ -37,7 +42,22 @@ describe('resolved options', () => {
     expectTypeOf<NuxtOptions['experimental']['payloadExtraction']>().toEqualTypeOf<boolean | 'client'>()
     expectTypeOf<NuxtOptions['experimental']['ssrStreaming']>().toEqualTypeOf<{ enabled: boolean, botRegex: RegExp }>()
     expectTypeOf<NuxtOptions['tracingChannel']>().toEqualTypeOf<false | TracingChannelOptions>()
+    expectTypeOf<NuxtOptions['nitroLegacy']>().toEqualTypeOf<ResolvedNitroLegacyOptions>()
     expectTypeOf<NuxtOptions['routeRules']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['unhead']>().not.toHaveProperty('legacy')
+    expectTypeOf<NuxtOptions['unhead']>().toHaveProperty('renderSSRHeadOptions')
+    expectTypeOf<NuxtOptions['pages']>().toEqualTypeOf<{ enabled?: boolean, pattern?: string[] }>()
+    expectTypeOf<NuxtOptions['compiler']['scan']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']>().toExtend<ImportsOptions>()
+    expectTypeOf<NuxtOptions['imports']['autoImport']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']['scan']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']['global']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']['polyfills']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']['dirs']>().toEqualTypeOf<string[]>()
+    expectTypeOf<NuxtOptions['imports']['imports']>().toEqualTypeOf<NuxtImport[]>()
+    expectTypeOf<NuxtOptions['imports']['presets']>().toEqualTypeOf<Exclude<ImportsOptions['presets'], undefined>>()
+    expectTypeOf<NuxtOptions['imports']['transform']>().toEqualTypeOf<{ exclude?: RegExp[], include?: RegExp[] }>()
+    expectTypeOf<NuxtOptions['imports']['virtualImports']>().toEqualTypeOf<string[] | undefined>()
   })
 
   it('keep the properties that resolve to the same type', () => {

@@ -38,7 +38,8 @@ import { keepCachedIslandQuery, keepCachedQuery, normalizeLegacyRouteRules, rout
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from './auto-imports-plugin.ts'
 import { unheadDedupePlugin } from './unhead.ts'
-import { getLegacyAppH3ShimPath, getLegacyNitroAliases, getLegacyNitroTypesDeclaration, getServerImportsPresets, resolveNitroLegacyOptions, setupNitroCompat, sortAliasesByPrecedence } from './compat.ts'
+import { ALL_NITRO_LEGACY_OPTIONS, getLegacyAppH3ShimPath, getLegacyNitroAliases, getLegacyNitroTypesDeclaration, getServerImportsPresets, resolveNitroLegacyOptions, setupNitroCompat, sortAliasesByPrecedence } from './compat.ts'
+import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options.ts'
 import { addDevServerHandlers, collectServerRegistrations } from './registrations.ts'
 import { setupScanSuffixes } from './scan-suffixes.ts'
 import { addLegacyRuntimeMounts, createLegacyBuildStorage, getLegacyStorageMounts } from './storage.ts'
@@ -73,7 +74,7 @@ const logLevelMapReverse = {
 } satisfies Record<NuxtOptions['logLevel'], NitroConfig['logLevel']>
 
 export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
-  const legacy = resolveNitroLegacyOptions(nuxt.options.nitroLegacy)
+  const legacy = resolveNitroLegacyOptions(nuxt)
   const nuxt4Host = isNuxtMajorVersion(4, nuxt)
 
   if (nuxt4Host) {
@@ -92,7 +93,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   // module runtime code is nitro v2 unless it says otherwise, so it always gets the v2
   // flavour of these; the global registry follows the `nitroLegacy` toggles
-  const legacyModulePresets = await getServerImportsPresets(resolveNitroLegacyOptions(true))
+  const legacyModulePresets = await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS)
 
   // Resolve config
   // status codes whose error page is server-rendered at build time
@@ -216,7 +217,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const clientOnlyApp = !nuxt.options.ssr
   if (nuxt.options.experimental.componentIslands && clientOnlyApp && nuxt.options.experimental.componentIslands !== 'auto') {
     nuxt.options.ssr = true
-    nuxt.options.routeRules ||= {}
     nuxt.options.routeRules['/**'] = defu(nuxt.options.routeRules['/**'], { ssr: false })
   }
 
@@ -280,7 +280,14 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const rspackPath = serverBundler === 'rspack' ? resolveAppBuilderDependency(nuxt, '@rspack/core') : undefined
 
   // `noExternals: false` adds nothing to the entries below, which the server build needs
-  const nitroConfig: NitroConfig = defu({ ...nuxt.options.nitro, noExternals: nuxt.options.nitro.noExternals || undefined }, {
+  const nitroConfig: NitroConfig = defu({
+    ...nuxt.options.nitro,
+    routeRules: nuxt.options.routeRules as NitroConfig['routeRules'],
+    prerender: nuxt.options.prerender,
+    runtimeConfig: nuxt.options.runtimeConfig as NitroConfig['runtimeConfig'],
+    tracingChannel: resolveNitroTracingChannel(nuxt.options),
+    noExternals: nuxt.options.nitro.noExternals || undefined,
+  }, {
     debug: nuxt.options.debug ? nuxt.options.debug.nitro ?? false : false,
     rootDir: nuxt.options.rootDir,
     workspaceDir: nuxt.options.workspaceDir,
@@ -301,7 +308,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       previewCommand: 'npx nuxt preview',
     },
     imports: {
-      autoImport: nuxt.options.imports.autoImport as boolean,
+      autoImport: nuxt.options.imports.autoImport,
       dirs: [...importDirs],
       presets: autoImportPresets,
       imports: [
@@ -767,6 +774,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   if (nuxt.options.experimental.nitroViteEnvironment) {
     nitroConfig.renderer = undefined
   }
+
+  // after the hook, which receives `nuxt.options.runtimeConfig` itself
+  nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
 
   // Init nitro
   nuxt._perf?.startPhase('nitro:createNitro')

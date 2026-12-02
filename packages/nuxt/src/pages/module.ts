@@ -28,7 +28,7 @@ import { checkPeerVersion } from '../core/peer-version.ts'
 import { createScanProblems } from '../core/scan-problems.ts'
 import type { ScanReporter } from '../core/scan-problems.ts'
 import { getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
-import type { NitroInstance, NitroInstanceOptions, NuxtPage } from 'nuxt/schema'
+import type { NitroInstance, NitroInstanceOptions, NuxtOptions, NuxtPage } from 'nuxt/schema'
 import type { InlinePreset } from 'unimport'
 
 const ufoPath = resolveModulePath('ufo', { try: true, from: import.meta.url }) ?? 'ufo'
@@ -61,20 +61,22 @@ function genRouteRuleExtensions (appMiddlewareType: string) {
   ])
 }
 
-export default defineNuxtModule({
+export default defineNuxtModule<NuxtOptions['pages']>({
   meta: {
     name: 'nuxt:pages',
     configKey: 'pages',
   },
-  defaults: nuxt => ({
-    enabled: typeof nuxt.options.pages === 'boolean' ? nuxt.options.pages : undefined as undefined | boolean,
-    pattern: `**/*{${nuxt.options.extensions.join(',')}}` as string | string[],
-  }),
   async setup (_options, nuxt) {
     const runtimeDir = resolve(distDir, 'pages/runtime')
 
-    const options = typeof _options === 'boolean' ? { enabled: _options ?? nuxt.options.pages, pattern: `**/*{${nuxt.options.extensions.join(',')}}` } : { ..._options }
-    options.pattern = Array.isArray(options.pattern) ? [...new Set(options.pattern)] : options.pattern
+    // modules may still assign a boolean to `nuxt.options.pages`, or a string to its `pattern`
+    const assigned: unknown = nuxt.options.pages
+    const pattern: string | string[] | undefined = _options.pattern
+    const options = {
+      ...typeof assigned === 'boolean' && { enabled: assigned },
+      ..._options,
+      pattern: pattern ? [...new Set(typeof pattern === 'string' ? [pattern] : pattern)] : [`**/*{${nuxt.options.extensions.join(',')}}`],
+    }
 
     if (nuxt.options.experimental.staticRoutes) {
       const overrides = nuxt.options._loadOptions?.overrides
@@ -98,9 +100,7 @@ export default defineNuxtModule({
         })
       : undefined
 
-    const isPagePattern = picomatch(
-      Array.isArray(options.pattern) ? options.pattern : [options.pattern],
-    )
+    const isPagePattern = picomatch(options.pattern)
 
     /*
      * Page paths as derived by unrouting, captured (keyed by the live page object) before a

@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalize } from 'pathe'
-import type { NuxtConfig, NuxtOptions } from '@nuxt/schema'
+import type { NitroConfig, NuxtConfig, NuxtOptions } from '@nuxt/schema'
 
 import { resolveNuxtOptions } from '../../src/config/index.ts'
 
@@ -112,6 +112,13 @@ describe('invalid values', () => {
     [{ dir: { pages: ['pages'] as never } }, options => options.dir.pages, 'pages', '`dir.pages` was set to an array, but it has to be a string'],
     [{ router: 'hash' as never }, options => options.router.options.hashMode, false, '`router` was set to `"hash"`, but it has to be an object'],
     [{ experimental: { watcher: 'fsevents' as never } }, options => options.experimental.watcher, 'builder', '`experimental.watcher` was set to `"fsevents"`, but it has to be one of'],
+    [{ nitroLegacy: 'yes' as never }, options => options.nitroLegacy.h3, false, '`nitroLegacy` was set to `"yes"`, but it has to be a boolean or an object'],
+    [{ nitroLegacy: { h3: 'off' as never } }, options => options.nitroLegacy.h3, true, '`nitroLegacy.h3` was set to `"off"`, but it has to be a boolean'],
+    [{ imports: { autoImport: 'yes' as never } }, options => options.imports.autoImport, true, '`imports.autoImport` was set to `"yes"`, but it has to be a boolean'],
+    [{ imports: { dirs: 'utils' as never } }, options => options.imports.dirs, [], '`imports.dirs` was set to `"utils"`, but it has to be an array'],
+    [{ pages: { enabled: 'yes' as never } }, options => options.pages.enabled, undefined, '`pages.enabled` was set to `"yes"`, but it has to be a boolean'],
+    [{ pages: { pattern: 1 as never } }, options => options.pages.pattern, undefined, '`pages.pattern` was set to `1`, but it has to be a string or an array of strings'],
+    [{ compiler: { scan: 0 as never } }, options => options.compiler.scan, true, '`compiler.scan` was set to `0`, but it has to be a boolean'],
   ])('replaces %j with the default and warns', (config, read, expected, warning) => {
     const { result, warnings } = withWarnings(() => resolveConfig(config))
     expect(read(result)).toEqual(expected)
@@ -128,6 +135,113 @@ describe('invalid values', () => {
   })
 })
 
+describe('nitro', () => {
+  it('shares `routeRules`, `prerender` and `runtimeConfig` with the `nitro` namespace, folding in its values', () => {
+    const { result: options, warnings } = withWarnings(() => resolveConfig({
+      routeRules: { '/a': { ssr: false }, '/c': { swr: 60 } },
+      prerender: { routes: ['/a'], crawlLinks: true },
+      runtimeConfig: { secret: 'a', public: { fromNuxt: true } },
+      nitro: {
+        routeRules: { '/b': { prerender: true }, '/c': { cache: false } },
+        prerender: { routes: ['/b'] },
+        runtimeConfig: { public: { fromNitro: true } },
+      } as unknown as NuxtConfig['nitro'],
+    }))
+    expect(options.routeRules).toEqual({ '/a': { ssr: false }, '/b': { prerender: true }, '/c': { cache: false } })
+    expect(options.prerender).toEqual({ routes: ['/a', '/b'], crawlLinks: true })
+    expect(options.runtimeConfig).toMatchObject({ secret: 'a', public: { fromNuxt: true, fromNitro: true } })
+    expect(options.runtimeConfig).not.toHaveProperty('nitro')
+    const nitro = options.nitro as NitroConfig
+    expect(nitro.routeRules).toBe(options.routeRules)
+    expect(nitro.prerender).toBe(options.prerender)
+    expect(nitro.runtimeConfig).toBe(options.runtimeConfig)
+    expect(warnings).toContain('NUXT_B5042')
+  })
+
+  it('gives an empty `nitro.runtimeConfig` value the same fallback as a top-level one', () => {
+    const options = resolveConfig({
+      runtimeConfig: { token: null, public: { key: undefined } } as never,
+      nitro: { runtimeConfig: { other: null, public: { nitroKey: undefined, list: [null] } } } as unknown as NuxtConfig['nitro'],
+    })
+    expect(options.runtimeConfig).toMatchObject({ token: '', other: '', public: { key: '', nitroKey: '', list: [''] } })
+  })
+
+  it('combines `prerender.routes` and `nitro.prerender.routes`, deduplicated', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({
+      prerender: { routes: ['/a', '/b'] },
+      nitro: { prerender: { routes: ['/b', '/c'] } } as NuxtConfig['nitro'],
+    }))
+    expect(result.prerender.routes).toEqual(['/a', '/b', '/c'])
+    expect(warnings.match(/NUXT_B5042/g)).toHaveLength(1)
+    expect(warnings).toContain('`prerender.routes` is set in both `prerender` and `nitro.prerender`')
+  })
+
+  it('combines `prerender.ignore` by identity', () => {
+    const pattern = /^\/a/
+    const skip = (path: string) => path === '/b'
+    const { result, warnings } = withWarnings(() => resolveConfig({
+      prerender: { ignore: ['/x', pattern] },
+      nitro: { prerender: { ignore: [pattern, skip] } } as NuxtConfig['nitro'],
+    }))
+    expect(result.prerender.ignore).toEqual(['/x', pattern, skip])
+    expect(warnings).toContain('`prerender.ignore` is set in both `prerender` and `nitro.prerender`')
+  })
+
+  it('does not warn when only `nitro.prerender` sets a list', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({ nitro: { prerender: { routes: ['/b'], crawlLinks: true } } as NuxtConfig['nitro'] }))
+    expect(result.prerender).toStrictEqual({ routes: ['/b'], crawlLinks: true })
+    expect(warnings).not.toContain('NUXT_B5042')
+  })
+
+  it('leaves the lists out when neither side sets them', () => {
+    expect(resolveConfig({}).prerender).toStrictEqual({})
+    expect(Object.keys(resolveConfig({}).prerender)).toStrictEqual([])
+  })
+
+  it('replaces the other `prerender` keys', () => {
+    const options = resolveConfig({ prerender: { crawlLinks: false }, nitro: { prerender: { crawlLinks: true } } as NuxtConfig['nitro'] })
+    expect(options.prerender).toEqual({ crawlLinks: true })
+  })
+
+  it('drops a list that is not an array', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({
+      prerender: { routes: '/a' } as unknown as NuxtConfig['prerender'],
+      nitro: { prerender: { ignore: '/b' } } as unknown as NuxtConfig['nitro'],
+    }))
+    expect(result.prerender).toStrictEqual({})
+    expect(warnings).toContain('`prerender.routes` was set to `"/a"`, but it has to be an array of routes')
+    expect(warnings).toContain('`nitro.prerender.ignore` was set to `"/b"`, but it has to be an array of patterns or matchers')
+  })
+
+  it('keeps a valid list when the other slot holds an invalid value', () => {
+    const { result } = withWarnings(() => resolveConfig({ prerender: { routes: ['/a'] }, nitro: { prerender: { routes: '/b' } } as unknown as NuxtConfig['nitro'] }))
+    expect(result.prerender).toStrictEqual({ routes: ['/a'] })
+  })
+
+  it('keeps `tracingChannel` separate from `nitro.tracingChannel`', () => {
+    const options = resolveConfig({ tracingChannel: true, nitro: { tracingChannel: { srvx: false } } as NuxtConfig['nitro'] })
+    expect(options.tracingChannel).toEqual({ nuxt: true, srvx: true, h3: true, unstorage: true })
+    expect((options.nitro as NitroConfig).tracingChannel).toEqual({ srvx: false })
+  })
+
+  it('guarantees the containers modules write into', () => {
+    const plugins = ['~/server/plugin']
+    const { nitro } = resolveConfig({ nitro: { plugins } })
+    expect(nitro.plugins).toBe(plugins)
+    expect(nitro).toMatchObject({ handlers: [], devHandlers: [] })
+  })
+
+  it.each<[NuxtConfig['nitroLegacy'], NuxtOptions['nitroLegacy']]>([
+    [undefined, { imports: false, h3: false, specifiers: false, runtimeConfig: false, config: false }],
+    [false, { imports: false, h3: false, specifiers: false, runtimeConfig: false, config: false }],
+    [true, { imports: true, h3: true, specifiers: true, runtimeConfig: true, config: true }],
+    [{ h3: false }, { imports: true, h3: false, specifiers: true, runtimeConfig: true, config: true }],
+    [{}, { imports: true, h3: true, specifiers: true, runtimeConfig: true, config: true }],
+  ])('resolves `nitroLegacy: %j`', (nitroLegacy, expected) => {
+    expect(resolveConfig({ nitroLegacy }).nitroLegacy).toEqual(expected)
+  })
+})
+
 describe('components', () => {
   const defaultDirs = [{ path: '~/components/global', global: true }, '~/components']
 
@@ -141,6 +255,51 @@ describe('components', () => {
     ['an empty list of dirs', { dirs: [] }, { dirs: [] }],
   ])('resolves %s', (_, components, expected) => {
     expect(resolveConfig({ components }).components).toEqual(expected)
+  })
+})
+
+describe('imports', () => {
+  const defaults = { autoImport: true, scan: true, global: false, polyfills: true, dirs: [], imports: [], presets: [], transform: {} }
+
+  it.each<[NuxtConfig['imports'], NuxtOptions['imports']]>([
+    [undefined, defaults],
+    [{}, defaults],
+    [{ autoImport: false, polyfills: false }, { ...defaults, autoImport: false, polyfills: false }],
+    [{ dirs: ['utils/**'], presets: ['vue'], transform: { include: [/foo/] } }, { ...defaults, dirs: ['utils/**'], presets: ['vue'], transform: { include: [/foo/] } }],
+    [{ virtualImports: ['#custom'], commentsDisable: ['@off'] }, { ...defaults, virtualImports: ['#custom'], commentsDisable: ['@off'] }],
+  ])('resolves %j', (imports, expected) => {
+    expect(resolveConfig({ imports }).imports).toEqual(expected)
+  })
+
+  it('does not share arrays with the config', () => {
+    const config = { imports: { presets: [], dirs: [] } }
+    const { imports } = resolveConfig(config)
+    expect(imports.presets).not.toBe(config.imports.presets)
+    expect(imports.dirs).not.toBe(config.imports.dirs)
+  })
+})
+
+describe('pages', () => {
+  it.each<[NuxtConfig['pages'], NuxtOptions['pages']]>([
+    [undefined, {}],
+    [true, { enabled: true }],
+    [false, { enabled: false }],
+    [{}, {}],
+    [{ enabled: false }, { enabled: false }],
+    [{ pattern: '**/*.vue' }, { pattern: ['**/*.vue'] }],
+    [{ enabled: true, pattern: ['**/*.vue', '!**/*.spec.*', '**/*.vue'] }, { enabled: true, pattern: ['**/*.vue', '!**/*.spec.*'] }],
+  ])('resolves %j', (pages, expected) => {
+    expect(resolveConfig({ pages }).pages).toEqual(expected)
+  })
+})
+
+describe('compiler', () => {
+  it.each<[NuxtConfig['compiler'], NuxtOptions['compiler']]>([
+    [undefined, { scan: true }],
+    [{}, { scan: true }],
+    [{ scan: false }, { scan: false }],
+  ])('resolves %j', (compiler, expected) => {
+    expect(resolveConfig({ compiler }).compiler).toEqual(expected)
   })
 })
 
@@ -223,6 +382,49 @@ describe('router.options.sensitive', () => {
   it('defaults to `true` and respects an explicit `false` value', () => {
     expect((resolveConfig({})).router.options.sensitive).toBe(true)
     expect((resolveConfig({ router: { options: { sensitive: false } } })).router.options.sensitive).toBe(false)
+  })
+})
+
+describe('vue.transformAssetUrls', () => {
+  const defaultTags = {
+    video: ['src', 'poster'],
+    source: ['src'],
+    img: ['src'],
+    image: ['xlink:href', 'href'],
+    use: ['xlink:href', 'href'],
+  }
+
+  it('merges the default tags into the tags of the structured form', () => {
+    const options = resolveConfig({ vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'], img: [] } } as never } })
+    expect(options.vue.transformAssetUrls).toEqual({
+      includeAbsolute: true,
+      tags: { ...defaultTags, img: [], BImg: ['src'] },
+    })
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['base', { base: '/base/' }],
+    ['includeAbsolute', { includeAbsolute: true }],
+  ])('adds the default tags to the structured form given only %s', (_, transformAssetUrls) => {
+    expect(resolveConfig({ vue: { transformAssetUrls: transformAssetUrls as never } }).vue.transformAssetUrls).toEqual({
+      ...transformAssetUrls,
+      tags: defaultTags,
+    })
+  })
+
+  it('merges the tag map form over the default tags', () => {
+    expect(resolveConfig({ vue: { transformAssetUrls: { img: ['data-src'], video: [] } } }).vue.transformAssetUrls).toEqual({
+      ...defaultTags,
+      img: ['data-src'],
+      video: [],
+    })
+  })
+
+  it('replaces tags that are not an object with the default tags, and says so', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({ vue: { transformAssetUrls: { includeAbsolute: true, tags: 'src' } as never } }))
+    expect(result.vue.transformAssetUrls).toEqual({ includeAbsolute: true, tags: defaultTags })
+    expect(warnings).toContain('NUXT_B5041')
+    expect(warnings).toContain('`vue.transformAssetUrls.tags` was set to')
   })
 })
 

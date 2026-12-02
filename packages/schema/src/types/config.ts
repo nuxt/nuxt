@@ -14,8 +14,11 @@ import type { Nuxt } from './nuxt.ts'
 import type { AppHeadMetaObject } from './head.ts'
 import type { RuntimeConfigSchemaEntry } from './runtime-config.ts'
 import type { ComponentsOptions } from './components.ts'
+import type { NuxtCompilerOptions } from './compiler.ts'
+import type { ImportsOptions } from './imports.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
+import type { ResolvedNitroLegacyOptions } from './nitro.ts'
 
 export type { SchemaDefinition } from 'untyped'
 
@@ -159,16 +162,25 @@ type IsNamespace<T> = [T] extends [Record<string, any>]
   ? [T] extends [(...args: any[]) => any] ? false : [T] extends [any[]] ? false : true
   : false
 
+type RequiredKeys<T> = { [K in keyof T]-?: Pick<T, K> extends Required<Pick<T, K>> ? K : never }[keyof T]
+
+type RemovedKeys<T> = { [K in keyof T]-?: [T[K]] extends [never] ? K : never }[keyof T]
+
+type OverrideProperty<T, Overrides, K extends keyof T> = K extends keyof Overrides
+  ? IsNamespace<T[K]> extends true
+    ? IsNamespace<Overrides[K]> extends true ? Override<T[K], Overrides[K]> : Overrides[K]
+    : Overrides[K]
+  : T[K]
+
 /**
  * `T` with the properties of `Overrides` replacing its own. Nested objects are replaced
- * property by property, so `Overrides` only lists what differs.
+ * property by property, so `Overrides` only lists what differs. A property that is required in
+ * `Overrides` is required in the result, and a property that is `never` in `Overrides` is removed.
  */
 type Override<T, Overrides> = {
-  [K in keyof T]: K extends keyof Overrides
-    ? IsNamespace<T[K]> extends true
-      ? IsNamespace<Overrides[K]> extends true ? Override<T[K], Overrides[K]> : Overrides[K]
-      : Overrides[K]
-    : T[K]
+  [K in keyof T as K extends RequiredKeys<Overrides> | RemovedKeys<Overrides> ? never : K]: OverrideProperty<T, Overrides, K>
+} & {
+  [K in keyof T as K extends RemovedKeys<Overrides> ? never : K extends RequiredKeys<Overrides> ? K : never]-?: OverrideProperty<T, Overrides, K>
 }
 
 type WebpackLoaders = ConfigSchema['webpack']['loaders']
@@ -219,9 +231,13 @@ interface ResolvedConfigSchema {
     ssrStreaming: { enabled: boolean, botRegex: RegExp }
     parseErrorData: true
   }
-  unhead: { legacy: false }
+  imports: Required<Pick<ImportsOptions, 'autoImport' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
+  pages: { enabled?: boolean, pattern?: string[] }
+  compiler: Required<NuxtCompilerOptions>
+  unhead: { legacy: never }
   routeRules: Exclude<ConfigSchema['routeRules'], undefined>
   tracingChannel: Exclude<ConfigSchema['tracingChannel'], true>
+  nitroLegacy: ResolvedNitroLegacyOptions
 }
 
 /** Resolved options, available as `nuxt.options`. */

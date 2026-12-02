@@ -7,7 +7,6 @@ import type { Nuxt } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
 
 import { findRejectedScanSuffixes, loadParseScanPath, setupScanSuffixes } from '../src/scan-suffixes.ts'
-import { resolveNitroLegacyOptions } from '../src/compat.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 
 afterEach(() => {
@@ -150,7 +149,7 @@ describe('setupScanSuffixes', () => {
     const rootDir = createProject([...npmxFiles, 'server/routes/feed.custom.ts', 'server/middleware/other.global.ts'])
     const nitroConfig: NitroConfig = { rootDir, serverDir: join(rootDir, 'server'), scanDirs: [join(rootDir, 'server')], scanSuffixes: ['custom'] }
 
-    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, resolveNitroLegacyOptions(true).config)
+    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, true)
 
     expect(nitroConfig.scanSuffixes).toEqual(['custom', 'global', 'publication'])
     expect(rejected).not.toHaveBeenCalled()
@@ -171,7 +170,7 @@ describe('setupScanSuffixes', () => {
     const rootDir = createProject(npmxFiles)
     const nitroConfig: NitroConfig = { rootDir, serverDir: join(rootDir, 'server'), scanDirs: [join(rootDir, 'server')] }
 
-    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, resolveNitroLegacyOptions({ config: false }).config)
+    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, false)
 
     expect(nitroConfig.scanSuffixes).toBeUndefined()
     expect(kept).not.toHaveBeenCalled()

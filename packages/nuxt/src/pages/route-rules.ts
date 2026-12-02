@@ -30,7 +30,7 @@ export function createInlineRouteRulesUpdater (nuxt: Nuxt) {
   // the configured ones, so extracted rules are merged into the configuration itself
   let updateRouteConfig = (inlineRules: Record<string, RouteRuleConfig>): void | Promise<void> => {
     if (isEqual(inlineRulesCache, inlineRules)) { return }
-    applyInlineRules((nuxt.options.routeRules ||= {}), inlineRules)
+    applyInlineRules(nuxt.options.routeRules, inlineRules)
     inlineRulesCache = inlineRules
   }
   nuxt.hook('nitro:init', (nitro) => {
