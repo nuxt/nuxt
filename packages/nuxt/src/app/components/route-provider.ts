@@ -2,7 +2,6 @@ import { computed, defineComponent, h, inject, nextTick, onMounted, onUnmounted,
 import type { DefineSetupFnComponent, Ref, VNode } from 'vue'
 import { matchedRouteKey } from 'vue-router'
 import type { RouteLocationNormalizedLoaded, RouteRecordNormalized } from 'vue-router'
-import { staticRoutes } from '#build/nuxt.config.mjs'
 import { renderDiagnostics } from '../diagnostics/render'
 import { trackRenderedRecord } from '../diagnostics/rendered-records'
 import { PageRouteSymbol } from './injections'
@@ -53,8 +52,8 @@ export const defineRouteProvider = (name = 'RouteProvider'): RouteProviderCompon
 
     provide(PageRouteSymbol, shallowReactive(route))
 
-    // in-component guards stay on the matched record until unmount, which never happens on the server
-    if (import.meta.server && staticRoutes) {
+    // records are shared between requests, and in-component guards stay on them until unmount, which never happens on the server
+    if (import.meta.server) {
       const matched = inject(matchedRouteKey, undefined)
       if (matched) {
         provide(matchedRouteKey, computed(() => {

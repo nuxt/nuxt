@@ -7,18 +7,14 @@ declare module '#build/router.options.mjs' {
 }
 
 declare module '#build/routes' {
-  import type { RouterOptions } from '@nuxt/schema'
-  import type { Router, RouterOptions as VueRouterOptions } from 'vue-router'
-  import type { EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
+  import type { EXPERIMENTAL_Router, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
 
-  /** With the experimental router only the router is needed, as its resolver is replaced. */
-  export const handleHotUpdate: (_router: Router, _generateRoutes?: RouterOptions['routes']) => void
+  /** Keeps the router to replace its resolver on HMR. */
+  export const handleHotUpdate: (router: EXPERIMENTAL_Router) => void
 
-  /** The route resolver, with the experimental router. */
   export const resolver: EXPERIMENTAL_RouterOptions['resolver']
-  /** The paths of the pages without params, with the experimental router. */
+  /** The paths of the pages without params. */
   export const prerenderPaths: string[]
-
-  const _default: VueRouterOptions['routes']
-  export default _default
+  /** The path patterns of the pages, without catch-all routes. */
+  export const pagePaths: string[]
 }

@@ -1,43 +1,37 @@
-import type { RouteRecordRaw, RouterMatcher } from 'vue-router'
-import { createRouter, createRouterMatcher } from 'vue-router'
+import type { Router } from 'vue-router'
+import { RouterView } from 'vue-router'
+import { RouterLink, experimental_createRouter } from 'vue-router/experimental'
+import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
 
 import { defineNuxtPlugin } from '#app/nuxt'
+import type { NuxtApp } from '#app/nuxt'
 import { setupNuxtRouter } from '../router-plugin'
 
-import _routes, { handleHotUpdate } from '#build/routes'
+import { handleHotUpdate, resolver } from '#build/routes'
 import routerOptions from '#build/router.options.mjs'
-import { staticRoutes } from '#build/nuxt.config.mjs'
-
-const sharedMatchers = new WeakMap<readonly RouteRecordRaw[], RouterMatcher>()
-function getSharedMatcher (routes: readonly RouteRecordRaw[]): RouterMatcher {
-  let matcher = sharedMatchers.get(routes)
-  if (!matcher) {
-    matcher = createRouterMatcher(routes, routerOptions)
-    sharedMatchers.set(routes, matcher)
-  }
-  return matcher
-}
 
 export default defineNuxtPlugin({
   name: 'nuxt:router',
   enforce: 'pre',
-  setup: setupNuxtRouter(async ({ history, scrollBehavior }) => {
-    const routes = routerOptions.routes ? await routerOptions.routes(_routes) ?? _routes : _routes
-
-    const router = createRouter({
+  setup: setupNuxtRouter(({ history, scrollBehavior, nuxtApp }) => {
+    // the route table is compiled at build time, so the resolver is shared between requests and apps
+    const router = experimental_createRouter({
       ...routerOptions,
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       scrollBehavior,
       history,
-      routes,
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      matcher: import.meta.server && staticRoutes ? getSharedMatcher(routes) : undefined,
+      resolver,
     })
 
+    // the experimental router leaves the registration of its components to the app. `<NuxtLink>` renders `RouterLink`.
+    nuxtApp.vueApp.component('RouterLink', RouterLink)
+    nuxtApp.vueApp.component('RouterView', RouterView)
+
     if (import.meta.hot) {
-      handleHotUpdate(staticRoutes ? { ...router } : router, routerOptions.routes ? routerOptions.routes : routes => routes)
+      handleHotUpdate(router)
     }
 
-    return router
-  }),
+    return router as unknown as Router
+    // `$router` has the type of the experimental router
+  }) as unknown as (nuxtApp: NuxtApp) => Promise<{ provide: { router: EXPERIMENTAL_Router } }>,
 })

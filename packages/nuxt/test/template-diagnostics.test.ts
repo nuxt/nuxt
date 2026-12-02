@@ -424,12 +424,6 @@ describe('template diagnostics in a Nuxt app', () => {
     expect(printed('NUXT_B4025')).toStrictEqual([])
   })
 
-  it('skips the route check when `router.options` may modify routes', async () => {
-    const { compile, printed } = await loadApp({ ...pages, 'app/router.options.ts': 'export default { routes: routes => routes }' })
-    compile('<template><NuxtLink to="/missing" /></template>')
-    expect(printed('NUXT_B4025')).toStrictEqual([])
-  })
-
   it('publishes warnings to the dev error channel in development, updates them when they move, and retires them once fixed or closed', async () => {
     const { nuxt, compile } = await loadApp(pages, { dev: true })
     const messages: Array<{ type: string, id?: string, report?: { id: string, name: string } }> = []
