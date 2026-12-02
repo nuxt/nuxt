@@ -47,12 +47,6 @@ export interface NuxtLinkOptions {
    * A default `rel` attribute value applied on external links. Defaults to `"noopener noreferrer"`. Set it to `""` to disable.
    */
   externalRelAttribute?: string | null
-  /**
-   * An option to either add or remove trailing slashes in the `href`.
-   * If unset or not matching the valid values `append` or `remove`, it will be ignored.
-   * Not supported by the experimental router, which builds paths with `router.options.trailingSlash`.
-   */
-  trailingSlash?: 'append' | 'remove'
   /** A class to apply to active links. */
   activeClass?: string
   /** A class to apply to exact active links. */
