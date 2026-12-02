@@ -662,7 +662,6 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
   const resolveRuntimePath = async (path: string) => await findPath(path) ?? path
   const serverComponentRuntime = await resolveRuntimePath(join(distDir, 'components/runtime/server-component'))
   const clientComponentRuntime = await resolveRuntimePath(join(distDir, 'components/runtime/client-component'))
-  const matchersModule = await resolveRuntimePath(join(runtimeDir, 'matchers'))
   const reportedRuntimePaths = new Set<string>()
 
   addTemplate({
@@ -677,7 +676,6 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
         overrideMeta: !!nuxt.options.experimental.scanPageMeta,
         caseSensitive: !!nuxt.options.router.options.caseSensitive,
         trailingSlash: nuxt.options.router.options.trailingSlash!,
-        matchersModule,
         onRuntimePath (page, keys) {
           const file = linkToAlias(page.file!, nuxt)
           const id = `${file}:${keys}`
