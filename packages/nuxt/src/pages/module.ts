@@ -204,7 +204,7 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
     if (unsupported) {
       throw pageDiagnostics.NUXT_B4041({ source: linkToAlias(unsupported.file, nuxt), keys: unsupported.keys }, { method: 'error' })
     }
-    if (nuxt.options.experimental.defaults.nuxtLink.trailingSlash) {
+    if ((nuxt.options.experimental.defaults.nuxtLink as { trailingSlash?: unknown }).trailingSlash) {
       pageDiagnostics.NUXT_B4039()
     }
   }
