@@ -13,7 +13,7 @@ import type { EnvOptions } from './env.ts'
 
 type CoreKeys =
   | 'appId' | 'modules' | 'extensions' | 'alias' | 'ignorePrefix' | 'ignore' | 'watch' | 'watchers' | 'appConfig'
-  | 'components' | 'imports' | 'devtools' | 'builder' | 'server' | 'sourcemap' | 'build' | 'optimization'
+  | 'devtools' | 'builder' | 'server' | 'sourcemap' | 'build' | 'optimization'
   | 'devServer' | 'typescript' | 'postcss' | 'router'
 
 export type CoreOptions = Pick<NuxtOptions, CoreKeys>
@@ -76,8 +76,6 @@ export function resolveCore (input: RawConfig, resolved: PathOptions & EnvOption
       chokidar: { ignoreInitial: true, ignorePermissionErrors: true },
     }) as NuxtOptions['watchers'],
     appConfig: withDefaults('appConfig', input.appConfig, { nuxt: {} }),
-    components: resolveComponents(input.components),
-    imports: withDefaults('imports', input.imports, { global: false, scan: true, dirs: [] }),
     devtools: input.devtools === undefined ? {} : input.devtools,
     builder: resolveBuilder(input.builder),
     server: {
@@ -113,20 +111,6 @@ function resolveModules (value: unknown): NuxtOptions['modules'] {
     }
   }
   return modules
-}
-
-function resolveComponents (value: unknown): NuxtOptions['components'] {
-  if (Array.isArray(value)) {
-    return { dirs: value }
-  }
-  if (value === false) {
-    return { dirs: [] }
-  }
-  const options = objectOrEmpty(value)
-  return {
-    ...options,
-    dirs: options.dirs ?? [{ path: '~/components/global', global: true }, '~/components'],
-  }
 }
 
 function resolveBuilder (value: unknown): NuxtOptions['builder'] {

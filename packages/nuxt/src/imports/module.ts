@@ -18,7 +18,7 @@ import { createFsAccessCheck } from '../runtime/server/dev-error/index.ts'
 import type { ProblemScan } from '../core/scan-problems.ts'
 import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from './transform.ts'
 import { appCompatPresets, defaultPresets, removedImports } from './presets.ts'
-import type { ImportsOptions, ResolvedNuxtTemplate } from 'nuxt/schema'
+import type { ImportsOptions, NuxtOptions, ResolvedNuxtTemplate } from 'nuxt/schema'
 
 import { pagesImportPresets, routeRulesPresets } from '../pages/module.ts'
 
@@ -28,32 +28,26 @@ const allNuxtPresets = [
   ...defaultPresets,
 ]
 
-export default defineNuxtModule<Partial<ImportsOptions>>({
+export default defineNuxtModule<NuxtOptions['imports']>({
   meta: {
     name: 'nuxt:imports',
     configKey: 'imports',
   },
-  defaults: nuxt => ({
-    autoImport: true,
-    scan: true,
-    presets: defaultPresets,
-    global: false,
-    imports: [],
-    dirs: [],
-    transform: {
-      include: [
-        new RegExp('^' + escapeRE(withTrailingSlash(nuxt.options.buildDir))),
-      ],
-      exclude: undefined,
-    },
-    virtualImports: ['#imports'],
-    polyfills: true,
-  }),
-  setup (options, nuxt) {
+  setup (_options, nuxt) {
+    const options: NuxtOptions['imports'] = {
+      ..._options,
+      transform: {
+        ..._options.transform,
+        include: [..._options.transform.include ?? [], new RegExp('^' + escapeRE(withTrailingSlash(nuxt.options.buildDir)))],
+      },
+      virtualImports: [..._options.virtualImports ?? [], '#imports'],
+    }
+
     // `defaultPresets`/`appCompatPresets` are module-level constants, so clone them before
     // `imports:sources` subscribers get a chance to mutate them for this invocation only
     const presets = klona([
-      ...options.presets ?? [],
+      ...options.presets,
+      ...defaultPresets,
       ...options.polyfills ? appCompatPresets : [],
     ]) as InlinePreset[]
 

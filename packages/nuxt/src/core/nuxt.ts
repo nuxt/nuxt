@@ -372,9 +372,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
 
   if (!options._modules.some(m => m === '@nuxt/scripts' || m === '@nuxt/scripts-nightly')) {
-    options.imports = defu(options.imports, {
-      presets: [scriptsStubsPreset],
-    })
+    options.imports.presets.push(scriptsStubsPreset)
   }
 
   await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })

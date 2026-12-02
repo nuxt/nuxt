@@ -3,11 +3,10 @@ import { resolve } from 'pathe'
 import { defu } from 'defu'
 import type { AppHeadMetaObject, NuxtAppConfig, NuxtOptions, ViewTransitionOptions } from '@nuxt/schema'
 
-import { optionsDiagnostics } from '../diagnostics.ts'
 import { bool, isObject, isPlainObject, objectOrEmpty, string, withDefaults } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
 
-export type AppOptions = Pick<NuxtOptions, 'vue' | 'app' | 'spaLoadingTemplate' | 'plugins' | 'css' | 'unhead' | 'runtimeConfig'>
+export type AppOptions = Pick<NuxtOptions, 'vue' | 'app' | 'spaLoadingTemplate' | 'plugins' | 'css' | 'runtimeConfig'>
 
 export function resolveApp (input: RawConfig, resolved: Pick<NuxtOptions, 'dev' | 'srcDir' | 'buildId'>): AppOptions {
   const app = resolveAppNamespace(input.app, input.experimental?.viewTransition, resolved.dev)
@@ -19,7 +18,6 @@ export function resolveApp (input: RawConfig, resolved: Pick<NuxtOptions, 'dev' 
       : typeof input.spaLoadingTemplate === 'boolean' ? input.spaLoadingTemplate : null,
     plugins: input.plugins === undefined ? [] : input.plugins,
     css: Array.isArray(input.css) ? input.css.filter((item: unknown) => typeof item === 'string') : [],
-    unhead: resolveUnhead(input.unhead),
     runtimeConfig: resolveRuntimeConfig(input.runtimeConfig, app, resolved.buildId),
   }
 }
@@ -151,22 +149,6 @@ function resolveViewTransition (value: unknown, experimentalValue: unknown): Vie
     enabled: options.enabled ?? fallback.enabled!,
     types: options.types ?? fallback.types,
   }
-}
-
-function resolveUnhead (value: unknown): NuxtOptions['unhead'] {
-  const unhead = withDefaults('unhead', value, { vite: {} })
-  if (unhead.legacy === true) {
-    optionsDiagnostics.NUXT_B5013()
-  }
-  return {
-    ...unhead,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    legacy: false,
-    renderSSRHeadOptions: {
-      omitLineBreaks: true,
-      ...objectOrEmpty(unhead.renderSSRHeadOptions),
-    },
-  } as NuxtOptions['unhead']
 }
 
 function resolveRuntimeConfig (value: unknown, app: NuxtOptions['app'], buildId: string): NuxtOptions['runtimeConfig'] {

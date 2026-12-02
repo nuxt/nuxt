@@ -48,9 +48,6 @@ export default defineNuxtModule<ComponentsOptions>({
     name: 'nuxt:components',
     configKey: 'components',
   },
-  defaults: {
-    dirs: [],
-  },
   async setup (moduleOptions, nuxt) {
     let componentDirs: ComponentsDir[] = []
     const context = {
@@ -274,7 +271,7 @@ export default defineNuxtModule<ComponentsOptions>({
       clientDelayedComponentRuntime,
       serverComponentRuntime,
       srcDir: nuxt.options.srcDir,
-      transform: typeof nuxt.options.components === 'object' && !Array.isArray(nuxt.options.components) ? nuxt.options.components.transform : undefined,
+      transform: nuxt.options.components.transform,
       experimentalComponentIslands: !!nuxt.options.experimental.componentIslands,
     }
 

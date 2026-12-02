@@ -114,6 +114,11 @@ describe('invalid values', () => {
     [{ experimental: { watcher: 'fsevents' as never } }, options => options.experimental.watcher, 'builder', '`experimental.watcher` was set to `"fsevents"`, but it has to be one of'],
     [{ nitroLegacy: 'yes' as never }, options => options.nitroLegacy.h3, false, '`nitroLegacy` was set to `"yes"`, but it has to be a boolean or an object'],
     [{ nitroLegacy: { h3: 'off' as never } }, options => options.nitroLegacy.h3, true, '`nitroLegacy.h3` was set to `"off"`, but it has to be a boolean'],
+    [{ imports: { autoImport: 'yes' as never } }, options => options.imports.autoImport, true, '`imports.autoImport` was set to `"yes"`, but it has to be a boolean'],
+    [{ imports: { dirs: 'utils' as never } }, options => options.imports.dirs, [], '`imports.dirs` was set to `"utils"`, but it has to be an array'],
+    [{ pages: { enabled: 'yes' as never } }, options => options.pages.enabled, undefined, '`pages.enabled` was set to `"yes"`, but it has to be a boolean'],
+    [{ pages: { pattern: 1 as never } }, options => options.pages.pattern, undefined, '`pages.pattern` was set to `1`, but it has to be a string or an array of strings'],
+    [{ compiler: { scan: 0 as never } }, options => options.compiler.scan, true, '`compiler.scan` was set to `0`, but it has to be a boolean'],
   ])('replaces %j with the default and warns', (config, read, expected, warning) => {
     const { result, warnings } = withWarnings(() => resolveConfig(config))
     expect(read(result)).toEqual(expected)
@@ -250,6 +255,51 @@ describe('components', () => {
     ['an empty list of dirs', { dirs: [] }, { dirs: [] }],
   ])('resolves %s', (_, components, expected) => {
     expect(resolveConfig({ components }).components).toEqual(expected)
+  })
+})
+
+describe('imports', () => {
+  const defaults = { autoImport: true, scan: true, global: false, polyfills: true, dirs: [], imports: [], presets: [], transform: {} }
+
+  it.each<[NuxtConfig['imports'], NuxtOptions['imports']]>([
+    [undefined, defaults],
+    [{}, defaults],
+    [{ autoImport: false, polyfills: false }, { ...defaults, autoImport: false, polyfills: false }],
+    [{ dirs: ['utils/**'], presets: ['vue'], transform: { include: [/foo/] } }, { ...defaults, dirs: ['utils/**'], presets: ['vue'], transform: { include: [/foo/] } }],
+    [{ virtualImports: ['#custom'], commentsDisable: ['@off'] }, { ...defaults, virtualImports: ['#custom'], commentsDisable: ['@off'] }],
+  ])('resolves %j', (imports, expected) => {
+    expect(resolveConfig({ imports }).imports).toEqual(expected)
+  })
+
+  it('does not share arrays with the config', () => {
+    const config = { imports: { presets: [], dirs: [] } }
+    const { imports } = resolveConfig(config)
+    expect(imports.presets).not.toBe(config.imports.presets)
+    expect(imports.dirs).not.toBe(config.imports.dirs)
+  })
+})
+
+describe('pages', () => {
+  it.each<[NuxtConfig['pages'], NuxtOptions['pages']]>([
+    [undefined, {}],
+    [true, { enabled: true }],
+    [false, { enabled: false }],
+    [{}, {}],
+    [{ enabled: false }, { enabled: false }],
+    [{ pattern: '**/*.vue' }, { pattern: ['**/*.vue'] }],
+    [{ enabled: true, pattern: ['**/*.vue', '!**/*.spec.*', '**/*.vue'] }, { enabled: true, pattern: ['**/*.vue', '!**/*.spec.*'] }],
+  ])('resolves %j', (pages, expected) => {
+    expect(resolveConfig({ pages }).pages).toEqual(expected)
+  })
+})
+
+describe('compiler', () => {
+  it.each<[NuxtConfig['compiler'], NuxtOptions['compiler']]>([
+    [undefined, { scan: true }],
+    [{}, { scan: true }],
+    [{ scan: false }, { scan: false }],
+  ])('resolves %j', (compiler, expected) => {
+    expect(resolveConfig({ compiler }).compiler).toEqual(expected)
   })
 })
 
