@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import fs from 'node:fs'
-import type { RouteLocationNormalizedLoaded, RouteRecordRaw } from 'vue-router'
-import { createMemoryHistory, createRouter } from 'vue-router'
-import { augmentAndResolve, augmentPages, createPagesContext, getPageComponentNames, invalidatePageSymlink, normalizeRoutes, relativizeToParent, resolveRoutePaths } from '../src/pages/utils.ts'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import { augmentAndResolve, augmentPages, createPagesContext, getPageComponentNames, invalidatePageSymlink, relativizeToParent, resolveRoutePaths } from '../src/pages/utils.ts'
+import { normalizeRoutes } from './utils.ts'
 import { dynamicPageMetaCache, getDynamicPageMeta } from '../src/pages/page-meta-extraction.ts'
 import type { ScanReporter } from '../src/core/scan-problems.ts'
 import { PageComponentNamePlugin } from '../src/pages/plugins/component-name.ts'
 import { invalidateAppStructure } from '../src/core/app.ts'
 import type { RouterViewSlotProps } from '../src/pages/runtime/utils.ts'
-import { generateRouteKey, memoizeRouteComponent } from '../src/pages/runtime/utils.ts'
+import { generateRouteKey } from '../src/pages/runtime/utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
@@ -339,71 +339,6 @@ describe('pages:generateRouteKey', () => {
     ['return `false` for a `false` override', false, false],
   ])('should %s', (_, override, output) => {
     expect(generateRouteKey(getRouteProps(), override)).toEqual(output)
-  })
-
-  it.each([
-    ['an unkeyed dynamic route by its param value', '/test/:id', '/test/foo'],
-    ['an unkeyed dynamic route with a custom matcher by its param value', '/test/:id(\\d+)', '/test/foo'],
-    ['an optional param by its value', '/test/:optional?', '/test/bar'],
-    ['an optional param with a custom matcher by its value', '/test/:optional(\\d+)?', '/test/bar'],
-    ['an unmatched optional param as an empty segment', '/test/:undefined(\\d+)?', '/test/'],
-    ['the joined values of a one-or-more repeatable param', '/:array+', '/a,b'],
-    ['the joined values of a zero-or-more repeatable param', '/test/:array*', '/test/a,b'],
-    ['an unmatched zero-or-more repeatable param as an empty segment', '/test/:other*', '/test/'],
-  ])('should key %s', (_, path, output) => {
-    expect(generateRouteKey(getRouteProps({ path, meta: {} }))).toEqual(output)
-  })
-})
-
-describe('pages:memoizeRouteComponent', () => {
-  const Parent = { name: 'Parent', render: () => null }
-  const Child = { name: 'Child', render: () => null }
-
-  async function resolveWithNewRouter (routes: RouteRecordRaw[], path: string) {
-    const router = createRouter({ history: createMemoryHistory(), routes })
-    router.onError(() => {})
-    await router.push(path)
-    return router.currentRoute.value.matched.map(m => m.components?.default)
-  }
-
-  it('should wrap lazy page components when given a runtime', () => {
-    const { routes, imports } = normalizeRoutes([
-      { name: 'lazy', path: '/lazy', file: '/pages/lazy.vue' },
-      { name: 'sync', path: '/sync', file: '/pages/sync.vue', _sync: true },
-    ], new Set(), {
-      clientComponentRuntime: '<client>',
-      serverComponentRuntime: '<server>',
-      routeComponentRuntime: '<route-component>',
-    })
-
-    expect((routes as unknown as Array<{ component: string }>).map(r => r.component)).toEqual([
-      'import.meta.server ? _memoizeRouteComponent(() => import("/pages/lazy.vue")) : () => import("/pages/lazy.vue")',
-      'mock',
-    ])
-    expect(imports).toContain('import { memoizeRouteComponent as _memoizeRouteComponent } from "<route-component>";')
-  })
-
-  it('should share lazy component imports between routers', async () => {
-    const loadParent = vi.fn(() => Promise.resolve({ default: Parent }))
-    const loadChild = vi.fn(() => Promise.resolve({ default: Child }))
-    const routes: RouteRecordRaw[] = [{ path: '/parent', component: memoizeRouteComponent(loadParent), children: [{ path: 'child', component: memoizeRouteComponent(loadChild) }] }]
-
-    expect(await resolveWithNewRouter(routes, '/parent/child')).toEqual([Parent, Child])
-    expect(await resolveWithNewRouter(routes, '/parent/child')).toEqual([Parent, Child])
-    expect(loadParent).toHaveBeenCalledTimes(1)
-    expect(loadChild).toHaveBeenCalledTimes(1)
-  })
-
-  it('should retry a lazy component import after it rejects', async () => {
-    const load = vi.fn()
-      .mockRejectedValueOnce(new Error('failed to load'))
-      .mockResolvedValue({ default: Child })
-    const routes: RouteRecordRaw[] = [{ path: '/', component: memoizeRouteComponent(load) }]
-
-    await expect(resolveWithNewRouter(routes, '/')).rejects.toThrow('failed to load')
-    expect(await resolveWithNewRouter(routes, '/')).toEqual([Child])
-    expect(await resolveWithNewRouter(routes, '/')).toEqual([Child])
-    expect(load).toHaveBeenCalledTimes(2)
   })
 })
 

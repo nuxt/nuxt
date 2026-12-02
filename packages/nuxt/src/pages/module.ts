@@ -7,12 +7,12 @@ import { resolveModulePath } from 'exsolve'
 import { distDir } from '../dirs.ts'
 import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
-import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, collectStaticPagePaths, createPagesContext, invalidatePageSymlink, normalizeRoutes, resolveRoutePaths } from './utils.ts'
+import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, collectStaticPagePaths, createPagesContext, invalidatePageSymlink, resolveRoutePaths } from './utils.ts'
 import type { PagesContext } from './utils.ts'
-import { genExperimentalRoutes } from './experimental/routes.ts'
+import { genRoutes } from './routes.ts'
 import { resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from './route-patterns.ts'
-import { findRoutesModifyingRouterOptions, findUnsupportedRouterOptions, genRouterOptions, resolveRouterOptions } from './router-options.ts'
+import { findRouterOptionsSetting, findUnsupportedRouterOptions, genRouterOptions, resolveRouterOptions } from './router-options.ts'
 import { createInlineRouteRulesUpdater, removePagesRules } from './route-rules.ts'
 import { markPagesForRouteRules } from './route-coverage.ts'
 import { collectStaticPageRoutes, getAssetPathsForRoute } from './public-assets.ts'
@@ -41,15 +41,13 @@ function relativeWithDot (from: string, to: string) {
 export const pagesImportPresets: InlinePreset[] = [
   { imports: ['definePageMeta'], from: '#app/composables/pages' },
   { imports: ['PageMeta'], from: '#app/composables/pages', type: true },
-  { imports: ['useLink'], from: 'vue-router' },
+  // `useLink` of the experimental router resolves links with its resolver
+  { imports: ['useLink'], from: 'vue-router/experimental' },
 ]
 
-/** The presets of the experimental router, whose `useLink` resolves links with its resolver. */
-const experimentalPagesImportPresets: InlinePreset[] = pagesImportPresets.map(preset => preset.from === 'vue-router' ? { ...preset, from: 'vue-router/experimental' } : preset)
-
-/** The `router.options` keys the experimental router does not support, in a file or in `nuxt.config`. */
-const UNSUPPORTED_EXPERIMENTAL_ROUTER_OPTIONS = ['routes', 'strict', 'end', 'parseQuery']
-const UNSUPPORTED_EXPERIMENTAL_ROUTER_CONFIG = ['sensitive', 'strict', 'end'] as const
+/** The `router.options` keys the router does not support, in a file or in `nuxt.config`. */
+const UNSUPPORTED_ROUTER_OPTIONS = ['routes', 'sensitive', 'strict', 'end', 'parseQuery']
+const UNSUPPORTED_ROUTER_CONFIG = ['sensitive', 'strict', 'end'] as const
 
 export const routeRulesPresets: InlinePreset[] = [
   { imports: ['defineRouteRules'], from: '#app/composables/pages' },
@@ -65,23 +63,19 @@ function genRouteRuleExtensions (appMiddlewareType: string) {
   ])
 }
 
-export const pagesModuleDefinition = {
+/**
+ * File-based routing on the experimental router of vue-router: the page routes are compiled at
+ * build time into a fixed resolver, so the route table cannot change at runtime.
+ */
+export default defineNuxtModule<NuxtOptions['pages']>({
   meta: {
     name: 'nuxt:pages',
     configKey: 'pages',
   },
-}
-
-export default defineNuxtModule<NuxtOptions['pages']>({
-  ...pagesModuleDefinition,
-  setup: (options, nuxt) => setupPages(options, nuxt, false),
+  setup: (options, nuxt) => setupPages(options, nuxt),
 })
 
-/**
- * Sets up file-based routing. With `experimental`, the route table is compiled at build time for
- * the experimental router of vue-router.
- */
-export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, experimental: boolean) {
+async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
   const runtimeDir = resolve(distDir, 'pages/runtime')
 
   // modules may still assign a boolean to `nuxt.options.pages`, or a string to its `pattern`
@@ -94,19 +88,6 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
   }
 
   const builtInRouterOptions = await findPath(resolve(runtimeDir, 'router.options')) || resolve(runtimeDir, 'router.options')
-
-  if (experimental) {
-    // the experimental router has no `addRoute()`, so the route table is fixed
-    nuxt.options.experimental.staticRoutes = true
-  }
-
-  if (nuxt.options.experimental.staticRoutes) {
-    const overrides = nuxt.options._loadOptions?.overrides
-    const configs = [overrides, ...nuxt.options._layers.map(layer => layer.config)]
-    if (!configs.some(config => config?.experimental?.early404 === false)) {
-      nuxt.options.experimental.early404 = true
-    }
-  }
 
   const updateInlineRouteRules = nuxt.options.experimental.inlineRouteRules ? createInlineRouteRulesUpdater(nuxt) : undefined
 
@@ -191,14 +172,13 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
     await ensureDependencyInstalled('vue-router', { rootDir: nuxt.options.rootDir, searchPaths: [], dev: false })
     await checkPeerVersion(nuxt, 'vue-router')
   }
-  if (options.enabled && experimental) {
-    // `sensitive` has a default, so only the configs tell whether it was set
-    const configs = [(nuxt.options._loadOptions as { overrides?: NuxtConfig } | undefined)?.overrides, ...nuxt.options._layers.map(layer => layer.config)]
-    const configKeys = UNSUPPORTED_EXPERIMENTAL_ROUTER_CONFIG.filter(key => configs.some(config => config?.router?.options?.[key] !== undefined))
+  if (options.enabled) {
+    const configs = [nuxt.options._loadOptions?.overrides, ...nuxt.options._layers.map(layer => layer.config)]
+    const configKeys = UNSUPPORTED_ROUTER_CONFIG.filter(key => configs.some(config => (config?.router?.options as Record<string, unknown> | undefined)?.[key] !== undefined))
     if (configKeys.length) {
       throw pageDiagnostics.NUXT_B4030({ source: 'router.options in nuxt.config', keys: configKeys }, { method: 'error' })
     }
-    const unsupported = await findUnsupportedRouterOptions(nuxt, builtInRouterOptions, UNSUPPORTED_EXPERIMENTAL_ROUTER_OPTIONS)
+    const unsupported = await findUnsupportedRouterOptions(nuxt, builtInRouterOptions, UNSUPPORTED_ROUTER_OPTIONS)
     if (unsupported) {
       throw pageDiagnostics.NUXT_B4030({ source: linkToAlias(unsupported.file, nuxt), keys: unsupported.keys }, { method: 'error' })
     }
@@ -293,6 +273,12 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
         `export { parseQuery, stringifyQuery } from ${JSON.stringify(ufoPath)}`,
         'export const START_LOCATION = Symbol(\'router:start-location\')',
       ].join('\n'),
+    })
+    // used by the `navigate` agent tool
+    addTemplate({
+      filename: 'routes.mjs',
+      dependsOn: [],
+      getContents: () => 'export const pagePaths = []',
     })
     // used by `<NuxtLink>`
     addTemplate({
@@ -415,7 +401,7 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
     const nitro = tryUseNitro()
     if (nitro && (nitro.options.prerender.crawlLinks || getRouteRulesMatching(nuxt).resolveServerRoutes(nitro)?.some(r => r.data.prerender))) {
       app.plugins.push({
-        src: resolve(runtimeDir, experimental ? 'experimental/plugins/prerender.server' : 'plugins/prerender.server'),
+        src: resolve(runtimeDir, 'plugins/prerender.server'),
         mode: 'server',
       })
     }
@@ -484,7 +470,7 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
 
   // The rou3 patterns the renderer compiles into an early-404 matcher for
   // paths that cannot match any page, before loading the app.
-  nuxt.hook('nitro:build:before', async (nitro) => {
+  nuxt.hook('nitro:build:before', (nitro) => {
     if (!nuxt.options.experimental.early404 || nuxt.options.dev || nuxt.options.router.options.hashMode) { return }
 
     const blockedRoutes = new Set<string>()
@@ -499,12 +485,6 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
       return
     }
 
-    const routesModifyingRouterOptions = await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions)
-    if (routesModifyingRouterOptions) {
-      pageDiagnostics.NUXT_B4020({ file: linkToAlias(routesModifyingRouterOptions.path, nuxt) })
-      return
-    }
-
     // Patterns and lookups are always case-folded: with `sensitive` routing this can
     // only let a request through to the app (which still 404s), never wrongly 404 it.
     const matching = getRouteRulesMatching(nuxt)
@@ -514,11 +494,10 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
 
   // The page sources the renderer preloads for client-only (`ssr: false`) responses
   nuxt.hook('nitro:build:before', async (nitro) => {
-    // lookups ignore trailing slashes, which `strict` routing does not
-    // (with the experimental router, a wrong slash only preloads sources the client does not use)
-    const { hashMode, caseSensitive, strict } = nuxt.options.router.options
-    if (nuxt.options.dev || hashMode || (!experimental && strict) || !nuxt.apps.default?.pages?.length) { return }
-    if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history', 'strict'])) { return }
+    // lookups ignore trailing slashes: a wrong slash only preloads sources the client does not use
+    const { hashMode, caseSensitive } = nuxt.options.router.options
+    if (nuxt.options.dev || hashMode || !nuxt.apps.default?.pages?.length) { return }
+    if (await findRouterOptionsSetting(nuxt, builtInRouterOptions, ['hashMode', 'history'])) { return }
 
     const pageSources = collectRou3PageSources(nuxt.apps.default.pages, nuxt.options.srcDir)
     if (!pageSources) { return }
@@ -533,15 +512,15 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
   })
 
   if (nuxt.options.experimental.templateDiagnostics) {
-    nuxt.hook('app:templatesGenerated', async (app) => {
-      setTemplateDiagnosticsRouteMatcher(nuxt, await resolveLinkRouteMatcher(app.pages))
+    nuxt.hook('app:templatesGenerated', (app) => {
+      setTemplateDiagnosticsRouteMatcher(nuxt, resolveLinkRouteMatcher(app.pages))
     })
   }
 
   /** Matches the paths a `<NuxtLink>` can navigate to: page routes and redirecting route rules. */
-  async function resolveLinkRouteMatcher (pages?: NuxtPage[]): Promise<((path: string) => boolean) | undefined> {
+  function resolveLinkRouteMatcher (pages?: NuxtPage[]): ((path: string) => boolean) | undefined {
     const patterns = pages && collectRou3PagePatterns(pages)
-    if (!patterns || await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions)) { return }
+    if (!patterns) { return }
     const matching = getRouteRulesMatching(nuxt)
     for (const route of matching.resolveRoutes(nuxt)) {
       if (route.data.redirect) {
@@ -596,7 +575,7 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
   })
 
   nuxt.hook('imports:sources', (sources) => {
-    sources.push(...experimental ? experimentalPagesImportPresets : pagesImportPresets)
+    sources.push(...pagesImportPresets)
     if (nuxt.options.experimental.inlineRouteRules) {
       sources.push(...routeRulesPresets)
     }
@@ -655,7 +634,7 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
     addBuildPlugin(RouteInjectionPlugin(nuxt), { server: false })
   }
 
-  addPlugin(resolve(runtimeDir, experimental ? 'experimental/plugins/router' : 'plugins/router'))
+  addPlugin(resolve(runtimeDir, 'plugins/router'))
 
   const getSources = (pages: NuxtPage[]): string[] => pages
     .filter(p => Boolean(p.file))
@@ -683,9 +662,7 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
   const resolveRuntimePath = async (path: string) => await findPath(path) ?? path
   const serverComponentRuntime = await resolveRuntimePath(join(distDir, 'components/runtime/server-component'))
   const clientComponentRuntime = await resolveRuntimePath(join(distDir, 'components/runtime/client-component'))
-  // the experimental router caches lazy components on its shared records
-  const routeComponentRuntime = nuxt.options.dev || experimental ? undefined : await resolveRuntimePath(join(runtimeDir, 'utils'))
-  const matchersModule = await resolveRuntimePath(join(runtimeDir, 'experimental/matchers'))
+  const matchersModule = await resolveRuntimePath(join(runtimeDir, 'matchers'))
   const reportedRuntimePaths = new Set<string>()
 
   addTemplate({
@@ -693,31 +670,22 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
     // route metadata is extracted from page sources only when `scanPageMeta` is enabled
     dependsOn: nuxt.options.experimental.scanPageMeta ? ['pages'] : [],
     getContents ({ app }) {
-      const normalizeOptions = {
+      return genRoutes(app.pages || [], new Set(), {
         restrictedPages: app.pages && markPagesForRouteRules(nuxt, app.pages, nitroForRouteCoverage),
         serverComponentRuntime,
         clientComponentRuntime,
-        routeComponentRuntime,
         overrideMeta: !!nuxt.options.experimental.scanPageMeta,
-      }
-      if (experimental) {
-        return genExperimentalRoutes(app.pages || [], new Set(), {
-          ...normalizeOptions,
-          caseSensitive: !!nuxt.options.router.options.caseSensitive,
-          trailingSlash: nuxt.options.router.options.trailingSlash!,
-          matchersModule,
-          onRuntimePath (page, keys) {
-            const file = linkToAlias(page.file!, nuxt)
-            const id = `${file}:${keys}`
-            if (reportedRuntimePaths.has(id)) { return }
-            reportedRuntimePaths.add(id)
-            pageDiagnostics.NUXT_B4031({ file, keys })
-          },
-        })
-      }
-      if (!app.pages) { return ROUTES_HMR_CODE + 'export default []' }
-      const { routes, imports } = normalizeRoutes(app.pages, new Set(), normalizeOptions)
-      return ROUTES_HMR_CODE + [...imports, `export default ${routes}`].join('\n')
+        caseSensitive: !!nuxt.options.router.options.caseSensitive,
+        trailingSlash: nuxt.options.router.options.trailingSlash!,
+        matchersModule,
+        onRuntimePath (page, keys) {
+          const file = linkToAlias(page.file!, nuxt)
+          const id = `${file}:${keys}`
+          if (reportedRuntimePaths.has(id)) { return }
+          reportedRuntimePaths.add(id)
+          pageDiagnostics.NUXT_B4031({ file, keys })
+        },
+      })
     },
   })
 
@@ -729,7 +697,12 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
       'import routerOptions from \'#build/router.options.mjs\'',
       'import { parseQuery as _parseQuery, stringifyQuery as _stringifyQuery } from \'vue-router\'',
       'export { START_LOCATION, useRoute } from \'vue-router\'',
-      'export const parseQuery = search => (routerOptions.parseQuery || _parseQuery)(search[0] === \'?\' ? search.slice(1) : search)',
+      // the router parses every query value into an array
+      'export const parseQuery = (search) => {',
+      '  const query = _parseQuery(search[0] === \'?\' ? search.slice(1) : search)',
+      '  for (const key in query) { if (!Array.isArray(query[key])) { query[key] = [query[key]] } }',
+      '  return query',
+      '}',
       'export const stringifyQuery = query => (routerOptions.stringifyQuery || _stringifyQuery)(query)',
     ].join('\n'),
   })
@@ -769,35 +742,6 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
     ].join('\n'),
   }, { nuxt: true, nitro: true, node: true })
 
-  // `router.addRoute()` would bypass the build-time route patterns used for early
-  // 404 responses, so remove it from the router type. `removeRoute` stays: it only
-  // narrows the real route set, which is the safe direction for the matcher.
-  const removedRouterMethods = nuxt.options.experimental.staticRoutes
-    ? ['addRoute', 'removeRoute', 'clearRoutes']
-    : nuxt.options.experimental.early404 ? ['addRoute'] : []
-  if (removedRouterMethods.length) {
-    addTypeTemplate({
-      filename: 'types/router-methods.d.ts',
-      dependsOn: [],
-      getContents: () => [
-        'declare module \'nuxt/app\' {',
-        '  interface RemovedRouterMethods {',
-        ...removedRouterMethods.map(method => `    ${method}: true`),
-        '  }',
-        '}',
-        'export {}',
-      ].join('\n'),
-    })
-  }
-
-  if (experimental) {
-    addTypeTemplate({
-      filename: 'types/experimental-router.d.ts',
-      dependsOn: [],
-      getContents: () => 'declare module \'nuxt/app\' {\n  interface NuxtRouterTypes {\n    experimental: true\n  }\n}\nexport {}',
-    })
-  }
-
   if (nuxt.options.experimental.viewTransition) {
     addTypeTemplate({
       filename: 'types/view-transitions.d.ts',
@@ -821,55 +765,3 @@ export async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt, ex
     meta: getBuiltinComponentMeta('NuxtPage'),
   })
 }
-
-const ROUTES_HMR_CODE = /* js */`
-if (import.meta.hot) {
-  import.meta.hot.accept((mod) => {
-    const router = import.meta.hot.data.router
-    const generateRoutes = import.meta.hot.data.generateRoutes
-    if (!router || !generateRoutes) {
-      import.meta.hot.invalidate('[nuxt] Cannot replace routes because there is no active router. Reloading.')
-      return
-    }
-    const addedRoutes = router.getRoutes().filter(r => !r._initial)
-    router.clearRoutes()
-    const routes = generateRoutes(mod.default || mod)
-    function addRoutes (routes) {
-      for (const route of routes) {
-        router.addRoute(route)
-      }
-      for (const route of router.getRoutes()) {
-        route._initial = true
-      }
-      for (const route of addedRoutes) {
-        router.addRoute(route)
-      }
-      router.isReady().then(() => {
-        // Resolve the current path against the new routes to get updated meta
-        const newRoute = router.resolve(router.currentRoute.value.fullPath)
-        // Clear old meta values and assign new ones
-        for (const key of Object.keys(router.currentRoute.value.meta)) {
-          delete router.currentRoute.value.meta[key]
-        }
-        Object.assign(router.currentRoute.value.meta, newRoute.meta)
-      })
-    }
-    if (routes && 'then' in routes) {
-      routes.then(addRoutes)
-    } else {
-      addRoutes(routes)
-    }
-  })
-}
-
-export function handleHotUpdate(_router, _generateRoutes) {
-  if (import.meta.hot) {
-    import.meta.hot.data ||= {}
-    import.meta.hot.data.router = _router
-    import.meta.hot.data.generateRoutes = _generateRoutes
-    for (const route of _router.getRoutes()) {
-      route._initial = true
-    }
-  }
-}
-`

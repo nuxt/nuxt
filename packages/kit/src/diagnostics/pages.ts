@@ -106,11 +106,6 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Remove the root-level catch-all page, or disable `experimental.early404`.',
       docs: false,
     },
-    NUXT_B4020: {
-      why: (p: { file: string }) => `The \`router.options\` file at \`${p.file}\` may modify \`routes\`, which cannot be reflected in the build-time route patterns, so \`experimental.early404\` has been disabled.`,
-      fix: 'Avoid modifying `routes` in `router.options`, or disable `experimental.early404`.',
-      docs: false,
-    },
     NUXT_B4021: {
       why: (p: { paths: string }) => `\`ssr: false\` and \`noScripts\` both apply to ${p.paths}, which leaves nothing to render the route: the server emits an empty shell and no client bundle is loaded to fill it.`,
       fix: 'Remove one of the two rules.',
@@ -156,17 +151,17 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B4030: {
-      why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the experimental router does not support.`,
-      fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components. Or set `experimental.experimentalRouter` to `false`.',
+      why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the router does not support.`,
+      fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components.',
       docs: false,
     },
     NUXT_B4031: {
-      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the experimental router ignores it.`,
+      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the router ignores it.`,
       fix: 'Use a string literal, or set the route path with the `pages:extend` hook.',
       docs: false,
     },
     NUXT_B4032: {
-      why: '`experimental.defaults.nuxtLink.trailingSlash` is ignored: the experimental router builds link paths with `router.options.trailingSlash`.',
+      why: '`experimental.defaults.nuxtLink.trailingSlash` is ignored: the router builds link paths with `router.options.trailingSlash`.',
       fix: 'Remove `experimental.defaults.nuxtLink.trailingSlash` and set `router.options.trailingSlash` in `nuxt.config`.',
       docs: false,
     },

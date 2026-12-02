@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { NuxtPage } from 'nuxt/schema'
 import type { EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
-import { genExperimentalRoutes } from '../src/pages/experimental/routes.ts'
-import type { ExperimentalRoutesOptions } from '../src/pages/experimental/routes.ts'
+import { genRoutes } from '../src/pages/routes.ts'
+import type { RoutesOptions } from '../src/pages/routes.ts'
 
 vi.mock('@nuxt/kit', async (original) => {
   const mod = await original<typeof import('@nuxt/kit')>()
@@ -14,7 +14,7 @@ vi.mock('@nuxt/kit', async (original) => {
   return { ...mod, useNuxt: vi.fn(() => nuxt) }
 })
 
-const matchersModule = new URL('../src/pages/runtime/experimental/matchers.ts', import.meta.url).pathname
+const matchersModule = new URL('../src/pages/runtime/matchers.ts', import.meta.url).pathname
 
 const pages: NuxtPage[] = [
   { name: 'index', path: '/', file: '/app/pages/index.vue' },
@@ -40,12 +40,12 @@ const dir = mkdtempSync(join(tmpdir(), 'nuxt-experimental-routes-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 type Resolver = EXPERIMENTAL_RouterOptions['resolver']
-type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], resolver: Resolver, prerenderPaths: string[] }
+type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], resolver: Resolver, prerenderPaths: string[], pagePaths: string[] }
 
-type MatchOptions = Partial<Pick<ExperimentalRoutesOptions, 'caseSensitive' | 'trailingSlash'>>
+type MatchOptions = Partial<Pick<RoutesOptions, 'caseSensitive' | 'trailingSlash'>>
 
 function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = 'ignore' }: MatchOptions = {}, onRuntimePath?: (page: NuxtPage, keys: string[]) => void): string {
-  return genExperimentalRoutes(pages, new Set(), {
+  return genRoutes(pages, new Set(), {
     caseSensitive,
     trailingSlash,
     matchersModule,
@@ -64,7 +64,7 @@ async function load (pages: NuxtPage[], options?: MatchOptions): Promise<{ code:
   return { code, ...mod }
 }
 
-describe('experimental routes', () => {
+describe('compiled routes', () => {
   it('matches paths like the classic router', async () => {
     const { resolver, records } = await load(pages)
     const resolve = (path: `/${string}`) => {
@@ -195,6 +195,11 @@ describe('experimental routes', () => {
     expect(typeof records.find(record => record.name === 'users-id')!.components!.default).toBe('function')
     expect(records.find(record => record.name === 'users-id')!.props).toEqual({ default: true })
     expect(records.find(record => record.name === 'old')!.redirect).toBe('/about')
+  })
+
+  it('lists the path patterns of the pages without catch-all routes', async () => {
+    const { pagePaths } = await load(pages)
+    expect(pagePaths).toEqual(['/parent/child', '/users/:id()', '/opt/:x?', '/', '/about', '/a-propos', '/parent', '/old', '/user-:id()'])
   })
 
   it('reports page paths that are only known at runtime', async () => {

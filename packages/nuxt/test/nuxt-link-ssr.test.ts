@@ -3,8 +3,10 @@ import * as vue from 'vue'
 import { createApp, defineComponent, h, withCtx } from 'vue'
 import type { ComponentInternalInstance, VNode } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory } from 'vue-router'
 import type { Router } from 'vue-router'
+import { RouterLink, createFixedResolver, experimental_createRouter } from 'vue-router/experimental'
+import { compileRoutes } from '../../../test/compile-routes'
 
 const nuxtApp = {
   hooks: { callHook: () => Promise.resolve() },
@@ -62,7 +64,7 @@ interface Case {
 async function renderLink (testCase: Case, server: boolean, buffer = false) {
   vi.stubGlobal('__TEST_SERVER__', server)
 
-  const router = createRouter({ history: createMemoryHistory(), routes, ...testCase.routerOptions })
+  const router = experimental_createRouter({ history: createMemoryHistory(), resolver: createFixedResolver(compileRoutes(routes)), ...testCase.routerOptions }) as unknown as Router
   nuxtApp.$router = router
   await router.push(testCase.at ?? '/')
   await router.isReady()
@@ -82,6 +84,8 @@ async function renderLink (testCase: Case, server: boolean, buffer = false) {
         setup: () => () => h('div', [h(Link as any, props, slot)]),
       }))
   app.use(router)
+  // the Nuxt router plugin registers the `<RouterLink>` of the experimental router
+  app.component('RouterLink', RouterLink)
   ;(app as unknown as { $nuxt: typeof nuxtApp }).$nuxt = nuxtApp
 
   return renderToString(app)

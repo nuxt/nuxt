@@ -70,9 +70,9 @@ describe('loadNuxt', () => {
   })
 
   it.each([
-    [{ staticRoutes: true }, true],
-    [{ staticRoutes: true, early404: false }, false],
-  ])('derives early404 from %o in overrides', async (experimental, early404) => {
+    [{}, true],
+    [{ early404: false }, false],
+  ])('resolves early404 from %o in overrides', async (experimental, early404) => {
     const nuxt = await loadNuxt({ cwd: repoRoot, overrides: { experimental } })
     onTestFinished(() => nuxt.close())
     expect(nuxt.options.experimental.early404).toBe(early404)
