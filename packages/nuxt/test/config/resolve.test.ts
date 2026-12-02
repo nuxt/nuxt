@@ -60,7 +60,7 @@ describe('future.compatibilityVersion', () => {
 
   it('does not revert other defaults when set to 4', () => {
     const { result } = withWarnings(() => resolveConfig({ future: { compatibilityVersion: 4 } }))
-    expect(result.router.options.sensitive).toBe(true)
+    expect(result.router.options.caseSensitive).toBe(true)
     expect(result.experimental.typedPages).toBe(true)
     expect(result.experimental.asyncCallHook).toBe(false)
     expect(result.vue.optionsApi).toBe(false)
@@ -462,18 +462,10 @@ describe('debug', () => {
   })
 })
 
-describe('router.options.sensitive', () => {
-  it('defaults to `true` and respects an explicit `false` value', () => {
-    expect((resolveConfig({})).router.options.sensitive).toBe(true)
-    expect((resolveConfig({ router: { options: { sensitive: false } } })).router.options.sensitive).toBe(false)
-  })
-})
-
 describe('router.options.caseSensitive', () => {
-  it('defaults to `sensitive`', () => {
+  it('defaults to `true` and respects an explicit `false` value', () => {
     expect((resolveConfig({})).router.options.caseSensitive).toBe(true)
-    expect((resolveConfig({ router: { options: { sensitive: false } } })).router.options.caseSensitive).toBe(false)
-    expect((resolveConfig({ router: { options: { sensitive: false, caseSensitive: true } } })).router.options.caseSensitive).toBe(true)
+    expect((resolveConfig({ router: { options: { caseSensitive: false } } })).router.options.caseSensitive).toBe(false)
   })
 })
 

@@ -1251,54 +1251,14 @@ export interface ConfigSchema {
      * Page routes (including aliases) are converted to route patterns at build time and
      * requests are checked against them before server-side rendering begins.
      *
-     * This is opt-in as it can break apps that rely on runtime routing: pages added
-     * dynamically with `router.addRoute()` (on the server or the client), or route
-     * middleware that redirects unknown paths to existing ones. It also applies to
-     * `ssr: false` routes, which respond with a 404 error rather than the SPA shell when
-     * no page can match. The option is disabled automatically in development, when using
-     * `hashMode`, with a root-level catch-all page, and when a custom `app/router.options`
-     * file may modify `routes`.
+     * It can break route middleware that redirects unknown paths to existing ones. It also
+     * applies to `ssr: false` routes, which respond with a 404 error rather than the SPA shell
+     * when no page can match. The option is disabled automatically in development, when using
+     * `hashMode`, and with a root-level catch-all page.
      *
-     * Enabled by `experimental.staticRoutes` unless set explicitly.
-     *
-     * @default false
+     * @default true
      */
     early404: boolean
-
-    /**
-     * Treat the page routes as fixed once the app is built.
-     *
-     * With this option the route table cannot change at runtime: `router.addRoute()`,
-     * `router.removeRoute()` and `router.clearRoutes()` throw, and are removed from the type
-     * of the router returned by `useRouter()`. In exchange the server builds the route matcher
-     * once per distinct `routes` array instead of once per request, and `experimental.early404`
-     * is enabled.
-     *
-     * @default false
-     */
-    staticRoutes: boolean
-
-    /**
-     * Use the experimental router of vue-router (`experimental_createRouter()` from
-     * `vue-router/experimental`) with a route table resolved at build time, instead of the
-     * classic router.
-     *
-     * Page paths are compiled into matchers when the app is built, so the classic path parser
-     * and the runtime route table are not shipped, and the server shares one resolver between
-     * requests. It enables `experimental.staticRoutes`: `router.addRoute()`,
-     * `router.removeRoute()` and `router.clearRoutes()` are not available.
-     *
-     * The experimental router changes some behavior: query values are always arrays,
-     * `route.hash` and string locations stay percent-encoded, a location without `path` or
-     * `name` keeps the current query, a trailing slash does not match by default, and
-     * `routes`, `sensitive`, `strict`, `end` and `parseQuery` are not supported: the build fails
-     * when a `router.options` file sets `routes`, `strict`, `end` or `parseQuery`, or when
-     * `router.options` in `nuxt.config` sets `sensitive`, `strict` or `end`. Use
-     * `router.options.caseSensitive` and `router.options.trailingSlash` instead.
-     *
-     * Defaults to `true` when `future.compatibilityVersion` is `5` or higher.
-     */
-    experimentalRouter: boolean
 
     /**
      * Warn at build time about template mistakes the Vue compiler cannot detect:
@@ -1311,9 +1271,7 @@ export interface ConfigSchema {
      * Warnings are printed to the terminal and, in development, shown on every open page until
      * fixed.
      *
-     * The route check cannot see routes added at runtime with `router.addRoute()` or paths
-     * that route middleware redirects, and is skipped when a custom `app/router.options` file
-     * may modify `routes`.
+     * The route check cannot see paths that route middleware redirects.
      *
      * @default true
      */
@@ -2254,8 +2212,7 @@ export interface ConfigSchema {
    * @note Only JSON serializable options should be passed by Nuxt config.
    * For more control, you can use `app/router.options.ts` file.
    *
-   * @note `caseSensitive` (or `sensitive` with the classic router) defaults to `true`, and
-   * `caseSensitive` and `trailingSlash` can only be set here, not in `app/router.options.ts`.
+   * @note `caseSensitive` and `trailingSlash` can only be set here, not in `app/router.options.ts`.
    *
    * @see [Vue Router documentation](https://router.vuejs.org/api/interfaces/routeroptions)
    */
