@@ -14,8 +14,6 @@ vi.mock('@nuxt/kit', async (original) => {
   return { ...mod, useNuxt: vi.fn(() => nuxt) }
 })
 
-const matchersModule = new URL('../src/pages/runtime/matchers.ts', import.meta.url).pathname
-
 const pages: NuxtPage[] = [
   { name: 'index', path: '/', file: '/app/pages/index.vue' },
   { name: 'about', path: '/about', file: '/app/pages/about.vue', alias: ['/a-propos'], meta: { layout: 'custom' } },
@@ -48,7 +46,6 @@ function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = '
   return genRoutes(pages, new Set(), {
     caseSensitive,
     trailingSlash,
-    matchersModule,
     clientComponentRuntime: '/client',
     serverComponentRuntime: '/server',
     overrideMeta: true,
@@ -86,8 +83,8 @@ describe('compiled routes', () => {
     expect(resolve('/about/more')).toMatchObject({ name: 'slug' })
     expect(resolve('/ABOUT')).toMatchObject({ name: 'about' })
 
-    // the ranking of the classic router: the alias of `about` is a record of its own
-    expect(records.map(record => record.name)).toEqual(['parent-child', 'users-id', 'opt', 'files', 'index', 'about', 'about', 'parent-index', 'parent', 'old', 'user-id', 'slug'])
+    // the ranking of vue-router's file-based routes: the alias of `about` is a record of its own
+    expect(records.map(record => record.name)).toEqual(['parent-child', 'users-id', 'opt', 'about', 'about', 'parent-index', 'parent', 'old', 'index', 'files', 'user-id', 'slug'])
   })
 
   it('keeps every index child when several parents have one', async () => {
@@ -122,6 +119,55 @@ describe('compiled routes', () => {
     expect(build('files', { path: 'a/b c' })).toBe('/files/a/b%20c')
     expect(build('slug', { slug: ['a', 'b c'] })).toBe('/a/b%20c')
     expect(build('slug', { slug: [] })).toBe('/')
+  })
+
+  it('picks the most specific page when several can match', async () => {
+    const { resolver } = await load([
+      { name: 'users', path: '/users', file: '/app/pages/users/index.vue' },
+      { name: 'users-new', path: '/users/new', file: '/app/pages/users/new.vue' },
+      { name: 'users-id', path: '/users/:id()', file: '/app/pages/users/[id].vue' },
+      { name: 'users-id-edit', path: '/users/:id()/edit', file: '/app/pages/users/[id]/edit.vue' },
+      { name: 'blog-year', path: '/blog/:year(\\d+)', file: '/app/pages/blog/[year].vue' },
+      { name: 'blog-slug', path: '/blog/:slug+', file: '/app/pages/blog/[...slug].vue' },
+      { name: 'docs-intro', path: '/docs/intro', file: '/app/pages/docs/intro.vue' },
+      { name: 'docs-path', path: '/docs/:path(.*)*', file: '/app/pages/docs/[...path].vue' },
+      { name: 'lang-about', path: '/:lang?/about', file: '/app/pages/[[lang]]/about.vue' },
+      { name: 'v-id-slug', path: '/v/:id()-:slug()', file: '/app/pages/v/[id]-[slug].vue' },
+      { name: 'v-id', path: '/v/:id()', file: '/app/pages/v/[id].vue' },
+      { name: 'page', path: '/:page()', file: '/app/pages/[page].vue' },
+      { name: 'slug', path: '/:slug(.*)*', file: '/app/pages/[...slug].vue' },
+    ], { trailingSlash: 'never' })
+    const resolve = (path: `/${string}`) => {
+      const { name, params } = resolver.resolve(path)
+      return { name, params }
+    }
+
+    expect(resolve('/users')).toEqual({ name: 'users', params: {} })
+    expect(resolve('/users/new')).toEqual({ name: 'users-new', params: {} })
+    expect(resolve('/users/42')).toEqual({ name: 'users-id', params: { id: '42' } })
+    expect(resolve('/users/42/edit')).toEqual({ name: 'users-id-edit', params: { id: '42' } })
+    expect(resolve('/blog/2024')).toEqual({ name: 'blog-year', params: { year: '2024' } })
+    expect(resolve('/blog/hello')).toEqual({ name: 'blog-slug', params: { slug: ['hello'] } })
+    expect(resolve('/blog/2024/hello')).toEqual({ name: 'blog-slug', params: { slug: ['2024', 'hello'] } })
+    expect(resolve('/docs/intro')).toEqual({ name: 'docs-intro', params: {} })
+    expect(resolve('/docs/a/b')).toEqual({ name: 'docs-path', params: { path: ['a', 'b'] } })
+    // as in the classic router, a single dynamic segment wins over an optional one before a static one
+    expect(resolve('/about')).toEqual({ name: 'page', params: { page: 'about' } })
+    expect(resolve('/fr/about')).toEqual({ name: 'lang-about', params: { lang: 'fr' } })
+    expect(resolve('/v/1-intro')).toEqual({ name: 'v-id-slug', params: { id: '1', slug: 'intro' } })
+    expect(resolve('/v/1')).toEqual({ name: 'v-id', params: { id: '1' } })
+    expect(resolve('/contact')).toEqual({ name: 'page', params: { page: 'contact' } })
+    expect(resolve('/a/b/c')).toEqual({ name: 'slug', params: { slug: ['a', 'b', 'c'] } })
+  })
+
+  it('matches pages with non-ASCII paths', async () => {
+    const { resolver } = await load([
+      { name: 'ete', path: '/été', file: '/app/pages/été.vue' },
+      { name: 'cafe-id', path: '/café/:id()', file: '/app/pages/café/[id].vue' },
+    ])
+    expect(resolver.resolve('/%C3%A9t%C3%A9').name).toBe('ete')
+    expect(resolver.resolve('/caf%C3%A9/1')).toMatchObject({ name: 'cafe-id', params: { id: '1' } })
+    expect(resolver.resolve({ name: 'ete', params: {} }).path).toBe('/%C3%A9t%C3%A9')
   })
 
   it('shares path matchers between a parent and its index child', async () => {
@@ -199,7 +245,7 @@ describe('compiled routes', () => {
 
   it('lists the path patterns of the pages without catch-all routes', async () => {
     const { pagePaths } = await load(pages)
-    expect(pagePaths).toEqual(['/parent/child', '/users/:id()', '/opt/:x?', '/', '/about', '/a-propos', '/parent', '/old', '/user-:id()'])
+    expect(pagePaths).toEqual(['/parent/child', '/users/:id()', '/opt/:x?', '/about', '/a-propos', '/parent', '/old', '/', '/user-:id()'])
   })
 
   it('reports page paths that are only known at runtime', async () => {
@@ -210,6 +256,6 @@ describe('compiled routes', () => {
     const code = generate([{ name: 'dynamic', path: '/dynamic', file: '/app/pages/dynamic.vue' }], {}, (page, keys) => reported.push([page.file, keys]))
     expect(reported).toEqual([['/app/pages/dynamic.vue', ['path']]])
     // the path scanned from the file is compiled instead of the runtime value
-    expect(code).toContain('new StaticPathMatcher("/dynamic", true)')
+    expect(code).toContain(`new MatcherPatternPathStatic('/dynamic', true, null)`)
   })
 })
