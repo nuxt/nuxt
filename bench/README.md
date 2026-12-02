@@ -10,7 +10,7 @@ pnpm bench --baseline npm:nuxt-nightly@5x    # or an npm alias
 pnpm bench --suite dev --suite hmr --fixture large --reps 10
 ```
 
-Both the working tree and `ref:` baselines are packed with `pnpm pack` and installed with `npm` into an empty project, so every run exercises the published `dist` output rather than source. Uncommitted changes are included in the head build. Installs, fixtures and the report live in `~/.cache/nuxt-bench` (change it with `--workdir`); `ref:` checkouts are cached there by commit. The fixtures target Nuxt 5, so baselines must be Nuxt 5 too.
+Both the working tree and `ref:` baselines are packed with `pnpm pack` and installed with `pnpm` (hoisted `node_modules`, the release age policy of the workspace) into an empty project, so every run exercises the published `dist` output rather than source. Uncommitted changes are included in the head build. Installs, fixtures and the report live in `~/.cache/nuxt-bench` (change it with `--workdir`); `ref:` checkouts are cached there by commit. The fixtures target Nuxt 5, so baselines must be Nuxt 5 too.
 
 Runs alternate between baseline and head so that drift on a shared or busy machine affects both equally. Compare the deltas rather than the absolute timings, and treat changes within the min/max range as noise.
 
