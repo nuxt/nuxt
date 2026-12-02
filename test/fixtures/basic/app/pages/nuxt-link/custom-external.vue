@@ -1,7 +1,6 @@
 <script setup lang="ts">
 const MyLink = defineNuxtLink({
   componentName: 'MyLink',
-  trailingSlash: 'append',
 })
 </script>
 
@@ -9,7 +8,7 @@ const MyLink = defineNuxtLink({
   <div>
     <div>
       <MyLink to="https://thehackernews.com/2024/01/urgent-upgrade-gitlab-critical.html">
-        Trailing slashes should not be applied to implicit external links
+        Implicit external links should be respected
       </MyLink>
     </div>
     <div>
@@ -17,7 +16,7 @@ const MyLink = defineNuxtLink({
         :to="{ path: 'https://thehackernews.com/2024/01/urgent-upgrade-gitlab-critical.html' }"
         external
       >
-        External links within route objects should be respected and not have trailing slashes applied
+        External links within route objects should be respected
       </NuxtLink>
     </div>
     <div>
@@ -25,7 +24,7 @@ const MyLink = defineNuxtLink({
         :to="{ path: '/missing-page' }"
         external
       >
-        External links within route objects should be respected and have trailing slashes applied
+        External links within route objects of a custom link should be respected
       </MyLink>
     </div>
     <div>
@@ -33,7 +32,7 @@ const MyLink = defineNuxtLink({
         to="/missing-page"
         external
       >
-        External links should be respected and have trailing slashes applied
+        External links of a custom link should be respected
       </MyLink>
     </div>
     <div>

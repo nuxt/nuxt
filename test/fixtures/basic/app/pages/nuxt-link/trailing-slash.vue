@@ -1,10 +1,7 @@
 <script setup lang="ts">
-const LinkWithTrailingSlash = defineNuxtLink({
-  trailingSlash: 'append',
-})
-const LinkWithoutTrailingSlash = defineNuxtLink({
-  trailingSlash: 'remove',
-})
+// links made with `defineNuxtLink()`
+const LinkWithTrailingSlash = defineNuxtLink({ componentName: 'LinkWithTrailingSlash' })
+const LinkWithoutTrailingSlash = defineNuxtLink({ componentName: 'LinkWithoutTrailingSlash' })
 const links = [
   '/',
   '/nuxt-link/trailing-slash',
