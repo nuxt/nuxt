@@ -1186,8 +1186,7 @@ describe('nuxt links', () => {
   it.skipIf(!once)('respects external links in edge cases', async () => {
     const html = await $fetch<string>('/nuxt-link/custom-external')
     const hrefs = html.match(/<a[^>]*href="[^"]+"/g)
-    // the experimental router does not support the `trailingSlash` of `<NuxtLink>`
-    const missingPage = `<a href="/missing-page${classicRouter ? '/' : ''}"`
+    const missingPage = '<a href="/missing-page"'
     expect(hrefs).toEqual([
       '<a href="https://thehackernews.com/2024/01/urgent-upgrade-gitlab-critical.html"',
       '<a href="https://thehackernews.com/2024/01/urgent-upgrade-gitlab-critical.html"',
