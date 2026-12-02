@@ -7,7 +7,7 @@ import { join } from 'pathe'
 import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
-import { asyncContext, builder, classicRouter, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
+import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
 const legacyVariant = legacyComponentResolution
@@ -1162,8 +1162,8 @@ describe('nuxt links', () => {
     await expect.poll(() => link('child').getAttribute('aria-current')).toBe('page')
     expect(await link('child').getAttribute('class')).toBe('foo-active-class bar-exact-active-class')
     expect(await link('self').getAttribute('aria-current')).toBeNull()
-    // the experimental router keeps an optional param left out as `null`, which does not include the current value
-    expect(await link('self').getAttribute('class')).toBe(classicRouter ? 'foo-active-class' : null)
+    // an optional param left out is `null`, which does not include the current value
+    expect(await link('self').getAttribute('class')).toBeNull()
 
     expect(pageErrors).toEqual([])
     await page.close()

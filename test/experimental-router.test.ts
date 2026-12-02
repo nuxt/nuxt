@@ -8,7 +8,7 @@ const shouldRun = runsOncePerEnvInMatrix
 
 await setupFixture('experimental-router', shouldRun, { browser: true })
 
-describe.skipIf(!shouldRun)('experimental.experimentalRouter', () => {
+describe.skipIf(!shouldRun)('router', () => {
   it('renders pages, params and links on the server', async () => {
     const html = await $fetch<string>('/')
     expect(html).toContain('experimental-router-index')
@@ -47,7 +47,7 @@ describe.skipIf(!shouldRun)('experimental.experimentalRouter', () => {
 
   it('refuses to change the route table at runtime', async () => {
     const html = await $fetch<string>('/add-route')
-    expect(html).toMatch(/e2014|staticRoutes/i)
+    expect(html).toMatch(/e2014/i)
     expect(html).not.toContain('>added<')
   })
 
