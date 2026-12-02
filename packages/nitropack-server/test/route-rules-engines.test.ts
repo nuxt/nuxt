@@ -63,7 +63,7 @@ function buildRouteRules (routeRules: Record<string, Record<string, any>>, path:
 
 async function compileClientRouteRules (routeRules: Record<string, Record<string, any>>) {
   const nuxt = {
-    options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
+    options: { app: { baseURL: '/' }, router: { options: { caseSensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
     _serverBuilder: { routeRulesMatching },
   } as unknown as Nuxt
   const contents = await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })

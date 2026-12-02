@@ -1,22 +1,19 @@
 import type { RouterHistory, RouterOptions as _RouterOptions } from 'vue-router'
 
-export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'end'>> & {
+// the routes are compiled at build time, with `caseSensitive` and `trailingSlash`
+export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'sensitive' | 'strict' | 'end' | 'parseQuery'>> & {
   history?: (baseURL?: string) => RouterHistory | null | undefined
-  /** @deprecated Add or change routes with the `pages:extend` hook instead, so that they are known when the app is built. */
-  routes?: (_routes: _RouterOptions['routes']) => _RouterOptions['routes'] | Promise<_RouterOptions['routes']>
-  /** @deprecated Use a catch-all page, such as `pages/docs/[...slug].vue`, to match the paths below a route. */
-  end?: boolean
   hashMode?: boolean
   scrollBehaviorType?: 'smooth' | 'auto'
   /**
-   * Whether page paths match case-sensitively. Replaces `sensitive`, which the experimental
-   * router does not support. Only read from `router.options` in `nuxt.config`.
+   * Whether page paths match case-sensitively. Replaces `sensitive`. Only read from
+   * `router.options` in `nuxt.config`.
    *
    * @default true
    */
   caseSensitive?: boolean
   /**
-   * How the experimental router matches a trailing slash: `'never'` only matches paths without
+   * How the router matches a trailing slash: `'never'` only matches paths without
    * one, `'always'` only paths with one, which it also adds to the paths it builds, and `'ignore'`
    * matches both. Catch-all routes ignore it. The router does not redirect a path that does not
    * match. Replaces `strict`. Only read from `router.options` in `nuxt.config`.
@@ -31,7 +28,7 @@ export type RouterConfig = RouterOptions
 /**
  * Only JSON serializable router options are configurable from nuxt config
  */
-export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'end' | 'sensitive' | 'caseSensitive' | 'strict' | 'trailingSlash' | 'hashMode' | 'scrollBehaviorType'>
+export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'caseSensitive' | 'trailingSlash' | 'hashMode' | 'scrollBehaviorType'>
 
 /**
  * Create a NuxtLink component with given options as defaults.

@@ -107,7 +107,7 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     templateRouteInjection: true,
     restoreState: false,
     noVueServer: false,
-    experimentalRouter: true,
+    early404: true,
     templateDiagnostics: true,
     webmcp: false,
     crossOriginPrefetch: false,
@@ -151,12 +151,9 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
 
   const ssrStreaming = isObject(experimental.ssrStreaming) ? experimental.ssrStreaming as { enabled?: boolean, botRegex?: RegExp } : null
   const ssrStreamingEnabled = experimental.ssrStreaming === true || (ssrStreaming !== null && ssrStreaming.enabled !== false)
-  const staticRoutes = bool('experimental.staticRoutes', experimental.staticRoutes, true)
 
   return {
     ...experimental,
-    staticRoutes,
-    early404: bool('experimental.early404', experimental.early404, staticRoutes),
     strictRouteTypes: experimental.strictRouteTypes === 'isomorphic' || typeof experimental.strictRouteTypes === 'boolean' ? experimental.strictRouteTypes : false,
     asyncEntry: bool('experimental.asyncEntry', experimental.asyncEntry, false),
     emitRouteChunkError: resolveEmitRouteChunkError(experimental.emitRouteChunkError),

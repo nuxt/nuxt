@@ -135,7 +135,7 @@ describe('payload route rules', () => {
 
   it('copies no rules of a trailing optional param to a payload url a static key of another case derives', async () => {
     await withPayloadRules({
-      router: { options: { sensitive: false } },
+      router: { options: { caseSensitive: false } },
       routeRules: {
         '/DOCS': { headers: { 'x-static': '1' } },
         '/docs/:slug?': { headers: { 'x-dynamic': '1' } },

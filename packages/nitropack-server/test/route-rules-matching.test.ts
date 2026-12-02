@@ -100,7 +100,7 @@ describe('nitropack route rule matching', () => {
   })
 
   it('matches the server runtime against the keys of the runtime config', () => {
-    const nuxt = { options: { router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'], _dynamicPayloadRouteRuleKeys: ['/u/:id/_payload.json'] } } as unknown as Nuxt
+    const nuxt = { options: { router: { options: { caseSensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'], _dynamicPayloadRouteRuleKeys: ['/u/:id/_payload.json'] } } as unknown as Nuxt
     const nitro = { options: { routeRules: {
       '/s/:a/x': { ssr: false },
       '/s/:b': { ssr: false },
@@ -133,7 +133,7 @@ describe('nitropack route rule matching', () => {
       '/admin/login': { appMiddleware: { auth: false } },
     }
     const nuxt = {
-      options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
+      options: { app: { baseURL: '/' }, router: { options: { caseSensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
       _serverBuilder: { routeRulesMatching },
     } as unknown as Nuxt
     const contents = await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
@@ -156,7 +156,7 @@ describe('nitropack route rule matching', () => {
       '/reports/{.public}%2B': { appMiddleware: { auth: false } },
     }
     const nuxt = {
-      options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
+      options: { app: { baseURL: '/' }, router: { options: { caseSensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
       _serverBuilder: { routeRulesMatching },
     } as unknown as Nuxt
     const contents = await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
