@@ -68,8 +68,8 @@ export interface ConfigSchema {
    *
    * Additionally, you can provide a glob pattern or an array of patterns to scan only certain files for pages.
    *
-   * In `nuxt.options`, `pages` is an object and `pattern` is an array. `enabled` and the default `pattern`
-   * are set by the pages module once it has run. The default `pattern` matches files with any of
+   * In `nuxt.options`, `pages` is an object and a configured `pattern` is an array. `enabled` and the default
+   * `pattern` are set by the pages module once it has run, so both may be `undefined` before then. The default `pattern` matches files with any of
    * `extensions`, including extensions that modules add before the pages module runs.
    *
    * @example
