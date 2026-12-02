@@ -7,6 +7,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises } from '@vue/test-utils'
 import { NuxtLayout, NuxtPage } from '#components'
 import layouts from '#build/layouts.mjs'
+import { addRoute, removeRoute } from './utils/routes'
 
 describe('scrollBehavior of router options with global transition', () => {
   let router: ReturnType<typeof useRouter>
@@ -34,7 +35,7 @@ describe('scrollBehavior of router options with global transition', () => {
     router = useRouter()
     nuxtApp = useNuxtApp()
 
-    router.addRoute({
+    addRoute({
       name: 'transitions',
       path: '/transitions',
       component: NestedPageParent,
@@ -69,7 +70,7 @@ describe('scrollBehavior of router options with global transition', () => {
   })
 
   afterAll(() => {
-    router.removeRoute('transitions')
+    removeRoute('transitions')
     wrapper.unmount()
     for (const cleanup of cleanups) {
       cleanup()
@@ -158,7 +159,6 @@ describe('scrollBehavior of router options with global transition', () => {
 })
 
 describe('scrollBehavior with cross-layout transitions (#34196)', () => {
-  let router: ReturnType<typeof useRouter>
   let nuxtApp: ReturnType<typeof useNuxtApp>
 
   let wrapper: VueWrapper<unknown>
@@ -170,7 +170,6 @@ describe('scrollBehavior with cross-layout transitions (#34196)', () => {
   const addedLayouts = ['scroll-layout-a', 'scroll-layout-b']
 
   beforeAll(async () => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
 
     // Register test layouts
@@ -191,7 +190,7 @@ describe('scrollBehavior with cross-layout transitions (#34196)', () => {
       onAfterLeave: () => layoutAfterLeave(),
     }
 
-    router.addRoute({
+    addRoute({
       name: 'scroll-layout-a',
       path: '/scroll-layout-a',
       meta: {
@@ -202,7 +201,7 @@ describe('scrollBehavior with cross-layout transitions (#34196)', () => {
       component: defineComponent({ setup: () => () => h('div', 'Page A') }),
     })
 
-    router.addRoute({
+    addRoute({
       name: 'scroll-layout-b',
       path: '/scroll-layout-b',
       meta: {
@@ -231,8 +230,8 @@ describe('scrollBehavior with cross-layout transitions (#34196)', () => {
   })
 
   afterAll(() => {
-    router.removeRoute('scroll-layout-a')
-    router.removeRoute('scroll-layout-b')
+    removeRoute('scroll-layout-a')
+    removeRoute('scroll-layout-b')
     for (const layout of addedLayouts) {
       delete layouts[layout]
     }
@@ -282,14 +281,14 @@ describe('scrollBehavior with scrollToTop and fixed page key', () => {
     router = useRouter()
     nuxtApp = useNuxtApp()
 
-    cleanups.push(router.addRoute({
+    cleanups.push(addRoute({
       name: 'fixed-key-scroll-top',
       path: '/fixed-key-scroll-top/:id',
       meta: { key: 'fixed-key-scroll-top', scrollToTop: true },
       component: FixedKeyPage,
     }))
 
-    cleanups.push(router.addRoute({
+    cleanups.push(addRoute({
       name: 'fixed-key-no-scroll-top',
       path: '/fixed-key-no-scroll-top/:id',
       meta: { key: 'fixed-key-no-scroll-top', scrollToTop: false },
@@ -372,19 +371,18 @@ describe('scrollBehavior between pages', () => {
   const pageLoadingEnd = vi.fn()
 
   beforeAll(async () => {
-    const router = useRouter()
     cleanups.push(
-      router.addRoute({ path: '/shared-component-1', component: SyncComponent }),
-      router.addRoute({ path: '/shared-component-2', component: SyncComponent }),
-      router.addRoute({
+      addRoute({ path: '/shared-component-1', component: SyncComponent }),
+      addRoute({ path: '/shared-component-2', component: SyncComponent }),
+      addRoute({
         path: '/nested-scroll/:foo',
         component: NestedPageParent,
         children: [{ path: ':bar', component: SyncComponent }, { path: 'user-:group', component: SyncComponent }],
       }),
-      router.addRoute({
+      addRoute({
         path: '/scroll-to-top-fn/:id',
         component: SyncComponent,
-        meta: { scrollToTop: to => to.query.scrollToTop === 'true' },
+        meta: { scrollToTop: to => to.query.scrollToTop?.[0] === 'true' },
       }),
       useNuxtApp().hook('page:loading:end', pageLoadingEnd),
     )

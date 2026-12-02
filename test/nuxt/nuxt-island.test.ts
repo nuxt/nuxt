@@ -48,8 +48,6 @@ vi.mock('#build/nuxt.config.mjs', () => {
     cookieStore: false,
     appManifest: false,
     serverPathFallback: false,
-    staticRoutes: false,
-    experimentalRouter: false,
     remoteComponentIslands: true,
     selectiveClient: true,
     devPagesDir: null,
