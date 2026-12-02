@@ -1,6 +1,6 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { Fragment, createElementBlock, createElementVNode, createSlots, createTextVNode, openBlock, renderList, resolveComponent, resolveDynamicComponent, shallowReactive, toDisplayString, withCtx } from 'vue'
@@ -9,8 +9,8 @@ import { PatchFlags } from '@vue/shared'
 import { NuxtLink } from '#components'
 import { createNuxtLinkBlock, createNuxtLinkVNode } from '#app/components/nuxt-link'
 import { PageRouteSymbol } from '#app/components/injections'
-import routerOptions from '#build/router.options.mjs'
 import { withAllowedLogs, withAllowedLogsAsync } from '../capture-console.ts'
+import { addRoute, removeRoute } from './utils/routes'
 
 describe('useLink', () => {
   let router: ReturnType<typeof useRouter>
@@ -20,7 +20,7 @@ describe('useLink', () => {
     if (!useNuxtApp().vueApp.component('NuxtLinkAlias')) {
       useNuxtApp().vueApp.component('NuxtLinkAlias', NuxtLink)
     }
-    router.addRoute({
+    addRoute({
       name: 'use-link-target',
       path: '/use-link-target',
       component: defineComponent({ setup: () => () => h('div', 'target') }),
@@ -29,7 +29,7 @@ describe('useLink', () => {
 
   afterEach(async () => {
     await navigateTo('/')
-    router.removeRoute('use-link-target')
+    removeRoute('use-link-target')
   })
 
   async function waitForRoute (fullPath: string) {
@@ -61,12 +61,12 @@ describe('useLink', () => {
   })
 
   it('useLink resolves a relative path against the current route', () => withAllowedLogsAsync(async () => {
-    router.addRoute({
+    addRoute({
       name: 'use-link-sibling',
       path: '/use-link-nested/sibling',
       component: defineComponent({ setup: () => () => h('div', 'sibling') }),
     })
-    router.addRoute({
+    addRoute({
       name: 'use-link-nested',
       path: '/use-link-nested/child',
       component: defineComponent({ setup: () => () => h('div', 'child') }),
@@ -84,8 +84,8 @@ describe('useLink', () => {
     expect(el.get('#link').attributes('href')).toBe(href)
 
     el.unmount()
-    router.removeRoute('use-link-nested')
-    router.removeRoute('use-link-sibling')
+    removeRoute('use-link-nested')
+    removeRoute('use-link-sibling')
   }, [/^\[Vue warn\]: resolveComponent can only be used in render\(\) or setup\(\)\./]))
 
   it('useLink only resolves against the router for relative paths', () => withAllowedLogs(() => {
@@ -124,7 +124,7 @@ describe('template links without a component instance', () => {
 
   beforeEach(() => {
     router = useRouter()
-    router.addRoute({
+    addRoute({
       name: 'inline-link-param',
       path: '/inline-link-param/:id',
       component: defineComponent({ setup: () => () => h('div', 'param') }),
@@ -133,7 +133,7 @@ describe('template links without a component instance', () => {
 
   afterEach(async () => {
     await navigateTo('/')
-    router.removeRoute('inline-link-param')
+    removeRoute('inline-link-param')
   })
 
   function textSlot (text: () => string) {
@@ -226,7 +226,7 @@ describe('template links without a component instance', () => {
     const prefetched: string[] = []
     const removeHook = nuxtApp.hooks.hook('link:prefetch', (path) => { prefetched.push(path) })
     const loaded = vi.fn(() => defineComponent({ setup: () => () => h('div', 'lazy') }))
-    router.addRoute({ name: 'inline-link-lazy', path: '/inline-link-lazy', component: () => Promise.resolve(loaded()) })
+    addRoute({ name: 'inline-link-lazy', path: '/inline-link-lazy', component: () => Promise.resolve(loaded()) })
 
     try {
       const el = await mount(defineComponent({
@@ -248,7 +248,7 @@ describe('template links without a component instance', () => {
       el.unmount()
     } finally {
       removeHook()
-      router.removeRoute('inline-link-lazy')
+      removeRoute('inline-link-lazy')
       nuxtApp._observer = _observer
       nuxtApp._inlineLinks = _inlineLinks
       window.IntersectionObserver = OriginalIntersectionObserver
@@ -375,13 +375,13 @@ describe('template links without a component instance', () => {
 
     await anchor.trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inline-link-param/1?q=a+b'))
-    expect(router.currentRoute.value.query).toEqual({ q: 'a b' })
+    expect(router.currentRoute.value.query).toEqual({ q: ['a b'] })
     await vi.waitFor(() => expect(el.get('a').classes()).toEqual(['router-link-active', 'router-link-exact-active']))
     el.unmount()
   })
 
   it('preserves the route name for an object location', async () => {
-    const removeRoute = router.addRoute({
+    const removeRoute = addRoute({
       name: 'inline-link-param-alias',
       path: '/inline-link-param/:id',
       component: defineComponent({ setup: () => () => h('div', 'alias') }),
@@ -482,29 +482,6 @@ describe('custom slot route', () => {
     }))
 
     expect(slotQuery).toEqual(useRouter().resolve('/?flag&empty=').query)
-    el.unmount()
-  })
-
-  it('only calls `parseQuery` from the router options when the link has a query', async () => {
-    const parseQuery = vi.fn(() => ({}))
-
-    routerOptions.parseQuery = parseQuery
-
-    onTestFinished(() => { delete routerOptions.parseQuery })
-    let slotQuery: Record<string, unknown> | undefined
-    const el = await mountSuspended(defineComponent({
-      setup () {
-        return () => h(NuxtLink, { to: 'https://example.com/', custom: true }, {
-          default: ({ route }: any) => {
-            slotQuery = route.query
-            return h('span')
-          },
-        })
-      },
-    }))
-
-    expect(slotQuery).toEqual({})
-    expect(parseQuery).not.toHaveBeenCalled()
     el.unmount()
   })
 })

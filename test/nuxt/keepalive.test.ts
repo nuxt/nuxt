@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { NuxtPage } from '#components'
+import { addRoute, removeRoute } from './utils/routes'
 
 vi.mock('#build/nuxt.config.mjs', async original => ({
   ...await original<Record<string, unknown>>(),
@@ -12,16 +13,14 @@ vi.mock('#build/nuxt.config.mjs', async original => ({
 }))
 
 describe('keepalive', () => {
-  let router: ReturnType<typeof useRouter>
   let logs: string[]
 
   const pageNames = ['keepalive-in-config', 'not-keepalive', 'keepalive-in-nuxtpage', 'keepalive-in-nuxtpage-2', 'not-keepalive-in-nuxtpage']
 
   beforeEach(() => {
-    router = useRouter()
     logs = []
 
-    router.addRoute({
+    addRoute({
       name: 'keepalive',
       path: '/keepalive',
       component: defineComponent({
@@ -49,7 +48,7 @@ describe('keepalive', () => {
   })
 
   afterEach(() => {
-    router.removeRoute('keepalive')
+    removeRoute('keepalive')
   })
 
   async function mountKeepalivePage () {

@@ -16,6 +16,7 @@ import { clearNuxtData, refreshNuxtData, useAsyncData, useLazyAsyncData, useNuxt
 import type { AsyncDataRefreshCause } from '#app/composables/asyncData'
 import { NuxtPage } from '#components'
 import { captureConsole, withDiagnostics } from '../capture-console.ts'
+import { addRoute, removeRoute } from './utils/routes'
 
 registerEndpoint('/api/test', defineEventHandler(event => ({
   method: event.req.method,
@@ -2328,8 +2329,6 @@ describe('useAsyncData', () => {
 
   // https://github.com/nuxt/nuxt/issues/32154
   it('should not cause error with v-once after navigation', async () => {
-    const router = useRouter()
-
     const WrapperComponent = defineComponent({
       name: 'WrapperComponent',
       setup (_, { slots }) {
@@ -2355,8 +2354,8 @@ describe('useAsyncData', () => {
       },
     })
 
-    router.addRoute({ name: 'v-once-home', path: '/v-once-home', component: HomePage })
-    router.addRoute({ name: 'v-once-other', path: '/v-once-other', component: OtherPage })
+    addRoute({ name: 'v-once-home', path: '/v-once-home', component: HomePage })
+    addRoute({ name: 'v-once-other', path: '/v-once-other', component: OtherPage })
 
     const errors: Error[] = []
     const errorHandler = (err: unknown) => {
@@ -2390,8 +2389,8 @@ describe('useAsyncData', () => {
       el.unmount()
     } finally {
       // Clean up routes
-      router.removeRoute('v-once-home')
-      router.removeRoute('v-once-other')
+      removeRoute('v-once-home')
+      removeRoute('v-once-other')
     }
   })
 

@@ -7,9 +7,9 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { NuxtLayout, NuxtPage } from '#components'
 import { createPageMetaError } from '../../packages/nuxt/src/pages/runtime/page-meta'
 import { clearError, useError } from '#app/composables/error'
+import { addRoute, removeRoute } from './utils/routes'
 
 describe('NuxtPage with nested routes of different depths (#33766)', () => {
-  let router: ReturnType<typeof useRouter>
   let nuxtApp: ReturnType<typeof useNuxtApp>
   let resolveA: undefined | (() => void)
   let resolveB: undefined | (() => void)
@@ -27,14 +27,13 @@ describe('NuxtPage with nested routes of different depths (#33766)', () => {
   }
 
   beforeEach(() => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
     resolveA = undefined
     resolveB = undefined
     resetCounts()
 
     // Section A: 3 levels deep (/section-a/nested/deep)
-    router.addRoute({
+    addRoute({
       name: 'section-a',
       path: '/section-a',
       component: defineComponent({
@@ -89,7 +88,7 @@ describe('NuxtPage with nested routes of different depths (#33766)', () => {
     })
 
     // Section B: 2 levels deep (/section-b/nested)
-    router.addRoute({
+    addRoute({
       name: 'section-b',
       path: '/section-b',
       component: defineComponent({
@@ -126,8 +125,8 @@ describe('NuxtPage with nested routes of different depths (#33766)', () => {
   })
 
   afterEach(() => {
-    router.removeRoute('section-a')
-    router.removeRoute('section-b')
+    removeRoute('section-a')
+    removeRoute('section-b')
   })
 
   it('should have correct setup and render counts when navigating from deeper to shallower route', async () => {
@@ -279,7 +278,6 @@ describe('NuxtPage with nested routes of different depths (#33766)', () => {
 })
 
 describe('NuxtPage should re-render when navigating between deeply nested routes of same depth', () => {
-  let router: ReturnType<typeof useRouter>
   let nuxtApp: ReturnType<typeof useNuxtApp>
   let resolveX: undefined | (() => void)
   let resolveY: undefined | (() => void)
@@ -298,14 +296,13 @@ describe('NuxtPage should re-render when navigating between deeply nested routes
   }
 
   beforeEach(() => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
     resolveX = undefined
     resolveY = undefined
     resetCounts()
 
     // Tree X: 3 levels deep (/tree-x/nested/deep)
-    router.addRoute({
+    addRoute({
       name: 'tree-x',
       path: '/tree-x',
       component: defineComponent({
@@ -360,7 +357,7 @@ describe('NuxtPage should re-render when navigating between deeply nested routes
     })
 
     // Tree Y: 3 levels deep (/tree-y/nested/deep) - same depth as Tree X
-    router.addRoute({
+    addRoute({
       name: 'tree-y',
       path: '/tree-y',
       component: defineComponent({
@@ -416,8 +413,8 @@ describe('NuxtPage should re-render when navigating between deeply nested routes
   })
 
   afterEach(() => {
-    router.removeRoute('tree-x')
-    router.removeRoute('tree-y')
+    removeRoute('tree-x')
+    removeRoute('tree-y')
   })
 
   it('should correctly re-render all components when navigating between two 3-level deep routes', async () => {
@@ -520,8 +517,6 @@ describe('NuxtPage should re-render when navigating between deeply nested routes
 })
 
 describe('NuxtPage render counts with synchronous components', () => {
-  let router: ReturnType<typeof useRouter>
-
   const counts = {
     parent: { setup: 0, render: 0 },
     child: { setup: 0, render: 0 },
@@ -533,10 +528,9 @@ describe('NuxtPage render counts with synchronous components', () => {
   }
 
   beforeEach(() => {
-    router = useRouter()
     resetCounts()
 
-    router.addRoute({
+    addRoute({
       name: 'sync-parent',
       path: '/sync-parent',
       component: defineComponent({
@@ -591,7 +585,7 @@ describe('NuxtPage render counts with synchronous components', () => {
   })
 
   afterEach(() => {
-    router.removeRoute('sync-parent')
+    removeRoute('sync-parent')
   })
 
   it('should have expected render counts for synchronous nested components', async () => {
@@ -655,14 +649,12 @@ describe('NuxtPage render counts with synchronous components', () => {
 // Navigating up the tree (e.g. /a/b/c -> /a/b) doesn't remount any Suspense, so `_route`
 // has to be synced from `router.afterEach` rather than `<NuxtPage>`'s `Suspense.onResolve`.
 describe('nuxtApp._route should follow the router on tree-narrowing navigations', () => {
-  let router: ReturnType<typeof useRouter>
   let nuxtApp: ReturnType<typeof useNuxtApp>
 
   beforeEach(() => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
 
-    router.addRoute({
+    addRoute({
       name: 'narrowing-parent',
       path: '/narrowing-parent',
       component: defineComponent({
@@ -693,7 +685,7 @@ describe('nuxtApp._route should follow the router on tree-narrowing navigations'
   })
 
   afterEach(() => {
-    router.removeRoute('narrowing-parent')
+    removeRoute('narrowing-parent')
   })
 
   it('should sync _route when navigating from a leaf back to its parent', async () => {
@@ -721,14 +713,12 @@ describe('nuxtApp._route should follow the router on tree-narrowing navigations'
 
 // https://github.com/nuxt/nuxt/issues/34967
 describe('NuxtPage should render child routes when the parent route omits its component', () => {
-  let router: ReturnType<typeof useRouter>
   let nuxtApp: ReturnType<typeof useNuxtApp>
 
   beforeEach(() => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
 
-    router.addRoute({
+    addRoute({
       name: 'index-34967',
       path: '/index-34967',
       component: defineComponent({
@@ -737,7 +727,7 @@ describe('NuxtPage should render child routes when the parent route omits its co
       }),
     })
 
-    router.addRoute({
+    addRoute({
       // parent route deliberately has no component (added via `pages:extend` without `file`)
       name: 'parent-34967',
       path: '/parent-34967',
@@ -755,8 +745,8 @@ describe('NuxtPage should render child routes when the parent route omits its co
   })
 
   afterEach(() => {
-    router.removeRoute('index-34967')
-    router.removeRoute('parent-34967')
+    removeRoute('index-34967')
+    removeRoute('parent-34967')
   })
 
   it('renders the child after client-side navigation into a parent without a component', async () => {
@@ -785,7 +775,7 @@ describe('NuxtPage should work with keepalive options', () => {
   beforeEach(() => {
     router = useRouter()
     visits = 0
-    router.addRoute({
+    addRoute({
       name: 'home',
       path: '/home',
       component: defineComponent({
@@ -798,7 +788,7 @@ describe('NuxtPage should work with keepalive options', () => {
     })
   })
   afterEach(() => {
-    router.removeRoute('home')
+    removeRoute('home')
   })
 
   it('should reload setup every time a page is visited, without keepalive', async () => {
@@ -873,7 +863,7 @@ describe('NuxtPage should work with keepalive options', () => {
   // https://github.com/nuxt/nuxt/issues/33610
   it('should keep a page alive when only that page sets keepalive in its route meta', async () => {
     let otherVisits = 0
-    router.addRoute({
+    addRoute({
       name: 'other',
       path: '/other',
       component: defineComponent({
@@ -899,21 +889,19 @@ describe('NuxtPage should work with keepalive options', () => {
     expect(otherVisits).toBe(1)
 
     delete homeRoute.meta.keepalive
-    router.removeRoute('other')
+    removeRoute('other')
     el.unmount()
   })
 })
 
 // https://github.com/nuxt/nuxt/issues/35348
 describe('NuxtPage should not emit page:finish before the page:start hook chain settles', () => {
-  let router: ReturnType<typeof useRouter>
   let nuxtApp: ReturnType<typeof useNuxtApp>
 
   beforeEach(() => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
 
-    router.addRoute({
+    addRoute({
       name: 'race-35348',
       path: '/race-35348',
       component: defineComponent({
@@ -927,7 +915,7 @@ describe('NuxtPage should not emit page:finish before the page:start hook chain 
   })
 
   afterEach(() => {
-    router.removeRoute('race-35348')
+    removeRoute('race-35348')
   })
 
   it('awaits a slow async page:start callback before firing page:finish', async () => {
@@ -958,17 +946,15 @@ describe('NuxtPage should not emit page:finish before the page:start hook chain 
 })
 
 describe('NuxtPage route sync when leaf component is reused (#33107)', () => {
-  let router: ReturnType<typeof useRouter>
   let nuxtApp: ReturnType<typeof useNuxtApp>
   let resolvers: Array<() => void>
 
   beforeEach(() => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
     resolvers = []
 
     // A single component matched by two different paths (like a catch-all or `[id]` page)
-    router.addRoute({
+    addRoute({
       name: 'items',
       path: '/items/:id',
       component: defineComponent({
@@ -983,7 +969,7 @@ describe('NuxtPage route sync when leaf component is reused (#33107)', () => {
   })
 
   afterEach(() => {
-    router.removeRoute('items')
+    removeRoute('items')
   })
 
   it('does not update the route read outside <NuxtPage> before a param navigation to the same component resolves', async () => {
@@ -1051,11 +1037,10 @@ describe('NuxtPage route sync when leaf component is reused (#33107)', () => {
 
 // Bug #6592
 describe('NuxtPage with page keys', () => {
-  let router: ReturnType<typeof useRouter>
   let setupRuns = 0
 
   function addChildParentRoute (name: string, key: string | ((route: ReturnType<typeof useRoute>) => string)) {
-    router.addRoute({
+    addRoute({
       name,
       path: `/${name}`,
       component: defineComponent({
@@ -1081,7 +1066,6 @@ describe('NuxtPage with page keys', () => {
   }
 
   beforeEach(() => {
-    router = useRouter()
     setupRuns = 0
     addChildParentRoute('fixed-keyed-child-parent', 'keyed')
     addChildParentRoute('keyed-child-parent', route => 'keyed-' + route.params.foo)
@@ -1090,8 +1074,8 @@ describe('NuxtPage with page keys', () => {
   afterEach(async () => {
     await navigateTo('/')
     await flushPromises()
-    router.removeRoute('fixed-keyed-child-parent')
-    router.removeRoute('keyed-child-parent')
+    removeRoute('fixed-keyed-child-parent')
+    removeRoute('keyed-child-parent')
   })
 
   it('should not cause run of setup if navigation not change page key and layout', async () => {
@@ -1130,14 +1114,12 @@ describe('NuxtPage with page keys', () => {
 })
 
 describe('NuxtPage transitions on nested child routes (#12361)', () => {
-  let router: ReturnType<typeof useRouter>
   const hooks: string[] = []
 
   beforeEach(() => {
-    router = useRouter()
     hooks.length = 0
 
-    router.addRoute({
+    addRoute({
       name: 'parent-12361',
       path: '/parent-12361',
       component: defineComponent({
@@ -1169,7 +1151,7 @@ describe('NuxtPage transitions on nested child routes (#12361)', () => {
   afterEach(async () => {
     await navigateTo('/')
     await flushPromises()
-    router.removeRoute('parent-12361')
+    removeRoute('parent-12361')
   })
 
   it('runs enter and leave transitions when a child route is added or removed', async () => {
@@ -1218,8 +1200,8 @@ describe('NuxtPage loading hooks', () => {
         return () => h('div', 'slow')
       },
     })
-    router.addRoute({ name: 'slow-loading', path: '/slow-loading', component: SlowPage })
-    router.addRoute({
+    addRoute({ name: 'slow-loading', path: '/slow-loading', component: SlowPage })
+    addRoute({
       name: 'loading-parent',
       path: '/loading-parent',
       component: defineComponent({ setup: () => () => h('div', [h(NuxtPage)]) }),
@@ -1237,8 +1219,8 @@ describe('NuxtPage loading hooks', () => {
     for (const unhook of unhooks) { unhook() }
     el.unmount()
     await navigateTo('/')
-    router.removeRoute('slow-loading')
-    router.removeRoute('loading-parent')
+    removeRoute('slow-loading')
+    removeRoute('loading-parent')
   })
 
   it('does not call `page:loading:end` early when NuxtPage re-renders during navigation', async () => {
@@ -1309,8 +1291,7 @@ describe('createPageMetaError', () => {
 
   it('should fail navigation to the page with a fatal error', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const router = useRouter()
-    router.addRoute({
+    addRoute({
       name: 'page-meta-error',
       path: '/page-meta-error',
       component: defineComponent({ template: '<div />' }),
@@ -1321,6 +1302,6 @@ describe('createPageMetaError', () => {
 
     expect(useRoute().path).not.toBe('/page-meta-error')
     expect(useError().value).toMatchObject({ status: 500, statusText: 'NUXT_E2013', fatal: true })
-    router.removeRoute('page-meta-error')
+    removeRoute('page-meta-error')
   })
 })

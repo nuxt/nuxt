@@ -9,6 +9,7 @@ import { useRouter } from '#app/composables/router'
 import { usePrefetchScheduler } from '#app/internal/prefetch-scheduler'
 import type { PrefetchScheduler } from '#app/internal/prefetch'
 import layouts from '#build/layouts.mjs'
+import { addRoute } from './utils/routes'
 
 // the test environment builds with `ssr: false`, which disables payload extraction
 vi.mock('#build/nuxt.config.mjs', async importOriginal => ({
@@ -212,7 +213,7 @@ describe('layout loading on navigation', () => {
       release = () => resolve(defineComponent({ render: () => h('div') }))
     }))
     layouts['deferred-layout'] = defineAsyncComponent(loader)
-    const removeRoute = router.addRoute({
+    const removeRoute = addRoute({
       path: '/deferred-layout',
       // @ts-expect-error dynamically-added layout is not typed
       meta: { layout: 'deferred-layout' },
