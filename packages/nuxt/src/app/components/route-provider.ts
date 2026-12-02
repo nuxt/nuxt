@@ -1,6 +1,5 @@
-import { computed, defineComponent, h, inject, nextTick, onMounted, onUnmounted, provide, shallowReactive } from 'vue'
+import { defineComponent, h, nextTick, onMounted, onUnmounted, provide, shallowReactive } from 'vue'
 import type { DefineSetupFnComponent, Ref, VNode } from 'vue'
-import { matchedRouteKey } from 'vue-router'
 import type { RouteLocationNormalizedLoaded, RouteRecordNormalized } from 'vue-router'
 import { renderDiagnostics } from '../diagnostics/render'
 import { trackRenderedRecord } from '../diagnostics/rendered-records'
@@ -51,17 +50,6 @@ export const defineRouteProvider = (name = 'RouteProvider'): RouteProviderCompon
     }
 
     provide(PageRouteSymbol, shallowReactive(route))
-
-    // records are shared between requests, and in-component guards stay on them until unmount, which never happens on the server
-    if (import.meta.server) {
-      const matched = inject(matchedRouteKey, undefined)
-      if (matched) {
-        provide(matchedRouteKey, computed(() => {
-          const record = matched.value
-          return record && { ...record, leaveGuards: new Set(), updateGuards: new Set() }
-        }))
-      }
-    }
 
     if (import.meta.dev && import.meta.client) {
       const record = props.routeRecord ?? props.route.matched.find(m => m.components?.default === props.vnode?.type)
