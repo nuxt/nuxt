@@ -97,7 +97,7 @@ const route = useRoute()
 <template>
   <NuxtLink
     :to="{ query: { status: 'open' } }"
-    :aria-current="route.query.status === 'open' ? 'true' : undefined"
+    :aria-current="route.query.status?.[0] === 'open' ? 'true' : undefined"
   >Open</NuxtLink>
 </template>
 ```
