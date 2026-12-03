@@ -3,7 +3,7 @@ import { isNuxtPrepare, projectSuffix, withMatrix } from '../../matrix.ts'
 export default withMatrix({
   ...(isNuxtPrepare ? {} : { buildDir: `.nuxt-${projectSuffix}` }),
   router: {
-    options: { sensitive: false },
+    options: { caseSensitive: false },
   },
   routeRules: {
     '/protected/cache-cookie': { cache: { maxAge: 60, varies: ['cookie'] } },
