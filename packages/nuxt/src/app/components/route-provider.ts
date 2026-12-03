@@ -3,6 +3,7 @@ import type { DefineSetupFnComponent, Ref, VNode } from 'vue'
 import { matchedRouteKey } from 'vue-router'
 import type { RouteLocationNormalizedLoaded, RouteRecordNormalized } from 'vue-router'
 import { staticRoutes } from '#build/nuxt.config.mjs'
+import ssrRenderCheckpoint from '#build/render-checkpoint'
 import { renderDiagnostics } from '../diagnostics/render'
 import { trackRenderedRecord } from '../diagnostics/rendered-records'
 import { PageRouteSymbol } from './injections'
@@ -83,7 +84,7 @@ export const defineRouteProvider = (name = 'RouteProvider'): RouteProviderCompon
       })
     }
 
-    return () => {
+    const renderRoot = () => {
       if (!props.vnode) {
         return props.vnode
       }
@@ -94,7 +95,10 @@ export const defineRouteProvider = (name = 'RouteProvider'): RouteProviderCompon
 
       return h(props.vnode, { ref: props.vnodeRef })
     }
+
+    return import.meta.server && ssrRenderCheckpoint ? { renderRoot } : renderRoot
   },
+  ssrRender: ssrRenderCheckpoint,
 }) as unknown as RouteProviderComponent
 
 export const RouteProvider: RouteProviderComponent = defineRouteProvider()

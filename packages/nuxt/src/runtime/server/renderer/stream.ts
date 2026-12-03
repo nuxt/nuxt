@@ -129,11 +129,14 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
 
   // 4. Create the Vue stream and pre-read the first chunk. The shell head is rendered
   // afterwards so `useHead` calls in setup land in it.
+  const checkpoints = new Set<Promise<void>>()
+  ssrContext['~renderCheckpoints'] = checkpoints
   const vueStream = renderToWebStream(vueApp, ssrContext)
   const reader = vueStream.getReader()
 
-  // Three things can surface in the first chunk that must short-circuit
-  // streaming, since once the shell is on the wire the status is committed:
+  // Three things can surface in the first chunk, or while the pages and layouts
+  // settle, that must short-circuit streaming, since once the shell is on the
+  // wire the status is committed:
   //   1. `navigateTo()` from a page `<script setup>` sets `~renderResponse`
   //      during Vue's setup phase - we must return that redirect instead.
   //   2. Fatal errors thrown during initial render - fall through to the
@@ -156,6 +159,15 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     throw _err
   }
 
+  // The pages and layouts of the route decide the status, so the head is held until their
+  // async setup has settled. Components they render after that keep streaming.
+  const settled = !checkpoints.size || await settleRenderCheckpoints(checkpoints, event.req.signal)
+  ssrContext['~renderCheckpoints'] = undefined
+  if (!settled) {
+    reader.cancel(event.req.signal.reason).catch(() => {})
+    return runtime.createResponse(null, { status: 499, statusText: 'Client Closed Request' })
+  }
+
   const response = ssrContext['~renderResponse'] as NuxtSSRContext['~renderResponse']
   if (response) {
     reader.cancel().catch(() => {})
@@ -170,7 +182,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   }
 
   // 5. Render the shell head (atomically renders and clears every entry
-  // pushed so far, including those from the synchronous part of setup).
+  // pushed so far, including those from page and layout setup).
   const { headTags, bodyTags, bodyTagsOpen, htmlAttrs, bodyAttrs } = renderShell(ssrContext.head)
 
   // CSP nonce: streaming emits several inline `<script>`s that bypass unhead
@@ -441,6 +453,24 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   })
 
   return runtime.createResponse(outputStream, event.res)
+}
+
+/** Wait for the checkpoints, including those registered while waiting. Resolves `false` once the request is aborted. */
+async function settleRenderCheckpoints (checkpoints: Set<Promise<void>>, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) { return false }
+  let onAbort!: () => void
+  const aborted = new Promise<void>((resolve) => { onAbort = resolve })
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    while (checkpoints.size && !signal.aborted) {
+      const pending = Promise.all(checkpoints)
+      checkpoints.clear()
+      await Promise.race([pending, aborted])
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
+  return !signal.aborted
 }
 
 function serializeHeaders (headers: Headers): string {

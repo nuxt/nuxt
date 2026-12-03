@@ -687,6 +687,25 @@ export const dollarFetchSetupClientTemplate: NuxtTemplate = {
   getContents: () => 'export {}\n',
 }
 
+// `#build/render-checkpoint` is the `ssrRender` that `<NuxtPage>` and `<NuxtLayout>` use when SSR
+// streaming is enabled, so the status of a streamed response can wait for their async setup.
+export const renderCheckpointServerTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.server.mjs',
+  dependsOn: [],
+  getContents ({ nuxt }) {
+    const ssrStreaming = nuxt.options.experimental.ssrStreaming
+    return typeof ssrStreaming === 'object' && ssrStreaming.enabled
+      ? genExport(resolve(nuxt.options.appDir, 'components/render-checkpoint'), [{ name: 'ssrRenderCheckpoint', as: 'default' }])
+      : 'export default undefined\n'
+  },
+}
+
+export const renderCheckpointClientTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export default undefined\n',
+}
+
 export const dollarFetchTypeTemplate: NuxtTemplate = {
   filename: 'fetch.d.ts',
   dependsOn: [],

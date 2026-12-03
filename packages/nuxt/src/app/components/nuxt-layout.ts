@@ -14,6 +14,7 @@ import { LayoutMetaSymbol, LayoutSymbol, PageRouteSymbol } from './injections'
 import { useRoute as useVueRouterRoute } from '#build/pages'
 import layouts from '#build/layouts'
 import { appLayoutTransition as defaultLayoutTransition, vapor } from '#build/nuxt.config.mjs'
+import ssrRenderCheckpoint from '#build/render-checkpoint'
 
 const LayoutLoader = defineComponent({
   name: 'LayoutLoader',
@@ -25,8 +26,10 @@ const LayoutLoader = defineComponent({
   setup (props, context) {
     // This is a deliberate hack - this component must always be called with an explicit key to ensure
     // that setup reruns when the name changes.
-    return () => h(layouts[props.name! as keyof typeof layouts], props.layoutProps, context.slots)
+    const renderRoot = () => h(layouts[props.name! as keyof typeof layouts], props.layoutProps, context.slots)
+    return import.meta.server && ssrRenderCheckpoint ? { renderRoot } : renderRoot
   },
+  ssrRender: ssrRenderCheckpoint,
 })
 
 // props are moved outside of defineComponent to later explicitly assert the prop types

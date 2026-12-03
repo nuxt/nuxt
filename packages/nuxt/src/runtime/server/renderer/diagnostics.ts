@@ -31,7 +31,7 @@ export const rendererDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_E8002: {
       why: (p: { mutations: string, path: string }) => `SSR streaming committed the response before render completed (\`${p.path}\`). The following mutations did not reach the client and were dropped:\n  - ${p.mutations}`,
-      fix: (p: { path: string }) => `Move the mutation into a plugin (which runs before the shell is flushed), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\` or the \`render:route\` hook.`,
+      fix: (p: { path: string }) => `Move the mutation into a plugin, route middleware, or the setup of the page or layout (which run before the shell is flushed), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\` or the \`render:route\` hook.`,
       docs: false,
     },
     NUXT_E8004: {

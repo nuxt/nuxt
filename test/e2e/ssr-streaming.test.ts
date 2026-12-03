@@ -16,6 +16,15 @@ function fetchRaw (baseURL: string | undefined, path: string, init: RequestInit 
   return globalThis.fetch(new URL(path, baseURL), { ...init, headers: { accept: 'text/html', ...init.headers } })
 }
 
+async function readChunks (res: Response) {
+  const decoder = new TextDecoder()
+  const chunks: string[] = []
+  for await (const chunk of res.body!) {
+    chunks.push(decoder.decode(chunk, { stream: true }))
+  }
+  return chunks
+}
+
 function collectErrors (page: Page) {
   const errors: string[] = []
   page.on('pageerror', err => errors.push(err.message))
@@ -72,12 +81,12 @@ test.describe('SSR Streaming', () => {
     expect(html).toContain('window.__unhead__.push(')
   })
 
-  test('async page streams head updates via suspense chunks', async ({ fetch }) => {
+  test('head tags registered after an await in page setup land in the shell <head>', async ({ fetch }) => {
     const html = await fetch('/async-head').then(r => r.text())
 
-    expect(html).toContain('Async Head Title')
-    expect(html).toContain('Async description from suspense')
-    expect(html).toContain('window.__unhead__.push(')
+    const head = html.slice(0, html.indexOf('</head>'))
+    expect(head).toContain('<title>Async Head Title</title>')
+    expect(head).toContain('Async description from suspense')
   })
 
   // late JSON-LD/noscript/bodyClose tags come back as real markup, only
@@ -256,10 +265,82 @@ test.describe('SSR Streaming', () => {
     await expect(page.locator('[data-testid="shell-text"]')).toHaveCount(0)
   })
 
-  // `/late-status` sets `418` after an await, once a streamed shell has committed the status
-  test('a post-await setResponseStatus is dropped when streaming, applied when buffered', async ({ baseURL }) => {
-    expect((await fetchRaw(baseURL, '/late-status')).status).toBe(200)
+  test('a post-await setResponseStatus in page setup is applied when streaming', async ({ baseURL }) => {
+    expect((await fetchRaw(baseURL, '/late-status')).status).toBe(418)
     expect((await fetchRaw(baseURL, '/late-status', { headers: { 'user-agent': 'Googlebot/2.1' } })).status).toBe(418)
+  })
+
+  // `/late-status-child` sets `418` from a component the page renders, once the status is committed
+  test('a post-await setResponseStatus in a page child is dropped when streaming, applied when buffered', async ({ baseURL }) => {
+    expect((await fetchRaw(baseURL, '/late-status-child')).status).toBe(200)
+    expect((await fetchRaw(baseURL, '/late-status-child', { headers: { 'user-agent': 'Googlebot/2.1' } })).status).toBe(418)
+  })
+
+  test('a fatal error after an await in page setup renders the error page with its status', async ({ baseURL }) => {
+    const res = await fetchRaw(baseURL, '/item/missing')
+    const html = await res.text()
+
+    expect(res.status).toBe(404)
+    expect(html).toContain('Item not found')
+    expect(html).not.toContain('window.__unhead__={_q:[]')
+  })
+
+  test('an async page streams the children it renders after its setup', async ({ baseURL }) => {
+    const res = await fetchRaw(baseURL, '/item/known')
+    expect(res.status).toBe(200)
+
+    const chunks = await readChunks(res)
+    const pageChunk = chunks.findIndex(chunk => chunk.includes('Item known'))
+    const childChunk = chunks.findIndex(chunk => chunk.includes('slow item child (resolved after 300ms)'))
+    expect(pageChunk, 'page content must render').toBeGreaterThan(-1)
+    expect(childChunk, 'the slow child must stream in a later chunk than the page').toBeGreaterThan(pageChunk)
+  })
+
+  test('nested pages decide the status of a streamed response', async ({ baseURL }) => {
+    const missing = await fetchRaw(baseURL, '/nested-item/missing')
+    expect(missing.status).toBe(404)
+    expect(await missing.text()).toContain('Nested item not found')
+
+    const known = await fetchRaw(baseURL, '/nested-item/known')
+    expect(known.status).toBe(200)
+    const html = await known.text()
+    expect(html).toContain('nested parent')
+    expect(html).toContain('Nested item known')
+  })
+
+  // repeated, as a layout renders differently once its async component has loaded
+  test('a layout that awaits holds the status for itself and its page', async ({ baseURL }) => {
+    for (let i = 0; i < 2; i++) {
+      const missing = await fetchRaw(baseURL, '/layout-item/missing')
+      expect(missing.status).toBe(404)
+      expect(await missing.text()).toContain('Layout item not found')
+
+      const refused = await fetchRaw(baseURL, '/layout-item/known?fail')
+      expect(refused.status).toBe(403)
+      expect(await refused.text()).toContain('Layout refused')
+
+      const known = await fetchRaw(baseURL, '/layout-item/known')
+      expect(known.status).toBe(200)
+      const html = await known.text()
+      expect(html).toContain('slow layout')
+      expect(html).toContain('Layout item known')
+    }
+  })
+
+  test('a request aborted while the status is held stops waiting for the page', async ({ baseURL }) => {
+    const id = String(Math.random())
+    const state = () => fetchRaw(baseURL, `/api/abort-wait?id=${id}`).then(r => r.json() as Promise<{ waiting: boolean, status: number | null }>)
+
+    const controller = new AbortController()
+    const request = fetchRaw(baseURL, `/abort-wait?id=${id}`, { signal: controller.signal }).catch(() => {})
+    await expect.poll(async () => (await state()).waiting).toBe(true)
+
+    controller.abort()
+    await request
+    await expect.poll(async () => (await state()).status, { timeout: 5000 }).toBe(499)
+
+    await fetchRaw(baseURL, `/api/abort-wait?id=${id}&release`)
+    expect((await fetchRaw(baseURL, '/')).status).toBe(200)
   })
 
   // the `/nonce` fixture plugin stamps `test-csp-nonce` on the head scripts
