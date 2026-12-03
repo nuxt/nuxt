@@ -16,6 +16,7 @@ import {
   mergeRuntimeConfigSchemas,
   runtimeConfigSchemaToType,
 } from '../src/internal/runtime-config.ts'
+import { createRuntimeConfig } from '../../nuxt/src/runtime/server/runtime-config/index.ts'
 
 describe('compileRuntimeConfigSchema', () => {
   it('should describe a zod schema and resolve its defaults', () => {
@@ -194,6 +195,37 @@ describe('extractRuntimeConfigSchemas', () => {
 
     const merged = mergeRuntimeConfigSchemas({ secret: '' }, z.object({ secret: z.string() }))
     expect(extractRuntimeConfigSchemas({ session: merged }).entries).toEqual([{ path: ['session'], node: { p: { secret: 's' } }, required: false }])
+  })
+})
+
+describe('defaults of optional objects', () => {
+  const libraries: Array<[string, RuntimeConfigSchema]> = [
+    ['zod', z.object({ auth: z.object({ nested: z.object({ secret: z.string().default('') }), name: z.string(), token: z.string() }).optional() })],
+    ['arktype', type({ 'auth?': { nested: { 'secret': 'string = ""' }, name: 'string', token: 'string' } })],
+    ['valibot', toStandardJsonSchema(v.object({ auth: v.optional(v.object({ nested: v.object({ secret: v.optional(v.string(), '') }), name: v.string(), token: v.string() })) }))],
+  ]
+
+  it.each(libraries)('should carry a nested default through an optional object (%s)', (_library, schema) => {
+    const { config, entries } = extractRuntimeConfigSchemas(schema)
+    const runtimeConfig = getRuntimeConfigSchema(config as Record<string, unknown>, entries)
+    const load = () => createRuntimeConfig(structuredClone(config as Record<string, unknown>), runtimeConfig)()
+
+    vi.stubEnv('NUXT_AUTH_NAME', 'user')
+    vi.stubEnv('NUXT_AUTH_TOKEN', 't')
+    try {
+      expect(load()).toEqual({ auth: { nested: { secret: '' }, name: 'user', token: 't' } })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    vi.stubEnv('NUXT_AUTH_NAME', 'user')
+    try {
+      const error = (() => { try { load() } catch (error) { return error as Error } })()
+      expect(error?.message).toContain('`auth.token` is required')
+      expect(error?.message).not.toContain('nested.secret')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 

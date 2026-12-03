@@ -80,18 +80,23 @@ describe('applyRuntimeConfigSchema', () => {
     })
   })
 
-  it('should report a required string that is empty', () => {
+  it('should report a required string that only a fallback leaves empty', () => {
     const schema: RuntimeConfigSchemaObject = { p: { secret: 's', name: 's', mode: { e: ['', 'a'] }, auth: { p: { secret: 's' }, r: ['secret'] } }, r: ['secret', 'mode'] }
-    expect(apply({ secret: '', name: '', mode: '', auth: { secret: 'x' } }, schema).issues).toEqual([
+    const fallback = apply({ secret: '', name: '', mode: '', auth: { secret: 'x' } }, schema)
+    expect(fallback.issues).toEqual([
       { path: 'secret', env: 'NUXT_SECRET', expected: 'string' },
     ])
-    expect(apply({ secret: 'x', mode: 'a', auth: { secret: 'x' } }, schema, { NUXT_SECRET: '' }).issues).toEqual([
-      { path: 'secret', env: 'NUXT_SECRET', expected: 'string' },
-    ])
-    expect(apply({ secret: 'x', mode: 'a', auth: { secret: 'x' } }, schema, { NUXT_AUTH: '{"secret":""}' }).issues).toEqual([
-      { path: 'auth.secret', env: 'NUXT_AUTH_SECRET', expected: 'string' },
-    ])
-    expect(apply({ secret: 'x', mode: 'a', auth: { secret: 'y' } }, schema).issues).toEqual([])
+    expect(fallback.config.secret).toBe('')
+
+    const direct = apply({ secret: 'module', name: '', mode: '', auth: { secret: 'x' } }, schema, { NUXT_SECRET: '' })
+    expect(direct.issues).toEqual([])
+    expect(direct.config.secret).toBe('')
+
+    const nested = apply({ secret: 'x', name: '', mode: 'a', auth: { secret: 'module' } }, schema, { NUXT_AUTH: '{"secret":""}' })
+    expect(nested.issues).toEqual([])
+    expect(nested.config.auth).toEqual({ secret: '' })
+
+    expect(apply({ secret: 'x', name: '', mode: 'a', auth: { secret: 'y' } }, schema).issues).toEqual([])
   })
 
   it('should keep an empty default that comes from the schema', () => {
@@ -284,6 +289,20 @@ describe('guardMissingRuntimeConfig', () => {
     expect(() => guarded.secret).toThrow('`secret` was read while prerendering, but it is required and `NUXT_SECRET` is not set.')
     log.mockRestore()
   })
+
+  it('should only treat an empty value as missing when its schema rejects it', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const schema: RuntimeConfigSchemaObject = { p: { auth: { p: { mode: { e: ['', 'a'] }, secret: 's' }, r: ['mode', 'secret'] } } }
+    const { config, issues } = apply({ auth: {} }, schema)
+    expect(issues.map(issue => issue.path)).toEqual(['auth.mode', 'auth.secret'])
+    const guarded = guardMissingRuntimeConfig(config, schema, issues) as Record<string, any>
+
+    guarded.auth.mode = ''
+    expect(guarded.auth.mode).toBe('')
+    guarded.auth.secret = ''
+    expect(() => guarded.auth.secret).toThrow('`auth.secret` was read while prerendering, but it is required and `NUXT_AUTH_SECRET` is not set.')
+    log.mockRestore()
+  })
 })
 
 describe('createRuntimeConfig', () => {
@@ -316,6 +335,17 @@ describe('createRuntimeConfig', () => {
 
     expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
     expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
+  })
+
+  it('should assign an explicitly empty environment value', () => {
+    vi.stubEnv('NUXT_SECRET', '')
+    vi.stubEnv('NUXT_PUBLIC_TOKEN', '')
+    const config = { secret: 'module', public: { token: 'module' } }
+    const useRuntimeConfig = createRuntimeConfig(config, { p: { secret: 's', public: { p: { token: 's' }, r: ['token'] } }, r: ['secret'] })
+
+    const resolved = useRuntimeConfig()
+    expect(resolved.secret).toBe('')
+    expect(JSON.stringify(resolved.public)).toBe('{"token":""}')
   })
 })
 

@@ -55,10 +55,6 @@ function mergeDefaults (higher: unknown, lower: unknown): unknown {
   return isPlainRecord(higher) && isPlainRecord(lower) ? defu(higher, lower) : higher ?? lower
 }
 
-/**
- * Drop required properties that `value` already supplies, so that a value with a default is
- * not reported as missing.
- */
 function pruneRequired (node: RuntimeConfigSchemaNode, value: unknown): void {
   if (typeof node !== 'object') {
     return
@@ -69,24 +65,22 @@ function pruneRequired (node: RuntimeConfigSchemaNode, value: unknown): void {
     }
     return
   }
-  if ('a' in node) {
+  if ('a' in node || 'e' in node) {
     return
   }
-  if ('e' in node) {
-    return
-  }
+  const defaults = node.d
+  const values = isPlainObject(value) ? value : undefined
+  const fallbacks = isPlainObject(defaults) ? defaults : undefined
   if (node.r) {
-    const required = node.r.filter(key => !isPlainObject(value) || value[key] === undefined)
+    const required = node.r.filter(key => values?.[key] === undefined && fallbacks?.[key] === undefined)
     if (required.length) {
       node.r = required
     } else {
       delete node.r
     }
   }
-  if (isPlainObject(value)) {
-    for (const key in node.p) {
-      pruneRequired(node.p[key]!, value[key])
-    }
+  for (const key in node.p) {
+    pruneRequired(node.p[key]!, mergeDefaults(values?.[key], fallbacks?.[key]))
   }
 }
 

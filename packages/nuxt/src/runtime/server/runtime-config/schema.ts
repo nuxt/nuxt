@@ -35,7 +35,7 @@ export function applyRuntimeConfigSchema (config: Record<string, unknown>, schem
   return issues
 }
 
-function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>) {
+function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>, envProvided?: unknown) {
   const reject = (key: string, issue: RuntimeConfigIssue) => {
     issues.push(issue)
     if (defaults && Object.hasOwn(defaults, key)) {
@@ -61,6 +61,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     const required = !!node.r?.includes(key)
 
     let value = target[key]
+    let envChild: unknown
     if (raw !== undefined) {
       const parsed = coerce(raw, child)
       if (parsed === INVALID) {
@@ -70,7 +71,10 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         }
       } else {
         value = isObject(parsed) && isObject(value) ? merge(value, parsed) : parsed
+        envChild = parsed
       }
+    } else if (isObject(envProvided) && Object.hasOwn(envProvided, key)) {
+      envChild = envProvided[key]
     }
 
     const objectNode = isObjectNode(child) ? child : value === undefined || isObject(value) ? findObjectNode(child, value ?? {}) : undefined
@@ -92,7 +96,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
             }
           }
           const candidateIssues: RuntimeConfigIssue[] = []
-          applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined)
+          applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild)
           if (member === objectNode || !candidateIssues.length) {
             nested = candidate
             nestedIssues = candidateIssues
@@ -116,7 +120,8 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       continue
     }
 
-    if (value === undefined || (required && child === 's' && value === '' && node.d?.[key] !== value)) {
+    const emptyFallback = required && child === 's' && value === '' && envChild === undefined && node.d?.[key] !== value
+    if (value === undefined || emptyFallback) {
       if (required) {
         issues.push(issue)
       }
