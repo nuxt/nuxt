@@ -907,8 +907,8 @@ function buildAsyncData<
         dataDiagnostics.NUXT_E3005()
       }
       if (nuxtApp._asyncDataPromises[key]) {
-        if ((opts.dedupe ?? options.dedupe) === 'defer') {
-        // Avoid fetching same key more than once at a time
+        // a key is fetched once per server render, whatever `dedupe` says
+        if ((import.meta.server && opts.cause === 'initial') || (opts.dedupe ?? options.dedupe) === 'defer') {
           return nuxtApp._asyncDataPromises[key]!
         }
       }
@@ -933,6 +933,10 @@ function buildAsyncData<
           asyncData.status.value = 'success'
           return Promise.resolve(cachedData)
         }
+      }
+      // another call site already fetched this key in this render
+      if (import.meta.server && opts.cause === 'initial' && (asyncData.status.value === 'success' || asyncData.status.value === 'error')) {
+        return Promise.resolve(asyncData.data.value as DataT)
       }
       // if is not enabled, the fetch is prevented
       if (toValue(options.enabled) === false) {

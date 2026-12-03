@@ -7,6 +7,30 @@ describe('server composables', () => {
     vi.restoreAllMocks()
   })
 
+  it.each(['cancel', 'defer'] as const)('makes one request for call sites that share a `useFetch` key (`dedupe: \'%s\'`)', async (dedupe) => {
+    const items = new Response('[1,2,3]', { headers: { 'content-type': 'application/json' } })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(items.clone()))
+
+    const { response, html } = await render(`/shared-fetch-key${dedupe === 'defer' ? '-defer' : ''}`)
+
+    expect(response.status).toBe(200)
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(html).toContain('shared-fetch-first">3<')
+    expect(html).toContain('shared-fetch-second">3<')
+    expect(html).toContain('shared-fetch-third">3<')
+  })
+
+  it('makes one request for call sites that share a `useFetch` key when the request fails', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('missing', { status: 404 })))
+
+    const { html } = await render('/shared-fetch-key')
+
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(html).toContain('class="shared-fetch-first"')
+    expect(html).toContain('class="shared-fetch-second"')
+    expect(html).toContain('class="shared-fetch-third"')
+  })
+
   it('reports a `useFetch` request that fails without a response', async () => {
     const failure = new TypeError('fetch failed')
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(failure)
