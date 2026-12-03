@@ -9,10 +9,10 @@ if (import.meta.server) { await first }
 <template>
   <div>
     <p class="shared-fetch-first">
-      {{ first.data.value?.length }}
+      {{ first.status.value }}:{{ first.data.value?.length }}:{{ first.error.value?.statusCode }}
     </p>
     <p class="shared-fetch-second">
-      {{ second.data.value?.length }}
+      {{ second.status.value }}:{{ second.data.value?.length }}:{{ second.error.value?.statusCode }}
     </p>
     <SharedFetchKeyChild :dedupe="dedupe" />
   </div>

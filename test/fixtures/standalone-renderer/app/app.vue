@@ -95,8 +95,10 @@ const DeferredPanel = defineAsyncComponent(() => import('./components/DeferredPa
       {{ config.public.greeting }}
     </p>
     <DeferredPanel v-if="path.startsWith('/deferred-panel')" />
+    <SharedFetchKeyCacheMissPanel v-if="path.startsWith('/shared-fetch-key-cache-miss')" />
+    <SharedFetchKeyStaticPanel v-else-if="path.startsWith('/shared-fetch-key-static-miss')" />
     <SharedFetchKeyPanel
-      v-if="path.startsWith('/shared-fetch-key')"
+      v-else-if="path.startsWith('/shared-fetch-key')"
       :dedupe="path.includes('defer') ? 'defer' : 'cancel'"
     />
   </div>

@@ -7,6 +7,6 @@ if (import.meta.server) { await third }
 
 <template>
   <p class="shared-fetch-third">
-    {{ third.data.value?.length }}
+    {{ third.status.value }}:{{ third.data.value?.length }}:{{ third.error.value?.statusCode }}
   </p>
 </template>

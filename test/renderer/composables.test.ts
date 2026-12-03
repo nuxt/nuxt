@@ -15,20 +15,42 @@ describe('server composables', () => {
 
     expect(response.status).toBe(200)
     expect(fetch).toHaveBeenCalledOnce()
-    expect(html).toContain('shared-fetch-first">3<')
-    expect(html).toContain('shared-fetch-second">3<')
-    expect(html).toContain('shared-fetch-third">3<')
+    expect(html).toContain('shared-fetch-first">success:3:<')
+    expect(html).toContain('shared-fetch-second">success:3:<')
+    expect(html).toContain('shared-fetch-third">success:3:<')
   })
 
-  it('makes one request for call sites that share a `useFetch` key when the request fails', async () => {
+  it.each(['cancel', 'defer'] as const)('shares a failed `useFetch` with every call site that uses the key (`dedupe: \'%s\'`)', async (dedupe) => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('missing', { status: 404 })))
 
-    const { html } = await render('/shared-fetch-key')
+    const { html } = await render(`/shared-fetch-key${dedupe === 'defer' ? '-defer' : ''}`)
 
     expect(fetch).toHaveBeenCalledOnce()
-    expect(html).toContain('class="shared-fetch-first"')
-    expect(html).toContain('class="shared-fetch-second"')
-    expect(html).toContain('class="shared-fetch-third"')
+    expect(html).toContain('shared-fetch-first">error::404<')
+    expect(html).toContain('shared-fetch-second">error::404<')
+    expect(html).toContain('shared-fetch-third">error::404<')
+  })
+
+  it('fetches when `getCachedData` stops returning data for a key another call site already read', async () => {
+    const items = new Response('{"hits":1,"data":42}', { headers: { 'content-type': 'application/json' } })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(items.clone()))
+
+    const { html } = await render('/shared-fetch-key-cache-miss')
+
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(html).toContain('shared-cache-first">success:1:42<')
+    expect(html).toContain('shared-cache-second">success:1:42<')
+  })
+
+  it('fetches when a `static.data` entry for a shared key is evicted', async () => {
+    const items = new Response('{"hits":1,"data":42}', { headers: { 'content-type': 'application/json' } })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(items.clone()))
+
+    const { html } = await render('/shared-fetch-key-static-miss')
+
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(html).toContain('shared-static-first">success:1:42<')
+    expect(html).toContain('shared-static-second">success:1:42<')
   })
 
   it('reports a `useFetch` request that fails without a response', async () => {
