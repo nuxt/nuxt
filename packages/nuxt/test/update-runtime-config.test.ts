@@ -51,9 +51,31 @@ describe('updateRuntimeConfig', () => {
       expect(read).toEqual({ apiKey: 'user', retries: 3 })
       expect(getRuntimeConfigSchema(nuxt.options.runtimeConfig, nuxt.options._runtimeConfigSchemas).p.myModule).toEqual({
         p: { apiKey: 's', retries: 'n' },
-        r: ['apiKey', 'retries'],
       })
     } finally {
+      await nuxt.close()
+      await rm(buildDir, { recursive: true, force: true })
+    }
+  })
+
+  it('should warn about a required value a module defaults to an empty string', async () => {
+    const buildDir = await mkdtemp(join(tmpdir(), 'nuxt-update-runtime-config-'))
+    const warn = vi.spyOn(configDiagnostics, 'NUXT_B5032').mockImplementation(() => undefined as any)
+    const nuxt = await loadNuxt({
+      cwd: fixtureDir,
+      ready: true,
+      overrides: {
+        buildDir,
+        runtimeConfig: { oauth: { github: { clientId: z.string() } } },
+        modules: [(_options, nuxt) => {
+          (nuxt.options.runtimeConfig as Record<string, any>).oauth = { github: { clientId: '', clientSecret: '' } }
+        }],
+      },
+    })
+    try {
+      expect(warn).toHaveBeenCalledWith({ issues: '`oauth.github.clientId` is required. Set `NUXT_OAUTH_GITHUB_CLIENT_ID` or provide a default.' })
+    } finally {
+      warn.mockRestore()
       await nuxt.close()
       await rm(buildDir, { recursive: true, force: true })
     }

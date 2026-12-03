@@ -56,6 +56,41 @@ function mergeDefaults (higher: unknown, lower: unknown): unknown {
 }
 
 /**
+ * Drop required properties that `value` already supplies, so that a value with a default is
+ * not reported as missing.
+ */
+function pruneRequired (node: RuntimeConfigSchemaNode, value: unknown): void {
+  if (typeof node !== 'object') {
+    return
+  }
+  if ('o' in node) {
+    for (const member of node.o) {
+      pruneRequired(member, value)
+    }
+    return
+  }
+  if ('a' in node) {
+    return
+  }
+  if ('e' in node) {
+    return
+  }
+  if (node.r) {
+    const required = node.r.filter(key => !isPlainObject(value) || value[key] === undefined)
+    if (required.length) {
+      node.r = required
+    } else {
+      delete node.r
+    }
+  }
+  if (isPlainObject(value)) {
+    for (const key in node.p) {
+      pruneRequired(node.p[key]!, value[key])
+    }
+  }
+}
+
+/**
  * Replace each schema within `runtimeConfig` with its default value, returning the plain
  * config alongside the schemas and the paths they were declared at.
  */
@@ -67,6 +102,7 @@ export function extractRuntimeConfigSchemas (runtimeConfig: unknown): { config: 
       throw configDiagnostics.NUXT_B5031({ path: 'runtimeConfig', error: 'a schema for the whole runtime config must describe a single object' }, { method: 'error' })
     }
     const resolved = mergeDefaults(configured, compiled.value)
+    pruneRequired(compiled.node, resolved)
     entries.push({ path, node: compiled.node, required: resolved === undefined && compiled.required })
     return resolved
   })
@@ -87,6 +123,7 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
     }
     const compiled = compileRuntimeConfigSchema(schema, path)
     const resolved = mergeDefaults(existing, compiled.value)
+    pruneRequired(compiled.node, resolved)
     const entry: RuntimeConfigSchemaEntry = { path, node: compiled.node, required: resolved === undefined && compiled.required, module: true }
     if (index === -1) {
       entries.push(entry)

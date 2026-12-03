@@ -116,7 +116,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       continue
     }
 
-    if (value === undefined) {
+    if (value === undefined || (required && child === 's' && value === '' && node.d?.[key] !== value)) {
       if (required) {
         issues.push(issue)
       }

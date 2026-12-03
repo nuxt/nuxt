@@ -19,7 +19,8 @@ function guard<T extends Record<string, unknown>> (value: T, nodes: RuntimeConfi
     for (const key in node.p) {
       const childPath = path ? `${path}.${key}` : key
       const child = target[key]
-      if (missing.has(childPath) && child === undefined) {
+      if (missing.has(childPath) && (child === undefined || child === '')) {
+        delete target[key]
         guarded = true
       } else if (isObject(child)) {
         const members = objectMembers(node.p[key]!)
@@ -34,7 +35,7 @@ function guard<T extends Record<string, unknown>> (value: T, nodes: RuntimeConfi
   }
   return new Proxy(value, {
     get (target, key, receiver) {
-      const issue = typeof key === 'string' && target[key] === undefined ? missing.get(path ? `${path}.${key}` : key) : undefined
+      const issue = typeof key === 'string' && (target[key] === undefined || target[key] === '') ? missing.get(path ? `${path}.${key}` : key) : undefined
       if (!issue) {
         return Reflect.get(target, key, receiver)
       }

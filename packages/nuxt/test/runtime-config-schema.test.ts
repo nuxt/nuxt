@@ -80,6 +80,26 @@ describe('applyRuntimeConfigSchema', () => {
     })
   })
 
+  it('should report a required string that is empty', () => {
+    const schema: RuntimeConfigSchemaObject = { p: { secret: 's', name: 's', mode: { e: ['', 'a'] }, auth: { p: { secret: 's' }, r: ['secret'] } }, r: ['secret', 'mode'] }
+    expect(apply({ secret: '', name: '', mode: '', auth: { secret: 'x' } }, schema).issues).toEqual([
+      { path: 'secret', env: 'NUXT_SECRET', expected: 'string' },
+    ])
+    expect(apply({ secret: 'x', mode: 'a', auth: { secret: 'x' } }, schema, { NUXT_SECRET: '' }).issues).toEqual([
+      { path: 'secret', env: 'NUXT_SECRET', expected: 'string' },
+    ])
+    expect(apply({ secret: 'x', mode: 'a', auth: { secret: 'x' } }, schema, { NUXT_AUTH: '{"secret":""}' }).issues).toEqual([
+      { path: 'auth.secret', env: 'NUXT_AUTH_SECRET', expected: 'string' },
+    ])
+    expect(apply({ secret: 'x', mode: 'a', auth: { secret: 'y' } }, schema).issues).toEqual([])
+  })
+
+  it('should keep an empty default that comes from the schema', () => {
+    const db: RuntimeConfigSchemaObject = { p: { host: 's', token: 's' }, r: ['host', 'token'], d: { token: '' } }
+    expect(apply({ db: { host: 'a' } }, { p: { db } }).issues).toEqual([])
+    expect(apply({ db: { host: 'a' } }, { p: { db } }, { NUXT_DB: '{"host":"b"}' }).issues).toEqual([])
+  })
+
   it('should leave out an optional object that is not provided', () => {
     const { config, issues } = apply({}, { p: { db: { p: { url: 's' }, r: ['url'] } } })
     expect(issues).toEqual([])
@@ -249,6 +269,19 @@ describe('guardMissingRuntimeConfig', () => {
 
     guarded.cmsUrl = 'https://cms.example.com'
     expect(guarded.cmsUrl).toBe('https://cms.example.com')
+    log.mockRestore()
+  })
+
+  it('should throw when a required string that is empty is read', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const schema: RuntimeConfigSchemaObject = { p: { secret: 's', name: 's' }, r: ['secret'] }
+    const { config, issues } = apply({ secret: '', name: 'a' }, schema)
+    const guarded = guardMissingRuntimeConfig(config, schema, issues) as Record<string, any>
+
+    expect(guarded.name).toBe('a')
+    expect('secret' in guarded).toBe(false)
+    expect(JSON.stringify(guarded)).toBe('{"name":"a"}')
+    expect(() => guarded.secret).toThrow('`secret` was read while prerendering, but it is required and `NUXT_SECRET` is not set.')
     log.mockRestore()
   })
 })

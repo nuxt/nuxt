@@ -179,10 +179,21 @@ describe('extractRuntimeConfigSchemas', () => {
     const merged = mergeRuntimeConfigSchemas({ name: 'user' }, schema)
     const { config, entries } = extractRuntimeConfigSchemas({ session: merged })
     expect(config).toEqual({ session: { name: 'user', secure: true } })
-    expect(entries).toEqual([{ path: ['session'], node: { p: { name: 's', secure: 'b' }, r: ['name', 'secure'] }, required: false }])
+    expect(entries).toEqual([{ path: ['session'], node: { p: { name: 's', secure: 'b' } }, required: false }])
 
     expect(mergeRuntimeConfigSchemas(schema, { name: 'lower' })).toBe(schema)
     expect(mergeRuntimeConfigSchemas('a', 'b')).toBeUndefined()
+  })
+
+  it('should not require values that the default provides', () => {
+    const { config, entries } = extractRuntimeConfigSchemas({
+      session: z.object({ name: z.string().default('a'), empty: z.string().default(''), secret: z.string() }),
+    })
+    expect(config).toEqual({ session: { name: 'a', empty: '' } })
+    expect(entries).toEqual([{ path: ['session'], node: { p: { name: 's', empty: 's', secret: 's' }, r: ['secret'] }, required: false }])
+
+    const merged = mergeRuntimeConfigSchemas({ secret: '' }, z.object({ secret: z.string() }))
+    expect(extractRuntimeConfigSchemas({ session: merged }).entries).toEqual([{ path: ['session'], node: { p: { secret: 's' } }, required: false }])
   })
 })
 
@@ -196,7 +207,7 @@ describe('extractModuleRuntimeConfigSchemas', () => {
     )
     expect(update).toEqual({ myModule: { apiKey: 'user', retries: 3 }, public: { enabled: true } })
     expect(entries).toEqual([
-      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' }, r: ['apiKey', 'retries'] }, required: false, module: true },
+      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' } }, required: false, module: true },
       { path: ['public', 'enabled'], node: 'b', required: false, module: true },
     ])
   })
