@@ -1802,7 +1802,8 @@ describe.skipIf(!once)('middlewares', () => {
   })
 
   it('should allow redirection from a non-existent route with `ssr: false`', async () => {
-    const page = await createPage('/redirect/catchall')
+    // a required catch-all does not match `/catchall`
+    const page = await createPage('/redirect/catchall/page')
 
     expect(await page.getByRole('heading').textContent()).toMatchInlineSnapshot('"[...slug].vue"')
     await page.close()

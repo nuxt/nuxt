@@ -1,10 +1,10 @@
-import { comparePathScore, compileStringPathMatcher } from 'vue-router/unplugin'
+import { comparePathScore, compileStringPathMatcher, compileTreeNodeMatcher } from 'vue-router/unplugin'
 import type { CompiledPathMatcher } from 'vue-router/unplugin'
 import { genImport, genObjectFromRawEntries } from 'knitwork'
 import { withTrailingSlash } from 'ufo'
 import type { NuxtPage } from 'nuxt/schema'
 import { toArray } from '../utils.ts'
-import { collectStaticPagePaths, normalizeRouteEntries } from './utils.ts'
+import { collectStaticPagePaths, normalizeRouteEntries, pageTreeNodes } from './utils.ts'
 import type { NormalizeRoutesOptions, NormalizedRouteEntry } from './utils.ts'
 
 export type TrailingSlash = 'always' | 'never' | 'ignore'
@@ -44,26 +44,30 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
   })
 
   const compiled = new Map<string, CompiledPathMatcher & { id: string }>()
-  const compile = (path: string) => {
-    let matcher = compiled.get(path)
+  const compile = ({ path, entry }: FlatRecord) => {
+    // a path still derived from its file keeps the param parsers of the file name
+    const node = pageTreeNodes.get(entry.page)
+    const fromFile = node?.fullPath === path && !!node.options.caseSensitive === !!options.caseSensitive && (node.options.trailingSlash ?? 'never') === (options.trailingSlash ?? 'never')
+    const key = fromFile ? `\0${path}` : path
+    let matcher = compiled.get(key)
     if (!matcher) {
-      matcher = { ...compileStringPathMatcher(path, options), id: `p${compiled.size}` }
-      compiled.set(path, matcher)
+      matcher = { ...(fromFile ? compileTreeNodeMatcher(node!) : compileStringPathMatcher(path, options)), id: `p${compiled.size}` }
+      compiled.set(key, matcher)
     }
     return matcher
   }
   // like the resolver vue-router generates for file-based routes; the sort is stable, so an index
   // child, emitted before its parent, matches first
   const depth = (path: string) => path.split('/').filter(Boolean).length
-  const ranked = matchable.sort((a, b) => comparePathScore(compile(a.path).score, compile(b.path).score) || depth(b.path) - depth(a.path))
+  const ranked = matchable.sort((a, b) => comparePathScore(compile(a).score, compile(b).score) || depth(b.path) - depth(a.path))
 
   const code: string[] = []
   const matcherImports = new Set<string>()
-  const paths = new Set<string>()
-  const pathId = (path: string) => {
-    const matcher = compile(path)
-    if (!paths.has(path)) {
-      paths.add(path)
+  const emitted = new Set<CompiledPathMatcher>()
+  const pathId = (record: FlatRecord) => {
+    const matcher = compile(record)
+    if (!emitted.has(matcher)) {
+      emitted.add(matcher)
       matcher.imports.forEach(name => matcherImports.add(name))
       code.push(`const ${matcher.id} = ${matcher.code}`)
     }
@@ -78,7 +82,7 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
     const aliasOf = record.aliasOf && recordId(record.aliasOf)
     id = `r${records.size}`
     records.set(record, id)
-    const path = pathId(record.path)
+    const path = pathId(record)
     const fields = aliasOf
       // an alias shares everything but its path and position in the tree with the original
       ? `{ ...${aliasOf}, path: ${path}, parent: ${parent ?? 'undefined'}, aliasOf: ${aliasOf} }`
