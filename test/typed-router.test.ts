@@ -39,8 +39,8 @@ describe.skipIf(!runsOnceInMatrix)('typed router integration', () => {
     expect(typedRouterDts).not.toMatch(/'\/[^']*\.vue':/)
 
     // a route that overrides its path with an absolute path keeps a single `id` param
-    expect(typedRouterDts).toMatch(/'param-id-view-custom':\s*RouteRecordInfo<\s*'param-id-view-custom',\s*'\/param\/:id\(\)\/view-custom',\s*\{\s*id:\s*ParamValue<true>\s*\},\s*\{\s*id:\s*ParamValue<false>\s*\}/)
-    expect(typedRouterDts).not.toMatch(/\{\s*id:\s*ParamValue<\w+>,\s*id:\s*ParamValue<\w+>\s*\}/)
+    expect(typedRouterDts).toMatch(/'param-id-view-custom':\s*RouteRecordInfo<\s*'param-id-view-custom',\s*'\/param\/:id\(\)\/view-custom',\s*\{\s*'id':\s*string\s*\},\s*\{\s*'id':\s*string\s*\}/)
+    expect(typedRouterDts).not.toMatch(/\{\s*'id':\s*string,\s*'id':\s*string\s*\}/)
 
     // `vue-component-type-helpers` is a dependency of `nuxt`, so a bare specifier is not resolvable
     // from a project that does not depend on it directly, and an absolute path ties the
