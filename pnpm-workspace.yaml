@@ -25,8 +25,10 @@ overrides:
   nuxt: "workspace:*"
   oxc-parser: "0.159.0"
   rolldown: "1.3.3"
+  unrouting: "link:/Users/posva/oss/unjs/unrouting"
   vite: "8.4.0"
   vue: "3.5.46"
+  vue-router: "file:/Users/posva/oss/vuejs/router/.posva/worktrees/feat-nuxt-page-tree/packages/router"
 
 allowBuilds:
   '@parcel/watcher': true
@@ -44,11 +46,9 @@ minimumReleaseAgeExclude:
   - fnv1a-64
   - my-bad
   - vue-bundle-renderer
-  - unrouting
   - unimport
   - oxc-walker@1.1.1
   - vite@8.4.0
-  - vue-router@5.6.1
   - vue
   - '@vue/*'
   # nitro prereleases and the unjs/h3 packages they pin are released in lockstep
