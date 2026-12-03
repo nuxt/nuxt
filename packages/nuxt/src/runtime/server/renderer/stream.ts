@@ -11,6 +11,7 @@ import { entryFileName } from 'nuxt/internal/entry-chunk'
 import { callAppErrorHook } from '../../../app/internal/error-hook'
 
 import { APP_ROOT_CLOSE_TAG, APP_ROOT_OPEN_TAG } from './build-files'
+import { describeError } from './error'
 import type { SSRError } from './error'
 import { captureError, toPayloadError } from './error-page'
 import { holdRenderFrameUntil } from './render-context'
@@ -261,11 +262,13 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
     : null
 
+  let reportedDroppedError = false
   const reportDroppedErrorStatus = (error: unknown): void => {
-    if (!committedSnapshot) { return }
-    const status = (error as { status?: number } | undefined)?.status || 500
+    if (!committedSnapshot || reportedDroppedError) { return }
+    const { status } = describeError(error)
     const committed = committedSnapshot.status || 200
     if (status === committed) { return }
+    reportedDroppedError = true
     rendererDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed })
   }
 
@@ -365,7 +368,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         // only reach the client via the payload - the client renders the
         // error page during hydration.
         if (ssrContext.payload?.error && !ssrError) {
-          reportDroppedErrorStatus(ssrContext.payload.error)
+          if (import.meta.dev) {
+            reportDroppedErrorStatus(ssrContext.payload.error)
+          }
           await callAppErrorHook(ssrContext.nuxt, ssrContext.payload.error)
           // the listener can clear the error, which leaves the app to render as usual
           if (ssrContext.payload.error) {
@@ -436,7 +441,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
           await captureError(runtime, event, error, ['streaming'])
         }
         await callAppErrorHook(ssrContext.nuxt, error)
-        reportDroppedErrorStatus(ssrContext.payload?.error ?? error)
+        if (import.meta.dev) {
+          reportDroppedErrorStatus(ssrContext.payload?.error ?? error)
+        }
         try {
           await maskPayloadError(ssrContext.payload?.error ?? error)
           if (!NO_SCRIPTS) {
