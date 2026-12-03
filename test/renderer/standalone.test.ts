@@ -6,6 +6,11 @@ import type { NuxtSSRContext } from '../../packages/nuxt/src/app/types.ts'
 
 import { BUILD_ASSETS_DIR, createEvent, options, render } from './harness'
 
+function streamedPayload (html: string): { error?: { status?: number } } {
+  const json = /data-nuxt-data="nuxt-app"[^>]*id="__NUXT_DATA__">([\s\S]*?)<\/script>/.exec(html)?.[1]
+  return parse(json!, { ShallowReactive: (value: unknown) => value, NuxtError: (value: unknown) => value })
+}
+
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(),
   NUXT_SSR_STREAMING: true,
@@ -245,6 +250,54 @@ describe('a streamed render in development', () => {
     }, event)
 
     expect(warn.mock.calls.filter(args => args.join(' ').includes('NUXT_E8002'))).toHaveLength(reports)
+  })
+
+  it('reports the status of an error the streamed response had no chance to carry', async () => {
+    vi.stubGlobal('__TEST_DEV__', true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const event = createEvent('/late-throws', { headers: { 'user-agent': 'Mozilla/5.0' } })
+
+    const { response, html } = await render('/late-throws', { getRouteRules: () => ({ ssr: true, streaming: true }) }, event)
+
+    expect(response.status).toBe(200)
+    expect(streamedPayload(html).error?.status).toBe(404)
+
+    const warnings = warn.mock.calls.filter(args => args.join(' ').includes('NUXT_E8020'))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.join(' ')).toContain('`/late-throws`')
+    expect(warnings[0]!.join(' ')).toContain('404')
+    expect(warnings[0]!.join(' ')).toContain('200')
+  })
+
+  it('reports the error that aborts the stream after the shell is flushed', async () => {
+    vi.stubGlobal('__TEST_DEV__', true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const event = createEvent('/', { headers: { 'user-agent': 'Mozilla/5.0' } })
+
+    const { response } = await render('/', {
+      getRouteRules: () => ({ ssr: true, streaming: true }),
+      hooks: () => ({
+        callHook: ((name: string) => {
+          if (name === 'render:html:close') { throw new Error('closing the document failed') }
+        }) as never,
+      }),
+    }, event)
+
+    expect(response.status).toBe(200)
+    const warnings = warn.mock.calls.filter(args => args.join(' ').includes('NUXT_E8020'))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.join(' ')).toContain('500')
+    expect(warnings[0]!.join(' ')).toContain('200')
+  })
+
+  it('does not report an error the app raises before the shell is flushed', async () => {
+    vi.stubGlobal('__TEST_DEV__', true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const { response } = await render('/throws', { getRouteRules: () => ({ ssr: true, streaming: true }) })
+
+    expect(response.status).toBe(503)
+    expect(warn.mock.calls.filter(args => args.join(' ').includes('NUXT_E8020'))).toHaveLength(0)
   })
 })
 

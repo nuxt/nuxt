@@ -236,6 +236,14 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
     : null
 
+  const reportDroppedErrorStatus = (error: unknown): void => {
+    if (!committedSnapshot) { return }
+    const status = (error as { status?: number } | undefined)?.status || 500
+    const committed = committedSnapshot.status || 200
+    if (status === committed) { return }
+    rendererDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed })
+  }
+
   // 7. Build the streaming response
   const encoder = new TextEncoder()
   let chunkIndex = 0
@@ -324,6 +332,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         // only reach the client via the payload - the client renders the
         // error page during hydration.
         if (ssrContext.payload?.error && !ssrError) {
+          reportDroppedErrorStatus(ssrContext.payload.error)
           await ssrContext.nuxt?.hooks.callHook('app:error', ssrContext.payload.error)
         }
 
@@ -392,6 +401,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         await Promise.resolve(ssrContext.nuxt?.hooks.callHook('app:error', error)).catch(() => {})
         ssrContext.payload ||= {} as NuxtPayload
         ssrContext.payload.error ||= error as any
+        reportDroppedErrorStatus(ssrContext.payload.error)
         try {
           if (!NO_SCRIPTS) {
             ssrContext.head.push({
