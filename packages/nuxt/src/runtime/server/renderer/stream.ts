@@ -10,6 +10,7 @@ import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
 import { APP_ROOT_CLOSE_TAG, APP_ROOT_OPEN_TAG } from './build-files'
+import { describeError } from './error'
 import type { SSRError } from './error'
 import { captureError } from './error-page'
 import { returnRenderResponse } from './app'
@@ -236,11 +237,13 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
     : null
 
+  let reportedDroppedError = false
   const reportDroppedErrorStatus = (error: unknown): void => {
-    if (!committedSnapshot) { return }
-    const status = (error as { status?: number } | undefined)?.status || 500
+    if (!committedSnapshot || reportedDroppedError) { return }
+    const { status } = describeError(error)
     const committed = committedSnapshot.status || 200
     if (status === committed) { return }
+    reportedDroppedError = true
     rendererDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed })
   }
 
@@ -332,7 +335,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         // only reach the client via the payload - the client renders the
         // error page during hydration.
         if (ssrContext.payload?.error && !ssrError) {
-          reportDroppedErrorStatus(ssrContext.payload.error)
+          if (import.meta.dev) {
+            reportDroppedErrorStatus(ssrContext.payload.error)
+          }
           await ssrContext.nuxt?.hooks.callHook('app:error', ssrContext.payload.error)
         }
 
@@ -401,7 +406,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         await Promise.resolve(ssrContext.nuxt?.hooks.callHook('app:error', error)).catch(() => {})
         ssrContext.payload ||= {} as NuxtPayload
         ssrContext.payload.error ||= error as any
-        reportDroppedErrorStatus(ssrContext.payload.error)
+        if (import.meta.dev) {
+          reportDroppedErrorStatus(ssrContext.payload.error)
+        }
         try {
           if (!NO_SCRIPTS) {
             ssrContext.head.push({
