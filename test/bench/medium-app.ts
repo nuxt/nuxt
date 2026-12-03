@@ -70,8 +70,8 @@ const headerLinks = [
 const footerLinks = [
   `:to="{ name: 'help-topic', params: { topic: 'shipping' } }"`,
   `:to="{ name: 'help-topic', params: { topic: 'returns' } }"`,
-  `:to="{ name: 'docs-slug', params: { slug: ['legal', 'terms'] } }"`,
-  `:to="{ name: 'docs-slug', params: { slug: ['legal', 'privacy'] } }"`,
+  `:to="{ name: 'docs-slug', params: { slug: 'legal/terms' } }"`,
+  `:to="{ name: 'docs-slug', params: { slug: 'legal/privacy' } }"`,
   `to="/blog/tag/news"`,
   `to="/products/category/new"`,
   `to="/search?q=popular"`,
@@ -218,7 +218,7 @@ const pages: Record<string, PageOptions> = {
   'docs/index.vue': { title: 'docs', ui: 3 },
   'docs/[...slug].vue': {
     title: 'doc',
-    script: `const route = useRoute()\nconst heading = computed(() => \`doc \${[route.params.slug].flat().join('/')}\`)`,
+    script: `const route = useRoute()\nconst heading = computed(() => \`doc \${route.params.slug}\`)`,
     body: `    <aside>
       <NuxtLink to="/docs/guide/getting-started">getting started</NuxtLink>
       <NuxtLink to="/docs/guide/configuration">configuration</NuxtLink>
