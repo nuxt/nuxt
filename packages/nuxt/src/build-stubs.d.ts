@@ -42,6 +42,10 @@ declare module '#build/nuxt.config.mjs'
 declare module '#build/pages'
 declare module '#build/pages.mjs'
 declare module '#build/paths.mjs'
+declare module '#build/render-checkpoint' {
+  const ssrRenderCheckpoint: typeof import('./app/components/render-checkpoint').ssrRenderCheckpoint | undefined
+  export default ssrRenderCheckpoint
+}
 declare module '#build/plugins'
 declare module '#build/plugins.client.mjs'
 declare module '#build/plugins.server.mjs'
