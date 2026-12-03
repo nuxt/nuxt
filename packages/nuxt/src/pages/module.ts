@@ -9,7 +9,7 @@ import { distDir } from '../dirs.ts'
 import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
 import { addRoute, createRouter, findRoute } from 'rou3'
-import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, collectStaticPagePaths, createPagesContext, invalidatePageSymlink, resolveRoutePaths } from './utils.ts'
+import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, collectStaticPagePaths, createPagesContext, getPagesContextOptions, invalidatePageSymlink, resolveRoutePaths } from './utils.ts'
 import type { PagesContext } from './utils.ts'
 import { genRoutes } from './routes.ts'
 import { resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
@@ -97,16 +97,13 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
 
   // Persistent route tree for incremental dev-mode updates
   const pagesCtx: PagesContext | undefined = nuxt.options.dev
-    ? createPagesContext({
-        roots: pagesDirs,
-        shouldUseServerComponents: !!nuxt.options.experimental.componentIslands,
-      })
+    ? createPagesContext(getPagesContextOptions(nuxt, pagesDirs))
     : undefined
 
   const isPagePattern = picomatch(options.pattern)
 
   /*
-     * Page paths as derived by unrouting, captured (keyed by the live page object) before a
+     * Page paths as derived from the page files, captured (keyed by the live page object) before a
      * `definePageMeta` path override replaces them. Typed-pages DTS generation falls back to
      * this path to nest a page whose override is detached from its file parent. Every rebuild
      * emits fresh page objects, so stale entries are garbage-collected with the objects keying
@@ -364,7 +361,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
         if (event === 'add') {
           const relativeToDir = relative(pagesDirs[layerIndex]!, path)
           if (!isPagePattern(relativeToDir) || isIgnored(path)) { return }
-          pagesCtx.addFile(path, layerIndex)
+          pagesCtx.addFile(path)
         } else if (event === 'unlink') {
           if (!pagesCtx.removeFile(path)) { return }
         }

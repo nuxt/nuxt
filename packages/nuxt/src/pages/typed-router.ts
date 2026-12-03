@@ -1,12 +1,12 @@
 import { resolve } from 'pathe'
 import type { EditableTreeNode, Options as TypedRouterOptions } from 'vue-router/unplugin'
 
-import { relativizeToParent } from './utils.ts'
+import { pageTreeNodes, relativizeToParent } from './utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 
 interface TypedRouterContext {
   resolvePages: () => Promise<NuxtPage[]>
-  /** Page paths as derived by unrouting, for pages whose path is overridden by `definePageMeta`. */
+  /** Page paths as derived from the page files, for pages whose path is overridden by `definePageMeta`. */
   originalPagePaths: WeakMap<NuxtPage, string>
 }
 
@@ -21,7 +21,7 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
       // was overridden) under its file parent. Inserting the path relative to the
       // parent keeps params added by the override without duplicating the parent's
       // own params; a path detached from the parent has no such remainder, so fall
-      // back to the path derived by unrouting.
+      // back to the path derived from the file.
       insertedPath = relativizeToParent(parent.fullPath, page.path) ?? ctx.originalPagePaths.get(page) ?? page.path
     }
     // TODO: waiting on vuejs/router#2748 to allow adding a route without a
@@ -31,9 +31,18 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     if (page.path[0] === '/' && route.path !== page.path) {
       // The path setter records the absolute path as an override on the node.
       // Since the override is absolute, `fullPath` returns it as-is instead of
-      // joining parent paths, while params stay based on the path derived by
-      // unrouting.
+      // joining parent paths, while params stay based on the path derived
+      // from the file.
       route.path = page.path
+    }
+
+    // a path still derived from its file keeps the param parsers of the file name, e.g. `[id=int]`
+    const fileNode = pageTreeNodes.get(page)
+    if (fileNode?.fullPath === route.fullPath) {
+      for (const param of route.params) {
+        const parser = fileNode.pathParams.find(fileParam => fileParam.paramName === param.paramName)?.parser
+        if (parser) { param.parser = parser }
+      }
     }
 
     for (const [viewName, file] of Object.entries(page.components || {})) {
@@ -65,6 +74,8 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     routesFolder: [],
     dts: declarationFile,
     logs: nuxt.options.debug && nuxt.options.debug.router,
+    // params are typed like the experimental resolver parses them, with the native param parsers
+    experimental: { paramParsers: { dir: [] } },
     async beforeWriteFiles (rootPage) {
       for (const child of rootPage.children) {
         child.delete()

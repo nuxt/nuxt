@@ -8,8 +8,8 @@ import { genDynamicImport, genImport, genSafeVariableName } from 'knitwork'
 import { filename } from 'pathe/utils'
 import { hash } from 'ohash'
 import { defu } from 'defu'
-import { addFile, buildTree, compileParsePath, removeFile, toVueRouter4 } from 'unrouting'
-import type { BuildTreeOptions, InputFile, RouteNode, RouteTree, VueRouterEmitOptions } from 'unrouting'
+import { createRouteTree } from 'vue-router/unplugin'
+import type { RouteTree, TreeNode } from 'vue-router/unplugin'
 
 import { linkToAlias, toArray } from '../utils.ts'
 import { reportScanProblem } from '../core/scan-problems.ts'
@@ -18,6 +18,11 @@ import type { ScanReporter } from '../core/scan-problems.ts'
 import { defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, getRouteMeta, locatePageMetaKey, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 
+/** A page file. Its priority is the index of its pages directory. */
+export interface InputFile {
+  path: string
+}
+
 /** A persistent route tree, updated incrementally as page files are added and removed in development. */
 export interface PagesContext {
   /**
@@ -25,8 +30,8 @@ export interface PagesContext {
    * and with no `report` they are logged only when the tree changed.
    */
   emit: (report?: ScanReporter) => NuxtPage[]
-  /** Add a file to the tree (incremental). */
-  addFile: (filePath: string, priority?: number) => void
+  /** Add a file to the tree (incremental). Its priority is the index of its pages directory. */
+  addFile: (filePath: string) => void
   /** Remove a file from the tree, restoring any file it overrode. Returns `true` if the file was found and removed. */
   removeFile: (filePath: string) => boolean
   /** Replace the tree contents from a fresh file list. */
@@ -36,50 +41,170 @@ export interface PagesContext {
 }
 
 export interface PagesContextOptions {
+  /** The pages directories, from the highest priority to the lowest. */
   roots?: string[]
   shouldUseServerComponents?: boolean
+  extensions?: string[]
+  caseSensitive?: boolean
+  trailingSlash?: 'always' | 'never' | 'ignore'
+}
+
+const DEFAULT_PAGE_EXTENSIONS = ['.js', '.jsx', '.mjs', '.ts', '.tsx', '.vue']
+const TRAILING_SLASHES_RE = /\/+$/
+
+/**
+ * The tree node of each emitted page with the full path it was emitted with,
+ * so its file matcher can be used while the path is unchanged.
+ */
+export const pageTreeNodes = new WeakMap<NuxtPage, TreeNode>()
+
+/** Nuxt route names: `users/[id]/index.vue` becomes `users-id`. Groups are left out. */
+function getRouteName (node: TreeNode): string {
+  const parts: string[] = []
+  for (let current: TreeNode | undefined = node; current?.parent; current = current.parent) {
+    const value = current.value
+    if (value.isGroup()) { continue }
+    parts.unshift(value.isIndex
+      ? 'index'
+      : value.subSegments.map(part => typeof part === 'string' ? safeDecode(part) : part.paramName).join(''))
+  }
+  return parts.join('/').replace(INDEX_RE, '').replace(SLASH_RE, '-') || 'index'
+}
+
+const INDEX_RE = /\/index$/
+const SLASH_RE = /\//g
+
+function safeDecode (text: string): string {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
+function joinSegments (a: string, b: string): string {
+  return a && b ? `${a}/${b}` : a || b
+}
+
+/** A page file that can render a route view, see `createPagesContext`. */
+interface PageCandidate {
+  filePath: string
+  /** Index of its pages directory, lower wins. */
+  priority: number
+  mode: NuxtPage['mode']
+  /** Insertion order, the first one wins inside a layer. */
+  order: number
 }
 
 export function createPagesContext (options: PagesContextOptions = {}): PagesContext {
   // an unchanged tree is emitted from cache, which reports no collisions, so they are kept
   let changed = true
   let collisions: Array<{ file: string, existingFile: string }> = []
-  const modes = options.shouldUseServerComponents ? ['server', 'client'] : ['client']
-  const treeOptions: BuildTreeOptions = {
-    roots: options.roots,
-    modes,
-    warn: message => pageDiagnostics.NUXT_B4011({ message }),
-  }
-  const emitOptions: VueRouterEmitOptions = {
-    onDuplicateRouteName: (_name, file, existingFile) => {
-      collisions.push({ file, existingFile })
-    },
-    attrs: { mode: modes },
-  }
-
-  const compiledParse = compileParsePath(treeOptions)
-
-  let tree: RouteTree = buildTree([], treeOptions)
+  let cached: NuxtPage[] | undefined
+  const tree: RouteTree = createRouteTree({
+    // Nuxt page names never nest with dots
+    pathParser: { dotNesting: false },
+    getRouteName,
+    caseSensitive: options.caseSensitive,
+    trailingSlash: options.trailingSlash,
+  })
+  // the most specific root wins
+  const roots = (options.roots ?? [])
+    .map((dir, priority) => ({ dir: dir.replace(TRAILING_SLASHES_RE, ''), priority }))
+    .sort((a, b) => b.dir.length - a.dir.length)
+  const extensions = (options.extensions ?? DEFAULT_PAGE_EXTENSIONS).toSorted((a, b) => b.length - a.length)
+  const modes = (options.shouldUseServerComponents ? ['server', 'client'] : ['client']) as Array<NonNullable<NuxtPage['mode']>>
   const trackedFiles = new Set<string>()
-  const priorities = new Map<string, number>()
+  /** Files of each route view by route path (e.g. `users/[id]`, `index@aside`), the winner first. */
+  const candidates = new Map<string, PageCandidate[]>()
+  const routePaths = new Map<string, string>()
+  let order = 0
 
-  /** Re-add tracked files that a higher-priority file for the same route kept out of the tree. */
-  function restoreShadowedFiles () {
-    const inTree = new Set<string>()
-    const collect = (node: RouteNode) => {
-      for (const file of node.files) {
-        inTree.add(file.path)
-      }
-      for (const child of node.children.values()) {
-        collect(child)
-      }
+  function addFile (filePath: string) {
+    removeFile(filePath)
+    trackedFiles.add(filePath)
+    const root = roots.find(root => filePath.startsWith(root.dir + '/'))
+    if (!root) { return }
+
+    let routePath = filePath.slice(root.dir.length + 1)
+    const extension = extensions.find(ext => routePath.endsWith(ext))
+    if (extension) { routePath = routePath.slice(0, -extension.length) }
+    const mode = modes.find(mode => routePath.endsWith(`.${mode}`))
+    if (mode) { routePath = routePath.slice(0, -mode.length - 1) }
+
+    const file: PageCandidate = { filePath, priority: root.priority, mode, order: order++ }
+    const files = candidates.get(routePath) ?? []
+    const previous = files[0]
+    files.push(file)
+    files.sort((a, b) => a.priority - b.priority || a.order - b.order)
+    candidates.set(routePath, files)
+    routePaths.set(filePath, routePath)
+    if (files[0] === file) {
+      if (previous) { tree.removeChild(previous.filePath) }
+      tree.insert(routePath, filePath)
     }
-    collect(tree.root)
-    for (const [path, priority] of priorities) {
-      if (!inTree.has(path)) {
-        addFile(tree, { path, priority }, compiledParse)
-      }
+  }
+
+  function removeFile (filePath: string): boolean {
+    if (!trackedFiles.delete(filePath)) { return false }
+    const routePath = routePaths.get(filePath)
+    if (routePath === undefined) { return true }
+    routePaths.delete(filePath)
+    const files = candidates.get(routePath)!
+    const index = files.findIndex(file => file.filePath === filePath)
+    files.splice(index, 1)
+    if (index === 0) {
+      tree.removeChild(filePath)
+      if (files[0]) { tree.insert(routePath, files[0].filePath) }
     }
+    if (!files.length) { candidates.delete(routePath) }
+    return true
+  }
+
+  /** The mode of a view when all its files, of every layer, have the same one. */
+  function getMode (filePath: string): NuxtPage['mode'] {
+    const files = candidates.get(routePaths.get(filePath)!)!
+    const found = new Set(files.map(file => file.mode))
+    return found.size === 1 ? files[0]!.mode : undefined
+  }
+
+  function toPages (node: Pick<TreeNode, 'getChildrenSorted'>, prefix: string, isNested: boolean, pages: NuxtPage[], names: Map<string, string>): NuxtPage[] {
+    for (const child of node.getChildrenSorted()) {
+      const path = joinSegments(prefix, child.value.pathSegment)
+      if (!child.hasComponents) {
+        toPages(child, path, isNested, pages, names)
+        continue
+      }
+      const components = child.components
+      const file = components.default ?? Object.values(components)[0]!
+      const page: NuxtPage = { path: isNested ? path : `/${path}`, file, children: [] }
+      pageTreeNodes.set(page, child)
+
+      const groups: string[] = []
+      for (let current: TreeNode | undefined = child; current?.parent; current = current.parent) {
+        if (current.value.isGroup()) { groups.unshift(current.value.groupName) }
+      }
+      if (groups.length) { page.meta = { groups } }
+
+      if (Object.keys(components).some(view => view !== 'default')) {
+        page.components = { default: file, ...components }
+      }
+
+      const mode = components.default && getMode(components.default)
+      if (mode) { page.mode = mode }
+
+      toPages(child, '', true, page.children!, names)
+      // the index child owns the name
+      const name = page.children!.some(c => c.path === '') ? undefined : child.name || undefined
+      if (name) {
+        const existingFile = names.get(name)
+        if (existingFile) { collisions.push({ file, existingFile }) }
+        names.set(name, file)
+        page.name = name
+      }
+      pages.push(page)
+    }
+    return pages
   }
 
   return {
@@ -87,44 +212,50 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
       const recomputed = changed
       if (recomputed) {
         collisions = []
+        cached = toPages(tree, '', false, [], new Map())
       }
-      const pages = toVueRouter4(tree, emitOptions)
       changed = false
       if (report || recomputed) {
         for (const { file, existingFile } of collisions) {
           (report ?? reportScanProblem)(`NUXT_B4004\0${file}\0${existingFile}`, [file, existingFile], () => pageDiagnostics.NUXT_B4004({ file: linkToAlias(file), existingFile: linkToAlias(existingFile) }))
         }
       }
-      return pages
+      return clonePages(cached!)
     },
-    addFile (filePath: string, priority = 0) {
+    addFile (filePath: string) {
       changed = true
-      addFile(tree, { path: filePath, priority }, compiledParse)
-      trackedFiles.add(filePath)
-      priorities.set(filePath, priority)
+      addFile(filePath)
     },
     removeFile (filePath: string) {
-      trackedFiles.delete(filePath)
-      priorities.delete(filePath)
-      const removed = removeFile(tree, filePath)
+      const removed = removeFile(filePath)
       if (removed) {
         changed = true
-        restoreShadowedFiles()
       }
       return removed
     },
     rebuild (files: InputFile[]) {
       changed = true
-      tree = buildTree(files, treeOptions)
+      tree.clear()
       trackedFiles.clear()
-      priorities.clear()
+      candidates.clear()
+      routePaths.clear()
       for (const f of files) {
-        trackedFiles.add(f.path)
-        priorities.set(f.path, f.priority ?? 0)
+        addFile(f.path)
       }
     },
     trackedFiles,
   }
+}
+
+/** Copy emitted pages so hooks can mutate them without changing the cache. */
+function clonePages (pages: NuxtPage[]): NuxtPage[] {
+  return pages.map((page) => {
+    const clone: NuxtPage = { ...page, children: clonePages(page.children!) }
+    if (page.meta) { clone.meta = { ...page.meta, groups: [...page.meta.groups as string[]] } }
+    if (page.components) { clone.components = { ...page.components } }
+    pageTreeNodes.set(clone, pageTreeNodes.get(page)!)
+    return clone
+  })
 }
 
 /** Scan the pages directories of every layer and resolve the full route tree. */
@@ -132,18 +263,28 @@ export async function resolvePagesRoutes (pattern: string | string[], nuxt = use
   const pagesDirs = getLayerDirectories(nuxt).map(d => d.appPages)
 
   const inputFiles: InputFile[] = []
-  for (let priority = 0; priority < pagesDirs.length; priority++) {
-    const dir = pagesDirs[priority]!
+  for (const dir of pagesDirs) {
     const files = await resolveFiles(dir, pattern)
     for (const file of files) {
-      inputFiles.push({ path: file, priority })
+      inputFiles.push({ path: file })
     }
   }
 
-  const pagesCtx = ctx ?? createPagesContext({ roots: pagesDirs, shouldUseServerComponents: !!nuxt.options.experimental.componentIslands })
+  const pagesCtx = ctx ?? createPagesContext(getPagesContextOptions(nuxt, pagesDirs))
   pagesCtx.rebuild(inputFiles)
 
   return augmentAndResolve(pagesCtx.emit(report), pagesCtx.trackedFiles, nuxt, originalPagePaths, report)
+}
+
+/** The options of the pages context of a Nuxt app. */
+export function getPagesContextOptions (nuxt: Nuxt, roots: string[]): PagesContextOptions {
+  return {
+    roots,
+    shouldUseServerComponents: !!nuxt.options.experimental.componentIslands,
+    extensions: nuxt.options.extensions,
+    caseSensitive: !!nuxt.options.router.options.caseSensitive,
+    trailingSlash: nuxt.options.router.options.trailingSlash,
+  }
 }
 
 /** Augment pages with their extracted page metadata and run the `pages:extend` and `pages:resolved` hooks. */
@@ -616,6 +757,8 @@ async function createClientPage(loader) {
 }
 
 const OPTIONAL_PARAM_RE = /^\/?:.*(?:\?|\(\.\*\)\*)$/
+// a required catch-all matches an empty value at the root: `/` for `/:slug(.*)`
+const ROOT_CATCH_ALL_RE = /^\/:\w+\(\.\*\)$/
 
 /** The paths of the pages without params, which can be prerendered without knowing any param. */
 export function collectStaticPagePaths (pages: NuxtPage[], currentPath = '/', paths = new Set<string>()): Set<string> {
@@ -624,7 +767,7 @@ export function collectStaticPagePaths (pages: NuxtPage[], currentPath = '/', pa
     if (page._sync) { continue }
 
     // Add root of optional dynamic paths and catchalls
-    if (OPTIONAL_PARAM_RE.test(page.path) && !page.children?.length) {
+    if ((OPTIONAL_PARAM_RE.test(page.path) || (currentPath === '/' && ROOT_CATCH_ALL_RE.test(page.path))) && !page.children?.length) {
       paths.add(currentPath)
     }
 

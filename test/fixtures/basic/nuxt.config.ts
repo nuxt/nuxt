@@ -200,7 +200,7 @@ export default withMatrix({
     routeRules: {
       '/route-rules/spa': { ssr: false },
       '/route-rules/spa-async-data': { ssr: false },
-      '/redirect/catchall': { ssr: false },
+      '/redirect/catchall/page': { ssr: false },
       '/catchall/route-rules/**': { appLayout: 'custom', headers: { 'x-catchall-route-rules': 'applied' } },
       '/catchall/client-only/**': { ssr: false },
       '/route-rules/middleware': { appMiddleware: 'route-rules-middleware' },

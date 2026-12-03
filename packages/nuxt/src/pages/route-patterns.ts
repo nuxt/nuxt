@@ -39,6 +39,11 @@ function resolvePageRoutes (page: NuxtPage, prefixes: string[]): Set<string> {
 
 const ROU3_SYNTAX_RE = /[*(){}\\]/g
 
+/** Whether `route` ends with the catch-all param `param`: `:param(.*)`, optional (`?`) or repeatable (`*`). */
+function isTrailingCatchAll (route: string, param: string | undefined): boolean {
+  return ['', '?', '*'].some(modifier => route.endsWith(`:${param}(.*)${modifier}`))
+}
+
 /**
  * Map the rou3 pattern of every page path to the source files (relative to `srcDir`)
  * of the route records it renders, parents first. Patterns shared by unrelated pages
@@ -59,7 +64,7 @@ export function collectRou3PageSources (pages: NuxtPage[], srcDir: string): Map<
       for (const route of routes) {
         if (!isDecodable(route)) { return false }
         const { patterns, issues } = vueRouterToRou3(route, { collapse: true })
-        if (!patterns.length || issues.some(issue => issue.type !== 'collapsed' || !route.endsWith(`:${issue.param}(.*)*`))) { return false }
+        if (!patterns.length || issues.some(issue => issue.type !== 'collapsed' || !isTrailingCatchAll(route, issue.param))) { return false }
         for (const pattern of patterns) {
           if (decodeRoutePath(pattern).match(ROU3_SYNTAX_RE)?.length !== pattern.match(ROU3_SYNTAX_RE)?.length) { return false }
           const owner = owners.get(pattern)

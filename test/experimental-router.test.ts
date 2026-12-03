@@ -23,7 +23,7 @@ describe.skipIf(!shouldRun)('router', () => {
 
   it('does not match a trailing slash by default', async () => {
     // the catch-all page matches instead
-    expect(await $fetch<string>('/users/42/')).toContain('catch-all:users|42|')
+    expect(await $fetch<string>('/users/42/')).toContain('catch-all:users/42/')
   })
 
   it('parses every query value into an array', async () => {
@@ -36,7 +36,7 @@ describe.skipIf(!shouldRun)('router', () => {
     expect(parent).toContain('parent-layout')
     expect(parent).toContain('parent-index')
     expect(await $fetch<string>('/parent/child')).toContain('parent-child')
-    expect(await $fetch<string>('/a/b/c')).toContain('catch-all:a|b|c')
+    expect(await $fetch<string>('/a/b/c')).toContain('catch-all:a/b/c')
   })
 
   it('redirects from `definePageMeta`', async () => {
