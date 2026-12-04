@@ -20,7 +20,7 @@ import { resolveDeclarationPath } from './types.ts'
 import { getDirectory } from './module/install.ts'
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
-import { resolveNuxtModule } from './resolve.ts'
+import { resolveAlias, resolveNuxtModule } from './resolve.ts'
 import { getLayerDirectories } from './layers.ts'
 import type { LayerDirectories } from './layers.ts'
 
@@ -707,6 +707,9 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   // This adds types of all modules
   const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (id) => {
     if (typeof id !== 'string') { return }
+
+    const resolvedId = resolveAlias(id, nuxt.options.alias)
+    if (resolvedId[0] === '.' || isAbsolute(resolvedId)) { return }
 
     for (const parent of nestedModulesDirs) {
       const pkg = await readPackageJSON(id, { parent }).catch(() => null)

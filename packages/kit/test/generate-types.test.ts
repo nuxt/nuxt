@@ -492,6 +492,14 @@ describe('tsConfig generation', () => {
     expect(nodeDeclaration).toContain(references)
   })
 
+  it('should not reference types for modules registered by path', async () => {
+    const modules = ['./modules/local', '~/modules/aliased', '/my-app/modules/absolute', 'delayed-module-0']
+    const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({ modules }))
+    for (const contents of [declaration, nodeDeclaration]) {
+      expect(contents.match(/\/\/\/ <reference types="[^"]*" \/>/g)).toEqual(['/// <reference types="delayed-module-0" />'])
+    }
+  })
+
   it('should keep the generated declaration first in `include`', async () => {
     const { tsConfig, nodeTsConfig, sharedTsConfig, serverTsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
       typescript: {
