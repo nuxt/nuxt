@@ -72,7 +72,9 @@ describe('sharedAppConfigDeclarationTemplate', () => {
       list: [1, 2],
       mixed: [1, 'a'],
       items: [{ id: 'a' }, { id: 'b' }],
+      varying: [{ id: 'a' }, { id: 'b', icon: 'star' }],
       nested: { deep: { value: 'x' }, blank: {} },
+      grouped: [{ shared: { a: 1 } }, { shared: { b: 2 } }],
     }
     const contents = await sharedAppConfigDeclarationTemplate.getContents!({ nuxt: makeNuxt({ appConfig } as Partial<Nuxt['options']>), app: makeApp(), options: {} })
 
