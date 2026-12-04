@@ -826,7 +826,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   const dirScopeOf = (path: string): CompatScope | undefined => {
     for (const [prefix, dirScope] of dirs) {
       // a nested `node_modules` is a dependency of the module, not the module
-      if (path.startsWith(prefix) && !path.slice(prefix.length).includes('node_modules/')) {
+      if (path.startsWith(prefix) && !isInsideNodeModules(path.slice(prefix.length))) {
         return dirScope
       }
     }

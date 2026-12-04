@@ -917,6 +917,28 @@ export const useRule = () => setHeader`)
     expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`legacy-module` (imports `h3`)') })
   })
 
+  it('keeps the code of a package in the scope of its own directory', async () => {
+    const report = silence('NUXT_B9003')
+    const rootDir = normalize(realpathSync(mkdtempSync(join(tmpdir(), 'nitro-compat-package-scope-'))))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    const pkg = join(rootDir, 'node_modules/handler-package')
+    mkdirSync(join(pkg, 'dist/custom_node_modules'), { recursive: true })
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'handler-package', type: 'module' }))
+    const helper = join(pkg, 'dist/custom_node_modules/helper.mjs')
+    writeFileSync(helper, `import { getCookie } from 'h3'\nexport const helper = getCookie`)
+    const handler = join(pkg, 'dist/entry.mjs')
+    writeFileSync(handler, `import { helper } from './custom_node_modules/helper.mjs'\nexport default () => helper`)
+
+    const parses = vi.mocked(parseSync)
+    parses.mockClear()
+    const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
+    await setupNitroCompat(nuxt, { handlers: [{ route: '/entry', handler } as any] }, legacyOff, [])
+
+    const parsed = parses.mock.calls.map(([filename]) => filename)
+    expect(parsed.sort()).toEqual([handler, helper].sort())
+    expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`handler-package` (imports `h3`)') })
+  })
+
   it('reads the imports a file gained between scan passes', async () => {
     const report = silence('NUXT_B9003')
     const dir = createModuleDir('nitro-compat-parse-changed-', false)
