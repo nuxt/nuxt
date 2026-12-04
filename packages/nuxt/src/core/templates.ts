@@ -418,124 +418,30 @@ export const clientConfigTemplate: NuxtTemplate = {
 }
 
 /**
- * Serialise the type of the inline app config, as TypeScript would infer it from the value, so the
- * declaration changes only with the shape of the config.
+ * Serialise the inline app config with primitives replaced by fixed values of the same type, which
+ * TypeScript infers identically, so the declaration changes only with the shape of the config.
  */
-function serializeAppConfigType (appConfig: unknown) {
-  return printAppConfigType(inferAppConfigType(JSON.parse(JSON.stringify(appConfig))), '')
-}
-
-type AppConfigType =
-  | { kind: 'string' | 'number' | 'boolean' | 'null' | 'undefined' | 'never' }
-  | { kind: 'array', element: AppConfigType }
-  | { kind: 'object', properties: AppConfigProperty[] }
-  | { kind: 'union', members: AppConfigType[] }
-
-interface AppConfigProperty {
-  key: string
-  optional: boolean
-  type: AppConfigType
-}
-
-function inferAppConfigType (value: unknown): AppConfigType {
-  if (Array.isArray(value)) {
-    return { kind: 'array', element: unionAppConfigTypes(value.map(inferAppConfigType)) }
-  }
-  if (value && typeof value === 'object') {
-    return { kind: 'object', properties: Object.entries(value).map(([key, entry]) => ({ key, optional: false, type: inferAppConfigType(entry) })) }
-  }
-  switch (typeof value) {
-    case 'string': return { kind: 'string' }
-    case 'number': return { kind: 'number' }
-    case 'boolean': return { kind: 'boolean' }
-    default: return { kind: 'null' }
-  }
-}
-
-function unionAppConfigTypes (types: AppConfigType[]): AppConfigType {
-  const members = reduceAppConfigTypes(normaliseAppConfigMembers(types))
-  if (!members.length) {
-    return { kind: 'never' }
-  }
-  return members.length === 1 ? members[0]! : { kind: 'union', members }
-}
-
-/**
- * TypeScript drops an array literal member when another member already types every value in it,
- * which is how an empty array disappears from an array of arrays.
- */
-function reduceAppConfigTypes (types: AppConfigType[]): AppConfigType[] {
-  const members = [...new Map(types.map(type => [printAppConfigType(type, ''), type])).values()]
-  return members.filter(type => !members.some(other => other !== type && absorbsAppConfigType(other, type)))
-}
-
-function absorbsAppConfigType (other: AppConfigType, type: AppConfigType): boolean {
-  if (other.kind === 'object' && !other.properties.length) {
-    return type.kind !== 'null' && type.kind !== 'undefined'
-  }
-  return isNeverAppConfigType(type) && isAssignableAppConfigType(type, other)
-}
-
-function isNeverAppConfigType (type: AppConfigType): boolean {
-  return type.kind === 'never' || (type.kind === 'array' && isNeverAppConfigType(type.element))
-}
-
-function isAssignableAppConfigType (source: AppConfigType, target: AppConfigType): boolean {
-  if (target.kind === 'union') {
-    return target.members.some(member => isAssignableAppConfigType(source, member))
-  }
-  if (source.kind === 'never') {
-    return true
-  }
-  return source.kind === 'array' && target.kind === 'array' && isAssignableAppConfigType(source.element, target.element)
-}
-
-/**
- * An array literal's element type is a union of its members, and each object literal in that union
- * gains the properties its siblings have as optional `undefined` properties.
- */
-function normaliseAppConfigMembers (types: AppConfigType[]): AppConfigType[] {
-  const objects = types.filter((type): type is Extract<AppConfigType, { kind: 'object' }> => type.kind === 'object')
-  if (objects.length < 2) {
-    return types
-  }
-  const keys = [...new Set(objects.flatMap(type => type.properties.map(property => property.key)))]
-  const shared = new Map<AppConfigProperty, AppConfigType>()
-  for (const key of keys) {
-    const properties = objects.flatMap(type => type.properties.filter(property => property.key === key))
-    if (properties.every(property => property.type.kind === 'object')) {
-      const types = normaliseAppConfigMembers(properties.map(property => property.type))
-      properties.forEach((property, position) => shared.set(property, types[position]!))
-    }
-  }
-  const normalised = new Map(objects.map(type => [type, keys.map((key): AppConfigProperty => {
-    const property = type.properties.find(entry => entry.key === key)
-    if (!property) {
-      return { key, optional: true, type: { kind: 'undefined' } }
-    }
-    return { key, optional: property.optional, type: shared.get(property) ?? property.type }
-  })]))
-  return types.map(type => type.kind === 'object' ? { kind: 'object', properties: normalised.get(type)! } : type)
-}
-
-function printAppConfigType (type: AppConfigType, indent: string): string {
-  switch (type.kind) {
-    case 'array': {
-      const element = printAppConfigType(type.element, indent)
-      return type.element.kind === 'union' ? `(${element})[]` : `${element}[]`
-    }
-    case 'object': {
-      if (!type.properties.length) {
-        return '{}'
+function serializeAppConfigShape (appConfig: unknown) {
+  const toShape = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      const elements = new Map<string, unknown>()
+      for (const element of value) {
+        const shape = toShape(element)
+        elements.set(JSON.stringify(shape), shape)
       }
-      const entryIndent = indent + '  '
-      return `{\n${type.properties.map(entry => `${entryIndent}${JSON.stringify(entry.key)}${entry.optional ? '?' : ''}: ${printAppConfigType(entry.type, entryIndent)}`).join('\n')}\n${indent}}`
+      return [...elements.values()]
     }
-    case 'union':
-      return type.members.map(member => printAppConfigType(member, indent)).join(' | ')
-    default:
-      return type.kind
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, toShape(entry)]))
+    }
+    switch (typeof value) {
+      case 'string': return ''
+      case 'number': return 0
+      case 'boolean': return false
+      default: return value
+    }
   }
+  return JSON.stringify(toShape(JSON.parse(JSON.stringify(appConfig))), null, 2)
 }
 
 const APP_CONFIG_MERGE_TYPES = `type IsAny<T> = 0 extends 1 & T ? true : false
@@ -558,6 +464,13 @@ type MergedAppConfig<Resolved, Custom> = {
     : ValueOf<Resolved, K>
 }`
 
+export const inlineAppConfigTemplate: NuxtTemplate = {
+  filename: 'types/inline-app-config.json',
+  dependsOn: [],
+  write: true,
+  getContents: ({ nuxt }) => serializeAppConfigShape(nuxt.options.appConfig),
+}
+
 export const appConfigDeclarationTemplate: NuxtTemplate = {
   filename: 'types/app.config.d.ts',
   dependsOn: [],
@@ -574,7 +487,7 @@ declare global {
   const defineAppConfig: <C extends AppConfigInput> (config: C) => C
 }
 
-type InlineConfig = ${serializeAppConfigType(nuxt.options.appConfig)}
+type InlineConfig = typeof import('./inline-app-config.json', { with: { type: 'json' } })
 type ResolvedAppConfig = Defu<InlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
 ${APP_CONFIG_MERGE_TYPES}
 
@@ -600,11 +513,11 @@ declare module '@nuxt/schema' {
 export const sharedAppConfigDeclarationTemplate: NuxtTemplate = {
   filename: 'types/shared-app.config.d.ts',
   dependsOn: [],
-  getContents ({ nuxt }) {
+  getContents () {
     return `
 import type { CustomAppConfig } from 'nuxt/schema'
 
-type InlineConfig = ${serializeAppConfigType(nuxt.options.appConfig)}
+type InlineConfig = typeof import('./inline-app-config.json', { with: { type: 'json' } })
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
