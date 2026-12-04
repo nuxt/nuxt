@@ -61,6 +61,72 @@ describe('sharedAppConfigDeclarationTemplate', () => {
     }
     expect(contents).not.toContain('interface AppConfig extends')
   })
+
+  it('compiles with `skipLibCheck: false` and types the inline app config as TypeScript infers it', async () => {
+    const appConfig = {
+      time: 1,
+      sha: 'abc',
+      enabled: true,
+      empty: null,
+      none: [],
+      list: [1, 2],
+      mixed: [1, 'a'],
+      items: [{ id: 'a' }, { id: 'b' }],
+      nested: { deep: { value: 'x' }, blank: {} },
+    }
+    const contents = await sharedAppConfigDeclarationTemplate.getContents!({ nuxt: makeNuxt({ appConfig } as Partial<Nuxt['options']>), app: makeApp(), options: {} })
+
+    const virtualDir = resolve(import.meta.dirname, '__shared-app-config-template__')
+    const declarationPath = resolve(virtualDir, 'shared-app.config.d.ts')
+    const usagePath = resolve(virtualDir, 'usage.ts')
+    const files = new Map<string, string>([
+      [declarationPath, contents],
+      [usagePath, `/// <reference path="./shared-app.config.d.ts" />
+import type { SharedAppConfig } from 'nuxt/schema'
+
+const inlineConfig = ${JSON.stringify(appConfig)}
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
+export const equal: Equal<Pick<SharedAppConfig, keyof typeof inlineConfig>, typeof inlineConfig> = true
+`],
+    ])
+
+    const compilerOptions: ts.CompilerOptions = {
+      module: ts.ModuleKind.Preserve,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      allowImportingTsExtensions: true,
+      noEmit: true,
+      skipLibCheck: false,
+      strict: true,
+      types: [],
+      paths: {
+        '@nuxt/schema': [resolve(import.meta.dirname, '../../schema/src/index.ts')],
+        'nuxt/schema': [resolve(import.meta.dirname, '../schema.d.ts')],
+      },
+    }
+    const host = ts.createCompilerHost(compilerOptions)
+    const getSourceFile = host.getSourceFile.bind(host)
+    const fileExists = host.fileExists.bind(host)
+    host.getSourceFile = (fileName, languageVersion) => {
+      const content = files.get(resolve(fileName))
+      return content !== undefined ? ts.createSourceFile(fileName, content, languageVersion) : getSourceFile(fileName, languageVersion)
+    }
+    host.fileExists = fileName => files.has(resolve(fileName)) || fileExists(fileName)
+
+    const program = ts.createProgram([declarationPath, usagePath], compilerOptions, host)
+    const diagnostics = [
+      ...ts.getPreEmitDiagnostics(program, program.getSourceFile(declarationPath)),
+      ...ts.getPreEmitDiagnostics(program, program.getSourceFile(usagePath)),
+    ].map((d) => {
+      const message = ts.flattenDiagnosticMessageText(d.messageText, '\n')
+      if (!d.file || d.start === undefined) {
+        return message
+      }
+      const { line, character } = ts.getLineAndCharacterOfPosition(d.file, d.start)
+      return `${relative(virtualDir, d.file.fileName)}:${line + 1}:${character + 1} ${message}`
+    })
+
+    expect(diagnostics).toEqual([])
+  })
 })
 
 describe.each([

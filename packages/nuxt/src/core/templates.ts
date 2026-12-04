@@ -418,48 +418,54 @@ export const clientConfigTemplate: NuxtTemplate = {
 }
 
 /**
- * Serialise the inline app config with primitives replaced by fixed values of the same type, which
- * TypeScript infers identically, so the declaration changes only with the shape of the config.
+ * Serialise the type of the inline app config, as TypeScript would infer it from the value, so the
+ * declaration changes only with the shape of the config.
  */
-function serializeAppConfigShape (appConfig: unknown) {
-  const toShape = (value: unknown): unknown => {
+function serializeAppConfigType (appConfig: unknown) {
+  const toType = (value: unknown, indent: string): string => {
     if (Array.isArray(value)) {
-      const elements = new Map<string, unknown>()
-      for (const element of value) {
-        const shape = toShape(element)
-        elements.set(JSON.stringify(shape), shape)
+      const elements = [...new Set(value.map(element => toType(element, indent)))]
+      if (!elements.length) {
+        return 'never[]'
       }
-      return [...elements.values()]
+      return elements.length > 1 ? `(${elements.join(' | ')})[]` : `${elements[0]}[]`
     }
     if (value && typeof value === 'object') {
-      return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, toShape(entry)]))
+      const entries = Object.entries(value)
+      if (!entries.length) {
+        return '{}'
+      }
+      const entryIndent = indent + '  '
+      return `{\n${entries.map(([key, entry]) => `${entryIndent}${JSON.stringify(key)}: ${toType(entry, entryIndent)}`).join('\n')}\n${indent}}`
     }
     switch (typeof value) {
-      case 'string': return ''
-      case 'number': return 0
-      case 'boolean': return false
-      default: return value
+      case 'string': return 'string'
+      case 'number': return 'number'
+      case 'boolean': return 'boolean'
+      default: return 'null'
     }
   }
-  return JSON.stringify(toShape(JSON.parse(JSON.stringify(appConfig))), null, 2)
+  return toType(JSON.parse(JSON.stringify(appConfig)), '')
 }
 
 const APP_CONFIG_MERGE_TYPES = `type IsAny<T> = 0 extends 1 & T ? true : false
 
 type IsMergeable<T> = T extends readonly any[] | ((...args: any[]) => any) ? false : T extends Record<string, any> ? true : false
 
-type MergedAppConfig<Resolved extends Record<string, unknown>, Custom extends Record<string, unknown>> = {
+type ValueOf<T, K> = K extends keyof T ? T[K] : unknown
+
+type MergedAppConfig<Resolved, Custom> = {
   [K in keyof (Resolved & Custom)]: K extends keyof Custom
     ? unknown extends Custom[K]
-      ? Resolved[K]
+      ? ValueOf<Resolved, K>
       : IsAny<Custom[K]> extends true
-        ? Resolved[K]
+        ? ValueOf<Resolved, K>
         : IsMergeable<Custom[K]> extends true
-            ? IsMergeable<Resolved[K]> extends true
-              ? MergedAppConfig<Resolved[K], Custom[K]>
+            ? IsMergeable<ValueOf<Resolved, K>> extends true
+              ? MergedAppConfig<ValueOf<Resolved, K>, Custom[K]>
               : Exclude<Custom[K], undefined>
             : Exclude<Custom[K], undefined>
-    : Resolved[K]
+    : ValueOf<Resolved, K>
 }`
 
 export const appConfigDeclarationTemplate: NuxtTemplate = {
@@ -478,8 +484,8 @@ declare global {
   const defineAppConfig: <C extends AppConfigInput> (config: C) => C
 }
 
-declare const inlineConfig = ${serializeAppConfigShape(nuxt.options.appConfig)}
-type ResolvedAppConfig = Defu<typeof inlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
+type InlineConfig = ${serializeAppConfigType(nuxt.options.appConfig)}
+type ResolvedAppConfig = Defu<InlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
@@ -508,14 +514,14 @@ export const sharedAppConfigDeclarationTemplate: NuxtTemplate = {
     return `
 import type { CustomAppConfig } from 'nuxt/schema'
 
-declare const inlineConfig = ${serializeAppConfigShape(nuxt.options.appConfig)}
+type InlineConfig = ${serializeAppConfigType(nuxt.options.appConfig)}
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
-  interface SharedAppConfig extends MergedAppConfig<typeof inlineConfig, CustomAppConfig> { }
+  interface SharedAppConfig extends MergedAppConfig<InlineConfig, CustomAppConfig> { }
 }
 declare module '@nuxt/schema' {
-  interface SharedAppConfig extends MergedAppConfig<typeof inlineConfig, CustomAppConfig> { }
+  interface SharedAppConfig extends MergedAppConfig<InlineConfig, CustomAppConfig> { }
 }
 `
   },
