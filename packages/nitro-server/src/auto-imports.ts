@@ -3,7 +3,7 @@ import { createIsIgnored, directoryToURL, resolveTypePaths as resolvePackageType
 import { isWithinDir } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, relative } from 'pathe'
-import { createUnimport, scanDirExports, toExports } from 'unimport'
+import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
 import type { Import, InjectImportsOptions, InlinePreset, Unimport } from 'unimport'
 import type { Nuxt, ServerImportsOptions } from '@nuxt/schema'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
@@ -17,6 +17,8 @@ export interface ServerAutoImports {
   getImports: () => Promise<Import[]>
   /** Write `#imports` and the type declarations for the server program. */
   writeTypes: () => Promise<void>
+  /** Render the ambient declarations of the auto-imports, leaving out the names in `exclude`. */
+  renderDeclarations: (exclude?: ReadonlySet<string>) => Promise<string>
   /** Render the module `#imports/server` resolves to. */
   renderModule: () => Promise<string>
   /**
@@ -242,6 +244,20 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
     }
   }
 
+  async function renderDeclarations (exclude?: ReadonlySet<string>) {
+    // with `autoImport: false` nothing is injected, so there are no ambient globals to declare
+    if (!enabled) { return '' }
+    await init()
+    const imports = (await ctx.getImports()).filter(i => !i.dtsDisabled && !exclude?.has(i.as || i.name))
+    resolveTypePaths(imports, await resolveSourceDirs())
+    const options = { exportHelper: false, resolvePath: (i: Import) => resolvedTypePaths.get(i.typeFrom || i.from) ?? i.from }
+    const typeImports = imports.filter(i => i.type)
+    return [
+      toTypeDeclarationFile(imports.filter(i => !i.type), options),
+      typeImports.length ? toTypeReExports(typeImports, options) : '',
+    ].filter(Boolean).join('\n')
+  }
+
   return {
     enabled,
     importsModulePath,
@@ -284,6 +300,8 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
       await scan()
     },
 
+    renderDeclarations,
+
     async writeTypes () {
       await mkdir(join(typesDir, 'types'), { recursive: true })
 
@@ -292,15 +310,9 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
       const sourceDirs = await resolveSourceDirs()
       resolveTypePaths(imports, sourceDirs)
 
-      // with `autoImport: false` nothing is injected, but the registered imports stay reachable
-      // through an explicit `import { x } from '#imports/server'`, so the module is still emitted;
-      // only the ambient global declarations are skipped
-      const declarations = enabled
-        ? await ctx.generateTypeDeclarations({
-            exportHelper: false,
-            resolvePath: i => resolvedTypePaths.get(i.typeFrom || i.from) ?? i.from,
-          })
-        : ''
+      // with `autoImport: false` the registered imports stay reachable through an explicit
+      // `import { x } from '#imports/server'`, so the module is still emitted
+      const declarations = await renderDeclarations()
 
       // the re-exports make this a module, so `import { x } from '#imports'` resolves as well as
       // the ambient `x` the declarations provide

@@ -120,6 +120,20 @@ describe('createServerAutoImports', () => {
     expect(declarations).toMatch(/^export \{[^}]*\buseAppConfig\b[^}]*\} from 'nuxt\/server';$/m)
   })
 
+  it('renders declarations without the excluded names', async () => {
+    const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true, presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS) },
+      typesDir,
+    )
+
+    const declarations = await autoImports.renderDeclarations()
+    const filtered = await autoImports.renderDeclarations(new Set(['useAppConfig']))
+    expect(declarations).toContain('const useAppConfig: typeof import(\'nuxt/server\').useAppConfig')
+    expect(filtered).toBe(declarations.replace(/^ {2}const useAppConfig: .*\n/m, ''))
+  })
+
   it('emits a module even when there are no imports to declare', async () => {
     const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
     const autoImports = createServerAutoImports(mockNuxt(), { autoImport: true }, typesDir)
