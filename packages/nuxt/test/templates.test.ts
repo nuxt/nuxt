@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { resolve } from 'pathe'
+import { relative, resolve } from 'pathe'
 import ts from 'typescript'
 
 // `templates.ts` re-imports `./app.ts`, which reads `defaultTemplates.*` at
@@ -8,7 +8,7 @@ import ts from 'typescript'
 // it does in production; otherwise the test would see partially-initialised
 // exports and crash before any assertions run.
 import '../src/core/app.ts'
-import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchSetupClientTemplate, dollarFetchSetupServerTemplate, dollarFetchTemplate, pluginsDeclaration, publicPathTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
+import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchSetupClientTemplate, dollarFetchSetupServerTemplate, dollarFetchTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
 
 import type { Nuxt, NuxtApp, NuxtPlugin } from 'nuxt/schema'
 import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
@@ -196,6 +196,106 @@ describe('schemaTemplate', () => {
     })
     expect(ts.transpileModule(contents, { reportDiagnostics: true }).diagnostics).toEqual([])
     expect(contents).toContain('interface SharedRuntimeConfig {\n  apiKey: string,\n}')
+  })
+})
+
+describe('schemaNodeTemplate', () => {
+  it('compiles with `skipLibCheck: false` and infers options for classic and `.with()` modules', async () => {
+    const _installedModules = [
+      { meta: { name: 'classic-mod', configKey: 'classicMod' } },
+      { meta: { name: 'with-mod', configKey: 'withMod' } },
+      { meta: { name: 'fallback-mod', configKey: 'fallbackMod' } },
+    ]
+    const contents = await schemaNodeTemplate.getContents!({
+      nuxt: makeNuxt({ rootDir: '/project', buildDir: '/project/.nuxt', extensions: ['.ts'], _installedModules } as unknown as Partial<Nuxt['options']>),
+      app: makeApp(),
+      options: {},
+    })
+
+    const virtualDir = resolve(import.meta.dirname, '__schema-node-template__')
+    const modulesPath = resolve(virtualDir, 'modules.d.ts')
+    const usagePath = resolve(virtualDir, 'usage.ts')
+    const classicModPath = resolve(virtualDir, 'classic-mod.d.ts')
+    const withModPath = resolve(virtualDir, 'with-mod.d.ts')
+    const fallbackModPath = resolve(virtualDir, 'fallback-mod.d.ts')
+
+    const files = new Map<string, string>([
+      [modulesPath, contents],
+      [classicModPath, `import type { NuxtModule } from '@nuxt/schema'
+export interface ClassicOpts { debug: boolean; label: string }
+declare const mod: NuxtModule<ClassicOpts, ClassicOpts, false>
+export default mod
+`],
+      [withModPath, `import type { NuxtModule } from '@nuxt/schema'
+export interface WithOpts { enabled?: boolean; count: number }
+declare const mod: NuxtModule<WithOpts, { enabled: true }, true>
+export default mod
+`],
+      [fallbackModPath, `export default { notAModule: true }\n`],
+      [usagePath, `import type { NuxtConfig as AtNuxtConfig, NuxtOptions as AtNuxtOptions } from '@nuxt/schema'
+import type { NuxtConfig, NuxtOptions } from 'nuxt/schema'
+import type { ClassicOpts } from 'classic-mod'
+import type { WithOpts } from 'with-mod'
+
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
+type Assert<T extends true> = T
+
+export type Checks = [
+  Assert<Equal<AtNuxtOptions['classicMod'], ClassicOpts | false>>,
+  Assert<Equal<AtNuxtConfig['classicMod'], Partial<ClassicOpts> | false | undefined>>,
+  Assert<Equal<AtNuxtOptions['withMod'], WithOpts | false>>,
+  Assert<Equal<AtNuxtConfig['withMod'], Partial<WithOpts> | false | undefined>>,
+  Assert<Equal<AtNuxtOptions['fallbackMod'], Record<string, any> | false>>,
+  Assert<Equal<AtNuxtConfig['fallbackMod'], Record<string, any> | false | undefined>>,
+  Assert<Equal<NuxtOptions['classicMod'], ClassicOpts | false>>,
+  Assert<Equal<NuxtConfig['classicMod'], Partial<ClassicOpts> | false | undefined>>,
+  Assert<Equal<NuxtOptions['withMod'], WithOpts | false>>,
+  Assert<Equal<NuxtConfig['withMod'], Partial<WithOpts> | false | undefined>>,
+  Assert<Equal<NuxtOptions['fallbackMod'], Record<string, any> | false>>,
+  Assert<Equal<NuxtConfig['fallbackMod'], Record<string, any> | false | undefined>>,
+]
+`],
+    ])
+
+    const compilerOptions: ts.CompilerOptions = {
+      module: ts.ModuleKind.Preserve,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      allowImportingTsExtensions: true,
+      noEmit: true,
+      skipLibCheck: false,
+      strict: true,
+      types: [],
+      paths: {
+        '@nuxt/schema': [resolve(import.meta.dirname, '../../schema/src/index.ts')],
+        'nuxt/schema': [resolve(import.meta.dirname, '../schema.d.ts')],
+        'classic-mod': [classicModPath],
+        'with-mod': [withModPath],
+        'fallback-mod': [fallbackModPath],
+      },
+    }
+    const host = ts.createCompilerHost(compilerOptions)
+    const getSourceFile = host.getSourceFile.bind(host)
+    const fileExists = host.fileExists.bind(host)
+    host.getSourceFile = (fileName, languageVersion) => {
+      const content = files.get(resolve(fileName))
+      return content !== undefined ? ts.createSourceFile(fileName, content, languageVersion) : getSourceFile(fileName, languageVersion)
+    }
+    host.fileExists = fileName => files.has(resolve(fileName)) || fileExists(fileName)
+
+    const program = ts.createProgram([modulesPath, usagePath], compilerOptions, host)
+    const diagnostics = [
+      ...ts.getPreEmitDiagnostics(program, program.getSourceFile(modulesPath)),
+      ...ts.getPreEmitDiagnostics(program, program.getSourceFile(usagePath)),
+    ].map((d) => {
+      const message = ts.flattenDiagnosticMessageText(d.messageText, '\n')
+      if (!d.file || d.start === undefined) {
+        return message
+      }
+      const { line, character } = ts.getLineAndCharacterOfPosition(d.file, d.start)
+      return `${relative(virtualDir, d.file.fileName)}:${line + 1}:${character + 1} ${message}`
+    })
+
+    expect(diagnostics).toEqual([])
   })
 })
 
