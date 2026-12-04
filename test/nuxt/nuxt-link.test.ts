@@ -464,6 +464,86 @@ describe('template links without a component instance', () => {
     expect(el.get('a').text()).toBe('second')
     el.unmount()
   })
+
+  it('normalizes same-origin absolute hrefs and leaves cross-origin hrefs to the browser', async () => {
+    const el = await mount(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [
+        createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }),
+      ])),
+    }))
+    const anchor = el.get('a')
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+
+    anchor.element.setAttribute('href', `${window.location.origin}/inline-link-param/1?gclid=abc#top`)
+    const sameOriginEvent = new MouseEvent('click', { cancelable: true })
+    anchor.element.dispatchEvent(sameOriginEvent)
+    expect(sameOriginEvent.defaultPrevented).toBe(true)
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inline-link-param/1?gclid=abc#top'))
+
+    anchor.element.setAttribute('href', 'https://example.com/register')
+    const push = vi.spyOn(router, 'push')
+    try {
+      const crossOriginEvent = new MouseEvent('click', { cancelable: true })
+      anchor.element.dispatchEvent(crossOriginEvent)
+      expect(crossOriginEvent.defaultPrevented).toBe(false)
+      expect(push).not.toHaveBeenCalled()
+    } finally {
+      push.mockRestore()
+      el.unmount()
+    }
+  })
+
+  it('strips router history base for same-origin URLs and skips cross-origin prefetch', async () => {
+    const nuxtApp = useNuxtApp() as ReturnType<typeof useNuxtApp> & { _observer?: unknown, _inlineLinks?: unknown }
+    const { _observer, _inlineLinks } = nuxtApp
+    const originalBase = router.options.history.base
+    const OriginalIntersectionObserver = window.IntersectionObserver
+    let intersect: (el: Element) => void = () => {}
+    window.IntersectionObserver = class {
+      constructor (callback: IntersectionObserverCallback) {
+        intersect = el => callback([{ target: el, isIntersecting: true } as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+      }
+
+      observe = () => {}
+      unobserve = () => {}
+      disconnect = () => {}
+    } as any
+    nuxtApp._observer = undefined
+    nuxtApp._inlineLinks = undefined
+    router.options.history.base = '/app'
+    const prefetched: string[] = []
+    const removeHook = nuxtApp.hooks.hook('link:prefetch', (path) => { prefetched.push(path) })
+    const loaded = vi.fn(() => defineComponent({ setup: () => () => h('div', 'lazy') }))
+    router.addRoute({ name: 'inline-link-lazy', path: '/inline-link-lazy', component: () => Promise.resolve(loaded()) })
+
+    try {
+      const el = await mount(defineComponent({
+        render: () => (openBlock(), createElementBlock('div', null, [
+          createNuxtLinkVNode(NuxtLink, { to: '/inline-link-lazy' }, { default: textSlot(() => 'lazy'), _: 1 }),
+          createNuxtLinkVNode(NuxtLink, { to: '/inline-link-lazy' }, { default: textSlot(() => 'ext'), _: 1 }),
+          createNuxtLinkVNode(NuxtLink, { to: '/inline-link-lazy' }, { default: textSlot(() => 'outside'), _: 1 }),
+        ])),
+      }))
+      const [sameOriginAnchor, crossOriginAnchor, outsideBaseAnchor] = el.findAll('a').map(a => a.element)
+      sameOriginAnchor!.setAttribute('href', `${window.location.origin}/app/inline-link-lazy?from=tag`)
+      crossOriginAnchor!.setAttribute('href', 'https://example.com/inline-link-lazy')
+      outsideBaseAnchor!.setAttribute('href', `${window.location.origin}/other/inline-link-lazy`)
+
+      intersect(crossOriginAnchor!)
+      intersect(outsideBaseAnchor!)
+      intersect(sameOriginAnchor!)
+      await vi.waitFor(() => expect(prefetched).toEqual(['/inline-link-lazy?from=tag']))
+      await vi.waitFor(() => expect(loaded).toHaveBeenCalledOnce())
+      el.unmount()
+    } finally {
+      removeHook()
+      router.removeRoute('inline-link-lazy')
+      router.options.history.base = originalBase
+      nuxtApp._observer = _observer
+      nuxtApp._inlineLinks = _inlineLinks
+      window.IntersectionObserver = OriginalIntersectionObserver
+    }
+  })
 })
 
 describe('custom slot route', () => {
