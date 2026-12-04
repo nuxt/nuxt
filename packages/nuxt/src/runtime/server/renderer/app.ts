@@ -74,6 +74,6 @@ export function returnRenderResponse (options: NuxtRendererOptions, event: Rende
 
 export function setSSRError (ssrContext: NuxtSSRContext, error: NuxtPayload['error'] & { url: string }): void {
   ssrContext.error = true
-  ssrContext.payload = { error }
+  ssrContext.payload.error = error
   ssrContext.url = error.url
 }
