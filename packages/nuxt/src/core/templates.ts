@@ -452,13 +452,42 @@ function inferAppConfigType (value: unknown): AppConfigType {
   }
 }
 
-/** `never` when there are no members, the member itself when there is one, otherwise a union. */
 function unionAppConfigTypes (types: AppConfigType[]): AppConfigType {
-  const members = [...new Map(normaliseAppConfigMembers(types).map(type => [printAppConfigType(type, ''), type])).values()]
+  const members = reduceAppConfigTypes(normaliseAppConfigMembers(types))
   if (!members.length) {
     return { kind: 'never' }
   }
   return members.length === 1 ? members[0]! : { kind: 'union', members }
+}
+
+/**
+ * TypeScript drops an array literal member when another member already types every value in it,
+ * which is how an empty array disappears from an array of arrays.
+ */
+function reduceAppConfigTypes (types: AppConfigType[]): AppConfigType[] {
+  const members = [...new Map(types.map(type => [printAppConfigType(type, ''), type])).values()]
+  return members.filter(type => !members.some(other => other !== type && absorbsAppConfigType(other, type)))
+}
+
+function absorbsAppConfigType (other: AppConfigType, type: AppConfigType): boolean {
+  if (other.kind === 'object' && !other.properties.length) {
+    return type.kind !== 'null' && type.kind !== 'undefined'
+  }
+  return isNeverAppConfigType(type) && isAssignableAppConfigType(type, other)
+}
+
+function isNeverAppConfigType (type: AppConfigType): boolean {
+  return type.kind === 'never' || (type.kind === 'array' && isNeverAppConfigType(type.element))
+}
+
+function isAssignableAppConfigType (source: AppConfigType, target: AppConfigType): boolean {
+  if (target.kind === 'union') {
+    return target.members.some(member => isAssignableAppConfigType(source, member))
+  }
+  if (source.kind === 'never') {
+    return true
+  }
+  return source.kind === 'array' && target.kind === 'array' && isAssignableAppConfigType(source.element, target.element)
 }
 
 /**
@@ -471,17 +500,20 @@ function normaliseAppConfigMembers (types: AppConfigType[]): AppConfigType[] {
     return types
   }
   const keys = [...new Set(objects.flatMap(type => type.properties.map(property => property.key)))]
-  const shared = new Map(keys.map((key) => {
-    const values = objects.map(type => type.properties.find(property => property.key === key)?.type)
-    const objectsOnly = values.filter((value): value is Extract<AppConfigType, { kind: 'object' }> => value?.kind === 'object')
-    return [key, objectsOnly.length === values.length ? normaliseAppConfigMembers(objectsOnly) : undefined] as const
-  }))
-  const normalised = new Map(objects.map((type, position) => [type, keys.map((key): AppConfigProperty => {
+  const shared = new Map<AppConfigProperty, AppConfigType>()
+  for (const key of keys) {
+    const properties = objects.flatMap(type => type.properties.filter(property => property.key === key))
+    if (properties.every(property => property.type.kind === 'object')) {
+      const types = normaliseAppConfigMembers(properties.map(property => property.type))
+      properties.forEach((property, position) => shared.set(property, types[position]!))
+    }
+  }
+  const normalised = new Map(objects.map(type => [type, keys.map((key): AppConfigProperty => {
     const property = type.properties.find(entry => entry.key === key)
     if (!property) {
       return { key, optional: true, type: { kind: 'undefined' } }
     }
-    return { key, optional: property.optional, type: shared.get(key)?.[position] ?? property.type }
+    return { key, optional: property.optional, type: shared.get(property) ?? property.type }
   })]))
   return types.map(type => type.kind === 'object' ? { kind: 'object', properties: normalised.get(type)! } : type)
 }

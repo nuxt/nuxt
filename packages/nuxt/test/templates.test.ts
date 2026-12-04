@@ -73,6 +73,7 @@ describe('sharedAppConfigDeclarationTemplate', () => {
       mixed: [1, 'a'],
       items: [{ id: 'a' }, { id: 'b' }],
       varying: [{ id: 'a' }, { id: 'b', icon: 'star' }],
+      rows: [[1], []],
       nested: { deep: { value: 'x' }, blank: {} },
       grouped: [{ shared: { a: 1 } }, { shared: { b: 2 } }],
     }
