@@ -28,7 +28,6 @@
     "@rsbuild/core": "catalog:webpack",
     "@rsbuild/plugin-vue": "catalog:vue",
     "@vue/compiler-sfc": "catalog:vue",
-    "defu": "catalog:build",
     "escape-string-regexp": "catalog:build",
     "exsolve": "catalog:build",
     "knitwork": "catalog:build",

@@ -11,7 +11,7 @@ import { defineEnv } from 'unenv'
 
 import { getDevtool, getNuxtDefines, getTranspilePatterns, resolveVueRouterAlias } from '../../webpack/src/utils/options.ts'
 import { createServerExternals } from '../../webpack/src/utils/server-externals.ts'
-import { resolveVueLoaderOptions } from '../../webpack/src/utils/config.ts'
+import { resolveVueLoaderOptions } from '../../webpack/src/utils/vue-loader.ts'
 import { getHMRPath } from './dev-server.ts'
 import { DynamicBasePlugin } from './plugins/dynamic-base.ts'
 import { NuxtHooksPlugin } from './plugins/hooks.ts'

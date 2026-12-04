@@ -1552,9 +1552,6 @@ importers:
       '@vue/compiler-sfc':
         specifier: 3.5.46
         version: 3.5.46
-      defu:
-        specifier: catalog:build
-        version: 6.1.7
       escape-string-regexp:
         specifier: catalog:build
         version: 5.0.0
