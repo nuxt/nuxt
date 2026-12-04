@@ -139,6 +139,20 @@ function mergeTransformAssetUrls (base: unknown, options: unknown): unknown {
   return { ...baseOptions, ...overrides, tags: { ...baseOptions.tags, ...overrides.tags } }
 }
 
+/**
+ * The options of `vue-loader`: `loader` merged on top of the `vue.compilerOptions`, `vue.transformAssetUrls`
+ * and `vue.propsDestructure` options.
+ */
+export function resolveVueLoaderOptions (vue: NuxtOptions['vue'], loader: unknown): RawOptions {
+  const options = objectOrEmpty(loader)
+  return {
+    ...options,
+    transformAssetUrls: mergeTransformAssetUrls(vue.transformAssetUrls, options.transformAssetUrls),
+    compilerOptions: mergeCompilerOptions(vue.compilerOptions, options.compilerOptions),
+    propsDestructure: options.propsDestructure ?? vue.propsDestructure,
+  }
+}
+
 const STYLE_LOADERS = ['css', 'cssModules', 'less', 'sass', 'scss', 'stylus', 'vueStyle'] as const
 const CSS_LOADERS = ['css', 'cssModules'] as const
 
@@ -228,13 +242,7 @@ export function resolveWebpackOptions (nuxt: Nuxt): WebpackOptions {
     }
   }
   loaders.esbuild = resolveEsbuildLoaderOptions(nuxt, loaders.esbuild)
-  const vueLoader = objectOrEmpty(loaders.vue)
-  loaders.vue = {
-    ...vueLoader,
-    transformAssetUrls: mergeTransformAssetUrls(vue.transformAssetUrls, vueLoader.transformAssetUrls),
-    compilerOptions: mergeCompilerOptions(vue.compilerOptions, vueLoader.compilerOptions),
-    propsDestructure: vueLoader.propsDestructure ?? vue.propsDestructure,
-  }
+  loaders.vue = resolveVueLoaderOptions(vue, loaders.vue)
 
   const optimization = webpack.optimization === false
     ? false

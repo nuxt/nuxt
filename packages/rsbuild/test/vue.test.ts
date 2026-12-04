@@ -29,7 +29,7 @@ function findVueLoaderOptions (rules: Rspack.RuleSetRules = []): Record<string, 
   }
 }
 
-async function resolveCompilerOptions (overrides: NuxtConfig) {
+async function resolveVueLoader (overrides: NuxtConfig) {
   const nuxt = await loadNuxt({ cwd: fixtureDir, overrides: { builder: 'rsbuild', experimental: { webmcp: true }, ...overrides } })
   try {
     await nuxt.callHook('build:before')
@@ -37,7 +37,7 @@ async function resolveCompilerOptions (overrides: NuxtConfig) {
     const configs = await (await createRsbuild({ cwd: nuxt.options.rootDir, config })).initConfigs()
     return {
       nodeTransforms: nuxt.options.vue.compilerOptions.nodeTransforms,
-      environments: configs.map(config => findVueLoaderOptions(config.module?.rules)?.compilerOptions),
+      environments: configs.map(config => findVueLoaderOptions(config.module?.rules)),
     }
   } finally {
     await nuxt.close()
@@ -48,26 +48,44 @@ describe('rsbuild vue-loader options', () => {
   const userTransform = () => {}
   const rsbuildTransform = () => {}
 
-  it('compiles templates with the node transforms in `vue.compilerOptions`', async () => {
-    const { nodeTransforms, environments } = await resolveCompilerOptions({ vue: { compilerOptions: { nodeTransforms: [userTransform] } } })
+  it('compiles templates with the `vue` options', async () => {
+    const { nodeTransforms, environments } = await resolveVueLoader({ vue: { compilerOptions: { nodeTransforms: [userTransform] } } })
 
     expect(nodeTransforms).toEqual([userTransform, expect.any(Function), expect.any(Function), expect.any(Function)])
-    expect(environments).toEqual([
-      { preserveWhitespace: false, nodeTransforms },
-      { preserveWhitespace: false, nodeTransforms },
-    ])
+    expect(environments).toHaveLength(2)
+    for (const options of environments) {
+      expect(options).toMatchObject({
+        experimentalInlineMatchResource: false,
+        compilerOptions: { preserveWhitespace: false, nodeTransforms },
+        propsDestructure: true,
+        transformAssetUrls: { img: ['src'], video: ['src', 'poster'] },
+      })
+    }
   }, 60_000)
 
-  it('compiles templates with the node transforms in `vue.compilerOptions` when `rsbuild.vue.vueLoaderOptions.compilerOptions` is set', async () => {
-    const { nodeTransforms, environments } = await resolveCompilerOptions({
+  it('merges `rsbuild.vue.vueLoaderOptions` on top of the `vue` options', async () => {
+    const { nodeTransforms, environments } = await resolveVueLoader({
       vue: { compilerOptions: { nodeTransforms: [userTransform] } },
-      rsbuild: { vue: { vueLoaderOptions: { compilerOptions: { comments: true, nodeTransforms: [rsbuildTransform] } } } },
+      rsbuild: {
+        vue: {
+          vueLoaderOptions: {
+            compilerOptions: { comments: true, nodeTransforms: [rsbuildTransform, userTransform] },
+            transformAssetUrls: { img: ['data-src'] },
+            propsDestructure: false,
+          },
+        },
+      },
     })
 
     expect(nodeTransforms).toEqual([userTransform, expect.any(Function), expect.any(Function), expect.any(Function)])
-    expect(environments).toEqual([
-      { preserveWhitespace: false, comments: true, nodeTransforms: [rsbuildTransform, ...nodeTransforms!] },
-      { preserveWhitespace: false, comments: true, nodeTransforms: [rsbuildTransform, ...nodeTransforms!] },
-    ])
+    expect(environments).toHaveLength(2)
+    for (const options of environments) {
+      expect(options).toMatchObject({
+        experimentalInlineMatchResource: false,
+        compilerOptions: { preserveWhitespace: false, comments: true, nodeTransforms: [...nodeTransforms!, rsbuildTransform] },
+        propsDestructure: false,
+        transformAssetUrls: { img: ['data-src'], video: ['src', 'poster'] },
+      })
+    }
   }, 60_000)
 })

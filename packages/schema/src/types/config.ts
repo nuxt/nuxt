@@ -301,7 +301,7 @@ export interface RsbuildOptions extends RsbuildConfig {
   /**
    * Options passed to @rsbuild/plugin-vue.
    *
-   * `vueLoaderOptions` defaults to the `vue.compilerOptions`, `vue.transformAssetUrls` and `vue.propsDestructure` options.
+   * `vueLoaderOptions` is merged on top of the `vue.compilerOptions`, `vue.transformAssetUrls` and `vue.propsDestructure` options.
    * @see [@rsbuild/plugin-vue](https://rsbuild.rs/plugins/list/plugin-vue)
    */
   vue?: RsbuildVuePluginOptions
