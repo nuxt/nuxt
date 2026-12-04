@@ -79,6 +79,15 @@ describe('vue node transforms', () => {
     expect(nuxt.options.rsbuild.vue).toBeUndefined()
   })
 
+  it('adds each transform once when `build:before` is called again', async () => {
+    const { nuxt } = await loadApp()
+    const nodeTransforms = nuxt.options.vue.compilerOptions.nodeTransforms
+
+    await nuxt.callHook('build:before')
+
+    expect(nuxt.options.vue.compilerOptions.nodeTransforms).toEqual(nodeTransforms)
+  })
+
   it('resolves components, adds agent tools and reports template diagnostics with `vue.compilerOptions`', async () => {
     const { nuxt, rootDir } = await loadApp()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

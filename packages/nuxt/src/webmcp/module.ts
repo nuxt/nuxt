@@ -61,6 +61,9 @@ export default defineNuxtModule({
     })
     nuxt.hook('build:before', () => {
       const compilerOptions = nuxt.options.vue.compilerOptions
+      if (compilerOptions.nodeTransforms?.includes(transform)) {
+        return
+      }
       nuxt.options.vue.compilerOptions = {
         ...compilerOptions,
         nodeTransforms: [...compilerOptions.nodeTransforms || [], transform],

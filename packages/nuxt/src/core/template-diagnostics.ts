@@ -60,6 +60,9 @@ export function setupTemplateDiagnostics (nuxt: Nuxt): void {
 
   nuxt.hook('build:before', () => {
     const compilerOptions = nuxt.options.vue.compilerOptions
+    if (compilerOptions.nodeTransforms?.includes(diagnostics.nodeTransform)) {
+      return
+    }
     nuxt.options.vue.compilerOptions = {
       ...compilerOptions,
       nodeTransforms: [...compilerOptions.nodeTransforms || [], diagnostics.nodeTransform],
