@@ -25,7 +25,7 @@ const VUE_PACKAGE_RE = String.raw`(?:vue|@vue[\\/](?:shared|reactivity|runtime-c
 const VUE_PACKAGE_ID_RE = new RegExp(String.raw`^${VUE_PACKAGE_RE}$`)
 const VUE_SPECIFIER_RE = new RegExp(String.raw`^${VUE_PACKAGE_RE}(?:/|$)`)
 const VUE_MODULE_RE = new RegExp(String.raw`(?:^|[\\/])node_modules[\\/]${VUE_PACKAGE_RE}[\\/]`)
-const IMPORT_META_STUB_RE = /^(?:import\s+(\w+)\s+from\s*["']node:process["'];?\s*globalThis\._importMeta_\s*=\s*\{\s*url:[^,]+,\s*env:\s*\1\.env\s*\}|globalThis\._importMeta_\s*=\s*\{\s*url:[^,]+,\s*env:\s*\{\s*\}\s*\});?\s*/
+const IMPORT_META_STUB_RE = /^(?:import\s+(\w+)\s+from\s*["']node:process["'];?\s*globalThis\._importMeta_\s*=\s*\{\s*url:[^,]+,\s*env:\s*\1\.env\s*\}|globalThis\._importMeta_\s*=\s*\{\s*url:[^,]+,\s*env:\s*\{\s*\}\s*\})(?:;\s*|\s*$)/
 const IMPORT_META_RESET_RE = /globalThis\._importMeta_\s*=(?!\s*globalThis\._importMeta_)/
 const SHEBANG_RE = /^#![^\n]*\n/
 const PROVIDED_SUBPATH_RE = /^\.\/(?:package\.json|index\.m?js|dist\/[\w.-]+\.cjs(?:\.prod)?\.js|(?:server-renderer|jsx-runtime|jsx-dev-runtime)\/index\.m?js)$/
