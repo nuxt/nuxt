@@ -939,6 +939,37 @@ export const useRule = () => setHeader`)
     expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`handler-package` (imports `h3`)') })
   })
 
+  it.each([false, true])('follows a handler package into a directory outside the entry (symlinked: %s)', async (symlinked) => {
+    const report = silence('NUXT_B9003')
+    const rootDir = normalize(realpathSync(mkdtempSync(join(tmpdir(), 'nitro-compat-package-walk-'))))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    const pkg = symlinked
+      ? join(rootDir, 'node_modules/.pnpm/handler-package@1.0.0/node_modules/handler-package')
+      : join(rootDir, 'node_modules/handler-package')
+    const installed = join(rootDir, 'node_modules/handler-package')
+    mkdirSync(join(pkg, 'dist/api'), { recursive: true })
+    mkdirSync(join(pkg, 'dist/utils'), { recursive: true })
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'handler-package', type: 'module' }))
+    const legacy = join(pkg, 'dist/api/legacy.mjs')
+    writeFileSync(legacy, `import { getCookie } from 'h3'\nexport const legacy = getCookie`)
+    const bridge = join(pkg, 'dist/utils/bridge.mjs')
+    writeFileSync(bridge, `export { legacy as bridge } from '../api/legacy.mjs'`)
+    const handler = join(pkg, 'dist/api/entry.mjs')
+    writeFileSync(handler, `import { bridge } from '../utils/bridge.mjs'\nexport default () => bridge`)
+    if (symlinked) {
+      symlinkSync(pkg, installed, 'junction')
+    }
+
+    const parses = vi.mocked(parseSync)
+    parses.mockClear()
+    const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
+    await setupNitroCompat(nuxt, { handlers: [{ route: '/entry', handler: join(installed, 'dist/api/entry.mjs') } as any] }, legacyOff, [])
+
+    const parsed = [...new Set(parses.mock.calls.map(([filename]) => normalize(realpathSync(filename))))]
+    expect(parsed.sort()).toEqual([bridge, handler, legacy].sort())
+    expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`handler-package` (imports `h3`)') })
+  })
+
   it('reads the imports a file gained between scan passes', async () => {
     const report = silence('NUXT_B9003')
     const dir = createModuleDir('nitro-compat-parse-changed-', false)

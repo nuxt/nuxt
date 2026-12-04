@@ -849,6 +849,24 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     return real.startsWith(prefix) && !isInsideNodeModules(real.slice(prefix.length))
   }
 
+  /** The package a path in `node_modules` belongs to, or nothing for a path outside one. */
+  const packageOf = (path: string) => {
+    const { dir, name } = parseNodeModulePath(path)
+    return dir && name ? dir + name : undefined
+  }
+
+  /**
+   * Whether the walk reads a resolved file: anything outside a dependency, and inside one, only
+   * code in scope, code of a module, or a file in the importer's own package.
+   */
+  const isWalkable = (file: string, importer: string) => {
+    if (!isDependency(file) || dirScopeOf(file) || isModuleCode(file)) {
+      return true
+    }
+    const pkg = packageOf(file)
+    return pkg !== undefined && pkg === packageOf(importer)
+  }
+
   let wrapperIndex = 0
 
   /**
@@ -1165,12 +1183,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       ? resolve(dirname(importer), specifier)
       : normalize(resolveAlias(specifier, aliases))
     const file = resolveFile(target, { extensions: nuxt.options.extensions, from: [isAbsolute(importer) ? dirname(importer) : nuxt.options.rootDir, nuxt.options.rootDir] })
-    if (!file) {
-      return
-    }
-    // a dependency is never reported, so it is only walked where it is a module's own code
-    // or sits in a scoped directory
-    if (isDependency(file) && !dirScopeOf(file) && !isModuleCode(file)) {
+    if (!file || !isWalkable(file, importer)) {
       return
     }
     return file
