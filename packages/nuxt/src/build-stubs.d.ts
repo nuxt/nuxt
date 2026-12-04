@@ -43,8 +43,8 @@ declare module '#build/pages'
 declare module '#build/pages.mjs'
 declare module '#build/paths.mjs'
 declare module '#build/render-checkpoint' {
-  const ssrRenderCheckpoint: typeof import('./app/components/render-checkpoint').ssrRenderCheckpoint | undefined
-  export default ssrRenderCheckpoint
+  const RenderCheckpoint: typeof import('./app/components/render-checkpoint').RenderCheckpoint | undefined
+  export default RenderCheckpoint
 }
 declare module '#build/plugins'
 declare module '#build/plugins.client.mjs'
