@@ -821,6 +821,16 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   }
   const isMigratedModuleCode = (path: string) => isMigrated(ownerOf(toRealPath(path), [path])?.server)
 
+  const dirScopeOf = (path: string): CompatScope | undefined => {
+    for (const [prefix, dirScope] of dirs) {
+      // a nested `node_modules` is a dependency of the module, not the module
+      if (path.startsWith(prefix) && !path.slice(prefix.length).includes('node_modules/')) {
+        return dirScope
+      }
+    }
+  }
+  const isInScope = (path: string) => files.has(path) || isUserCode(path) || dirScopeOf(path) !== undefined
+
   let wrapperIndex = 0
 
   /**
@@ -1136,7 +1146,9 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     const target = specifier[0] === '.' && isAbsolute(importer)
       ? resolve(dirname(importer), specifier)
       : normalize(resolveAlias(specifier, aliases))
-    return resolveFile(target, { extensions: nuxt.options.extensions, from: [isAbsolute(importer) ? dirname(importer) : nuxt.options.rootDir, nuxt.options.rootDir] })
+    const file = resolveFile(target, { extensions: nuxt.options.extensions, from: [isAbsolute(importer) ? dirname(importer) : nuxt.options.rootDir, nuxt.options.rootDir] })
+    // a file outside the scope is never reported, so the walk does not read it
+    return file && (isInScope(file) || isInScope(toRealPath(file))) ? file : undefined
   }
 
   /** The scanned files the server build can reach, so app-side module code is left out. */
@@ -1254,13 +1266,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       // the extra syscall is limited to ids that could be reached through a symlink
       const candidates = path.includes('node_modules/') && toRealPath(path) !== path ? [path, toRealPath(path)] : [path]
       for (const candidate of candidates) {
-        for (const [prefix, dirScope] of dirs) {
-          // a nested `node_modules` is a dependency of the module, not the module
-          if (candidate.startsWith(prefix) && !candidate.slice(prefix.length).includes('node_modules/')) {
-            scope = dirScope
-            break
-          }
-        }
+        scope = dirScopeOf(candidate)
         if (scope) {
           break
         }

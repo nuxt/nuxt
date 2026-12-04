@@ -800,6 +800,28 @@ export const useRule = () => setHeader`)
     expect(parsed.sort()).toEqual([join(dir, 'dist/runtime/server/handler.ts'), join(dir, 'dist/runtime/server/rule.ts')])
   })
 
+  it('does not parse the dependencies of user server code', async () => {
+    const rootDir = realpathSync(mkdtempSync(join(tmpdir(), 'nitro-compat-dependency-')))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    const dependency = join(rootDir, 'node_modules/dependency')
+    mkdirSync(join(dependency, 'dist'), { recursive: true })
+    mkdirSync(join(rootDir, 'server/api'), { recursive: true })
+    writeFileSync(join(dependency, 'package.json'), JSON.stringify({ name: 'dependency', type: 'module', exports: './dist/index.mjs' }))
+    writeFileSync(join(dependency, 'dist/index.mjs'), `export { a } from './a.mjs'\nexport { b } from './b.mjs'`)
+    writeFileSync(join(dependency, 'dist/a.mjs'), `import { b } from './b.mjs'\nexport const a = b`)
+    writeFileSync(join(dependency, 'dist/b.mjs'), `export const b = 1`)
+    const handler = join(rootDir, 'server/api/hello.ts')
+    writeFileSync(handler, `import { defineHandler } from 'h3'\nimport { a } from 'dependency'\nexport default defineHandler(() => a)`)
+
+    const parses = vi.mocked(parseSync)
+    parses.mockClear()
+    const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
+    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [])
+
+    const parsed = parses.mock.calls.map(([filename]) => filename).filter(filename => filename.startsWith(rootDir))
+    expect(parsed).toEqual([handler])
+  })
+
   it('reads the imports a file gained between scan passes', async () => {
     const report = silence('NUXT_B9003')
     const dir = createModuleDir('nitro-compat-parse-changed-', false)
