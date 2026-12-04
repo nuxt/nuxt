@@ -74,6 +74,7 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
       'import.meta.client': false,
       'import.meta.browser': false,
       'import.meta.envName': JSON.stringify(nuxt.options.envName),
+      ...nuxt.options.dev ? { 'import.meta.prerender': false } : {},
       'window': 'undefined',
       'document': 'undefined',
       'navigator': 'undefined',
