@@ -134,6 +134,20 @@ describe('createServerAutoImports', () => {
     expect(filtered).toBe(declarations.replace(/^ {2}const useAppConfig: .*\n/m, ''))
   })
 
+  it('leaves imports with `dtsDisabled` out of the declarations but not the module', async () => {
+    const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true, imports: [{ name: 'buildAssetsURL', as: '__buildAssetsURL', from: '#internal/nuxt/paths', dtsDisabled: true }] },
+      typesDir,
+    )
+
+    await autoImports.writeTypes()
+
+    expect(readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')).not.toContain('__buildAssetsURL')
+    expect(readFileSync(autoImports.importsModulePath + '.mjs', 'utf8')).toContain('__buildAssetsURL')
+  })
+
   it('emits a module even when there are no imports to declare', async () => {
     const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
     const autoImports = createServerAutoImports(mockNuxt(), { autoImport: true }, typesDir)

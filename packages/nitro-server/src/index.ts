@@ -312,15 +312,18 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       dirs: [...importDirs],
       presets: autoImportPresets,
       imports: [
+        // only referenced by the asset URLs the builder emits, so left out of the generated types
         {
           as: '__buildAssetsURL',
           name: 'buildAssetsURL',
           from: PATHS_SPECIFIER,
+          dtsDisabled: true,
         },
         {
           as: '__publicAssetsURL',
           name: 'publicAssetsURL',
           from: PATHS_SPECIFIER,
+          dtsDisabled: true,
         },
         {
           as: 'defineAppConfig',
