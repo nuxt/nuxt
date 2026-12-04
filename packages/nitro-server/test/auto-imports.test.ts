@@ -124,13 +124,18 @@ describe('createServerAutoImports', () => {
     const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
     const autoImports = createServerAutoImports(
       mockNuxt(),
-      { autoImport: true, presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS) },
+      {
+        autoImport: true,
+        presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS),
+        imports: [{ name: 'H3Event', from: 'nitro/h3', type: true }],
+      },
       typesDir,
     )
 
     const declarations = await autoImports.renderDeclarations()
     const filtered = await autoImports.renderDeclarations(new Set(['useAppConfig']))
     expect(declarations).toContain('const useAppConfig: typeof import(\'nuxt/server\').useAppConfig')
+    expect(declarations).toContain('  // @ts-ignore\n  export type { H3Event } from \'nitro/h3\'\n  // @ts-ignore\n  import(\'nitro/h3\')')
     expect(filtered).toBe(declarations.replace(/^ {2}const useAppConfig: .*\n/m, ''))
   })
 

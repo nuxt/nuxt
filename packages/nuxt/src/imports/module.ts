@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { addBuildPlugin, addTemplate, addTypeTemplate, createIsIgnored, defineNuxtModule, getLayerDirectories, packageName, resolveAlias, resolveDeclarationPath, resolveTypePaths, updateTemplates, useNuxt } from '@nuxt/kit'
-import { headDiagnostics, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
+import { headDiagnostics, ignoreAmbientTypeReExportImports, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import type { Import, InlinePreset, Unimport } from 'unimport'
 import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
@@ -452,7 +452,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       await cacheImportPaths(imports)
       return GENERATED_BY_COMMENT + (
         options.autoImport
-          ? await ctx.generateTypeDeclarations({ resolvePath: r })
+          ? ignoreAmbientTypeReExportImports(await ctx.generateTypeDeclarations({ resolvePath: r }))
           : AUTO_IMPORTS_DISABLED_COMMENT
       )
     },
@@ -504,7 +504,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       )
 
       if (typeImports.length) {
-        dts += '\n' + toTypeReExports(typeImports, { resolvePath: r })
+        dts += '\n' + ignoreAmbientTypeReExportImports(toTypeReExports(typeImports, { resolvePath: r }))
       }
 
       return GENERATED_BY_COMMENT + dts
