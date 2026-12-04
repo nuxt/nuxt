@@ -30,6 +30,8 @@ export interface ServerAutoImports {
   getSourceTypePaths: () => Promise<Record<string, [string]>>
   /** Path of the generated module `#imports/server` resolves to in the server program. */
   importsModulePath: string
+  /** Path of the generated ambient declarations of the auto-imports, referenced by the server program. */
+  globalsPath: string
   /** Whether auto-imports are enabled at all. */
   enabled: boolean
 }
@@ -55,6 +57,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   const importsModulePath = join(typesDir, 'types/server-imports')
   // substitutions are resolved relative to the generated file itself, not to `typesDir`
   const importsModuleDir = dirname(importsModulePath)
+  const globalsPath = join(importsModuleDir, 'server-globals.d.ts')
 
   const ctx: Unimport = createUnimport({
     parser: 'oxc',
@@ -261,6 +264,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   return {
     enabled,
     importsModulePath,
+    globalsPath,
 
     async injectImports (code, id, injectOptions) {
       if (!enabled) { return undefined }
@@ -308,18 +312,18 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
       await init()
       const imports = await ctx.getImports()
       const sourceDirs = await resolveSourceDirs()
-      resolveTypePaths(imports, sourceDirs)
 
       // with `autoImport: false` the registered imports stay reachable through an explicit
       // `import { x } from '#imports/server'`, so the module is still emitted
       const declarations = await renderDeclarations()
 
-      // the re-exports make this a module, so `import { x } from '#imports'` resolves as well as
-      // the ambient `x` the declarations provide
+      // kept apart from the globals, so a program loading the module through an explicit import
+      // does not also receive the server's ambient declarations
       const reExports = toExports(imports.filter(i => !i.dtsDisabled).map(i => sourceDirs.has(i.typeFrom || i.from) ? { ...i, typeFrom: SOURCE_TYPES_PREFIX + (i.typeFrom || i.from) } : i), importsModuleDir, true, { declaration: true })
 
       await Promise.all([
-        writeFile(importsModulePath + '.d.ts', [declarations.trim(), reExports.trim() || 'export {}'].filter(Boolean).join('\n') + '\n', 'utf8'),
+        writeFile(globalsPath, [declarations.trim(), 'export {}'].filter(Boolean).join('\n') + '\n', 'utf8'),
+        writeFile(importsModulePath + '.d.ts', (reExports.trim() || 'export {}') + '\n', 'utf8'),
         writeFile(importsModulePath + '.mjs', renderModule(imports), 'utf8'),
       ])
     },

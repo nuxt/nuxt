@@ -513,6 +513,8 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
 
   const appServerImports = addTemplate({
     filename: 'types/app-server-imports.d.ts',
+    // next to the server declarations, which name local sources relative to `typesDir`
+    dst: join(nuxt.options.typesDir || nuxt.options.buildDir, 'types/app-server-imports.d.ts'),
     dependsOn: [],
     getContents: async () => {
       // `types/app.config.d.ts` declares `defineAppConfig` whether or not auto-imports are enabled
