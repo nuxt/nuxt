@@ -12,7 +12,12 @@ const rootDirWithoutApp = join(tmp, 'project-without-app')
 mkdirSync(join(rootDir, 'app'), { recursive: true })
 mkdirSync(rootDirWithoutApp, { recursive: true })
 
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+vi.stubEnv('NUXT_TELEMETRY_DISABLED', '')
+
+afterAll(() => {
+  vi.unstubAllEnvs()
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 function resolveOptions (config: NuxtConfig) {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

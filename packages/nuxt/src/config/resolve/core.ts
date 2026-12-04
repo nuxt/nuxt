@@ -79,7 +79,7 @@ export function resolveCore (input: RawConfig, resolved: PathOptions & EnvOption
     }) as NuxtOptions['watchers'],
     appConfig: withDefaults('appConfig', input.appConfig, { nuxt: {} }),
     devtools: resolveDevtools(input.devtools),
-    telemetry: resolveToggle('telemetry', input.telemetry),
+    telemetry: resolveTelemetry(input.telemetry),
     compatibilityDate: resolveCompatibilityDate(input.compatibilityDate),
     builder: resolveBuilder(input.builder),
     server: {
@@ -136,6 +136,11 @@ function resolveToggle (path: string, value: unknown): RawConfig {
   }
   const { enabled, ...options } = value
   return options
+}
+
+function resolveTelemetry (value: unknown): NuxtOptions['telemetry'] {
+  const telemetry = resolveToggle('telemetry', value)
+  return process.env.NUXT_TELEMETRY_DISABLED ? { ...telemetry, enabled: false } : telemetry
 }
 
 function resolveDevtools (value: unknown): NuxtOptions['devtools'] {

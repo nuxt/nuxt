@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { normalize } from 'pathe'
 import type { NitroConfig, NuxtConfig, NuxtOptions } from '@nuxt/schema'
 
@@ -304,6 +304,14 @@ describe('compiler', () => {
 })
 
 describe('devtools and telemetry', () => {
+  beforeEach(() => {
+    vi.stubEnv('NUXT_TELEMETRY_DISABLED', '')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it.each<[NuxtConfig['devtools'], NuxtOptions['devtools']]>([
     [undefined, { enabled: true }],
     [true, { enabled: true }],
@@ -322,6 +330,11 @@ describe('devtools and telemetry', () => {
     [{ enabled: false, seed: 'abc' }, { enabled: false, seed: 'abc' }],
   ])('resolves `telemetry: %j`', (telemetry, expected) => {
     expect(resolveConfig({ telemetry }).telemetry).toEqual(expected)
+  })
+
+  it.each<NuxtConfig['telemetry']>([undefined, true, { enabled: true, seed: 'abc' }])('disables `telemetry: %j` with `NUXT_TELEMETRY_DISABLED`', (telemetry) => {
+    vi.stubEnv('NUXT_TELEMETRY_DISABLED', '1')
+    expect(resolveConfig({ telemetry }).telemetry.enabled).toBe(false)
   })
 
   it('drops an `enabled` value that is not a boolean', () => {
