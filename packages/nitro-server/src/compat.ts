@@ -793,6 +793,8 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   const wrapperPath = compatRuntimePath('wrapper')
   const ownRuntime = withTrailingSlash(normalize(distDir))
   const layerServerDirs = getLayerDirectories(nuxt).map(layer => withTrailingSlash(normalize(layer.server)))
+  // a layer installed under `node_modules` is user code, not a dependency
+  const layerRoots = [...new Set(getLayerDirectories(nuxt).flatMap(layer => [normalize(layer.root), toRealPath(normalize(layer.root))]).map(withTrailingSlash))].sort((a, b) => b.length - a.length)
   // Nuxt's own runtime and generated code are nitro v3, and stay out of scope by
   // declaration rather than by the accident of how core modules are installed. Nitro's
   // own runtime is v3 by definition, and the bare `h3` its internal routes import is h3 v2.
@@ -829,7 +831,6 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       }
     }
   }
-  const isInScope = (path: string) => files.has(path) || isUserCode(path) || dirScopeOf(path) !== undefined
 
   let wrapperIndex = 0
 
@@ -1147,8 +1148,15 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       ? resolve(dirname(importer), specifier)
       : normalize(resolveAlias(specifier, aliases))
     const file = resolveFile(target, { extensions: nuxt.options.extensions, from: [isAbsolute(importer) ? dirname(importer) : nuxt.options.rootDir, nuxt.options.rootDir] })
-    // a file outside the scope is never reported, so the walk does not read it
-    return file && (isInScope(file) || isInScope(toRealPath(file))) ? file : undefined
+    if (!file) {
+      return
+    }
+    const layerRoot = layerRoots.find(root => isWithinDir(file, root))
+    // a dependency outside the scope is never reported, so the walk does not read it
+    if (file.slice(layerRoot?.length).includes('node_modules/') && !dirScopeOf(file)) {
+      return
+    }
+    return file
   }
 
   /** The scanned files the server build can reach, so app-side module code is left out. */

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { basename, dirname, extname, join, resolve } from 'pathe'
+import { basename, dirname, extname, join, normalize, resolve } from 'pathe'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
@@ -801,25 +801,65 @@ export const useRule = () => setHeader`)
   })
 
   it('does not parse the dependencies of user server code', async () => {
-    const rootDir = realpathSync(mkdtempSync(join(tmpdir(), 'nitro-compat-dependency-')))
+    const report = silence('NUXT_B9003')
+    const rootDir = normalize(realpathSync(mkdtempSync(join(tmpdir(), 'nitro-compat-dependency-'))))
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
     const dependency = join(rootDir, 'node_modules/dependency')
+    const module = join(rootDir, 'node_modules/legacy-module')
     mkdirSync(join(dependency, 'dist'), { recursive: true })
+    mkdirSync(join(module, 'dist/runtime/server'), { recursive: true })
+    mkdirSync(join(rootDir, 'lib'))
     mkdirSync(join(rootDir, 'server/api'), { recursive: true })
     writeFileSync(join(dependency, 'package.json'), JSON.stringify({ name: 'dependency', type: 'module', exports: './dist/index.mjs' }))
-    writeFileSync(join(dependency, 'dist/index.mjs'), `export { a } from './a.mjs'\nexport { b } from './b.mjs'`)
-    writeFileSync(join(dependency, 'dist/a.mjs'), `import { b } from './b.mjs'\nexport const a = b`)
-    writeFileSync(join(dependency, 'dist/b.mjs'), `export const b = 1`)
+    writeFileSync(join(dependency, 'dist/index.mjs'), `export { a } from './a.mjs'`)
+    writeFileSync(join(dependency, 'dist/a.mjs'), `export const a = 1`)
+    writeFileSync(join(module, 'package.json'), JSON.stringify({ name: 'legacy-module', type: 'module', exports: { './server': './dist/runtime/server/index.mjs' } }))
+    const runtime = join(module, 'dist/runtime/server/index.mjs')
+    writeFileSync(runtime, `import { getCookie } from 'h3'\nexport const legacy = getCookie`)
+    const lib = join(rootDir, 'lib/session.ts')
+    writeFileSync(lib, `import { legacy } from 'legacy-module/server'\nexport const session = legacy`)
     const handler = join(rootDir, 'server/api/hello.ts')
-    writeFileSync(handler, `import { defineHandler } from 'h3'\nimport { a } from 'dependency'\nexport default defineHandler(() => a)`)
+    writeFileSync(handler, `import { defineHandler } from 'h3'\nimport { a } from 'dependency'\nimport { session } from '../../lib/session'\nexport default defineHandler(() => [a, session])`)
 
     const parses = vi.mocked(parseSync)
     parses.mockClear()
     const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [])
+    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [], [{ dir: module, name: 'legacy-module' }])
 
     const parsed = parses.mock.calls.map(([filename]) => filename).filter(filename => filename.startsWith(rootDir))
-    expect(parsed).toEqual([handler])
+    expect(parsed.sort()).toEqual([lib, runtime, handler].sort())
+    expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`legacy-module` (imports `h3`)') })
+  })
+
+  it('follows the code of a layer installed under node_modules', async () => {
+    const report = silence('NUXT_B9003')
+    const rootDir = normalize(realpathSync(mkdtempSync(join(tmpdir(), 'nitro-compat-layer-'))))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    const layer = join(rootDir, 'node_modules/.c12/layer')
+    const dependency = join(layer, 'node_modules/dependency')
+    const module = join(rootDir, 'node_modules/legacy-module')
+    mkdirSync(join(dependency, 'dist'), { recursive: true })
+    mkdirSync(join(module, 'dist/runtime/server'), { recursive: true })
+    mkdirSync(join(layer, 'lib'))
+    mkdirSync(join(layer, 'server/api'), { recursive: true })
+    writeFileSync(join(dependency, 'package.json'), JSON.stringify({ name: 'dependency', type: 'module', exports: './dist/index.mjs' }))
+    writeFileSync(join(dependency, 'dist/index.mjs'), `export const a = 1`)
+    writeFileSync(join(module, 'package.json'), JSON.stringify({ name: 'legacy-module', type: 'module', exports: { './server': './dist/runtime/server/index.mjs' } }))
+    const runtime = join(module, 'dist/runtime/server/index.mjs')
+    writeFileSync(runtime, `import { getCookie } from 'h3'\nexport const legacy = getCookie`)
+    const lib = join(layer, 'lib/session.ts')
+    writeFileSync(lib, `import { legacy } from 'legacy-module/server'\nexport const session = legacy`)
+    const handler = join(layer, 'server/api/hello.ts')
+    writeFileSync(handler, `import { defineHandler } from 'h3'\nimport { a } from 'dependency'\nimport { session } from '../../lib/session'\nexport default defineHandler(() => [a, session])`)
+
+    const parses = vi.mocked(parseSync)
+    parses.mockClear()
+    const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }, { config: { rootDir: layer, srcDir: layer }, cwd: layer }] })
+    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [], [{ dir: module, name: 'legacy-module' }])
+
+    const parsed = parses.mock.calls.map(([filename]) => filename).filter(filename => filename.startsWith(rootDir))
+    expect(parsed.sort()).toEqual([lib, runtime, handler].sort())
+    expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`legacy-module` (imports `h3`)') })
   })
 
   it('reads the imports a file gained between scan passes', async () => {
