@@ -13,6 +13,17 @@ describe('modules', () => {
     defineNuxtConfig({ undeclaredKey: { other: false } })
   })
 
+  it('augments schema with options of a module defined using `.with()`', () => {
+    defineNuxtConfig({ withOptionsModule: { foo: 'qux', baz: 1 } })
+    defineNuxtConfig({ withOptionsModule: { foo: 'qux' } })
+    defineNuxtConfig({ withOptionsModule: false })
+    // @ts-expect-error `baz` is a number
+    defineNuxtConfig({ withOptionsModule: { baz: 'qux' } })
+    // @ts-expect-error `other` is not an option of the module
+    defineNuxtConfig({ withOptionsModule: { other: false } })
+    expectTypeOf<NuxtOptions['withOptionsModule']>().toEqualTypeOf<{ foo?: string, baz: number } | false>()
+  })
+
   it('preserves options in defineNuxtModule setup without `.with()`', () => {
     defineNuxtModule<{ foo?: string, baz: number }>({
       defaults: {
