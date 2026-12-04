@@ -105,6 +105,20 @@ describe('component type templates', () => {
     expect(types).not.toMatch(/\*\/\nexport const UnsafeDocs:/)
   })
 
+  it('declares a component with client and server variants once', async () => {
+    const { declaration, types } = await renderTemplates([
+      makeComponent({ pascalName: 'Paired', filePath: '/root/components/Paired.client.vue', mode: 'client' }),
+      makeComponent({ pascalName: 'Paired', filePath: '/root/components/Paired.server.vue', mode: 'server' }),
+    ])
+
+    expect(declaration.match(/export const Paired:/g)).toHaveLength(1)
+    expect(declaration.match(/export const LazyPaired:/g)).toHaveLength(1)
+    expect(declaration).toContain('components/Paired.client.vue')
+    expect(declaration).not.toContain('components/Paired.server.vue')
+    expect(types.match(/^ {2}Paired:/gm)).toHaveLength(1)
+    expect(types.match(/^ {2}LazyPaired:/gm)).toHaveLength(1)
+  })
+
   it('keeps the componentName literal union open to arbitrary strings', async () => {
     const { types } = await renderTemplates([
       makeComponent({
