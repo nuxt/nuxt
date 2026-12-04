@@ -43,14 +43,15 @@ async function writeApp (extraPages: number) {
 
 // a plugin pulls a module into the entry's static graph, and a code splitting group
 // moves that module into its own chunk, so the entry statically imports a chunk
-// that the nested lazy component only reaches through `#entry`
+// that the nested lazy component only reaches through `#entry`. The marker keeps the
+// entry chunk distinguishable from that chunk in the assertions below
 async function writeSharedChunk (version: number) {
   await mkdir(join(tmpDir, 'app/plugins'), { recursive: true })
   await mkdir(join(tmpDir, 'app/utils'), { recursive: true })
   await writeFile(join(tmpDir, 'app/plugins/shared.ts'), [
     'import { sharedValue } from \'../utils/shared\'',
     '',
-    'export default defineNuxtPlugin(() => ({ provide: { sharedValue } }))',
+    'export default defineNuxtPlugin(() => ({ provide: { sharedValue, entryMarker: \'entry-chunk\' } }))',
   ].join('\n'))
   await writeFile(join(tmpDir, 'app/utils/shared.ts'), `export const sharedValue = ${JSON.stringify(`shared ${version}`)}`)
 }
@@ -124,8 +125,14 @@ describe('stable entry', () => {
     const after = await build(sharedChunkConfig)
 
     expect(before.importsEntrySpecifier).toBe(true)
-    // guard against the shared module being inlined into the entry, which provides it
-    expect(Object.values(before.contents).some(code => code.includes('shared 1') && !code.includes('provide'))).toBe(true)
+
+    const entryChunk = Object.keys(before.contents).find(file => before.contents[file]!.includes('entry-chunk'))
+    const sharedChunk = Object.keys(before.contents).find(file => before.contents[file]!.includes('shared 1'))
+    expect(entryChunk).toBeDefined()
+    expect(sharedChunk).toBeDefined()
+    // guard against the shared module being inlined into the entry, which would leave the
+    // second build with nothing to collide on
+    expect(before.contents[entryChunk!]).toContain(sharedChunk!)
 
     const shared = Object.keys(before.chunks).filter(file => file in after.chunks)
     expect(shared.length).toBeGreaterThan(0)

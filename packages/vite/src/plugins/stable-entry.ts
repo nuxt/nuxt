@@ -35,14 +35,15 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
         build: {
           modulePreload: {
             ...modulePreload,
-            // the entry and everything it statically imports are already loaded before
-            // any chunk could preload them. Chunks reach them only through `#entry`, so
-            // their filenames are not part of those chunks' hashes; leaving them in the
-            // list would let the same [hash] filename be emitted with different content
-            // across builds
+            // the entry and everything it statically imports are already loaded by the time
+            // any chunk could preload them, and a chunk that reaches them only through
+            // `#entry` does not have their filenames in its hash. Leaving them in the list
+            // would let the same [hash] filename be emitted with different content across
+            // builds. An html host is the build document preloading the entry's own imports,
+            // which it loads immediately, so those are kept
             resolveDependencies: (filename, deps, context) => {
               const resolved = resolveDependencies ? resolveDependencies(filename, deps, context) : deps
-              return resolved.filter(dep => !entryStaticImports.has(dep))
+              return context.hostType === 'js' ? resolved.filter(dep => !entryStaticImports.has(dep)) : resolved
             },
           },
         },
