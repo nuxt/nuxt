@@ -709,16 +709,18 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     if (typeof id !== 'string') { return }
 
     const resolvedId = resolveAlias(id, nuxt.options.alias)
-    if (resolvedId[0] === '.' || isAbsolute(resolvedId)) { return }
+    // a module registered by path is covered by the generated `include`, unless the path names an installed package
+    const isPath = resolvedId[0] === '.' || isAbsolute(resolvedId)
+    if (isPath && !NODE_MODULES_RE.test(resolvedId)) { return }
 
     for (const parent of nestedModulesDirs) {
       const pkg = await readPackageJSON(id, { parent }).catch(() => null)
-      if (pkg) {
-        return pkg.name ?? id
+      if (pkg?.name) {
+        return pkg.name
       }
     }
 
-    return id
+    if (!isPath) { return id }
   }))
   for (const types of moduleTypes) {
     if (types) {

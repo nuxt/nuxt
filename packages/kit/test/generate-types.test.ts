@@ -13,7 +13,7 @@ import { DEFAULT_JS_FILE_EXTENSIONS } from '../src/constants.ts'
 import { loadNuxtConfig } from '../src/loader/config.ts'
 import { _generateTypes, resolveLayerPaths, writeTypes } from '../src/template.ts'
 import { getLayerDirectories } from '../src/layers.ts'
-import { withTempDir } from './utils.ts'
+import { fakePackage, withTempDir } from './utils.ts'
 
 const typesFixtureDir = fileURLToPath(new URL('./types-fixture', import.meta.url))
 
@@ -498,6 +498,17 @@ describe('tsConfig generation', () => {
     for (const contents of [declaration, nodeDeclaration]) {
       expect(contents.match(/\/\/\/ <reference types="[^"]*" \/>/g)).toEqual(['/// <reference types="delayed-module-0" />'])
     }
+  })
+
+  it('should keep type references for a package registered by path', async () => {
+    await withTempDir(fakePackage('installed-by-path', 'export default {}'), async (rootDir) => {
+      const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        modules: [join(rootDir, 'node_modules/installed-by-path/dist/module.mjs')],
+      }))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference types="installed-by-path" />')
+      }
+    })
   })
 
   it('should keep the generated declaration first in `include`', async () => {
