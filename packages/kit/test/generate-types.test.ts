@@ -511,6 +511,16 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should keep type references for scoped package ids', async () => {
+    const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+      alias: { '@': '/my-app' },
+      modules: ['@scope/module', '@/modules/aliased'],
+    }))
+    for (const contents of [declaration, nodeDeclaration]) {
+      expect(contents.match(/\/\/\/ <reference types="[^"]*" \/>/g)).toEqual(['/// <reference types="@scope/module" />'])
+    }
+  })
+
   it('should keep the generated declaration first in `include`', async () => {
     const { tsConfig, nodeTsConfig, sharedTsConfig, serverTsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
       typescript: {
