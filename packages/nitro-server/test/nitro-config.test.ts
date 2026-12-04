@@ -576,7 +576,12 @@ describe('nitro config', () => {
     }
   }, 60_000)
 
-  it('strips unused nitro `_importMeta_` stubs from emitted vue packages and keeps shebangs first', async () => {
+  it.each([
+    ['`;`-terminated', `import process from 'node:process';globalThis._importMeta_={url:import.meta.url,env:process.env};`, true, ''],
+    ['`;`-terminated and minified', `import o from"node:process";globalThis._importMeta_={url:import.meta.url,env:o.env};`, true, ''],
+    ['comma-joined to the next statement by minification', `import o from"node:process";globalThis._importMeta_={url:import.meta.url,env:o.env},function(){try{globalThis.__snippet=1}catch(e){}}();`, false, '__snippet=1'],
+    ['left unterminated before another statement', `import o from"node:process";globalThis._importMeta_={url:import.meta.url,env:o.env}\nconst tail=1\n`, false, 'const tail=1'],
+  ] as const)('emits a parseable vue package chunk when the nitro `_importMeta_` stub is %s, and keeps shebangs first', async (_shape, stub, stripped, tail) => {
     const rootDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-entry-')))
     try {
       await writePackage(join(rootDir, 'node_modules/vue'), 'vue', '3.5.4', `export const version = '3.5.4'`)
@@ -592,10 +597,8 @@ describe('nitro config', () => {
             name: 'mock-nitro-import-meta',
             renderChunk (code, chunk) {
               if (!chunk.isEntry) { return }
-              const prefix = chunk.fileName === 'entry.js'
-                ? `#!/usr/bin/env node\nimport process from 'node:process';globalThis._importMeta_={url:import.meta.url,env:process.env};`
-                : `import process from 'node:process';globalThis._importMeta_={url:import.meta.url,env:process.env};`
-              return { code: prefix + code, map: null }
+              const shebang = chunk.fileName === 'entry.js' ? '#!/usr/bin/env node\n' : ''
+              return { code: shebang + stub + code, map: null }
             },
           },
           ...nitro.options.rollupConfig!.plugins as Plugin[],
@@ -618,51 +621,14 @@ describe('nitro config', () => {
       expect(entryChunk.code.startsWith('#!/usr/bin/env node\nimport "./chunks/_/vue-cjs.mjs";')).toBe(true)
 
       const vueChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'node_modules/vue/index.mjs')!
-      expect(vueChunk.code).not.toContain('_importMeta_')
-      expect(vueChunk.code).not.toContain('node:process')
-    } finally {
-      await rm(rootDir, { recursive: true, force: true })
-    }
-  })
-
-  it('does not strip `_importMeta_` stubs that minification joined to the next statement', async () => {
-    const rootDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-entry-')))
-    try {
-      await writePackage(join(rootDir, 'node_modules/vue'), 'vue', '3.5.4', `export const version = '3.5.4'`)
-
-      const nuxt = { options: { dev: false, rootDir, appDir: join(rootDir, 'app'), vue: {}, experimental: { externalVue: true } } } as unknown as Nuxt
-      const nitro = { options: { node: true, externals: {}, rollupConfig: {} } } as unknown as Nitro
-      setupVuePackage(nuxt, nitro)
-
-      const bundle = await rollup({
-        input: 'entry',
-        plugins: [
-          {
-            name: 'mock-minified-nitro-import-meta',
-            renderChunk (code, chunk) {
-              if (!chunk.isEntry) { return }
-              return { code: `import process from"node:process";globalThis._importMeta_={url:import.meta.url,env:process.env},function(){try{globalThis.__snippet=1}catch(e){}}();` + code, map: null }
-            },
-          },
-          ...nitro.options.rollupConfig!.plugins as Plugin[],
-          {
-            name: 'entry',
-            resolveId (id, importer) {
-              if (id === 'entry') { return id }
-              const from = importer === 'entry' ? join(rootDir, 'entry.js') : importer
-              if (!from?.startsWith(rootDir)) { return }
-              return resolveModulePath(id, { from, try: true }) ?? null
-            },
-            load: id => id === 'entry' ? `export { version } from 'vue'` : undefined,
-          },
-        ],
-      })
-      const { output } = await bundle.generate({ format: 'esm' })
-      await bundle.close()
-
-      const vueChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'node_modules/vue/index.mjs')!
       expect(() => parseAst(vueChunk.code)).not.toThrow()
-      expect(vueChunk.code).toContain('globalThis._importMeta_=globalThis._importMeta_||')
+      if (stripped) {
+        expect(vueChunk.code).not.toContain('_importMeta_')
+        expect(vueChunk.code).not.toContain('node:process')
+      } else {
+        expect(vueChunk.code).toContain('globalThis._importMeta_=globalThis._importMeta_||')
+      }
+      if (tail) { expect(vueChunk.code).toContain(tail) }
     } finally {
       await rm(rootDir, { recursive: true, force: true })
     }
