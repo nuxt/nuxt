@@ -18,8 +18,14 @@ const granularAppPresets: InlinePreset[] = [
     imports: ['defineNuxtLink'],
   },
   {
-    imports: ['useNuxtApp', 'tryUseNuxtApp', 'defineNuxtPlugin', 'definePayloadPlugin', 'useRuntimeConfig', 'defineAppConfig'],
+    imports: ['useNuxtApp', 'tryUseNuxtApp', 'defineNuxtPlugin', 'definePayloadPlugin', 'useRuntimeConfig'],
     from: '#app/nuxt',
+  },
+  {
+    // declared globally by `types/app.config.d.ts`
+    imports: ['defineAppConfig'],
+    from: '#app/nuxt',
+    dtsDisabled: true,
   },
   {
     imports: ['useAppConfig', 'updateAppConfig'],
