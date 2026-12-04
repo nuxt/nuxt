@@ -84,6 +84,25 @@ exports[`options resolution > resolves base URL and assets dir 1`] = `
 }
 `;
 
+exports[`options resolution > resolves compatibility date 1`] = `
+{
+  "changes": {
+    "compatibilityDate.default": "2025-01-01",
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves compatibility dates per platform 1`] = `
+{
+  "changes": {
+    "compatibilityDate.cloudflare": "2025-06-01",
+    "compatibilityDate.default": "2025-01-01",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves compatibility version 4 1`] = `
 {
   "changes": {},
@@ -330,6 +349,9 @@ exports[`options resolution > resolves defaults 1`] = `
     "buildDir": "<tmp>/project/.nuxt",
     "buildId": "<uuid>",
     "builder": "@nuxt/vite-builder",
+    "compatibilityDate": {
+      "default": "",
+    },
     "compiler": {
       "scan": true,
     },
@@ -359,7 +381,9 @@ exports[`options resolution > resolves defaults 1`] = `
       "url": "http://localhost:3000",
     },
     "devServerHandlers": [],
-    "devtools": {},
+    "devtools": {
+      "enabled": true,
+    },
     "dir": {
       "app": "<tmp>/project/app",
       "assets": "assets",
@@ -697,6 +721,7 @@ exports[`options resolution > resolves defaults 1`] = `
     "spaLoadingTemplate": null,
     "srcDir": "<tmp>/project/app",
     "ssr": true,
+    "telemetry": {},
     "test": false,
     "tracingChannel": false,
     "typesDir": "<tmp>/project/.nuxt",
@@ -824,12 +849,25 @@ exports[`options resolution > resolves dev 1`] = `
 }
 `;
 
-exports[`options resolution > resolves devtools enabled 1`] = `
+exports[`options resolution > resolves devtools disabled 1`] = `
 {
   "changes": {
-    "devtools": "<removed>",
-    "devtools.enabled": true,
+    "devtools.enabled": false,
   },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves devtools enabled 1`] = `
+{
+  "changes": {},
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves extends and theme 1`] = `
+{
+  "changes": {},
   "diagnostics": [],
 }
 `;
@@ -889,6 +927,15 @@ exports[`options resolution > resolves invalid booleans 1`] = `
 }
 `;
 
+exports[`options resolution > resolves invalid compatibility date 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5041",
+  ],
+}
+`;
+
 exports[`options resolution > resolves invalid css entries 1`] = `
 {
   "changes": {
@@ -897,6 +944,16 @@ exports[`options resolution > resolves invalid css entries 1`] = `
     ],
   },
   "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves invalid devtools and telemetry 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5041",
+    "NUXT_B5041",
+  ],
 }
 `;
 
@@ -1346,6 +1403,36 @@ exports[`options resolution > resolves structured vue asset urls 1`] = `
     ],
     "vue.transformAssetUrls.use": "<removed>",
     "vue.transformAssetUrls.video": "<removed>",
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves telemetry disabled 1`] = `
+{
+  "changes": {
+    "telemetry": "<removed>",
+    "telemetry.enabled": false,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves telemetry enabled 1`] = `
+{
+  "changes": {
+    "telemetry": "<removed>",
+    "telemetry.enabled": true,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves telemetry object 1`] = `
+{
+  "changes": {
+    "telemetry": "<removed>",
+    "telemetry.seed": "abc",
   },
   "diagnostics": [],
 }

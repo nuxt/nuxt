@@ -1,4 +1,5 @@
 import { describe, expectTypeOf, it } from 'vitest'
+import type { CompatibilityDates } from 'compatx'
 
 import type { ComponentsOptions, ImportsOptions, NuxtBuilder, NuxtConfig, NuxtDebugOptions, NuxtImport, NuxtModule, NuxtOptions, ResolvedNitroLegacyOptions, TracingChannelOptions, ViewTransitionOptions } from '../src/index.ts'
 
@@ -24,6 +25,10 @@ describe('nuxt.config input', () => {
     expectTypeOf<{ pages: { pattern: '**/*.vue' } }>().toExtend<NuxtConfig>()
     expectTypeOf<{ imports: { autoImport: false } }>().toExtend<NuxtConfig>()
     expectTypeOf<{ compiler: { scan: false } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ telemetry: true }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ devtools: false }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ compatibilityDate: '2025-01-01' }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ extends: ['../base'], theme: '../theme' }>().toExtend<NuxtConfig>()
   })
 })
 
@@ -58,6 +63,14 @@ describe('resolved options', () => {
     expectTypeOf<NuxtOptions['imports']['presets']>().toEqualTypeOf<Exclude<ImportsOptions['presets'], undefined>>()
     expectTypeOf<NuxtOptions['imports']['transform']>().toEqualTypeOf<{ exclude?: RegExp[], include?: RegExp[] }>()
     expectTypeOf<NuxtOptions['imports']['virtualImports']>().toEqualTypeOf<string[] | undefined>()
+    expectTypeOf<NuxtOptions['telemetry']>().toEqualTypeOf<{ enabled?: boolean, [key: string]: any }>()
+    expectTypeOf<NuxtOptions['devtools']>().toEqualTypeOf<{ enabled: boolean, [key: string]: any }>()
+    expectTypeOf<NuxtOptions['compatibilityDate']>().toEqualTypeOf<CompatibilityDates>()
+  })
+
+  it('do not include the layer sources', () => {
+    expectTypeOf<NuxtOptions>().not.toHaveProperty('extends')
+    expectTypeOf<NuxtOptions>().not.toHaveProperty('theme')
   })
 
   it('keep the properties that resolve to the same type', () => {
