@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, fixtureDir, test } from './test-utils'
+import { consoleLogs, expect, fixtureDir, test } from './test-utils'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -18,9 +18,9 @@ function fetchRaw (baseURL: string | undefined, path: string, init: RequestInit 
 
 async function readChunks (res: Response) {
   const decoder = new TextDecoder()
-  const chunks: string[] = []
+  const chunks: Array<{ text: string, at: number }> = []
   for await (const chunk of res.body!) {
-    chunks.push(decoder.decode(chunk, { stream: true }))
+    chunks.push({ text: decoder.decode(chunk, { stream: true }), at: performance.now() })
   }
   return chunks
 }
@@ -270,7 +270,6 @@ test.describe('SSR Streaming', () => {
     expect((await fetchRaw(baseURL, '/late-status', { headers: { 'user-agent': 'Googlebot/2.1' } })).status).toBe(418)
   })
 
-  // `/late-status-child` sets `418` from a component the page renders, once the status is committed
   test('a post-await setResponseStatus in a page child is dropped when streaming, applied when buffered', async ({ baseURL }) => {
     expect((await fetchRaw(baseURL, '/late-status-child')).status).toBe(200)
     expect((await fetchRaw(baseURL, '/late-status-child', { headers: { 'user-agent': 'Googlebot/2.1' } })).status).toBe(418)
@@ -290,8 +289,8 @@ test.describe('SSR Streaming', () => {
     expect(res.status).toBe(200)
 
     const chunks = await readChunks(res)
-    const pageChunk = chunks.findIndex(chunk => chunk.includes('Item known'))
-    const childChunk = chunks.findIndex(chunk => chunk.includes('slow item child (resolved after 300ms)'))
+    const pageChunk = chunks.findIndex(chunk => chunk.text.includes('Item known'))
+    const childChunk = chunks.findIndex(chunk => chunk.text.includes('slow item child (resolved after 300ms)'))
     expect(pageChunk, 'page content must render').toBeGreaterThan(-1)
     expect(childChunk, 'the slow child must stream in a later chunk than the page').toBeGreaterThan(pageChunk)
   })
@@ -306,6 +305,39 @@ test.describe('SSR Streaming', () => {
     const html = await known.text()
     expect(html).toContain('nested parent')
     expect(html).toContain('Nested item known')
+  })
+
+  for (const wrap of ['component', 'transition', 'keepalive', 'element']) {
+    test(`a page rendered in a custom <NuxtPage> slot decides the status (${wrap} wrapper)`, async ({ baseURL }) => {
+      const missing = await fetchRaw(baseURL, `/slotted/missing?wrap=${wrap}`)
+      expect(missing.status).toBe(404)
+      expect(await missing.text()).toContain('Slotted item not found')
+
+      const known = await fetchRaw(baseURL, `/slotted/known?wrap=${wrap}`)
+      expect(known.status).toBe(200)
+      expect(await known.text()).toContain('Slotted item known')
+    })
+
+    test(`a page rendered in a custom <NuxtPage> slot hydrates (${wrap} wrapper)`, async ({ page, goto }) => {
+      const errors = collectErrors(page)
+      await goto(`/slotted/known?wrap=${wrap}`)
+
+      await expect(page.locator('h1').first()).toHaveText('Slotted item known')
+      expect(errors).toEqual([])
+      expect(consoleLogs(page).filter(log => log.text.includes('Hydration'))).toEqual([])
+    })
+  }
+
+  test('the shell does not wait for a slow sibling of the page in a custom <NuxtPage> slot', async ({ baseURL }) => {
+    const res = await fetchRaw(baseURL, '/slotted/known?wrap=element')
+    expect(res.status).toBe(200)
+
+    const chunks = await readChunks(res)
+    const page = chunks.find(chunk => chunk.text.includes('Slotted item known'))
+    const sibling = chunks.find(chunk => chunk.text.includes('slot sibling (resolved after 300ms)'))
+    expect(page, 'page content must render').toBeDefined()
+    expect(sibling, 'the slow sibling must render').toBeDefined()
+    expect(sibling!.at - page!.at, 'the slow sibling must stream after the page').toBeGreaterThan(150)
   })
 
   // repeated, as a layout renders differently once its async component has loaded
