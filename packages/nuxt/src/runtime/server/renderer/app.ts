@@ -55,7 +55,7 @@ export function createSSRContext (options: NuxtRendererOptions, event: RendererE
 
 export function setSSRError (ssrContext: NuxtSSRContext, error: NuxtPayload['error'] & { url: string }): void {
   ssrContext.error = true
-  ssrContext.payload = { error }
+  ssrContext.payload.error = error
   const url = new URL(error.url)
   ssrContext.url = url.pathname + url.search + url.hash
 }
