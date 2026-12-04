@@ -63,9 +63,11 @@ describe('sharedAppConfigDeclarationTemplate', () => {
   })
 
   describe.each([
-    ['preserve', { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler }],
-    ['nodenext', { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext }],
-  ])('with %s module settings', (_name, moduleOptions) => {
+    ['preserve module settings', { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler }],
+    ['nodenext module settings', { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext }],
+    ['no strict null checks', { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler, strictNullChecks: false, noImplicitAny: false }],
+    ['exact optional property types', { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler, exactOptionalPropertyTypes: true }],
+  ])('with %s', (_name, moduleOptions) => {
     it('compiles with `skipLibCheck: false` and types the inline app config as TypeScript infers it', async () => {
       const appConfig = {
         time: 1,
@@ -102,13 +104,13 @@ export const equal: Equal<Pick<SharedAppConfig, keyof typeof inlineConfig>, type
       ])
 
       const compilerOptions: ts.CompilerOptions = {
-        ...moduleOptions,
         allowImportingTsExtensions: true,
         noEmit: true,
         resolveJsonModule: true,
         skipLibCheck: false,
         strict: true,
         types: [],
+        ...moduleOptions,
         paths: {
           '@nuxt/schema': [resolve(import.meta.dirname, '../../schema/src/index.ts')],
           'nuxt/schema': [resolve(import.meta.dirname, '../schema.d.ts')],
