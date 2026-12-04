@@ -12,7 +12,7 @@ import { resolveModulePath } from 'exsolve'
 import type { ResolverOptions } from 'exsolve'
 import escapeRE from 'escape-string-regexp'
 import { getLayerDirectories, isNuxtMajorVersion, resolveAlias } from '@nuxt/kit'
-import { isWithinDir, parseNodeModulePath, trackPendingTemplate } from '@nuxt/kit/internal'
+import { isInsideNodeModules, isWithinDir, parseNodeModulePath, trackPendingTemplate } from '@nuxt/kit/internal'
 import type { Nuxt, ResolvedNitroLegacyOptions, ServerApi } from '@nuxt/schema'
 import type { Nitro, NitroConfig, NitroOptions } from 'nitro/types'
 
@@ -792,14 +792,15 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   const wrapped = new Map<string, string>()
   const wrapperPath = compatRuntimePath('wrapper')
   const ownRuntime = withTrailingSlash(normalize(distDir))
-  const layerServerDirs = getLayerDirectories(nuxt).map(layer => withTrailingSlash(normalize(layer.server)))
-  const layerRoots = [...new Set(getLayerDirectories(nuxt).flatMap(layer => [normalize(layer.root), toRealPath(normalize(layer.root))]).map(withTrailingSlash))].sort((a, b) => b.length - a.length)
+  const layers = getLayerDirectories(nuxt)
+  const layerServerDirs = layers.map(layer => withTrailingSlash(normalize(layer.server)))
+  const layerRoots = [...new Set(layers.flatMap(layer => [normalize(layer.root), toRealPath(normalize(layer.root))]).map(root => withTrailingSlash(root)))].sort((a, b) => b.length - a.length)
   // Nuxt's own runtime and generated code are nitro v3, and stay out of scope by
   // declaration rather than by the accident of how core modules are installed. Nitro's
   // own runtime is v3 by definition, and the bare `h3` its internal routes import is h3 v2.
   const protectedDirs = [ownRuntime, withTrailingSlash(normalize(nuxt.options.buildDir)), ...getPackageDirs('nuxt/package.json', nuxt.options.rootDir), ...getPackageDirs('nitro/package.json', nuxt.options.rootDir)]
   const isProtected = (path: string) => protectedDirs.some(dir => isWithinDir(path, dir))
-  const userDirs = [...layerServerDirs, ...getLayerDirectories(nuxt).map(layer => withTrailingSlash(normalize(layer.shared)))]
+  const userDirs = [...layerServerDirs, ...layers.map(layer => withTrailingSlash(normalize(layer.shared)))]
   const isUserCode = (path: string) => userDirs.some(dir => isWithinDir(path, dir))
 
   /** The most specific module holding the real path, else one of the given paths. */
@@ -829,6 +830,23 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
         return dirScope
       }
     }
+  }
+
+  /** Dependency code: a path under a `node_modules` directory, as seen from the layer holding it. */
+  const isDependency = (path: string) => {
+    const layerRoot = layerRoots.find(root => isWithinDir(path, root))
+    return isInsideNodeModules(path.slice(layerRoot?.length ?? 0))
+  }
+
+  /** Code shipped by an installed module, rather than a dependency of one. */
+  const isModuleCode = (path: string) => {
+    const real = toRealPath(path)
+    const module = ownerOf(real, [path])
+    if (!module) {
+      return false
+    }
+    const prefix = withTrailingSlash(toRealPath(normalize(module.dir)))
+    return real.startsWith(prefix) && !isInsideNodeModules(real.slice(prefix.length))
   }
 
   let wrapperIndex = 0
@@ -1150,9 +1168,9 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     if (!file) {
       return
     }
-    const layerRoot = layerRoots.find(root => isWithinDir(file, root))
-    // a dependency outside the scope is never reported, so the walk does not read it
-    if (file.slice(layerRoot?.length).includes('node_modules/') && !dirScopeOf(file)) {
+    // a dependency is never reported, so it is only walked where it is a module's own code
+    // or sits in a scoped directory
+    if (isDependency(file) && !dirScopeOf(file) && !isModuleCode(file)) {
       return
     }
     return file
