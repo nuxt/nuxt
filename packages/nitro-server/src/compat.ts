@@ -793,7 +793,6 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   const wrapperPath = compatRuntimePath('wrapper')
   const ownRuntime = withTrailingSlash(normalize(distDir))
   const layerServerDirs = getLayerDirectories(nuxt).map(layer => withTrailingSlash(normalize(layer.server)))
-  // a layer installed under `node_modules` is user code, not a dependency
   const layerRoots = [...new Set(getLayerDirectories(nuxt).flatMap(layer => [normalize(layer.root), toRealPath(normalize(layer.root))]).map(withTrailingSlash))].sort((a, b) => b.length - a.length)
   // Nuxt's own runtime and generated code are nitro v3, and stay out of scope by
   // declaration rather than by the accident of how core modules are installed. Nitro's
