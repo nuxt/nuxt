@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { matchesGlob } from 'node:path'
-import { basename, dirname, join, relative } from 'pathe'
+import { dirname, join, relative } from 'pathe'
 import { bundlerDiagnostics, parseNodeModulePath, resolveVuePackageImporter, resolveVuePackages } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
@@ -30,6 +30,7 @@ const IMPORT_META_RESET_RE = /globalThis\._importMeta_\s*=(?!\s*globalThis\._imp
 const SHEBANG_RE = /^#![^\n]*\n/
 const PROVIDED_SUBPATH_RE = /^\.\/(?:package\.json|index\.m?js|dist\/[\w.-]+\.cjs(?:\.prod)?\.js|(?:server-renderer|jsx-runtime|jsx-dev-runtime)\/index\.m?js)$/
 const VUE_CJS_REGISTER_FILE = 'chunks/_/vue-cjs.mjs'
+const VUE_CHUNK_DIR = 'chunks/_/vue'
 const VUE_REGISTRY_SYMBOL = `Symbol.for('nuxt.vue')`
 
 /**
@@ -81,19 +82,20 @@ function toRelativeImport (fromFile: string, toFile: string): string {
   return rel.startsWith('.') ? rel : `./${rel}`
 }
 
-function createCjsShim (esmFile: string): string {
-  const file = basename(esmFile)
-  return `module.exports=globalThis[${VUE_REGISTRY_SYMBOL}]?.[require('node:url').pathToFileURL(require('node:path').join(__dirname,${JSON.stringify(file)})).href]??require(${JSON.stringify(`./${file}`)});\n`
+function createCjsShim (cjsFile: string, chunkFile: string): string {
+  const rel = toRelativeImport(cjsFile, chunkFile)
+  return `module.exports=globalThis[${VUE_REGISTRY_SYMBOL}]?.[require('node:url').pathToFileURL(require('node:path').resolve(__dirname,${JSON.stringify(rel)})).href]??require(${JSON.stringify(rel)});\n`
 }
 
-function createCjsRegister (esmFiles: string[]): string {
-  const imports = esmFiles.map((file, i) => `import * as m${i} from${JSON.stringify(toRelativeImport(VUE_CJS_REGISTER_FILE, file))};`).join('')
-  const entries = esmFiles.map((file, i) => `[${JSON.stringify(toRelativeImport(VUE_CJS_REGISTER_FILE, file))},m${i}]`).join(',')
+function createCjsRegister (chunkFiles: string[]): string {
+  const imports = chunkFiles.map((file, i) => `import * as m${i} from${JSON.stringify(toRelativeImport(VUE_CJS_REGISTER_FILE, file))};`).join('')
+  const entries = chunkFiles.map((file, i) => `[${JSON.stringify(toRelativeImport(VUE_CJS_REGISTER_FILE, file))},m${i}]`).join(',')
   return `${imports}const r=globalThis[${VUE_REGISTRY_SYMBOL}]||=Object.create(null),w=m=>{const e=Object.defineProperty({},'__esModule',{value:true});for(const k of Object.keys(m))Object.defineProperty(e,k,{enumerable:true,get:()=>m[k]});return e};for(const[p,m]of[${entries}])r[new URL(p,import.meta.url).href]=w(m);\n`
 }
 
 function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
   const packageFiles = new Set<string>()
+  const esmShims = new Map<string, string>()
   return {
     name: 'nuxt:vue-package',
     resolveId: {
@@ -118,6 +120,7 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
     },
     async buildStart () {
       packageFiles.clear()
+      esmShims.clear()
       const importer = resolveVuePackageImporter(resolveVuePackages(nuxt), 'vue') ?? join(nuxt.options.appDir, 'entry.js')
       const vue = await this.resolve('vue', importer, { skipSelf: false })
       if (!vue || vue.external) {
@@ -126,7 +129,7 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
       const exports = new Map<string, Record<string, { import: string, require: string, default: string }>>()
       const versions = new Map<string, string>()
       const resolvedIds = new Map([['vue', vue.id]])
-      const esmFiles: string[] = []
+      const chunkFiles: string[] = []
       for (const [specifier, dependent] of VUE_SPECIFIERS) {
         const from = dependent ? resolvedIds.get(dependent) : importer
         if (!from) { continue }
@@ -139,10 +142,13 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
         const esmFile = `${base}.mjs`
         const cjsFile = `${base}.cjs`
         const esmFileName = join('node_modules', pkg, esmFile)
-        packageFiles.add(esmFileName)
-        esmFiles.push(esmFileName)
-        this.emitFile({ type: 'chunk', id: resolved.id, fileName: esmFileName, preserveSignature: 'strict' })
-        this.emitFile({ type: 'asset', fileName: join('node_modules', pkg, cjsFile), source: createCjsShim(esmFile) })
+        const cjsFileName = join('node_modules', pkg, cjsFile)
+        const chunkFileName = join(VUE_CHUNK_DIR, pkg, esmFile)
+        packageFiles.add(chunkFileName)
+        esmShims.set(chunkFileName, esmFileName)
+        chunkFiles.push(chunkFileName)
+        this.emitFile({ type: 'chunk', id: resolved.id, fileName: chunkFileName, preserveSignature: 'strict' })
+        this.emitFile({ type: 'asset', fileName: cjsFileName, source: createCjsShim(cjsFileName, chunkFileName) })
         exports.set(pkg, { ...exports.get(pkg), [`.${subpath}`]: { import: esmFile, require: cjsFile, default: esmFile } })
         if (!versions.has(pkg)) {
           const { dir, name } = parseNodeModulePath(resolved.id)
@@ -165,8 +171,30 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: VUE_CJS_REGISTER_FILE,
-        source: createCjsRegister(esmFiles),
+        source: createCjsRegister(chunkFiles),
       })
+    },
+    generateBundle (_options, bundle) {
+      for (const [chunkFileName, esmFileName] of esmShims) {
+        const chunk = bundle[chunkFileName]
+        const exported = chunk?.type === 'chunk' ? chunk.exports : []
+        const rel = toRelativeImport(esmFileName, chunkFileName)
+        const lines: string[] = []
+        if (exported.some(name => name !== 'default')) {
+          lines.push(`export * from ${JSON.stringify(rel)};`)
+        }
+        if (exported.includes('default')) {
+          lines.push(`export { default } from ${JSON.stringify(rel)};`)
+        }
+        if (!lines.length) {
+          lines.push(`import ${JSON.stringify(rel)};`)
+        }
+        this.emitFile({
+          type: 'asset',
+          fileName: esmFileName,
+          source: `${lines.join('\n')}\n`,
+        })
+      }
     },
     renderChunk: {
       order: 'post',
