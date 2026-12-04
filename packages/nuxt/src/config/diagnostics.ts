@@ -71,5 +71,10 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { option: string }) => `Move the entries from \`nitro.${p.option}\` into \`${p.option}\`, which every server builder reads.`,
       docs: false,
     },
+    NUXT_B5043: {
+      why: '`experimental.asyncContext` is deprecated, as native async context is now stable and enabled by default.',
+      fix: 'Move the option to `features.asyncContext` in your `nuxt.config`, or remove it to keep the default. See `https://nuxt.com/docs/5.x/getting-started/upgrade#native-async-context-enabled-by-default`.',
+      docs: false,
+    },
   },
 })

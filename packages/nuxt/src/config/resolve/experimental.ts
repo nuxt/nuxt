@@ -50,6 +50,11 @@ function resolveFeatures (value: unknown, experimental: RawConfig, resolved: Res
     ? false
     : inlineStylesInput ?? ((id?: string) => !!id && id.includes('.vue'))
 
+  // TODO: remove the `experimental.asyncContext` fallback in Nuxt 6, with `NUXT_B5043`
+  if (experimental.asyncContext !== undefined) {
+    optionsDiagnostics.NUXT_B5043()
+  }
+
   const noScripts = features.noScripts === true
     ? 'production'
     : features.noScripts === false || NO_SCRIPTS_VALUES.includes(features.noScripts)
@@ -63,6 +68,7 @@ function resolveFeatures (value: unknown, experimental: RawConfig, resolved: Res
       ? features.devLogs
       : resolved.dev && !resolved.test,
     noScripts,
+    asyncContext: bool('features.asyncContext', features.asyncContext, bool('experimental.asyncContext', experimental.asyncContext, true)),
   } as NuxtOptions['features']
 }
 
@@ -93,7 +99,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     localLayerAliases: true,
     appManifest: true,
     checkOutdatedBuildInterval: 1000 * 60 * 60,
-    asyncContext: false,
     headNext: true,
     inlineRouteRules: false,
     extraPageMetaExtractionKeys: [],
