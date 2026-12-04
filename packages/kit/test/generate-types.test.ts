@@ -521,6 +521,18 @@ describe('tsConfig generation', () => {
     }
   })
 
+  it('should keep type references for a package registered through an alias', async () => {
+    await withTempDir(fakePackage('installed-by-alias', 'export default {}'), async (rootDir) => {
+      const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        alias: { '#installed': join(rootDir, 'node_modules/installed-by-alias') },
+        modules: ['#installed'],
+      }))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference types="installed-by-alias" />')
+      }
+    })
+  })
+
   it('should keep the generated declaration first in `include`', async () => {
     const { tsConfig, nodeTsConfig, sharedTsConfig, serverTsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
       typescript: {

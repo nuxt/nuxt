@@ -714,7 +714,8 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     if (isPath && !NODE_MODULES_RE.test(resolvedId)) { return }
 
     for (const parent of nestedModulesDirs) {
-      const pkg = await readPackageJSON(id, { parent }).catch(() => null)
+      // an aliased module id does not resolve as a package, so look its package up from the path it resolves to
+      const pkg = await readPackageJSON(isPath ? resolvedId : id, { parent }).catch(() => null)
       if (pkg?.name) {
         return pkg.name
       }
