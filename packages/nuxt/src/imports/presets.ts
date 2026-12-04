@@ -292,14 +292,17 @@ const vueTypesPreset = defineUnimportPreset({
   ],
 })
 
+// typed as the DOM globals they replace, which a global declaration would conflict with
 export const appCompatPresets: InlinePreset[] = [
   {
     imports: ['requestIdleCallback', 'cancelIdleCallback'],
     from: '#app/compat/idle-callback',
+    dtsDisabled: true,
   },
   {
     imports: ['setInterval'],
     from: '#app/compat/interval',
+    dtsDisabled: true,
   },
 ]
 
