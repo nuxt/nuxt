@@ -12,7 +12,7 @@ import { resolveModulePath } from 'exsolve'
 import type { ResolverOptions } from 'exsolve'
 import escapeRE from 'escape-string-regexp'
 import { getLayerDirectories, isNuxtMajorVersion, resolveAlias } from '@nuxt/kit'
-import { isWithinDir, parseNodeModulePath, trackPendingTemplate } from '@nuxt/kit/internal'
+import { isInsideNodeModules, isWithinDir, parseNodeModulePath, trackPendingTemplate } from '@nuxt/kit/internal'
 import type { Nuxt, ResolvedNitroLegacyOptions, ServerApi } from '@nuxt/schema'
 import type { Nitro, NitroConfig, NitroOptions } from 'nitro/types'
 
@@ -792,13 +792,15 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   const wrapped = new Map<string, string>()
   const wrapperPath = compatRuntimePath('wrapper')
   const ownRuntime = withTrailingSlash(normalize(distDir))
-  const layerServerDirs = getLayerDirectories(nuxt).map(layer => withTrailingSlash(normalize(layer.server)))
+  const layers = getLayerDirectories(nuxt)
+  const layerServerDirs = layers.map(layer => withTrailingSlash(normalize(layer.server)))
+  const layerRoots = [...new Set(layers.flatMap(layer => [normalize(layer.root), toRealPath(normalize(layer.root))]).map(root => withTrailingSlash(root)))].sort((a, b) => b.length - a.length)
   // Nuxt's own runtime and generated code are nitro v3, and stay out of scope by
   // declaration rather than by the accident of how core modules are installed. Nitro's
   // own runtime is v3 by definition, and the bare `h3` its internal routes import is h3 v2.
   const protectedDirs = [ownRuntime, withTrailingSlash(normalize(nuxt.options.buildDir)), ...getPackageDirs('nuxt/package.json', nuxt.options.rootDir), ...getPackageDirs('nitro/package.json', nuxt.options.rootDir)]
   const isProtected = (path: string) => protectedDirs.some(dir => isWithinDir(path, dir))
-  const userDirs = [...layerServerDirs, ...getLayerDirectories(nuxt).map(layer => withTrailingSlash(normalize(layer.shared)))]
+  const userDirs = [...layerServerDirs, ...layers.map(layer => withTrailingSlash(normalize(layer.shared)))]
   const isUserCode = (path: string) => userDirs.some(dir => isWithinDir(path, dir))
 
   /** The most specific module holding the real path, else one of the given paths. */
@@ -820,6 +822,50 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     }
   }
   const isMigratedModuleCode = (path: string) => isMigrated(ownerOf(toRealPath(path), [path])?.server)
+
+  const dirScopeOf = (path: string): CompatScope | undefined => {
+    for (const [prefix, dirScope] of dirs) {
+      // a nested `node_modules` is a dependency of the module, not the module
+      if (path.startsWith(prefix) && !isInsideNodeModules(path.slice(prefix.length))) {
+        return dirScope
+      }
+    }
+  }
+
+  /** Dependency code: a path under a `node_modules` directory, as seen from the layer holding it. */
+  const isDependency = (path: string) => {
+    const layerRoot = layerRoots.find(root => isWithinDir(path, root))
+    return isInsideNodeModules(path.slice(layerRoot?.length ?? 0))
+  }
+
+  /** Code shipped by an installed module, rather than a dependency of one. */
+  const isModuleCode = (path: string) => {
+    const real = toRealPath(path)
+    const module = ownerOf(real, [path])
+    if (!module) {
+      return false
+    }
+    const prefix = withTrailingSlash(toRealPath(normalize(module.dir)))
+    return real.startsWith(prefix) && !isInsideNodeModules(real.slice(prefix.length))
+  }
+
+  /** The package a path in `node_modules` belongs to, or nothing for a path outside one. */
+  const packageOf = (path: string) => {
+    const { dir, name } = parseNodeModulePath(path)
+    return dir && name ? dir + name : undefined
+  }
+
+  /**
+   * Whether the walk reads a resolved file: anything outside a dependency, and inside one, only
+   * code in scope, code of a module, or a file in the importer's own package.
+   */
+  const isWalkable = (file: string, importer: string) => {
+    if (!isDependency(file) || dirScopeOf(file) || isModuleCode(file)) {
+      return true
+    }
+    const pkg = packageOf(file)
+    return pkg !== undefined && pkg === packageOf(importer)
+  }
 
   let wrapperIndex = 0
 
@@ -1136,7 +1182,11 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     const target = specifier[0] === '.' && isAbsolute(importer)
       ? resolve(dirname(importer), specifier)
       : normalize(resolveAlias(specifier, aliases))
-    return resolveFile(target, { extensions: nuxt.options.extensions, from: [isAbsolute(importer) ? dirname(importer) : nuxt.options.rootDir, nuxt.options.rootDir] })
+    const file = resolveFile(target, { extensions: nuxt.options.extensions, from: [isAbsolute(importer) ? dirname(importer) : nuxt.options.rootDir, nuxt.options.rootDir] })
+    if (!file || !isWalkable(file, importer)) {
+      return
+    }
+    return file
   }
 
   /** The scanned files the server build can reach, so app-side module code is left out. */
@@ -1254,13 +1304,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       // the extra syscall is limited to ids that could be reached through a symlink
       const candidates = path.includes('node_modules/') && toRealPath(path) !== path ? [path, toRealPath(path)] : [path]
       for (const candidate of candidates) {
-        for (const [prefix, dirScope] of dirs) {
-          // a nested `node_modules` is a dependency of the module, not the module
-          if (candidate.startsWith(prefix) && !candidate.slice(prefix.length).includes('node_modules/')) {
-            scope = dirScope
-            break
-          }
-        }
+        scope = dirScopeOf(candidate)
         if (scope) {
           break
         }
