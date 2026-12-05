@@ -252,6 +252,7 @@ catalogs:
     '@valibot/to-json-schema': 1.8.0
     '@vitejs/plugin-vue-jsx': 5.1.6
     '@vitest/coverage-v8': 5.1.2
+    '@volar/typescript': 2.4.30
     '@vue/compiler-core': 3.5.46
     '@vue/devtools-api': 8.2.1
     '@vue/language-core': 3.3.14

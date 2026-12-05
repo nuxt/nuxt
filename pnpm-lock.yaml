@@ -545,6 +545,9 @@ catalogs:
     '@vitest/coverage-v8':
       specifier: 5.1.2
       version: 5.1.2
+    '@volar/typescript':
+      specifier: 2.4.30
+      version: 2.4.30
     '@vue/compiler-core':
       specifier: 3.5.46
       version: 3.5.46
@@ -884,6 +887,12 @@ importers:
       '@vitest/coverage-v8':
         specifier: catalog:dev
         version: 5.1.2(vitest@5.1.2)
+      '@volar/typescript':
+        specifier: catalog:dev
+        version: 2.4.30(typescript@6.0.3)
+      '@vue/language-core':
+        specifier: catalog:dev
+        version: 3.3.14
       '@vue/shared':
         specifier: catalog:app-runtime
         version: 3.5.46
