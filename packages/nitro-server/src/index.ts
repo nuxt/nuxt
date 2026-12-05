@@ -42,6 +42,7 @@ import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers
 import { nitroInternalApiTemplate, nitroSchemaTemplate } from './templates.ts'
 import { setupVuePackage } from './vue-package.ts'
 import { createModuleRuntimeFilter, setupModuleRuntimeImports } from './module-imports.ts'
+import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options.ts'
 // Re-export a type from the augment module rather than a bare `import './augments.ts'`
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
 export type { NuxtTracingChannelOptions } from './augments.ts'
@@ -734,8 +735,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     ...ownTypePaths,
   }
 
+  nitroConfig.tracingChannel = resolveNitroTracingChannel(nuxt.options)
+
   // Extend nitro config with hook
   await nuxt.callHook('nitro:config', nitroConfig)
+
+  nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
 
   // after the hook, so rules and registrations contributed by modules are covered too
   normalizeAppMiddlewareRules(nitroConfig.routeRules)

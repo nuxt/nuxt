@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 
-import type { ComponentsOptions, NuxtBuilder, NuxtConfig, NuxtDebugOptions, NuxtModule, NuxtOptions, TracingChannelOptions, ViewTransitionOptions } from '../src/index.ts'
+import type { ComponentsOptions, NuxtBuilder, NuxtConfig, NuxtDebugOptions, NuxtModule, NuxtOptions, ResolvedNitroLegacyOptions, TracingChannelOptions, ViewTransitionOptions } from '../src/index.ts'
 
 describe('nuxt.config input', () => {
   it('accepts shorthand values', () => {
@@ -37,6 +37,7 @@ describe('resolved options', () => {
     expectTypeOf<NuxtOptions['experimental']['payloadExtraction']>().toEqualTypeOf<boolean | 'client'>()
     expectTypeOf<NuxtOptions['experimental']['ssrStreaming']>().toEqualTypeOf<{ enabled: boolean, botRegex: RegExp }>()
     expectTypeOf<NuxtOptions['tracingChannel']>().toEqualTypeOf<false | TracingChannelOptions>()
+    expectTypeOf<NuxtOptions['nitroLegacy']>().toEqualTypeOf<ResolvedNitroLegacyOptions>()
     expectTypeOf<NuxtOptions['routeRules']>().not.toBeNullable()
   })
 

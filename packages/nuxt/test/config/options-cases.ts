@@ -68,6 +68,7 @@ export const cases: Record<string, NuxtConfig> = {
   'typescript hoist disabled': { typescript: { hoist: false as never, builder: 'vite' } },
   'tracing channel enabled': { tracingChannel: true },
   'tracing channel in nitro': { tracingChannel: { h3: false }, nitro: { tracingChannel: { srvx: false } } as never },
+  'runtime config in nitro': { app: { baseURL: './' }, runtimeConfig: { secret: 'a', public: { fromNuxt: true } }, nitro: { runtimeConfig: { token: null, public: { fromNitro: true } } } as never },
   'nitro legacy enabled': { nitroLegacy: true },
   'nitro legacy object': { nitroLegacy: { h3: false } },
   'analyze enabled': { build: { analyze: true } },
@@ -75,6 +76,7 @@ export const cases: Record<string, NuxtConfig> = {
   'allowed hosts': { devServer: { host: 'example.com', allowedHosts: ['a.example.com'] }, vite: { server: { allowedHosts: ['b.example.com'] } } },
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   'route rules and prerender': { routeRules: { '/a': { ssr: false } }, prerender: { routes: ['/a'] } as never, nitro: { routeRules: { '/b': { prerender: true } }, prerender: { crawlLinks: true } } },
+  'prerender lists in both prerender and nitro': { prerender: { routes: ['/a', '/b'], ignore: ['/skip'] }, nitro: { prerender: { routes: ['/b', '/c'], ignore: ['/also-skip'] } as never } },
   'runtime config': { runtimeConfig: { secret: null as never, public: { value: undefined as never, nested: { value: null as never } } } },
   'vue options': { vue: { compilerOptions: { comments: true }, propsDestructure: false, transformAssetUrls: { img: ['data-src'] } } },
   'structured vue asset urls': { vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } as never } },

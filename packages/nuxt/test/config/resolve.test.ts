@@ -376,3 +376,91 @@ describe('nitro.prerender.routes', () => {
     expect(prerenderRoutes({ _nitroMajor: 3, server: { builder: 'vite' }, generate: { routes: ['/a'] } } as NuxtConfig)).toBeUndefined()
   })
 })
+
+describe('nitro.prerender', () => {
+  const nitroPrerender = (config: NuxtConfig) => (resolveConfig(config).nitro as { prerender?: Record<string, unknown> }).prerender
+
+  it('combines `prerender.routes` and `nitro.prerender.routes`, deduplicated', () => {
+    const { result, warnings } = withWarnings(() => nitroPrerender({
+      prerender: { routes: ['/a', '/b'] },
+      nitro: { prerender: { routes: ['/b', '/c'] } } as never,
+    }))
+    expect(result?.routes).toEqual(['/a', '/b', '/c'])
+    expect(warnings.match(/NUXT_B5042/g)).toHaveLength(1)
+    expect(warnings).toContain('`prerender.routes` is set in both `prerender` and `nitro.prerender`')
+  })
+
+  it('combines `prerender.ignore` by identity', () => {
+    const pattern = /^\/a/
+    const skip = (path: string) => path === '/b'
+    const { result, warnings } = withWarnings(() => nitroPrerender({
+      prerender: { ignore: ['/x', pattern] },
+      nitro: { prerender: { ignore: [pattern, skip] } } as never,
+    }))
+    expect(result?.ignore).toEqual(['/x', pattern, skip])
+    expect(warnings).toContain('`prerender.ignore` is set in both `prerender` and `nitro.prerender`')
+  })
+
+  it('does not warn when only one side sets a list', () => {
+    const { result, warnings } = withWarnings(() => nitroPrerender({
+      prerender: { ignore: ['/x'] },
+      nitro: { prerender: { routes: ['/b'], crawlLinks: true } } as never,
+    }))
+    expect(result).toStrictEqual({ ignore: ['/x'], routes: ['/b'], crawlLinks: true })
+    expect(warnings).not.toContain('NUXT_B5042')
+  })
+
+  it('replaces the other `prerender` keys', () => {
+    expect(nitroPrerender({ prerender: { crawlLinks: false }, nitro: { prerender: { crawlLinks: true } } as never })).toEqual({ crawlLinks: true })
+  })
+})
+
+describe('nitro.runtimeConfig', () => {
+  it('is merged into `runtimeConfig`, which it shares', () => {
+    const options = resolveConfig({
+      runtimeConfig: { secret: 'a', public: { fromNuxt: true } },
+      nitro: { runtimeConfig: { public: { fromNitro: true } } } as never,
+    })
+    expect(options.runtimeConfig).toMatchObject({ secret: 'a', public: { fromNuxt: true, fromNitro: true } })
+    expect(options.runtimeConfig).not.toHaveProperty('nitro')
+    expect((options.nitro as { runtimeConfig?: unknown }).runtimeConfig).toBe(options.runtimeConfig)
+  })
+
+  it('gives an empty value the same fallback as a top-level one', () => {
+    const options = resolveConfig({
+      runtimeConfig: { token: null, public: { key: undefined } } as never,
+      nitro: { runtimeConfig: { other: null, public: { nitroKey: undefined, list: [null] } } } as never,
+    })
+    expect(options.runtimeConfig).toMatchObject({ token: '', other: '', public: { key: '', nitroKey: '', list: [''] } })
+  })
+
+  it('keeps a relative `app.baseURL`', () => {
+    expect(resolveConfig({ app: { baseURL: './' } }).runtimeConfig.app.baseURL).toBe('./')
+  })
+})
+
+describe('tracingChannel', () => {
+  it('is kept separate from `nitro.tracingChannel`', () => {
+    const options = resolveConfig({ tracingChannel: true, nitro: { tracingChannel: { srvx: false } } as never })
+    expect(options.tracingChannel).toEqual({ nuxt: true, srvx: true, h3: true, unstorage: true })
+    expect((options.nitro as { tracingChannel?: unknown }).tracingChannel).toEqual({ srvx: false })
+  })
+})
+
+describe('nitroLegacy', () => {
+  const enabled = { imports: true, h3: true, specifiers: true, runtimeConfig: true, config: true }
+  const disabled = { imports: false, h3: false, specifiers: false, runtimeConfig: false, config: false }
+
+  it.each<[NuxtConfig, NuxtOptions['nitroLegacy']]>([
+    [{ _nitroMajor: 2 } as NuxtConfig, disabled],
+    [{ _nitroMajor: 3 } as NuxtConfig, enabled],
+    [{ _nitroMajor: 3, future: { compatibilityVersion: 5 } } as NuxtConfig, disabled],
+    [{ _nitroMajor: 3, experimental: { nitroAutoImports: false } } as NuxtConfig, { ...enabled, imports: false }],
+    [{ _nitroMajor: 3, nitroLegacy: false } as NuxtConfig, disabled],
+    [{ _nitroMajor: 2, nitroLegacy: true } as NuxtConfig, enabled],
+    [{ _nitroMajor: 2, nitroLegacy: { h3: false } } as NuxtConfig, { ...enabled, h3: false }],
+    [{ _nitroMajor: 2, nitroLegacy: {} } as NuxtConfig, enabled],
+  ])('resolves %j to every toggle', (config, expected) => {
+    expect(resolveConfig(config).nitroLegacy).toEqual(expected)
+  })
+})

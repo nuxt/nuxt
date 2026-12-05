@@ -761,14 +761,16 @@ exports[`options resolution > resolves defaults 1`] = `
           "cdnURL": "",
         },
         "appSecret": "",
-        "nitro": {
-          "envPrefix": "NUXT_",
-        },
         "public": {},
       },
-      "tracingChannel": false,
     },
-    "nitroLegacy": false,
+    "nitroLegacy": {
+      "config": false,
+      "h3": false,
+      "imports": false,
+      "runtimeConfig": false,
+      "specifiers": false,
+    },
     "optimization": {
       "asyncTransforms": {
         "asyncFunctions": [
@@ -1511,7 +1513,11 @@ exports[`options resolution > resolves nitro declared by the project 1`] = `
     "modulesDir": [
       "<tmp>/project-with-nitro/node_modules",
     ],
-    "nitroLegacy": true,
+    "nitroLegacy.config": true,
+    "nitroLegacy.h3": true,
+    "nitroLegacy.imports": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
     "rootDir": "<tmp>/project-with-nitro",
     "serverDir": "<tmp>/project-with-nitro/server",
     "srcDir": "<tmp>/project-with-nitro/app",
@@ -1553,7 +1559,11 @@ exports[`options resolution > resolves nitro declared by the workspace 1`] = `
     "modulesDir": [
       "<tmp>/workspace-with-nitro/apps/web/node_modules",
     ],
-    "nitroLegacy": true,
+    "nitroLegacy.config": true,
+    "nitroLegacy.h3": true,
+    "nitroLegacy.imports": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
     "rootDir": "<tmp>/workspace-with-nitro/apps/web",
     "serverDir": "<tmp>/workspace-with-nitro/apps/web/server",
     "srcDir": "<tmp>/workspace-with-nitro/apps/web/app",
@@ -1586,7 +1596,11 @@ exports[`options resolution > resolves nitro legacy disabled with nitro major 3 
 exports[`options resolution > resolves nitro legacy enabled 1`] = `
 {
   "changes": {
-    "nitroLegacy": true,
+    "nitroLegacy.config": true,
+    "nitroLegacy.h3": true,
+    "nitroLegacy.imports": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
   },
   "diagnostics": [],
 }
@@ -1595,8 +1609,10 @@ exports[`options resolution > resolves nitro legacy enabled 1`] = `
 exports[`options resolution > resolves nitro legacy object 1`] = `
 {
   "changes": {
-    "nitroLegacy": "<removed>",
-    "nitroLegacy.h3": false,
+    "nitroLegacy.config": true,
+    "nitroLegacy.imports": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
   },
   "diagnostics": [],
 }
@@ -1606,7 +1622,11 @@ exports[`options resolution > resolves nitro major 3 1`] = `
 {
   "changes": {
     "_nitroMajor": 3,
-    "nitroLegacy": true,
+    "nitroLegacy.config": true,
+    "nitroLegacy.h3": true,
+    "nitroLegacy.imports": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
   },
   "diagnostics": [],
 }
@@ -1649,8 +1669,10 @@ exports[`options resolution > resolves nitro major 3 without auto imports 1`] = 
   "changes": {
     "_nitroMajor": 3,
     "experimental.nitroAutoImports": false,
-    "nitroLegacy": "<removed>",
-    "nitroLegacy.imports": false,
+    "nitroLegacy.config": true,
+    "nitroLegacy.h3": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
   },
   "diagnostics": [],
 }
@@ -1784,6 +1806,35 @@ exports[`options resolution > resolves prerender error pages 1`] = `
 }
 `;
 
+exports[`options resolution > resolves prerender lists in both prerender and nitro 1`] = `
+{
+  "changes": {
+    "nitro.prerender": "<removed>",
+    "nitro.prerender.ignore": [
+      "/skip",
+      "/also-skip",
+    ],
+    "nitro.prerender.routes": [
+      "/a",
+      "/b",
+      "/c",
+    ],
+    "prerender": "<removed>",
+    "prerender.ignore": [
+      "/skip",
+    ],
+    "prerender.routes": [
+      "/a",
+      "/b",
+    ],
+  },
+  "diagnostics": [
+    "NUXT_B5042",
+    "NUXT_B5042",
+  ],
+}
+`;
+
 exports[`options resolution > resolves root and teleport ids disabled 1`] = `
 {
   "changes": {
@@ -1875,6 +1926,27 @@ exports[`options resolution > resolves runtime config 1`] = `
     "runtimeConfig.public.nested.value": "",
     "runtimeConfig.public.value": "",
     "runtimeConfig.secret": "",
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves runtime config in nitro 1`] = `
+{
+  "changes": {
+    "app.baseURL": "./",
+    "nitro.runtimeConfig.app.baseURL": "./",
+    "nitro.runtimeConfig.public": "<removed>",
+    "nitro.runtimeConfig.public.fromNitro": true,
+    "nitro.runtimeConfig.public.fromNuxt": true,
+    "nitro.runtimeConfig.secret": "a",
+    "nitro.runtimeConfig.token": "",
+    "runtimeConfig.app.baseURL": "./",
+    "runtimeConfig.public": "<removed>",
+    "runtimeConfig.public.fromNitro": true,
+    "runtimeConfig.public.fromNuxt": true,
+    "runtimeConfig.secret": "a",
+    "runtimeConfig.token": "",
   },
   "diagnostics": [],
 }
@@ -2059,10 +2131,11 @@ exports[`options resolution > resolves test 1`] = `
 exports[`options resolution > resolves tracing channel enabled 1`] = `
 {
   "changes": {
-    "nitro.tracingChannel": "<removed>",
-    "nitro.tracingChannel.nuxt": true,
     "tracingChannel": "<removed>",
+    "tracingChannel.h3": true,
     "tracingChannel.nuxt": true,
+    "tracingChannel.srvx": true,
+    "tracingChannel.unstorage": true,
   },
   "diagnostics": [],
 }
@@ -2071,13 +2144,12 @@ exports[`options resolution > resolves tracing channel enabled 1`] = `
 exports[`options resolution > resolves tracing channel in nitro 1`] = `
 {
   "changes": {
-    "nitro.tracingChannel": "<removed>",
-    "nitro.tracingChannel.h3": false,
-    "nitro.tracingChannel.nuxt": true,
     "nitro.tracingChannel.srvx": false,
     "tracingChannel": "<removed>",
     "tracingChannel.h3": false,
     "tracingChannel.nuxt": true,
+    "tracingChannel.srvx": true,
+    "tracingChannel.unstorage": true,
   },
   "diagnostics": [],
 }

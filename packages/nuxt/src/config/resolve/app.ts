@@ -182,7 +182,7 @@ function resolveRuntimeConfig (value: unknown, app: unknown, buildId: string): N
 }
 
 /** A copy of `value` with `null` and `undefined` entries replaced by empty strings, at any depth. */
-function withFallbackValues (value: Record<string, any>): Record<string, any> {
+export function withFallbackValues (value: Record<string, any>): Record<string, any> {
   const copy: Record<string, any> = Array.isArray(value) ? [] : isPlainObject(value) ? {} : value
   for (const key in value) {
     const entry = value[key]

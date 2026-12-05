@@ -112,6 +112,50 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it('derives the runtime config Nitro receives after the `nitro:config` hook', async () => {
+    const runtimeConfigModule = (_options: unknown, nuxt: Nuxt) => {
+      ;((nuxt.options.nitro as NitroConfig).runtimeConfig as Record<string, unknown>).early = 'a'
+      nuxt.hook('nitro:config', () => {
+        nuxt.options.runtimeConfig.late = 'b'
+      })
+    }
+    await withNitro({
+      modules: [runtimeConfigModule],
+      app: { baseURL: './sub/' },
+      runtimeConfig: { public: { fromNuxt: true } },
+      nitro: { runtimeConfig: { public: { fromNitro: true } } } as never,
+    }, (nitro, _nitroConfig, nuxt) => {
+      expect(nitro.options.runtimeConfig).toMatchObject({
+        early: 'a',
+        late: 'b',
+        public: { fromNuxt: true, fromNitro: true },
+        app: { baseURL: '/sub/' },
+        nitro: { envPrefix: 'NUXT_' },
+      })
+      expect(nuxt.options.runtimeConfig.app.baseURL).toBe('./sub/')
+      expect(nuxt.options.runtimeConfig).not.toHaveProperty('nitro')
+      expect((nuxt.options.nitro as NitroConfig).runtimeConfig).toBe(nuxt.options.runtimeConfig)
+    })
+  }, 60_000)
+
+  it('merges `nitro.tracingChannel` over `tracingChannel`', async () => {
+    await withNitro({
+      tracingChannel: { h3: false },
+      nitro: { tracingChannel: { srvx: false } } as never,
+    }, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.tracingChannel).toEqual({ nuxt: true, srvx: false, h3: false, unstorage: true })
+      expect(nuxt.options.tracingChannel).toEqual({ nuxt: true, srvx: true, h3: false, unstorage: true })
+    })
+    await withNitro({ nitro: { tracingChannel: true } as never }, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.tracingChannel).toEqual({})
+      expect(nuxt.options.tracingChannel).toBe(false)
+    })
+    await withNitro({ tracingChannel: true, nitro: { tracingChannel: false } as never }, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.tracingChannel).toBe(false)
+      expect(nuxt.options.tracingChannel).toEqual({ nuxt: true, srvx: true, h3: true, unstorage: true })
+    })
+  }, 60_000)
+
   it('emits valid single-segment URLPatterns for noScripts wildcard rules', async () => {
     await withNitro({ routeRules: { '/foo/*': { noScripts: true }, '/scripted/*': { ssr: true } } }, async (_nitro, nitroConfig) => {
       const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>

@@ -273,9 +273,11 @@ export default defineResolvers({
   runtimeConfig: {
     $resolve: async (_val, get) => {
       const val = _val && typeof _val === 'object' ? _val : {}
-      const [app, buildId] = await Promise.all([get('app'), get('buildId')])
+      const [app, buildId, nitroRuntimeConfig] = await Promise.all([get('app'), get('buildId'), get('nitro.runtimeConfig') as Promise<Record<string, any>>])
       provideFallbackValues(val)
-      return defu(val, {
+      provideFallbackValues(nitroRuntimeConfig)
+      // `nitro.runtimeConfig` resolves to the same object
+      return Object.assign(nitroRuntimeConfig, defu(nitroRuntimeConfig, val, {
         appSecret: '',
         public: {},
         app: {
@@ -284,7 +286,7 @@ export default defineResolvers({
           buildAssetsDir: app.buildAssetsDir,
           cdnURL: app.cdnURL,
         },
-      })
+      }))
     },
   },
   appConfig: {

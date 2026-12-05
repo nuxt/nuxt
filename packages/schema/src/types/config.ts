@@ -16,6 +16,7 @@ import type { RuntimeConfigSchemaEntry } from './runtime-config.ts'
 import type { ComponentsOptions } from './components.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
+import type { ResolvedNitroLegacyOptions } from './nitro.ts'
 
 export type { SchemaDefinition } from 'untyped'
 
@@ -197,6 +198,7 @@ interface ResolvedConfigSchema {
   }
   routeRules: Exclude<ConfigSchema['routeRules'], undefined>
   tracingChannel: Exclude<ConfigSchema['tracingChannel'], true>
+  nitroLegacy: ResolvedNitroLegacyOptions
 }
 
 /** Resolved options, available as `nuxt.options`. */

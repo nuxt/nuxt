@@ -1,5 +1,7 @@
+import type { NitroLegacyOptions, ResolvedNitroLegacyOptions } from '../types/nitro.ts'
 import type { Nuxt } from '../types/nuxt.ts'
 import { type ResolverGetter, defineResolvers } from '../utils/definition.ts'
+import { schemaDiagnostics } from '../diagnostics.ts'
 
 type ServerBuilder = '@nuxt/nitro-server' | '@nuxt/vite-server' | (string & {}) | { bundle: (nuxt: Nuxt) => Promise<void> }
 
@@ -24,19 +26,7 @@ export default defineResolvers({
   },
   nitro: {
     runtimeConfig: {
-      $resolve: async (val: unknown, get: ResolverGetter) => {
-        const runtimeConfig = await get('runtimeConfig')
-        return {
-          ...runtimeConfig,
-          app: {
-            ...runtimeConfig.app,
-            baseURL: runtimeConfig.app.baseURL.startsWith('./')
-              ? runtimeConfig.app.baseURL.slice(1)
-              : runtimeConfig.app.baseURL,
-          },
-          nitro: Object.assign({ envPrefix: 'NUXT_' }, runtimeConfig.nitro),
-        }
-      },
+      $resolve: (val: unknown) => val && typeof val === 'object' && !Array.isArray(val) ? val : {},
     },
     routeRules: {
       $resolve: async (val: unknown, get: ResolverGetter) => {
@@ -48,40 +38,33 @@ export default defineResolvers({
     },
     prerender: {
       $resolve: async (val, get) => {
-        return {
-          ...await get('prerender'),
-          ...(val && typeof val === 'object' ? val : {}),
+        const prerender = await get('prerender')
+        const override: Record<string, unknown> = val && typeof val === 'object' ? val as Record<string, unknown> : {}
+        const resolved: Record<string, unknown> = { ...prerender, ...override }
+        for (const key of ['routes', 'ignore'] as const) {
+          const topLevel: unknown = prerender && typeof prerender === 'object' ? prerender[key] : undefined
+          if (Array.isArray(topLevel) && Array.isArray(override[key])) {
+            resolved[key] = [...new Set([...topLevel, ...override[key]])]
+            schemaDiagnostics.NUXT_B5042({ option: `prerender.${key}` })
+          }
         }
-      },
-    },
-    tracingChannel: {
-      $resolve: async (val: unknown, get: ResolverGetter) => {
-        if (val === false) {
-          return false
-        }
-        const topLevel = await get('tracingChannel')
-        const base = typeof topLevel === 'object' ? topLevel : null
-        const override = val && typeof val === 'object' ? val : null
-        if (!base && !override) {
-          return val === true ? {} : false
-        }
-        return { ...(base || {}), ...(override || {}) }
+        return resolved
       },
     },
   },
   routeRules: {},
   nitroLegacy: {
-    $resolve: async (val: unknown, get: ResolverGetter) => {
-      if (val === true || (val && typeof val === 'object')) {
-        return val
+    $resolve: async (val: unknown, get: ResolverGetter): Promise<ResolvedNitroLegacyOptions> => {
+      const input = val === true || (val && typeof val === 'object') ? val : await defaultNitroLegacy(val, get)
+      const enabled = input !== false
+      const toggles: NitroLegacyOptions = input && typeof input === 'object' ? input : {}
+      return {
+        imports: toggles.imports ?? enabled,
+        h3: toggles.h3 ?? enabled,
+        specifiers: toggles.specifiers ?? enabled,
+        runtimeConfig: toggles.runtimeConfig ?? enabled,
+        config: toggles.config ?? enabled,
       }
-      if (val === false) {
-        return false
-      }
-      if (await get('_nitroMajor') !== 3 || await get('future.compatibilityVersion') >= 5) {
-        return false
-      }
-      return await get('experimental.nitroAutoImports') === false ? { imports: false } : true
     },
   },
   prerender: {},
@@ -90,17 +73,16 @@ export default defineResolvers({
   _serverPlugins: [],
   _rendererPlugins: [],
   tracingChannel: {
-    // Nuxt emits the `nuxt.*` diagnostics channels itself. The Nitro-level
-    // channels (`srvx.request`, `h3.request`, `unstorage.*`) are only emitted
-    // by Nitro v3, so they are not advertised here; explicitly-set keys are
-    // still passed through for forward-compatibility.
     $resolve: (val: unknown) => {
       if (val === true) {
-        return { nuxt: true }
+        return { nuxt: true, srvx: true, h3: true, unstorage: true }
       }
       if (val && typeof val === 'object') {
         return {
           nuxt: true,
+          srvx: true,
+          h3: true,
+          unstorage: true,
           ...val,
         }
       }
@@ -108,3 +90,10 @@ export default defineResolvers({
     },
   },
 })
+
+async function defaultNitroLegacy (val: unknown, get: ResolverGetter): Promise<boolean | NitroLegacyOptions> {
+  if (val === false || await get('_nitroMajor') !== 3 || await get('future.compatibilityVersion') >= 5) {
+    return false
+  }
+  return await get('experimental.nitroAutoImports') === false ? { imports: false } : true
+}
