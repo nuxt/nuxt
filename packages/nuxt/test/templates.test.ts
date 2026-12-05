@@ -8,7 +8,7 @@ import ts from 'typescript'
 // it does in production; otherwise the test would see partially-initialised
 // exports and crash before any assertions run.
 import '../src/core/app.ts'
-import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchSetupClientTemplate, dollarFetchSetupServerTemplate, dollarFetchTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
+import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchSetupClientTemplate, dollarFetchSetupServerTemplate, dollarFetchTemplate, inlineAppConfigTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
 
 import type { Nuxt, NuxtApp, NuxtPlugin } from 'nuxt/schema'
 import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
@@ -67,6 +67,90 @@ describe('sharedAppConfigDeclarationTemplate', () => {
     }
     expect(contents).not.toContain('interface AppConfig extends')
   })
+
+  describe.each([
+    ['preserve module settings', { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler }],
+    ['nodenext module settings', { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext }],
+    ['no strict null checks', { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler, strictNullChecks: false, noImplicitAny: false }],
+    ['exact optional property types', { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler, exactOptionalPropertyTypes: true }],
+  ])('with %s', (_name, moduleOptions) => {
+    it('compiles with `skipLibCheck: false` and types the inline app config as TypeScript infers it', async () => {
+      const appConfig = {
+        time: 1,
+        sha: 'abc',
+        enabled: true,
+        empty: null,
+        none: [],
+        list: [1, 2],
+        mixed: [1, 'a'],
+        items: [{ id: 'a' }, { id: 'b' }],
+        varying: [{ id: 'a' }, { id: 'b', icon: 'star' }],
+        rows: [[1], []],
+        nested: { deep: { value: 'x' }, blank: {} },
+        grouped: [{ shared: { a: 1 } }, { shared: { b: 2 } }],
+      }
+      const context = { nuxt: makeNuxt({ appConfig } as Partial<Nuxt['options']>), app: makeApp(), options: {} }
+      const contents = await sharedAppConfigDeclarationTemplate.getContents!(context)
+      const inlineAppConfig = await inlineAppConfigTemplate.getContents!(context)
+
+      const virtualDir = resolve(import.meta.dirname, '__shared-app-config-template__')
+      const declarationPath = resolve(virtualDir, 'shared-app.config.d.ts')
+      const usagePath = resolve(virtualDir, 'usage.ts')
+      const files = new Map<string, string>([
+        [declarationPath, contents],
+        [resolve(virtualDir, 'inline-app-config.json'), inlineAppConfig],
+        [resolve(virtualDir, 'package.json'), JSON.stringify({ type: 'module' })],
+        [usagePath, `/// <reference path="./shared-app.config.d.ts" />
+import type { SharedAppConfig } from 'nuxt/schema'
+
+const inlineConfig = ${JSON.stringify(appConfig)}
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
+export const equal: Equal<Pick<SharedAppConfig, keyof typeof inlineConfig>, typeof inlineConfig> = true
+`],
+      ])
+
+      const compilerOptions: ts.CompilerOptions = {
+        allowImportingTsExtensions: true,
+        noEmit: true,
+        resolveJsonModule: true,
+        skipLibCheck: false,
+        strict: true,
+        types: [],
+        ...moduleOptions,
+        paths: {
+          '@nuxt/schema': [resolve(import.meta.dirname, '../../schema/src/index.ts')],
+          'nuxt/schema': [resolve(import.meta.dirname, '../schema.d.ts')],
+        },
+      }
+      const host = ts.createCompilerHost(compilerOptions)
+      const getSourceFile = host.getSourceFile.bind(host)
+      const fileExists = host.fileExists.bind(host)
+      const readFile = host.readFile.bind(host)
+      const directoryExists = host.directoryExists!.bind(host)
+      host.getSourceFile = (fileName, languageVersion) => {
+        const content = files.get(resolve(fileName))
+        return content !== undefined ? ts.createSourceFile(fileName, content, languageVersion) : getSourceFile(fileName, languageVersion)
+      }
+      host.fileExists = fileName => files.has(resolve(fileName)) || fileExists(fileName)
+      host.readFile = fileName => files.get(resolve(fileName)) ?? readFile(fileName)
+      host.directoryExists = directoryName => resolve(directoryName) === virtualDir || directoryExists(directoryName)
+
+      const program = ts.createProgram([declarationPath, usagePath], compilerOptions, host)
+      const diagnostics = [
+        ...ts.getPreEmitDiagnostics(program, program.getSourceFile(declarationPath)),
+        ...ts.getPreEmitDiagnostics(program, program.getSourceFile(usagePath)),
+      ].map((d) => {
+        const message = ts.flattenDiagnosticMessageText(d.messageText, '\n')
+        if (!d.file || d.start === undefined) {
+          return message
+        }
+        const { line, character } = ts.getLineAndCharacterOfPosition(d.file, d.start)
+        return `${relative(virtualDir, d.file.fileName)}:${line + 1}:${character + 1} ${message}`
+      })
+
+      expect(diagnostics).toEqual([])
+    })
+  })
 })
 
 describe.each([
@@ -74,6 +158,17 @@ describe.each([
   ['sharedAppConfigDeclarationTemplate', sharedAppConfigDeclarationTemplate],
 ])('%s', (_name, template) => {
   const render = (appConfig: Record<string, unknown>) => template.getContents!({ nuxt: makeNuxt({ appConfig } as Partial<Nuxt['options']>), app: makeApp(), options: {} })
+
+  it('types the inline app config from the json template rather than inlining it', async () => {
+    const contents = await render({ time: 1, sha: 'abc', list: [1, 'a'] })
+
+    expect(contents).toContain(`typeof import('./inline-app-config.json', { with: { type: 'json' } })`)
+    expect(contents).not.toContain('abc')
+  })
+})
+
+describe('inlineAppConfigTemplate', () => {
+  const render = (appConfig: Record<string, unknown>) => inlineAppConfigTemplate.getContents!({ nuxt: makeNuxt({ appConfig } as Partial<Nuxt['options']>), app: makeApp(), options: {} })
 
   it('does not change when only inline app config values change', async () => {
     const first = await render({ time: 1, sha: 'abc', enabled: true, empty: null, list: [1, 2], items: [{ id: 'a' }, { id: 'b' }] })
