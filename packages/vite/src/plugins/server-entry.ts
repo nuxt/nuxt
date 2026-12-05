@@ -5,11 +5,7 @@ import type { Nuxt } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 import { useServerBuild } from '@nuxt/kit/internal'
 
-export function ServerEntryPlugin (nuxt: Nuxt, entry: string): Plugin | undefined {
-  if (useServerBuild(nuxt).buildsSeparately && nuxt.options.dev) {
-    return
-  }
-
+export function ServerEntryPlugin (nuxt: Nuxt, entry: string): Plugin {
   const serverEntryFile = resolve(nuxt.options.buildDir, 'dist/server/server.mjs')
   const appEntryFile = pathToFileURL(entry).href
 

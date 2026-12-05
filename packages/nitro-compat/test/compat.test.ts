@@ -257,8 +257,8 @@ describe('setupNitroCompat', () => {
     expect(report).toHaveBeenCalledTimes(2)
   })
 
-  it('registers its plugins once, on the rollup config, with nitroViteEnvironment', async () => {
-    const nuxt = createNuxt({ experimental: { nitroViteEnvironment: true } })
+  it('registers its plugins once, on the rollup config', async () => {
+    const nuxt = createNuxt()
     const nitroConfig: NitroConfig = { handlers: [] }
     await setupNitroCompat(nuxt, nitroConfig, legacyOff, [])
 

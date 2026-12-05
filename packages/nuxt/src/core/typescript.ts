@@ -100,7 +100,7 @@ export function setupTypes (nuxt: Nuxt) {
         getContents: () => genImport(environmentTypes),
       }, {
         nuxt: true,
-        nitro: nuxt.options.experimental.nitroViteEnvironment && environmentTypes === 'vite/client',
+        nitro: nuxt.options.builder === '@nuxt/vite-builder' && environmentTypes === 'vite/client',
       })
     }
   }

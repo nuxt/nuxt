@@ -8,14 +8,5 @@ declare module 'nuxt/schema' {
   interface ViteOptions extends ViteConfig {
     $client?: EnvironmentOptions
     $server?: EnvironmentOptions
-    viteNode?: {
-      maxRetryAttempts?: number
-      /** in milliseconds */
-      baseRetryDelay?: number
-      /** in milliseconds */
-      maxRetryDelay?: number
-      /** in milliseconds */
-      requestTimeout?: number
-    }
   }
 }

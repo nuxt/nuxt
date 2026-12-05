@@ -185,7 +185,8 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
       enabled: ssrStreamingEnabled,
       botRegex: ssrStreamingEnabled && ssrStreaming?.botRegex instanceof RegExp ? ssrStreaming.botRegex : DEFAULT_BOT_REGEX,
     },
-    nitroViteEnvironment: resolveNitroViteEnvironment(experimental.nitroViteEnvironment, resolved.builder),
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    nitroViteEnvironment: resolveNitroViteEnvironment(experimental.nitroViteEnvironment, resolved),
     asyncCallHook: bool('experimental.asyncCallHook', experimental.asyncCallHook, false),
     clientNodePlaceholder: bool('experimental.clientNodePlaceholder', experimental.clientNodePlaceholder, true),
   } as NuxtOptions['experimental']
@@ -216,15 +217,15 @@ function resolvePrerenderErrorPages (value: unknown): boolean | number[] {
   })
 }
 
-function resolveNitroViteEnvironment (value: unknown, builder: NuxtOptions['builder']): boolean {
-  if (value === false) {
-    return false
-  }
-  if (builder !== '@nuxt/vite-builder') {
+function resolveNitroViteEnvironment (value: unknown, resolved: Resolved): boolean {
+  if (resolved.builder !== '@nuxt/vite-builder') {
     if (value === true) {
       optionsDiagnostics.NUXT_B5027()
     }
     return false
+  }
+  if (value === false && !resolved.test) {
+    optionsDiagnostics.NUXT_B5044()
   }
   return true
 }

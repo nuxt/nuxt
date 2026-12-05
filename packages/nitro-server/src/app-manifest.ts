@@ -7,7 +7,7 @@ import { addTemplate } from '@nuxt/kit'
 import { defu } from 'defu'
 
 import { createNormalizedRouteRulesRouter, mergeMethodRouteRulesRoutes, normalizeRouteRuleLookupPath } from '@nuxt/kit/internal'
-import { relativeWithDot } from './utils.ts'
+import { relativeWithDot, usesNitroViteEnvironment } from './utils.ts'
 
 /**
  * Serve the app manifest: the id of the build, and the routes prerendered without a
@@ -54,7 +54,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   })
 
   // write stub manifest before build so external import of #app-manifest can be resolved
-  if (!nuxt.options._prepare && (!nuxt.options.dev || nuxt.options.experimental.nitroViteEnvironment)) {
+  if (!nuxt.options._prepare && (!nuxt.options.dev || usesNitroViteEnvironment(nuxt))) {
     nuxt.hook('build:before', async () => {
       await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
       await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify({
@@ -71,7 +71,6 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   })
 
   nuxt.hook('nitro:init', (nitro) => {
-    const isEnvApi = nuxt.options.experimental.nitroViteEnvironment
     async function writeAppManifest (target?: 'public') {
       // Add pages prerendered but not covered by route rules
       const prerenderedRoutes = new Set<string>()
@@ -111,7 +110,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     // As a vite environment, nitro empties its output directory once the build
     // starts, so the final copy is emitted once public assets have been copied.
     nitro.hooks.hook('build:config', () => writeAppManifest())
-    if (isEnvApi) {
+    if (usesNitroViteEnvironment(nuxt)) {
       nitro.hooks.hook('compiled', () => writeAppManifest('public'))
     }
     nitro.hooks.hook('prerender:done', () => writeAppManifest('public'))

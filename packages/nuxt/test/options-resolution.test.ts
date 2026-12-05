@@ -137,6 +137,8 @@ const cases: Record<string, NuxtConfig> = {
   'payload extraction enabled': { experimental: { payloadExtraction: true } },
   'ssr streaming enabled': { experimental: { ssrStreaming: true } },
   'nitro vite environment with webpack': { builder: 'webpack', experimental: { nitroViteEnvironment: true } },
+  'nitro vite environment disabled': { experimental: { nitroViteEnvironment: false } },
+  'nitro vite environment disabled in tests': { test: true, experimental: { nitroViteEnvironment: false } },
   'prerender error pages': { experimental: { prerenderErrorPages: [404, 200, 500] } },
   'postcss order preset': { postcss: { order: 'cssnanoLast' } },
   'typescript hoist disabled': { typescript: { hoist: false as never, builder: 'vite' } },

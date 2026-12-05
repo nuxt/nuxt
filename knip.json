@@ -161,8 +161,6 @@
     },
     "packages/vite": {
       "entry": [
-        "src/ssr-sourcemap.ts!",
-        "src/vite-node-entry.ts!",
         "test/utils.ts"
       ],
       "ignoreDependencies": [
