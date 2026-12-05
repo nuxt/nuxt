@@ -51,9 +51,7 @@ Links:
 
 ## Server builder
 What: The package that turns the app build into a deployable server. `@nuxt/nitro-server` (Nitro) is the default; `@nuxt/vite-server` is experimental. Selected with `server.builder`.
-How: Nitro is one server builder, not "the server engine" of every Nuxt app. Say "Nitro" when the feature only exists on Nitro.
-Avoid:
-- server engine: Since server builders, Nitro is the default server builder, not the only one.
+How: Nitro is the default server builder, and the docs call it the server engine. Say "server builder" when the choice of builder is the topic, and "Nitro" when the feature only exists on Nitro.
 Links:
 - [Creating an App Builder or Server Builder](https://nuxt.com/docs/guide/going-further/builders)
 
