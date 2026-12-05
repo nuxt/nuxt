@@ -6,11 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { join } from 'pathe'
 import { buildNuxt, loadNuxt } from '@nuxt/kit'
 
-import { builder, isBuilt } from './matrix'
+import { isBuilt, runsOncePerEnvInMatrix } from './matrix'
 
 const rootDir = fileURLToPath(new URL('./fixtures/nitro-vite-environment', import.meta.url))
 
-describe.skipIf(builder !== 'nitro-vite' || !isBuilt)('nitro/vite environment prerender', () => {
+describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment prerender', () => {
   const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-prerender')
 
   beforeAll(async () => {
@@ -47,7 +47,7 @@ describe.skipIf(builder !== 'nitro-vite' || !isBuilt)('nitro/vite environment pr
   })
 })
 
-describe.skipIf(builder !== 'nitro-vite' || !isBuilt)('nitro/vite environment shared modules', () => {
+describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment shared modules', () => {
   const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-shared')
   let fetchHandler: (request: Request) => Promise<Response>
 
@@ -83,7 +83,7 @@ describe.skipIf(builder !== 'nitro-vite' || !isBuilt)('nitro/vite environment sh
   })
 })
 
-describe.skipIf(builder !== 'nitro-vite' || isBuilt)('nitro/vite environment dev middleware', () => {
+describe.skipIf(!runsOncePerEnvInMatrix || isBuilt)('nitro/vite environment dev middleware', () => {
   let nuxt: Awaited<ReturnType<typeof import('@nuxt/kit').loadNuxt>>
   let server: http.Server
   let port: number

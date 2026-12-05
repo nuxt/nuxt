@@ -11,14 +11,12 @@ import { joinURL } from 'ufo'
 import { isWebpack, runsOnceInMatrix } from './matrix'
 
 const rootDir = fileURLToPath(new URL('./fixtures/dev-server-fs/', import.meta.url))
-const buildDirs = ['.nuxt', '.nuxt-nitro-vite-off']
-
-async function startDevServer (nitroViteEnvironment: boolean) {
+async function startDevServer () {
   const port = await getRandomPort('127.0.0.1')
   const url = `http://127.0.0.1:${port}`
 
   const child = x('pnpm', ['nuxt', 'dev', rootDir, '--host', '127.0.0.1', '--port', String(port), '--no-fork'], {
-    nodeOptions: { detached: true, env: { NUXT_IGNORE_LOCK: '1', TEST_NITRO_VITE_ENVIRONMENT: String(nitroViteEnvironment) } },
+    nodeOptions: { detached: true, env: { NUXT_IGNORE_LOCK: '1' } },
   })
 
   let output = ''
@@ -51,33 +49,26 @@ async function findFilesContaining (dir: string, needle: string): Promise<string
 }
 
 describe.skipIf(!runsOnceInMatrix || isWebpack)('the vite dev server', () => {
-  it.each([
-    [false, '.nuxt-nitro-vite-off', ['.nuxt-nitro-vite-off/dev/index.mjs', '.nuxt-nitro-vite-off/dev/index.mjs.map']],
-    [true, '.nuxt', []],
-  ])('does not serve the private runtime config (nitroViteEnvironment: %s)', async (nitroViteEnvironment, buildDir, written) => {
-    const { url, output } = await startDevServer(nitroViteEnvironment)
+  it('does not serve the private runtime config', async () => {
+    const { url, output } = await startDevServer()
 
     await expect.poll(() => fetch(url).then(r => r.ok).catch(() => output()), { timeout: 60 * 1000 }).toBe(true)
 
-    const otherBuildDirs = buildDirs.filter(dir => dir !== buildDir)
     const files = await findFilesContaining(rootDir, 'private-value')
-    expect(files.filter(file => file !== 'nuxt.config.ts' && !otherBuildDirs.some(dir => file.startsWith(`${dir}/`)))).toEqual(written)
+    expect(files.filter(file => file !== 'nuxt.config.ts')).toEqual([])
 
     const fsURL = (path: string) => joinURL(url, '_nuxt/@fs', join(rootDir, path))
 
     expect((await fetch(fsURL('app/app.vue'))).status).toBe(200)
 
-    const paths = [`${buildDir}/dev/index.mjs`, `${buildDir}/dev/index.mjs?raw`, `${buildDir}/dev/index.mjs.map`]
-    if (existsSync(join(rootDir, buildDir, 'DEV/index.mjs'))) {
-      paths.push(`${buildDir}/DEV/index.mjs`)
+    const paths = ['.nuxt/dev/index.mjs', '.nuxt/dev/index.mjs?raw', '.nuxt/dev/index.mjs.map']
+    if (existsSync(join(rootDir, '.nuxt/DEV/index.mjs'))) {
+      paths.push('.nuxt/DEV/index.mjs')
     }
 
     for (const path of paths) {
       const response = await fetch(fsURL(path))
       expect.soft(await response.text(), path).not.toContain('private-value')
-      if (written.length) {
-        expect.soft(response.status, path).toBe(403)
-      }
     }
 
     expect((await fetch(fsURL('.env.example'))).status).toBe(403)

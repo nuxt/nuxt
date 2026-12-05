@@ -1,10 +1,9 @@
 import { defu } from 'defu'
 import type { NuxtConfig } from 'nuxt/schema'
 
-export const builder = (process.env.TEST_BUILDER as 'webpack' | 'rsbuild' | 'rspack' | 'vite' | 'nitro-vite') || 'vite'
+export const builder = (process.env.TEST_BUILDER as 'webpack' | 'rsbuild' | 'rspack' | 'vite') || 'vite'
 
 export const isWebpack = builder === 'webpack' || builder === 'rspack' || builder === 'rsbuild'
-export const nitroViteEnvironment = builder === 'nitro-vite'
 
 export const isDev = process.env.TEST_ENV === 'dev'
 export const isBuilt = !isDev
@@ -60,12 +59,6 @@ export const runsOncePerEnvInMatrix = !isMatrixRun || isCanonicalCombo
 export const runsOncePerBuilderInMatrix = !isMatrixRun || (isBuilt && isDefaultCombo)
 
 /**
- * Like `runsOncePerEnvInMatrix` but keeps `experimental.nitroViteEnvironment`: true in one dev
- * and one built project for each of the `vite` and `nitro-vite` builders.
- */
-export const runsOncePerViteBuilderInMatrix = !isMatrixRun || (!isWebpack && isDefaultCombo)
-
-/**
  * True in one dev and one built project per builder, for behaviour that depends on the compiled
  * app. The webpack-based builders only have a dev project with async context.
  */
@@ -75,7 +68,7 @@ export const isNuxtPrepare = process.argv.slice(2).includes('prepare')
 
 export function withMatrix (config: NuxtConfig) {
   return defu(config, {
-    builder: builder === 'nitro-vite' ? 'vite' : builder,
+    builder,
     devtools: { enabled: false },
     future: {
       typescriptBundlerResolution,
@@ -85,7 +78,6 @@ export function withMatrix (config: NuxtConfig) {
       appManifest: isTestingAppManifest,
       ...legacyErrorRendering ? { inlineErrorRendering: false } : {},
       ...legacyComponentResolution ? { compilerComponentResolution: false } : {},
-      nitroViteEnvironment,
     },
     compatibilityDate: 'latest',
   })

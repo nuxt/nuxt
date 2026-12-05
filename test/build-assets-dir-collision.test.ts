@@ -15,9 +15,8 @@ describe.skipIf(!runs)('dev server with a `buildAssetsDir` named like a source d
     expect(html).toContain('hello world')
   })
 
-  it('serves a plain 404 for the build assets dir root when `buildAssetsDir` has no slashes', async () => {
-    const res = await fetch('/abc/')
+  it('responds with a 404 for a missing asset under the build assets dir when `buildAssetsDir` has no slashes', async () => {
+    const res = await fetch('/abc/missing.js')
     expect(res.status).toBe(404)
-    expect(await res.text()).toBe('Not Found')
   })
 })

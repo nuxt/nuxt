@@ -118,7 +118,6 @@ Most behaviour does not depend on every axis. Guard each suite with the narrowes
 
 - `runsOnceInMatrix`: one project (vite, built, defaults).
 - `runsOncePerEnvInMatrix`: one dev and one built project.
-- `runsOncePerViteBuilderInMatrix`: vite and nitro-vite, dev and built.
 - `runsOncePerBuilderInMatrix`: one built project per builder.
 - `runsOncePerBuildInMatrix`: one dev and one built project per builder, for behaviour that depends on the compiled app.
 
