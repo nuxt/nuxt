@@ -9,6 +9,7 @@ import type {
   NuxtHooks as _NuxtHooks,
   NuxtOptions as _NuxtOptions,
   NuxtPage as _NuxtPage,
+  ServerRouteMetadataExtensions as _ServerRouteMetadataExtensions,
   ServerRoutes as _ServerRoutes,
   ServerTypes as _ServerTypes,
   SharedAppConfig as _SharedAppConfig,
@@ -43,6 +44,8 @@ declare module 'nuxt/schema' {
   interface ViteOptions extends _ViteOptions {}
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   interface ServerTypes extends _ServerTypes {}
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+  interface ServerRouteMetadataExtensions extends _ServerRouteMetadataExtensions {}
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   interface ServerRoutes extends _ServerRoutes {}
 }

@@ -48,6 +48,43 @@ export type ServerEventHandler = ResolveServerEventHandler<ServerTypes>
 export interface ServerRoutes {}
 
 /**
+ * Extension point for custom metadata fields attached to generated server route types.
+ *
+ * Modules augment this interface with each custom field they attach through
+ * `addServerRouteMetadata` or the `server:routes:resolved` hook so generated route schemas accept
+ * the field and route metadata lookups resolve its type.
+ *
+ * Only the key names are consulted when generating route schemas; each route entry supplies the
+ * TypeScript type expression emitted for that route and method.
+ *
+ * @example
+ * ```ts
+ * declare module '@nuxt/schema' {
+ *   interface ServerRouteMetadataExtensions {
+ *     invalidates: readonly string[]
+ *   }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface ServerRouteMetadataExtensions {}
+
+type BuiltinServerRouteMetadataField =
+  | 'response'
+  | 'body'
+  | 'query'
+  | 'headers'
+  | 'errorResponse'
+  | 'ambiguousResponse'
+  | 'responseHeaders'
+
+/**
+ * Custom type expressions attached to one HTTP method (or `'default'` for all methods) of a
+ * server route, keyed by {@link ServerRouteMetadataExtensions}.
+ */
+export type ServerRouteMetadata = Partial<Record<Exclude<Extract<keyof ServerRouteMetadataExtensions, string>, BuiltinServerRouteMetadataField>, string>>
+
+/**
  * One part of a route pattern, as matched by the server's router.
  *
  * A static segment may span several path segments (`/api/users`), which keeps the generated type
@@ -107,6 +144,27 @@ export interface ServerRouteHandler {
   handler: string
   /** Whether the handler runs for every request instead of serving a route of its own. */
   middleware?: boolean
+  /** Custom type metadata fields contributed for this handler, keyed by {@link ServerRouteMetadataExtensions}. */
+  metadata?: ServerRouteMetadata
+}
+
+/**
+ * The handlers serving one route pattern, grouped by the method they answer.
+ *
+ * A method can have more than one handler when several patterns match the same way -- either the
+ * same route registered twice, or two patterns the router cannot tell apart, such as
+ * `/users/:id(\d+)` and `/users/:slug([a-z]+)` -- in which case the route resolves to the union
+ * of their return types.
+ */
+export interface ServerRouteInfo {
+  /** The pattern this route matches, as split by the server's router. */
+  segments: ServerRouteSegment[]
+  /** The routes as originally written that resolved to these segments, for diagnostics. */
+  routes: string[]
+  /** Files implementing the route, keyed by lowercased method or `'default'`. */
+  handlers: Record<string, string[]>
+  /** Custom type metadata attached per lowercased method or `'default'`, keyed by {@link ServerRouteMetadataExtensions}. */
+  metadata?: Record<string, ServerRouteMetadata>
 }
 
 /**

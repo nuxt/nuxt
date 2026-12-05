@@ -1,38 +1,26 @@
-import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
+import { ALL_SERVER_ROUTE_METHODS, BUILTIN_SERVER_ROUTE_METADATA_FIELDS, resolveTypeImportSpecifier, serverRouteSegmentKey } from '@nuxt/kit/internal'
 import { compileRoutes } from 'fetchdts/compiler'
 import type { Route } from 'fetchdts/compiler'
-import type { Nuxt, NuxtPage, ServerRequestTypes, ServerRouteHandler, ServerRouteSegment } from 'nuxt/schema'
+import type { Nuxt, NuxtPage, ServerRequestTypes, ServerRouteHandler, ServerRouteInfo, ServerRouteMetadata, ServerRouteMetadataExtensions, ServerRouteSegment } from 'nuxt/schema'
 
-/** The key used for handlers that answer every method, rather than one in particular. */
-export const ALL_METHODS = 'default'
-
-/**
- * The handlers serving one route pattern, grouped by the method they answer.
- *
- * A method can have more than one handler when several patterns match the same way -- either the
- * same route registered twice, or two patterns the router cannot tell apart, such as
- * `/users/:id(\d+)` and `/users/:slug([a-z]+)` -- in which case the route resolves to the union
- * of their return types.
- */
-export interface ServerRouteInfo {
-  /** The pattern this route matches, as split by the server's router. */
-  segments: ServerRouteSegment[]
-  /** The routes as originally written that resolved to these segments, for diagnostics. */
-  routes: string[]
-  /** Files implementing the route, keyed by lowercased method or {@link ALL_METHODS}. */
-  handlers: Record<string, string[]>
+declare module 'fetchdts/compiler' {
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+  interface RouteMetadataExtension extends ServerRouteMetadataExtensions {}
 }
 
-/**
- * Identity of a route as the router sees it. Patterns that match the same paths share a key, so
- * they are grouped rather than emitted twice.
- */
-function segmentKey (segments: ServerRouteSegment[]): string {
-  let key = ''
-  for (const segment of segments) {
-    key += segment.type === 'static' ? segment.value : segment.type === 'dynamic' ? '/*' : '/**'
+export type { ServerRouteInfo }
+
+/** The key used for handlers that answer every method, rather than one in particular. */
+export const ALL_METHODS = ALL_SERVER_ROUTE_METHODS
+
+function mergeRouteMetadata (target: Record<string, ServerRouteMetadata>, method: string, metadata?: ServerRouteMetadata): void {
+  if (!metadata) { return }
+  for (const [field, type] of Object.entries(metadata)) {
+    if (!BUILTIN_SERVER_ROUTE_METADATA_FIELDS.has(field) && typeof type === 'string' && type) {
+      const entry = (target[method] ||= {}) as Record<string, string>
+      entry[field] = type
+    }
   }
-  return key || '/'
 }
 
 /**
@@ -49,7 +37,7 @@ export function collectServerRoutes (handlers: ServerRouteHandler[]): ServerRout
   for (const handler of handlers) {
     if (handler.middleware || !handler.segments?.length || !handler.handler) { continue }
 
-    const key = segmentKey(handler.segments)
+    const key = serverRouteSegmentKey(handler.segments)
     const info = routes.get(key) ?? { segments: handler.segments, routes: [], handlers: {} }
 
     if (handler.route && !info.routes.includes(handler.route)) {
@@ -62,16 +50,27 @@ export function collectServerRoutes (handlers: ServerRouteHandler[]): ServerRout
       files.push(handler.handler)
     }
 
+    if (handler.metadata) {
+      info.metadata ||= {}
+      mergeRouteMetadata(info.metadata, method, handler.metadata)
+    }
+
     routes.set(key, info)
   }
 
   return [...routes.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, info]) => ({
-      segments: info.segments,
-      routes: [...info.routes].sort(),
-      handlers: Object.fromEntries(Object.entries(info.handlers).sort(([a], [b]) => a.localeCompare(b))),
-    }))
+    .map(([, info]) => {
+      const metadata = info.metadata && Object.keys(info.metadata).length > 0
+        ? Object.fromEntries(Object.entries(info.metadata).sort(([a], [b]) => a.localeCompare(b)))
+        : undefined
+      return {
+        segments: info.segments,
+        routes: [...info.routes].sort(),
+        handlers: Object.fromEntries(Object.entries(info.handlers).sort(([a], [b]) => a.localeCompare(b))),
+        ...metadata ? { metadata } : {},
+      }
+    })
 }
 
 /** A reference to the handler's own type, which its request and response types are read from. */
@@ -89,6 +88,18 @@ function methodKey (method: string) {
   return method === ALL_METHODS ? 'ALL' : method.toUpperCase()
 }
 
+type RouteMetadataEntry = NonNullable<NonNullable<Route['metadata']>[keyof NonNullable<Route['metadata']>]>
+
+function appendCustomMetadata (entry: RouteMetadataEntry, custom?: ServerRouteMetadata): void {
+  if (!custom) { return }
+  const target = entry as Record<string, string>
+  for (const [field, type] of Object.entries(custom)) {
+    if (!BUILTIN_SERVER_ROUTE_METADATA_FIELDS.has(field) && typeof type === 'string' && type) {
+      target[`${field}Type`] = type
+    }
+  }
+}
+
 /**
  * Turns collected routes into the input `compileRoutes` takes.
  *
@@ -100,32 +111,51 @@ function methodKey (method: string) {
 export function buildServerRoutes (routes: ServerRouteInfo[], typesDir: string, requestTypes?: ServerRequestTypes): Route[] {
   return routes.map((route) => {
     const metadata: Route['metadata'] = {}
-    for (const [method, handlers] of Object.entries(route.handlers)) {
+    const methods = [...new Set([...Object.keys(route.handlers), ...Object.keys(route.metadata ?? {})])].sort()
+    for (const method of methods) {
+      const handlers = route.handlers[method] ?? (method !== ALL_METHODS ? route.handlers[ALL_METHODS] : undefined)
+      if (!handlers?.length) { continue }
       // a single handler describes the request; several answering one method cannot agree on one
       const handler = handlers.length === 1 ? handlerType(handlers[0]!, typesDir) : undefined
-      metadata[methodKey(method) as 'ALL'] = {
+      const entry: RouteMetadataEntry = {
         responseType: handlers.map(file => responseType(file, typesDir, requestTypes)).join(' | '),
         ...handler && requestTypes?.body ? { bodyType: `${requestTypes.body}<${handler}>` } : {},
         ...handler && requestTypes?.query ? { queryType: `${requestTypes.query}<${handler}>` } : {},
         ...handler && requestTypes?.headers ? { headersType: `${requestTypes.headers}<${handler}>` } : {},
       }
+      if (method !== ALL_METHODS) {
+        appendCustomMetadata(entry, route.metadata?.[ALL_METHODS])
+      }
+      appendCustomMetadata(entry, route.metadata?.[method])
+      metadata[methodKey(method) as 'ALL'] = entry
     }
     return { segments: route.segments, metadata }
   })
 }
 
 /**
- * Asks the configured `server.builder` for the routes it will serve.
+ * Asks the configured `server.builder` for the routes it will serve, then notifies modules via
+ * `server:routes:resolved` so they can inspect routes and attach custom type metadata.
  *
- * The builder is the only authority on this: file-based handlers come from its own scan, and the
+ * The builder is the only authority on routes: file-based handlers come from its own scan, and the
  * segments a pattern resolves to are its router's to decide. Without a builder that answers
  * `server:routes` there are no routes to type.
  */
-export async function resolveServerRoutes (nuxt: Nuxt): Promise<{ routes: ServerRouteInfo[], requestTypes?: ServerRequestTypes }> {
+export async function resolveServerRoutes (nuxt: Nuxt): Promise<{ routes: ServerRouteInfo[], requestTypes?: ServerRequestTypes, imports: string[] }> {
   const handlers: ServerRouteHandler[] = []
   const context: { requestTypes?: ServerRequestTypes } = {}
   await nuxt.callHook('server:routes', handlers, context)
-  return { routes: collectServerRoutes(handlers), requestTypes: context.requestTypes }
+  const routes = collectServerRoutes(handlers)
+  const resolvedContext = {
+    requestTypes: context.requestTypes,
+    imports: [] as string[],
+  }
+  await nuxt.callHook('server:routes:resolved', routes, resolvedContext)
+  return {
+    routes,
+    requestTypes: resolvedContext.requestTypes,
+    imports: [...new Set(resolvedContext.imports)],
+  }
 }
 
 /**
@@ -176,26 +206,33 @@ export function emitServerRoutesModule (opts: {
   pages?: Route[]
   /** How the builder's types read a handler's validated request shapes and response. */
   requestTypes?: ServerRequestTypes
+  /** Additional type-only import declarations required by custom metadata fields. */
+  imports?: string[]
   /** Whether a path the route set does not describe is an error. */
   strict: boolean
 }): string {
   const extractors = [...new Set([opts.requestTypes?.body, opts.requestTypes?.query, opts.requestTypes?.headers, opts.requestTypes?.response].filter(Boolean))]
+  const moduleImports = [...new Set(opts.imports?.filter(Boolean) || [])]
+
+  const compiled = compileRoutes([{ routes: [...opts.routes, ...opts.pages || []] }], {
+    name: 'GeneratedServerRoutes',
+    // `fetchdts` is not a dependency of user projects, so its vocabulary is named through the
+    // re-exports in `#app/types`, which both the app and the server programs resolve
+    moduleSpecifier: '#app/types',
+    // the accessors resolve against the interface an app can augment, so a route added by
+    // hand is found by the walk behind the exact-match table rather than being invisible
+    resolveAgainst: 'ServerRoutes',
+    imports: [
+      'import type { ServerRoutes } from \'@nuxt/schema\'',
+      'import type { Serialize, TypedFetchResolvedMeta } from \'#app/types\'',
+      ...extractors.length && opts.requestTypes ? [`import type { ${extractors.sort().join(', ')} } from '${opts.requestTypes.module}'`] : [],
+      ...moduleImports,
+    ],
+  })
 
   return [
-    compileRoutes([{ routes: [...opts.routes, ...opts.pages || []] }], {
-      name: 'GeneratedServerRoutes',
-      // `fetchdts` is not a dependency of user projects, so its vocabulary is named through the
-      // re-exports in `#app/types`, which both the app and the server programs resolve
-      moduleSpecifier: '#app/types',
-      // the accessors resolve against the interface an app can augment, so a route added by
-      // hand is found by the walk behind the exact-match table rather than being invisible
-      resolveAgainst: 'ServerRoutes',
-      imports: [
-        'import type { ServerRoutes } from \'@nuxt/schema\'',
-        'import type { Serialize } from \'#app/types\'',
-        ...extractors.length && opts.requestTypes ? [`import type { ${extractors.sort().join(', ')} } from '${opts.requestTypes.module}'`] : [],
-      ],
-    }).code,
+    compiled.code,
+    'export type Meta<Path_, Method extends AnyHTTPMethod | \'\' = \'\'> = TypedFetchResolvedMeta<ServerRoutes, Path_, Method>',
     'declare module \'@nuxt/schema\' {',
     '  interface ServerRoutes extends GeneratedServerRoutes {}',
     '}',
