@@ -805,8 +805,12 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       nuxt.options.typescript?.hoist ?? [],
     )
 
-    // the generated declaration must be the first root file for its globals to take precedence
+    // the generated declaration must be the first root file for its globals to take precedence, and
+    // `files` are loaded before anything matched by `include`
     tsConfig.include = [...new Set([declarationEntry, ...tsConfig.include!.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p)])]
+    if (tsConfig.files?.length) {
+      tsConfig.files = [...new Set([declarationEntry, ...tsConfig.files.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p)])]
+    }
     tsConfig.exclude = [...new Set(tsConfig.exclude!.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p))]
   }
 

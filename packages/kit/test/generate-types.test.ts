@@ -546,6 +546,8 @@ describe('tsConfig generation', () => {
       const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
       expect(tsConfig.files).toContain(join(moduleDir, 'module.d.mts'))
       expect(legacyTsConfig.files).toContain(join(moduleDir, 'module.d.mts'))
+      expect(tsConfig.files?.[0]).toBe('./nuxt.d.ts')
+      expect(legacyTsConfig.files?.[0]).toBe('./nuxt.d.ts')
       expect(nodeTsConfig.include).toContain(join(moduleDir, '*.mts'))
       expect(tsConfig.exclude).toContain(join(moduleDir, '*.mts'))
       for (const contents of [declaration, nodeDeclaration]) {
@@ -622,6 +624,14 @@ describe('tsConfig generation', () => {
     expect(nodeTsConfig.include?.slice(0, 2)).toEqual(['./nuxt.node.d.ts', '../node/**/*.ts'])
     expect(sharedTsConfig.include?.slice(0, 2)).toEqual(['./nuxt.shared.d.ts', '../shared-extra/**/*.ts'])
     expect(serverTsConfig.include?.slice(0, 2)).toEqual(['./nuxt.server.d.ts', '../server-extra/**/*.ts'])
+  })
+
+  it('should keep the generated declaration first in `files`', async () => {
+    const { tsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+      typescript: { tsConfig: { files: ['../global/extra.d.ts'] } },
+    }))
+    expect(tsConfig.files).toEqual(['./nuxt.d.ts', '../global/extra.d.ts'])
+    expect(legacyTsConfig.files).toEqual(['./nuxt.d.ts', '../global/extra.d.ts'])
   })
 
   it('should rewrite `paths` substitutions so TS resolves them to declarations', async () => {
