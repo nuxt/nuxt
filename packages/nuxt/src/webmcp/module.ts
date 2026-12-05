@@ -1,6 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, relative, resolve } from 'pathe'
-import type { CompilerOptions } from '@vue/compiler-core'
 import { addImports, addPlugin, defineNuxtModule } from '@nuxt/kit'
 import { buildDiagnostics } from '@nuxt/kit/internal'
 import { distDir } from '../dirs.ts'
@@ -60,18 +59,15 @@ export default defineNuxtModule({
         reportAgentToolFinding(finding, file, source, nuxt.options.rootDir)
       },
     })
-    const withTransform = <T extends Pick<CompilerOptions, 'nodeTransforms'>> (compilerOptions?: T): T => ({
-      ...compilerOptions,
-      nodeTransforms: [...compilerOptions?.nodeTransforms || [], transform],
-    }) as T
-
     nuxt.hook('build:before', () => {
-      const template = nuxt.options.vite.vue.template
-      template.compilerOptions = withTransform(template.compilerOptions)
-      const loader = nuxt.options.webpack.loaders.vue
-      loader.compilerOptions = withTransform(loader.compilerOptions)
-      const rsbuildLoader = (nuxt.options.rsbuild.vue ||= {}).vueLoaderOptions ||= {}
-      rsbuildLoader.compilerOptions = withTransform(rsbuildLoader.compilerOptions)
+      const compilerOptions = nuxt.options.vue.compilerOptions
+      if (compilerOptions.nodeTransforms?.includes(transform)) {
+        return
+      }
+      nuxt.options.vue.compilerOptions = {
+        ...compilerOptions,
+        nodeTransforms: [...compilerOptions.nodeTransforms || [], transform],
+      }
     })
 
     const composables = resolve(runtimeDir, 'composables')
