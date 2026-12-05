@@ -61,8 +61,8 @@ export const navigationDiagnostics = !import.meta.dev
           docs: false,
         },
         NUXT_E2014: {
-          why: (p: { method: string }) => `\`router.${p.method}()\` was called, but \`experimental.staticRoutes\` fixes the route table at build time.`,
-          fix: 'Define the route as a page (or with `pages:extend`) so it is part of the build, or disable `experimental.staticRoutes`.',
+          why: (p: { method: string }) => `\`router.${p.method}()\` was called, but the route table is compiled at build time.`,
+          fix: 'Define the route as a page, or add it with the `pages:extend` hook, so it is part of the build.',
           docs: false,
         },
         NUXT_E2013: {

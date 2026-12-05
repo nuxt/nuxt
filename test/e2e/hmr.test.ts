@@ -251,19 +251,14 @@ test('HMR with top-level await', async ({ page, goto }) => {
   expect(page).toHaveNoErrorsOrWarnings()
 })
 
-test('custom routes added via router.addRoute() should survive HMR (#32027)', async ({ page, goto }) => {
-  const hasRoute = (name: string) => page.evaluate(name => (window.useNuxtApp!().$router as Router).hasRoute(name), name)
+test('a page added in development becomes routable after HMR', async ({ page, goto }) => {
+  const matches = (path: string) => page.evaluate(path => (window.useNuxtApp!().$router as Router).resolve(path).matched.length > 0, path)
 
-  await goto('/custom-route')
-  await expect(page.getByTestId('custom-route')).toHaveText('Custom route added via plugin')
-  expect(await hasRoute('custom-route')).toBe(true)
+  await goto('/')
+  expect(await matches('/hmr-trigger')).toBe(false)
 
-  const logs = collectConsoleLogs(page)
   fixture.write('app/pages/hmr-trigger.vue', `<template><div data-testid="hmr-trigger">HMR trigger page</div></template>`)
-  await poll(() => page.evaluate(() => (window.useNuxtApp!().$router as Router).getRoutes().some(r => r.path === '/hmr-trigger')), 20_000).toBe(true)
-
-  expect(await hasRoute('custom-route')).toBe(true)
-  expect(logs.filter(log => (log.type === 'warning' || log.type === 'error') && !log.text.includes('No match found for location with path "/hmr-trigger"'))).toStrictEqual([])
+  await poll(() => matches('/hmr-trigger'), 20_000).toBe(true)
 })
 
 // https://github.com/nuxt/nuxt/issues/34763 / https://github.com/nuxt/nuxt/issues/30169

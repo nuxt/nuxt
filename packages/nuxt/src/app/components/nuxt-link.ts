@@ -17,10 +17,10 @@ import { computed, createBlock, createElementBlock, createVNode, defineComponent
 import { camelize, escapeHtml } from '@vue/shared'
 import type { ComponentSlots } from 'vue-component-type-helpers'
 import type { RouteLocation, RouteLocationGeneric, RouteLocationRaw, RouteLocationResolved, RouteParamsGeneric, RouteRecordNormalized, Router, RouterLink, RouterLinkProps, useLink } from 'vue-router'
-import { hasProtocol, joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
+import { joinURL } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
-import { encodeRoutePath, navigateTo, resolveRouteObject, useRouter } from '../composables/router'
+import { encodeRoutePath, navigateTo, resolveRouteObject, useClassicRouter } from '../composables/router'
 import { useNuxtApp, useRuntimeConfig } from '../nuxt'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 import { canPrefetch, prefetchGroup } from '../internal/prefetch-util'
@@ -92,11 +92,6 @@ export interface NuxtLinkProps<CustomProp extends boolean = false> extends Omit<
    * Escape hatch to disable `prefetch` attribute.
    */
   noPrefetch?: boolean
-  /**
-   * An option to either add or remove trailing slashes in the `href` for this specific link.
-   * Overrides the global `trailingSlash` option if provided.
-   */
-  trailingSlash?: 'append' | 'remove'
 }
 
 type RouterLinkSlot = NonNullable<ComponentSlots<typeof RouterLink>['default']>
@@ -154,36 +149,13 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     return !hashMode && typeof link === 'string' && link.startsWith('#')
   }
 
-  function resolveTrailingSlashBehavior (to: string, resolve: Router['resolve'], trailingSlash?: NuxtLinkOptions['trailingSlash']): string
-  function resolveTrailingSlashBehavior (to: RouteLocationRaw, resolve: Router['resolve'], trailingSlash?: NuxtLinkOptions['trailingSlash']): Exclude<RouteLocationRaw, string>
-  function resolveTrailingSlashBehavior (to: RouteLocationRaw | undefined, resolve: Router['resolve'], trailingSlash?: NuxtLinkOptions['trailingSlash']): RouteLocationRaw | RouteLocation | undefined {
-    const effectiveTrailingSlash = trailingSlash ?? options.trailingSlash
-    if (!to || (effectiveTrailingSlash !== 'append' && effectiveTrailingSlash !== 'remove')) {
-      return to
-    }
-
-    if (typeof to === 'string') {
-      return applyTrailingSlashBehavior(to, effectiveTrailingSlash)
-    }
-
-    const path = 'path' in to && to.path !== undefined ? to.path : resolve(to).path
-
-    const resolvedPath = {
-      ...to,
-      name: undefined, // named routes would otherwise always override trailing slash behavior
-      path: applyTrailingSlashBehavior(path, effectiveTrailingSlash),
-    }
-
-    return resolvedPath
-  }
-
   /**
    * The link state `<NuxtLink>` renders with. Kept separate from `useNuxtLink` so the component
    * does not resolve the `<RouterLink>` link state backing `route`/`isActive`/`isExactActive`,
    * which it never reads.
    */
   function useLinkTarget (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }, attrs?: Record<string, unknown>) {
-    const router = useRouter()
+    const router = useClassicRouter()
     const config = useRuntimeConfig()
     // the history base accounts for the app base and for hash mode
     const rootedHref = router.options?.history?.createHref ?? ((path: string) => joinURL(config.app.baseURL, path))
@@ -220,13 +192,11 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     const to: ComputedRef<RouteLocationRaw> = computed(() => {
       checkPropConflicts(props as NuxtLinkProps, 'to', 'href')
       const path = unref(props.to) || unref(props.href) || '' // Defaults to empty string (won't render any `href` attribute)
-      if (isExternal.value) { return path }
-      return resolveTrailingSlashBehavior(path, router.resolve, unref(props.trailingSlash))
+      return path
     })
 
     // Resolves `to` value if it's a route location object
     const href = computed(() => {
-      const effectiveTrailingSlash = unref(props.trailingSlash) ?? options.trailingSlash
       if (!to.value || isAbsoluteUrl.value || isHashLinkWithoutHashMode(to.value)) {
         const raw = to.value as string
         return typeof raw === 'string' ? sanitizeAnchorHref(raw) : raw
@@ -237,7 +207,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
         // separately resolve route objects with a 'name' property and without 'path'
         const href = typeof path === 'object' ? router.resolve(path).href : path
         const safe = typeof href === 'string' ? sanitizeAnchorHref(href) : href
-        return safe === null ? null : applyTrailingSlashBehavior(safe, effectiveTrailingSlash)
+        return safe
       }
 
       if (typeof to.value === 'object') {
@@ -250,8 +220,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
       }
 
       // only a relative path needs resolving against the current route
-      const href = isRootedPath(to.value) ? rootedHref(to.value) : router.resolve(to.value).href
-      return applyTrailingSlashBehavior(href, effectiveTrailingSlash)
+      return isRootedPath(to.value) ? rootedHref(to.value) : router.resolve(to.value).href
     })
 
     return {
@@ -275,7 +244,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
   }
 
   function useNuxtLink (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }) {
-    const router = useRouter()
+    const router = useClassicRouter()
     const target = useLinkTarget(props)
 
     const builtinRouterLink = resolveComponent('RouterLink') as string | typeof RouterLink
@@ -318,10 +287,10 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     let isActive = false
     let isExactActive = false
     // the router used without pages has no `history`
-    if (typeof rawTo === 'string' && router.options.history && isPlainAbsolutePath(rawTo) && !hashMode && !props.trailingSlash && !options.trailingSlash && !mayMatchCurrentRoute(currentRoute, rawTo)) {
+    if (typeof rawTo === 'string' && router.options.history && isPlainAbsolutePath(rawTo) && !hashMode && !mayMatchCurrentRoute(currentRoute, rawTo, router.getRoutes())) {
       href = router.options.history.base + rawTo
     } else {
-      route = router.resolve(resolveTrailingSlashBehavior(rawTo, router.resolve, props.trailingSlash))
+      route = router.resolve(rawTo)
       href = route.href
       const index = activeRecordIndex(route, currentRoute)
       isActive = index > -1 && includesParams(currentRoute.params, route.params)
@@ -400,7 +369,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     const rawTo = props?.to
     if (!props || !rawTo || !isStaticInternalLink(props, rawTo, props.attrs?.download !== undefined)) { return }
     const nuxtApp = (parent.appContext.app as { $nuxt?: NuxtApp }).$nuxt
-    const router = (nuxtApp?.$router ?? useRouter()) as Router
+    const router = (nuxtApp?.$router ?? useClassicRouter()) as Router
     const link = resolveStaticLink(props, router, rawTo)
     return {
       link,
@@ -515,15 +484,10 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
         default: undefined,
         required: false,
       },
-      // Behavior
-      trailingSlash: {
-        type: String as PropType<NuxtLinkProps['trailingSlash']>,
-        required: false,
-      },
     },
     useLink: useNuxtLink,
     setup (props, { slots, attrs }) {
-      const router = useRouter()
+      const router = useClassicRouter()
       const nuxtApp = import.meta.server && componentIslands ? useNuxtApp() : undefined
 
       // On the server an internal link resolves to static markup, so it is rendered directly:
@@ -776,12 +740,11 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     if (!inline) { return }
 
     const router = inline.router
-    const to = resolveTrailingSlashBehavior(rawTo, router.resolve, props.trailingSlash)
     const link = resolveStaticLink(props, router, rawTo, inject(PageRouteSymbol, nuxtApp._route))
     link.navigate = (e?: MouseEvent) => {
       if (e && !guardEvent(e, e.currentTarget as Element)) { return Promise.resolve() }
       e?.preventDefault()
-      return router.push(to).then(() => {}, () => {})
+      return router.push(rawTo).then(() => {}, () => {})
     }
     const [activeClass, exactActiveClass] = staticInternalLinkClasses(props, router)
     // absent attributes are omitted rather than nullish, which mounting would remove from the fresh element
@@ -916,7 +879,8 @@ function isSameRouteRecord (a: RouteRecordNormalized, b: RouteRecordNormalized):
   return (a.aliasOf || a) === (b.aliasOf || b)
 }
 
-function getOriginalPath (record: RouteRecordNormalized | undefined): string {
+/** The path matcher of the record, shared by the records of the same path. */
+function getOriginalPath (record: RouteRecordNormalized | undefined): unknown {
   return record ? (record.aliasOf ? record.aliasOf.path : record.path) : ''
 }
 
@@ -977,7 +941,7 @@ type DirectRenderProps = NuxtLinkProps & { to: RouteLocationRaw, class?: unknown
 const DIRECT_RENDER_PROPS = new Set(['key', 'to', 'class', 'style', 'rel', 'activeClass', 'exactActiveClass', 'ariaCurrentValue', 'prefetchOn', 'prefetchedClass'])
 
 // Props and attributes that need the component: everything else falls through to the anchor.
-const COMPONENT_RENDER_KEYS = new Set(['href', 'target', 'noRel', 'prefetch', 'noPrefetch', 'replace', 'external', 'custom', 'trailingSlash', 'viewTransition', 'ref', 'ref_for', 'ref_key', 'innerHTML', 'textContent'])
+const COMPONENT_RENDER_KEYS = new Set(['href', 'target', 'noRel', 'prefetch', 'noPrefetch', 'replace', 'external', 'custom', 'viewTransition', 'ref', 'ref_for', 'ref_key', 'innerHTML', 'textContent'])
 
 function directRenderProps (raw: Record<string, unknown>): DirectRenderProps | undefined {
   let props = raw
@@ -1003,9 +967,12 @@ function includesParams (outer: RouteParamsGeneric, inner: RouteParamsGeneric): 
   for (const key in inner) {
     const innerValue = inner[key]
     const outerValue = outer[key]
-    if (typeof innerValue === 'string') {
-      if (innerValue !== outerValue) { return false }
-    } else if (!Array.isArray(outerValue) || outerValue.length !== innerValue!.length || innerValue!.some((value, i) => value.valueOf() !== outerValue[i]!.valueOf())) {
+    if (Array.isArray(innerValue)) {
+      if (!Array.isArray(outerValue) || outerValue.length !== innerValue.length || innerValue.some((value, i) => value.valueOf() !== outerValue[i]!.valueOf())) {
+        return false
+      }
+    } else if (innerValue !== outerValue) {
+      // an optional param the router leaves out is `null` on both sides
       return false
     }
   }
@@ -1021,7 +988,7 @@ function activeRecordIndex (route: RouteLocationGeneric, currentRoute: RouteLoca
   const index = currentMatched.findIndex(isSameRouteRecord.bind(null, routeMatched))
   if (index > -1) { return index }
   const parentRecordPath = getOriginalPath(matched[length - 2])
-  return length > 1 && getOriginalPath(routeMatched) === parentRecordPath && currentMatched[currentMatched.length - 1]!.path !== parentRecordPath
+  return length > 1 && getOriginalPath(routeMatched) === parentRecordPath && (currentMatched[currentMatched.length - 1]!.path as unknown) !== parentRecordPath
     ? currentMatched.findIndex(isSameRouteRecord.bind(null, matched[length - 2]!))
     : index
 }
@@ -1043,20 +1010,6 @@ export function guardEvent (e: MouseEvent, anchor: Element | undefined): boolean
 /** Resolve an active-link class, falling back from the per-link value to the router-wide one. */
 function getLinkClass (propClass: string | undefined, globalClass: string | undefined, defaultClass: string): string {
   return propClass ?? globalClass ?? defaultClass
-}
-
-function applyTrailingSlashBehavior (to: string, trailingSlash: NuxtLinkOptions['trailingSlash']): string {
-  // When `trailingSlash` is unset (or not a valid value) the URL is returned untouched
-  if (trailingSlash !== 'append' && trailingSlash !== 'remove') {
-    return to
-  }
-  const normalizeFn = trailingSlash === 'append' ? withTrailingSlash : withoutTrailingSlash
-  // Until https://github.com/unjs/ufo/issues/189 is resolved
-  const hasProtocolDifferentFromHttp = hasProtocol(to) && !to.startsWith('http')
-  if (hasProtocolDifferentFromHttp) {
-    return to
-  }
-  return normalizeFn(to, true)
 }
 
 // --- Prefetching utils ---

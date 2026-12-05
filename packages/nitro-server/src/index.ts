@@ -263,7 +263,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         NUXT_PAGE_PATTERNS: JSON.stringify(pagePatterns),
         NUXT_EARLY_404: String(early404Patterns.length > 0),
         NUXT_PAGE_MATCHER: compilePageMatcher(early404Patterns),
-        NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.sensitive),
+        NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.caseSensitive),
         NUXT_RUNTIME_PAYLOAD_EXTRACTION: String(!!nuxt.options.experimental.payloadExtraction && nitro.routing.routeRules.routes.some(r => r.data.isr || r.data.cache)),
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
@@ -623,7 +623,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.virtual![RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, nitro)
   nitroConfig.rollupConfig!.plugins!.push(unheadDedupePlugin(nuxt.options.appDir))
 
-  if (!nuxt.options.router.options.sensitive) {
+  if (!nuxt.options.router.options.caseSensitive) {
     nitroConfig.rollupConfig!.plugins!.push(routeRulesCaseFoldPlugin(() => nitro))
   }
 
@@ -720,7 +720,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     assertSingleCatchAllRouteRuleKey(key)
   }
   if (nuxt.options.experimental.componentIslands) {
-    keepCachedIslandQuery(nitroConfig, !nuxt.options.router.options.sensitive)
+    keepCachedIslandQuery(nitroConfig, !nuxt.options.router.options.caseSensitive)
   }
   if (nuxt4Host && legacy.config) {
     keepCachedQuery(nitroConfig)

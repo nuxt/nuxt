@@ -10,12 +10,8 @@ const { matcher, prerenderRoutes, diagnostics } = vi.hoisted(() => ({
 }))
 
 vi.mock('#build/route-rules.mjs', () => ({ default: matcher }))
-vi.mock('#build/routes', () => ({
-  default: [
-    { path: '/about' },
-    { path: '/blog', children: [{ path: ':slug?' }] },
-  ],
-}))
+// the root of the optional param of `/blog/:slug?` is prerendered as `/blog`
+vi.mock('#build/routes', () => ({ prerenderPaths: ['/about', '/blog'] }))
 vi.mock('../src/app/composables/ssr', () => ({ prerenderRoutes }))
 vi.mock('../src/app/diagnostics/manifest', () => ({ manifestDiagnostics: diagnostics }))
 

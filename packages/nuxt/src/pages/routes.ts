@@ -1,0 +1,179 @@
+import { comparePathScore, compileStringPathMatcher, compileTreeNodeMatcher } from 'vue-router/unplugin'
+import type { CompiledPathMatcher } from 'vue-router/unplugin'
+import { genImport, genObjectFromRawEntries } from 'knitwork'
+import { withTrailingSlash } from 'ufo'
+import type { NuxtPage } from 'nuxt/schema'
+import { toArray } from '../utils.ts'
+import { collectStaticPagePaths, normalizeRouteEntries, pageTreeNodes } from './utils.ts'
+import type { NormalizeRoutesOptions, NormalizedRouteEntry } from './utils.ts'
+
+export type TrailingSlash = 'always' | 'never' | 'ignore'
+
+export interface RoutesOptions extends NormalizeRoutesOptions {
+  /** Whether paths are matched case-sensitively. */
+  caseSensitive: boolean
+  /** How paths match a trailing slash. Catch-all routes always ignore it. */
+  trailingSlash: TrailingSlash
+  /** Called for a page whose `definePageMeta` sets `path` or `alias` with a value unknown at build time. */
+  onRuntimePath?: (page: NuxtPage, keys: string[]) => void
+}
+
+/** A record of the resolver: a page at one of its full paths (the page path or an alias). */
+interface FlatRecord {
+  entry: NormalizedRouteEntry
+  path: string
+  parent?: FlatRecord
+  aliasOf?: FlatRecord
+  children?: FlatRecord[]
+}
+
+/**
+ * Compiles the page routes for `createFixedResolver()` from `vue-router/experimental`, with the
+ * path matchers and ranking of `vue-router/unplugin`.
+ */
+export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: RoutesOptions): string {
+  const entries = normalizeRouteEntries(pages, imports, options)
+  const reported = new Set<NormalizedRouteEntry>()
+  const matchable: FlatRecord[] = []
+  flattenEntries(entries, undefined, undefined, matchable, (entry) => {
+    const runtimeKeys = ['path', 'alias'].filter(key => entry.dynamic.has(key))
+    if (runtimeKeys.length && !reported.has(entry)) {
+      reported.add(entry)
+      options.onRuntimePath?.(entry.page, runtimeKeys)
+    }
+  })
+
+  const compiled = new Map<string, CompiledPathMatcher & { id: string }>()
+  const compile = ({ path, entry }: FlatRecord) => {
+    // a path still derived from its file keeps the param parsers of the file name
+    const node = pageTreeNodes.get(entry.page)
+    const fromFile = node?.fullPath === path && !!node.options.caseSensitive === !!options.caseSensitive && (node.options.trailingSlash ?? 'never') === (options.trailingSlash ?? 'never')
+    const key = fromFile ? `\0${path}` : path
+    let matcher = compiled.get(key)
+    if (!matcher) {
+      matcher = { ...(fromFile ? compileTreeNodeMatcher(node!) : compileStringPathMatcher(path, options)), id: `p${compiled.size}` }
+      compiled.set(key, matcher)
+    }
+    return matcher
+  }
+  // like the resolver vue-router generates for file-based routes; the sort is stable, so an index
+  // child, emitted before its parent, matches first
+  const depth = (path: string) => path.split('/').filter(Boolean).length
+  const ranked = matchable.sort((a, b) => comparePathScore(compile(a).score, compile(b).score) || depth(b.path) - depth(a.path))
+
+  const code: string[] = []
+  const matcherImports = new Set<string>()
+  const emitted = new Set<CompiledPathMatcher>()
+  const pathId = (record: FlatRecord) => {
+    const matcher = compile(record)
+    if (!emitted.has(matcher)) {
+      emitted.add(matcher)
+      matcher.imports.forEach(name => matcherImports.add(name))
+      code.push(`const ${matcher.id} = ${matcher.code}`)
+    }
+    return matcher.id
+  }
+
+  const records = new Map<FlatRecord, string>()
+  const recordId = (record: FlatRecord): string => {
+    let id = records.get(record)
+    if (id) { return id }
+    const parent = record.parent && recordId(record.parent)
+    const aliasOf = record.aliasOf && recordId(record.aliasOf)
+    id = `r${records.size}`
+    records.set(record, id)
+    const path = pathId(record)
+    const fields = aliasOf
+      // an alias shares everything but its path and position in the tree with the original
+      ? `{ ...${aliasOf}, path: ${path}, parent: ${parent ?? 'undefined'}, aliasOf: ${aliasOf} }`
+      : genObjectFromRawEntries([...genRecordFields(record.entry), ['path', path], ...parent ? [['parent', parent] as [string, string]] : []])
+    code.push(`const ${id} = normalizeRouteRecord(${fields})`)
+    return id
+  }
+
+  const rankedIds = ranked.map(recordId)
+
+  const prerenderPaths = [...collectStaticPagePaths(pages)]
+  return [
+    genImport('vue-router/experimental', ['createFixedResolver', 'normalizeRouteRecord', ...matcherImports]),
+    ...imports,
+    ...code,
+    `export const records = [${rankedIds.join(', ')}]`,
+    'export const resolver = createFixedResolver(records)',
+    `export const prerenderPaths = ${JSON.stringify(options.trailingSlash === 'always' ? prerenderPaths.map(path => withTrailingSlash(path)) : prerenderPaths)}`,
+    `export const pagePaths = ${JSON.stringify([...new Set(ranked.map(record => record.path).filter(path => !path.includes('(.*)')))])}`,
+    ROUTES_HMR_CODE,
+  ].join('\n')
+}
+
+/**
+ * Expands the entries into a record per full path, as the classic `addRoute()` did: an alias of a
+ * parent gets a copy of each child, aliased to the original child. Matchable records are pushed
+ * after their children.
+ */
+function flattenEntries (entries: NormalizedRouteEntry[], parent: FlatRecord | undefined, originals: FlatRecord[] | undefined, matchable: FlatRecord[], visit: (entry: NormalizedRouteEntry) => void): FlatRecord[] {
+  return entries.map((entry, i) => {
+    visit(entry)
+    const { page, route } = entry
+    const isMatchable = route.name !== undefined || !!(route.component || route.components) || route.redirect !== undefined
+    const original = originals?.[i]
+    let main: FlatRecord | undefined
+    for (const path of [page.path, ...toArray(page.alias).filter(Boolean) as string[]]) {
+      const record: FlatRecord = { entry, path: parent && path[0] !== '/' ? joinPath(parent.path, path) : path, parent, aliasOf: original ?? main }
+      main ??= record
+      if (entry.children) {
+        record.children = flattenEntries(entry.children, record, original ? original.children : record === main ? undefined : main.children, matchable, visit)
+      }
+      if (isMatchable) { matchable.push(record) }
+    }
+    return main!
+  })
+}
+
+function joinPath (parentPath: string, path: string): string {
+  return parentPath + (path && (parentPath.endsWith('/') ? '' : '/') + path)
+}
+
+function genRecordFields (entry: NormalizedRouteEntry): [string, string][] {
+  const { route } = entry
+  const fields: [string, string][] = []
+  if (route.name !== undefined) { fields.push(['name', route.name]) }
+  if (route.meta !== undefined) { fields.push(['meta', route.meta]) }
+  if (route.redirect !== undefined) { fields.push(['redirect', route.redirect]) }
+  if (route.components) {
+    fields.push(['components', route.components])
+    // named views declare `props` per view
+    if (route.props !== undefined) { fields.push(['props', route.props]) }
+  } else if (route.component) {
+    fields.push(['components', `{ default: ${route.component} }`])
+    if (route.props !== undefined) { fields.push(['props', `{ default: ${route.props} }`]) }
+  }
+  return fields
+}
+
+const ROUTES_HMR_CODE = /* js */`
+if (import.meta.hot) {
+  import.meta.hot.accept((mod) => {
+    const router = import.meta.hot.data.router
+    if (!router?._hmrReplaceResolver) {
+      import.meta.hot.invalidate('[nuxt] Cannot replace routes because there is no active router. Reloading.')
+      return
+    }
+    router._hmrReplaceResolver(mod.resolver)
+    // Resolve the current path against the new routes to get updated meta
+    const route = router.currentRoute.value
+    const newRoute = router.resolve(route.fullPath)
+    for (const key of Object.keys(route.meta)) {
+      delete route.meta[key]
+    }
+    Object.assign(route.meta, newRoute.meta)
+  })
+}
+
+export function handleHotUpdate (router) {
+  if (import.meta.hot) {
+    import.meta.hot.data ||= {}
+    import.meta.hot.data.router = router
+  }
+}
+`

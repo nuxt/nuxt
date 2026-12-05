@@ -1,10 +1,26 @@
 import type { RouterHistory, RouterOptions as _RouterOptions } from 'vue-router'
 
-export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes'>> & {
+// the routes are compiled at build time, with `caseSensitive` and `trailingSlash`
+export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'sensitive' | 'strict' | 'end' | 'parseQuery'>> & {
   history?: (baseURL?: string) => RouterHistory | null | undefined
-  routes?: (_routes: _RouterOptions['routes']) => _RouterOptions['routes'] | Promise<_RouterOptions['routes']>
   hashMode?: boolean
   scrollBehaviorType?: 'smooth' | 'auto'
+  /**
+   * Whether page paths match case-sensitively. Replaces `sensitive`. Only read from
+   * `router.options` in `nuxt.config`.
+   *
+   * @default true
+   */
+  caseSensitive?: boolean
+  /**
+   * How the router matches a trailing slash: `'never'` only matches paths without
+   * one, `'always'` only paths with one, which it also adds to the paths it builds, and `'ignore'`
+   * matches both. Catch-all routes ignore it. The router does not redirect a path that does not
+   * match. Replaces `strict`. Only read from `router.options` in `nuxt.config`.
+   *
+   * @default 'never'
+   */
+  trailingSlash?: 'always' | 'never' | 'ignore'
 }
 
 export type RouterConfig = RouterOptions
@@ -12,7 +28,7 @@ export type RouterConfig = RouterOptions
 /**
  * Only JSON serializable router options are configurable from nuxt config
  */
-export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'end' | 'sensitive' | 'strict' | 'hashMode' | 'scrollBehaviorType'>
+export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'caseSensitive' | 'trailingSlash' | 'hashMode' | 'scrollBehaviorType'>
 
 /**
  * Create a NuxtLink component with given options as defaults.
@@ -31,11 +47,6 @@ export interface NuxtLinkOptions {
    * A default `rel` attribute value applied on external links. Defaults to `"noopener noreferrer"`. Set it to `""` to disable.
    */
   externalRelAttribute?: string | null
-  /**
-   * An option to either add or remove trailing slashes in the `href`.
-   * If unset or not matching the valid values `append` or `remove`, it will be ignored.
-   */
-  trailingSlash?: 'append' | 'remove'
   /** A class to apply to active links. */
   activeClass?: string
   /** A class to apply to exact active links. */

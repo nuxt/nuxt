@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from 'playwright-core'
 import { createLargeApp } from '../../test/bench/large-app.ts'
+import { createMediumApp, mediumAppPageCount } from '../../test/bench/medium-app.ts'
 
 export interface Interaction {
   name: string
@@ -42,12 +43,30 @@ export const fixtures: Fixture[] = [
     },
   },
   {
+    id: 'medium',
+    description: `generated site with ${mediumAppPageCount} pages: nested routes, dynamic, optional and catch-all params, layouts with a header and a footer nav of 20 links, middleware, plugins and server routes`,
+    routes: [
+      { path: '/', match: '<h1>home</h1>' },
+      { path: '/products', match: '<h1>products</h1>' },
+      { path: '/products/7/reviews', match: '<h1>reviews</h1>' },
+      { path: '/blog/post-3/comments', match: '<h1>comments</h1>' },
+      { path: '/docs/guide/getting-started', match: '<h1>doc guide/getting-started</h1>' },
+    ],
+    hmr: { file: 'app/pages/about.vue', text: 'about', route: '/about' },
+    async create (dir) {
+      await createMediumApp(dir)
+    },
+  },
+  {
     id: 'large',
-    description: 'generated app with ~170 pages, ~370 components, plugins, middleware, server routes and a layer, plus a 1000-row listing page in two flavours (`/table` with a `<NuxtLink>` per row, `/table/plain` with a plain anchor)',
+    description: 'generated app with ~170 pages, ~370 components, plugins, middleware, server routes and a layer, plus a 1000-row listing page in five flavours (`/table` with a `<NuxtLink>` to a path per row, `/table/named` with a `<NuxtLink>` to a named route, `/table/router-link` and `/table/router-link-named` with a vue-router `<RouterLink>` to a path or a named route, `/table/plain` with a plain anchor)',
     routes: [
       { path: '/', match: '<h1>home 0</h1>' },
       { path: '/catalog/3', match: '<h1>catalog 3</h1>' },
       { path: '/table', match: 'href="/table/0999"' },
+      { path: '/table/named', match: 'href="/table/0999"' },
+      { path: '/table/router-link', match: 'href="/table/0999"' },
+      { path: '/table/router-link-named', match: 'href="/table/0999"' },
       { path: '/table/plain', match: 'href="/table/0999"' },
     ],
     hmr: { file: 'app/components/base/Item0.vue', text: 'BaseItem0', route: '/' },

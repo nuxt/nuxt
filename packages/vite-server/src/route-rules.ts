@@ -20,7 +20,7 @@ const warnedRules = new WeakMap<Nuxt, Set<string>>()
  * the routes the build reasons about (page routes, prerender seeds) are written that way.
  */
 export function createRouteRulesMatcher (nuxt: Nuxt): (path: string) => Record<string, any> {
-  const fold = !nuxt.options.router.options.sensitive
+  const fold = !nuxt.options.router.options.caseSensitive
   const router = createNormalizedRouteRulesRouter(resolveRouteRulesRoutes(nuxt).routes, '', fold)
   return path => defu({}, ...matchAllRouteRules(path => router.matchAll('', normalizeRouteRuleLookupPath(path, fold)), path).reverse()) as Record<string, any>
 }
@@ -39,7 +39,7 @@ export function addRouteRulesTemplate (): string {
     filename: 'vite-server/route-rules.mjs',
     write: true,
     getContents: ({ nuxt }) => {
-      const fold = !nuxt.options.router.options.sensitive
+      const fold = !nuxt.options.router.options.caseSensitive
       const { routes, baseURL } = resolveRouteRulesRoutes(nuxt)
       const basePrefix = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
       const methods = new Set(routes.map(route => parseRouteRulesRoute(route).method).filter(Boolean))

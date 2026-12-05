@@ -6,6 +6,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { NuxtPage } from '#components'
 import viewTransitionsPlugin from '#app/plugins/view-transitions.client'
+import { addRoute, removeRoute } from './utils/routes'
 
 // jsdom doesn't implement document.startViewTransition or window.matchMedia,
 // so both are stubbed before the plugin is installed.
@@ -67,13 +68,13 @@ describe('view transitions plugin', () => {
     router = useRouter()
     nuxtApp = useNuxtApp()
 
-    router.addRoute({
+    addRoute({
       name: 'vt-a',
       path: '/vt-a',
       component: PageA,
     })
 
-    router.addRoute({
+    addRoute({
       name: 'vt-b',
       path: '/vt-b',
       component: PageB,
@@ -131,8 +132,8 @@ describe('view transitions plugin', () => {
   })
 
   afterAll(() => {
-    router.removeRoute('vt-a')
-    router.removeRoute('vt-b')
+    removeRoute('vt-a')
+    removeRoute('vt-b')
   })
 
   describe('transition skipping', () => {
@@ -146,13 +147,13 @@ describe('view transitions plugin', () => {
     it('should not start a view transition when page meta disables it', async () => {
       appViewTransition.enabled = true
 
-      router.addRoute({
+      addRoute({
         name: 'vt-disabled',
         path: '/vt-disabled',
         meta: { viewTransition: false },
         component: PageA,
       })
-      testCleanups.push(() => router.removeRoute('vt-disabled'))
+      testCleanups.push(() => removeRoute('vt-disabled'))
 
       await navigateTo('/vt-disabled')
       await flushPromises()
@@ -184,13 +185,13 @@ describe('view transitions plugin', () => {
       matchMediaMatches = true
       appViewTransition.enabled = true
 
-      router.addRoute({
+      addRoute({
         name: 'vt-always',
         path: '/vt-always',
         meta: { viewTransition: 'always' },
         component: PageA,
       })
-      testCleanups.push(() => router.removeRoute('vt-always'))
+      testCleanups.push(() => removeRoute('vt-always'))
 
       await navigateTo('/vt-always')
       await flushPromises()
@@ -227,7 +228,7 @@ describe('view transitions plugin', () => {
     it('should use object form when page meta has types', async () => {
       appViewTransition.enabled = true
 
-      router.addRoute({
+      addRoute({
         name: 'vt-typed',
         path: '/vt-typed',
         meta: {
@@ -238,7 +239,7 @@ describe('view transitions plugin', () => {
         },
         component: PageA,
       })
-      testCleanups.push(() => router.removeRoute('vt-typed'))
+      testCleanups.push(() => removeRoute('vt-typed'))
 
       await navigateTo('/vt-typed')
       await flushPromises()
@@ -253,7 +254,7 @@ describe('view transitions plugin', () => {
     it('should merge types, toTypes and fromTypes', async () => {
       appViewTransition.enabled = true
 
-      router.addRoute({
+      addRoute({
         name: 'vt-from-page',
         path: '/vt-from-page',
         meta: {
@@ -265,7 +266,7 @@ describe('view transitions plugin', () => {
         component: PageA,
       })
 
-      router.addRoute({
+      addRoute({
         name: 'vt-to-page',
         path: '/vt-to-page',
         meta: {
@@ -278,8 +279,8 @@ describe('view transitions plugin', () => {
         component: PageB,
       })
       testCleanups.push(() => {
-        router.removeRoute('vt-from-page')
-        router.removeRoute('vt-to-page')
+        removeRoute('vt-from-page')
+        removeRoute('vt-to-page')
       })
 
       // Navigate to the "from" page first
@@ -300,7 +301,7 @@ describe('view transitions plugin', () => {
     it('should support function types in page meta', async () => {
       appViewTransition.enabled = true
 
-      router.addRoute({
+      addRoute({
         name: 'vt-fn-types',
         path: '/vt-fn-types',
         meta: {
@@ -311,7 +312,7 @@ describe('view transitions plugin', () => {
         },
         component: PageA,
       })
-      testCleanups.push(() => router.removeRoute('vt-fn-types'))
+      testCleanups.push(() => removeRoute('vt-fn-types'))
 
       await navigateTo('/vt-fn-types')
       await flushPromises()
@@ -325,7 +326,7 @@ describe('view transitions plugin', () => {
       appViewTransition.enabled = true
       appViewTransition.types = ['global-slide']
 
-      router.addRoute({
+      addRoute({
         name: 'vt-no-types',
         path: '/vt-no-types',
         meta: {
@@ -333,7 +334,7 @@ describe('view transitions plugin', () => {
         },
         component: PageA,
       })
-      testCleanups.push(() => router.removeRoute('vt-no-types'))
+      testCleanups.push(() => removeRoute('vt-no-types'))
 
       await navigateTo('/vt-no-types')
       await flushPromises()
@@ -347,7 +348,7 @@ describe('view transitions plugin', () => {
       appViewTransition.enabled = true
       appViewTransition.types = ['global-slide']
 
-      router.addRoute({
+      addRoute({
         name: 'vt-override',
         path: '/vt-override',
         meta: {
@@ -358,7 +359,7 @@ describe('view transitions plugin', () => {
         },
         component: PageA,
       })
-      testCleanups.push(() => router.removeRoute('vt-override'))
+      testCleanups.push(() => removeRoute('vt-override'))
 
       await navigateTo('/vt-override')
       await flushPromises()
@@ -371,13 +372,13 @@ describe('view transitions plugin', () => {
 
   describe('legacy page meta values', () => {
     it('should handle viewTransition: true in page meta', async () => {
-      router.addRoute({
+      addRoute({
         name: 'vt-legacy-true',
         path: '/vt-legacy-true',
         meta: { viewTransition: true },
         component: PageA,
       })
-      testCleanups.push(() => router.removeRoute('vt-legacy-true'))
+      testCleanups.push(() => removeRoute('vt-legacy-true'))
 
       await navigateTo('/vt-legacy-true')
       await flushPromises()
@@ -390,13 +391,13 @@ describe('view transitions plugin', () => {
     it('should handle viewTransition: "always" in page meta', async () => {
       matchMediaMatches = true
 
-      router.addRoute({
+      addRoute({
         name: 'vt-legacy-always',
         path: '/vt-legacy-always',
         meta: { viewTransition: 'always' },
         component: PageA,
       })
-      testCleanups.push(() => router.removeRoute('vt-legacy-always'))
+      testCleanups.push(() => removeRoute('vt-legacy-always'))
 
       await navigateTo('/vt-legacy-always')
       await flushPromises()

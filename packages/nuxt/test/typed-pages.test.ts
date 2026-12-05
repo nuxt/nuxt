@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join, normalize } from 'pathe'
@@ -42,5 +42,26 @@ describe('typed pages', () => {
     expect(dts).toContain(`'/'`)
     expect(dts).toContain(`'from-module'`)
     expect(pagesExtendCalls).toBe(1)
+  })
+
+  it('types the params of the pages like their file names', async () => {
+    // inside the package so `nuxt` resolves
+    const rootDir = mkdtempSync(join(fileURLToPath(new URL('.', import.meta.url)), '.typed-params-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    for (const file of ['users/[id=int].vue', 'docs/[...slug].vue', 'blog/[[...slug]].vue']) {
+      mkdirSync(join(rootDir, 'app/pages', file, '..'), { recursive: true })
+      writeFileSync(join(rootDir, 'app/pages', file), '<template><div /></template>')
+    }
+    writeFileSync(join(rootDir, 'nuxt.config.ts'), 'export default defineNuxtConfig({})')
+
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true, experimental: { typedPages: true } } })
+    onTestFinished(() => nuxt.close())
+    await buildNuxt(nuxt)
+
+    const dts = readFileSync(join(nuxt.options.buildDir, 'types/typed-router.d.ts'), 'utf8')
+    const params = (name: string) => dts.match(new RegExp(`'${name}': RouteRecordInfo<\\s*'${name}',\\s*'[^']*',\\s*(\\{[^}]*\\})`))?.[1]
+    expect(params('users-id')).toBe(`{ 'id': number }`)
+    expect(params('docs-slug')).toBe(`{ 'slug': string }`)
+    expect(params('blog-slug')).toBe(`{ 'slug': string | null }`)
   })
 })

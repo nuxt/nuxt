@@ -439,7 +439,7 @@ exports[`options resolution > resolves defaults 1`] = `
         },
       },
       "deferPrefetchHints": true,
-      "early404": false,
+      "early404": true,
       "emitRouteChunkError": "automatic",
       "enforceModuleCompatibility": false,
       "entryImportMap": true,
@@ -480,7 +480,6 @@ exports[`options resolution > resolves defaults 1`] = `
         "botRegex": /bot\\\\b\\|crawl\\|spider\\|slurp\\|facebookexternalhit\\|google\\\\b\\|bing\\\\b\\|yandex\\\\b\\|baidu\\\\b\\|duckduck/i,
         "enabled": false,
       },
-      "staticRoutes": false,
       "strictRouteTypes": false,
       "stripNeverHydratedData": false,
       "templateDiagnostics": true,
@@ -692,9 +691,10 @@ exports[`options resolution > resolves defaults 1`] = `
     "routeRules": {},
     "router": {
       "options": {
+        "caseSensitive": true,
         "hashMode": false,
         "scrollBehaviorType": "auto",
-        "sensitive": true,
+        "trailingSlash": "never",
       },
     },
     "rsbuild": {},

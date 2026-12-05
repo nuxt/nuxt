@@ -24,16 +24,14 @@ If you only need the router instance within your template, use `$router`:
 </template>
 ```
 
-If you have a `app/pages/` directory, `useRouter` is identical in behavior to the one provided by `vue-router`.
+If you have a `app/pages/` directory, `useRouter` returns the experimental router of `vue-router` (`experimental_createRouter()` from `vue-router/experimental`). `useRouter()` and `useNuxtApp().$router` have the type `EXPERIMENTAL_Router`.
 
-::read-more{icon="i-simple-icons-vuedotjs" to="https://router.vuejs.org/api/interfaces/router#Properties-currentRoute-" target="_blank"}
-Read `vue-router` documentation about the `Router` interface.
+::read-more{icon="i-simple-icons-vuedotjs" to="https://router.vuejs.org/experimental/" target="_blank"}
+Read `vue-router` documentation about the experimental router.
 ::
 
 ## Basic Manipulation
 
-- [`addRoute()`](https://router.vuejs.org/api/interfaces/router#addRoute-): Add a new route to the router instance. `parentName` can be provided to add new route as the child of an existing route.
-- [`removeRoute()`](https://router.vuejs.org/api/interfaces/router#removeRoute-): Remove an existing route by its name.
 - [`getRoutes()`](https://router.vuejs.org/api/interfaces/router#getRoutes-): Get a full list of all the route records.
 - [`hasRoute()`](https://router.vuejs.org/api/interfaces/router#hasRoute-): Checks if a route with a given name exists.
 - [`resolve()`](https://router.vuejs.org/api/interfaces/router#resolve-): Returns the normalized version of a route location. Also includes an `href` property that includes any existing base.
@@ -41,16 +39,18 @@ Read `vue-router` documentation about the `Router` interface.
 ```ts [Example]
 const router = useRouter()
 
-router.addRoute({ name: 'home', path: '/home', component: Home })
-router.removeRoute('home')
 router.getRoutes()
 router.hasRoute('home')
 router.resolve({ name: 'home' })
 ```
 
 ::note
-`router.addRoute()` adds route details into an array of routes and it is useful while building [Nuxt plugins](/docs/directory-structure/app/plugins) while `router.push()` on the other hand, triggers a new navigation immediately and it is useful in pages, Vue components and composable.
+Nuxt compiles the page routes at build time, so the router has no `addRoute()`, `removeRoute()` or `clearRoutes()` methods. Add routes with the [`pages:extend`](/docs/guide/recipes/custom-routing#pages-hook) hook instead.
 ::
+
+`resolve()`, `push()` and `replace()` normalize a string location like a URL: characters that need it are percent-encoded, and existing percent-encoded sequences are kept. For example, `router.resolve('/a"b').fullPath` is `/a%22b`.
+
+A location without `path` or `name`, such as `{ query: { page: '2' } }`, resolves against the current route and keeps its other query values. Set `path` to replace the full query.
 
 ## Based on History API
 

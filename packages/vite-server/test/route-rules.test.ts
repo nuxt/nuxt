@@ -20,7 +20,7 @@ vi.mock('@nuxt/kit', async importOriginal => ({
 function compileMatcher (routeRules: Record<string, Record<string, unknown>>, { baseURL = '/', sensitive = true } = {}) {
   templates.length = 0
   addRouteRulesTemplate()
-  const nuxt = { options: { routeRules, app: { baseURL }, router: { options: { sensitive } } } } as unknown as Nuxt
+  const nuxt = { options: { routeRules, app: { baseURL }, router: { options: { caseSensitive: sensitive } } } } as unknown as Nuxt
   const code = templates[0]!.getContents({ nuxt })
     .replace(/^import \{ defu \} from .*$/m, '')
     .replace('export default', 'return')
