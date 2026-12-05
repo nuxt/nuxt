@@ -3,10 +3,9 @@ import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
 import { createHooks } from 'hookable'
 
-import { createNitroCompat } from '../src/compat/index.ts'
-import { nitroCompatBuildDiagnostics } from '../src/compat/diagnostics.ts'
-import { getLegacyAppH3ShimPath, getLegacyNitroTypesDeclaration } from '../src/compat/paths.ts'
-import { serverImportsBase } from '../src/imports.ts'
+import { createNitroCompat, keepCachedQuery } from '../src/index.ts'
+import { nitroCompatBuildDiagnostics } from '../src/diagnostics.ts'
+import { getLegacyAppH3ShimPath, getLegacyNitroTypesDeclaration } from '../src/paths.ts'
 import { resolveNuxtOptions } from '../../nuxt/src/config/index.ts'
 
 afterEach(() => {
@@ -41,7 +40,13 @@ function createCompat (nitroLegacy: NuxtConfig['nitroLegacy'], nuxt4Host = false
     hostH3Entry: '@nuxt/nitro-server/h3',
     runtimeDir: '/runtime',
     routeRules: '/runtime/utils/route-rules',
-    imports: serverImportsBase,
+    host: '/runtime/host/nuxt5',
+    imports: {
+      portable: { from: 'nuxt/server', imports: ['defineHandler'] },
+      v2: [],
+      h3: () => Promise.resolve({ from: 'nitro/h3', imports: ['getQuery'] }),
+      appConfig: '/runtime/utils/app-config',
+    },
   })
 }
 
@@ -86,6 +91,24 @@ describe('createNitroCompat', () => {
     const active = createCompat(true)
     vi.spyOn(nitroCompatBuildDiagnostics, 'NUXT_B9003').mockImplementation(() => ({}) as any)
     await active.afterNitroConfig(nitroConfig, { installedModules: [], unusedVariants: [] })
-    expect(active.runtimeEntry()).toMatch(/runtime[\\/]compat[\\/]entry\.ts$/)
+    expect(active.runtimeEntry()).toMatch(/runtime[\\/]entry\.ts$/)
+  })
+})
+
+describe('keepCachedQuery', () => {
+  it('keys cached responses on their query by default', () => {
+    const config: Pick<NitroConfig, 'cache'> = {}
+    keepCachedQuery(config)
+    expect(config.cache?.defaults?.allowQuery).toBe(true)
+  })
+
+  it.each<[NonNullable<NonNullable<NitroConfig['cache']>['defaults']>['allowQuery']]>([
+    [false],
+    [[]],
+    [['page']],
+  ])('keeps a configured default (%j)', (allowQuery) => {
+    const config: Pick<NitroConfig, 'cache'> = { cache: { driver: 'memory', defaults: { allowQuery, maxAge: 60 } } }
+    keepCachedQuery(config)
+    expect(config.cache).toEqual({ driver: 'memory', defaults: { allowQuery, maxAge: 60 } })
   })
 })

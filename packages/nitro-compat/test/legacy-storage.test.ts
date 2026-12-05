@@ -5,8 +5,8 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createHooks } from 'hookable'
 import type { NitroConfig } from 'nitro/types'
 
-import { addLegacyRuntimeMounts, createLegacyBuildStorage, getLegacyStorageMounts } from '../src/compat/storage.ts'
-import { nitroCompatBuildDiagnostics } from '../src/compat/diagnostics.ts'
+import { addLegacyRuntimeMounts, createLegacyBuildStorage, getLegacyStorageMounts } from '../src/storage.ts'
+import { nitroCompatBuildDiagnostics } from '../src/diagnostics.ts'
 
 function createProject () {
   const rootDir = mkdtempSync(join(tmpdir(), 'nitro-legacy-storage-'))

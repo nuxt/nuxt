@@ -1,7 +1,7 @@
 import { toResponse } from 'nitro/h3'
 import type { H3Event } from 'nitro/h3'
 
-import { rethrowWithResponseHeaders } from '#internal/nuxt/host'
+import { rethrowWithResponseHeaders } from '#nuxt-compat/host'
 import { toLegacyError } from './error-shape.ts'
 import { fromLegacyBody } from './event.ts'
 import { getEndedResponse } from './ended-response.ts'

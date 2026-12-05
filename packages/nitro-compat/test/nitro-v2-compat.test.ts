@@ -9,11 +9,11 @@ vi.mock('nitro/cache', () => ({
   defineCachedHandler: (handler: (event: unknown) => unknown, options: { toResponse: (value: unknown, event: unknown) => unknown }) =>
     async (event: unknown) => options.toResponse(await handler(event), event),
 }))
-vi.mock('../src/runtime/utils/app-config.ts', () => ({}))
+vi.mock('#nuxt-compat/app-config', () => ({}))
 
-const { cachedEventHandler, defineCachedEventHandler, useNitroApp } = await import('../src/runtime/compat/nitro-v2.ts')
-const { wrapLegacyPlugin } = await import('../src/runtime/compat/legacy-plugin.ts')
-const { nitroCompatServerDiagnostics } = await import('../src/runtime/compat/diagnostics.ts')
+const { cachedEventHandler, defineCachedEventHandler, useNitroApp } = await import('../src/runtime/nitro-v2.ts')
+const { wrapLegacyPlugin } = await import('../src/runtime/legacy-plugin.ts')
+const { nitroCompatServerDiagnostics } = await import('../src/runtime/diagnostics.ts')
 
 describe('nitro v2 `useNitroApp`', () => {
   it('returns the `nitroApp` a nitro v2 plugin receives', () => {

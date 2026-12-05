@@ -12,6 +12,7 @@ import { createNitro } from 'nitro/builder'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NormalizedRouteRules } from 'nitro/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
 import { MAY_CONTAIN_DECORATOR_RE, assertSingleCatchAllRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, isWithinDir, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild } from '@nuxt/kit/internal'
+import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler } from 'nitro/h3'
@@ -38,7 +39,6 @@ import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesCaseFoldPlu
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from './auto-imports-plugin.ts'
 import { unheadDedupePlugin } from './unhead.ts'
-import { createNitroCompat } from './compat/index.ts'
 import { createNitroFallbackResolvePlugin, createNitroVirtualImporterResolvePlugin, getNitroPackageResolutions } from './nitro-resolve.ts'
 import { serverImportsBase } from './imports.ts'
 import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options.ts'
@@ -73,12 +73,14 @@ const logLevelMapReverse = {
 
 export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const nuxt4Host = isNuxtMajorVersion(4, nuxt)
+  const hostRuntime = resolve(distDir, nuxt4Host ? 'runtime/host/nuxt4' : 'runtime/host/nuxt5')
   const compat = createNitroCompat(nuxt, {
     nuxt4Host,
     migratedPlugins: migratedPlugins(nuxt),
     hostH3Entry: `${nitroBuilder.name}/h3`,
     runtimeDir: distDir,
     routeRules: resolve(distDir, 'runtime/utils/route-rules'),
+    host: hostRuntime,
     imports: serverImportsBase,
   })
   const legacy = compat.legacy
@@ -417,6 +419,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       'nuxt-nightly/dist',
       /^nuxt(?:-nightly)?$/,
       distDir,
+      compat.distDir,
       // Ensure app config files have auto-imports injected even if they are pure .js files
       ...layerDirs.map(dirs => join(dirs.app, 'app.config')),
       // otherwise externalised in development and prerendering, where Node cannot import them
@@ -426,7 +429,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     alias: {
       ...compat.aliases(),
 
-      '#internal/nuxt/host': resolve(distDir, nuxt4Host ? 'runtime/host/nuxt4' : 'runtime/host/nuxt5'),
+      '#internal/nuxt/host': hostRuntime,
 
       // Vue 3 mocks
       ...nuxt.options.vue.runtimeCompiler

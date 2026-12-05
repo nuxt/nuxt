@@ -23,8 +23,8 @@ vi.mock('nitro/cache', () => ({
   },
 }))
 
-const { cachedEventHandler, cachedFunction, defineCachedEventHandler, defineCachedFunction, legacyCacheControl } = await import('../src/runtime/compat/cache.ts')
-const { default: plugin } = await import('../src/runtime/compat/cache-control-plugin.ts')
+const { cachedEventHandler, cachedFunction, defineCachedEventHandler, defineCachedFunction, legacyCacheControl } = await import('../src/runtime/cache.ts')
+const { default: plugin } = await import('../src/runtime/cache-control-plugin.ts')
 
 function optionsOf (options?: Record<string, any>, define = defineCachedEventHandler) {
   defined.length = 0

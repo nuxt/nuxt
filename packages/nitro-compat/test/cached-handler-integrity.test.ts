@@ -4,7 +4,7 @@ import { H3 } from 'nitro/h3'
 const flags = vi.hoisted(() => ({ legacyResponseHeaders: false }))
 vi.mock('#nuxt-compat/flags', () => flags)
 
-const { defineCachedEventHandler } = await import('../src/runtime/compat/cache.ts')
+const { defineCachedEventHandler } = await import('../src/runtime/cache.ts')
 
 function createStorage () {
   const entries = new Map<string, unknown>()

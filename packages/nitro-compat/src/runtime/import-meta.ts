@@ -1,4 +1,4 @@
-/// <reference path="../../internal.d.ts" />
+/// <reference path="../internal.d.ts" />
 import process from 'node:process'
 
 import { entryURL } from '#nuxt-compat/import-meta'

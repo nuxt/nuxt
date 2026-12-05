@@ -10,7 +10,7 @@ import { createUnimport } from 'unimport'
 import type { Unimport } from 'unimport'
 import { resolveModulePath } from 'exsolve'
 import type { ResolverOptions } from 'exsolve'
-import { getLayerDirectories, isNuxtMajorVersion, resolveAlias } from '@nuxt/kit'
+import { getLayerDirectories, resolveAlias } from '@nuxt/kit'
 import { isInsideNodeModules, isWithinDir, parseNodeModulePath, trackPendingTemplate } from '@nuxt/kit/internal'
 import type { Nuxt, ResolvedNitroLegacyOptions, ServerApi } from '@nuxt/schema'
 import type { Nitro, NitroConfig, NitroOptions } from 'nitro/types'
@@ -30,8 +30,8 @@ export const ALL_NITRO_LEGACY_OPTIONS: Readonly<ResolvedNitroLegacyOptions> = Ob
  * The `nitroLegacy` toggles of the app. Nuxt 4 keeps the option as configured, where `true`
  * enables every toggle and an object enables every toggle it does not disable.
  */
-export function resolveNitroLegacyOptions (nuxt: Nuxt): ResolvedNitroLegacyOptions {
-  if (!isNuxtMajorVersion(4, nuxt)) {
+export function resolveNitroLegacyOptions (nuxt: Nuxt, nuxt4Host: boolean): ResolvedNitroLegacyOptions {
+  if (!nuxt4Host) {
     return nuxt.options.nitroLegacy
   }
   const input: unknown = nuxt.options.nitroLegacy
@@ -473,6 +473,8 @@ interface SetupNitroCompatOptions {
   migratedPlugins?: Set<string>
   /** Directories that are never Nitro v2 code, besides the compat runtime itself. */
   protectedDirs?: string[]
+  /** Whether the app is built by Nuxt 4. */
+  nuxt4Host?: boolean
 }
 
 /** Whether declared code has left nitro v2 behind. */
@@ -593,13 +595,12 @@ function resolveFile (specifier: string, options: ResolverOptions): string | und
  * node request/response to an external framework beyond the `event.node` bridge, imports
  * of copied nitro internals, `useStorage` cache key layout, render-hook body replacement.
  *
- * Removal checklist: this directory and `runtime/compat/*`, with their diagnostics; the
- * `nitroLegacy` option (`schema/types/nitro.ts`, `nuxt/config/resolve/nitro.ts`); the
- * `createNitroCompat` calls in `index.ts`; the `#nuxt-compat/runtime` virtual, the stub it
- * falls back to and the `legacyCompat` branches reading it; the `render:before` and
- * `render:response` hooks, with their types in `augments.ts` and `templates.ts`; the `keep`
- * argument of `setupScanSuffixes`; the declarations `tsdown` builds for `runtime/compat`; the
- * `nitro-legacy` and `nitro-module-compat` fixtures.
+ * Removal checklist: this package; the `nitroLegacy` option (`schema/types/nitro.ts`,
+ * `nuxt/config/resolve/nitro.ts`); in `@nuxt/nitro-server`, the `createNitroCompat` calls in
+ * `index.ts`, the `#nuxt-compat/runtime` virtual, the stub it falls back to and the
+ * `legacyCompat` branches reading it, the `render:before` and `render:response` hooks with
+ * their types in `augments.ts` and `templates.ts`, and the `keep` argument of
+ * `setupScanSuffixes`; the `nitro-legacy` and `nitro-module-compat` fixtures.
  *
  * Returns a callback that absorbs registrations made after the build config was assembled,
  * to call once the nitro instance exists, and whether the layer is installed.
@@ -862,7 +863,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       const base = widenLegacyHandlerRoute(entry, report) ?? LITERAL_WILDCARD_ROUTE_RE.exec(entry.route!)?.[1]
       if (typeof entry.handler === 'function') {
         // `nitro/app` warns when loaded outside a Nitro build, so the route rules are not looked up
-        const { wrapLegacyHandler } = await import('../runtime/compat/legacy-handler.ts')
+        const { wrapLegacyHandler } = await import('./runtime/legacy-handler.ts')
         entry.handler = wrapLegacyHandler(entry.handler, base) as typeof entry.handler
       }
     }
@@ -1246,7 +1247,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   // baked in at build time, so that an app with no v2 code keeps Nitro's error semantics
   // with the recovery branch tree-shaken out. One flag for the whole app, decided by what
   // the scoped code imports rather than by which modules are installed.
-  const legacyResponseHeaders = legacy.config && isNuxtMajorVersion(4, nuxt)
+  const legacyResponseHeaders = legacy.config && !!options.nuxt4Host
   if (legacyResponseHeaders) {
     (nitroConfig.plugins as string[]).push(compatRuntimePath('cache-control-plugin'))
   }
@@ -1404,7 +1405,7 @@ function createLegacyResolvePlugin (
     },
     // `order` runs the legacy auto-imports ahead of nitro's own pass on every server build
     resolveId: { order: 'pre' as const, async handler (this: ResolvePluginContext, source: string, importer?: string) {
-      // a virtual importer has no location to resolve from, so the server build resolves nitro's own copy for it
+      // a virtual importer has no location to resolve nitro from, so it is left to the next resolver
       if (importer && !isAbsolute(importer) && NITRO_SPECIFIER_RE.test(source)) {
         return
       }

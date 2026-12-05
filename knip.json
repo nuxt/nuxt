@@ -136,6 +136,11 @@
       ],
       "ignoreDependencies": ["unhead"]
     },
+    "packages/nitro-compat": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!"
+      ]
+    },
     "packages/nitro-server": {
       "entry": [
         "src/runtime/**/*.{js,ts,mjs}!"

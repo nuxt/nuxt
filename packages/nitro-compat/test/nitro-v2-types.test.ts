@@ -5,7 +5,7 @@ import { resolveModulePath } from 'exsolve'
 import ts from 'typescript'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
-const declaration = resolve(import.meta.dirname, '../src/runtime/compat/nitro-v2-types.ts')
+const declaration = resolve(import.meta.dirname, '../src/runtime/nitro-v2-types.ts')
 const nitroTypes = resolveModulePath('nitro/types', { from: import.meta.url }).replace(/\.mjs$/, '.d.mts')
 const h3Rules = resolveModulePath('h3/rules', { from: resolveModulePath('nitro/package.json', { from: import.meta.url }) }).replace(/\.mjs$/, '.d.mts')
 

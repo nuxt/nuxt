@@ -3,7 +3,7 @@ import { H3 } from 'nitro/h3'
 
 vi.mock('#nuxt-compat/flags', () => ({ legacyResponseHeaders: true }))
 
-const { defineCachedEventHandler } = await import('../src/runtime/compat/cache.ts')
+const { defineCachedEventHandler } = await import('../src/runtime/cache.ts')
 
 function serve (handler: (...args: any[]) => any, options: Record<string, any>) {
   const app = new H3()

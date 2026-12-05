@@ -25,18 +25,3 @@ declare module '#nuxt-compat/runtime' {
   const compat: typeof import('./runtime/utils/compat-stub')
   export = compat
 }
-declare module '#nuxt-compat/route-rules' {
-  export const getRouteRules: typeof import('./runtime/utils/route-rules').getRouteRules
-}
-declare module '#nuxt-compat/app-config' {
-  export const useAppConfig: typeof import('./runtime/utils/app-config').useAppConfig
-}
-declare module '#nuxt-compat/import-meta' {
-  export const entryURL: string
-}
-declare module '#nuxt-compat/flags' {
-  /** Whether the app has any nitro v2 code, so the compat runtime is wanted. */
-  export const legacyCompat: boolean
-  /** Whether responses carry the headers Nitro v2 sent with them: `nitroLegacy.config` on a Nuxt 4 host. */
-  export const legacyResponseHeaders: boolean
-}

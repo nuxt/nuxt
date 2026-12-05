@@ -37,11 +37,11 @@ import {
   splitCookiesString,
   toLegacyError,
   toWebRequest,
-} from '../src/runtime/compat/h3-v1.ts'
-import * as serverShim from '../src/runtime/compat/h3-v1.ts'
-import * as appShim from '../src/runtime/compat/h3-v1-app.ts'
-import { prepareLegacyEvent } from '../src/runtime/compat/event.ts'
-import { wrapLegacyHandler } from '../src/runtime/compat/legacy-handler.ts'
+} from '../src/runtime/h3-v1.ts'
+import * as serverShim from '../src/runtime/h3-v1.ts'
+import * as appShim from '../src/runtime/h3-v1-app.ts'
+import { prepareLegacyEvent } from '../src/runtime/event.ts'
+import { wrapLegacyHandler } from '../src/runtime/legacy-handler.ts'
 
 describe('h3 v1 shim', () => {
   it('reads the request through v1 helpers', async () => {
@@ -736,8 +736,8 @@ describe('h3 v1 app shim', () => {
   })
 
   it('imports nothing that loads the Nitro runtime', () => {
-    const appShimPath = fileURLToPath(new URL('../src/runtime/compat/h3-v1-app.ts', import.meta.url))
-    const serverShimPath = fileURLToPath(new URL('../src/runtime/compat/h3-v1.ts', import.meta.url))
+    const appShimPath = fileURLToPath(new URL('../src/runtime/h3-v1-app.ts', import.meta.url))
+    const serverShimPath = fileURLToPath(new URL('../src/runtime/h3-v1.ts', import.meta.url))
     expect([...collectBareImports(serverShimPath)]).toEqual(expect.arrayContaining(['#nuxt-compat/route-rules', 'nitro/context']))
 
     const imports = [...collectBareImports(appShimPath)]

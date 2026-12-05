@@ -61,7 +61,7 @@ describe('dev hooks plugin', () => {
 
     const entry = [
       `import devHooks from ${JSON.stringify(resolve(import.meta.dirname, '../src/runtime/plugins/dev-hooks.ts'))}`,
-      `import { wrapLegacyPlugin } from ${JSON.stringify(resolve(import.meta.dirname, '../src/runtime/compat/legacy-plugin.ts'))}`,
+      `import { wrapLegacyPlugin } from ${JSON.stringify(resolve(import.meta.dirname, '../../nitro-compat/src/runtime/legacy-plugin.ts'))}`,
       ...Object.keys(files).map((file, index) => `import plugin${index} from ${JSON.stringify(join(root, file))}`),
       'const nitroApp = { hooks: { hook: () => () => {} } }',
       'devHooks(nitroApp)',

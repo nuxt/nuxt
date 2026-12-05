@@ -4,13 +4,13 @@ import { Socket } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
 import { H3, H3Event, mockEvent } from 'nitro/h3'
 
-import plugin from '../src/runtime/compat/event-plugin.ts'
-import { decorateLegacyEvent } from '../src/runtime/compat/decorate.ts'
-import { fromLegacyBody, prepareLegacyEvent } from '../src/runtime/compat/event.ts'
-import { defineEventHandler as defineLegacyEventHandler } from '../src/runtime/compat/h3-v1.ts'
-import { send, sendError, sendRedirect, sendStream } from '../src/runtime/compat/h3-v1-app.ts'
-import { wrapLegacyHandler } from '../src/runtime/compat/wrapper.ts'
-import { getRouteRules } from '../src/runtime/utils/route-rules.ts'
+import plugin from '../src/runtime/event-plugin.ts'
+import { decorateLegacyEvent } from '../src/runtime/decorate.ts'
+import { fromLegacyBody, prepareLegacyEvent } from '../src/runtime/event.ts'
+import { defineEventHandler as defineLegacyEventHandler } from '../src/runtime/h3-v1.ts'
+import { send, sendError, sendRedirect, sendStream } from '../src/runtime/h3-v1-app.ts'
+import { wrapLegacyHandler } from '../src/runtime/wrapper.ts'
+import { getRouteRules } from '#nuxt-compat/route-rules'
 
 vi.mock('nitro/app', () => ({
   fetch: vi.fn(() => Promise.resolve(new Response())),

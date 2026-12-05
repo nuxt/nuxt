@@ -8,7 +8,7 @@ import type { Nitro, NitroConfig } from 'nitro/types'
 import { nitroCompatBuildDiagnostics } from './diagnostics.ts'
 import { getServerImportsPresets } from './imports.ts'
 import type { LegacyImportsPreset, ServerImportsBase } from './imports.ts'
-import { compatRuntimePath, getLegacyAppH3ShimPath, getLegacyNitroTypesDeclaration } from './paths.ts'
+import { compatDistDir, compatRuntimePath, getLegacyAppH3ShimPath, getLegacyNitroTypesDeclaration } from './paths.ts'
 import { ALL_NITRO_LEGACY_OPTIONS, getLegacyNitroAliases, resolveNitroLegacyOptions, setupNitroCompat } from './scope.ts'
 import type { InstalledModule } from './scope.ts'
 import { addLegacyRuntimeMounts, createLegacyBuildStorage, getLegacyStorageMounts } from './storage.ts'
@@ -30,6 +30,8 @@ export interface NitroCompatOptions {
   runtimeDir: string
   /** The server runtime module the compat runtime reads route rules through. */
   routeRules: string
+  /** The server runtime module the compat runtime reads host specifics through. */
+  host: string
   /** The default server auto-import presets. */
   imports: ServerImportsBase
 }
@@ -57,6 +59,8 @@ export interface NitroConfigContext {
 export interface NitroCompat {
   /** The `nitroLegacy` toggles of the app. */
   readonly legacy: ResolvedNitroLegacyOptions
+  /** The directory the compat runtime is loaded from, which the server build bundles. */
+  readonly distDir: string
   /** Register the app build plugins, before anything else is set up. */
   setupApp: () => void
   /** Aliases for the server build. */
@@ -82,13 +86,14 @@ export interface NitroCompat {
 }
 
 export function createNitroCompat (nuxt: Nuxt, options: NitroCompatOptions): NitroCompat {
-  const legacy = resolveNitroLegacyOptions(nuxt)
+  const legacy = resolveNitroLegacyOptions(nuxt, options.nuxt4Host)
   const storageMounts = getLegacyStorageMounts(nuxt.options.rootDir, nuxt.options.buildDir)
   let registerLateScope: ((nitro: Pick<Nitro, 'options' | 'hooks'>) => void) | undefined
   let isActive = () => false
 
   return {
     legacy,
+    distDir: compatDistDir,
     setupApp () {
       if (!options.nuxt4Host) {
         return
@@ -110,6 +115,7 @@ export function createNitroCompat (nuxt: Nuxt, options: NitroCompatOptions): Nit
         ...getLegacyNitroAliases(),
         '#nuxt-compat/route-rules': options.routeRules,
         '#nuxt-compat/app-config': options.imports.appConfig,
+        '#nuxt-compat/host': options.host,
         // Nuxt 4 app code reaches the h3 v1 helpers through this specifier
         ...options.nuxt4Host ? { [options.hostH3Entry]: getLegacyAppH3ShimPath() } : {},
       }
@@ -163,6 +169,7 @@ export function createNitroCompat (nuxt: Nuxt, options: NitroCompatOptions): Nit
         unusedVariants,
         migratedPlugins: options.migratedPlugins,
         protectedDirs: [options.runtimeDir],
+        nuxt4Host: options.nuxt4Host,
       })
       registerLateScope = setup.registerLateScope
       isActive = setup.isActive

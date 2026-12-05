@@ -1,7 +1,7 @@
 import { resolve } from 'pathe'
 import { resolveModuleExportNames } from '@nuxt/kit/internal'
 
-import type { ServerImportsBase } from './compat/index.ts'
+import type { ServerImportsBase } from '@nuxt/nitro-compat'
 import { distDir } from './utils.ts'
 
 // TODO: defineRenderHandler and useEvent

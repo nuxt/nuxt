@@ -1,6 +1,6 @@
 import { createConsoleReporter, defineDiagnostics } from 'nostics'
 import { ansiFormatter } from 'nostics/formatters/ansi'
-import { docsVersion } from '#internal/nuxt/host'
+import { docsVersion } from '#nuxt-compat/host'
 
 const ansi = (open: number, close: number) => (s: string) => `\x1B[${open}m${s}\x1B[${close}m`
 const colors = {

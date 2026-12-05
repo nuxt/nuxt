@@ -1,12 +1,14 @@
 import { existsSync } from 'node:fs'
-import { resolve } from 'pathe'
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'pathe'
 
-import { distDir } from '../utils.ts'
+let _distDir = dirname(fileURLToPath(import.meta.url))
+if (/(?:chunks|shared)$/.test(_distDir)) { _distDir = dirname(_distDir) }
 
-export const compatDistDir: string = distDir
+export const compatDistDir: string = _distDir
 
 export function compatRuntimePath (name: string): string {
-  const base = resolve(distDir, 'runtime/compat', name)
+  const base = resolve(compatDistDir, 'runtime', name)
   for (const extension of ['.ts', '.mjs', '.js']) {
     if (existsSync(base + extension)) {
       return base + extension
@@ -30,6 +32,6 @@ export function getLegacyRuntimeConfigPath (): string {
 
 /** The declaration the Nitro v2 specifiers that only carry types resolve to in the server tsconfig. */
 export function getLegacyNitroTypesDeclaration (): string {
-  const base = resolve(distDir, 'runtime/compat/nitro-v2-types')
+  const base = resolve(compatDistDir, 'runtime/nitro-v2-types')
   return existsSync(base + '.d.ts') ? base + '.d.ts' : base + '.ts'
 }

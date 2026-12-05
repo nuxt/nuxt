@@ -476,14 +476,14 @@ describe('nitro config', () => {
       for (const specifier of ['nitropack', 'nitropack/types']) {
         const declaration = expect(tsconfigs.server[specifier]?.[0])
         if (specifiers) {
-          declaration.toMatch(/runtime\/compat\/nitro-v2-types$/)
+          declaration.toMatch(/nitro-compat\/\w+\/runtime\/nitro-v2-types$/)
         } else {
           declaration.not.toMatch(/nitro-v2-types/)
         }
       }
       const firstReference = tsconfigs.serverDeclaration.split('\n')[0]
       if (specifiers) {
-        expect(firstReference).toMatch(/^\/\/\/ <reference path=".*runtime\/compat\/nitro-v2-types(?:\.d)?\.ts" \/>$/)
+        expect(firstReference).toMatch(/^\/\/\/ <reference path=".*nitro-compat\/\w+\/runtime\/nitro-v2-types(?:\.d)?\.ts" \/>$/)
       } else {
         expect(tsconfigs.serverDeclaration).not.toContain('nitro-v2-types')
       }
@@ -497,22 +497,22 @@ describe('nitro config', () => {
     await withNitro({ modules: [asNuxtMajor(4)], nitroLegacy: { h3: false } }, async (_nitro, nitroConfig, nuxt) => {
       const plugin = findH3RuntimePlugin(nitroConfig)
       const entry = resolveModulePath('@nuxt/nitro-server/h3', { from: directoryToURL(nuxt.options.appDir) })
-      expect(nitroConfig.alias!['@nuxt/nitro-server/h3']).toMatch(/runtime\/compat\/h3-v1-app\.[mt]s$/)
-      expect(await plugin!.resolveId.handler(entry)).toMatch(/runtime\/compat\/h3-v1-app\.[mt]s$/)
+      expect(nitroConfig.alias!['@nuxt/nitro-server/h3']).toMatch(/nitro-compat\/\w+\/runtime\/h3-v1-app\.[mt]s$/)
+      expect(await plugin!.resolveId.handler(entry)).toMatch(/nitro-compat\/\w+\/runtime\/h3-v1-app\.[mt]s$/)
       expect(await plugin!.resolveId.handler('h3')).toBeUndefined()
       expect(await plugin!.resolveId.handler(h3Entry('1'))).toBeUndefined()
 
       const vitePlugin = await findViteH3RuntimePlugin(nuxt)
       expect(vitePlugin!.applyToEnvironment({ name: 'ssr' })).toBe(true)
       expect(vitePlugin!.applyToEnvironment({ name: 'client' })).toBe(false)
-      expect(vitePlugin!.resolveId('@nuxt/nitro-server/h3')).toMatch(/runtime\/compat\/h3-v1-app\.[mt]s$/)
+      expect(vitePlugin!.resolveId('@nuxt/nitro-server/h3')).toMatch(/nitro-compat\/\w+\/runtime\/h3-v1-app\.[mt]s$/)
       expect(vitePlugin!.resolveId('h3', join(nuxt.options.srcDir, 'components/Test.vue'))).toBeUndefined()
     })
   })
 
   it('resolves `h3` in the server build of a Nuxt 4 app to the app h3 v1 shim with `nitroLegacy.h3`', async () => {
     await withNitro({ modules: [asNuxtMajor(4)], nitroLegacy: { h3: true } }, async (_nitro, nitroConfig, nuxt) => {
-      const appShim = /runtime\/compat\/h3-v1-app\.[mt]s$/
+      const appShim = /nitro-compat\/\w+\/runtime\/h3-v1-app\.[mt]s$/
       const vitePlugin = await findViteH3RuntimePlugin(nuxt)
       expect(vitePlugin!.applyToEnvironment({ name: 'client' })).toBe(false)
       expect(vitePlugin!.resolveId('h3', join(nuxt.options.srcDir, 'components/Test.vue'))).toMatch(appShim)

@@ -4,7 +4,7 @@ import { H3, HTTPError, readBody, serve } from 'nitro/h3'
 import type { H3Event } from 'nitro/h3'
 import { defineEventHandler, defineHandler } from '../src/runtime/server.ts'
 import { bufferRequestBody } from '../src/runtime/utils/body.ts'
-import { readBody as readLegacyBody } from '../src/runtime/compat/h3-v1.ts'
+import { readBody as readLegacyBody } from '../../nitro-compat/src/runtime/h3-v1.ts'
 
 function withTimeout<T> (promise: Promise<T>, label: string): Promise<T> {
   return Promise.race([
