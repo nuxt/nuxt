@@ -21,12 +21,7 @@ declare module '#internal/nuxt/runtime-config-schema' {
 declare module '#nitro/virtual/runtime-config' {
   export const runtimeConfig: import('nitro/types').NitroRuntimeConfig
 }
-declare module '#nuxt-compat/import-meta' {
-  export const entryURL: string
-}
-declare module '#nuxt-compat/flags' {
-  /** Whether the app has any nitro v2 code, so the compat runtime is wanted. */
-  export const legacyCompat: boolean
-  /** Whether responses carry the headers Nitro v2 sent with them: `nitroLegacy.config` on a Nuxt 4 host. */
-  export const legacyResponseHeaders: boolean
+declare module '#nuxt-compat/runtime' {
+  const compat: typeof import('./runtime/utils/compat-stub')
+  export = compat
 }

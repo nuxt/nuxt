@@ -92,7 +92,7 @@ catalogs:
     vue-bundle-renderer: ^2.5.0
     vue-router: ^5.5.3
 
-  # imported in the server runtime (packages/nuxt/src/runtime/server, packages/nitro-server/src/runtime)
+  # imported in the server runtime (packages/nuxt/src/runtime/server, packages/nitro-server/src/runtime, packages/nitro-compat/src/runtime)
   nitro-runtime:
     '@jridgewell/trace-mapping': ^0.3.31
     destr: ^2.0.5

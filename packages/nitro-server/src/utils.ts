@@ -77,6 +77,12 @@ export function withoutServerDirDeny (deny: string[], serverDir: string | undefi
   return deny.filter(entry => entry !== pattern)
 }
 
+/** Nitro v3 resolves aliases in insertion order, so a prefix must never precede a longer key. */
+export function sortAliasesByPrecedence<T> (aliases: Record<string, T>): Record<string, T> {
+  const keys = Object.keys(aliases).sort((a, b) => b.split('/').length - a.split('/').length || b.length - a.length)
+  return Object.fromEntries(keys.map(key => [key, aliases[key]!]))
+}
+
 export function toArray<T> (value: T | T[]): T[] {
   return Array.isArray(value) ? value : [value]
 }
