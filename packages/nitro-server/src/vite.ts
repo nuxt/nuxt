@@ -30,7 +30,7 @@ const DEV_CLIENT_CSS_SEED = 'nuxt:dev-client-css:seed'
 export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitro: Nitro, serverRuntime: NuxtServerRuntime): void {
   addVitePlugin(NuxtBuildOutputsPlugin(nuxt, serverRuntime))
   addVitePlugin(NitroVirtualBridge(nuxt, nitro))
-  addVitePlugin(NitroDefinePlugin(nuxt))
+  addVitePlugin(applyForNuxtCommand(nuxt, NitroDefinePlugin(nuxt)))
 
   // `nitro/vite` calls `build:before` before it derives its bundler config,
   // which is where the legacy path calls `nitro:build:before`: consumers use it
@@ -84,7 +84,7 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
         },
       },
     },
-  }))
+  }).map(plugin => applyForNuxtCommand(nuxt, plugin)))
 
   if (nuxt.options.dev) {
     nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
@@ -123,6 +123,18 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
       }
     })
   }
+}
+
+/**
+ * Limit a plugin to the Vite command Nuxt was loaded for. The Nitro environment is set up for
+ * a Nitro instance in the same mode, so it cannot run when a config resolved for a build is
+ * reused to start a dev server, as `@nuxt/test-utils` does for Vitest.
+ */
+function applyForNuxtCommand (nuxt: Nuxt, plugin: VitePlugin): VitePlugin {
+  const command = nuxt.options.dev ? 'serve' : 'build'
+  const apply = plugin.apply
+  plugin.apply = (config, env) => env.command === command && (typeof apply === 'function' ? apply(config, env) : !apply || apply === env.command)
+  return plugin
 }
 
 const VIRTUAL_PREFIX = '\0nuxt-build-output:'

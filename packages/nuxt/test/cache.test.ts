@@ -223,7 +223,7 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     expect(restored.entryIds).not.toBe('export default []')
   })
 
-  it.each([true, false])('should build nitro on cache hit with nitroViteEnvironment: %s', { timeout: 300_000 }, async (nitroViteEnvironment) => {
+  it('should build nitro on cache hit', { timeout: 300_000 }, async () => {
     const rootDir = join(tmpDir, 'project')
     const outputDir = join(rootDir, '.output')
     await writeFile(join(rootDir, 'app.vue'), '<template><div class="box">hello</div></template><style scoped>.box { color: red }</style>')
@@ -231,8 +231,8 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     const nuxt1 = await loadNuxt({
       cwd: rootDir,
       overrides: {
-        buildId: `nitro-${nitroViteEnvironment}-1`,
-        experimental: { buildCache: true, nitroViteEnvironment },
+        buildId: 'nitro-1',
+        experimental: { buildCache: true },
         dev: false,
         workspaceDir: tmpDir,
       },
@@ -254,14 +254,14 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     const nuxt2 = await loadNuxt({
       cwd: rootDir,
       overrides: {
-        buildId: `nitro-${nitroViteEnvironment}-2`,
-        experimental: { buildCache: true, nitroViteEnvironment },
+        buildId: 'nitro-2',
+        experimental: { buildCache: true },
         dev: false,
         workspaceDir: tmpDir,
       },
     })
     // the buildId is only restored on a cache hit
-    expect(nuxt2.options.buildId).toBe(`nitro-${nitroViteEnvironment}-1`)
+    expect(nuxt2.options.buildId).toBe('nitro-1')
     await build(nuxt2)
 
     expect(existsSync(join(outputDir, 'server/index.mjs'))).toBe(true)
@@ -289,7 +289,7 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
 
     const overrides = {
       buildId: 'long-names-1',
-      experimental: { buildCache: true, nitroViteEnvironment: false },
+      experimental: { buildCache: true },
       dev: false,
       workspaceDir: tmpDir,
     }

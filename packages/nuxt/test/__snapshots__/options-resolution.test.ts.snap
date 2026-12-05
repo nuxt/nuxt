@@ -1048,6 +1048,28 @@ exports[`options resolution > resolves nitro legacy object 1`] = `
 }
 `;
 
+exports[`options resolution > resolves nitro vite environment disabled 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5044",
+  ],
+}
+`;
+
+exports[`options resolution > resolves nitro vite environment disabled in tests 1`] = `
+{
+  "changes": {
+    "buildId": "test",
+    "logLevel": "silent",
+    "nitro.runtimeConfig.app.buildId": "test",
+    "runtimeConfig.app.buildId": "test",
+    "test": true,
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves nitro vite environment with webpack 1`] = `
 {
   "changes": {

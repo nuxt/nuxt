@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { dirname, isAbsolute, join, resolve } from 'pathe'
-import { directoryToURL, isNuxtMajorVersion, loadNuxt, updateRuntimeConfig, writeTypes } from '@nuxt/kit'
+import { directoryToURL, loadNuxt, updateRuntimeConfig, writeTypes } from '@nuxt/kit'
 import { z } from 'zod'
 import { createNitro } from 'nitro/builder'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
@@ -193,25 +193,26 @@ describe('nitro config', () => {
     })
   })
 
-  it('passes the server replacements to nitro as `replace` without nitroViteEnvironment', async () => {
-    await withNitro({ experimental: { nitroViteEnvironment: false } }, (_nitro, nitroConfig, nuxt) => {
+  it('passes the server replacements to nitro as `replace` with a separate server build', async () => {
+    await withNitro({ builder: 'webpack' }, (_nitro, nitroConfig, nuxt) => {
       expect(nitroConfig.replace).toMatchObject(serverReplacements(nuxt))
     })
   })
 
-  it('leaves the server replacements to the vite `define` with nitroViteEnvironment', async () => {
-    await withNitro({ experimental: { nitroViteEnvironment: true } }, (_nitro, nitroConfig, nuxt) => {
-      if (!nuxt.options.experimental.nitroViteEnvironment) {
-        expect(isNuxtMajorVersion(4, nuxt)).toBe(true)
-        expect(nitroConfig.replace).toMatchObject(serverReplacements(nuxt))
-        return
-      }
+  it('leaves the server replacements to the vite `define` with the nitro vite environment', async () => {
+    await withNitro({}, (_nitro, nitroConfig) => {
       expect(nitroConfig.replace).not.toHaveProperty('__VUE_PROD_DEVTOOLS__')
     })
   })
 
-  it.for([true, false])('passes the server replacements to the prerenderer when nitroViteEnvironment is %s', async (nitroViteEnvironment) => {
-    await withNitro({ experimental: { nitroViteEnvironment } }, async (nitro, _nitroConfig, nuxt) => {
+  it('passes the server replacements to nitro as `replace` on a Nuxt 4 host', async () => {
+    await withNitro({ modules: [asNuxtMajor(4)] }, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.replace).toMatchObject(serverReplacements(nuxt))
+    })
+  })
+
+  it.for(['vite', 'webpack'] as const)('passes the server replacements to the prerenderer with the %s builder', async (builder) => {
+    await withNitro({ builder }, async (nitro, _nitroConfig, nuxt) => {
       // nitro creates the prerenderer from a copy of this config
       const prerendererConfig: NitroConfig = { ...nitro.options._config }
       await nitro.hooks.callHook('prerender:config', prerendererConfig)
@@ -345,8 +346,8 @@ describe('nitro config', () => {
     })
   })
 
-  it.for([true, false])('registers the server auto-imports plugin once when nitroViteEnvironment is %s', async (nitroViteEnvironment) => {
-    await withNitro({ experimental: { nitroViteEnvironment } }, (_nitro, nitroConfig, nuxt) => {
+  it.for(['vite', 'webpack'] as const)('registers the server auto-imports plugin once with the %s builder', async (builder) => {
+    await withNitro({ builder }, (_nitro, nitroConfig, nuxt) => {
       const isAutoImportsPlugin = (plugin: unknown) => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports'
       expect([nitroConfig.rollupConfig!.plugins].flat().filter(isAutoImportsPlugin)).toHaveLength(1)
       expect(nuxt.options.vite.plugins?.flat().filter(isAutoImportsPlugin) ?? []).toHaveLength(0)
@@ -410,15 +411,10 @@ describe('nitro config', () => {
     })
   })
 
-  it('warns that `nitro.builder` is ignored with nitroViteEnvironment', async () => {
+  it('warns that `nitro.builder` is ignored with the nitro vite environment', async () => {
     const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9008').mockImplementation(() => ({}) as any)
     onTestFinished(() => report.mockRestore())
-    await withNitro({ experimental: { nitroViteEnvironment: true }, nitro: { builder: 'rspack' } }, (_nitro, nitroConfig, nuxt) => {
-      if (!nuxt.options.experimental.nitroViteEnvironment) {
-        expect(isNuxtMajorVersion(4, nuxt)).toBe(true)
-        expect(report).not.toHaveBeenCalled()
-        return
-      }
+    await withNitro({ nitro: { builder: 'rspack' } }, (_nitro, nitroConfig) => {
       expect(report).toHaveBeenCalledWith({ builder: 'rspack' })
       expect(nitroConfig.rolldownConfig).toMatchObject({ tsconfig: false })
     })
@@ -553,8 +549,8 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
-  it.for([true, false])('registers server import protection once, ahead of other resolvers, when nitroViteEnvironment is %s', async (nitroViteEnvironment) => {
-    await withNitro({ experimental: { nitroViteEnvironment } }, (_nitro, nitroConfig, nuxt) => {
+  it.for(['vite', 'webpack'] as const)('registers server import protection once, ahead of other resolvers, with the %s builder', async (builder) => {
+    await withNitro({ builder }, (_nitro, nitroConfig, nuxt) => {
       const isImpound = (plugin: unknown) => (plugin as { name?: string } | null)?.name === 'impound'
       const plugins = [nitroConfig.rollupConfig!.plugins].flat().filter(isImpound) as Array<{ resolveId?: { order?: string } }>
       expect(plugins).toHaveLength(1)

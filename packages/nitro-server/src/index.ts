@@ -22,7 +22,7 @@ import { resolveModulePath } from 'exsolve'
 import { runtimeDir as nitroRuntimeDir, runtimeDependencies } from 'nitro/meta'
 
 import nitroBuilder from '../package.json' with { type: 'json' }
-import { GLOB_SUFFIX_RE, NON_JS_FILE_RE, PATHS_SPECIFIER, distDir, getLayerNodeModulesExcludePattern, getServerReplacements, getSsrResolveConditions, nitroImplicitDependencies, relativeWithDot, sortAliasesByPrecedence, timePluginHooks, toArray, toFsDriverIgnorePatterns, toModulePackageDir, toTranspileNoExternal, withoutServerDirDeny, withoutWasmConditions } from './utils.ts'
+import { GLOB_SUFFIX_RE, NON_JS_FILE_RE, PATHS_SPECIFIER, distDir, getLayerNodeModulesExcludePattern, getServerReplacements, getSsrResolveConditions, nitroImplicitDependencies, relativeWithDot, sortAliasesByPrecedence, timePluginHooks, toArray, toFsDriverIgnorePatterns, toModulePackageDir, toTranspileNoExternal, usesNitroViteEnvironment, withoutServerDirDeny, withoutWasmConditions } from './utils.ts'
 import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
 import { canReuseSsrBuild, setupNitroViteEnvironment } from './vite.ts'
@@ -84,6 +84,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     imports: serverImportsBase,
   })
   const legacy = compat.legacy
+  const viteEnvironment = usesNitroViteEnvironment(nuxt)
 
   if (nuxt4Host) {
     addTypeTemplate(nuxt4HostTypeTemplate, { nuxt: true, node: true, shared: true, nitro: true })
@@ -268,10 +269,10 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   }, nuxt)
 
   const requestedBuilder = nuxt.options.nitro.builder ?? process.env.NITRO_BUILDER
-  if (nuxt.options.experimental.nitroViteEnvironment && requestedBuilder !== undefined && requestedBuilder !== 'vite') {
+  if (viteEnvironment && requestedBuilder !== undefined && requestedBuilder !== 'vite') {
     nitroBuildDiagnostics.NUXT_B9008({ builder: String(requestedBuilder) })
   }
-  const serverBundler = nuxt.options.experimental.nitroViteEnvironment ? 'vite' : requestedBuilder
+  const serverBundler = viteEnvironment ? 'vite' : requestedBuilder
   const rspackPath = serverBundler === 'rspack' ? resolveAppBuilderDependency(nuxt, '@rspack/core') : undefined
 
   // `noExternals: false` adds nothing to the entries below, which the server build needs
@@ -446,7 +447,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       // Nuxt aliases
       ...nuxt.options.alias,
     },
-    replace: nuxt.options.experimental.nitroViteEnvironment ? {} : getServerReplacements(nuxt),
+    replace: viteEnvironment ? {} : getServerReplacements(nuxt),
     rollupConfig: {
       output: {
         generatedCode: {
@@ -500,7 +501,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nuxt.options.alias['#app-manifest'] = mockProxy
   }
 
-  // With `nitroViteEnvironment`, modules backed by a build output are resolved by
+  // With the Nitro Vite environment, modules backed by a build output are resolved by
   // `NuxtBuildOutputsPlugin` in the ssr environment, which can defer the ones whose value
   // is only final once that environment has bundled. The nitro environment resolves
   // `entryChunkName` and `entryIds` too, so those are registered either way.
@@ -509,7 +510,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     if (specifier in nitroConfig.virtual!) {
       continue
     }
-    if (nuxt.options.experimental.nitroViteEnvironment && module.output && !NITRO_ENV_OUTPUTS.has(module.output)) {
+    if (viteEnvironment && module.output && !NITRO_ENV_OUTPUTS.has(module.output)) {
       continue
     }
     nitroConfig.virtual![specifier] = () => module.code()
@@ -741,7 +742,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nitroConfig.routeRules['/**'] = defu(nitroConfig.routeRules['/**'], { prerender: true })
   }
 
-  if (nuxt.options.experimental.nitroViteEnvironment) {
+  if (viteEnvironment) {
     nitroConfig.renderer = undefined
   }
 
@@ -793,7 +794,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     prerenderer.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, prerenderer)
   })
 
-  if (nuxt.options.experimental.nitroViteEnvironment) {
+  if (viteEnvironment) {
     // the vite `define` does not reach the prerenderer, which nitro bundles separately
     nitro.hooks.hook('prerender:config', (config) => {
       config.replace = { ...getServerReplacements(nuxt), ...config.replace }
@@ -812,7 +813,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       publicDir: () => withoutTrailingSlash(nitro.options.output.publicDir),
     },
     capabilities: { server: true, dev: true },
-    buildsSeparately: !nuxt.options.experimental.nitroViteEnvironment,
+    buildsSeparately: !viteEnvironment,
     imports: () => autoImports.getImports(),
     declarations: exclude => autoImports.renderDeclarations(exclude),
     // bare specifiers, so that the app and SSR bundles import them rather than inlining
@@ -877,7 +878,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       if (name === 'ssr') {
         config.resolve ||= {}
         // nitro's vite environment sets conditions for its dev runner (`workerd` excludes `node`)
-        config.resolve.conditions = nuxt.options.experimental.nitroViteEnvironment && config.resolve.conditions
+        config.resolve.conditions = viteEnvironment && config.resolve.conditions
           ? getSsrResolveConditions(config.resolve.conditions)
           : getSsrResolveConditions(config.resolve.conditions, withoutWasmConditions(nitro.options.exportConditions))
       }
@@ -992,7 +993,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       handler: defineEventHandler(event => vouchForLoopbackPeer(event, channelPaths, peerToken)),
     })
   }
-  if (!nuxt.options.experimental.nitroViteEnvironment) {
+  if (!viteEnvironment) {
     nitro.options.handlers.unshift({
       route: '/__nuxt_error',
       lazy: true,
@@ -1194,7 +1195,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     })
   }
 
-  if (nuxt.options.experimental.nitroViteEnvironment) {
+  if (viteEnvironment) {
     setupNitroViteEnvironment(nuxt, nitro, serverRuntime)
   } else {
     setupLegacyDevAndBuild(nuxt, nitro)

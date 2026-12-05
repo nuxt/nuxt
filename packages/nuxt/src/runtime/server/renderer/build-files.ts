@@ -83,11 +83,6 @@ export function createBuildFiles (options: NuxtRendererOptions): BuildFiles {
       chunks.unshift(APP_ROOT_OPEN_TAG)
       chunks.push(APP_ROOT_CLOSE_TAG)
       ;(context as NuxtSSRContext)['~htmlChunks'] = chunks
-      // In development with vite-node, the manifest is on-demand and will be available after rendering
-      // eslint-disable-next-line no-restricted-globals
-      if (import.meta.dev && process.env.NUXT_VITE_NODE_OPTIONS) {
-        renderer.rendererContext.updateManifest(await getClientManifest())
-      }
       return html
     }
 

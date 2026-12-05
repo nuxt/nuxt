@@ -58,7 +58,7 @@ export function createServerBuild (options: NuxtOptions): NuxtServerBuild {
   const clientDir = () => join(options.buildDir, 'dist/client')
   return {
     name: typeof options.server?.builder === 'string' ? options.server.builder : 'custom',
-    buildsSeparately: !options.experimental?.nitroViteEnvironment,
+    buildsSeparately: options.builder !== '@nuxt/vite-builder',
     input: {
       serverEntry: () => join(serverDir(), 'server.mjs'),
       serverDir,

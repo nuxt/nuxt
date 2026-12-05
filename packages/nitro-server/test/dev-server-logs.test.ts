@@ -105,27 +105,12 @@ describe('dev server logs plugin', () => {
     expect(log.stack.map((entry: { source: string }) => entry.source)).toEqual(['/app/app/pages/index.vue'])
   })
 
-  it('drops logs emitted by the vite-node entry', async () => {
-    const logs = await collectLogs([
-      'success (file:///app/node_modules/consola/dist/core.mjs:1:1)',
-      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:20:5)',
-    ], 'success')
-    expect(logs).toEqual([])
-  })
-
-  it('keeps throttled logs re-reported from the vite-node entry stack', async () => {
-    const logs = await collectLogs([
+  it('omits consola frames from a log trace', async () => {
+    const [log] = await collectLogs([
       'warn (file:///app/node_modules/consola/dist/core.mjs:1:1)',
-      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
+      'setup (file:///app/app/pages/index.vue:2:9)',
     ], 'warn')
-    expect(logs).toHaveLength(1)
-  })
-
-  it('keeps framework logs rendered through the vite-node entry', async () => {
-    const logs = await collectLogs([
-      'warn (file:///app/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:1:1)',
-      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
-    ])
-    expect(logs).toHaveLength(1)
+    expect(log.filename).toBe('app/pages/index.vue')
+    expect(log.stack.map((entry: { source: string }) => entry.source)).toEqual(['/app/app/pages/index.vue'])
   })
 })

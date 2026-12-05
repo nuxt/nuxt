@@ -58,7 +58,6 @@ Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatche
   - `src/vite.ts` builds one Vite config with `client` and `ssr` environments (`src/shared/client.ts`, `src/shared/server.ts`).
   - It registers the Nuxt plugins from `src/plugins/`, one feature per file: client manifest, SSR styles, public dirs, dev server, optimize-deps hints, type checking, and so on.
   - It then runs `createBuilder().buildApp()` for a build, or `createServer()` plus warmup in dev.
-  - In dev, when the server builder builds the server separately (for example Nitro without `experimental.nitroViteEnvironment`), `plugins/vite-node.ts` serves SSR modules over a socket to the runner in `vite-node-runner.ts`. The runner and its socket client are separate entries loaded by the server, so they must not import `@nuxt/kit`.
 - **`@nuxt/webpack-builder`:**
   - Bundler implementations are injected through `builder-registry.ts`, so the same presets (`src/presets/*`, composed in `src/configs/{client,server}.ts`) also produce Rspack configs.
   - `utils/options.ts` maps Nuxt options to bundler options and is shared with rsbuild.
@@ -119,7 +118,6 @@ Most behaviour does not depend on every axis. Guard each suite with the narrowes
 
 - `runsOnceInMatrix`: one project (vite, built, defaults).
 - `runsOncePerEnvInMatrix`: one dev and one built project.
-- `runsOncePerViteBuilderInMatrix`: vite and nitro-vite, dev and built.
 - `runsOncePerBuilderInMatrix`: one built project per builder.
 - `runsOncePerBuildInMatrix`: one dev and one built project per builder, for behaviour that depends on the compiled app.
 

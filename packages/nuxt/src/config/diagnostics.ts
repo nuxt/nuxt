@@ -71,5 +71,10 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { option: string }) => `Move the entries from \`nitro.${p.option}\` into \`${p.option}\`, which every server builder reads.`,
       docs: false,
     },
+    NUXT_B5044: {
+      why: '`experimental.nitroViteEnvironment` can no longer be disabled, so `false` is ignored. With `@nuxt/vite-builder` and the default server builder, the server is always built and served through the Nitro Vite environment.',
+      fix: 'Remove `experimental.nitroViteEnvironment` from your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
+      docs: false,
+    },
   },
 })
