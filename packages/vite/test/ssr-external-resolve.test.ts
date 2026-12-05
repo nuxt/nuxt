@@ -106,6 +106,14 @@ describe('fetchModuleWithResolve', () => {
     await expect(setup({ 'to-esm': { id: esm } }, true).fetch('to-esm')).resolves.toEqual({ code: `${esm} from undefined` })
   })
 
+  it('matches a global noExternal pattern on every redirect', async () => {
+    const esm = join(tmpDir, 'node_modules/esm/dist/index.js')
+    const { fetch, fetchModule } = setup({ 'to-esm': { id: esm }, 'also-to-esm': { id: esm } }, [/^esm$/g])
+    await fetch('to-esm')
+    await fetch('also-to-esm')
+    expect(fetchModule.mock.calls).toEqual([[esm, undefined, { cached: false }], [esm, undefined, { cached: false }]])
+  })
+
   it('rejects with the error a plugin throws while resolving', async () => {
     const { fetch, fetchModule, resolveId } = setup({})
     resolveId.mockRejectedValueOnce(new Error('plugin failed'))

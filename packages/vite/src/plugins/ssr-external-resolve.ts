@@ -75,7 +75,7 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
 
 function isNoExternal (noExternal: NoExternal, packageName: string) {
   if (noExternal === true) { return true }
-  return [noExternal].flat().some(pattern => typeof pattern === 'string' ? pattern === packageName : pattern.test(packageName))
+  return [noExternal].flat().some(pattern => typeof pattern === 'string' ? pattern === packageName : packageName.search(pattern) !== -1)
 }
 
 function isESM (file: string, packageTypes: PackageTypes): Promise<boolean> | boolean {
