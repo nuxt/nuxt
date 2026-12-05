@@ -440,6 +440,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
 
   const dependencyExcludes = new Set<string>()
   const serverDependencyExcludes = new Set<string>()
+  const declarationFiles = new Set<string>()
 
   for (const path of modulePaths) {
     const isDependency = NODE_MODULES_RE.test(path)
@@ -455,13 +456,15 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       }
     }
 
-    // no other include reaches a module registered by a path outside the project root
+    // the app program excludes the entry files of a module outside the project root, which also drops
+    // its declarations from every include, so they are listed as files instead
     const isExternalModule = !path.includes('node_modules') && !isWithinRoot
     if (isExternalModule) {
-      for (const dir of [relative, join(relative, 'dist')]) {
-        for (const extension of DECLARATION_FILE_EXTENSIONS) {
-          include.add(join(dir, `*${extension}`))
-          legacyInclude.add(join(dir, `*${extension}`))
+      for (const dir of [path, join(path, 'dist')]) {
+        for (const file of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          if (file.isFile() && DECLARATION_FILE_EXTENSIONS.some(extension => file.name.endsWith(extension))) {
+            declarationFiles.add(relativeWithDot(typesDir, join(dir, file.name)))
+          }
         }
       }
       for (const glob of sourceGlobs) {
@@ -478,11 +481,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     serverInclude.add(join(relative, 'runtime/server'))
     serverInclude.add(join(relative, 'dist/runtime/server'))
 
-    // excluding the entry globs would also exclude the declarations added for a module outside the root
-    const appExcludes = isExternalModule
-      ? [join(relative, 'runtime/server'), join(relative, 'dist/runtime/server')]
-      : [join(relative, 'runtime/server'), join(relative, 'dist/runtime/server'), ...entryGlobs]
-    for (const entry of appExcludes) {
+    for (const entry of [join(relative, 'runtime/server'), join(relative, 'dist/runtime/server'), ...entryGlobs]) {
       exclude.add(entry)
       if (isDependency) {
         dependencyExcludes.add(entry)
@@ -589,6 +588,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       allowSyntheticDefaultImports: true,
     },
     include: [...include],
+    ...(declarationFiles.size > 0 ? { files: [...declarationFiles] } : {}),
     exclude: [...exclude],
   } satisfies TSConfig) as TSConfig
 
