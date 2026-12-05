@@ -113,8 +113,9 @@ export function createNuxt (options: NuxtOptions): Nuxt {
 
 const fallbackCompatibilityDate = '2025-07-15' as DateString
 
-// TODO: remove in Nuxt 6, with `NUXT_B5030`
+// TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
 const REMOVED_EXPERIMENTAL_OPTIONS = ['externalVue', 'renderJsonPayloads', 'routeTypedFetch', 'viteEnvironmentApi']
+const REMOVED_OPTIONS = ['generate']
 
 let warnedAboutCompatDate = false
 
@@ -350,7 +351,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   // Temporary until finding better placement for each
   options.appDir = options.alias['#app'] = withTrailingSlash(resolve(distDir, 'app'))
   options.alias['nuxt/app'] ||= options.appDir
-  options._majorVersion = 4
 
   // De-duplicate key arrays
   for (const key in options.app.head || {}) {
@@ -420,6 +420,11 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
       configDiagnostics.NUXT_B5003({ key })
       delete options.runtimeConfig.app[key]
     }
+  }
+
+  const removedOptions = REMOVED_OPTIONS.filter(key => key in options)
+  if (removedOptions.length > 0) {
+    configDiagnostics.NUXT_B5043({ options: removedOptions.map(key => `\`${key}\``).join(', ') })
   }
 
   const removedExperimental = REMOVED_EXPERIMENTAL_OPTIONS.filter(key => key in options.experimental)

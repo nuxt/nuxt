@@ -270,7 +270,6 @@ exports[`options resolution > resolves defaults 1`] = `
   "diagnostics": [],
   "options": {
     "_installedModules": [],
-    "_majorVersion": 4,
     "_modules": [],
     "_nitroMajor": 3,
     "_noScriptsPageSources": [],

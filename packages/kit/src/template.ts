@@ -17,10 +17,10 @@ import { distDirURL, filterInPlace } from './utils.ts'
 import { directoryToURL } from './internal/esm.ts'
 import { isWithinDir } from './internal/paths.ts'
 import { resolveDeclarationPath } from './types.ts'
-import { getDirectory } from './module/install.ts'
+import { getDirectory, resolveModuleEntryPath } from './module/install.ts'
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
-import { resolveNuxtModule } from './resolve.ts'
+import { resolveAlias, resolveNuxtModule } from './resolve.ts'
 import { getLayerDirectories } from './layers.ts'
 import type { LayerDirectories } from './layers.ts'
 
@@ -247,6 +247,8 @@ const TS_PATH_TARGET_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts', '.ts', '.tsx', '
 // because we always set `allowJs`).
 const TS_MATCHED_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'])
 
+const DECLARATION_FILE_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts']
+
 /**
  * Rewrite an `include` entry so it names `extension` explicitly, or return `undefined` when the
  * entry already targets specific files.
@@ -306,6 +308,10 @@ function pruneDependencyExcludes (config: TSConfig, candidates: Set<string>, use
       return isWithinDir(includeRoot, excludeRoot) && (!isShallow || !includeRoot.slice(excludeRoot.length + 1).includes('/'))
     })
   })
+}
+
+function isFile (path: string): Promise<boolean> {
+  return fsp.stat(path).then(stats => stats.isFile(), () => false)
 }
 
 /**
@@ -427,10 +433,26 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   }
 
   const moduleEntryPaths: string[] = []
+  const declarationFiles = new Set<string>()
   for (const m of nuxt.options._installedModules) {
     const path = m.meta?.rawPath || m.entryPath
-    if (path) {
-      moduleEntryPaths.push(getDirectory(path))
+    if (!path) { continue }
+
+    const directory = getDirectory(path)
+    moduleEntryPaths.push(directory)
+
+    // no include reaches a module registered by a path outside the project root, so the declarations
+    // named after its entry are listed as files instead
+    const entry = resolveModuleEntryPath(m.entryPath || path, nuxt)
+    if (entry.includes('node_modules') || entry.startsWith(rootDirWithSlash)) { continue }
+    const { dir: entryDir, name } = parse(entry)
+    for (const dir of [entryDir, join(entryDir, 'dist')]) {
+      for (const extension of DECLARATION_FILE_EXTENSIONS) {
+        const declaration = join(dir, `${name}${extension}`)
+        if (await isFile(declaration)) {
+          declarationFiles.add(relativeWithDot(typesDir, declaration))
+        }
+      }
     }
   }
 
@@ -444,11 +466,16 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     const relative = relativeWithDot(typesDir, path)
     const sourceGlobs = moduleFileGlobs(relative, nuxt.options.extensions)
     const entryGlobs = [...sourceGlobs, ...moduleFileGlobs(join(relative, 'dist'), nuxt.options.extensions)]
-    if (!path.includes('node_modules') && path.startsWith(rootDirWithSlash)) {
-      include.add(join(relative, 'runtime'))
-      include.add(join(relative, 'dist/runtime'))
+    const isWithinRoot = path.startsWith(rootDirWithSlash)
+    if (!path.includes('node_modules')) {
+      // module entry files belong to the node program, and a module under the project root also
+      // contributes its runtime directories to the app program
       for (const glob of sourceGlobs) {
         nodeInclude.add(glob)
+      }
+      if (isWithinRoot) {
+        include.add(join(relative, 'runtime'))
+        include.add(join(relative, 'dist/runtime'))
       }
     }
 
@@ -568,6 +595,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       allowSyntheticDefaultImports: true,
     },
     include: [...include],
+    ...(declarationFiles.size > 0 ? { files: [...declarationFiles] } : {}),
     exclude: [...exclude],
   } satisfies TSConfig) as TSConfig
 
@@ -708,14 +736,20 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (id) => {
     if (typeof id !== 'string') { return }
 
+    const resolvedId = resolveAlias(id, nuxt.options.alias)
+    // a module registered by path is covered by the generated `include`, unless the path names an installed package
+    const isPath = resolvedId[0] === '.' || isAbsolute(resolvedId)
+    if (isPath && !NODE_MODULES_RE.test(resolvedId)) { return }
+
     for (const parent of nestedModulesDirs) {
-      const pkg = await readPackageJSON(id, { parent }).catch(() => null)
-      if (pkg) {
-        return pkg.name ?? id
+      // an aliased module id does not resolve as a package, so look its package up from the path it resolves to
+      const pkg = await readPackageJSON(isPath ? resolvedId : id, { parent }).catch(() => null)
+      if (pkg?.name) {
+        return pkg.name
       }
     }
 
-    return id
+    if (!isPath) { return id }
   }))
   for (const types of moduleTypes) {
     if (types) {
@@ -778,8 +812,12 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       nuxt.options.typescript?.hoist ?? [],
     )
 
-    // the generated declaration must be the first root file for its globals to take precedence
+    // the generated declaration must be the first root file for its globals to take precedence, and
+    // `files` are loaded before anything matched by `include`
     tsConfig.include = [...new Set([declarationEntry, ...tsConfig.include!.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p)])]
+    if (tsConfig.files?.length) {
+      tsConfig.files = [...new Set([declarationEntry, ...tsConfig.files.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p)])]
+    }
     tsConfig.exclude = [...new Set(tsConfig.exclude!.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p))]
   }
 
@@ -960,7 +998,9 @@ function tsBuildInfoFile (configName: string) {
 
 const RELATIVE_WITH_DOT_RE = /^([^.])/
 function relativeWithDot (from: string, to: string) {
-  return relative(from, to).replace(RELATIVE_WITH_DOT_RE, './$1') || '.'
+  const path = relative(from, to)
+  // a path on another drive cannot be expressed relative to `from`
+  return isAbsolute(path) ? path : path.replace(RELATIVE_WITH_DOT_RE, './$1') || '.'
 }
 
 function withTrailingSlash (dir: string) {

@@ -13,7 +13,7 @@ import { resolveLayerDirs, resolvePaths } from './paths.ts'
 import type { LayerDirOptions } from './paths.ts'
 
 type InternalKeys =
-  | '_majorVersion' | '_nitroMajor' | '_prepare' | '_requiredModules' | '_nuxtConfigFiles' | 'appDir'
+  | '_nitroMajor' | '_prepare' | '_requiredModules' | '_nuxtConfigFiles' | 'appDir'
   | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_spaOnlyPageSources'
 
 /** Options that keep the value they were configured with. */
@@ -24,7 +24,6 @@ type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_
 
 function resolveInternal (input: RawConfig): RawConfig & Pick<NuxtOptions, InternalKeys> {
   return withDefaults('', input, {
-    _majorVersion: 4,
     _nitroMajor: 3,
     _prepare: false,
     _requiredModules: {},

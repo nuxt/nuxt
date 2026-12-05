@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { addBuildPlugin, addTemplate, addTypeTemplate, createIsIgnored, defineNuxtModule, getLayerDirectories, packageName, resolveAlias, resolveDeclarationPath, resolveTypePaths, updateTemplates, useNuxt } from '@nuxt/kit'
-import { headDiagnostics, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
+import { headDiagnostics, ignoreAmbientTypeReExportImports, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import type { Import, InlinePreset, Unimport } from 'unimport'
 import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
@@ -188,10 +188,11 @@ export default defineNuxtModule<NuxtOptions['imports']>({
 
     const priorities = getLayerDirectories(nuxt).map((dirs, i) => [dirs.app, -i] as const).sort(([a], [b]) => b.length - a.length)
 
-    // matches `imports.mjs`, `imports.d.ts`, `types/imports.d.ts` and `types/shared-imports.d.ts`;
-    // these templates render unimport state that this module refreshes itself, so they must all be
-    // caught by `regenerateImports` rather than relying on a full template regeneration
-    const IMPORTS_TEMPLATE_RE = /(?:^|\/)(?:shared-)?imports\.(?:d\.ts|mjs)$/
+    // matches `imports.mjs`, `imports.d.ts`, `types/imports.d.ts`, `types/shared-imports.d.ts` and
+    // `types/app-server-imports.d.ts`; these templates render unimport state that this module
+    // refreshes itself, so they must all be caught by `regenerateImports` rather than relying on a
+    // full template regeneration
+    const IMPORTS_TEMPLATE_RE = /(?:^|\/)(?:shared-|app-server-)?imports\.(?:d\.ts|mjs)$/
     function isImportsTemplate (template: ResolvedNuxtTemplate) {
       return IMPORTS_TEMPLATE_RE.test(template.filename)
     }
@@ -451,7 +452,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       await cacheImportPaths(imports)
       return GENERATED_BY_COMMENT + (
         options.autoImport
-          ? await ctx.generateTypeDeclarations({ resolvePath: r })
+          ? ignoreAmbientTypeReExportImports(await ctx.generateTypeDeclarations({ resolvePath: r }))
           : AUTO_IMPORTS_DISABLED_COMMENT
       )
     },
@@ -503,10 +504,36 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       )
 
       if (typeImports.length) {
-        dts += '\n' + toTypeReExports(typeImports, { resolvePath: r })
+        dts += '\n' + ignoreAmbientTypeReExportImports(toTypeReExports(typeImports, { resolvePath: r }))
       }
 
       return GENERATED_BY_COMMENT + dts
     },
+  })
+
+  const appServerImports = addTemplate({
+    filename: 'types/app-server-imports.d.ts',
+    // next to the server declarations, which name local sources relative to `typesDir`
+    dst: join(nuxt.options.typesDir || nuxt.options.buildDir, 'types/app-server-imports.d.ts'),
+    dependsOn: [],
+    getContents: async () => {
+      // `types/app.config.d.ts` declares `defineAppConfig` whether or not auto-imports are enabled
+      const appGlobals = new Set(['defineAppConfig'])
+      if (options.autoImport) {
+        for (const i of await ctx.getImports()) {
+          if (!i.type && !i.dtsDisabled) {
+            appGlobals.add(i.as || i.name)
+          }
+        }
+      }
+      const declarations = await useServerBuild(nuxt).declarations?.(appGlobals)
+      return GENERATED_BY_COMMENT + (declarations ? declarations.trim() + '\n' : '') + 'export {}\n'
+    },
+  })
+
+  // the generated route types name server handlers with `typeof import(...)`, which loads them
+  // into the app program regardless of its `include`
+  nuxt.hook('prepare:types', ({ references }) => {
+    references.push({ path: appServerImports.dst })
   })
 }
