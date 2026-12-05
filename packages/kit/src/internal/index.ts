@@ -66,6 +66,7 @@ export type { ResolvedServerBuilderMeta } from './server-builder.ts'
 export { resolveAllowedHosts } from './allowed-hosts.ts'
 
 export { applyForNuxtCommand } from './vite-plugin.ts'
+export { resolveAppBaseURL } from './base-url.ts'
 
 export { IS_CSS_RE, collectDevCss, resolveGlobalCss, toFsUrl } from './dev-css.ts'
 export type { DevCssModuleGraph, DevCssModuleNode } from './dev-css.ts'
@@ -80,5 +81,5 @@ export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 
-export { buildTimeRuntimeConfigPaths, buildTimeRuntimeConfigValues, findRuntimeConfigSchema, getRuntimeConfigSchema, resolveBuildId, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
+export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveBuildId, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
 export type { NuxtServerRuntime, NuxtServerRuntimeModule, RendererConfigName, ServerRuntimeOptions } from './renderer.ts'

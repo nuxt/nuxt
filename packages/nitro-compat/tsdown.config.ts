@@ -26,6 +26,7 @@ export default defineConfig([
         '#nuxt-compat/host',
         '#nuxt-compat/import-meta',
         '#nuxt-compat/route-rules',
+        '#internal/nuxt/paths',
       ],
     },
   },

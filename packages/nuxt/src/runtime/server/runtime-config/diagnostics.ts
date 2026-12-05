@@ -1,7 +1,7 @@
 import { createConsoleReporter, defineDiagnostics } from 'nostics'
 import { ansiFormatter } from 'nostics/formatters/ansi'
 
-import { describeIgnoredEnv, describeMismatch, ignoredEnvFix, mismatchFix } from './messages'
+import { describeIgnoredEnv, describeMismatch, fixIgnoredEnv, fixMismatch } from './messages'
 import type { RuntimeConfigValueMismatch } from './messages'
 import type { IgnoredRuntimeConfigEnv } from './schema'
 
@@ -33,12 +33,12 @@ export const runtimeConfigDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_E8021: {
       why: (p: IgnoredRuntimeConfigEnv) => describeIgnoredEnv(p),
-      fix: ignoredEnvFix,
+      fix: (p: IgnoredRuntimeConfigEnv) => fixIgnoredEnv(p.path),
       docs: false,
     },
     NUXT_E8022: {
       why: (p: RuntimeConfigValueMismatch) => describeMismatch(p),
-      fix: mismatchFix,
+      fix: (p: RuntimeConfigValueMismatch) => fixMismatch(p.path),
       docs: false,
     },
   },

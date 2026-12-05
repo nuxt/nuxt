@@ -173,12 +173,8 @@ export interface ConfigSchema {
    * })
    * ```
    *
-   * This can also be set at runtime by setting the NUXT_APP_BASE_URL environment variable.
-   *
-   * @example
-   * ```bash
-   * NUXT_APP_BASE_URL=/prefix/ NODE_ENV=production node .output/server/index.mjs
-   * ```
+   * This is applied when the app is built. To set it on a running server instead, enable
+   * `experimental.runtimeBaseURL` and set the NUXT_APP_BASE_URL environment variable.
    */
     baseURL: string
 
@@ -1900,8 +1896,9 @@ export interface ConfigSchema {
     /**
      * Whether to add a middleware to handle changes of base URL at runtime (has a performance overhead)
      *
-     * A base URL set in `app.baseURL` is applied when the app is built, at no runtime cost; this
-     * option is only needed to serve the app under a base URL set at runtime.
+     * A base URL set in `app.baseURL` is applied when the app is built, at no runtime cost, and an
+     * environment variable cannot change it on a running server; this option is what allows serving
+     * the app under a base URL set at runtime.
      *
      * This option only has effect when using Nitro v3+.
      * @default false

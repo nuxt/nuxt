@@ -2,7 +2,7 @@ import type { RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
 import { applyRuntimeConfigSchema, canonicalValue, formatRuntimeConfigIssues } from './schema'
 import type { IgnoredRuntimeConfigEnv } from './schema'
 import { runtimeConfigDiagnostics } from './diagnostics'
-import { describeIgnoredEnv, describeMismatch, ignoredEnvFix, mismatchFix } from './messages'
+import { describeIgnoredEnv, describeMismatch, fixIgnoredEnv, fixMismatch } from './messages'
 import type { RuntimeConfigValueMismatch } from './messages'
 import { guardMissingRuntimeConfig } from './prerender'
 
@@ -15,7 +15,7 @@ function reportIgnoredEnv (ignored: IgnoredRuntimeConfigEnv): void {
     runtimeConfigDiagnostics.NUXT_E8021(ignored)
     return
   }
-  console.warn(`[NUXT_E8021] ${describeIgnoredEnv(ignored)}\n  fix: ${ignoredEnvFix}`)
+  console.warn(`[NUXT_E8021] ${describeIgnoredEnv(ignored)}\n  fix: ${fixIgnoredEnv(ignored.path)}`)
 }
 
 function reportMismatch (mismatch: RuntimeConfigValueMismatch): void {
@@ -23,7 +23,7 @@ function reportMismatch (mismatch: RuntimeConfigValueMismatch): void {
     runtimeConfigDiagnostics.NUXT_E8022(mismatch)
     return
   }
-  console.warn(`[NUXT_E8022] ${describeMismatch(mismatch)}\n  fix: ${mismatchFix}`)
+  console.warn(`[NUXT_E8022] ${describeMismatch(mismatch)}\n  fix: ${fixMismatch(mismatch.path)}`)
 }
 
 /**
