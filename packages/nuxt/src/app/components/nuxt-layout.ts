@@ -14,7 +14,7 @@ import { LayoutMetaSymbol, LayoutSymbol, PageRouteSymbol } from './injections'
 import { useRoute as useVueRouterRoute } from '#build/pages'
 import layouts from '#build/layouts'
 import { appLayoutTransition as defaultLayoutTransition, vapor } from '#build/nuxt.config.mjs'
-import RenderCheckpoint from '#build/render-checkpoint'
+import renderCheckpoint from '#build/render-checkpoint'
 
 const LayoutLoader = defineComponent({
   name: 'LayoutLoader',
@@ -28,7 +28,7 @@ const LayoutLoader = defineComponent({
     // that setup reruns when the name changes.
     return () => {
       const vnode = h(layouts[props.name! as keyof typeof layouts], props.layoutProps, context.slots)
-      return import.meta.server && RenderCheckpoint ? h(RenderCheckpoint, { vnode }) : vnode
+      return import.meta.server && renderCheckpoint ? renderCheckpoint(vnode) : vnode
     }
   },
 })
