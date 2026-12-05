@@ -13,6 +13,7 @@ const CJS_EXTENSION_RE = /\.c[jt]s$/
 
 type FetchModule = DevEnvironment['fetchModule']
 type PackageTypes = Map<string, Promise<boolean>>
+type NoExternal = DevEnvironment['config']['resolve']['noExternal']
 
 const wrappedEnvironments = new WeakSet<DevEnvironment>()
 
@@ -47,9 +48,10 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
  * Fetches `id` for a server environment's module runner, using the environment's plugin
  * `resolveId` result for a bare specifier. A result in the specifier's own package selects the
  * copy of that package to load with Node resolution, a result in another package inside
- * `node_modules` is loaded as an external file, and any other result is inlined.
+ * `node_modules` that is not `noExternal` is loaded as an external file, and any other result is
+ * inlined.
  */
-export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 'pluginContainer'>, fetchModule: FetchModule, id: string, importer: string | undefined, options: Parameters<FetchModule>[2], packageTypes: PackageTypes = new Map()): Promise<FetchResult> {
+export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 'pluginContainer' | 'config'>, fetchModule: FetchModule, id: string, importer: string | undefined, options: Parameters<FetchModule>[2], packageTypes: PackageTypes = new Map()): Promise<FetchResult> {
   if (!importer || !BARE_SPECIFIER_RE.test(id)) {
     return fetchModule(id, importer, options)
   }
@@ -58,17 +60,22 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
     return fetchModule(id, importer, options)
   }
   const file = resolved.id.replace(QUERY_RE, '')
-  const packageName = file.startsWith('\0') ? undefined : parseNodeModulePath(file).name
-  if (!packageName) {
-    return fetchModule(resolved.id, undefined, { ...options, cached: false })
-  }
-  if (packageName === id.match(PACKAGE_NAME_RE)?.[0]) {
+  const packageName = file.startsWith('\0') || file !== resolved.id ? undefined : parseNodeModulePath(file).name
+  if (packageName && packageName === id.match(PACKAGE_NAME_RE)?.[0]) {
     return fetchModule(id, file, options)
+  }
+  if (!packageName || isNoExternal(environment.config.resolve.noExternal, packageName)) {
+    return fetchModule(resolved.id, undefined, { ...options, cached: false })
   }
   return {
     externalize: pathToFileURL(file).href,
     type: await isESM(file, packageTypes) ? 'module' : 'commonjs',
   }
+}
+
+function isNoExternal (noExternal: NoExternal, packageName: string) {
+  if (noExternal === true) { return true }
+  return [noExternal].flat().some(pattern => typeof pattern === 'string' ? pattern === packageName : pattern.test(packageName))
 }
 
 function isESM (file: string, packageTypes: PackageTypes): Promise<boolean> | boolean {

@@ -23,10 +23,10 @@ await writeFiles(tmpDir, {
 
 const importer = join(tmpDir, 'app.vue')
 
-function setup (resolved: Record<string, { id: string, external?: boolean | 'absolute' } | null>) {
+function setup (resolved: Record<string, { id: string, external?: boolean | 'absolute' } | null>, noExternal: true | Array<string | RegExp> = []) {
   const resolveId = vi.fn((id: string) => Promise.resolve(resolved[id] ?? null))
   const fetchModule = vi.fn((id: string, importer?: string) => Promise.resolve({ code: `${id} from ${importer}` } as FetchResult))
-  const fetch = (id: string, from: string | null = importer) => fetchModuleWithResolve({ pluginContainer: { resolveId } } as unknown as DevEnvironment, fetchModule, id, from ?? undefined, { cached: true })
+  const fetch = (id: string, from: string | null = importer) => fetchModuleWithResolve({ pluginContainer: { resolveId }, config: { resolve: { noExternal } } } as unknown as DevEnvironment, fetchModule, id, from ?? undefined, { cached: true })
   return { resolveId, fetchModule, fetch }
 }
 
@@ -45,7 +45,7 @@ describe('fetchModuleWithResolve', () => {
 
   it('loads a redirect to another package as an external file', async () => {
     const { fetch, fetchModule } = setup({
-      'to-esm': { id: join(tmpDir, 'node_modules/esm/dist/index.js?v=1') },
+      'to-esm': { id: join(tmpDir, 'node_modules/esm/dist/index.js') },
       'to-cjs': { id: join(tmpDir, 'node_modules/cjs/index.js') },
       'to-mjs': { id: join(tmpDir, 'node_modules/cjs/index.mjs') },
       'to-cts': { id: join(tmpDir, 'node_modules/esm/dist/index.cjs') },
@@ -60,7 +60,7 @@ describe('fetchModuleWithResolve', () => {
   it('loads a redirect within the same package from the copy it resolves to', async () => {
     const pinned = join(tmpDir, 'node_modules/esm/dist/index.js')
     const { fetch, fetchModule } = setup({
-      'esm': { id: `${pinned}?v=1` },
+      'esm': { id: pinned },
       'esm/sub': { id: pinned },
     })
     await expect(fetch('esm')).resolves.toEqual({ code: `esm from ${pinned}` })
@@ -85,6 +85,25 @@ describe('fetchModuleWithResolve', () => {
       ['\0virtual:dep', undefined, { cached: false }],
       [`\0virtual:${join(tmpDir, 'node_modules/esm/dist/index.js')}`, undefined, { cached: false }],
     ])
+  })
+
+  it('inlines a redirect inside node_modules with a query', async () => {
+    const raw = join(tmpDir, 'node_modules/esm/dist/index.js?raw')
+    const { fetch, fetchModule } = setup({ 'to-raw': { id: raw }, 'esm': { id: raw } })
+    await fetch('to-raw')
+    await fetch('esm')
+    expect(fetchModule.mock.calls).toEqual([[raw, undefined, { cached: false }], [raw, undefined, { cached: false }]])
+  })
+
+  it('inlines a redirect to a package that is not externalised', async () => {
+    const esm = join(tmpDir, 'node_modules/esm/dist/index.js')
+    const cjs = join(tmpDir, 'node_modules/cjs/index.js')
+    const { fetch, fetchModule } = setup({ 'to-esm': { id: esm }, 'to-cjs': { id: cjs } }, ['esm', /^cjs$/])
+    await fetch('to-esm')
+    await fetch('to-cjs')
+    expect(fetchModule.mock.calls).toEqual([[esm, undefined, { cached: false }], [cjs, undefined, { cached: false }]])
+    await expect(setup({ 'to-esm': { id: esm } }, [new RegExp(tmpDir)]).fetch('to-esm')).resolves.toMatchObject({ externalize: pathToFileURL(esm).href })
+    await expect(setup({ 'to-esm': { id: esm } }, true).fetch('to-esm')).resolves.toEqual({ code: `${esm} from undefined` })
   })
 
   it('rejects with the error a plugin throws while resolving', async () => {
@@ -114,7 +133,7 @@ describe('SSRExternalResolvePlugin', () => {
   function createEnvironment (name: string, consumer: 'client' | 'server') {
     return {
       name,
-      config: { consumer },
+      config: { consumer, resolve: { noExternal: [] } },
       plugins: [],
       pluginContainer: { resolveId: (id: string) => Promise.resolve(id === 'dep' ? { id: join(tmpDir, 'local.ts') } : null) },
       fetchModule (id: string, importer?: string) {
