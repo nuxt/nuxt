@@ -12,10 +12,11 @@ import { createUnimport } from 'unimport'
 import { resolveModulePath } from 'exsolve'
 import { exec } from 'tinyexec'
 
-import { getLegacyNitroAliases, getLegacyRuntimeConfigPath, getNitroPackageResolutions, getServerImportsPresets, resolveNitroLegacyOptions, scanLegacyScope, setupNitroCompat } from '../src/compat.ts'
-import { getH3ImportsPreset, nuxtServerImportsPreset, v2ImportsPreset } from '../src/imports.ts'
-import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
-import { migratedPlugins } from '../src/registrations.ts'
+import { getLegacyNitroAliases, resolveNitroLegacyOptions, scanLegacyScope, setupNitroCompat } from '../src/compat/scope.ts'
+import { getServerImportsPresets } from '../src/compat/imports.ts'
+import { getLegacyRuntimeConfigPath } from '../src/compat/paths.ts'
+import { nitroCompatBuildDiagnostics } from '../src/compat/diagnostics.ts'
+import { getH3ImportsPreset, nuxtServerImportsPreset, serverImportsBase, v2ImportsPreset } from '../src/imports.ts'
 import { resolveNuxtOptions } from '../../nuxt/src/config/index.ts'
 import { kServerApi } from '@nuxt/kit/internal'
 import { H3 } from 'nitro/h3'
@@ -40,8 +41,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function silence (code: keyof typeof nitroBuildDiagnostics) {
-  return vi.spyOn(nitroBuildDiagnostics, code).mockImplementation(() => ({}) as any)
+function silence (code: keyof typeof nitroCompatBuildDiagnostics) {
+  return vi.spyOn(nitroCompatBuildDiagnostics, code).mockImplementation(() => ({}) as any)
 }
 
 function compatPlugin (nitroConfig: NitroConfig): any {
@@ -75,18 +76,6 @@ function createNuxt (options: Record<string, any> = {}) {
 function createLateNitro (nitroConfig: NitroConfig) {
   return { options: { alias: {}, plugins: nitroConfig.plugins, handlers: nitroConfig.handlers }, hooks: createHooks() } as any
 }
-
-describe('getNitroPackageResolutions', () => {
-  it('maps nitro subpaths to the copy this package resolved', () => {
-    const resolutions = getNitroPackageResolutions()
-
-    expect(resolutions['nitro/h3']).toMatch(/nitro/)
-    expect(resolutions['nitro/cache']).toMatch(/nitro/)
-    // builder-only entries must not become bundleable
-    expect(resolutions['nitro/builder']).toBeUndefined()
-    expect(resolutions['nitro/vite']).toBeUndefined()
-  })
-})
 
 const legacyOptions = (nitroLegacy: NuxtConfig['nitroLegacy']) => resolveNuxtOptions({ nitroLegacy }).nitroLegacy
 
@@ -185,7 +174,7 @@ describe('setupNitroCompat', () => {
       declared({ route: '/api', handler: '/modules/api.ts' }, 'nuxt'),
     ]
     const nitroConfig: NitroConfig = { handlers }
-    const registerLate = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
+    const { registerLateScope: registerLate } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
     await registerLate({ options: { handlers, devHandlers: [], plugins: [], virtual: {} }, hooks: createHooks() } as any)
 
     expect(handlers.slice(0, 3).every(h => h.route === '/**' && h.middleware === true)).toBe(true)
@@ -254,7 +243,7 @@ describe('setupNitroCompat', () => {
   })
 
   it('reports a deep nitro v2 import that only resolves into the compatibility barrel', async () => {
-    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9010').mockImplementation(p => new Error(`${p.file} ${p.specifier}`) as any)
+    const report = vi.spyOn(nitroCompatBuildDiagnostics, 'NUXT_B9010').mockImplementation(p => new Error(`${p.file} ${p.specifier}`) as any)
     const nitroConfig: NitroConfig = {
       handlers: [declared({ route: '/v2', handler: '/modules/handler.ts' }, 'nitro2')],
     }
@@ -278,45 +267,10 @@ describe('setupNitroCompat', () => {
     await setupNitroCompat(nuxt, nitroConfig, legacyOff, [])
 
     expect(nuxt.options.vite.plugins ?? []).toEqual([])
-    expect((nitroConfig.rollupConfig!.plugins as any[]).map(plugin => plugin.name)).toEqual(['nuxt:nitro-v2-compat', 'nuxt:nitro-resolve-fallback'])
+    expect((nitroConfig.rollupConfig!.plugins as any[]).map(plugin => plugin.name)).toEqual(['nuxt:nitro-v2-compat'])
   })
 
-  it('resolves nitro and its implicit dependencies for an importer that cannot reach them', async () => {
-    const nitroConfig: NitroConfig = { handlers: [] }
-    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
-
-    const resolvers = nitroConfig.rollupConfig!.plugins as any[]
-    // Simulate repeated resolution probes returning a previously resolved ID.
-    let cached: string | undefined
-    const context = { resolve: () => Promise.resolve(cached ? { id: cached } : null) }
-    const resolveId = async (source: string) => {
-      for (const plugin of resolvers) {
-        const filter = plugin.resolveId?.filter?.id
-        if (filter && !filter.test(source)) { continue }
-        const id = await plugin.resolveId?.handler?.call(context, source, '/project/.nuxt/paths.mjs')
-        if (id) {
-          cached = id
-          return id
-        }
-      }
-    }
-
-    await expect(resolveId('nitro/runtime-config')).resolves.toMatch(/runtime-config/)
-    await expect(resolveId('nitro/runtime-config')).resolves.toMatch(/runtime-config/)
-    for (const [source, pkg] of [['nitro', 'nitro'], ['h3', 'h3'], ['h3/rules', 'h3'], ['srvx', 'srvx'], ['defu', 'defu'], ['consola', 'consola'], ['ofetch', 'ofetch'], ['crossws', 'crossws']]) {
-      await expect(resolveId(source!), source).resolves.toMatch(new RegExp(`[\\\\/]${pkg}[\\\\/]`))
-    }
-    // builder-only nitro subpaths must not become bundleable
-    await expect(resolveId('nitro/builder')).resolves.toBeUndefined()
-    await expect(resolveId('nitro/vite')).resolves.toBeUndefined()
-    await expect(resolveId('nitropack/runtime')).resolves.toBeUndefined()
-    await expect(resolveId('h3x')).resolves.toBeUndefined()
-
-    const fallback = resolvers.find(plugin => plugin.name === 'nuxt:nitro-resolve-fallback')
-    expect(fallback.resolveId.order).toBe('post')
-  })
-
-  it('resolves nitro for a virtual importer', async () => {
+  it('leaves nitro to the server build for a virtual importer', async () => {
     const nitroConfig: NitroConfig = { handlers: [] }
     await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
 
@@ -324,9 +278,8 @@ describe('setupNitroCompat', () => {
     const resolvable = { resolve: () => Promise.resolve({ id: '/project/node_modules/hoisted-nitro.mjs' }) }
 
     for (const importer of ['#internal/nuxt/paths', '\0virtual:#internal/nuxt/paths']) {
-      await expect(plugin.resolveId.handler.call(resolvable, 'nitro/runtime-config', importer)).resolves.toBe(getNitroPackageResolutions()['nitro/runtime-config'])
+      await expect(plugin.resolveId.handler.call(resolvable, 'nitro/runtime-config', importer)).resolves.toBeUndefined()
     }
-    await expect(plugin.resolveId.handler.call(resolvable, 'nitro/builder', '#internal/nuxt/paths')).resolves.toBeUndefined()
   })
 
   it('rewrites specifiers in scoped source', async () => {
@@ -506,7 +459,7 @@ describe('setupNitroCompat', () => {
     writeFileSync(join(dir, 'handler.ts'), `import { defineEventHandler } from 'h3'\nexport default defineEventHandler(() => 'legacy')`)
 
     const nitroConfig: NitroConfig = { handlers: [{ route: '/legacy', handler: join(dir, 'handler.ts') } as any] }
-    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [], [{ dir, name: 'legacy-module' }])
+    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'legacy-module' }] })
 
     expect(nitroConfig.plugins!.map(String)).toEqual([expect.stringMatching(/compat[\\/]event-plugin/), expect.stringMatching(/compat[\\/]hooks-plugin/)])
     expect((nitroConfig.virtual!['#nuxt-compat/flags'] as () => string)()).toContain('legacyCompat = true')
@@ -569,8 +522,7 @@ describe('setupNitroCompat', () => {
 
     const nitroConfig: NitroConfig = { handlers: [{ route: '/legacy', handler: join(dir, 'handler.ts') } as any] }
     const nuxt = createNuxt({ rootDir: dir, nitro: { plugins: [legacy, migrated, declared] } })
-    migratedPlugins(nuxt).add(declared)
-    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [])
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { migratedPlugins: new Set([declared]) })
 
     const plugin = compatPlugin(nitroConfig)
     const resolveId = (id: string) => plugin.resolveId.handler.call({ resolve: () => Promise.resolve({ id }) }, id, '#nitro/virtual/plugins')
@@ -615,7 +567,7 @@ describe('setupNitroCompat', () => {
     writeFileSync(join(dir, 'runtime/handler.v3.ts'), `import { defineHandler } from 'nitro/h3'\nexport default defineHandler(() => 'v3')`)
 
     const nitroConfig: NitroConfig = { handlers: [declared({ route: '/test', handler: join(dir, 'runtime/handler.v3.ts') }, 'nitro3')] }
-    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [], [{ dir, name: 'variants-module' }], [v2])
+    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'variants-module' }], unusedVariants: [v2] })
 
     expect(nitroConfig.plugins).toEqual([])
     expect((nitroConfig.virtual!['#nuxt-compat/flags'] as () => string)()).toContain('legacyCompat = false')
@@ -648,7 +600,7 @@ describe('setupNitroCompat', () => {
       },
       handlers: [{ route: '/virtual', handler: '#virtual-module/handler' } as any],
     }
-    const registerLateScope = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
+    const { registerLateScope } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
 
     const plugin = compatPlugin(nitroConfig)
     const transformed = await plugin.transform.handler.call(null, `import { useStorage } from 'nitropack/runtime'`, '#virtual-module/template')
@@ -682,7 +634,7 @@ describe('setupNitroCompat', () => {
           { route: '/late', handler: '#late-module/entry' } as any,
         ],
       }
-      const registerLateScope = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [], [{ dir, name: 'late-module' }])
+      const { registerLateScope } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'late-module' }] })
       const nitro = createLateNitro(nitroConfig)
       registerLateScope(nitro)
       await nitro.hooks.callHook('build:before', nitro)
@@ -711,7 +663,7 @@ describe('setupNitroCompat', () => {
       handlers: [{ route: '/late', handler: '#virtual-module/late' } as any],
     }
 
-    const registerLateScope = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
+    const { registerLateScope } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
 
     const nitro = createLateNitro(nitroConfig)
     registerLateScope(nitro)
@@ -736,7 +688,7 @@ describe('setupNitroCompat', () => {
       virtual: { '#virtual-module/pages': template },
       handlers: [{ route: '/pages', handler: '#virtual-module/pages' } as any],
     }
-    const registerLateScope = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
+    const { registerLateScope } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
 
     const nitro = createLateNitro(nitroConfig)
     await registerLateScope(nitro)
@@ -760,7 +712,7 @@ export default defineEventHandler(() => 'ok')`)
 export const useRule = (event: any) => setHeader(event, 'x-rule', 'noindex')`)
 
     const nitroConfig: NitroConfig = { handlers: [{ route: '/server', handler: join(dir, 'dist/runtime/server/handler.ts') } as any] }
-    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [], [{ dir, name: 'app-side-module' }])
+    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'app-side-module' }] })
 
     expect(report).not.toHaveBeenCalled()
     expect(nitroConfig.plugins).toEqual([])
@@ -776,7 +728,7 @@ export default () => useRule()`)
 export const useRule = () => setHeader`)
 
     const nitroConfig: NitroConfig = { handlers: [{ route: '/server', handler: join(dir, 'dist/runtime/server/handler.ts') } as any] }
-    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], [{ dir, name: 'reachable-module' }])
+    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'reachable-module' }] })
 
     expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`reachable-module` (imports `h3`)') })
   })
@@ -793,7 +745,7 @@ export const useRule = () => setHeader`)
     const nitroConfig: NitroConfig = { handlers: [{ route: '/server', handler: join(dir, 'dist/runtime/server/handler.ts') } as any] }
     const parses = vi.mocked(parseSync)
     parses.mockClear()
-    const registerLateScope = await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], [{ dir, name: 'parse-once-module' }])
+    const { registerLateScope } = await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'parse-once-module' }] })
     registerLateScope(createLateNitro(nitroConfig))
 
     const parsed = parses.mock.calls.map(([filename]) => filename).filter(filename => filename.startsWith(dir))
@@ -824,7 +776,7 @@ export const useRule = () => setHeader`)
     const parses = vi.mocked(parseSync)
     parses.mockClear()
     const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [], [{ dir: module, name: 'legacy-module' }])
+    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [], { installedModules: [{ dir: module, name: 'legacy-module' }] })
 
     const parsed = parses.mock.calls.map(([filename]) => filename).filter(filename => filename.startsWith(rootDir))
     expect(parsed.sort()).toEqual([lib, runtime, handler].sort())
@@ -858,7 +810,7 @@ export const useRule = () => setHeader`)
     const parses = vi.mocked(parseSync)
     parses.mockClear()
     const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }, { config: { rootDir: installed, srcDir: installed }, cwd: installed }] })
-    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [], [{ dir: module, name: 'legacy-module' }])
+    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [], { installedModules: [{ dir: module, name: 'legacy-module' }] })
 
     const parsed = parses.mock.calls.map(([filename]) => normalize(realpathSync(filename))).filter(filename => filename.startsWith(rootDir))
     expect(parsed.sort()).toEqual([lib, runtime, handler].sort())
@@ -884,7 +836,7 @@ export const useRule = () => setHeader`)
     const parses = vi.mocked(parseSync)
     parses.mockClear()
     const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, { handlers: [{ route: '/hello', handler } as any] }, legacyOff, [], [{ dir: module, name: 'legacy-module' }])
+    await setupNitroCompat(nuxt, { handlers: [{ route: '/hello', handler } as any] }, legacyOff, [], { installedModules: [{ dir: module, name: 'legacy-module' }] })
 
     const parsed = parses.mock.calls.map(([filename]) => filename)
     expect(parsed.sort()).toEqual([runtime, helper, handler].sort())
@@ -910,7 +862,7 @@ export const useRule = () => setHeader`)
     const parses = vi.mocked(parseSync)
     parses.mockClear()
     const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [], [{ dir: module, name: 'legacy-module' }])
+    await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [], { installedModules: [{ dir: module, name: 'legacy-module' }] })
 
     const parsed = parses.mock.calls.map(([filename]) => filename)
     expect(parsed.sort()).toEqual([runtime, handler, lib].sort())
@@ -978,7 +930,7 @@ export const useRule = () => setHeader`)
     writeFileSync(handler, `export default () => 'portable'`)
 
     const nitroConfig: NitroConfig = { handlers: [{ route: '/server', handler } as any] }
-    const registerLateScope = await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], [{ dir, name: 'parse-changed-module' }])
+    const { registerLateScope } = await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'parse-changed-module' }] })
     const legacyCompat = () => (nitroConfig.virtual!['#nuxt-compat/flags'] as () => string)()
     expect(report).not.toHaveBeenCalled()
     expect(legacyCompat()).toContain('legacyCompat = false')
@@ -1014,7 +966,7 @@ export default getQuery`)
       parses.mockClear()
       const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], ...options })
       const nitroConfig: NitroConfig = { handlers: modules.map(({ handler }, i) => ({ route: `/module-${i}`, handler }) as any) }
-      await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], modules.map(({ dir }, i) => ({ dir, name: `module-${i}` })))
+      await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: modules.map(({ dir }, i) => ({ dir, name: `module-${i}` })) })
       const handlers = new Set(modules.map(({ handler }) => handler))
       return {
         nuxt,
@@ -1073,7 +1025,7 @@ export const useRule = () => setHeader`)
 
     const handlerDir = registered === 'linked' ? linked : child
     const nitroConfig: NitroConfig = { handlers: [{ route: '/server', handler: join(handlerDir, 'dist/runtime/server/handler.ts') } as any] }
-    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], [{ dir: parent, name: 'parent-module' }, { dir: linked, name: 'child-module' }])
+    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: [{ dir: parent, name: 'parent-module' }, { dir: linked, name: 'child-module' }] })
 
     expect(report).toHaveBeenCalledTimes(1)
     expect(report.mock.calls[0]![0]).toEqual({ count: 1, modules: '`child-module` (imports `h3`, `h3/utils`)' })
@@ -1099,7 +1051,7 @@ export const useRule = () => setHeader`)
 
     const modules = [{ dir: linking, name: 'linking-module' }, ...owner ? [{ dir: target, name: owner }] : []]
     const nitroConfig: NitroConfig = { handlers: [{ route: '/server', handler: join(linking, 'dist/runtime/server/handler.ts') } as any] }
-    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], modules)
+    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: modules })
 
     expect(report).toHaveBeenCalledTimes(1)
     expect(report.mock.calls[0]![0]).toEqual({ count: 1, modules: `\`${expected}\` (imports \`h3\`, \`h3/utils\`)` })
@@ -1119,7 +1071,7 @@ export default defineEventHandler(() => 'legacy')`)
 
     const nitroConfig: NitroConfig = { handlers: [declared({ route: '/api/legacy', handler: join(rootDir, 'server/api/legacy.ts') }, 'nitro2')] }
     const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], [])
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: [] })
 
     expect(report).not.toHaveBeenCalled()
   })
@@ -1141,7 +1093,7 @@ export const helper = () => 'ok'`)
 export type ApiClient = ReturnType<typeof useNuxtApp>`)
 
     const nitroConfig: NitroConfig = { handlers: [{ route: '/server', handler: join(dir, 'dist/runtime/server/handler.ts') } as any] }
-    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], [{ dir, name: 'type-only-module' }])
+    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'type-only-module' }] })
 
     expect(report).not.toHaveBeenCalled()
     expect(nitroConfig.plugins).toEqual([])
@@ -1157,7 +1109,7 @@ export const client = getCookie`)
 export const legacy = getCookie`)
 
     const nitroConfig: NitroConfig = { handlers: [], alias: { '#module/server': join(dir, 'dist/runtime/server/services') } }
-    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], [{ dir, name: 'alias-module' }])
+    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'alias-module' }] })
 
     expect(report).not.toHaveBeenCalled()
   })
@@ -1174,7 +1126,7 @@ export const useModule = () => useNuxtApp()`)
 
     const alias = { '#module': join(dir, 'dist/runtime/composables/index') }
     const nitroConfig: NitroConfig = { handlers: [], alias, plugins: [join(dir, 'dist/runtime/server/plugin.js')] }
-    await setupNitroCompat(createNuxt({ alias, extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], [{ dir, name: 'alias-module' }])
+    await setupNitroCompat(createNuxt({ alias, extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'alias-module' }] })
 
     expect(report).not.toHaveBeenCalled()
     expect(nitroConfig.plugins).toEqual([join(dir, 'dist/runtime/server/plugin.js')])
@@ -1192,7 +1144,7 @@ export const useModule = () => useNuxtApp()`)
 
     const nitroConfig: NitroConfig = { handlers: [], alias: { '#module': join(dir, 'dist/runtime/composables/server') } }
     const nuxt = createNuxt({ alias: { '#module': join(dir, 'dist/runtime/composables/index') }, extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], [{ dir, name: 'alias-module' }])
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'alias-module' }] })
 
     expect(report).not.toHaveBeenCalled()
   })
@@ -1215,7 +1167,7 @@ export const useModule = () => useNuxtApp()`)
     const alias = { '#module': join(dir, 'composables/index') }
     const nitroConfig: NitroConfig = { handlers: [], alias, imports: { imports: [{ name: 'defineModuleConfig', from: join(dir, 'composables/shared') }] } }
     const nuxt = createNuxt({ alias, extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], [{ dir: realpathSync(dir), name: 'declared-module', server }])
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: [{ dir: realpathSync(dir), name: 'declared-module', server }] })
 
     if (scoped) {
       expect(report.mock.calls[0]![0]).toEqual({ count: 1, modules: '`declared-module` (imports `#imports`, `h3`)' })
@@ -1237,7 +1189,7 @@ export default legacy`)
 
     const nitroConfig: NitroConfig = { handlers: [], alias: { '#module/server': join(dir, 'dist/runtime/server/services') } }
     const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], [{ dir, name: 'alias-module' }])
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'alias-module' }] })
 
     expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`alias-module` (imports `h3`)') })
   })
@@ -1259,7 +1211,7 @@ export default legacy`)
     const alias = { '#query': join(migrated, 'dist/query.ts') }
     const nitroConfig: NitroConfig = { handlers: [], alias }
     const nuxt = createNuxt({ alias, extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], [{ dir: migrated, name: 'migrated-module', server: 'nitro3' }, { dir: legacy, name: 'legacy-module' }])
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: [{ dir: migrated, name: 'migrated-module', server: 'nitro3' }, { dir: legacy, name: 'legacy-module' }] })
 
     expect(report.mock.calls[0]![0]).toEqual({ count: 1, modules: '`legacy-module` (imports `h3`)' })
   })
@@ -1277,7 +1229,7 @@ export default legacy`)
     writeFileSync(join(migrated, 'dist/sibling.ts'), `import { getQuery } from 'h3'\nexport const query = getQuery`)
 
     const nitroConfig: NitroConfig = { handlers: [{ route: '/linked', handler: join(migrated, 'dist/handler.ts') } as any] }
-    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], [{ dir: migrated, name: 'migrated-module', server: 'nitro3' }, { dir: legacy, name: 'legacy-module' }])
+    await setupNitroCompat(createNuxt({ extensions: ['.js', '.mjs', '.ts'] }), nitroConfig, legacyOff, [], { installedModules: [{ dir: migrated, name: 'migrated-module', server: 'nitro3' }, { dir: legacy, name: 'legacy-module' }] })
 
     const plugin = compatPlugin(nitroConfig)
     const context = { resolve: () => Promise.resolve(null) }
@@ -1300,7 +1252,7 @@ export default query`)
 
     const nitroConfig: NitroConfig = { handlers: [], alias: { '#nested/server': join(modules, 'nested/runtime/server') } }
     const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], [{ dir: modules, name: 'parent-module' }, { dir: join(modules, 'nested'), name: 'nested-module', server }])
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: [{ dir: modules, name: 'parent-module' }, { dir: join(modules, 'nested'), name: 'nested-module', server }] })
 
     if (scoped) {
       expect(report.mock.calls[0]![0]).toEqual({ count: 1, modules: '`nested-module` (imports `h3`)' })
@@ -1322,7 +1274,7 @@ export default defineEventHandler((event: H3Event) => event.req.headers)`)
 
     const nuxt = createNuxt({ rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
     const nitroConfig: NitroConfig = { handlers: [] }
-    const registerLate = await setupNitroCompat(nuxt, nitroConfig, legacyOff, [])
+    const { registerLateScope: registerLate } = await setupNitroCompat(nuxt, nitroConfig, legacyOff, [])
     const nitro = { options: { handlers: [], plugins: [] }, hooks: createHooks() } as any
     registerLate(nitro)
     await nitro.hooks.callHook('build:before', nitro)
@@ -1331,7 +1283,7 @@ export default defineEventHandler((event: H3Event) => event.req.headers)`)
     expect(report.mock.calls[0]![0]).toEqual({ count: 1, files: '`server/middleware/auth.ts` (uses `event.node`)' })
 
     report.mockClear()
-    const registerLateLegacy = await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [])
+    const { registerLateScope: registerLateLegacy } = await setupNitroCompat(nuxt, { handlers: [] }, legacyOptions(true), [])
     const legacyNitro = { options: { handlers: [], plugins: [] }, hooks: createHooks() } as any
     registerLateLegacy(legacyNitro)
     await legacyNitro.hooks.callHook('build:before', legacyNitro)
@@ -1349,7 +1301,7 @@ export default defineEventHandler((event: H3Event) => event.req.headers)`)
     writeFileSync(join(rootDir, 'server/utils/plain.ts'), `export const plain = 1`)
 
     const nuxt = createNuxt({ rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    const registerLate = await setupNitroCompat(nuxt, { handlers: [] }, legacyOff, [])
+    const { registerLateScope: registerLate } = await setupNitroCompat(nuxt, { handlers: [] }, legacyOff, [])
     const nitro = { options: { handlers: [], plugins: [] }, hooks: createHooks() } as any
     registerLate(nitro)
     const parses = vi.mocked(parseSync)
@@ -1383,7 +1335,7 @@ import { defineEventHandler } from 'nuxt/server'
 export default defineEventHandler((event: H3Event) => event.req.url)`)
 
     const nuxt = createNuxt({ rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
-    const registerLate = await setupNitroCompat(nuxt, { handlers: [] }, legacy, [])
+    const { registerLateScope: registerLate } = await setupNitroCompat(nuxt, { handlers: [] }, legacy, [])
     const nitro = { options: { handlers: [], plugins: [] }, hooks: createHooks() } as any
     registerLate(nitro)
     await nitro.hooks.callHook('build:before', nitro)
@@ -1607,7 +1559,7 @@ export default defineCachedHandler(() => createError({ statusCode: 404 }))`)
     writeFileSync(late, `import { getQuery } from 'h3'\nexport default (event: any) => getQuery(event)`)
 
     const nitroConfig: NitroConfig = { handlers: [] }
-    const registerLateScope = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
+    const { registerLateScope } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
 
     const plugin = compatPlugin(nitroConfig)
     const context = { resolve: () => Promise.resolve(null) }
@@ -1642,7 +1594,7 @@ export default defineCachedHandler(() => createError({ statusCode: 404 }))`)
     writeFileSync(plain, `import { defineEventHandler } from 'h3'\nexport default defineEventHandler(() => {})`)
 
     const nitroConfig: NitroConfig = { handlers: [] }
-    const registerLateScope = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
+    const { registerLateScope } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
 
     const options = { handlers: [{ middleware: true, handler: late }, { handler: plain }], plugins: [] }
     registerLateScope({ options, hooks: createHooks() } as any)
@@ -1891,14 +1843,14 @@ describe('getServerImportsPresets', () => {
     presets.flatMap(preset => preset.imports.map(entry => [typeof entry === 'string' ? entry : entry.as ?? entry.name, preset.from] as const))
 
   it('is the default preset list with every toggle off', async () => {
-    const presets = flatten(await getServerImportsPresets(legacyOptions(false)))
+    const presets = flatten(await getServerImportsPresets(legacyOptions(false), serverImportsBase))
     const expected = flatten([nuxtServerImportsPreset, ...v2ImportsPreset, await getH3ImportsPreset()])
 
     expect(presets.sort()).toEqual(expected.sort())
   })
 
   it('redirects only the portable names the h3 shim provides', async () => {
-    const presets = flatten(await getServerImportsPresets(legacyOptions(true)))
+    const presets = flatten(await getServerImportsPresets(legacyOptions(true), serverImportsBase))
     const source = new Map(presets)
 
     expect(presets).toHaveLength(source.size)
@@ -1916,7 +1868,7 @@ describe('getServerImportsPresets', () => {
     [{ h3: false, config: true }, /compat[\\/]cache/],
     [{ h3: false, config: false }, /^nitro\/cache$/],
   ])('resolves the Nitro v2 cached handler and function names with %o', async (toggles, expected) => {
-    const source = new Map(flatten(await getServerImportsPresets(legacyOptions(toggles))))
+    const source = new Map(flatten(await getServerImportsPresets(legacyOptions(toggles), serverImportsBase)))
 
     expect(source.get('defineCachedEventHandler')).toMatch(expected)
     expect(source.get('cachedEventHandler')).toMatch(expected)
@@ -1931,7 +1883,7 @@ describe('getServerImportsPresets', () => {
       .flatMap(config => config.dts && typeof config.dts === 'object' && 'emitDtsOnly' in config.dts ? config.entry as string[] : [])
 
     const compatDir = resolve(import.meta.dirname, '../src/runtime/compat')
-    const sources = new Set((await getServerImportsPresets(legacyOptions(true)))
+    const sources = new Set((await getServerImportsPresets(legacyOptions(true), serverImportsBase))
       .map(preset => preset.from)
       .filter(from => from.startsWith(compatDir)))
 

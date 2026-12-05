@@ -9,11 +9,7 @@ import { createEvent } from '../utils/base'
 import { applyPrerenderHints } from '../utils/prerender'
 import { rendererInstance, rendererOptions } from '../utils/renderer/options'
 import { renderPage } from '#internal/nuxt/host'
-import { hasLegacyHookListener } from '../compat/hook-registry'
-import { decorateLegacyEvent } from '../compat/decorate'
-import { applyLegacyRenderResponseTo } from '../compat/render-response'
-import { applyLegacyRenderBefore } from '../compat/render-before'
-import { legacyCompat } from '#nuxt-compat/flags'
+import { applyLegacyRenderBefore, applyLegacyRenderResponseTo, decorateLegacyEvent, hasLegacyHookListener, legacyCompat } from '#nuxt-compat/runtime'
 
 // Polyfill for unctx (https://github.com/unjs/unctx#native-async-context)
 if (NUXT_ASYNC_CONTEXT && !('AsyncLocalStorage' in globalThis)) {

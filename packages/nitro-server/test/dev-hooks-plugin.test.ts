@@ -71,9 +71,9 @@ describe('dev hooks plugin', () => {
     ].join('\n')
     const stubs: Record<string, string> = {
       'nitro': 'export const definePlugin = plugin => plugin',
-      '#nuxt-compat/flags': 'export const legacyCompat = false',
+      '#nuxt-compat/runtime': 'export const legacyCompat = false',
       '../diagnostics': 'export const serverDiagnostics = { NUXT_E8013: params => console.log(JSON.stringify(params)) }',
-      '../diagnostics.ts': 'export const serverDiagnostics = {}',
+      './diagnostics.ts': 'export const nitroCompatServerDiagnostics = {}',
     }
     const build = await rolldown({
       input: 'entry',

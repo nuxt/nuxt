@@ -7,9 +7,10 @@ import { rolldown } from 'rolldown'
 import type { Nuxt } from '@nuxt/schema'
 import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs } from '../src/auto-imports.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from '../src/auto-imports-plugin.ts'
-import { ALL_NITRO_LEGACY_OPTIONS, getServerImportsPresets } from '../src/compat.ts'
+import { ALL_NITRO_LEGACY_OPTIONS } from '../src/compat/scope.ts'
+import { getServerImportsPresets } from '../src/compat/imports.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
-import { getH3ImportsPreset, nuxtServerImportsPreset, v2ImportsPreset } from '../src/imports.ts'
+import { getH3ImportsPreset, nuxtServerImportsPreset, serverImportsBase, v2ImportsPreset } from '../src/imports.ts'
 import { getLayerNodeModulesExcludePattern } from '../src/utils.ts'
 
 const TYPE_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts', '.ts', '.mts', '.js', '.mjs']
@@ -110,7 +111,7 @@ describe('createServerAutoImports', () => {
     const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
     const autoImports = createServerAutoImports(
       mockNuxt(),
-      { autoImport: true, presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS) },
+      { autoImport: true, presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS, serverImportsBase) },
       typesDir,
     )
 
@@ -129,7 +130,7 @@ describe('createServerAutoImports', () => {
       mockNuxt(),
       {
         autoImport: true,
-        presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS),
+        presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS, serverImportsBase),
         imports: [{ name: 'H3Event', from: 'nitro/h3', type: true }],
       },
       typesDir,

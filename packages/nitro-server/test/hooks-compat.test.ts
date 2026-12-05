@@ -6,7 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { HookableCore, createHooks } from 'hookable'
 import { H3, HTTPError, mockEvent } from 'nitro/h3'
 
-import { serverDiagnostics } from '../src/runtime/diagnostics.ts'
+import { nitroCompatServerDiagnostics } from '../src/runtime/compat/diagnostics.ts'
 import { hasLegacyHookListener, observeLegacyHooks } from '../src/runtime/compat/hook-registry.ts'
 import { markStreamedResponse } from '../src/runtime/compat/render-response.ts'
 import { applyLegacyRenderBefore } from '../src/runtime/compat/render-before.ts'
@@ -53,7 +53,7 @@ describe('nitro v2 runtime hook bridge', () => {
   })
 
   it('reports a streamed body read once per hook', async () => {
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
     const { hooks, handlers } = createNitroApp()
 
     const seen: unknown[] = []
@@ -93,7 +93,7 @@ describe('nitro v2 runtime hook bridge', () => {
   })
 
   it('does not hold an unmarked live stream until it ends', async () => {
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
     const hooks = createHooks()
     plugin({ hooks } as any)
 
@@ -121,7 +121,7 @@ describe('nitro v2 runtime hook bridge', () => {
   })
 
   it('stops reading an unmarked stream that keeps producing without yielding', async () => {
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
     const { hooks, handlers } = createNitroApp()
 
     const seen: unknown[] = []
@@ -188,7 +188,7 @@ describe('nitro v2 runtime hook bridge', () => {
   })
 
   it('does not hold a response of declared length that does not end', async () => {
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
     const { hooks, handlers } = createNitroApp()
 
     const seen: unknown[] = []
@@ -207,7 +207,7 @@ describe('nitro v2 runtime hook bridge', () => {
   })
 
   it('reports an attempted body replacement once per hook', async () => {
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
     const { hooks, handlers } = createNitroApp()
 
     hooks.hook('beforeResponse', (_event, response) => { response.body = 'replaced' })
@@ -220,7 +220,7 @@ describe('nitro v2 runtime hook bridge', () => {
   })
 
   it('warns once per hook when a v2 response hook is registered without the bridge', () => {
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8010').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8010').mockImplementation(() => ({}) as any)
     const hooks = { hook: (_name: string, _fn: () => void) => () => {}, callHook: () => {} }
     observeLegacyHooks(hooks)
 
@@ -262,7 +262,7 @@ describe('nitro v2 runtime hook bridge', () => {
   })
 
   it('does not warn about a v2 response hook once the bridge is installed', () => {
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8010').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8010').mockImplementation(() => ({}) as any)
     const { hooks } = createNitroApp()
 
     hooks.hook('beforeResponse', () => {})
@@ -681,7 +681,7 @@ describe('nitro v2 plugin wrapper', () => {
 
   it('reports once per plugin a `close` listener registered while prerendering, and still registers it', async () => {
     vi.stubGlobal('__TEST_PRERENDER__', true)
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
     onTestFinished(() => {
       vi.unstubAllGlobals()
       report.mockRestore()
@@ -703,7 +703,7 @@ describe('nitro v2 plugin wrapper', () => {
 
   it('registers listeners while prerendering after a plugin replaces `hook` with one calling the previous `hook`', async () => {
     vi.stubGlobal('__TEST_PRERENDER__', true)
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
     onTestFinished(() => {
       vi.unstubAllGlobals()
       report.mockRestore()
@@ -729,7 +729,7 @@ describe('nitro v2 plugin wrapper', () => {
 
   it('reports a `close` listener an async plugin registers while prerendering, but not one registered after its setup', async () => {
     vi.stubGlobal('__TEST_PRERENDER__', true)
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
     onTestFinished(() => {
       vi.unstubAllGlobals()
       report.mockRestore()
@@ -750,7 +750,7 @@ describe('nitro v2 plugin wrapper', () => {
   })
 
   it('does not report a `close` listener outside the prerenderer', () => {
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
     onTestFinished(() => { report.mockRestore() })
     runLegacyPlugin((nitroApp) => {
       nitroApp.hooks.hook('close', () => {})

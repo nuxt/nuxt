@@ -10,16 +10,16 @@ import { createUnimport } from 'unimport'
 import type { Unimport } from 'unimport'
 import { resolveModulePath } from 'exsolve'
 import type { ResolverOptions } from 'exsolve'
-import escapeRE from 'escape-string-regexp'
 import { getLayerDirectories, isNuxtMajorVersion, resolveAlias } from '@nuxt/kit'
 import { isInsideNodeModules, isWithinDir, parseNodeModulePath, trackPendingTemplate } from '@nuxt/kit/internal'
 import type { Nuxt, ResolvedNitroLegacyOptions, ServerApi } from '@nuxt/schema'
 import type { Nitro, NitroConfig, NitroOptions } from 'nitro/types'
 
-import { GLOB_SUFFIX_RE, distDir, nitroImplicitDependencies, toArray } from './utils.ts'
-import { nitroBuildDiagnostics } from './diagnostics.ts'
-import { getH3ExportNames, getH3ImportsPreset, getNuxtServerImportsPreset, nuxtServerImportsPreset, v2ImportsPreset } from './imports.ts'
-import { migratedPlugins, serverApiOf } from './registrations.ts'
+import { GLOB_SUFFIX_RE, serverApiOf, toArray } from './utils.ts'
+import { nitroCompatBuildDiagnostics } from './diagnostics.ts'
+import { getH3ExportNames } from './imports.ts'
+import type { LegacyImportsPreset } from './imports.ts'
+import { compatDistDir, compatRuntimePath } from './paths.ts'
 
 const LEGACY_KEYS = ['imports', 'h3', 'specifiers', 'runtimeConfig', 'config'] as const
 
@@ -321,7 +321,7 @@ function dropH3V1Aliases (nuxt: Nuxt, nitroConfig: NitroConfig): string[] {
     delete nitroConfig.alias![key]
   }
   if (reported.length > 0) {
-    nitroBuildDiagnostics.NUXT_B9015({ count: reported.length, aliases: reported.join('\n  - ') })
+    nitroCompatBuildDiagnostics.NUXT_B9015({ count: reported.length, aliases: reported.join('\n  - ') })
   }
   return dropped
 }
@@ -356,10 +356,10 @@ async function reportUserLegacyCode (dirs: string[], rootDir: string, legacy: Re
     }
   }
   if (found.length > 0) {
-    nitroBuildDiagnostics.NUXT_B9005({ count: found.length, files: found.join('\n  - ') })
+    nitroCompatBuildDiagnostics.NUXT_B9005({ count: found.length, files: found.join('\n  - ') })
   }
   for (const [version, paths] of h3V1Files) {
-    nitroBuildDiagnostics.NUXT_B9009({ count: paths.length, version, files: paths.join('\n  - ') })
+    nitroCompatBuildDiagnostics.NUXT_B9009({ count: paths.length, version, files: paths.join('\n  - ') })
   }
 }
 
@@ -455,16 +455,6 @@ function listFiles (roots: Iterable<string>): string[] {
   return found
 }
 
-function compatRuntimePath (name: string) {
-  const base = resolve(distDir, 'runtime/compat', name)
-  for (const extension of ['.ts', '.mjs', '.js']) {
-    if (existsSync(base + extension)) {
-      return base + extension
-    }
-  }
-  return base
-}
-
 export interface InstalledModule {
   /** Package root (or in-project directory) of the module. */
   dir: string
@@ -474,14 +464,20 @@ export interface InstalledModule {
   server?: ServerApi
 }
 
+interface SetupNitroCompatOptions {
+  /** Modules installed in the app. */
+  installedModules?: InstalledModule[]
+  /** Registered variants the build does not use, which count neither as scope nor as v2 code. */
+  unusedVariants?: string[]
+  /** Server plugins registered as Nitro v3 code. */
+  migratedPlugins?: Set<string>
+  /** Directories that are never Nitro v2 code, besides the compat runtime itself. */
+  protectedDirs?: string[]
+}
+
 /** Whether declared code has left nitro v2 behind. */
 function isMigrated (compatibility: ServerApi | undefined): boolean {
   return compatibility === 'nitro3' || compatibility === 'nuxt'
-}
-
-export interface LegacyImportsPreset {
-  from: string
-  imports: Array<string | { name: string, as?: string, typeFrom?: string }>
 }
 
 /** Render a set of auto-import presets as explicit re-exports for a barrel module. */
@@ -506,50 +502,6 @@ function renderPresetReExports (presets: LegacyImportsPreset[]): string[] {
   return lines
 }
 
-/** Nitro subpaths that only exist for the builder, and should never be bundled into the server. */
-const BUILDER_ONLY_NITRO_EXPORTS = new Set(['./builder', './vite', './vite/types', './types', './tsconfig', './package.json'])
-
-/**
- * `nitro` and its subpaths, mapped to the copy `@nuxt/nitro-server` resolved.
- *
- * Used as a last resort by the resolution plugin, never as an alias: nitro is a dependency
- * of this package rather than of the user's project, so a bare `nitro/cache` import from
- * module code has no resolution base that can reach it, while nitro's own runtime must keep
- * resolving through nitro, or the dev server and the app end up with separate instances of
- * modules that hold state (the route rules among them).
- */
-export function getNitroPackageResolutions (): Record<string, string> {
-  const aliases: Record<string, string> = {}
-  const manifest = resolveModulePath('nitro/package.json', { from: import.meta.url, try: true })
-  if (!manifest) {
-    return aliases
-  }
-
-  let exports: Record<string, unknown>
-  try {
-    exports = (JSON.parse(readFileSync(manifest, 'utf8')) as { exports?: Record<string, unknown> }).exports || {}
-  } catch {
-    return aliases
-  }
-
-  for (const key in exports) {
-    if (key.includes('*') || BUILDER_ONLY_NITRO_EXPORTS.has(key)) {
-      continue
-    }
-    // a conditional entry is left to the bundler, which resolves it for its own target
-    if (typeof exports[key] !== 'string') {
-      continue
-    }
-    const specifier = key === '.' ? 'nitro' : `nitro/${key.slice(2)}`
-    const resolved = resolveModulePath(specifier, { from: import.meta.url, try: true })
-    if (resolved) {
-      aliases[specifier] = resolved
-    }
-  }
-
-  return aliases
-}
-
 /**
  * Nitro v2 runtime specifiers, aliased for the whole server build rather than only for the
  * transform's scope: a dependency importing `nitropack/runtime` otherwise resolves the
@@ -561,12 +513,6 @@ export function getNitroPackageResolutions (): Record<string, string> {
 export function getLegacyNitroAliases (): Record<string, string> {
   const barrel = compatRuntimePath('nitro-v2')
   return Object.fromEntries(NITRO_V2_ENTRIES.map(entry => [entry, barrel]))
-}
-
-/** The declaration the Nitro v2 specifiers that only carry types resolve to in the server tsconfig. */
-export function getLegacyNitroTypesDeclaration (): string {
-  const base = resolve(distDir, 'runtime/compat/nitro-v2-types')
-  return existsSync(base + '.d.ts') ? base + '.d.ts' : base + '.ts'
 }
 
 /** A package's root, and its real path where the two differ, for a prefix comparison. */
@@ -635,81 +581,6 @@ function resolveFile (specifier: string, options: ResolverOptions): string | und
   return file ? normalize(file) : undefined
 }
 
-/** Nitro v3 resolves aliases in insertion order, so a prefix must never precede a longer key. */
-export function sortAliasesByPrecedence<T> (aliases: Record<string, T>): Record<string, T> {
-  const keys = Object.keys(aliases).sort((a, b) => b.split('/').length - a.split('/').length || b.length - a.length)
-  return Object.fromEntries(keys.map(key => [key, aliases[key]!]))
-}
-
-function getLegacyH3ShimPath (): string {
-  return compatRuntimePath('h3-v1')
-}
-
-/** The h3 v1 helpers without the handler wrapper, which load none of Nitro's runtime. */
-export function getLegacyAppH3ShimPath (): string {
-  return compatRuntimePath('h3-v1-app')
-}
-
-export function getLegacyRuntimeConfigPath (): string {
-  return compatRuntimePath('runtime-config')
-}
-
-/** The Nitro v2 auto-import names implemented by the compat runtime rather than by Nitro v3. */
-function getLegacyImportsPreset (): Array<LegacyImportsPreset & { priority?: number }> {
-  return [
-    { from: compatRuntimePath('render'), imports: ['defineRenderHandler'] },
-    { from: compatRuntimePath('event'), imports: ['useEvent'] },
-    { from: resolve(distDir, 'runtime/utils/app-config'), imports: [{ name: 'useAppConfig', typeFrom: 'nuxt/server' }], priority: -1 },
-  ]
-}
-
-const LEGACY_CACHE_NAMES = ['defineCachedFunction', 'cachedFunction', 'defineCachedEventHandler', 'cachedEventHandler']
-
-/** The Nitro v2 names, with the cached handler and function helpers from the compat runtime. */
-function getV2ImportsPreset (): LegacyImportsPreset[] {
-  return [
-    ...v2ImportsPreset.map(preset => ({
-      from: preset.from,
-      imports: preset.imports.filter((entry) => {
-        const name = typeof entry === 'string' ? entry : entry.as ?? entry.name
-        return !LEGACY_CACHE_NAMES.includes(name)
-      }),
-    })),
-    { from: compatRuntimePath('cache'), imports: LEGACY_CACHE_NAMES },
-  ]
-}
-
-/** The portable names that take Nitro v2 semantics under the given toggles, and where each comes from. */
-async function getLegacyImportOverrides (legacy: Pick<ResolvedNitroLegacyOptions, 'h3' | 'runtimeConfig'>): Promise<Record<string, string>> {
-  const overrides: Record<string, string> = {}
-  if (legacy.h3) {
-    const h3Names = new Set(await getH3ExportNames())
-    for (const name of nuxtServerImportsPreset.imports) {
-      // h3 v1 has no `defineHandler`, so code calling it was written for `nuxt/server`
-      if (name !== 'defineHandler' && h3Names.has(name)) {
-        overrides[name] = getLegacyH3ShimPath()
-      }
-    }
-  }
-  if (legacy.runtimeConfig) {
-    overrides.useRuntimeConfig = getLegacyRuntimeConfigPath()
-  }
-  return overrides
-}
-
-/**
- * The server auto-import presets, with the names the `nitroLegacy` toggles affect
- * redirected to their Nitro v2 implementations. With every toggle off, the default list.
- */
-export async function getServerImportsPresets (legacy: ResolvedNitroLegacyOptions): Promise<Array<LegacyImportsPreset & { priority?: number }>> {
-  return [
-    ...getNuxtServerImportsPreset(await getLegacyImportOverrides(legacy)),
-    ...legacy.h3 || legacy.config ? getV2ImportsPreset() : v2ImportsPreset,
-    ...legacy.imports ? getLegacyImportsPreset() : [],
-    await getH3ImportsPreset(legacy.h3 ? getLegacyH3ShimPath() : undefined),
-  ]
-}
-
 /**
  * Set up Nitro v2 compatibility: a resolution transform scoped to nitro v2 code, plus a
  * runtime wrapper on declared v2 handler entries and v2 plugins for what resolution cannot fix.
@@ -722,22 +593,19 @@ export async function getServerImportsPresets (legacy: ResolvedNitroLegacyOption
  * node request/response to an external framework beyond the `event.node` bridge, imports
  * of copied nitro internals, `useStorage` cache key layout, render-hook body replacement.
  *
- * Removal checklist: this module and `runtime/compat/*`; the `nitroLegacy` option
- * (`schema/types/nitro.ts`, `nuxt/config/resolve/nitro.ts`); the aliases `getLegacyNitroAliases` adds; the
- * `#nuxt-compat/*` virtuals and their `tsdown` externals; the declarations `tsdown` builds
- * for `runtime/compat`; the `render:before` and `render:response` hooks, their types in `augments.ts`
- * and `templates.ts`, `rememberRenderBody` in `utils/renderer/options.ts` and the `hasLegacyHookListener`
- * checks in `handlers/renderer.ts`; the `legacyCompat` branches in `handlers/error.ts`,
- * `handlers/renderer.ts` and `utils/renderer/options.ts`; the `NUXT_B9001`-`B9005` and
- * `NUXT_E8008`-`E8010` diagnostics; the `keep` argument of `setupScanSuffixes` and
- * `NUXT_B9013`; `storage.ts` and `NUXT_B9016`, the plugin name and `NUXT_E8017` in
- * `runtime/compat/legacy-plugin.ts`; `runtime/plugins/dev-hooks.ts`, which reads the `legacyCompat` flag; the
+ * Removal checklist: this directory and `runtime/compat/*`, with their diagnostics; the
+ * `nitroLegacy` option (`schema/types/nitro.ts`, `nuxt/config/resolve/nitro.ts`); the
+ * `createNitroCompat` calls in `index.ts`; the `#nuxt-compat/runtime` virtual, the stub it
+ * falls back to and the `legacyCompat` branches reading it; the `render:before` and
+ * `render:response` hooks, with their types in `augments.ts` and `templates.ts`; the `keep`
+ * argument of `setupScanSuffixes`; the declarations `tsdown` builds for `runtime/compat`; the
  * `nitro-legacy` and `nitro-module-compat` fixtures.
  *
- * Returns a callback that absorbs registrations made after the build config was assembled;
- * call it once the nitro instance exists.
+ * Returns a callback that absorbs registrations made after the build config was assembled,
+ * to call once the nitro instance exists, and whether the layer is installed.
  */
-export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, legacy: ResolvedNitroLegacyOptions, modulePresets: LegacyImportsPreset[], installedModules: InstalledModule[] = [], unusedVariants: string[] = []): Promise<(nitro: Pick<Nitro, 'options' | 'hooks'>) => void> {
+export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, legacy: ResolvedNitroLegacyOptions, modulePresets: LegacyImportsPreset[], options: SetupNitroCompatOptions = {}): Promise<{ registerLateScope: (nitro: Pick<Nitro, 'options' | 'hooks'>) => void, isActive: () => boolean }> {
+  const { installedModules = [], unusedVariants = [], migratedPlugins: v3Plugins = new Set() } = options
   previousParsedImports = parsedImports
   parsedImports = new Map()
   // a build is not restarted, so nothing it parsed is read again
@@ -791,14 +659,13 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 
   const wrapped = new Map<string, string>()
   const wrapperPath = compatRuntimePath('wrapper')
-  const ownRuntime = withTrailingSlash(normalize(distDir))
   const layers = getLayerDirectories(nuxt)
   const layerServerDirs = layers.map(layer => withTrailingSlash(normalize(layer.server)))
   const layerRoots = [...new Set(layers.flatMap(layer => [normalize(layer.root), toRealPath(normalize(layer.root))]).map(root => withTrailingSlash(root)))].sort((a, b) => b.length - a.length)
   // Nuxt's own runtime and generated code are nitro v3, and stay out of scope by
   // declaration rather than by the accident of how core modules are installed. Nitro's
   // own runtime is v3 by definition, and the bare `h3` its internal routes import is h3 v2.
-  const protectedDirs = [ownRuntime, withTrailingSlash(normalize(nuxt.options.buildDir)), ...getPackageDirs('nuxt/package.json', nuxt.options.rootDir), ...getPackageDirs('nitro/package.json', nuxt.options.rootDir)]
+  const protectedDirs = [...[compatDistDir, ...options.protectedDirs || []].map(dir => withTrailingSlash(normalize(dir))), withTrailingSlash(normalize(nuxt.options.buildDir)), ...getPackageDirs('nuxt/package.json', nuxt.options.rootDir), ...getPackageDirs('nitro/package.json', nuxt.options.rootDir)]
   const isProtected = (path: string) => protectedDirs.some(dir => isWithinDir(path, dir))
   const userDirs = [...layerServerDirs, ...layers.map(layer => withTrailingSlash(normalize(layer.shared)))]
   const isUserCode = (path: string) => userDirs.some(dir => isWithinDir(path, dir))
@@ -995,13 +862,12 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       const base = widenLegacyHandlerRoute(entry, report) ?? LITERAL_WILDCARD_ROUTE_RE.exec(entry.route!)?.[1]
       if (typeof entry.handler === 'function') {
         // `nitro/app` warns when loaded outside a Nitro build, so the route rules are not looked up
-        const { wrapLegacyHandler } = await import('./runtime/compat/legacy-handler.ts')
+        const { wrapLegacyHandler } = await import('../runtime/compat/legacy-handler.ts')
         entry.handler = wrapLegacyHandler(entry.handler, base) as typeof entry.handler
       }
     }
   }
 
-  const v3Plugins = migratedPlugins(nuxt)
   const isV3Plugin = (plugin: string) => {
     const resolved = normalize(resolveAlias(plugin, aliases))
     return v3Plugins.has(resolved) || v3Plugins.has(toRealPath(resolved))
@@ -1083,7 +949,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   // (`nitro.ignore`) on its behalf
   const removed = REMOVED_NITRO_OPTIONS.filter(key => key in (nuxt.options.nitro as Record<string, unknown>))
   if (removed.length > 0) {
-    nitroBuildDiagnostics.NUXT_B9001({
+    nitroCompatBuildDiagnostics.NUXT_B9001({
       keys: removed.map(key => `\`${key}\``).join(', '),
       replacements: removed.map(key => NITRO_OPTION_REPLACEMENTS[key]).filter(Boolean).join(' '),
     })
@@ -1096,11 +962,11 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   }
 
   if (unrouted.length > 0) {
-    nitroBuildDiagnostics.NUXT_B9002({ count: unrouted.length, handlers: unrouted.map(handler => `\`${displayPath(handler, nuxt.options.rootDir)}\``).join('\n  - ') })
+    nitroCompatBuildDiagnostics.NUXT_B9002({ count: unrouted.length, handlers: unrouted.map(handler => `\`${displayPath(handler, nuxt.options.rootDir)}\``).join('\n  - ') })
   }
 
   if (widened.length > 0) {
-    nitroBuildDiagnostics.NUXT_B9004({ count: widened.length, handlers: widened.join('\n  - ') })
+    nitroCompatBuildDiagnostics.NUXT_B9004({ count: widened.length, handlers: widened.join('\n  - ') })
   }
 
   nitroConfig.plugins = toArray(nitroConfig.plugins || [])
@@ -1147,7 +1013,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       reportedModules.set(key, new Set([...previous || [], ...specifiers]))
     }
     if (byModule.size > 0) {
-      nitroBuildDiagnostics.NUXT_B9003({
+      nitroCompatBuildDiagnostics.NUXT_B9003({
         count: byModule.size,
         modules: [...byModule].map(([module, specifiers]) => `\`${module}\` (imports ${[...specifiers].map(s => `\`${s}\``).join(', ')})`).join('\n  - '),
       })
@@ -1248,10 +1114,10 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       }
     }
     if (late.length > 0) {
-      nitroBuildDiagnostics.NUXT_B9002({ count: late.length, handlers: late.map(handler => `\`${displayPath(handler, nuxt.options.rootDir)}\``).join('\n  - ') })
+      nitroCompatBuildDiagnostics.NUXT_B9002({ count: late.length, handlers: late.map(handler => `\`${displayPath(handler, nuxt.options.rootDir)}\``).join('\n  - ') })
     }
     if (lateWidened.length > 0) {
-      nitroBuildDiagnostics.NUXT_B9004({ count: lateWidened.length, handlers: lateWidened.join('\n  - ') })
+      nitroCompatBuildDiagnostics.NUXT_B9004({ count: lateWidened.length, handlers: lateWidened.join('\n  - ') })
     }
   }
 
@@ -1408,11 +1274,8 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   const unimport = createUnimport({ presets: modulePresets })
   await unimport.init()
 
-  const nitroResolutions = getNitroPackageResolutions()
-
   const plugin = createLegacyResolvePlugin(
     id => active ? scopeFor(id) : undefined,
-    nitroResolutions,
     (id, scope) => {
       files.set(id, scope)
       invalidateScopeCache()
@@ -1425,15 +1288,11 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     id => virtualSources.get(id),
   )
 
-  const withNitro = nuxt as Nuxt & { _nitro?: { options: NitroOptions } }
-  const fallbackPlugin = createNitroFallbackResolvePlugin(nitroResolutions, () => withNitro._nitro?.options.exportConditions)
-
   nitroConfig.rollupConfig ||= {}
   nitroConfig.rollupConfig.plugins = toArray(nitroConfig.rollupConfig.plugins || [])
   nitroConfig.rollupConfig.plugins.unshift(plugin as any)
-  nitroConfig.rollupConfig.plugins.push(fallbackPlugin as any)
 
-  return registerLateScope
+  return { registerLateScope, isActive: () => active }
 }
 
 /**
@@ -1483,37 +1342,8 @@ const NITRO_SPECIFIER_RE = /^nitro(?:\/|$)/
 const NITRO_PLUGINS_ID = '#nitro/virtual/plugins'
 const LEGACY_PLUGIN_PREFIX = '\0nuxt-compat/plugin:'
 const LEGACY_PLUGIN_RE = /^\0nuxt-compat\/plugin:/
-const NITRO_IMPLICIT_DEPENDENCY_RE = new RegExp(`^(?:${nitroImplicitDependencies.map(escapeRE).join('|')})(?:/|$)`)
-
-/**
- * Resolve {@link nitroImplicitDependencies} for importers that cannot reach them.
- *
- * Ordered last, so it answers only what nitro's own resolution declined, and answers
- * unconditionally: rolldown calls `resolveId` more than once per specifier, so a hook that
- * probes with `this.resolve` before answering sees its own earlier answer and declines.
- */
-function createNitroFallbackResolvePlugin (nitroResolutions: Record<string, string>, conditions: () => string[] | undefined) {
-  const resolutions = new Map<string, string | undefined>(Object.entries(nitroResolutions))
-  const from = [resolveModulePath('nitro/package.json', { from: import.meta.url, try: true }) ?? import.meta.url, import.meta.url]
-
-  return {
-    name: 'nuxt:nitro-resolve-fallback',
-    resolveId: {
-      order: 'post' as const,
-      filter: { id: NITRO_IMPLICIT_DEPENDENCY_RE },
-      handler (source: string) {
-        if (!resolutions.has(source)) {
-          resolutions.set(source, NITRO_SPECIFIER_RE.test(source) ? undefined : resolveModulePath(source, { from, conditions: conditions(), try: true }))
-        }
-        return resolutions.get(source)
-      },
-    },
-  }
-}
-
 function createLegacyResolvePlugin (
   scopeFor: (id: string | undefined) => CompatScope | undefined,
-  nitroResolutions: Record<string, string>,
   addFile: (id: string, scope: CompatScope) => void,
   invalidateScope: (id?: string) => void,
   importsBarrel: string,
@@ -1574,9 +1404,9 @@ function createLegacyResolvePlugin (
     },
     // `order` runs the legacy auto-imports ahead of nitro's own pass on every server build
     resolveId: { order: 'pre' as const, async handler (this: ResolvePluginContext, source: string, importer?: string) {
-      // a virtual importer has no location to resolve from, so nitro's own copy answers
+      // a virtual importer has no location to resolve from, so the server build resolves nitro's own copy for it
       if (importer && !isAbsolute(importer) && NITRO_SPECIFIER_RE.test(source)) {
-        return nitroResolutions[source]
+        return
       }
 
       const scope = scopeFor(importer)
@@ -1589,7 +1419,7 @@ function createLegacyResolvePlugin (
       if (NITRO_V2_SPECIFIER_RE.test(source) && !NITRO_V2_ENTRIES.includes(source)) {
         const resolved = await this.resolve(source, importer, { skipSelf: true })
         if (!resolved || resolved.id.startsWith(`${nitroShim}/`)) {
-          throw nitroBuildDiagnostics.NUXT_B9010({ specifier: source, file: importer ? displayPath(normalize(importer), rootDir) : 'server code' }, { method: 'error' })
+          throw nitroCompatBuildDiagnostics.NUXT_B9010({ specifier: source, file: importer ? displayPath(normalize(importer), rootDir) : 'server code' }, { method: 'error' })
         }
         return resolved
       }

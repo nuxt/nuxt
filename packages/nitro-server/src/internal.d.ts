@@ -21,6 +21,16 @@ declare module '#internal/nuxt/runtime-config-schema' {
 declare module '#nitro/virtual/runtime-config' {
   export const runtimeConfig: import('nitro/types').NitroRuntimeConfig
 }
+declare module '#nuxt-compat/runtime' {
+  const compat: typeof import('./runtime/utils/compat-stub')
+  export = compat
+}
+declare module '#nuxt-compat/route-rules' {
+  export const getRouteRules: typeof import('./runtime/utils/route-rules').getRouteRules
+}
+declare module '#nuxt-compat/app-config' {
+  export const useAppConfig: typeof import('./runtime/utils/app-config').useAppConfig
+}
 declare module '#nuxt-compat/import-meta' {
   export const entryURL: string
 }

@@ -1,4 +1,4 @@
-import { serverDiagnostics } from '../diagnostics.ts'
+import { nitroCompatServerDiagnostics } from './diagnostics.ts'
 
 interface Hooks {
   hook: (name: any, fn: any) => () => void
@@ -43,7 +43,7 @@ export function observeLegacyHooks (hooks: Hooks | undefined): void {
     }
     if ((LEGACY_RESPONSE_HOOKS as readonly string[]).includes(name) && !(hooks as ObservedHooks)[kBridged] && !reported.has(name)) {
       reported.add(name)
-      serverDiagnostics.NUXT_E8010({ hook: name })
+      nitroCompatServerDiagnostics.NUXT_E8010({ hook: name })
     }
     return register(name, fn)
   }

@@ -6,7 +6,7 @@ import { directoryToURL } from '@nuxt/kit'
 import type { Driver, Storage } from 'unstorage'
 import type { Nitro, NitroConfig } from 'nitro/types'
 
-import { nitroBuildDiagnostics } from './diagnostics.ts'
+import { nitroCompatBuildDiagnostics } from './diagnostics.ts'
 
 type StorageMounts = NonNullable<NitroConfig['kv']>
 
@@ -74,7 +74,7 @@ async function loadDriver (rootDir: string, base: string, name: string, options:
     return factory(options)
   } catch (error) {
     const fail = () => {
-      throw nitroBuildDiagnostics.NUXT_B9016({ base: toMountKey(base), driver: name, error: error instanceof Error ? error.message : String(error) }, { method: 'error' })
+      throw nitroCompatBuildDiagnostics.NUXT_B9016({ base: toMountKey(base), driver: name, error: error instanceof Error ? error.message : String(error) }, { method: 'error' })
     }
     return { name, hasItem: fail, getItem: fail, setItem: fail, removeItem: fail, getKeys: fail, clear: fail }
   }

@@ -11,7 +11,7 @@ import type { EventHandlerRequest, EventHandlerResponse, EventHandlerWithFetch, 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { $Fetch } from 'ofetch'
 
-import { getRouteRules } from '../utils/route-rules.ts'
+import { getRouteRules } from '#nuxt-compat/route-rules'
 import { fromLegacyBody, prepareLegacyEvent } from './event.ts'
 import { getEndedResponse } from './ended-response.ts'
 import { toLegacyError } from './error-shape.ts'

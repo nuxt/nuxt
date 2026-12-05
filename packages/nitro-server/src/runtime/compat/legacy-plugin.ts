@@ -1,7 +1,7 @@
 import { definePlugin } from 'nitro'
 import type { NitroApp, NitroAppPlugin } from 'nitro/types'
 
-import { serverDiagnostics } from '../diagnostics.ts'
+import { nitroCompatServerDiagnostics } from './diagnostics.ts'
 
 type Hooks = NonNullable<NitroApp['hooks']>
 
@@ -18,7 +18,7 @@ let setup: PluginSetup | undefined
 function reportClose (name: unknown): void {
   if (name === 'close' && setup && !setup.reported) {
     setup.reported = true
-    serverDiagnostics.NUXT_E8017({ plugin: setup.plugin })
+    nitroCompatServerDiagnostics.NUXT_E8017({ plugin: setup.plugin })
   }
 }
 

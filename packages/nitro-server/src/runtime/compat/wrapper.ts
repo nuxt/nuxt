@@ -1,4 +1,4 @@
-import { getRouteRules } from '../utils/route-rules.ts'
+import { getRouteRules } from '#nuxt-compat/route-rules'
 import { wrapLegacyHandler as wrap } from './legacy-handler.ts'
 
 /**

@@ -13,7 +13,7 @@ vi.mock('../src/runtime/utils/app-config.ts', () => ({}))
 
 const { cachedEventHandler, defineCachedEventHandler, useNitroApp } = await import('../src/runtime/compat/nitro-v2.ts')
 const { wrapLegacyPlugin } = await import('../src/runtime/compat/legacy-plugin.ts')
-const { serverDiagnostics } = await import('../src/runtime/diagnostics.ts')
+const { nitroCompatServerDiagnostics } = await import('../src/runtime/compat/diagnostics.ts')
 
 describe('nitro v2 `useNitroApp`', () => {
   it('returns the `nitroApp` a nitro v2 plugin receives', () => {
@@ -28,7 +28,7 @@ describe('nitro v2 `useNitroApp`', () => {
 
   it.each([false, true])('returns the `nitroApp` a named nitro v2 plugin receives (prerendering: %s)', (prerender) => {
     vi.stubGlobal('__TEST_PRERENDER__', prerender)
-    const report = vi.spyOn(serverDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8017').mockImplementation(() => ({}) as any)
     onTestFinished(() => {
       vi.unstubAllGlobals()
       report.mockRestore()

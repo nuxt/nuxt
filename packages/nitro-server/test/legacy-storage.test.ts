@@ -5,8 +5,8 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createHooks } from 'hookable'
 import type { NitroConfig } from 'nitro/types'
 
-import { addLegacyRuntimeMounts, createLegacyBuildStorage, getLegacyStorageMounts } from '../src/storage.ts'
-import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
+import { addLegacyRuntimeMounts, createLegacyBuildStorage, getLegacyStorageMounts } from '../src/compat/storage.ts'
+import { nitroCompatBuildDiagnostics } from '../src/compat/diagnostics.ts'
 
 function createProject () {
   const rootDir = mkdtempSync(join(tmpdir(), 'nitro-legacy-storage-'))
@@ -126,7 +126,7 @@ describe('nitro v2 build-time storage', () => {
   })
 
   it('reports a mount whose driver cannot be loaded when it is used', async () => {
-    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9016').mockImplementation(() => new Error('NUXT_B9016') as any)
+    const report = vi.spyOn(nitroCompatBuildDiagnostics, 'NUXT_B9016').mockImplementation(() => new Error('NUXT_B9016') as any)
     onTestFinished(() => { report.mockRestore() })
     const { mounts } = createProject()
     const storage = await createLegacyBuildStorage(createNitro({ kv: { remote: { driver: 'not-a-storage-driver' } } }), mounts)

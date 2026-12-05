@@ -1,5 +1,4 @@
 import type { H3Event } from 'nitro/h3'
-import { encodeDocument } from 'nuxt/internal/renderer/encode'
 
 interface LegacyHooks {
   callHook: (name: any, ...args: any[]) => unknown
@@ -132,25 +131,9 @@ export function isStreamedResponse (response: Response): boolean {
 }
 
 /** A rendered document: the bytes that are sent, and the HTML they were encoded from. */
-export interface RenderBody {
+interface RenderBody {
   bytes: Uint8Array<ArrayBuffer>
   readonly html: string
-}
-
-/** Encode a rendered document once; `html` stays available for `render:response` listeners. */
-export function toRenderBody (html: string | string[]): RenderBody {
-  if (typeof html === 'string') {
-    return {
-      bytes: encodeDocument([html]),
-      html,
-    }
-  }
-  const chunks = html
-  let joined: string | undefined
-  return {
-    bytes: encodeDocument(chunks),
-    get html () { return joined ??= chunks.join('') },
-  }
 }
 
 const renderBodies = new WeakMap<Response, RenderBody>()

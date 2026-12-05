@@ -738,7 +738,7 @@ describe('h3 v1 app shim', () => {
   it('imports nothing that loads the Nitro runtime', () => {
     const appShimPath = fileURLToPath(new URL('../src/runtime/compat/h3-v1-app.ts', import.meta.url))
     const serverShimPath = fileURLToPath(new URL('../src/runtime/compat/h3-v1.ts', import.meta.url))
-    expect([...collectBareImports(serverShimPath)]).toEqual(expect.arrayContaining(['nitro/app', 'nitro/context']))
+    expect([...collectBareImports(serverShimPath)]).toEqual(expect.arrayContaining(['#nuxt-compat/route-rules', 'nitro/context']))
 
     const imports = [...collectBareImports(appShimPath)]
     expect(imports.filter(specifier => /^(?:#|nitro(?:\/|$))/.test(specifier) && specifier !== 'nitro/h3')).toEqual([])

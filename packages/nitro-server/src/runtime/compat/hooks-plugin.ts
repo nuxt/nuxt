@@ -1,6 +1,6 @@
 import { definePlugin } from 'nitro'
 
-import { serverDiagnostics } from '../diagnostics.ts'
+import { nitroCompatServerDiagnostics } from './diagnostics.ts'
 import { LEGACY_RESPONSE_HOOKS, hasLegacyHookListener, markLegacyHookBridge, observeLegacyHooks } from './hook-registry.ts'
 import { isStreamedResponse } from './render-response.ts'
 
@@ -26,7 +26,7 @@ export default definePlugin((nitroApp) => {
     const key = `${code}:${hook}`
     if (!reported.has(key)) {
       reported.add(key)
-      serverDiagnostics[code]({ hook })
+      nitroCompatServerDiagnostics[code]({ hook })
     }
   }
 
