@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
-import type { EnvironmentModuleGraph } from 'vite'
-import { collectDevCss, toFsUrl } from '../src/utils/css.ts'
+import { collectDevCss, toFsUrl } from '../src/internal/dev-css.ts'
 
 describe('toFsUrl', () => {
   it('should prefix a posix path', () => {
@@ -18,7 +17,7 @@ describe('collectDevCss', () => {
   const importer = { id: '/app/app.vue' }
 
   function graph (urls: string[]) {
-    return { urlToModuleMap: new Map(urls.map(url => [url, { importers: new Set([importer]) }])) } as unknown as EnvironmentModuleGraph
+    return { urlToModuleMap: new Map(urls.map(url => [url, { importers: new Set([importer]) }])) }
   }
 
   it('should link a module registered under several urls once', () => {
@@ -29,7 +28,7 @@ describe('collectDevCss', () => {
       ['/theme.css', theme],
       ['/layer/tokens.css', tokens],
     ])
-    expect(collectDevCss(nuxt, { urlToModuleMap } as unknown as EnvironmentModuleGraph)).toEqual([
+    expect(collectDevCss(nuxt, { urlToModuleMap })).toEqual([
       '/@fs/layer/tokens.css',
       '/theme.css',
     ])
@@ -40,7 +39,7 @@ describe('collectDevCss', () => {
       ['/app.vue?vue&type=style&index=0&lang.css', { file: '/app/app.vue', importers: new Set([importer]) }],
       ['/app.vue?vue&type=style&index=1&lang.css', { file: '/app/app.vue', importers: new Set([importer]) }],
     ])
-    expect(collectDevCss(nuxt, { urlToModuleMap } as unknown as EnvironmentModuleGraph)).toEqual([
+    expect(collectDevCss(nuxt, { urlToModuleMap })).toEqual([
       '/app.vue?vue&type=style&index=0&lang.css',
       '/app.vue?vue&type=style&index=1&lang.css',
     ])
@@ -72,11 +71,11 @@ describe('collectDevCss', () => {
 
   it('should ignore css modules with no importers', () => {
     const urlToModuleMap = new Map([
-      ['/app.vue?vue&type=style&index=0&lang.css', { file: '/app/app.vue', importers: new Set() }],
+      ['/app.vue?vue&type=style&index=0&lang.css', { file: '/app/app.vue', importers: new Set<typeof importer>() }],
       ['/app.vue?vue&type=style&index=1&lang.css', { file: '/app/app.vue', importers: new Set([importer]) }],
       ['/orphan.css', { file: '/app/orphan.css' }],
     ])
-    expect(collectDevCss(nuxt, { urlToModuleMap } as unknown as EnvironmentModuleGraph)).toEqual([
+    expect(collectDevCss(nuxt, { urlToModuleMap })).toEqual([
       '/app.vue?vue&type=style&index=1&lang.css',
     ])
   })
@@ -84,11 +83,29 @@ describe('collectDevCss', () => {
   it('should ignore css modules imported only with ?raw', () => {
     const rawImporter = { id: '/app/page.vue?raw' }
     const urlToModuleMap = new Map([
+      ['/direct.css?raw', { importers: new Set([importer]) }],
       ['/raw-only.css', { importers: new Set([rawImporter]) }],
       ['/shared.css', { importers: new Set([rawImporter, importer]) }],
     ])
-    expect(collectDevCss(nuxt, { urlToModuleMap } as unknown as EnvironmentModuleGraph)).toEqual([
+    expect(collectDevCss(nuxt, { urlToModuleMap })).toEqual([
       '/shared.css',
+    ])
+  })
+
+  it('should add global css the module graph has not loaded', () => {
+    const nuxtWithCss = {
+      options: {
+        css: ['~/assets/global.css', '~/assets/loaded.css', '/app/assets/global.css'],
+        alias: { '~': '/app' },
+        modulesDir: [],
+      },
+    } as unknown as Nuxt
+    const urlToModuleMap = new Map([
+      ['/assets/loaded.css', { file: '/app/assets/loaded.css', importers: new Set([importer]) }],
+    ])
+    expect(collectDevCss(nuxtWithCss, { urlToModuleMap })).toEqual([
+      '/assets/loaded.css',
+      '/@fs/app/assets/global.css',
     ])
   })
 })

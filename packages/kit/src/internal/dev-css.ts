@@ -1,11 +1,28 @@
 import { isAbsolute } from 'pathe'
-import { directoryToURL, resolveAlias } from '@nuxt/kit'
-import type { Nuxt } from '@nuxt/schema'
 import { resolveModulePath } from 'exsolve'
-import { getQuery } from 'ufo'
-import type { EnvironmentModuleGraph, EnvironmentModuleNode } from 'vite'
+import type { Nuxt } from '@nuxt/schema'
 
-import { isCSS } from './index.ts'
+import { resolveAlias } from '../resolve.ts'
+import { directoryToURL } from './esm.ts'
+
+/** The parts of a Vite module node the dev CSS collection reads. */
+export interface DevCssModuleNode {
+  file?: string | null
+  importers?: Set<{ id: string | null }>
+}
+
+/** The parts of a Vite environment module graph the dev CSS collection reads. */
+export interface DevCssModuleGraph {
+  urlToModuleMap: Map<string, DevCssModuleNode>
+}
+
+/** Matches a module id that points at a stylesheet, with or without a query. */
+export const IS_CSS_RE = /\.(?:css|scss|sass|postcss|pcss|less|stylus|styl)(?:\?[^.]+)?$/
+
+function hasRawQuery (id: string): boolean {
+  const index = id.indexOf('?')
+  return index !== -1 && new URLSearchParams(id.slice(index + 1)).has('raw')
+}
 
 /**
  * Convert an absolute file path to the dev-server URL Vite serves it from.
@@ -27,10 +44,6 @@ function toDevUrl (url: string): string {
 /**
  * Resolve the global CSS entries from `nuxt.options.css` to `/@fs/...`
  * dev-server URLs, paired with the absolute path they resolved to.
- *
- * Used to seed the dev SSR client manifest so globally-registered styles are
- * always inlined, even before the ssr module graph has loaded the component
- * that imports them.
  */
 export function resolveGlobalCss (nuxt: Nuxt): Array<{ file: string, url: string }> {
   const out = new Map<string, string>()
@@ -52,24 +65,20 @@ export function resolveGlobalCss (nuxt: Nuxt): Array<{ file: string, url: string
   return Array.from(out, ([file, url]) => ({ file, url }))
 }
 
-export function collectGlobalCss (nuxt: Nuxt): string[] {
-  return resolveGlobalCss(nuxt).map(entry => entry.url)
-}
-
 /**
  * Union of the CSS the ssr module graph has loaded and the globally-registered
  * CSS, with global entries the graph already covers dropped: the graph url and
  * the `/@fs/...` url for the same file are different strings that would
  * otherwise both be emitted as `<link>` tags.
  */
-export function collectDevCss (nuxt: Nuxt, moduleGraph: EnvironmentModuleGraph): string[] {
+export function collectDevCss (nuxt: Nuxt, moduleGraph: DevCssModuleGraph): string[] {
   const urls = new Set<string>()
   const files = new Set<string>()
-  const seen = new Set<EnvironmentModuleNode>()
+  const seen = new Set<DevCssModuleNode>()
   for (const [url, node] of moduleGraph.urlToModuleMap.entries()) {
-    if (!isCSS(url) || 'raw' in getQuery(url)) { continue }
+    if (!IS_CSS_RE.test(url) || hasRawQuery(url)) { continue }
     const importers = node.importers
-    if (!importers?.size || [...importers].every(i => i.id && 'raw' in getQuery(i.id))) { continue }
+    if (!importers?.size || [...importers].every(i => i.id && hasRawQuery(i.id))) { continue }
     if (seen.has(node)) { continue }
     seen.add(node)
     urls.add(toDevUrl(url))
