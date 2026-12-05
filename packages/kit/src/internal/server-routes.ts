@@ -4,6 +4,17 @@ import type { ServerRouteSegment } from '@nuxt/schema'
 /** Key used for handlers or metadata that answer every HTTP method rather than one in particular. */
 export const ALL_SERVER_ROUTE_METHODS = 'default'
 
+/** Built-in endpoint metadata keys managed by Nuxt / `fetchdts` that custom metadata cannot override. */
+export const BUILTIN_SERVER_ROUTE_METADATA_FIELDS: ReadonlySet<string> = new Set([
+  'response',
+  'body',
+  'query',
+  'headers',
+  'errorResponse',
+  'ambiguousResponse',
+  'responseHeaders',
+])
+
 const ROU3_PARAM_KEY_RE = /^:_\d+$/
 
 /**

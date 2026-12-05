@@ -6,6 +6,7 @@ import { compileRoutes } from 'fetchdts/compiler'
 import type { Route } from 'fetchdts/compiler'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
+import { ALL_METHODS, buildServerRoutes } from '../src/core/utils/server-routes'
 
 /**
  * What it costs TypeScript to resolve a `$fetch` call against the generated route types.
@@ -264,6 +265,86 @@ describe('looking up custom server route metadata by path and HTTP method', () =
     }))
 
     const out = execFileSync(process.execPath, [nuxtRequire.resolve('typescript/bin/tsc'), '-p', join(metaWorkspace, 'tsconfig.json')], { cwd: repoRoot, encoding: 'utf8' })
+    expect(out).toBe('')
+  }, 60_000)
+
+  it('rejects unserved methods with default metadata and excludes built-in fields from ServerRouteMetadata', () => {
+    const guardWorkspace = join(repoRoot, 'node_modules/.cache/custom-route-metadata-guards')
+    rmSync(guardWorkspace, { recursive: true, force: true })
+    mkdirSync(guardWorkspace, { recursive: true })
+
+    const routes = buildServerRoutes([
+      {
+        segments: [{ type: 'static', value: '/api/only-get' }],
+        routes: ['/api/only-get'],
+        handlers: { get: ['/project/server/api/only-get.get.ts'] },
+        metadata: {
+          [ALL_METHODS]: { cacheGroup: '\'public\'' } as Record<string, string>,
+        },
+      },
+    ], '/project/.nuxt')
+
+    // avoid failing the emitted import check against missing handler file
+    routes[0]!.metadata!.GET!.responseType = '{ ok: true }'
+
+    writeFileSync(join(guardWorkspace, 'server-routes.ts'), [
+      compileRoutes([{ routes }], { name: 'GeneratedServerRoutes', moduleSpecifier: 'fetchdts', resolveAgainst: 'ServerRoutes' }).code,
+      'import type { TypedFetchResolvedMeta } from \'fetchdts\'',
+      'export type Meta<Path_, Method extends AnyHTTPMethod | \'\' = \'\'> = TypedFetchResolvedMeta<ServerRoutes, Path_, Method>',
+      'interface ServerRoutes extends GeneratedServerRoutes {}',
+      'export type StrictFetchPaths = true',
+    ].join('\n'))
+
+    const schemaEntry = join(repoRoot, 'packages/schema/src/index.ts').replace(/\\/g, '/')
+    const typesEntry = typesModule.replace(/\\/g, '/')
+    writeFileSync(join(guardWorkspace, 'calls.ts'), [
+      `import type { ServerRouteMetadata } from '${schemaEntry}'`,
+      `import type { TypedFetch, TypedServerRouteMetadata } from '${typesEntry}'`,
+      'declare module \'@nuxt/schema\' {',
+      '  interface ServerRouteMetadataExtensions {',
+      '    response: string',
+      '    body: string',
+      '    query: string',
+      '    headers: string',
+      '    invalidates: readonly string[]',
+      '  }',
+      '}',
+      'declare const $fetch: TypedFetch',
+      'export async function check () {',
+      '  await $fetch(\'/api/only-get\')',
+      '  // @ts-expect-error metadata-only default must not make unserved methods valid',
+      '  await $fetch(\'/api/only-get\', { method: \'DELETE\' })',
+      '}',
+      'export const cacheGroup: TypedServerRouteMetadata<\'/api/only-get\', \'get\', \'cacheGroup\'> = \'public\'',
+      'export const validMeta: ServerRouteMetadata = { invalidates: \'readonly ["a"]\' }',
+      '// @ts-expect-error built-in endpoint fields are excluded from custom metadata',
+      'export const invalidResponseMeta: ServerRouteMetadata = { response: \'string\' }',
+      '// @ts-expect-error built-in endpoint fields are excluded from custom metadata',
+      'export const invalidBodyMeta: ServerRouteMetadata = { body: \'string\' }',
+    ].join('\n'))
+
+    writeFileSync(join(guardWorkspace, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        module: 'preserve',
+        moduleResolution: 'bundler',
+        target: 'es2022',
+        allowImportingTsExtensions: true,
+        types: [],
+        lib: ['es2023', 'dom'],
+        paths: {
+          '#build/server-routes': ['./server-routes.ts'],
+          '#app/types/fetch': [join(appDir, 'types/fetch.ts')],
+          '@nuxt/schema': [join(repoRoot, 'packages/schema/src/index.ts')],
+          ...dependencies,
+        },
+      },
+      include: ['./calls.ts'],
+    }))
+
+    const out = execFileSync(process.execPath, [nuxtRequire.resolve('typescript/bin/tsc'), '-p', join(guardWorkspace, 'tsconfig.json')], { cwd: repoRoot, encoding: 'utf8' })
     expect(out).toBe('')
   }, 60_000)
 })

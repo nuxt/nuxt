@@ -830,4 +830,37 @@ describe('addServerRouteMetadata and extendServerRoutes', () => {
     expect(routes[2]!.metadata).toEqual({ post: { invalidates: 'CustomTag' } })
     expect(context.imports).toEqual(['import type { CustomTag } from \'#cache/custom\''])
   })
+
+  it('ignores built-in endpoint metadata fields and does not attach to unserved metadata keys', async () => {
+    const nuxt = createMockNuxt('3.0.1')
+    const routes = sampleRoutes()
+    routes[0]!.metadata = { delete: { cachePolicy: '\'stale\'' } as ServerRouteMetadata }
+    const context = { imports: [] as string[] }
+
+    runWithNuxtContext(nuxt, () => {
+      addServerRouteMetadata([
+        {
+          route: '/api/articles',
+          metadata: {
+            response: 'Overwritten',
+            body: 'Overwritten',
+            query: 'Overwritten',
+            headers: 'Overwritten',
+            errorResponse: 'Overwritten',
+            ambiguousResponse: 'Overwritten',
+            responseHeaders: 'Overwritten',
+            invalidates: 'readonly [\'articles\']',
+          } as ServerRouteMetadata,
+        },
+      ])
+    })
+
+    await nuxt.callHook('server:routes:resolved', routes, context)
+
+    expect(routes[0]!.metadata).toEqual({
+      get: { invalidates: 'readonly [\'articles\']' },
+      post: { invalidates: 'readonly [\'articles\']' },
+      delete: { cachePolicy: '\'stale\'' },
+    })
+  })
 })

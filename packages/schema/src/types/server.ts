@@ -69,11 +69,20 @@ export interface ServerRoutes {}
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface ServerRouteMetadataExtensions {}
 
+type BuiltinServerRouteMetadataField =
+  | 'response'
+  | 'body'
+  | 'query'
+  | 'headers'
+  | 'errorResponse'
+  | 'ambiguousResponse'
+  | 'responseHeaders'
+
 /**
  * Custom type expressions attached to one HTTP method (or `'default'` for all methods) of a
  * server route, keyed by {@link ServerRouteMetadataExtensions}.
  */
-export type ServerRouteMetadata = Partial<Record<Extract<keyof ServerRouteMetadataExtensions, string>, string>>
+export type ServerRouteMetadata = Partial<Record<Exclude<Extract<keyof ServerRouteMetadataExtensions, string>, BuiltinServerRouteMetadataField>, string>>
 
 /**
  * One part of a route pattern, as matched by the server's router.
