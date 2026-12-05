@@ -19,7 +19,6 @@ export function createServerExternals (nuxt: Nuxt, options: { inline?: string[] 
     'src/',
     '#app',
     'nuxt',
-    'nuxt3',
     'nuxt-nightly',
     '!',
     '-!',

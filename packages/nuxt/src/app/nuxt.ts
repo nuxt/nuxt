@@ -107,6 +107,8 @@ interface _NuxtApp {
     /** @internal */
     _init: boolean
     /** @internal */
+    _handlerSettled: boolean
+    /** @internal */
     _execute: (opts?: AsyncDataExecuteOptions) => Promise<void>
     /** @internal */
     _hash?: Record<string, string | undefined>

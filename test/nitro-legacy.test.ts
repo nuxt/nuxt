@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
-import { isDev, nitroViteEnvironment, runsOncePerViteBuilderInMatrix } from './matrix'
+import { isDev, runsOncePerEnvInMatrix } from './matrix'
 import { setupFixture } from './utils'
 
-await setupFixture('nitro-legacy', runsOncePerViteBuilderInMatrix, { nuxtConfig: { experimental: { nitroViteEnvironment } } })
+await setupFixture('nitro-legacy', runsOncePerEnvInMatrix)
 
-describe.skipIf(!runsOncePerViteBuilderInMatrix)('nitro v2 compatibility', () => {
+describe.skipIf(!runsOncePerEnvInMatrix)('nitro v2 compatibility', () => {
   it('runs a v2-tagged module handler on nitro v3', async () => {
     expect(await $fetch<Record<string, unknown>>('/api/v2-module')).toMatchObject({
       flavour: 'earl-grey',

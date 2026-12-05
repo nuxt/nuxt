@@ -381,7 +381,7 @@ describe('template diagnostics in a Nuxt app', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     warn.mockClear()
     const printed = (code: string) => warn.mock.calls.map(([message]) => String(message)).filter(message => message.includes(code))
-    const compile = (source: string, { compilerOptions = nuxt.options.vite.vue.template.compilerOptions!, filename = join(rootDir, 'app/pages/index.vue') }: { compilerOptions?: CompilerOptions, filename?: string } = {}) => {
+    const compile = (source: string, { compilerOptions = nuxt.options.vue.compilerOptions, filename = join(rootDir, 'app/pages/index.vue') }: { compilerOptions?: CompilerOptions, filename?: string } = {}) => {
       const { descriptor } = parse(source, { filename })
       compileTemplate({ id: 'test', filename, source: descriptor.template!.content, ast: descriptor.template!.ast, compilerOptions })
     }
@@ -406,14 +406,15 @@ describe('template diagnostics in a Nuxt app', () => {
     expect(printed('NUXT_B3015')).toStrictEqual([expect.stringContaining('sources: app/pages/index.vue:1:23')])
   })
 
-  it('registers on the vite and webpack template compilers without changing `vue.compilerOptions`', async () => {
+  it('registers on `vue.compilerOptions` without writing to the builder options', async () => {
     const { nuxt, compile, printed } = await loadApp(pages, { experimental: { compilerComponentResolution: false } })
 
-    expect(nuxt.options.vite.vue.template.compilerOptions!.nodeTransforms).toHaveLength(1)
-    expect(nuxt.options.webpack.loaders.vue.compilerOptions!.nodeTransforms).toHaveLength(1)
-    expect(nuxt.options.vue.compilerOptions.nodeTransforms).toBeUndefined()
+    expect(nuxt.options.vue.compilerOptions.nodeTransforms).toHaveLength(1)
+    expect(nuxt.options.vite.vue.template.compilerOptions).toBeUndefined()
+    expect(nuxt.options.webpack.loaders.vue.compilerOptions).toBeUndefined()
+    expect(nuxt.options.rsbuild.vue).toBeUndefined()
 
-    compile('<template><NuxtLink to="/missing" /></template>', { compilerOptions: nuxt.options.webpack.loaders.vue.compilerOptions })
+    compile('<template><NuxtLink to="/missing" /></template>')
     expect(printed('NUXT_B4025')).toHaveLength(1)
   })
 
@@ -492,7 +493,8 @@ describe('template diagnostics in a Nuxt app', () => {
 
   it('can be disabled', async () => {
     const { nuxt } = await loadApp(pages, { experimental: { templateDiagnostics: false, compilerComponentResolution: false } })
-    expect(nuxt.options.vite.vue.template.compilerOptions?.nodeTransforms).toBeUndefined()
-    expect(nuxt.options.webpack.loaders.vue.compilerOptions?.nodeTransforms).toBeUndefined()
+    expect(nuxt.options.vue.compilerOptions.nodeTransforms).toBeUndefined()
+    expect(nuxt.options.vite.vue.template.compilerOptions).toBeUndefined()
+    expect(nuxt.options.webpack.loaders.vue.compilerOptions).toBeUndefined()
   })
 })

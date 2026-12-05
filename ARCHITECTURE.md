@@ -12,6 +12,7 @@ This is a map of the `nuxt/nuxt` monorepo for contributors: what each package do
 | `packages/vite` | `@nuxt/vite-builder` | Default bundler for the app (client and SSR bundles) |
 | `packages/webpack`, `packages/rsbuild`, `packages/rspack` | `@nuxt/webpack-builder`, `@nuxt/rsbuild-builder`, `@nuxt/rspack-builder` | Alternative bundlers (`builder: 'webpack' \| 'rsbuild' \| 'rspack'`); rspack is deprecated in favour of rsbuild |
 | `packages/nitro-server` | `@nuxt/nitro-server` | Default server builder: builds the server with Nitro and adapts Nitro to the renderer |
+| `packages/nitro-compat` | `@nuxt/nitro-compat` | Nitro v2 compatibility layer behind the `nitroLegacy` option, installed by `@nuxt/nitro-server` |
 | `packages/vite-server` | `@nuxt/vite-server` | Experimental server builder that builds the server with Vite alone (`server.builder: 'vite'`) |
 | `packages/ui-templates` | private | Source of the HTML templates (error pages, loading screen, welcome page); the build writes them into `nuxt` and `kit`, where they are committed |
 
@@ -57,7 +58,6 @@ Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatche
   - `src/vite.ts` builds one Vite config with `client` and `ssr` environments (`src/shared/client.ts`, `src/shared/server.ts`).
   - It registers the Nuxt plugins from `src/plugins/`, one feature per file: client manifest, SSR styles, public dirs, dev server, optimize-deps hints, type checking, and so on.
   - It then runs `createBuilder().buildApp()` for a build, or `createServer()` plus warmup in dev.
-  - In dev, when the server builder builds the server separately (for example Nitro without `experimental.nitroViteEnvironment`), `plugins/vite-node.ts` serves SSR modules over a socket to the runner in `vite-node-runner.ts`. The runner and its socket client are separate entries loaded by the server, so they must not import `@nuxt/kit`.
 - **`@nuxt/webpack-builder`:**
   - Bundler implementations are injected through `builder-registry.ts`, so the same presets (`src/presets/*`, composed in `src/configs/{client,server}.ts`) also produce Rspack configs.
   - `utils/options.ts` maps Nuxt options to bundler options and is shared with rsbuild.
@@ -92,7 +92,7 @@ The renderer is web-standard and has no Nitro or h3 dependency: `createNuxtRende
   - `packages/nuxt/src/server` (`nuxt/server`) has portable request helpers (session, cors, validation, fetch). A server builder can replace them with its own implementation; nitro-server uses an h3-backed one.
   - `runtime/server/dev-error` builds and streams dev error reports to the overlay.
 
-In `@nuxt/nitro-server`, `src/index.ts` assembles the Nitro config. `runtime/handlers/renderer.ts` adapts Nitro to the renderer, and `runtime/compat/*` backs the `nitroLegacy` option. `@nuxt/vite-server` does the same without Nitro: `runtime/renderer.ts` for the request handler, and `prerender.ts` and `output.ts` for `nuxt generate`.
+In `@nuxt/nitro-server`, `src/index.ts` assembles the Nitro config. `runtime/handlers/renderer.ts` adapts Nitro to the renderer. `@nuxt/nitro-compat` backs the `nitroLegacy` option: nitro-server calls the object `createNitroCompat` returns at fixed points of the build, and its runtime reads the compatibility hooks through the `#nuxt-compat/runtime` virtual, which falls back to no-op stubs while the layer is not active. `@nuxt/vite-server` does the same without Nitro: `runtime/renderer.ts` for the request handler, and `prerender.ts` and `output.ts` for `nuxt generate`.
 
 ## Tests
 
@@ -118,7 +118,6 @@ Most behaviour does not depend on every axis. Guard each suite with the narrowes
 
 - `runsOnceInMatrix`: one project (vite, built, defaults).
 - `runsOncePerEnvInMatrix`: one dev and one built project.
-- `runsOncePerViteBuilderInMatrix`: vite and nitro-vite, dev and built.
 - `runsOncePerBuilderInMatrix`: one built project per builder.
 - `runsOncePerBuildInMatrix`: one dev and one built project per builder, for behaviour that depends on the compiled app.
 

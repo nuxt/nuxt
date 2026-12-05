@@ -10,8 +10,9 @@ import { joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { createNitro } from 'nitro/builder'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NormalizedRouteRules } from 'nitro/types'
-import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSingleCatchAllRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, isWithinDir, lookupNodeModuleSubpath, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, parseNodeModulePath, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild } from '@nuxt/kit/internal'
+import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
+import { MAY_CONTAIN_DECORATOR_RE, assertSingleCatchAllRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, isWithinDir, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild } from '@nuxt/kit/internal'
+import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler } from 'nitro/h3'
@@ -21,7 +22,7 @@ import { resolveModulePath } from 'exsolve'
 import { runtimeDir as nitroRuntimeDir, runtimeDependencies } from 'nitro/meta'
 
 import nitroBuilder from '../package.json' with { type: 'json' }
-import { GLOB_SUFFIX_RE, NON_JS_FILE_RE, PATHS_SPECIFIER, distDir, getLayerNodeModulesExcludePattern, getServerReplacements, getSsrResolveConditions, nitroImplicitDependencies, relativeWithDot, timePluginHooks, toArray, toFsDriverIgnorePatterns, toModulePackageDir, toTranspileNoExternal, withoutServerDirDeny, withoutWasmConditions } from './utils.ts'
+import { GLOB_SUFFIX_RE, NON_JS_FILE_RE, PATHS_SPECIFIER, distDir, getLayerNodeModulesExcludePattern, getServerReplacements, getSsrResolveConditions, nitroImplicitDependencies, relativeWithDot, sortAliasesByPrecedence, timePluginHooks, toArray, toFsDriverIgnorePatterns, toModulePackageDir, toTranspileNoExternal, usesNitroViteEnvironment, withoutServerDirDeny, withoutWasmConditions } from './utils.ts'
 import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
 import { canReuseSsrBuild, setupNitroViteEnvironment } from './vite.ts'
@@ -34,14 +35,15 @@ import { compileRouterToString } from 'rou3/compiler'
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { nitroSchemaTemplate, nuxt4HostTypeTemplate } from './templates.ts'
 import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs } from './auto-imports.ts'
-import { keepCachedIslandQuery, keepCachedQuery, normalizeLegacyRouteRules, routeRulesCaseFoldPlugin } from './route-rules.ts'
+import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesCaseFoldPlugin } from './route-rules.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from './auto-imports-plugin.ts'
 import { unheadDedupePlugin } from './unhead.ts'
-import { getLegacyAppH3ShimPath, getLegacyNitroAliases, getLegacyNitroTypesDeclaration, getServerImportsPresets, resolveNitroLegacyOptions, setupNitroCompat, sortAliasesByPrecedence } from './compat.ts'
-import { addDevServerHandlers, collectServerRegistrations } from './registrations.ts'
+import { createNitroFallbackResolvePlugin, createNitroVirtualImporterResolvePlugin, getNitroPackageResolutions } from './nitro-resolve.ts'
+import { serverImportsBase } from './imports.ts'
+import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options.ts'
+import { addDevServerHandlers, collectServerRegistrations, migratedPlugins } from './registrations.ts'
 import { setupScanSuffixes } from './scan-suffixes.ts'
-import { addLegacyRuntimeMounts, createLegacyBuildStorage, getLegacyStorageMounts } from './storage.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 // Re-export a type from the augment module rather than a bare `import './augments.ts'`
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
@@ -63,9 +65,6 @@ const devInternalHandlers = new Set([
 // App-only aliases Nitro carries in its own alias map, which must not resolve in the server program
 const excludedServerAlias = [/^@vue\/.*$/, 'vue', /vue-router/, 'vite/client', /^#imports/, 'vue-demi', /^#app/]
 
-/** Packages whose own imports of `h3` mean h3 v2. */
-const H3_PROVIDER_RE = /^(?:h3|nitro)(?:-nightly)?$/
-
 const logLevelMapReverse = {
   silent: 0,
   info: 3,
@@ -73,26 +72,24 @@ const logLevelMapReverse = {
 } satisfies Record<NuxtOptions['logLevel'], NitroConfig['logLevel']>
 
 export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
-  const legacy = resolveNitroLegacyOptions(nuxt.options.nitroLegacy)
   const nuxt4Host = isNuxtMajorVersion(4, nuxt)
+  const hostRuntime = resolve(distDir, nuxt4Host ? 'runtime/host/nuxt4' : 'runtime/host/nuxt5')
+  const compat = createNitroCompat(nuxt, {
+    nuxt4Host,
+    migratedPlugins: migratedPlugins(nuxt),
+    hostH3Entry: '@nuxt/nitro-server/h3',
+    runtimeDir: distDir,
+    routeRules: resolve(distDir, 'runtime/utils/route-rules'),
+    host: hostRuntime,
+    imports: serverImportsBase,
+  })
+  const legacy = compat.legacy
+  const viteEnvironment = usesNitroViteEnvironment(nuxt)
 
   if (nuxt4Host) {
     addTypeTemplate(nuxt4HostTypeTemplate, { nuxt: true, node: true, shared: true, nitro: true })
-    addVitePlugin({
-      name: 'nuxt:nitro:h3-v1-runtime',
-      enforce: 'pre',
-      applyToEnvironment: environment => environment.name === 'ssr',
-      resolveId (id, importer) {
-        if (id === '@nuxt/nitro-server/h3' || (legacy.h3 && id === 'h3' && !H3_PROVIDER_RE.test(parseNodeModulePath(importer || '').name || ''))) {
-          return getLegacyAppH3ShimPath()
-        }
-      },
-    })
   }
-
-  // module runtime code is nitro v2 unless it says otherwise, so it always gets the v2
-  // flavour of these; the global registry follows the `nitroLegacy` toggles
-  const legacyModulePresets = await getServerImportsPresets(resolveNitroLegacyOptions(true))
+  compat.setupApp()
 
   // Resolve config
   // status codes whose error page is server-rendered at build time
@@ -216,7 +213,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const clientOnlyApp = !nuxt.options.ssr
   if (nuxt.options.experimental.componentIslands && clientOnlyApp && nuxt.options.experimental.componentIslands !== 'auto') {
     nuxt.options.ssr = true
-    nuxt.options.routeRules ||= {}
     nuxt.options.routeRules['/**'] = defu(nuxt.options.routeRules['/**'], { ssr: false })
   }
 
@@ -224,7 +220,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const typesDir = nuxt.options.typesDir || nuxt.options.buildDir
 
   const autoImportPresets = nuxt.options.experimental.nitroAutoImports || legacy.imports
-    ? await getServerImportsPresets(legacy)
+    ? await compat.serverImportsPresets()
     : []
 
   const serverRuntime = getServerRuntime({
@@ -273,14 +269,21 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   }, nuxt)
 
   const requestedBuilder = nuxt.options.nitro.builder ?? process.env.NITRO_BUILDER
-  if (nuxt.options.experimental.nitroViteEnvironment && requestedBuilder !== undefined && requestedBuilder !== 'vite') {
+  if (viteEnvironment && requestedBuilder !== undefined && requestedBuilder !== 'vite') {
     nitroBuildDiagnostics.NUXT_B9008({ builder: String(requestedBuilder) })
   }
-  const serverBundler = nuxt.options.experimental.nitroViteEnvironment ? 'vite' : requestedBuilder
+  const serverBundler = viteEnvironment ? 'vite' : requestedBuilder
   const rspackPath = serverBundler === 'rspack' ? resolveAppBuilderDependency(nuxt, '@rspack/core') : undefined
 
   // `noExternals: false` adds nothing to the entries below, which the server build needs
-  const nitroConfig: NitroConfig = defu({ ...nuxt.options.nitro, noExternals: nuxt.options.nitro.noExternals || undefined }, {
+  const nitroConfig: NitroConfig = defu({
+    ...nuxt.options.nitro,
+    routeRules: nuxt.options.routeRules as NitroConfig['routeRules'],
+    prerender: nuxt.options.prerender,
+    runtimeConfig: nuxt.options.runtimeConfig as NitroConfig['runtimeConfig'],
+    tracingChannel: resolveNitroTracingChannel(nuxt.options),
+    noExternals: nuxt.options.nitro.noExternals || undefined,
+  }, {
     debug: nuxt.options.debug ? nuxt.options.debug.nitro ?? false : false,
     rootDir: nuxt.options.rootDir,
     workspaceDir: nuxt.options.workspaceDir,
@@ -301,19 +304,22 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       previewCommand: 'npx nuxt preview',
     },
     imports: {
-      autoImport: nuxt.options.imports.autoImport as boolean,
+      autoImport: nuxt.options.imports.autoImport,
       dirs: [...importDirs],
       presets: autoImportPresets,
       imports: [
+        // only referenced by the asset URLs the builder emits, so left out of the generated types
         {
           as: '__buildAssetsURL',
           name: 'buildAssetsURL',
           from: PATHS_SPECIFIER,
+          dtsDisabled: true,
         },
         {
           as: '__publicAssetsURL',
           name: 'publicAssetsURL',
           from: PATHS_SPECIFIER,
+          dtsDisabled: true,
         },
         {
           as: 'defineAppConfig',
@@ -332,6 +338,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     baseURL: nitroBaseURL,
     virtual: {
       '#internal/nuxt.config.mjs': () => nuxt.vfs['#build/nuxt.config.mjs'] || '',
+      '#nuxt-compat/runtime': () => `export * from ${JSON.stringify(compat.runtimeEntry() ?? resolve(distDir, 'runtime/utils/compat-stub'))}`,
       // the asset URL helpers the app also uses on the client
       [PATHS_SPECIFIER]: () => nuxt.vfs['#build/paths.mjs'] || '',
       '#internal/nuxt/app-config': () => nuxt.vfs['#build/app.config.mjs']?.replace(/\/\*\* client \*\*\/[\s\S]*\/\*\* client-end \*\*\//, '') || '',
@@ -410,10 +417,10 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       // path entries apply when nitro bundles with rollup; in the vite dev
       // environment `noExternal` is matched against the bare package name
       'nuxt/dist',
-      'nuxt3/dist',
       'nuxt-nightly/dist',
-      /^nuxt(?:3|-nightly)?$/,
+      /^nuxt(?:-nightly)?$/,
       distDir,
+      compat.distDir,
       // Ensure app config files have auto-imports injected even if they are pure .js files
       ...layerDirs.map(dirs => join(dirs.app, 'app.config')),
       // otherwise externalised in development and prerendering, where Node cannot import them
@@ -421,12 +428,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
     ],
     alias: {
-      // Nitro v2 runtime specifiers, wherever they are imported from
-      ...getLegacyNitroAliases(),
+      ...compat.aliases(),
 
-      '#internal/nuxt/host': resolve(distDir, nuxt4Host ? 'runtime/host/nuxt4' : 'runtime/host/nuxt5'),
-      // Nuxt 4 app code reaches the h3 v1 helpers through this specifier
-      ...nuxt4Host ? { '@nuxt/nitro-server/h3': getLegacyAppH3ShimPath() } : {},
+      '#internal/nuxt/host': hostRuntime,
 
       // Vue 3 mocks
       ...nuxt.options.vue.runtimeCompiler
@@ -443,7 +447,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       // Nuxt aliases
       ...nuxt.options.alias,
     },
-    replace: nuxt.options.experimental.nitroViteEnvironment ? {} : getServerReplacements(nuxt),
+    replace: viteEnvironment ? {} : getServerReplacements(nuxt),
     rollupConfig: {
       output: {
         generatedCode: {
@@ -497,7 +501,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nuxt.options.alias['#app-manifest'] = mockProxy
   }
 
-  // With `nitroViteEnvironment`, modules backed by a build output are resolved by
+  // With the Nitro Vite environment, modules backed by a build output are resolved by
   // `NuxtBuildOutputsPlugin` in the ssr environment, which can defer the ones whose value
   // is only final once that environment has bundled. The nitro environment resolves
   // `entryChunkName` and `entryIds` too, so those are registered either way.
@@ -506,7 +510,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     if (specifier in nitroConfig.virtual!) {
       continue
     }
-    if (nuxt.options.experimental.nitroViteEnvironment && module.output && !NITRO_ENV_OUTPUTS.has(module.output)) {
+    if (viteEnvironment && module.output && !NITRO_ENV_OUTPUTS.has(module.output)) {
       continue
     }
     nitroConfig.virtual![specifier] = () => module.code()
@@ -618,30 +622,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nitroConfig.rollupConfig!.plugins!.push(routeRulesCaseFoldPlugin(() => nitro))
   }
 
-  if (nuxt4Host) {
-    // an app bundle can reference the h3 v1 helpers, and `h3` itself, by the path the specifier resolves to
-    const hostH3 = resolveModulePath('@nuxt/nitro-server/h3', {
-      from: [nuxt.options.appDir, ...nuxt.options.modulesDir].map(dir => directoryToURL(dir)),
-      try: true,
-    })
-    const hostH3Path = hostH3 && normalize(hostH3)
-    if (hostH3Path || legacy.h3) {
-      nitroConfig.rollupConfig!.plugins!.push({
-        name: 'nuxt:nitro:h3-v1-runtime',
-        resolveId: {
-          order: 'pre',
-          handler (id: string) {
-            if (normalize(id) === hostH3Path) {
-              return getLegacyAppH3ShimPath()
-            }
-            if (legacy.h3 && parseNodeModulePath(id).name === 'h3') {
-              return lookupNodeModuleSubpath(id).then(subpath => subpath === './' ? getLegacyAppH3ShimPath() : undefined)
-            }
-          },
-        },
-      })
-    }
-  }
+  compat.beforeNitroConfig(nitroConfig)
 
   // Nitro serialises mount options with `JSON.stringify`, so the patterns have to go
   // through the fs driver's `ignore` option rather than a `watchOptions.ignored` matcher.
@@ -695,11 +676,10 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // route rule augmentations are declared on `h3/rules`, so a project has to resolve it to the
   // same copy of h3 for them to apply, even when it depends on another copy of `h3`
   nitroTypePackages.push('h3/rules')
-  // server code runs on Nitro's h3 under the h3 v1 layer, whichever `h3` the project lists
-  const [nitroTypePaths, nitroNodeTypePaths, legacyH3TypePaths] = await Promise.all([
+  const [nitroTypePaths, nitroNodeTypePaths, compatTypePaths] = await Promise.all([
     resolveNitroTypePaths(nitroTypePackages),
     resolveNitroTypePaths(nitroTypePackages, { entry: true }),
-    resolveNitroTypePaths(legacy.h3 && !nitroTypePackages.includes('h3') ? ['h3'] : []),
+    resolveNitroTypePaths(compat.typePackages(nitroTypePackages)),
   ])
 
   // Extend nitro config with hook
@@ -713,23 +693,21 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   if (nuxt.options.experimental.componentIslands) {
     keepCachedIslandQuery(nitroConfig, !nuxt.options.router.options.sensitive)
   }
-  if (nuxt4Host && legacy.config) {
-    keepCachedQuery(nitroConfig)
-  }
   normalizeAppMiddlewareRules(nitroConfig.routeRules)
-  const legacyStorageMounts = getLegacyStorageMounts(nuxt.options.rootDir, nuxt.options.buildDir)
-  if (legacy.config) {
-    addLegacyRuntimeMounts(nitroConfig, legacyStorageMounts)
-  }
   const unusedVariants = collectServerRegistrations(nuxt, nitroConfig)
 
-  const registerLateNitroCompatScope = await setupNitroCompat(nuxt, nitroConfig, legacy, legacyModulePresets, installedModules, unusedVariants)
-  const watchScanSuffixes = await setupScanSuffixes(nuxt, nitroConfig, legacy.config)
+  await compat.afterNitroConfig(nitroConfig, { installedModules, unusedVariants })
+  const nitroResolutions = getNitroPackageResolutions()
+  nitroConfig.rollupConfig ||= {}
+  nitroConfig.rollupConfig.plugins = toArray(nitroConfig.rollupConfig.plugins || [])
+  nitroConfig.rollupConfig.plugins.unshift(createNitroVirtualImporterResolvePlugin(nitroResolutions))
+  nitroConfig.rollupConfig.plugins.push(createNitroFallbackResolvePlugin(nitroResolutions, () => nuxt._nitro?.options.exportConditions))
+  const watchScanSuffixes = await setupScanSuffixes(nuxt, nitroConfig, compat.keepScanSuffixes)
   nitroConfig.alias = sortAliasesByPrecedence(nitroConfig.alias!)
 
   const autoImports = createServerAutoImports(nuxt, nitroConfig.imports || { autoImport: false }, typesDir, {
     nestedUtilsDirs: nuxt.options.nitro.imports !== false && !legacy.imports ? resolveNestedServerUtilsDirs(nuxt) : [],
-    disabledPresets: nuxt.options.nitro.imports !== false && autoImportPresets.length === 0 ? await getServerImportsPresets(legacy) : [],
+    disabledPresets: nuxt.options.nitro.imports !== false && autoImportPresets.length === 0 ? await compat.serverImportsPresets() : [],
   })
   // only for the server bundle: `nuxt.options.alias['#imports']` belongs to the app context
   nitroConfig.alias ||= {}
@@ -764,9 +742,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nitroConfig.routeRules['/**'] = defu(nitroConfig.routeRules['/**'], { prerender: true })
   }
 
-  if (nuxt.options.experimental.nitroViteEnvironment) {
+  if (viteEnvironment) {
     nitroConfig.renderer = undefined
   }
+
+  // after the hook, which receives `nuxt.options.runtimeConfig` itself
+  nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
 
   // Init nitro
   nuxt._perf?.startPhase('nitro:createNitro')
@@ -776,10 +757,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   })
   nuxt._perf?.endPhase('nitro:createNitro')
 
-  if (legacy.config) {
-    // @ts-expect-error Nitro v3 has no build-time storage
-    nitro.storage = await createLegacyBuildStorage(nitro, { ...sourceKV, ...legacyStorageMounts })
-  }
+  await compat.afterCreateNitro(nitro, sourceKV)
 
   // TODO: remove when devtools gains support for nitro v3
   // @ts-expect-error devtools calls storage.watch() and storage.getMount()
@@ -816,7 +794,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     prerenderer.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, prerenderer)
   })
 
-  if (nuxt.options.experimental.nitroViteEnvironment) {
+  if (viteEnvironment) {
     // the vite `define` does not reach the prerenderer, which nitro bundles separately
     nitro.hooks.hook('prerender:config', (config) => {
       config.replace = { ...getServerReplacements(nuxt), ...config.replace }
@@ -835,8 +813,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       publicDir: () => withoutTrailingSlash(nitro.options.output.publicDir),
     },
     capabilities: { server: true, dev: true },
-    buildsSeparately: !nuxt.options.experimental.nitroViteEnvironment,
+    buildsSeparately: !viteEnvironment,
     imports: () => autoImports.getImports(),
+    declarations: exclude => autoImports.renderDeclarations(exclude),
     // bare specifiers, so that the app and SSR bundles import them rather than inlining
     // them: the copy that answers is the one this build bundles, not nitro's stub
     runtime: {
@@ -872,7 +851,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   // Modules that bypass kit and push handlers or plugins into `nitro.options`
   // are nitro v2 code too, and are only visible now.
-  registerLateNitroCompatScope(nitro)
+  compat.afterNitroInit(nitro)
   watchScanSuffixes(nitro)
 
   // Instrument Nitro rollup plugins for perf tracking
@@ -899,7 +878,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       if (name === 'ssr') {
         config.resolve ||= {}
         // nitro's vite environment sets conditions for its dev runner (`workerd` excludes `node`)
-        config.resolve.conditions = nuxt.options.experimental.nitroViteEnvironment && config.resolve.conditions
+        config.resolve.conditions = viteEnvironment && config.resolve.conditions
           ? getSsrResolveConditions(config.resolve.conditions)
           : getSsrResolveConditions(config.resolve.conditions, withoutWasmConditions(nitro.options.exportConditions))
       }
@@ -1014,7 +993,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       handler: defineEventHandler(event => vouchForLoopbackPeer(event, channelPaths, peerToken)),
     })
   }
-  if (!nuxt.options.experimental.nitroViteEnvironment) {
+  if (!viteEnvironment) {
     nitro.options.handlers.unshift({
       route: '/__nuxt_error',
       lazy: true,
@@ -1111,13 +1090,10 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     opts.tsConfig.compilerOptions ||= {}
     opts.tsConfig.compilerOptions.paths ||= {}
     opts.tsConfig.compilerOptions.paths['#imports/server'] = [relativeWithDot(typesDir, autoImports.importsModulePath)]
-    // also referenced from the app program, which loads handler files regardless of its
-    // `include`, because the generated route types name them with `typeof import(...)`
-    opts.serverReferences.push({ path: autoImports.importsModulePath + '.d.ts' })
-    opts.references.push({ path: autoImports.importsModulePath + '.d.ts' })
+    opts.serverReferences.push({ path: autoImports.globalsPath })
 
     Object.assign(opts.tsConfig.compilerOptions.paths, nitroTypePaths)
-    Object.assign(opts.serverTsConfig.compilerOptions.paths, nitroTypePaths, legacyH3TypePaths)
+    Object.assign(opts.serverTsConfig.compilerOptions.paths, nitroTypePaths, compatTypePaths)
     for (const [source, path] of Object.entries(await autoImports.getSourceTypePaths())) {
       opts.tsConfig.compilerOptions.paths[source] ??= path
       opts.serverTsConfig.compilerOptions.paths[source] ??= path
@@ -1167,13 +1143,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         serverPaths[`${alias}/*`] = [`${absolutePath}/*`]
       }
     }
-    if (legacy.specifiers) {
-      const declaration = getLegacyNitroTypesDeclaration()
-      serverPaths.nitropack = [declaration]
-      serverPaths['nitropack/types'] = [declaration]
-      // first, so that it loads before any file augmenting `nitropack/types`
-      opts.serverReferences.unshift({ path: declaration })
-    }
+    compat.prepareServerTypes(serverPaths, opts.serverReferences)
 
     // the renderers import these app modules directly, so they resolve in the server program even
     // though `#app` as a whole does not
@@ -1225,7 +1195,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     })
   }
 
-  if (nuxt.options.experimental.nitroViteEnvironment) {
+  if (viteEnvironment) {
     setupNitroViteEnvironment(nuxt, nitro, serverRuntime)
   } else {
     setupLegacyDevAndBuild(nuxt, nitro)

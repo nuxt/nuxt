@@ -11,7 +11,7 @@ import { findWorkspaceDir } from 'pkg-types'
 import { _generateTypes } from '../../kit/src/template.ts'
 import { configDiagnostics } from '@nuxt/kit/internal'
 import { loadNuxt } from '../src/index.ts'
-import type { NitroConfig, NuxtConfig } from '../schema.ts'
+import type { NitroConfig, NuxtConfig, NuxtOptions } from '../schema.ts'
 import type { NuxtPerfProfiler } from '../src/core/perf.ts'
 
 const repoRoot = await findWorkspaceDir()
@@ -166,15 +166,19 @@ describe('loadNuxt', () => {
     expect(report.totalDuration).toBeGreaterThanOrEqual(config!.duration)
   })
 
-  it('reports experimental options that were removed', async () => {
-    const report = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
+  it('reports options that were removed', async () => {
+    const report = vi.spyOn(configDiagnostics, 'NUXT_B5043').mockImplementation(() => ({}) as any)
+    const reportExperimental = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] },
+      overrides: { generate: { routes: ['/'] }, experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
-    expect(report).toHaveBeenCalledWith({ options: '`experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
+    expect(report).toHaveBeenCalledWith({ options: '`generate`' })
+    expect(reportExperimental).toHaveBeenCalledOnce()
+    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
     report.mockRestore()
+    reportExperimental.mockRestore()
   })
 
   it('expect hooks to get the correct context outside of initNuxt', async () => {
@@ -432,19 +436,18 @@ describe('loadNuxt', () => {
   })
 })
 
-const pagesDetectionTests: [test: string, overrides: NuxtConfig, result: NuxtConfig['pages']][] = [
+const pagesDetectionTests: [test: string, overrides: NuxtConfig, result: NuxtOptions['pages']][] = [
   ['pages dir', {}, { enabled: true }],
   ['pages dir empty', { dir: { pages: 'empty-dir' } }, { enabled: false }],
   ['user config', { pages: false }, { enabled: false }],
   ['user config', { pages: { enabled: false } }, { enabled: false }],
-  ['user config', { pages: { enabled: true, pattern: '**/*{.vue}' } }, { enabled: true, pattern: '**/*{.vue}' }],
+  ['user config', { pages: { enabled: true, pattern: '**/*{.vue}' } }, { enabled: true, pattern: ['**/*{.vue}'] }],
 ]
 
 const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./pages-fixture', import.meta.url))))
 describe('pages detection', () => {
   it.each(pagesDetectionTests)('%s `%s`', async (_, overrides, result) => {
     const nuxt = await loadNuxt({ cwd: pagesFixtureDir, overrides, ready: true })
-    // @ts-expect-error should resolve to object?
     expect(nuxt.options.pages).toMatchObject(result)
     await nuxt.close()
   })

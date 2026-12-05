@@ -19,6 +19,7 @@ For the complete contribution guides, see:
 ## Monorepo Guide
 
 - `packages/kit` - Toolkit for authoring Nuxt modules ([`@nuxt/kit`](https://npmjs.com/package/@nuxt/kit))
+- `packages/nitro-compat` - The Nitro v2 compatibility layer behind the `nitroLegacy` option ([`@nuxt/nitro-compat`](https://npmjs.com/package/@nuxt/nitro-compat))
 - `packages/nitro-server` - The default server builder, using [Nitro](https://nitro.build) ([`@nuxt/nitro-server`](https://npmjs.com/package/@nuxt/nitro-server))
 - `packages/nuxt` - The core of Nuxt ([`nuxt`](https://npmjs.com/package/nuxt))
 - `packages/schema` - Cross-version Nuxt typedefs and defaults ([`@nuxt/schema`](https://npmjs.com/package/@nuxt/schema))

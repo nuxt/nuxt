@@ -64,4 +64,53 @@ describe('dev server logs plugin', () => {
     expect(html).toContain('data-nuxt-logs=')
     expect(html).toContain('logged during streamed render')
   })
+
+  async function collectLogs (stack: string[], type = 'log') {
+    const reporters: Array<{ log: (entry: any) => void }> = []
+    vi.spyOn(consola, 'addReporter').mockImplementation((reporter) => {
+      reporters.push(reporter as any)
+      return consola
+    })
+    vi.spyOn(consola, 'wrapConsole').mockImplementation(() => {})
+    vi.resetModules()
+    vi.doMock('errx', async importOriginal => ({
+      ...await importOriginal<typeof import('errx')>(),
+      captureRawStackTrace: () => ['Error', ...stack.map(frame => `    at ${frame}`)].join('\n'),
+    }))
+    const { default: plugin } = await import('../src/runtime/plugins/dev-server-logs.ts')
+    vi.doUnmock('errx')
+
+    const collected: any[] = []
+    hooks.hook('dev:ssr-logs', ({ logs }) => { collected.push(...logs) })
+    const nitroApp = {
+      fetch: async () => {
+        reporters[0]!.log({ type, level: 2, args: ['message'] })
+        await hooks.callHook('response')
+        return new Response('')
+      },
+    } as unknown as NitroApp
+    ;(plugin as (app: NitroApp) => void)(nitroApp)
+    await nitroApp.fetch(new Request('http://127.0.0.1/'))
+    return collected
+  }
+
+  it('omits nuxt server runtime frames from a log trace', async () => {
+    const [log] = await collectLogs([
+      'warn (file:///app/node_modules/.pnpm/@nuxt+nitro-server@5.0.0/node_modules/@nuxt/nitro-server/dist/runtime/utils/renderer/options.mjs:1:1)',
+      'render (file:///workspace/packages/nitro-server/src/runtime/handlers/renderer.ts:1:1)',
+      'fetch (file:///app/node_modules/@nuxt/nitro-server-nightly/dist/runtime/handlers/renderer.mjs:1:1)',
+      'setup (file:///app/app/pages/index.vue:2:9)',
+    ])
+    expect(log.filename).toBe('app/pages/index.vue')
+    expect(log.stack.map((entry: { source: string }) => entry.source)).toEqual(['/app/app/pages/index.vue'])
+  })
+
+  it('omits consola frames from a log trace', async () => {
+    const [log] = await collectLogs([
+      'warn (file:///app/node_modules/consola/dist/core.mjs:1:1)',
+      'setup (file:///app/app/pages/index.vue:2:9)',
+    ], 'warn')
+    expect(log.filename).toBe('app/pages/index.vue')
+    expect(log.stack.map((entry: { source: string }) => entry.source)).toEqual(['/app/app/pages/index.vue'])
+  })
 })

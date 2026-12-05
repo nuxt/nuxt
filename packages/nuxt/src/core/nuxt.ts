@@ -1,4 +1,3 @@
-import process from 'node:process'
 import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -14,7 +13,7 @@ import { configDiagnostics, createServerBuild, installModules, isIslandsV2, isWi
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
-import { formatDate, resolveCompatibilityDatesFromEnv } from 'compatx'
+import { formatDate } from 'compatx'
 import type { DateString } from 'compatx'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
@@ -114,8 +113,9 @@ export function createNuxt (options: NuxtOptions): Nuxt {
 
 const fallbackCompatibilityDate = '2025-07-15' as DateString
 
-// TODO: remove in Nuxt 6, with `NUXT_B5030`
+// TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
 const REMOVED_EXPERIMENTAL_OPTIONS = ['externalVue', 'renderJsonPayloads', 'routeTypedFetch', 'viteEnvironmentApi']
+const REMOVED_OPTIONS = ['generate']
 
 let warnedAboutCompatDate = false
 
@@ -136,8 +136,6 @@ async function initNuxt (nuxt: Nuxt) {
       nuxt._devServerListener = server
     })
   }
-
-  nuxt.options.compatibilityDate = resolveCompatibilityDatesFromEnv(nuxt.options.compatibilityDate)
 
   if (!nuxt.options.compatibilityDate.default) {
     nuxt.options.compatibilityDate.default = fallbackCompatibilityDate
@@ -355,9 +353,8 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   options.alias['nuxt/app'] ||= options.appDir
   // islands v2 depends on Vite-only plugins (`#islands-v2-manifest`, `v-load-client`)
   if (isIslandsV2(options.experimental.componentIslands) && options.builder !== '@nuxt/vite-builder') {
-    throw configDiagnostics.NUXT_B5042({ builder: typeof options.builder === 'string' ? options.builder : 'a custom builder' }, { method: 'error' })
+    throw configDiagnostics.NUXT_B5045({ builder: typeof options.builder === 'string' ? options.builder : 'a custom builder' }, { method: 'error' })
   }
-  options._majorVersion = 4
 
   // De-duplicate key arrays
   for (const key in options.app.head || {}) {
@@ -366,19 +363,13 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Nuxt DevTools only works for Vite
   if (options.builder === '@nuxt/vite-builder') {
-    const isDevToolsEnabled = typeof options.devtools === 'boolean'
-      ? options.devtools
-      : options.devtools?.enabled !== false
-
-    if (isDevToolsEnabled && !options._modules.some(m => m === '@nuxt/devtools-onboard' || m === '@nuxt/devtools' || m === '@nuxt/devtools-nightly' || m === '@nuxt/devtools-edge')) {
+    if (options.devtools.enabled && !options._modules.some(m => m === '@nuxt/devtools-onboard' || m === '@nuxt/devtools' || m === '@nuxt/devtools-nightly' || m === '@nuxt/devtools-edge')) {
       options._modules.push('@nuxt/devtools-onboard')
     }
   }
 
   if (!options._modules.some(m => m === '@nuxt/scripts' || m === '@nuxt/scripts-nightly')) {
-    options.imports = defu(options.imports, {
-      presets: [scriptsStubsPreset],
-    })
+    options.imports.presets.push(scriptsStubsPreset)
   }
 
   await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })
@@ -419,7 +410,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   )
   options.alias['vue-demi'] = resolve(options.appDir, 'compat/vue-demi')
   options.alias['@vue/composition-api'] = resolve(options.appDir, 'compat/capi')
-  if (options.telemetry !== false && !process.env.NUXT_TELEMETRY_DISABLED) {
+  if (options.telemetry.enabled !== false) {
     options._modules.push('@nuxt/telemetry')
   }
   if (options.experimental.typescriptPlugin) {
@@ -433,6 +424,11 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
       configDiagnostics.NUXT_B5003({ key })
       delete options.runtimeConfig.app[key]
     }
+  }
+
+  const removedOptions = REMOVED_OPTIONS.filter(key => key in options)
+  if (removedOptions.length > 0) {
+    configDiagnostics.NUXT_B5043({ options: removedOptions.map(key => `\`${key}\``).join(', ') })
   }
 
   const removedExperimental = REMOVED_EXPERIMENTAL_OPTIONS.filter(key => key in options.experimental)
@@ -455,7 +451,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
     options.devServerHandlers.unshift(...nitroOptions.devHandlers as DevServerHandler[])
   }
   createPortalProperties(options.devServerHandlers, options, ['nitro.devHandlers', 'devServerHandlers'])
-  createPortalProperties(nitroOptions.tracingChannel, options, ['nitro.tracingChannel', 'tracingChannel'])
   createPortalProperties(nitroOptions.virtual ?? options._serverTemplates, options, ['nitro.virtual', '_serverTemplates'])
   const serverTsConfig = defu(options.typescript.serverTsConfig, nitroOptions.typescript?.tsConfig)
   createPortalProperties(serverTsConfig, options, ['nitro.typescript.tsConfig', 'typescript.serverTsConfig'])

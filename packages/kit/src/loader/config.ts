@@ -318,6 +318,8 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
   }
 
   const resolverPromise = loadOptionsResolver(opts.cwd || process.cwd())
+  // awaited once the config has loaded, which can be after it rejects
+  resolverPromise.catch(() => {})
 
   // Dedupe local layer directories reached more than once (auto-scanned from
   // `layers/` and also listed in `extends`) to avoid merging them twice (#34667)
@@ -772,16 +774,22 @@ const LAYER_SCHEMA_KEYS = ['srcDir', 'rootDir', 'serverDir', 'dir']
 /**
  * Load the options resolver of the Nuxt version installed in `cwd`, falling back to the one
  * installed alongside kit. Nuxt 3 and 4 have no resolver, so their `@nuxt/schema` defaults are
- * applied instead.
+ * applied instead. Without Nuxt, the defaults of the `@nuxt/schema` installed in `cwd` or
+ * alongside kit are applied.
  */
 async function loadOptionsResolver (cwd: string): Promise<OptionsResolver> {
-  for (const from of [directoryToURL(cwd), import.meta.url]) {
+  const lookups = [directoryToURL(cwd), import.meta.url]
+  for (const from of lookups) {
     for (const name of ['nuxt', 'nuxt-nightly']) {
       const resolver = await loadOptionsResolverFrom(name, from)
       if (resolver) {
         return resolver
       }
     }
+  }
+  const resolver = await loadSchemaOptionsResolver(lookups)
+  if (resolver) {
+    return resolver
   }
   throw kitDiagnostics.NUXT_B8006({ cwd, installCommand: await getAddDependencyCommand('nuxt', cwd) }, { method: 'error' })
 }
@@ -795,7 +803,11 @@ async function loadOptionsResolverFrom (name: string, from: URL | string): Promi
   if (config.resolveNuxtOptions && config.resolveLayerOptions) {
     return config as OptionsResolver
   }
-  const schemaPath = resolveModuleURL('@nuxt/schema', { try: true, from: [configPath, from] })
+  return loadSchemaOptionsResolver([configPath, from])
+}
+
+async function loadSchemaOptionsResolver (from: Array<URL | string>): Promise<OptionsResolver | undefined> {
+  const schemaPath = resolveModuleURL('@nuxt/schema', { try: true, from })
   const schema: InputObject | undefined = schemaPath ? (await import(schemaPath)).NuxtConfigSchema : undefined
   if (!schema) {
     return

@@ -35,6 +35,7 @@ export { hasOwnSubpathImport } from './subpath-imports.ts'
 export { isIslandsV2 } from './islands.ts'
 
 export { isInsideNodeModules, isWithinDir } from './paths.ts'
+export { resolveTypeImportSpecifier } from './type-specifier.ts'
 
 export { VUE_PACKAGE_NAMES, VUE_PACKAGE_SPECIFIER_RE, isInVuePackages, resolveVuePackageImporter, resolveVuePackages } from './vue-packages.ts'
 export type { VuePackageName, VuePackages } from './vue-packages.ts'
@@ -46,6 +47,8 @@ export { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKe
 export type { RouteRulesRoute, RouteRulesRouter } from './route-rules.ts'
 
 export { routeToHrefMatches } from './url-pattern.ts'
+
+export { ignoreAmbientTypeReExportImports } from './type-reexports.ts'
 
 export { resolveModuleExportNames } from './exports.ts'
 export type { ResolveModuleExportNamesOptions } from './exports.ts'
@@ -59,6 +62,9 @@ export { DEFAULT_JS_FILE_EXTENSIONS, DEFAULT_JSX_FILE_EXTENSIONS } from '../cons
 export { createServerBuild, resolveNitroDeployCommand, setServerBuild, useServerBuild } from './server-build.ts'
 
 export { resolveAllowedHosts } from './allowed-hosts.ts'
+
+export { IS_CSS_RE, collectDevCss, resolveGlobalCss, toFsUrl } from './dev-css.ts'
+export type { DevCssModuleGraph, DevCssModuleNode } from './dev-css.ts'
 
 export { reportNitroPrerender, startBuildEnvironment } from './build-report.ts'
 export type { BuildEnvironmentReport } from './build-report.ts'

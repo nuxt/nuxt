@@ -139,6 +139,25 @@ describe('resolveViteOptions', () => {
     expect(vite.vue.template?.compilerOptions?.nodeTransforms).toEqual([first, second])
   })
 
+  it('passes the node transforms added to `vue.compilerOptions` after config load to the template compiler', () => {
+    const userTransform = () => {}
+    const addedTransform = () => {}
+    const viteTransform = () => {}
+    const addTransform = (options: Nuxt['options']) => {
+      const compilerOptions = options.vue.compilerOptions
+      options.vue.compilerOptions = { ...compilerOptions, nodeTransforms: [...compilerOptions.nodeTransforms || [], addedTransform] }
+    }
+    const vue = { compilerOptions: { nodeTransforms: [userTransform] } }
+
+    expect(resolveVite({ vue }, addTransform).vue.template?.compilerOptions).toEqual({ nodeTransforms: [userTransform, addedTransform] })
+    expect(resolveVite({ vue, vite: { vue: { template: { compilerOptions: { comments: true, nodeTransforms: [viteTransform] } } } } }, addTransform).vue.template?.compilerOptions)
+      .toEqual({ comments: true, nodeTransforms: [userTransform, addedTransform, viteTransform] })
+    expect(resolveVite({ vue }, (options) => {
+      addTransform(options)
+      options.vite.vue.template.compilerOptions = { comments: true }
+    }).vue.template?.compilerOptions).toEqual({ comments: true, nodeTransforms: [userTransform, addedTransform] })
+  })
+
   it('merges the tags of `vite.vue.template.transformAssetUrls` given as `{ base, includeAbsolute, tags }`', () => {
     const vite = resolveVite({ vite: { vue: { template: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } } } } })
     expect(vite.vue.template?.transformAssetUrls).toEqual({

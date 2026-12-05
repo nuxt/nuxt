@@ -1,20 +1,22 @@
 import process from 'node:process'
 import { join, relative, resolve } from 'pathe'
 import { defu } from 'defu'
+import { resolveCompatibilityDatesFromEnv } from 'compatx'
+import type { CompatibilityDateSpec } from 'compatx'
 import type { NuxtModule, NuxtOptions } from '@nuxt/schema'
 
 import { DEFAULT_JS_FILE_EXTENSIONS } from '../constants.ts'
 import { optionsDiagnostics } from '../diagnostics.ts'
 import { template as loadingTemplate } from '../templates/loading.ts'
-import { bool, isObject, objectOrEmpty, string, withDefaults } from '../validate.ts'
+import { bool, isObject, isPlainObject, objectOrEmpty, string, warnInvalid, withDefaults } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
 import type { PathOptions } from './paths.ts'
 import type { EnvOptions } from './env.ts'
 
 type CoreKeys =
   | 'appId' | 'modules' | 'extensions' | 'alias' | 'ignorePrefix' | 'ignore' | 'watch' | 'watchers' | 'appConfig'
-  | 'components' | 'imports' | 'devtools' | 'builder' | 'server' | 'sourcemap' | 'build' | 'optimization'
-  | 'devServer' | 'typescript' | 'postcss' | 'router'
+  | 'devtools' | 'builder' | 'server' | 'sourcemap' | 'build' | 'optimization'
+  | 'devServer' | 'typescript' | 'postcss' | 'router' | 'telemetry' | 'compatibilityDate'
 
 export type CoreOptions = Pick<NuxtOptions, CoreKeys>
 
@@ -76,9 +78,9 @@ export function resolveCore (input: RawConfig, resolved: PathOptions & EnvOption
       chokidar: { ignoreInitial: true, ignorePermissionErrors: true },
     }) as NuxtOptions['watchers'],
     appConfig: withDefaults('appConfig', input.appConfig, { nuxt: {} }),
-    components: resolveComponents(input.components),
-    imports: withDefaults('imports', input.imports, { global: false, scan: true, dirs: [] }),
-    devtools: input.devtools === undefined ? {} : input.devtools,
+    devtools: resolveDevtools(input.devtools),
+    telemetry: resolveTelemetry(input.telemetry),
+    compatibilityDate: resolveCompatibilityDate(input.compatibilityDate),
     builder: resolveBuilder(input.builder),
     server: {
       ...objectOrEmpty(input.server),
@@ -115,18 +117,43 @@ function resolveModules (value: unknown): NuxtOptions['modules'] {
   return modules
 }
 
-function resolveComponents (value: unknown): NuxtOptions['components'] {
-  if (Array.isArray(value)) {
-    return { dirs: value }
+function resolveToggle (path: string, value: unknown): RawConfig {
+  if (typeof value === 'boolean') {
+    return { enabled: value }
   }
-  if (value === false) {
-    return { dirs: [] }
+  if (value == null) {
+    return {}
   }
-  const options = objectOrEmpty(value)
-  return {
-    ...options,
-    dirs: options.dirs ?? [{ path: '~/components/global', global: true }, '~/components'],
+  if (!isPlainObject(value)) {
+    warnInvalid(path, value, 'a boolean or an object')
+    return {}
   }
+  if (value.enabled === undefined || typeof value.enabled === 'boolean') {
+    return { ...value }
+  }
+  if (value.enabled !== null) {
+    warnInvalid(`${path}.enabled`, value.enabled, 'a boolean')
+  }
+  const { enabled, ...options } = value
+  return options
+}
+
+function resolveTelemetry (value: unknown): NuxtOptions['telemetry'] {
+  const telemetry = resolveToggle('telemetry', value)
+  return process.env.NUXT_TELEMETRY_DISABLED ? { ...telemetry, enabled: false } : telemetry
+}
+
+function resolveDevtools (value: unknown): NuxtOptions['devtools'] {
+  const devtools = resolveToggle('devtools', value)
+  return { ...devtools, enabled: devtools.enabled ?? true }
+}
+
+function resolveCompatibilityDate (value: unknown): NuxtOptions['compatibilityDate'] {
+  if (value != null && typeof value !== 'string' && !isPlainObject(value)) {
+    warnInvalid('compatibilityDate', value, 'a date string or an object')
+    return resolveCompatibilityDatesFromEnv()
+  }
+  return resolveCompatibilityDatesFromEnv(value as CompatibilityDateSpec | undefined)
 }
 
 function resolveBuilder (value: unknown): NuxtOptions['builder'] {

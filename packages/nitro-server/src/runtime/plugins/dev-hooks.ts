@@ -5,7 +5,7 @@ import { captureRawStackTrace, parseRawStackTrace } from 'errx'
 import { definePlugin } from 'nitro'
 
 import { serverDiagnostics } from '../diagnostics'
-import { legacyCompat } from '#nuxt-compat/flags'
+import { legacyCompat } from '#nuxt-compat/runtime'
 
 const RESPONSE_HOOK_FIX = 'Use the Nitro v3 `response` hook, which receives the built `Response` and can return a new one.'
 

@@ -161,13 +161,13 @@ function describe (nuxt: Nuxt, rejected: RejectedScanPath[]) {
 
 /**
  * Find the suffixes Nitro v3 rejects in the names of scanned server files. With `keep`,
- * they are added to `scanSuffixes`, as Nitro v2 kept them as part of the name; otherwise
- * they are reported, and Nitro's own error stands.
+ * they are added to `scanSuffixes`, as Nitro v2 kept them as part of the name, and passed
+ * to `keep` to report; otherwise they are reported, and Nitro's own error stands.
  *
  * Returns a callback that handles files added during development; call it once the nitro
  * instance exists.
  */
-export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, keep: boolean): Promise<(nitro: Pick<Nitro, 'options' | 'hooks'>) => void> {
+export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, keep?: (report: ReturnType<typeof describe>) => void): Promise<(nitro: Pick<Nitro, 'options' | 'hooks'>) => void> {
   const parse = await loadParseScanPath()
   if (!parse) {
     return () => {}
@@ -179,7 +179,7 @@ export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, k
   if (rejected.length > 0) {
     if (keep) {
       nitroConfig.scanSuffixes = [...new Set([...nitroConfig.scanSuffixes || [], ...rejected.map(entry => entry.suffix)])]
-      nitroBuildDiagnostics.NUXT_B9013(describe(nuxt, rejected))
+      keep(describe(nuxt, rejected))
     } else {
       nitroBuildDiagnostics.NUXT_B9014(describe(nuxt, rejected))
     }
@@ -209,7 +209,7 @@ export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, k
         return
       }
       nitro.options.scanSuffixes.push(suffix)
-      nitroBuildDiagnostics.NUXT_B9013(describe(nuxt, [{ path, suffix }]))
+      keep(describe(nuxt, [{ path, suffix }]))
       // Nitro may have scanned the file before the suffix was added
       await nitro.hooks.callHook('build:reload')
     })

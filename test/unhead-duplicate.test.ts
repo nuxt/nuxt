@@ -9,7 +9,7 @@ import { buildInProcess } from './utils'
 
 const builds: Array<[name: string, overrides: NuxtConfig]> = [
   ['bundled', {}],
-  ['traced', { experimental: { nitroViteEnvironment: true }, nitro: { traceDeps: ['unhead'] } }],
+  ['traced', { nitro: { traceDeps: ['unhead'] } }],
 ]
 
 describe.skipIf(!runsOnceInMatrix).for(builds)('server build with a second copy of unhead (%s)', ([name, overrides]) => {

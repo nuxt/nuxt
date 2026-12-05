@@ -1,0 +1,65 @@
+{
+  "name": "@nuxt/nitro-compat",
+  "version": "5.0.0-0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nuxt/nuxt.git",
+    "directory": "packages/nitro-compat"
+  },
+  "description": "Nitro v2 compatibility layer for Nuxt",
+  "homepage": "https://nuxt.com",
+  "license": "MIT",
+  "type": "module",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "node ../../scripts/prepack.ts && tsdown",
+    "build": "tsdown",
+    "test:attw": "node ../../scripts/test-attw.ts"
+  },
+  "dependencies": {
+    "@nuxt/kit": "workspace:*",
+    "destr": "catalog:nitro-runtime",
+    "exsolve": "catalog:build",
+    "klona": "catalog:app-runtime",
+    "magic-string": "catalog:vite",
+    "nostics": "catalog:app-runtime",
+    "ofetch": "catalog:app-runtime",
+    "pathe": "catalog:app-runtime",
+    "rolldown": "catalog:vite",
+    "srvx": "catalog:nitro-runtime",
+    "ufo": "catalog:app-runtime",
+    "unimport": "catalog:build",
+    "unstorage": "catalog:nitro-runtime"
+  },
+  "peerDependencies": {
+    "nitro": "catalog:nitro-runtime"
+  },
+  "peerDependenciesMeta": {
+    "nitro": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nuxt/schema": "workspace:*",
+    "nitro": "catalog:nitro-runtime",
+    "tsdown": "catalog:dev",
+    "vitest": "catalog:dev"
+  },
+  "engines": {
+    "node": "^22.22.0 || ^24.15.0 || >=26.0.0"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.mjs",
+      "./package.json": "./package.json"
+    },
+    "types": "./dist/index.d.mts"
+  }
+}

@@ -68,6 +68,10 @@ export interface ConfigSchema {
    *
    * Additionally, you can provide a glob pattern or an array of patterns to scan only certain files for pages.
    *
+   * In `nuxt.options`, `pages` is an object and a configured `pattern` is an array. `enabled` and the default
+   * `pattern` are set by the pages module once it has run, so both may be `undefined` before then. The default `pattern` matches files with any of
+   * `extensions`, including extensions that modules add before the pages module runs.
+   *
    * @example
    * ```js
    * pages: {
@@ -101,6 +105,8 @@ export interface ConfigSchema {
 
     /**
      * Options for the Vue compiler that will be passed at build time.
+     *
+     * Nuxt adds its own `nodeTransforms` here, and each builder merges its own Vue compiler options on top.
      *
      * @see [Vue documentation](https://vuejs.org/api/application#app-config-compileroptions)
      */
@@ -1956,10 +1962,12 @@ export interface ConfigSchema {
     }
 
     /**
-     * Run Nitro as a Vite environment using the `nitro/vite` plugin instead of
-     * Nitro's own Rolldown pipeline.
+     * Whether Nitro runs as a Vite environment using the `nitro/vite` plugin.
      *
-     * Only effective when using `@nuxt/vite-builder`.
+     * No longer configurable. Resolves to `true` with `@nuxt/vite-builder` and `false` with
+     * other builders.
+     *
+     * @deprecated Will be removed. Read `builder` instead.
      * @default true
      */
     nitroViteEnvironment: boolean
@@ -2002,7 +2010,7 @@ export interface ConfigSchema {
     /**
      * Resolve auto-imported components in the Vue template compiler.
      *
-     * Components used in `.vue` templates are imported by a `compilerOptions.nodeTransforms` entry, which also applies
+     * Components used in `.vue` templates are imported by a `vue.compilerOptions.nodeTransforms` entry, which also applies
      * lazy hydration props such as `hydrate-on-visible` and omits the default slot of `<ClientOnly>` and the slots of
      * client-only components from the server build, including when they are nested in another component's slot.
      *
@@ -2022,12 +2030,6 @@ export interface ConfigSchema {
      */
     compilerComponentResolution: boolean
   }
-
-  /**
-   *
-   * @private
-   */
-  _majorVersion: number
 
   /**
    * The nitro major version the host Nuxt builds against, set before any module

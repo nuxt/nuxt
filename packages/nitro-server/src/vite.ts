@@ -2,12 +2,11 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
-import { isAbsolute, resolve } from 'pathe'
-import { addVitePlugin, directoryToURL, resolveAlias } from '@nuxt/kit'
-import type { BuildEnvironment, EnvironmentModuleGraph, EnvironmentModuleNode, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
+import { resolve } from 'pathe'
+import { addVitePlugin } from '@nuxt/kit'
+import type { BuildEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import { toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
-import { getQuery } from 'ufo'
 import { hash } from 'ohash'
 import { nitro as nitroPlugin } from 'nitro/vite'
 import escapeRE from 'escape-string-regexp'
@@ -15,85 +14,15 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
+import { IS_CSS_RE, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
 import { applyEdits } from './sourcemap.ts'
 import type { CodeEdit } from './sourcemap.ts'
 
-const IS_CSS_RE = /\.(?:css|scss|sass|postcss|pcss|less|stylus|styl)(?:\?[^.]+)?$/
-
 const DEV_CLIENT_CSS_EVENT = 'nuxt:dev-client-css'
 const DEV_CLIENT_CSS_SEED = 'nuxt:dev-client-css:seed'
-
-/**
- * Derive the CSS the ssr render touched from the main-process ssr module graph.
- * The graph is the cumulative union of every module the ssr runner has fetched,
- * so this is eventually consistent rather than a strict per-request subset
- * (which nothing tracks).
- */
-function collectSsrGraphCss (moduleGraph: EnvironmentModuleGraph): { urls: string[], files: Set<string> } {
-  const urls = new Set<string>()
-  const files = new Set<string>()
-  const seen = new Set<EnvironmentModuleNode>()
-  for (const [mod, node] of moduleGraph.urlToModuleMap.entries()) {
-    if (!IS_CSS_RE.test(mod) || 'raw' in getQuery(mod)) { continue }
-    const importers = node.importers
-    if (!importers?.size || [...importers].every(i => i.url && 'raw' in getQuery(i.url))) { continue }
-    if (seen.has(node)) { continue }
-    seen.add(node)
-    urls.add(toDevUrl(mod))
-    if (node.file) { files.add(node.file) }
-  }
-  return { urls: [...urls], files }
-}
-
-/**
- * Resolve `nuxt.options.css` entries to dev-server urls so globally-registered
- * styles are always present in the dev SSR manifest, even before the ssr graph
- * has loaded the component that imports them.
- */
-function resolveGlobalCss (nuxt: Nuxt): Array<{ file: string, url: string }> {
-  const out = new Map<string, string>()
-  for (const entry of nuxt.options.css) {
-    if (typeof entry !== 'string') { continue }
-    const resolved = resolveAlias(entry, nuxt.options.alias)
-    if (isAbsolute(resolved)) {
-      out.set(resolved, toFsUrl(resolved))
-      continue
-    }
-    const fromModules = resolveModulePath(resolved, {
-      try: true,
-      from: nuxt.options.modulesDir.map(d => directoryToURL(d)),
-    })
-    if (fromModules) {
-      out.set(fromModules, toFsUrl(fromModules))
-    }
-  }
-  return Array.from(out, ([file, url]) => ({ file, url }))
-}
-
-/** Vite serves non-path ids, such as `\0` virtual modules, from `/@id/`. */
-function toDevUrl (url: string): string {
-  if (url[0] === '/' || url[0] === '.') { return url }
-  if (isAbsolute(url)) { return toFsUrl(url) }
-  return '/@id/' + url.replace('\0', '__x00__')
-}
-
-function toFsUrl (path: string): string {
-  return '/@fs' + path.replace(/^(?!\/)/, '/')
-}
-
-/**
- * Union of the CSS the ssr graph has loaded and the globally-registered CSS,
- * with global entries the graph already covers dropped: the graph url and the
- * `/@fs/...` url for the same file are different strings that would otherwise
- * both be emitted as `<link>` tags.
- */
-function collectDevCss (nuxt: Nuxt, moduleGraph: EnvironmentModuleGraph): string[] {
-  const { urls, files } = collectSsrGraphCss(moduleGraph)
-  return [...urls, ...resolveGlobalCss(nuxt).filter(e => !files.has(e.file)).map(e => e.url)]
-}
 
 /**
  * Set up Nitro as a Vite environment using the `nitro/vite` plugin.
@@ -101,7 +30,7 @@ function collectDevCss (nuxt: Nuxt, moduleGraph: EnvironmentModuleGraph): string
 export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitro: Nitro, serverRuntime: NuxtServerRuntime): void {
   addVitePlugin(NuxtBuildOutputsPlugin(nuxt, serverRuntime))
   addVitePlugin(NitroVirtualBridge(nuxt, nitro))
-  addVitePlugin(NitroDefinePlugin(nuxt))
+  addVitePlugin(applyForNuxtCommand(nuxt, NitroDefinePlugin(nuxt)))
 
   // `nitro/vite` calls `build:before` before it derives its bundler config,
   // which is where the legacy path calls `nitro:build:before`: consumers use it
@@ -155,7 +84,7 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
         },
       },
     },
-  }))
+  }).map(plugin => applyForNuxtCommand(nuxt, plugin)))
 
   if (nuxt.options.dev) {
     nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
@@ -194,6 +123,18 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
       }
     })
   }
+}
+
+/**
+ * Limit a plugin to the Vite command Nuxt was loaded for. The Nitro environment is set up for
+ * a Nitro instance in the same mode, so it cannot run when a config resolved for a build is
+ * reused to start a dev server, as `@nuxt/test-utils` does for Vitest.
+ */
+function applyForNuxtCommand (nuxt: Nuxt, plugin: VitePlugin): VitePlugin {
+  const command = nuxt.options.dev ? 'serve' : 'build'
+  const apply = plugin.apply
+  plugin.apply = (config, env) => env.command === command && (typeof apply === 'function' ? apply(config, env) : !apply || apply === env.command)
+  return plugin
 }
 
 const VIRTUAL_PREFIX = '\0nuxt-build-output:'

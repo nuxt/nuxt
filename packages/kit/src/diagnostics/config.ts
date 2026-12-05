@@ -156,7 +156,12 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { packageJson: string }) => `Add \`"type": "module"\` to \`${p.packageJson}\`.`,
       docs: false,
     },
-    NUXT_B5042: {
+    NUXT_B5043: {
+      why: (p: { options: string }) => `These options were removed in Nuxt 5 and are ignored: ${p.options}.`,
+      fix: 'Remove them from your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
+      docs: false,
+    },
+    NUXT_B5045: {
       why: (p: { builder: string }) => `\`experimental.componentIslands: 'v2'\` requires the Vite builder, but \`${p.builder}\` is configured.`,
       fix: 'Set `builder: \'vite\'` in your `nuxt.config`, or use a different `experimental.componentIslands` mode.',
       docs: false,

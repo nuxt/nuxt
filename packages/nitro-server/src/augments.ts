@@ -1,7 +1,7 @@
 /// <reference path="./internal.d.ts" />
 import type { CachedHandlerOptions, Nitro, NitroConfig, NitroDevEventHandler, NitroEventHandler, NitroOptions, NitroRuntimeConfig, TracingChannelOptions as NitroTracingChannelOptions, NormalizedRouteRules, RouteRuleConfig } from 'nitro/types'
-import type { EventHandler, EventHandlerRequest, EventHandlerResponse, H3Event } from 'nitro/h3'
-import type { CachedEventHandler } from './runtime/compat/cache.ts'
+import type { EventHandler, EventHandlerRequest, EventHandlerResponse, EventHandlerWithFetch, H3Event } from 'nitro/h3'
+import type {} from 'nitro/cache'
 import type { DevServerLog, NuxtIslandContext, NuxtIslandResponse, NuxtRenderChunkContext, NuxtRenderCloseContext, NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtRenderRouteContext } from '#app/types'
 import type { NitroServerHost, NuxtRequestContext, RouteRuleConfigExtensions, RuntimeConfig, ServerImportsOptions, TracingChannelOptions } from 'nuxt/schema'
 
@@ -174,6 +174,13 @@ declare module 'h3' {
     nuxt?: NuxtRequestContext
   }
 }
+
+/**
+ * A cached handler. Called directly, it resolves to the `Response` it serves; `fetch` types the
+ * body of that response as what the handler it caches returns.
+ */
+type CachedEventHandler<RequestT extends EventHandlerRequest = EventHandlerRequest, ResponseT = EventHandlerResponse> =
+  EventHandler<RequestT, Promise<Response>> & Pick<EventHandlerWithFetch<RequestT, Awaited<ResponseT>>, 'fetch'>
 
 declare module 'nitro/cache' {
   /** Cache a handler, keeping the type of what it returns as the body of the `Response` it serves. */

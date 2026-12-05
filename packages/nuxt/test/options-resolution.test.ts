@@ -12,7 +12,12 @@ const rootDirWithoutApp = join(tmp, 'project-without-app')
 mkdirSync(join(rootDir, 'app'), { recursive: true })
 mkdirSync(rootDirWithoutApp, { recursive: true })
 
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+vi.stubEnv('NUXT_TELEMETRY_DISABLED', '')
+
+afterAll(() => {
+  vi.unstubAllEnvs()
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 function resolveOptions (config: NuxtConfig) {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -95,7 +100,21 @@ const cases: Record<string, NuxtConfig> = {
   'components as object': { components: { global: true } },
   'pages enabled': { pages: true },
   'pages as object': { pages: { pattern: ['**/*.vue'] } },
+  'pages disabled': { pages: false },
+  'pages pattern as string': { pages: { enabled: true, pattern: '**/*.vue' } },
+  'imports options': { imports: { autoImport: false, scan: false, dirs: ['utils/**'], transform: { include: [/foo/] } } },
+  'compiler scan disabled': { compiler: { scan: false } },
+  'invalid module options': { imports: { global: 'yes' as never, dirs: 'utils' as never }, pages: { pattern: 1 as never }, compiler: { scan: 0 as never } },
   'devtools enabled': { devtools: { enabled: true } },
+  'devtools disabled': { devtools: false },
+  'telemetry enabled': { telemetry: true },
+  'telemetry disabled': { telemetry: false },
+  'telemetry object': { telemetry: { seed: 'abc' } },
+  'invalid devtools and telemetry': { devtools: 'yes' as never, telemetry: { enabled: 'no' } },
+  'compatibility date': { compatibilityDate: '2025-01-01' },
+  'compatibility dates per platform': { compatibilityDate: { default: '2025-01-01', cloudflare: '2025-06-01' } },
+  'invalid compatibility date': { compatibilityDate: 20250101 as never },
+  'extends and theme': { extends: ['../base'], theme: '../theme' },
   'sourcemap enabled': { sourcemap: true },
   'sourcemap disabled': { sourcemap: false },
   'sourcemap object': { sourcemap: { client: 'hidden' } },
@@ -118,6 +137,8 @@ const cases: Record<string, NuxtConfig> = {
   'payload extraction enabled': { experimental: { payloadExtraction: true } },
   'ssr streaming enabled': { experimental: { ssrStreaming: true } },
   'nitro vite environment with webpack': { builder: 'webpack', experimental: { nitroViteEnvironment: true } },
+  'nitro vite environment disabled': { experimental: { nitroViteEnvironment: false } },
+  'nitro vite environment disabled in tests': { test: true, experimental: { nitroViteEnvironment: false } },
   'prerender error pages': { experimental: { prerenderErrorPages: [404, 200, 500] } },
   'postcss order preset': { postcss: { order: 'cssnanoLast' } },
   'typescript hoist disabled': { typescript: { hoist: false as never, builder: 'vite' } },
@@ -129,8 +150,10 @@ const cases: Record<string, NuxtConfig> = {
   'aliases, ignore, extensions and watch': { alias: { '#custom': '/custom' }, ignore: ['**/*.foo'], ignorePrefix: '_', extensions: ['.md'], watch: ['a', /b/] },
   'allowed hosts': { devServer: { host: 'example.com', allowedHosts: ['a.example.com'] }, vite: { server: { allowedHosts: ['b.example.com'] } } },
   'route rules and prerender': { routeRules: { '/a': { ssr: false } }, prerender: { routes: ['/a'] } as never, nitro: { routeRules: { '/b': { prerender: true } }, prerender: { crawlLinks: true } } },
+  'prerender lists in both prerender and nitro': { prerender: { routes: ['/a', '/b'], ignore: ['/skip'] }, nitro: { prerender: { routes: ['/b', '/c'], ignore: ['/also-skip'] } } },
   'runtime config': { runtimeConfig: { secret: null as never, public: { value: undefined as never, nested: { value: null as never } } } },
   'vue options': { vue: { compilerOptions: { comments: true }, propsDestructure: false, transformAssetUrls: { img: ['data-src'] } } },
+  'structured vue asset urls': { vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } as never } },
   'vite overrides': { vite: { root: '/custom-root', mode: 'staging', define: { FOO: '1' }, optimizeDeps: { exclude: ['x'] }, build: { assetsDir: 'static' } } },
   'webpack overrides': { builder: 'webpack', webpack: { analyze: false, cssSourceMap: true, optimizeCSS: false, loaders: { scss: {} } } },
   'compatibility version 4': { future: { compatibilityVersion: 4 as never } },
