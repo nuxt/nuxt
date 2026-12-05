@@ -1,3 +1,4 @@
+/// <reference path="../internal.d.ts" />
 /**
  * The Nitro v2 cached handler and function helpers, implemented on `nitro/cache`.
  */
