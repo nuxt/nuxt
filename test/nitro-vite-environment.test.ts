@@ -144,14 +144,14 @@ describe.skipIf(!runsOncePerEnvInMatrix || isBuilt)('nitro/vite environment dev 
   }, 120 * 1000)
 
   it.each([
-    ['/public-script.js', undefined, 'console.log("public-script")\n'],
-    ['/public-script.js', 'script', 'console.log("public-script")\n'],
-    ['/public-style.css', undefined, 'body { color: rebeccapurple }\n'],
-    ['/public-style.css', 'style', 'body { color: rebeccapurple }\n'],
-  ])('serves public file %s as written (sec-fetch-dest=%s)', async (path, secFetchDest, contents) => {
+    ['/public-script.js', undefined],
+    ['/public-script.js', 'script'],
+    ['/public-style.css', undefined],
+    ['/public-style.css', 'style'],
+  ])('serves public file %s as written (sec-fetch-dest=%s)', async (path, secFetchDest) => {
     const res = await fetch(`http://127.0.0.1:${port}${path}`, secFetchDest ? { headers: { 'sec-fetch-dest': secFetchDest } } : undefined)
     expect(res.status, path).toBe(200)
-    await expect(res.text()).resolves.toBe(contents)
+    await expect(res.text()).resolves.toBe(await readFile(join(rootDir, 'public', path), 'utf-8'))
   }, 120 * 1000)
 
   it('handles websocket upgrades for nitro routes', async () => {
