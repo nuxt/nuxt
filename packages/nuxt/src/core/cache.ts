@@ -151,7 +151,7 @@ export async function restoreCachedBuildId (nuxt: Nuxt) {
   }
 
   nuxt.options.buildId = cachedBuildId
-  nuxt.options.runtimeConfig.app.buildId = cachedBuildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: cachedBuildId }
   consola.debug(`Restored cached buildId: ${cachedBuildId}`)
 }
 
