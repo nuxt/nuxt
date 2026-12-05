@@ -46,6 +46,7 @@ import { ServerEntryPlugin } from './plugins/server-entry.ts'
 import { ClientManifestPlugin } from './plugins/client-manifest.ts'
 import { ResolveDeepImportsPlugin } from './plugins/resolve-deep-imports.ts'
 import { ResolveExternalsPlugin } from './plugins/resolved-externals.ts'
+import { SSRExternalResolvePlugin } from './plugins/ssr-external-resolve.ts'
 import { InlinedVuePlugin } from './plugins/inlined-vue.ts'
 import { PerfPlugin } from './plugins/perf.ts'
 import { BuildReportPlugin } from './plugins/build-report.ts'
@@ -229,6 +230,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         // add resolver for modules used in virtual files
         ResolveDeepImportsPlugin(nuxt),
         ResolveExternalsPlugin(nuxt),
+        SSRExternalResolvePlugin(nuxt),
         InlinedVuePlugin(nuxt),
         vuePlugin(vueOptions),
         ...VueJsxPlugin(nuxt, viteConfig.vueJsx),
