@@ -1,4 +1,4 @@
-import { computed, defineComponent, h } from 'vue'
+import { defineComponent, h } from 'vue'
 import type { DefineSetupFnComponent, SlotsType, VNode } from 'vue'
 import type { AnnouncerPoliteness, NuxtAnnouncer, NuxtAnnouncerOpts } from '../composables/announcer'
 
@@ -40,31 +40,32 @@ export function defineAnnouncerComponent (name: string, className: string, atomi
       },
     },
     setup (props, { slots, expose }) {
-      const { set, polite, assertive, message, politeness } = useAnnouncer({ politeness: props.politeness })
-
-      const role = computed(() => {
-        if (politeness.value === 'assertive') {
-          return 'alert'
-        }
-        if (politeness.value === 'off') {
-          return undefined
-        }
-        return 'status'
-      })
+      const { set, polite, assertive, message, politeMessage, assertiveMessage, politeness } = useAnnouncer({ politeness: props.politeness })
 
       expose({ set, polite, assertive, message, politeness })
+
+      // Both regions are rendered up front and never change their role or
+      // aria-live value afterwards. A polite message and an assertive message
+      // therefore live in separate elements and cannot overwrite each other,
+      // and neither region mutates its role mid-flight.
+      function renderRegion (channel: 'polite' | 'assertive', text: string) {
+        return h('span', {
+          'role': channel === 'assertive' ? 'alert' : 'status',
+          'aria-live': politeness.value === 'off' ? 'off' : channel,
+          'aria-atomic': props.atomic,
+          'style': visuallyHidden,
+        }, slots.default ? slots.default({ message: text }) : text)
+      }
 
       return () => h('span', {
         class: className,
         style: {
           position: 'absolute',
         },
-      }, h('span', {
-        'role': role.value,
-        'aria-live': politeness.value,
-        'aria-atomic': props.atomic,
-        'style': visuallyHidden,
-      }, slots.default ? slots.default({ message: message.value }) : message.value))
+      }, [
+        renderRegion('polite', politeMessage.value),
+        renderRegion('assertive', assertiveMessage.value),
+      ])
     },
   }) as unknown as DefineSetupFnComponent<AnnouncerProps, {}, AnnouncerSlots>
 }
