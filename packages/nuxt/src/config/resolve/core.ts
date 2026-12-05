@@ -13,7 +13,7 @@ import type { EnvOptions } from './env.ts'
 
 type CoreKeys =
   | 'appId' | 'modules' | 'extensions' | 'alias' | 'ignorePrefix' | 'ignore' | 'watch' | 'watchers' | 'appConfig'
-  | 'components' | 'imports' | 'devtools' | 'builder' | 'server' | 'sourcemap' | 'build' | 'optimization'
+  | 'components' | 'imports' | 'compiler' | 'devtools' | 'builder' | 'server' | 'sourcemap' | 'build' | 'optimization'
   | 'devServer' | 'typescript' | 'postcss' | 'router'
 
 export type CoreOptions = Pick<NuxtOptions, CoreKeys>
@@ -80,7 +80,17 @@ export function resolveCore (input: RawConfig, resolved: PathOptions & SharedDir
     }),
     appConfig: withDefaults(input.appConfig, { nuxt: {} }),
     components: resolveComponents(input.components),
-    imports: withDefaults(input.imports, { global: false, scan: true, dirs: [] }),
+    imports: withDefaults(input.imports, {
+      autoImport: true,
+      scan: true,
+      global: false,
+      polyfills: true,
+      dirs: [],
+      imports: [],
+      presets: [],
+      transform: {},
+    }),
+    compiler: withDefaults(input.compiler, { scan: true }),
     devtools: input.devtools === undefined ? {} : input.devtools,
     builder: resolveBuilder(input.builder),
     server: assign(input.server, {

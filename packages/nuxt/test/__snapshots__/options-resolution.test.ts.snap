@@ -309,6 +309,15 @@ exports[`options resolution > resolves compatibility version 5 without app direc
 }
 `;
 
+exports[`options resolution > resolves compiler scan disabled 1`] = `
+{
+  "changes": {
+    "compiler.scan": false,
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves component islands local 1`] = `
 {
   "changes": {
@@ -553,6 +562,9 @@ exports[`options resolution > resolves defaults 1`] = `
     "buildDir": "<tmp>/project/.nuxt",
     "buildId": "<uuid>",
     "builder": "@nuxt/vite-builder",
+    "compiler": {
+      "scan": true,
+    },
     "components": {
       "dirs": [
         {
@@ -741,9 +753,14 @@ exports[`options resolution > resolves defaults 1`] = `
     ],
     "ignorePrefix": "-",
     "imports": {
+      "autoImport": true,
       "dirs": [],
       "global": false,
+      "imports": [],
+      "polyfills": true,
+      "presets": [],
       "scan": true,
+      "transform": {},
     },
     "logLevel": "info",
     "modules": [],
@@ -1285,6 +1302,23 @@ exports[`options resolution > resolves head with viewport 1`] = `
 }
 `;
 
+exports[`options resolution > resolves imports options 1`] = `
+{
+  "changes": {
+    "imports.autoImport": false,
+    "imports.dirs": [
+      "utils/**",
+    ],
+    "imports.scan": false,
+    "imports.transform": "<removed>",
+    "imports.transform.include": [
+      /foo/,
+    ],
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves inline styles disabled 1`] = `
 {
   "changes": {
@@ -1420,9 +1454,14 @@ exports[`options resolution > resolves invalid namespaces 1`] = `
     "future.multiApp": "<removed>",
     "future.typescriptBundlerResolution": "<removed>",
     "imports": 1,
+    "imports.autoImport": "<removed>",
     "imports.dirs": "<removed>",
     "imports.global": "<removed>",
+    "imports.imports": "<removed>",
+    "imports.polyfills": "<removed>",
+    "imports.presets": "<removed>",
     "imports.scan": "<removed>",
+    "imports.transform": "<removed>",
     "router": "hash",
     "router.options.hashMode": "<removed>",
     "router.options.scrollBehaviorType": "<removed>",

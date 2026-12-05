@@ -18,7 +18,7 @@ type InternalKeys =
   | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_spaOnlyPageSources'
 
 /** Options that keep the value they were configured with. */
-type UnresolvedKeys = 'extends' | 'theme' | 'telemetry' | 'pages' | 'compatibilityDate' | 'hooks' | 'ignoreOptions' | 'compiler'
+type UnresolvedKeys = 'extends' | 'theme' | 'telemetry' | 'pages' | 'compatibilityDate' | 'hooks' | 'ignoreOptions'
 
 /** Options set by `loadNuxtConfig` or by the internal modules. */
 type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas'

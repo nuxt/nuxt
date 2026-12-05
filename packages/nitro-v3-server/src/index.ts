@@ -308,7 +308,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       previewCommand: 'npx nuxt preview',
     },
     imports: {
-      autoImport: nuxt.options.imports.autoImport as boolean,
+      autoImport: nuxt.options.imports.autoImport,
       dirs: [...importDirs],
       presets: autoImportPresets,
       imports: [

@@ -161,6 +161,30 @@ describe('components', () => {
   })
 })
 
+describe('imports', () => {
+  const defaults = { autoImport: true, scan: true, global: false, polyfills: true, dirs: [], imports: [], presets: [], transform: {} }
+
+  it.each<[NuxtConfig['imports'], NuxtOptions['imports']]>([
+    [undefined, defaults],
+    [{}, defaults],
+    [{ autoImport: false, polyfills: false }, { ...defaults, autoImport: false, polyfills: false }],
+    [{ dirs: ['utils/**'], presets: ['vue'], transform: { include: [/foo/] } }, { ...defaults, dirs: ['utils/**'], presets: ['vue'], transform: { include: [/foo/] } }],
+    [{ virtualImports: ['#custom'], commentsDisable: ['@off'] }, { ...defaults, virtualImports: ['#custom'], commentsDisable: ['@off'] }],
+  ])('resolves %j', (imports, expected) => {
+    expect(resolveConfig({ imports }).imports).toEqual(expected)
+  })
+})
+
+describe('compiler', () => {
+  it.each<[NuxtConfig['compiler'], NuxtOptions['compiler']]>([
+    [undefined, { scan: true }],
+    [{}, { scan: true }],
+    [{ scan: false }, { scan: false }],
+  ])('resolves %j', (compiler, expected) => {
+    expect(resolveConfig({ compiler }).compiler).toEqual(expected)
+  })
+})
+
 describe('webpack', () => {
   it.each([true, false])('keeps `url: %s` on the css loaders', (url) => {
     const { result, warnings } = withWarnings(() => resolveConfig({ webpack: { loaders: { css: { url }, cssModules: { url } } } }))

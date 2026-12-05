@@ -17,9 +17,18 @@ export default defineResolvers({
   },
 
   imports: {
-    global: false,
+    autoImport: true,
     scan: true,
+    global: false,
+    polyfills: true,
     dirs: [],
+    imports: [],
+    presets: [],
+    transform: {},
+  },
+
+  compiler: {
+    scan: true,
   },
 
   pages: undefined,

@@ -37,6 +37,8 @@ export const cases: Record<string, NuxtConfig> = {
   'components disabled': { components: false },
   'components as array': { components: ['~/widgets'] },
   'components as object': { components: { global: true } },
+  'imports options': { imports: { autoImport: false, scan: false, dirs: ['utils/**'], transform: { include: [/foo/] } } },
+  'compiler scan disabled': { compiler: { scan: false } },
   'pages enabled': { pages: true },
   'pages as object': { pages: { pattern: ['**/*.vue'] } },
   'devtools enabled': { devtools: { enabled: true } },

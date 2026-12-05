@@ -1,5 +1,4 @@
 # held back from 4.x patch releases until 4.8 (features)
 b19192bc365d200c21928cd305ac1e3a00a8dfc0 feat(kit,nuxt,schema): resolve server templates with any server builder (#37264)
 # not for 4.x (breaking)
-5616c7350cf164d26ef2da5ac1624be385fc9c34 refactor(nuxt,schema)!: resolve built-in module options at config load (#37350)
 c5114ec1b9f213d5c0d0d974096bb2f701752932 refactor!: remove `_majorVersion` option and drop `nuxt3` package handling (#37388)
