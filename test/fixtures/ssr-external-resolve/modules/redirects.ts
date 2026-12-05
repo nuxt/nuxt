@@ -9,7 +9,6 @@ export default defineNuxtModule({
       'redirect-to-project': resolve('redirects/project.ts'),
       'redirect-to-esm-package': resolve('node_modules/redirect-target-esm/index.js'),
       'redirect-to-cjs-package': resolve('node_modules/redirect-target-cjs/index.js'),
-      'redirect-to-same-package': resolve('node_modules/redirect-to-same-package/redirected.js'),
       'redirect-to-virtual': VIRTUAL_ID,
     }
     addVitePlugin({

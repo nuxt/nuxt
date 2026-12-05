@@ -16,7 +16,6 @@ const PACKAGES: Record<string, Record<string, string>> = {
   'redirect-to-esm-package': esm('redirect-to-esm-package'),
   'redirect-to-cjs-package': esm('redirect-to-cjs-package'),
   'redirect-to-virtual': esm('redirect-to-virtual'),
-  'redirect-to-same-package': { ...esm('redirect-to-same-package'), 'redirected.js': 'export const value = \'same package\'\n' },
   'redirect-target-esm': esm('esm package'),
   'redirect-target-cjs': { 'package.json': JSON.stringify({ name: 'redirect-target-cjs' }), 'index.js': 'exports.value = \'cjs package\'\n' },
 }
@@ -61,6 +60,6 @@ await setupFixture(fixtureURL, runs)
 describe.skipIf(!runs)('a vite plugin redirecting a dependency imported during SSR', () => {
   it('renders what each redirect resolves to', async () => {
     const html = await $fetch<string>('/')
-    expect(html).toContain('<ul><li>project file</li><li>esm package</li><li>cjs package</li><li>same package</li><li>virtual module</li></ul>')
+    expect(html).toContain('<ul><li>project file</li><li>esm package</li><li>cjs package</li><li>virtual module</li></ul>')
   })
 })

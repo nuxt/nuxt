@@ -43,18 +43,32 @@ describe('fetchModuleWithResolve', () => {
     expect(fetchModule.mock.calls).toEqual(['unresolved', 'external', 'external-file', 'same'].map(id => [id, importer, { cached: true }]))
   })
 
-  it('loads a redirect inside node_modules as an external file', async () => {
+  it('loads a redirect to another package as an external file', async () => {
     const { fetch, fetchModule } = setup({
-      'esm': { id: join(tmpDir, 'node_modules/esm/dist/index.js?v=1') },
-      'cjs': { id: join(tmpDir, 'node_modules/cjs/index.js') },
-      'mjs': { id: join(tmpDir, 'node_modules/cjs/index.mjs') },
-      'cts': { id: join(tmpDir, 'node_modules/esm/dist/index.cjs') },
+      'to-esm': { id: join(tmpDir, 'node_modules/esm/dist/index.js?v=1') },
+      'to-cjs': { id: join(tmpDir, 'node_modules/cjs/index.js') },
+      'to-mjs': { id: join(tmpDir, 'node_modules/cjs/index.mjs') },
+      'to-cts': { id: join(tmpDir, 'node_modules/esm/dist/index.cjs') },
     })
-    await expect(fetch('esm')).resolves.toEqual({ externalize: pathToFileURL(join(tmpDir, 'node_modules/esm/dist/index.js')).href, type: 'module' })
-    await expect(fetch('cjs')).resolves.toEqual({ externalize: pathToFileURL(join(tmpDir, 'node_modules/cjs/index.js')).href, type: 'commonjs' })
-    await expect(fetch('mjs')).resolves.toMatchObject({ type: 'module' })
-    await expect(fetch('cts')).resolves.toMatchObject({ type: 'commonjs' })
+    await expect(fetch('to-esm')).resolves.toEqual({ externalize: pathToFileURL(join(tmpDir, 'node_modules/esm/dist/index.js')).href, type: 'module' })
+    await expect(fetch('to-cjs')).resolves.toEqual({ externalize: pathToFileURL(join(tmpDir, 'node_modules/cjs/index.js')).href, type: 'commonjs' })
+    await expect(fetch('to-mjs')).resolves.toMatchObject({ type: 'module' })
+    await expect(fetch('to-cts')).resolves.toMatchObject({ type: 'commonjs' })
     expect(fetchModule).not.toHaveBeenCalled()
+  })
+
+  it('loads a redirect within the same package from the copy it resolves to', async () => {
+    const pinned = join(tmpDir, 'node_modules/esm/dist/index.js')
+    const { fetch, fetchModule } = setup({
+      'esm': { id: `${pinned}?v=1` },
+      'esm/sub': { id: pinned },
+    })
+    await expect(fetch('esm')).resolves.toEqual({ code: `esm from ${pinned}` })
+    await expect(fetch('esm/sub')).resolves.toEqual({ code: `esm/sub from ${pinned}` })
+    expect(fetchModule.mock.calls).toEqual([
+      ['esm', pinned, { cached: true }],
+      ['esm/sub', pinned, { cached: true }],
+    ])
   })
 
   it('inlines a redirect to a project file or a virtual module', async () => {
