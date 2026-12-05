@@ -651,6 +651,14 @@ describe('tsConfig generation', () => {
     expect(legacyTsConfig.files).toEqual(['./nuxt.d.ts', '../global/extra.d.ts'])
   })
 
+  it('should keep a `files` entry on another drive absolute', async () => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      buildDir: 'C:/my-app/.nuxt',
+      typescript: { tsConfig: { files: ['D:/shared/extra.d.ts'] } },
+    }))
+    expect(tsConfig.files).toEqual(['./nuxt.d.ts', 'D:/shared/extra.d.ts'])
+  })
+
   it('should rewrite `paths` substitutions so TS resolves them to declarations', async () => {
     const fixtureAliases = {
       'nitro/h3': `${typesFixtureDir}/h3.d.mts`,

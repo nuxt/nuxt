@@ -997,7 +997,9 @@ function tsBuildInfoFile (configName: string) {
 
 const RELATIVE_WITH_DOT_RE = /^([^.])/
 function relativeWithDot (from: string, to: string) {
-  return relative(from, to).replace(RELATIVE_WITH_DOT_RE, './$1') || '.'
+  const path = relative(from, to)
+  // a path on another drive cannot be expressed relative to `from`
+  return isAbsolute(path) ? path : path.replace(RELATIVE_WITH_DOT_RE, './$1') || '.'
 }
 
 function withTrailingSlash (dir: string) {
