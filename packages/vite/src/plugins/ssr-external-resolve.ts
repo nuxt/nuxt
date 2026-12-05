@@ -51,7 +51,7 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   if (!importer || !BARE_SPECIFIER_RE.test(id)) {
     return fetchModule(id, importer, options)
   }
-  const resolved = await environment.pluginContainer.resolveId(id, importer).catch(() => null)
+  const resolved = await environment.pluginContainer.resolveId(id, importer)
   if (!resolved || resolved.external || resolved.id === id) {
     return fetchModule(id, importer, options)
   }

@@ -73,6 +73,13 @@ describe('fetchModuleWithResolve', () => {
     ])
   })
 
+  it('rejects with the error a plugin throws while resolving', async () => {
+    const { fetch, fetchModule, resolveId } = setup({})
+    resolveId.mockRejectedValueOnce(new Error('plugin failed'))
+    await expect(fetch('dep')).rejects.toThrow('plugin failed')
+    expect(fetchModule).not.toHaveBeenCalled()
+  })
+
   it('fetches anything other than a bare specifier with an importer unchanged', async () => {
     const { fetch, fetchModule, resolveId } = setup({ dep: { id: join(tmpDir, 'local.ts') } })
     await fetch('dep', null)
