@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createIsIgnored, directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
-import { ignoreAmbientTypeReExportImports, isWithinDir } from '@nuxt/kit/internal'
+import { ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
-import { dirname, isAbsolute, join, relative } from 'pathe'
+import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
 import type { Import, InjectImportsOptions, InlinePreset, Unimport } from 'unimport'
 import type { Nuxt, ServerImportsOptions } from '@nuxt/schema'
@@ -240,8 +240,8 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
 
       resolvedTypePaths.set(
         from,
-        isAbsolute(from)
-          ? relativeWithDot(importsModuleDir, from).replace(/\.[cm]?[jt]sx?$/, '')
+        isAbsolute(from) || from.startsWith('./') || from.startsWith('../')
+          ? resolveTypeImportSpecifier(isAbsolute(from) ? from : resolve(importsModuleDir, from), importsModuleDir)
           : sourceDirs.has(from) ? SOURCE_TYPES_PREFIX + from : from,
       )
     }
@@ -312,6 +312,8 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
       await init()
       const imports = await ctx.getImports()
       const sourceDirs = await resolveSourceDirs()
+      const declarationImports = imports.filter(i => !i.dtsDisabled)
+      resolveTypePaths(declarationImports, sourceDirs)
 
       // with `autoImport: false` the registered imports stay reachable through an explicit
       // `import { x } from '#imports/server'`, so the module is still emitted
@@ -319,7 +321,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
 
       // kept apart from the globals, so a program loading the module through an explicit import
       // does not also receive the server's ambient declarations
-      const reExports = toExports(imports.filter(i => !i.dtsDisabled).map(i => sourceDirs.has(i.typeFrom || i.from) ? { ...i, typeFrom: SOURCE_TYPES_PREFIX + (i.typeFrom || i.from) } : i), importsModuleDir, true, { declaration: true })
+      const reExports = renderTypeReExports(declarationImports, i => resolvedTypePaths.get(i.typeFrom || i.from) ?? i.from)
 
       await Promise.all([
         writeFile(globalsPath, [declarations.trim(), 'export {}'].filter(Boolean).join('\n') + '\n', 'utf8'),
@@ -371,8 +373,48 @@ function getServerDir (layer: NuxtLayer): string {
   return layer.config.serverDir ?? join(layer.config.rootDir, 'server')
 }
 
-const RELATIVE_RE = /^\.{1,2}\//
-function relativeWithDot (from: string, to: string) {
-  const rel = relative(from, to)
-  return RELATIVE_RE.test(rel) ? rel : './' + rel
+function renderTypeReExports (imports: Import[], resolveFrom: (i: Import) => string): string {
+  const bySource = new Map<string, Import[]>()
+  for (const item of imports) {
+    const from = resolveFrom(item)
+    const list = bySource.get(from)
+    if (list) {
+      list.push(item)
+    } else {
+      bySource.set(from, [item])
+    }
+  }
+
+  const lines: string[] = []
+  for (const [from, items] of bySource) {
+    const byAlias = new Map<string, Import>()
+    const starByAlias = new Map<string, Import>()
+    for (const item of items) {
+      if (item.name === '*') {
+        if (item.as) {
+          const existing = starByAlias.get(item.as)
+          if (!existing || (existing.type && !item.type)) {
+            starByAlias.set(item.as, item)
+          }
+        }
+        continue
+      }
+      const key = String(item.as ?? item.name)
+      const existing = byAlias.get(key)
+      if (!existing || (existing.type && !item.type)) {
+        byAlias.set(key, item)
+      }
+    }
+    for (const [alias, item] of starByAlias) {
+      lines.push(`export ${item.type ? 'type ' : ''}* as ${alias} from '${from}';`)
+    }
+    if (byAlias.size > 0) {
+      const specifiers = [...byAlias.values()].map((item) => {
+        const name = item.as === undefined || item.name === item.as ? item.name : `${item.name} as ${item.as}`
+        return item.type ? `type ${name}` : name
+      })
+      lines.push(`export { ${specifiers.join(', ')} } from '${from}';`)
+    }
+  }
+  return lines.join('\n')
 }
