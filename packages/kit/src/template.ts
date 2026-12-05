@@ -17,10 +17,10 @@ import { distDirURL, filterInPlace } from './utils.ts'
 import { directoryToURL } from './internal/esm.ts'
 import { isWithinDir } from './internal/paths.ts'
 import { resolveDeclarationPath } from './types.ts'
-import { getDirectory } from './module/install.ts'
+import { getDirectory, resolveModuleEntryPath } from './module/install.ts'
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
-import { resolveAlias, resolveNuxtModule, resolvePath } from './resolve.ts'
+import { resolveAlias, resolveNuxtModule } from './resolve.ts'
 import { getLayerDirectories } from './layers.ts'
 import type { LayerDirectories } from './layers.ts'
 
@@ -443,7 +443,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
 
     // no include reaches a module registered by a path outside the project root, so the declarations
     // named after its entry are listed as files instead
-    const entry = await resolvePath(m.entryPath || path, { cwd: nuxt.options.rootDir, alias: nuxt.options.alias, extensions: nuxt.options.extensions })
+    const entry = resolveModuleEntryPath(m.entryPath || path, nuxt)
     if (entry.includes('node_modules') || entry.startsWith(rootDirWithSlash)) { continue }
     const { dir: entryDir, name } = parse(entry)
     for (const dir of [entryDir, join(entryDir, 'dist')]) {
