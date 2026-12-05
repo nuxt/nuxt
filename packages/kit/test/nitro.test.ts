@@ -1,5 +1,5 @@
 import { createHooks } from 'hookable'
-import type { Nuxt } from 'nuxt/schema'
+import type { Nuxt, NuxtServerBuilderMeta } from 'nuxt/schema'
 import { describe, expect, it, vi } from 'vitest'
 import { findWorkspaceDir } from 'pkg-types'
 import { createRouter as createRadix3Router } from 'radix3'
@@ -50,7 +50,34 @@ function createMockNuxt (nitroVersion?: string) {
   } as unknown as Nuxt
 }
 
+function stampNitroMajor (nuxt: Nuxt, value: unknown) {
+  (nuxt.options as { _nitroMajor?: unknown })._nitroMajor = value
+}
+
+function withServerBuilder (nuxt: Nuxt, name: string, meta: NuxtServerBuilderMeta | undefined): Nuxt {
+  nuxt._serverBuilder = { name, bundle: () => Promise.resolve(), meta }
+  ;(nuxt.options as any).server = { builder: name }
+  return nuxt
+}
+
 describe('getNitroVersion', () => {
+  it('reads the engine from the meta of the loaded server builder', () => {
+    const nuxt = withServerBuilder(createMockNuxt('2.11.0'), 'my-server', { contract: 1, serverApis: ['nitro3', 'nuxt', 'nitro2'], engine: { name: 'nitro', major: 3 }, serverBuild: 'either' })
+    expect(getNitroVersion(nuxt)).toBe(3)
+  })
+
+  it('has no version for a loaded server builder without a nitro engine', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), 'my-server', { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' })
+    nuxt.options.rootDir = repoRoot
+    expect(getNitroVersion(nuxt)).toBeUndefined()
+
+    const other = withServerBuilder(createMockNuxt('3.0.1'), 'my-server', { contract: 1, serverApis: ['nuxt'], engine: { name: 'other', major: 3 }, serverBuild: 'separate' })
+    expect(getNitroVersion(other)).toBeUndefined()
+
+    const undeclared = withServerBuilder(createMockNuxt('3.0.1'), 'my-server', undefined)
+    expect(getNitroVersion(undeclared)).toBeUndefined()
+  })
+
   it('uses the initialized nitro instance metadata', () => {
     expect(getNitroVersion(createMockNuxt('2.11.0'))).toBe(2)
     expect(getNitroVersion(createMockNuxt('3.0.1'))).toBe(3)
@@ -82,9 +109,9 @@ describe('getNitroVersion', () => {
     warn.mockRestore()
   })
 
-  it('prefers the host-stamped `_nitroMajor` marker over anything else', () => {
+  it('prefers the `_nitroMajor` marker an older host stamps over the nitro instance', () => {
     const nuxt = createMockNuxt('3.0.1')
-    nuxt.options._nitroMajor = 2
+    stampNitroMajor(nuxt, 2)
     expect(getNitroVersion(nuxt)).toBe(2)
   })
 
@@ -94,14 +121,14 @@ describe('getNitroVersion', () => {
     const nuxt = createMockNuxt()
     nuxt.options.rootDir = '/nonexistent-root'
     nuxt.options.modulesDir = ['/nonexistent-root/node_modules']
-    nuxt.options._nitroMajor = 3
+    stampNitroMajor(nuxt, 3)
     expect(getNitroVersion(nuxt)).toBe(3)
   })
 
   it('ignores a nonsense marker rather than propagating it', () => {
     for (const value of [0, 1, 4, -3, 2.5, Number.NaN, 'three', null]) {
       const nuxt = createMockNuxt('3.0.1')
-      nuxt.options._nitroMajor = value as number
+      stampNitroMajor(nuxt, value)
       // falls through to the initialized instance rather than answering `1`
       expect(getNitroVersion(nuxt)).toBe(3)
     }
@@ -192,12 +219,23 @@ describe('getHostServerApis', () => {
     }
   })
 
-  it('recognises the nitro builder given as a file path', () => {
+  it('recognises the nitro builder given as a file path on a host that has not loaded its meta', () => {
     for (const builder of ['@nuxt/nitro-server', '/repo/node_modules/@nuxt/nitro-server/dist/index.mjs', '/repo/packages/nitro-server/src/index.ts']) {
       const nuxt = createMockNuxt('3.0.1')
       ;(nuxt.options as any).server = { builder }
       expect(getHostServerApis(nuxt)).toEqual(['nitro3', 'nuxt', 'nitro2'])
     }
+  })
+
+  it('reads the server APIs from the meta of the loaded server builder', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), '/project/custom-builder.ts', { contract: 1, serverApis: ['nitro2', 'nuxt'], engine: { name: 'nitro', major: 2 }, serverBuild: 'separate' })
+    expect(getHostServerApis(nuxt)).toEqual(['nitro2', 'nuxt'])
+    expect(getNitroVersion(nuxt)).toBe(2)
+  })
+
+  it('treats a loaded server builder without meta as running portable code only', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), '@nuxt/nitro-server', undefined)
+    expect(getHostServerApis(nuxt)).toEqual(['nuxt'])
   })
 
   it('is unknown when nothing identifies the host', () => {

@@ -174,5 +174,17 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Check that the path set in `experimental.webmcp.schema` is writable.',
       docs: false,
     },
+    NUXT_B1032: {
+      why: (p: { builder: string, contract: string, supported: number }) => `The \`${p.builder}\` server builder was written for version ${p.contract} of the server builder contract, but this version of Nuxt supports version ${p.supported}.`,
+      fix: (p: { upgrade: string, upgradeCommand?: string }) => p.upgradeCommand
+        ? `Upgrade ${p.upgrade} with \`${p.upgradeCommand}\`.`
+        : `Upgrade ${p.upgrade}.`,
+      docs: false,
+    },
+    NUXT_B1033: {
+      why: (p: { builder: string, appBuilder: string }) => `The \`${p.builder}\` server builder can only build the server as an environment of the app builder, and \`${p.appBuilder}\` cannot host one.`,
+      fix: 'Set `builder: \'vite\'` in your `nuxt.config`, or choose another `server.builder`.',
+      docs: false,
+    },
   },
 })

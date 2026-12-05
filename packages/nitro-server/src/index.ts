@@ -4,7 +4,7 @@ import { existsSync, promises as fsp } from 'node:fs'
 import { cpus } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { Nuxt, NuxtBuildOutputs, NuxtOptions, ServerApi, ServerImportsOptions, ServerRouteSegment } from '@nuxt/schema'
+import type { Nuxt, NuxtBuildOutputs, NuxtOptions, NuxtServerBuilderMeta, ServerApi, ServerImportsOptions, ServerRouteSegment } from '@nuxt/schema'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
@@ -70,6 +70,13 @@ const logLevelMapReverse = {
   info: 3,
   verbose: 3,
 } satisfies Record<NuxtOptions['logLevel'], NitroConfig['logLevel']>
+
+export const meta: NuxtServerBuilderMeta = {
+  contract: 1,
+  serverApis: ['nitro3', 'nuxt', 'nitro2'],
+  engine: { name: 'nitro', major: 3 },
+  serverBuild: 'either',
+}
 
 export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const nuxt4Host = isNuxtMajorVersion(4, nuxt)
@@ -813,7 +820,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       publicDir: () => withoutTrailingSlash(nitro.options.output.publicDir),
     },
     capabilities: { server: true, dev: true },
-    buildsSeparately: !viteEnvironment,
     imports: () => autoImports.getImports(),
     declarations: exclude => autoImports.renderDeclarations(exclude),
     // bare specifiers, so that the app and SSR bundles import them rather than inlining

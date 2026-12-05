@@ -19,7 +19,7 @@ import type { NuxtCompilerOptions } from './compiler.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
-import type { ResolvedNitroLegacyOptions } from './nitro.ts'
+import type { ResolvedNitroLegacyOptions, ServerApi } from './nitro.ts'
 
 export type { SchemaDefinition } from 'untyped'
 
@@ -157,6 +157,40 @@ export interface NuxtBuilder {
    * clean up any resources it allocates.
    */
   setupWatcher?: (nuxt: Nuxt) => Promise<void> | void
+  /** What the app builder supports. Exported as `meta` beside `bundle`. */
+  meta?: NuxtBuilderMeta
+}
+
+export interface NuxtBuilderMeta {
+  /**
+   * Whether the app builder can host the server build as an environment of its own build.
+   * @default false
+   */
+  serverEnvironment?: boolean
+}
+
+export interface NuxtServerBuilder {
+  bundle: (nuxt: Nuxt) => Promise<void>
+  /**
+   * What the server builder is. Exported as `meta` beside `bundle`. A builder without it is
+   * treated as `{ serverApis: ['nuxt'], serverBuild: 'separate' }`, with no engine.
+   */
+  meta?: NuxtServerBuilderMeta
+}
+
+export interface NuxtServerBuilderMeta {
+  /** The version of the server builder contract the builder was written for. */
+  contract: number
+  /** The server APIs module code can target on this builder, most preferred first. */
+  serverApis: ServerApi[]
+  /** The server engine the builder runs on, if any. */
+  engine?: { name: 'nitro' | (string & {}), major: number }
+  /**
+   * Whether the builder builds its server as a pass of its own (`separate`), only as an
+   * environment of the app builder's build (`environment`), or as either, depending on what the
+   * app builder can host.
+   */
+  serverBuild: 'separate' | 'environment' | 'either'
 }
 
 type IsNamespace<T> = [T] extends [Record<string, any>]

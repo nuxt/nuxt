@@ -9,7 +9,7 @@ import { useNuxt } from '../context.ts'
 // without a major release until that has settled.
 // TODO: settle the shape, then decide whether it graduates to `@nuxt/kit`
 
-type PartialServerBuild = Partial<Omit<NuxtServerBuild, 'input' | 'output' | 'capabilities'>> & {
+type PartialServerBuild = Partial<Omit<NuxtServerBuild, 'input' | 'output' | 'capabilities' | 'buildsSeparately'>> & {
   input?: Partial<NuxtServerBuild['input']>
   output?: Partial<NuxtServerBuild['output']>
   capabilities?: Partial<NuxtServerBuild['capabilities']>
@@ -58,7 +58,7 @@ export function createServerBuild (options: NuxtOptions): NuxtServerBuild {
   const clientDir = () => join(options.buildDir, 'dist/client')
   return {
     name: typeof options.server?.builder === 'string' ? options.server.builder : 'custom',
-    buildsSeparately: options.builder !== '@nuxt/vite-builder',
+    buildsSeparately: true,
     input: {
       serverEntry: () => join(serverDir(), 'server.mjs'),
       serverDir,
@@ -71,10 +71,20 @@ export function createServerBuild (options: NuxtOptions): NuxtServerBuild {
       publicDir: () => resolve(options.rootDir, options.nitro?.output?.publicDir || join(outputDir(), 'public')),
     },
     capabilities: { server: true, dev: true },
-    runtime: options._nitroMajor === 3
-      ? { fetch: 'nitro', runtimeConfig: 'nitro/runtime-config' }
-      : { runtimeConfig: 'nitropack/runtime' },
+    runtime: defaultServerBuildRuntime(options._nitroMajor),
   }
+}
+
+/**
+ * The `runtime` a build has before its server builder registers its own, for the Nitro major
+ * the server builder runs on.
+ *
+ * @internal
+ */
+export function defaultServerBuildRuntime (nitroMajor: number | undefined): NuxtServerBuild['runtime'] {
+  return nitroMajor === 2
+    ? { runtimeConfig: 'nitropack/runtime' }
+    : { fetch: 'nitro', runtimeConfig: 'nitro/runtime-config' }
 }
 
 const OUTPUT_RELATIVE_PATH_RE = /(^|[\s:])\.\/(\S*)/g

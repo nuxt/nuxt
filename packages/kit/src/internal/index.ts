@@ -57,7 +57,9 @@ export { installModules } from '../module/install.ts'
 
 export { DEFAULT_JS_FILE_EXTENSIONS, DEFAULT_JSX_FILE_EXTENSIONS } from '../constants.ts'
 
-export { createServerBuild, resolveNitroDeployCommand, setServerBuild, useServerBuild } from './server-build.ts'
+export { createServerBuild, defaultServerBuildRuntime, resolveNitroDeployCommand, setServerBuild, useServerBuild } from './server-build.ts'
+export { SERVER_BUILDER_CONTRACT, getNitroMajor, getServerBuilderMeta, resolveServerBuilderMeta } from './server-builder.ts'
+export type { ResolvedServerBuilderMeta } from './server-builder.ts'
 
 export { resolveAllowedHosts } from './allowed-hosts.ts'
 

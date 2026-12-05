@@ -3,21 +3,26 @@ import type { DevServerHandler, DevServerHandlerInput, NitroInstance, Nuxt, Nuxt
 
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { getNitroVersion } from './compatibility.ts'
+import { getServerBuilderMeta } from './internal/server-builder.ts'
 import { toArray } from './utils.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
 const SERVER_APIS = new Set<ServerApi>(['nitro2', 'nitro3', 'nuxt'])
 // `nuxt/server` has no plugin surface, so a startup plugin is written against a nitro major
 const NITRO_APIS = new Set<ServerApi>(['nitro2', 'nitro3'])
-// `server.builder` may be a package name or a path to one
 const NITRO_SERVER_BUILDER_RE = /(?:^|[\\/])(?:@nuxt\/)?nitro-server(?:$|[\\/.])/
 
 /**
  * The server APIs the configured `server.builder` runs, most preferred first, or
- * `undefined` when nothing identifies it. Hardcoded per builder for now.
+ * `undefined` when nothing identifies it. Read from the server builder's `meta`, or on a host
+ * that does not load it before modules run, from the Nitro version of the default builder.
  * @internal
  */
 export function getHostServerApis (nuxt: Nuxt = useNuxt()): ServerApi[] | undefined {
+  const meta = getServerBuilderMeta(nuxt)
+  if (meta) {
+    return [...meta.serverApis]
+  }
   const builder = (nuxt.options as { server?: { builder?: unknown } }).server?.builder
   if (builder !== undefined && !(typeof builder === 'string' && NITRO_SERVER_BUILDER_RE.test(builder))) {
     return ['nuxt']
