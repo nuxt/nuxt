@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { describe, expect, it, vi } from 'vitest'
+import ts from 'typescript'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { dirname, isAbsolute, join, resolve } from 'pathe'
 import { rolldown } from 'rolldown'
 import type { Nuxt } from '@nuxt/schema'
@@ -462,6 +463,265 @@ describe('createServerAutoImports', () => {
 
     expect(isAbsolute(autoImports.importsModulePath)).toBe(true)
     expect(autoImports.importsModulePath.startsWith(typesDir)).toBe(true)
+  })
+
+  it('preserves explicit extensions and resolves extensionless module files for absolute auto-imports', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-ext-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+
+    const runtimeDir = join(rootDir, 'module/runtime')
+    mkdirSync(join(runtimeDir, 'dir-mjs'), { recursive: true })
+    writeFileSync(join(rootDir, 'package.json'), JSON.stringify({ type: 'module' }))
+    writeFileSync(join(runtimeDir, 'legacy.mjs'), 'export const useLegacy = () => ({ legacy: true })\n')
+    writeFileSync(join(runtimeDir, 'legacy-cjs.cjs'), 'exports.useLegacyCjs = function () { return { cjs: true } }\n')
+    writeFileSync(join(runtimeDir, 'typed.mjs'), 'export const useTyped = () => ({ raw: 1 })\n')
+    writeFileSync(join(runtimeDir, 'typed.d.mts'), 'export declare const useTyped: () => { dmts: true }\n')
+    writeFileSync(join(runtimeDir, 'unbuild.mjs'), 'export const useUnbuild = () => ({ raw: 1 })\n')
+    writeFileSync(join(runtimeDir, 'unbuild.d.ts'), 'export declare const useUnbuild: () => { dts: true }\n')
+    writeFileSync(join(runtimeDir, 'only-dmts.d.mts'), 'export declare const useOnlyDmts: () => { onlyDmts: true }\n')
+    writeFileSync(join(runtimeDir, 'esm.mts'), 'export const useEsm = (): { mts: true } => ({ mts: true })\n')
+    writeFileSync(join(runtimeDir, 'cjs.cts'), 'export const useCjs = (): { cts: true } => ({ cts: true })\n')
+    writeFileSync(join(runtimeDir, 'dir-mjs/index.mjs'), 'export const useDirMjs = () => ({ dirMjs: true })\n')
+
+    const nuxt = mockNuxt()
+    nuxt.options.rootDir = rootDir
+    const autoImports = createServerAutoImports(
+      nuxt,
+      {
+        autoImport: true,
+        imports: [
+          { name: 'useLegacy', from: join(runtimeDir, 'legacy') },
+          { name: 'useLegacyCjs', from: join(runtimeDir, 'legacy-cjs') },
+          { name: 'useTyped', from: join(runtimeDir, 'typed.mjs') },
+          { name: 'useUnbuild', from: join(runtimeDir, 'unbuild.mjs') },
+          { name: 'useOnlyDmts', from: join(runtimeDir, 'only-dmts') },
+          { name: 'useEsm', from: join(runtimeDir, 'esm.mts') },
+          { name: 'useCjs', from: join(runtimeDir, 'cjs.cts') },
+          { name: 'useDirMjs', from: join(runtimeDir, 'dir-mjs') },
+        ],
+      },
+      join(rootDir, '.nuxt'),
+    )
+
+    await autoImports.writeTypes()
+
+    const globalsPath = autoImports.globalsPath
+    const globals = readFileSync(globalsPath, 'utf8')
+    const declarationPath = autoImports.importsModulePath + '.d.ts'
+    const declarations = readFileSync(declarationPath, 'utf8')
+
+    for (const [name, specifier] of [
+      ['useLegacy', '../../module/runtime/legacy.mjs'],
+      ['useLegacyCjs', '../../module/runtime/legacy-cjs.cjs'],
+      ['useTyped', '../../module/runtime/typed.mjs'],
+      ['useUnbuild', '../../module/runtime/unbuild.js'],
+      ['useOnlyDmts', '../../module/runtime/only-dmts.mjs'],
+      ['useEsm', '../../module/runtime/esm.mts'],
+      ['useCjs', '../../module/runtime/cjs.cts'],
+      ['useDirMjs', '../../module/runtime/dir-mjs/index.mjs'],
+    ]) {
+      expect(globals).toContain(`const ${name}: typeof import('${specifier}').${name}`)
+      expect(declarations).toContain(`export { ${name} } from '${specifier}';`)
+    }
+
+    const globalProbePath = join(rootDir, 'global-probe.ts')
+    writeFileSync(globalProbePath, 'export const probe = [useLegacy(), useLegacyCjs(), useTyped(), useUnbuild(), useOnlyDmts(), useEsm(), useCjs(), useDirMjs()] as const\n')
+
+    const barrelProbePath = join(rootDir, 'barrel-probe.ts')
+    writeFileSync(barrelProbePath, [
+      `import { useLegacy, useLegacyCjs, useTyped, useUnbuild, useOnlyDmts, useEsm, useCjs, useDirMjs } from './.nuxt/types/server-imports.js'`,
+      'export const probe = [useLegacy(), useLegacyCjs(), useTyped(), useUnbuild(), useOnlyDmts(), useEsm(), useCjs(), useDirMjs()] as const',
+    ].join('\n') + '\n')
+
+    const expected = 'readonly [{ legacy: boolean; }, { cjs: boolean; }, { dmts: true; }, { dts: true; }, { onlyDmts: true; }, { mts: true; }, { cts: true; }, { dirMjs: boolean; }]'
+
+    for (const compilerOptions of [
+      { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler },
+      { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext },
+    ]) {
+      const program = ts.createProgram([globalsPath, declarationPath, globalProbePath, barrelProbePath], {
+        ...compilerOptions,
+        target: ts.ScriptTarget.ESNext,
+        allowJs: true,
+        allowImportingTsExtensions: true,
+        noEmit: true,
+        strict: true,
+        skipLibCheck: false,
+      })
+      for (const filePath of [globalsPath, declarationPath, globalProbePath, barrelProbePath]) {
+        expect(program.getSemanticDiagnostics(program.getSourceFile(filePath)!)).toEqual([])
+      }
+
+      const checker = program.getTypeChecker()
+      for (const filePath of [globalProbePath, barrelProbePath]) {
+        const probeFile = program.getSourceFile(filePath)!
+        const resolvedTypes: string[] = []
+        probeFile.forEachChild((node) => {
+          if (ts.isVariableStatement(node)) {
+            resolvedTypes.push(checker.typeToString(checker.getTypeAtLocation(node.declarationList.declarations[0]!)))
+          }
+        })
+        expect(resolvedTypes).toEqual([expected])
+      }
+    }
+  })
+
+  it('resolves namespace, renamed and type-only exports from the declaration barrel', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-barrel-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+
+    writeFileSync(join(rootDir, 'package.json'), JSON.stringify({ type: 'module' }))
+    const from = join(rootDir, 'runtime.mjs')
+    writeFileSync(from, 'export const original = () => \'runtime\'\n')
+    writeFileSync(join(rootDir, 'runtime.d.mts'), 'export declare const original: () => \'typed\'\nexport interface RuntimeMeta { ok: true }\n')
+
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      {
+        autoImport: false,
+        imports: [
+          { name: 'original', as: 'renamed', from },
+          { name: '*', as: 'runtime', type: true, from },
+          { name: '*', as: 'runtime', from },
+          { name: 'RuntimeMeta', type: true, from },
+        ],
+      },
+      join(rootDir, '.nuxt'),
+    )
+
+    await autoImports.writeTypes()
+
+    const declarationPath = autoImports.importsModulePath + '.d.ts'
+    const declarations = readFileSync(declarationPath, 'utf8')
+    expect(declarations).toContain(`export * as runtime from '../../runtime.mjs';`)
+    expect(declarations).toContain(`export { original as renamed, type RuntimeMeta } from '../../runtime.mjs';`)
+
+    const probePath = join(rootDir, 'probe.ts')
+    writeFileSync(probePath, [
+      'import { renamed, runtime } from \'./.nuxt/types/server-imports.js\'',
+      'import type { RuntimeMeta } from \'./.nuxt/types/server-imports.js\'',
+      'export const probe = [renamed(), runtime.original(), {} as RuntimeMeta] as const',
+    ].join('\n') + '\n')
+
+    for (const compilerOptions of [
+      { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler },
+      { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext },
+    ]) {
+      const program = ts.createProgram([declarationPath, probePath], {
+        ...compilerOptions,
+        target: ts.ScriptTarget.ESNext,
+        noEmit: true,
+        strict: true,
+        verbatimModuleSyntax: true,
+        skipLibCheck: false,
+      })
+      for (const filePath of [declarationPath, probePath]) {
+        expect(program.getSemanticDiagnostics(program.getSourceFile(filePath)!)).toEqual([])
+      }
+
+      const checker = program.getTypeChecker()
+      const types: string[] = []
+      program.getSourceFile(probePath)!.forEachChild((node) => {
+        if (ts.isVariableStatement(node)) {
+          types.push(checker.typeToString(checker.getTypeAtLocation(node.declarationList.declarations[0]!)))
+        }
+      })
+      expect(types).toEqual(['readonly ["typed", "typed", RuntimeMeta]'])
+    }
+  })
+
+  it('keeps declaration identity for sibling .d.ts, package.json types entries, and relative declaration sources', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-decl-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+
+    const typesDir = join(rootDir, '.nuxt/types')
+    const runtimeDir = join(rootDir, 'runtime')
+    const pkgDir = join(runtimeDir, 'pkg-dir')
+    const typingsDir = join(runtimeDir, 'pkg-typings')
+    const mainDir = join(runtimeDir, 'pkg-main')
+    const typesVersionsDir = join(runtimeDir, 'pkg-types-versions')
+    mkdirSync(typesDir, { recursive: true })
+    mkdirSync(pkgDir, { recursive: true })
+    mkdirSync(typingsDir, { recursive: true })
+    mkdirSync(mainDir, { recursive: true })
+    mkdirSync(join(typesVersionsDir, 'modern'), { recursive: true })
+
+    writeFileSync(join(rootDir, 'package.json'), JSON.stringify({ type: 'module' }))
+    writeFileSync(join(runtimeDir, 'explicit.ts'), 'export const useExplicit = () => ({ fromTs: true })\n')
+    writeFileSync(join(runtimeDir, 'explicit.d.ts'), 'export declare const useExplicit: () => { fromDts: true }\n')
+    writeFileSync(join(runtimeDir, 'helper.mts'), 'export const useHelper = (): { fromMts: true } => ({ fromMts: true })\n')
+    writeFileSync(join(runtimeDir, 'helper.d.ts'), 'export declare const useHelper: () => { fromDts: true }\n')
+    writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ name: 'local-pkg', type: 'module', main: './index.mjs', types: './types.d.ts' }))
+    writeFileSync(join(pkgDir, 'index.mjs'), 'export const usePkg = () => ({ fromIndex: true })\n')
+    writeFileSync(join(pkgDir, 'types.d.ts'), 'export declare const usePkg: () => { fromPkgTypes: true }\n')
+    writeFileSync(join(typingsDir, 'package.json'), JSON.stringify({ name: 'local-typings', types: './types.d.ts', typings: './typings.d.ts' }))
+    writeFileSync(join(typingsDir, 'types.d.ts'), 'export declare const useTypings: () => { fromTypes: true }\n')
+    writeFileSync(join(typingsDir, 'typings.d.ts'), 'export declare const useTypings: () => { fromTypings: true }\n')
+    writeFileSync(join(mainDir, 'package.json'), JSON.stringify({ name: 'local-main', main: './entry.js' }))
+    writeFileSync(join(mainDir, 'entry.d.ts'), 'export declare const useMain: () => { fromMain: true }\n')
+    writeFileSync(join(mainDir, 'index.mjs'), 'export const useMain = () => ({ fromIndex: true })\n')
+    writeFileSync(join(typesVersionsDir, 'package.json'), JSON.stringify({ name: 'local-tv', types: './legacy.d.ts', typesVersions: { '>=4.0': { '*': ['modern/*'] } } }))
+    writeFileSync(join(typesVersionsDir, 'legacy.d.ts'), 'export declare const useTypesVersions: () => { legacy: true }\n')
+    writeFileSync(join(typesVersionsDir, 'modern/legacy.d.ts'), 'export declare const useTypesVersions: () => { modern: true }\n')
+    writeFileSync(join(typesDir, 'custom.d.ts'), 'export declare const useRelativeDts: () => { relativeDts: true }\n')
+    writeFileSync(join(typesDir, 'custom-esm.d.mts'), 'export declare const useRelativeDmts: () => { relativeDmts: true }\n')
+
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      {
+        autoImport: false,
+        imports: [
+          { name: 'useExplicit', from: join(runtimeDir, 'explicit.ts'), typeFrom: join(runtimeDir, 'explicit.d.ts') },
+          { name: 'useHelper', from: join(runtimeDir, 'helper') },
+          { name: 'usePkg', from: pkgDir },
+          { name: 'useTypings', from: typingsDir },
+          { name: 'useMain', from: mainDir },
+          { name: 'useTypesVersions', from: typesVersionsDir },
+          { name: 'useRelativeDts', from: 'virtual-a', typeFrom: './custom.d.ts' },
+          { name: 'useRelativeDmts', from: 'virtual-b', typeFrom: './custom-esm.d.mts' },
+        ],
+      },
+      join(rootDir, '.nuxt'),
+    )
+
+    await autoImports.writeTypes()
+
+    const declarationPath = autoImports.importsModulePath + '.d.ts'
+    const declarations = readFileSync(declarationPath, 'utf8')
+    expect(declarations).toContain(`export { useExplicit } from '../../runtime/explicit.d';`)
+    expect(declarations).toContain(`export { useHelper } from '../../runtime/helper.js';`)
+    expect(declarations).toContain(`export { usePkg } from '../../runtime/pkg-dir';`)
+    expect(declarations).toContain(`export { useTypings } from '../../runtime/pkg-typings';`)
+    expect(declarations).toContain(`export { useMain } from '../../runtime/pkg-main';`)
+    expect(declarations).toContain(`export { useTypesVersions } from '../../runtime/pkg-types-versions';`)
+    expect(declarations).toContain(`export { useRelativeDts } from './custom.js';`)
+    expect(declarations).toContain(`export { useRelativeDmts } from './custom-esm.mjs';`)
+
+    const probePath = join(rootDir, 'probe.ts')
+    writeFileSync(probePath, [
+      `import { useExplicit, useHelper, usePkg, useTypings, useMain, useTypesVersions, useRelativeDts, useRelativeDmts } from './.nuxt/types/server-imports.js'`,
+      'export const probe = [useExplicit(), useHelper(), usePkg(), useTypings(), useMain(), useTypesVersions(), useRelativeDts(), useRelativeDmts()] as const',
+    ].join('\n') + '\n')
+
+    const bundlerProgram = ts.createProgram([declarationPath, probePath], {
+      module: ts.ModuleKind.Preserve,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      target: ts.ScriptTarget.ESNext,
+      noEmit: true,
+      strict: true,
+      skipLibCheck: false,
+    })
+    for (const filePath of [declarationPath, probePath]) {
+      expect(bundlerProgram.getSemanticDiagnostics(bundlerProgram.getSourceFile(filePath)!)).toEqual([])
+    }
+    const checker = bundlerProgram.getTypeChecker()
+    const types: string[] = []
+    bundlerProgram.getSourceFile(probePath)!.forEachChild((node) => {
+      if (ts.isVariableStatement(node)) {
+        types.push(checker.typeToString(checker.getTypeAtLocation(node.declarationList.declarations[0]!)))
+      }
+    })
+    expect(types).toEqual(['readonly [{ fromDts: true; }, { fromDts: true; }, { fromPkgTypes: true; }, { fromTypings: true; }, { fromMain: true; }, { modern: true; }, { relativeDts: true; }, { relativeDmts: true; }]'])
   })
 })
 

@@ -3,5 +3,6 @@ b19192bc365d200c21928cd305ac1e3a00a8dfc0 feat(kit,nuxt,schema): resolve server t
 # not for 4.x (breaking)
 02f593de6a05480d1855ceefafb16a7d5b4b5466 refactor(nitro,nuxt,schema)!: derive nitro-only options in nitro server (#37349)
 5616c7350cf164d26ef2da5ac1624be385fc9c34 refactor(nuxt,schema)!: resolve built-in module options at config load (#37350)
+c5114ec1b9f213d5c0d0d974096bb2f701752932 refactor!: remove `_majorVersion` option and drop `nuxt3` package handling (#37388)
 # builds on 02f593de6a
 678a5ddc3a5578b04d92f17211355b44c3879003 perf(nitro): keep the compat import walk inside the scope (#37366)
