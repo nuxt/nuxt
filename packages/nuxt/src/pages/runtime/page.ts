@@ -11,7 +11,7 @@ import { useRouter } from '#app/composables/router'
 import { _finishTransition, _mergeTransitionProps, _startTransition, _wrapInTransition } from '#app/components/utils'
 import { LayoutMetaSymbol, PageRouteSymbol } from '#app/components/injections'
 import { appKeepalive as defaultKeepaliveConfig, appPageTransition as defaultPageTransition } from '#build/nuxt.config.mjs'
-import RenderCheckpoint from '#build/render-checkpoint'
+import renderCheckpoint from '#build/render-checkpoint'
 
 export interface NuxtPageProps extends RouterViewProps {
   /**
@@ -110,8 +110,8 @@ export default defineComponent({
       return h(RouterView, { name: props.name, route: props.route, ...attrs }, {
         default: markStableSlot(import.meta.server
           ? (routeProps: RouterViewSlotProps) => {
-              const pageProps = RenderCheckpoint && routeProps.Component
-                ? { ...routeProps, Component: h(RenderCheckpoint, { vnode: routeProps.Component }) }
+              const pageProps = renderCheckpoint && routeProps.Component
+                ? { ...routeProps, Component: renderCheckpoint(routeProps.Component) }
                 : routeProps
               return h(Suspense, { suspensible: true }, {
                 default () {
