@@ -4,16 +4,10 @@ import { ref } from 'vue'
 import { withQuery } from 'ufo'
 import type { NuxtLinkOptions, NuxtLinkProps } from '../src/app/components/nuxt-link.ts'
 import { defineNuxtLink } from '../src/app/components/nuxt-link.ts'
-import { useRuntimeConfig } from '../src/app/nuxt.ts'
 
-// mocks `useRuntimeConfig()`
-vi.mock('../src/app/nuxt', () => ({
-  useRuntimeConfig: vi.fn(() => ({
-    app: {
-      baseURL: '/',
-    },
-  })),
-}))
+const appBaseURL = vi.hoisted(() => vi.fn(() => '/'))
+
+vi.mock('#internal/nuxt/paths', () => ({ baseURL: appBaseURL }))
 
 // Mocks `h()`
 vi.mock('vue', async () => {
@@ -226,13 +220,8 @@ describe('nuxt-link:propsOrAttributes', () => {
       })
 
       it('prefixes target="_blank" internal links with baseURL', () => {
-        vi.mocked(useRuntimeConfig).withImplementation(() => {
-          return {
-            app: {
-              baseURL: '/base',
-            },
-          } as any
-        }, () => {
+        appBaseURL.mockReturnValue('/base')
+        try {
           expect(nuxtLink({ to: '/', target: '_blank' }).props.href).toBe('/base')
           expect(nuxtLink({ to: '/base', target: '_blank' }).props.href).toBe('/base/base')
           expect(nuxtLink({ to: '/to', target: '_blank' }).props.href).toBe('/base/to')
@@ -243,22 +232,21 @@ describe('nuxt-link:propsOrAttributes', () => {
 
           expect(nuxtLink({ to: '/', target: '_blank' }, { trailingSlash: 'append' }).props.href).toBe('/base/')
           expect(nuxtLink({ to: '/base/', target: '_blank' }, { trailingSlash: 'remove' }).props.href).toBe('/base/base')
-        })
+        } finally {
+          appBaseURL.mockReturnValue('/')
+        }
       })
 
       it('excludes the baseURL for external links', () => {
-        vi.mocked(useRuntimeConfig).withImplementation(() => {
-          return {
-            app: {
-              baseURL: '/base',
-            },
-          } as any
-        }, () => {
+        appBaseURL.mockReturnValue('/base')
+        try {
           expect(nuxtLink({ to: 'http://nuxtjs.org/app/about', target: '_blank' }).props.href).toBe('http://nuxtjs.org/app/about')
           expect(nuxtLink({ to: '//nuxtjs.org/app/about', target: '_blank' }).props.href).toBe('//nuxtjs.org/app/about')
           expect(nuxtLink({ to: { path: '/' }, external: true }).props.href).toBe('/')
           expect(nuxtLink({ to: '/', external: true }).props.href).toBe('/')
-        })
+        } finally {
+          appBaseURL.mockReturnValue('/')
+        }
       })
     })
 

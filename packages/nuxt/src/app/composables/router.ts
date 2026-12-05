@@ -5,7 +5,7 @@ import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
 import type { NuxtLayouts } from '../../pages/runtime/composables'
 
-import { isInComponentSetup, tryUseNuxtApp, useNuxtApp, useRuntimeConfig } from '../nuxt'
+import { isInComponentSetup, tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { PageRouteSymbol } from '../components/injections'
 import { sanitizeStatusCode } from '../utils/http-status'
 import { getScriptProtocol, getUserTrace, isAbsoluteHref } from '../utils'
@@ -13,6 +13,7 @@ import type { NuxtError } from './error'
 import { createError, showError } from './error'
 import { navigationDiagnostics } from '../diagnostics/navigation'
 import { navigateToDefaults, tracingChannelNuxt } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
 import { parseQuery, stringifyQuery } from '#build/pages'
@@ -243,7 +244,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
 
     // route objects with a `name` are already resolved against the router base by `router.resolve`
     const isInternal = isPathForm && !isAbsoluteHref(toPath) && !toPath.startsWith('#')
-    const openPath = isInternal ? joinURL(useRuntimeConfig().app.baseURL, toPath) : toPath
+    const openPath = isInternal ? joinURL(baseURL(), toPath) : toPath
 
     const { target = '_blank', windowFeatures = {} } = options.open
 
@@ -299,7 +300,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
   if (import.meta.server) {
     if (nuxtApp.ssrContext) {
       const fullPath = typeof to === 'string' || isExternal ? toPath : router.resolve(to).fullPath || '/'
-      let location = isExternal ? toPath : joinURL(useRuntimeConfig().app.baseURL, fullPath)
+      let location = isExternal ? toPath : joinURL(baseURL(), fullPath)
 
       const redirect = async function (response: any) {
         const encodedHeader = encodeURL(location, isExternalHost)
@@ -325,7 +326,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
         if (typeof to === 'string' && toPath.includes('?')) {
           const target = router.resolve(to)
           expectedPath = router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/'
-          location = joinURL(useRuntimeConfig().app.baseURL, expectedPath)
+          location = joinURL(baseURL(), expectedPath)
         }
         router.afterEach(final => final.fullPath === expectedPath ? redirect(false) : undefined)
         return to

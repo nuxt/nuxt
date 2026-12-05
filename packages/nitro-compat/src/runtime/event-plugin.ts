@@ -1,9 +1,9 @@
 import { definePlugin, fetch as nitroFetch } from 'nitro'
 import { createFetch } from 'ofetch'
 import type { H3Event } from 'nitro/h3'
+import { baseURL } from '#internal/nuxt/paths'
 
 import { decorateLegacyEvent } from './decorate.ts'
-import { useRuntimeConfig } from './runtime-config.ts'
 import { observeLegacyHooks } from './hook-registry.ts'
 import './import-meta.ts'
 
@@ -15,7 +15,7 @@ export default definePlugin((nitroApp) => {
   // which a request that renders no page never loads
   globalThis.$fetch ||= createFetch({
     fetch: nitroFetch as typeof globalThis.fetch,
-    defaults: { baseURL: (useRuntimeConfig() as { app?: { baseURL?: string } }).app?.baseURL },
+    defaults: { baseURL: baseURL() },
   }) as typeof globalThis.$fetch
 
   nitroApp.hooks?.hook('request', (httpEvent) => {

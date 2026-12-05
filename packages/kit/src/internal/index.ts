@@ -74,5 +74,5 @@ export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 
-export { buildTimeRuntimeConfigPaths, findRuntimeConfigSchema, getRuntimeConfigSchema, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
+export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getRuntimeConfigSchema, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
 export type { NuxtServerRuntime, NuxtServerRuntimeModule, RendererConfigName, ServerRuntimeOptions } from './renderer.ts'

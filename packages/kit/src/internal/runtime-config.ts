@@ -625,7 +625,7 @@ export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>
     prefix: 'NITRO_',
     altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
     envExpansion: nuxt.options.nitro.experimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
-    skip: buildTimeRuntimeConfigPaths,
+    skip: getBuildTimeRuntimeConfigPaths(nuxt),
   }
   if (!supportsRuntimeConfigSchemas(nuxt)) {
     return { config: applyEnv(config, options), issues: [] }
@@ -647,7 +647,13 @@ export function supportsRuntimeConfigSchemas (nuxt: Nuxt): nuxt is Nuxt & { opti
  * Runtime config values the build sets. An environment variable cannot change them on a running
  * server: the build output and the routes that serve it were created with the build value.
  */
-export const buildTimeRuntimeConfigPaths = ['app.buildAssetsDir', 'app.buildId']
+export function getBuildTimeRuntimeConfigPaths (nuxt: Nuxt): string[] {
+  return [
+    'app.buildAssetsDir',
+    'app.buildId',
+    ...(!nuxt.options.experimental?.runtimeBaseURL ? ['app.baseURL'] : []),
+  ]
+}
 
 interface EnvOptions {
   prefix: string

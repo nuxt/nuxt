@@ -11,7 +11,7 @@ import { getAppManifest, getRouteRules } from './manifest'
 import { stateDiagnostics } from '../diagnostics/state'
 
 import { appId, appManifest, multiApp, payloadExtraction } from '#build/nuxt.config.mjs'
-import { buildId } from '#internal/nuxt/paths'
+import { baseURL, buildId } from '#internal/nuxt/paths'
 
 interface LoadPayloadOptions {
   fresh?: boolean
@@ -153,7 +153,7 @@ async function _getPayloadURL (url: string, opts: LoadPayloadOptions = {}, rules
   const cached = !!rules.payload
   const hash = opts.hash || (opts.fresh || import.meta.dev ? Date.now() : cached ? undefined : buildId)
   const cdnURL = config.app.cdnURL
-  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : config.app.baseURL
+  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : baseURL()
   const payloadURL = joinURL(baseOrCdnURL, u.pathname, filename)
 
   if (!cached) {

@@ -12,6 +12,10 @@ const nuxtApp = {
   $router: undefined as Router | undefined,
 }
 
+vi.mock('#internal/nuxt/paths', () => ({
+  baseURL: () => nuxtApp.$config.app.baseURL,
+}))
+
 vi.mock('#app/nuxt', async () => {
   const { getCurrentInstance } = await import('vue')
   return {

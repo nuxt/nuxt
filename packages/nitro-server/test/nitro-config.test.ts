@@ -137,6 +137,9 @@ describe('nitro config', () => {
 
   it('emits the runtime config paths whose environment variables the build sets', async () => {
     await withNitro({}, async (nitro) => {
+      expect((await loadSchemaModule(nitro)).skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
+    })
+    await withNitro({ experimental: { runtimeBaseURL: true } }, async (nitro) => {
       expect((await loadSchemaModule(nitro)).skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId'])
     })
   })

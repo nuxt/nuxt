@@ -1,9 +1,10 @@
 import type { RouteLocationNormalized } from 'vue-router'
 import { joinURL } from 'ufo'
-import { defineNuxtPlugin, useRuntimeConfig } from '../nuxt'
+import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 import { reloadNuxtApp } from '../composables/chunk'
 import { addRouteMiddleware } from '../composables/router'
+import { baseURL } from '#internal/nuxt/paths'
 
 // See https://github.com/nuxt/nuxt/issues/23612 for more context
 const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
@@ -16,10 +17,8 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
       currentlyNavigationTo = to
     })
 
-    const config = useRuntimeConfig()
-
     function reloadAppAtPath (to: RouteLocationNormalized) {
-      const path = joinURL(config.app.baseURL, to.fullPath)
+      const path = joinURL(baseURL(), to.fullPath)
 
       reloadNuxtApp({ path, persistState: true })
     }

@@ -577,7 +577,9 @@ export const publicPathTemplate: NuxtTemplate = {
 
       `export const buildAssetsDir = ${JSON.stringify(nuxt.options.app.buildAssetsDir)}`,
       `export const buildId = ${JSON.stringify(buildId)}`,
-      'export const baseURL = () => getAppConfig().baseURL',
+      nuxt.options.experimental.runtimeBaseURL
+        ? 'export const baseURL = () => getAppConfig().baseURL'
+        : `const APP_BASE_URL = ${JSON.stringify(nuxt.options.app.baseURL)}\nexport const baseURL = () => APP_BASE_URL`,
 
       'const joinBuildAssetsURL = (...path) => joinRelativeURL(publicAssetsURL(), buildAssetsDir, ...path)',
       'const assetsURLs = /* @__PURE__ */ new Map()',
@@ -596,8 +598,7 @@ export const publicPathTemplate: NuxtTemplate = {
       '}',
 
       'export const publicAssetsURL = (...path) => {',
-      '  const appConfig = getAppConfig()',
-      '  const publicBase = appConfig.cdnURL || appConfig.baseURL',
+      '  const publicBase = getAppConfig().cdnURL || baseURL()',
       '  return path.length ? joinRelativeURL(publicBase, ...path) : publicBase',
       '}',
 

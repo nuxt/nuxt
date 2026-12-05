@@ -29,7 +29,9 @@ export const runtimeConfigDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_E8021: {
       why: (p: { path: string, env: string, value: string, buildValue: string }) => `\`${p.env}\` is set to \`${p.value}\`, but \`${p.path}\` is set when the app is built (\`${p.buildValue}\`), so the variable is ignored.`,
-      fix: 'Set the value when you build the app instead.',
+      fix: (p: { path: string }) => p.path === 'app.baseURL'
+        ? 'Build the app with the base URL, or enable `experimental.runtimeBaseURL` to set it on a running server.'
+        : 'Set the value when you build the app instead.',
       docs: false,
     },
   },
