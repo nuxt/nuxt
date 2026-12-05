@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'pathe'
+import { isAbsolute, join, relative } from 'pathe'
 
 const STRIPPABLE_EXT_RE = /\.[jt]sx?$/
 const EXPLICIT_EXT_RE = /\.(?:d\.[cm]?ts|[cm][jt]s)$/
@@ -31,30 +31,20 @@ function resolveExplicitFile (file: string): string {
   return file
 }
 
-function resolvePackageDirectoryEntry (dir: string): string | undefined {
+function hasPackageEntry (dir: string): boolean {
   const pkgPath = join(dir, 'package.json')
   if (!existsSync(pkgPath)) {
-    return undefined
+    return false
   }
   try {
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { types?: unknown, typings?: unknown, exports?: unknown }
-    const typesEntry = typeof pkg.types === 'string' ? pkg.types : typeof pkg.typings === 'string' ? pkg.typings : undefined
-    if (typesEntry) {
-      const resolved = resolve(dir, typesEntry)
-      if (resolved !== dir && (existsSync(resolved) || STRIPPABLE_EXTS.some(ext => existsSync(resolved + ext)) || EXPLICIT_EXTS.some(ext => existsSync(resolved + ext)))) {
-        return resolveTypeFile(resolved, false)
-      }
-    }
-    if (pkg.exports) {
-      return dir
-    }
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as Record<string, unknown>
+    return Boolean(pkg.exports || pkg.types || pkg.typings || pkg.typesVersions || pkg.main)
   } catch {
-    // Ignore unreadable or invalid package.json and fall through to index lookup.
+    return false
   }
-  return undefined
 }
 
-function resolveTypeFile (file: string, checkPackageJson = true): string {
+function resolveTypeFile (file: string): string {
   if (EXPLICIT_EXT_RE.test(file)) {
     return resolveExplicitFile(file)
   }
@@ -65,11 +55,8 @@ function resolveTypeFile (file: string, checkPackageJson = true): string {
     return file
   }
   for (const base of [file, join(file, 'index')]) {
-    if (base !== file && checkPackageJson) {
-      const pkgEntry = resolvePackageDirectoryEntry(file)
-      if (pkgEntry !== undefined) {
-        return pkgEntry
-      }
+    if (base !== file && hasPackageEntry(file)) {
+      return file
     }
     if (STRIPPABLE_EXTS.some(ext => existsSync(base + ext))) {
       return file

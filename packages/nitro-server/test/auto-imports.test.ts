@@ -581,6 +581,7 @@ describe('createServerAutoImports', () => {
         autoImport: false,
         imports: [
           { name: 'original', as: 'renamed', from },
+          { name: '*', as: 'runtime', type: true, from },
           { name: '*', as: 'runtime', from },
           { name: 'RuntimeMeta', type: true, from },
         ],
@@ -636,8 +637,14 @@ describe('createServerAutoImports', () => {
     const typesDir = join(rootDir, '.nuxt/types')
     const runtimeDir = join(rootDir, 'runtime')
     const pkgDir = join(runtimeDir, 'pkg-dir')
+    const typingsDir = join(runtimeDir, 'pkg-typings')
+    const mainDir = join(runtimeDir, 'pkg-main')
+    const typesVersionsDir = join(runtimeDir, 'pkg-types-versions')
     mkdirSync(typesDir, { recursive: true })
     mkdirSync(pkgDir, { recursive: true })
+    mkdirSync(typingsDir, { recursive: true })
+    mkdirSync(mainDir, { recursive: true })
+    mkdirSync(join(typesVersionsDir, 'modern'), { recursive: true })
 
     writeFileSync(join(rootDir, 'package.json'), JSON.stringify({ type: 'module' }))
     writeFileSync(join(runtimeDir, 'explicit.ts'), 'export const useExplicit = () => ({ fromTs: true })\n')
@@ -647,6 +654,15 @@ describe('createServerAutoImports', () => {
     writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ name: 'local-pkg', type: 'module', main: './index.mjs', types: './types.d.ts' }))
     writeFileSync(join(pkgDir, 'index.mjs'), 'export const usePkg = () => ({ fromIndex: true })\n')
     writeFileSync(join(pkgDir, 'types.d.ts'), 'export declare const usePkg: () => { fromPkgTypes: true }\n')
+    writeFileSync(join(typingsDir, 'package.json'), JSON.stringify({ name: 'local-typings', types: './types.d.ts', typings: './typings.d.ts' }))
+    writeFileSync(join(typingsDir, 'types.d.ts'), 'export declare const useTypings: () => { fromTypes: true }\n')
+    writeFileSync(join(typingsDir, 'typings.d.ts'), 'export declare const useTypings: () => { fromTypings: true }\n')
+    writeFileSync(join(mainDir, 'package.json'), JSON.stringify({ name: 'local-main', main: './entry.js' }))
+    writeFileSync(join(mainDir, 'entry.d.ts'), 'export declare const useMain: () => { fromMain: true }\n')
+    writeFileSync(join(mainDir, 'index.mjs'), 'export const useMain = () => ({ fromIndex: true })\n')
+    writeFileSync(join(typesVersionsDir, 'package.json'), JSON.stringify({ name: 'local-tv', types: './legacy.d.ts', typesVersions: { '>=4.0': { '*': ['modern/*'] } } }))
+    writeFileSync(join(typesVersionsDir, 'legacy.d.ts'), 'export declare const useTypesVersions: () => { legacy: true }\n')
+    writeFileSync(join(typesVersionsDir, 'modern/legacy.d.ts'), 'export declare const useTypesVersions: () => { modern: true }\n')
     writeFileSync(join(typesDir, 'custom.d.ts'), 'export declare const useRelativeDts: () => { relativeDts: true }\n')
     writeFileSync(join(typesDir, 'custom-esm.d.mts'), 'export declare const useRelativeDmts: () => { relativeDmts: true }\n')
 
@@ -658,6 +674,9 @@ describe('createServerAutoImports', () => {
           { name: 'useExplicit', from: join(runtimeDir, 'explicit.ts'), typeFrom: join(runtimeDir, 'explicit.d.ts') },
           { name: 'useHelper', from: join(runtimeDir, 'helper') },
           { name: 'usePkg', from: pkgDir },
+          { name: 'useTypings', from: typingsDir },
+          { name: 'useMain', from: mainDir },
+          { name: 'useTypesVersions', from: typesVersionsDir },
           { name: 'useRelativeDts', from: 'virtual-a', typeFrom: './custom.d.ts' },
           { name: 'useRelativeDmts', from: 'virtual-b', typeFrom: './custom-esm.d.mts' },
         ],
@@ -671,14 +690,17 @@ describe('createServerAutoImports', () => {
     const declarations = readFileSync(declarationPath, 'utf8')
     expect(declarations).toContain(`export { useExplicit } from '../../runtime/explicit.d';`)
     expect(declarations).toContain(`export { useHelper } from '../../runtime/helper.js';`)
-    expect(declarations).toContain(`export { usePkg } from '../../runtime/pkg-dir/types.js';`)
+    expect(declarations).toContain(`export { usePkg } from '../../runtime/pkg-dir';`)
+    expect(declarations).toContain(`export { useTypings } from '../../runtime/pkg-typings';`)
+    expect(declarations).toContain(`export { useMain } from '../../runtime/pkg-main';`)
+    expect(declarations).toContain(`export { useTypesVersions } from '../../runtime/pkg-types-versions';`)
     expect(declarations).toContain(`export { useRelativeDts } from './custom.js';`)
     expect(declarations).toContain(`export { useRelativeDmts } from './custom-esm.mjs';`)
 
     const probePath = join(rootDir, 'probe.ts')
     writeFileSync(probePath, [
-      `import { useExplicit, useHelper, usePkg, useRelativeDts, useRelativeDmts } from './.nuxt/types/server-imports.js'`,
-      'export const probe = [useExplicit(), useHelper(), usePkg(), useRelativeDts(), useRelativeDmts()] as const',
+      `import { useExplicit, useHelper, usePkg, useTypings, useMain, useTypesVersions, useRelativeDts, useRelativeDmts } from './.nuxt/types/server-imports.js'`,
+      'export const probe = [useExplicit(), useHelper(), usePkg(), useTypings(), useMain(), useTypesVersions(), useRelativeDts(), useRelativeDmts()] as const',
     ].join('\n') + '\n')
 
     const bundlerProgram = ts.createProgram([declarationPath, probePath], {
@@ -699,7 +721,7 @@ describe('createServerAutoImports', () => {
         types.push(checker.typeToString(checker.getTypeAtLocation(node.declarationList.declarations[0]!)))
       }
     })
-    expect(types).toEqual(['readonly [{ fromDts: true; }, { fromDts: true; }, { fromPkgTypes: true; }, { relativeDts: true; }, { relativeDmts: true; }]'])
+    expect(types).toEqual(['readonly [{ fromDts: true; }, { fromDts: true; }, { fromPkgTypes: true; }, { fromTypings: true; }, { fromMain: true; }, { modern: true; }, { relativeDts: true; }, { relativeDmts: true; }]'])
   })
 })
 

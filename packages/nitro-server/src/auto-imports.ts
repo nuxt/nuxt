@@ -388,12 +388,14 @@ function renderTypeReExports (imports: Import[], resolveFrom: (i: Import) => str
   const lines: string[] = []
   for (const [from, items] of bySource) {
     const byAlias = new Map<string, Import>()
-    const starAliases = new Set<string>()
+    const starByAlias = new Map<string, Import>()
     for (const item of items) {
       if (item.name === '*') {
-        if (item.as && !starAliases.has(item.as)) {
-          starAliases.add(item.as)
-          lines.push(`export ${item.type ? 'type ' : ''}* as ${item.as} from '${from}';`)
+        if (item.as) {
+          const existing = starByAlias.get(item.as)
+          if (!existing || (existing.type && !item.type)) {
+            starByAlias.set(item.as, item)
+          }
         }
         continue
       }
@@ -402,6 +404,9 @@ function renderTypeReExports (imports: Import[], resolveFrom: (i: Import) => str
       if (!existing || (existing.type && !item.type)) {
         byAlias.set(key, item)
       }
+    }
+    for (const [alias, item] of starByAlias) {
+      lines.push(`export ${item.type ? 'type ' : ''}* as ${alias} from '${from}';`)
     }
     if (byAlias.size > 0) {
       const specifiers = [...byAlias.values()].map((item) => {
