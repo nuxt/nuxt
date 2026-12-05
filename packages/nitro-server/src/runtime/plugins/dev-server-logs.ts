@@ -67,8 +67,9 @@ const plugin: ReturnType<typeof definePlugin> = definePlugin((nitroApp) => {
       trace.push({ ...entry, source })
     }
 
-    // logged by the vite-node entry itself, such as its hmr summary
-    if (caller && VITE_NODE_ENTRY_RE.test(caller)) { return }
+    // the vite-node entry logs its hmr summary, but consola re-reports throttled
+    // records from the stack that flushes them, so match the record type as well
+    if (caller && VITE_NODE_ENTRY_RE.test(caller) && _log.type === 'success') { return }
 
     const log = {
       ..._log,

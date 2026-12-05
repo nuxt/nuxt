@@ -65,7 +65,7 @@ describe('dev server logs plugin', () => {
     expect(html).toContain('logged during streamed render')
   })
 
-  async function collectLogs (stack: string[]) {
+  async function collectLogs (stack: string[], type = 'log') {
     const reporters: Array<{ log: (entry: any) => void }> = []
     vi.spyOn(consola, 'addReporter').mockImplementation((reporter) => {
       reporters.push(reporter as any)
@@ -84,7 +84,7 @@ describe('dev server logs plugin', () => {
     hooks.hook('dev:ssr-logs', ({ logs }) => { collected.push(...logs) })
     const nitroApp = {
       fetch: async () => {
-        reporters[0]!.log({ type: 'log', level: 2, args: ['message'] })
+        reporters[0]!.log({ type, level: 2, args: ['message'] })
         await hooks.callHook('response')
         return new Response('')
       },
@@ -109,8 +109,16 @@ describe('dev server logs plugin', () => {
     const logs = await collectLogs([
       'success (file:///app/node_modules/consola/dist/core.mjs:1:1)',
       'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:20:5)',
-    ])
+    ], 'success')
     expect(logs).toEqual([])
+  })
+
+  it('keeps throttled logs re-reported from the vite-node entry stack', async () => {
+    const logs = await collectLogs([
+      'warn (file:///app/node_modules/consola/dist/core.mjs:1:1)',
+      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
+    ], 'warn')
+    expect(logs).toHaveLength(1)
   })
 
   it('keeps framework logs rendered through the vite-node entry', async () => {
