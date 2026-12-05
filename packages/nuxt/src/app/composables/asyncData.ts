@@ -134,7 +134,7 @@ export interface AsyncDataOptions<
 > extends BaseAsyncDataOptions<ResT, DataT, PickKeys, DefaultT> {
   /**
    * Provide a function which returns cached data.
-   * An `undefined` return value will trigger a fetch.
+   * An `undefined` return value will trigger a fetch, except on the server when this render has already fetched the key.
    * Default is `key => nuxt.isHydrating ? nuxt.payload.data[key] : nuxt.static.data[key]` which only caches data when payloadExtraction is enabled.
    */
   getCachedData?: (key: string, nuxtApp: NuxtApp, context: { cause: AsyncDataRefreshCause }) => NoInfer<DataT> | undefined
@@ -153,7 +153,7 @@ export interface AsyncDataOptionsWithTransform<
 > extends BaseAsyncDataOptions<ResT, DataT, PickKeys, DefaultT> {
   /**
    * Provide a function which returns cached data.
-   * An `undefined` return value will trigger a fetch.
+   * An `undefined` return value will trigger a fetch, except on the server when this render has already fetched the key.
    * Default is `key => nuxt.isHydrating ? nuxt.payload.data[key] : nuxt.static.data[key]` which only caches data when payloadExtraction is enabled.
    */
   getCachedData?: (key: string, nuxtApp: NuxtApp, context: { cause: AsyncDataRefreshCause }) => NoInfer<DataT | undefined>
@@ -842,6 +842,7 @@ function clearNuxtDataByKey (nuxtApp: NuxtApp, key: string): void {
     }
     nuxtApp._asyncData[key]!.status.value = 'idle'
     nuxtApp._asyncData[key]!._initialCachedData = undefined
+    nuxtApp._asyncData[key]!._handlerSettled = false
   }
 
   delete nuxtApp._asyncDataPromises[key]
@@ -855,7 +856,7 @@ function pick (obj: Record<string, any>, keys: string[]) {
   return newObj
 }
 
-export type CreatedAsyncData<ResT, NuxtErrorDataT = unknown, DataT = ResT, DefaultT = undefined> = Omit<_AsyncData<DataT | DefaultT, (NuxtErrorDataT extends Error | NuxtError ? NuxtErrorDataT : NuxtError<NuxtErrorDataT>)>, 'clear' | 'refresh'> & { _on: () => void, _off: () => void, _hash?: Record<string, string | undefined>, _default: () => unknown, _init: boolean, _deps: number, _execute: (opts?: AsyncDataExecuteOptions) => Promise<void>, _abortController?: AbortController }
+export type CreatedAsyncData<ResT, NuxtErrorDataT = unknown, DataT = ResT, DefaultT = undefined> = Omit<_AsyncData<DataT | DefaultT, (NuxtErrorDataT extends Error | NuxtError ? NuxtErrorDataT : NuxtError<NuxtErrorDataT>)>, 'clear' | 'refresh'> & { _on: () => void, _off: () => void, _hash?: Record<string, string | undefined>, _default: () => unknown, _init: boolean, _handlerSettled: boolean, _deps: number, _execute: (opts?: AsyncDataExecuteOptions) => Promise<void>, _abortController?: AbortController }
 
 function buildAsyncData<
   ResT,
@@ -907,8 +908,7 @@ function buildAsyncData<
         dataDiagnostics.NUXT_E3005()
       }
       if (nuxtApp._asyncDataPromises[key]) {
-        if ((opts.dedupe ?? options.dedupe) === 'defer') {
-        // Avoid fetching same key more than once at a time
+        if ((import.meta.server && opts.cause === 'initial') || (opts.dedupe ?? options.dedupe) === 'defer') {
           return nuxtApp._asyncDataPromises[key]!
         }
       }
@@ -933,6 +933,9 @@ function buildAsyncData<
           asyncData.status.value = 'success'
           return Promise.resolve(cachedData)
         }
+      }
+      if (import.meta.server && opts.cause === 'initial' && asyncData._handlerSettled) {
+        return Promise.resolve(asyncData.data.value as DataT)
       }
       // if is not enabled, the fetch is prevented
       if (toValue(options.enabled) === false) {
@@ -1009,6 +1012,7 @@ function buildAsyncData<
             nuxtApp.payload.data[key] = result
           }
 
+          asyncData._handlerSettled = true
           asyncData.data.value = result
           asyncData.error.value = undefined
           asyncData.status.value = 'success'
@@ -1034,6 +1038,7 @@ function buildAsyncData<
           if (masked && !hasStatus(error)) {
             nuxtApp.ssrContext?.['~captureError']?.(error)
           }
+          asyncData._handlerSettled = true
           asyncData.error.value = (masked
             ? createError({ status: 500, statusText: 'Internal Server Error' })
             : createError<NuxtErrorDataT>(error)) as (NuxtErrorDataT extends Error | NuxtError ? NuxtErrorDataT : NuxtError<NuxtErrorDataT>)
@@ -1058,6 +1063,7 @@ function buildAsyncData<
     _default: options.default!,
     _deps: 0,
     _init: true,
+    _handlerSettled: false,
     _hash: import.meta.dev ? createHash(_handler, options) : undefined,
     _on: () => {
       unsubRefreshAsyncData ??= nuxtApp.hook('app:data:refresh', async (keys) => {
