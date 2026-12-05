@@ -54,6 +54,11 @@ describe('resolved options', () => {
     expectTypeOf<true>().not.toExtend<NuxtOptions['webpack']['analyze']>()
   })
 
+  it('guarantee the vite plugins array modules write into', () => {
+    expectTypeOf<NuxtOptions['vite']['plugins']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['vite']['root']>().toBeNullable()
+  })
+
   it('keep the per-environment webpack config', () => {
     expectTypeOf<NuxtOptions['webpack']>().toHaveProperty('$client')
     expectTypeOf<NuxtOptions['webpack']>().toHaveProperty('$server')

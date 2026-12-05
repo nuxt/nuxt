@@ -200,11 +200,12 @@ interface ResolvedConfigSchema {
 }
 
 /** Resolved options, available as `nuxt.options`. */
-export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack'>, ResolvedConfigSchema> {
+export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack' | 'vite'>, ResolvedConfigSchema> {
   webpack: Override<ConfigSchema['webpack'], { analyze: WebpackAnalyzeOptions }> & {
     $client: ConfigSchema['webpack']
     $server: ConfigSchema['webpack']
   }
+  vite: ConfigSchema['vite'] & { plugins: NonNullable<ConfigSchema['vite']['plugins']> }
   _layers: readonly NuxtConfigLayer[]
   /** Schemas declared in `runtimeConfig` or with `updateRuntimeConfig()`. */
   _runtimeConfigSchemas?: RuntimeConfigSchemaEntry[]

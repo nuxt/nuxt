@@ -31,6 +31,9 @@ export default defineResolvers({
     resolve: {
       extensions: [...DEFAULT_JS_FILE_EXTENSIONS, '.vue', '.json'],
     },
+    plugins: {
+      $resolve: val => Array.isArray(val) ? val : [],
+    },
     publicDir: {
       $resolve: (val) => {
         if (val) {

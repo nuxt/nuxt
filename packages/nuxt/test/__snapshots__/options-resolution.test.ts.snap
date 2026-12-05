@@ -974,6 +974,7 @@ exports[`options resolution > resolves defaults 1`] = `
           "vue-demi",
         ],
       },
+      "plugins": [],
       "publicDir": false,
       "resolve": {
         "extensions": [

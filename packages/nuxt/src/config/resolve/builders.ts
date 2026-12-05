@@ -93,6 +93,7 @@ function resolveVite (value: unknown, resolved: Resolved): NuxtOptions['vite'] {
       'import.meta.test': test,
       ...objectOrEmpty(vite.define),
     },
+    plugins: Array.isArray(vite.plugins) ? vite.plugins : [],
     // missing from the `vite` types so that it is not configured directly
     publicDir: false as never,
     vue: assign(vite.vue, {

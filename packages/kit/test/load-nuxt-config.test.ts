@@ -154,7 +154,7 @@ describe('loadNuxtConfig', () => {
     })\n`,
   }, async (dir) => {
     const config = await loadNuxtConfig({ cwd: dir })
-    const options = (config.vite as { custom: { self: unknown } }).custom
+    const options = (config.vite as unknown as { custom: { self: unknown } }).custom
     expect(options.self).toBe(options)
   }))
 
