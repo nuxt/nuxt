@@ -17,7 +17,7 @@ export interface ServerAutoImports {
   getImports: () => Promise<Import[]>
   /** Write `#imports` and the type declarations for the server program. */
   writeTypes: () => Promise<void>
-  /** Render the ambient declarations of the auto-imports, leaving out the names in `exclude`. */
+  /** Render the ambient declarations of the auto-imports, leaving out the values named in `exclude`. */
   renderDeclarations: (exclude?: ReadonlySet<string>) => Promise<string>
   /** Render the module `#imports/server` resolves to. */
   renderModule: () => Promise<string>
@@ -251,7 +251,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
     // with `autoImport: false` nothing is injected, so there are no ambient globals to declare
     if (!enabled) { return '' }
     await init()
-    const imports = (await ctx.getImports()).filter(i => !i.dtsDisabled && !exclude?.has(i.as || i.name))
+    const imports = (await ctx.getImports()).filter(i => !i.dtsDisabled && (i.type || !exclude?.has(i.as || i.name)))
     resolveTypePaths(imports, await resolveSourceDirs())
     const options = { exportHelper: false, resolvePath: (i: Import) => resolvedTypePaths.get(i.typeFrom || i.from) ?? i.from }
     const typeImports = imports.filter(i => i.type)

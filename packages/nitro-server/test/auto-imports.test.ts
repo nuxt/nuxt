@@ -122,7 +122,7 @@ describe('createServerAutoImports', () => {
     expect(module).not.toContain('declare global')
   })
 
-  it('renders declarations without the excluded names', async () => {
+  it('renders declarations without the excluded values', async () => {
     const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
     const autoImports = createServerAutoImports(
       mockNuxt(),
@@ -135,7 +135,7 @@ describe('createServerAutoImports', () => {
     )
 
     const declarations = await autoImports.renderDeclarations()
-    const filtered = await autoImports.renderDeclarations(new Set(['useAppConfig']))
+    const filtered = await autoImports.renderDeclarations(new Set(['useAppConfig', 'H3Event']))
     expect(declarations).toContain('const useAppConfig: typeof import(\'nuxt/server\').useAppConfig')
     expect(declarations).toContain('  // @ts-ignore\n  export type { H3Event } from \'nitro/h3\'\n  // @ts-ignore\n  import(\'nitro/h3\')')
     expect(filtered).toBe(declarations.replace(/^ {2}const useAppConfig: .*\n/m, ''))

@@ -309,7 +309,7 @@ export interface NuxtServerBuild {
    */
   imports?: () => Promise<Import[]>
   /**
-   * Render the ambient declarations of the server auto-imports, leaving out the names in
+   * Render the ambient declarations of the server auto-imports, leaving out the values named in
    * `exclude`. Read by the app layer to declare them in the app program, which loads server
    * handlers for the generated route types, alongside the app's own auto-imports.
    */
