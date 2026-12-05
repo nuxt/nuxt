@@ -1,7 +1,6 @@
 import { normalize, relative, resolve } from 'pathe'
 import { withTrailingSlash } from 'ufo'
 import { hash } from 'ohash'
-import type { CompilerOptions } from '@vue/compiler-core'
 import type { Diagnostic } from 'nostics'
 import type { ErrorReport } from 'my-bad'
 import type { Component, Nuxt } from 'nuxt/schema'
@@ -20,7 +19,7 @@ export function setTemplateDiagnosticsRouteMatcher (nuxt: Nuxt, matcher: RouteMa
   routeMatchers.set(nuxt, matcher)
 }
 
-/** Register the template diagnostics on the Vue compiler used by the Vite, webpack and rspack builders. */
+/** Register the template diagnostics on the Vue compiler used by every builder. */
 export function setupTemplateDiagnostics (nuxt: Nuxt): void {
   const serverComponents = new WeakMap<Component[], Set<string>>()
   const publisher = nuxt.options.dev ? createWarningPublisher(nuxt) : undefined
@@ -59,19 +58,15 @@ export function setupTemplateDiagnostics (nuxt: Nuxt): void {
     })
   }
 
-  const withDiagnostics = (compilerOptions?: CompilerOptions): CompilerOptions => ({
-    ...compilerOptions,
-    nodeTransforms: [...compilerOptions?.nodeTransforms || [], diagnostics.nodeTransform],
-  })
-
   nuxt.hook('build:before', () => {
-    // each may be the `vue.compilerOptions` object, so each is replaced rather than mutated
-    const template = nuxt.options.vite.vue.template
-    template.compilerOptions = withDiagnostics(template.compilerOptions)
-    const loader = nuxt.options.webpack.loaders.vue
-    loader.compilerOptions = withDiagnostics(loader.compilerOptions)
-    const rsbuildLoader = (nuxt.options.rsbuild.vue ||= {}).vueLoaderOptions ||= {}
-    rsbuildLoader.compilerOptions = withDiagnostics(rsbuildLoader.compilerOptions)
+    const compilerOptions = nuxt.options.vue.compilerOptions
+    if (compilerOptions.nodeTransforms?.includes(diagnostics.nodeTransform)) {
+      return
+    }
+    nuxt.options.vue.compilerOptions = {
+      ...compilerOptions,
+      nodeTransforms: [...compilerOptions.nodeTransforms || [], diagnostics.nodeTransform],
+    }
   })
 }
 

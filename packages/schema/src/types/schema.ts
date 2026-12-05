@@ -106,6 +106,8 @@ export interface ConfigSchema {
     /**
      * Options for the Vue compiler that will be passed at build time.
      *
+     * Nuxt adds its own `nodeTransforms` here, and each builder merges its own Vue compiler options on top.
+     *
      * @see [Vue documentation](https://vuejs.org/api/application#app-config-compileroptions)
      */
     compilerOptions: CompilerOptions
@@ -1993,7 +1995,7 @@ export interface ConfigSchema {
     /**
      * Resolve auto-imported components in the Vue template compiler.
      *
-     * Components used in `.vue` templates are imported by a `compilerOptions.nodeTransforms` entry, which also applies
+     * Components used in `.vue` templates are imported by a `vue.compilerOptions.nodeTransforms` entry, which also applies
      * lazy hydration props such as `hydrate-on-visible` and omits the default slot of `<ClientOnly>` and the slots of
      * client-only components from the server build, including when they are nested in another component's slot.
      *

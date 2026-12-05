@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { normalize } from 'pathe'
 import type { NitroConfig, NuxtConfig, NuxtOptions } from '@nuxt/schema'
 
@@ -300,6 +300,68 @@ describe('compiler', () => {
     [{ scan: false }, { scan: false }],
   ])('resolves %j', (compiler, expected) => {
     expect(resolveConfig({ compiler }).compiler).toEqual(expected)
+  })
+})
+
+describe('devtools and telemetry', () => {
+  beforeEach(() => {
+    vi.stubEnv('NUXT_TELEMETRY_DISABLED', '')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it.each<[NuxtConfig['devtools'], NuxtOptions['devtools']]>([
+    [undefined, { enabled: true }],
+    [true, { enabled: true }],
+    [false, { enabled: false }],
+    [{ timeline: { enabled: true } }, { enabled: true, timeline: { enabled: true } }],
+    [{ enabled: false, componentInspector: false }, { enabled: false, componentInspector: false }],
+  ])('resolves `devtools: %j`', (devtools, expected) => {
+    expect(resolveConfig({ devtools }).devtools).toEqual(expected)
+  })
+
+  it.each<[NuxtConfig['telemetry'], NuxtOptions['telemetry']]>([
+    [undefined, {}],
+    [true, { enabled: true }],
+    [false, { enabled: false }],
+    [{ seed: 'abc', consent: 1 }, { seed: 'abc', consent: 1 }],
+    [{ enabled: false, seed: 'abc' }, { enabled: false, seed: 'abc' }],
+  ])('resolves `telemetry: %j`', (telemetry, expected) => {
+    expect(resolveConfig({ telemetry }).telemetry).toEqual(expected)
+  })
+
+  it.each<NuxtConfig['telemetry']>([undefined, true, { enabled: true, seed: 'abc' }])('disables `telemetry: %j` with `NUXT_TELEMETRY_DISABLED`', (telemetry) => {
+    vi.stubEnv('NUXT_TELEMETRY_DISABLED', '1')
+    expect(resolveConfig({ telemetry }).telemetry.enabled).toBe(false)
+  })
+
+  it('drops an `enabled` value that is not a boolean', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({ devtools: { enabled: 'no' as never }, telemetry: { enabled: 'no', seed: 'abc' } }))
+    expect(result.devtools).toEqual({ enabled: true })
+    expect(result.telemetry).toEqual({ seed: 'abc' })
+    expect(warnings).toContain('devtools.enabled')
+    expect(warnings).toContain('telemetry.enabled')
+  })
+})
+
+describe('compatibilityDate', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('resolves a date string to a date map', () => {
+    vi.stubEnv('COMPATIBILITY_DATE', '')
+    expect(resolveConfig({ compatibilityDate: '2025-01-01' }).compatibilityDate).toEqual({ default: '2025-01-01' })
+    expect(resolveConfig({}).compatibilityDate).toEqual({ default: '' })
+  })
+
+  it('takes dates from the environment when they are not configured', () => {
+    vi.stubEnv('COMPATIBILITY_DATE', '2024-01-01')
+    vi.stubEnv('COMPATIBILITY_DATE_CLOUDFLARE', '2024-06-01')
+    expect(resolveConfig({}).compatibilityDate).toEqual({ default: '2024-01-01', cloudflare: '2024-06-01' })
+    expect(resolveConfig({ compatibilityDate: { default: '2025-01-01', vercel: '2025-02-01' } }).compatibilityDate).toEqual({ default: '2025-01-01', cloudflare: '2024-06-01', vercel: '2025-02-01' })
   })
 })
 

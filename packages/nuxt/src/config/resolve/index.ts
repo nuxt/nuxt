@@ -17,7 +17,7 @@ type InternalKeys =
   | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_spaOnlyPageSources'
 
 /** Options that keep the value they were configured with. */
-type UnresolvedKeys = 'extends' | 'theme' | 'telemetry' | 'compatibilityDate' | 'hooks' | 'ignoreOptions'
+type UnresolvedKeys = 'hooks' | 'ignoreOptions'
 
 /** Options set by `loadNuxtConfig` or by the internal modules. */
 type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas'
@@ -43,7 +43,7 @@ function resolveInternal (input: RawConfig): RawConfig & Pick<NuxtOptions, Inter
  * @internal
  */
 export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
-  const input = config as RawConfig
+  const { extends: layerSources, theme: layerSource, ...input }: RawConfig = config
   const paths = resolvePaths(input)
   const env = resolveEnv(input)
   const core = resolveCore(input, { ...paths, ...env })

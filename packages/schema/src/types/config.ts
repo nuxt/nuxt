@@ -7,6 +7,7 @@ import type { RsbuildConfig as RsbuildConfigType, RsbuildPlugin as RsbuildPlugin
 import type { PluginVueOptions as RsbuildVuePluginOptions } from '@rsbuild/plugin-vue'
 import type { SchemaDefinition } from 'untyped'
 import type { RouteLocationNormalizedGeneric } from 'vue-router'
+import type { CompatibilityDates } from 'compatx'
 import type { SnakeCase } from './case.ts'
 import type { NuxtConfigLayer, NuxtConfigLayerMeta } from './layers.ts'
 import type { ConfigSchema } from './schema.ts'
@@ -238,6 +239,11 @@ interface ResolvedConfigSchema {
   routeRules: Exclude<ConfigSchema['routeRules'], undefined>
   tracingChannel: Exclude<ConfigSchema['tracingChannel'], true>
   nitroLegacy: ResolvedNitroLegacyOptions
+  telemetry: { enabled?: boolean, [key: string]: any }
+  devtools: { enabled: boolean, [key: string]: any }
+  compatibilityDate: CompatibilityDates
+  extends: never
+  theme: never
 }
 
 /** Resolved options, available as `nuxt.options`. */
@@ -295,7 +301,7 @@ export interface RsbuildOptions extends RsbuildConfig {
   /**
    * Options passed to @rsbuild/plugin-vue.
    *
-   * `vueLoaderOptions` defaults to the `vue.compilerOptions`, `vue.transformAssetUrls` and `vue.propsDestructure` options.
+   * `vueLoaderOptions` is merged on top of the `vue.compilerOptions`, `vue.transformAssetUrls` and `vue.propsDestructure` options.
    * @see [@rsbuild/plugin-vue](https://rsbuild.rs/plugins/list/plugin-vue)
    */
   vue?: RsbuildVuePluginOptions

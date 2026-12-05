@@ -12,7 +12,12 @@ const rootDirWithoutApp = join(tmp, 'project-without-app')
 mkdirSync(join(rootDir, 'app'), { recursive: true })
 mkdirSync(rootDirWithoutApp, { recursive: true })
 
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+vi.stubEnv('NUXT_TELEMETRY_DISABLED', '')
+
+afterAll(() => {
+  vi.unstubAllEnvs()
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 function resolveOptions (config: NuxtConfig) {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -101,6 +106,15 @@ const cases: Record<string, NuxtConfig> = {
   'compiler scan disabled': { compiler: { scan: false } },
   'invalid module options': { imports: { global: 'yes' as never, dirs: 'utils' as never }, pages: { pattern: 1 as never }, compiler: { scan: 0 as never } },
   'devtools enabled': { devtools: { enabled: true } },
+  'devtools disabled': { devtools: false },
+  'telemetry enabled': { telemetry: true },
+  'telemetry disabled': { telemetry: false },
+  'telemetry object': { telemetry: { seed: 'abc' } },
+  'invalid devtools and telemetry': { devtools: 'yes' as never, telemetry: { enabled: 'no' } },
+  'compatibility date': { compatibilityDate: '2025-01-01' },
+  'compatibility dates per platform': { compatibilityDate: { default: '2025-01-01', cloudflare: '2025-06-01' } },
+  'invalid compatibility date': { compatibilityDate: 20250101 as never },
+  'extends and theme': { extends: ['../base'], theme: '../theme' },
   'sourcemap enabled': { sourcemap: true },
   'sourcemap disabled': { sourcemap: false },
   'sourcemap object': { sourcemap: { client: 'hidden' } },
