@@ -77,7 +77,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const compat = createNitroCompat(nuxt, {
     nuxt4Host,
     migratedPlugins: migratedPlugins(nuxt),
-    hostH3Entry: `${nitroBuilder.name}/h3`,
+    hostH3Entry: '@nuxt/nitro-server/h3',
     runtimeDir: distDir,
     routeRules: resolve(distDir, 'runtime/utils/route-rules'),
     host: hostRuntime,
