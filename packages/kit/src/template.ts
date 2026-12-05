@@ -20,7 +20,7 @@ import { resolveDeclarationPath } from './types.ts'
 import { getDirectory } from './module/install.ts'
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
-import { resolveNuxtModule } from './resolve.ts'
+import { resolveAlias, resolveNuxtModule } from './resolve.ts'
 import { getLayerDirectories } from './layers.ts'
 import type { LayerDirectories } from './layers.ts'
 
@@ -247,6 +247,8 @@ const TS_PATH_TARGET_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts', '.ts', '.tsx', '
 // because we always set `allowJs`).
 const TS_MATCHED_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'])
 
+const DECLARATION_FILE_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts']
+
 /**
  * Rewrite an `include` entry so it names `extension` explicitly, or return `undefined` when the
  * entry already targets specific files.
@@ -438,15 +440,33 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
 
   const dependencyExcludes = new Set<string>()
   const serverDependencyExcludes = new Set<string>()
+  const declarationFiles = new Set<string>()
 
   for (const path of modulePaths) {
     const isDependency = NODE_MODULES_RE.test(path)
     const relative = relativeWithDot(typesDir, path)
     const sourceGlobs = moduleFileGlobs(relative, nuxt.options.extensions)
     const entryGlobs = [...sourceGlobs, ...moduleFileGlobs(join(relative, 'dist'), nuxt.options.extensions)]
-    if (!path.includes('node_modules') && path.startsWith(rootDirWithSlash)) {
+    const isWithinRoot = path.startsWith(rootDirWithSlash)
+    if (!path.includes('node_modules') && isWithinRoot) {
       include.add(join(relative, 'runtime'))
       include.add(join(relative, 'dist/runtime'))
+      for (const glob of sourceGlobs) {
+        nodeInclude.add(glob)
+      }
+    }
+
+    // the app program excludes the entry files of a module outside the project root, which also drops
+    // its declarations from every include, so they are listed as files instead
+    const isExternalModule = !path.includes('node_modules') && !isWithinRoot
+    if (isExternalModule) {
+      for (const dir of [path, join(path, 'dist')]) {
+        for (const file of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          if (file.isFile() && DECLARATION_FILE_EXTENSIONS.some(extension => file.name.endsWith(extension))) {
+            declarationFiles.add(relativeWithDot(typesDir, join(dir, file.name)))
+          }
+        }
+      }
       for (const glob of sourceGlobs) {
         nodeInclude.add(glob)
       }
@@ -568,6 +588,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       allowSyntheticDefaultImports: true,
     },
     include: [...include],
+    ...(declarationFiles.size > 0 ? { files: [...declarationFiles] } : {}),
     exclude: [...exclude],
   } satisfies TSConfig) as TSConfig
 
@@ -708,14 +729,20 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (id) => {
     if (typeof id !== 'string') { return }
 
+    const resolvedId = resolveAlias(id, nuxt.options.alias)
+    // a module registered by path is covered by the generated `include`, unless the path names an installed package
+    const isPath = resolvedId[0] === '.' || isAbsolute(resolvedId)
+    if (isPath && !NODE_MODULES_RE.test(resolvedId)) { return }
+
     for (const parent of nestedModulesDirs) {
-      const pkg = await readPackageJSON(id, { parent }).catch(() => null)
-      if (pkg) {
-        return pkg.name ?? id
+      // an aliased module id does not resolve as a package, so look its package up from the path it resolves to
+      const pkg = await readPackageJSON(isPath ? resolvedId : id, { parent }).catch(() => null)
+      if (pkg?.name) {
+        return pkg.name
       }
     }
 
-    return id
+    if (!isPath) { return id }
   }))
   for (const types of moduleTypes) {
     if (types) {
@@ -778,8 +805,12 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       nuxt.options.typescript?.hoist ?? [],
     )
 
-    // the generated declaration must be the first root file for its globals to take precedence
+    // the generated declaration must be the first root file for its globals to take precedence, and
+    // `files` are loaded before anything matched by `include`
     tsConfig.include = [...new Set([declarationEntry, ...tsConfig.include!.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p)])]
+    if (tsConfig.files?.length) {
+      tsConfig.files = [...new Set([declarationEntry, ...tsConfig.files.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p)])]
+    }
     tsConfig.exclude = [...new Set(tsConfig.exclude!.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p))]
   }
 
