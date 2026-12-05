@@ -59,7 +59,7 @@ describe('createServerAutoImports', () => {
 
     await autoImports.writeTypes()
 
-    const contents = readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')
+    const contents = readFileSync(autoImports.globalsPath, 'utf8')
     const referenced = [...new Set([...contents.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]!))]
     expect(referenced.length).toBeGreaterThan(0)
 
@@ -95,7 +95,7 @@ describe('createServerAutoImports', () => {
 
     await autoImports.writeTypes()
 
-    const declarationPath = autoImports.importsModulePath + '.d.ts'
+    const declarationPath = autoImports.globalsPath
     const contents = readFileSync(declarationPath, 'utf8')
     const referenced = [...new Set([...contents.matchAll(/import\('([^']+)'\)/g)].map(m => m[1]!))]
 
@@ -115,9 +115,45 @@ describe('createServerAutoImports', () => {
 
     await autoImports.writeTypes()
 
-    const declarations = readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')
+    const declarations = readFileSync(autoImports.globalsPath, 'utf8')
+    const module = readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')
     expect(declarations).toContain('const useAppConfig: typeof import(\'nuxt/server\').useAppConfig')
-    expect(declarations).toMatch(/^export \{[^}]*\buseAppConfig\b[^}]*\} from 'nuxt\/server';$/m)
+    expect(module).toMatch(/^export \{[^}]*\buseAppConfig\b[^}]*\} from 'nuxt\/server';$/m)
+    expect(module).not.toContain('declare global')
+  })
+
+  it('renders declarations without the excluded values', async () => {
+    const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      {
+        autoImport: true,
+        presets: await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS),
+        imports: [{ name: 'H3Event', from: 'nitro/h3', type: true }],
+      },
+      typesDir,
+    )
+
+    const declarations = await autoImports.renderDeclarations()
+    const filtered = await autoImports.renderDeclarations(new Set(['useAppConfig', 'H3Event']))
+    expect(declarations).toContain('const useAppConfig: typeof import(\'nuxt/server\').useAppConfig')
+    expect(declarations).toContain('  // @ts-ignore\n  export type { H3Event } from \'nitro/h3\'\n  // @ts-ignore\n  import(\'nitro/h3\')')
+    expect(filtered).toBe(declarations.replace(/^ {2}const useAppConfig: .*\n/m, ''))
+  })
+
+  it('leaves imports with `dtsDisabled` out of the declarations but not the module', async () => {
+    const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true, imports: [{ name: 'buildAssetsURL', as: '__buildAssetsURL', from: '#internal/nuxt/paths', dtsDisabled: true }] },
+      typesDir,
+    )
+
+    await autoImports.writeTypes()
+
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).not.toContain('__buildAssetsURL')
+    expect(readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')).not.toContain('__buildAssetsURL')
+    expect(readFileSync(autoImports.importsModulePath + '.mjs', 'utf8')).toContain('__buildAssetsURL')
   })
 
   it('emits a module even when there are no imports to declare', async () => {
@@ -126,6 +162,7 @@ describe('createServerAutoImports', () => {
 
     await autoImports.writeTypes()
 
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).toContain('export {}')
     expect(readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')).toContain('export {}')
     expect(readFileSync(autoImports.importsModulePath + '.mjs', 'utf8')).toContain('export {}')
   })
@@ -160,7 +197,7 @@ describe('createServerAutoImports', () => {
     const declarations = readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')
     expect(module).toContain('export { withBaseURL }')
     expect(declarations).toContain('export { withBaseURL }')
-    expect(declarations).not.toContain('declare global')
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).not.toContain('declare global')
 
     const injected = await autoImports.injectImports('export default withBaseURL("/")', '/app/server/api/index.ts')
     expect(injected).toBeUndefined()
@@ -247,7 +284,7 @@ describe('createServerAutoImports', () => {
     expect(imports.map(i => i.name).sort()).toEqual(['AdminSession', 'requireAdminSession', 'useLayerNestedUtil', 'useTopLevelUtil'])
 
     await autoImports.writeTypes()
-    const declarations = readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')
+    const declarations = readFileSync(autoImports.globalsPath, 'utf8')
     expect(declarations).toContain('const requireAdminSession: typeof import(')
     expect(declarations).toContain('const useLayerNestedUtil: typeof import(')
   })
@@ -364,7 +401,7 @@ describe('createServerAutoImports', () => {
 
     await autoImports.writeTypes()
 
-    expect(readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')).toContain('typeof import(\'#internal/server-imports/module-types\')')
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).toContain('typeof import(\'#internal/server-imports/module-types\')')
     expect(await autoImports.getSourceTypePaths()).toEqual({ '#internal/server-imports/module-types': [join(rootDir, 'module/node_modules/module-types/index.d.mts')] })
   })
 
@@ -394,9 +431,9 @@ describe('createServerAutoImports', () => {
     await autoImports.writeTypes()
 
     expect(await autoImports.renderModule()).toContain('export { useModuleOnlyDep } from \'module-only-dep\'')
-    const declarations = readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')
+    const declarations = readFileSync(autoImports.globalsPath, 'utf8')
     expect(declarations).toContain('typeof import(\'#internal/server-imports/module-only-dep\')')
-    expect(declarations).toContain('export { useModuleOnlyDep } from \'#internal/server-imports/module-only-dep\'')
+    expect(readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')).toContain('export { useModuleOnlyDep } from \'#internal/server-imports/module-only-dep\'')
     expect(declarations).toContain('typeof import(\'root-dep\')')
     expect(await autoImports.getSourceTypePaths()).toEqual({ '#internal/server-imports/module-only-dep': [join(rootDir, 'module/node_modules/module-only-dep/index.d.mts')] })
 

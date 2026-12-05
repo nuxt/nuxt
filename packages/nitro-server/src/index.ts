@@ -312,15 +312,18 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       dirs: [...importDirs],
       presets: autoImportPresets,
       imports: [
+        // only referenced by the asset URLs the builder emits, so left out of the generated types
         {
           as: '__buildAssetsURL',
           name: 'buildAssetsURL',
           from: PATHS_SPECIFIER,
+          dtsDisabled: true,
         },
         {
           as: '__publicAssetsURL',
           name: 'publicAssetsURL',
           from: PATHS_SPECIFIER,
+          dtsDisabled: true,
         },
         {
           as: 'defineAppConfig',
@@ -847,6 +850,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     capabilities: { server: true, dev: true },
     buildsSeparately: !nuxt.options.experimental.nitroViteEnvironment,
     imports: () => autoImports.getImports(),
+    declarations: exclude => autoImports.renderDeclarations(exclude),
     // bare specifiers, so that the app and SSR bundles import them rather than inlining
     // them: the copy that answers is the one this build bundles, not nitro's stub
     runtime: {
@@ -1121,10 +1125,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     opts.tsConfig.compilerOptions ||= {}
     opts.tsConfig.compilerOptions.paths ||= {}
     opts.tsConfig.compilerOptions.paths['#imports/server'] = [relativeWithDot(typesDir, autoImports.importsModulePath)]
-    // also referenced from the app program, which loads handler files regardless of its
-    // `include`, because the generated route types name them with `typeof import(...)`
-    opts.serverReferences.push({ path: autoImports.importsModulePath + '.d.ts' })
-    opts.references.push({ path: autoImports.importsModulePath + '.d.ts' })
+    opts.serverReferences.push({ path: autoImports.globalsPath })
 
     Object.assign(opts.tsConfig.compilerOptions.paths, nitroTypePaths)
     Object.assign(opts.serverTsConfig.compilerOptions.paths, nitroTypePaths, legacyH3TypePaths)
