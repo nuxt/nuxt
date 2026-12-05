@@ -11,7 +11,7 @@ import { traceAsync } from '../../../app/internal/tracing'
 
 import { renderPayloadResponse } from './payload'
 import { createSSRContext, rethrowWithResponseHeaders, returnRenderResponse, setSSRError } from './app'
-import { patchDevClientCss } from './dev-css'
+import { refreshDevClientCss } from './dev-css'
 import { renderSplitInlineStyles } from './inline-styles'
 import { createInlinedCSSFilter } from './inlined-css'
 import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
@@ -159,7 +159,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const { rendererContext } = renderer
 
   if (import.meta.dev) {
-    patchDevClientCss(event, rendererContext)
+    await refreshDevClientCss(event, rendererContext)
   }
 
   if (NUXT_EARLY_HINTS && !isRenderingPayload && !import.meta.prerender) {
@@ -268,6 +268,10 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   if (import.meta.dev && NUXT_NO_SCRIPTS_PROD && !NO_SCRIPTS && !ssrError) {
     warnNoScriptsClientReliance(ssrContext, event.url.pathname)
+  }
+
+  if (import.meta.dev) {
+    await refreshDevClientCss(event, rendererContext)
   }
 
   const { styles, scripts } = getRequestDependencies(ssrContext, rendererContext)

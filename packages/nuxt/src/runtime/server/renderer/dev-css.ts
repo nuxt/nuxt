@@ -18,9 +18,34 @@ export function patchDevClientCss (event: RendererEvent, rendererContext: Render
 
   const current = rendererContext.manifest
   const entry = current?.['@vite/client']
-  if (!entry) { return }
+  if (!entry || isSameList(entry.css, css)) { return }
 
   rendererContext.updateManifest(normalizeViteManifest({ ...current, '@vite/client': { ...entry, css } }))
+}
+
+/**
+ * Read the dev CSS from `event.context.nuxt['~getDevClientCss']`, when a dev
+ * integration provides it, and patch it into the dev SSR manifest.
+ *
+ * Called before and after the app renders, so the response also links the
+ * styles of modules the builder first loaded during the render.
+ */
+export async function refreshDevClientCss (event: RendererEvent, rendererContext: RendererContext): Promise<void> {
+  const state = getRequestState(event)
+  const getCss = state?.['~getDevClientCss']
+  if (getCss) {
+    const css = await getCss()
+    if (css?.length) { state['~devClientCss'] = css }
+  }
+  patchDevClientCss(event, rendererContext)
+}
+
+function isSameList (a: string[] | undefined, b: string[]): boolean {
+  if (a?.length !== b.length) { return false }
+  for (let i = 0; i < b.length; i++) {
+    if (a[i] !== b[i]) { return false }
+  }
+  return true
 }
 
 const QUERY_RE = /\?.*$/
