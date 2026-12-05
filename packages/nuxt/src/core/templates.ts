@@ -566,6 +566,7 @@ export const publicPathTemplate: NuxtTemplate = {
   filename: 'paths.mjs',
   dependsOn: [],
   getContents ({ nuxt }) {
+    const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
     return [
       `import { joinRelativeURL } from ${JSON.stringify(ufoPath)}`,
       !nuxt.options.dev && `import { useRuntimeConfig } from ${JSON.stringify(useServerBuild(nuxt).runtime.runtimeConfig)}`,
@@ -574,15 +575,16 @@ export const publicPathTemplate: NuxtTemplate = {
         ? `const getAppConfig = () => (${JSON.stringify(nuxt.options.app)})`
         : 'const getAppConfig = () => useRuntimeConfig().app',
 
+      `export const buildAssetsDir = ${JSON.stringify(nuxt.options.app.buildAssetsDir)}`,
+      `export const buildId = ${JSON.stringify(buildId)}`,
       'export const baseURL = () => getAppConfig().baseURL',
-      'export const buildAssetsDir = () => getAppConfig().buildAssetsDir',
 
-      'const joinBuildAssetsURL = (...path) => joinRelativeURL(publicAssetsURL(), buildAssetsDir(), ...path)',
+      'const joinBuildAssetsURL = (...path) => joinRelativeURL(publicAssetsURL(), buildAssetsDir, ...path)',
       'const assetsURLs = /* @__PURE__ */ new Map()',
       'export const buildAssetsURL = !import.meta.server ? joinBuildAssetsURL : (...path) => {',
       '  if (path.length !== 1 || typeof path[0] !== "string") { return joinBuildAssetsURL(...path) }',
       '  const base = publicAssetsURL()',
-      '  const dir = buildAssetsDir()',
+      '  const dir = buildAssetsDir',
       '  const key = base + "\\0" + dir + "\\0" + path[0]',
       '  let url = assetsURLs.get(key)',
       '  if (url === undefined) {',

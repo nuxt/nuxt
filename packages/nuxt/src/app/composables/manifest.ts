@@ -3,7 +3,7 @@ import { withoutBase } from 'ufo'
 import { useRuntimeConfig } from '../nuxt'
 import { manifestDiagnostics } from '../diagnostics/manifest'
 import { appManifest as isAppManifestEnabled } from '#build/nuxt.config.mjs'
-import { buildAssetsURL } from '#internal/nuxt/paths'
+import { buildAssetsURL, buildId } from '#internal/nuxt/paths'
 import _routeRulesMatcher from '#build/route-rules.mjs'
 
 // hoisted so a circular import cannot hit the TDZ of the `#build/route-rules.mjs` default export
@@ -32,7 +32,7 @@ function fetchManifest (): Promise<NuxtAppManifest> {
   } else {
     // Low priority so this background warm-up does not contend with LCP-critical resources.
     // `keepalive` stops WebKit cancelling (and rejecting) the request when the page is left.
-    _manifest = fetch(buildAssetsURL(`builds/meta/${useRuntimeConfig().app.buildId}.json`), { priority: 'low', keepalive: true })
+    _manifest = fetch(buildAssetsURL(`builds/meta/${buildId}.json`), { priority: 'low', keepalive: true })
       .then((res) => {
         // native `fetch` resolves non-2xx responses; surface them with a `status` so callers
         // (e.g. the outdated-build check) can distinguish a missing manifest from a bad payload

@@ -122,7 +122,7 @@ export function withRouteRuleDefaults<T extends object> (rules: T): T & { ssr: b
  * Create `useRuntimeConfig` from the serialised runtime config. With `strictPaths`, only issues
  * with values at or below one of those paths stop the server, and the rest only warn.
  */
-export const createRuntimeConfig: <T extends Record<string, any>>(config: T, schema: RuntimeConfigSchemaObject, strictPaths?: string[]) => () => T = createCoreRuntimeConfig
+export const createRuntimeConfig: <T extends Record<string, any>>(config: T, schema: RuntimeConfigSchemaObject, strictPaths?: string[], skipEnvPaths?: string[]) => () => T = createCoreRuntimeConfig
 
 /**
  * The request state of a request the base URL middleware dispatches again without the base URL.

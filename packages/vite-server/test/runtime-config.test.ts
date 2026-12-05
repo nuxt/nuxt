@@ -19,7 +19,7 @@ describe('RuntimeConfigPlugin', () => {
   it('should apply the environment to the whole runtime config on the server', () => {
     expect(load('server')).toMatchInlineSnapshot(`
       "import { createRuntimeConfig } from 'nuxt/internal/runtime-config'
-      export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig({"secret":"hunter2","port":3000,"app":{"baseURL":"/"},"public":{"site":"a"}}, {"p":{"secret":"s","port":"n","app":{"p":{"baseURL":"s"}},"public":{"p":{"site":"s"}},"token":"s"},"r":["token"]})"
+      export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig({"secret":"hunter2","port":3000,"app":{"baseURL":"/"},"public":{"site":"a"}}, {"p":{"secret":"s","port":"n","app":{"p":{"baseURL":"s"}},"public":{"p":{"site":"s"}},"token":"s"},"r":["token"]}, undefined, ["app.buildAssetsDir","app.buildId"])"
     `)
   })
 
