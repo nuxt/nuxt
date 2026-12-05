@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { defu } from 'defu'
 import { findWorkspaceDir } from 'pkg-types'
-import { join } from 'pathe'
+import { join, relative } from 'pathe'
 
 import { DEFAULT_JS_FILE_EXTENSIONS } from '../src/constants.ts'
 import { loadNuxtConfig } from '../src/loader/config.ts'
@@ -529,6 +529,43 @@ describe('tsConfig generation', () => {
       }))
       for (const contents of [declaration, nodeDeclaration]) {
         expect(contents).toContain('/// <reference types="installed-by-alias" />')
+      }
+    })
+  })
+
+  it('should include the declarations of a module registered by a path outside the project root', async () => {
+    await withTempDir({
+      'shared/module.mjs': 'export default {}',
+      'shared/module.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const entryPath = join(dir, 'shared/module.mjs')
+      const { tsConfig, nodeTsConfig, legacyTsConfig, declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module', rawPath: entryPath }, entryPath, timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
+      expect(tsConfig.include).toContain(join(moduleDir, '*.d.mts'))
+      expect(legacyTsConfig.include).toContain(join(moduleDir, '*.d.mts'))
+      expect(nodeTsConfig.include).toContain(join(moduleDir, '*.mts'))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).not.toContain('/// <reference types=')
+      }
+    })
+  })
+
+  it('should include the source of a module registered by a path outside the project root', async () => {
+    await withTempDir({ 'shared/module.ts': 'export default {}' }, async (dir) => {
+      const entryPath = join(dir, 'shared/module.ts')
+      const { tsConfig, nodeTsConfig, declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module', rawPath: entryPath }, entryPath, timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
+      expect(nodeTsConfig.include).toContain(join(moduleDir, '*.ts'))
+      expect(tsConfig.include).not.toContain(join(moduleDir, '*.ts'))
+      expect(tsConfig.exclude).not.toContain(join(moduleDir, '*.ts'))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).not.toContain('/// <reference types=')
       }
     })
   })

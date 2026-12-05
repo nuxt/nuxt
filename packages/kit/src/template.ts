@@ -247,6 +247,8 @@ const TS_PATH_TARGET_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts', '.ts', '.tsx', '
 // because we always set `allowJs`).
 const TS_MATCHED_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'])
 
+const DECLARATION_FILE_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts']
+
 /**
  * Rewrite an `include` entry so it names `extension` explicitly, or return `undefined` when the
  * entry already targets specific files.
@@ -444,9 +446,24 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     const relative = relativeWithDot(typesDir, path)
     const sourceGlobs = moduleFileGlobs(relative, nuxt.options.extensions)
     const entryGlobs = [...sourceGlobs, ...moduleFileGlobs(join(relative, 'dist'), nuxt.options.extensions)]
-    if (!path.includes('node_modules') && path.startsWith(rootDirWithSlash)) {
+    const isWithinRoot = path.startsWith(rootDirWithSlash)
+    if (!path.includes('node_modules') && isWithinRoot) {
       include.add(join(relative, 'runtime'))
       include.add(join(relative, 'dist/runtime'))
+      for (const glob of sourceGlobs) {
+        nodeInclude.add(glob)
+      }
+    }
+
+    // no other include reaches a module registered by a path outside the project root
+    const isExternalModule = !path.includes('node_modules') && !isWithinRoot
+    if (isExternalModule) {
+      for (const dir of [relative, join(relative, 'dist')]) {
+        for (const extension of DECLARATION_FILE_EXTENSIONS) {
+          include.add(join(dir, `*${extension}`))
+          legacyInclude.add(join(dir, `*${extension}`))
+        }
+      }
       for (const glob of sourceGlobs) {
         nodeInclude.add(glob)
       }
@@ -461,7 +478,11 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     serverInclude.add(join(relative, 'runtime/server'))
     serverInclude.add(join(relative, 'dist/runtime/server'))
 
-    for (const entry of [join(relative, 'runtime/server'), join(relative, 'dist/runtime/server'), ...entryGlobs]) {
+    // excluding the entry globs would also exclude the declarations added for a module outside the root
+    const appExcludes = isExternalModule
+      ? [join(relative, 'runtime/server'), join(relative, 'dist/runtime/server')]
+      : [join(relative, 'runtime/server'), join(relative, 'dist/runtime/server'), ...entryGlobs]
+    for (const entry of appExcludes) {
       exclude.add(entry)
       if (isDependency) {
         dependencyExcludes.add(entry)
