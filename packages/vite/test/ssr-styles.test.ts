@@ -174,4 +174,51 @@ describe('ssr styles', () => {
     const inlined = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
     expect(inlined).toContain('.rewired{color:#abcdef}')
   }, 240 * 1000)
+
+  it('inlines styles when ssr is false and inlineStyles is true', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+    await writeApp()
+    await mkdir(join(tmpDir, 'app/assets'), { recursive: true })
+    await writeFile(join(tmpDir, 'app/assets/main.css'), '.spa-global{color:#abcdef}')
+
+    let ssrPluginNames: string[] = []
+    await build(
+      { ssr: false, features: { inlineStyles: true }, css: ['~/assets/main.css'] },
+      [{
+        name: 'test:inspect-ssr-plugins',
+        buildStart () {
+          if (this.environment.name === 'ssr') {
+            console.log()
+            ssrPluginNames = this.environment.plugins.map(p => p.name)
+          }
+        },
+      }],
+    )
+
+    expect(ssrPluginNames).toContain('nuxt:ssr-styles:ssr')
+
+    const html = await render()
+    const inlined = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
+    expect(inlined).toContain('.spa-global{color:#abcdef}')
+  }, 240 * 1000)
+
+  it('does not include ssr styles plugin in ssr environment when ssr is false and inlineStyles is false', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+    await writeApp()
+
+    let ssrPluginNames: string[] = []
+    await build(
+      { ssr: false, features: { inlineStyles: false } },
+      [{
+        name: 'test:inspect-ssr-plugins',
+        buildStart () {
+          if (this.environment.name === 'ssr') {
+            ssrPluginNames = this.environment.plugins.map(p => p.name)
+          }
+        },
+      }],
+    )
+
+    expect(ssrPluginNames).not.toContain('nuxt:ssr-styles:ssr')
+  }, 240 * 1000)
 })
