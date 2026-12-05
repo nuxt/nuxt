@@ -60,6 +60,9 @@ export { createServerBuild, resolveNitroDeployCommand, setServerBuild, useServer
 
 export { resolveAllowedHosts } from './allowed-hosts.ts'
 
+export { IS_CSS_RE, collectDevCss, resolveGlobalCss, toFsUrl } from './dev-css.ts'
+export type { DevCssModuleGraph, DevCssModuleNode } from './dev-css.ts'
+
 export { reportNitroPrerender, startBuildEnvironment } from './build-report.ts'
 export type { BuildEnvironmentReport } from './build-report.ts'
 
