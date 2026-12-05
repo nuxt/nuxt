@@ -175,8 +175,7 @@ const LayoutProvider = defineComponent({
     const name = props.name
     if (props.shouldProvide) {
       provide(LayoutMetaSymbol, {
-        // When name=false, always return true so NuxtPage doesn't skip rendering
-        isCurrent: (route: RouteLocationNormalizedLoaded) => name === false || name === props.resolveRouteLayout(route),
+        isCurrent: (route: RouteLocationNormalizedLoaded) => name === props.resolveRouteLayout(route),
       })
     }
 
