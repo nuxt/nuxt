@@ -109,8 +109,8 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B5030: {
-      why: (p: { options: string }) => `These options were removed in Nuxt 5 and are ignored: ${p.options}.`,
-      fix: 'Remove them from your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
+      why: (p: { options: string }) => `These experimental options were removed in Nuxt 5 and are ignored: ${p.options}. The behaviour they controlled is no longer configurable.`,
+      fix: 'Remove them from `experimental` in your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
       docs: false,
     },
     NUXT_B5031: {
@@ -154,6 +154,11 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5040: {
       why: (p: { filePath: string }) => `The config file \`${p.filePath}\` uses ES module syntax, but its \`package.json\` does not declare a module type, so Node.js has to parse it twice to load it.`,
       fix: (p: { packageJson: string }) => `Add \`"type": "module"\` to \`${p.packageJson}\`.`,
+      docs: false,
+    },
+    NUXT_B5043: {
+      why: (p: { options: string }) => `These options were removed in Nuxt 5 and are ignored: ${p.options}.`,
+      fix: 'Remove them from your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
       docs: false,
     },
   },
