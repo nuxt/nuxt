@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { matchesGlob } from 'node:path'
-import { basename, dirname, join, relative } from 'pathe'
+import { dirname, join, relative } from 'pathe'
+import escapeRE from 'escape-string-regexp'
+import { isWindows } from 'std-env'
 import { bundlerDiagnostics, parseNodeModulePath, resolveVuePackageImporter, resolveVuePackages } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
@@ -29,14 +32,15 @@ const IMPORT_META_STUB_RE = /^(?:import\s+(\w+)\s+from\s*["']node:process["'];?\
 const IMPORT_META_RESET_RE = /globalThis\._importMeta_\s*=(?!\s*globalThis\._importMeta_)/
 const SHEBANG_RE = /^#![^\n]*\n/
 const PROVIDED_SUBPATH_RE = /^\.\/(?:package\.json|index\.m?js|dist\/[\w.-]+\.cjs(?:\.prod)?\.js|(?:server-renderer|jsx-runtime|jsx-dev-runtime)\/index\.m?js)$/
+const VUE_PACKAGE_DIR = '_vue'
 const VUE_CJS_REGISTER_FILE = 'chunks/_/vue-cjs.mjs'
 const VUE_REGISTRY_SYMBOL = `Symbol.for('nuxt.vue')`
 
 /**
  * Bundles the Vue runtime into a production server build that would otherwise trace Vue into
- * `node_modules`, and emits it as the `vue` and `@vue/*` packages in the output `node_modules`.
- * The app and any traced dependency importing or requiring Vue then share a single copy of its
- * ES module bundler build.
+ * `node_modules`, emits local `vue` and `@vue/*` packages in `_vue` referenced from the output
+ * `package.json`, and links them into `node_modules`. The app and any traced or reinstalled
+ * dependency importing or requiring Vue then share a single copy of its ES module bundler build.
  */
 export function setupVuePackage (nuxt: Nuxt, nitro: Nitro): void {
   if (
@@ -81,9 +85,11 @@ function toRelativeImport (fromFile: string, toFile: string): string {
   return rel.startsWith('.') ? rel : `./${rel}`
 }
 
-function createCjsShim (esmFile: string): string {
-  const file = basename(esmFile)
-  return `module.exports=globalThis[${VUE_REGISTRY_SYMBOL}]?.[require('node:url').pathToFileURL(require('node:path').join(__dirname,${JSON.stringify(file)})).href]??require(${JSON.stringify(`./${file}`)});\n`
+function createCjsShim (pkg: string, esmFile: string): string {
+  const esmFileName = join(VUE_PACKAGE_DIR, pkg, esmFile)
+  const subdirPattern = escapeRE(dirname(join(pkg, esmFile))).replaceAll('/', '[\\\\/]')
+  const dirSuffixRe = `/(?:[\\\\/]node_modules(?:[\\\\/]\\.(?:pnpm|bun)[\\\\/][^\\\\/]+[\\\\/]node_modules)?|[\\\\/]${VUE_PACKAGE_DIR})[\\\\/]${subdirPattern}$/`
+  return `const t=require('node:path').join(__dirname.replace(${dirSuffixRe},''),${JSON.stringify(esmFileName)});module.exports=globalThis[${VUE_REGISTRY_SYMBOL}]?.[require('node:url').pathToFileURL(t).href]??require(t);\n`
 }
 
 function createCjsRegister (esmFiles: string[]): string {
@@ -94,6 +100,7 @@ function createCjsRegister (esmFiles: string[]): string {
 
 function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
   const packageFiles = new Set<string>()
+  const emittedPackages = new Set<string>()
   return {
     name: 'nuxt:vue-package',
     resolveId: {
@@ -118,6 +125,7 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
     },
     async buildStart () {
       packageFiles.clear()
+      emittedPackages.clear()
       const importer = resolveVuePackageImporter(resolveVuePackages(nuxt), 'vue') ?? join(nuxt.options.appDir, 'entry.js')
       const vue = await this.resolve('vue', importer, { skipSelf: false })
       if (!vue || vue.external) {
@@ -138,11 +146,11 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
         const base = subpath ? `.${subpath}` : './index'
         const esmFile = `${base}.mjs`
         const cjsFile = `${base}.cjs`
-        const esmFileName = join('node_modules', pkg, esmFile)
+        const esmFileName = join(VUE_PACKAGE_DIR, pkg, esmFile)
         packageFiles.add(esmFileName)
         esmFiles.push(esmFileName)
         this.emitFile({ type: 'chunk', id: resolved.id, fileName: esmFileName, preserveSignature: 'strict' })
-        this.emitFile({ type: 'asset', fileName: join('node_modules', pkg, cjsFile), source: createCjsShim(esmFile) })
+        this.emitFile({ type: 'asset', fileName: join(VUE_PACKAGE_DIR, pkg, cjsFile), source: createCjsShim(pkg, esmFile) })
         exports.set(pkg, { ...exports.get(pkg), [`.${subpath}`]: { import: esmFile, require: cjsFile, default: esmFile } })
         if (!versions.has(pkg)) {
           const { dir, name } = parseNodeModulePath(resolved.id)
@@ -150,9 +158,10 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
         }
       }
       for (const [pkg, pkgExports] of exports) {
+        emittedPackages.add(pkg)
         this.emitFile({
           type: 'asset',
-          fileName: join('node_modules', pkg, 'package.json'),
+          fileName: join(VUE_PACKAGE_DIR, pkg, 'package.json'),
           source: JSON.stringify({
             name: pkg,
             version: versions.get(pkg),
@@ -192,7 +201,7 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
         }
       },
     },
-    writeBundle () {
+    async writeBundle (options) {
       const unsupported = new Set<string>()
       for (const path of ignoredImports) {
         const { name, subpath } = parseNodeModulePath('/' + path)
@@ -202,6 +211,31 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
       }
       if (unsupported.size) {
         bundlerDiagnostics.NUXT_B7028({ imports: [...unsupported].join(', ') })
+      }
+
+      if (!options.dir || !emittedPackages.size) {
+        return
+      }
+
+      await Promise.all([...emittedPackages].map(async (pkg) => {
+        const src = join(options.dir!, VUE_PACKAGE_DIR, pkg)
+        const dst = join(options.dir!, 'node_modules', pkg)
+        await rm(dst, { recursive: true, force: true })
+        await mkdir(dirname(dst), { recursive: true })
+        await symlink(isWindows ? src : relative(dirname(dst), src), dst, isWindows ? 'junction' : 'dir')
+      }))
+
+      const pkgJsonPath = join(options.dir, 'package.json')
+      const rawPkgJson = await readFile(pkgJsonPath, 'utf8').catch(() => null)
+      if (rawPkgJson) {
+        const pkgJson = JSON.parse(rawPkgJson) as Record<string, unknown> & { dependencies?: Record<string, string> }
+        pkgJson.dependencies = Object.fromEntries(
+          [
+            ...Object.entries(pkgJson.dependencies || {}),
+            ...[...emittedPackages].map(pkg => [pkg, `file:./${VUE_PACKAGE_DIR}/${pkg}`] as const),
+          ].sort(([a], [b]) => a.localeCompare(b)),
+        )
+        await writeFile(pkgJsonPath, JSON.stringify(pkgJson, null, 2) + '\n', 'utf8')
       }
     },
   }

@@ -109,11 +109,11 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
   it('default server bundle size', async () => {
     const serverDir = join(rootDir, '.output/server')
 
-    const serverStats = await analyzeSizes(['**/*.mjs', '!node_modules'], serverDir, rootDir)
+    const serverStats = await analyzeSizes(['**/*.mjs', '!node_modules', '!_vue'], serverDir, rootDir)
     expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"301k"`)
 
     const modules = await analyzeSizes(['node_modules/**/*'], serverDir, rootDir)
-    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"386k"`)
+    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"387k"`)
 
     const packages = modules.files
       .filter(m => m.endsWith('package.json'))
@@ -180,11 +180,11 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
   it('default server bundle size (pages)', async () => {
     const serverDir = join(pagesRootDir, '.output/server')
 
-    const serverStats = await analyzeSizes(['**/*.mjs', '!node_modules'], serverDir, pagesRootDir)
+    const serverStats = await analyzeSizes(['**/*.mjs', '!node_modules', '!_vue'], serverDir, pagesRootDir)
     expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"328k"`)
 
     const modules = await analyzeSizes(['node_modules/**/*'], serverDir, pagesRootDir)
-    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"520k"`)
+    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"521k"`)
 
     const packages = modules.files
       .filter(m => m.endsWith('package.json'))
@@ -208,6 +208,21 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
         "vue-router",
       ]
     `)
+  })
+
+  it('lists local vue packages in server package.json without referencing node_modules in chunks', async () => {
+    const serverDir = join(pagesRootDir, '.output/server')
+    const pkg = JSON.parse(await fsp.readFile(join(serverDir, 'package.json'), 'utf8'))
+    expect(pkg.dependencies).toMatchObject({
+      '@vue/reactivity': 'file:./_vue/@vue/reactivity',
+      '@vue/runtime-core': 'file:./_vue/@vue/runtime-core',
+      '@vue/runtime-dom': 'file:./_vue/@vue/runtime-dom',
+      '@vue/server-renderer': 'file:./_vue/@vue/server-renderer',
+      '@vue/shared': 'file:./_vue/@vue/shared',
+      'vue': 'file:./_vue/vue',
+    })
+    const vueCjs = await fsp.readFile(join(serverDir, 'chunks/_/vue-cjs.mjs'), 'utf8')
+    expect(vueCjs).not.toContain('node_modules/')
   })
 
   it('splits page components by the environment they can render in', async () => {
