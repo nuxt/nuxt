@@ -1,10 +1,11 @@
 import { normalize } from 'pathe'
-import type { DevServerHandler, DevServerHandlerInput, NitroInstance, Nuxt, NuxtImport, RendererPluginEntry, RendererPluginInput, ServerApi, ServerApiVariants, ServerHandler, ServerHandlerInput, ServerPlugin, ServerPluginInput } from '@nuxt/schema'
+import type { DevServerHandler, DevServerHandlerInput, NitroInstance, Nuxt, NuxtHooks, NuxtImport, RendererPluginEntry, RendererPluginInput, ServerApi, ServerApiVariants, ServerHandler, ServerHandlerInput, ServerHandlerMethod, ServerPlugin, ServerPluginInput, ServerRouteInfo, ServerRouteMetadata } from '@nuxt/schema'
 
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { getNitroVersion } from './compatibility.ts'
 import { toArray } from './utils.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
+import { ALL_SERVER_ROUTE_METHODS, routeSegmentKeys, serverRouteSegmentKey } from './internal/server-routes.ts'
 
 const SERVER_APIS = new Set<ServerApi>(['nitro2', 'nitro3', 'nuxt'])
 // `nuxt/server` has no plugin surface, so a startup plugin is written against a nitro major
@@ -404,6 +405,102 @@ export function addServerScanDir (dirs: string | string[], opts: { prepend?: boo
 
     for (const dir of toArray(dirs)) {
       config.scanDirs[opts.prepend ? 'unshift' : 'push'](dir)
+    }
+  })
+}
+
+/** Input for attaching custom type metadata to an existing server route. */
+export interface ServerRouteMetadataInput {
+  /**
+   * Route pattern matching an existing server route (for example `'/api/articles'` or `'/api/users/:id'`).
+   */
+  route: string
+  /**
+   * HTTP method to attach metadata to, or omitted to apply metadata to every existing handler on the route.
+   */
+  method?: ServerHandlerMethod | Lowercase<ServerHandlerMethod>
+  /**
+   * Custom metadata fields (registered via `@nuxt/schema`'s `ServerRouteMetadataExtensions`) mapped to
+   * TypeScript type expressions emitted into the generated server route schema.
+   */
+  metadata: ServerRouteMetadata
+  /**
+   * Optional type-only import statements to emit in the generated server route schema when a route matches.
+   */
+  imports?: string[]
+}
+
+/** Register a callback to inspect resolved server routes or attach custom type metadata to them. */
+export function extendServerRoutes (cb: NuxtHooks['server:routes:resolved']): void {
+  useNuxt().hook('server:routes:resolved', cb)
+}
+
+function collectMetadataFields (metadata: ServerRouteMetadata): ServerRouteMetadata | undefined {
+  const fields: Record<string, string> = {}
+  let hasFields = false
+  for (const [key, value] of Object.entries(metadata)) {
+    if (typeof value === 'string' && value) {
+      fields[key] = value
+      hasFields = true
+    }
+  }
+  return hasFields ? fields : undefined
+}
+
+function resolveTargetMethods (route: ServerRouteInfo, method?: string): string[] {
+  if (method) {
+    const normalized = method.toLowerCase()
+    const servesMethod = normalized in route.handlers || ALL_SERVER_ROUTE_METHODS in route.handlers
+    return servesMethod ? [normalized] : []
+  }
+  return [...new Set([...Object.keys(route.handlers), ...Object.keys(route.metadata ?? {})])]
+}
+
+/**
+ * Attach custom TypeScript metadata fields to server routes Nuxt has discovered (whether from Nitro's
+ * handler scan, `addServerHandler`, or any integration contributing via `server:routes`).
+ *
+ * Unmatched routes or methods that no handler serves are skipped so non-existent endpoints are never added.
+ */
+export function addServerRouteMetadata (input: ServerRouteMetadataInput | ServerRouteMetadataInput[]): void {
+  const nuxt = useNuxt()
+  const entries = toArray(input)
+  if (entries.length === 0) {
+    return
+  }
+
+  nuxt.hook('server:routes:resolved', (routes, context) => {
+    const byKey = new Map<string, ServerRouteInfo[]>()
+    for (const route of routes) {
+      const key = serverRouteSegmentKey(route.segments)
+      const list = byKey.get(key) ?? []
+      list.push(route)
+      byKey.set(key, list)
+    }
+
+    for (const entry of entries) {
+      if (!entry.route) { continue }
+      const fields = collectMetadataFields(entry.metadata)
+      if (!fields) { continue }
+
+      let matched = false
+      for (const key of routeSegmentKeys(entry.route)) {
+        for (const route of byKey.get(key) ?? []) {
+          for (const method of resolveTargetMethods(route, entry.method)) {
+            route.metadata ||= {}
+            route.metadata[method] = { ...route.metadata[method], ...fields }
+            matched = true
+          }
+        }
+      }
+
+      if (matched && entry.imports?.length) {
+        for (const statement of entry.imports) {
+          if (statement && !context.imports.includes(statement)) {
+            context.imports.push(statement)
+          }
+        }
+      }
     }
   })
 }

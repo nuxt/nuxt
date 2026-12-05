@@ -4,14 +4,14 @@ import { existsSync, promises as fsp } from 'node:fs'
 import { cpus } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { Nuxt, NuxtBuildOutputs, NuxtOptions, ServerApi, ServerImportsOptions, ServerRouteSegment } from '@nuxt/schema'
+import type { Nuxt, NuxtBuildOutputs, NuxtOptions, ServerApi, ServerImportsOptions } from '@nuxt/schema'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { createNitro } from 'nitro/builder'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NormalizedRouteRules } from 'nitro/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSingleCatchAllRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, isWithinDir, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSingleCatchAllRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, isWithinDir, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toServerRouteSegments } from '@nuxt/kit/internal'
 import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
@@ -1066,7 +1066,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       // an optional parameter matches with and without the segment, so it resolves to two routes
       for (const nodeKey of routeNodeKeys(handler.route)) {
         routes.push({
-          segments: toRouteSegments(nodeKey),
+          segments: toServerRouteSegments(nodeKey),
           route: handler.route,
           method: handler.method,
           handler: handler.handler,
@@ -1249,38 +1249,6 @@ function compilePageMatcher (patterns: string[] | Record<string, unknown>, fold 
   // lookups are decoded, while rou3 matches the encoded form of the patterns
   const lookup = fold ? `const foldRouteCase = ${foldRouteCase.toString()};return (method, path) => match(method, encodeRoutePath(foldRouteCase(path)))` : 'return (method, path) => match(method, encodeRoutePath(path))'
   return `/* @__PURE__ */ (() => {const encodeRoutePath = ${encodeRoutePath.toString()};const match = ${compileRouterToString(router)};${lookup}})()`
-}
-
-const ROU3_PARAM_KEY_RE = /^:_\d+$/
-
-/**
- * Splits a rou3 node key, in which `:_<n>` marks a single matched segment and `**` the remaining
- * ones, into the segments Nuxt emits types from. Consecutive static parts are kept together so
- * the generated tree stays shallow.
- */
-function toRouteSegments (nodeKey: string): ServerRouteSegment[] {
-  const segments: ServerRouteSegment[] = []
-  let staticValue = ''
-
-  for (const part of nodeKey.split('/')) {
-    if (!part) { continue }
-    const dynamic = ROU3_PARAM_KEY_RE.test(part)
-    if (!dynamic && part !== '**') {
-      staticValue += `/${part}`
-      continue
-    }
-    if (staticValue) {
-      segments.push({ type: 'static', value: staticValue })
-      staticValue = ''
-    }
-    segments.push(dynamic ? { type: 'dynamic' } : { type: 'wildcard' })
-  }
-
-  if (staticValue) {
-    segments.push({ type: 'static', value: staticValue })
-  }
-
-  return segments.length ? segments : [{ type: 'static', value: '/' }]
 }
 
 async function resolveNitroTypePaths (packages: string[], options?: { entry?: boolean }): Promise<Record<string, [string]>> {
