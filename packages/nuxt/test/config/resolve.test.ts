@@ -84,6 +84,17 @@ describe('experimental', () => {
   })
 
   it.each([
+    [{}, true, false],
+    [{ experimental: { asyncContext: false } }, false, true],
+    [{ features: { asyncContext: false } }, false, false],
+    [{ features: { asyncContext: true }, experimental: { asyncContext: false } }, true, true],
+  ])('resolves `features.asyncContext` from %j to %j, warning: %j', (config, asyncContext, warns) => {
+    const { result, warnings } = withWarnings(() => resolveConfig(config as NuxtConfig))
+    expect(result.features.asyncContext).toBe(asyncContext)
+    expect(warnings.includes('NUXT_B5043')).toBe(warns)
+  })
+
+  it.each([
     [undefined, false],
     [false, true],
   ])('forces `parseErrorData` on when set to %j, warning: %j', (parseErrorData, warns) => {

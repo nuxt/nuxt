@@ -67,6 +67,38 @@ exports[`options resolution > resolves analyze enabled 1`] = `
 }
 `;
 
+exports[`options resolution > resolves async context disabled 1`] = `
+{
+  "changes": {
+    "features.asyncContext": false,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves async context disabled in experimental 1`] = `
+{
+  "changes": {
+    "experimental.asyncContext": false,
+    "features.asyncContext": false,
+  },
+  "diagnostics": [
+    "NUXT_B5043",
+  ],
+}
+`;
+
+exports[`options resolution > resolves async context in features overrides experimental 1`] = `
+{
+  "changes": {
+    "experimental.asyncContext": false,
+  },
+  "diagnostics": [
+    "NUXT_B5043",
+  ],
+}
+`;
+
 exports[`options resolution > resolves base URL and assets dir 1`] = `
 {
   "changes": {
@@ -403,7 +435,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "alwaysRunFetchOnKeyChange": false,
       "appManifest": true,
       "asyncCallHook": false,
-      "asyncContext": false,
       "asyncEntry": false,
       "browserDevtoolsTiming": false,
       "buildCache": false,
@@ -506,6 +537,7 @@ exports[`options resolution > resolves defaults 1`] = `
       ".vue",
     ],
     "features": {
+      "asyncContext": true,
       "devLogs": false,
       "inlineStyles": "[Function anonymous]",
       "noScripts": false,

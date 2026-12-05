@@ -71,7 +71,7 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
   nuxt.hook('imports:context', (ctx) => { importsContext = ctx })
 
   nuxt.hook('modules:done', () => {
-    if (nuxt.options.experimental.asyncContext) {
+    if (nuxt.options.features.asyncContext) {
       addBuildPlugin(AsyncContextInjectionPlugin(), { client: false })
     }
 
