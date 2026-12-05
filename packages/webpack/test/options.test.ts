@@ -89,6 +89,25 @@ describe('resolveWebpackOptions', () => {
     expect(resolve({ webpack: { loaders: { vue: { transformAssetUrls: false as never } } } }).loaders.vue.transformAssetUrls).toBe(false)
   })
 
+  it('passes the node transforms added to `vue.compilerOptions` after config load to `vue-loader`', () => {
+    const userTransform = () => {}
+    const addedTransform = () => {}
+    const loaderTransform = () => {}
+    const addTransform = (nuxt: Nuxt) => {
+      const compilerOptions = nuxt.options.vue.compilerOptions
+      nuxt.options.vue.compilerOptions = { ...compilerOptions, nodeTransforms: [...compilerOptions.nodeTransforms || [], addedTransform] }
+    }
+    const vue = { compilerOptions: { nodeTransforms: [userTransform] } }
+
+    expect(resolve({ vue }, addTransform).loaders.vue.compilerOptions).toEqual({ nodeTransforms: [userTransform, addedTransform] })
+    expect(resolve({ vue, webpack: { loaders: { vue: { compilerOptions: { comments: true, nodeTransforms: [loaderTransform] } } } } }, addTransform).loaders.vue.compilerOptions)
+      .toEqual({ comments: true, nodeTransforms: [userTransform, addedTransform, loaderTransform] })
+    expect(resolve({ vue }, (nuxt) => {
+      addTransform(nuxt)
+      nuxt.options.webpack.loaders.vue.compilerOptions = { comments: true }
+    }).loaders.vue.compilerOptions).toEqual({ comments: true, nodeTransforms: [userTransform, addedTransform] })
+  })
+
   it('merges the tags of `webpack.loaders.vue.transformAssetUrls` given as `{ base, includeAbsolute, tags }`', () => {
     const { vue } = resolve({ webpack: { loaders: { vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } } } } }).loaders
     expect(vue.transformAssetUrls).toEqual({

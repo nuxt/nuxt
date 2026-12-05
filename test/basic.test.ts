@@ -750,6 +750,11 @@ describe('pages', () => {
     expect(await $fetch('/prerender/ç')).toContain('should be prerendered: true')
   })
 
+  it.skipIf(!oncePerServer)('sets import.meta.prerender in app code only while prerendering', async () => {
+    expect(await $fetch<string>('/prerender/test')).toContain(`should be prerendered: ${isBuilt}`)
+    expect(await $fetch<string>('/import-meta-prerender')).toContain('prerender flag: false')
+  })
+
   it.skipIf(!oncePerServer || isDev)('substitutes the server compile-time constants in the prerenderer', async () => {
     const html = await $fetch<string>('/prerender/import-meta-test')
     expect(html).toContain('server test flag: true')

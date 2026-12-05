@@ -63,6 +63,8 @@
     "@unhead/vue": "catalog:app-runtime",
     "@valibot/to-json-schema": "catalog:dev",
     "@vitest/coverage-v8": "catalog:dev",
+    "@volar/typescript": "catalog:dev",
+    "@vue/language-core": "catalog:dev",
     "@vue/shared": "catalog:app-runtime",
     "@vue/test-utils": "catalog:dev",
     "acorn": "catalog:dev",

@@ -183,7 +183,7 @@ import type { Plugin } from '#app'
 
 type Decorate<T extends Record<string, any>> = { [K in keyof T as K extends string ? \`$\${K}\` : never]: T[K] }
 
-type InjectionType<A extends Plugin> = A extends {default: Plugin<infer T>} ? Decorate<T> : unknown
+type InjectionType<A> = A extends {default: Plugin<infer T>} ? Decorate<T> : unknown
 
 type NuxtAppInjections = \n  ${tsImports.map(p => `InjectionType<typeof ${genDynamicImport(p, { wrapper: false })}>`).join(' &\n  ')}
 
@@ -205,6 +205,9 @@ export { }
 }
 
 const IMPORT_NAME_RE = /\.\w+$/
+
+/** Module config keys that Nuxt itself resolves, so `NuxtOptions` already declares their type. */
+const RESOLVED_MODULE_CONFIG_KEYS = new Set(['devtools', 'telemetry'])
 const GIT_RE = /^git\+/
 export const schemaTemplate: NuxtTemplate = {
   filename: 'types/runtime-config.d.ts',
@@ -272,6 +275,10 @@ export const schemaNodeTemplate: NuxtTemplate = {
 
     const moduleOptionsInterface = (options: { addJSDocTags: boolean, unresolved: boolean }) => [
       ...modules.flatMap(([configKey, importName, mod]) => {
+        if (!options.unresolved && RESOLVED_MODULE_CONFIG_KEYS.has(mod.meta.configKey ?? '')) {
+          return []
+        }
+
         let link: string | undefined
 
         // If it's not a local module, provide a link based on its name
@@ -302,7 +309,7 @@ export const schemaNodeTemplate: NuxtTemplate = {
           `     * Configuration for \`${importName}\``,
           ...options.addJSDocTags && link ? [`     * @see ${link}`] : [],
           `     */`,
-          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, unknown, boolean> ? ${options.unresolved ? 'Partial<O>' : 'O'} | false : Record<string, any> | false`,
+          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? ${options.unresolved ? 'Partial<O>' : 'O'} | false : Record<string, any> | false`,
         ]
       }),
       modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
@@ -441,19 +448,28 @@ const APP_CONFIG_MERGE_TYPES = `type IsAny<T> = 0 extends 1 & T ? true : false
 
 type IsMergeable<T> = T extends readonly any[] | ((...args: any[]) => any) ? false : T extends Record<string, any> ? true : false
 
-type MergedAppConfig<Resolved extends Record<string, unknown>, Custom extends Record<string, unknown>> = {
+type ValueOf<T, K> = K extends keyof T ? T[K] : unknown
+
+type MergedAppConfig<Resolved, Custom> = {
   [K in keyof (Resolved & Custom)]: K extends keyof Custom
     ? unknown extends Custom[K]
-      ? Resolved[K]
+      ? ValueOf<Resolved, K>
       : IsAny<Custom[K]> extends true
-        ? Resolved[K]
+        ? ValueOf<Resolved, K>
         : IsMergeable<Custom[K]> extends true
-            ? IsMergeable<Resolved[K]> extends true
-              ? MergedAppConfig<Resolved[K], Custom[K]>
+            ? IsMergeable<ValueOf<Resolved, K>> extends true
+              ? MergedAppConfig<ValueOf<Resolved, K>, Custom[K]>
               : Exclude<Custom[K], undefined>
             : Exclude<Custom[K], undefined>
-    : Resolved[K]
+    : ValueOf<Resolved, K>
 }`
+
+export const inlineAppConfigTemplate: NuxtTemplate = {
+  filename: 'types/inline-app-config.json',
+  dependsOn: [],
+  write: true,
+  getContents: ({ nuxt }) => serializeAppConfigShape(nuxt.options.appConfig),
+}
 
 export const appConfigDeclarationTemplate: NuxtTemplate = {
   filename: 'types/app.config.d.ts',
@@ -471,8 +487,8 @@ declare global {
   const defineAppConfig: <C extends AppConfigInput> (config: C) => C
 }
 
-declare const inlineConfig = ${serializeAppConfigShape(nuxt.options.appConfig)}
-type ResolvedAppConfig = Defu<typeof inlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
+type InlineConfig = typeof import('./inline-app-config.json', { with: { type: 'json' } })
+type ResolvedAppConfig = Defu<InlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
@@ -497,18 +513,18 @@ declare module '@nuxt/schema' {
 export const sharedAppConfigDeclarationTemplate: NuxtTemplate = {
   filename: 'types/shared-app.config.d.ts',
   dependsOn: [],
-  getContents ({ nuxt }) {
+  getContents () {
     return `
 import type { CustomAppConfig } from 'nuxt/schema'
 
-declare const inlineConfig = ${serializeAppConfigShape(nuxt.options.appConfig)}
+type InlineConfig = typeof import('./inline-app-config.json', { with: { type: 'json' } })
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
-  interface SharedAppConfig extends MergedAppConfig<typeof inlineConfig, CustomAppConfig> { }
+  interface SharedAppConfig extends MergedAppConfig<InlineConfig, CustomAppConfig> { }
 }
 declare module '@nuxt/schema' {
-  interface SharedAppConfig extends MergedAppConfig<typeof inlineConfig, CustomAppConfig> { }
+  interface SharedAppConfig extends MergedAppConfig<InlineConfig, CustomAppConfig> { }
 }
 `
   },

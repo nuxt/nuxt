@@ -55,12 +55,8 @@ async function createStyleRule (test: RegExp, processorLoader: Loader | undefine
     processorLoader,
   ].filter((loader): loader is Loader => !!loader)
 
-  ctx.userConfig.loaders.css.importLoaders =
-    ctx.userConfig.loaders.cssModules.importLoaders =
-      styleLoaders.length
-
-  const cssLoaders = createCssLoadersRule(ctx, ctx.userConfig.loaders.css)
-  const cssModuleLoaders = createCssLoadersRule(ctx, ctx.userConfig.loaders.cssModules)
+  const cssLoaders = createCssLoadersRule(ctx, ctx.userConfig.loaders.css, styleLoaders.length)
+  const cssModuleLoaders = createCssLoadersRule(ctx, ctx.userConfig.loaders.cssModules, styleLoaders.length)
 
   return {
     test,
@@ -78,22 +74,22 @@ async function createStyleRule (test: RegExp, processorLoader: Loader | undefine
   }
 }
 
-function createCssLoadersRule (ctx: WebpackConfigContext, cssLoaderOptions: any) {
-  const cssLoader = { loader: 'css-loader', options: cssLoaderOptions }
+function createCssLoadersRule (ctx: WebpackConfigContext, cssLoaderOptions: any, importLoaders: number) {
+  const options = { ...cssLoaderOptions, importLoaders }
 
   if (!ctx.userConfig.extractCSS) {
-    return [cssLoader]
+    return [{ loader: 'css-loader', options }]
   }
 
   if (ctx.isServer) {
     // https://webpack.js.org/loaders/css-loader/#exportonlylocals
-    if (cssLoader.options.modules) {
-      cssLoader.options.modules.exportOnlyLocals ??= true
-    }
-    return [cssLoader]
+    const serverOptions = options.modules
+      ? { ...options, modules: { ...options.modules, exportOnlyLocals: options.modules.exportOnlyLocals ?? true } }
+      : options
+    return [{ loader: 'css-loader', options: serverOptions }]
   }
 
-  return [{ loader: MiniCssExtractPlugin.loader }, cssLoader]
+  return [{ loader: MiniCssExtractPlugin.loader }, { loader: 'css-loader', options }]
 }
 
 async function createPostcssLoadersRule (ctx: WebpackConfigContext) {

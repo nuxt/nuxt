@@ -1,6 +1,6 @@
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { basename, join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
@@ -10,7 +10,7 @@ import type { NitroConfig, Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { LoadNuxtConfigOptions } from '../src/loader/config.ts'
 import { diffNuxtConfig, loadNuxtConfig } from '../src/loader/config.ts'
 import { getLayerDirectories } from '../src/layers.ts'
-import { fakePackage, withTempDir, writeFiles } from './utils.ts'
+import { createTempDir, fakePackage, withTempDir, writeFiles } from './utils.ts'
 import type { FixtureFiles } from './utils.ts'
 
 const repoRoot = await findWorkspaceDir()
@@ -455,5 +455,84 @@ export const resolveNuxtOptions = config => ({ ...config, runtimeConfig: {}, nit
   }, async (dir) => {
     const config = await loadNuxtConfig({ cwd: dir })
     expect(config).toMatchObject({ resolvedBy: 'nuxt-nightly' })
+  }))
+})
+
+describe('loadNuxtConfig without nuxt installed', () => {
+  let kitRoot: string
+  let kitDir: string
+  let loadConfigWithoutNuxt: typeof loadNuxtConfig
+
+  // a copy of kit outside the workspace, so neither `nuxt` nor `@nuxt/schema` is resolvable from it
+  beforeAll(async () => {
+    kitRoot = await createTempDir()
+    const packagesDir = join(repoRoot, 'packages')
+    kitDir = join(kitRoot, 'packages/kit')
+    await cp(join(packagesDir, 'kit/src'), join(kitDir, 'src'), { recursive: true })
+    await cp(join(packagesDir, 'kit/package.json'), join(kitDir, 'package.json'))
+    const kitModules = join(packagesDir, 'kit/node_modules')
+    await mkdir(join(kitDir, 'node_modules'))
+    for (const name of await readdir(kitModules)) {
+      if (name !== '@nuxt') {
+        await symlink(join(kitModules, name), join(kitDir, 'node_modules', name), 'junction')
+      }
+    }
+    for (const name of await readdir(packagesDir)) {
+      if (name !== 'kit') {
+        await symlink(join(packagesDir, name), join(kitRoot, 'packages', name), 'junction')
+      }
+    }
+    const kit: typeof import('../src/loader/config.ts') = await import(pathToFileURL(join(kitDir, 'src/loader/config.ts')).href)
+    loadConfigWithoutNuxt = kit.loadNuxtConfig
+  })
+
+  afterAll(() => rm(kitRoot, { recursive: true, force: true }))
+
+  it('should apply the defaults of `@nuxt/schema` installed in the project', () => withTempDir({
+    ...fakePackage('@nuxt/schema', `export const NuxtConfigSchema = {
+      rootDir: { $resolve: val => val ?? process.cwd() },
+      srcDir: { $resolve: async (val, get) => val ?? await get('rootDir') },
+      dir: { pages: 'pages' },
+      runtimeConfig: { public: {}, app: {} },
+      nitro: {},
+      resolvedBy: 'schema',
+    }\n`),
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: false })\n',
+    'layers/base/nuxt.config.ts': `export default defineNuxtConfig({ dir: { pages: 'custom-pages' } })\n`,
+  }, async (dir) => {
+    const config = await loadConfigWithoutNuxt({ cwd: dir })
+    expect(config).toMatchObject({ ssr: false, srcDir: dir, resolvedBy: 'schema', dir: { pages: 'custom-pages' } })
+
+    const layer = config._layers.find(layer => layer.cwd === join(dir, 'layers/base'))
+    expect(layer?.config).toMatchObject({ srcDir: join(dir, 'layers/base'), dir: { pages: 'custom-pages' } })
+    expect(layer?.config).not.toHaveProperty('resolvedBy')
+  }))
+
+  it('should apply the defaults of `@nuxt/schema` installed alongside kit', () => withTempDir({
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: false })\n',
+  }, async (dir) => {
+    await writeFiles(kitDir, fakePackage('@nuxt/schema', `export const NuxtConfigSchema = {
+      rootDir: { $resolve: val => val ?? process.cwd() },
+      srcDir: { $resolve: async (val, get) => val ?? await get('rootDir') },
+      runtimeConfig: { public: {}, app: {} },
+      nitro: {},
+      resolvedBy: 'kit-schema',
+    }\n`))
+    try {
+      const config = await loadConfigWithoutNuxt({ cwd: dir })
+      expect(config).toMatchObject({ ssr: false, srcDir: dir, resolvedBy: 'kit-schema' })
+    } finally {
+      await rm(join(kitDir, 'node_modules/@nuxt'), { recursive: true, force: true })
+    }
+  }))
+
+  it.each<[string, FixtureFiles]>([
+    ['the project has `@nuxt/schema` without config defaults', fakePackage('@nuxt/schema', 'export {}\n')],
+    ['no `@nuxt/schema` is installed', {}],
+  ])('should throw NUXT_B8006 when %s', (_, files) => withTempDir({
+    ...files,
+    'nuxt.config.ts': 'export default defineNuxtConfig({})\n',
+  }, async (dir) => {
+    await expect(loadConfigWithoutNuxt({ cwd: dir })).rejects.toMatchObject({ code: 'NUXT_B8006' })
   }))
 })

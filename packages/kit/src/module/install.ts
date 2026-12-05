@@ -291,6 +291,20 @@ function resolveModuleDefinition (
   }
 }
 
+function normalizeModuleId (id: string, nuxt: Nuxt): string {
+  id = resolveAlias(id, nuxt.options.alias)
+  return id.startsWith('./') || id.startsWith('../') ? resolve(nuxt.options.rootDir, id) : id
+}
+
+/**
+ * Resolve a module id or path to the file `loadNuxtModuleInstance` would import, falling back to the
+ * normalised id when it cannot be found.
+ */
+export function resolveModuleEntryPath (id: string, nuxt: Nuxt): string {
+  const normalised = normalizeModuleId(id, nuxt)
+  return resolveModulePath(normalised, { ...moduleResolveOptions(nuxt), try: true }) || normalised
+}
+
 function moduleResolveOptions (nuxt: Nuxt) {
   return {
     from: nuxt.options.modulesDir.map(m => directoryToURL(m.replace(/\/node_modules\/?$/, '/'))),
@@ -342,11 +356,7 @@ export async function loadNuxtModuleInstance (nuxtModule: string | NuxtModule, n
     throw kitDiagnostics.NUXT_B8015({ received: `${typeof nuxtModule} (${JSON.stringify(nuxtModule)})` }, { method: 'error' })
   }
 
-  nuxtModule = resolveAlias(nuxtModule, nuxt.options.alias)
-
-  if (nuxtModule.startsWith('./') || nuxtModule.startsWith('../')) {
-    nuxtModule = resolve(nuxt.options.rootDir, nuxtModule)
-  }
+  nuxtModule = normalizeModuleId(nuxtModule, nuxt)
 
   // resolution failures mean the module isn't installed
   let src: string

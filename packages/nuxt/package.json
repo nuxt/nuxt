@@ -27,7 +27,10 @@
     "./schema": "./schema.js",
     "./kit": "./kit.js",
     "./meta": "./meta.js",
-    "./app": "./src/app/index.ts",
+    "./app": {
+      "types": "./app.dev.d.ts",
+      "default": "./src/app/index.ts"
+    },
     "./server": "./src/server/index.ts",
     "./internal/dev-error": "./src/runtime/server/dev-error/index.ts",
     "./internal/dev-error/sourcemap": "./src/runtime/server/dev-error/sourcemap.ts",

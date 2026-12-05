@@ -66,5 +66,10 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Change the value in your `nuxt.config`, or in the layer or module that sets it.',
       docs: false,
     },
+    NUXT_B5042: {
+      why: (p: { option: string }) => `\`${p.option}\` is set in both \`prerender\` and \`nitro.prerender\`. The two lists are combined.`,
+      fix: (p: { option: string }) => `Move the entries from \`nitro.${p.option}\` into \`${p.option}\`, which every server builder reads.`,
+      docs: false,
+    },
   },
 })
