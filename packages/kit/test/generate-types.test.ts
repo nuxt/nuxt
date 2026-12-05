@@ -590,6 +590,23 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should only list declarations named after the module registered outside the project root', async () => {
+    await withTempDir({
+      'shared/module.mjs': 'export default {}',
+      'shared/module.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+      'shared/other.mjs': 'export default {}',
+      'shared/other.d.ts': 'declare global { interface OtherAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const entryPath = join(dir, 'shared/module.mjs')
+      const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module', rawPath: entryPath }, entryPath, timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
+      expect(tsConfig.files).toEqual(['./nuxt.d.ts', join(moduleDir, 'module.d.mts')])
+    })
+  })
+
   it('should keep the workspace from adding a module outside the project root to the app program', async () => {
     await withTempDir({
       'packages/example/module.mjs': 'export default {}',

@@ -310,6 +310,10 @@ function pruneDependencyExcludes (config: TSConfig, candidates: Set<string>, use
   })
 }
 
+function isFile (path: string): Promise<boolean> {
+  return fsp.stat(path).then(stats => stats.isFile(), () => false)
+}
+
 /**
  * Resolve an extensionless `paths` target to the file TypeScript should load for it.
  *
@@ -429,10 +433,25 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   }
 
   const moduleEntryPaths: string[] = []
+  const declarationFiles = new Set<string>()
   for (const m of nuxt.options._installedModules) {
     const path = m.meta?.rawPath || m.entryPath
-    if (path) {
-      moduleEntryPaths.push(getDirectory(path))
+    if (!path) { continue }
+
+    const directory = getDirectory(path)
+    moduleEntryPaths.push(directory)
+
+    // no include reaches a module registered by a path outside the project root, so the declarations
+    // named after its entry are listed as files instead
+    if (directory.includes('node_modules') || directory.startsWith(rootDirWithSlash)) { continue }
+    const name = parse(m.entryPath || path).name
+    for (const dir of [directory, join(directory, 'dist')]) {
+      for (const extension of DECLARATION_FILE_EXTENSIONS) {
+        const declaration = join(dir, `${name}${extension}`)
+        if (await isFile(declaration)) {
+          declarationFiles.add(relativeWithDot(typesDir, declaration))
+        }
+      }
     }
   }
 
@@ -440,7 +459,6 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
 
   const dependencyExcludes = new Set<string>()
   const serverDependencyExcludes = new Set<string>()
-  const declarationFiles = new Set<string>()
 
   for (const path of modulePaths) {
     const isDependency = NODE_MODULES_RE.test(path)
@@ -448,27 +466,15 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     const sourceGlobs = moduleFileGlobs(relative, nuxt.options.extensions)
     const entryGlobs = [...sourceGlobs, ...moduleFileGlobs(join(relative, 'dist'), nuxt.options.extensions)]
     const isWithinRoot = path.startsWith(rootDirWithSlash)
-    if (!path.includes('node_modules') && isWithinRoot) {
-      include.add(join(relative, 'runtime'))
-      include.add(join(relative, 'dist/runtime'))
+    if (!path.includes('node_modules')) {
+      // module entry files belong to the node program, and a module under the project root also
+      // contributes its runtime directories to the app program
       for (const glob of sourceGlobs) {
         nodeInclude.add(glob)
       }
-    }
-
-    // the app program excludes the entry files of a module outside the project root, which also drops
-    // its declarations from every include, so they are listed as files instead
-    const isExternalModule = !path.includes('node_modules') && !isWithinRoot
-    if (isExternalModule) {
-      for (const dir of [path, join(path, 'dist')]) {
-        for (const file of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
-          if (file.isFile() && DECLARATION_FILE_EXTENSIONS.some(extension => file.name.endsWith(extension))) {
-            declarationFiles.add(relativeWithDot(typesDir, join(dir, file.name)))
-          }
-        }
-      }
-      for (const glob of sourceGlobs) {
-        nodeInclude.add(glob)
+      if (isWithinRoot) {
+        include.add(join(relative, 'runtime'))
+        include.add(join(relative, 'dist/runtime'))
       }
     }
 
