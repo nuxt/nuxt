@@ -420,9 +420,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       // path entries apply when nitro bundles with rollup; in the vite dev
       // environment `noExternal` is matched against the bare package name
       'nuxt/dist',
-      'nuxt3/dist',
       'nuxt-nightly/dist',
-      /^nuxt(?:3|-nightly)?$/,
+      /^nuxt(?:-nightly)?$/,
       distDir,
       // Ensure app config files have auto-imports injected even if they are pure .js files
       ...layerDirs.map(dirs => join(dirs.app, 'app.config')),
