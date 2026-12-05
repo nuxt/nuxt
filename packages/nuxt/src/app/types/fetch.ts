@@ -66,8 +66,11 @@ export type ValidTypedFetchPath<Request, Method extends AnyServerRouteMethod> =
         : unknown
 
 /**
- * A request accepted by Nuxt's typed `$fetch`: a route the server serves, or any non-string request
- * `fetch` accepts.
+ * A candidate request for Nuxt's typed `$fetch`: a route the server serves, a path suggested through
+ * `ServerPaths`, or any non-string request `fetch` accepts.
+ *
+ * Paths suggested through `ServerPaths` without a matching route in `ServerRoutes` are still
+ * rejected when strict route typing is enabled.
  *
  * The path union is emitted as source by the route compiler, so it needs no normalising before it
  * is used as a constraint here.
