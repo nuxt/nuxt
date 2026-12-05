@@ -14,7 +14,7 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
-import { IS_CSS_RE, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
@@ -123,18 +123,6 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
       }
     })
   }
-}
-
-/**
- * Limit a plugin to the Vite command Nuxt was loaded for. The Nitro environment is set up for
- * a Nitro instance in the same mode, so it cannot run when a config resolved for a build is
- * reused to start a dev server, as `@nuxt/test-utils` does for Vitest.
- */
-function applyForNuxtCommand (nuxt: Nuxt, plugin: VitePlugin): VitePlugin {
-  const command = nuxt.options.dev ? 'serve' : 'build'
-  const apply = plugin.apply
-  plugin.apply = (config, env) => env.command === command && (typeof apply === 'function' ? apply(config, env) : !apply || apply === env.command)
-  return plugin
 }
 
 const VIRTUAL_PREFIX = '\0nuxt-build-output:'

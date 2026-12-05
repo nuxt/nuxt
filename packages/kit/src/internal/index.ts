@@ -63,6 +63,8 @@ export type { ResolvedServerBuilderMeta } from './server-builder.ts'
 
 export { resolveAllowedHosts } from './allowed-hosts.ts'
 
+export { applyForNuxtCommand } from './vite-plugin.ts'
+
 export { IS_CSS_RE, collectDevCss, resolveGlobalCss, toFsUrl } from './dev-css.ts'
 export type { DevCssModuleGraph, DevCssModuleNode } from './dev-css.ts'
 
