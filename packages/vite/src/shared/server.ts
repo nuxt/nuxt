@@ -22,7 +22,7 @@ export function ssr (nuxt: Nuxt) {
       '/__vue-jsx',
       '#app',
       /^nuxt(\/|$)/,
-      /(nuxt|nuxt3|nuxt-nightly)\/(dist|src|app)/,
+      /(nuxt|nuxt-nightly)\/(dist|src|app)/,
     ],
   }
 }

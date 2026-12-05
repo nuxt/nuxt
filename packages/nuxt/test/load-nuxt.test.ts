@@ -166,15 +166,19 @@ describe('loadNuxt', () => {
     expect(report.totalDuration).toBeGreaterThanOrEqual(config!.duration)
   })
 
-  it('reports experimental options that were removed', async () => {
-    const report = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
+  it('reports options that were removed', async () => {
+    const report = vi.spyOn(configDiagnostics, 'NUXT_B5043').mockImplementation(() => ({}) as any)
+    const reportExperimental = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] },
+      overrides: { generate: { routes: ['/'] }, experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
-    expect(report).toHaveBeenCalledWith({ options: '`experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
+    expect(report).toHaveBeenCalledWith({ options: '`generate`' })
+    expect(reportExperimental).toHaveBeenCalledOnce()
+    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
     report.mockRestore()
+    reportExperimental.mockRestore()
   })
 
   it('expect hooks to get the correct context outside of initNuxt', async () => {
