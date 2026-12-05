@@ -628,6 +628,79 @@ describe('createServerAutoImports', () => {
       expect(types).toEqual(['readonly ["typed", "typed", RuntimeMeta]'])
     }
   })
+
+  it('keeps declaration identity for sibling .d.ts, package.json types entries, and relative declaration sources', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-decl-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+
+    const typesDir = join(rootDir, '.nuxt/types')
+    const runtimeDir = join(rootDir, 'runtime')
+    const pkgDir = join(runtimeDir, 'pkg-dir')
+    mkdirSync(typesDir, { recursive: true })
+    mkdirSync(pkgDir, { recursive: true })
+
+    writeFileSync(join(rootDir, 'package.json'), JSON.stringify({ type: 'module' }))
+    writeFileSync(join(runtimeDir, 'explicit.ts'), 'export const useExplicit = () => ({ fromTs: true })\n')
+    writeFileSync(join(runtimeDir, 'explicit.d.ts'), 'export declare const useExplicit: () => { fromDts: true }\n')
+    writeFileSync(join(runtimeDir, 'helper.mts'), 'export const useHelper = (): { fromMts: true } => ({ fromMts: true })\n')
+    writeFileSync(join(runtimeDir, 'helper.d.ts'), 'export declare const useHelper: () => { fromDts: true }\n')
+    writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ name: 'local-pkg', type: 'module', main: './index.mjs', types: './types.d.ts' }))
+    writeFileSync(join(pkgDir, 'index.mjs'), 'export const usePkg = () => ({ fromIndex: true })\n')
+    writeFileSync(join(pkgDir, 'types.d.ts'), 'export declare const usePkg: () => { fromPkgTypes: true }\n')
+    writeFileSync(join(typesDir, 'custom.d.ts'), 'export declare const useRelativeDts: () => { relativeDts: true }\n')
+    writeFileSync(join(typesDir, 'custom-esm.d.mts'), 'export declare const useRelativeDmts: () => { relativeDmts: true }\n')
+
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      {
+        autoImport: false,
+        imports: [
+          { name: 'useExplicit', from: join(runtimeDir, 'explicit.ts'), typeFrom: join(runtimeDir, 'explicit.d.ts') },
+          { name: 'useHelper', from: join(runtimeDir, 'helper') },
+          { name: 'usePkg', from: pkgDir },
+          { name: 'useRelativeDts', from: 'virtual-a', typeFrom: './custom.d.ts' },
+          { name: 'useRelativeDmts', from: 'virtual-b', typeFrom: './custom-esm.d.mts' },
+        ],
+      },
+      join(rootDir, '.nuxt'),
+    )
+
+    await autoImports.writeTypes()
+
+    const declarationPath = autoImports.importsModulePath + '.d.ts'
+    const declarations = readFileSync(declarationPath, 'utf8')
+    expect(declarations).toContain(`export { useExplicit } from '../../runtime/explicit.d';`)
+    expect(declarations).toContain(`export { useHelper } from '../../runtime/helper.js';`)
+    expect(declarations).toContain(`export { usePkg } from '../../runtime/pkg-dir/types.js';`)
+    expect(declarations).toContain(`export { useRelativeDts } from './custom.js';`)
+    expect(declarations).toContain(`export { useRelativeDmts } from './custom-esm.mjs';`)
+
+    const probePath = join(rootDir, 'probe.ts')
+    writeFileSync(probePath, [
+      `import { useExplicit, useHelper, usePkg, useRelativeDts, useRelativeDmts } from './.nuxt/types/server-imports.js'`,
+      'export const probe = [useExplicit(), useHelper(), usePkg(), useRelativeDts(), useRelativeDmts()] as const',
+    ].join('\n') + '\n')
+
+    const bundlerProgram = ts.createProgram([declarationPath, probePath], {
+      module: ts.ModuleKind.Preserve,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      target: ts.ScriptTarget.ESNext,
+      noEmit: true,
+      strict: true,
+      skipLibCheck: false,
+    })
+    for (const filePath of [declarationPath, probePath]) {
+      expect(bundlerProgram.getSemanticDiagnostics(bundlerProgram.getSourceFile(filePath)!)).toEqual([])
+    }
+    const checker = bundlerProgram.getTypeChecker()
+    const types: string[] = []
+    bundlerProgram.getSourceFile(probePath)!.forEachChild((node) => {
+      if (ts.isVariableStatement(node)) {
+        types.push(checker.typeToString(checker.getTypeAtLocation(node.declarationList.declarations[0]!)))
+      }
+    })
+    expect(types).toEqual(['readonly [{ fromDts: true; }, { fromDts: true; }, { fromPkgTypes: true; }, { relativeDts: true; }, { relativeDmts: true; }]'])
+  })
 })
 
 describe('ServerAutoImportsPlugin', () => {

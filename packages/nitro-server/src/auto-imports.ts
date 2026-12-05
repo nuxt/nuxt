@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { createIsIgnored, directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
 import { ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
-import { dirname, isAbsolute, join, relative } from 'pathe'
+import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
 import type { Import, InjectImportsOptions, InlinePreset, Unimport } from 'unimport'
 import type { Nuxt, ServerImportsOptions } from '@nuxt/schema'
@@ -240,8 +240,8 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
 
       resolvedTypePaths.set(
         from,
-        isAbsolute(from)
-          ? resolveTypeImportSpecifier(from, importsModuleDir)
+        isAbsolute(from) || from.startsWith('./') || from.startsWith('../')
+          ? resolveTypeImportSpecifier(isAbsolute(from) ? from : resolve(importsModuleDir, from), importsModuleDir)
           : sourceDirs.has(from) ? SOURCE_TYPES_PREFIX + from : from,
       )
     }

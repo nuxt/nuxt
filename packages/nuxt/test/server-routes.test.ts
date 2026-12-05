@@ -230,7 +230,7 @@ describe('buildServerRoutes', () => {
       'Serialize<Awaited<ReturnType<typeof import("../../server/api/b.cjs").default>>>',
       'Serialize<Awaited<ReturnType<typeof import("../../server/api/c.mts").default>>>',
       'Serialize<Awaited<ReturnType<typeof import("../../server/api/d.cts").default>>>',
-      'Serialize<Awaited<ReturnType<typeof import("../../server/api/e").default>>>',
+      'Serialize<Awaited<ReturnType<typeof import("../../server/api/e.js").default>>>',
     ])
   })
 
