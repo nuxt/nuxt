@@ -448,19 +448,28 @@ const APP_CONFIG_MERGE_TYPES = `type IsAny<T> = 0 extends 1 & T ? true : false
 
 type IsMergeable<T> = T extends readonly any[] | ((...args: any[]) => any) ? false : T extends Record<string, any> ? true : false
 
-type MergedAppConfig<Resolved extends Record<string, unknown>, Custom extends Record<string, unknown>> = {
+type ValueOf<T, K> = K extends keyof T ? T[K] : unknown
+
+type MergedAppConfig<Resolved, Custom> = {
   [K in keyof (Resolved & Custom)]: K extends keyof Custom
     ? unknown extends Custom[K]
-      ? Resolved[K]
+      ? ValueOf<Resolved, K>
       : IsAny<Custom[K]> extends true
-        ? Resolved[K]
+        ? ValueOf<Resolved, K>
         : IsMergeable<Custom[K]> extends true
-            ? IsMergeable<Resolved[K]> extends true
-              ? MergedAppConfig<Resolved[K], Custom[K]>
+            ? IsMergeable<ValueOf<Resolved, K>> extends true
+              ? MergedAppConfig<ValueOf<Resolved, K>, Custom[K]>
               : Exclude<Custom[K], undefined>
             : Exclude<Custom[K], undefined>
-    : Resolved[K]
+    : ValueOf<Resolved, K>
 }`
+
+export const inlineAppConfigTemplate: NuxtTemplate = {
+  filename: 'types/inline-app-config.json',
+  dependsOn: [],
+  write: true,
+  getContents: ({ nuxt }) => serializeAppConfigShape(nuxt.options.appConfig),
+}
 
 export const appConfigDeclarationTemplate: NuxtTemplate = {
   filename: 'types/app.config.d.ts',
@@ -478,8 +487,8 @@ declare global {
   const defineAppConfig: <C extends AppConfigInput> (config: C) => C
 }
 
-declare const inlineConfig = ${serializeAppConfigShape(nuxt.options.appConfig)}
-type ResolvedAppConfig = Defu<typeof inlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
+type InlineConfig = typeof import('./inline-app-config.json', { with: { type: 'json' } })
+type ResolvedAppConfig = Defu<InlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
@@ -504,18 +513,18 @@ declare module '@nuxt/schema' {
 export const sharedAppConfigDeclarationTemplate: NuxtTemplate = {
   filename: 'types/shared-app.config.d.ts',
   dependsOn: [],
-  getContents ({ nuxt }) {
+  getContents () {
     return `
 import type { CustomAppConfig } from 'nuxt/schema'
 
-declare const inlineConfig = ${serializeAppConfigShape(nuxt.options.appConfig)}
+type InlineConfig = typeof import('./inline-app-config.json', { with: { type: 'json' } })
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
-  interface SharedAppConfig extends MergedAppConfig<typeof inlineConfig, CustomAppConfig> { }
+  interface SharedAppConfig extends MergedAppConfig<InlineConfig, CustomAppConfig> { }
 }
 declare module '@nuxt/schema' {
-  interface SharedAppConfig extends MergedAppConfig<typeof inlineConfig, CustomAppConfig> { }
+  interface SharedAppConfig extends MergedAppConfig<InlineConfig, CustomAppConfig> { }
 }
 `
   },
