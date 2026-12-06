@@ -600,6 +600,16 @@ describe('layouts', () => {
     h(NuxtLayout, { fallback: 'invalid-layout' })
   })
 
+  it('NuxtLayout accepts the props of the layouts', () => {
+    // attributes on `<NuxtLayout>` are passed on to the layout as props
+    type Props = InstanceType<typeof NuxtLayout>['$props']
+    expectTypeOf<Props['aProp']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<Props['someProp']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<Props>().not.toHaveProperty('unknownProp')
+    // it does not replace the props of `<NuxtLayout>` itself
+    expectTypeOf<Props>().toHaveProperty('fallback')
+  })
+
   it('setPageLayout recognizes named layouts and props', () => {
     setPageLayout('custom')
     setPageLayout('pascal-case')
