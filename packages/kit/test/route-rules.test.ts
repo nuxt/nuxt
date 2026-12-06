@@ -71,10 +71,26 @@ describe('decodeRoutePath', () => {
     }), { numRuns: 1000 })
   })
 
-  it('never throws on arbitrary escapes', () => {
+  it('decodes each well-formed sequence of escapes among arbitrary bytes', () => {
+    const decodeEach = (path: string) => path.replace(/(?:%[\da-f]{2})+/gi, (run) => {
+      let decoded = ''
+      for (let i = 0; i < run.length;) {
+        const length = [12, 9, 6, 3].find((length) => {
+          try {
+            return decodeURI(run.slice(i, i + length)) !== undefined
+          } catch {
+            return false
+          }
+        })
+        decoded += length ? decodeURI(run.slice(i, i + length)) : run.slice(i, i + 3)
+        i += length || 3
+      }
+      return decoded
+    })
     const escapes = fc.array(fc.oneof(fc.integer({ min: 0, max: 255 }).map(byte => '%' + byte.toString(16).padStart(2, '0')), fc.constantFrom('%', '/', 'a')), { maxLength: 12 })
     fc.assert(fc.property(escapes, (parts) => {
-      expect(() => decodeRoutePath('/' + parts.join(''))).not.toThrow()
+      const path = '/' + parts.join('')
+      expect(decodeRoutePath(path)).toBe(decodeEach(path))
     }), { numRuns: 5000 })
   })
 
