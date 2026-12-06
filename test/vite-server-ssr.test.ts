@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { glob } from 'tinyglobby'
 import { parse } from 'acorn'
 import { join } from 'pathe'
@@ -13,6 +13,10 @@ const rootDir = fixturePath('vite-server-ssr')
 const runsDev = runsOncePerEnvInMatrix && isDev
 
 await setupFixture('vite-server-ssr', runsDev)
+
+function stylesheets (html: string): string[] {
+  return Array.from(html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g), match => match[1]!)
+}
 
 describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
   it('renders the app on the server', async () => {
@@ -81,6 +85,28 @@ describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
     expect(await $fetch<string>('/')).toContain('<meta name="server-template"')
     expect(await $fetch<string>('/__renderer-plugin/update-template')).toBe('updated')
     expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from an updated server template">')
+  })
+
+  it('links the styles of the page and the global css once each', async () => {
+    for (let render = 0; render < 2; render++) {
+      const links = stylesheets(await $fetch<string>('/styled'))
+
+      expect(links.filter(href => href.endsWith('/app/assets/global.css'))).toHaveLength(1)
+      expect(links.filter(href => href.endsWith('/app/pages/styled.vue?vue&type=style&index=0&lang.css'))).toHaveLength(1)
+    }
+  })
+
+  it('links a style added to a page while the server runs', async () => {
+    const page = join(rootDir, 'app/pages/styled.vue')
+    const source = await readFile(page, 'utf-8')
+    const added = '/app/pages/styled.vue?vue&type=style&index=1&lang.css'
+
+    try {
+      await writeFile(page, source + '\n<style>\n#styled { font-weight: bold; }\n</style>\n')
+      await expect.poll(async () => stylesheets(await $fetch<string>('/styled')).filter(href => href.endsWith(added)), { timeout: 10_000 }).toHaveLength(1)
+    } finally {
+      await writeFile(page, source)
+    }
   })
 })
 
