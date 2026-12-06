@@ -322,7 +322,7 @@ describe('loadNuxt', () => {
     expect(paths).toHaveProperty('nuxt')
     expect(paths).toHaveProperty('#app/types')
     for (const nitropack of ['nitropack', 'nitropack/types', 'nitropack/runtime']) {
-      expect(paths[nitropack]?.[0]).toMatch(/nitro-v3-server.*compat\/nitro-v2/)
+      expect(paths[nitropack]?.[0]).toMatch(/nitro-compat.*runtime\/nitro-v2/)
     }
   })
 

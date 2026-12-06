@@ -58,12 +58,15 @@
       ]
     }
   },
+  "include": ["**/*"],
+  "files": ["packages/nitro-compat/src/internal.d.ts"],
   "exclude": [
     "**/dist/**",
     "bench/fixtures/**",
     "**/.nuxt/**",
     "packages/nuxt/src/app/types/**",
     "packages/nitro-v3-server/**",
+    "packages/nitro-compat/**",
     "packages/kit/test/types-fixture/**",
     "packages/nuxt/app.d.ts",
     "packages/nuxt/meta.d.ts",

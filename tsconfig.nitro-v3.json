@@ -3,10 +3,14 @@
   "include": [
     "packages/nitro-v3-server/*.ts",
     "packages/nitro-v3-server/src",
-    "packages/nitro-v3-server/test"
+    "packages/nitro-v3-server/test",
+    "packages/nitro-compat/*.ts",
+    "packages/nitro-compat/src",
+    "packages/nitro-compat/test"
   ],
   "exclude": [
     "packages/nitro-v3-server/dist",
+    "packages/nitro-compat/dist",
     // written against the Nuxt 5 renderer
     "packages/nitro-v3-server/src/runtime/host/nuxt5.ts",
     "packages/nitro-v3-server/test/host-parity.test.ts"

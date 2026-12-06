@@ -134,6 +134,11 @@ export interface NuxtRequestContext {
    * links / inline styles. @internal
    */
   '~devClientCss'?: string[]
+  /**
+   * Dev-only: reads the CSS module URLs the builder has loaded, set alongside
+   * `~devClientCss`. The SSR renderer reads only the `~devClientCss` snapshot. @internal
+   */
+  '~getDevClientCss'?: () => string[] | undefined | Promise<string[] | undefined>
   /** @internal */
   '~error-cause'?: unknown
   /** @internal */
