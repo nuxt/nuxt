@@ -7,7 +7,7 @@ import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { tryUseNitro } from '@nuxt/kit'
-import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, genNormalizePathCode, getRuntimeConfigSchema, isWildcardRedirect, mergeMethodRouteRulesRoutes, resolveRouteRulesRoutes, resolveWildcardRedirect, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
@@ -830,7 +830,7 @@ const VALID_MANIFEST_KEYS = ['prerender', 'redirect', 'appMiddleware', 'appLayou
  */
 const warnedKeyCollisions = new WeakMap<Nuxt, Set<string>>()
 
-function serializeAppRouteRules (routeRules: Record<string, any>): string {
+function serializeAppRouteRules (routeRules: Record<string, any>, isWildcardRedirect: (redirect: unknown) => boolean): string {
   return `{${Object.entries(routeRules)
     .filter(([name, value]) => value !== undefined && VALID_MANIFEST_KEYS.includes(name))
     .map(([name, value]) => {
@@ -867,19 +867,22 @@ export const routeRulesTemplate: NuxtTemplate = {
   // from configuration
   dependsOn: (_change, { nuxt }) => !!nuxt.options.experimental.inlineRouteRules,
   getContents ({ nuxt }) {
-    const allRoutes = resolveRouteRulesRoutes(nuxt).routes
-    for (const { route } of allRoutes) { assertEncodingIndependentRouteRuleKey(route) }
+    const matching = getRouteRulesMatching(nuxt)
+    const allRoutes = matching.resolveRoutes(nuxt)
+    for (const { route } of allRoutes) { matching.assertEncodingIndependentRouteRuleKey(route) }
     const routes = allRoutes
       .filter(({ route, data }) => route !== '/__nuxt_error' && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
     const hasRedirects = `export const hasRedirects = ${routes.some(({ data }) => !!data.redirect)}`
     if (!routes.length) {
       return [hasRedirects, `export default () => ({})`].join('\n')
     }
-    const merged = mergeMethodRouteRulesRoutes(routes)
+    const merged = matching.resolvePageRoutes(routes)
+    const isWildcardRedirect = (redirect: unknown) => matching.isWildcardRedirect(redirect)
+    const serialize = (rules: Record<string, any>) => serializeAppRouteRules(rules, isWildcardRedirect)
     const wildcardRedirects = routes.some(({ data }) => isWildcardRedirect(data.redirect))
-    const resolverCode = wildcardRedirects ? `const resolveWildcardRedirect = ${resolveWildcardRedirect.toString()}` : ''
+    const resolverCode = wildcardRedirects ? matching.genResolveWildcardRedirectCode() : ''
     if (merged.length === 1 && merged[0]!.route === '/**') {
-      const rules = serializeAppRouteRules(merged[0]!.data)
+      const rules = serialize(merged[0]!.data)
       return [
         hasRedirects,
         resolverCode,
@@ -888,10 +891,10 @@ export const routeRulesTemplate: NuxtTemplate = {
     }
     const fold = !nuxt.options.router.options.sensitive
     if (fold) {
-      for (const { route } of routes) { assertCaseIndependentRouteRuleKey(route) }
+      for (const { route } of routes) { matching.assertCaseIndependentRouteRuleKey(route) }
     }
     const warned = warnedKeyCollisions.get(nuxt) ?? warnedKeyCollisions.set(nuxt, new Set()).get(nuxt)!
-    const router = createNormalizedRouteRulesRouter(routes, '', fold, (existing, route, key) => {
+    const router = matching.createRouter(routes, fold, (existing, route, key) => {
       if (warned.has(key)) { return }
       warned.add(key)
       bundlerDiagnostics.NUXT_B7022({ existing, route, canFold: fold })
@@ -899,8 +902,8 @@ export const routeRulesTemplate: NuxtTemplate = {
     return [
       hasRedirects,
       `import { defu } from ${JSON.stringify(defuPath)}`,
-      `const matcher = ${router.compileToString({ matchAll: true, serialize: serializeAppRouteRules })}`,
-      genNormalizePathCode(fold),
+      `const matcher = ${router.compileToString({ matchAll: true, serialize })}`,
+      matching.genNormalizePathCode(fold),
       resolverCode,
       wildcardRedirects
         ? `export default path => resolveWildcardRedirect(defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)).map(r => r.data), path).reverse()), path)`
