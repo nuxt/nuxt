@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bundlerDiagnostics } from '@nuxt/kit/internal'
-import type { Nuxt } from '@nuxt/schema'
+import type { DevCssModuleNode } from '@nuxt/kit/internal'
+import type { Nuxt, NuxtRequestContext } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 
 import { setupDevServer } from '../src/dev.ts'
@@ -15,14 +16,14 @@ type Handle = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown
 
 const spyOnFailure = () => vi.spyOn(bundlerDiagnostics, 'NUXT_B7036').mockImplementation(() => undefined as never)
 
-async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErrorLogged?: (error: unknown) => boolean, handle?: Handle, runnable?: boolean, rootDir?: string, baseURL?: string }) {
+async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErrorLogged?: (error: unknown) => boolean, handle?: Handle, runnable?: boolean, rootDir?: string, baseURL?: string, ssrModules?: Map<string, DevCssModuleNode> }) {
   let devMiddleware: Handle | undefined
   const viteServer = {
     middlewares: {
       handle: options.handle ?? ((req, res, next) => devMiddleware ? devMiddleware(req, res, next) : next()) satisfies Handle,
       use: (handle: Handle) => { devMiddleware = handle },
     },
-    environments: { ssr: options.runnable === false ? {} : { runner: {} } },
+    environments: { ssr: options.runnable === false ? {} : { runner: {}, moduleGraph: { urlToModuleMap: options.ssrModules ?? new Map() } } },
     config: { logger: { hasErrorLogged: options.hasErrorLogged ?? (() => false) }, server: { fs: { allow: [] } } },
     ssrLoadModule: options.ssrLoadModule,
   }
@@ -31,6 +32,8 @@ async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErro
       rootDir: options.rootDir ?? '/app',
       srcDir: options.rootDir ?? '/app',
       alias: {},
+      css: [],
+      modulesDir: [],
       _layers: options.rootDir ? [{ config: { rootDir: options.rootDir } }] : [],
       app: { baseURL: options.baseURL ?? '/' },
       devServer: { errorChannel: '/__nuxt_dev__/error' },
@@ -69,6 +72,25 @@ describe('the dev server', () => {
     expect((await server.fetch('/about')).status).toBe(500)
     expect(failure).toHaveBeenCalledWith(expect.objectContaining({ method: 'GET', url: '/about', error: expect.stringMatching(/cannot load the server entry[\s\S]*\[cause\]: Error: missing module/), headersSent: false }), { method: 'error' })
     expect(await (await server.fetch('/about')).text()).toBe('rendered')
+    await server.close()
+  })
+
+  it('reads the styles of the ssr module graph each time the render asks for them', async () => {
+    const ssrModules = new Map<string, DevCssModuleNode>()
+    const style = '/app/pages/index.vue?vue&type=style&index=0&lang.css'
+    const server = await serve({
+      ssrModules,
+      ssrLoadModule: () => Promise.resolve({
+        fetch: async (_request: Request, context: { nuxt: NuxtRequestContext }) => {
+          const before = await context.nuxt['~getDevClientCss']!()
+          ssrModules.set(style, { importers: new Set([{ id: '/app/pages/index.vue' }]) })
+          const after = await context.nuxt['~getDevClientCss']!()
+          return Response.json({ before, after })
+        },
+      }),
+    })
+
+    expect(await (await server.fetch('/')).json()).toEqual({ before: [], after: [style] })
     await server.close()
   })
 

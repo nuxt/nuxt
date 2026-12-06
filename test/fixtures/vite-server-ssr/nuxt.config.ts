@@ -5,6 +5,7 @@ export default defineNuxtConfig({
       title: 'Pure Vite SSR',
     },
   },
+  css: ['~/assets/global.css'],
   runtimeConfig: {
     public: {
       greeting: 'hello from runtime config',
