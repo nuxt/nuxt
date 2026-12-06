@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import { getCurrentScope, onScopeDispose, shallowRef } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, shallowRef } from 'vue'
 import { useNuxtApp } from '../nuxt'
 
 export type AnnouncerPoliteness = 'assertive' | 'polite' | 'off'
@@ -10,7 +10,19 @@ export type NuxtAnnouncerOpts = {
 }
 
 export type NuxtAnnouncer = {
+  /**
+   * The message currently attached to the active politeness channel.
+   * Kept for backwards compatibility; prefer `politeMessage` / `assertiveMessage`.
+   */
   message: Ref<string>
+  /**
+   * The message held by the polite channel (`role="status"`).
+   */
+  politeMessage: Ref<string>
+  /**
+   * The message held by the assertive channel (`role="alert"`).
+   */
+  assertiveMessage: Ref<string>
   politeness: Ref<AnnouncerPoliteness>
   set: (message: string, politeness?: AnnouncerPoliteness) => void
   polite: (message: string) => void
@@ -18,41 +30,81 @@ export type NuxtAnnouncer = {
   _cleanup: () => void
 }
 
+type AnnouncerChannel = 'polite' | 'assertive'
+
 /** @internal */
 export function createAnnouncer (opts: NuxtAnnouncerOpts = {}): NuxtAnnouncer {
-  const message = shallowRef('')
+  // Two independent channels: a polite region and an assertive region never
+  // share state, so a polite message cannot be overwritten by an assertive one.
+  const politeMessage = shallowRef('')
+  const assertiveMessage = shallowRef('')
   const politeness = shallowRef<AnnouncerPoliteness>(opts.politeness || 'polite')
-  let restore: ReturnType<typeof setTimeout> | undefined
-  let pendingMessage: string | undefined
+
+  // Backwards-compatible view over the channel matching the current politeness.
+  const message = computed(() => politeness.value === 'assertive'
+    ? assertiveMessage.value
+    : politeMessage.value)
+
+  const restores: Record<AnnouncerChannel, ReturnType<typeof setTimeout> | undefined> = {
+    polite: undefined,
+    assertive: undefined,
+  }
+  const pendingMessages: Record<AnnouncerChannel, string | undefined> = {
+    polite: undefined,
+    assertive: undefined,
+  }
+
+  function channelFor (politenessSetting: AnnouncerPoliteness): AnnouncerChannel {
+    return politenessSetting === 'assertive' ? 'assertive' : 'polite'
+  }
+
+  function refFor (channel: AnnouncerChannel): Ref<string> {
+    return channel === 'assertive' ? assertiveMessage : politeMessage
+  }
 
   function set (messageValue: string = '', politenessSetting: AnnouncerPoliteness = 'polite') {
-    clearTimeout(restore)
     politeness.value = politenessSetting
+
+    if (politenessSetting === 'off') {
+      return
+    }
+
+    const channel = channelFor(politenessSetting)
+    const target = refFor(channel)
+
+    clearTimeout(restores[channel])
+
     // a live region is only announced when its content changes
-    if (import.meta.client && messageValue && (message.value === messageValue || (message.value === '' && pendingMessage === messageValue))) {
-      pendingMessage = messageValue
-      message.value = ''
-      restore = setTimeout(() => {
-        restore = undefined
-        pendingMessage = undefined
-        message.value = messageValue
+    if (import.meta.client && messageValue && (target.value === messageValue || (target.value === '' && pendingMessages[channel] === messageValue))) {
+      pendingMessages[channel] = messageValue
+      target.value = ''
+      restores[channel] = setTimeout(() => {
+        restores[channel] = undefined
+        pendingMessages[channel] = undefined
+        target.value = messageValue
       }, 100)
       return
     }
-    pendingMessage = undefined
-    message.value = messageValue
+
+    pendingMessages[channel] = undefined
+    target.value = messageValue
   }
 
   return {
     message,
+    politeMessage,
+    assertiveMessage,
     politeness,
     set,
     polite: msg => set(msg, 'polite'),
     assertive: msg => set(msg, 'assertive'),
     _cleanup () {
-      clearTimeout(restore)
-      pendingMessage = undefined
-      message.value = ''
+      clearTimeout(restores.polite)
+      clearTimeout(restores.assertive)
+      pendingMessages.polite = undefined
+      pendingMessages.assertive = undefined
+      politeMessage.value = ''
+      assertiveMessage.value = ''
       politeness.value = opts.politeness || 'polite'
     },
   }
