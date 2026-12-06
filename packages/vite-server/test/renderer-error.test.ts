@@ -91,6 +91,23 @@ describe('error page', () => {
     expect((await errorPageInput(createError({ status: 401, data: { reason: 'expired' } })))?.data).toEqual({ reason: 'expired' })
   })
 
+  it('keeps the dev css getter the request was seeded with', async () => {
+    const getDevClientCss = () => ['/assets/page.css']
+    let seeded: unknown
+    const renderer: NuxtRenderer = {
+      fetch: (event) => {
+        if (event.url.pathname === '/__nuxt_error') {
+          seeded = (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
+          return Promise.resolve(new Response('<div id="__nuxt">error</div>', { headers: { 'content-type': 'text/html' } }))
+        }
+        return Promise.reject(new Error('boom'))
+      },
+    }
+
+    await createFetchHandler(renderer, () => ({}))(new Request('http://localhost/account'), { nuxt: { '~getDevClientCss': getDevClientCss } })
+    expect(seeded).toBe(getDevClientCss)
+  })
+
   it('does not pass the data of an error the app did not raise', async () => {
     const error = Object.assign(new Error('[GET] "/api/me": 401 Unauthorized'), { name: 'FetchError', status: 401, data: { token: 'secret' } })
 

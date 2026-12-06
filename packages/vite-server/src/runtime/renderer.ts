@@ -240,6 +240,10 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
   // for are reported alongside those the failed render collected before it threw
   const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
   state['~rendering-error'] = true
+  const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
+  if (getDevClientCss) {
+    state['~getDevClientCss'] = getDevClientCss
+  }
   if (devErrors) {
     const cause = devErrors.errorCause(error)
     if (cause !== undefined) {

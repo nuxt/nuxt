@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { inspect } from 'node:util'
-import { bundlerDiagnostics } from '@nuxt/kit/internal'
-import type { Nuxt } from '@nuxt/schema'
+import { bundlerDiagnostics, collectDevCss } from '@nuxt/kit/internal'
+import type { Nuxt, NuxtRequestContext } from '@nuxt/schema'
 import { NodeRequest, sendNodeResponse } from 'srvx/node'
 import { staticMiddleware as createStaticMiddleware } from 'srvx/static'
 import { joinURL } from 'ufo'
@@ -64,7 +64,7 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
   // loaded from the dev module graph, so an edit is picked up by the next render
   const render = async (request: Request) => {
     const module = await viteServer!.ssrLoadModule(serverEntry!) as {
-      fetch: (request: Request) => Promise<Response>
+      fetch: (request: Request, context?: { nuxt: NuxtRequestContext }) => Promise<Response>
       setDevErrorContext?: (context: DevErrorContext) => void
     }
     // set per render, since the module holding it is re-evaluated with the graph
@@ -75,7 +75,7 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
       canRead: reportFileAccess(viteServer!),
       access: errorChannelAccess(nuxt, viteServer!),
     })
-    return module.fetch(request)
+    return module.fetch(request, { nuxt: { '~getDevClientCss': () => collectDevCss(nuxt, viteServer!.environments.ssr.moduleGraph) } })
   }
 
   let reportedFallthrough = false
