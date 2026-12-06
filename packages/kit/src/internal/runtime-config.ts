@@ -55,6 +55,35 @@ function mergeDefaults (higher: unknown, lower: unknown): unknown {
   return isPlainRecord(higher) && isPlainRecord(lower) ? defu(higher, lower) : higher ?? lower
 }
 
+function pruneRequired (node: RuntimeConfigSchemaNode, value: unknown): void {
+  if (typeof node !== 'object') {
+    return
+  }
+  if ('o' in node) {
+    for (const member of node.o) {
+      pruneRequired(member, value)
+    }
+    return
+  }
+  if ('a' in node || 'e' in node) {
+    return
+  }
+  const defaults = node.d
+  const values = isPlainObject(value) ? value : undefined
+  const fallbacks = isPlainObject(defaults) ? defaults : undefined
+  if (node.r) {
+    const required = node.r.filter(key => values?.[key] === undefined && fallbacks?.[key] === undefined)
+    if (required.length) {
+      node.r = required
+    } else {
+      delete node.r
+    }
+  }
+  for (const key in node.p) {
+    pruneRequired(node.p[key]!, mergeDefaults(values?.[key], fallbacks?.[key]))
+  }
+}
+
 /**
  * Replace each schema within `runtimeConfig` with its default value, returning the plain
  * config alongside the schemas and the paths they were declared at.
@@ -67,6 +96,7 @@ export function extractRuntimeConfigSchemas (runtimeConfig: unknown): { config: 
       throw configDiagnostics.NUXT_B5031({ path: 'runtimeConfig', error: 'a schema for the whole runtime config must describe a single object' }, { method: 'error' })
     }
     const resolved = mergeDefaults(configured, compiled.value)
+    pruneRequired(compiled.node, resolved)
     entries.push({ path, node: compiled.node, required: resolved === undefined && compiled.required })
     return resolved
   })
@@ -87,6 +117,7 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
     }
     const compiled = compileRuntimeConfigSchema(schema, path)
     const resolved = mergeDefaults(existing, compiled.value)
+    pruneRequired(compiled.node, resolved)
     const entry: RuntimeConfigSchemaEntry = { path, node: compiled.node, required: resolved === undefined && compiled.required, module: true }
     if (index === -1) {
       entries.push(entry)
