@@ -94,6 +94,25 @@ describe('a dropped error status in a streamed render', () => {
     expect(reported[0]).toContain('410')
   })
 
+  it('does not report a status a chunk hook set before the response was created', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const event = createEvent('/late-throws', { headers: { 'user-agent': 'Mozilla/5.0' } })
+
+    const { response } = await render('/late-throws', {
+      getRouteRules: () => ({ ssr: true, streaming: true }),
+      hooks: () => ({
+        callHook: ((name: string, context: { index?: number }) => {
+          if (name === 'render:html:chunk' && context.index === 0) {
+            (event.res as { status?: number }).status = 404
+          }
+        }) as never,
+      }),
+    }, event)
+
+    expect(response.status).toBe(404)
+    expect(reports(warn, 'NUXT_E8020')).toHaveLength(0)
+  })
+
   it('does not report an error the app raises before the shell is sent', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
