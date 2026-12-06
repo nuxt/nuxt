@@ -351,6 +351,20 @@ test.describe('SSR Streaming', () => {
     })
   }
 
+  test('a custom <NuxtPage> slot reads the page props and passes slot content to the page', async ({ baseURL, page, goto }) => {
+    const html = await fetchRaw(baseURL, '/type-name/props/abc').then(r => r.text())
+    expect(html).toContain('props type page abc')
+    expect(html).toMatch(/data-testid="type-props-id"[^>]*>\s*abc\s*</)
+    expect(html).toContain('content from the slot')
+
+    const errors = collectErrors(page)
+    await goto('/type-name/props/abc')
+    await expect(page.getByTestId('type-props-id')).toHaveText('abc')
+    await expect(page.locator('section')).toContainText('content from the slot')
+    expect(errors).toEqual([])
+    expect(consoleLogs(page).filter(log => log.text.includes('Hydration'))).toEqual([])
+  })
+
   test('the shell does not wait for a slow sibling of the page in a custom <NuxtPage> slot', async ({ baseURL }) => {
     const res = await fetchRaw(baseURL, '/slotted/known?wrap=element')
     expect(res.status).toBe(200)

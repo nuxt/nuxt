@@ -9,11 +9,18 @@
     <p data-testid="type-inherit-attrs">
       {{ optionsOf(Component).inheritAttrs }}
     </p>
+    <p data-testid="type-props-id">
+      {{ Component.props?.id }}
+    </p>
     <component
       :is="Component"
       :key="optionsOf(Component).name"
       data-fallthrough="from-slot"
-    />
+    >
+      <template #default>
+        content from the slot
+      </template>
+    </component>
   </NuxtPage>
 </template>
 
