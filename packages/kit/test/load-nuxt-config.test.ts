@@ -448,6 +448,36 @@ describe('loadNuxtConfig options resolver', () => {
     expect(layer?.config).not.toHaveProperty('resolvedBy')
   }))
 
+  it('should resolve layers with a schema that reads options outside the layer schema', () => withTempDir({
+    ...nuxtPackage('nuxt', 'export const defineNuxtConfig = config => config\n'),
+    ...fakePackage('@nuxt/schema', `export const NuxtConfigSchema = {
+      rootDir: { $resolve: val => val ?? process.cwd() },
+      future: { compatibilityVersion: { $resolve: val => typeof val === 'number' ? val : 3 } },
+      srcDir: { $resolve: async (val, get) => {
+        if (typeof val === 'string') { return val }
+        const isV4 = (await get('future')).compatibilityVersion === 4
+        return isV4 ? await get('rootDir') + '/app' : await get('rootDir')
+      } },
+      dir: { pages: 'pages' },
+      runtimeConfig: { public: {}, app: {} },
+      nitro: {},
+      resolvedBy: 'legacy',
+    }\n`),
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: false, future: { compatibilityVersion: 4 } })\n',
+    'layers/base/nuxt.config.ts': `export default defineNuxtConfig({ dir: { pages: 'custom-pages' } })\n`,
+  }, async (dir) => {
+    const config = await loadNuxtConfig({ cwd: dir })
+    expect(config).toMatchObject({ ssr: false, srcDir: join(dir, 'app'), dir: { pages: 'custom-pages' } })
+
+    const rootLayer = config._layers.find(layer => layer.cwd === dir)
+    expect(rootLayer?.config).toMatchObject({ ssr: false, srcDir: join(dir, 'app') })
+    expect(rootLayer?.config.future).toEqual({ compatibilityVersion: 4 })
+
+    const layer = config._layers.find(layer => layer.cwd === join(dir, 'layers/base'))
+    expect(layer?.config).toMatchObject({ srcDir: join(dir, 'layers/base'), dir: { pages: 'custom-pages' } })
+    expect(layer?.config).not.toHaveProperty('future')
+  }))
+
   it('should prefer `nuxt-nightly` installed in the project over `nuxt` installed alongside kit', () => withTempDir({
     ...nuxtPackage('nuxt-nightly', `export const defineNuxtConfig = config => config
 export const resolveLayerOptions = config => config

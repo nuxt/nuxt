@@ -769,7 +769,13 @@ interface OptionsResolver {
   resolveLayerOptions: (config: NuxtConfig) => NuxtConfig | Promise<NuxtConfig>
 }
 
-const LAYER_SCHEMA_KEYS = ['srcDir', 'rootDir', 'serverDir', 'dir']
+const LAYER_OPTIONS = ['srcDir', 'rootDir', 'serverDir', 'dir']
+
+/**
+ * Schema keys to resolve them with, including the options their resolvers read:
+ * `future.compatibilityVersion` selects between the `app/` and root-level layouts.
+ */
+const LAYER_SCHEMA_KEYS = [...LAYER_OPTIONS, 'future']
 
 /**
  * Load the options resolver of the Nuxt version installed in `cwd`, falling back to the one
@@ -820,7 +826,16 @@ async function loadSchemaOptionsResolver (from: Array<URL | string>): Promise<Op
   }
   return {
     resolveNuxtOptions: config => applyDefaults(schema, config as NuxtConfig & Record<string, JSValue>) as unknown as Promise<NuxtOptions>,
-    resolveLayerOptions: config => applyDefaults(layerSchema, config as NuxtConfig & Record<string, JSValue>) as unknown as Promise<NuxtConfig>,
+    resolveLayerOptions: async (config) => {
+      const resolved = await applyDefaults(layerSchema, cloneConfig(config) as NuxtConfig & Record<string, JSValue>) as NuxtConfig & Record<string, unknown>
+      const layerConfig: Record<string, unknown> = { ...config }
+      for (const key of LAYER_OPTIONS) {
+        if (key in resolved) {
+          layerConfig[key] = resolved[key]
+        }
+      }
+      return layerConfig as NuxtConfig
+    },
   }
 }
 
