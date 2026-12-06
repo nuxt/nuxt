@@ -876,7 +876,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       publicDir: () => withoutTrailingSlash(nitro.options.output.publicDir),
     },
     capabilities: { server: true, dev: true },
-    buildsSeparately: true,
     runtime: {
       runtimeConfig: 'nitropack/runtime',
       server: resolve(distDir, 'runtime/server'),

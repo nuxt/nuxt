@@ -753,6 +753,12 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it.each([{ builder: 'vite' }, { builder: 'webpack' }] satisfies NuxtConfig[])('builds the server separately from the app build (%j)', async (overrides) => {
+    await withNitro(overrides, (_nitro, _nitroConfig, nuxt) => {
+      expect(nuxt.serverBuild.buildsSeparately).toBe(true)
+    })
+  }, 60_000)
+
   it('describes the deploy command of the preset, to run from the project root', async () => {
     await withNitro({ dev: false, nitro: { commands: { deploy: 'npx wrangler --cwd ./ pages deploy' }, output: { dir: 'my output' } } }, (_nitro, _nitroConfig, nuxt) => {
       expect(nuxt.serverBuild.deploy?.command?.()).toBe('npx wrangler --cwd "my output/" pages deploy')
