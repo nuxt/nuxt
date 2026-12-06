@@ -65,6 +65,8 @@ function program ({ routes, sites }: ReturnType<typeof routeSet>, calls: number,
 
   writeFileSync(join(workspace, 'server-routes.ts'), [
     compileRoutes([{ routes }], { name: 'GeneratedServerRoutes', moduleSpecifier: 'fetchdts', resolveAgainst: 'ServerRoutes' }).code,
+    'import type { TypedFetchResolvedMeta } from \'fetchdts\'',
+    'export type Meta<Path_, Method extends AnyHTTPMethod | \'\' = \'\'> = TypedFetchResolvedMeta<ServerRoutes, Path_, Method>',
     'interface ServerRoutes extends GeneratedServerRoutes {}',
     `export type StrictFetchPaths = ${strictFetchPaths}`,
   ].join('\n'))
@@ -187,4 +189,81 @@ describe('the options of `useFetch` read through its own signature', () => {
     // of `UseFetchOptions` instead of declaring it costs over 5M with this route set
     expect(program(routeSet(50), 0, { source, composables: true })).toBeLessThan(1_000_000)
   }, 120_000)
+})
+
+describe('looking up custom server route metadata by path and HTTP method', () => {
+  it('resolves custom metadata for static, dynamic, missing, and un-narrowed routes', () => {
+    const metaWorkspace = join(repoRoot, 'node_modules/.cache/custom-route-metadata-types')
+    rmSync(metaWorkspace, { recursive: true, force: true })
+    mkdirSync(metaWorkspace, { recursive: true })
+
+    const set = routeSet(5)
+    set.routes.push(
+      {
+        segments: [{ type: 'static', value: '/api' }, { type: 'static', value: '/articles' }],
+        metadata: {
+          GET: { responseType: '{ items: string[] }' },
+          POST: { responseType: '{ id: number }', invalidatesType: 'readonly [\'articles\']' } as Record<string, string>,
+        },
+      },
+      {
+        segments: [{ type: 'static', value: '/api' }, { type: 'static', value: '/users' }, { type: 'dynamic' }],
+        metadata: {
+          POST: { responseType: '{ ok: true }', invalidatesType: 'readonly [\'users\']' } as Record<string, string>,
+        },
+      },
+    )
+
+    writeFileSync(join(metaWorkspace, 'server-routes.ts'), [
+      compileRoutes([{ routes: set.routes }], { name: 'GeneratedServerRoutes', moduleSpecifier: 'fetchdts', resolveAgainst: 'ServerRoutes' }).code,
+      'import type { TypedFetchResolvedMeta } from \'fetchdts\'',
+      'export type Meta<Path_, Method extends AnyHTTPMethod | \'\' = \'\'> = TypedFetchResolvedMeta<ServerRoutes, Path_, Method>',
+      'interface ServerRoutes extends GeneratedServerRoutes {}',
+      'export type StrictFetchPaths = true',
+    ].join('\n'))
+
+    writeFileSync(join(metaWorkspace, 'calls.ts'), [
+      'import type { DeclaredServerRouteMetadata, TypedServerRouteMetadata } from \'#app/types/fetch\'',
+      'import type { GeneratedServerRoutes } from \'#build/server-routes\'',
+      'type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false',
+      'declare function exact<A, B> (...mismatch: Exact<A, B> extends true ? [] : [never]): void',
+      'type StaticField = TypedServerRouteMetadata<\'/api/articles\', \'post\', \'invalidates\'>',
+      'exact<StaticField, readonly [\'articles\']>()',
+      'type UpperMethodFull = TypedServerRouteMetadata<\'/api/articles\', \'POST\'>[\'invalidates\']',
+      'exact<UpperMethodFull, readonly [\'articles\']>()',
+      'type DynamicField = TypedServerRouteMetadata<\'/api/users/42\', \'post\', \'invalidates\'>',
+      'exact<DynamicField, readonly [\'users\']>()',
+      'type MissingFieldFallback = TypedServerRouteMetadata<\'/api/articles\', \'get\', \'invalidates\', readonly []>',
+      'exact<MissingFieldFallback, readonly []>()',
+      'type MissingFieldDefault = TypedServerRouteMetadata<\'/api/articles\', \'get\', \'invalidates\'>',
+      'exact<MissingFieldDefault, never>()',
+      'type RuntimePathFallback = TypedServerRouteMetadata<string, \'post\', \'invalidates\', readonly []>',
+      'exact<RuntimePathFallback, readonly []>()',
+      'type DeclaredField = DeclaredServerRouteMetadata<GeneratedServerRoutes, \'/api/articles\', \'post\', \'invalidates\'>',
+      'exact<DeclaredField, readonly [\'articles\']>()',
+    ].join('\n'))
+
+    writeFileSync(join(metaWorkspace, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        module: 'preserve',
+        moduleResolution: 'bundler',
+        target: 'es2022',
+        allowImportingTsExtensions: true,
+        types: [],
+        lib: ['es2023', 'dom'],
+        paths: {
+          '#build/server-routes': ['./server-routes.ts'],
+          '#app/types/fetch': [join(appDir, 'types/fetch.ts')],
+          ...dependencies,
+        },
+      },
+      include: ['./calls.ts'],
+    }))
+
+    const out = execFileSync(process.execPath, [nuxtRequire.resolve('typescript/bin/tsc'), '-p', join(metaWorkspace, 'tsconfig.json')], { cwd: repoRoot, encoding: 'utf8' })
+    expect(out).toBe('')
+  }, 60_000)
 })
