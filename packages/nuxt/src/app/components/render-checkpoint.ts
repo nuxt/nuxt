@@ -1,5 +1,5 @@
-import { cloneVNode, h } from 'vue'
-import type { ComponentInternalInstance, ComponentOptions, PropType, VNode } from 'vue'
+import { createVNode } from 'vue'
+import type { ComponentInternalInstance, ComponentOptions, ConcreteComponent, VNode } from 'vue'
 import { ssrRenderVNode } from 'vue/server-renderer'
 import { isArray, isPromise } from '@vue/shared'
 
@@ -11,21 +11,23 @@ const noop = () => {}
 /** Options read off a page component by app code rendering it, such as `Component.type.name` in a `<NuxtPage>` slot. */
 const MIRRORED_OPTIONS = ['name', '__name', '__file', 'inheritAttrs'] as const
 
-const checkpoints = new WeakMap<object, ComponentOptions>()
+const checkpoints = new WeakMap<ConcreteComponent, ComponentOptions>()
 
 /**
  * Wraps a page or layout vnode in a component that renders it in its place and, while a streamed
  * response holds its head, registers its async setup in `ssrContext['~renderCheckpoints']` so the
- * status is decided after it. The wrapper carries the name of the wrapped component.
+ * status is decided after it. The wrapper vnode carries the props, children and name of the
+ * wrapped one.
  * @private
  */
 export function renderCheckpoint (vnode: VNode): VNode {
-  const type = vnode.type as object
+  const type = vnode.type as ConcreteComponent
   let checkpoint = checkpoints.get(type)
   if (!checkpoint) {
     checkpoint = {
-      props: { vnode: { type: Object as PropType<VNode>, required: true } },
-      ssrRender,
+      ssrRender: (_ctx: unknown, push: (item: SSRBufferItem) => void, parent: ComponentInternalInstance, attrs?: Record<string, unknown>) => {
+        ssrRenderTracked(createVNode(type, parent.vnode.props, parent.vnode.children), push, parent, attrs)
+      },
     }
     for (const key of MIRRORED_OPTIONS) {
       if (key in type) {
@@ -34,13 +36,12 @@ export function renderCheckpoint (vnode: VNode): VNode {
     }
     checkpoints.set(type, checkpoint)
   }
-  return h(checkpoint, { vnode })
+  return createVNode(checkpoint, vnode.props, vnode.children)
 }
 
-function ssrRender (ctx: { vnode: VNode }, push: (item: SSRBufferItem) => void, parent: ComponentInternalInstance, attrs?: Record<string, unknown>) {
-  // `attrs` adds the scope ids to the fallthrough attributes, which it leaves out with `inheritAttrs: false`
+function ssrRenderTracked (vnode: VNode, push: (item: SSRBufferItem) => void, parent: ComponentInternalInstance, attrs?: Record<string, unknown>) {
+  // the page vnode takes its props from the wrapper vnode, so only the scope ids in `attrs` are added
   const scopeIds = Object.keys(attrs ?? {}).filter(key => !(key in parent.attrs))
-  const vnode = Object.keys(parent.attrs).length ? cloneVNode(ctx.vnode, parent.attrs, false, true) : ctx.vnode
 
   const pending = useNuxtApp().ssrContext?.['~renderCheckpoints']
   const isAsyncWrapper = typeof vnode.type === 'object' && '__asyncLoader' in vnode.type
