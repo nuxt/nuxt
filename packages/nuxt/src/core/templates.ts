@@ -706,6 +706,12 @@ export const renderCheckpointClientTemplate: NuxtTemplate = {
   getContents: () => 'export default undefined\n',
 }
 
+export const renderCheckpointTypeTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.d.ts',
+  dependsOn: [],
+  getContents: () => 'declare const renderCheckpoint: ((vnode: import(\'vue\').VNode) => import(\'vue\').VNode) | undefined\nexport default renderCheckpoint\n',
+}
+
 export const dollarFetchTypeTemplate: NuxtTemplate = {
   filename: 'fetch.d.ts',
   dependsOn: [],
