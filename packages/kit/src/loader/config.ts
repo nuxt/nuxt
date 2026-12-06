@@ -1,8 +1,6 @@
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { InputObject, JSValue } from 'untyped'
-import { applyDefaults } from 'untyped'
 import { loadConfig, setupDotenv } from 'c12'
 import type { NitroConfig, NuxtConfig, NuxtConfigLayer, NuxtConfigLayerMeta, NuxtDotenvOptions, NuxtOptions } from '@nuxt/schema'
 import { glob } from 'tinyglobby'
@@ -18,6 +16,7 @@ import { configDiagnostics } from '../diagnostics/config.ts'
 import { extractRuntimeConfigSchemas, mergeRuntimeConfigSchemas, restoreRuntimeConfigSchemaNulls } from '../internal/runtime-config.ts'
 import { ensureDependencyInstalled, getAddDependencyCommand } from '../dependency.ts'
 import { kitDiagnostics } from '../diagnostics/kit-api.ts'
+import { applyDefaults } from './apply-defaults.ts'
 
 /**
  * A layer as it comes back from the underlying config loader, before its directory options have
@@ -814,20 +813,20 @@ async function loadOptionsResolverFrom (name: string, from: URL | string): Promi
 
 async function loadSchemaOptionsResolver (from: Array<URL | string>): Promise<OptionsResolver | undefined> {
   const schemaPath = resolveModuleURL('@nuxt/schema', { try: true, from })
-  const schema: InputObject | undefined = schemaPath ? (await import(schemaPath)).NuxtConfigSchema : undefined
+  const schema: Record<string, unknown> | undefined = schemaPath ? (await import(schemaPath)).NuxtConfigSchema : undefined
   if (!schema) {
     return
   }
-  const layerSchema: InputObject = Object.create(null)
+  const layerSchema: Record<string, unknown> = Object.create(null)
   for (const key of LAYER_SCHEMA_KEYS) {
     if (key in schema) {
       layerSchema[key] = schema[key]
     }
   }
   return {
-    resolveNuxtOptions: config => applyDefaults(schema, config as NuxtConfig & Record<string, JSValue>) as unknown as Promise<NuxtOptions>,
+    resolveNuxtOptions: config => applyDefaults(schema, config as Record<string, unknown>) as unknown as Promise<NuxtOptions>,
     resolveLayerOptions: async (config) => {
-      const resolved = await applyDefaults(layerSchema, cloneConfig(config) as NuxtConfig & Record<string, JSValue>) as NuxtConfig & Record<string, unknown>
+      const resolved = await applyDefaults(layerSchema, cloneConfig(config) as Record<string, unknown>) as NuxtConfig & Record<string, unknown>
       const layerConfig: Record<string, unknown> = { ...config }
       for (const key of LAYER_OPTIONS) {
         if (key in resolved) {
