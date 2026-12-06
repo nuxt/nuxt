@@ -4,15 +4,15 @@ import { matchesGlob } from 'node:path'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
 import { withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import escapeRE from 'escape-string-regexp'
-import { isNuxtMajorVersion } from '@nuxt/kit'
+import { useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 
 /**
- * Whether the server is built and served through Nitro's Vite environment. A Nuxt 4 host
- * builds the server separately, with its own Vite builder.
+ * Whether the server is built and served through Nitro's Vite environment rather than in a
+ * Nitro build of its own.
  */
 export function usesNitroViteEnvironment (nuxt: Nuxt): boolean {
-  return nuxt.options.builder === '@nuxt/vite-builder' && !isNuxtMajorVersion(4, nuxt)
+  return !useServerBuild(nuxt).buildsSeparately
 }
 
 /**

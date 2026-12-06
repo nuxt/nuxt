@@ -3,6 +3,7 @@ import { satisfies } from 'verkit'
 import { readPackageJSON, resolvePackageJSON } from './internal/package-json.ts'
 import type { Nuxt, NuxtCompatibility, NuxtCompatibilityIssues } from '@nuxt/schema'
 import { directoryToURL } from './internal/esm.ts'
+import { getNitroMajor, getServerBuilderMeta } from './internal/server-builder.ts'
 import { useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
@@ -169,14 +170,20 @@ function getNitroFullVersion (nuxt: Nuxt): string | undefined {
  *
  * Resolution order:
  *
- * 1. `nuxt.options._nitroMajor`, stamped by the host before any module runs.
- * 2. `nuxt._nitro.meta.majorVersion` from the initialized nitro instance.
- * 3. Resolving the `nitro` / `nitropack` package from the project, which is correct on
+ * 1. The `engine` the server builder declares in its `meta`, read by the host before any
+ *    module runs. A server builder that does not run on Nitro has no Nitro version.
+ * 2. `nuxt.options._nitroMajor`, stamped by an older host before any module runs.
+ * 3. `nuxt._nitro.meta.majorVersion` from the initialized nitro instance.
+ * 4. Resolving the `nitro` / `nitropack` package from the project, which is correct on
  *    older hosts where the package is a direct dependency.
  *
  * Returns `undefined` when no nitro version can be determined; it never throws.
  */
 export function getNitroVersion (nuxt: Nuxt = useNuxt()): number | undefined {
+  const meta = getServerBuilderMeta(nuxt)
+  if (meta) {
+    return getNitroMajor(meta)
+  }
   const declaredMajor = nuxt?.options?._nitroMajor
   if (declaredMajor === 2 || declaredMajor === 3) {
     return declaredMajor

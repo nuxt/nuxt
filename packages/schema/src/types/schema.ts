@@ -34,7 +34,7 @@ import type { ModuleMeta, NuxtModule } from './module.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { Nuxt, NuxtPlugin, NuxtTemplate } from './nuxt.ts'
 import type { SerializableHtmlAttributes } from './head.ts'
-import type { NuxtAppConfig, NuxtConfig, NuxtOptions, RsbuildOptions, RuntimeConfig, Serializable, SharedAppConfig, ViewTransitionOptions, ViteOptions } from './config.ts'
+import type { NuxtAppConfig, NuxtBuilder, NuxtConfig, NuxtOptions, NuxtServerBuilder, RsbuildOptions, RuntimeConfig, Serializable, SharedAppConfig, ViewTransitionOptions, ViteOptions } from './config.ts'
 import type { NuxtIgnoreOptions } from './ignore.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { ComponentsOptions } from './components.ts'
@@ -460,7 +460,7 @@ export interface ConfigSchema {
    * The builder to use for bundling the Vue part of your application.
    *
    */
-  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | { bundle: (nuxt: Nuxt) => Promise<void> }
+  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | NuxtBuilder
 
   /**
    * Configures whether and how sourcemaps are generated for server and/or client bundles.
@@ -1951,10 +1951,10 @@ export interface ConfigSchema {
     /**
      * Whether Nitro runs as a Vite environment using the `nitro/vite` plugin.
      *
-     * No longer configurable. Resolves to `true` with `@nuxt/vite-builder` and `false` with
-     * other builders.
+     * No longer configurable. Resolves to `true` when the server builds as an environment of
+     * the app builder's build, and `false` when it builds separately.
      *
-     * @deprecated Will be removed. Read `builder` instead.
+     * @deprecated Will be removed.
      * @default true
      */
     nitroViteEnvironment: boolean
@@ -2019,11 +2019,11 @@ export interface ConfigSchema {
   }
 
   /**
-   * The nitro major version the host Nuxt builds against, set before any module
-   * runs so `@nuxt/kit` version detection is reliable during module setup.
+   * The Nitro major version the configured server builder runs on, read from its `meta`
+   * before any module runs. `undefined` for a server builder without Nitro.
    * @private
    */
-  _nitroMajor: number
+  readonly _nitroMajor: number | undefined
 
   /**
    *
@@ -2094,7 +2094,7 @@ export interface ConfigSchema {
    * runtime) and `'@nuxt/vite-server'` (a static, client-only SPA).
    */
   server: {
-    builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | { bundle: (nuxt: Nuxt) => Promise<void> }
+    builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | NuxtServerBuilder
   }
 
   /**
