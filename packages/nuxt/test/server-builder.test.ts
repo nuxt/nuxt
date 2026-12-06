@@ -232,6 +232,24 @@ describe('loading the server builder', () => {
     expect(bundle).not.toHaveBeenCalled()
   })
 
+  it('fails when a module changes the app builder the server build was resolved with', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const bundle = vi.fn(() => Promise.resolve())
+    const server: NuxtServerBuilder = { bundle, meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'either' } }
+    const changeAppBuilder = (_options: unknown, nuxt: Nuxt) => { nuxt.options.builder = '@nuxt/webpack-builder' }
+    await expect(loadNuxt({ cwd: repoRoot, overrides: { server: { builder: server }, modules: [changeAppBuilder] } })).rejects.toMatchObject({ name: 'NUXT_B1035' })
+    expect(bundle).not.toHaveBeenCalled()
+  })
+
+  it('allows a module to change the app builder when the server builds separately', async () => {
+    const bundle = vi.fn(() => Promise.resolve())
+    const server: NuxtServerBuilder = { bundle, meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'separate' } }
+    const app: NuxtBuilder = { bundle: () => Promise.resolve() }
+    const nuxt = await loadNuxt({ cwd: repoRoot, overrides: { server: { builder: server }, modules: [(_options, nuxt) => { nuxt.options.builder = app }] } })
+    onTestFinished(() => nuxt.close())
+    expect(bundle).toHaveBeenCalledWith(nuxt)
+  })
+
   it('sets up the server builder loaded before modules ran', async () => {
     const bundle = vi.fn(() => Promise.resolve())
     const server: NuxtServerBuilder = { bundle, meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'separate' } }

@@ -191,5 +191,10 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Set `server.builder` in your `nuxt.config` instead of changing it from a module.',
       docs: false,
     },
+    NUXT_B1035: {
+      why: (p: { builder: string, appBuilder: string, configured: string }) => `\`builder\` was changed to \`${p.configured}\` after Nuxt resolved how the \`${p.builder}\` server builder builds with \`${p.appBuilder}\`. This is resolved before modules run.`,
+      fix: 'Set `builder` in your `nuxt.config` instead of changing it from a module.',
+      docs: false,
+    },
   },
 })

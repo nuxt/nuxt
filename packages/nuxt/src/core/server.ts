@@ -11,6 +11,7 @@ import { importBuilder, loadBuilder } from './builder.ts'
 const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
 
 const configuredServerBuilders = new WeakMap<Nuxt, NonNullable<Nuxt['options']['server']['builder']>>()
+const consultedAppBuilders = new WeakMap<Nuxt, Nuxt['options']['builder']>()
 
 /**
  * Load the configured server builder, check the contract it declares, and resolve whether the
@@ -33,6 +34,9 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
     }
 
     meta = resolveServerBuilderMeta(declared)
+    if (meta.serverBuild !== 'separate') {
+      consultedAppBuilders.set(nuxt, nuxt.options.builder)
+    }
     const appBuilder = meta.serverBuild === 'separate' ? undefined : await loadAppBuilderMeta(nuxt, meta.serverBuild === 'environment')
     buildsSeparately = resolveBuildsSeparately(meta, appBuilder, { builder: name, appBuilder: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'custom' })
   } catch (error: any) {
@@ -54,6 +58,14 @@ export async function bundleServer (nuxt: Nuxt) {
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
     if (configured !== configuredServerBuilders.get(nuxt)) {
       throw buildDiagnostics.NUXT_B1034({ builder: loaded.name, configured: typeof configured === 'string' ? configured : 'custom' }, { method: 'error' })
+    }
+    const appBuilder = consultedAppBuilders.get(nuxt)
+    if (appBuilder !== undefined && nuxt.options.builder !== appBuilder) {
+      throw buildDiagnostics.NUXT_B1035({
+        builder: loaded.name,
+        appBuilder: typeof appBuilder === 'string' ? appBuilder : 'custom',
+        configured: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'custom',
+      }, { method: 'error' })
     }
     nuxt._perf?.startPhase('server:setup')
     await loaded.bundle(nuxt)
