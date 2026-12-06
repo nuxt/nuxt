@@ -16,13 +16,16 @@ function fetchRaw (baseURL: string | undefined, path: string, init: RequestInit 
   return globalThis.fetch(new URL(path, baseURL), { ...init, headers: { accept: 'text/html', ...init.headers } })
 }
 
-async function readChunks (res: Response) {
+/** The body received so far after each read of a streamed response, and when it arrived. */
+async function readStream (res: Response) {
   const decoder = new TextDecoder()
-  const chunks: Array<{ text: string, at: number }> = []
+  const reads: Array<{ text: string, at: number }> = []
+  let text = ''
   for await (const chunk of res.body!) {
-    chunks.push({ text: decoder.decode(chunk, { stream: true }), at: performance.now() })
+    text += decoder.decode(chunk, { stream: true })
+    reads.push({ text, at: performance.now() })
   }
-  return chunks
+  return reads
 }
 
 function collectErrors (page: Page) {
@@ -288,11 +291,11 @@ test.describe('SSR Streaming', () => {
     const res = await fetchRaw(baseURL, '/item/known')
     expect(res.status).toBe(200)
 
-    const chunks = await readChunks(res)
-    const pageChunk = chunks.findIndex(chunk => chunk.text.includes('Item known'))
-    const childChunk = chunks.findIndex(chunk => chunk.text.includes('slow item child (resolved after 300ms)'))
-    expect(pageChunk, 'page content must render').toBeGreaterThan(-1)
-    expect(childChunk, 'the slow child must stream in a later chunk than the page').toBeGreaterThan(pageChunk)
+    const reads = await readStream(res)
+    const pageRead = reads.findIndex(read => read.text.includes('Item known'))
+    const childRead = reads.findIndex(read => read.text.includes('slow item child (resolved after 300ms)'))
+    expect(pageRead, 'page content must render').toBeGreaterThan(-1)
+    expect(childRead, 'the slow child must stream in a later chunk than the page').toBeGreaterThan(pageRead)
   })
 
   test('nested pages decide the status of a streamed response', async ({ baseURL }) => {
@@ -369,9 +372,9 @@ test.describe('SSR Streaming', () => {
     const res = await fetchRaw(baseURL, '/slotted/known?wrap=element')
     expect(res.status).toBe(200)
 
-    const chunks = await readChunks(res)
-    const page = chunks.find(chunk => chunk.text.includes('Slotted item known'))
-    const sibling = chunks.find(chunk => chunk.text.includes('slot sibling (resolved after 300ms)'))
+    const reads = await readStream(res)
+    const page = reads.find(read => read.text.includes('Slotted item known'))
+    const sibling = reads.find(read => read.text.includes('slot sibling (resolved after 300ms)'))
     expect(page, 'page content must render').toBeDefined()
     expect(sibling, 'the slow sibling must render').toBeDefined()
     expect(sibling!.at - page!.at, 'the slow sibling must stream after the page').toBeGreaterThan(150)
