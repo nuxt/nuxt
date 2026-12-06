@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { dirname, join } from 'pathe'
+import { createFilter } from 'vite'
 import type { DevEnvironment, FetchResult, Plugin } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
 import { parseNodeModulePath } from '@nuxt/kit/internal'
@@ -12,7 +13,7 @@ const CJS_EXTENSION_RE = /\.c[jt]s$/
 
 type FetchModule = DevEnvironment['fetchModule']
 type PackageTypes = Map<string, Promise<boolean>>
-type NoExternal = DevEnvironment['config']['resolve']['noExternal']
+type ResolveOptions = Pick<DevEnvironment['config']['resolve'], 'external' | 'noExternal'>
 
 const wrappedEnvironments = new WeakSet<DevEnvironment>()
 
@@ -58,7 +59,7 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   }
   const file = resolved.id.replace(QUERY_RE, '')
   const packageName = file.startsWith('\0') || file !== resolved.id ? undefined : parseNodeModulePath(file).name
-  if (!packageName || isNoExternal(environment.config.resolve.noExternal, packageName)) {
+  if (!packageName || isNoExternal(environment.config.resolve, packageName)) {
     return fetchModule(resolved.id, undefined, { ...options, cached: false })
   }
   return {
@@ -67,9 +68,10 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   }
 }
 
-function isNoExternal (noExternal: NoExternal, packageName: string) {
-  if (noExternal === true) { return true }
-  return [noExternal].flat().some(pattern => typeof pattern === 'string' ? pattern === packageName : packageName.search(pattern) !== -1)
+function isNoExternal ({ external, noExternal }: ResolveOptions, packageName: string) {
+  if (external !== true && external.includes(packageName)) { return false }
+  if (typeof noExternal === 'boolean') { return noExternal }
+  return !createFilter(undefined, noExternal, { resolve: false })(packageName)
 }
 
 function isESM (file: string, packageTypes: PackageTypes): Promise<boolean> | boolean {

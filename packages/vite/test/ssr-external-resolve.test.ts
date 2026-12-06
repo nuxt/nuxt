@@ -23,10 +23,10 @@ await writeFiles(tmpDir, {
 
 const importer = join(tmpDir, 'app.vue')
 
-function setup (resolved: Record<string, { id: string, external?: boolean | 'absolute' } | null>, noExternal: true | Array<string | RegExp> = []) {
+function setup (resolved: Record<string, { id: string, external?: boolean | 'absolute' } | null>, noExternal: true | Array<string | RegExp> = [], external: true | string[] = []) {
   const resolveId = vi.fn((id: string) => Promise.resolve(resolved[id] ?? null))
   const fetchModule = vi.fn((id: string, importer?: string) => Promise.resolve({ code: `${id} from ${importer}` } as FetchResult))
-  const fetch = (id: string, from: string | null = importer) => fetchModuleWithResolve({ pluginContainer: { resolveId }, config: { resolve: { noExternal } } } as unknown as DevEnvironment, fetchModule, id, from ?? undefined, { cached: true })
+  const fetch = (id: string, from: string | null = importer) => fetchModuleWithResolve({ pluginContainer: { resolveId }, config: { resolve: { noExternal, external } } } as unknown as DevEnvironment, fetchModule, id, from ?? undefined, { cached: true })
   return { resolveId, fetchModule, fetch }
 }
 
@@ -111,6 +111,22 @@ describe('fetchModuleWithResolve', () => {
     expect(fetchModule.mock.calls).toEqual([[esm, undefined, { cached: false }], [esm, undefined, { cached: false }]])
   })
 
+  it('matches a noExternal string as a glob', async () => {
+    const esm = join(tmpDir, 'node_modules/esm/dist/index.js')
+    const { fetch, fetchModule } = setup({ 'to-esm': { id: esm } }, ['es*'])
+    await fetch('to-esm')
+    expect(fetchModule.mock.calls).toEqual([[esm, undefined, { cached: false }]])
+  })
+
+  it('loads a redirect to a package in external as an external file even if it is noExternal', async () => {
+    const esm = join(tmpDir, 'node_modules/esm/dist/index.js')
+    for (const noExternal of [true, ['esm']] satisfies Array<true | string[]>) {
+      const { fetch, fetchModule } = setup({ 'to-esm': { id: esm } }, noExternal, ['esm'])
+      await expect(fetch('to-esm')).resolves.toEqual({ externalize: pathToFileURL(esm).href, type: 'module' })
+      expect(fetchModule).not.toHaveBeenCalled()
+    }
+  })
+
   it('rejects with the error a plugin throws while resolving', async () => {
     const { fetch, fetchModule, resolveId } = setup({})
     resolveId.mockRejectedValueOnce(new Error('plugin failed'))
@@ -138,7 +154,7 @@ describe('SSRExternalResolvePlugin', () => {
   function createEnvironment (name: string, consumer: 'client' | 'server') {
     return {
       name,
-      config: { consumer, resolve: { noExternal: [] } },
+      config: { consumer, resolve: { noExternal: [], external: [] } },
       plugins: [],
       pluginContainer: { resolveId: (id: string) => Promise.resolve(id === 'dep' ? { id: join(tmpDir, 'local.ts') } : null) },
       fetchModule (id: string, importer?: string) {
