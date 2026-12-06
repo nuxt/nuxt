@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
-import { basename, dirname, isAbsolute, join, resolve } from 'pathe'
+import { basename, dirname, isAbsolute, join, normalize, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 import { rollup } from 'rollup'
 import { parseAst } from 'rollup/parseAst'
@@ -454,7 +454,8 @@ describe('nitro config', () => {
               if (id === 'entry') { return id }
               if (!importer || id.startsWith('.') || id.startsWith('/')) { return }
               const resolved = resolveModulePath(id, { from: importer, try: true })
-              return resolved?.startsWith(rootDir) ? resolved : null
+              const normalized = resolved ? normalize(resolved) : null
+              return normalized?.startsWith(rootDir) ? normalized : null
             },
             load: id => id === 'entry' ? `export { version } from 'vue'` : undefined,
           },
@@ -463,7 +464,7 @@ describe('nitro config', () => {
       const { output } = await bundle.generate({ format: 'esm' })
       await bundle.close()
 
-      const modules = output.flatMap(chunk => chunk.type === 'chunk' ? Object.keys(chunk.modules) : [])
+      const modules = output.flatMap(chunk => chunk.type === 'chunk' ? Object.keys(chunk.modules) : []).map(normalize)
       for (const [name, entry] of Object.entries(expected)) {
         expect(modules.filter(id => basename(id) === basename(entry))).toEqual([entry])
         const pkg = output.find((file): file is OutputAsset => file.fileName === `node_modules/${name}/package.json`)
@@ -475,7 +476,7 @@ describe('nitro config', () => {
   })
 
   it('bundles the copy of vue the app resolves rather than the one nuxt depends on', async () => {
-    const rootDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-package-')))
+    const rootDir = normalize(await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-package-'))))
     const nuxtDir = join(rootDir, 'node_modules/nuxt')
     const writeVue = async (dir: string, version: string) => {
       const runtimeCoreDir = join(dir, 'node_modules/@vue/runtime-core')
@@ -500,8 +501,9 @@ describe('nitro config', () => {
             name: 'entry',
             resolveId (id, importer) {
               if (id === 'entry') { return id }
-              if (!importer?.startsWith(rootDir)) { return }
-              return resolveModulePath(id, { from: importer, try: true }) ?? null
+              if (!importer || !normalize(importer).startsWith(rootDir)) { return }
+              const resolved = resolveModulePath(id, { from: importer, try: true })
+              return resolved ? normalize(resolved) : null
             },
             load: id => id === 'entry' ? 'export default 1' : undefined,
           },
@@ -514,7 +516,7 @@ describe('nitro config', () => {
         const pkg = output.find((file): file is OutputAsset => file.fileName === `node_modules/${name}/package.json`)
         expect(JSON.parse(pkg!.source as string)).toMatchObject({ version: '3.5.3' })
       }
-      const modules = output.flatMap(chunk => chunk.type === 'chunk' ? Object.keys(chunk.modules) : []).filter(id => id !== 'entry')
+      const modules = output.flatMap(chunk => chunk.type === 'chunk' ? Object.keys(chunk.modules) : []).filter(id => id !== 'entry').map(normalize)
       expect(modules).toHaveLength(4)
       expect(modules.every(id => id.startsWith(join(rootDir, 'node_modules/vue/')))).toBe(true)
     } finally {
@@ -524,7 +526,7 @@ describe('nitro config', () => {
 
   it('allows traced CommonJS dependencies to require bundled vue without require(esm)', async () => {
     const execFileAsync = promisify(execFile)
-    const rootDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-cjs-')))
+    const rootDir = normalize(await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-cjs-'))))
     const buildServer = async (name: string, version: string) => {
       const appDir = join(rootDir, name)
       const outDir = join(appDir, 'server')
@@ -551,8 +553,9 @@ describe('nitro config', () => {
             resolveId (id, importer) {
               if (id === 'entry') { return id }
               const from = importer === 'entry' ? join(appDir, 'entry.js') : importer
-              if (!from?.startsWith(appDir)) { return }
-              return resolveModulePath(id, { from, try: true }) ?? null
+              if (!from || !normalize(from).startsWith(appDir)) { return }
+              const resolved = resolveModulePath(id, { from, try: true })
+              return resolved ? normalize(resolved) : null
             },
             load: id => id === 'entry'
               ? `import { getDep } from 'esm-wrapper'\nimport { setState, state, token } from 'vue'\nexport { getDep, setState, state, token }`
@@ -580,6 +583,7 @@ describe('nitro config', () => {
 
       const script = `
         import assert from 'node:assert/strict'
+        import { createRequire } from 'node:module'
         const a = await import(${JSON.stringify(pathToFileURL(join(serverA, 'index.mjs')).href)})
         const b = await import(${JSON.stringify(pathToFileURL(join(serverB, 'index.mjs')).href)})
 
@@ -600,6 +604,13 @@ describe('nitro config', () => {
         a.setState('updated-a')
         assert.equal(resA.dep.vue.state, 'updated-a')
         assert.equal(resB.dep.vue.state, 'app-b')
+
+        if (process.platform === 'win32') {
+          const shimPath = ${JSON.stringify(join(serverA, 'node_modules/vue/index.cjs'))}.replace(/\\//g, '\\\\')
+          const flipped = (shimPath[0] === shimPath[0].toUpperCase() ? shimPath[0].toLowerCase() : shimPath[0].toUpperCase()) + shimPath.slice(1)
+          const directReq = createRequire(import.meta.url)
+          assert.equal(directReq(flipped).token, a.token)
+        }
       `
       await execFileAsync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '-e', script])
 
@@ -620,13 +631,238 @@ describe('nitro config', () => {
     }
   }, 60_000)
 
+  it('keeps the server runnable and shares one vue instance when node_modules is reinstalled without generated vue packages', async () => {
+    const execFileAsync = promisify(execFile)
+    const rootDir = normalize(await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-installable-'))))
+    const buildServer = async (name: string, version: string) => {
+      const appDir = join(rootDir, name)
+      const outDir = join(appDir, 'server')
+      const vueDir = join(appDir, 'node_modules/vue')
+      const runtimeDomDir = join(vueDir, 'node_modules/@vue/runtime-dom')
+      const runtimeCoreDir = join(runtimeDomDir, 'node_modules/@vue/runtime-core')
+      const reactivityDir = join(runtimeCoreDir, 'node_modules/@vue/reactivity')
+      await writePackage(vueDir, 'vue', version, `export * from '@vue/runtime-dom'\nexport let state = ${JSON.stringify(name)}\nexport function setState (v) { state = v }\nexport default { marker: ${JSON.stringify(name)} }`)
+      await writePackage(runtimeDomDir, '@vue/runtime-dom', version, `export * from '@vue/runtime-core'`)
+      await writePackage(runtimeCoreDir, '@vue/runtime-core', version, `export * from '@vue/reactivity'`)
+      await writePackage(reactivityDir, '@vue/reactivity', version, `export const token = { name: ${JSON.stringify(name)} }`)
+
+      const nuxt = { options: { dev: false, rootDir: appDir, appDir: join(appDir, 'app'), vue: {}, experimental: { externalVue: true } } } as unknown as Nuxt
+      const nitro = { options: { node: true, externals: {}, rollupConfig: {} } } as unknown as Nitro
+      setupVuePackage(nuxt, nitro)
+
+      const bundle = await rollup({
+        input: 'entry',
+        external: ['esm-wrapper'],
+        plugins: [
+          ...nitro.options.rollupConfig!.plugins as Plugin[],
+          {
+            name: 'entry',
+            resolveId (id, importer) {
+              if (id === 'entry') { return id }
+              const from = importer === 'entry' ? join(appDir, 'entry.js') : importer
+              if (!from || !normalize(from).startsWith(appDir)) { return }
+              const resolved = resolveModulePath(id, { from, try: true })
+              return resolved ? normalize(resolved) : null
+            },
+            load: id => id === 'entry'
+              ? `import { getDep } from 'esm-wrapper'\nimport { setState, state, token } from 'vue'\nexport { getDep, setState, state, token }`
+              : undefined,
+          },
+        ],
+      })
+      await bundle.write({ dir: outDir, format: 'esm', entryFileNames: 'index.mjs' })
+      await bundle.close()
+
+      const vueCjsCode = await readFile(join(outDir, 'chunks/_/vue-cjs.mjs'), 'utf8')
+      expect(vueCjsCode).not.toContain('node_modules')
+      expect(vueCjsCode).toContain('"./vue/vue/index.mjs"')
+
+      const vueShimCode = await readFile(join(outDir, 'node_modules/vue/index.mjs'), 'utf8')
+      expect(vueShimCode).toContain('export * from "../../chunks/_/vue/vue/index.mjs";')
+      expect(vueShimCode).toContain('export { default } from "../../chunks/_/vue/vue/index.mjs";')
+
+      const reactivityShimCode = await readFile(join(outDir, 'node_modules/@vue/reactivity/index.mjs'), 'utf8')
+      expect(reactivityShimCode).toContain('export * from "../../../chunks/_/vue/@vue/reactivity/index.mjs";')
+      expect(reactivityShimCode).not.toContain('export { default }')
+
+      // Simulate a deploy that discards build-time node_modules and reinstalls only non-vue deps
+      await rm(join(outDir, 'node_modules'), { recursive: true, force: true })
+
+      await mkdir(join(outDir, 'node_modules/esm-wrapper'), { recursive: true })
+      await writeFile(join(outDir, 'node_modules/esm-wrapper/package.json'), JSON.stringify({ name: 'esm-wrapper', type: 'module', main: './index.js' }))
+      await writeFile(join(outDir, 'node_modules/esm-wrapper/index.js'), `import dep from 'cjs-dep'\nimport defaultVue, { state, token } from 'vue'\nimport { token as reactivityToken } from '@vue/reactivity'\nimport vuePkg from 'vue/package.json' with { type: 'json' }\nexport function getDep () { return { dep, defaultVue, esmToken: token, esmReactivityToken: reactivityToken, esmVueVersion: vuePkg.version, getState: () => state } }\n`)
+
+      await mkdir(join(outDir, 'node_modules/cjs-dep'), { recursive: true })
+      await writeFile(join(outDir, 'node_modules/cjs-dep/package.json'), JSON.stringify({ name: 'cjs-dep', main: './index.js' }))
+      await writeFile(join(outDir, 'node_modules/cjs-dep/index.js'), `const vue = require('vue')\nconst reactivity = require('@vue/reactivity')\nconst resolvedVue = require.resolve('vue')\nconst vuePkg = require('vue/package.json')\nmodule.exports = { vue, reactivity, resolvedVue, vueVersion: vuePkg.version }\n`)
+
+      return outDir
+    }
+
+    try {
+      const serverA = await buildServer('app-a', '3.5.1')
+      const serverB = await buildServer('app-b', '3.5.2')
+
+      // 1. Static ESM + CJS imports with no node_modules/vue or node_modules/@vue at all
+      const script = `
+        import assert from 'node:assert/strict'
+        import Module from 'node:module'
+        const a = await import(${JSON.stringify(pathToFileURL(join(serverA, 'index.mjs')).href)})
+        const b = await import(${JSON.stringify(pathToFileURL(join(serverB, 'index.mjs')).href)})
+
+        const resA = a.getDep()
+        const resB = b.getDep()
+
+        assert.equal(resA.dep.vue.__esModule, true)
+        assert.equal(Object.getPrototypeOf(resA.dep.vue), Object.prototype)
+        assert.equal(resA.defaultVue.marker, 'app-a')
+        assert.equal(resA.esmToken, a.token)
+        assert.equal(resA.esmReactivityToken, a.token)
+        assert.equal(resA.esmVueVersion, '3.5.1')
+        assert.equal(resA.dep.vue.token, a.token)
+        assert.equal(resA.dep.reactivity.token, a.token)
+        assert.equal(resA.dep.vueVersion, '3.5.1')
+        assert.ok(resA.dep.resolvedVue.replace(/\\\\/g, '/').endsWith('/chunks/_/vue/vue/index.mjs'))
+
+        assert.equal(resB.defaultVue.marker, 'app-b')
+        assert.equal(resB.esmToken, b.token)
+        assert.equal(resB.esmReactivityToken, b.token)
+        assert.equal(resB.esmVueVersion, '3.5.2')
+        assert.equal(resB.dep.vue.token, b.token)
+        assert.equal(resB.dep.reactivity.token, b.token)
+        assert.equal(resB.dep.vueVersion, '3.5.2')
+        assert.notEqual(resA.dep.vue.token, resB.dep.vue.token)
+
+        assert.equal(resA.dep.vue.state, 'app-a')
+        assert.equal(resA.getState(), 'app-a')
+        a.setState('updated-a')
+        assert.equal(resA.dep.vue.state, 'updated-a')
+        assert.equal(resA.getState(), 'updated-a')
+        assert.equal(resB.dep.vue.state, 'app-b')
+
+        // Non-string specifiers must safely delegate without throwing inside vue-cjs.mjs hook guards
+        assert.throws(() => Module._load(null, { filename: ${JSON.stringify(join(serverA, 'node_modules/cjs-dep/index.js'))} }, false), err => err instanceof TypeError && !String(err.stack).includes('isVue'))
+      `
+      const disableRegisterHooks = `import _Mod from 'node:module'; _Mod.registerHooks = undefined;`
+      await execFileAsync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '-e', script])
+      await execFileAsync(process.execPath, ['--input-type=module', '-e', script])
+      // Also verify Node 20 fallback (without Module.registerHooks, using Module.register)
+      await execFileAsync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '-e', `${disableRegisterHooks}\n${script}`])
+
+      // 2. Reinstalled node_modules contains an external npm copy of vue (e.g. via peerDependencies)
+      await mkdir(join(serverA, 'node_modules/vue'), { recursive: true })
+      await writeFile(join(serverA, 'node_modules/vue/package.json'), JSON.stringify({ name: 'vue', version: '3.5.99', type: 'module', main: './index.cjs', exports: { '.': { import: './index.mjs', require: './index.cjs' }, './package.json': './package.json' } }))
+      await writeFile(join(serverA, 'node_modules/vue/index.mjs'), `export const token = { name: 'external-npm-vue' }\nexport const state = 'external'\nexport default { marker: 'external' }\n`)
+      await writeFile(join(serverA, 'node_modules/vue/index.cjs'), `module.exports = { token: { name: 'external-npm-vue' }, state: 'external' }\n`)
+
+      await mkdir(join(serverA, 'node_modules/@vue/reactivity'), { recursive: true })
+      await writeFile(join(serverA, 'node_modules/@vue/reactivity/package.json'), JSON.stringify({ name: '@vue/reactivity', version: '3.5.99', type: 'module', main: './index.cjs', exports: { '.': { import: './index.mjs', require: './index.cjs' }, './package.json': './package.json' } }))
+      await writeFile(join(serverA, 'node_modules/@vue/reactivity/index.mjs'), `export const token = { name: 'external-npm-reactivity' }\n`)
+      await writeFile(join(serverA, 'node_modules/@vue/reactivity/index.cjs'), `module.exports = { token: { name: 'external-npm-reactivity' } }\n`)
+
+      const peerVueScript = `
+        import assert from 'node:assert/strict'
+        const a = await import(${JSON.stringify(pathToFileURL(join(serverA, 'index.mjs')).href)})
+        const resA = a.getDep()
+
+        assert.equal(resA.esmToken, a.token)
+        assert.equal(resA.esmReactivityToken, a.token)
+        assert.equal(resA.esmVueVersion, '3.5.1')
+        assert.equal(resA.dep.vue.token, a.token)
+        assert.equal(resA.dep.reactivity.token, a.token)
+        assert.equal(resA.dep.vueVersion, '3.5.1')
+        assert.notEqual(resA.esmToken.name, 'external-npm-vue')
+      `
+      await execFileAsync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '-e', peerVueScript])
+      await execFileAsync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '-e', `${disableRegisterHooks}\n${peerVueScript}`])
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('isolates nested server roots without leaking omitted vue specifiers to enclosing servers', async () => {
+    const execFileAsync = promisify(execFile)
+    const rootDir = normalize(await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-nested-'))))
+    const buildServer = async (appDir: string, outDir: string, name: string, withReactivity: boolean) => {
+      const vueDir = join(appDir, 'node_modules/vue')
+      if (withReactivity) {
+        const runtimeDomDir = join(vueDir, 'node_modules/@vue/runtime-dom')
+        const runtimeCoreDir = join(runtimeDomDir, 'node_modules/@vue/runtime-core')
+        const reactivityDir = join(runtimeCoreDir, 'node_modules/@vue/reactivity')
+        await writePackage(vueDir, 'vue', '3.5.1', `export * from '@vue/runtime-dom'`)
+        await writePackage(runtimeDomDir, '@vue/runtime-dom', '3.5.1', `export * from '@vue/runtime-core'`)
+        await writePackage(runtimeCoreDir, '@vue/runtime-core', '3.5.1', `export * from '@vue/reactivity'`)
+        await writePackage(reactivityDir, '@vue/reactivity', '3.5.1', `export const token = { name: ${JSON.stringify(name)} }`)
+      } else {
+        await writePackage(vueDir, 'vue', '3.5.2', `export const token = { name: ${JSON.stringify(name)} }`)
+      }
+
+      const nuxt = { options: { dev: false, rootDir: appDir, appDir: join(appDir, 'app'), vue: {}, experimental: { externalVue: true } } } as unknown as Nuxt
+      const nitro = { options: { node: true, externals: {}, rollupConfig: {} } } as unknown as Nitro
+      setupVuePackage(nuxt, nitro)
+
+      const bundle = await rollup({
+        input: 'entry',
+        plugins: [
+          ...nitro.options.rollupConfig!.plugins as Plugin[],
+          {
+            name: 'entry',
+            resolveId (id, importer) {
+              if (id === 'entry') { return id }
+              const from = importer === 'entry' ? join(appDir, 'entry.js') : importer
+              if (!from || !normalize(from).startsWith(appDir)) { return }
+              const resolved = resolveModulePath(id, { from, try: true })
+              return resolved ? normalize(resolved) : null
+            },
+            load: id => id === 'entry' ? `export { token } from 'vue'` : undefined,
+          },
+        ],
+      })
+      await bundle.write({ dir: outDir, format: 'esm', entryFileNames: 'index.mjs' })
+      await bundle.close()
+      await rm(join(outDir, 'node_modules'), { recursive: true, force: true })
+    }
+
+    try {
+      const parentDir = join(rootDir, 'parent/server')
+      const nestedDir = join(parentDir, 'nested/server')
+      await buildServer(join(rootDir, 'parent-src'), parentDir, 'parent', true)
+      await buildServer(join(rootDir, 'nested-src'), nestedDir, 'nested', false)
+
+      await mkdir(join(nestedDir, 'node_modules/probe'), { recursive: true })
+      await writeFile(join(nestedDir, 'node_modules/probe/package.json'), JSON.stringify({ name: 'probe', type: 'module', main: './index.mjs' }))
+      await writeFile(join(nestedDir, 'node_modules/probe/index.mjs'), `import { token } from 'vue'\nexport { token }\nexport const loadReactivity = () => import('@vue/reactivity')\n`)
+      await writeFile(join(nestedDir, 'node_modules/probe/index.cjs'), `module.exports = { vue: () => require('vue'), reactivity: () => require('@vue/reactivity') }\n`)
+
+      const script = `
+        import assert from 'node:assert/strict'
+        import { createRequire } from 'node:module'
+        const parent = await import(${JSON.stringify(pathToFileURL(join(parentDir, 'index.mjs')).href)})
+        const nested = await import(${JSON.stringify(pathToFileURL(join(nestedDir, 'index.mjs')).href)})
+        const probe = await import(${JSON.stringify(pathToFileURL(join(nestedDir, 'node_modules/probe/index.mjs')).href)})
+        const probeCjs = createRequire(import.meta.url)(${JSON.stringify(join(nestedDir, 'node_modules/probe/index.cjs'))})
+
+        assert.equal(probe.token, nested.token)
+        assert.notEqual(probe.token, parent.token)
+        assert.equal(probeCjs.vue().token, nested.token)
+        await assert.rejects(() => probe.loadReactivity(), { code: 'ERR_MODULE_NOT_FOUND' })
+        assert.throws(() => probeCjs.reactivity(), { code: 'MODULE_NOT_FOUND' })
+      `
+      const childEnv = { ...process.env, NODE_PATH: '' }
+      await execFileAsync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '-e', script], { env: childEnv })
+      await execFileAsync(process.execPath, ['--no-experimental-require-module', '--input-type=module', '-e', `import Module from 'node:module'; Module.registerHooks = undefined;\n${script}`], { env: childEnv })
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   it.each([
     ['`;`-terminated', `import process from 'node:process';globalThis._importMeta_={url:import.meta.url,env:process.env};`, true, ''],
     ['`;`-terminated and minified', `import o from"node:process";globalThis._importMeta_={url:import.meta.url,env:o.env};`, true, ''],
     ['comma-joined to the next statement by minification', `import o from"node:process";globalThis._importMeta_={url:import.meta.url,env:o.env},function(){try{globalThis.__snippet=1}catch(e){}}();`, false, '__snippet=1'],
     ['left unterminated before another statement', `import o from"node:process";globalThis._importMeta_={url:import.meta.url,env:o.env}\nconst tail=1\n`, false, 'const tail=1'],
   ] as const)('emits a parseable vue package chunk when the nitro `_importMeta_` stub is %s, and keeps shebangs first', async (_shape, stub, stripped, tail) => {
-    const rootDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-entry-')))
+    const rootDir = normalize(await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-entry-'))))
     try {
       await writePackage(join(rootDir, 'node_modules/vue'), 'vue', '3.5.4', `export const version = '3.5.4'`)
 
@@ -651,8 +887,9 @@ describe('nitro config', () => {
             resolveId (id, importer) {
               if (id === 'entry') { return id }
               const from = importer === 'entry' ? join(rootDir, 'entry.js') : importer
-              if (!from?.startsWith(rootDir)) { return }
-              return resolveModulePath(id, { from, try: true }) ?? null
+              if (!from || !normalize(from).startsWith(rootDir)) { return }
+              const resolved = resolveModulePath(id, { from, try: true })
+              return resolved ? normalize(resolved) : null
             },
             load: id => id === 'entry' ? `export { version } from 'vue'` : undefined,
           },
@@ -664,7 +901,7 @@ describe('nitro config', () => {
       const entryChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'entry.js')!
       expect(entryChunk.code.startsWith('#!/usr/bin/env node\nimport "./chunks/_/vue-cjs.mjs";')).toBe(true)
 
-      const vueChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'node_modules/vue/index.mjs')!
+      const vueChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'chunks/_/vue/vue/index.mjs')!
       expect(() => parseAst(vueChunk.code)).not.toThrow()
       if (stripped) {
         expect(vueChunk.code).not.toContain('_importMeta_')
@@ -673,6 +910,12 @@ describe('nitro config', () => {
         expect(vueChunk.code).toContain('globalThis._importMeta_=globalThis._importMeta_||')
       }
       if (tail) { expect(vueChunk.code).toContain(tail) }
+
+      const vueShim = output.find((file): file is OutputAsset => file.type === 'asset' && file.fileName === 'node_modules/vue/index.mjs')!
+      expect(vueShim.source).toBe('export * from "../../chunks/_/vue/vue/index.mjs";\n')
+
+      const vueCjs = output.find((file): file is OutputAsset => file.type === 'asset' && file.fileName === 'chunks/_/vue-cjs.mjs')!
+      expect(vueCjs.source).not.toContain('node_modules')
     } finally {
       await rm(rootDir, { recursive: true, force: true })
     }

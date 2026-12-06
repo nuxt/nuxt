@@ -110,10 +110,10 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     const serverDir = join(rootDir, '.output/server')
 
     const serverStats = await analyzeSizes(['**/*.mjs', '!node_modules'], serverDir, rootDir)
-    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"301k"`)
+    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"316k"`)
 
     const modules = await analyzeSizes(['node_modules/**/*'], serverDir, rootDir)
-    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"386k"`)
+    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"375k"`)
 
     const packages = modules.files
       .filter(m => m.endsWith('package.json'))
@@ -139,19 +139,33 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
 
   it('emits vue packages that only import the bundled vue chunk', async () => {
     const serverDir = join(rootDir, '.output/server')
-    const imports = new Set<string>()
-    for (const file of await glob(['node_modules/{vue,@vue/*}/*.mjs'], { cwd: serverDir })) {
+    const chunkImports = new Set<string>()
+    for (const file of await glob(['chunks/_/vue/{vue,@vue/*}/*.mjs'], { cwd: serverDir })) {
       const code = await fsp.readFile(join(serverDir, file), 'utf8')
       expect(code).not.toMatch(/globalThis\._importMeta_\s*=\s*\{/)
       for (const [, id] of code.matchAll(/(?:from|import)\s*["']([^"']+)["']/g)) {
-        imports.add(id!.startsWith('.') ? relative(serverDir, resolve(serverDir, dirname(file), id!)) : id!)
+        chunkImports.add(id!.startsWith('.') ? relative(serverDir, resolve(serverDir, dirname(file), id!)) : id!)
       }
     }
-    expect([...imports].sort()).toMatchInlineSnapshot(`
+    expect([...chunkImports].sort()).toMatchInlineSnapshot(`
       [
         "chunks/_/vue.mjs",
       ]
     `)
+
+    const shimImports = new Set<string>()
+    for (const file of await glob(['node_modules/{vue,@vue/*}/*.mjs'], { cwd: serverDir })) {
+      const code = await fsp.readFile(join(serverDir, file), 'utf8')
+      expect(code).not.toMatch(/globalThis\._importMeta_\s*=\s*\{/)
+      for (const [, id] of code.matchAll(/(?:from|import)\s*["']([^"']+)["']/g)) {
+        shimImports.add(id!.startsWith('.') ? relative(serverDir, resolve(serverDir, dirname(file), id!)) : id!)
+      }
+    }
+    expect(shimImports.size).toBeGreaterThan(0)
+    expect([...shimImports].every(id => id.startsWith('chunks/_/vue/'))).toBe(true)
+
+    const vueCjs = await fsp.readFile(join(serverDir, 'chunks/_/vue-cjs.mjs'), 'utf8')
+    expect(vueCjs).not.toContain('node_modules')
   })
 
   it('default server bundle size (inlined vue modules)', async () => {
@@ -181,10 +195,10 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     const serverDir = join(pagesRootDir, '.output/server')
 
     const serverStats = await analyzeSizes(['**/*.mjs', '!node_modules'], serverDir, pagesRootDir)
-    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"328k"`)
+    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"343k"`)
 
     const modules = await analyzeSizes(['node_modules/**/*'], serverDir, pagesRootDir)
-    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"520k"`)
+    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"509k"`)
 
     const packages = modules.files
       .filter(m => m.endsWith('package.json'))
