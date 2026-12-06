@@ -137,5 +137,15 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { accepted: string }) => `Key the variants by the server API the code is written against (\`${p.accepted}\`), or pass a single path: the registered file's imports say which API it uses.`,
       docs: false,
     },
+    NUXT_B8026: {
+      why: (p: { name: string, issues: string }) => `The options for module \`${p.name}\` do not match its schema:\n  - ${p.issues}`,
+      fix: (p: { configKey?: string }) => `${p.configKey ? `Update \`${p.configKey}\` in \`nuxt.config\`, or the inline options passed with the module,` : 'Update the inline options passed with the module'} to match the schema. Report it to the module author if the error is in options you did not set.`,
+      docs: false,
+    },
+    NUXT_B8027: {
+      why: (p: { name: string }) => `Module \`${p.name}\` passes an \`untyped\` schema object to \`schema\` in \`defineNuxtModule()\`. Support for it will be removed in Nuxt 6.`,
+      fix: 'Pass a Standard Schema (such as a Zod, Valibot or ArkType object) to `schema`, or move the default values to `defaults`. Report it to the module author if the module is not your own.',
+      docs: false,
+    },
   },
 })
