@@ -1,7 +1,7 @@
 import { getPrefetchLinks, getPreloadLinks, getRequestDependencies, renderResourceHeaders } from 'vue-bundle-renderer/runtime'
 import { joinURL } from 'ufo'
-import { renderSSRHead } from '@unhead/vue/server'
-import type { Link } from '@unhead/vue/types'
+import { renderSSRHead } from 'unhead/server'
+import type { Link } from 'unhead/types'
 
 import { SSR_ERROR_PARAM, decodeSSRError, stringifyErrorData } from './error'
 import type { SSRError } from './error'
