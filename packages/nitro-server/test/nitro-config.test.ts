@@ -36,6 +36,10 @@ const asNuxtMajor = (major: number) => (_options: unknown, nuxt: Nuxt) => {
   }
 }
 
+const asNitroViteEnvironment = (_options: unknown, nuxt: Nuxt) => {
+  useServerBuild(nuxt).buildsSeparately = false
+}
+
 const findH3RuntimePlugin = (nitroConfig: NitroConfig) => ([nitroConfig.rollupConfig!.plugins].flat() as Array<{ name?: string, resolveId: { handler: (id: string) => string | undefined | Promise<string | undefined> } }>)
   .find(plugin => plugin?.name === 'nuxt:nitro:h3-v1-runtime')
 
@@ -204,7 +208,7 @@ describe('nitro config', () => {
   })
 
   it('leaves the server replacements to the vite `define` with the nitro vite environment', async () => {
-    await withNitro({}, (_nitro, nitroConfig) => {
+    await withNitro({ modules: [asNitroViteEnvironment] }, (_nitro, nitroConfig) => {
       expect(nitroConfig.replace).not.toHaveProperty('__VUE_PROD_DEVTOOLS__')
     })
   })
@@ -418,7 +422,7 @@ describe('nitro config', () => {
   it('warns that `nitro.builder` is ignored with the nitro vite environment', async () => {
     const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9008').mockImplementation(() => ({}) as any)
     onTestFinished(() => report.mockRestore())
-    await withNitro({ nitro: { builder: 'rspack' } }, (_nitro, nitroConfig) => {
+    await withNitro({ modules: [asNitroViteEnvironment], nitro: { builder: 'rspack' } }, (_nitro, nitroConfig) => {
       expect(report).toHaveBeenCalledWith({ builder: 'rspack' })
       expect(nitroConfig.rolldownConfig).toMatchObject({ tsconfig: false })
     })
