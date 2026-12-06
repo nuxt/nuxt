@@ -70,9 +70,9 @@ export default createConfigForNuxt({
         'packages/kit/test/types-fixture/**',
         // on 4.x these are copied from `main` by `sync-nitro-v3-server.ts`, which fails unless they
         // stay byte-identical, so a lint fix here (including an autofix) would break that check.
-        // Both are linted against `main`, which is where a fix belongs. The copy also carries files
+        // They are linted against `main`, which is where a fix belongs. The copy also carries files
         // written against Nuxt 5 that do not typecheck here.
-        ...existsSync(join(import.meta.dirname, 'packages/nitro-v3-server')) ? ['packages/nitro-v3-server/**', 'packages/kit/src/**'] : [],
+        ...existsSync(join(import.meta.dirname, 'packages/nitro-v3-server')) ? ['packages/nitro-v3-server/**', 'packages/nitro-compat/**', 'packages/kit/src/**'] : [],
         // deliberately does not compile
         'test/fixtures/dev-error-sourcemap/app/components/Broken.vue',
       ],

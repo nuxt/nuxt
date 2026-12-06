@@ -1,7 +1,8 @@
 /**
- * Mirror the Nitro v3 server builder and the kit source from `main`: `packages/nitro-server`
- * into `packages/nitro-v3-server` (everything but `package.json`), and `packages/kit/src` as
- * is. The commit they were taken from is recorded in `packages/nitro-v3-server/.main-ref`.
+ * Mirror the Nitro v3 server builder, its compatibility layer and the kit source from `main`:
+ * `packages/nitro-server` into `packages/nitro-v3-server`, and `packages/nitro-compat` and
+ * `packages/kit/src` as is. Each package keeps its own `package.json`. The commit they were
+ * taken from is recorded in `packages/nitro-v3-server/.main-ref`.
  *
  * Commits listed in `packages/nitro-v3-server/.main-deferred` (one full sha per line, oldest first,
  * `#` starts a comment) are reverted from the mirrored files, so a change on `main` can be held
@@ -54,6 +55,7 @@ const DEFERRED_FILE = '.main-deferred'
 export const MIRRORS: Mirror[] = [
   { source: 'packages/nitro-server', target: BUILDER, kept: new Set(['package.json', REF_FILE, DEFERRED_FILE]) },
   { source: 'packages/kit/src', target: 'packages/kit/src', kept: new Set() },
+  { source: 'packages/nitro-compat', target: 'packages/nitro-compat', kept: new Set(['package.json']) },
 ]
 const IGNORED = new Set(['node_modules', 'dist', 'LICENSE', 'README.md'])
 

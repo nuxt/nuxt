@@ -1,11 +1,11 @@
 /**
  * Backport a commit from `main`.
  *
- * `packages/nitro-v3-server` and `packages/kit/src` mirror `main` as a whole, so a commit that
- * touches them cannot be cherry-picked: the mirror is moved forward to that commit with
- * `sync-nitro-v3-server.ts`, and the rest of the commit is cherry-picked. A commit listed in
- * `packages/nitro-v3-server/.main-deferred` is removed from that list and its mirrored part
- * restored. The lockfile is never taken from `main`.
+ * `packages/nitro-v3-server`, `packages/nitro-compat` and `packages/kit/src` mirror `main` as a
+ * whole, so a commit that touches them cannot be cherry-picked: the mirror is moved forward to
+ * that commit with `sync-nitro-v3-server.ts`, and the rest of the commit is cherry-picked. A
+ * commit listed in `packages/nitro-v3-server/.main-deferred` is removed from that list and its
+ * mirrored part restored. The lockfile is never taken from `main`.
  *
  * Usage: node scripts/backport.ts <commit on main>
  */
@@ -14,7 +14,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const MIRRORED = ['packages/nitro-server', 'packages/kit/src']
+const MIRRORED = ['packages/nitro-server', 'packages/nitro-compat', 'packages/kit/src']
 const REF_FILE = 'packages/nitro-v3-server/.main-ref'
 const DEFERRED_FILE = 'packages/nitro-v3-server/.main-deferred'
 const NOT_APPLIED = [...MIRRORED, 'pnpm-lock.yaml']
@@ -59,7 +59,7 @@ if (mirrored && !succeeds('merge-base', '--is-ancestor', commit, recorded)) {
   execFileSync('node', ['scripts/sync-nitro-v3-server.ts', recorded], { cwd: repoRoot, stdio: 'inherit' })
 }
 
-git('add', '--', 'packages/nitro-v3-server', 'packages/kit/src')
+git('add', '--', 'packages/nitro-v3-server', 'packages/nitro-compat', 'packages/kit/src')
 const conflicted = !!git('diff', '--name-only', '--diff-filter=U')
 const changed = !!git('status', '--porcelain')
 if (conflicted) {

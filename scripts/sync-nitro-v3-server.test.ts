@@ -5,8 +5,13 @@ import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { MIRRORS, findPreconditionErrors, syncNitroV3Server } from './sync-nitro-v3-server.ts'
+import { findPreconditionErrors, syncNitroV3Server } from './sync-nitro-v3-server.ts'
 import type { Mirror, PackageManifest, WorkspacePackage } from './sync-nitro-v3-server.ts'
+
+const BASE_MIRRORS: Mirror[] = [
+  { source: 'packages/nitro-server', target: 'packages/nitro-v3-server', kept: new Set(['package.json', '.main-ref', '.main-deferred']) },
+  { source: 'packages/kit/src', target: 'packages/kit/src', kept: new Set() },
+]
 
 function makeSourcePackages (entries: Record<string, { dir: string, manifest: PackageManifest }>): Map<string, WorkspacePackage> {
   return new Map(Object.entries(entries).map(([name, { dir, manifest }]) => [name, { name, dir, manifest: { name, ...manifest } }]))
@@ -44,7 +49,7 @@ describe('findPreconditionErrors', () => {
       'packages/schema': { name: '@nuxt/schema' },
     })
 
-    expect(findPreconditionErrors(MIRRORS, sourcePackages, targetManifests, 'bac53c108d')).toStrictEqual([])
+    expect(findPreconditionErrors(BASE_MIRRORS, sourcePackages, targetManifests, 'bac53c108d')).toStrictEqual([])
   })
 
   it('reports a needed workspace package with no mirror entry and no target manifest', () => {
@@ -66,7 +71,7 @@ describe('findPreconditionErrors', () => {
       'packages/kit': { name: '@nuxt/kit' },
     })
 
-    const errors = findPreconditionErrors(MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
+    const errors = findPreconditionErrors(BASE_MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain('@nuxt/nitro-compat')
     expect(errors[0]).toContain('packages/nitro-compat')
@@ -94,7 +99,7 @@ describe('findPreconditionErrors', () => {
       'packages/nitro-compat': { name: '@nuxt/nitro-compat' },
     })
 
-    const errors = findPreconditionErrors(MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
+    const errors = findPreconditionErrors(BASE_MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain('@nuxt/nitro-compat')
     expect(errors[0]).toContain('no mirror entry in `MIRRORS`')
@@ -103,7 +108,7 @@ describe('findPreconditionErrors', () => {
 
   it('reports a mirror entry whose target manifest is missing', () => {
     const mirrors: Mirror[] = [
-      ...MIRRORS,
+      ...BASE_MIRRORS,
       { source: 'packages/nitro-compat', target: 'packages/nitro-compat', kept: new Set(['package.json']) },
     ]
     const sourcePackages = makeSourcePackages({
@@ -147,7 +152,7 @@ describe('findPreconditionErrors', () => {
       'packages/kit': { name: '@nuxt/kit' },
     })
 
-    const errors = findPreconditionErrors(MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
+    const errors = findPreconditionErrors(BASE_MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain('@nuxt/nitro-compat')
     expect(errors[0]).toContain('no target `package.json` manifest')
@@ -178,7 +183,7 @@ describe('findPreconditionErrors', () => {
       'packages/kit': { name: '@nuxt/kit' },
     })
 
-    const errors = findPreconditionErrors(MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
+    const errors = findPreconditionErrors(BASE_MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
     expect(errors).toHaveLength(2)
     expect(errors[0]).toContain('@nuxt/nitro-compat')
     expect(errors[1]).toContain('@nuxt/nitro-shared')
@@ -203,7 +208,7 @@ describe('findPreconditionErrors', () => {
       'packages/kit': { name: '@nuxt/kit' },
     })
 
-    const errors = findPreconditionErrors(MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
+    const errors = findPreconditionErrors(BASE_MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain('@nuxt/nitro-compat')
     expect(errors[0]).toContain('no mirror entry in `MIRRORS`')
@@ -226,7 +231,7 @@ describe('findPreconditionErrors', () => {
       targetManifests.set('packages/nitro-compat', { name: '@nuxt/nitro-compat' })
     }
 
-    const errors = findPreconditionErrors(MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
+    const errors = findPreconditionErrors(BASE_MIRRORS, sourcePackages, targetManifests, '6953b65ca1')
     if (targetPresent) {
       expect(errors).toStrictEqual([])
     } else {
@@ -258,7 +263,7 @@ describe('syncNitroV3Server', () => {
     }
   }
 
-  function createFixtureRepo () {
+  function createFixtureRepo ({ compat = false } = {}) {
     const repo = mkdtempSync(join(tmpdir(), 'sync-nitro-v3-test-'))
     dirs.push(repo)
 
@@ -283,6 +288,10 @@ describe('syncNitroV3Server', () => {
       'packages/kit/src/index.ts': 'export const kit = 1\n',
       'packages/nuxt/package.json': JSON.stringify({ name: 'nuxt' }, null, 2),
       'packages/schema/package.json': JSON.stringify({ name: '@nuxt/schema' }, null, 2),
+      ...compat && {
+        'packages/nitro-compat/package.json': JSON.stringify({ name: '@nuxt/nitro-compat', version: '5.0.0' }, null, 2),
+        'packages/nitro-compat/src/index.ts': 'export const compat = true\n',
+      },
     })
     git('add', '.')
     git('commit', '-m', 'base main')
@@ -299,6 +308,10 @@ describe('syncNitroV3Server', () => {
       'packages/nitro-v3-server/src/index.ts': 'export const version = 1\n',
       'packages/nitro-v3-server/src/old.ts': 'export const old = true\n',
       'packages/nitro-v3-server/.main-ref': `${baseMain}\n`,
+      ...compat && {
+        'packages/nitro-compat/package.json': JSON.stringify({ name: '@nuxt/nitro-compat', version: '4.0.0' }, null, 2),
+        'packages/nitro-compat/src/index.ts': 'export const compat = true\n',
+      },
     })
     git('add', '.')
     git('commit', '-m', 'base 4.x')
@@ -336,7 +349,7 @@ describe('syncNitroV3Server', () => {
     })
 
     const logs: string[] = []
-    expect(() => syncNitroV3Server({ repoRoot: repo, ref: badMain, check: false, log: msg => logs.push(msg) }))
+    expect(() => syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: badMain, check: false, log: msg => logs.push(msg) }))
       .toThrow(/@nuxt\/nitro-compat.*packages\/nitro-compat/)
 
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/.main-ref'), 'utf8').trim()).toBe(baseMain)
@@ -344,7 +357,7 @@ describe('syncNitroV3Server', () => {
     expect(existsSync(join(repo, 'packages/nitro-v3-server/src/old.ts'))).toBe(true)
     expect(readFileSync(join(repo, 'packages/kit/src/index.ts'), 'utf8')).toBe('export const kit = 1\n')
 
-    expect(() => syncNitroV3Server({ repoRoot: repo, ref: badMain, check: true, log: msg => logs.push(msg) }))
+    expect(() => syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: badMain, check: true, log: msg => logs.push(msg) }))
       .toThrow(/@nuxt\/nitro-compat.*packages\/nitro-compat/)
 
     writeFiles(repo, {
@@ -353,7 +366,7 @@ describe('syncNitroV3Server', () => {
       'packages/nitro-v3-server/src/old.ts': null,
       'packages/kit/src/index.ts': 'export const kit = 2\n',
     })
-    expect(() => syncNitroV3Server({ repoRoot: repo, check: true, log: msg => logs.push(msg) }))
+    expect(() => syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, check: true, log: msg => logs.push(msg) }))
       .toThrow(/@nuxt\/nitro-compat.*packages\/nitro-compat/)
   })
 
@@ -374,7 +387,7 @@ describe('syncNitroV3Server', () => {
     })
 
     const mirrors: Mirror[] = [
-      ...MIRRORS,
+      ...BASE_MIRRORS,
       { source: 'packages/nitro-compat', target: 'packages/nitro-compat', kept: new Set(['package.json']) },
     ]
     expect(() => syncNitroV3Server({ repoRoot: repo, ref: nextMain, mirrors, log: () => {} }))
@@ -390,20 +403,33 @@ describe('syncNitroV3Server', () => {
       'packages/kit/src/index.ts': 'export const kit = 2\n',
     })
 
-    const checkBefore = syncNitroV3Server({ repoRoot: repo, ref: nextMain, check: true, log: () => {} })
+    const checkBefore = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: nextMain, check: true, log: () => {} })
     expect(checkBefore).toStrictEqual({ commit: nextMain, drift: 3 })
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/.main-ref'), 'utf8').trim()).toBe(baseMain)
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/index.ts'), 'utf8')).toBe('export const version = 1\n')
 
-    const synced = syncNitroV3Server({ repoRoot: repo, ref: nextMain, check: false, log: () => {} })
+    const synced = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: nextMain, check: false, log: () => {} })
     expect(synced).toStrictEqual({ commit: nextMain, drift: 3 })
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/.main-ref'), 'utf8').trim()).toBe(nextMain)
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/index.ts'), 'utf8')).toBe('export const version = 2\n')
     expect(existsSync(join(repo, 'packages/nitro-v3-server/src/old.ts'))).toBe(false)
     expect(readFileSync(join(repo, 'packages/kit/src/index.ts'), 'utf8')).toBe('export const kit = 2\n')
 
-    const checkAfter = syncNitroV3Server({ repoRoot: repo, check: true, log: () => {} })
+    const checkAfter = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, check: true, log: () => {} })
     expect(checkAfter).toStrictEqual({ commit: nextMain, drift: 0 })
+  })
+
+  it('mirrors nitro-compat by default and keeps its own package.json', () => {
+    const { repo, commitOnMain } = createFixtureRepo({ compat: true })
+    const nextMain = commitOnMain('update nitro-compat', {
+      'packages/nitro-compat/package.json': JSON.stringify({ name: '@nuxt/nitro-compat', version: '5.1.0' }, null, 2),
+      'packages/nitro-compat/src/index.ts': 'export const compat = 2\n',
+    })
+
+    const synced = syncNitroV3Server({ repoRoot: repo, ref: nextMain, log: () => {} })
+    expect(synced).toStrictEqual({ commit: nextMain, drift: 1 })
+    expect(readFileSync(join(repo, 'packages/nitro-compat/src/index.ts'), 'utf8')).toBe('export const compat = 2\n')
+    expect(JSON.parse(readFileSync(join(repo, 'packages/nitro-compat/package.json'), 'utf8')).version).toBe('4.0.0')
   })
 
   it('evaluates preconditions after reverting deferred commits', () => {
@@ -431,7 +457,7 @@ describe('syncNitroV3Server', () => {
     })
 
     const logs: string[] = []
-    const synced = syncNitroV3Server({ repoRoot: repo, ref: followUp, check: false, log: msg => logs.push(msg) })
+    const synced = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: followUp, check: false, log: msg => logs.push(msg) })
     expect(synced).toStrictEqual({ commit: followUp, drift: 1 })
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/.main-ref'), 'utf8').trim()).toBe(followUp)
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/index.ts'), 'utf8')).toBe('export const version = 1\n')
@@ -455,14 +481,14 @@ describe('syncNitroV3Server', () => {
       'packages/nitro-server/src/index.ts': 'export const version = 2\n',
     })
 
-    expect(() => syncNitroV3Server({ repoRoot: repo, ref: followUp, check: false, log: () => {} }))
+    expect(() => syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: followUp, check: false, log: () => {} }))
       .toThrow(/@nuxt\/kit-helper.*packages\/kit-helper/)
 
     writeFiles(repo, {
       'packages/nitro-v3-server/.main-deferred': `${kitDepCommit} add kit-helper dep to kit\n`,
     })
 
-    const synced = syncNitroV3Server({ repoRoot: repo, ref: followUp, check: false, log: () => {} })
+    const synced = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: followUp, check: false, log: () => {} })
     expect(synced).toStrictEqual({ commit: followUp, drift: 1 })
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/.main-ref'), 'utf8').trim()).toBe(followUp)
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/index.ts'), 'utf8')).toBe('export const version = 2\n')
@@ -471,18 +497,14 @@ describe('syncNitroV3Server', () => {
   })
 
   it('exits non-zero from the CLI on drift or unmet preconditions and zero when clean', () => {
-    const { repo, baseMain, commitOnMain } = createFixtureRepo()
-    const badMain = commitOnMain('add nitro-compat', {
-      'packages/nitro-compat/package.json': JSON.stringify({ name: '@nuxt/nitro-compat' }, null, 2),
-      'packages/nitro-compat/src/index.ts': 'export const compat = true\n',
-      'packages/nitro-server/package.json': JSON.stringify({
-        name: '@nuxt/nitro-server',
-        dependencies: {
-          '@nuxt/kit': 'workspace:*',
-          '@nuxt/nitro-compat': 'workspace:*',
-        },
-        peerDependencies: { nuxt: 'workspace:^' },
-        devDependencies: { '@nuxt/schema': 'workspace:*' },
+    const { repo, baseMain, commitOnMain } = createFixtureRepo({ compat: true })
+    const badMain = commitOnMain('add nitro-shared', {
+      'packages/nitro-shared/package.json': JSON.stringify({ name: '@nuxt/nitro-shared' }, null, 2),
+      'packages/nitro-shared/src/index.ts': 'export const shared = true\n',
+      'packages/nitro-compat/package.json': JSON.stringify({
+        name: '@nuxt/nitro-compat',
+        version: '5.0.0',
+        dependencies: { '@nuxt/nitro-shared': 'workspace:*' },
       }, null, 2),
     })
 
@@ -500,11 +522,11 @@ describe('syncNitroV3Server', () => {
 
     const badCheck = spawnSync(process.execPath, ['scripts/sync-nitro-v3-server.ts', badMain, '--check'], { cwd: repo, encoding: 'utf8' })
     expect(badCheck.status).not.toBe(0)
-    expect(badCheck.stderr).toContain('@nuxt/nitro-compat')
+    expect(badCheck.stderr).toContain('@nuxt/nitro-shared')
 
     const badWrite = spawnSync(process.execPath, ['scripts/sync-nitro-v3-server.ts', badMain], { cwd: repo, encoding: 'utf8' })
     expect(badWrite.status).not.toBe(0)
-    expect(badWrite.stderr).toContain('@nuxt/nitro-compat')
+    expect(badWrite.stderr).toContain('@nuxt/nitro-shared')
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/.main-ref'), 'utf8').trim()).toBe(baseMain)
   })
 })
