@@ -6,6 +6,7 @@ import type { Nitro, RouteRuleConfig } from 'nitro/types'
 import type { NitroInstance, NuxtPage } from 'nuxt/schema'
 
 import { getRouteRulesMatching } from '@nuxt/kit/internal'
+import type { RouteRulesMatching } from '@nuxt/kit/internal'
 import { loadNuxt } from '../src/index.ts'
 import { markPagesCoveredByRouteRule } from '../src/pages/route-coverage.ts'
 
@@ -161,10 +162,26 @@ describe('markPagesCoveredByRouteRule', () => {
   })
 
   it('should probe route rules with the param syntax of the matching', () => {
-    const nitro = createNitro({ '/foo/**': { ssr: false }, '/foo/:user-id': { ssr: true } })
-    const page = { path: '/foo/:x()', file: 'x.vue' }
-    expect(isCovered(nitro, [page]).get('/foo/:x()')).toBe(false)
-    const matching = { ...getRouteRulesMatching(undefined), paramRE: /^:[\w-]+/ }
-    expect(isCovered(nitro, [page], matching).get('/foo/:x()')).toBe(true)
+    const nitro = createNitro({ '/foo/:user-id': { ssr: false } })
+    const defaults = getRouteRulesMatching(undefined)
+    const probes: string[] = []
+    const matching: RouteRulesMatching = {
+      ...defaults,
+      paramRE: /^:[\w-]+/,
+      createRawRouter (routes) {
+        const router = defaults.createRawRouter(routes.map(r => ({ ...r, route: r.route.replace(/:[\w-]+/g, (_, offset) => `:p${offset}`) })))
+        return {
+          ...router,
+          routes,
+          matchAll (method, path) {
+            probes.push(path)
+            return router.matchAll(method, path)
+          },
+        }
+      },
+    }
+    expect(isCovered(nitro, [{ path: '/foo/:x()', file: 'x.vue' }], matching).get('/foo/:x()')).toBe(true)
+    expect(probes).toContain('/foo/__nuxt_route_rule_probe__')
+    expect(probes.filter(path => path.endsWith('-id'))).toEqual([])
   })
 })
