@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { findWorkspaceDir } from 'pkg-types'
 import { getNitroVersion, resolveServerVariant } from '@nuxt/kit'
 import { SERVER_BUILDER_CONTRACT, buildDiagnostics, useServerBuild } from '@nuxt/kit/internal'
-import type { NuxtBuilder, NuxtConfig, NuxtServerBuilder } from '../schema.ts'
+import type { Nuxt, NuxtBuilder, NuxtConfig, NuxtServerBuilder } from '../schema.ts'
 
 import { loadNuxt } from '../src/index.ts'
 import { checkServerBuilderContract, resolveBuildsSeparately } from '../src/core/server.ts'
@@ -212,6 +212,23 @@ describe('loading the server builder', () => {
     const server: NuxtServerBuilder = { bundle: () => Promise.resolve(), meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' } }
     await expect(loadNuxt({ cwd: repoRoot, overrides: { builder: app, server: { builder: server }, hooks: { 'build:error': onError } } })).rejects.toMatchObject({ name: 'NUXT_B1033' })
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: 'NUXT_B1033' }))
+  })
+
+  it('fails when a module changes `server.builder` after it was loaded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const bundle = vi.fn(() => Promise.resolve())
+    const server: NuxtServerBuilder = { bundle, meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'separate' } }
+    const changeBuilder = (_options: unknown, nuxt: Nuxt) => { nuxt.options.server.builder = '@nuxt/vite-server' }
+    await expect(loadNuxt({ cwd: repoRoot, overrides: { server: { builder: server }, modules: [changeBuilder] } })).rejects.toMatchObject({ name: 'NUXT_B1034' })
+    expect(bundle).not.toHaveBeenCalled()
+  })
+
+  it('sets up the server builder loaded before modules ran', async () => {
+    const bundle = vi.fn(() => Promise.resolve())
+    const server: NuxtServerBuilder = { bundle, meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'separate' } }
+    const { nuxt } = await load({ server: { builder: server } })
+
+    expect(bundle).toHaveBeenCalledWith(nuxt)
   })
 
   it('reports an app builder that fails to load when the server can only build as its environment', async () => {

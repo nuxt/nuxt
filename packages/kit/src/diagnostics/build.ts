@@ -186,5 +186,10 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Set `builder: \'vite\'` in your `nuxt.config`, or choose another `server.builder`.',
       docs: false,
     },
+    NUXT_B1034: {
+      why: (p: { builder: string, configured: string }) => `\`server.builder\` was changed to \`${p.configured}\` after Nuxt loaded the \`${p.builder}\` server builder. The server builder is loaded before modules run.`,
+      fix: 'Set `server.builder` in your `nuxt.config` instead of changing it from a module.',
+      docs: false,
+    },
   },
 })

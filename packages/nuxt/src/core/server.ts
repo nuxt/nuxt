@@ -47,8 +47,13 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
 
 export async function bundleServer (nuxt: Nuxt) {
   try {
+    const loaded = nuxt._serverBuilder!
+    const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
+    if (typeof configured === 'string' ? configured !== loaded.name : configured.bundle !== loaded.bundle) {
+      throw buildDiagnostics.NUXT_B1034({ builder: loaded.name, configured: typeof configured === 'string' ? configured : 'custom' }, { method: 'error' })
+    }
     nuxt._perf?.startPhase('server:setup')
-    await nuxt._serverBuilder!.bundle(nuxt)
+    await loaded.bundle(nuxt)
     nuxt._perf?.endPhase('server:setup')
   } catch (error: any) {
     await nuxt.callHook('build:error', error)
