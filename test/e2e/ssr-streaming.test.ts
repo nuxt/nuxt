@@ -332,17 +332,16 @@ test.describe('SSR Streaming', () => {
   }
 
   for (const options of [
-    { page: 'named', name: 'NamedTypePage', __name: undefined, inheritAttrs: 'false' },
-    { page: 'unnamed', name: '', __name: 'type-name-unnamed', inheritAttrs: '' },
+    { page: 'named', name: 'NamedTypePage', inheritAttrs: 'false' },
+    { page: 'unnamed', name: '', inheritAttrs: '' },
   ]) {
     test(`a custom <NuxtPage> slot reads the options of the ${options.page} page component`, async ({ baseURL, page, goto }) => {
       const html = await fetchRaw(baseURL, `/type-name/${options.page}`).then(r => r.text())
       const text = (testId: string) => html.match(new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`))?.[1]?.trim()
       expect(html).toContain(`${options.page} type page`)
       expect(text('type-name')).toBe(options.name)
-      if (options.__name) {
-        expect(text('type-__name')).toBe(options.__name)
-      }
+      // the route name (`type-name-named`) or the file name (`named`), depending on the build
+      expect(text('type-__name')).toMatch(new RegExp(`(?:^|-)${options.page}$`))
       expect(text('type-inherit-attrs')).toBe(options.inheritAttrs)
       expect(html).toContain(options.inheritAttrs ? 'data-attr="from-slot"' : 'data-fallthrough="from-slot"')
 
