@@ -13,6 +13,15 @@ import { checkServerBuilderContract, resolveBuildsSeparately } from '../src/core
 import { optionsDiagnostics } from '../src/config/diagnostics.ts'
 import { getHostServerApis } from '../../kit/src/nitro.ts'
 
+const failingImport = vi.hoisted(() => ({ id: undefined as string | undefined }))
+vi.mock('@nuxt/kit', async (original) => {
+  const mod = await original<typeof import('@nuxt/kit')>()
+  return {
+    ...mod,
+    importModule: (id: string, ...args: any[]) => id === failingImport.id ? Promise.reject(new Error(`cannot load ${id}`)) : mod.importModule(id, ...args),
+  }
+})
+
 const repoRoot = await findWorkspaceDir()
 const names = { builder: 'my-server', appBuilder: 'my-app-builder' }
 
@@ -203,5 +212,13 @@ describe('loading the server builder', () => {
     const server: NuxtServerBuilder = { bundle: () => Promise.resolve(), meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' } }
     await expect(loadNuxt({ cwd: repoRoot, overrides: { builder: app, server: { builder: server }, hooks: { 'build:error': onError } } })).rejects.toMatchObject({ name: 'NUXT_B1033' })
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: 'NUXT_B1033' }))
+  })
+
+  it('reports an app builder that fails to load when the server can only build as its environment', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const server: NuxtServerBuilder = { bundle: () => Promise.resolve(), meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' } }
+    failingImport.id = '@nuxt/webpack-builder'
+    onTestFinished(() => { failingImport.id = undefined })
+    await expect(loadNuxt({ cwd: repoRoot, overrides: { builder: 'webpack', server: { builder: server } } })).rejects.toMatchObject({ name: 'NUXT_B1017' })
   })
 })

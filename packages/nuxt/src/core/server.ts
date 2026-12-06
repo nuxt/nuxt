@@ -6,7 +6,7 @@ import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, 
 import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
 import type { Nuxt, NuxtBuilderMeta, NuxtServerBuilder, NuxtServerBuilderMeta } from 'nuxt/schema'
-import { importBuilder } from './builder.ts'
+import { importBuilder, loadBuilder } from './builder.ts'
 
 const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
 
@@ -30,7 +30,7 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
     }
 
     meta = resolveServerBuilderMeta(declared)
-    const appBuilder = meta.serverBuild === 'separate' ? undefined : await loadAppBuilderMeta(nuxt)
+    const appBuilder = meta.serverBuild === 'separate' ? undefined : await loadAppBuilderMeta(nuxt, meta.serverBuild === 'environment')
     buildsSeparately = resolveBuildsSeparately(meta, appBuilder, { builder: name, appBuilder: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'custom' })
   } catch (error: any) {
     await nuxt.callHook('build:error', error)
@@ -85,10 +85,13 @@ export async function checkServerBuilderContract (nuxt: Nuxt, builder: string, m
   })
 }
 
-async function loadAppBuilderMeta (nuxt: Nuxt): Promise<NuxtBuilderMeta | undefined> {
+async function loadAppBuilderMeta (nuxt: Nuxt, required: boolean): Promise<NuxtBuilderMeta | undefined> {
   const builder = nuxt.options.builder
   if (typeof builder !== 'string') {
     return builder.meta
+  }
+  if (required) {
+    return (await loadBuilder(nuxt, builder)).meta
   }
   try {
     return (await importBuilder(nuxt, builder)).meta
