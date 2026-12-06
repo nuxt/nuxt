@@ -164,9 +164,13 @@ export type RequiredRequestBody<Request, Method extends AnyServerRouteMethod> =
  * @internal
  */
 type RequiresBody<Request, Method extends AnyServerRouteMethod> =
-  [RequestBody<Request, Uppercase<Method>, never>] extends [never]
+  string extends Request
     ? false
-    : Requires<Request, Uppercase<Method>, 'body'>
+    : Request extends `${string}://${string}`
+      ? false
+      : [RequestBody<Request, Uppercase<Method>, never>] extends [never]
+        ? false
+        : Requires<Request, Uppercase<Method>, 'body'>
 
 /**
  * Requires `body` for a request to `Request` with `Method`, without saying what it holds.
@@ -326,9 +330,13 @@ export type DeclaredRequestShape<Schema, Request, Method extends AnyServerRouteM
 
 /** @internal */
 type RequiresDeclaredBody<Schema, Request, Method extends AnyServerRouteMethod> =
-  [TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>] extends [never]
+  string extends Request
     ? false
-    : TypedFetchRequires<Schema, Request, Uppercase<Method>, 'body'>
+    : Request extends `${string}://${string}`
+      ? false
+      : [TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>] extends [never]
+        ? false
+        : TypedFetchRequires<Schema, Request, Uppercase<Method>, 'body'>
 
 /** As {@link RequiredFetchBody}, resolved against a declared route set. */
 export type RequiredDeclaredBody<Schema, Request, Method extends AnyServerRouteMethod> =
