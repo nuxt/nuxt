@@ -1118,9 +1118,6 @@ importers:
       '@nuxt/schema':
         specifier: workspace:*
         version: link:../schema
-      '@nuxt/schema-v3':
-        specifier: npm:@nuxt/schema@3.21.11
-        version: '@nuxt/schema@3.21.11'
       '@nuxt/schema-v4':
         specifier: npm:@nuxt/schema@4.7.1
         version: '@nuxt/schema@4.7.1'
@@ -4804,10 +4801,6 @@ packages:
     resolution: {integrity: sha512-h/fn4K09tA5tvdLj9Zlu5mb3TOVO2zLAetCsfJ1/LLVm2XWtgDVhfSB+Sm93cF1rCGxahmHZd4RJz2nAsWTDvg==}
     peerDependencies:
       eslint: ^9.0.0 || ^10.0.0
-
-  '@nuxt/schema@3.21.11':
-    resolution: {integrity: sha512-5Couz53Pl/SgTwtMQ9jlxVIC6wZk9aAbWyeOD7D6D1UIP5DzV/yV5lPDY/kM0nmiqPSzJf9WLTdJgB2gNm0dOA==}
-    engines: {node: ^14.18.0 || >=16.10.0}
 
   '@nuxt/schema@4.7.1':
     resolution: {integrity: sha512-WFJfprRwdnZElobCQPR9W2cqNZIkgMB3sWg1OeIqVmPwR5AFrHKt6kk+7BAEfhOV4Jz2WiLZSutEJo0Z5sjdZA==}
@@ -14818,14 +14811,6 @@ snapshots:
       - '@typescript/native'
       - supports-color
       - typescript
-
-  '@nuxt/schema@3.21.11':
-    dependencies:
-      '@vue/shared': 3.5.47
-      defu: 6.1.7
-      pathe: 2.0.3
-      pkg-types: 2.4.0
-      std-env: 4.3.0
 
   '@nuxt/schema@4.7.1':
     dependencies:

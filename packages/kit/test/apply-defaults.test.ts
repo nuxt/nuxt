@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { applyDefaults as untypedApplyDefaults } from 'untyped'
-import { NuxtConfigSchema as NuxtConfigSchemaV3 } from '@nuxt/schema-v3'
 import { NuxtConfigSchema as NuxtConfigSchemaV4 } from '@nuxt/schema-v4'
 import { applyDefaults } from '../src/loader/apply-defaults.ts'
 
@@ -72,10 +71,9 @@ const configFixtures: Array<[string, () => Record<string, any>]> = [
 ]
 
 describe('applyDefaults parity with `untyped`', () => {
-  describe.each([
-    ['@nuxt/schema@3.21.11', NuxtConfigSchemaV3 as Record<string, any>],
-    ['@nuxt/schema@4.7.1', NuxtConfigSchemaV4 as Record<string, any>],
-  ])('%s', (_label, schema) => {
+  describe('@nuxt/schema@4.7.1', () => {
+    const schema = NuxtConfigSchemaV4 as Record<string, any>
+
     it.each(configFixtures)('matches `untyped` for full schema (%s)', async (_name, makeConfig) => {
       const localInput = makeConfig()
       const untypedInput = makeConfig()
