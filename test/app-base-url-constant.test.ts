@@ -54,7 +54,12 @@ async function start (rootDir: string, env: Record<string, string>) {
   })
   server.stdout?.on('data', (chunk: Buffer) => { output.text += chunk.toString() })
   server.stderr?.on('data', (chunk: Buffer) => { output.text += chunk.toString() })
-  await vi.waitFor(() => fetch(url), { timeout: 30_000, interval: 100 })
+  try {
+    await vi.waitFor(() => fetch(url), { timeout: 30_000, interval: 100 })
+  } catch (error) {
+    server.kill()
+    throw error
+  }
   return { server, url, output }
 }
 
