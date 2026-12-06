@@ -1,19 +1,21 @@
 /**
- * Decode a route path for route-rule matching, returning it unchanged if it is not
- * percent-encoded or cannot be decoded. Reserved characters (`%2F`, `%3F`, …) are
- * left encoded, so decoding cannot introduce additional path segments. Only the path
- * portion is decoded; a query string, if present, is left untouched to avoid
- * double-decoding it.
+ * Decode a route path for route-rule matching. Each run of escapes that forms well-formed
+ * UTF-8 (RFC 3629) is decoded; other escapes, and a `%` not followed by two hex digits, are
+ * left as written. Reserved characters (`%2F`, `%3F`, …) are left encoded, so decoding
+ * cannot introduce additional path segments. Only the path portion is decoded; a query
+ * string, if present, is left untouched to avoid double-decoding it.
  */
 export function decodeRoutePath (path: string) {
   if (!path.includes('%')) { return path }
   const queryIndex = path.indexOf('?')
   const pathname = queryIndex === -1 ? path : path.slice(0, queryIndex)
+  let decoded: string
   try {
-    return queryIndex === -1 ? decodeURI(pathname) : decodeURI(pathname) + path.slice(queryIndex)
+    decoded = decodeURI(pathname)
   } catch {
-    return path
+    decoded = pathname.replace(/(?:%[0-7][\da-f]|%(?:c[2-9a-f]|d[\da-f])%[89ab][\da-f]|%e0%[ab][\da-f]%[89ab][\da-f]|%e[1-9a-cef](?:%[89ab][\da-f]){2}|%ed%[89][\da-f]%[89ab][\da-f]|%f0%[9ab][\da-f](?:%[89ab][\da-f]){2}|%f[1-3](?:%[89ab][\da-f]){3}|%f4%8[\da-f](?:%[89ab][\da-f]){2})+/gi, run => decodeURI(run))
   }
+  return queryIndex === -1 ? decoded : decoded + path.slice(queryIndex)
 }
 
 /**

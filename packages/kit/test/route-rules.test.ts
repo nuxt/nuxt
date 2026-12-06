@@ -37,6 +37,46 @@ describe('decodeRoutePath', () => {
     expect(decodeRoutePath('/caf%C3')).toBe('/caf%C3')
   })
 
+  it('decodes the rest of a path containing an escape that cannot be decoded', () => {
+    expect(decodeRoutePath('/%61dmin/secret/%')).toBe('/admin/secret/%')
+    expect(decodeRoutePath('/%C3%A9cole/x/%')).toBe('/école/x/%')
+    expect(decodeRoutePath('/%c3%a9cole/x/%ff')).toBe('/école/x/%ff')
+    expect(decodeRoutePath('/%C3%A9%FF/x')).toBe('/é%FF/x')
+    expect(decodeRoutePath('/%C3%A9%C3/%E6%B5%8B%ED%A0%80')).toBe('/é%C3/测%ED%A0%80')
+    expect(decodeRoutePath('/%2F%C3%A9/%2574/%')).toBe('/%2Fé/%74/%')
+    expect(decodeRoutePath('/caf%C3%A9/%?q=%41')).toBe('/café/%?q=%41')
+  })
+
+  it('should decode every code point next to an escape that cannot be decoded', () => {
+    for (let start = 0; start <= 0x10FFFF; start += 0x1000) {
+      let text = ''
+      for (let code = start; code < start + 0x1000; code++) {
+        if (code < 0xD800 || code > 0xDFFF) { text += String.fromCodePoint(code) }
+      }
+      const encoded = encodeURIComponent(text)
+      expect(decodeRoutePath(`/%/${encoded}`), start.toString(16)).toBe(`/%/${decodeURI(encoded)}`)
+    }
+  })
+
+  it('should decode the decodable segments of a path as if the others were absent', () => {
+    const segment = fc.tuple(fc.string({ unit: 'binary' }), fc.boolean()).map(([text, lower]) => {
+      const encoded = encodeURIComponent(text)
+      return lower ? encoded.toLowerCase() : encoded
+    })
+    const malformed = fc.constantFrom('%', '%8', '%zz', 'x%', '%FF', '%c3', '%C0%AF', '%E0%80%80', '%ED%A0%80', '%F4%90%80%80', '%80%80')
+    fc.assert(fc.property(fc.array(segment, { maxLength: 3 }), malformed, fc.array(segment, { maxLength: 3 }), (before, bad, after) => {
+      const path = ['', ...before, bad, ...after].join('/')
+      expect(decodeRoutePath(path)).toBe(['', ...before.map(s => decodeURI(s)), bad, ...after.map(s => decodeURI(s))].join('/'))
+    }), { numRuns: 1000 })
+  })
+
+  it('should never throw', () => {
+    const escapes = fc.array(fc.oneof(fc.integer({ min: 0, max: 255 }).map(byte => '%' + byte.toString(16).padStart(2, '0')), fc.constantFrom('%', '/', 'a')), { maxLength: 12 })
+    fc.assert(fc.property(escapes, (parts) => {
+      expect(() => decodeRoutePath('/' + parts.join(''))).not.toThrow()
+    }), { numRuns: 5000 })
+  })
+
   it('decodes only the path portion of a query-bearing path', () => {
     expect(decodeRoutePath('/pre/t%65st?next=%252Fhome')).toBe('/pre/test?next=%252Fhome')
     expect(decodeRoutePath('/pre/test?next=%41')).toBe('/pre/test?next=%41')

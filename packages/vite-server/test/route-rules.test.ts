@@ -66,6 +66,22 @@ describe('vite server route rules matcher', () => {
     expect(match('/')).toEqual({ 'my-module': { enabled: true } })
   })
 
+  it('matches the decodable segments of a path containing an escape that cannot be decoded', () => {
+    for (const sensitive of [true, false]) {
+      const match = compileMatcher({
+        '/école/**': { headers: { 'x-ecole': '1' } },
+        '/admin/**': { headers: { 'x-admin': '1' } },
+      }, { sensitive })
+
+      for (const path of ['/%C3%A9cole/x/%', '/%c3%a9cole/x/%', '/%C3%A9cole/x/%FF']) {
+        expect(match(path).headers, `${path} (sensitive: ${sensitive})`).toEqual({ 'x-ecole': '1' })
+      }
+      for (const path of ['/%61dmin/x/%', '/%61dmin/%C3']) {
+        expect(match(path).headers, `${path} (sensitive: ${sensitive})`).toEqual({ 'x-admin': '1' })
+      }
+    }
+  })
+
   it('leaves out the rule keys an HTTP layer handles', () => {
     const match = compileMatcher({
       '/**': { cache: { maxAge: 60 }, cors: true, headers: { 'x-all': '1' } },
