@@ -146,4 +146,41 @@ describe('markPagesCoveredByRouteRule', () => {
     expect(marks.get('/dashboard')).toBe(true)
     expect(marks.get('/dashboard/:id()')).toBe(true)
   })
+
+  it('should account for parent aliases when checking coverage of nested child routes', () => {
+    const partialNitro = createNitro({
+      '/admin/**': { ssr: false },
+    })
+    const partialMarks = isCovered(partialNitro, [
+      {
+        path: '/admin',
+        alias: '/dashboard',
+        file: 'admin.vue',
+        children: [
+          { path: 'users', file: 'admin/users.vue' },
+          { path: '/admin/absolute', file: 'admin/absolute.vue' },
+        ],
+      },
+    ])
+    expect(partialMarks.get('/admin')).toBe(false)
+    expect(partialMarks.get('/admin/users')).toBe(false)
+    expect(partialMarks.get('/admin/absolute')).toBe(true)
+
+    const fullNitro = createNitro({
+      '/admin/**': { ssr: false },
+      '/dashboard/**': { ssr: false },
+    })
+    const fullMarks = isCovered(fullNitro, [
+      {
+        path: '/admin',
+        alias: '/dashboard',
+        file: 'admin.vue',
+        children: [
+          { path: 'users', file: 'admin/users.vue' },
+        ],
+      },
+    ])
+    expect(fullMarks.get('/admin')).toBe(true)
+    expect(fullMarks.get('/admin/users')).toBe(true)
+  })
 })

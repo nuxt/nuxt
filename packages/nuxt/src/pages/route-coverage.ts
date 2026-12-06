@@ -205,23 +205,25 @@ export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: NitroInst
     return patterns.length > 0 && patterns.every(pattern => patternIsCovered(encodeRoutePattern(pattern)))
   }
 
-  function markPages (pages: NuxtPage[], prefix: string): boolean {
+  function markPages (pages: NuxtPage[], prefixes: string[]): boolean {
     let allCovered = true
     for (const page of pages) {
       // child paths are relative to their parent unless declared absolute
-      const path = page.path.startsWith('/') ? page.path : joinURL(prefix, page.path)
-      const aliases = toArray(page.alias || []).map(alias => alias.startsWith('/') ? alias : joinURL(prefix, alias))
+      const resolvePaths = (p: string) => p.startsWith('/') ? [p] : prefixes.map(prefix => joinURL(prefix, p))
+      const paths = resolvePaths(page.path)
+      const aliases = toArray(page.alias || []).flatMap(resolvePaths)
+      const allPaths = [...new Set([...paths, ...aliases])]
       let covered = options.filter?.(page) === false
         ? false
-        : [path, ...aliases].every(pathIsCovered)
+        : allPaths.every(pathIsCovered)
       if (page.children?.length) {
-        covered = markPages(page.children, path) && covered
+        covered = markPages(page.children, allPaths) && covered
       }
-      options.mark(page, covered, path)
+      options.mark(page, covered, paths[0]!)
       allCovered &&= covered
     }
     return allCovered
   }
 
-  return markPages(pages, '/')
+  return markPages(pages, ['/'])
 }
