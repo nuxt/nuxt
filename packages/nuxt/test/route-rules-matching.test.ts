@@ -10,7 +10,7 @@ import type { NitroInstance, NuxtConfig, NuxtPage } from 'nuxt/schema'
 
 import { loadNuxt } from '../src/index.ts'
 import { createApp } from '../src/core/app.ts'
-import { routeRulesTemplate } from '../src/core/templates.ts'
+import { nuxtConfigTemplate, routeRulesTemplate } from '../src/core/templates.ts'
 import { markPagesForRouteRules } from '../src/pages/route-coverage.ts'
 
 const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./pages-fixture', import.meta.url))))
@@ -130,6 +130,38 @@ describe('a server builder matching', () => {
     const contents = await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
     expect(contents).not.toContain('resolveWildcardRedirect')
     expect(contents).toContain('{redirect: "/new/**"}')
+  })
+
+  const serverRoutes = (data: Record<string, unknown>): RouteRulesMatching => ({
+    ...defaultMatching,
+    resolveServerRoutes: () => [{ route: '/server/**', method: '', data }],
+  })
+
+  async function hasPrerenderPlugin (matching: RouteRulesMatching | undefined) {
+    const { nuxt } = await loadWithMatching(matching, { routeRules: {} })
+    const app = createApp(nuxt, { pages: pages(), middleware: [] })
+    await nuxt.callHook('app:resolve', app)
+    return app.plugins.some(plugin => plugin.src.includes('plugins/prerender.server'))
+  }
+
+  async function payloadExtraction (matching: RouteRulesMatching | undefined) {
+    const { nuxt } = await loadWithMatching(matching, { routeRules: {}, experimental: { payloadExtraction: true } })
+    const contents = await nuxtConfigTemplate.getContents!({ nuxt, app: createApp(nuxt, { pages: pages() }), options: {} })
+    return contents.match(/export const payloadExtraction = (\w+)/)![1]
+  }
+
+  it('decides whether the prerender plugin is added', async () => {
+    expect(await hasPrerenderPlugin(undefined)).toBe(false)
+    expect(await hasPrerenderPlugin(serverRoutes({ prerender: true }))).toBe(true)
+  })
+
+  it('decides whether cached routes enable payload extraction', async () => {
+    expect(await payloadExtraction(undefined)).toBe('false')
+    expect(await payloadExtraction(serverRoutes({ isr: true }))).toBe('true')
+  })
+
+  it('decides whether prerender rules enable payload extraction', async () => {
+    expect(await payloadExtraction(serverRoutes({ prerender: true }))).toBe('true')
   })
 
   it('normalises the early 404 patterns and client-only page sources', async () => {
