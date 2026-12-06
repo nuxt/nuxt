@@ -22,10 +22,6 @@ interface ModuleSchema {
   }
 }
 
-type UntypedModuleSchema = Record<string, any> & { readonly '~standard'?: never }
-
-type StandardModuleSchema<TSchema> = TSchema extends ModuleSchema ? TSchema : never
-
 type ModuleSchemaTypes<TSchema extends ModuleSchema> = [NonNullable<TSchema['~standard']['types']>] extends [never] ? { input: ModuleOptions, output: ModuleOptions } : NonNullable<TSchema['~standard']['types']>
 type ModuleSchemaInput<TSchema extends ModuleSchema> = ModuleSchemaTypes<TSchema>['input']
 type ModuleSchemaOutput<TSchema extends ModuleSchema> = ModuleSchemaTypes<TSchema>['output']
@@ -36,11 +32,11 @@ type ModuleOutput<TOptions, TSchema extends ModuleSchema> = [TSchema] extends [n
 // Without `.with()`, the defaults type argument of `NuxtModule` is unused, so it carries the schema input type for the generated `modules.d.ts`.
 type ModuleSchemaDefaults<TSchema extends ModuleSchema> = Partial<ModuleSchemaOutput<TSchema>> & { '~input': Partial<ModuleSchemaInput<TSchema>> }
 
-interface NuxtModuleDefinition<TOptions extends ModuleOptions, TSchema extends ModuleSchema | UntypedModuleSchema> extends Omit<ModuleDefinition<TOptions, Partial<TOptions>, false>, 'defaults' | 'schema' | 'onUpgrade' | 'setup'> {
+interface NuxtModuleDefinition<TOptions extends ModuleOptions, TSchema extends ModuleSchema> extends Omit<ModuleDefinition<TOptions, Partial<TOptions>, false>, 'defaults' | 'schema' | 'onUpgrade' | 'setup'> {
   schema?: TSchema
-  defaults?: ModuleInput<TOptions, StandardModuleSchema<TSchema>> | ((nuxt: Nuxt) => Awaitable<ModuleInput<TOptions, StandardModuleSchema<TSchema>>>)
-  onUpgrade?: (nuxt: Nuxt, options: ModuleOutput<TOptions, StandardModuleSchema<TSchema>>, previousVersion: string) => Awaitable<void>
-  setup?: (this: void, resolvedOptions: ModuleOutput<TOptions, StandardModuleSchema<TSchema>>, nuxt: Nuxt) => ModuleSetupReturn
+  defaults?: ModuleInput<TOptions, TSchema> | ((nuxt: Nuxt) => Awaitable<ModuleInput<TOptions, TSchema>>)
+  onUpgrade?: (nuxt: Nuxt, options: ModuleOutput<TOptions, TSchema>, previousVersion: string) => Awaitable<void>
+  setup?: (this: void, resolvedOptions: ModuleOutput<TOptions, TSchema>, nuxt: Nuxt) => ModuleSetupReturn
 }
 
 /**
@@ -50,11 +46,11 @@ interface NuxtModuleDefinition<TOptions extends ModuleOptions, TSchema extends M
  * With a [Standard Schema](https://standardschema.dev) in `schema`, the merged options are validated
  * against it, and `setup` receives its output.
  */
-export function defineNuxtModule<TOptions extends ModuleOptions, TSchema extends ModuleSchema | UntypedModuleSchema = UntypedModuleSchema> (
-  definition: NuxtModuleDefinition<TOptions, TSchema> | ([StandardModuleSchema<TSchema>] extends [never] ? NuxtModule<TOptions, Partial<TOptions>, false> : never),
-): [StandardModuleSchema<TSchema>] extends [never]
+export function defineNuxtModule<TOptions extends ModuleOptions, TSchema extends ModuleSchema = never> (
+  definition: NuxtModuleDefinition<TOptions, TSchema> | ([TSchema] extends [never] ? NuxtModule<TOptions, Partial<TOptions>, false> : never),
+): [TSchema] extends [never]
   ? NuxtModule<TOptions, TOptions, false>
-  : NuxtModule<ModuleSchemaOutput<StandardModuleSchema<TSchema>>, ModuleSchemaDefaults<StandardModuleSchema<TSchema>>, false>
+  : NuxtModule<ModuleSchemaOutput<TSchema>, ModuleSchemaDefaults<TSchema>, false>
 
 export function defineNuxtModule<TOptions extends ModuleOptions> (): {
   with: <TOptionsDefaults extends Partial<TOptions>> (
