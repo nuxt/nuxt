@@ -61,7 +61,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     const required = !!node.r?.includes(key)
 
     let value = target[key]
-    let envChild: unknown
+    let envChild: unknown = isObject(envProvided) && Object.hasOwn(envProvided, key) ? envProvided[key] : undefined
     if (raw !== undefined) {
       const parsed = coerce(raw, child)
       if (parsed === INVALID) {
@@ -71,10 +71,8 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         }
       } else {
         value = isObject(parsed) && isObject(value) ? merge(value, parsed) : parsed
-        envChild = parsed
+        envChild = isObject(parsed) && isObject(envChild) ? merge(envChild, parsed) : parsed
       }
-    } else if (isObject(envProvided) && Object.hasOwn(envProvided, key)) {
-      envChild = envProvided[key]
     }
 
     const objectNode = isObjectNode(child) ? child : value === undefined || isObject(value) ? findObjectNode(child, value ?? {}) : undefined

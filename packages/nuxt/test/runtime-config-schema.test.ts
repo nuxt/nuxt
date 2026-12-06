@@ -99,6 +99,16 @@ describe('applyRuntimeConfigSchema', () => {
     expect(apply({ secret: 'x', name: '', mode: 'a', auth: { secret: 'y' } }, schema).issues).toEqual([])
   })
 
+  it('should accept an empty value from a parent JSON variable under a nested override', () => {
+    const schema: RuntimeConfigSchemaObject = { p: { session: { p: { cookie: { p: { secret: 's', domain: 's' }, r: ['secret'] } } } } }
+    const { config, issues } = apply({ session: { cookie: { secret: 'module' } } }, schema, {
+      NUXT_SESSION: '{"cookie":{"secret":""}}',
+      NUXT_SESSION_COOKIE: '{"domain":"x"}',
+    })
+    expect(issues).toEqual([])
+    expect(config.session).toEqual({ cookie: { secret: '', domain: 'x' } })
+  })
+
   it('should keep an empty default that comes from the schema', () => {
     const db: RuntimeConfigSchemaObject = { p: { host: 's', token: 's' }, r: ['host', 'token'], d: { token: '' } }
     expect(apply({ db: { host: 'a' } }, { p: { db } }).issues).toEqual([])
