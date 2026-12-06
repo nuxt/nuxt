@@ -10,6 +10,7 @@ import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
 import { APP_ROOT_CLOSE_TAG, APP_ROOT_OPEN_TAG } from './build-files'
+import { errorStatus } from './error'
 import type { SSRError } from './error'
 import { captureError } from './error-page'
 import { returnRenderResponse } from './app'
@@ -237,6 +238,16 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
     : null
 
+  let sentStatus: number | undefined
+  let reportedDroppedError = false
+  const reportDroppedErrorStatus = (error: unknown): void => {
+    if (sentStatus === undefined || reportedDroppedError) { return }
+    const status = errorStatus(error) ?? 500
+    if (status === sentStatus) { return }
+    reportedDroppedError = true
+    rendererDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed: sentStatus })
+  }
+
   // 7. Build the streaming response
   const encoder = new TextEncoder()
   let chunkIndex = 0
@@ -328,6 +339,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         // only reach the client via the payload - the client renders the
         // error page during hydration.
         if (ssrContext.payload?.error && !ssrError) {
+          if (import.meta.dev) {
+            reportDroppedErrorStatus(ssrContext.payload.error)
+          }
           await ssrContext.nuxt?.hooks.callHook('app:error', ssrContext.payload.error)
         }
 
@@ -396,6 +410,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         await Promise.resolve(ssrContext.nuxt?.hooks.callHook('app:error', error)).catch(() => {})
         ssrContext.payload ||= {} as NuxtPayload
         ssrContext.payload.error ||= error as any
+        if (import.meta.dev) {
+          reportDroppedErrorStatus(ssrContext.payload.error)
+        }
         try {
           if (!NO_SCRIPTS) {
             ssrContext.head.push({
@@ -440,7 +457,11 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     },
   })
 
-  return runtime.createResponse(outputStream, event.res)
+  const streamed = runtime.createResponse(outputStream, event.res)
+  if (import.meta.dev) {
+    sentStatus = streamed.status
+  }
+  return streamed
 }
 
 function serializeHeaders (headers: Headers): string {
