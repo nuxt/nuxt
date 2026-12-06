@@ -6,10 +6,11 @@ import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
 import { joinURL } from 'ufo'
 import type { BuildEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
-import { toFetchHandler } from 'srvx/node'
+import { NodeRequest, toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
 import { hash } from 'ohash'
 import { nitro as nitroPlugin } from 'nitro/vite'
+import { H3Event, handleCors } from 'nitro/h3'
 import escapeRE from 'escape-string-regexp'
 
 import type { Nitro } from 'nitro/types'
@@ -96,6 +97,11 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
       },
     },
   }).map(plugin => applyForNuxtCommand(nuxt, plugin)))
+
+  // `devServer.cors` covers the requests Vite serves unless the project configures Vite's own CORS
+  if (nuxt.options.dev && nuxt.options.vite.server?.cors === undefined) {
+    nuxt.options.vite.plugins.push(ViteCorsPlugin(nuxt))
+  }
 
   if (nuxt.options.dev) {
     nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
@@ -353,6 +359,62 @@ function DevRequestUrlPlugin (): VitePlugin {
       }
     },
   }
+}
+
+/**
+ * Applies `devServer.cors` to requests for Vite routes: the Vite base, routes mounted on
+ * Vite's middleware stack, and `server.proxy` paths.
+ */
+function ViteCorsPlugin (nuxt: Nuxt): VitePlugin {
+  return {
+    name: 'nuxt:dev-server-cors',
+    configureServer: {
+      // ahead of `nitro/vite`'s dev middleware, which passes preflights for module paths to the
+      // renderer
+      order: 'pre',
+      handler (server) {
+        const proxyPatterns = Object.keys(server.config.server.proxy || {}).flatMap((key): Array<string | RegExp> => {
+          if (!key.startsWith('^')) { return [key] }
+          try {
+            return [new RegExp(key)]
+          } catch {
+            return []
+          }
+        })
+        // the middleware stack can change, so it is checked on each request
+        const isViteRoute = (url: string) => url.startsWith(server.config.base)
+          || server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
+          || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
+
+        server.middlewares.use((req, res, next) => {
+          const url = req.originalUrl ?? req.url
+          if (!url || !isViteRoute(url)) {
+            return next()
+          }
+          const event = new H3Event(new NodeRequest({ req, res }))
+          const preflight = handleCors(event, nuxt.options.devServer.cors)
+          for (const [name, value] of event.res.headers) {
+            res.setHeader(name, value)
+          }
+          if (!preflight) {
+            return next()
+          }
+          res.statusCode = preflight.status ?? 204
+          res.end()
+        })
+      },
+    },
+  }
+}
+
+function matchesMiddlewareRoute (route: string, url: string): boolean {
+  const base = route.replace(/\/$/, '').toLowerCase()
+  const path = url.replace(/[?#].*$/, '').toLowerCase()
+  if (!base || !path.startsWith(base)) {
+    return false
+  }
+  const boundary = path[base.length]
+  return !boundary || boundary === '/' || boundary === '.'
 }
 
 /**

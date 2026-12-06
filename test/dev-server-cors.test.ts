@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { fetch } from '@nuxt/test-utils/e2e'
+
+import { isDev, runsOncePerEnvInMatrix } from './matrix'
+import { setupFixture } from './utils'
+
+const runs = isDev && runsOncePerEnvInMatrix
+
+const origin = 'http://localhost:5173'
+const viteRoute = '/_nuxt/@vite/client'
+
+await setupFixture('basic', runs, {
+  nuxtConfig: {
+    devServer: { cors: { origin: [origin] } },
+    vite: {
+      server: {
+        proxy: {
+          '/__proxied': 'http://127.0.0.1:9',
+          '^/__regex-proxied/.*': 'http://127.0.0.1:9',
+        },
+      },
+    },
+  },
+})
+
+function preflight (path: string) {
+  return fetch(path, {
+    method: 'OPTIONS',
+    headers: { origin, 'access-control-request-method': 'GET' },
+  })
+}
+
+describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
+  it('allows the configured origin', async () => {
+    const res = await fetch(viteRoute, { headers: { origin } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(res.headers.get('vary')).toContain('origin')
+  })
+
+  it('sets no allowed origin for any other origin', async () => {
+    const res = await fetch(viteRoute, { headers: { origin: 'http://127.0.0.1:5173' } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it.each([
+    ['/', {}],
+    ['/api/hello', {}],
+    ['/__nuxt_island/NotAnIsland.json', {}],
+    ['/public.svg', { 'sec-fetch-dest': 'image' }],
+  ])('does not set a CORS header on %s', async (path, headers) => {
+    const res = await fetch(path, { headers: { origin, ...headers } })
+
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it.each([viteRoute, '/_nuxt/app.vue', '/__open-in-editor', '/__proxied/item', '/__regex-proxied/item'])('answers a preflight for %s', async (path) => {
+    const res = await preflight(path)
+
+    expect(res.status).toBe(204)
+    expect(res.headers.get('access-control-allow-origin')).toBe(origin)
+  })
+
+  it.each(['/__nuxt_island/NotAnIsland.json', '/__open-in-editor-not'])('does not answer a preflight for %s', async (path) => {
+    const res = await preflight(path)
+
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+})
