@@ -237,14 +237,14 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
     : null
 
+  let sentStatus: number | undefined
   let reportedDroppedError = false
   const reportDroppedErrorStatus = (error: unknown): void => {
-    if (!committedSnapshot || reportedDroppedError) { return }
+    if (sentStatus === undefined || reportedDroppedError) { return }
     const status = errorStatus(error) ?? 500
-    const committed = committedSnapshot.status || 200
-    if (status === committed) { return }
+    if (status === sentStatus) { return }
     reportedDroppedError = true
-    rendererDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed })
+    rendererDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed: sentStatus })
   }
 
   // 7. Build the streaming response
@@ -453,7 +453,11 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     },
   })
 
-  return runtime.createResponse(outputStream, event.res)
+  const streamed = runtime.createResponse(outputStream, event.res)
+  if (import.meta.dev) {
+    sentStatus = streamed.status
+  }
+  return streamed
 }
 
 function serializeHeaders (headers: Headers): string {
