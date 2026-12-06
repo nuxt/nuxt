@@ -10,6 +10,7 @@ import { createClientOnly } from '../../packages/nuxt/src/app/components/client-
 import { createClientPage } from '../../packages/nuxt/src/components/runtime/client-component'
 import ServerPlaceholder from '../../packages/nuxt/src/app/components/server-placeholder'
 import { clientNodePlaceholder } from '#build/nuxt.config.mjs'
+import { useAsyncData } from '#app/composables/asyncData'
 import { useNuxtApp } from '#app/nuxt'
 import { ClientOnly } from '#components'
 
@@ -238,6 +239,36 @@ describe('createClientOnly - placeholder during hydration', () => {
       expect(wrapper.html()).toBe('<div id="real">real content</div>')
     } finally {
       nuxtApp.isHydrating = false
+    }
+  })
+
+  it('should immediately fetch awaited useAsyncData with server: false during hydration', async () => {
+    const nuxtApp = useNuxtApp()
+    const prevHydrating = nuxtApp.isHydrating
+    const prevServerRendered = nuxtApp.payload.serverRendered
+    nuxtApp.isHydrating = true
+    nuxtApp.payload.serverRendered = true
+
+    try {
+      let valueAfterAwait: string | undefined
+      const comp = defineComponent({
+        async setup () {
+          const { data } = await useAsyncData('client-only-hydration-test', () => Promise.resolve('fetched'), { server: false })
+          valueAfterAwait = data.value
+          return () => h('div', { id: 'data' }, data.value ?? '')
+        },
+      })
+
+      const ClientComp = createClientOnly(comp as ComponentOptions)
+      mount(defineComponent({
+        setup: () => () => h(Suspense, null, { default: () => h(ClientComp) }),
+      }))
+      await flushPromises()
+
+      expect(valueAfterAwait).toBe('fetched')
+    } finally {
+      nuxtApp.isHydrating = prevHydrating
+      nuxtApp.payload.serverRendered = prevServerRendered
     }
   })
 })
