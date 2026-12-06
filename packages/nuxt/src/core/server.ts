@@ -15,26 +15,29 @@ const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
  * server builds separately from the app builder's build and the runtime it defaults to.
  */
 export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
+  let buildsSeparately: boolean
+  let meta: ResolvedServerBuilderMeta
   try {
     nuxt._perf?.startPhase('server:import')
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
-    const { bundle, meta } = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured
-    nuxt._serverBuilder = { name: typeof configured === 'string' ? configured : 'custom', bundle, meta }
+    const name = typeof configured === 'string' ? configured : 'custom'
+    const { bundle, meta: declared } = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured
+    nuxt._serverBuilder = { name, bundle, meta: declared }
     nuxt._perf?.endPhase('server:import')
+
+    if (declared) {
+      await checkServerBuilderContract(nuxt, name, declared)
+    }
+
+    meta = resolveServerBuilderMeta(declared)
+    const appBuilder = meta.serverBuild === 'separate' ? undefined : await loadAppBuilderMeta(nuxt)
+    buildsSeparately = resolveBuildsSeparately(meta, appBuilder, { builder: name, appBuilder: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'custom' })
   } catch (error: any) {
     await nuxt.callHook('build:error', error)
 
     throw error
   }
 
-  const { name, meta: declared } = nuxt._serverBuilder
-  if (declared) {
-    await checkServerBuilderContract(nuxt, name, declared)
-  }
-
-  const meta = resolveServerBuilderMeta(declared)
-  const appBuilder = meta.serverBuild === 'separate' ? undefined : await loadAppBuilderMeta(nuxt)
-  const buildsSeparately = resolveBuildsSeparately(meta, appBuilder, { builder: name, appBuilder: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'custom' })
   const serverBuild = useServerBuild(nuxt)
   serverBuild.buildsSeparately = buildsSeparately
   serverBuild.runtime = defaultServerBuildRuntime(getNitroMajor(meta))

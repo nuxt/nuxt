@@ -195,4 +195,13 @@ describe('loading the server builder', () => {
     await expect(loadNuxt({ cwd: repoRoot, overrides: { server: { builder: 'acme-missing-server' }, modules: [setup] } })).rejects.toMatchObject({ name: 'NUXT_B1018' })
     expect(setup).not.toHaveBeenCalled()
   })
+
+  it('calls `build:error` when the server builder cannot build with the app builder', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onError = vi.fn()
+    const app: NuxtBuilder = { bundle: () => Promise.resolve() }
+    const server: NuxtServerBuilder = { bundle: () => Promise.resolve(), meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' } }
+    await expect(loadNuxt({ cwd: repoRoot, overrides: { builder: app, server: { builder: server }, hooks: { 'build:error': onError } } })).rejects.toMatchObject({ name: 'NUXT_B1033' })
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: 'NUXT_B1033' }))
+  })
 })
