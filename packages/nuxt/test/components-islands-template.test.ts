@@ -63,6 +63,25 @@ describe('componentsIslandsTemplate', () => {
     expect(() => Parser.parse(contents, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
   })
 
+  it('registers nested .server.vue pages as island components', async () => {
+    const app = {
+      components: [makeComponent({})],
+      pages: [{
+        name: 'parent',
+        path: '/parent',
+        file: '/root/pages/parent.vue',
+        children: [{ name: 'parent-child', mode: 'server', file: '/root/pages/parent/child.server.vue', path: 'child' }],
+      }],
+    } as unknown as NuxtApp
+
+    const contents = await componentsIslandsTemplate.getContents!({ app, nuxt: makeNuxt(), options: {} })
+
+    expect(contents).toContain('"page_parent-child": defineAsyncComponent(')
+    expect(contents).toContain('"page_parent-child": "')
+    expect(contents).toContain('import { viewDepthKey } from \'vue-router\'')
+    expect(() => Parser.parse(contents, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
+  })
+
   it('imports vue-router only when server page islands exist', async () => {
     const app = {
       components: [makeComponent({})],

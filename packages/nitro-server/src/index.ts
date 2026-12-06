@@ -4,7 +4,7 @@ import { existsSync, promises as fsp } from 'node:fs'
 import { cpus } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { Nuxt, NuxtBuildOutputs, NuxtOptions, NuxtServerBuilderMeta, ServerApi, ServerImportsOptions, ServerRouteSegment } from '@nuxt/schema'
+import type { Nuxt, NuxtBuildOutputs, NuxtOptions, NuxtPage, NuxtServerBuilderMeta, ServerApi, ServerImportsOptions, ServerRouteSegment } from '@nuxt/schema'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
@@ -205,11 +205,16 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   const islandHandlerPath = JSON.stringify(resolve(distDir, 'runtime/handlers/island'))
 
+  // Recursively check pages (including nested `page.children`) for a server page.
+  // Keep in sync with `hasActiveComponentIslands` in `packages/nuxt/src/core/templates.ts`,
+  // which uses `flattenPages` from `packages/nuxt/src/utils.ts`.
+  const hasServerPage = (pages?: NuxtPage[]): boolean => pages?.some(p => p.mode === 'server' || hasServerPage(p.children)) ?? false
+
   // the page renderer resolves this specifier whether or not islands are enabled
   nuxt.options.nitro.virtual ||= {}
   nuxt.options.nitro.virtual['#internal/nuxt/island-renderer.mjs'] = () => {
-    // sync conditions with /packages/nuxt/src/core/templates.ts#L539
-    if (nuxt.options.experimental.componentIslands && (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || nuxt.apps.default?.pages?.some(p => p.mode === 'server') || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')))) {
+    // sync conditions with `hasActiveComponentIslands` in /packages/nuxt/src/core/templates.ts
+    if (nuxt.options.experimental.componentIslands && (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')))) {
       return `export { default } from ${islandHandlerPath}`
     }
     return `export default { fetch: () => undefined }`

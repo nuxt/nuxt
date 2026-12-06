@@ -4,7 +4,7 @@ import process from 'node:process'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { isDirectory, isDirectorySync, linkToAlias, offsetToPosition } from '../src/utils.ts'
+import { flattenPages, isDirectory, isDirectorySync, linkToAlias, offsetToPosition } from '../src/utils.ts'
 
 describe('isDirectorySync', () => {
   let dir: string
@@ -79,6 +79,20 @@ describe('offsetToPosition', () => {
 
   it('clamps an offset beyond the end of the code', () => {
     expect(offsetToPosition(code, code.length + 10)).toEqual({ line: 3, column: 6 })
+  })
+})
+
+describe('flattenPages', () => {
+  it('flattens nested pages depth-first, preserving order', () => {
+    const pages = [
+      { name: 'a', children: [{ name: 'a-b', children: [{ name: 'a-b-c' }] }] },
+      { name: 'd' },
+    ] as any
+    expect(flattenPages(pages).map(p => p.name)).toEqual(['a', 'a-b', 'a-b-c', 'd'])
+  })
+
+  it('returns an empty list for no pages', () => {
+    expect(flattenPages([])).toEqual([])
   })
 })
 

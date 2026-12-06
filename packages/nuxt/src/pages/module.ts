@@ -7,7 +7,7 @@ import { joinURL } from 'ufo'
 import { resolveModulePath } from 'exsolve'
 import { defu } from 'defu'
 import { distDir } from '../dirs.ts'
-import { linkToAlias, logger } from '../utils.ts'
+import { flattenPages, linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
 import { addRoute, createRouter, findRoute } from 'rou3'
 import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, createPagesContext, invalidatePageSymlink, normalizeRoutes, resolveRoutePaths } from './utils.ts'
@@ -180,7 +180,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     }
 
     nuxt.hook('app:templates', (app) => {
-      if (!nuxt.options.ssr && app.pages?.some(p => p.mode === 'server')) {
+      if (!nuxt.options.ssr && flattenPages(app.pages || []).some(p => p.mode === 'server')) {
         pageDiagnostics.NUXT_B4008()
       }
     })
@@ -646,7 +646,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       const sourceFiles = nuxt.apps.default?.pages?.length ? getSources(nuxt.apps.default.pages) : []
 
       for (const [key, chunk] of Object.entries(manifest)) {
-        if (chunk.src && Object.values(nuxt.apps).some(app => app.pages?.some(page => page.mode === 'server' && page.file === join(nuxt.options.srcDir, chunk.src!)))) {
+        if (chunk.src && Object.values(nuxt.apps).some(app => flattenPages(app.pages || []).some(page => page.mode === 'server' && page.file === join(nuxt.options.srcDir, chunk.src!)))) {
           delete manifest[key]
           continue
         }

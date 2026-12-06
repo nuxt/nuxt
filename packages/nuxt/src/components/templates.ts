@@ -1,6 +1,7 @@
 import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
+import { flattenPages } from '../utils.ts'
 import type { Component, ComponentMeta, NuxtApp, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
@@ -99,7 +100,7 @@ export const componentsIslandsTemplate: NuxtTemplate = {
     const pages = app.pages
     const islands = components.filter(component => isIslandComponent(component, components))
 
-    const serverPages = pages?.filter(p => (p.mode === 'server' && p.file && p.name)) || []
+    const serverPages = flattenPages(pages || []).filter(p => (p.mode === 'server' && p.file && p.name))
     const pageExports = serverPages.map((p) => {
       return `"page_${p.name}": defineAsyncComponent(${genDynamicImport(p.file!)}.then(c => c.default || c))`
     })

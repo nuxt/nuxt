@@ -4,11 +4,29 @@ import { link } from 'clickable-path'
 import { reverseResolveAlias } from 'pathe/utils'
 
 import type { NuxtLogger } from '@nuxt/kit'
-import type { Nuxt } from '@nuxt/schema'
+import type { Nuxt, NuxtPage } from '@nuxt/schema'
 
 /** @since 3.9.0 */
 export function toArray<T> (value: T | T[]): T[] {
   return Array.isArray(value) ? value : [value]
+}
+
+/**
+ * Flatten a page tree into a depth-first list, including nested `page.children`.
+ * Route generation recurses into children, so any consumer that scans `app.pages`
+ * for a mode (for example `.server.vue` pages) must use this instead of a
+ * top-level scan, or nested pages are silently missed.
+ */
+export function flattenPages (pages: NuxtPage[]): NuxtPage[] {
+  const result: NuxtPage[] = []
+  const visit = (pages: NuxtPage[]) => {
+    for (const page of pages) {
+      result.push(page)
+      if (page.children?.length) { visit(page.children) }
+    }
+  }
+  visit(pages)
+  return result
 }
 
 export async function isDirectory (path: string) {

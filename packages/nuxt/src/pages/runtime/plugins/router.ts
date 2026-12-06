@@ -401,7 +401,10 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       // validate that a server page is rendering the correct url
       router.beforeResolve((to) => {
         const expected = pageIslandRoutes[nuxtApp.ssrContext!.islandContext!.name]
-        const actual = to.matched.find(m => (m.components?.default as any)?.__nuxt_island)
+        // use the deepest matched route: a nested `.server.vue` page renders under
+        // its parent, which may itself be a `.server.vue` page, so `find` would
+        // return the parent's island key instead of the requested page's
+        const actual = to.matched.findLast(m => (m.components?.default as any)?.__nuxt_island)
           ?.components?.default as any
         if (!expected || expected !== actual?.__nuxt_island) {
           nuxtApp.ssrContext!['~renderResponse'] = new Response(null, {
