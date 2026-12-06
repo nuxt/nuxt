@@ -290,4 +290,15 @@ describe('applyDefaults behaviour', () => {
 
     expect(result).toStrictEqual(expected)
   })
+
+  it('ignores prototype-polluting schema keys', async () => {
+    const schema = JSON.parse('{"group":{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"safe":1}}')
+
+    const result = await applyDefaults(schema, {})
+    const expected = await untypedApplyDefaults(schema, {})
+
+    expect(result).toStrictEqual(expected)
+    expect(result).toStrictEqual({ group: { safe: 1 } })
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
 })

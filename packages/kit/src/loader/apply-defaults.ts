@@ -5,6 +5,8 @@ interface ResolvedEntry {
   children?: Record<string, ResolvedEntry>
 }
 
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 function isObject (value: unknown): value is SchemaObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -12,7 +14,7 @@ function isObject (value: unknown): value is SchemaObject {
 function getValue (obj: unknown, path: string): unknown {
   let current = obj
   for (const key of path.split('.')) {
-    if (!current || typeof current !== 'object' || !(key in current)) {
+    if (UNSAFE_KEYS.has(key) || !current || typeof current !== 'object' || !(key in current)) {
       return
     }
     current = (current as SchemaObject)[key]
@@ -25,7 +27,7 @@ function setValue (obj: unknown, path: string, value: unknown): void {
   const last = keys.pop()
   let current = obj
   for (const key of keys) {
-    if (!current || typeof current !== 'object') {
+    if (UNSAFE_KEYS.has(key) || !current || typeof current !== 'object') {
       return
     }
     if (!(key in current)) {
@@ -33,7 +35,7 @@ function setValue (obj: unknown, path: string, value: unknown): void {
     }
     current = (current as SchemaObject)[key]
   }
-  if (last && current && typeof current === 'object') {
+  if (last && !UNSAFE_KEYS.has(last) && current && typeof current === 'object') {
     (current as SchemaObject)[last] = value
   }
 }
@@ -62,7 +64,7 @@ export async function applyDefaults<T extends SchemaObject = SchemaObject> (ref:
     }
     cache[id] = entry
     for (const key of Object.keys(node)) {
-      if (key === '$resolve' || key === '$schema' || key === '$default') {
+      if (key === '$resolve' || key === '$schema' || key === '$default' || UNSAFE_KEYS.has(key)) {
         continue
       }
       entry.children ||= Object.create(null)
@@ -80,7 +82,7 @@ export async function applyDefaults<T extends SchemaObject = SchemaObject> (ref:
     if (entry.default === undefined && (entry.children || (schemaMeta && 'properties' in schemaMeta) || schemaType === 'object' || schemaType === 'any' || !schemaType)) {
       entry.default = Object.fromEntries(
         Object.entries(entry.children || {})
-          .filter(([, child]) => isObject(child) && 'default' in child)
+          .filter(([k, child]) => !UNSAFE_KEYS.has(k) && isObject(child) && 'default' in child)
           .map(([k, child]) => [k, child.default]),
       )
     }
