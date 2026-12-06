@@ -587,7 +587,7 @@ export const publicPathTemplate: NuxtTemplate = {
         : [
             configuredBaseURL === servedBaseURL
               ? `const APP_BASE_URL = ${JSON.stringify(servedBaseURL)}`
-              // a prerendered document is relocatable, so it keeps the configured relative base
+              // a prerendered document keeps the configured relative base so its asset URLs stay relative
               : `const APP_BASE_URL = import.meta.prerender ? ${JSON.stringify(configuredBaseURL)} : ${JSON.stringify(servedBaseURL)}`,
             'export const baseURL = () => APP_BASE_URL',
           ].join('\n'),
