@@ -24,7 +24,7 @@ function guard<T extends Record<string, unknown>> (value: T, nodes: RuntimeConfi
   const rejectsEmpty = new Set<string>()
   let guarded = false
   for (const [key, childNodes] of children) {
-    if (childNodes.every(node => node === 's')) {
+    if (childNodes.includes('s') && !childNodes.some(acceptsEmpty)) {
       rejectsEmpty.add(key)
     }
     const childPath = path ? `${path}.${key}` : key
@@ -57,6 +57,19 @@ function guard<T extends Record<string, unknown>> (value: T, nodes: RuntimeConfi
       throw error
     },
   })
+}
+
+function acceptsEmpty (node: RuntimeConfigSchemaNode): boolean {
+  if (node === '*') {
+    return true
+  }
+  if (typeof node !== 'object') {
+    return false
+  }
+  if ('e' in node) {
+    return node.e.includes('')
+  }
+  return 'o' in node && node.o.some(member => member === 's' || acceptsEmpty(member))
 }
 
 function objectMembers (node: RuntimeConfigSchemaNode): RuntimeConfigSchemaObject[] {
