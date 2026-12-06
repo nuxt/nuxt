@@ -313,6 +313,36 @@ describe('guardMissingRuntimeConfig', () => {
     expect(() => guarded.auth.secret).toThrow('`auth.secret` was read while prerendering, but it is required and `NUXT_AUTH_SECRET` is not set.')
     log.mockRestore()
   })
+
+  it('should accept an empty value for dotted keys and string unions', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const schema: RuntimeConfigSchemaObject = { p: { 'auth.mode': { e: ['', 'a'] }, 'nullable': { o: ['s', 'z'] }, 'secret': 's' }, r: ['auth.mode', 'nullable', 'secret'] }
+    const { config, issues } = apply({}, schema)
+    const guarded = guardMissingRuntimeConfig(config, schema, issues) as Record<string, any>
+
+    guarded['auth.mode'] = ''
+    guarded.nullable = ''
+    guarded.secret = ''
+    expect(guarded['auth.mode']).toBe('')
+    expect(guarded.nullable).toBe('')
+    expect(() => guarded.secret).toThrow('`secret` was read while prerendering')
+    log.mockRestore()
+  })
+
+  it('should only throw when a missing value shared by union members is read', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const credentials: RuntimeConfigSchemaObject = { p: { secret: 's' }, r: ['secret'] }
+    const schema: RuntimeConfigSchemaObject = {
+      p: { auth: { o: [{ p: { credentials }, r: ['credentials'] }, { p: { credentials, other: 's' }, r: ['credentials', 'other'] }] } },
+    }
+    const { config, issues } = apply({ auth: { credentials: {} } }, schema)
+    expect(issues.map(issue => issue.path)).toEqual(['auth.credentials.secret'])
+
+    const guarded = guardMissingRuntimeConfig(config, schema, issues) as Record<string, any>
+    expect(log).not.toHaveBeenCalled()
+    expect(() => guarded.auth.credentials.secret).toThrow('`auth.credentials.secret` was read while prerendering')
+    log.mockRestore()
+  })
 })
 
 describe('createRuntimeConfig', () => {
