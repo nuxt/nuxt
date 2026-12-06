@@ -1212,6 +1212,9 @@ importers:
       '@nuxt/schema':
         specifier: workspace:*
         version: link:../schema
+      h3:
+        specifier: catalog:dev
+        version: 2.0.8(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.2)
       nitro:
         specifier: catalog:nitro-runtime
         version: 3.0.261103-rc
