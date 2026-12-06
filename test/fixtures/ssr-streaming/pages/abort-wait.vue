@@ -3,14 +3,9 @@
 </template>
 
 <script setup lang="ts">
-import { useAbortWaitState } from '#shared/abort-wait'
+import { waitForRelease } from '#shared/release-gate'
 
 if (import.meta.server) {
-  const state = useAbortWaitState(String(useRoute().query.id))
-  state.waiting = true
-  await new Promise<void>((resolve) => {
-    state.release = resolve
-    setTimeout(resolve, 10_000)
-  })
+  await waitForRelease(String(useRoute().query.id))
 }
 </script>

@@ -12,11 +12,7 @@
     <div v-else>
       <component :is="Component" />
       <Suspense>
-        <AsyncBlock
-          name="slot sibling"
-          :delay="300"
-          :progress="100"
-        />
+        <GatedBlock />
       </Suspense>
     </div>
   </NuxtPage>

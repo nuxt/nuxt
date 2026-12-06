@@ -16,14 +16,14 @@ function fetchRaw (baseURL: string | undefined, path: string, init: RequestInit 
   return globalThis.fetch(new URL(path, baseURL), { ...init, headers: { accept: 'text/html', ...init.headers } })
 }
 
-/** The body received so far after each read of a streamed response, and when it arrived. */
+/** The body received so far after each read of a streamed response. */
 async function readStream (res: Response) {
   const decoder = new TextDecoder()
-  const reads: Array<{ text: string, at: number }> = []
+  const reads: string[] = []
   let text = ''
   for await (const chunk of res.body!) {
     text += decoder.decode(chunk, { stream: true })
-    reads.push({ text, at: performance.now() })
+    reads.push(text)
   }
   return reads
 }
@@ -292,8 +292,8 @@ test.describe('SSR Streaming', () => {
     expect(res.status).toBe(200)
 
     const reads = await readStream(res)
-    const pageRead = reads.findIndex(read => read.text.includes('Item known'))
-    const childRead = reads.findIndex(read => read.text.includes('slow item child (resolved after 300ms)'))
+    const pageRead = reads.findIndex(read => read.includes('Item known'))
+    const childRead = reads.findIndex(read => read.includes('slow item child (resolved after 300ms)'))
     expect(pageRead, 'page content must render').toBeGreaterThan(-1)
     expect(childRead, 'the slow child must stream in a later chunk than the page').toBeGreaterThan(pageRead)
   })
@@ -369,15 +369,33 @@ test.describe('SSR Streaming', () => {
   })
 
   test('the shell does not wait for a slow sibling of the page in a custom <NuxtPage> slot', async ({ baseURL }) => {
-    const res = await fetchRaw(baseURL, '/slotted/known?wrap=element')
-    expect(res.status).toBe(200)
+    const id = String(Math.random())
+    const release = () => fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
+    try {
+      const res = await fetchRaw(baseURL, `/slotted/known?wrap=element&gate=${id}`, { signal: AbortSignal.timeout(5000) })
+      expect(res.status).toBe(200)
 
-    const reads = await readStream(res)
-    const page = reads.find(read => read.text.includes('Slotted item known'))
-    const sibling = reads.find(read => read.text.includes('slot sibling (resolved after 300ms)'))
-    expect(page, 'page content must render').toBeDefined()
-    expect(sibling, 'the slow sibling must render').toBeDefined()
-    expect(sibling!.at - page!.at, 'the slow sibling must stream after the page').toBeGreaterThan(150)
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      const readUntil = async (marker: string) => {
+        while (!html.includes(marker)) {
+          const { done, value } = await reader.read()
+          if (done) { return }
+          html += decoder.decode(value, { stream: true })
+        }
+      }
+
+      await readUntil('Slotted item known')
+      expect(html, 'the page must stream while its sibling is held').toContain('Slotted item known')
+      expect(html).not.toContain('gated sibling')
+
+      await release()
+      await readUntil('gated sibling')
+      expect(html).toContain('gated sibling')
+    } finally {
+      await release()
+    }
   })
 
   // repeated, as a layout renders differently once its async component has loaded
@@ -401,7 +419,7 @@ test.describe('SSR Streaming', () => {
 
   test('a request aborted while the status is held stops waiting for the page', async ({ baseURL }) => {
     const id = String(Math.random())
-    const state = () => fetchRaw(baseURL, `/api/abort-wait?id=${id}`).then(r => r.json() as Promise<{ waiting: boolean, status: number | null }>)
+    const state = () => fetchRaw(baseURL, `/api/release-gate?id=${id}`).then(r => r.json() as Promise<{ waiting: boolean, status: number | null }>)
 
     const controller = new AbortController()
     const request = fetchRaw(baseURL, `/abort-wait?id=${id}`, { signal: controller.signal }).catch(() => {})
@@ -411,7 +429,7 @@ test.describe('SSR Streaming', () => {
     await request
     await expect.poll(async () => (await state()).status, { timeout: 5000 }).toBe(499)
 
-    await fetchRaw(baseURL, `/api/abort-wait?id=${id}&release`)
+    await fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
     expect((await fetchRaw(baseURL, '/')).status).toBe(200)
   })
 
