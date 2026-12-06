@@ -63,7 +63,6 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     targetLabel: 'deploy target',
     output: { dir: () => outputDir, publicDir: () => publicDir },
     capabilities: { server: ssr && !prerender, dev: true },
-    buildsSeparately: false,
     // `nitropack/runtime` does not resolve in a build without nitro
     runtime: {
       fetch: ssr ? resolve(nuxt.options.buildDir, 'vite-server/fetch.mjs') : resolve(distDir, 'runtime/fetch'),
@@ -79,6 +78,7 @@ export function bundle (nuxt: Nuxt): Promise<void> {
       staticDir: () => publicDir,
     },
   }, nuxt)
+  useServerBuild(nuxt).buildsSeparately = false
 
   const server = ssr ? setupSSR(nuxt, outputDir) : undefined
 
