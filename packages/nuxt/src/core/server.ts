@@ -10,6 +10,8 @@ import { importBuilder, loadBuilder } from './builder.ts'
 
 const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
 
+const configuredServerBuilders = new WeakMap<Nuxt, NonNullable<Nuxt['options']['server']['builder']>>()
+
 /**
  * Load the configured server builder, check the contract it declares, and resolve whether the
  * server builds separately from the app builder's build and the runtime it defaults to.
@@ -20,6 +22,7 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
   try {
     nuxt._perf?.startPhase('server:import')
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
+    configuredServerBuilders.set(nuxt, configured)
     const name = typeof configured === 'string' ? configured : 'custom'
     const { bundle, meta: declared } = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured
     nuxt._serverBuilder = { name, bundle, meta: declared }
@@ -49,7 +52,7 @@ export async function bundleServer (nuxt: Nuxt) {
   try {
     const loaded = nuxt._serverBuilder!
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
-    if (typeof configured === 'string' ? configured !== loaded.name : configured.bundle !== loaded.bundle) {
+    if (configured !== configuredServerBuilders.get(nuxt)) {
       throw buildDiagnostics.NUXT_B1034({ builder: loaded.name, configured: typeof configured === 'string' ? configured : 'custom' }, { method: 'error' })
     }
     nuxt._perf?.startPhase('server:setup')
