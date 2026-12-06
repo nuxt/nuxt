@@ -81,6 +81,19 @@ describe('a dropped error status in a streamed render', () => {
     expect(reported[0]).toContain('404')
   })
 
+  it('closes the document when the error carries headers that cannot be sent', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const thrown = Object.assign(new Error('closing the document failed'), { statusCode: 410, headers: { 'bad header': 'x' } })
+
+    const { response, html } = await streamed('/', throwsOnClose(thrown))
+
+    expect(response.status).toBe(200)
+    expect(html.trimEnd()).toMatch(/<\/body><\/html>$/)
+    const reported = reports(warn, 'NUXT_E8020')
+    expect(reported).toHaveLength(1)
+    expect(reported[0]).toContain('410')
+  })
+
   it('does not report an error the app raises before the shell is sent', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 

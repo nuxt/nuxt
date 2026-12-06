@@ -10,7 +10,7 @@ import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
 import { APP_ROOT_CLOSE_TAG, APP_ROOT_OPEN_TAG } from './build-files'
-import { describeError } from './error'
+import { errorStatus } from './error'
 import type { SSRError } from './error'
 import { captureError } from './error-page'
 import { returnRenderResponse } from './app'
@@ -240,7 +240,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   let reportedDroppedError = false
   const reportDroppedErrorStatus = (error: unknown): void => {
     if (!committedSnapshot || reportedDroppedError) { return }
-    const { status } = describeError(error)
+    const status = errorStatus(error) ?? 500
     const committed = committedSnapshot.status || 200
     if (status === committed) { return }
     reportedDroppedError = true
