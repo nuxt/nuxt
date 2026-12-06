@@ -130,6 +130,18 @@
       },
       "ignoreDependencies": ["module-only-dep"]
     },
+    "test/fixtures/ssr-external-resolve": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "ignoreDependencies": [
+        "redirect-to-cjs-package",
+        "redirect-to-esm-package",
+        "redirect-to-project",
+        "redirect-to-same-package",
+        "redirect-to-virtual"
+      ]
+    },
     "test/fixtures/unhead-duplicate": {
       "entry": [
         "**/*.{js,ts,tsx,mjs,mts,vue}!"
