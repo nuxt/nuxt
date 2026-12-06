@@ -1,13 +1,16 @@
 import { captureStackTrace } from 'errx'
 
-const distURL = import.meta.url.replace(/\/dist\/.*$/, '/')
+import { tryUseNuxt } from '../context.ts'
+
+const packageRootIndex = Math.max(import.meta.url.lastIndexOf('/dist/'), import.meta.url.lastIndexOf('/src/')) + 1
+const packageURL = import.meta.url.slice(0, packageRootIndex)
 
 export function getUserCaller () {
-  if (!import.meta.dev) {
+  if (!tryUseNuxt()?.options.dev) {
     return null
   }
 
-  const { source, line, column } = captureStackTrace().find(entry => !entry.source.startsWith(distURL)) ?? {}
+  const { source, line, column } = captureStackTrace().find(entry => !entry.source.startsWith(packageURL)) ?? {}
 
   if (!source) {
     return null
