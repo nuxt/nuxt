@@ -55,7 +55,7 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   if (!importer || !BARE_SPECIFIER_RE.test(id)) {
     return fetchModule(id, importer, options)
   }
-  const resolved = await environment.pluginContainer.resolveId(id, importer)
+  const resolved = await environment.pluginContainer.resolveId(id, importer, { custom: { 'nuxt:ssr-external-resolve': true } })
   if (!resolved || resolved.external || resolved.id === id) {
     return fetchModule(id, importer, options)
   }

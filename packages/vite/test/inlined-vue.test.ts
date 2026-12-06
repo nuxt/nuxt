@@ -5,6 +5,7 @@ import { dirname, join } from 'pathe'
 import { createServer, createServerModuleRunner } from 'vite'
 
 import { InlinedVuePlugin } from '../src/plugins/inlined-vue.ts'
+import { SSRExternalResolvePlugin } from '../src/plugins/ssr-external-resolve.ts'
 
 const tmpDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-inlined-vue-')))
 
@@ -48,14 +49,14 @@ async function createPnpmProject (name: string, options: { rootVue?: boolean } =
   return { rootDir, entry: join(nuxtDir, 'entry.mjs') }
 }
 
-async function importEntry (project: { rootDir: string, entry: string }, vue: { runtimeCompiler?: boolean } = {}) {
-  const nuxt = { options: { vue: { runtimeCompiler: false, ...vue } } } as any
+async function importEntry (project: { rootDir: string, entry: string }, vue: { runtimeCompiler?: boolean } = {}, { resolveExternals = false } = {}) {
+  const nuxt = { options: { dev: true, vue: { runtimeCompiler: false, ...vue } } } as any
   const server = await createServer({
     root: project.rootDir,
     configFile: false,
     logLevel: 'silent',
     resolve: { dedupe: ['vue'] },
-    plugins: [InlinedVuePlugin(nuxt)],
+    plugins: [...resolveExternals ? [SSRExternalResolvePlugin(nuxt)] : [], InlinedVuePlugin(nuxt)],
     server: { middlewareMode: true, ws: false, watch: null },
   })
   const runner = createServerModuleRunner(server.environments.ssr, { hmr: false })
@@ -81,5 +82,10 @@ describe('InlinedVuePlugin', async () => {
 
   it('leaves vue external when it resolves from the root', async () => {
     await expect(importEntry(hoisted)).resolves.toStrictEqual({ build: 'cjs', version: '2.0.0' })
+  })
+
+  it('gives no answer when plugins resolve an externalised vue', async () => {
+    await expect(importEntry(hoisted, {}, { resolveExternals: true })).resolves.toStrictEqual({ build: 'cjs', version: '2.0.0' })
+    await expect(importEntry(isolated, {}, { resolveExternals: true })).resolves.toStrictEqual({ build: 'runtime', version: '1.0.0' })
   })
 })
