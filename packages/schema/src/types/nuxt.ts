@@ -4,7 +4,7 @@ import type { NuxtIgnoreMatcher } from './ignore.ts'
 import type { NuxtModule } from './module.ts'
 import type { NuxtHooks, NuxtLayout, NuxtMiddleware, NuxtPage, WatchEvent } from './hooks.ts'
 import type { Component } from './components.ts'
-import type { NuxtOptions } from './config.ts'
+import type { NuxtOptions, NuxtServerBuilder } from './config.ts'
 import type { NuxtDebugContext } from './debug.ts'
 import type { Import } from 'unimport'
 import type { BuildEnvironment } from 'vite'
@@ -377,6 +377,13 @@ export interface Nuxt {
    * @internal
    */
   '_clientBuild'?: Promise<void>
+
+  /**
+   * The configured server builder, loaded before modules are installed. `name` is the
+   * configured specifier, or `custom` for a builder given as an object.
+   * @internal
+   */
+  '_serverBuilder'?: NuxtServerBuilder & { name: string }
 
   /** The resolved Nuxt configuration. */
   'options': NuxtOptions
