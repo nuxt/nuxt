@@ -57,18 +57,15 @@ describe('fetchModuleWithResolve', () => {
     expect(fetchModule).not.toHaveBeenCalled()
   })
 
-  it('loads a redirect within the same package from the copy it resolves to', async () => {
-    const pinned = join(tmpDir, 'node_modules/esm/dist/index.js')
+  it('loads a redirect within the same package as an external file', async () => {
+    const file = join(tmpDir, 'node_modules/esm/dist/index.js')
     const { fetch, fetchModule } = setup({
-      'esm': { id: pinned },
-      'esm/sub': { id: pinned },
+      'esm': { id: file },
+      'esm/sub': { id: file },
     })
-    await expect(fetch('esm')).resolves.toEqual({ code: `esm from ${pinned}` })
-    await expect(fetch('esm/sub')).resolves.toEqual({ code: `esm/sub from ${pinned}` })
-    expect(fetchModule.mock.calls).toEqual([
-      ['esm', pinned, { cached: true }],
-      ['esm/sub', pinned, { cached: true }],
-    ])
+    await expect(fetch('esm')).resolves.toEqual({ externalize: pathToFileURL(file).href, type: 'module' })
+    await expect(fetch('esm/sub')).resolves.toEqual({ externalize: pathToFileURL(file).href, type: 'module' })
+    expect(fetchModule).not.toHaveBeenCalled()
   })
 
   it('inlines a redirect to a project file or a virtual module', async () => {

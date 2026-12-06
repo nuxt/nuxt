@@ -6,7 +6,6 @@ import type { Nuxt } from '@nuxt/schema'
 import { parseNodeModulePath } from '@nuxt/kit/internal'
 
 const BARE_SPECIFIER_RE = /^(?![a-z][a-z\d+.-]*:)[^./\\]/i
-const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
 const QUERY_RE = /[?#].*$/
 const ESM_EXTENSION_RE = /\.m[jt]s$/
 const CJS_EXTENSION_RE = /\.c[jt]s$/
@@ -46,10 +45,8 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
 
 /**
  * Fetches `id` for a server environment's module runner, using the environment's plugin
- * `resolveId` result for a bare specifier. A result in the specifier's own package selects the
- * copy of that package to load with Node resolution, a result in another package inside
- * `node_modules` that is not `noExternal` is loaded as an external file, and any other result is
- * inlined.
+ * `resolveId` result for a bare specifier. A result inside `node_modules` without a query, in a
+ * package that is not `noExternal`, is loaded as an external file, and any other result is inlined.
  */
 export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 'pluginContainer' | 'config'>, fetchModule: FetchModule, id: string, importer: string | undefined, options: Parameters<FetchModule>[2], packageTypes: PackageTypes = new Map()): Promise<FetchResult> {
   if (!importer || !BARE_SPECIFIER_RE.test(id)) {
@@ -61,9 +58,6 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   }
   const file = resolved.id.replace(QUERY_RE, '')
   const packageName = file.startsWith('\0') || file !== resolved.id ? undefined : parseNodeModulePath(file).name
-  if (packageName && packageName === id.match(PACKAGE_NAME_RE)?.[0]) {
-    return fetchModule(id, file, options)
-  }
   if (!packageName || isNoExternal(environment.config.resolve.noExternal, packageName)) {
     return fetchModule(resolved.id, undefined, { ...options, cached: false })
   }

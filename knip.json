@@ -138,6 +138,7 @@
         "redirect-to-cjs-package",
         "redirect-to-esm-package",
         "redirect-to-project",
+        "redirect-to-same-package",
         "redirect-to-virtual"
       ]
     },
