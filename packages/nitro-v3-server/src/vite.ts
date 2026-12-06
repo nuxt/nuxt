@@ -14,7 +14,7 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
-import { IS_CSS_RE, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
@@ -30,7 +30,7 @@ const DEV_CLIENT_CSS_SEED = 'nuxt:dev-client-css:seed'
 export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitro: Nitro, serverRuntime: NuxtServerRuntime): void {
   addVitePlugin(NuxtBuildOutputsPlugin(nuxt, serverRuntime))
   addVitePlugin(NitroVirtualBridge(nuxt, nitro))
-  addVitePlugin(NitroDefinePlugin(nuxt))
+  addVitePlugin(applyForNuxtCommand(nuxt, NitroDefinePlugin(nuxt)))
 
   // `nitro/vite` calls `build:before` before it derives its bundler config,
   // which is where the legacy path calls `nitro:build:before`: consumers use it
@@ -84,7 +84,7 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
         },
       },
     },
-  }))
+  }).map(plugin => applyForNuxtCommand(nuxt, plugin)))
 
   if (nuxt.options.dev) {
     nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {

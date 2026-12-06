@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { dirname, isAbsolute, join, resolve } from 'pathe'
-import { directoryToURL, isNuxtMajorVersion, loadNuxt, updateRuntimeConfig, writeTypes } from '@nuxt/kit'
+import { directoryToURL, loadNuxt, updateRuntimeConfig, writeTypes } from '@nuxt/kit'
+import { useServerBuild } from '@nuxt/kit/internal'
 import { z } from 'zod'
 import { createNitro } from 'nitro/builder'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
@@ -30,6 +31,13 @@ const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>,
 
 const asNuxtMajor = (major: number) => (_options: unknown, nuxt: Nuxt) => {
   nuxt._version = `${major}.0.0`
+  if (major === 4) {
+    useServerBuild(nuxt).buildsSeparately = true
+  }
+}
+
+const asNitroViteEnvironment = (_options: unknown, nuxt: Nuxt) => {
+  useServerBuild(nuxt).buildsSeparately = false
 }
 
 const findH3RuntimePlugin = (nitroConfig: NitroConfig) => ([nitroConfig.rollupConfig!.plugins].flat() as Array<{ name?: string, resolveId: { handler: (id: string) => string | undefined | Promise<string | undefined> } }>)
@@ -193,25 +201,26 @@ describe('nitro config', () => {
     })
   })
 
-  it('passes the server replacements to nitro as `replace` without nitroViteEnvironment', async () => {
-    await withNitro({ experimental: { nitroViteEnvironment: false } }, (_nitro, nitroConfig, nuxt) => {
+  it('passes the server replacements to nitro as `replace` with a separate server build', async () => {
+    await withNitro({ builder: 'webpack' }, (_nitro, nitroConfig, nuxt) => {
       expect(nitroConfig.replace).toMatchObject(serverReplacements(nuxt))
     })
   })
 
-  it('leaves the server replacements to the vite `define` with nitroViteEnvironment', async () => {
-    await withNitro({ experimental: { nitroViteEnvironment: true } }, (_nitro, nitroConfig, nuxt) => {
-      if (!nuxt.options.experimental.nitroViteEnvironment) {
-        expect(isNuxtMajorVersion(4, nuxt)).toBe(true)
-        expect(nitroConfig.replace).toMatchObject(serverReplacements(nuxt))
-        return
-      }
+  it('leaves the server replacements to the vite `define` with the nitro vite environment', async () => {
+    await withNitro({ modules: [asNitroViteEnvironment] }, (_nitro, nitroConfig) => {
       expect(nitroConfig.replace).not.toHaveProperty('__VUE_PROD_DEVTOOLS__')
     })
   })
 
-  it.for([true, false])('passes the server replacements to the prerenderer when nitroViteEnvironment is %s', async (nitroViteEnvironment) => {
-    await withNitro({ experimental: { nitroViteEnvironment } }, async (nitro, _nitroConfig, nuxt) => {
+  it('passes the server replacements to nitro as `replace` on a Nuxt 4 host', async () => {
+    await withNitro({ modules: [asNuxtMajor(4)] }, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.replace).toMatchObject(serverReplacements(nuxt))
+    })
+  })
+
+  it.for(['vite', 'webpack'] as const)('passes the server replacements to the prerenderer with the %s builder', async (builder) => {
+    await withNitro({ builder }, async (nitro, _nitroConfig, nuxt) => {
       // nitro creates the prerenderer from a copy of this config
       const prerendererConfig: NitroConfig = { ...nitro.options._config }
       await nitro.hooks.callHook('prerender:config', prerendererConfig)
@@ -345,8 +354,8 @@ describe('nitro config', () => {
     })
   })
 
-  it.for([true, false])('registers the server auto-imports plugin once when nitroViteEnvironment is %s', async (nitroViteEnvironment) => {
-    await withNitro({ experimental: { nitroViteEnvironment } }, (_nitro, nitroConfig, nuxt) => {
+  it.for(['vite', 'webpack'] as const)('registers the server auto-imports plugin once with the %s builder', async (builder) => {
+    await withNitro({ builder }, (_nitro, nitroConfig, nuxt) => {
       const isAutoImportsPlugin = (plugin: unknown) => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports'
       expect([nitroConfig.rollupConfig!.plugins].flat().filter(isAutoImportsPlugin)).toHaveLength(1)
       expect(nuxt.options.vite.plugins?.flat().filter(isAutoImportsPlugin) ?? []).toHaveLength(0)
@@ -410,15 +419,10 @@ describe('nitro config', () => {
     })
   })
 
-  it('warns that `nitro.builder` is ignored with nitroViteEnvironment', async () => {
+  it('warns that `nitro.builder` is ignored with the nitro vite environment', async () => {
     const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9008').mockImplementation(() => ({}) as any)
     onTestFinished(() => report.mockRestore())
-    await withNitro({ experimental: { nitroViteEnvironment: true }, nitro: { builder: 'rspack' } }, (_nitro, nitroConfig, nuxt) => {
-      if (!nuxt.options.experimental.nitroViteEnvironment) {
-        expect(isNuxtMajorVersion(4, nuxt)).toBe(true)
-        expect(report).not.toHaveBeenCalled()
-        return
-      }
+    await withNitro({ modules: [asNitroViteEnvironment], nitro: { builder: 'rspack' } }, (_nitro, nitroConfig) => {
       expect(report).toHaveBeenCalledWith({ builder: 'rspack' })
       expect(nitroConfig.rolldownConfig).toMatchObject({ tsconfig: false })
     })
@@ -476,14 +480,14 @@ describe('nitro config', () => {
       for (const specifier of ['nitropack', 'nitropack/types']) {
         const declaration = expect(tsconfigs.server[specifier]?.[0])
         if (specifiers) {
-          declaration.toMatch(/runtime\/compat\/nitro-v2-types$/)
+          declaration.toMatch(/nitro-compat\/\w+\/runtime\/nitro-v2-types$/)
         } else {
           declaration.not.toMatch(/nitro-v2-types/)
         }
       }
       const firstReference = tsconfigs.serverDeclaration.split('\n')[0]
       if (specifiers) {
-        expect(firstReference).toMatch(/^\/\/\/ <reference path=".*runtime\/compat\/nitro-v2-types(?:\.d)?\.ts" \/>$/)
+        expect(firstReference).toMatch(/^\/\/\/ <reference path=".*nitro-compat\/\w+\/runtime\/nitro-v2-types(?:\.d)?\.ts" \/>$/)
       } else {
         expect(tsconfigs.serverDeclaration).not.toContain('nitro-v2-types')
       }
@@ -497,22 +501,22 @@ describe('nitro config', () => {
     await withNitro({ modules: [asNuxtMajor(4)], nitroLegacy: { h3: false } }, async (_nitro, nitroConfig, nuxt) => {
       const plugin = findH3RuntimePlugin(nitroConfig)
       const entry = resolveModulePath('@nuxt/nitro-server/h3', { from: directoryToURL(nuxt.options.appDir) })
-      expect(nitroConfig.alias!['@nuxt/nitro-server/h3']).toMatch(/runtime\/compat\/h3-v1-app\.[mt]s$/)
-      expect(await plugin!.resolveId.handler(entry)).toMatch(/runtime\/compat\/h3-v1-app\.[mt]s$/)
+      expect(nitroConfig.alias!['@nuxt/nitro-server/h3']).toMatch(/nitro-compat\/\w+\/runtime\/h3-v1-app\.[mt]s$/)
+      expect(await plugin!.resolveId.handler(entry)).toMatch(/nitro-compat\/\w+\/runtime\/h3-v1-app\.[mt]s$/)
       expect(await plugin!.resolveId.handler('h3')).toBeUndefined()
       expect(await plugin!.resolveId.handler(h3Entry('1'))).toBeUndefined()
 
       const vitePlugin = await findViteH3RuntimePlugin(nuxt)
       expect(vitePlugin!.applyToEnvironment({ name: 'ssr' })).toBe(true)
       expect(vitePlugin!.applyToEnvironment({ name: 'client' })).toBe(false)
-      expect(vitePlugin!.resolveId('@nuxt/nitro-server/h3')).toMatch(/runtime\/compat\/h3-v1-app\.[mt]s$/)
+      expect(vitePlugin!.resolveId('@nuxt/nitro-server/h3')).toMatch(/nitro-compat\/\w+\/runtime\/h3-v1-app\.[mt]s$/)
       expect(vitePlugin!.resolveId('h3', join(nuxt.options.srcDir, 'components/Test.vue'))).toBeUndefined()
     })
   })
 
   it('resolves `h3` in the server build of a Nuxt 4 app to the app h3 v1 shim with `nitroLegacy.h3`', async () => {
     await withNitro({ modules: [asNuxtMajor(4)], nitroLegacy: { h3: true } }, async (_nitro, nitroConfig, nuxt) => {
-      const appShim = /runtime\/compat\/h3-v1-app\.[mt]s$/
+      const appShim = /nitro-compat\/\w+\/runtime\/h3-v1-app\.[mt]s$/
       const vitePlugin = await findViteH3RuntimePlugin(nuxt)
       expect(vitePlugin!.applyToEnvironment({ name: 'client' })).toBe(false)
       expect(vitePlugin!.resolveId('h3', join(nuxt.options.srcDir, 'components/Test.vue'))).toMatch(appShim)
@@ -553,8 +557,8 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
-  it.for([true, false])('registers server import protection once, ahead of other resolvers, when nitroViteEnvironment is %s', async (nitroViteEnvironment) => {
-    await withNitro({ experimental: { nitroViteEnvironment } }, (_nitro, nitroConfig, nuxt) => {
+  it.for(['vite', 'webpack'] as const)('registers server import protection once, ahead of other resolvers, with the %s builder', async (builder) => {
+    await withNitro({ builder }, (_nitro, nitroConfig, nuxt) => {
       const isImpound = (plugin: unknown) => (plugin as { name?: string } | null)?.name === 'impound'
       const plugins = [nitroConfig.rollupConfig!.plugins].flat().filter(isImpound) as Array<{ resolveId?: { order?: string } }>
       expect(plugins).toHaveLength(1)

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { mockEvent } from 'nitro/h3'
 import { FastResponse } from 'srvx'
 
-import { applyLegacyRenderResponse, applyLegacyRenderResponseTo, isStreamedResponse, markStreamedResponse, rememberRenderBody, toRenderBody } from '../src/runtime/compat/render-response.ts'
+import { applyLegacyRenderResponse, applyLegacyRenderResponseTo, isStreamedResponse, markStreamedResponse, rememberRenderBody } from '../../nitro-compat/src/runtime/render-response.ts'
+import { toRenderBody } from '../src/runtime/utils/renderer/render-body.ts'
 
 function createHooks (handler?: (response: any, context: any) => void) {
   return {

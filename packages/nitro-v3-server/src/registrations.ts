@@ -1,13 +1,8 @@
 import { normalize } from 'pathe'
 import { resolveAlias } from '@nuxt/kit'
-import { kServerApi, kUnusedVariants } from '@nuxt/kit/internal'
-import type { Nuxt, ServerApi, ServerPlugin } from '@nuxt/schema'
+import { kUnusedVariants } from '@nuxt/kit/internal'
+import type { Nuxt, ServerPlugin } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
-
-/** The server API a registration was resolved for, when the module named one. */
-export function serverApiOf (entry: object | undefined): ServerApi | undefined {
-  return (entry as Record<symbol, ServerApi | undefined> | undefined)?.[kServerApi]
-}
 
 function unusedVariantsOf (entry: object): unknown[] {
   return (entry as Record<symbol, unknown[] | undefined>)[kUnusedVariants] || []

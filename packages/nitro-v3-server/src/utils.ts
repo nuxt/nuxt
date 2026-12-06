@@ -4,7 +4,16 @@ import { matchesGlob } from 'node:path'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
 import { withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import escapeRE from 'escape-string-regexp'
+import { useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
+
+/**
+ * Whether the server is built and served through Nitro's Vite environment rather than in a
+ * Nitro build of its own.
+ */
+export function usesNitroViteEnvironment (nuxt: Nuxt): boolean {
+  return !useServerBuild(nuxt).buildsSeparately
+}
 
 /**
  * Compile-time constants the server bundle needs which Nitro does not inject itself.
@@ -75,6 +84,12 @@ export function withoutServerDirDeny (deny: string[], serverDir: string | undefi
   }
   const pattern = `${resolve(serverDir).replace(GLOB_SPECIAL_CHARS_RE, '\\$&')}/**`
   return deny.filter(entry => entry !== pattern)
+}
+
+/** Nitro v3 resolves aliases in insertion order, so a prefix must never precede a longer key. */
+export function sortAliasesByPrecedence<T> (aliases: Record<string, T>): Record<string, T> {
+  const keys = Object.keys(aliases).sort((a, b) => b.split('/').length - a.split('/').length || b.length - a.length)
+  return Object.fromEntries(keys.map(key => [key, aliases[key]!]))
 }
 
 export function toArray<T> (value: T | T[]): T[] {

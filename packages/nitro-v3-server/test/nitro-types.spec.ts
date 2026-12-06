@@ -9,10 +9,10 @@ import type { $Fetch } from 'ofetch'
 import type { NuxtSSRContext } from '#app/types'
 
 import type { NuxtRouteRuleConfig } from '../src/augments.ts'
-import type { defineEventHandler } from '../src/runtime/compat/h3-v1.ts'
-import type {} from '../src/runtime/compat/nitro-v2-types.ts'
-import type { useRuntimeConfig } from '../src/runtime/compat/runtime-config.ts'
-import type { defineCachedEventHandler } from '../src/runtime/compat/cache.ts'
+import type { defineEventHandler } from '../../nitro-compat/src/runtime/h3-v1.ts'
+import type {} from '../../nitro-compat/src/runtime/nitro-v2-types.ts'
+import type { useRuntimeConfig } from '../../nitro-compat/src/runtime/runtime-config.ts'
+import type { defineCachedEventHandler } from '../../nitro-compat/src/runtime/cache.ts'
 import type { ResponseBodyOf } from '../src/request-types.ts'
 
 declare const cacheV2: typeof defineCachedEventHandler
@@ -178,7 +178,7 @@ declare module '@nuxt/schema' {
   }
 }
 
-declare module '../src/runtime/compat/nitro-v2-types.ts' {
+declare module '../../nitro-compat/src/runtime/nitro-v2-types.ts' {
   interface NitroRuntimeHooks {
     'nitro-types-spec:hook': (payload: { ok: boolean }) => void
   }
