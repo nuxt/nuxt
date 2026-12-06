@@ -126,6 +126,37 @@ describe('useCookie', () => {
     expect(quxCallCount).toBe(0)
   })
 
+  it('should round-trip strings and only quote those that would be coerced', async () => {
+    const cases: [value: string, quoted: boolean][] = [
+      ['plain', false], ['nl', false], ['true-ish', false], ['2024-01-01', false], ['-', false], ['[', false],
+      ['42', true], ['-1.5e3', true], ['true', true], ['null', true], [' false ', true], ['{"a":1}', true], ['[1]', true],
+    ]
+    for (const [index, [value, quoted]] of cases.entries()) {
+      useCookie(`round-trip-${index}`, { default: () => value })
+      expect(document.cookie).toContain(`round-trip-${index}=${encodeURIComponent(quoted ? JSON.stringify(value) : value)}`)
+    }
+
+    await nextTick()
+    for (const [index, [value]] of cases.entries()) {
+      expect(useCookie(`round-trip-${index}`).value).toBe(value)
+    }
+  })
+
+  it('should not attempt to parse strings that cannot be JSON', () => {
+    const parse = vi.spyOn(JSON, 'parse')
+    try {
+      document.cookie = 'not-json-read=nl'
+      expect(useCookie('not-json-read').value).toBe('nl')
+
+      useCookie('not-json-write', { default: () => '3f9a-token' })
+      expect(document.cookie).toContain('not-json-write=3f9a-token')
+
+      expect(parse.mock.results.some(result => result.type === 'throw')).toBe(false)
+    } finally {
+      parse.mockRestore()
+    }
+  })
+
   it('should not watch custom cookie refs when shallow', () => {
     for (const value of ['shallow', false] as const) {
       const user = useCookie('shallowUserInfo', {
