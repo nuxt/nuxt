@@ -26,7 +26,7 @@ const serverReplacements = (nuxt: Nuxt) => ({
   'import.meta.test': 'false',
 })
 
-const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, strictPaths?: string[] }> =>
+const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, strictPaths?: string[], skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
   import(`data:text/javascript,${encodeURIComponent((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)())}`)
 
 const asNuxtMajor = (major: number) => (_options: unknown, nuxt: Nuxt) => {
@@ -140,6 +140,17 @@ describe('nitro config', () => {
       expect(nuxt.options.app.baseURL).toBe('./')
       expect(nitro.options.baseURL).toBe('/')
       expect(nitro.routing.routeRules.routes.map(route => route.route)).toContain('/**')
+    })
+  })
+
+  it('emits the runtime config paths whose environment variables the build sets', async () => {
+    await withNitro({}, async (nitro, _nitroConfig, nuxt) => {
+      const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId'])
+      expect(buildTimeValues).toEqual({
+        'app.buildAssetsDir': nuxt.options.app.buildAssetsDir,
+        'app.buildId': nuxt.options.runtimeConfig.app.buildId,
+      })
     })
   })
 

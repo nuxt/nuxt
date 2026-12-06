@@ -112,6 +112,42 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     expect(existsSync(metaFile)).toBe(true)
   })
 
+  it.each(['pinned-id', '1.2.3'])('should cache and restore the buildId `%s` pinned in the runtime config', async (pinnedId) => {
+    const rootDir = join(tmpDir, 'project')
+
+    const nuxt1 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        runtimeConfig: { app: { buildId: pinnedId } },
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    await build(nuxt1)
+
+    const latestJson = JSON.parse(await readFile(join(nuxt1.options.buildDir, 'manifest', 'latest.json'), 'utf-8'))
+    expect(latestJson.id).toBe(pinnedId)
+
+    // A cache hit reuses the client that embeds the pinned id, so the restored runtime config has to
+    // carry that id rather than the one this build was configured with.
+    const nuxt2 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        runtimeConfig: { app: { buildId: 'changed-id' } },
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    expect(nuxt2.options.runtimeConfig.app.buildId).toBe(pinnedId)
+
+    await build(nuxt2)
+
+    const latestJson2 = JSON.parse(await readFile(join(nuxt2.options.buildDir, 'manifest', 'latest.json'), 'utf-8'))
+    expect(latestJson2.id).toBe(pinnedId)
+  })
+
   it('should fire build:done on cache hit', async () => {
     const rootDir = join(tmpDir, 'project')
 
