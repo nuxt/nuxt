@@ -219,6 +219,65 @@ describe('buildServerRoutes', () => {
     })
   })
 
+  it('applies default metadata only to served methods without emitting ALL or unserved entries', () => {
+    const built = routes([
+      {
+        segments: [path('/api/articles')],
+        routes: ['/api/articles'],
+        handlers: { get: ['/project/server/api/articles.get.ts'] },
+        metadata: {
+          [ALL_METHODS]: { cacheGroup: '\'public\'' } as ServerRouteMetadata,
+          delete: { invalidates: 'readonly [\'articles\']' } as ServerRouteMetadata,
+        },
+      },
+    ])
+
+    expect(built[0]!.metadata).toEqual({
+      GET: {
+        responseType: 'Serialize<Awaited<ReturnType<typeof import("../../server/api/articles.get").default>>>',
+        cacheGroupType: '\'public\'',
+      },
+    })
+  })
+
+  it('ignores built-in endpoint fields when collecting or building custom metadata', () => {
+    const injected = {
+      response: 'FakeResponse',
+      body: 'FakeBody',
+      query: 'FakeQuery',
+      headers: 'FakeHeaders',
+      errorResponse: 'FakeError',
+      ambiguousResponse: 'FakeAmbiguous',
+      responseHeaders: 'FakeResponseHeaders',
+      invalidates: 'readonly [\'articles\']',
+    } as unknown as ServerRouteMetadata
+
+    const collected = collectServerRoutes([
+      { segments: [path('/api/inline')], method: 'post', handler: '/project/server/api/inline.post.ts', metadata: injected },
+    ])
+    expect(collected[0]!.metadata).toEqual({ post: { invalidates: 'readonly [\'articles\']' } })
+
+    const built = buildServerRoutes([
+      {
+        segments: [path('/api/hook')],
+        routes: ['/api/hook'],
+        handlers: { post: ['/project/server/api/hook.post.ts'] },
+        metadata: {
+          [ALL_METHODS]: injected,
+          post: injected,
+        },
+      },
+    ], typesDir, { module: '@builder/request-types', query: 'QueryOf' })
+
+    expect(built[0]!.metadata).toEqual({
+      POST: {
+        responseType: 'Serialize<Awaited<ReturnType<typeof import("../../server/api/hook.post").default>>>',
+        queryType: 'QueryOf<typeof import("../../server/api/hook.post").default>',
+        invalidatesType: 'readonly [\'articles\']',
+      },
+    })
+  })
+
   it('emits one route per pattern, leaving catch-all prefixes to the compiler', () => {
     expect(routes([
       { segments: [path('/api/files'), wildcard], routes: [], handlers: { get: ['/project/server/files.ts'] } },
