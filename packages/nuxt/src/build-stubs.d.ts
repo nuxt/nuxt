@@ -42,6 +42,10 @@ declare module '#build/nuxt.config.mjs'
 declare module '#build/pages'
 declare module '#build/pages.mjs'
 declare module '#build/paths.mjs'
+declare module '#build/render-checkpoint' {
+  const renderCheckpoint: typeof import('./app/components/render-checkpoint').renderCheckpoint | undefined
+  export default renderCheckpoint
+}
 declare module '#build/plugins'
 declare module '#build/plugins.client.mjs'
 declare module '#build/plugins.server.mjs'
