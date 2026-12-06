@@ -46,7 +46,7 @@ function resolveFeatures (value: unknown, experimental: RawConfig, resolved: Res
   const inlineStylesInput = typeof features.inlineStyles === 'boolean' || typeof features.inlineStyles === 'function'
     ? features.inlineStyles
     : experimental.inlineSSRStyles as undefined | boolean
-  const inlineStyles = inlineStylesInput === false || resolved.dev || !resolved.ssr
+  const inlineStyles = inlineStylesInput === false || resolved.dev || (!resolved.ssr && !inlineStylesInput)
     ? false
     : inlineStylesInput ?? ((id?: string) => !!id && id.includes('.vue'))
 
