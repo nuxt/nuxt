@@ -6,7 +6,7 @@ import { getNitroVersion } from './compatibility.ts'
 import { getServerBuilderMeta } from './internal/server-builder.ts'
 import { toArray } from './utils.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
-import { ALL_SERVER_ROUTE_METHODS, routeSegmentKeys, serverRouteSegmentKey } from './internal/server-routes.ts'
+import { ALL_SERVER_ROUTE_METHODS, BUILTIN_SERVER_ROUTE_METADATA_FIELDS, routeSegmentKeys, serverRouteSegmentKey } from './internal/server-routes.ts'
 
 const SERVER_APIS = new Set<ServerApi>(['nitro2', 'nitro3', 'nuxt'])
 // `nuxt/server` has no plugin surface, so a startup plugin is written against a nitro major
@@ -444,7 +444,7 @@ function collectMetadataFields (metadata: ServerRouteMetadata): ServerRouteMetad
   const fields: Record<string, string> = {}
   let hasFields = false
   for (const [key, value] of Object.entries(metadata)) {
-    if (typeof value === 'string' && value) {
+    if (!BUILTIN_SERVER_ROUTE_METADATA_FIELDS.has(key) && typeof value === 'string' && value) {
       fields[key] = value
       hasFields = true
     }
@@ -458,7 +458,8 @@ function resolveTargetMethods (route: ServerRouteInfo, method?: string): string[
     const servesMethod = normalized in route.handlers || ALL_SERVER_ROUTE_METHODS in route.handlers
     return servesMethod ? [normalized] : []
   }
-  return [...new Set([...Object.keys(route.handlers), ...Object.keys(route.metadata ?? {})])]
+  const metadataMethods = ALL_SERVER_ROUTE_METHODS in route.handlers ? Object.keys(route.metadata ?? {}) : []
+  return [...new Set([...Object.keys(route.handlers), ...metadataMethods])]
 }
 
 /**

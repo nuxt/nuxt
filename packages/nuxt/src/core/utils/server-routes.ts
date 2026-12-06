@@ -1,4 +1,4 @@
-import { ALL_SERVER_ROUTE_METHODS, resolveTypeImportSpecifier, serverRouteSegmentKey } from '@nuxt/kit/internal'
+import { ALL_SERVER_ROUTE_METHODS, BUILTIN_SERVER_ROUTE_METADATA_FIELDS, resolveTypeImportSpecifier, serverRouteSegmentKey } from '@nuxt/kit/internal'
 import { compileRoutes } from 'fetchdts/compiler'
 import type { Route } from 'fetchdts/compiler'
 import type { Nuxt, NuxtPage, ServerRequestTypes, ServerRouteHandler, ServerRouteInfo, ServerRouteMetadata, ServerRouteMetadataExtensions, ServerRouteSegment } from 'nuxt/schema'
@@ -16,7 +16,7 @@ export const ALL_METHODS = ALL_SERVER_ROUTE_METHODS
 function mergeRouteMetadata (target: Record<string, ServerRouteMetadata>, method: string, metadata?: ServerRouteMetadata): void {
   if (!metadata) { return }
   for (const [field, type] of Object.entries(metadata)) {
-    if (typeof type === 'string' && type) {
+    if (!BUILTIN_SERVER_ROUTE_METADATA_FIELDS.has(field) && typeof type === 'string' && type) {
       const entry = (target[method] ||= {}) as Record<string, string>
       entry[field] = type
     }
@@ -94,7 +94,7 @@ function appendCustomMetadata (entry: RouteMetadataEntry, custom?: ServerRouteMe
   if (!custom) { return }
   const target = entry as Record<string, string>
   for (const [field, type] of Object.entries(custom)) {
-    if (typeof type === 'string' && type) {
+    if (!BUILTIN_SERVER_ROUTE_METADATA_FIELDS.has(field) && typeof type === 'string' && type) {
       target[`${field}Type`] = type
     }
   }
@@ -114,22 +114,20 @@ export function buildServerRoutes (routes: ServerRouteInfo[], typesDir: string, 
     const methods = [...new Set([...Object.keys(route.handlers), ...Object.keys(route.metadata ?? {})])].sort()
     for (const method of methods) {
       const handlers = route.handlers[method] ?? (method !== ALL_METHODS ? route.handlers[ALL_METHODS] : undefined)
-      const entry: RouteMetadataEntry = {}
-      if (handlers?.length) {
-        // a single handler describes the request; several answering one method cannot agree on one
-        const handler = handlers.length === 1 ? handlerType(handlers[0]!, typesDir) : undefined
-        entry.responseType = handlers.map(file => responseType(file, typesDir, requestTypes)).join(' | ')
-        if (handler && requestTypes?.body) { entry.bodyType = `${requestTypes.body}<${handler}>` }
-        if (handler && requestTypes?.query) { entry.queryType = `${requestTypes.query}<${handler}>` }
-        if (handler && requestTypes?.headers) { entry.headersType = `${requestTypes.headers}<${handler}>` }
+      if (!handlers?.length) { continue }
+      // a single handler describes the request; several answering one method cannot agree on one
+      const handler = handlers.length === 1 ? handlerType(handlers[0]!, typesDir) : undefined
+      const entry: RouteMetadataEntry = {
+        responseType: handlers.map(file => responseType(file, typesDir, requestTypes)).join(' | '),
+        ...handler && requestTypes?.body ? { bodyType: `${requestTypes.body}<${handler}>` } : {},
+        ...handler && requestTypes?.query ? { queryType: `${requestTypes.query}<${handler}>` } : {},
+        ...handler && requestTypes?.headers ? { headersType: `${requestTypes.headers}<${handler}>` } : {},
       }
       if (method !== ALL_METHODS) {
         appendCustomMetadata(entry, route.metadata?.[ALL_METHODS])
       }
       appendCustomMetadata(entry, route.metadata?.[method])
-      if (Object.keys(entry).length > 0) {
-        metadata[methodKey(method) as 'ALL'] = entry
-      }
+      metadata[methodKey(method) as 'ALL'] = entry
     }
     return { segments: route.segments, metadata }
   })
