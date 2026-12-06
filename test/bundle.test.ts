@@ -118,12 +118,12 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
         "h32",
         "hookable",
         "ufo",
+        "unhead",
         "vue",
-        "vue__reactivity",
+        "vue__reactivity+vue__shared",
         "vue__runtime-core",
         "vue__runtime-dom",
         "vue__server-renderer",
-        "vue__shared",
       ]
     `)
   })
@@ -144,13 +144,13 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
         "h32",
         "hookable",
         "ufo",
+        "unhead",
         "vue",
         "vue-router",
-        "vue__reactivity",
+        "vue__reactivity+vue__shared",
         "vue__runtime-core",
         "vue__runtime-dom",
         "vue__server-renderer",
-        "vue__shared",
       ]
     `)
   })

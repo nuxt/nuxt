@@ -265,9 +265,6 @@ catalogs:
     '@nuxt/telemetry':
       specifier: ^2.9.2
       version: 2.9.2
-    '@vue/shared':
-      specifier: ^3.5.47
-      version: 3.5.47
     autoprefixer:
       specifier: ^10.7.1
       version: 10.7.1
@@ -1928,9 +1925,6 @@ importers:
       '@unocss/reset':
         specifier: catalog:dev
         version: 66.13.1
-      '@vue/shared':
-        specifier: catalog:build
-        version: 3.5.47
       beasties:
         specifier: catalog:dev
         version: 0.5.7
@@ -1958,6 +1952,9 @@ importers:
       tinyglobby:
         specifier: catalog:build
         version: 0.2.17
+      unhead:
+        specifier: catalog:app-runtime
+        version: 3.5.5(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.70.0)(vite@8.4.0)(webpack@5.113.0(cssnano@9.9.0(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
       unocss:
         specifier: catalog:dev
         version: 66.13.1(@oxc-project/types@0.159.0)(cac@7.1.1)(ocache@0.3.2)(rolldown@1.3.3)(rollup@4.70.0)(srvx@1.0.8)(vite@8.4.0)

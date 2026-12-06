@@ -151,7 +151,6 @@ catalogs:
     '@nuxt/cli': ^4.1.1
     '@nuxt/devtools-onboard': ^4.3.0
     '@nuxt/telemetry': ^2.9.2
-    '@vue/shared': ^3.5.47
     autoprefixer: ^10.7.1
     c12: 4.0.0-rc.4
     chokidar: ^6.0.0
