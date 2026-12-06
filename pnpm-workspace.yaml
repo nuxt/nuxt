@@ -47,7 +47,6 @@ minimumReleaseAgeExclude:
   - unrouting
   - unimport
   - oxc-walker@1.1.1
-  - vite@8.4.0
   - vue
   - '@vue/*'
   # nitro prereleases and the unjs/h3 packages they pin are released in lockstep
