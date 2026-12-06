@@ -273,6 +273,9 @@ export const schemaNodeTemplate: NuxtTemplate = {
       modules.push([genString(m.meta.configKey), getImportName(m.entryPath || m.meta.name), m])
     }
 
+    // `defineNuxtModule` passes the input type of a module schema as `'~input'` in the defaults type argument
+    const moduleInputType = (importName: string, fallback = 'Partial<O>') => `typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<any, infer D, false> ? D extends { '~input': infer I } ? unknown extends I ? ${fallback} : I : ${fallback} : ${fallback}`
+
     const moduleOptionsInterface = (options: { addJSDocTags: boolean, unresolved: boolean }) => [
       ...modules.flatMap(([configKey, importName, mod]) => {
         if (!options.unresolved && RESOLVED_MODULE_CONFIG_KEYS.has(mod.meta.configKey ?? '')) {
@@ -309,14 +312,14 @@ export const schemaNodeTemplate: NuxtTemplate = {
           `     * Configuration for \`${importName}\``,
           ...options.addJSDocTags && link ? [`     * @see ${link}`] : [],
           `     */`,
-          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? ${options.unresolved ? 'Partial<O>' : 'O'} | false : Record<string, any> | false`,
+          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? (${moduleInputType(importName, options.unresolved ? 'Partial<O>' : 'O')}) | false : Record<string, any> | false`,
         ]
       }),
       modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
     ].filter(Boolean)
 
     const moduleDependencies = modules.flatMap(([_configKey, importName, mod]) => [
-      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O> ? O | false : Record<string, unknown>> | false`,
+      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O> ? (${moduleInputType(importName)}) | false : Record<string, unknown>> | false`,
     ]).join('\n')
 
     return [
