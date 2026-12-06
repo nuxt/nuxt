@@ -22,6 +22,7 @@ function makeNuxt (overrides: Partial<Nuxt['options']> = {}, serverBuild?: Parti
       dev: false,
       appConfig: {},
       app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '' },
+      runtimeConfig: { app: { buildId: 'build-id' } },
       ...overrides,
     },
     serverBuild,
@@ -205,7 +206,7 @@ describe('publicPathTemplate', () => {
     expect(contents).toMatch(/getAppConfig = \(\) => \(/)
   })
 
-  it('builds server asset urls from the current runtime config', async () => {
+  it('builds server asset urls from the runtime base and CDN urls', async () => {
     const { joinRelativeURL } = await import('ufo')
     const contents = await publicPathTemplate.getContents!({ nuxt: makeNuxt(), app: makeApp(), options: {} })
     const source = contents
@@ -226,9 +227,9 @@ describe('publicPathTemplate', () => {
     app = { ...app, cdnURL: 'https://cdn.example.com/' }
     expect(buildAssetsURL('entry.js')).toBe('https://cdn.example.com/_nuxt/entry.js')
     app = { ...app, buildAssetsDir: '/assets/' }
-    expect(buildAssetsURL('entry.js')).toBe('https://cdn.example.com/assets/entry.js')
-    expect(buildAssetsURL('chunks', 'entry.js')).toBe('https://cdn.example.com/assets/chunks/entry.js')
-    expect(buildAssetsURL()).toBe('https://cdn.example.com/assets/')
+    expect(buildAssetsURL('entry.js')).toBe('https://cdn.example.com/_nuxt/entry.js')
+    expect(buildAssetsURL('chunks', 'entry.js')).toBe('https://cdn.example.com/_nuxt/chunks/entry.js')
+    expect(buildAssetsURL()).toBe('https://cdn.example.com/_nuxt/')
   })
 })
 
