@@ -93,12 +93,13 @@ describe('fetchModuleWithResolve', () => {
   })
 
   it('inlines a redirect inside node_modules to a file node cannot import', async () => {
-    const files = ['data.json', 'index.ts', 'index.mts', 'Component.vue'].map(file => join(tmpDir, 'node_modules/esm', file))
-    const { fetch, fetchModule } = setup(Object.fromEntries(files.map(id => [`to-${id}`, { id }])))
-    for (const file of files) {
-      await fetch(`to-${file}`)
+    const names = ['data.json', 'index.ts', 'index.mts', 'Component.vue']
+    const file = (name: string) => join(tmpDir, 'node_modules/esm', name)
+    const { fetch, fetchModule } = setup(Object.fromEntries(names.map(name => [`to-${name}`, { id: file(name) }])))
+    for (const name of names) {
+      await fetch(`to-${name}`)
     }
-    expect(fetchModule.mock.calls).toEqual(files.map(file => [file, undefined, { cached: false }]))
+    expect(fetchModule.mock.calls).toEqual(names.map(name => [file(name), undefined, { cached: false }]))
   })
 
   it('inlines a redirect to a package that is not externalised', async () => {
