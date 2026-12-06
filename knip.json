@@ -222,7 +222,7 @@
         "templates/**/shader/start.ts!"
       ],
       "ignoreDependencies": [
-        "@vue/shared"
+        "unhead"
       ]
     },
     "packages/webpack": {
