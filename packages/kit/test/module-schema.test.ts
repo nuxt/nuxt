@@ -148,6 +148,7 @@ describe('defineNuxtModule with an `untyped` schema', () => {
   it('applies it and warns once per module', async () => {
     const module = defineNuxtModule({
       meta: { name: 'legacy-module', configKey: 'legacyModule' },
+      // @ts-expect-error `untyped` schemas are not accepted by the types
       schema: legacySchema,
     })
     await expect(module.getOptions!(undefined, fakeNuxt({ ...v5, legacyModule: { timeout: 'slow' } }))).resolves.toEqual({ enabled: true, timeout: 1000 })
@@ -157,6 +158,7 @@ describe('defineNuxtModule with an `untyped` schema', () => {
 
     const other = defineNuxtModule({
       meta: { name: 'other-legacy-module' },
+      // @ts-expect-error `untyped` schemas are not accepted by the types
       schema: legacySchema,
     })
     await other.getOptions!({}, fakeNuxt(v5))
@@ -167,24 +169,12 @@ describe('defineNuxtModule with an `untyped` schema', () => {
   it('applies it without a warning before `compatibilityVersion: 5`', async () => {
     const module = defineNuxtModule({
       meta: { name: 'legacy-module', configKey: 'legacyModule' },
+      // @ts-expect-error `untyped` schemas are not accepted by the types
       schema: legacySchema,
     })
     await expect(module.getOptions!(undefined, fakeNuxt({ legacyModule: { timeout: 'slow' } }))).resolves.toEqual({ enabled: true, timeout: 1000 })
     await expect(module.getOptions!(undefined, fakeNuxt({ future: { compatibilityVersion: 4 } }))).resolves.toEqual({ enabled: true, timeout: 1000 })
     expect(warn).not.toHaveBeenCalled()
-  })
-
-  it('accepts it in the types', () => {
-    const module = defineNuxtModule({
-      schema: { foo: { $default: 1 } },
-      setup (options) {
-        expectTypeOf(options).toEqualTypeOf<ModuleOptions>()
-      },
-    })
-    expectTypeOf(module).toEqualTypeOf<NuxtModule<ModuleOptions, ModuleOptions, false>>()
-
-    defineNuxtModule<{ foo: number }>({ schema: { foo: 1 } })
-    defineNuxtModule<{ foo?: number }>().with({ schema: { foo: 1 }, defaults: { foo: 2 } })
   })
 })
 
