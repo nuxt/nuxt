@@ -5,7 +5,7 @@ import { resolveModulePath } from 'exsolve'
 import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, defaultServerBuildRuntime, getNitroMajor, resolveServerBuilderMeta, useServerBuild } from '@nuxt/kit/internal'
 import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
-import type { Nuxt, NuxtBuilderMeta, NuxtServerBuilder, NuxtServerBuilderMeta } from 'nuxt/schema'
+import type { Nuxt, NuxtBuilderMeta, NuxtServerBuilderMeta } from 'nuxt/schema'
 import { importBuilder, loadBuilder } from './builder.ts'
 
 const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
@@ -25,8 +25,8 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
     configuredServerBuilders.set(nuxt, configured)
     const name = typeof configured === 'string' ? configured : 'custom'
-    const { bundle, meta: declared } = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured
-    nuxt._serverBuilder = { name, bundle, meta: declared }
+    const { bundle, meta: declared, routeRulesMatching } = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured as LoadedServerBuilder
+    nuxt._serverBuilder = { name, bundle, meta: declared, routeRulesMatching }
     nuxt._perf?.endPhase('server:import')
 
     if (declared) {
@@ -121,7 +121,9 @@ async function loadAppBuilderMeta (nuxt: Nuxt, required: boolean): Promise<NuxtB
   }
 }
 
-async function importServerBuilder (nuxt: Nuxt, builder: string): Promise<NuxtServerBuilder> {
+type LoadedServerBuilder = Omit<NonNullable<Nuxt['_serverBuilder']>, 'name'>
+
+async function importServerBuilder (nuxt: Nuxt, builder: string): Promise<LoadedServerBuilder> {
   // prefer our own dependency tree before walking up from rootDir
   const resolved = resolveModulePath(builder, { from: import.meta.url, try: true })
   // importModule below resolves with these extensions, so the probe has to as well

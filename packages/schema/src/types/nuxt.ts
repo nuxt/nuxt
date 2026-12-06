@@ -390,10 +390,11 @@ export interface Nuxt {
 
   /**
    * The configured server builder, loaded before modules are installed. `name` is the
-   * configured specifier, or `custom` for a builder given as an object.
+   * configured specifier, or `custom` for a builder given as an object. `routeRulesMatching` is
+   * the route-rule matching the builder exports, if any.
    * @internal
    */
-  '_serverBuilder'?: NuxtServerBuilder & { name: string }
+  '_serverBuilder'?: NuxtServerBuilder & { name: string, routeRulesMatching?: unknown }
 
   /** The resolved Nuxt configuration. */
   'options': NuxtOptions
