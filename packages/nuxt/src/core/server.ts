@@ -56,7 +56,7 @@ export async function bundleServer (nuxt: Nuxt) {
   try {
     const loaded = nuxt._serverBuilder!
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
-    if (configured !== configuredServerBuilders.get(nuxt)) {
+    if (configured !== configuredServerBuilders.get(nuxt) || (typeof configured !== 'string' && configured.bundle !== loaded.bundle)) {
       throw buildDiagnostics.NUXT_B1034({ builder: loaded.name, configured: typeof configured === 'string' ? configured : 'custom' }, { method: 'error' })
     }
     const appBuilder = consultedAppBuilders.get(nuxt)

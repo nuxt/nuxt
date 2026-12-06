@@ -232,6 +232,15 @@ describe('loading the server builder', () => {
     expect(bundle).not.toHaveBeenCalled()
   })
 
+  it('fails when a module replaces the `bundle` of an inline `server.builder`', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const bundle = vi.fn(() => Promise.resolve())
+    const server: NuxtServerBuilder = { bundle, meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'separate' } }
+    const replaceBundle = (_options: unknown, nuxt: Nuxt) => { (nuxt.options.server.builder as NuxtServerBuilder).bundle = () => Promise.resolve() }
+    await expect(loadNuxt({ cwd: repoRoot, overrides: { server: { builder: server }, modules: [replaceBundle] } })).rejects.toMatchObject({ name: 'NUXT_B1034' })
+    expect(bundle).not.toHaveBeenCalled()
+  })
+
   it('fails when a module changes the app builder the server build was resolved with', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const bundle = vi.fn(() => Promise.resolve())
