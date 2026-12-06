@@ -119,7 +119,7 @@
     "webpack": "catalog:webpack",
     "zod": "catalog:dev"
   },
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.26.0",
   "simple-git-hooks": {
     "pre-commit": "pnpm nano-staged"
   },
