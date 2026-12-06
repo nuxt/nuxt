@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { dirname, join } from 'pathe'
+import { dirname, extname, join } from 'pathe'
 import { createFilter } from 'vite'
 import type { DevEnvironment, FetchResult, Plugin } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
@@ -8,8 +8,7 @@ import { parseNodeModulePath } from '@nuxt/kit/internal'
 
 const BARE_SPECIFIER_RE = /^(?![a-z][a-z\d+.-]*:)[^./\\]/i
 const QUERY_RE = /[?#].*$/
-const ESM_EXTENSION_RE = /\.m[jt]s$/
-const CJS_EXTENSION_RE = /\.c[jt]s$/
+const EXTERNAL_EXTENSIONS = new Set(['', '.js', '.mjs', '.cjs'])
 
 type FetchModule = DevEnvironment['fetchModule']
 type PackageTypes = Map<string, Promise<boolean>>
@@ -46,8 +45,9 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
 
 /**
  * Fetches `id` for a server environment's module runner, using the environment's plugin
- * `resolveId` result for a bare specifier. A result inside `node_modules` without a query, in a
- * package that is not `noExternal`, is loaded as an external file, and any other result is inlined.
+ * `resolveId` result for a bare specifier. A JavaScript file inside `node_modules` without a query,
+ * in a package that is not `noExternal`, is loaded as an external file, and any other result is
+ * inlined.
  */
 export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 'pluginContainer' | 'config'>, fetchModule: FetchModule, id: string, importer: string | undefined, options: Parameters<FetchModule>[2], packageTypes: PackageTypes = new Map()): Promise<FetchResult> {
   if (!importer || !BARE_SPECIFIER_RE.test(id)) {
@@ -59,7 +59,7 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   }
   const file = resolved.id.replace(QUERY_RE, '')
   const packageName = file.startsWith('\0') || file !== resolved.id ? undefined : parseNodeModulePath(file).name
-  if (!packageName || isNoExternal(environment.config.resolve, packageName)) {
+  if (!packageName || !EXTERNAL_EXTENSIONS.has(extname(file)) || isNoExternal(environment.config.resolve, packageName)) {
     return fetchModule(resolved.id, undefined, { ...options, cached: false })
   }
   return {
@@ -75,8 +75,8 @@ function isNoExternal ({ external, noExternal }: ResolveOptions, packageName: st
 }
 
 function isESM (file: string, packageTypes: PackageTypes): Promise<boolean> | boolean {
-  if (ESM_EXTENSION_RE.test(file)) { return true }
-  if (CJS_EXTENSION_RE.test(file)) { return false }
+  if (file.endsWith('.mjs')) { return true }
+  if (file.endsWith('.cjs')) { return false }
   return isModulePackage(dirname(file), packageTypes)
 }
 

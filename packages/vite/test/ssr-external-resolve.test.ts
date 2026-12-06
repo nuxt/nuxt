@@ -92,6 +92,15 @@ describe('fetchModuleWithResolve', () => {
     expect(fetchModule.mock.calls).toEqual([[raw, undefined, { cached: false }], [raw, undefined, { cached: false }]])
   })
 
+  it('inlines a redirect inside node_modules to a file node cannot import', async () => {
+    const files = ['data.json', 'index.ts', 'index.mts', 'Component.vue'].map(file => join(tmpDir, 'node_modules/esm', file))
+    const { fetch, fetchModule } = setup(Object.fromEntries(files.map(id => [`to-${id}`, { id }])))
+    for (const file of files) {
+      await fetch(`to-${file}`)
+    }
+    expect(fetchModule.mock.calls).toEqual(files.map(file => [file, undefined, { cached: false }]))
+  })
+
   it('inlines a redirect to a package that is not externalised', async () => {
     const esm = join(tmpDir, 'node_modules/esm/dist/index.js')
     const cjs = join(tmpDir, 'node_modules/cjs/index.js')
