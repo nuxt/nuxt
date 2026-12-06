@@ -1,5 +1,5 @@
 import { createHooks } from 'hookable'
-import type { Nuxt, NuxtServerBuilderMeta } from 'nuxt/schema'
+import type { Nuxt, NuxtServerBuilderMeta, ServerRouteInfo, ServerRouteMetadata } from 'nuxt/schema'
 import { describe, expect, it, vi } from 'vitest'
 import { findWorkspaceDir } from 'pkg-types'
 import { createRouter as createRadix3Router } from 'radix3'
@@ -10,7 +10,7 @@ import { runWithNuxtContext } from '../src/context.ts'
 import { kitDiagnostics } from '../src/diagnostics/kit-api.ts'
 import { defineNuxtModule } from '../src/module/define.ts'
 
-import { addDevServerHandler, addNitroPlugin, addRendererPlugin, addServerHandler, addServerImports, addServerImportsDir, addServerPlugin, getHostServerApis, kServerApi, kUnusedVariants, resolveServerVariant } from '../src/nitro.ts'
+import { addDevServerHandler, addNitroPlugin, addRendererPlugin, addServerHandler, addServerImports, addServerImportsDir, addServerPlugin, addServerRouteMetadata, extendServerRoutes, getHostServerApis, kServerApi, kUnusedVariants, resolveServerVariant } from '../src/nitro.ts'
 import { addServerTemplate } from '../src/template.ts'
 
 const serverApiOf = (entry: object) => (entry as Record<symbol, string | undefined>)[kServerApi]
@@ -752,5 +752,128 @@ describe('resolveServerVariant', () => {
     expect(runWithNuxtContext(createMockNuxt('2.11.0'), () => resolveServerVariant({ nitro3: 'a' }))).toBeUndefined()
     expect(report.mock.calls[0]![0]).toMatchObject({ api: 'resolveServerVariant', declared: 'nitro3' })
     report.mockRestore()
+  })
+})
+
+describe('addServerRouteMetadata and extendServerRoutes', () => {
+  function sampleRoutes (): ServerRouteInfo[] {
+    return [
+      {
+        segments: [{ type: 'static', value: '/api/articles' }],
+        routes: ['/api/articles'],
+        handlers: { get: ['/s/articles.get.ts'], post: ['/s/articles.post.ts'] },
+      },
+      {
+        segments: [{ type: 'static', value: '/api/users' }, { type: 'dynamic' }],
+        routes: ['/api/users/:id'],
+        handlers: { default: ['/s/users/[id].ts'] },
+      },
+      {
+        segments: [{ type: 'static', value: '/api/posts' }, { type: 'dynamic' }],
+        routes: ['/api/posts/:id?'],
+        handlers: { post: ['/s/posts/[[id]].post.ts'] },
+      },
+      {
+        segments: [{ type: 'static', value: '/files' }, { type: 'wildcard' }],
+        routes: ['/files/**'],
+        handlers: { get: ['/s/files/[...path].get.ts'] },
+      },
+    ]
+  }
+
+  it('attaches custom metadata and conditional imports to matching discovered routes', async () => {
+    const nuxt = createMockNuxt('3.0.1')
+    const routes = sampleRoutes()
+    const context = { imports: [] as string[] }
+
+    runWithNuxtContext(nuxt, () => {
+      addServerRouteMetadata([
+        {
+          route: '/api/articles',
+          method: 'POST',
+          metadata: { invalidates: 'readonly [\'articles\']' } as ServerRouteMetadata,
+          imports: ['import type { CacheKey } from \'#cache/types\''],
+        },
+        {
+          route: '/api/users/:userId',
+          method: 'post',
+          metadata: { invalidates: 'CacheKey' } as ServerRouteMetadata,
+          imports: ['import type { CacheKey } from \'#cache/types\''],
+        },
+        {
+          route: '/api/missing',
+          method: 'get',
+          metadata: { invalidates: 'readonly [\'missing\']' } as ServerRouteMetadata,
+          imports: ['import type { UnusedType } from \'#cache/unused\''],
+        },
+      ])
+    })
+
+    await nuxt.callHook('server:routes:resolved', routes, context)
+
+    expect(routes[0]!.metadata).toEqual({ post: { invalidates: 'readonly [\'articles\']' } })
+    expect(routes[1]!.metadata).toEqual({ post: { invalidates: 'CacheKey' } })
+    expect(routes).toHaveLength(4)
+    expect(context.imports).toEqual(['import type { CacheKey } from \'#cache/types\''])
+  })
+
+  it('attaches metadata to all existing handlers when method is omitted and skips unserved methods', async () => {
+    const nuxt = createMockNuxt('3.0.1')
+    const routes = sampleRoutes()
+    const context = { imports: [] as string[] }
+
+    runWithNuxtContext(nuxt, () => {
+      addServerRouteMetadata([
+        {
+          route: '/api/articles',
+          metadata: { cachePolicy: '{ scope: \'public\' }' } as ServerRouteMetadata,
+        },
+        {
+          route: '/api/posts/:id?',
+          method: 'post',
+          metadata: { invalidates: 'readonly [\'posts\']' } as ServerRouteMetadata,
+        },
+        {
+          route: '/files/**',
+          method: 'delete',
+          metadata: { invalidates: 'readonly [\'files\']' } as ServerRouteMetadata,
+          imports: ['import type { UnusedDelete } from \'#cache/unused\''],
+        },
+      ])
+    })
+
+    await nuxt.callHook('server:routes:resolved', routes, context)
+
+    expect(routes[0]!.metadata).toEqual({
+      get: { cachePolicy: '{ scope: \'public\' }' },
+      post: { cachePolicy: '{ scope: \'public\' }' },
+    })
+    expect(routes[2]!.metadata).toEqual({ post: { invalidates: 'readonly [\'posts\']' } })
+    expect(routes[3]!.metadata).toBeUndefined()
+    expect(context.imports).toEqual([])
+  })
+
+  it('exposes resolved routes and imports to extendServerRoutes callbacks', async () => {
+    const nuxt = createMockNuxt('3.0.1')
+    const routes = sampleRoutes()
+    const context = { imports: [] as string[] }
+
+    runWithNuxtContext(nuxt, () => {
+      extendServerRoutes((resolved, ctx) => {
+        for (const route of resolved) {
+          if (route.handlers.post) {
+            route.metadata ||= {}
+            route.metadata.post = { invalidates: 'CustomTag' } as ServerRouteMetadata
+          }
+        }
+        ctx.imports.push('import type { CustomTag } from \'#cache/custom\'')
+      })
+    })
+
+    await nuxt.callHook('server:routes:resolved', routes, context)
+
+    expect(routes[0]!.metadata).toEqual({ post: { invalidates: 'CustomTag' } })
+    expect(routes[2]!.metadata).toEqual({ post: { invalidates: 'CustomTag' } })
+    expect(context.imports).toEqual(['import type { CustomTag } from \'#cache/custom\''])
   })
 })

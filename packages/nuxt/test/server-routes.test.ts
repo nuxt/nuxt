@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'pathe'
 import ts from 'typescript'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { Nuxt, ServerRouteHandler, ServerRouteSegment } from 'nuxt/schema'
+import type { Nuxt, ServerRouteHandler, ServerRouteInfo, ServerRouteMetadata, ServerRouteSegment } from 'nuxt/schema'
 
 import { ALL_METHODS, buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRoutes } from '../src/core/utils/server-routes'
 
@@ -57,6 +57,19 @@ describe('collectServerRoutes', () => {
       { segments: [path('/api/hey')], method: 'get', handler: '/a.ts' },
       { segments: [path('/api/hey')], method: 'get', handler: '/a.ts' },
     ])[0]!.handlers).toEqual({ get: ['/a.ts'] })
+  })
+
+  it('preserves and merges inline handler metadata without adding an empty metadata object otherwise', () => {
+    const routes = collectServerRoutes([
+      { segments: [path('/api/articles')], method: 'post', handler: '/a.ts', metadata: { invalidates: 'readonly [\'articles\']' } as ServerRouteMetadata },
+      { segments: [path('/api/articles')], method: 'post', handler: '/b.ts', metadata: { cacheGroup: '\'content\'' } as ServerRouteMetadata },
+      { segments: [path('/api/plain')], method: 'get', handler: '/plain.ts' },
+    ])
+
+    expect(routes[0]!.metadata).toEqual({
+      post: { invalidates: 'readonly [\'articles\']', cacheGroup: '\'content\'' },
+    })
+    expect('metadata' in routes[1]!).toBe(false)
   })
 
   it('keeps patterns apart when they match differently', () => {
@@ -123,6 +136,25 @@ describe('resolveServerRoutes', () => {
 
     expect((await resolveServerRoutes(nuxt)).requestTypes).toEqual({ module: '@builder/request-types' })
   })
+
+  it('fires server:routes:resolved after collection and deduplicates context imports', async () => {
+    const nuxt = {
+      callHook: (name: string, payload: ServerRouteHandler[] | ServerRouteInfo[], context: { imports?: string[] }) => {
+        if (name === 'server:routes') {
+          (payload as ServerRouteHandler[]).push({ segments: [path('/api/articles')], route: '/api/articles', method: 'post', handler: '/articles.post.ts' })
+        } else if (name === 'server:routes:resolved') {
+          const article = (payload as ServerRouteInfo[]).find(r => r.routes.includes('/api/articles'))!
+          article.metadata = { post: { invalidates: 'InvalidationList' } as ServerRouteMetadata }
+          context.imports?.push('import type { InvalidationList } from \'#cache/types\'', 'import type { InvalidationList } from \'#cache/types\'')
+        }
+        return Promise.resolve()
+      },
+    } as unknown as Nuxt
+
+    const resolved = await resolveServerRoutes(nuxt)
+    expect(resolved.routes[0]!.metadata).toEqual({ post: { invalidates: 'InvalidationList' } })
+    expect(resolved.imports).toEqual(['import type { InvalidationList } from \'#cache/types\''])
+  })
 })
 
 describe('buildServerRoutes', () => {
@@ -159,6 +191,32 @@ describe('buildServerRoutes', () => {
     expect(Object.keys(routes([
       { segments: [path('/api/a')], routes: [], handlers: { [ALL_METHODS]: ['/project/server/a.ts'] } },
     ])[0]!.metadata!)).toEqual(['ALL'])
+  })
+
+  it('carries custom metadata fields and keeps default-method response typing when extending a specific method', () => {
+    const built = routes([
+      {
+        segments: [path('/api/articles')],
+        routes: ['/api/articles'],
+        handlers: { [ALL_METHODS]: ['/project/server/api/articles.ts'] },
+        metadata: {
+          [ALL_METHODS]: { cacheGroup: '\'public\'' } as ServerRouteMetadata,
+          post: { invalidates: 'readonly [\'articles\']' } as ServerRouteMetadata,
+        },
+      },
+    ])
+
+    expect(built[0]!.metadata).toEqual({
+      ALL: {
+        responseType: 'Serialize<Awaited<ReturnType<typeof import("../../server/api/articles").default>>>',
+        cacheGroupType: '\'public\'',
+      },
+      POST: {
+        responseType: 'Serialize<Awaited<ReturnType<typeof import("../../server/api/articles").default>>>',
+        cacheGroupType: '\'public\'',
+        invalidatesType: 'readonly [\'articles\']',
+      },
+    })
   })
 
   it('emits one route per pattern, leaving catch-all prefixes to the compiler', () => {
@@ -470,5 +528,29 @@ describe('emitServerRoutesModule', () => {
       .map(route => ({ ...route, metadata: { GET: { responseType: 'string' } } }))
 
     expect(emitServerRoutesModule({ routes, pages, strict: true })).toContain('"/about"')
+  })
+
+  it('emits custom metadata imports and custom endpoint properties when provided', () => {
+    const customRoutes = buildServerRoutes([
+      {
+        segments: [path('/api/articles')],
+        routes: ['/api/articles'],
+        handlers: { post: ['/project/server/api/articles.post.ts'] },
+        metadata: { post: { invalidates: 'InvalidationList' } as ServerRouteMetadata },
+      },
+    ], '/project/.nuxt')
+
+    const module = emitServerRoutesModule({
+      routes: customRoutes,
+      imports: [
+        'import type { InvalidationList } from \'#cache/types\'',
+        'import type { InvalidationList } from \'#cache/types\'',
+      ],
+      strict: true,
+    })
+
+    expect(module).toContain('"invalidates": InvalidationList')
+    expect(module).toContain('export type Meta<Path_, Method extends AnyHTTPMethod | \'\' = \'\'> = TypedFetchResolvedMeta<ServerRoutes, Path_, Method>')
+    expect(module.match(/#cache\/types/g)).toHaveLength(1)
   })
 })

@@ -64,6 +64,7 @@ export { DEFAULT_JS_FILE_EXTENSIONS, DEFAULT_JSX_FILE_EXTENSIONS } from '../cons
 export { createServerBuild, defaultServerBuildRuntime, resolveNitroDeployCommand, setServerBuild, useServerBuild } from './server-build.ts'
 export { SERVER_BUILDER_CONTRACT, getNitroMajor, getServerBuilderMeta, resolveServerBuilderMeta } from './server-builder.ts'
 export type { ResolvedServerBuilderMeta } from './server-builder.ts'
+export { ALL_SERVER_ROUTE_METHODS, routeSegmentKeys, serverRouteSegmentKey, toServerRouteSegments } from './server-routes.ts'
 
 export { isAllowedDevHost, resolveAllowedHosts, toDevAllowedHosts } from './allowed-hosts.ts'
 
