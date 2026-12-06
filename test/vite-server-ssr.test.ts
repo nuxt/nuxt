@@ -1,18 +1,24 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { glob } from 'tinyglobby'
 import { parse } from 'acorn'
 import { join } from 'pathe'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
-import { isDev, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { isDev, projectSuffix, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { copyFixture, editFixture } from './fixture-copy'
 import { buildInProcess, fixturePath, parseData, setupFixture } from './utils'
 
 const rootDir = fixturePath('vite-server-ssr')
 
 const runsDev = runsOncePerEnvInMatrix && isDev
 
-await setupFixture('vite-server-ssr', runsDev)
+const devFixtureURL = runsDev
+  ? copyFixture('vite-server-ssr', `vite-server-ssr-${projectSuffix}`)
+  : new URL('./fixtures/vite-server-ssr/', import.meta.url)
+
+await setupFixture(devFixtureURL, runsDev)
 
 function stylesheets (html: string): string[] {
   return Array.from(html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g), match => match[1]!)
@@ -97,15 +103,14 @@ describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
   })
 
   it('links a style added to a page while the server runs', async () => {
-    const page = join(rootDir, 'app/pages/styled.vue')
-    const source = await readFile(page, 'utf-8')
+    const fixture = editFixture(fileURLToPath(devFixtureURL))
     const added = '/app/pages/styled.vue?vue&type=style&index=1&lang.css'
 
     try {
-      await writeFile(page, source + '\n<style>\n#styled { font-weight: bold; }\n</style>\n')
+      fixture.write('app/pages/styled.vue', fixture.read('app/pages/styled.vue') + '\n<style>\n#styled { font-weight: bold; }\n</style>\n')
       await expect.poll(async () => stylesheets(await $fetch<string>('/styled')).filter(href => href.endsWith(added)), { timeout: 10_000 }).toHaveLength(1)
     } finally {
-      await writeFile(page, source)
+      fixture.restore()
     }
   })
 })
