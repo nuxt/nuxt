@@ -8,6 +8,7 @@ import { parseNodeModulePath } from '@nuxt/kit/internal'
 
 const BARE_SPECIFIER_RE = /^(?![a-z][a-z\d+.-]*:)[^./\\]/i
 const QUERY_RE = /[?#].*$/
+const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
 const EXTERNAL_EXTENSIONS = new Set(['', '.js', '.mjs', '.cjs'])
 
 type FetchModule = DevEnvironment['fetchModule']
@@ -53,7 +54,8 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   if (!importer || !BARE_SPECIFIER_RE.test(id)) {
     return fetchModule(id, importer, options)
   }
-  const resolved = await environment.pluginContainer.resolveId(id, importer, { custom: { 'nuxt:ssr-external-resolve': true } })
+  const isExternal = !isNoExternal(environment.config.resolve, id.match(PACKAGE_NAME_RE)![0])
+  const resolved = await environment.pluginContainer.resolveId(id, importer, isExternal ? { custom: { 'nuxt:ssr-external-resolve': true } } : undefined)
   if (!resolved || resolved.external || resolved.id === id) {
     return fetchModule(id, importer, options)
   }

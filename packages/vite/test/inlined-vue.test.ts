@@ -41,6 +41,7 @@ async function createPnpmProject (name: string, options: { rootVue?: boolean } =
   await writeVue(join(store, 'vue@1.0.0/node_modules/vue'), '1.0.0')
   await write(join(nuxtDir, 'package.json'), JSON.stringify({ name: 'nuxt', version: '1.0.0', type: 'module', exports: './entry.mjs' }))
   await write(join(nuxtDir, 'entry.mjs'), 'export { build, version } from \'vue\'\n')
+  await write(join(nuxtDir, 'dynamic.mjs'), 'const name = \'vue\'\nexport const { build, version } = await import(/* @vite-ignore */ name)\n')
   await link(join(store, 'vue@1.0.0/node_modules/vue'), join(store, 'nuxt@1.0.0/node_modules/vue'))
   if (options.rootVue) {
     await writeVue(join(store, 'vue@2.0.0/node_modules/vue'), '2.0.0')
@@ -49,13 +50,14 @@ async function createPnpmProject (name: string, options: { rootVue?: boolean } =
   return { rootDir, entry: join(nuxtDir, 'entry.mjs') }
 }
 
-async function importEntry (project: { rootDir: string, entry: string }, vue: { runtimeCompiler?: boolean } = {}, { resolveExternals = false } = {}) {
+async function importEntry (project: { rootDir: string, entry: string }, vue: { runtimeCompiler?: boolean } = {}, { resolveExternals = false, noExternal = [] as string[] } = {}) {
   const nuxt = { options: { dev: true, vue: { runtimeCompiler: false, ...vue } } } as any
   const server = await createServer({
     root: project.rootDir,
     configFile: false,
     logLevel: 'silent',
     resolve: { dedupe: ['vue'] },
+    ssr: { noExternal },
     plugins: [...resolveExternals ? [SSRExternalResolvePlugin(nuxt)] : [], InlinedVuePlugin(nuxt)],
     server: { middlewareMode: true, ws: false, watch: null },
   })
@@ -87,5 +89,10 @@ describe('InlinedVuePlugin', async () => {
   it('gives no answer when plugins resolve an externalised vue', async () => {
     await expect(importEntry(hoisted, {}, { resolveExternals: true })).resolves.toStrictEqual({ build: 'cjs', version: '2.0.0' })
     await expect(importEntry(isolated, {}, { resolveExternals: true })).resolves.toStrictEqual({ build: 'runtime', version: '1.0.0' })
+  })
+
+  it('inlines the bundler build when plugins resolve a bare vue that is noExternal', async () => {
+    const dynamic = { ...hoisted, entry: join(dirname(hoisted.entry), 'dynamic.mjs') }
+    await expect(importEntry(dynamic, {}, { resolveExternals: true, noExternal: ['vue'] })).resolves.toStrictEqual({ build: 'runtime', version: '2.0.0' })
   })
 })
