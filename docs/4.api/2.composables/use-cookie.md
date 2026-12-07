@@ -21,6 +21,10 @@ const cookie = useCookie(name, options)
 ::
 
 ::tip
+:badge[v5.0]{color="info" size="xs" class="align-middle"} If you only need to read or write a cookie once and don't need a reactive ref, for example in route middleware, plugins or event handlers, use the `$cookie` utility instead (`$cookie.get()`, `$cookie.has()`, `$cookie.set()`, `$cookie.remove()`).
+::
+
+::tip
 The returned ref will automatically serialize and deserialize cookie values to JSON.
 ::
 
