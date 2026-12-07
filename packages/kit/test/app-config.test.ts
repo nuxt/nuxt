@@ -53,6 +53,7 @@ describe('updateAppConfig', () => {
 
   it('warns when a module replaces the schema of another module', () => {
     const warn = vi.spyOn(configDiagnostics, 'NUXT_B5034').mockImplementation(() => undefined as any)
+    const invalid = vi.spyOn(configDiagnostics, 'NUXT_B5048').mockImplementation(() => undefined as any)
     const nuxt = { options: { appConfig: {}, _appConfigSchemas: [] } } as unknown as Nuxt
 
     runWithNuxtContext(nuxt, () => {
@@ -61,7 +62,23 @@ describe('updateAppConfig', () => {
     })
 
     expect(warn).toHaveBeenCalledWith({ path: 'appConfig.icon' })
+    expect(invalid).not.toHaveBeenCalled()
     expect(nuxt.options._appConfigSchemas).toEqual([{ path: ['icon'], node: 'n', required: false, module: true, json: { type: 'number', default: 1 } }])
+    warn.mockRestore()
+    invalid.mockRestore()
+  })
+
+  it('warns about existing values that do not match a module schema', () => {
+    const warn = vi.spyOn(configDiagnostics, 'NUXT_B5048').mockImplementation(() => undefined as any)
+    const nuxt = { options: { appConfig: { icon: { size: 123 } }, _appConfigSchemas: [] } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => {
+      updateAppConfig({ icon: z.object({ size: z.string().default('1em'), name: z.string() }) })
+      updateAppConfig({ theme: z.object({ dark: z.boolean() }) })
+    })
+
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith({ issues: expect.stringMatching(/^`appConfig\.icon\.size`: [^\n]+$/) })
     warn.mockRestore()
   })
 

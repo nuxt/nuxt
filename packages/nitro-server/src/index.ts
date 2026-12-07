@@ -36,7 +36,7 @@ import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/impo
 import { nitroSchemaTemplate, nuxt4HostTypeTemplate } from './templates.ts'
 import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs } from './auto-imports.ts'
 import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesCaseFoldPlugin } from './route-rules.ts'
-import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
+import { APP_CONFIG_SCHEMA_ID, RUNTIME_CONFIG_SCHEMA_ID, getAppConfigSchemaModule, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from './auto-imports-plugin.ts'
 import { unheadDedupePlugin } from './unhead.ts'
 import { createNitroFallbackResolvePlugin, createNitroVirtualImporterResolvePlugin, getNitroPackageResolutions } from './nitro-resolve.ts'
@@ -175,6 +175,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       ].join('\n'),
     })
     addPlugin({ src: resolve(nuxt.options.appDir, 'plugins/dev-error-overlay.client'), _skipTypes: true })
+    if (!nuxt4Host && nuxt.options._appConfigSchemas?.length) {
+      nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/dev-app-config'))
+      nuxt.options.nitro.virtual = defu(nuxt.options.nitro.virtual, {
+        [APP_CONFIG_SCHEMA_ID]: () => getAppConfigSchemaModule(nuxt),
+      })
+    }
   }
   if (nuxt.options.dev && nuxt.options.features.devLogs) {
     addPlugin({ src: resolve(nuxt.options.appDir, 'plugins/dev-server-logs'), _skipTypes: true })

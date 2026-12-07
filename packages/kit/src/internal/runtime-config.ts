@@ -113,6 +113,9 @@ function extractConfigSchemas (value: unknown, root: ConfigSchemaRoot): { config
     }
     const resolved = mergeDefaults(configured, compiled.value)
     pruneRequired(compiled.node, resolved)
+    if (root === 'appConfig' && configured !== undefined) {
+      warnInvalidAppConfig(schema, path, resolved)
+    }
     entries.push(createEntry(schema, path, root, compiled, resolved))
     return resolved
   })
@@ -128,6 +131,31 @@ function createEntry (schema: RuntimeConfigSchema, path: string[], root: ConfigS
     (entry as AppConfigSchemaEntry).json = compileInputJSONSchema(schema, path, root)
   }
   return entry
+}
+
+/**
+ * Warn about each value set for an app config schema that the schema rejects. Missing values are
+ * not reported, as an `app.config` file can still provide them.
+ */
+function warnInvalidAppConfig (schema: RuntimeConfigSchema, path: string[], value: unknown): void {
+  const result = schema['~standard'].validate(value)
+  if (result instanceof Promise || !result.issues) {
+    return
+  }
+  const issues: string[] = []
+  for (const issue of result.issues) {
+    const issuePath = (issue.path ?? []).map(segment => String(typeof segment === 'object' ? segment.key : segment))
+    let received: unknown = value
+    for (const key of issuePath) {
+      received = received !== null && typeof received === 'object' ? (received as Record<string, unknown>)[key] : undefined
+    }
+    if (received !== undefined) {
+      issues.push(`\`${['appConfig', ...path, ...issuePath].join('.')}\`: ${issue.message}`)
+    }
+  }
+  if (issues.length) {
+    configDiagnostics.NUXT_B5048({ issues: issues.join('\n  - ') })
+  }
 }
 
 function compileInputJSONSchema (schema: RuntimeConfigSchema, path: string[], root: ConfigSchemaRoot): Record<string, unknown> {
@@ -154,6 +182,10 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
     const compiled = compileRuntimeConfigSchema(schema, path, root)
     const resolved = mergeDefaults(existing, compiled.value)
     pruneRequired(compiled.node, resolved)
+    const overridden = entries.some(entry => !entry.module && entry.path.length > path.length && path.every((key, i) => key === entry.path[i]))
+    if (root === 'appConfig' && index === -1 && existing !== undefined && !overridden) {
+      warnInvalidAppConfig(schema, path, resolved)
+    }
     const entry = createEntry(schema, path, root, compiled, resolved, true)
     if (index === -1) {
       entries.push(entry)

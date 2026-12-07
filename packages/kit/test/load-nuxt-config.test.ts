@@ -10,6 +10,7 @@ import type { NitroConfig, Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { LoadNuxtConfigOptions } from '../src/loader/config.ts'
 import { diffNuxtConfig, loadNuxtConfig } from '../src/loader/config.ts'
 import { getLayerDirectories } from '../src/layers.ts'
+import { configDiagnostics } from '../src/diagnostics/config.ts'
 import { createTempDir, fakePackage, withTempDir, writeFiles } from './utils.ts'
 import type { FixtureFiles } from './utils.ts'
 
@@ -438,6 +439,35 @@ export default defineNuxtConfig({
     expect(config._appConfigSchemas!.map(entry => entry.path.join('.'))).toEqual(['theme', 'icon.size'])
     expect(config._appConfigSchemas![0]!.json).toMatchObject({ description: 'Theme', type: 'object', properties: { primary: { type: 'string', default: 'green' } } })
     expect(config._appConfigSchemas![0]!.json).not.toHaveProperty('$schema')
+  })
+})
+
+describe('loadNuxtConfig invalid app config', () => {
+  const tempDir = useWorkspaceDir('invalid-app-config', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: {
+    theme: z.object({ primary: z.enum(['green', 'blue']).default('green'), dark: z.boolean().default(false) }),
+    site: z.object({ name: z.string(), url: z.url().optional() }),
+    range: z.object({ min: z.number().optional() }).refine(range => range.min !== undefined),
+  },
+})`,
+    'nuxt.config.ts': `export default defineNuxtConfig({ appConfig: { theme: { primary: 'purple' }, site: { url: 'not a url' } } })`,
+  })
+
+  it('warns about values that do not match their schema, but not about missing values', async () => {
+    const warn = vi.spyOn(configDiagnostics, 'NUXT_B5048').mockImplementation(() => ({}) as any)
+    try {
+      const config = await loadNuxtConfig({ cwd: tempDir })
+      expect(config.appConfig.theme).toEqual({ primary: 'purple', dark: false })
+      expect(warn).toHaveBeenCalledTimes(2)
+      expect(warn.mock.calls.map(([params]) => (params as { issues: string }).issues)).toEqual([
+        expect.stringMatching(/^`appConfig\.theme\.primary`: /),
+        expect.stringMatching(/^`appConfig\.site\.url`: /),
+      ])
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 

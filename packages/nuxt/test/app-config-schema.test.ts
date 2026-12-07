@@ -145,6 +145,7 @@ describe('app config schemas', () => {
   it('merges schemas from `nuxt.config` over schemas from modules', async () => {
     const Link: z.ZodType<{ to: string, children?: unknown[] }> = z.lazy(() => z.object({ to: z.string(), children: z.array(Link).optional() }))
     const Item: z.ZodType<{ label: string, items?: unknown[] }> = z.lazy(() => z.object({ label: z.string(), items: z.array(Item).optional() }))
+    const invalid = vi.spyOn(configDiagnostics, 'NUXT_B5048')
     const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
     const { nuxt, schemas } = await load(rootDir, {
       appConfig: {
@@ -159,6 +160,7 @@ describe('app config schemas', () => {
     try {
       const properties = schemas[0]!.properties.appConfig.properties as Record<string, any>
       expect(nuxt.options.appConfig.nav).toEqual({ title: 'Docs', mode: 'c', extra: true })
+      expect(invalid).not.toHaveBeenCalled()
       expect(properties.nav).toEqual({
         type: 'object',
         properties: {
@@ -174,6 +176,7 @@ describe('app config schemas', () => {
         __schema0_1: expect.objectContaining({ properties: expect.objectContaining({ label: { type: 'string' }, items: { type: 'array', items: { $ref: '#/$defs/__schema0_1' } } }) }),
       })
     } finally {
+      invalid.mockRestore()
       await nuxt.close()
     }
   })
