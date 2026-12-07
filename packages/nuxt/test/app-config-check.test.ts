@@ -76,13 +76,14 @@ describe('checkAppConfig', () => {
   it('reports values that differ from the reported ones', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
     checkAppConfig(
-      { count: Number.NaN, links: [1, 2], mode: { a: 1 }, size: 789, theme: { dark: 'yes' } },
-      { p: { count: { o: ['n', 'z'] }, links: { a: 's' }, mode: 's', size: { e: [123, 456] }, theme: { p: { dark: 'b' } } } },
-      { 'count': null, 'links': [1], 'mode': { a: 1, b: 2 }, 'size': '789', 'dark': 'yes' },
+      { count: Number.NaN, date: new Date(0), links: [1, 2], mode: { a: 1 }, size: 789, theme: { dark: 'yes' } },
+      { p: { count: { o: ['n', 'z'] }, date: 's', links: { a: 's' }, mode: 's', size: { e: [123, 456] }, theme: { p: { dark: 'b' } } } },
+      { 'count': null, 'date': {}, 'links': [1], 'mode': { a: 1, b: 2 }, 'size': '789', 'dark': 'yes' },
     )
     expect(report).toHaveBeenCalledWith({
       issues: [
         '`count` must be number | null, but received NaN.',
+        '`date` must be string, but received an object.',
         '`links` must be array, but received an array.',
         '`mode` must be string, but received an object.',
         '`size` must be 123 | 456, but received 789.',
