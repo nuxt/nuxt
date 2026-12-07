@@ -84,9 +84,10 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   }
 
   const errorObject = defaultRes.body as SSRErrorInput & { url: string }
-  // remove proto/hostname/port from URL
   const url = new URL(errorObject.url)
-  errorObject.url = withoutBase(url.pathname, useRuntimeConfig(event).app.baseURL) + url.search + url.hash
+  url.pathname = withoutBase(url.pathname, useRuntimeConfig(event).app.baseURL)
+  errorObject.url = url.href
+  errorObject.status = defaultRes.status
   // add default server message (keep sanitized for unhandled errors)
   errorObject.message = (error as any).unhandled
     ? (errorObject.message || 'Server Error')

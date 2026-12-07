@@ -7,10 +7,11 @@ const localFetch = vi.hoisted(() => vi.fn())
 const observeDevError = vi.hoisted(() => vi.fn())
 const serializeErrorCause = vi.hoisted(() => vi.fn())
 const flags = vi.hoisted(() => ({ inlineErrors: false }))
+const config = vi.hoisted(() => ({ app: { baseURL: '/' } }))
 
 vi.mock('nitropack/runtime', () => ({
   useNitroApp: () => ({ localFetch }),
-  useRuntimeConfig: () => ({ app: { baseURL: '/' } }),
+  useRuntimeConfig: () => config,
 }))
 vi.mock('#internal/nuxt/error-channel', () => ({
   observeDevError,
@@ -48,6 +49,7 @@ function handle (error: Error, accept: string, defaults: { status?: number, stat
 
 beforeEach(() => {
   flags.inlineErrors = false
+  config.app.baseURL = '/'
   localFetch.mockReset()
   localFetch.mockResolvedValue(new Response('<html></html>'))
   observeDevError.mockReset()
@@ -63,13 +65,20 @@ describe('error handler rendering the error page', () => {
 
   it('passes the error to `/__nuxt_error` in the query', async () => {
     const error = Object.assign(createError({ statusCode: 500, statusMessage: 'Server Error', message: 'boom' }), { fatal: true })
-    await handle(error, 'text/html', { status: 500, statusText: 'Server Error', body: { url: 'http://localhost/boom?x=1' } }, '/boom').body
+    await handle(error, 'text/html', { status: 500, statusText: 'Server Error', body: { url: 'http://localhost/boom?x=1', statusCode: 500 } }, '/boom').body
 
     expect(renderedRequest()).toMatchObject({
-      payload: { url: '/boom?x=1', message: 'boom', fatal: true },
+      payload: { url: 'http://localhost/boom?x=1', status: 500, message: 'boom', fatal: true },
       context: { nuxt: { '~rendering-error': true } },
     })
     expect(renderedRequest().context.nuxt).not.toHaveProperty('~error-cause')
+  })
+
+  it('passes the status of the response and the URL without the base URL', async () => {
+    config.app.baseURL = '/base/'
+    await handle(createError({ statusCode: 404 }), 'text/html', { status: 404, body: { url: 'http://localhost/base/missing?x=1#top', statusCode: 404 } }, '/base/missing').body
+
+    expect(renderedRequest().payload).toMatchObject({ url: 'http://localhost/missing?x=1#top', status: 404 })
   })
 
   it('passes the serialised cause along in development', async () => {
