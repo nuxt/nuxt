@@ -450,9 +450,11 @@ export default defineNuxtConfig({
     theme: z.object({ primary: z.enum(['green', 'blue']).default('green'), dark: z.boolean().default(false) }),
     site: z.object({ name: z.string(), url: z.url().optional() }),
     range: z.object({ min: z.number().optional() }).refine(range => range.min !== undefined),
+    nav: z.strictObject({ mode: z.enum(['a', 'b']).default('a'), dark: z.boolean().default(false) }),
   },
 })`,
-    'nuxt.config.ts': `export default defineNuxtConfig({ appConfig: { theme: { primary: 'purple' }, site: { url: 'not a url' } } })`,
+    'nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({ appConfig: { theme: { primary: 'purple' }, site: { url: 'not a url' }, nav: { mode: z.string().default('c'), extra: z.number().default(1), dark: 'bad' } } })`,
   })
 
   it('warns about values that do not match their schema, but not about missing values', async () => {
@@ -460,10 +462,10 @@ export default defineNuxtConfig({
     try {
       const config = await loadNuxtConfig({ cwd: tempDir })
       expect(config.appConfig.theme).toEqual({ primary: 'purple', dark: false })
-      expect(warn).toHaveBeenCalledTimes(2)
       expect(warn.mock.calls.map(([params]) => (params as { issues: string }).issues)).toEqual([
         expect.stringMatching(/^`appConfig\.theme\.primary`: /),
         expect.stringMatching(/^`appConfig\.site\.url`: /),
+        expect.stringMatching(/^`appConfig\.nav\.dark`: [^\n]+$/),
       ])
     } finally {
       warn.mockRestore()

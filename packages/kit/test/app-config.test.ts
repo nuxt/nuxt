@@ -82,6 +82,20 @@ describe('updateAppConfig', () => {
     warn.mockRestore()
   })
 
+  it('does not warn about values within or containing a nested schema from `nuxt.config`', () => {
+    const warn = vi.spyOn(configDiagnostics, 'NUXT_B5048').mockImplementation(() => undefined as any)
+    const entries: AppConfigSchemaEntry[] = [
+      { path: ['theme', 'primary'], node: 's', required: false, json: { type: 'string' } },
+      { path: ['theme', 'colors'], node: { p: { accent: 's' } }, required: false, json: { type: 'object' } },
+    ]
+    const nuxt = { options: { appConfig: { theme: { primary: 'red', colors: { accent: 'red' }, dark: 'bad' } }, _appConfigSchemas: entries } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => updateAppConfig({ theme: z.strictObject({ colors: z.object({ accent: z.number().default(1) }), dark: z.boolean().default(false) }) }))
+
+    expect(warn).toHaveBeenCalledExactlyOnceWith({ issues: expect.stringMatching(/^`appConfig\.theme\.dark`: [^\n]+$/) })
+    warn.mockRestore()
+  })
+
   it('keeps existing arrays at schema paths without merging them again', () => {
     const appConfig = { items: ['user'], theme: { colors: ['red'] } }
     const nuxt = { options: { appConfig, _appConfigSchemas: [] } } as unknown as Nuxt
