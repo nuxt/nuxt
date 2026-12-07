@@ -89,7 +89,7 @@ export function createAppConfigJSONSchema (entries: AppConfigSchemaEntry[]): Nux
   const sorted = [...entries].sort((a, b) => Number(!a.module) - Number(!b.module) || a.path.length - b.path.length)
   for (const entry of sorted) {
     const path = ['appConfig', ...entry.path]
-    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`).join('')}`, structuredClone(entry.json))
+    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${escapePointer(key)}`).join('')}`, structuredClone(entry.json))
     let parent = schema as unknown as Record<string, unknown>
     for (const key of path.slice(0, -1)) {
       parent = childSchema(parent, key) ?? setProperty(parent, key, { type: 'object', properties: {} })
@@ -107,6 +107,14 @@ export function createAppConfigJSONSchema (entries: AppConfigSchemaEntry[]): Nux
     }
   }
   return schema
+}
+
+function escapePointer (key: string) {
+  return key.replace(/~/g, '~0').replace(/\//g, '~1')
+}
+
+function unescapePointer (segment: string) {
+  return segment.replace(/~1/g, '/').replace(/~0/g, '~')
 }
 
 function childSchema (parent: Record<string, unknown>, key: string) {
@@ -173,8 +181,9 @@ function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<
     } else if (isObject(value)) {
       for (const [keyword, child] of Object.entries(value)) {
         if (keyword === '$ref' && typeof child === 'string' && child.startsWith('#')) {
-          const [, name, path] = child.match(LOCAL_DEFINITION_RE) ?? []
-          value.$ref = name && renames.has(name) ? `#/$defs/${renames.get(name)}${path ?? ''}` : name ? child : location + child.slice(1)
+          const [, segment, path] = child.match(LOCAL_DEFINITION_RE) ?? []
+          const renamed = segment ? renames.get(unescapePointer(segment)) : undefined
+          value.$ref = renamed ? `#/$defs/${escapePointer(renamed)}${path ?? ''}` : segment ? child : location + child.slice(1)
         } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
           Object.values(child).forEach(item => rewrite(item, renames))
         } else if (!VALUE_KEYWORDS.has(keyword)) {

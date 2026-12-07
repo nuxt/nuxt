@@ -194,6 +194,27 @@ describe('app config schemas', () => {
     }
   })
 
+  it('renames conflicting definitions with escaped names', async () => {
+    const Link = z.object({ to: z.string() }).meta({ id: 'nav/item' })
+    const Item = z.object({ label: z.string() }).meta({ id: 'nav/item' })
+    const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
+    const { nuxt, schemas } = await load(rootDir, {
+      appConfig: { sidebar: z.object({ items: z.array(Item).default([]) }) } as NuxtConfig['appConfig'],
+      modules: [() => updateAppConfig({ footer: z.object({ links: z.array(Link).default([]) }) })],
+    })
+    try {
+      const properties = schemas[0]!.properties.appConfig.properties as Record<string, any>
+      expect(properties.footer.properties.links.items).toEqual({ $ref: '#/$defs/nav~1item' })
+      expect(properties.sidebar.properties.items.items).toEqual({ $ref: '#/$defs/nav~1item_1' })
+      expect(schemas[0]!.$defs).toEqual({
+        'nav/item': expect.objectContaining({ properties: { to: { type: 'string' } } }),
+        'nav/item_1': expect.objectContaining({ properties: { label: { type: 'string' } } }),
+      })
+    } finally {
+      await nuxt.close()
+    }
+  })
+
   it('types a value without a default as required, but optional in `app.config`', async () => {
     const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
     const { nuxt } = await load(rootDir, {
