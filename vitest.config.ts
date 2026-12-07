@@ -116,6 +116,9 @@ const nitropackMatrix: FixtureMatrixEntry[] = [
 // Nitro v3 only: suites for the vite server builder and the nitro v3 compatibility layers
 const nitroV3OnlySuites = ['test/vite-server-*.test.ts', 'test/nitro-vite-environment.test.ts', 'test/nitro-legacy.test.ts', 'test/nitro-module-compat.test.ts', 'test/server-module-imports.test.ts', 'test/unhead-duplicate.test.ts']
 
+// suites that start vite dev, which no `@nuxt/nitropack-server` project covers
+const nitropackDevSuites = ['test/dev-server-fs.test.ts']
+
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
   if (entry.legacyErrors) { return legacyErrorInclude }
   if (entry.legacyComponentResolution) { return ['test/basic.test.ts'] }
@@ -231,7 +234,7 @@ export default defineConfig({
         test: {
           name: fixtureProjectName(entry),
           include: fixtureProjectInclude(entry),
-          exclude: [...fixtureExclude, 'test/bundle.test.ts', ...entry.nitro ? nitroV3OnlySuites : []],
+          exclude: [...fixtureExclude, 'test/bundle.test.ts', ...entry.nitro ? [...nitroV3OnlySuites, ...nitropackDevSuites] : []],
           globalSetup: ['./test/setup-prepare.ts'],
           setupFiles: ['./test/setup-env.ts'],
           testTimeout: isWindows ? 60000 : 20000,
