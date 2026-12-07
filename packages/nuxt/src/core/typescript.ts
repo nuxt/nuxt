@@ -4,7 +4,6 @@ import { defu } from 'defu'
 import { genImport, genString } from 'knitwork'
 import { resolveModulePath } from 'exsolve'
 import { readPackageJSON } from 'pkg-types'
-import type { PackageJson } from 'pkg-types'
 import { addTemplate, addTypeTemplate, directoryToURL, getLayerDirectories, resolveTypePaths } from '@nuxt/kit'
 import type { ResolveTypePathsOptions } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
@@ -32,27 +31,48 @@ const nightlies = new Map(['nitropack', 'nitro', 'h3', 'nuxt', '@nuxt/schema', '
 
 const JS_EXTENSION_RE = /\.(m|c)?js$/
 
-const TS_ENTRY_RE = /\.(?:d\.[cm]?ts|[cm]?tsx?)$/
+const DECLARATION_RE = /\.d\.[cm]?ts$/
 
-function hasTypeEntry (entry: unknown): boolean {
+function declaresDeclaration (entry: unknown): boolean {
   if (typeof entry === 'string') {
-    return TS_ENTRY_RE.test(entry)
+    return DECLARATION_RE.test(entry)
   }
   if (Array.isArray(entry)) {
-    return entry.some(hasTypeEntry)
+    return entry.some(declaresDeclaration)
   }
   if (entry && typeof entry === 'object') {
-    return Object.values(entry as Record<string, unknown>).some(hasTypeEntry)
+    return Object.values(entry as Record<string, unknown>).some(declaresDeclaration)
   }
   return false
 }
 
+function rootExport (exports: unknown): unknown {
+  if (!exports || typeof exports !== 'object' || Array.isArray(exports)) {
+    return exports
+  }
+  const entries = exports as Record<string, unknown>
+  return Object.keys(entries).some(key => key.startsWith('.')) ? entries['.'] : exports
+}
+
 /**
- * Whether TypeScript can resolve declarations for a package, from its `types` or `typings` field
- * or from a `types` condition in its `exports`.
+ * Whether a `types` reference to `id` resolves. TypeScript accepts one when the manifest declares
+ * declarations for the root entry, or when it finds them beside the JavaScript that entry resolves
+ * to. Declarations behind a subpath export, and entries that are only sources, do not count.
  */
-export function hasTypeDeclarations (pkg: PackageJson | null): boolean {
-  return !!pkg && (!!pkg.types || !!pkg.typings || hasTypeEntry(pkg.exports))
+export async function hasTypeDeclarations (id: string, rootDir: string): Promise<boolean> {
+  const pkg = await readPackageJSON(id, { parent: rootDir }).catch(() => null)
+  if (!pkg) {
+    return false
+  }
+  if (pkg.types || pkg.typings || declaresDeclaration(rootExport(pkg.exports))) {
+    return true
+  }
+  const entry = resolveModulePath(id, {
+    from: [import.meta.url, directoryToURL(rootDir)],
+    conditions: ['types', 'import', 'require'],
+    try: true,
+  })
+  return !!entry && JS_EXTENSION_RE.test(entry) && existsSync(entry.replace(JS_EXTENSION_RE, '.d.$1ts'))
 }
 
 export function setupTypes (nuxt: Nuxt) {
@@ -179,8 +199,7 @@ export function setupTypes (nuxt: Nuxt) {
     )
     const builder = nuxt.options.builder
     if (typeof builder === 'string' && builder !== '@nuxt/vite-builder' && !isAbsolute(builder) && !builder.startsWith('.')) {
-      const pkg = await readPackageJSON(builder, { parent: nuxt.options.rootDir }).catch(() => null)
-      if (hasTypeDeclarations(pkg)) {
+      if (await hasTypeDeclarations(builder, nuxt.options.rootDir)) {
         opts.nodeReferences.push({ types: builder })
       }
     }
