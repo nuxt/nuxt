@@ -92,9 +92,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       const parsed = coerce(raw, child)
       if (parsed === INVALID) {
         if (raw !== '') {
-          if (!matchesRaw(raw, value)) {
-            overridden = true
-          }
+          overridden ||= typeof value === 'string' ? raw !== value : value === undefined || serialize(parseJSON(raw)) !== serialize(value)
           reject(key, { ...issue, received: raw })
           continue
         }
@@ -102,9 +100,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         const previous = serialize(value)
         const objectValue = isObject(parsed) ? withoutSkipped(parsed, issue.path, issue.env, value, options) : parsed
         value = isObject(objectValue) && isObject(value) ? merge(value, objectValue) : objectValue
-        if (serialize(value) !== previous) {
-          overridden = true
-        }
+        overridden ||= serialize(value) !== previous
         envChild = isObject(objectValue) && isObject(envChild) ? merge(envChild, objectValue) : objectValue
       }
     }
@@ -122,7 +118,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       const resolve = (start: Record<string, unknown>, fill: boolean) => {
         let nested = start
         let nestedIssues: RuntimeConfigIssue[] = []
-        let nestedOverridden = false
+        let matched: RuntimeConfigSchemaObject | undefined
         for (const member of order) {
           const candidate = members.length > 1 || nonObjectMatch ? (options.clone ?? structuredClone)(start) : nested
           if (fill && member.d) {
@@ -136,38 +132,33 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
           if (applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild, fillDefaults && (!nonObjectMatch || fill))) {
             overriddenMembers.add(member)
           }
-          if (!candidateIssues.length) {
+          if (member === objectNode || !candidateIssues.length) {
             nested = candidate
             nestedIssues = candidateIssues
-            nestedOverridden = overriddenMembers.has(member)
+          }
+          if (!candidateIssues.length) {
+            matched = member
             break
           }
-          if (member === objectNode) {
-            nested = candidate
-            nestedIssues = candidateIssues
-          }
         }
-        return { nested, nestedIssues, nestedOverridden: nestedIssues.length ? overriddenMembers.size > 0 : nestedOverridden }
+        return { nested, nestedIssues, overridden: matched ? overriddenMembers.has(matched) : overriddenMembers.size > 0 }
       }
       let resolved = resolve((value ?? {}) as Record<string, unknown>, fillDefaults && value !== undefined && !nonObjectMatch)
-      if (fillDefaults && (value === undefined ? Object.keys(resolved.nested).length && order.some(member => member.d) : nonObjectMatch && overriddenMembers.size > 0 && order.some(hasDefaults))) {
+      if (fillDefaults && (value === undefined ? Object.keys(resolved.nested).length && order.some(member => member.d) : nonObjectMatch && overriddenMembers.size > 0)) {
         resolved = resolve((value ?? {}) as Record<string, unknown>, true)
       }
-      const effectiveOverridden = fillDefaults ? resolved.nestedOverridden : overriddenMembers.size > 0
-      if (nonObjectMatch && !effectiveOverridden) {
+      const nestedOverridden = fillDefaults ? resolved.overridden : overriddenMembers.size > 0
+      if (nonObjectMatch && !nestedOverridden) {
         target[key] = value
         continue
       }
-      const { nested, nestedIssues } = resolved
-      if (effectiveOverridden) {
-        overridden = true
-      }
-      if (value === undefined && !required && !Object.keys(nested).length) {
-        issues.push(...nestedIssues.filter(nestedIssue => 'received' in nestedIssue))
+      overridden ||= nestedOverridden
+      if (value === undefined && !required && !Object.keys(resolved.nested).length) {
+        issues.push(...resolved.nestedIssues.filter(nestedIssue => 'received' in nestedIssue))
         continue
       }
-      issues.push(...nestedIssues)
-      target[key] = nested
+      issues.push(...resolved.nestedIssues)
+      target[key] = resolved.nested
       continue
     }
 
@@ -180,10 +171,8 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     }
     if (options.envExpansion && (fixed || !expandEnv) && typeof value === 'string') {
       const expanded = expand(value, options.env)
-      if (expanded !== value) {
-        value = expanded
-        overridden = true
-      }
+      overridden ||= expanded !== value
+      value = expanded
     }
     if (!check(value, child)) {
       reject(key, { ...issue, received: value })
@@ -346,16 +335,6 @@ function isObjectNode (node: RuntimeConfigSchemaNode): node is RuntimeConfigSche
   return typeof node === 'object' && 'p' in node
 }
 
-function hasDefaults (node: RuntimeConfigSchemaNode): boolean {
-  if (typeof node !== 'object') {
-    return false
-  }
-  if ('o' in node) {
-    return node.o.some(hasDefaults)
-  }
-  return 'p' in node && (!!node.d || Object.values(node.p).some(hasDefaults))
-}
-
 function describe (node: RuntimeConfigSchemaNode): string {
   switch (node) {
     case 's': return 'string'
@@ -419,21 +398,6 @@ function merge (base: Record<string, unknown>, override: Record<string, unknown>
     }
   }
   return result
-}
-
-function matchesRaw (raw: string, value: unknown): boolean {
-  if (typeof value === 'string') {
-    return raw === value
-  }
-  if (value === undefined || (typeof value === 'number' && !Number.isFinite(value))) {
-    return false
-  }
-  const parsed = parseJSON(raw)
-  if (parsed === INVALID || typeof parsed !== typeof value) {
-    return false
-  }
-  const serialized = serialize(value)
-  return serialized !== undefined && serialize(parsed) === serialized
 }
 
 function parseJSON (raw: string): unknown {
