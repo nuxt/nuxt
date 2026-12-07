@@ -177,13 +177,14 @@ describe('error handler cache-control', () => {
     expect(await respond(new Error('boom'), 'application/json', 'public, max-age=60')).toBe('no-cache')
   })
 
-  it('sends the `cache-control` of the error, or one a handler set', async () => {
+  it('sends the `cache-control` of the error, or one a handler set that a shared cache cannot reuse', async () => {
     flags.inlineErrors = true
     rule.headers = { 'cache-control': 'public, max-age=60' }
     const error = Object.assign(createError({ statusCode: 404 }), { headers: { 'cache-control': 'public, max-age=30' } })
 
     expect(await respond(error, 'application/json', 'public, max-age=60')).toBe('public, max-age=30')
     expect(await respond(new Error('boom'), 'application/json', 'private, max-age=5')).toBe('private, max-age=5')
+    expect(await respond(new Error('boom'), 'application/json', 'public, max-age=5')).toBe('no-cache')
   })
 
   it('replaces a cacheable route rule sent with surrounding whitespace', async () => {
