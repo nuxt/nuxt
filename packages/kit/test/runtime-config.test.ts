@@ -381,6 +381,51 @@ describe('updateRuntimeConfig', () => {
     expect(updateConfig.mock.calls[0]![0].runtimeConfig).toEqual({ myModule: { name: 'a', url: null } })
   })
 
+  it('should apply an array schema default when no value is configured', () => {
+    const nuxt = stubNuxt()
+
+    updateRuntimeConfig({ tags: z.array(z.string()).default(['a']) })
+
+    expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', tags: ['a'] })
+  })
+
+  it('should not duplicate an array value already in the runtime config', () => {
+    const nuxt = stubNuxt()
+    nuxt.options.nitro.runtimeConfig = { existing: 'value', tags: ['a'] } as any
+
+    updateRuntimeConfig({ tags: z.array(z.string()).default(['a']) })
+
+    expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', tags: ['a'] })
+  })
+
+  it('should not duplicate an array value when updating the nitro instance', () => {
+    const updateConfig = vi.fn()
+    const nuxt = stubNuxt({ options: { runtimeConfig: { tags: ['a'] } }, updateConfig })
+    nuxt.options.nitro.runtimeConfig = { existing: 'value', tags: ['a'] } as any
+
+    updateRuntimeConfig({ tags: z.array(z.string()).default(['a']) })
+
+    expect(updateConfig.mock.calls[0]![0].runtimeConfig).toEqual({ tags: ['a'] })
+  })
+
+  it('should not duplicate a nested array value already in the runtime config', () => {
+    const nuxt = stubNuxt()
+    nuxt.options.nitro.runtimeConfig = { existing: 'value', myModule: { tags: ['a'] } } as any
+
+    updateRuntimeConfig({ myModule: { tags: z.array(z.string()).default(['a']) } })
+
+    expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', myModule: { tags: ['a'] } })
+  })
+
+  it('should not duplicate an array value on versions of Nuxt without runtime config schemas', () => {
+    const nuxt = stubNuxt(undefined, { schemas: false })
+    nuxt.options.nitro.runtimeConfig = { existing: 'value', tags: ['a'] } as any
+
+    updateRuntimeConfig({ tags: z.array(z.string()).default(['a']) })
+
+    expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', tags: ['a'] })
+  })
+
   it('should replace a schema with its default on versions of Nuxt without runtime config schemas', () => {
     const nuxt = stubNuxt(undefined, { schemas: false })
     nuxt.options.nitro.runtimeConfig = { existing: 'value', myModule: { retries: 5 } } as any
