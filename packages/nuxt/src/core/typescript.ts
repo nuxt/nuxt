@@ -3,6 +3,7 @@ import { isAbsolute, join, relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import { genImport, genString } from 'knitwork'
 import { resolveModulePath } from 'exsolve'
+import { readPackageJSON } from 'pkg-types'
 import { addTemplate, addTypeTemplate, directoryToURL, getLayerDirectories, resolveTypePaths } from '@nuxt/kit'
 import type { ResolveTypePathsOptions } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
@@ -152,8 +153,13 @@ export function setupTypes (nuxt: Nuxt) {
       { types: 'nuxt' },
       { path: resolveModulePath('@nuxt/vite-builder', { from: import.meta.url }).replace('.mjs', '.d.mts') },
     )
-    if (typeof nuxt.options.builder === 'string' && nuxt.options.builder !== '@nuxt/vite-builder') {
-      opts.nodeReferences.push({ types: nuxt.options.builder })
+    const builder = nuxt.options.builder
+    if (typeof builder === 'string' && builder !== '@nuxt/vite-builder' && !isAbsolute(builder) && !builder.startsWith('.')) {
+      // a `types` reference only resolves for a builder package that ships declarations
+      const pkg = await readPackageJSON(builder, { parent: nuxt.options.rootDir }).catch(() => null)
+      if (pkg?.types || pkg?.typings) {
+        opts.nodeReferences.push({ types: builder })
+      }
     }
 
     const serverBuilderReference = getServerBuilderReference()
