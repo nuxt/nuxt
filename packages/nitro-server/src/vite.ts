@@ -13,6 +13,8 @@ import { nitro as nitroPlugin } from 'nitro/vite'
 import { H3Event, handleCors } from 'nitro/h3'
 import escapeRE from 'escape-string-regexp'
 import { parseURL, withBase, withoutBase } from 'ufo'
+import { addRoute as addRou3Route, createRouter as createRou3Router, findRoute } from 'rou3'
+import type { RouterContext } from 'rou3'
 
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
@@ -386,10 +388,11 @@ function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
         const isViteRoute = (url: string) => url.startsWith(server.config.base)
           || server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
           || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
+        const devRoutes = createNitroDevRouter(nitro)
 
         server.middlewares.use((req, res, next) => {
           const url = req.originalUrl ?? req.url
-          if (!url || !isViteRoute(url) || isExplicitNitroRoute(nitro, server.config.base, req, url)) {
+          if (!url || !isViteRoute(url) || isExplicitNitroRoute(nitro, devRoutes, server.config.base, req, url)) {
             return next()
           }
           const event = new H3Event(new NodeRequest({ req, res }))
@@ -410,7 +413,21 @@ function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
 
 const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
 
-function isExplicitNitroRoute (nitro: Nitro, viteBase: string, req: IncomingMessage, url: string): boolean {
+function createNitroDevRouter (nitro: Nitro): RouterContext {
+  const router = createRou3Router()
+  const routes = [
+    ...nitro.options.devHandlers.filter(handler => !handler.middleware && handler.route).map(handler => [handler.method || '', handler.route!] as const),
+    ...Object.keys(nitro.options.devProxy).map(route => ['', route] as const),
+  ]
+  for (const [method, route] of routes) {
+    if (!CATCH_ALL_ROUTE_RE.test(withoutBase(route, nitro.options.baseURL))) {
+      addRou3Route(router, method.toUpperCase(), route)
+    }
+  }
+  return router
+}
+
+function isExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, viteBase: string, req: IncomingMessage, url: string): boolean {
   if (withoutBase(url, viteBase).startsWith('/@')) { return false }
   const requestMethod = req.headers['access-control-request-method']
   const method = req.method === 'OPTIONS' && typeof requestMethod === 'string' ? requestMethod.toUpperCase() : req.method || ''
@@ -421,6 +438,8 @@ function isExplicitNitroRoute (nitro: Nitro, viteBase: string, req: IncomingMess
   }
   const handlers = [match ?? []].flat()
   return handlers.some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
+    || !!findRoute(devRoutes, method, pathname)
+    || (method === 'HEAD' && !!findRoute(devRoutes, 'GET', pathname))
 }
 
 function matchesMiddlewareRoute (route: string, url: string): boolean {

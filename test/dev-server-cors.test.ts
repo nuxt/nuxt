@@ -17,6 +17,7 @@ await setupFixture('basic', runs, {
       { route: '/_nuxt/nitro-get-route', method: 'GET', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
     ],
+    nitro: { devProxy: { '/_nuxt/nitro-dev-proxy': 'http://127.0.0.1:9' } },
     vite: {
       server: {
         proxy: {
@@ -77,7 +78,7 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe(origin)
   })
 
-  it.each(['/_nuxt/nitro-route', '/__nuxt_island/NotAnIsland.json', '/__open-in-editor-not'])('does not answer a preflight for %s', async (path) => {
+  it.each(['/_nuxt/nitro-route', '/_nuxt/nitro-dev-proxy', '/__nuxt_island/NotAnIsland.json', '/__open-in-editor-not'])('does not answer a preflight for %s', async (path) => {
     const res = await preflight(path)
 
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
