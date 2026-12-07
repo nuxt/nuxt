@@ -1,5 +1,5 @@
 import { computed, getCurrentInstance, getCurrentScope, inject, isRef, isShallow, nextTick, onBeforeMount, onScopeDispose, onServerPrefetch, onUnmounted, queuePostFlushCb, ref, shallowRef, toRef, toValue, unref, watch } from 'vue'
-import type { ComputedRef, MaybeRefOrGetter, MultiWatchSources, Ref } from 'vue'
+import type { ComponentInternalInstance, ComputedRef, MaybeRefOrGetter, MultiWatchSources, Ref } from 'vue'
 import { hashFunction, hashKey } from '../utils/hash'
 import { debounceTick } from '../utils/debounce-tick'
 import type { NuxtApp } from '../nuxt'
@@ -135,7 +135,7 @@ export interface AsyncDataOptions<
   /**
    * Provide a function which returns cached data.
    * An `undefined` return value will trigger a fetch, except on the server when this render has already fetched the key.
-   * Default is `key => nuxt.isHydrating ? nuxt.payload.data[key] : nuxt.static.data[key]` which only caches data when payloadExtraction is enabled.
+   * Default is `key => nuxt.isHydrating ? nuxt.payload.data[key] : nuxt.static.data[key]` (also reading the payload while a lazily hydrated component hydrates), which only caches data when payloadExtraction is enabled.
    */
   getCachedData?: (key: string, nuxtApp: NuxtApp, context: { cause: AsyncDataRefreshCause }) => NoInfer<DataT> | undefined
   /**
@@ -154,7 +154,7 @@ export interface AsyncDataOptionsWithTransform<
   /**
    * Provide a function which returns cached data.
    * An `undefined` return value will trigger a fetch, except on the server when this render has already fetched the key.
-   * Default is `key => nuxt.isHydrating ? nuxt.payload.data[key] : nuxt.static.data[key]` which only caches data when payloadExtraction is enabled.
+   * Default is `key => nuxt.isHydrating ? nuxt.payload.data[key] : nuxt.static.data[key]` (also reading the payload while a lazily hydrated component hydrates), which only caches data when payloadExtraction is enabled.
    */
   getCachedData?: (key: string, nuxtApp: NuxtApp, context: { cause: AsyncDataRefreshCause }) => NoInfer<DataT | undefined>
   /**
@@ -438,6 +438,10 @@ export function _createUseAsyncData<
         opts = { ...opts, serialize: false }
       }
 
+      // a lazily hydrated or async component can hydrate after the app has, against the same payload
+      const setupInstance = import.meta.client ? getCurrentInstance() : null
+      const isHydrating = () => nuxtApp.isHydrating === true || isHydratingComponent(nuxtApp, setupInstance)
+
       opts.server ??= true
       opts.default ??= getDefault as () => DefaultT
       opts.getCachedData ??= getDefaultCachedData
@@ -489,7 +493,9 @@ export function _createUseAsyncData<
         const initialFetchOptions: AsyncDataExecuteOptions = { cause: 'initial', dedupe: opts.dedupe }
         const existing = nuxtApp._asyncData[key.value]
         if (!existing?._init) {
-          initialFetchOptions.cachedData = opts.getCachedData!(key.value, nuxtApp, { cause: 'initial' })
+          initialFetchOptions.cachedData = opts.getCachedData === getDefaultCachedData
+            ? readDefaultCachedData(key.value, nuxtApp, 'initial', isHydrating())
+            : opts.getCachedData!(key.value, nuxtApp, { cause: 'initial' })
           nuxtApp._asyncData[key.value] = buildAsyncData(nuxtApp, key.value, _handler, opts, initialFetchOptions.cachedData)
           nuxtApp._asyncData[key.value]!._initialCachedData = initialFetchOptions.cachedData
         } else if (nuxtApp._asyncDataPromises[key.value]) {
@@ -531,7 +537,7 @@ export function _createUseAsyncData<
       // Client side
       if (import.meta.client) {
         // Setup hook callbacks once per instance
-        const instance = getCurrentInstance()
+        const instance = setupInstance
         const inComponentSetup = !!instance || isWithinVaporComponent()
 
         if (fetchOnServer && opts.immediate) {
@@ -554,13 +560,13 @@ export function _createUseAsyncData<
 
         const hasServerData = Object.hasOwn(nuxtApp.payload.data, key.value)
 
-        if (fetchOnServer && nuxtApp.isHydrating && (asyncData.error.value || (asyncData.data.value !== undefined && (hasServerData || asyncData._initialCachedData !== undefined)))) {
+        if (fetchOnServer && isHydrating() && (asyncData.error.value || (asyncData.data.value !== undefined && (hasServerData || asyncData._initialCachedData !== undefined)))) {
           // 1. Hydration (server: true): no fetch
           if (pendingWhenIdle) {
             asyncData.pending.value = false
           }
           asyncData.status.value = asyncData.error.value ? 'error' : 'success'
-        } else if (inComponentSetup && ((!isWithinClientOnly && nuxtApp.payload.serverRendered && nuxtApp.isHydrating && (!fetchOnServer || hasServerData)) || opts.lazy) && opts.immediate) {
+        } else if (inComponentSetup && ((!isWithinClientOnly && nuxtApp.payload.serverRendered && isHydrating() && (!fetchOnServer || hasServerData)) || opts.lazy) && opts.immediate) {
           // 2. Initial load (server: false): fetch on mounted
           // 3. Initial load or navigation (lazy: true): fetch on mounted
           if (instance) {
@@ -1121,15 +1127,26 @@ function hasStatus (error: unknown): boolean {
   return typeof status === 'number' || typeof statusCode === 'number'
 }
 
-const getDefaultCachedData: AsyncDataOptions<any>['getCachedData'] = (key, nuxtApp, ctx) => {
-  if (nuxtApp.isHydrating) {
+/**
+ * Whether Vue is hydrating this component from server-rendered HTML, which can happen after the app
+ * has hydrated (lazy hydration, async components). Vue hydrates only a server-rendered app, assigns
+ * `vnode.el` before it sets up a component it hydrates, and checks it the same way to resume an async setup.
+ */
+function isHydratingComponent (nuxtApp: NuxtApp, instance: ComponentInternalInstance | null) {
+  return !!nuxtApp.payload.serverRendered && !!instance && !instance.isMounted && !instance.isUnmounted && !!instance.vnode.el
+}
+
+function readDefaultCachedData (key: string, nuxtApp: NuxtApp, cause: AsyncDataRefreshCause, isHydrating: boolean) {
+  if (isHydrating) {
     return Object.hasOwn(nuxtApp.payload.data, key) ? nuxtApp.payload.data[key] : undefined
   }
 
-  if (ctx.cause === 'initial') {
+  if (cause === 'initial') {
     return Object.hasOwn(nuxtApp.static.data, key) ? nuxtApp.static.data[key] : undefined
   }
 }
+
+const getDefaultCachedData: AsyncDataOptions<any>['getCachedData'] = (key, nuxtApp, ctx) => readDefaultCachedData(key, nuxtApp, ctx.cause, nuxtApp.isHydrating === true)
 
 function createHash (_handler: AsyncDataHandler<unknown>, options: Partial<Record<keyof AsyncDataOptions<any>, unknown>>) {
   return {
