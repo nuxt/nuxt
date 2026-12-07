@@ -2,8 +2,9 @@ import { captureStackTrace } from 'errx'
 
 import { tryUseNuxt } from '../context.ts'
 
-const packageRootIndex = Math.max(import.meta.url.lastIndexOf('/dist/'), import.meta.url.lastIndexOf('/src/')) + 1
-const packageURL = import.meta.url.slice(0, packageRootIndex)
+// kit's own files live under `dist/` in an install and `src/` in a workspace
+const srcOrDistIndex = Math.max(import.meta.url.lastIndexOf('/dist/'), import.meta.url.lastIndexOf('/src/'))
+const packageURL = srcOrDistIndex === -1 ? import.meta.url : import.meta.url.slice(0, srcOrDistIndex + 1)
 
 export function getUserCaller () {
   if (!tryUseNuxt()?.options.dev) {
