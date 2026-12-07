@@ -58,6 +58,15 @@ describe('toDevAllowedHosts', () => {
     expect(isLocalDevRequest(event({ host: 'localhost:3000' }), allowedHosts)).toBe(true)
   })
 
+  it('matches a configured host with a leading dot and its subdomains', () => {
+    const allowedHosts = toDevAllowedHosts(['.Example.test'])
+    expect(allowedHosts).not.toBe(true)
+    expect(isLocalDevRequest(event({ host: 'example.test:3000' }), allowedHosts)).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'foo.example.test:3000' }), allowedHosts)).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'fooexample.test:3000' }), allowedHosts)).toBe(false)
+    expect(isLocalDevRequest(event({ host: 'example.test.evil.com' }), allowedHosts)).toBe(false)
+  })
+
   it('allows every host when any host is allowed', () => {
     expect(toDevAllowedHosts(true)).toBe(true)
   })

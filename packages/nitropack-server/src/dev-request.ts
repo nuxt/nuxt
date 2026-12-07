@@ -38,6 +38,19 @@ function parseHostname (host: string): string | undefined {
   }
 }
 
+/** Whether `host` is in `allowedHosts`, where an entry with a leading dot also allows its subdomains. */
+function isAllowedHost (host: string, allowedHosts: ReadonlySet<string>): boolean {
+  if (allowedHosts.has(host)) {
+    return true
+  }
+  for (const allowed of allowedHosts) {
+    if (allowed.startsWith('.') && (host === allowed.slice(1) || host.endsWith(allowed))) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Header-based same-origin/allowed-host gate shared by dev-only handlers.
  *
@@ -52,7 +65,7 @@ export function isLocalDevRequest (event: H3Event, allowedHosts: ReadonlySet<str
   const hostHeader = getRequestHeader(event, 'host')
   if (allowedHosts !== true) {
     const host = hostHeader && parseHostname(hostHeader)
-    if (!host || !allowedHosts.has(host)) {
+    if (!host || !isAllowedHost(host, allowedHosts)) {
       return false
     }
   }
