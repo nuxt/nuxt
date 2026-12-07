@@ -17,7 +17,7 @@ await setupFixture('basic', runs, {
       { route: '/_nuxt/nitro-get-route', method: 'GET', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
     ],
-    nitro: { devProxy: { '/_nuxt/nitro-dev-proxy': 'http://127.0.0.1:9' } },
+    nitro: { devProxy: { '/_nuxt/nitro-dev-proxy': 'http://127.0.0.1:9', '/__open-in-editor': 'http://127.0.0.1:9' } },
     vite: {
       server: {
         proxy: {

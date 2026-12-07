@@ -384,14 +384,14 @@ function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
           }
         })
         // the middleware stack can change, so it is checked on each request
+        const isMountedRoute = (url: string) => server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
         const isViteRoute = (url: string) => url.startsWith(server.config.base)
-          || server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
           || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
         const devRoutes = createNitroDevRouter(nitro)
 
         server.middlewares.use((req, res, next) => {
           const url = req.originalUrl ?? req.url
-          if (!url || !isViteRoute(url) || isExplicitNitroRoute(nitro, devRoutes, server.config.base, req, url)) {
+          if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || isExplicitNitroRoute(nitro, devRoutes, server.config.base, req, url)))) {
             return next()
           }
           const event = new H3Event(new NodeRequest({ req, res }))
