@@ -753,9 +753,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // Extend nitro config with hook
   await nuxt.callHook('nitro:config', nitroConfig)
 
-  // first, so no other plugin captures the `$fetch` nitropack installs
-  nitroConfig.plugins!.unshift(resolve(distDir, 'runtime/plugins/fetch'))
-
   nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
 
   // after the hook, so rules and registrations contributed by modules are covered too
@@ -869,9 +866,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   failOnPrerenderErrors(nitro)
 
-  // the prerenderer copies `virtual` from the server, but its runtime config comes from `_config`
+  const fetchPlugin = resolve(distDir, 'runtime/plugins/fetch')
+
+  // the prerenderer copies `virtual` from the server, but its runtime config and plugins come from `_config`
   nitro.hooks.hook('prerender:init', (prerenderer) => {
     prerenderer.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, prerenderer)
+    prerenderer.options.plugins.unshift(fetchPlugin)
   })
 
   // Expose nitro to modules and kit
@@ -896,6 +896,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   }, nuxt)
   const createdRouteRules = nitro.options.routeRules
   await nuxt.callHook('nitro:init', nitro)
+
+  // ahead of the plugins added up to `nitro:init`, so they see the `$fetch` this plugin installs
+  nitro.options.plugins.unshift(fetchPlugin)
 
   let reportedDroppedRouteRules = false
   nitro.hooks.hook('rollup:before', (nitro) => {
