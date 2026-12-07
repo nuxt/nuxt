@@ -21,6 +21,16 @@ describe('toH3Error', () => {
     expect(error.headers).toBe(headers)
   })
 
+  it('keeps falsy data and the symbols the error carries', () => {
+    const context = Symbol.for('nuxt:dev:context')
+    const raised = new HTTPError('Empty', 400, undefined, 0)
+    Object.defineProperty(raised, context, { value: { route: '/' }, configurable: true })
+    const error = toH3Error(raised) as ReturnType<typeof createError> & Record<symbol, unknown>
+
+    expect(error.data).toBe(0)
+    expect(error[context]).toEqual({ route: '/' })
+  })
+
   it('leaves other errors as they are', () => {
     const plain = new Error('boom')
     const unhandled = new HTTPError('boom', 500, undefined, undefined, undefined, true)
