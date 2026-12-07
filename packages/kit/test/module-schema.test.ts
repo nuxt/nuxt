@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises'
-import type { InferInput, InferOutput, ModuleOptions, Nuxt, NuxtModule, RuntimeConfigSchema, StandardJSONSchema, StandardSchema } from '@nuxt/schema'
+import type { InferInput, InferOutput, ModuleOptions, Nuxt, NuxtModule, StandardJSONSchema, StandardSchema, StandardSchemaWithJSONSchema } from '@nuxt/schema'
 import { afterAll, afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
@@ -363,7 +363,7 @@ describe('module option types', () => {
     expectTypeOf<InferOutput<typeof schemas.zod>>().toEqualTypeOf<{ enabled: boolean, timeout: number, mode: 'a' | 'b' }>()
     expectTypeOf<InferInput<typeof schemas.zod>>().toEqualTypeOf<{ enabled?: boolean | undefined, timeout?: unknown, mode?: 'a' | 'b' | undefined }>()
 
-    expectTypeOf<RuntimeConfigSchema<number>>().toExtend<StandardSchema<unknown, number>>()
-    expectTypeOf<StandardSchema<unknown, number> & StandardJSONSchema<unknown, number>>().toExtend<RuntimeConfigSchema<number>>()
+    expectTypeOf<StandardSchemaWithJSONSchema<unknown, number>>().toExtend<StandardSchema<unknown, number>>()
+    expectTypeOf<StandardSchema<unknown, number> & StandardJSONSchema<unknown, number>>().toExtend<StandardSchemaWithJSONSchema<unknown, number>>()
   })
 })

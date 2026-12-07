@@ -3,7 +3,7 @@ import { z } from 'zod'
 import * as v from 'valibot'
 import { toStandardJsonSchema } from '@valibot/to-json-schema'
 import { type } from 'arktype'
-import type { RuntimeConfigSchema } from '@nuxt/schema'
+import type { StandardSchemaWithJSONSchema } from '@nuxt/schema'
 import type { RuntimeConfigSchemaEntry } from '@nuxt/schema/internal'
 
 import { configDiagnostics } from '../src/diagnostics/config.ts'
@@ -123,7 +123,7 @@ describe('compileRuntimeConfigSchema', () => {
   })
 
   it('should not create optional objects from the defaults in their JSON Schema', () => {
-    const schema = (required: string[]): RuntimeConfigSchema => ({
+    const schema = (required: string[]): StandardSchemaWithJSONSchema => ({
       '~standard': {
         version: 1,
         vendor: 'test',
@@ -147,7 +147,7 @@ describe('compileRuntimeConfigSchema', () => {
 
   it('should reject a schema that cannot be converted to JSON Schema', () => {
     expect(() => compileRuntimeConfigSchema(z.string().transform(value => value.length), ['length'])).toThrow('`runtimeConfig.length` cannot be converted to JSON Schema: Transforms cannot be represented in JSON Schema')
-    const standardOnly = { '~standard': { version: 1, vendor: 'x', validate: (value: unknown) => ({ value }) } } as unknown as RuntimeConfigSchema
+    const standardOnly = { '~standard': { version: 1, vendor: 'x', validate: (value: unknown) => ({ value }) } } as unknown as StandardSchemaWithJSONSchema
     expect(() => compileRuntimeConfigSchema(standardOnly, ['plain'])).toThrow('it does not implement Standard JSON Schema')
   })
 
@@ -199,7 +199,7 @@ describe('extractRuntimeConfigSchemas', () => {
 })
 
 describe('defaults of optional objects', () => {
-  const libraries: Array<[string, RuntimeConfigSchema]> = [
+  const libraries: Array<[string, StandardSchemaWithJSONSchema]> = [
     ['zod', z.object({ auth: z.object({ nested: z.object({ secret: z.string().default('') }), name: z.string(), token: z.string() }).optional() })],
     ['arktype', type({ 'auth?': { nested: { 'secret': 'string = ""' }, name: 'string', token: 'string' } })],
     ['valibot', toStandardJsonSchema(v.object({ auth: v.optional(v.object({ nested: v.object({ secret: v.optional(v.string(), '') }), name: v.string(), token: v.string() })) }))],
