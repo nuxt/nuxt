@@ -1,0 +1,80 @@
+import { addRoute, createRouter, findRoute } from 'rou3'
+import type { NitroInstance } from '@nuxt/schema'
+import { decodeRoutePath, foldRouteCase, matchAllRouteRules, pageDiagnostics } from '@nuxt/kit/internal'
+import type { RouteRulesMatching, RouteRulesRoute } from '@nuxt/kit/internal'
+
+import {
+  createNormalizedRouteRulesRouter,
+  createRouteRulesRouter,
+  encodeRoutePattern,
+  findCaseDependentRouteRuleKeyPart,
+  isWildcardRedirect,
+  normalizeRouteRulePath,
+  resolveRoutePathDotSegments,
+  resolveRouteRules,
+  resolveRouteRulesRoutes,
+  resolveWildcardRedirect,
+} from './route-rules-utils.ts'
+
+const NITROPACK_PARAM_RE = /^:[\w-]+/
+
+/**
+ * Give a wildcard redirect that nitropack has normalised the `base` the app-side matcher reads,
+ * from the prefix nitropack strips.
+ */
+function toAppRouteRulesRoute (route: RouteRulesRoute): RouteRulesRoute {
+  const redirect = route.data.redirect as { base?: string, _redirectStripBase?: string } | undefined
+  if (!redirect || typeof redirect !== 'object' || redirect.base !== undefined || redirect._redirectStripBase === undefined) {
+    return route
+  }
+  return { ...route, data: { ...route.data, redirect: { ...redirect, base: redirect._redirectStripBase } } }
+}
+
+function genNormalizePathCode (fold: boolean): string {
+  return [
+    `const decodeRoutePath = ${decodeRoutePath.toString()}`,
+    `const resolveRoutePathDotSegments = ${resolveRoutePathDotSegments.toString()}`,
+    fold ? `const foldRouteCase = ${foldRouteCase.toString()}` : ``,
+    `const matchAllRouteRules = ${matchAllRouteRules.toString()}`,
+    `const normalizePath = (path) => {`,
+    `  if (typeof path !== 'string') { return path }`,
+    `  return ${fold ? 'foldRouteCase(decodeRoutePath(resolveRoutePathDotSegments(path)))' : 'decodeRoutePath(resolveRoutePathDotSegments(path))'}`,
+    `}`,
+  ].filter(Boolean).join('\n')
+}
+
+/**
+ * Route-rule matching in the pattern syntax of nitropack: keys carry no method, and a lookup
+ * matches the decoded path.
+ */
+export const routeRulesMatching: RouteRulesMatching = {
+  resolveRoutes: nuxt => resolveRouteRulesRoutes(nuxt).map(toAppRouteRulesRoute),
+  resolveServerRoutes: (nitro: NitroInstance) => Object.entries((nitro.options as { routeRules?: Record<string, Record<string, any>> }).routeRules ?? {})
+    .map(([route, data]) => toAppRouteRulesRoute({ route, method: '', data })),
+  parseRoute: route => ({ method: '', path: route.route }),
+  resolvePageRoutes: routes => routes,
+  createRouter: (routes, fold, onDuplicate) => createNormalizedRouteRulesRouter(routes, '', fold, onDuplicate),
+  createRawRouter: routes => createRouteRulesRouter(routes, ''),
+  resolveRouteRules,
+  createPatternMatcher (patterns, fold) {
+    const router = createRouter<true>()
+    for (const pattern of patterns) {
+      addRoute(router, '', normalizeRouteRulePath(pattern, fold), true)
+    }
+    return path => !!findRoute(router, '', normalizeRouteRulePath(path, fold))
+  },
+  normalizeRouteRulePath,
+  encodeRoutePattern,
+  paramRE: NITROPACK_PARAM_RE,
+  // lookups match the decoded path, so a constraint cannot depend on percent-encoding
+  assertEncodingIndependentRouteRuleKey: () => {},
+  assertCaseIndependentRouteRuleKey (key) {
+    const part = findCaseDependentRouteRuleKeyPart(key)
+    if (part !== undefined) {
+      throw pageDiagnostics.NUXT_B4022({ route: key, part }, { method: 'error' })
+    }
+  },
+  isWildcardRedirect,
+  genNormalizePathCode,
+  genResolveWildcardRedirectCode: () => `const resolveWildcardRedirect = ${resolveWildcardRedirect.toString()}`,
+}

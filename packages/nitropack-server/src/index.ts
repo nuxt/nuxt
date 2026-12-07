@@ -33,7 +33,7 @@ import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 // TODO: figure out a good way to share this
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
-import { normalizePathCode } from './route-rules-utils.ts'
+import { routeRulesMatching } from './route-rules-matching.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
@@ -80,6 +80,8 @@ const logLevelMapReverse = {
   info: 3,
   verbose: 3,
 } satisfies Record<NuxtOptions['logLevel'], NitroConfig['logLevel']>
+
+export { routeRulesMatching }
 
 export const meta: NuxtServerBuilderMeta = {
   contract: 1,
@@ -395,8 +397,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         `export const NUXT_SHARED_DATA = ${!!nuxt.options.experimental.sharedPrerenderData}`,
       ].join('\n'),
       '#internal/nuxt/route-rules.mjs': () => [
-        normalizePathCode,
-        `export const normalizeRouteRulePath = path => normalizePath(path, ${!nuxt.options.router.options.sensitive})`,
+        routeRulesMatching.genNormalizePathCode(!nuxt.options.router.options.sensitive),
+        `export const normalizeRouteRulePath = normalizePath`,
         `export { matchAllRouteRules }`,
       ].join('\n'),
     },

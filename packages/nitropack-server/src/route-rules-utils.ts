@@ -267,24 +267,6 @@ export function createNormalizedRouteRulesRouter (routes: RouteRulesRoute[], bas
   return createRouteRulesRouter(normalizedRoutes, normalizeRouteRulePath(String(baseURL || ''), fold))
 }
 
-/**
- * Source of the `normalizePath(path, fold)` and `matchAllRouteRules` helpers a compiled matcher
- * looks rules up through: `decodeRoutePath`, `resolveRoutePathDotSegments`, `foldRouteCase` and
- * `matchAllRouteRules` are inlined by source so that the runtime lookup and the build-time key
- * normalisation cannot drift apart.
- */
-export const normalizePathCode: string = [
-  `const decodeRoutePath = ${decodeRoutePath.toString()}`,
-  `const resolveRoutePathDotSegments = ${resolveRoutePathDotSegments.toString()}`,
-  `const foldRouteCase = ${foldRouteCase.toString()}`,
-  `const matchAllRouteRules = ${matchAllRouteRules.toString()}`,
-  `const normalizePath = (path, fold) => {`,
-  `  if (typeof path !== 'string') { return path }`,
-  `  const decoded = decodeRoutePath(resolveRoutePathDotSegments(path))`,
-  `  return fold ? foldRouteCase(decoded) : decoded`,
-  `}`,
-].join('\n')
-
 /** Whether a `redirect` rule moves the tail of the path it matches onto its target. */
 export function isWildcardRedirect (redirect: unknown): boolean {
   return !!redirect && typeof redirect === 'object' && typeof (redirect as { to?: unknown }).to === 'string' && (redirect as { to: string }).to.endsWith('/**')
