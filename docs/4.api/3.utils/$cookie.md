@@ -11,9 +11,9 @@ links:
 
 ## Usage
 
-```ts
-import {$cookie} from 'nuxt/app'
-import type {UseCookieOptions} from 'nuxt/app'
+```ts twoslash
+import {$cookie} from '#app'
+import type {UseCookieOptions} from '#app'
 
 const opts: UseCookieOptions = {}
 // ---cut---
@@ -29,8 +29,9 @@ const stop = $cookie.onChange('session', (newValue) => {
 
 ## `$cookie` factory
 
-```ts
-import type {CookieOptions} from 'nuxt/app'
+```ts twoslash
+import {$cookie} from '#app'
+import type {CookieOptions} from '#app'
 
 const opts: CookieOptions = {}
 // ---cut---
@@ -39,4 +40,48 @@ const $myCookie = $cookie.create(opts)
 
 ## Examples
 
-## `$cookie` vs `useCookie`
+```ts twoslash [app/middleware/auth.global.ts]
+import {$cookie, defineNuxtRouteMiddleware, navigateTo} from '#app'
+
+// ---cut---
+export default defineNuxtRouteMiddleware((to) => {
+  if (to.path.startsWith('/dashboard') && !$cookie.has('session')) {
+    return navigateTo('/login')
+  }
+})
+```
+
+::code-group
+
+  ```ts twoslash [app/utils/preferences.ts]
+import {$cookie} from '#app'
+
+// ---cut---
+export const $preferences = $cookie.create({
+  maxAge: 60 * 60 * 24 * 365,
+  sameSite: 'lax',
+})
+
+export function setLocale(locale: string) {
+  $preferences.set('locale', locale)
+}
+  ```
+
+  ```vue twoslash [app/components/ThemeSwitch.vue]
+<script setup lang="ts">
+  // ---cut-start---
+  import {$cookie} from '#app'
+
+  export const $preferences = $cookie.create()
+  // ---cut-end---
+  const theme = useCookie('theme', {$cookie: $preferences, default: () => 'light'})
+</script>
+
+<template>
+  <button @click="theme = theme === 'light' ? 'dark' : 'light'">
+    {{ theme }}
+  </button>
+</template>
+  ```
+
+::
