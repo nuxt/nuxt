@@ -853,6 +853,11 @@ describe.skipIf(!once)('island head', () => {
     expect(JSON.stringify(result.head)).not.toContain('__islandUnsafe')
   })
 
+  it('keeps island head tags when other entries resolve to no input', async () => {
+    const result = await $fetch<NuxtIslandResponse>(islandURL('EmptyHead'))
+    expect(result.head.link).toEqual([{ rel: 'preconnect', href: 'https://example.com' }])
+  })
+
   it('applies useHeadSafe rules to island head when server rendering the page', async () => {
     const html = await $fetch<string>('/island-safe-head')
     expect(html).toContain('<meta name="island-trusted-meta" content="trusted">')
