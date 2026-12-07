@@ -82,6 +82,27 @@ describe('updateAppConfig', () => {
     warn.mockRestore()
   })
 
+  it('keeps existing arrays at schema paths without merging them again', () => {
+    const appConfig = { items: ['user'], theme: { colors: ['red'] } }
+    const nuxt = { options: { appConfig, _appConfigSchemas: [] } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => {
+      updateAppConfig({ items: z.array(z.string()).default(['admin']) })
+      updateAppConfig({ items: z.array(z.string()).default(['other']), theme: { colors: z.array(z.string()).default(['blue']) } })
+    })
+
+    expect(appConfig).toEqual({ items: ['user'], theme: { colors: ['red'] } })
+  })
+
+  it('keeps existing arrays and `null` defaults without app config schema support', () => {
+    const appConfig = { items: ['user'] }
+    const nuxt = { options: { appConfig } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => updateAppConfig({ items: z.array(z.string()).default(['admin']), colour: z.string().nullable().default(null) }))
+
+    expect(appConfig).toEqual({ items: ['user'], colour: null })
+  })
+
   it('replaces schemas with their defaults without app config schema support', () => {
     const appConfig = {}
     const nuxt = { options: { appConfig } } as unknown as Nuxt

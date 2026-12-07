@@ -1,6 +1,6 @@
 import { defu } from 'defu'
 import { useNuxt } from './context.ts'
-import { extractModuleRuntimeConfigSchemas, findRuntimeConfigSchema, restoreRuntimeConfigSchemaNulls, stripRuntimeConfigSchemas } from './internal/runtime-config.ts'
+import { assignRuntimeConfigSchemaValues, extractModuleRuntimeConfigSchemas, findRuntimeConfigSchemaPaths, stripRuntimeConfigSchemas } from './internal/runtime-config.ts'
 
 /**
  * Update Nuxt app configuration.
@@ -22,17 +22,14 @@ import { extractModuleRuntimeConfigSchemas, findRuntimeConfigSchema, restoreRunt
 export function updateAppConfig (appConfig: Record<string, unknown>): void {
   const nuxt = useNuxt()
   const current = nuxt.options.appConfig
-  if (findRuntimeConfigSchema(appConfig)) {
+  const paths = findRuntimeConfigSchemaPaths(appConfig)
+  if (paths.length) {
     const entries = nuxt.options._appConfigSchemas
-    if (Array.isArray(entries)) {
-      const previous = new Set(entries)
-      appConfig = extractModuleRuntimeConfigSchemas(appConfig, current, entries, 'appConfig')
-      const merged = defu(appConfig, current)
-      restoreRuntimeConfigSchemaNulls(merged, appConfig, entries.filter(entry => !previous.has(entry)))
-      Object.assign(current, merged)
-      return
-    }
-    appConfig = stripRuntimeConfigSchemas(appConfig, current, 'appConfig')
+    appConfig = Array.isArray(entries)
+      ? extractModuleRuntimeConfigSchemas(appConfig, current, entries, 'appConfig')
+      : stripRuntimeConfigSchemas(appConfig, current, 'appConfig')
   }
-  Object.assign(current, defu(appConfig, current))
+  const merged = defu(appConfig, current)
+  assignRuntimeConfigSchemaValues(merged, appConfig, paths)
+  Object.assign(current, merged)
 }

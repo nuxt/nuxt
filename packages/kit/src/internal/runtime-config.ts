@@ -241,6 +241,38 @@ export function findRuntimeConfigSchema (value: unknown, path: string[] = []): s
   }
 }
 
+/**
+ * Find the paths of every schema in a config.
+ */
+export function findRuntimeConfigSchemaPaths (value: unknown): string[][] {
+  const paths: string[][] = []
+  extract(value, [], (schema, path) => {
+    paths.push(path)
+    return schema
+  })
+  return paths
+}
+
+/**
+ * Set the values resolved for schemas in `target`, replacing the result of merging them with the
+ * config they were resolved against.
+ */
+export function assignRuntimeConfigSchemaValues (target: Record<string, unknown>, resolved: Record<string, unknown>, paths: string[][]): void {
+  for (const path of paths) {
+    const value = getAt(resolved, path)
+    const parent = getAt(target, path.slice(0, -1))
+    const key = path.at(-1)
+    if (value === undefined || !isPlainObject(parent)) {
+      continue
+    }
+    if (key === undefined) {
+      Object.assign(parent, value)
+    } else {
+      parent[key] = value
+    }
+  }
+}
+
 type SchemaHandler = (schema: RuntimeConfigSchema, path: string[], configured: unknown) => unknown
 
 function extract (value: unknown, path: string[], onSchema: SchemaHandler): unknown {
