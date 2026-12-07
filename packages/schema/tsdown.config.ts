@@ -8,7 +8,5 @@ export default defineConfig({
   plugins: [failOnInvalidAnnotation()],
   deps: {
     neverBundle: true,
-    // `untyped` is not a dependency, so its types are bundled into the declarations.
-    dts: { alwaysBundle: ['untyped'] },
   },
 })

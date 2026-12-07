@@ -158,7 +158,6 @@
     "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
     "undici": "catalog:build",
-    "untyped": "catalog:build",
     "vite": "catalog:vite",
     "vitest": "catalog:dev",
     "vue": "catalog:app-runtime",
@@ -219,8 +218,5 @@
       "#pages/composables": "./dist/pages/runtime/composables.js"
     },
     "types": "./types.d.ts"
-  },
-  "inlinedDependencies": {
-    "untyped": "2.0.0"
   }
 }
