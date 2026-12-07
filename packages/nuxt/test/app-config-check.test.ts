@@ -28,16 +28,37 @@ describe('checkAppConfig', () => {
 
   it('skips values that have already been reported', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
-    checkAppConfig({ size: 789, theme: { dark: 'yes' } }, { p: { size: { e: [123, 456] }, theme: { p: { dark: 'b' } } } }, { 'size': 789, 'theme.dark': 'yes' })
+    checkAppConfig(
+      { size: 789, links: ['a', 1], mode: { a: 1, b: 2 }, theme: { dark: 'yes' } },
+      { p: { size: { e: [123, 456] }, links: { a: 's' }, mode: 's', theme: { p: { dark: 'b' } } } },
+      { 'size': 789, 'links': ['a', 1], 'mode': { b: 2, a: 1 }, 'theme.dark': 'yes' },
+    )
     expect(report).not.toHaveBeenCalled()
+  })
+
+  it('describes functions and bigints that do not match their schema', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    checkAppConfig({ render: () => 'ok', size: 1n }, { p: { render: 's', size: 'n' } }, { size: '1' })
+    expect(report).toHaveBeenCalledWith({
+      issues: [
+        '`render` must be string, but received a function.',
+        '`size` must be number, but received 1n.',
+      ].join('\n  - '),
+    })
   })
 
   it('reports values that differ from the reported ones', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
-    checkAppConfig({ count: Number.NaN, size: 789, theme: { dark: 'yes' } }, { p: { count: { o: ['n', 'z'] }, size: { e: [123, 456] }, theme: { p: { dark: 'b' } } } }, { 'count': null, 'size': '789', 'dark': 'yes' })
+    checkAppConfig(
+      { count: Number.NaN, links: [1, 2], mode: { a: 1 }, size: 789, theme: { dark: 'yes' } },
+      { p: { count: { o: ['n', 'z'] }, links: { a: 's' }, mode: 's', size: { e: [123, 456] }, theme: { p: { dark: 'b' } } } },
+      { 'count': null, 'links': [1], 'mode': { a: 1, b: 2 }, 'size': '789', 'dark': 'yes' },
+    )
     expect(report).toHaveBeenCalledWith({
       issues: [
-        '`count` must be number | null, but received null.',
+        '`count` must be number | null, but received NaN.',
+        '`links` must be array, but received an array.',
+        '`mode` must be string, but received an object.',
         '`size` must be 123 | 456, but received 789.',
         '`theme.dark` must be boolean, but received "yes".',
       ].join('\n  - '),

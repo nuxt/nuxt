@@ -20,8 +20,22 @@ function formatIssue (issue: RuntimeConfigIssue): string {
   if (!('received' in issue)) {
     return `\`${issue.path}\` is required.`
   }
-  const received = Array.isArray(issue.received) ? 'an array' : isObject(issue.received) ? 'an object' : JSON.stringify(issue.received)
-  return `\`${issue.path}\` must be ${issue.expected}, but received ${received}.`
+  return `\`${issue.path}\` must be ${issue.expected}, but received ${formatValue(issue.received)}.`
+}
+
+function formatValue (value: unknown): string {
+  if (Array.isArray(value)) {
+    return 'an array'
+  }
+  if (isObject(value)) {
+    return 'an object'
+  }
+  switch (typeof value) {
+    case 'function': return 'a function'
+    case 'bigint': return `${value}n`
+    case 'string': return JSON.stringify(value)
+    default: return String(value)
+  }
 }
 
 function isEqual (a: unknown, b: unknown): boolean {
