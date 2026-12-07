@@ -10,6 +10,7 @@ import type { NitroConfig, Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { LoadNuxtConfigOptions } from '../src/loader/config.ts'
 import { diffNuxtConfig, loadNuxtConfig } from '../src/loader/config.ts'
 import { getLayerDirectories } from '../src/layers.ts'
+import { configDiagnostics } from '../src/diagnostics/config.ts'
 import { createTempDir, fakePackage, withTempDir, writeFiles } from './utils.ts'
 import type { FixtureFiles } from './utils.ts'
 
@@ -417,6 +418,82 @@ export default defineNuxtConfig({
       ['public.mode', false],
       ['public.limit', false],
     ])
+  })
+})
+
+describe('loadNuxtConfig app config schemas', () => {
+  const tempDir = useWorkspaceDir('app-config-schemas', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: {
+    theme: z.object({ primary: z.string().default('green'), dark: z.boolean().default(false) }).meta({ description: 'Theme' }),
+    icon: { size: z.string().nullable().default(null) },
+  },
+})`,
+    'nuxt.config.ts': `export default defineNuxtConfig({ appConfig: { theme: { primary: 'blue' }, plain: true } })`,
+  })
+
+  it('replaces schemas from layers with their defaults, merged with values from higher layers', async () => {
+    const config = await loadNuxtConfig({ cwd: tempDir })
+    expect(config.appConfig).toEqual({ nuxt: {}, plain: true, theme: { primary: 'blue', dark: false }, icon: { size: null } })
+    expect(config._appConfigSchemas!.map(entry => entry.path.join('.'))).toEqual(['theme', 'icon.size'])
+    expect(config._appConfigSchemas![0]!.json).toMatchObject({ description: 'Theme', type: 'object', properties: { primary: { type: 'string', default: 'green' } } })
+    expect(config._appConfigSchemas![0]!.json).not.toHaveProperty('$schema')
+  })
+})
+
+describe('loadNuxtConfig invalid app config', () => {
+  const tempDir = useWorkspaceDir('invalid-app-config', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: {
+    theme: z.object({ primary: z.enum(['green', 'blue']).default('green'), dark: z.boolean().default(false) }),
+    site: z.object({ name: z.string(), url: z.url().optional() }),
+    range: z.object({ min: z.number().optional() }).refine(range => range.min !== undefined),
+    nav: z.strictObject({ mode: z.enum(['a', 'b']).default('a'), dark: z.boolean().default(false) }),
+  },
+})`,
+    'nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({ appConfig: { theme: { primary: 'purple' }, site: { url: 'not a url' }, nav: { mode: z.string().default('c'), extra: z.number().default(1), dark: 'bad' } } })`,
+  })
+
+  it('warns about values that do not match their schema, but not about missing values', async () => {
+    const warn = vi.spyOn(configDiagnostics, 'NUXT_B5048').mockImplementation(() => ({}) as any)
+    try {
+      const config = await loadNuxtConfig({ cwd: tempDir })
+      expect(config.appConfig.theme).toEqual({ primary: 'purple', dark: false })
+      expect(warn.mock.calls.map(([params]) => (params as { issues: string }).issues)).toEqual([
+        expect.stringMatching(/^`appConfig\.theme\.primary`: /),
+        expect.stringMatching(/^`appConfig\.site\.url`: /),
+        expect.stringMatching(/^`appConfig\.nav\.dark`: [^\n]+$/),
+      ])
+      expect(config._appConfigSchemas!.filter(entry => entry.invalid).map(entry => entry.invalid)).toEqual([
+        { 'theme.primary': 'purple' },
+        { 'site.url': 'not a url' },
+        { 'nav.dark': 'bad' },
+      ])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+describe('loadNuxtConfig whole app config schema', () => {
+  const tempDir = useWorkspaceDir('whole-app-config-schema', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: z.object({
+    theme: z.object({ primary: z.string().default('green'), dark: z.boolean().default(false) }),
+  }),
+})`,
+    'nuxt.config.ts': `export default defineNuxtConfig({ appConfig: { theme: { primary: 'blue' } } })`,
+  })
+
+  it('uses values from higher layers as the defaults of a schema for the whole app config', async () => {
+    const config = await loadNuxtConfig({ cwd: tempDir })
+    expect(config.appConfig).toEqual({ nuxt: {}, theme: { primary: 'blue', dark: false } })
+    expect(config._appConfigSchemas!.map(entry => entry.path)).toEqual([[]])
+    expect(config._appConfigSchemas![0]!.json).toMatchObject({ type: 'object', properties: { theme: { type: 'object' } } })
   })
 })
 

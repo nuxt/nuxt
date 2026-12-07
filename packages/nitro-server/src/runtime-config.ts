@@ -7,6 +7,7 @@ import type { Nitro } from 'nitro/types'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 
 export const RUNTIME_CONFIG_SCHEMA_ID = '#internal/nuxt/runtime-config-schema'
+export const APP_CONFIG_SCHEMA_ID = '#internal/nuxt/app-config-schema'
 const NITRO_RUNTIME_CONFIG_ID = '#nitro/virtual/runtime-config'
 
 const USE_RUNTIME_CONFIG_EXPORT_RE = /\bexport\s*\{[^}]*\buseRuntimeConfig\b[^}]*\}|\bexport\s+(?:async\s+)?(?:function\*?|const|let|var)\s+useRuntimeConfig\b/
@@ -22,6 +23,31 @@ export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string 
     ? (nuxt.options._runtimeConfigSchemas ?? []).filter(entry => !entry.module).map(entry => entry.path.join('.'))
     : undefined
   return `export default ${JSON.stringify(schema)}\nexport const strictPaths = ${JSON.stringify(strictPaths) ?? 'undefined'}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
+}
+
+/**
+ * The schema the app config is checked against in development, and the invalid values that were
+ * reported when the schemas were declared.
+ */
+export function getAppConfigSchemaModule (nuxt: Nuxt): string {
+  const schema = getRuntimeConfigSchema(nuxt.options.appConfig, nuxt.options._appConfigSchemas, { infer: false })
+  const reported: Record<string, unknown> = {}
+  for (const entry of nuxt.options._appConfigSchemas ?? []) {
+    for (const path in entry.invalid) {
+      if (isSerialisable(entry.invalid[path])) {
+        reported[path] = entry.invalid[path]
+      }
+    }
+  }
+  return `export default ${JSON.stringify(schema)}\nexport const reported = ${JSON.stringify(reported)}`
+}
+
+function isSerialisable (value: unknown): boolean {
+  try {
+    return JSON.stringify(value) !== undefined
+  } catch {
+    return false
+  }
 }
 
 /**

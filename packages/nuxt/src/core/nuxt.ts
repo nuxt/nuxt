@@ -31,7 +31,7 @@ import compilerModule from '../compiler/module.ts'
 import webmcpModule from '../webmcp/module.ts'
 
 import { resolveDevAppSecret } from './app-secret.ts'
-import { assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
+import { assertAppConfigWithoutSchemas, assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
 import { restoreCachedBuildId } from './cache.ts'
 import { distDir, pkgDir } from '../dirs.ts'
 import { runtimeDependencies } from '../../meta.js'
@@ -271,6 +271,7 @@ async function initNuxt (nuxt: Nuxt) {
 
   await nuxt.callHook('modules:done')
   assertRuntimeConfigWithoutSchemas(nuxt)
+  assertAppConfigWithoutSchemas(nuxt)
   nuxt._perf?.endPhase('modules')
   nuxt._perf?.collectModuleTimings(nuxt.options._installedModules)
 

@@ -4,7 +4,7 @@ import { defu } from 'defu'
 import { klona } from 'klona'
 import { snakeCase } from 'scule'
 import type { NitroConfig, Nuxt, RuntimeConfigSchema } from '@nuxt/schema'
-import type { RuntimeConfigSchemaEntry, RuntimeConfigSchemaNode, RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
+import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry, RuntimeConfigSchemaNode, RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
 
 import { applyRuntimeConfigSchema } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import type { RuntimeConfigIssue } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
@@ -29,8 +29,11 @@ function isSchemaWithDefault (value: unknown): value is SchemaWithDefault {
   return isPlainObject(value) && DEFAULT_KEY in value
 }
 
+/** The `nuxt.config` key that holds a value with schemas. */
+export type ConfigSchemaRoot = 'runtimeConfig' | 'appConfig'
+
 /**
- * Merge two layers' values for a key within `runtimeConfig` when either is a schema, for the
+ * Merge two layers' values for a key within `runtimeConfig` or `appConfig` when either is a schema, for the
  * merger that combines layers. A schema in the higher-priority layer replaces the lower one;
  * a plain value in the higher-priority layer becomes the default of a schema below it.
  *
@@ -90,40 +93,122 @@ function pruneRequired (node: RuntimeConfigSchemaNode, value: unknown): void {
  * config alongside the schemas and the paths they were declared at.
  */
 export function extractRuntimeConfigSchemas (runtimeConfig: unknown): { config: unknown, entries: RuntimeConfigSchemaEntry[] } {
+  return extractConfigSchemas(runtimeConfig, 'runtimeConfig')
+}
+
+/**
+ * Replace each schema within `appConfig` with its default value, returning the plain config
+ * alongside the schemas, their JSON Schemas and the paths they were declared at.
+ */
+export function extractAppConfigSchemas (appConfig: unknown): { config: unknown, entries: AppConfigSchemaEntry[] } {
+  return extractConfigSchemas(appConfig, 'appConfig') as { config: unknown, entries: AppConfigSchemaEntry[] }
+}
+
+function extractConfigSchemas (value: unknown, root: ConfigSchemaRoot): { config: unknown, entries: RuntimeConfigSchemaEntry[] } {
   const entries: RuntimeConfigSchemaEntry[] = []
-  const config = extract(runtimeConfig, [], (schema, path, configured) => {
-    const compiled = compileRuntimeConfigSchema(schema, path)
+  const config = extract(value, [], (schema, path, configured) => {
+    const compiled = compileRuntimeConfigSchema(schema, path, root)
     if (!path.length && !isObjectNode(compiled.node)) {
-      throw configDiagnostics.NUXT_B5031({ path: 'runtimeConfig', error: 'a schema for the whole runtime config must describe a single object' }, { method: 'error' })
+      throw configDiagnostics.NUXT_B5031({ path: root, error: `a schema for the whole ${root === 'appConfig' ? 'app' : 'runtime'} config must describe a single object` }, { method: 'error' })
     }
     const resolved = mergeDefaults(configured, compiled.value)
     pruneRequired(compiled.node, resolved)
-    entries.push({ path, node: compiled.node, required: resolved === undefined && compiled.required })
+    const entry = createEntry(schema, path, root, compiled, resolved)
+    if (root === 'appConfig' && configured !== undefined) {
+      warnInvalidAppConfig(entry as AppConfigSchemaEntry, schema, resolved, entries)
+    }
+    entries.push(entry)
     return resolved
   })
   return { config, entries }
 }
 
+function createEntry (schema: RuntimeConfigSchema, path: string[], root: ConfigSchemaRoot, compiled: CompiledSchema, resolved: unknown, module?: boolean): RuntimeConfigSchemaEntry {
+  const entry: RuntimeConfigSchemaEntry = { path, node: compiled.node, required: resolved === undefined && compiled.required }
+  if (module) {
+    entry.module = true
+  }
+  if (root === 'appConfig') {
+    (entry as AppConfigSchemaEntry).json = compileInputJSONSchema(schema, path, root)
+  }
+  return entry
+}
+
 /**
- * Replace each schema within `update`, a runtime config update from a module, with its default
- * value, and register it in `entries`. A value already in `current` becomes the default of the
- * schema, and a schema declared in `nuxt.config` at the same path takes precedence.
+ * Warn about each value set for an app config schema that the schema rejects. Missing values are
+ * not reported, as an `app.config` file can still provide them, and neither are values within or
+ * containing a path that one of `entries` declares a nested schema for. The reported values are
+ * recorded on `entry`.
  */
-export function extractModuleRuntimeConfigSchemas (update: Record<string, unknown>, current: Record<string, unknown>, entries: RuntimeConfigSchemaEntry[]): Record<string, unknown> {
+function warnInvalidAppConfig (entry: AppConfigSchemaEntry, schema: RuntimeConfigSchema, value: unknown, entries: RuntimeConfigSchemaEntry[]): void {
+  const result = schema['~standard'].validate(value)
+  if (result instanceof Promise || !result.issues) {
+    return
+  }
+  const path = entry.path
+  const invalid: Record<string, unknown> = {}
+  const overridden = entries.filter(entry => entry.path.length > path.length && path.every((key, i) => key === entry.path[i])).map(entry => entry.path)
+  const issues: string[] = []
+  for (const issue of result.issues) {
+    const issuePath = (issue.path ?? []).map(segment => String(typeof segment === 'object' ? segment.key : segment))
+    let received: unknown = value
+    let objectPath: string[] = []
+    let objectValue: unknown = value
+    for (const [i, key] of issuePath.entries()) {
+      if (objectPath.length === i && isPlainObject(received)) {
+        objectPath = issuePath.slice(0, i + 1)
+        objectValue = received[key]
+      }
+      received = received !== null && typeof received === 'object' ? (received as Record<string, unknown>)[key] : undefined
+    }
+    const fullPath = [...path, ...issuePath]
+    if (received !== undefined && !overridden.some(other => isPathPrefix(other, fullPath) || isPathPrefix(fullPath, other))) {
+      issues.push(`\`${['appConfig', ...fullPath].join('.')}\`: ${issue.message}`)
+      invalid[[...path, ...objectPath].join('.')] = objectValue
+    }
+  }
+  if (issues.length) {
+    entry.invalid = invalid
+    configDiagnostics.NUXT_B5048({ issues: issues.join('\n  - ') })
+  }
+}
+
+function isPathPrefix (prefix: string[], path: string[]): boolean {
+  return prefix.length <= path.length && prefix.every((key, i) => key === path[i])
+}
+
+function compileInputJSONSchema (schema: RuntimeConfigSchema, path: string[], root: ConfigSchemaRoot): Record<string, unknown> {
+  try {
+    const { $schema: _, ...json } = schema['~standard'].jsonSchema.input({ target: 'draft-2020-12' })
+    return json
+  } catch (error) {
+    throw configDiagnostics.NUXT_B5031({ path: [root, ...path].join('.'), error: error instanceof Error ? error.message : undefined, cause: error }, { method: 'error' })
+  }
+}
+
+/**
+ * Replace each schema within `update`, a runtime config or app config update from a module, with
+ * its default value, and register it in `entries`. A value already in `current` becomes the
+ * default of the schema, and a schema declared in `nuxt.config` at the same path takes precedence.
+ */
+export function extractModuleRuntimeConfigSchemas (update: Record<string, unknown>, current: Record<string, unknown>, entries: RuntimeConfigSchemaEntry[], root: ConfigSchemaRoot = 'runtimeConfig'): Record<string, unknown> {
   return extract(update, [], (schema, path) => {
     const existing = getAt(current, path)
     const index = entries.findIndex(entry => entry.path.length === path.length && entry.path.every((key, i) => key === path[i]))
     if (index !== -1 && !entries[index]!.module) {
       return existing
     }
-    const compiled = compileRuntimeConfigSchema(schema, path)
+    const compiled = compileRuntimeConfigSchema(schema, path, root)
     const resolved = mergeDefaults(existing, compiled.value)
     pruneRequired(compiled.node, resolved)
-    const entry: RuntimeConfigSchemaEntry = { path, node: compiled.node, required: resolved === undefined && compiled.required, module: true }
+    const entry = createEntry(schema, path, root, compiled, resolved, true)
+    if (root === 'appConfig' && existing !== undefined) {
+      warnInvalidAppConfig(entry as AppConfigSchemaEntry, schema, resolved, entries)
+    }
     if (index === -1) {
       entries.push(entry)
     } else {
-      configDiagnostics.NUXT_B5034({ path: ['runtimeConfig', ...path].join('.') })
+      configDiagnostics.NUXT_B5034({ path: [root, ...path].join('.') })
       entries[index] = entry
     }
     return resolved
@@ -132,15 +217,15 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
 
 /**
  * Replace each schema within `update` with its default value, for a version of Nuxt without
- * runtime config schemas. A value already in `current` becomes the default of the schema.
- * Required values without a default become empty strings, so environment variables can still
- * override them.
+ * runtime config or app config schemas. A value already in `current` becomes the default of the
+ * schema. In runtime config, required values without a default become empty strings, so
+ * environment variables can still override them.
  */
-export function stripRuntimeConfigSchemas (update: Record<string, unknown>, current: Record<string, unknown>): Record<string, unknown> {
+export function stripRuntimeConfigSchemas (update: Record<string, unknown>, current: Record<string, unknown>, root: ConfigSchemaRoot = 'runtimeConfig'): Record<string, unknown> {
   return extract(update, [], (schema, path) => {
-    const compiled = compileRuntimeConfigSchema(schema, path)
+    const compiled = compileRuntimeConfigSchema(schema, path, root)
     const resolved = mergeDefaults(getAt(current, path), compiled.value)
-    return resolved === undefined && !compiled.required ? undefined : fillRequired(resolved, compiled.node)
+    return root === 'appConfig' || (resolved === undefined && !compiled.required) ? resolved : fillRequired(resolved, compiled.node)
   }) as Record<string, unknown>
 }
 
@@ -159,7 +244,7 @@ function fillRequired (value: unknown, node: RuntimeConfigSchemaNode | undefined
   return result
 }
 
-/** Find the path of the first schema within `runtimeConfig`, if any. */
+/** Find the path of the first schema within `runtimeConfig` or `appConfig`, if any. */
 export function findRuntimeConfigSchema (value: unknown, path: string[] = []): string[] | undefined {
   if (isRuntimeConfigSchema(value)) {
     return path
@@ -170,6 +255,38 @@ export function findRuntimeConfigSchema (value: unknown, path: string[] = []): s
       if (found) {
         return found
       }
+    }
+  }
+}
+
+/**
+ * Find the paths of every schema in a config.
+ */
+export function findRuntimeConfigSchemaPaths (value: unknown): string[][] {
+  const paths: string[][] = []
+  extract(value, [], (schema, path) => {
+    paths.push(path)
+    return schema
+  })
+  return paths
+}
+
+/**
+ * Set the values resolved for schemas in `target`, replacing the result of merging them with the
+ * config they were resolved against.
+ */
+export function assignRuntimeConfigSchemaValues (target: Record<string, unknown>, resolved: Record<string, unknown>, paths: string[][]): void {
+  for (const path of paths) {
+    const value = getAt(resolved, path)
+    const parent = getAt(target, path.slice(0, -1))
+    const key = path.at(-1)
+    if (value === undefined || !isPlainObject(parent)) {
+      continue
+    }
+    if (key === undefined) {
+      Object.assign(parent, value)
+    } else {
+      parent[key] = value
     }
   }
 }
@@ -239,8 +356,8 @@ function restoreNulls (target: Record<string, unknown>, source: unknown) {
 /**
  * Convert a schema to a {@link RuntimeConfigSchemaNode}, and resolve its default value.
  */
-export function compileRuntimeConfigSchema (schema: RuntimeConfigSchema, path: string[] = []): { node: RuntimeConfigSchemaNode, value: unknown, required: boolean } {
-  const name = ['runtimeConfig', ...path].join('.')
+export function compileRuntimeConfigSchema (schema: RuntimeConfigSchema, path: string[] = [], root: ConfigSchemaRoot = 'runtimeConfig'): CompiledSchema {
+  const name = [root, ...path].join('.')
   const standard = schema['~standard']
   if (typeof standard.jsonSchema?.output !== 'function') {
     throw configDiagnostics.NUXT_B5031({ path: name, error: 'it does not implement Standard JSON Schema' }, { method: 'error' })
@@ -280,6 +397,12 @@ export function compileRuntimeConfigSchema (schema: RuntimeConfigSchema, path: s
   }
   const value = jsonDefault(json, json)
   return { node, value, required: value === undefined }
+}
+
+interface CompiledSchema {
+  node: RuntimeConfigSchemaNode
+  value: unknown
+  required: boolean
 }
 
 interface Probe {

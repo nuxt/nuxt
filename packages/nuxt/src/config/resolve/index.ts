@@ -20,7 +20,7 @@ type InternalKeys =
 type UnresolvedKeys = 'hooks' | 'ignoreOptions'
 
 /** Options set by `loadNuxtConfig`, by `createNuxt` or by the internal modules. */
-type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas' | '_nitroMajor'
+type LaterKeys = '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas' | '_appConfigSchemas' | '_nitroMajor'
 
 function resolveInternal (input: RawConfig): RawConfig & Pick<NuxtOptions, InternalKeys> {
   return withDefaults('', input, {

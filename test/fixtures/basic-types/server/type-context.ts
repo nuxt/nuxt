@@ -21,7 +21,7 @@ const _fromage: Fromage = 'cheese'
 
 const appConfig = useAppConfig()
 expectTypeOf(appConfig.fromNuxtConfig).toEqualTypeOf<boolean>()
-expectTypeOf(appConfig.userConfig).toEqualTypeOf<123 | 456 | undefined>()
+expectTypeOf(appConfig.userConfig).toEqualTypeOf<123 | 456>()
 expectTypeOf(appConfig.fromLayer).toEqualTypeOf<unknown>()
 
 // the event this server runtime contributes

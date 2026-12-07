@@ -3,6 +3,7 @@ import { describe, expectTypeOf, it } from 'vitest'
 import type { NuxtConfig, NuxtOptions, RuntimeConfigSchema, RuntimeValue, SharedAppConfig, UpperSnakeCase } from 'nuxt/schema'
 import { defineNuxtModule } from 'nuxt/kit'
 import { defineNuxtConfig } from 'nuxt/config'
+import { z } from 'zod'
 
 describe('modules', () => {
   it('augments schema automatically', () => {
@@ -146,8 +147,20 @@ describe('head', () => {
 describe('app config', () => {
   it('types inline and schema shared app config but not app-context `app.config` files', () => {
     expectTypeOf<SharedAppConfig['fromNuxtConfig']>().toEqualTypeOf<boolean>()
-    expectTypeOf<SharedAppConfig['userConfig']>().toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf<SharedAppConfig['userConfig']>().toEqualTypeOf<123 | 456>()
+    expectTypeOf<SharedAppConfig['theme']>().toEqualTypeOf<{ primary: string, dark: boolean }>()
+    expectTypeOf<SharedAppConfig['someThing']>().toEqualTypeOf<{ value: string | false }>()
     expectTypeOf<SharedAppConfig['fromLayer']>().toEqualTypeOf<unknown>()
+  })
+
+  it('accepts schemas in `appConfig`', () => {
+    defineNuxtConfig({ appConfig: { theme: { primary: 'red' } } })
+    defineNuxtConfig({ appConfig: { theme: z.object({ primary: z.string(), dark: z.boolean() }) } })
+    defineNuxtConfig({ appConfig: z.object({ extra: z.string() }) })
+    defineNuxtConfig({ appConfig: { optionalTheme: { primary: 'blue' } } })
+    defineNuxtConfig({ appConfig: { optionalTheme: { primary: z.string() } } })
+    // @ts-expect-error the schema describes a different type
+    defineNuxtConfig({ appConfig: { theme: z.string() } })
   })
 
   it('types `nuxt.options.appConfig` with the shared app config', () => {

@@ -5,12 +5,16 @@ export interface RuntimeConfigEnvOptions {
   prefix: string
   altPrefix: string
   envExpansion?: boolean
+  /** Treat an empty string as a value for a required string, rather than as an unset placeholder. */
+  emptyIsValue?: boolean
   /** Values whose environment variables are ignored at runtime because the build sets them. */
   skip?: readonly string[]
   /** The values the build gave the paths in `skip`, which `onSkip` reports against. */
   buildTimeValues?: Record<string, string>
   /** Called with each environment variable that `skip` makes the server ignore. */
   onSkip?: (ignored: IgnoredRuntimeConfigEnv) => void
+  /** Copies a value before it is checked against each member of a union, `structuredClone` by default. */
+  clone?: <T>(value: T) => T
 }
 
 export interface IgnoredRuntimeConfigEnv {
@@ -109,7 +113,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         let nested = start
         let nestedIssues: RuntimeConfigIssue[] = []
         for (const member of order) {
-          const candidate = members.length > 1 ? structuredClone(start) : nested
+          const candidate = members.length > 1 ? (options.clone ?? structuredClone)(start) : nested
           if (fill && member.d) {
             for (const name in member.d) {
               candidate[name] ??= structuredClone(member.d[name])
@@ -140,7 +144,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       continue
     }
 
-    const emptyFallback = required && child === 's' && value === '' && envChild === undefined && node.d?.[key] !== value
+    const emptyFallback = !options.emptyIsValue && required && child === 's' && value === '' && envChild === undefined && node.d?.[key] !== value
     if (value === undefined || emptyFallback) {
       if (required) {
         issues.push(issue)
@@ -276,8 +280,11 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
       return true
   }
   if ('e' in node) {
-    const serialized = JSON.stringify(value)
-    return node.e.some(member => JSON.stringify(member) === serialized)
+    if (value === null || typeof value !== 'object') {
+      return node.e.includes(value)
+    }
+    const serialized = serialize(value)
+    return serialized !== undefined && node.e.some(member => JSON.stringify(member) === serialized)
   }
   if ('o' in node) {
     return node.o.some(member => check(value, member))
@@ -377,6 +384,14 @@ function parseJSON (raw: string): unknown {
     return JSON.parse(raw)
   } catch {
     return INVALID
+  }
+}
+
+function serialize (value: unknown): string | undefined {
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return undefined
   }
 }
 
