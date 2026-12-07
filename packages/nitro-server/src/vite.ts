@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
 import { joinURL, parseURL, withBase, withoutBase } from 'ufo'
@@ -400,6 +400,7 @@ function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
             res.setHeader(name, value)
           }
           if (!preflight) {
+            keepVary(res)
             return next()
           }
           res.statusCode = preflight.status ?? 204
@@ -407,6 +408,19 @@ function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
         })
       },
     },
+  }
+}
+
+function keepVary (res: ServerResponse) {
+  const vary = res.getHeader('vary')
+  if (!vary) { return }
+  const setHeader = res.setHeader.bind(res)
+  res.setHeader = (name, value) => {
+    if (name.toLowerCase() !== 'vary') {
+      return setHeader(name, value)
+    }
+    const fields = [vary, value].flat().join(',').split(',').map(field => field.trim()).filter(Boolean)
+    return setHeader(name, [...new Map(fields.map(field => [field.toLowerCase(), field])).values()].join(', '))
   }
 }
 

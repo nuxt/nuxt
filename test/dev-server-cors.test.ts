@@ -46,6 +46,15 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('vary')).toContain('origin')
   })
 
+  it('keeps origin in vary for a module request that passes through nitro', async () => {
+    const res = await fetch('/_nuxt/app.vue', { headers: { origin, 'sec-fetch-dest': 'script' } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(res.headers.get('vary')).toMatch(/\borigin\b/)
+    expect(res.headers.get('vary')).toContain('sec-fetch-dest')
+  })
+
   it('sets no allowed origin for any other origin', async () => {
     const res = await fetch(viteRoute, { headers: { origin: 'http://127.0.0.1:5173' } })
 
