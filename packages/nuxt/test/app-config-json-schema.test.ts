@@ -443,4 +443,31 @@ describe('createAppConfigJSONSchema', () => {
       },
     })
   })
+
+  it('decodes URI fragments before splitting JSON Pointer tokens in `$ref`', () => {
+    const schema = createAppConfigJSONSchema([
+      createEntry(['theme'], {
+        type: 'object',
+        properties: {
+          source: {
+            type: 'object',
+            properties: {
+              rule: { type: 'object', properties: { mode: { type: 'number' }, label: { type: 'string' } } },
+            },
+          },
+          'source/properties/rule': {
+            type: 'object',
+            properties: { mode: { type: 'number' }, label: { type: 'boolean' } },
+          },
+          alias: { $ref: '#/properties/source%2Fproperties%2Frule' },
+        },
+      }),
+      createEntry(['theme', 'alias', 'mode'], { type: 'string' }, false),
+    ])
+
+    expect((schema.properties.appConfig.properties as Record<string, any>).theme.properties.alias).toEqual({
+      type: 'object',
+      properties: { mode: { type: 'string' }, label: { type: 'string' } },
+    })
+  })
 })

@@ -197,15 +197,15 @@ function resolveRef (root: NuxtJSONSchema, ref: string): Record<string, unknown>
     eachAnchor(root, (name, owner) => { found ??= name === ref.slice(1) ? owner : undefined })
     return found
   }
+  let pointer: string
+  try {
+    pointer = decodeURIComponent(ref.slice(2))
+  } catch {
+    pointer = ref.slice(2)
+  }
   let current: unknown = root
-  for (const raw of ref.slice(2).split('/')) {
-    let decoded: string
-    try {
-      decoded = decodeURIComponent(raw)
-    } catch {
-      decoded = raw
-    }
-    const segment = unescapePointer(decoded)
+  for (const raw of pointer.split('/')) {
+    const segment = unescapePointer(raw)
     if (Array.isArray(current) && /^(?:0|[1-9]\d*)$/.test(segment)) {
       current = current[Number(segment)]
     } else if (isObject(current) && Object.hasOwn(current, segment)) {
