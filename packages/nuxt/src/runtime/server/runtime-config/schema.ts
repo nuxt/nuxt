@@ -101,7 +101,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       }
     }
 
-    const objectNode = isObjectNode(child) ? child : value === undefined || isObject(value) ? findObjectNode(child, value ?? {}) : undefined
+    const objectNode = isObjectNode(child) ? child : value === undefined ? findObjectNode(child, {}) : isObject(value) ? findObjectNode(child, value, true) : undefined
     if (objectNode) {
       if (value !== undefined && !isObject(value)) {
         reject(key, { ...issue, received: value })
@@ -303,10 +303,17 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
   return true
 }
 
-function findObjectNode (node: RuntimeConfigSchemaNode, value: Record<string, unknown>): RuntimeConfigSchemaObject | undefined {
+/**
+ * The object member of a union that `value` is applied against. With `provided`, no member is
+ * returned when only a member that is not an object schema matches the value.
+ */
+function findObjectNode (node: RuntimeConfigSchemaNode, value: Record<string, unknown>, provided = false): RuntimeConfigSchemaObject | undefined {
   if (typeof node === 'object' && 'o' in node) {
     const members = node.o.filter(isObjectNode)
-    return members.find(member => check(value, member)) ?? members[0]
+    const match = members.find(member => check(value, member))
+    if (match || !provided || !node.o.some(member => !isObjectNode(member) && check(value, member))) {
+      return match ?? members[0]
+    }
   }
 }
 

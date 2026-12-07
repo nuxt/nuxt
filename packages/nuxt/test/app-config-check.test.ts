@@ -50,6 +50,13 @@ describe('checkAppConfig', () => {
     expect(report).toHaveBeenCalledWith({ issues: '`name` is required.' })
   })
 
+  it('accepts an object that matches a member of a union other than its object schemas', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    const card: RuntimeConfigSchemaNode = { o: [{ e: [{ kind: 'b' }] }, { p: { kind: { e: ['a'] } }, r: ['kind'] }] }
+    checkAppConfig({ card: { kind: 'b' }, other: { kind: 'c' } }, { p: { card, other: card } }, {})
+    expect(report).toHaveBeenCalledWith({ issues: '`other.kind` must be "a", but received "c".' })
+  })
+
   it('describes functions and bigints that do not match their schema', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
     checkAppConfig({ render: () => 'ok', size: 1n }, { p: { render: 's', size: 'n' } }, { size: '1' })
