@@ -149,22 +149,16 @@ const COMBINATOR_KEYWORDS = ['allOf', 'anyOf', 'oneOf'] as const
 
 function inlineRef (root: NuxtJSONSchema, target: Record<string, unknown>): boolean {
   const seen = new Set<string>()
-  let unresolved = false
   while (typeof target.$ref === 'string') {
     const ref = target.$ref
     delete target.$ref
-    if (seen.has(ref)) {
-      unresolved = true
-      break
+    const resolved = seen.has(ref) ? undefined : resolveRef(root, ref)
+    if (!resolved || resolved === target) {
+      return false
     }
     seen.add(ref)
-    const resolved = resolveRef(root, ref)
-    if (!resolved || resolved === target) {
-      unresolved = true
-      break
-    }
     const clone = structuredClone(resolved)
-    stripAnchors(clone)
+    eachAnchor(clone, (_name, owner) => { delete owner.$anchor })
     const merged = withMissingKeys(target, clone)
     if (isObject(target.properties) && isObject(clone.properties)) {
       const properties = withMissingKeys(target.properties, clone.properties)
@@ -188,7 +182,7 @@ function inlineRef (root: NuxtJSONSchema, target: Record<string, unknown>): bool
     }
     replaceObject(target, merged)
   }
-  return !unresolved
+  return true
 }
 
 function resolveRef (root: NuxtJSONSchema, ref: string): Record<string, unknown> | undefined {
@@ -198,104 +192,46 @@ function resolveRef (root: NuxtJSONSchema, ref: string): Record<string, unknown>
   if (ref === '#') {
     return root as unknown as Record<string, unknown>
   }
-  if (ref.startsWith('#/')) {
-    let current: unknown = root
-    for (const raw of ref.slice(2).split('/')) {
-      const segment = decodePointerSegment(raw)
-      if (Array.isArray(current)) {
-        if (!/^(?:0|[1-9]\d*)$/.test(segment)) {
-          return undefined
-        }
-        current = current[Number(segment)]
-      } else if (isObject(current) && Object.hasOwn(current, segment)) {
-        current = current[segment]
-      } else {
-        return undefined
-      }
-    }
-    return isObject(current) ? current : undefined
+  if (!ref.startsWith('#/')) {
+    let found: Record<string, unknown> | undefined
+    eachAnchor(root, (name, owner) => { found ??= name === ref.slice(1) ? owner : undefined })
+    return found
   }
-  return findAnchor(root, ref.slice(1))
-}
-
-function decodePointerSegment (raw: string) {
-  try {
-    return unescapePointer(decodeURIComponent(raw))
-  } catch {
-    return unescapePointer(raw)
-  }
-}
-
-function findAnchor (value: unknown, name: string): Record<string, unknown> | undefined {
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findAnchor(item, name)
-      if (found) {
-        return found
-      }
+  let current: unknown = root
+  for (const raw of ref.slice(2).split('/')) {
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(raw)
+    } catch {
+      decoded = raw
     }
-  } else if (isObject(value)) {
-    if (value.$anchor === name) {
-      return value
-    }
-    for (const [keyword, child] of Object.entries(value)) {
-      if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
-        for (const item of Object.values(child)) {
-          const found = findAnchor(item, name)
-          if (found) {
-            return found
-          }
-        }
-      } else if (!VALUE_KEYWORDS.has(keyword)) {
-        const found = findAnchor(child, name)
-        if (found) {
-          return found
-        }
-      }
+    const segment = unescapePointer(decoded)
+    if (Array.isArray(current) && /^(?:0|[1-9]\d*)$/.test(segment)) {
+      current = current[Number(segment)]
+    } else if (isObject(current) && Object.hasOwn(current, segment)) {
+      current = current[segment]
+    } else {
+      return undefined
     }
   }
-}
-
-function stripAnchors (value: unknown): void {
-  if (Array.isArray(value)) {
-    value.forEach(stripAnchors)
-  } else if (isObject(value)) {
-    if (typeof value.$anchor === 'string') {
-      delete value.$anchor
-    }
-    for (const [keyword, child] of Object.entries(value)) {
-      if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
-        Object.values(child).forEach(stripAnchors)
-      } else if (!VALUE_KEYWORDS.has(keyword)) {
-        stripAnchors(child)
-      }
-    }
-  }
+  return isObject(current) ? current : undefined
 }
 
 function relaxCombinators (root: NuxtJSONSchema, node: Record<string, unknown>, subpath: string[], seen = new Set<string>()): boolean {
   let anyChanged = false
   for (const keyword of COMBINATOR_KEYWORDS) {
     const branches = node[keyword]
-    if (!Array.isArray(branches)) {
+    if (!Array.isArray(branches) || !branches.filter(branch => isObject(branch) && relaxBranch(root, branch, subpath, seen)).length) {
       continue
     }
-    let changed = false
-    for (const branch of branches) {
-      if (isObject(branch) && relaxBranch(root, branch, subpath, seen)) {
-        changed = true
+    anyChanged = true
+    if (keyword === 'oneOf') {
+      if (Array.isArray(node.anyOf)) {
+        node.allOf = [...Array.isArray(node.allOf) ? node.allOf : [], { anyOf: branches }]
+      } else {
+        node.anyOf = branches
       }
-    }
-    if (changed) {
-      anyChanged = true
-      if (keyword === 'oneOf') {
-        if (!Array.isArray(node.anyOf)) {
-          node.anyOf = branches
-        } else {
-          node.allOf = [...Array.isArray(node.allOf) ? node.allOf : [], { anyOf: branches }]
-        }
-        delete node.oneOf
-      }
+      delete node.oneOf
     }
   }
   return anyChanged
@@ -306,11 +242,9 @@ function relaxBranch (root: NuxtJSONSchema, branch: Record<string, unknown>, sub
     if (seen.has(branch.$ref)) {
       return false
     }
-    const nextSeen = new Set(seen)
-    nextSeen.add(branch.$ref)
     const clone = structuredClone(branch)
     const resolved = inlineRef(root, clone)
-    const relaxed = relaxBranch(root, clone, subpath, nextSeen)
+    const relaxed = relaxBranch(root, clone, subpath, new Set([...seen, branch.$ref]))
     if (!resolved || relaxed) {
       replaceObject(branch, clone)
       return true
@@ -323,97 +257,56 @@ function relaxBranch (root: NuxtJSONSchema, branch: Record<string, unknown>, sub
     return false
   }
   let changed = false
-  const restrictsUnknown = (Object.hasOwn(branch, 'additionalProperties') && branch.additionalProperties !== true)
-    || (Object.hasOwn(branch, 'unevaluatedProperties') && branch.unevaluatedProperties !== true)
+  const restrictsUnknown = STRICT_KEYWORDS.some(keyword => Object.hasOwn(branch, keyword) && branch[keyword] !== true)
   const properties = isObject(branch.properties) ? branch.properties : undefined
 
-  if (rest.length === 0) {
-    if (properties && Object.hasOwn(properties, key)) {
+  if (properties && Object.hasOwn(properties, key)) {
+    const child = properties[key]
+    if (rest.length === 0 || child === false || (isObject(child) && cannotBeObject(root, child))) {
       if (restrictsUnknown) {
-        const prev = properties[key]
-        if (!isObject(prev) || Object.keys(prev).length > 0) {
+        if (!isObject(child) || Object.keys(child).length) {
           setOwn(properties, key, {})
           changed = true
         }
       } else {
-        clearProperty(branch, properties, key, false)
+        delete properties[key]
+        if (!Object.keys(properties).length) {
+          delete branch.properties
+        }
         changed = true
       }
-    } else if (restrictsUnknown) {
-      const target = properties ?? (branch.properties = {})
-      setOwn(target, key, {})
-      changed = true
-    }
-    if (Array.isArray(branch.required) && branch.required.includes(key)) {
-      const remaining = branch.required.filter(name => name !== key)
-      if (remaining.length) {
-        branch.required = remaining
-      } else {
-        delete branch.required
-      }
-      changed = true
-    }
-  } else if (properties && Object.hasOwn(properties, key)) {
-    const child = properties[key]
-    if (!isObject(child)) {
-      if (child === false) {
-        clearProperty(branch, properties, key, restrictsUnknown)
-        changed = true
-      }
-    } else if (cannotBeObject(root, child)) {
-      clearProperty(branch, properties, key, restrictsUnknown)
-      changed = true
-    } else if (relaxBranch(root, child, rest, new Set())) {
+    } else if (isObject(child) && relaxBranch(root, child, rest, new Set())) {
       changed = true
     }
   } else if (restrictsUnknown) {
-    const target = properties ?? (branch.properties = {})
-    setOwn(target, key, {})
+    setOwn(properties ?? (branch.properties = {}), key, {})
     changed = true
   }
 
-  if (relaxCombinators(root, branch, subpath, seen)) {
-    changed = true
-  }
-
-  return changed
-}
-
-function clearProperty (branch: Record<string, unknown>, properties: Record<string, unknown>, key: string, restrictsUnknown: boolean) {
-  if (restrictsUnknown) {
-    setOwn(properties, key, {})
-  } else {
-    delete properties[key]
-    if (!Object.keys(properties).length) {
-      delete branch.properties
+  if (rest.length === 0 && Array.isArray(branch.required) && branch.required.includes(key)) {
+    const remaining = branch.required.filter(name => name !== key)
+    if (remaining.length) {
+      branch.required = remaining
+    } else {
+      delete branch.required
     }
+    changed = true
   }
+
+  return relaxCombinators(root, branch, subpath, seen) || changed
 }
 
 function cannotBeObject (root: NuxtJSONSchema, schema: Record<string, unknown>, seen = new Set<string>()): boolean {
-  let current: Record<string, unknown> | undefined = schema
   const branchSeen = new Set(seen)
-  while (current) {
-    if (typeof current.type === 'string' && current.type !== 'object') {
+  const disallowsObject = (branch: unknown) => branch === false || (isObject(branch) && cannotBeObject(root, branch, branchSeen))
+  for (let current: Record<string, unknown> | undefined = schema; current;) {
+    if ((typeof current.type === 'string' && current.type !== 'object')
+      || (Array.isArray(current.type) && !current.type.includes('object'))
+      || (Object.hasOwn(current, 'const') && !isObject(current.const))
+      || (Array.isArray(current.enum) && !current.enum.some(isObject))
+      || (Array.isArray(current.allOf) && current.allOf.some(disallowsObject))
+      || [current.anyOf, current.oneOf].some(branches => Array.isArray(branches) && branches.length > 0 && branches.every(disallowsObject))) {
       return true
-    }
-    if (Array.isArray(current.type) && !current.type.includes('object')) {
-      return true
-    }
-    if (Object.hasOwn(current, 'const') && !isObject(current.const)) {
-      return true
-    }
-    if (Array.isArray(current.enum) && !current.enum.some(isObject)) {
-      return true
-    }
-    if (Array.isArray(current.allOf) && current.allOf.some(branch => branch === false || (isObject(branch) && cannotBeObject(root, branch, branchSeen)))) {
-      return true
-    }
-    for (const keyword of ['anyOf', 'oneOf'] as const) {
-      const branches = current[keyword]
-      if (Array.isArray(branches) && branches.length && branches.every(branch => branch === false || (isObject(branch) && cannotBeObject(root, branch, branchSeen)))) {
-        return true
-      }
     }
     if (typeof current.$ref !== 'string' || branchSeen.has(current.$ref)) {
       break
@@ -422,11 +315,6 @@ function cannotBeObject (root: NuxtJSONSchema, schema: Record<string, unknown>, 
     current = resolveRef(root, current.$ref)
   }
   return false
-}
-
-function hasObjectCombinator (root: NuxtJSONSchema, schema: Record<string, unknown>): boolean {
-  return COMBINATOR_KEYWORDS.some(keyword => Array.isArray(schema[keyword]) && schema[keyword].length > 0)
-    && !cannotBeObject(root, schema)
 }
 
 function replaceObject (target: Record<string, unknown>, source: Record<string, unknown>) {
@@ -447,23 +335,20 @@ function mergeJSONSchema (first: Record<string, unknown>, second: Record<string,
   if (typeof second.$ref === 'string') {
     inlineRef(root, second)
   }
-  if (!isObject(second.properties) && !hasObjectCombinator(root, second)) {
+  const secondProperties = isObject(second.properties) ? second.properties : undefined
+  if (!secondProperties && (!COMBINATOR_KEYWORDS.some(keyword => Array.isArray(second[keyword]) && second[keyword].length) || cannotBeObject(root, second))) {
     return first
   }
   for (const key of Object.keys(first.properties)) {
     relaxCombinators(root, second, [key])
   }
   const merged = withMissingKeys(first, second)
-  const properties = isObject(second.properties)
-    ? withMissingKeys(first.properties, second.properties)
-    : { ...first.properties }
-  if (isObject(second.properties)) {
-    for (const key of Object.keys(first.properties)) {
-      const a = first.properties[key]
-      const b = Object.hasOwn(second.properties, key) ? second.properties[key] : undefined
-      if (isObject(a) && isObject(b)) {
-        setOwn(properties, key, mergeJSONSchema(a, b, root))
-      }
+  const properties = secondProperties ? withMissingKeys(first.properties, secondProperties) : { ...first.properties }
+  for (const key of Object.keys(first.properties)) {
+    const a = first.properties[key]
+    const b = secondProperties && Object.hasOwn(secondProperties, key) ? secondProperties[key] : undefined
+    if (isObject(a) && isObject(b)) {
+      setOwn(properties, key, mergeJSONSchema(a, b, root))
     }
   }
   merged.properties = properties
@@ -598,13 +483,13 @@ function uniqueAnchors (root: NuxtJSONSchema, json: Record<string, unknown>, coa
   return renames
 }
 
-function eachAnchor (value: unknown, onAnchor: (name: string) => void): void {
+function eachAnchor (value: unknown, onAnchor: (name: string, owner: Record<string, unknown>) => void): void {
   if (Array.isArray(value)) {
     value.forEach(item => eachAnchor(item, onAnchor))
   } else if (isObject(value)) {
     for (const [keyword, child] of Object.entries(value)) {
       if (keyword === '$anchor' && typeof child === 'string') {
-        onAnchor(child)
+        onAnchor(child, value)
       } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
         Object.values(child).forEach(item => eachAnchor(item, onAnchor))
       } else if (!VALUE_KEYWORDS.has(keyword)) {
