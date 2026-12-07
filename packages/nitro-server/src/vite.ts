@@ -1,16 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
-import { joinURL } from 'ufo'
+import { joinURL, parseURL, withBase, withoutBase } from 'ufo'
 import type { BuildEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
-import { toFetchHandler } from 'srvx/node'
+import { NodeRequest, toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
 import { hash } from 'ohash'
 import { nitro as nitroPlugin } from 'nitro/vite'
+import { H3Event, handleCors } from 'nitro/h3'
 import escapeRE from 'escape-string-regexp'
+import { addRoute as addRou3Route, createRouter as createRou3Router, findRoute } from 'rou3'
+import type { RouterContext } from 'rou3'
 
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
@@ -96,6 +99,11 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
       },
     },
   }).map(plugin => applyForNuxtCommand(nuxt, plugin)))
+
+  // `devServer.cors` covers the requests Vite serves unless the project configures Vite's own CORS
+  if (nuxt.options.dev && nuxt.options.vite.server?.cors === undefined) {
+    nuxt.options.vite.plugins.push(ViteCorsPlugin(nuxt, nitro))
+  }
 
   if (nuxt.options.dev) {
     nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
@@ -353,6 +361,115 @@ function DevRequestUrlPlugin (): VitePlugin {
       }
     },
   }
+}
+
+/**
+ * Applies `devServer.cors` to requests for Vite routes: the Vite base, routes mounted on
+ * Vite's middleware stack, and `server.proxy` paths. Explicit Nitro routes are left to Nitro.
+ */
+function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
+  return {
+    name: 'nuxt:dev-server-cors',
+    configureServer: {
+      // ahead of `nitro/vite`'s dev middleware, which passes preflights for module paths to the
+      // renderer
+      order: 'pre',
+      handler (server) {
+        const proxyPatterns = Object.keys(server.config.server.proxy || {}).flatMap((key): Array<string | RegExp> => {
+          if (!key.startsWith('^')) { return [key] }
+          try {
+            return [new RegExp(key)]
+          } catch {
+            return []
+          }
+        })
+        // the middleware stack can change, so it is checked on each request
+        const isMountedRoute = (url: string) => server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
+        const isViteRoute = (url: string) => url.startsWith(server.config.base)
+          || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
+        const devRoutes = createNitroDevRouter(nitro)
+
+        server.middlewares.use((req, res, next) => {
+          const url = req.originalUrl ?? req.url
+          if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || isExplicitNitroRoute(nitro, devRoutes, server.config.base, req, url)))) {
+            return next()
+          }
+          const event = new H3Event(new NodeRequest({ req, res }))
+          const preflight = handleCors(event, nuxt.options.devServer.cors)
+          for (const [name, value] of event.res.headers) {
+            res.setHeader(name, value)
+          }
+          if (!preflight) {
+            keepVary(res)
+            return next()
+          }
+          res.statusCode = preflight.status ?? 204
+          res.end()
+        })
+      },
+    },
+  }
+}
+
+function keepVary (res: ServerResponse) {
+  const vary = res.getHeader('vary')
+  if (!vary) { return }
+  const setHeader = res.setHeader.bind(res)
+  res.setHeader = (name, value) => {
+    if (name.toLowerCase() !== 'vary') {
+      return setHeader(name, value)
+    }
+    const fields = [vary, value].flat().join(',').split(',').map(field => field.trim()).filter(Boolean)
+    return setHeader(name, [...new Map(fields.map(field => [field.toLowerCase(), field])).values()].join(', '))
+  }
+}
+
+const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
+
+function createNitroDevRouter (nitro: Nitro): RouterContext {
+  const router = createRou3Router()
+  const routes = [
+    ...nitro.options.devHandlers.filter(handler => !handler.middleware && handler.route).map(handler => [handler.method || '', handler.route!] as const),
+    ...Object.keys(nitro.options.devProxy).map(route => ['', route] as const),
+  ]
+  for (const [method, route] of routes) {
+    if (!CATCH_ALL_ROUTE_RE.test(withoutBase(route, nitro.options.baseURL))) {
+      addRou3Route(router, method.toUpperCase(), route)
+    }
+  }
+  return router
+}
+
+function isExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, viteBase: string, req: IncomingMessage, url: string): boolean {
+  if (withoutBase(url, viteBase).startsWith('/@')) { return false }
+  const requestMethod = req.headers['access-control-request-method']
+  const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
+  if (req.method === 'OPTIONS' && typeof requestMethod === 'string') {
+    return matchesExplicitNitroRoute(nitro, devRoutes, 'OPTIONS', pathname)
+      || matchesExplicitNitroRoute(nitro, devRoutes, requestMethod.toUpperCase(), pathname)
+  }
+  return matchesExplicitNitroRoute(nitro, devRoutes, req.method || '', pathname)
+}
+
+function matchesExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, method: string, pathname: string): boolean {
+  let match = nitro.routing.routes.match(method, pathname)
+  if (method === 'HEAD' && !(match && !Array.isArray(match) && match.method)) {
+    match = nitro.routing.routes.match('GET', pathname)
+  }
+  const handlers = [match ?? []].flat()
+  return handlers.some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
+    || !!findRoute(devRoutes, method, pathname)
+    || (method === 'HEAD' && !!findRoute(devRoutes, 'GET', pathname))
+}
+
+function matchesMiddlewareRoute (route: string, url: string): boolean {
+  const base = route.replace(/\/$/, '').toLowerCase()
+  const path = url.replace(/[?#].*$/, '').toLowerCase()
+  if (!base || !path.startsWith(base)) {
+    return false
+  }
+  const boundary = path[base.length]
+  return !boundary || boundary === '/' || boundary === '.'
 }
 
 /**
