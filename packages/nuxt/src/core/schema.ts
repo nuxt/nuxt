@@ -253,7 +253,7 @@ function relaxBranch (root: NuxtJSONSchema, branch: Record<string, unknown>, sub
   }
 
   const [key, ...rest] = subpath
-  if (!key) {
+  if (key === undefined) {
     return false
   }
   let changed = false

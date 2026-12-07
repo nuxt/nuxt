@@ -357,4 +357,26 @@ describe('createAppConfigJSONSchema', () => {
       },
     })
   })
+
+  it('relaxes composed parent constraints for empty-string property keys', () => {
+    const schema = createAppConfigJSONSchema([
+      createEntry(['theme'], {
+        anyOf: [
+          { type: 'object', properties: { '': { type: 'number' } }, required: [''] },
+          { type: 'object', properties: { other: { type: 'string' } } },
+        ],
+      }),
+      createEntry(['theme', ''], { type: 'string' }, false),
+    ])
+
+    expect(schema.properties.appConfig.properties).toEqual({
+      theme: {
+        anyOf: [
+          { type: 'object' },
+          { type: 'object', properties: { other: { type: 'string' } } },
+        ],
+        properties: { '': { type: 'string' } },
+      },
+    })
+  })
 })
