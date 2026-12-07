@@ -108,6 +108,7 @@ const nitropackMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'dev', builder: 'webpack', context: 'async', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true, nitro: 2 },
 ]
 
 // Nitro v3 only: suites for the vite server builder and the nitro v3 compatibility layers

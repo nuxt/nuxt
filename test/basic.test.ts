@@ -1470,6 +1470,10 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.statusText).toBe('This is a custom error')
     const error = await res.json()
     delete error.stack
+    if (isNitropack) {
+      expect(error).toMatchObject({ message: 'Server Error', statusCode: 422, statusMessage: 'This is a custom error' })
+      return
+    }
     expect(error).toMatchObject({
       message: 'This is a custom error',
       status: 422,
@@ -1487,11 +1491,9 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.status).toBe(404)
     expect(res.statusText).toBe('This page does not exist')
     if (legacyErrorRendering) {
-      expect(await res.json()).toMatchObject({
-        status: 404,
-        statusText: 'This page does not exist',
-        data: { reason: 'missing' },
-      })
+      expect(await res.json()).toMatchObject(isNitropack
+        ? { statusCode: 404, statusMessage: 'This page does not exist' }
+        : { status: 404, statusText: 'This page does not exist', data: { reason: 'missing' } })
     }
 
     const html = await fetch('/error/not-found').then(r => r.text())
@@ -1640,6 +1642,10 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.status).toBe(404)
     const error = await res.json()
     delete error.stack
+    if (isNitropack) {
+      expect(error).toMatchObject({ error: true, message: 'Page Not Found: /__nuxt_error', statusCode: 404, statusMessage: 'Page Not Found: /__nuxt_error' })
+      return
+    }
     expect(error).toMatchObject({
       error: true,
       message: 'Page Not Found: /__nuxt_error',
