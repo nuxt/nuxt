@@ -130,12 +130,12 @@ describe('error handler JSON body', () => {
 })
 
 describe('error handler headers', () => {
-  it.each([true, false])('sends the headers of an error the app raised (inline error rendering: %s)', async (inline) => {
+  it.each([[true, 'application/json'], [false, 'text/html']])('sends the headers of an error the app raised (inline error rendering: %s, accept: %s)', async (inline, accept) => {
     flags.inlineErrors = inline
     const headers = new Headers({ 'retry-after': '60' })
     headers.append('set-cookie', 'a=1')
     headers.append('set-cookie', 'b=2')
-    const { res, body } = handle(Object.assign(createError({ statusCode: 429 }), { headers }), 'application/json', { status: 429, body: { url: 'http://localhost/page' } }, '/page')
+    const { res, body } = handle(Object.assign(createError({ statusCode: 429 }), { headers }), accept, { status: 429, body: { url: 'http://localhost/page' } }, '/page')
     await body
 
     expect(res.getHeader('retry-after')).toBe('60')
@@ -154,6 +154,7 @@ describe('error handler headers', () => {
 
 describe('error handler cache-control', () => {
   function respond (error: Error, accept: string, sent?: string) {
+    localFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'cache-control': 'no-cache' } }))
     const { res, body } = handle(error, accept, { status: 500, body: { url: 'http://localhost/page' }, headers: { 'cache-control': 'no-cache' } }, '/page')
     if (sent) {
       res.setHeader('cache-control', sent)
