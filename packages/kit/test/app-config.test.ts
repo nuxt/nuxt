@@ -51,7 +51,7 @@ describe('updateAppConfig', () => {
     expect(nuxt.options._appConfigSchemas).toEqual([entry])
   })
 
-  it('warns when a module replaces the schema of another module', () => {
+  it('warns when a module replaces the schema of another module, and checks the existing value against it', () => {
     const warn = vi.spyOn(configDiagnostics, 'NUXT_B5034').mockImplementation(() => undefined as any)
     const invalid = vi.spyOn(configDiagnostics, 'NUXT_B5048').mockImplementation(() => undefined as any)
     const nuxt = { options: { appConfig: {}, _appConfigSchemas: [] } } as unknown as Nuxt
@@ -62,7 +62,7 @@ describe('updateAppConfig', () => {
     })
 
     expect(warn).toHaveBeenCalledWith({ path: 'appConfig.icon' })
-    expect(invalid).not.toHaveBeenCalled()
+    expect(invalid).toHaveBeenCalledExactlyOnceWith({ issues: expect.stringMatching(/^`appConfig\.icon`: /) })
     expect(nuxt.options._appConfigSchemas).toEqual([{ path: ['icon'], node: 'n', required: false, module: true, json: { type: 'number', default: 1 } }])
     warn.mockRestore()
     invalid.mockRestore()

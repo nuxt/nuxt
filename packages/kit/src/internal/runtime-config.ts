@@ -183,7 +183,7 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
     const resolved = mergeDefaults(existing, compiled.value)
     pruneRequired(compiled.node, resolved)
     const overridden = entries.some(entry => !entry.module && entry.path.length > path.length && path.every((key, i) => key === entry.path[i]))
-    if (root === 'appConfig' && index === -1 && existing !== undefined && !overridden) {
+    if (root === 'appConfig' && existing !== undefined && !overridden) {
       warnInvalidAppConfig(schema, path, resolved)
     }
     const entry = createEntry(schema, path, root, compiled, resolved, true)
