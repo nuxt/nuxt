@@ -277,7 +277,18 @@ function relaxBranch (root: NuxtJSONSchema, branch: Record<string, unknown>, sub
       changed = true
     }
   } else if (restrictsUnknown) {
-    setOwn(properties ?? (branch.properties = {}), key, {})
+    const extra = isObject(branch.additionalProperties)
+      ? branch.additionalProperties
+      : !Object.hasOwn(branch, 'additionalProperties') && isObject(branch.unevaluatedProperties)
+          ? branch.unevaluatedProperties
+          : undefined
+    let placeholder: Record<string, unknown> = {}
+    if (rest.length && extra && !cannotBeObject(root, extra)) {
+      placeholder = structuredClone(extra)
+      eachAnchor(placeholder, (_name, owner) => { delete owner.$anchor })
+      relaxBranch(root, placeholder, rest, new Set())
+    }
+    setOwn(properties ?? (branch.properties = {}), key, placeholder)
     changed = true
   }
 

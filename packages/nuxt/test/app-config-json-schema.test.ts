@@ -401,4 +401,46 @@ describe('createAppConfigJSONSchema', () => {
       },
     })
   })
+
+  it('keeps schema-valued `additionalProperties` constraints on non-overridden descendants', () => {
+    const schema = createAppConfigJSONSchema([
+      createEntry(['theme'], {
+        allOf: [{
+          type: 'object',
+          additionalProperties: {
+            type: 'object',
+            properties: { primary: { type: 'string' }, secondary: { type: 'string' } },
+            required: ['primary', 'secondary'],
+          },
+        }],
+      }),
+      createEntry(['theme', 'palette', 'primary'], { type: 'number' }, false),
+    ])
+
+    expect(schema.properties.appConfig.properties).toEqual({
+      theme: {
+        allOf: [{
+          type: 'object',
+          properties: {
+            palette: {
+              type: 'object',
+              properties: { secondary: { type: 'string' } },
+              required: ['secondary'],
+            },
+          },
+          additionalProperties: {
+            type: 'object',
+            properties: { primary: { type: 'string' }, secondary: { type: 'string' } },
+            required: ['primary', 'secondary'],
+          },
+        }],
+        properties: {
+          palette: {
+            type: 'object',
+            properties: { primary: { type: 'number' } },
+          },
+        },
+      },
+    })
+  })
 })
