@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { H3Event } from 'h3'
 import { DEV_PEER_HEADER } from 'nuxt/internal/dev/peer'
-import { isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer } from '../src/dev-request.ts'
+import { isLocalDevRequest, isLoopbackPeer, toDevAllowedHosts, vouchForLoopbackPeer } from '../src/dev-request.ts'
 
 function event (headers: Record<string, string>, remoteAddress?: string, clientAddress?: string, path = '/'): H3Event {
   return {
@@ -47,6 +47,19 @@ describe('isLocalDevRequest', () => {
 
   it('allows a same-origin request to the IPv6 loopback', () => {
     expect(isLocalDevRequest(event({ host: '[::1]:3000', origin: 'http://[::1]:3000' }), allowedHosts)).toBe(true)
+  })
+})
+
+describe('toDevAllowedHosts', () => {
+  it('matches configured hosts in any case', () => {
+    const allowedHosts = toDevAllowedHosts(['Dev.Example.com'])
+    expect(allowedHosts).not.toBe(true)
+    expect(isLocalDevRequest(event({ host: 'Dev.Example.com:3000' }), allowedHosts)).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'localhost:3000' }), allowedHosts)).toBe(true)
+  })
+
+  it('allows every host when any host is allowed', () => {
+    expect(toDevAllowedHosts(true)).toBe(true)
   })
 })
 

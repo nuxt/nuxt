@@ -2,7 +2,12 @@ import { getRequestHeader, getRequestIP } from 'h3'
 import type { H3Event } from 'h3'
 import { DEV_PEER_HEADER, isLoopbackAddress } from 'nuxt/internal/dev/peer'
 
-export const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+
+/** The hosts a dev handler accepts: the loopback hosts and the configured ones, in any case. */
+export function toDevAllowedHosts (hosts: string[] | true): ReadonlySet<string> | true {
+  return hosts === true ? true : new Set([...LOOPBACK_HOSTS, ...hosts.map(host => host.toLowerCase())])
+}
 
 /** Whether the connected peer is a loopback address. */
 export function isLoopbackPeer (event: H3Event): boolean {
