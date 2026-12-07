@@ -5,7 +5,6 @@ import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Options as VueJsxPluginOptions } from '@vitejs/plugin-vue-jsx'
 import type { RsbuildConfig as RsbuildConfigType, RsbuildPlugin as RsbuildPluginType } from '@rsbuild/core'
 import type { PluginVueOptions as RsbuildVuePluginOptions } from '@rsbuild/plugin-vue'
-import type { SchemaDefinition } from 'untyped'
 import type { RouteLocationNormalizedGeneric } from 'vue-router'
 import type { CompatibilityDates } from 'compatx'
 import type { SnakeCase } from './case.ts'
@@ -13,15 +12,13 @@ import type { NuxtConfigLayer, NuxtConfigLayerMeta } from './layers.ts'
 import type { ConfigSchema } from './schema.ts'
 import type { Nuxt } from './nuxt.ts'
 import type { AppHeadMetaObject } from './head.ts'
-import type { RuntimeConfigSchemaEntry } from './runtime-config.ts'
+import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry } from './runtime-config.ts'
 import type { ComponentsOptions } from './components.ts'
 import type { NuxtCompilerOptions } from './compiler.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
 import type { ResolvedNitroLegacyOptions, ServerApi } from './nitro.ts'
-
-export type { SchemaDefinition } from 'untyped'
 
 /**
  * Bundler types re-exported for the utilities that extend a bundler's own configuration.
@@ -61,7 +58,8 @@ type RuntimeConfigSchemaResult<Output> =
 
 /**
  * A [Standard Schema](https://standardschema.dev) that can also be converted to JSON Schema
- * ([Standard JSON Schema](https://standardschema.dev/json-schema)), for describing a runtime config value.
+ * ([Standard JSON Schema](https://standardschema.dev/json-schema)), for describing a runtime config
+ * or app config value.
  *
  * Zod and ArkType schemas implement it directly; wrap a Valibot schema with `toStandardJsonSchema()`
  * from `@valibot/to-json-schema`.
@@ -114,19 +112,24 @@ export interface RuntimeConfig extends RuntimeConfigNamespace {
 /**
  * User configuration in `nuxt.config` file
  */
-export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'webpack' | 'nitro' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
+export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
   vue?: Omit<DeepPartial<ConfigSchema['vue']>, 'config'> & { config?: Partial<Filter<VueAppConfig, string | boolean>> }
   runtimeConfig?: Overrideable<RuntimeConfig> | RuntimeConfigSchema<Record<string, unknown>>
+  /**
+   * Additional app configuration, merged with `app.config` files as default values.
+   *
+   * Any value, or the whole app config, can be a {@link RuntimeConfigSchema}, which sets the type
+   * of the value and its default.
+   */
+  appConfig?: AppConfigWithSchemas<SharedAppConfig> | RuntimeConfigSchema<Record<string, unknown>>
   webpack?: DeepPartial<ConfigSchema['webpack']> & {
     $client?: DeepPartial<ConfigSchema['webpack']>
     $server?: DeepPartial<ConfigSchema['webpack']>
   }
+}
 
-  /**
-   * Experimental custom config schema
-   * @see [Nuxt Issue #15592](https://github.com/nuxt/nuxt/issues/15592)
-   */
-  $schema?: SchemaDefinition
+type AppConfigWithSchemas<T> = {
+  [K in keyof T]?: (T[K] extends ((...args: any[]) => any) | readonly any[] ? T[K] : T[K] extends Record<string, any> ? AppConfigWithSchemas<T[K]> : T[K]) | RuntimeConfigSchema<T[K]>
 }
 
 /**
@@ -287,7 +290,8 @@ export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack' | 'vi
   _layers: readonly NuxtConfigLayer[]
   /** Schemas declared in `runtimeConfig` or with `updateRuntimeConfig()`. */
   _runtimeConfigSchemas?: RuntimeConfigSchemaEntry[]
-  $schema: SchemaDefinition
+  /** Schemas declared in `appConfig` or with `updateAppConfig()`. */
+  _appConfigSchemas?: AppConfigSchemaEntry[]
 }
 
 export interface ViteConfig extends Omit<ViteUserConfig, 'publicDir'> {
@@ -382,6 +386,17 @@ export interface AppConfig {
 /** App config available in shared and server contexts, excluding user `app.config` files. */
 export interface SharedAppConfig {
   [key: string]: unknown
+}
+
+/**
+ * The JSON Schema (draft 2020-12) of the app config values declared with a schema, passed to the
+ * `schema:resolved` hook and written to `.nuxt/schema/nuxt.schema.json`.
+ */
+export interface NuxtJSONSchema {
+  $schema: string
+  type: 'object'
+  properties: { appConfig: Record<string, unknown> }
+  $defs?: Record<string, Record<string, unknown>>
 }
 
 export interface ViewTransitionOptions {

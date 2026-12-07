@@ -32,3 +32,9 @@ export interface RuntimeConfigSchemaEntry {
   /** Whether the schema was set by a module with `updateRuntimeConfig`, rather than in `nuxt.config`. */
   module?: boolean
 }
+
+/** A schema declared at a path within `appConfig`. */
+export interface AppConfigSchemaEntry extends RuntimeConfigSchemaEntry {
+  /** The JSON Schema (draft 2020-12) of the value's input. */
+  json: Record<string, unknown>
+}

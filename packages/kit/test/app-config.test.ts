@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
+import type { AppConfigSchemaEntry } from '@nuxt/schema/internal'
+import { z } from 'zod'
 
 import { updateAppConfig } from '../src/app-config.ts'
 import { runWithNuxtContext } from '../src/context.ts'
+import { configDiagnostics } from '../src/diagnostics/config.ts'
 
 describe('updateAppConfig', () => {
   it('merges into the app config deeply and in place, overriding existing values', () => {
@@ -18,5 +21,56 @@ describe('updateAppConfig', () => {
       newKey: 'newValue',
       nested: { key: 'original', anotherKey: 'new' },
     })
+  })
+
+  it('replaces schemas with their defaults and registers them', () => {
+    const appConfig = { icon: { size: '2em' } }
+    const entries: AppConfigSchemaEntry[] = []
+    const nuxt = { options: { appConfig, _appConfigSchemas: entries } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => updateAppConfig({ icon: z.object({ size: z.string().default('1em'), mode: z.enum(['css', 'svg']).default('css'), color: z.string().nullable().default(null) }) }))
+
+    expect(appConfig).toEqual({ icon: { size: '2em', mode: 'css', color: null } })
+    expect(entries).toEqual([{
+      path: ['icon'],
+      node: { p: { size: 's', mode: { e: ['css', 'svg'] }, color: { o: ['s', 'z'] } } },
+      required: false,
+      module: true,
+      json: expect.objectContaining({ type: 'object', properties: expect.objectContaining({ size: { type: 'string', default: '1em' } }) }),
+    }])
+  })
+
+  it('keeps a schema declared in `nuxt.config` at the same path', () => {
+    const appConfig = { icon: 'from-config' }
+    const entry = { path: ['icon'], node: 's', required: false, json: { type: 'string' } } satisfies AppConfigSchemaEntry
+    const nuxt = { options: { appConfig, _appConfigSchemas: [entry] } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => updateAppConfig({ icon: z.string().default('from-module') }))
+
+    expect(appConfig).toEqual({ icon: 'from-config' })
+    expect(nuxt.options._appConfigSchemas).toEqual([entry])
+  })
+
+  it('warns when a module replaces the schema of another module', () => {
+    const warn = vi.spyOn(configDiagnostics, 'NUXT_B5034').mockImplementation(() => undefined as any)
+    const nuxt = { options: { appConfig: {}, _appConfigSchemas: [] } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => {
+      updateAppConfig({ icon: z.string().default('a') })
+      updateAppConfig({ icon: z.number().default(1) })
+    })
+
+    expect(warn).toHaveBeenCalledWith({ path: 'appConfig.icon' })
+    expect(nuxt.options._appConfigSchemas).toEqual([{ path: ['icon'], node: 'n', required: false, module: true, json: { type: 'number', default: 1 } }])
+    warn.mockRestore()
+  })
+
+  it('replaces schemas with their defaults without app config schema support', () => {
+    const appConfig = {}
+    const nuxt = { options: { appConfig } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => updateAppConfig({ icon: z.object({ size: z.string().default('1em'), name: z.string() }) }))
+
+    expect(appConfig).toEqual({ icon: { size: '1em' } })
   })
 })

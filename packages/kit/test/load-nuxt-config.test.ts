@@ -420,6 +420,46 @@ export default defineNuxtConfig({
   })
 })
 
+describe('loadNuxtConfig app config schemas', () => {
+  const tempDir = useWorkspaceDir('app-config-schemas', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: {
+    theme: z.object({ primary: z.string().default('green'), dark: z.boolean().default(false) }).meta({ description: 'Theme' }),
+    icon: { size: z.string().nullable().default(null) },
+  },
+})`,
+    'nuxt.config.ts': `export default defineNuxtConfig({ appConfig: { theme: { primary: 'blue' }, plain: true } })`,
+  })
+
+  it('replaces schemas from layers with their defaults, merged with values from higher layers', async () => {
+    const config = await loadNuxtConfig({ cwd: tempDir })
+    expect(config.appConfig).toEqual({ nuxt: {}, plain: true, theme: { primary: 'blue', dark: false }, icon: { size: null } })
+    expect(config._appConfigSchemas!.map(entry => entry.path.join('.'))).toEqual(['theme', 'icon.size'])
+    expect(config._appConfigSchemas![0]!.json).toMatchObject({ description: 'Theme', type: 'object', properties: { primary: { type: 'string', default: 'green' } } })
+    expect(config._appConfigSchemas![0]!.json).not.toHaveProperty('$schema')
+  })
+})
+
+describe('loadNuxtConfig whole app config schema', () => {
+  const tempDir = useWorkspaceDir('whole-app-config-schema', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: z.object({
+    theme: z.object({ primary: z.string().default('green'), dark: z.boolean().default(false) }),
+  }),
+})`,
+    'nuxt.config.ts': `export default defineNuxtConfig({ appConfig: { theme: { primary: 'blue' } } })`,
+  })
+
+  it('uses values from higher layers as the defaults of a schema for the whole app config', async () => {
+    const config = await loadNuxtConfig({ cwd: tempDir })
+    expect(config.appConfig).toEqual({ nuxt: {}, theme: { primary: 'blue', dark: false } })
+    expect(config._appConfigSchemas!.map(entry => entry.path)).toEqual([[]])
+    expect(config._appConfigSchemas![0]!.json).toMatchObject({ type: 'object', properties: { theme: { type: 'object' } } })
+  })
+})
+
 describe('loadNuxtConfig options resolver', () => {
   const nuxtPackage = (name: string, config: string): FixtureFiles => ({
     [`node_modules/${name}/package.json`]: { name, version: '4.0.0', type: 'module', exports: { '.': './index.js', './config': './config.js' } },

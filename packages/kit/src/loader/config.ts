@@ -13,7 +13,7 @@ import { directoryToURL } from '../internal/esm.ts'
 import { describeMissingPackage, describeNativeImportFailure, getMissingCjsGlobal, getMissingPackage, isLoaderError, loadJiti, shouldReportJitiFallbackOnce } from '../internal/jiti.ts'
 import type { Jiti } from '../internal/jiti.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
-import { extractRuntimeConfigSchemas, mergeRuntimeConfigSchemas, restoreRuntimeConfigSchemaNulls } from '../internal/runtime-config.ts'
+import { extractAppConfigSchemas, extractRuntimeConfigSchemas, mergeRuntimeConfigSchemas, restoreRuntimeConfigSchemaNulls } from '../internal/runtime-config.ts'
 import { ensureDependencyInstalled, getAddDependencyCommand } from '../dependency.ts'
 import { kitDiagnostics } from '../diagnostics/kit-api.ts'
 import { applyDefaults } from './apply-defaults.ts'
@@ -271,8 +271,10 @@ function isMissingConfbox (error: unknown): boolean {
   return code === 'ERR_MODULE_NOT_FOUND' && typeof message === 'string' && message.includes(`'confbox`)
 }
 
+const SCHEMA_NAMESPACE_RE = /^(?:runtimeConfig|appConfig)(?:\.|$)/
+
 const merger = createDefu((obj, key, value, namespace) => {
-  if (namespace ? namespace === 'runtimeConfig' || namespace.startsWith('runtimeConfig.') : key === 'runtimeConfig') {
+  if (namespace ? SCHEMA_NAMESPACE_RE.test(namespace) : key === 'runtimeConfig' || key === 'appConfig') {
     const merged = mergeRuntimeConfigSchemas(value, obj[key])
     if (merged !== undefined) {
       obj[key] = merged as typeof obj[typeof key]
@@ -511,6 +513,10 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
   if (runtimeConfigSchemas.entries.length) {
     resolved.config.runtimeConfig = runtimeConfigSchemas.config as NuxtConfig['runtimeConfig']
   }
+  const appConfigSchemas = extractAppConfigSchemas(resolved.config.appConfig)
+  if (appConfigSchemas.entries.length) {
+    resolved.config.appConfig = appConfigSchemas.config as NuxtConfig['appConfig']
+  }
   const nuxtConfig = cloneConfig(resolved.config)
 
   // Merge of the layers c12 produced, minus the synthetic layer it creates for `overrides`, so
@@ -621,6 +627,8 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
   if (nitroRuntimeConfig) {
     restoreRuntimeConfigSchemaNulls(nitroRuntimeConfig, runtimeConfigSchemas.config, runtimeConfigSchemas.entries)
   }
+  options._appConfigSchemas = appConfigSchemas.entries
+  restoreRuntimeConfigSchemaNulls(options.appConfig, appConfigSchemas.config, appConfigSchemas.entries)
 
   for (const { missingPackage, ...fallback } of jitiFallbacks) {
     if (shouldReportJitiFallbackOnce(fallback.filePath, options.rootDir, options.future.compatibilityVersion, missingPackage)) {

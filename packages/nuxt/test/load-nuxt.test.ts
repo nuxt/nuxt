@@ -216,11 +216,8 @@ describe('loadNuxt', () => {
     })
     onTestFinished(() => nuxt.close())
 
-    const { serverTsConfig, nodeTsConfig } = await _generateTypes(nuxt)
+    const { serverTsConfig } = await _generateTypes(nuxt)
     expect((serverTsConfig.include ?? []).some(p => p.replace(/\\/g, '/').includes('layers/auto/server'))).toBe(true)
-    // relative to `typesDir`
-    expect(nodeTsConfig.include).toContain('../nuxt.schema.*')
-    expect(nodeTsConfig.include).toContain('../layers/*/nuxt.schema.*')
 
     const modules = nuxt.options._installedModules.map(item => item.meta.name ?? item.module.name)
 
