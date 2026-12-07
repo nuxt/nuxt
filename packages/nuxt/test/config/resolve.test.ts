@@ -419,6 +419,20 @@ describe('webpack', () => {
   })
 })
 
+describe('builder', () => {
+  const resolveBuilderOption = (builder: string) => resolveConfig({ builder: builder as NuxtConfig['builder'] }).builder
+
+  it.each([
+    ['vite', '@nuxt/vite-builder'],
+    ['webpack', '@nuxt/webpack-builder'],
+    ['rsbuild', '@nuxt/rsbuild-builder'],
+    ['rspack', '@nuxt/rspack-builder'],
+  ])('resolves the %s builder to %s, by short name and by package name', (name, expected) => {
+    expect(resolveBuilderOption(name)).toBe(expected)
+    expect(resolveBuilderOption(expected)).toBe(expected)
+  })
+})
+
 describe('debug', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
