@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'pathe'
+import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import { genImport, genString } from 'knitwork'
 import { resolveModulePath } from 'exsolve'
-import { readPackageJSON } from 'pkg-types'
+import { readPackageJSON, resolvePackageJSON } from 'pkg-types'
 import { addTemplate, addTypeTemplate, directoryToURL, getLayerDirectories, resolveTypePaths } from '@nuxt/kit'
 import type { ResolveTypePathsOptions } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
@@ -33,17 +33,17 @@ const JS_EXTENSION_RE = /\.(m|c)?js$/
 
 const DECLARATION_RE = /\.d\.[cm]?ts$/
 
-function declaresDeclaration (entry: unknown): boolean {
-  if (typeof entry === 'string') {
-    return DECLARATION_RE.test(entry)
+function declaredDeclaration (value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    return DECLARATION_RE.test(value) ? value : undefined
   }
-  if (Array.isArray(entry)) {
-    return entry.some(declaresDeclaration)
+  if (Array.isArray(value)) {
+    return value.map(declaredDeclaration).find(Boolean)
   }
-  if (entry && typeof entry === 'object') {
-    return Object.values(entry as Record<string, unknown>).some(declaresDeclaration)
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).map(declaredDeclaration).find(Boolean)
   }
-  return false
+  return undefined
 }
 
 function rootExport (exports: unknown): unknown {
@@ -55,24 +55,37 @@ function rootExport (exports: unknown): unknown {
 }
 
 /**
- * Whether a `types` reference to `id` resolves. TypeScript accepts one when the manifest declares
- * declarations for the root entry, or when it finds them beside the JavaScript that entry resolves
- * to. Declarations behind a subpath export, and entries that are only sources, do not count.
+ * The declaration file to reference for a builder package, resolved from `rootDir` so that it is the
+ * copy the project installed. Referencing the package by name instead leaves TypeScript to resolve
+ * it again, possibly in another mode or to another copy.
  */
-export async function hasTypeDeclarations (id: string, rootDir: string): Promise<boolean> {
-  const pkg = await readPackageJSON(id, { parent: rootDir }).catch(() => null)
-  if (!pkg) {
-    return false
+export async function resolveBuilderDeclaration (id: string, rootDir: string): Promise<string | undefined> {
+  const pkgPath = await resolvePackageJSON(id, { parent: rootDir }).catch(() => null)
+  const pkg = pkgPath ? await readPackageJSON(pkgPath).catch(() => null) : null
+  const dir = pkgPath && dirname(pkgPath)
+
+  for (const declared of [pkg?.types, pkg?.typings, declaredDeclaration(rootExport(pkg?.exports))]) {
+    if (dir && declared) {
+      const declaration = join(dir, declared)
+      if (existsSync(declaration)) {
+        return declaration
+      }
+    }
   }
-  if (pkg.types || pkg.typings || declaresDeclaration(rootExport(pkg.exports))) {
-    return true
-  }
+
   const entry = resolveModulePath(id, {
-    from: [import.meta.url, directoryToURL(rootDir)],
+    from: directoryToURL(rootDir),
     conditions: ['types', 'import', 'require'],
     try: true,
   })
-  return !!entry && JS_EXTENSION_RE.test(entry) && existsSync(entry.replace(JS_EXTENSION_RE, '.d.$1ts'))
+  if (!entry) {
+    return
+  }
+  if (DECLARATION_RE.test(entry)) {
+    return entry
+  }
+  const sibling = JS_EXTENSION_RE.test(entry) ? entry.replace(JS_EXTENSION_RE, '.d.$1ts') : ''
+  return sibling && existsSync(sibling) ? sibling : undefined
 }
 
 export function setupTypes (nuxt: Nuxt) {
@@ -199,8 +212,9 @@ export function setupTypes (nuxt: Nuxt) {
     )
     const builder = nuxt.options.builder
     if (typeof builder === 'string' && builder !== '@nuxt/vite-builder' && !isAbsolute(builder) && !builder.startsWith('.')) {
-      if (await hasTypeDeclarations(builder, nuxt.options.rootDir)) {
-        opts.nodeReferences.push({ types: builder })
+      const declaration = await resolveBuilderDeclaration(builder, nuxt.options.rootDir)
+      if (declaration) {
+        opts.nodeReferences.push({ path: declaration })
       }
     }
 
