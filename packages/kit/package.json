@@ -91,7 +91,6 @@
   },
   "devDependencies": {
     "@nuxt/schema": "workspace:*",
-    "@nuxt/schema-v4": "npm:@nuxt/schema@4.7.1",
     "c12": "catalog:build",
     "chokidar": "catalog:build",
     "confbox": "catalog:build",
@@ -105,7 +104,6 @@
     "radix3": "1.1.2",
     "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
-    "untyped": "catalog:build",
     "vite": "catalog:vite",
     "vitest": "catalog:dev"
   },
