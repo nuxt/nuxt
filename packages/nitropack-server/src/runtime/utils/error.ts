@@ -1,4 +1,4 @@
-import { getRequestHeader } from 'h3'
+import { createError, getRequestHeader, isError } from 'h3'
 import type { H3Event } from 'h3'
 import type { NuxtErrorLike } from 'nuxt/server'
 
@@ -44,4 +44,16 @@ export function withPortableStatus (error: Error): NuxtErrorLike {
     Object.defineProperty(target, 'statusText', { get: () => target.statusMessage, configurable: true })
   }
   return target as NuxtErrorLike
+}
+
+/**
+ * Convert an HTTP error the app raised (`NuxtError`, or any error named `HTTPError` with a
+ * status) to an h3 v1 error, which h3 v1 otherwise reports as an unhandled 500.
+ */
+export function toH3Error (error: unknown): unknown {
+  const candidate = error as { name?: unknown, status?: unknown, unhandled?: boolean, headers?: unknown }
+  if (!(error instanceof Error) || isError(error) || candidate.name !== 'HTTPError' || typeof candidate.status !== 'number' || candidate.unhandled) {
+    return error
+  }
+  return Object.assign(withPortableStatus(createError(error)), { name: 'HTTPError', headers: candidate.headers })
 }
