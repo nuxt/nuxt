@@ -4,6 +4,7 @@ import { defu } from 'defu'
 import { genImport, genString } from 'knitwork'
 import { resolveModulePath } from 'exsolve'
 import { readPackageJSON } from 'pkg-types'
+import type { PackageJson } from 'pkg-types'
 import { addTemplate, addTypeTemplate, directoryToURL, getLayerDirectories, resolveTypePaths } from '@nuxt/kit'
 import type { ResolveTypePathsOptions } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
@@ -30,6 +31,29 @@ const builderEnvTypes = new Map<string, string>([
 const nightlies = new Map(['nitropack', 'nitro', 'h3', 'nuxt', '@nuxt/schema', '@nuxt/kit'].map(pkg => [pkg, `${pkg}-nightly`]))
 
 const JS_EXTENSION_RE = /\.(m|c)?js$/
+
+const TS_ENTRY_RE = /\.(?:d\.[cm]?ts|[cm]?tsx?)$/
+
+function hasTypeEntry (entry: unknown): boolean {
+  if (typeof entry === 'string') {
+    return TS_ENTRY_RE.test(entry)
+  }
+  if (Array.isArray(entry)) {
+    return entry.some(hasTypeEntry)
+  }
+  if (entry && typeof entry === 'object') {
+    return Object.values(entry as Record<string, unknown>).some(hasTypeEntry)
+  }
+  return false
+}
+
+/**
+ * Whether TypeScript can resolve declarations for a package, from its `types` or `typings` field
+ * or from a `types` condition in its `exports`.
+ */
+export function hasTypeDeclarations (pkg: PackageJson | null): boolean {
+  return !!pkg && (!!pkg.types || !!pkg.typings || hasTypeEntry(pkg.exports))
+}
 
 export function setupTypes (nuxt: Nuxt) {
   // The compiler emits the route tree, an exact-match table for the fully static paths, the path
@@ -155,9 +179,8 @@ export function setupTypes (nuxt: Nuxt) {
     )
     const builder = nuxt.options.builder
     if (typeof builder === 'string' && builder !== '@nuxt/vite-builder' && !isAbsolute(builder) && !builder.startsWith('.')) {
-      // a `types` reference only resolves for a builder package that ships declarations
       const pkg = await readPackageJSON(builder, { parent: nuxt.options.rootDir }).catch(() => null)
-      if (pkg?.types || pkg?.typings) {
+      if (hasTypeDeclarations(pkg)) {
         opts.nodeReferences.push({ types: builder })
       }
     }
