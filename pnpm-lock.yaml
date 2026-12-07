@@ -1436,6 +1436,9 @@ importers:
       nostics:
         specifier: catalog:app-runtime
         version: 1.4.0
+      ofetch:
+        specifier: catalog:app-runtime
+        version: 2.0.0-alpha.3
       ohash:
         specifier: catalog:app-runtime
         version: 2.0.12

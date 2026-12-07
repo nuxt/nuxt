@@ -753,6 +753,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // Extend nitro config with hook
   await nuxt.callHook('nitro:config', nitroConfig)
 
+  // first, so no other plugin captures the `$fetch` nitropack installs
+  nitroConfig.plugins!.unshift(resolve(distDir, 'runtime/plugins/fetch'))
+
   nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
 
   // after the hook, so rules and registrations contributed by modules are covered too

@@ -174,6 +174,13 @@ describe.skipIf(!isNitropack || !once)('nitropack render hooks', () => {
       nodeAliasThrows: true,
     })
   })
+
+  it('forwards the platform context to `useFetch` during SSR', async () => {
+    const html = await $fetch<string>('/api/nitro2/platform-render')
+
+    expect(html).toContain('<pre id="outer">forwarded</pre>')
+    expect(html).toContain('<pre id="inner">forwarded</pre>')
+  })
 })
 
 describe.skipIf(!oncePerEnv)('server auto-imports', () => {

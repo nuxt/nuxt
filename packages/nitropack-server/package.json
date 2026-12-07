@@ -58,6 +58,7 @@
     "my-bad": "catalog:nitro-runtime",
     "nitropack": "catalog:nitropack",
     "nostics": "catalog:app-runtime",
+    "ofetch": "catalog:app-runtime",
     "ohash": "catalog:app-runtime",
     "pathe": "catalog:app-runtime",
     "radix3": "catalog:nitropack",
