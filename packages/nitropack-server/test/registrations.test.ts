@@ -38,22 +38,22 @@ describe('collectServerRegistrations', () => {
 })
 
 describe('toPortableDevHandlers', () => {
-  it('gives a `nuxt` dev handler a `RequestEvent` with the full request URL', async () => {
+  it.for([false, true])('gives a `nuxt` dev handler a `RequestEvent` with the full request URL (nodeResponse: %s)', async (nodeResponse) => {
     const entry: DevServerHandler = {
       route: '/_greet',
       handler: (event: RequestEvent) => {
         event.res.headers.set('x-greeting', 'hello')
-        return { request: event.req instanceof Request, href: event.url.href, name: event.url.searchParams.get('name') }
+        return { request: event.req instanceof Request, href: event.url.href, name: event.url.searchParams.get('name'), nodeResponse: 'setHeader' in event.res }
       },
     }
     Object.defineProperty(entry, kServerApi, { value: 'nuxt' })
 
-    const [portable] = toPortableDevHandlers([entry])
+    const [portable] = toPortableDevHandlers([entry], nodeResponse)
     const app = createApp().use(portable!.route!, portable!.handler as EventHandler)
     const response = await toWebHandler(app)(new Request('http://localhost/_greet/world?name=nuxt', { headers: { 'x-forwarded-proto': 'https' } }))
 
     expect(response.headers.get('x-greeting')).toBe('hello')
-    expect(await response.json()).toEqual({ request: true, href: 'http://localhost/_greet/world?name=nuxt', name: 'nuxt' })
+    expect(await response.json()).toEqual({ request: true, href: 'http://localhost/_greet/world?name=nuxt', name: 'nuxt', nodeResponse })
   })
 })
 

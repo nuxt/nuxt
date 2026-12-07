@@ -12,7 +12,8 @@ import type { H3Event } from 'h3'
 import * as shipped from '../../nuxt/src/server/index.ts'
 import type { RequestEvent } from '../../nuxt/src/server/index.ts'
 
-const { hooks, localFetch } = vi.hoisted(() => ({
+const { flags, hooks, localFetch } = vi.hoisted(() => ({
+  flags: { legacyH3: false },
   hooks: {},
   localFetch: vi.fn((_path: string, _init: RequestInit) => Promise.resolve(new Response('ok'))),
 }))
@@ -27,6 +28,7 @@ vi.mock('#internal/nuxt/route-rules.mjs', () => ({
   normalizeRouteRulePath: (path: string) => path,
 }))
 vi.mock('#internal/nuxt/paths', () => ({ baseURL: () => '/base/' }))
+vi.mock('#internal/nuxt/nitro-config.mjs', () => ({ get NUXT_LEGACY_H3 () { return flags.legacyH3 } }))
 
 const delegate = await import('../src/runtime/server.ts')
 const { toPortableEvent } = await import('../src/runtime/utils/event.ts')
@@ -340,6 +342,20 @@ describe('the shape of what it reads off an h3 v1 event', () => {
       portable.res.headers.set('x-from-portable', 'yes')
       expect(e.node.res.statusCode).toBe(418)
       expect(e.node.res.getHeader('x-from-portable')).toBe('yes')
+    })
+
+    it('reads node response members off `res` only with `nitroLegacy.h3`', () => {
+      const handler = delegate.defineEventHandler(portable => portable.res as unknown as Record<string, any>)
+      expect('setHeader' in handler(event('/'))).toBe(false)
+
+      flags.legacyH3 = true
+      try {
+        const e = event('/')
+        handler(e).setHeader('x-node', 'yes')
+        expect(e.node.res.getHeader('x-node')).toBe('yes')
+      } finally {
+        flags.legacyH3 = false
+      }
     })
 
     it('writes response headers the way a standard `Headers` object does', () => {

@@ -162,6 +162,18 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it.for([
+    { nitroLegacy: undefined, expected: false },
+    { nitroLegacy: { h3: true }, expected: true },
+    { nitroLegacy: true, expected: true },
+    { nitroLegacy: { h3: false }, expected: false },
+  ])('hands the server runtime `nitroLegacy.h3` as a build-time constant ($nitroLegacy)', async ({ nitroLegacy, expected }) => {
+    await withNitro({ nitroLegacy }, (nitro) => {
+      const code = (nitro.options.virtual['#internal/nuxt/nitro-config.mjs'] as () => string)()
+      expect(code).toContain(`export const NUXT_LEGACY_H3 = ${expected}`)
+    })
+  })
+
   it('serves the asset URL helpers from the paths template the app is built with', async () => {
     await withNitro({}, (nitro, _nitroConfig, nuxt) => {
       nuxt.vfs['#build/paths.mjs'] = 'export const buildId = "build-id"'

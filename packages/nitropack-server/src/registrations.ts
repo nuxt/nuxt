@@ -18,7 +18,7 @@ export function addDevServerHandlers<T extends { handler: unknown }> (nitroHandl
 }
 
 /** The dev server handlers, with each `nuxt` variant given a `RequestEvent`. */
-export function toPortableDevHandlers<T extends Pick<DevServerHandler, 'handler'>> (handlers: T[]): T[] {
+export function toPortableDevHandlers<T extends Pick<DevServerHandler, 'handler'>> (handlers: T[], nodeResponse: boolean): T[] {
   return handlers.map((entry) => {
     const handler = entry.handler
     if ((entry as Record<symbol, unknown>)[kServerApi] !== 'nuxt' || typeof handler !== 'function') {
@@ -27,7 +27,7 @@ export function toPortableDevHandlers<T extends Pick<DevServerHandler, 'handler'
     return {
       ...entry,
       // nitro mounts dev handlers by prefix, which strips the route from `event.path`
-      handler: defineEventHandler(event => handler(toPortableEvent(event, () => getRequestURL(event, { xForwardedProto: false })))),
+      handler: defineEventHandler(event => handler(toPortableEvent(event, { resolveURL: () => getRequestURL(event, { xForwardedProto: false }), nodeResponse }))),
     }
   })
 }

@@ -6,7 +6,7 @@ import type { RenderResponse } from 'nitropack/types'
 import { createNuxtRenderer } from 'nuxt/internal/renderer'
 import { encodeDocument } from 'nuxt/internal/renderer/encode'
 
-import { NUXT_ASYNC_CONTEXT } from '#internal/nuxt/nitro-config.mjs'
+import { NUXT_ASYNC_CONTEXT, NUXT_LEGACY_H3 } from '#internal/nuxt/nitro-config.mjs'
 import { toRequestEvent } from '../utils/event'
 import { applyPrerenderHints } from '../utils/prerender'
 import { rendererInstance } from '../utils/renderer/options'
@@ -21,7 +21,7 @@ if (NUXT_ASYNC_CONTEXT && !('AsyncLocalStorage' in globalThis)) {
 const renderer = createNuxtRenderer(rendererInstance)
 
 const handler: EventHandler = defineRenderHandler(async (event): Promise<Partial<RenderResponse>> => {
-  const response = await renderer.fetch(toRequestEvent(event))
+  const response = await renderer.fetch(toRequestEvent(event, { nodeResponse: NUXT_LEGACY_H3 }))
 
   for (const [name, value] of response.headers) {
     // the node response is where the renderer wrote its own headers, and it is the only

@@ -320,6 +320,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     builtInRouteRuleKeys.add(key)
   }
 
+  const forwardNodeResponse = nuxt.options.nitroLegacy.h3
+
   const nitroConfig: NitroConfig = defu(nuxt.options.nitro, globalTypescriptDefaults, {
     debug: nuxt.options.debug ? nuxt.options.debug.nitro as boolean : false,
     rootDir: nuxt.options.rootDir,
@@ -395,6 +397,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         `export const NUXT_DEV_LOGS = ${!!nuxt.options.features.devLogs}`,
         `export const NUXT_ASYNC_CONTEXT = ${!!nuxt.options.experimental.asyncContext}`,
         `export const NUXT_SHARED_DATA = ${!!nuxt.options.experimental.sharedPrerenderData}`,
+        `export const NUXT_LEGACY_H3 = ${!!forwardNodeResponse}`,
       ].join('\n'),
       '#internal/nuxt/route-rules.mjs': () => [
         routeRulesMatching.genNormalizePathCode(!nuxt.options.router.options.sensitive),
@@ -1013,7 +1016,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const devMiddlewareHandler = dynamicEventHandler()
   nitro.options.devHandlers.unshift({ handler: devMiddlewareHandler })
   addDevServerHandlers(nitro.options.devHandlers, nuxt.options.devServerHandlers as NitroBuilderOptions['devHandlers'])
-  nitro.options.devHandlers = toPortableDevHandlers(nitro.options.devHandlers)
+  nitro.options.devHandlers = toPortableDevHandlers(nitro.options.devHandlers, forwardNodeResponse)
   if (nuxt.options.dev) {
     nitro.options.plugins.push(resolve(distDir, 'runtime/plugins/dev-errors'))
     nitro.options.handlers.unshift({

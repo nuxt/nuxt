@@ -18,6 +18,7 @@ import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { toRequestEvent } from '../utils/event'
+import { NUXT_LEGACY_H3 } from '#internal/nuxt/nitro-config.mjs'
 import { applyIslandPrerenderHints } from '../utils/prerender'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 
@@ -128,7 +129,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   const islandContext = await getIslandContext(event)
 
   const ssrContext = {
-    ...createSSRContext(rendererInstance.options, toRequestEvent(event)),
+    ...createSSRContext(rendererInstance.options, toRequestEvent(event, { nodeResponse: NUXT_LEGACY_H3 })),
     islandContext,
     noSSR: false,
     url: islandContext.url,

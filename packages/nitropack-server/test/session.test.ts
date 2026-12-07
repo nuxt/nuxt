@@ -8,6 +8,7 @@ vi.mock('nitropack/runtime', () => ({
 vi.mock('#internal/nuxt/route-rules.mjs', () => ({
   normalizeRouteRulePath: (path: string) => path,
 }))
+vi.mock('#internal/nuxt/nitro-config.mjs', () => ({ NUXT_LEGACY_H3: false }))
 
 vi.mock('nuxt/internal/server-runtime-config', () => ({
   useRuntimeConfig: () => ({ appSecret: 's'.repeat(32) }),

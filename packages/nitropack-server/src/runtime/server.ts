@@ -48,6 +48,7 @@ import { NUXT_ERROR_SIGNATURE } from '#app/error'
 import { withPortableStatus } from './utils/error'
 import { PORTABLE_EVENT, toPortableEvent } from './utils/event'
 import { baseURL } from '#internal/nuxt/paths'
+import { NUXT_LEGACY_H3 } from '#internal/nuxt/nitro-config.mjs'
 import { getRouteRules as getNuxtRouteRules } from './utils/route-rules'
 import { serverDiagnostics } from './diagnostics'
 
@@ -93,7 +94,7 @@ export function defineHandler<Result> (handler: EventHandler<Result>): (event: H
   if (typeof handler !== 'function') {
     throw serverDiagnostics.NUXT_E8016({ received: handler === null ? '`null`' : `\`${typeof handler}\`` })
   }
-  return event => handler(toPortableEvent(event))
+  return event => handler(toPortableEvent(event, { nodeResponse: NUXT_LEGACY_H3 }))
 }
 
 export const defineEventHandler: typeof defineHandler = defineHandler
