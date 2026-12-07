@@ -548,6 +548,7 @@ jobs:
         os: [windows-latest]
         projects:
           - '--project "fixtures:vite-dev-default-manifest-on" --project "fixtures:vite-built-default-manifest-on"'
+          - '--project "fixtures:nitro2-vite-built-default-manifest-on"'
         include:
           - os: ubuntu-26.04-arm
             projects: '--project "fixtures:vite-*"'
