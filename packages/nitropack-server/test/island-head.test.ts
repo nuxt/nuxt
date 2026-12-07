@@ -98,6 +98,18 @@ describe('mergeIslandHead', () => {
     })
   }
 
+  it('should keep the priority of the island title', async () => {
+    const islandHead = JSON.parse(JSON.stringify(mergeIslandHead(await renderIslandHead(() => {
+      useHead({ title: 'Island' }, { tagPriority: -10 })
+    }))))
+    const actual = await renderPageHead(() => {
+      useHead({ title: 'Page' }, { tagPriority: -5 })
+      useHead(islandHead)
+    })
+
+    expect(actual.headTags).toBe('<title>Island</title>')
+  })
+
   it('should drop input that useHeadSafe does not allow', async () => {
     const head = mergeIslandHead(await renderIslandHead(() => {
       useHeadSafe({

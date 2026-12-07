@@ -33,7 +33,8 @@ export function mergeIslandHead (source: Pick<Unhead<any>, 'entries' | 'plugins'
   head.hooks!.hook('tags:afterResolve', ({ tags }) => {
     for (const tag of tags) {
       if (tag.tag === 'title') {
-        islandHead.title = tag.textContent ?? null
+        const title = toInputValue(tag)
+        islandHead.title = title.textContent == null ? null : Object.keys(title).length > 1 ? title : title.textContent
       } else if (tag.tag === 'templateParams') {
         islandHead.templateParams = tag.props
       } else if (SINGLE_TAGS.has(tag.tag)) {
