@@ -44,6 +44,10 @@ describe.skipIf(!runs)('dev server requests under `buildAssetsDir` that vite doe
     await expect(res.text(), path).resolves.toBe('Not Found')
   })
 
+  it('serves server routes under the build assets dir', async () => {
+    await expect($fetch('/abc/data')).resolves.toEqual({ served: true })
+  })
+
   it('responds with a plain 404 for a missing asset requested as a module', async () => {
     const res = await fetch('/abc/missing.js')
     expect(res.status).toBe(404)
