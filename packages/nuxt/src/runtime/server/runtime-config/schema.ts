@@ -5,6 +5,8 @@ export interface RuntimeConfigEnvOptions {
   prefix: string
   altPrefix: string
   envExpansion?: boolean
+  /** Treat an empty string as a value for a required string, rather than as an unset placeholder. */
+  emptyIsValue?: boolean
   /** Values whose environment variables are ignored at runtime because the build sets them. */
   skip?: readonly string[]
   /** The values the build gave the paths in `skip`, which `onSkip` reports against. */
@@ -142,7 +144,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       continue
     }
 
-    const emptyFallback = required && child === 's' && value === '' && envChild === undefined && node.d?.[key] !== value
+    const emptyFallback = !options.emptyIsValue && required && child === 's' && value === '' && envChild === undefined && node.d?.[key] !== value
     if (value === undefined || emptyFallback) {
       if (required) {
         issues.push(issue)
