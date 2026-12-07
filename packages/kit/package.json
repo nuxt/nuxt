@@ -91,6 +91,7 @@
   },
   "devDependencies": {
     "@nuxt/schema": "workspace:*",
+    "@nuxt/schema-v4": "npm:@nuxt/schema@4.7.1",
     "c12": "catalog:build",
     "chokidar": "catalog:build",
     "confbox": "catalog:build",
@@ -121,7 +122,6 @@
   },
   "inlinedDependencies": {
     "c12": "4.0.0-rc.4",
-    "pkg-types": "2.4.0",
-    "untyped": "2.0.0"
+    "pkg-types": "2.4.0"
   }
 }
