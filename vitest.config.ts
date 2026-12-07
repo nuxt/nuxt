@@ -71,23 +71,23 @@ const commonSettings: NuxtConfig = {
 interface FixtureMatrixEntry {
   env: 'dev' | 'built'
   builder: 'vite' | 'rsbuild' | 'rspack' | 'webpack'
-  context: 'async' | 'default'
+  context: 'default' | 'sync'
   manifest: 'manifest-on' | 'manifest-off'
   legacyComponentResolution?: boolean
   nitro?: 2
 }
 
 const fixtureMatrix: FixtureMatrixEntry[] = [
-  // async context and app manifest off are only asserted on in vite builds, each on its own
+  // async context off and app manifest off are only asserted on in vite builds, each on its own
   { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on' },
-  { env: 'built', builder: 'vite', context: 'async', manifest: 'manifest-on' },
+  { env: 'built', builder: 'vite', context: 'sync', manifest: 'manifest-on' },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on' },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-off' },
-  { env: 'dev', builder: 'rsbuild', context: 'async', manifest: 'manifest-on' },
+  { env: 'dev', builder: 'rsbuild', context: 'sync', manifest: 'manifest-on' },
   { env: 'built', builder: 'rsbuild', context: 'default', manifest: 'manifest-on' },
-  { env: 'dev', builder: 'rspack', context: 'async', manifest: 'manifest-on' },
+  { env: 'dev', builder: 'rspack', context: 'sync', manifest: 'manifest-on' },
   { env: 'built', builder: 'rspack', context: 'default', manifest: 'manifest-on' },
-  { env: 'dev', builder: 'webpack', context: 'async', manifest: 'manifest-on' },
+  { env: 'dev', builder: 'webpack', context: 'sync', manifest: 'manifest-on' },
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on' },
 ]
 
@@ -102,7 +102,7 @@ const nitropackMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'rsbuild', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'rspack', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', nitro: 2 },
-  { env: 'dev', builder: 'webpack', context: 'async', manifest: 'manifest-on', nitro: 2 },
+  { env: 'dev', builder: 'webpack', context: 'sync', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on', nitro: 2 },
 ]
 

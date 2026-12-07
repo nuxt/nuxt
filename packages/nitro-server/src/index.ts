@@ -324,7 +324,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     },
     buildDir: nuxt.options.buildDir,
     experimental: {
-      asyncContext: nuxt.options.experimental.asyncContext,
+      asyncContext: nuxt.options.features.asyncContext,
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       typescriptBundlerResolution: nuxt.options.future.typescriptBundlerResolution || nuxt.options.typescript?.tsConfig?.compilerOptions?.moduleResolution?.toLowerCase() === 'bundler' || nuxt.options.typescript.serverTsConfig?.compilerOptions?.moduleResolution?.toLowerCase() === 'bundler',
     },
@@ -384,7 +384,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       '#internal/nuxt/nitro-config.mjs': () => [
         `export const NUXT_ERROR_CHANNEL = ${JSON.stringify(nuxt.options.devServer.errorChannel)}`,
         `export const NUXT_DEV_LOGS = ${!!nuxt.options.features.devLogs}`,
-        `export const NUXT_ASYNC_CONTEXT = ${!!nuxt.options.experimental.asyncContext}`,
+        `export const NUXT_ASYNC_CONTEXT = ${!!nuxt.options.features.asyncContext}`,
         `export const NUXT_SHARED_DATA = ${!!nuxt.options.experimental.sharedPrerenderData}`,
       ].join('\n'),
     },

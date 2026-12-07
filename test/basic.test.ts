@@ -12,7 +12,7 @@ import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, se
 
 const legacyVariant = legacyComponentResolution
 /** The built vite projects with and without the app manifest, for client navigation and payloads. */
-const oncePerManifest = !legacyVariant && builder === 'vite' && isBuilt && !asyncContext
+const oncePerManifest = !legacyVariant && builder === 'vite' && isBuilt && asyncContext
 /** The built vite projects with and without async context. */
 const oncePerContext = !legacyVariant && builder === 'vite' && isBuilt && isTestingAppManifest
 /** Projects asserting on component resolution, including the legacy component resolution variant. */

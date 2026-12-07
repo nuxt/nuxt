@@ -81,5 +81,10 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { option: string }) => `Remove \`${p.option}\` from your \`nuxt.config\` to use \`Bundler\` resolution, which Nuxt 6 will always use. If \`typescript.tsConfig\` sets \`moduleResolution\` to \`"node"\` or \`"node10"\`, remove that too. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#futuretypescriptbundlerresolution-is-deprecated\`.`,
       docs: false,
     },
+    NUXT_B5051: {
+      why: '`experimental.asyncContext` is deprecated, as native async context is now stable and enabled by default.',
+      fix: 'Move the option to `features.asyncContext` in your `nuxt.config`, or remove it to keep the default. See `https://nuxt.com/docs/5.x/getting-started/upgrade#native-async-context-enabled-by-default`.',
+      docs: false,
+    },
   },
 })
