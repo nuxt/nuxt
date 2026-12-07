@@ -30,6 +30,8 @@ export { resolvePostcssPlugin, resolvePostcssPluginPath, resolvePostcssPlugins, 
 export { lookupNodeModuleSubpath, parseNodeModulePath } from './node-module.ts'
 export type { ParsedNodeModulePath } from './node-module.ts'
 
+export { resolvePackageDeclaration } from './package-declaration.ts'
+
 export { hasOwnSubpathImport } from './subpath-imports.ts'
 
 export { isInsideNodeModules, isWithinDir } from './paths.ts'

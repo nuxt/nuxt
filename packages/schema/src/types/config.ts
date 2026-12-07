@@ -257,7 +257,7 @@ interface ResolvedConfigSchema {
   modules: Array<NuxtModule<any> | string | [NuxtModule | string, Record<string, any>]>
   sourcemap: Required<Exclude<ConfigSchema['sourcemap'], boolean>>
   debug: NuxtDebugOptions | false
-  builder: '@nuxt/vite-builder' | '@nuxt/webpack-builder' | '@nuxt/rsbuild-builder' | '@nuxt/rspack-builder' | NuxtBuilder
+  builder: '@nuxt/vite-builder' | '@nuxt/webpack-builder' | '@nuxt/rsbuild-builder' | '@nuxt/rspack-builder' | (string & {}) | NuxtBuilder
   spaLoadingTemplate: string | boolean | null
   app: { viewTransition: ViewTransitionOptions }
   build: { analyze: Exclude<ConfigSchema['build']['analyze'], boolean> }

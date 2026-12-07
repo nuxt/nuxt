@@ -160,8 +160,8 @@ function resolveBuilder (value: unknown): NuxtOptions['builder'] {
   if (isObject(value) && 'bundle' in value) {
     return value as Extract<NuxtOptions['builder'], object>
   }
-  if (typeof value === 'string' && value in BUILDERS) {
-    return BUILDERS[value as keyof typeof BUILDERS]
+  if (typeof value === 'string') {
+    return Object.hasOwn(BUILDERS, value) ? BUILDERS[value as keyof typeof BUILDERS] : value
   }
   return BUILDERS.vite
 }
