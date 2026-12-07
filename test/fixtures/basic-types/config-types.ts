@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 
-import type { NuxtConfig, NuxtOptions, RuntimeConfigSchema, RuntimeValue, SharedAppConfig, UpperSnakeCase } from 'nuxt/schema'
+import type { NuxtConfig, NuxtOptions, RuntimeConfigSchema, RuntimeValue, SharedAppConfig, StandardSchemaWithJSONSchema, UpperSnakeCase } from 'nuxt/schema'
 import { defineNuxtModule } from 'nuxt/kit'
 import { defineNuxtConfig } from 'nuxt/config'
 import { z } from 'zod'
@@ -102,15 +102,19 @@ describe('runtimeConfig', () => {
         },
       },
     })
-    type Plain<T> = Exclude<NonNullable<T>, RuntimeConfigSchema<any>>
+    type Plain<T> = Exclude<NonNullable<T>, StandardSchemaWithJSONSchema<any>>
     const runtimeConfig = val.runtimeConfig as Plain<typeof val.runtimeConfig>
     const publicConfig = runtimeConfig.public as Plain<typeof runtimeConfig.public>
-    expectTypeOf(publicConfig.testConfig).toEqualTypeOf<undefined | RuntimeValue<number, 'You can override this value at runtime with NUXT_PUBLIC_TEST_CONFIG'> | RuntimeConfigSchema<number>>()
-    expectTypeOf(runtimeConfig.privateConfig).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_PRIVATE_CONFIG'> | RuntimeConfigSchema<string>>()
-    expectTypeOf(runtimeConfig.baseURL).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_BASE_URL'> | RuntimeConfigSchema<string>>()
-    expectTypeOf(runtimeConfig.baseAPIToken).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_BASE_API_TOKEN'> | RuntimeConfigSchema<string>>()
-    expectTypeOf(publicConfig.ids).toEqualTypeOf<undefined | RuntimeValue<(1 | 2 | 3)[], 'You can override this value at runtime with NUXT_PUBLIC_IDS'> | RuntimeConfigSchema<(1 | 2 | 3)[]>>()
+    expectTypeOf(publicConfig.testConfig).toEqualTypeOf<undefined | RuntimeValue<number, 'You can override this value at runtime with NUXT_PUBLIC_TEST_CONFIG'> | StandardSchemaWithJSONSchema<unknown, number>>()
+    expectTypeOf(runtimeConfig.privateConfig).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_PRIVATE_CONFIG'> | StandardSchemaWithJSONSchema<unknown, string>>()
+    expectTypeOf(runtimeConfig.baseURL).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_BASE_URL'> | StandardSchemaWithJSONSchema<unknown, string>>()
+    expectTypeOf(runtimeConfig.baseAPIToken).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_BASE_API_TOKEN'> | StandardSchemaWithJSONSchema<unknown, string>>()
+    expectTypeOf(publicConfig.ids).toEqualTypeOf<undefined | RuntimeValue<(1 | 2 | 3)[], 'You can override this value at runtime with NUXT_PUBLIC_IDS'> | StandardSchemaWithJSONSchema<unknown, (1 | 2 | 3)[]>>()
     expectTypeOf(runtimeConfig.unknown).toEqualTypeOf<unknown>()
+  })
+
+  it('keeps `RuntimeConfigSchema` as a deprecated alias', () => {
+    expectTypeOf<RuntimeConfigSchema<number>>().toEqualTypeOf<StandardSchemaWithJSONSchema<unknown, number>>()
   })
 
   it('correctly converts different kinds of names to snake case', () => {

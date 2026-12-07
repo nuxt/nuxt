@@ -19,6 +19,7 @@ import type { ImportsOptions } from './imports.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
 import type { ResolvedNitroLegacyOptions, ServerApi } from './nitro.ts'
+import type { StandardSchemaWithJSONSchema } from './standard-schema.ts'
 
 /**
  * Bundler types re-exported for the utilities that extend a bundler's own configuration.
@@ -45,37 +46,19 @@ type Overrideable<T extends Record<string, any>, Path extends string = ''> = {
     ? unknown extends T[K]
       ? unknown
       : T[K] extends Record<string, unknown>
-        ? RuntimeValue<Overrideable<T[K], `${Path}_${UpperSnakeCase<K>}`>, `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | RuntimeConfigSchema<T[K]>
-        : RuntimeValue<T[K], `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | RuntimeConfigSchema<T[K]>
+        ? RuntimeValue<Overrideable<T[K], `${Path}_${UpperSnakeCase<K>}`>, `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | StandardSchemaWithJSONSchema<unknown, T[K]>
+        : RuntimeValue<T[K], `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | StandardSchemaWithJSONSchema<unknown, T[K]>
     : K extends number
       ? T[K]
       : never
 }
 
-type RuntimeConfigSchemaResult<Output> =
-  | { readonly value: Output, readonly issues?: undefined }
-  | { readonly issues: ReadonlyArray<{ readonly message: string, readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined }> }
-
 /**
- * A [Standard Schema](https://standardschema.dev) that can also be converted to JSON Schema
- * ([Standard JSON Schema](https://standardschema.dev/json-schema)), for describing a runtime config
- * or app config value.
+ * A schema for a runtime config or app config value.
  *
- * Zod and ArkType schemas implement it directly; wrap a Valibot schema with `toStandardJsonSchema()`
- * from `@valibot/to-json-schema`.
+ * @deprecated Use {@link StandardSchemaWithJSONSchema}
  */
-export interface RuntimeConfigSchema<Output = unknown> {
-  readonly '~standard': {
-    readonly version: 1
-    readonly vendor: string
-    readonly validate: (value: unknown) => RuntimeConfigSchemaResult<Output> | Promise<RuntimeConfigSchemaResult<Output>>
-    readonly jsonSchema: {
-      readonly input: (options: { readonly target: 'draft-2020-12' }) => Record<string, unknown>
-      readonly output: (options: { readonly target: 'draft-2020-12' }) => Record<string, unknown>
-    }
-    readonly types?: { readonly input: unknown, readonly output: Output } | undefined
-  }
-}
+export type RuntimeConfigSchema<Output = unknown> = StandardSchemaWithJSONSchema<unknown, Output>
 
 // Runtime Config
 
@@ -114,14 +97,14 @@ export interface RuntimeConfig extends RuntimeConfigNamespace {
  */
 export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
   vue?: Omit<DeepPartial<ConfigSchema['vue']>, 'config'> & { config?: Partial<Filter<VueAppConfig, string | boolean>> }
-  runtimeConfig?: Overrideable<RuntimeConfig> | RuntimeConfigSchema<Record<string, unknown>>
+  runtimeConfig?: Overrideable<RuntimeConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
   /**
    * Additional app configuration, merged with `app.config` files as default values.
    *
-   * Any value, or the whole app config, can be a {@link RuntimeConfigSchema}, which sets the type
+   * Any value, or the whole app config, can be a {@link StandardSchemaWithJSONSchema}, which sets the type
    * of the value and its default.
    */
-  appConfig?: AppConfigWithSchemas<SharedAppConfig> | RuntimeConfigSchema<Record<string, unknown>>
+  appConfig?: AppConfigWithSchemas<SharedAppConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
   webpack?: DeepPartial<ConfigSchema['webpack']> & {
     $client?: DeepPartial<ConfigSchema['webpack']>
     $server?: DeepPartial<ConfigSchema['webpack']>
@@ -129,7 +112,7 @@ export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' 
 }
 
 type AppConfigWithSchemas<T> = {
-  [K in keyof T]?: AppConfigValueWithSchemas<T[K]> | RuntimeConfigSchema<T[K]>
+  [K in keyof T]?: AppConfigValueWithSchemas<T[K]> | StandardSchemaWithJSONSchema<unknown, T[K]>
 }
 
 type AppConfigValueWithSchemas<T> = T extends ((...args: any[]) => any) | readonly any[] ? T : T extends Record<string, any> ? AppConfigWithSchemas<T> : T

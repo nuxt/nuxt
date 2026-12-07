@@ -3,7 +3,7 @@ import destr from 'destr'
 import { defu } from 'defu'
 import { klona } from 'klona'
 import { snakeCase } from 'scule'
-import type { NitroConfig, Nuxt, RuntimeConfigSchema } from '@nuxt/schema'
+import type { NitroConfig, Nuxt } from '@nuxt/schema'
 import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry, RuntimeConfigSchemaNode, RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
 
 import { applyRuntimeConfigSchema } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
@@ -12,6 +12,21 @@ import { resolveAppBaseURL } from './base-url.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 
 type JSONSchema = Record<string, unknown>
+
+// `@nuxt/schema` 4 does not export the Standard Schema types, and `packages/kit/src` is mirrored as is to 4.x.
+type RuntimeConfigSchemaResult =
+  | { readonly value: unknown, readonly issues?: undefined }
+  | { readonly issues: ReadonlyArray<{ readonly message: string, readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined }> }
+
+interface RuntimeConfigSchema {
+  readonly '~standard': {
+    readonly validate: (value: unknown) => RuntimeConfigSchemaResult | Promise<RuntimeConfigSchemaResult>
+    readonly jsonSchema: {
+      readonly input: (options: { readonly target: 'draft-2020-12' | (string & {}) }) => Record<string, unknown>
+      readonly output: (options: { readonly target: 'draft-2020-12' | (string & {}) }) => Record<string, unknown>
+    }
+  }
+}
 
 /** A schema merged with a plain value from a layer with higher priority, which becomes its default. */
 const DEFAULT_KEY = '~nuxtRuntimeConfigDefault'
