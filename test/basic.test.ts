@@ -1420,11 +1420,10 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.headers.get('content-type')).toContain(legacyErrorRendering ? 'text/html' : 'application/json')
   })
 
-  // Behaviour differs
-  it.skipIf(isDev || isNitropack)('should not let a missing build asset be cached', async () => {
+  it.skipIf(isDev)('should not let a missing build asset be cached', async () => {
     const res = await fetch('/_nuxt/missing-chunk.js')
     expect(res.status).toBe(404)
-    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('cache-control')).toBe(isNitropack ? 'no-cache' : 'no-store')
   })
 
   it('should not let an error from a cached route be cached', async () => {
@@ -1438,8 +1437,7 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(counts[1]).toBe(counts[0]! + 1)
   })
 
-  // Behaviour differs
-  it.skipIf(isNitropack)('should not let a page error be cached', async () => {
+  it('should not let a page error be cached', async () => {
     for (const accept of ['text/html', 'application/json']) {
       const res = await fetch('/error/not-found', { headers: { accept } })
       expect(res.status).toBe(404)
@@ -1447,8 +1445,7 @@ describe.skipIf(!errorProjects)('errors', () => {
     }
   })
 
-  // Behaviour differs
-  it.skipIf(isNitropack)('should not let a page error outside a route rule be cached', async () => {
+  it('should not let a page error outside a route rule be cached', async () => {
     for (const path of ['/page-that-does-not-exist', '/error-cause']) {
       for (const accept of ['text/html', 'application/json']) {
         const res = await fetch(path, { headers: { accept } })

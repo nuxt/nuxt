@@ -9,6 +9,7 @@ import { encodeDocument } from 'nuxt/internal/renderer/encode'
 import { NUXT_ASYNC_CONTEXT, NUXT_LEGACY_H3 } from '#internal/nuxt/nitro-config.mjs'
 import { toRequestEvent } from '../utils/event'
 import { applyPrerenderHints } from '../utils/prerender'
+import { setErrorPageCacheControl } from '../utils/cache-control'
 import { rendererInstance } from '../utils/renderer/options'
 import { createResponseHeaderRecord } from '../utils/response'
 import type { NodeRenderResponse } from '../utils/response'
@@ -29,6 +30,7 @@ const handler: EventHandler = defineRenderHandler(async (event): Promise<Partial
     if (name === 'set-cookie') { continue }
     setResponseHeader(event, name, value)
   }
+  setErrorPageCacheControl(event, response.status)
 
   if (import.meta.prerender) {
     applyPrerenderHints(event)

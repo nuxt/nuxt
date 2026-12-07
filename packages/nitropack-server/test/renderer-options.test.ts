@@ -4,6 +4,7 @@ import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 
 vi.mock('#internal/nuxt/nitro-config.mjs', () => ({ NUXT_SHARED_DATA: false }))
 vi.mock('#internal/nuxt/route-rules.mjs', () => ({ normalizeRouteRulePath: (path: string) => path, matchAllRouteRules: () => [] }))
+vi.mock('nuxt/internal/renderer-config', async importOriginal => ({ ...await importOriginal<object>(), NUXT_INLINE_ERROR_RENDERING: true }))
 vi.mock('nitropack/runtime', () => ({
   useNitroApp: () => ({}),
   useRuntimeConfig: () => ({ app: {} }),
@@ -41,5 +42,24 @@ describe('renderer options', () => {
 
     expect(error).toMatchObject({ statusCode: 404, statusMessage: 'Page Not Found: /__nuxt_error' })
     expect(describeError(error)).toMatchObject({ status: 404, statusText: 'Page Not Found: /__nuxt_error' })
+  })
+
+  it('marks a request the renderer answers with its own error page', async () => {
+    const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
+    const { isRenderedErrorPage } = await import('../src/runtime/utils/error-page.ts')
+    const event = (context: object) => ({ context, '~app': { method: 'GET', path: '/page', context, node: { req: { headers: { host: 'localhost' } } } } }) as unknown as RendererEvent
+    const error = new Error('page')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const page = {}
+    await rendererOptions.captureError!(error, { event: event(page) })
+    const nested = {}
+    await rendererOptions.captureError!(error, { event: event(nested), tags: ['error-page'] })
+    const streamed = {}
+    await rendererOptions.captureError!(error, { event: event(streamed), tags: ['streaming'] })
+
+    logged.mockRestore()
+
+    expect([isRenderedErrorPage(page), isRenderedErrorPage(nested), isRenderedErrorPage(streamed)]).toEqual([true, true, false])
   })
 })

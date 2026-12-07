@@ -15,6 +15,7 @@ import { getRouteRules } from '../route-rules'
 import { payloadCache, prerenderRenderingURLs, sharedPrerenderCache } from '../cache'
 import { NodeRenderResponse } from '../response'
 import { withPortableStatus } from '../error'
+import { markRenderedErrorPage } from '../error-page'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 
 // @ts-expect-error private property consumed by vite-generated url helpers
@@ -69,6 +70,10 @@ export const rendererOptions: NuxtRendererOptions = {
 if (NUXT_INLINE_ERROR_RENDERING) {
   rendererOptions.captureError = (error, { event, tags }) => {
     const h3Event = appEvent(event) as H3Event
+    // the renderer captures the error it renders its error page for without a tag, and one `error.vue` throws with `error-page`
+    if (!tags?.length || tags.includes('error-page')) {
+      markRenderedErrorPage(event.context)
+    }
     // an error rendered in process never reaches nitro's error handler, which is what logs it
     if (!import.meta.dev && !isExpectedError(error, describeError(error))) {
       console.error(`[request error] [unhandled] [${h3Event.method}] ${getRequestURL(h3Event)}\n`, error)
