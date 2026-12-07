@@ -44,7 +44,7 @@ export type UpperSnakeCase<S extends string> = Uppercase<SnakeCase<S>>
 const message: symbol = Symbol('message')
 export type RuntimeValue<T, B extends string> = T & { [message]?: B } | T
 type Overrideable<T extends Record<string, any>, Path extends string = ''> = {
-  [K in keyof T]?: K extends string
+  -readonly [K in keyof T]?: K extends string
     ? unknown extends T[K]
       ? unknown
       : T[K] extends Record<string, unknown>
@@ -91,11 +91,11 @@ export interface RuntimeConfigApp extends RuntimeConfigNamespace {
   /** The base path the app is served from. */
   baseURL: string
   /** The folder name for the built site assets, relative to `baseURL` (or `cdnURL` if set). */
-  buildAssetsDir: string
+  readonly buildAssetsDir: string
   /** An absolute URL the public folder is served from (production-only). */
   cdnURL: string
   /** Identifier of the current build, regenerated on every build. */
-  buildId: string
+  readonly buildId: string
 }
 
 export interface RuntimeConfig extends RuntimeConfigNamespace {

@@ -14,7 +14,8 @@ import { relativeWithDot, usesNitroViteEnvironment } from './utils.ts'
  * `prerender` route rule, which the client reads to tell which routes have a payload file.
  */
 export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options: { baseURL: string, typesDir: string }): void {
-  const buildId = nuxt.options.runtimeConfig.app.buildId ||= nuxt.options.buildId
+  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
   const buildTimestamp = Date.now()
 
   const manifestPrefix = joinURL(nuxt.options.app.buildAssetsDir, 'builds')
