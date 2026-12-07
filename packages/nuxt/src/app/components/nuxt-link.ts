@@ -21,7 +21,7 @@ import { hasProtocol, joinURL, withTrailingSlash, withoutTrailingSlash } from 'u
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
 import { encodeRoutePath, navigateTo, resolveRouteObject, useRouter } from '../composables/router'
-import { useNuxtApp, useRuntimeConfig } from '../nuxt'
+import { useNuxtApp } from '../nuxt'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 import { canPrefetch, prefetchGroup } from '../internal/prefetch-util'
 import { documentURL } from '../internal/location'
@@ -30,6 +30,7 @@ import { renderDiagnostics } from '../diagnostics/render'
 import { navigationDiagnostics } from '../diagnostics/navigation'
 
 import { componentIslands, nuxtLinkDefaults } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 
 import { hashMode } from '#build/router.options.mjs'
 import { parseQuery } from '#build/pages'
@@ -184,9 +185,8 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
    */
   function useLinkTarget (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }, attrs?: Record<string, unknown>) {
     const router = useRouter()
-    const config = useRuntimeConfig()
     // the history base accounts for the app base and for hash mode
-    const rootedHref = router.options?.history?.createHref ?? ((path: string) => joinURL(config.app.baseURL, path))
+    const rootedHref = router.options?.history?.createHref ?? ((path: string) => joinURL(baseURL(), path))
 
     const hasTarget = computed(() => !!unref(props.target) && unref(props.target) !== '_self')
 
@@ -246,7 +246,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
 
       // A rooted download URL must not carry the router's hash prefix
       if (download.value && isRootedPath(to.value)) {
-        return joinURL(config.app.baseURL, to.value)
+        return joinURL(baseURL(), to.value)
       }
 
       // only a relative path needs resolving against the current route

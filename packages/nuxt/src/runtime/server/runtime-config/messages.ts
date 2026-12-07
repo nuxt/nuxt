@@ -24,6 +24,18 @@ export function describeIgnoredEnv (ignored: IgnoredRuntimeConfigEnv): string {
   return `\`${ignored.env}\` is set to \`${ignored.value}\`, but \`${ignored.path}\` is set when the app is built (\`${ignored.buildValue}\`), so the variable is ignored.`
 }
 
+export function fixIgnoredEnv (path: string): string {
+  return path === 'app.baseURL'
+    ? 'Build the app with the base URL, or enable `experimental.runtimeBaseURL` to set it on a running server.'
+    : ignoredEnvFix
+}
+
 export function describeMismatch (mismatch: RuntimeConfigValueMismatch): string {
   return `\`${mismatch.path}\` is \`${mismatch.value}\` in the runtime config, but the app is built with \`${mismatch.buildValue}\`, so the runtime value is ignored.`
+}
+
+export function fixMismatch (path: string): string {
+  return path === 'app.baseURL'
+    ? 'Set `app.baseURL`, or build with `NUXT_APP_BASE_URL`, or enable `experimental.runtimeBaseURL` to set the base on a running server.'
+    : mismatchFix
 }

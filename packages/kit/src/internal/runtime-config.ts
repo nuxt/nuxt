@@ -8,6 +8,7 @@ import type { RuntimeConfigSchemaEntry, RuntimeConfigSchemaNode, RuntimeConfigSc
 
 import { applyRuntimeConfigSchema } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import type { RuntimeConfigIssue } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
+import { resolveAppBaseURL } from './base-url.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 
 type JSONSchema = Record<string, unknown>
@@ -656,7 +657,7 @@ export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>
     prefix: 'NITRO_',
     altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
     envExpansion: nuxt.options.nitro.experimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
-    skip: buildTimeRuntimeConfigPaths,
+    skip: getBuildTimeRuntimeConfigPaths(nuxt),
   }
   if (!supportsRuntimeConfigSchemas(nuxt)) {
     return { config: applyEnv(config, options), issues: [] }
@@ -678,18 +679,25 @@ export function supportsRuntimeConfigSchemas (nuxt: Nuxt): nuxt is Nuxt & { opti
  * Runtime config values the build sets. An environment variable cannot change them on a running
  * server: the build output and the routes that serve it were created with the build value.
  */
-export const buildTimeRuntimeConfigPaths = ['app.buildAssetsDir', 'app.buildId']
+export function getBuildTimeRuntimeConfigPaths (nuxt: Nuxt): string[] {
+  return [
+    'app.buildAssetsDir',
+    'app.buildId',
+    ...(!nuxt.options.experimental?.runtimeBaseURL ? ['app.baseURL'] : []),
+  ]
+}
 
 /** The build id the app is built with: a pinned `runtimeConfig.app.buildId`, or the generated one. */
 export function resolveBuildId (nuxt: Nuxt): string {
   return nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
 }
 
-/** The values the build gives the paths in `buildTimeRuntimeConfigPaths`. */
-export function buildTimeRuntimeConfigValues (nuxt: Nuxt): Record<string, string> {
+/** The values the build gives the paths in `getBuildTimeRuntimeConfigPaths`. */
+export function getBuildTimeRuntimeConfigValues (nuxt: Nuxt): Record<string, string> {
   return {
     'app.buildAssetsDir': nuxt.options.app.buildAssetsDir,
     'app.buildId': resolveBuildId(nuxt),
+    ...(!nuxt.options.experimental?.runtimeBaseURL ? { 'app.baseURL': resolveAppBaseURL(nuxt.options.app.baseURL) } : {}),
   }
 }
 

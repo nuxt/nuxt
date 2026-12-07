@@ -7,7 +7,7 @@ import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
@@ -570,6 +570,8 @@ export const publicPathTemplate: NuxtTemplate = {
   dependsOn: [],
   getContents ({ nuxt }) {
     const buildId = resolveBuildId(nuxt)
+    const configuredBaseURL = nuxt.options.app.baseURL
+    const servedBaseURL = resolveAppBaseURL(configuredBaseURL)
     return [
       `import { joinRelativeURL } from ${JSON.stringify(ufoPath)}`,
       !nuxt.options.dev && `import { useRuntimeConfig } from ${JSON.stringify(useServerBuild(nuxt).runtime.runtimeConfig)}`,
@@ -580,7 +582,15 @@ export const publicPathTemplate: NuxtTemplate = {
 
       `export const buildAssetsDir = ${JSON.stringify(nuxt.options.app.buildAssetsDir)}`,
       `export const buildId = ${JSON.stringify(buildId)}`,
-      'export const baseURL = () => getAppConfig().baseURL',
+      nuxt.options.experimental.runtimeBaseURL
+        ? 'export const baseURL = () => getAppConfig().baseURL'
+        : [
+            configuredBaseURL === servedBaseURL
+              ? `const APP_BASE_URL = ${JSON.stringify(servedBaseURL)}`
+              // a prerendered document keeps the configured relative base so its asset URLs stay relative
+              : `const APP_BASE_URL = import.meta.prerender ? ${JSON.stringify(configuredBaseURL)} : ${JSON.stringify(servedBaseURL)}`,
+            'export const baseURL = () => APP_BASE_URL',
+          ].join('\n'),
 
       'const joinBuildAssetsURL = (...path) => joinRelativeURL(publicAssetsURL(), buildAssetsDir, ...path)',
       'const assetsURLs = /* @__PURE__ */ new Map()',
@@ -599,8 +609,7 @@ export const publicPathTemplate: NuxtTemplate = {
       '}',
 
       'export const publicAssetsURL = (...path) => {',
-      '  const appConfig = getAppConfig()',
-      '  const publicBase = appConfig.cdnURL || appConfig.baseURL',
+      '  const publicBase = getAppConfig().cdnURL || baseURL()',
       '  return path.length ? joinRelativeURL(publicBase, ...path) : publicBase',
       '}',
 

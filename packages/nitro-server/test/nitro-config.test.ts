@@ -146,11 +146,17 @@ describe('nitro config', () => {
   it('emits the runtime config paths whose environment variables the build sets', async () => {
     await withNitro({}, async (nitro, _nitroConfig, nuxt) => {
       const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
-      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId'])
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
       expect(buildTimeValues).toEqual({
         'app.buildAssetsDir': nuxt.options.app.buildAssetsDir,
         'app.buildId': nuxt.options.runtimeConfig.app.buildId,
+        'app.baseURL': '/',
       })
+    })
+    await withNitro({ experimental: { runtimeBaseURL: true } }, async (nitro) => {
+      const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId'])
+      expect(buildTimeValues).not.toHaveProperty('app.baseURL')
     })
   })
 
