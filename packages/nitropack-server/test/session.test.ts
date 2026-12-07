@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createEvent } from 'h3'
 import type { RequestEvent } from 'nuxt/server'
 
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ buildTimeValues: {} }))
 vi.mock('nitropack/runtime', () => ({
   useRuntimeConfig: () => ({}),
 }))

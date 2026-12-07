@@ -10,6 +10,7 @@ import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
 import { SSR_ERROR_PARAM, encodeSSRError } from 'nuxt/internal/renderer/error'
 import type { SSRErrorInput } from 'nuxt/internal/renderer/error'
+import { getServedBaseURL } from '../utils/base-url'
 import { isJsonRequest } from '../utils/error'
 import { getFetchedRequestContext } from '../utils/event'
 import { applyPrerenderHints } from '../utils/prerender'
@@ -87,7 +88,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
 
   const errorObject = defaultRes.body as SSRErrorInput & { url: string }
   const url = new URL(errorObject.url)
-  url.pathname = withoutBase(url.pathname, useRuntimeConfig(event).app.baseURL)
+  url.pathname = withoutBase(url.pathname, getServedBaseURL(useRuntimeConfig(event)))
   errorObject.url = url.href
   errorObject.status = defaultRes.status
   // add default server message (keep sanitized for unhandled errors)
@@ -120,7 +121,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   const res = isRenderingError
     ? null
     : await useNitroApp().localFetch(
-        withQuery(joinURL(useRuntimeConfig(event).app.baseURL, '/__nuxt_error'), { [SSR_ERROR_PARAM]: encodeSSRError(errorObject) }),
+        withQuery(joinURL(getServedBaseURL(useRuntimeConfig(event)), '/__nuxt_error'), { [SSR_ERROR_PARAM]: encodeSSRError(errorObject) }),
         {
           headers: event.headers,
           redirect: 'manual',

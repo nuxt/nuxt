@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { joinURL } from 'ufo'
 import { allowedHosts, reportFs, rootDir, srcDir } from '#internal/dev-server-logs-options'
+import { getServedBaseURL } from './base-url'
 import * as devError from 'nuxt/internal/dev-error'
 
 import { NUXT_ERROR_CHANNEL } from '#internal/nuxt/nitro-config.mjs'
@@ -27,7 +28,7 @@ export function shouldForwardReports (env: NodeJS.ProcessEnv = process.env, main
 
 /** Base path pages should subscribe to. */
 export function getErrorChannelPath (): string {
-  return process.env[ERROR_CHANNEL_ENV] || joinURL(useRuntimeConfig().app.baseURL, NUXT_ERROR_CHANNEL)
+  return process.env[ERROR_CHANNEL_ENV] || joinURL(getServedBaseURL(useRuntimeConfig()), NUXT_ERROR_CHANNEL)
 }
 
 devError.setErrorChannelForwarding(() => shouldForwardReports())

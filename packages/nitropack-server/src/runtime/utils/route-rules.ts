@@ -7,6 +7,7 @@ import type { RouteMatcher } from 'radix3'
 import { withoutBase } from 'ufo'
 
 import { matchAllRouteRules, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
+import { getServedBaseURL } from './base-url'
 
 let matcher: RouteMatcher | undefined
 
@@ -52,7 +53,7 @@ function withRequestStripBases (rules: NitroRouteRules, path: string, baseURL: s
  */
 export function resolveRequestRouteRules (event: H3Event): NitroRouteRules {
   const path = event.path.split('?')[0]!
-  const baseURL = useRuntimeConfig().app.baseURL
+  const baseURL = getServedBaseURL(useRuntimeConfig())
   return withRequestStripBases(matchRouteRules(withoutBase(path, baseURL)), path, baseURL)
 }
 

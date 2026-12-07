@@ -1,6 +1,7 @@
 import type { Nuxt } from '@nuxt/schema'
 import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema } from '@nuxt/kit/internal'
 import type { Nitro } from 'nitropack/types'
+import type { Plugin } from 'rollup'
 
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 
@@ -8,6 +9,9 @@ export const RUNTIME_CONFIG_SCHEMA_ID = '#internal/nuxt/runtime-config-schema'
 
 const NITRO_CONFIG_MODULE_RE = /[\\/]nitropack(?:-nightly)?[\\/]dist[\\/]runtime[\\/]internal[\\/]config\.mjs$/
 const USE_RUNTIME_CONFIG_EXPORT_RE = /\bexport\s+function\s+useRuntimeConfig\b/
+const NITRO_INTERNAL_MODULE_RE = /[\\/]nitropack(?:-nightly)?[\\/]dist[\\/]runtime[\\/]internal[\\/]/
+const NITRO_PRESET_RUNTIME_RE = /[\\/]nitropack(?:-nightly)?[\\/]dist[\\/]presets[\\/](?:.+[\\/])?runtime[\\/]/
+const RELATIVE_CONFIG_MODULE_RE = /^\.\.?\/config\.mjs$/
 
 /** The schema the server applies environment variables to the runtime config with. */
 export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string {
@@ -15,16 +19,38 @@ export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string 
   return `export default ${JSON.stringify(schema)}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
 }
 
+interface RuntimeConfigPluginOptions {
+  strict?: boolean
+  served?: { runtimeConfig: string, nitroRuntime: string }
+}
+
 /**
  * Replace nitro's runtime config module with a re-export of `runtimeConfigPath`, so that
  * environment variables are applied through the runtime config schema.
  *
+ * With `served`, nitro's internal and preset modules import `served.runtimeConfig` and
+ * `served.nitroRuntime` instead, so that they read the base URL the server is mounted on.
+ *
  * With `strict`, the build fails if nitro's module was not replaced.
  */
-export function runtimeConfigPlugin (runtimeConfigPath: string, { strict = false } = {}) {
+export function runtimeConfigPlugin (runtimeConfigPath: string, { strict = false, served }: RuntimeConfigPluginOptions = {}): Plugin {
   let replaced = false
   return {
     name: 'nuxt:runtime-config',
+    resolveId: {
+      order: 'pre',
+      handler (id, importer, options) {
+        if (!served || !importer) {
+          return
+        }
+        if (RELATIVE_CONFIG_MODULE_RE.test(id) && NITRO_INTERNAL_MODULE_RE.test(importer)) {
+          return this.resolve(served.runtimeConfig, importer, { ...options, skipSelf: true })
+        }
+        if (id === 'nitropack/runtime' && NITRO_PRESET_RUNTIME_RE.test(importer)) {
+          return this.resolve(served.nitroRuntime, importer, { ...options, skipSelf: true })
+        }
+      },
+    },
     buildStart () {
       replaced = false
     },

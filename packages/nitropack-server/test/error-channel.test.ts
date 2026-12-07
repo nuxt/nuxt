@@ -7,6 +7,7 @@ import type { ErrorReport } from 'my-bad'
 
 const { nitroApp } = vi.hoisted(() => ({ nitroApp: {} as Record<string, unknown> }))
 
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ buildTimeValues: {} }))
 vi.mock('nitropack/runtime', () => ({ useNitroApp: () => nitroApp, useRuntimeConfig: () => ({ app: { baseURL: '/' } }) }))
 vi.mock('#internal/nuxt/nitro-config.mjs', () => ({ NUXT_ERROR_CHANNEL: '/__nuxt_dev__/error' }))
 const { paths } = vi.hoisted(() => ({ paths: { rootDir: '/app', srcDir: '/app/app' } }))

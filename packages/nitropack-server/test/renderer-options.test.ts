@@ -5,6 +5,7 @@ import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 vi.mock('#internal/nuxt/nitro-config.mjs', () => ({ NUXT_SHARED_DATA: false }))
 vi.mock('#internal/nuxt/route-rules.mjs', () => ({ normalizeRouteRulePath: (path: string) => path, matchAllRouteRules: () => [] }))
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({ ...await importOriginal<object>(), NUXT_INLINE_ERROR_RENDERING: true }))
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ buildTimeValues: {} }))
 vi.mock('nitropack/runtime', () => ({
   useNitroApp: () => ({}),
   useRuntimeConfig: () => ({ app: {} }),

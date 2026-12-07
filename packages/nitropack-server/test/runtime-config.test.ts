@@ -6,23 +6,29 @@ import { describe, expect, it, vi } from 'vitest'
 import { getRuntimeConfigSchemaModule, runtimeConfigPlugin } from '../src/runtime-config.ts'
 
 vi.mock('#nitro-internal-virtual/app-config', () => ({ appConfig: {} }))
-vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, skipEnvPaths: ['app.buildId'], buildTimeValues: { 'app.buildId': 'build-id' } }))
-const resolved = vi.hoisted(() => ({ config: {} as object }))
+const resolved = vi.hoisted(() => ({ config: {} as object, buildTimeValues: { 'app.buildId': 'build-id' } as Record<string, string> }))
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, skipEnvPaths: ['app.buildId'], get buildTimeValues () { return resolved.buildTimeValues } }))
 vi.mock('nuxt/internal/runtime-config', () => ({ createRuntimeConfig: vi.fn(() => () => resolved.config) }))
 
 const RUNTIME_CONFIG = '/nuxt/nitropack-server/dist/runtime/runtime-config'
 const NITRO_CONFIG = '/project/node_modules/nitropack/dist/runtime/internal/config.mjs'
+const SERVED_RUNTIME_CONFIG = '/nuxt/nitropack-server/dist/runtime/served-runtime-config'
+const SERVED_NITRO_RUNTIME = '/nuxt/nitropack-server/dist/runtime/served-nitro-runtime'
 
 async function bundle (modules: Record<string, string>, strict?: boolean) {
   const virtual: Plugin = {
     name: 'virtual',
-    resolveId: id => id in modules ? id : undefined,
+    resolveId: (id, importer) => {
+      if (id === SERVED_RUNTIME_CONFIG || id === SERVED_NITRO_RUNTIME) { return { id, external: true } }
+      const resolved = id.startsWith('./') && importer ? importer.replace(/[^/]+$/, id.slice(2)) : id
+      return resolved in modules ? resolved : undefined
+    },
     load: id => modules[id],
   }
   const build = await rollup({
     input: 'entry',
     external: id => id === RUNTIME_CONFIG,
-    plugins: [runtimeConfigPlugin(RUNTIME_CONFIG, { strict }) as Plugin, virtual],
+    plugins: [runtimeConfigPlugin(RUNTIME_CONFIG, { strict, served: { runtimeConfig: SERVED_RUNTIME_CONFIG, nitroRuntime: SERVED_NITRO_RUNTIME } }), virtual],
   })
   try {
     const { output } = await build.generate({ format: 'esm' })
@@ -45,6 +51,27 @@ describe('runtimeConfigPlugin', () => {
 
     expect(code).toContain(`from '${RUNTIME_CONFIG}'`)
     expect(code).not.toContain('applyEnv')
+  })
+
+  it('should give nitro\'s internal and preset modules the served runtime config', async () => {
+    const NITRO_APP = '/project/node_modules/nitropack/dist/runtime/internal/app.mjs'
+    const NITRO_PRESET = '/project/node_modules/nitropack/dist/presets/node/runtime/node-server.mjs'
+    const NITRO_INDEX = '/project/node_modules/nitropack/dist/runtime/index.mjs'
+    const code = await bundle({
+      'entry': [
+        `export { mount } from ${JSON.stringify(NITRO_APP)}`,
+        `export { listen } from ${JSON.stringify(NITRO_PRESET)}`,
+        `export { useRuntimeConfig } from ${JSON.stringify(NITRO_INDEX)}`,
+      ].join('\n'),
+      [NITRO_APP]: `import { useRuntimeConfig } from './config.mjs'\nexport const mount = () => useRuntimeConfig().app.baseURL`,
+      [NITRO_PRESET]: `import { useRuntimeConfig } from 'nitropack/runtime'\nexport const listen = () => useRuntimeConfig().app.baseURL`,
+      [NITRO_INDEX]: `export { useRuntimeConfig } from './internal/config.mjs'`,
+      [NITRO_CONFIG]: `export function useRuntimeConfig () { return {} }`,
+    }, true)
+
+    expect(code).toContain(`import { useRuntimeConfig } from '${SERVED_RUNTIME_CONFIG}'`)
+    expect(code).toContain(`from '${SERVED_NITRO_RUNTIME}'`)
+    expect(code).toContain(`export { useRuntimeConfig } from '${RUNTIME_CONFIG}'`)
   })
 
   it('should leave other modules that read the runtime config', async () => {
@@ -96,5 +123,27 @@ describe('useRuntimeConfig', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('served useRuntimeConfig', () => {
+  it('should set the built base URL when the runtime config has another', async () => {
+    vi.resetModules()
+    resolved.config = { app: { baseURL: '/other/', cdnURL: '' }, token: 't' }
+    resolved.buildTimeValues = { 'app.baseURL': '/prefix/' }
+    const { useRuntimeConfig } = await import('../src/runtime/served-runtime-config.ts')
+
+    expect(useRuntimeConfig()).toEqual({ app: { baseURL: '/prefix/', cdnURL: '' }, token: 't' })
+    expect(useRuntimeConfig()).toBe(useRuntimeConfig())
+  })
+
+  it('should return the runtime config itself when the base URL is set at runtime', async () => {
+    vi.resetModules()
+    resolved.config = { app: { baseURL: '/base/' } }
+    resolved.buildTimeValues = {}
+    const runtimeConfig = await import('../src/runtime/runtime-config.ts')
+    const { useRuntimeConfig } = await import('../src/runtime/served-runtime-config.ts')
+
+    expect(useRuntimeConfig()).toBe(runtimeConfig.useRuntimeConfig())
   })
 })

@@ -10,6 +10,7 @@ const flags = vi.hoisted(() => ({ inlineErrors: false }))
 const config = vi.hoisted(() => ({ app: { baseURL: '/' } }))
 const rule = vi.hoisted(() => ({ headers: undefined as Record<string, string> | undefined }))
 
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ buildTimeValues: {} }))
 vi.mock('nitropack/runtime', () => ({
   useNitroApp: () => ({ localFetch }),
   useRuntimeConfig: () => config,

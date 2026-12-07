@@ -677,7 +677,13 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   }))
 
   nitroConfig.plugins!.unshift(resolve(distDir, 'runtime/plugins/runtime-config'))
-  nitroConfig.rollupConfig!.plugins!.push(runtimeConfigPlugin(resolve(distDir, 'runtime/runtime-config'), { strict: !nuxt.options.dev }))
+  nitroConfig.rollupConfig!.plugins!.push(runtimeConfigPlugin(resolve(distDir, 'runtime/runtime-config'), {
+    strict: !nuxt.options.dev,
+    served: {
+      runtimeConfig: resolve(distDir, 'runtime/served-runtime-config'),
+      nitroRuntime: resolve(distDir, 'runtime/served-nitro-runtime'),
+    },
+  }))
   nitroConfig.virtual![RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, nitro)
 
   // resolve from nuxt's own dependency tree, where the bundled runtime imports unhead from

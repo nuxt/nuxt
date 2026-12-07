@@ -20,6 +20,7 @@ const { flags, hooks, localFetch } = vi.hoisted(() => ({
 
 // the delegate reads nitro's `useRuntimeConfig` and virtual modules, which only
 // resolve inside a built server bundle
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ buildTimeValues: {} }))
 vi.mock('nitropack/runtime', () => ({
   useRuntimeConfig: () => ({ app: { baseURL: '/base/' } }),
   useNitroApp: () => ({ hooks, localFetch }),

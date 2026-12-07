@@ -7,11 +7,15 @@ import { normalizeRouteRulePath } from '../src/route-rules-utils.ts'
 const state = vi.hoisted(() => ({
   fold: true,
   baseURL: '/',
+  buildTimeValues: {} as Record<string, string>,
   routeRules: {} as Record<string, Record<string, any>>,
 }))
 
 vi.mock('nitropack/runtime', () => ({
   useRuntimeConfig: () => ({ app: { baseURL: state.baseURL }, nitro: { routeRules: state.routeRules } }),
+}))
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({
+  get buildTimeValues () { return state.buildTimeValues },
 }))
 vi.mock('#internal/nuxt/route-rules.mjs', () => ({
   normalizeRouteRulePath: (path: string) => normalizeRouteRulePath(path, state.fold),
@@ -19,7 +23,7 @@ vi.mock('#internal/nuxt/route-rules.mjs', () => ({
 }))
 
 function load (options: Partial<typeof state>) {
-  Object.assign(state, { fold: true, baseURL: '/', routeRules: {} }, options)
+  Object.assign(state, { fold: true, baseURL: '/', buildTimeValues: {}, routeRules: {} }, options)
   return import('../src/runtime/utils/route-rules.ts')
 }
 
@@ -67,6 +71,15 @@ describe('request route rules', () => {
       routeRules: { '/admin': { ssr: false } },
     })
     expect(resolveRequestRouteRules(event('/base/Admin?x=1'))).toEqual({ ssr: false })
+  })
+
+  it('resolves rules for a request without the built base URL when the runtime config has another', async () => {
+    const { resolveRequestRouteRules } = await load({
+      baseURL: '/other/',
+      buildTimeValues: { 'app.baseURL': '/prefix/' },
+      routeRules: { '/admin': { ssr: false } },
+    })
+    expect(resolveRequestRouteRules(event('/prefix/admin'))).toEqual({ ssr: false })
   })
 
   it('resolves rules for a request path with dot segments', async () => {
