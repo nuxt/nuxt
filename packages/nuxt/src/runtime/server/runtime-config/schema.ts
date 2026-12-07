@@ -11,6 +11,8 @@ export interface RuntimeConfigEnvOptions {
   buildTimeValues?: Record<string, string>
   /** Called with each environment variable that `skip` makes the server ignore. */
   onSkip?: (ignored: IgnoredRuntimeConfigEnv) => void
+  /** Copies a value before it is checked against each member of a union, `structuredClone` by default. */
+  clone?: <T>(value: T) => T
 }
 
 export interface IgnoredRuntimeConfigEnv {
@@ -109,7 +111,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         let nested = start
         let nestedIssues: RuntimeConfigIssue[] = []
         for (const member of order) {
-          const candidate = members.length > 1 ? structuredClone(start) : nested
+          const candidate = members.length > 1 ? (options.clone ?? structuredClone)(start) : nested
           if (fill && member.d) {
             for (const name in member.d) {
               candidate[name] ??= structuredClone(member.d[name])

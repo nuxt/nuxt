@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
 
 import { checkAppConfig } from '../src/runtime/server/runtime-config'
 import { runtimeConfigDiagnostics } from '../src/runtime/server/runtime-config/diagnostics'
@@ -34,6 +35,13 @@ describe('checkAppConfig', () => {
       { 'size': 789, 'links': ['a', 1], 'mode': { b: 2, a: 1 }, 'theme.dark': 'yes' },
     )
     expect(report).not.toHaveBeenCalled()
+  })
+
+  it('checks objects with functions against a union of objects', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    const card: RuntimeConfigSchemaNode = { o: [{ p: { kind: { e: ['a'] }, render: '*' }, r: ['kind'] }, { p: { kind: { e: ['b'] }, size: 'n' }, r: ['kind', 'size'] }] }
+    checkAppConfig({ card: { kind: 'a', render: () => 'ok' }, other: { kind: 'b', render: () => 'ok' } }, { p: { card, other: card } }, {})
+    expect(report).toHaveBeenCalledWith({ issues: '`other.kind` must be "a", but received "b".' })
   })
 
   it('describes functions and bigints that do not match their schema', () => {

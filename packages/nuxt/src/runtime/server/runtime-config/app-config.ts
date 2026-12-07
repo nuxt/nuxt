@@ -9,7 +9,7 @@ import { runtimeConfigDiagnostics } from './diagnostics'
  * apart from the values in `reported`, by their path, which have already been reported.
  */
 export function checkAppConfig (config: Record<string, unknown>, schema: RuntimeConfigSchemaObject, reported: Record<string, unknown>): void {
-  const issues = applyRuntimeConfigSchema(klona(config), schema, { env: Object.create(null), prefix: '', altPrefix: '' })
+  const issues = applyRuntimeConfigSchema(klona(config), schema, { env: Object.create(null), prefix: '', altPrefix: '', clone: klona })
     .filter(issue => !('received' in issue) || !Object.hasOwn(reported, issue.path) || !isEqual(reported[issue.path], issue.received))
   if (issues.length) {
     runtimeConfigDiagnostics.NUXT_E8024({ issues: issues.map(formatIssue).join('\n  - ') })
