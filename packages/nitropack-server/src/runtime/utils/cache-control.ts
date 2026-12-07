@@ -23,6 +23,23 @@ export function ruleCacheControl (event: H3Event): string | undefined {
  */
 export function setErrorPageCacheControl (event: H3Event, status: number): void {
   if (status < 400 || !isRenderedErrorPage(event.context)) { return }
+  setRuleErrorCacheControl(event)
+}
+
+/**
+ * Send an error response with the `cache-control` of the error, or, when it would go out with
+ * that of its `headers` route rule or with none, with the one `errorCacheControl` picks for the rule.
+ */
+export function setErrorCacheControl (event: H3Event, error: { headers?: unknown, unhandled?: boolean }): void {
+  const own = error.unhandled ? null : new Headers(error.headers as HeadersInit | undefined).get('cache-control')
+  if (own) {
+    setResponseHeader(event, 'cache-control', own)
+    return
+  }
+  setRuleErrorCacheControl(event)
+}
+
+function setRuleErrorCacheControl (event: H3Event): void {
   const rule = ruleCacheControl(event)
   const value = getResponseHeader(event, 'cache-control')
   if (value === undefined || value === rule) {

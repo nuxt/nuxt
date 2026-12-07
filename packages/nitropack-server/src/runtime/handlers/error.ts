@@ -13,6 +13,7 @@ import type { SSRErrorInput } from 'nuxt/internal/renderer/error'
 import { isJsonRequest } from '../utils/error'
 import { getFetchedRequestContext } from '../utils/event'
 import { applyPrerenderHints } from '../utils/prerender'
+import { setErrorCacheControl } from '../utils/cache-control'
 
 export default <NitroErrorHandler> async function errorhandler (error, event, { defaultHandler }) {
   if (event.handled) {
@@ -45,14 +46,14 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
 
   // with inline error rendering, page errors never reach this handler
   if (NUXT_INLINE_ERROR_RENDERING || isJsonRequest(event)) {
-    // let Nitro render and log JSON errors, unless the report has already been printed or Nitro
-    // would render HTML for a page request in development
-    if (!devError && !NUXT_INLINE_ERROR_RENDERING) {
+    // in development, let Nitro render and log a JSON error the report has not been printed for
+    if (import.meta.dev && !devError && !NUXT_INLINE_ERROR_RENDERING) {
       return
     }
-    const { headers, status, statusText, body } = await defaultHandler(error, event, { json: true, silent: !!devError })
+    const { headers: { 'cache-control': _, ...headers }, status, statusText, body } = await defaultHandler(error, event, { json: true, silent: !!devError })
     stacks?.restore()
     setResponseHeaders(event, headers)
+    setErrorCacheControl(event, error)
     if (!NUXT_INLINE_ERROR_RENDERING) {
       appendVary(event, 'accept, sec-fetch-mode')
     }
@@ -102,8 +103,10 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
 
   delete defaultRes.headers['content-type'] // this would be set to application/json
   delete defaultRes.headers['content-security-policy'] // this would disable JS execution in the error page
+  delete defaultRes.headers['cache-control']
 
   setResponseHeaders(event, defaultRes.headers)
+  setErrorCacheControl(event, error)
   appendVary(event, 'accept, sec-fetch-mode')
 
   if (!isRenderingError) {
@@ -152,7 +155,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
 
   let html = await res.text()
   for (const [header, value] of res.headers.entries()) {
-    if (header === ERROR_PAGE_HEADER) { continue }
+    if (header === ERROR_PAGE_HEADER || header === 'cache-control') { continue }
     // the error render's own prerender hints add to the ones already on this response
     if (header === 'set-cookie' || header === 'x-nitro-prerender') {
       appendResponseHeader(event, header, value)

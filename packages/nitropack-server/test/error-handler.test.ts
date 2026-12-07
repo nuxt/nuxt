@@ -8,6 +8,7 @@ const observeDevError = vi.hoisted(() => vi.fn())
 const serializeErrorCause = vi.hoisted(() => vi.fn())
 const flags = vi.hoisted(() => ({ inlineErrors: false }))
 const config = vi.hoisted(() => ({ app: { baseURL: '/' } }))
+const rule = vi.hoisted(() => ({ headers: undefined as Record<string, string> | undefined }))
 
 vi.mock('nitropack/runtime', () => ({
   useNitroApp: () => ({ localFetch }),
@@ -21,6 +22,9 @@ vi.mock('nuxt/internal/renderer-config', () => ({
   get NUXT_INLINE_ERROR_RENDERING () {
     return flags.inlineErrors
   },
+}))
+vi.mock('../src/runtime/utils/route-rules', () => ({
+  getRouteRules: () => ({ headers: rule.headers }),
 }))
 vi.mock('h3', async importOriginal => ({
   ...await importOriginal<typeof import('h3')>(),
@@ -50,6 +54,7 @@ function handle (error: Error, accept: string, defaults: { status?: number, stat
 beforeEach(() => {
   flags.inlineErrors = false
   config.app.baseURL = '/'
+  rule.headers = undefined
   localFetch.mockReset()
   localFetch.mockResolvedValue(new Response('<html></html>'))
   observeDevError.mockReset()
@@ -103,6 +108,40 @@ describe('error handler with inline error rendering', () => {
     expect(JSON.parse(await body as string)).toEqual({ statusCode: 401 })
     expect(res.getHeader('vary')).toBeUndefined()
     expect(localFetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('error handler cache-control', () => {
+  function respond (error: Error, accept: string, sent?: string) {
+    const { res, body } = handle(error, accept, { status: 500, body: { url: 'http://localhost/page' }, headers: { 'cache-control': 'no-cache' } }, '/page')
+    if (sent) {
+      res.setHeader('cache-control', sent)
+    }
+    return body.then(() => res.getHeader('cache-control'))
+  }
+
+  it.each([true, false])('keeps a `no-store` route rule on an error (inline error rendering: %s)', async (inline) => {
+    flags.inlineErrors = inline
+    rule.headers = { 'cache-control': 'no-store' }
+
+    expect(await respond(new Error('boom'), 'application/json', 'no-store')).toBe('no-store')
+    expect(await respond(new Error('boom'), 'text/html', 'no-store')).toBe('no-store')
+  })
+
+  it('replaces a cacheable route rule, or none, with `no-cache`', async () => {
+    flags.inlineErrors = true
+    expect(await respond(new Error('boom'), 'application/json')).toBe('no-cache')
+    rule.headers = { 'cache-control': 'public, max-age=60' }
+    expect(await respond(new Error('boom'), 'application/json', 'public, max-age=60')).toBe('no-cache')
+  })
+
+  it('sends the `cache-control` of the error, or one a handler set', async () => {
+    flags.inlineErrors = true
+    rule.headers = { 'cache-control': 'public, max-age=60' }
+    const error = Object.assign(createError({ statusCode: 404 }), { headers: { 'cache-control': 'public, max-age=30' } })
+
+    expect(await respond(error, 'application/json', 'public, max-age=60')).toBe('public, max-age=30')
+    expect(await respond(new Error('boom'), 'application/json', 'private, max-age=5')).toBe('private, max-age=5')
   })
 })
 
