@@ -553,6 +553,8 @@ jobs:
             projects: '--project "fixtures:vite-*"'
           - os: ubuntu-26.04-arm
             projects: '--project "fixtures:webpack-*" --project "fixtures:rspack-*" --project "fixtures:rsbuild-*"'
+          - os: ubuntu-26.04-arm
+            projects: '--project "fixtures:nitro2-*"'
         exclude:
           - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
