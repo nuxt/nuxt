@@ -12,6 +12,7 @@ const viteRoute = '/_nuxt/@vite/client'
 await setupFixture('basic', runs, {
   nuxtConfig: {
     devServer: { cors: { origin: [origin] } },
+    serverHandlers: [{ route: '/_nuxt/nitro-route', handler: '~~/server/api/hello.ts' }],
     vite: {
       server: {
         proxy: {
@@ -49,6 +50,7 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
   it.each([
     ['/', {}],
     ['/api/hello', {}],
+    ['/_nuxt/nitro-route', {}],
     ['/__nuxt_island/NotAnIsland.json', {}],
     ['/public.svg', { 'sec-fetch-dest': 'image' }],
   ])('does not set a CORS header on %s', async (path, headers) => {
@@ -64,7 +66,7 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe(origin)
   })
 
-  it.each(['/__nuxt_island/NotAnIsland.json', '/__open-in-editor-not'])('does not answer a preflight for %s', async (path) => {
+  it.each(['/_nuxt/nitro-route', '/__nuxt_island/NotAnIsland.json', '/__open-in-editor-not'])('does not answer a preflight for %s', async (path) => {
     const res = await preflight(path)
 
     expect(res.headers.get('access-control-allow-origin')).toBeNull()

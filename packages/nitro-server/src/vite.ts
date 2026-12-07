@@ -12,6 +12,7 @@ import { hash } from 'ohash'
 import { nitro as nitroPlugin } from 'nitro/vite'
 import { H3Event, handleCors } from 'nitro/h3'
 import escapeRE from 'escape-string-regexp'
+import { parseURL, withBase } from 'ufo'
 
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
@@ -100,7 +101,7 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
 
   // `devServer.cors` covers the requests Vite serves unless the project configures Vite's own CORS
   if (nuxt.options.dev && nuxt.options.vite.server?.cors === undefined) {
-    nuxt.options.vite.plugins.push(ViteCorsPlugin(nuxt))
+    nuxt.options.vite.plugins.push(ViteCorsPlugin(nuxt, nitro))
   }
 
   if (nuxt.options.dev) {
@@ -363,9 +364,9 @@ function DevRequestUrlPlugin (): VitePlugin {
 
 /**
  * Applies `devServer.cors` to requests for Vite routes: the Vite base, routes mounted on
- * Vite's middleware stack, and `server.proxy` paths.
+ * Vite's middleware stack, and `server.proxy` paths. Explicit Nitro routes are left to Nitro.
  */
-function ViteCorsPlugin (nuxt: Nuxt): VitePlugin {
+function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
   return {
     name: 'nuxt:dev-server-cors',
     configureServer: {
@@ -388,7 +389,7 @@ function ViteCorsPlugin (nuxt: Nuxt): VitePlugin {
 
         server.middlewares.use((req, res, next) => {
           const url = req.originalUrl ?? req.url
-          if (!url || !isViteRoute(url)) {
+          if (!url || !isViteRoute(url) || isExplicitNitroRoute(nitro, req, url)) {
             return next()
           }
           const event = new H3Event(new NodeRequest({ req, res }))
@@ -405,6 +406,16 @@ function ViteCorsPlugin (nuxt: Nuxt): VitePlugin {
       },
     },
   }
+}
+
+const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
+
+function isExplicitNitroRoute (nitro: Nitro, req: IncomingMessage, url: string): boolean {
+  const requestMethod = req.headers['access-control-request-method']
+  const method = req.method === 'OPTIONS' && typeof requestMethod === 'string' ? requestMethod.toUpperCase() : req.method || ''
+  const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
+  const handlers = [nitro.routing.routes.match(method, pathname) ?? []].flat()
+  return handlers.some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
 }
 
 function matchesMiddlewareRoute (route: string, url: string): boolean {
