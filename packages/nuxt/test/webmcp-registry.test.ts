@@ -47,6 +47,28 @@ describe('agent tool registry', () => {
     expect(await registry.call('greet', { name: 1 })).toMatchObject({ isError: true })
   })
 
+  it('derives the input schema from an inline schema that implements Standard JSON Schema', async () => {
+    const { registry, registered } = setup()
+    registry.activate(defineAgentTool({
+      name: 'search',
+      description: 'Search the docs. Use when the user asks a question.',
+      input: {
+        '~standard': {
+          version: 1,
+          vendor: 'test',
+          validate: (value: unknown) => ({ value: value as { query: string } }),
+          jsonSchema: {
+            input: () => ({ type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }),
+            output: () => ({ type: 'object', properties: { query: { type: 'string' } } }),
+          },
+        },
+      },
+      execute: ({ query }) => query,
+    }))
+    expect(registered.get('search')!.inputSchema).toMatchObject({ type: 'object', properties: { query: { type: 'string' } }, required: ['query'] })
+    expect(await registry.call('search', { query: 'nuxt' })).toEqual({ content: [{ type: 'text', text: 'nuxt' }] })
+  })
+
   it('returns the error of an input schema that fails to validate', async () => {
     const { registry } = setup()
     const execute = vi.fn()

@@ -1,4 +1,4 @@
-import type { StandardJSONSchema, StandardSchema, StandardSchemaIssue } from 'nuxt/schema'
+import type { StandardJSONSchema, StandardSchema, StandardSchemaIssue, StandardSchemaWithJSONSchema } from 'nuxt/schema'
 import type { AgentToolAnnotations, AgentToolSummary, JSONSchema } from './types'
 
 export type { AgentToolAnnotations, AgentToolSummary, JSONSchema } from './types'
@@ -26,8 +26,12 @@ export interface AgentToolDefinition<I = any> {
   name: string
   /** What the tool does and when to use it, in terms of the user's goals. */
   description: string
-  /** Standard Schema used to validate input, and to derive `inputSchema` when the schema also implements Standard JSON Schema. */
-  input?: StandardSchema<unknown, I>
+  /**
+   * Standard Schema used to validate input, and to derive `inputSchema` when the schema also
+   * implements Standard JSON Schema. The second member only widens what a schema literal may
+   * declare, since an excess property check against a union allows `jsonSchema`.
+   */
+  input?: StandardSchema<unknown, I> | StandardSchemaWithJSONSchema<unknown, I>
   inputSchema?: JSONSchema
   annotations?: AgentToolAnnotations
   /**
