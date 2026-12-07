@@ -80,6 +80,12 @@ describe('checkAppConfig', () => {
     })
   })
 
+  it('accepts an object enum member whatever the order of its keys', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    checkAppConfig({ theme: { mode: 'a', size: 1 }, other: { mode: 'a', size: 2 } }, { p: { theme: { e: [{ size: 1, mode: 'a' }] }, other: { e: [{ size: 1, mode: 'a' }] } } }, {})
+    expect(report).toHaveBeenCalledWith({ issues: '`other` must be {"size":1,"mode":"a"}, but received an object.' })
+  })
+
   it('does not match an object against a string enum member', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
     const card: RuntimeConfigSchemaNode = { o: [{ e: ['1970-01-01T00:00:00.000Z'] }, { p: { kind: { e: ['s'] } }, r: ['kind'] }] }
