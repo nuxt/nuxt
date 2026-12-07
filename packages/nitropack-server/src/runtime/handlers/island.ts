@@ -18,6 +18,7 @@ import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { toRequestEvent } from '../utils/event'
+import { toH3Error } from '../utils/error'
 import { NUXT_LEGACY_H3 } from '#internal/nuxt/nitro-config.mjs'
 import { applyIslandPrerenderHints } from '../utils/prerender'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
@@ -146,7 +147,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
       return {} as Awaited<ReturnType<typeof renderer.renderToString>>
     }
     await ssrContext.nuxt?.hooks.callHook('app:error', err)
-    throw err
+    throw toH3Error(err)
   })
 
   // Fire `app:rendered` before checking `~renderResponse` (matches `renderer.ts`), so
@@ -166,7 +167,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
 
   // Handle errors
   if (ssrContext.payload?.error) {
-    throw ssrContext.payload.error
+    throw toH3Error(ssrContext.payload.error)
   }
 
   const inlinedStyles = await renderInlineStyles(ssrContext.modules ?? [])
