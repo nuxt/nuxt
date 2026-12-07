@@ -181,6 +181,19 @@ describe('app config schemas', () => {
     }
   })
 
+  it('drops the requiredness of a property from the schema of its object when a schema for the property overrides it', async () => {
+    const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
+    const { nuxt, schemas } = await load(rootDir, {
+      appConfig: { theme: { mode: z.string().optional(), size: z.string() } } as NuxtConfig['appConfig'],
+      modules: [() => updateAppConfig({ theme: z.object({ mode: z.string(), size: z.string(), dark: z.boolean() }) })],
+    })
+    try {
+      expect((schemas[0]!.properties.appConfig.properties as Record<string, any>).theme.required).toEqual(['size', 'dark'])
+    } finally {
+      await nuxt.close()
+    }
+  })
+
   it('types a value without a default as required, but optional in `app.config`', async () => {
     const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
     const { nuxt } = await load(rootDir, {

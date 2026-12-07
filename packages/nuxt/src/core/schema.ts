@@ -97,6 +97,14 @@ export function createAppConfigJSONSchema (entries: AppConfigSchemaEntry[]): Nux
     const key = path.at(-1)!
     const existing = childSchema(parent, key)
     setProperty(parent, key, existing ? mergeJSONSchema(json, existing) : json)
+    if (!entry.required && Array.isArray(parent.required)) {
+      const required = parent.required.filter(name => name !== key)
+      if (required.length) {
+        parent.required = required
+      } else {
+        delete parent.required
+      }
+    }
   }
   return schema
 }
