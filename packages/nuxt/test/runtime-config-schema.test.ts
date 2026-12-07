@@ -399,6 +399,61 @@ describe('applyRuntimeConfigSchema', () => {
       config: { storage: { driver: '{{DRIVER}}' } },
       issues: [],
     })
+
+    const multiMember: RuntimeConfigSchemaObject = {
+      p: {
+        feature: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: { e: ['redis'] }, port: 'n' }, r: ['driver', 'port'] },
+            { p: { driver: 's', group: { p: {} } }, r: ['driver', 'group'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ feature: { driver: 'fs' } }, multiMember, { NUXT_FEATURE_PORT: '6380' })).toEqual({
+      config: { feature: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ feature: { driver: 'fs' } }, multiMember, { NUXT_FEATURE_DRIVER: 'other' })).toEqual({
+      config: { feature: { driver: 'other', group: {} } },
+      issues: [],
+    })
+
+    const multiMemberDefaults: RuntimeConfigSchemaObject = {
+      p: {
+        feature: {
+          o: [
+            { e: [{ mode: 'local' }] },
+            { p: { port: 'n', host: 's' }, r: ['port', 'host'], d: { host: 'localhost', port: 6379 } },
+            { p: { mode: 's', group: { p: {} } }, r: ['mode', 'group'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ feature: { mode: 'local' } }, multiMemberDefaults, { NUXT_FEATURE_PORT: '6379' })).toEqual({
+      config: { feature: { mode: 'local', host: 'localhost', port: 6379 } },
+      issues: [],
+    })
+
+    const disjoint: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: { e: ['redis'] }, port: 'n' }, r: ['driver', 'port'] },
+            { p: { driver: { e: ['s3'] }, bucket: 's' }, r: ['driver', 'bucket'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs' } }, disjoint, { NUXT_STORAGE_BUCKET: 'my-bucket' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [
+        { path: 'storage.driver', env: 'NUXT_STORAGE_DRIVER', expected: '"redis"', received: 'fs' },
+        { path: 'storage.port', env: 'NUXT_STORAGE_PORT', expected: 'number' },
+      ],
+    })
   })
 
   it('should report a default that does not match its schema', () => {

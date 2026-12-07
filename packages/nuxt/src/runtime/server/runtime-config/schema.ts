@@ -118,6 +118,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       const members = typeof child === 'object' && 'o' in child ? child.o.filter(isObjectNode) : []
       const nonObjectMatch = isObject(value) && typeof child === 'object' && 'o' in child && !check(value, objectNode) && child.o.some(member => !isObjectNode(member) && check(value, member))
       const order = [objectNode, ...members.filter(member => member !== objectNode)]
+      const overriddenMembers = new Set<RuntimeConfigSchemaObject>()
       const resolve = (start: Record<string, unknown>, fill: boolean) => {
         let nested = start
         let nestedIssues: RuntimeConfigIssue[] = []
@@ -133,28 +134,32 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
           }
           const candidateIssues: RuntimeConfigIssue[] = []
           if (applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild, fillDefaults && (!nonObjectMatch || fill))) {
-            nestedOverridden = true
+            overriddenMembers.add(member)
           }
-          if (member === objectNode || !candidateIssues.length) {
+          if (!candidateIssues.length) {
+            nested = candidate
+            nestedIssues = candidateIssues
+            nestedOverridden = overriddenMembers.has(member)
+            break
+          }
+          if (member === objectNode) {
             nested = candidate
             nestedIssues = candidateIssues
           }
-          if (!candidateIssues.length) {
-            break
-          }
         }
-        return { nested, nestedIssues, nestedOverridden }
+        return { nested, nestedIssues, nestedOverridden: nestedIssues.length ? overriddenMembers.size > 0 : nestedOverridden }
       }
-      const resolved = resolve((value ?? {}) as Record<string, unknown>, fillDefaults && value !== undefined && !nonObjectMatch)
-      let { nested, nestedIssues } = resolved
-      if (nonObjectMatch && !resolved.nestedOverridden) {
+      let resolved = resolve((value ?? {}) as Record<string, unknown>, fillDefaults && value !== undefined && !nonObjectMatch)
+      if (fillDefaults && (value === undefined ? Object.keys(resolved.nested).length && order.some(member => member.d) : nonObjectMatch && overriddenMembers.size > 0 && order.some(hasDefaults))) {
+        resolved = resolve((value ?? {}) as Record<string, unknown>, true)
+      }
+      const effectiveOverridden = fillDefaults ? resolved.nestedOverridden : overriddenMembers.size > 0
+      if (nonObjectMatch && !effectiveOverridden) {
         target[key] = value
         continue
       }
-      if (fillDefaults && (value === undefined ? Object.keys(nested).length && order.some(member => member.d) : nonObjectMatch && order.some(hasDefaults))) {
-        ({ nested, nestedIssues } = resolve((value ?? {}) as Record<string, unknown>, true))
-      }
-      if (resolved.nestedOverridden) {
+      const { nested, nestedIssues } = resolved
+      if (effectiveOverridden) {
         overridden = true
       }
       if (value === undefined && !required && !Object.keys(nested).length) {
