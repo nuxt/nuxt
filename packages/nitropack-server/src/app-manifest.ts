@@ -58,7 +58,11 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   if (!nuxt.options._prepare && !nuxt.options.dev) {
     nuxt.hook('build:before', async () => {
       await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
-      await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify({}))
+      await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify({
+        id: buildId,
+        timestamp: buildTimestamp,
+        prerendered: [],
+      }))
     })
   }
 
