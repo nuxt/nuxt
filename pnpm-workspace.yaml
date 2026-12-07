@@ -56,6 +56,8 @@ minimumReleaseAgeExclude:
   - package-manager-detector@1.9.0
   # manual bump to 2.14.0 (and the @vercel/nft it requires); drop once they clear the release-age window
   - nitropack@2.14.0
+  # 1.5.1 fixes running windows `.bin` commands (tinylibs/tinyexec#207); drop once it clears the release-age window
+  - tinyexec@1.5.1
 
 catalogs:
   app-runtime:
@@ -272,7 +274,7 @@ catalogs:
     rollup-plugin-visualizer: 7.3.0
     sherif: 1.13.0
     simple-git-hooks: 2.14.0
-    tinyexec: 1.5.0
+    tinyexec: 1.5.1
     tsdown: 0.23.7
     typescript: 6.0.3
     unocss: 66.13.1
