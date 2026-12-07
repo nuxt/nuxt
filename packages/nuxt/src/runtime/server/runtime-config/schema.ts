@@ -126,7 +126,9 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
           const candidate = members.length > 1 || nonObjectMatch ? (options.clone ?? structuredClone)(start) : nested
           if (fill && member.d) {
             for (const name in member.d) {
-              candidate[name] ??= structuredClone(member.d[name])
+              if (candidate[name] === undefined) {
+                candidate[name] = structuredClone(member.d[name])
+              }
             }
           }
           const candidateIssues: RuntimeConfigIssue[] = []

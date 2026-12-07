@@ -265,6 +265,25 @@ describe('applyRuntimeConfigSchema', () => {
       issues: [],
     })
 
+    const nullablePort: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs', port: null }] },
+            { p: { driver: { e: ['redis'] }, port: { o: ['n', 'z'] } }, r: ['driver', 'port'], d: { port: 6379 } },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs', port: null } }, nullablePort, { NUXT_STORAGE_DRIVER: 'redis' })).toEqual({
+      config: { storage: { driver: 'redis', port: null } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, nullablePort, { NUXT_STORAGE_DRIVER: 'redis' })).toEqual({
+      config: { storage: { driver: 'redis', port: 6379 } },
+      issues: [],
+    })
+
     const stringDriver: RuntimeConfigSchemaObject = {
       p: {
         storage: {
