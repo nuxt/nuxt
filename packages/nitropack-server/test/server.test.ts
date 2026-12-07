@@ -17,7 +17,7 @@ const { hooks, localFetch } = vi.hoisted(() => ({
   localFetch: vi.fn((_path: string, _init: RequestInit) => Promise.resolve(new Response('ok'))),
 }))
 
-// the delegate reads nitro's `useRuntimeConfig` and a virtual route rules module, which only
+// the delegate reads nitro's `useRuntimeConfig` and virtual modules, which only
 // resolve inside a built server bundle
 vi.mock('nitropack/runtime', () => ({
   useRuntimeConfig: () => ({ app: { baseURL: '/base/' } }),
@@ -26,6 +26,7 @@ vi.mock('nitropack/runtime', () => ({
 vi.mock('#internal/nuxt/route-rules.mjs', () => ({
   normalizeRouteRulePath: (path: string) => path,
 }))
+vi.mock('#internal/nuxt/paths', () => ({ baseURL: () => '/base/' }))
 
 const delegate = await import('../src/runtime/server.ts')
 const { toPortableEvent } = await import('../src/runtime/utils/event.ts')

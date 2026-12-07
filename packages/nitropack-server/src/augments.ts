@@ -3,7 +3,19 @@ import type {} from 'nitropack'
 import type { Nitro, NitroConfig, NitroDevEventHandler, NitroEventHandler, NitroOptions, NitroRouteConfig, NitroRouteRules, NitroRuntimeConfig } from 'nitropack/types'
 import type { EventHandler, H3Event } from 'h3'
 import type { DevServerLog, NuxtIslandContext, NuxtIslandResponse, NuxtRenderChunkContext, NuxtRenderCloseContext, NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtRenderRouteContext } from '#app/types'
-import type { NuxtRequestContext, RouteRuleConfigExtensions, RuntimeConfig, RuntimeConfigApp, TracingChannelOptions } from 'nuxt/schema'
+import type { NuxtRequestContext, RequestEvent, RouteRuleConfigExtensions, RuntimeConfig, RuntimeConfigApp, TracingChannelOptions } from 'nuxt/schema'
+
+/**
+ * The event the app layer and the render hooks receive: an h3 v1 event that h3 helpers
+ * accept, with the web-standard `req`, `res` and `url` of {@link RequestEvent}.
+ */
+export interface NuxtNitropackEvent extends Omit<H3Event, 'req' | 'res' | 'context'>, Omit<RequestEvent, 'req' | 'res' | 'context'> {
+  /** The request, in the web-standard shape. Read the node request from `event.node.req`. */
+  readonly req: RequestEvent['req'] & H3Event['req']
+  /** The response status and headers. Write to the node response through `event.node.res`. */
+  readonly res: RequestEvent['res'] & H3Event['res']
+  readonly context: RequestEvent['context'] & H3Event['context']
+}
 
 /** The channels this package's runtime forwards, alongside the Nuxt-owned ones. */
 interface NitroTracingChannels {
@@ -96,11 +108,12 @@ declare module 'nitropack' {
   }
   interface NitroRuntimeHooks {
     'dev:ssr-logs': (ctx: { logs: DevServerLog[], path: string }) => void | Promise<void>
-    'render:html': (htmlContext: NuxtRenderHTMLContext, context: { event: H3Event, streaming?: boolean }) => void | Promise<void>
-    'render:html:chunk': (chunkContext: NuxtRenderChunkContext, context: { event: H3Event }) => void | Promise<void>
-    'render:html:close': (closeContext: NuxtRenderCloseContext, context: { event: H3Event }) => void | Promise<void>
-    'render:route': (renderRouteContext: NuxtRenderRouteContext, context: { event: H3Event }) => void | Promise<void>
-    'render:island': (islandResponse: NuxtIslandResponse, context: { event: H3Event, islandContext: NuxtIslandContext }) => void | Promise<void>
+    'render:html': (htmlContext: NuxtRenderHTMLContext, context: { event: NuxtNitropackEvent, streaming?: boolean }) => void | Promise<void>
+    'render:html:chunk': (chunkContext: NuxtRenderChunkContext, context: { event: NuxtNitropackEvent }) => void | Promise<void>
+    'render:html:close': (closeContext: NuxtRenderCloseContext, context: { event: NuxtNitropackEvent }) => void | Promise<void>
+    'render:document': (documentContext: NuxtRenderDocumentContext, context: { event: NuxtNitropackEvent }) => void | Promise<void>
+    'render:route': (renderRouteContext: NuxtRenderRouteContext, context: { event: NuxtNitropackEvent }) => void | Promise<void>
+    'render:island': (islandResponse: NuxtIslandResponse, context: { event: NuxtNitropackEvent, islandContext: NuxtIslandContext }) => void | Promise<void>
   }
 }
 declare module 'nitropack/types' {
@@ -128,12 +141,12 @@ declare module 'nitropack/types' {
   }
   interface NitroRuntimeHooks {
     'dev:ssr-logs': (ctx: { logs: DevServerLog[], path: string }) => void | Promise<void>
-    'render:html': (htmlContext: NuxtRenderHTMLContext, context: { event: H3Event, streaming?: boolean }) => void | Promise<void>
-    'render:html:chunk': (chunkContext: NuxtRenderChunkContext, context: { event: H3Event }) => void | Promise<void>
-    'render:html:close': (closeContext: NuxtRenderCloseContext, context: { event: H3Event }) => void | Promise<void>
-    'render:document': (documentContext: NuxtRenderDocumentContext, context: { event: H3Event }) => void | Promise<void>
-    'render:route': (renderRouteContext: NuxtRenderRouteContext, context: { event: H3Event }) => void | Promise<void>
-    'render:island': (islandResponse: NuxtIslandResponse, context: { event: H3Event, islandContext: NuxtIslandContext }) => void | Promise<void>
+    'render:html': (htmlContext: NuxtRenderHTMLContext, context: { event: NuxtNitropackEvent, streaming?: boolean }) => void | Promise<void>
+    'render:html:chunk': (chunkContext: NuxtRenderChunkContext, context: { event: NuxtNitropackEvent }) => void | Promise<void>
+    'render:html:close': (closeContext: NuxtRenderCloseContext, context: { event: NuxtNitropackEvent }) => void | Promise<void>
+    'render:document': (documentContext: NuxtRenderDocumentContext, context: { event: NuxtNitropackEvent }) => void | Promise<void>
+    'render:route': (renderRouteContext: NuxtRenderRouteContext, context: { event: NuxtNitropackEvent }) => void | Promise<void>
+    'render:island': (islandResponse: NuxtIslandResponse, context: { event: NuxtNitropackEvent, islandContext: NuxtIslandContext }) => void | Promise<void>
   }
 }
 
@@ -149,7 +162,7 @@ interface NitroSchemaTypes {
 
 /** The types this package's runtime contributes to the app layer. */
 interface NitroServerTypes {
-  event: H3Event
+  event: NuxtNitropackEvent
   eventHandler: EventHandler
   routeRules: NitroRouteRules
 }

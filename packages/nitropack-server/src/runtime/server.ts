@@ -45,12 +45,15 @@ import {
 } from 'nuxt/internal/server-default'
 
 import { NUXT_ERROR_SIGNATURE } from '#app/error'
+import { withPortableStatus } from './utils/error'
 import { PORTABLE_EVENT, toPortableEvent } from './utils/event'
-import { baseURL } from './utils/paths'
+import { baseURL } from '#internal/nuxt/paths'
 import { getRouteRules as getNuxtRouteRules } from './utils/route-rules'
 import { serverDiagnostics } from './diagnostics'
 
 export { setResponseStatus }
+
+export { NuxtError } from '#app/error'
 
 export { matchRouteRules } from './utils/route-rules'
 
@@ -78,7 +81,7 @@ function requirePortableEvent<F extends (event: any, ...args: any[]) => any> (he
 }
 
 export type { AppRouteRules, ServerRoutes } from 'nuxt/schema'
-export type { CorsOptions, EventHandler, ForwardedOptions, NuxtError, NuxtErrorJSON, NuxtErrorLike, RequestEvent, RequestEventContext, NuxtRequestEvent, NuxtServerHooks, NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, ServerFetchInit, ServerHookable, ServerHookResult, Session, SessionConfig, SessionData, SessionEvent, SessionManager, SessionPassword, SessionUpdate, ValidateResult } from 'nuxt/server'
+export type { CorsOptions, EventHandler, ForwardedOptions, NuxtErrorJSON, NuxtErrorLike, RequestEvent, RequestEventContext, NuxtRequestEvent, NuxtServerHooks, NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, ServerFetchInit, ServerHookable, ServerHookResult, Session, SessionConfig, SessionData, SessionEvent, SessionManager, SessionPassword, SessionUpdate, ValidateResult } from 'nuxt/server'
 
 /**
  * @see {@link import('nuxt/server').defineHandler}
@@ -120,24 +123,6 @@ function withSignature (error: Error): NuxtErrorLike {
     Object.defineProperty(error, NUXT_ERROR_SIGNATURE, { value: true, configurable: false, writable: false })
   }
   return withPortableStatus(error)
-}
-
-/**
- * Read the status of an h3 v1 error under the names the portable surface promises.
- *
- * h3 v1 carries it as `statusCode`/`statusMessage`, and `NuxtErrorLike` declares
- * `status`/`statusText`, so without this a handler that branches on `error.status` reads
- * `undefined` here and a number on a server runtime built against h3 v2.
- */
-function withPortableStatus (error: Error): NuxtErrorLike {
-  const target = error as Error & { status?: number, statusText?: string, statusCode?: number, statusMessage?: string }
-  if (target.status === undefined && target.statusCode !== undefined) {
-    Object.defineProperty(target, 'status', { get: () => target.statusCode, configurable: true })
-  }
-  if (target.statusText === undefined && target.statusMessage !== undefined) {
-    Object.defineProperty(target, 'statusText', { get: () => target.statusMessage, configurable: true })
-  }
-  return target as NuxtErrorLike
 }
 
 /**

@@ -1,5 +1,6 @@
 import { getRequestHeader } from 'h3'
 import type { H3Event } from 'h3'
+import type { NuxtErrorLike } from 'nuxt/server'
 
 /**
  * Nitro internal functions extracted from https://github.com/nitrojs/nitro/blob/v2/src/runtime/internal/utils.ts
@@ -25,4 +26,22 @@ export function hasReqHeader (event: H3Event, name: string, includes: string): b
   return !!(
     value && typeof value === 'string' && value.toLowerCase().includes(includes)
   )
+}
+
+/**
+ * Read the status of an h3 v1 error under the names the portable surface promises.
+ *
+ * h3 v1 carries it as `statusCode`/`statusMessage`, and `NuxtErrorLike` declares
+ * `status`/`statusText`, so without this a handler that branches on `error.status` reads
+ * `undefined` here and a number on a server runtime built against h3 v2.
+ */
+export function withPortableStatus (error: Error): NuxtErrorLike {
+  const target = error as Error & { status?: number, statusText?: string, statusCode?: number, statusMessage?: string }
+  if (target.status === undefined && target.statusCode !== undefined) {
+    Object.defineProperty(target, 'status', { get: () => target.statusCode, configurable: true })
+  }
+  if (target.statusText === undefined && target.statusMessage !== undefined) {
+    Object.defineProperty(target, 'statusText', { get: () => target.statusMessage, configurable: true })
+  }
+  return target as NuxtErrorLike
 }

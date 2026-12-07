@@ -62,7 +62,6 @@
     "pathe": "catalog:app-runtime",
     "radix3": "catalog:nitropack",
     "rou3": "catalog:nitropack",
-    "scule": "catalog:build",
     "std-env": "catalog:build",
     "ufo": "catalog:app-runtime",
     "unctx": "catalog:app-runtime",

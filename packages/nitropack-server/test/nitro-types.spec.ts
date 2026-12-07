@@ -1,11 +1,12 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import type { NitroInstance, NitroInstanceOptions } from '@nuxt/kit'
-import type { NuxtConfig, NuxtHooks, NuxtOptions, NuxtPage, NuxtRequestEvent, RuntimeConfig, RouteRuleConfig as SchemaRouteRuleConfig, TSReference } from '@nuxt/schema'
-import type { Nitro, NitroConfig, NitroOptions, NitroRouteConfig, NitroRuntimeConfig } from 'nitropack/types'
-import type { EventHandler, H3Event } from 'h3'
+import type { NuxtConfig, NuxtHooks, NuxtOptions, NuxtPage, NuxtRequestEvent, RequestEvent, RuntimeConfig, RouteRuleConfig as SchemaRouteRuleConfig, TSReference } from '@nuxt/schema'
+import type { Nitro, NitroConfig, NitroOptions, NitroRouteConfig, NitroRuntimeConfig, NitroRuntimeHooks } from 'nitropack/types'
+import type { NitroRuntimeHooks as NitropackRuntimeHooks } from 'nitropack'
+import type { EventHandler, H3Event, getHeader } from 'h3'
 import type { NuxtSSRContext } from '#app/types'
 
-import type {} from '../src/augments.ts'
+import type { NuxtNitropackEvent } from '../src/augments.ts'
 
 describe('contributed nitro instance types', () => {
   it('resolves `NitroInstance` to the instance this builder constructs', () => {
@@ -29,8 +30,26 @@ describe('contributed runtime config type', () => {
 
 describe('contributed request event type', () => {
   it('resolves `NuxtRequestEvent` to the event this builder hands to the app layer', () => {
-    expectTypeOf<NuxtRequestEvent>().toEqualTypeOf<H3Event>()
-    expectTypeOf<NuxtSSRContext['event']>().toEqualTypeOf<H3Event>()
+    expectTypeOf<NuxtRequestEvent>().toEqualTypeOf<NuxtNitropackEvent>()
+    expectTypeOf<NuxtSSRContext['event']>().toEqualTypeOf<NuxtNitropackEvent>()
+  })
+
+  it('is accepted by h3 v1 helpers and reads the web-standard request', () => {
+    expectTypeOf<NuxtRequestEvent>().toExtend<Parameters<typeof getHeader>[0]>()
+    expectTypeOf<NuxtRequestEvent>().toExtend<RequestEvent>()
+    expectTypeOf<NuxtRequestEvent['req']['headers']['get']>().returns.toEqualTypeOf<string | null>()
+    expectTypeOf<NuxtRequestEvent['url']>().toEqualTypeOf<URL>()
+    expectTypeOf<NuxtRequestEvent['res']['headers']['set']>().toBeFunction()
+    expectTypeOf<NuxtRequestEvent['node']>().toEqualTypeOf<H3Event['node']>()
+  })
+
+  it('hands render hooks the same event under both nitropack entries', () => {
+    type RenderHook = 'render:html' | 'render:html:chunk' | 'render:html:close' | 'render:document' | 'render:route' | 'render:island'
+    type HookEvent<Hooks extends Record<RenderHook, unknown>> = { [Name in RenderHook]: Hooks[Name] extends (arg: any, ctx: infer C extends { event: unknown }) => any ? C['event'] : never }
+    type Expected = Record<RenderHook, NuxtNitropackEvent>
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expectTypeOf<HookEvent<NitropackRuntimeHooks>>().toEqualTypeOf<Expected>()
+    expectTypeOf<HookEvent<NitroRuntimeHooks>>().toEqualTypeOf<Expected>()
   })
 })
 

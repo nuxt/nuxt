@@ -3,7 +3,7 @@ import { defu } from 'defu'
 import { loadOptions } from 'nitropack/core'
 import { addRoute, createRouter, findAllRoutes } from 'rou3'
 
-import { createRouteRulesRouter, normalizeRouteRules } from '../../nuxt/src/core/utils/route-rules.ts'
+import { createRouteRulesRouter, normalizeRouteRules } from '../src/route-rules-utils.ts'
 
 /** Route rules as authored: each normaliser accepts a superset of what the other spells. */
 type AuthoredRules = Record<string, Record<string, any>>

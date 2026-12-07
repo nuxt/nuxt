@@ -49,22 +49,6 @@ describe('dev server logs plugin', () => {
     return collected
   }
 
-  it('drops the hmr summary logged from the vite-node entry', async () => {
-    const logs = await collectLogs([
-      'success (file:///app/node_modules/consola/dist/core.mjs:1:1)',
-      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:20:5)',
-    ], 'success')
-    expect(logs).toEqual([])
-  })
-
-  it('drops the hmr summary logged from the vite-node entry source', async () => {
-    const logs = await collectLogs([
-      'success (file:///app/node_modules/consola/dist/core.mjs:1:1)',
-      'default (file:///workspace/packages/vite/src/vite-node-entry.ts:27:13)',
-    ], 'success')
-    expect(logs).toEqual([])
-  })
-
   it('keeps throttled logs re-reported from the vite-node entry', async () => {
     const logs = await collectLogs([
       'warn (file:///app/node_modules/consola/dist/core.mjs:1:1)',

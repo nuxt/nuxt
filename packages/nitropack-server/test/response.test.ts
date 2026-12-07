@@ -3,7 +3,7 @@ import { Socket } from 'node:net'
 import { inspect } from 'node:util'
 import { describe, expect, it } from 'vitest'
 
-import { createResponseHeaderRecord } from '../src/runtime/utils/response.ts'
+import { NodeRenderResponse, createResponseHeaderRecord } from '../src/runtime/utils/response.ts'
 
 function createResponse () {
   return new ServerResponse(new IncomingMessage(new Socket()))
@@ -63,5 +63,22 @@ describe('createResponseHeaderRecord', () => {
       res.setHeader(name, value)
     }
     expect(res.getHeader('x-frame-options')).toBe('SAMEORIGIN')
+  })
+})
+
+describe('NodeRenderResponse', () => {
+  it('reads a document rendered as chunks back as its body', async () => {
+    const response = Object.assign(new NodeRenderResponse(null, { status: 404 }), { chunks: ['<html>', 'page', '</html>'] })
+
+    expect(response.body).toBe('<html>page</html>')
+    await expect(response.text()).resolves.toBe('<html>page</html>')
+    expect(new NodeRenderResponse(response.body, response).body).toBe('<html>page</html>')
+  })
+
+  it('reads a body that is not a string as text', async () => {
+    const response = new NodeRenderResponse(new TextEncoder().encode('bytes'))
+
+    await expect(response.text()).resolves.toBe('bytes')
+    expect(response.status).toBe(200)
   })
 })

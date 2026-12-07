@@ -6,6 +6,7 @@ declare module '#internal/nuxt/route-rules.mjs' {
 }
 declare module '#internal/nuxt/entry-ids.mjs'
 declare module '#internal/nuxt/app-config'
+declare module '#internal/nuxt/paths'
 declare module '#internal/entry-chunk.mjs'
 declare module '#internal/nuxt/error-channel' {
   const errorChannel: typeof import('./runtime/utils/error-channel')
@@ -21,5 +22,6 @@ declare module '#nitro-internal-virtual/app-config' {
 declare module '#internal/nuxt/runtime-config-schema' {
   const schema: import('@nuxt/schema/internal').RuntimeConfigSchemaObject
   export default schema
-  export const strictPaths: string[] | undefined
+  export const skipEnvPaths: string[]
+  export const buildTimeValues: Record<string, string>
 }

@@ -38,6 +38,7 @@ async function withNitro<T> (overrides: NuxtConfig, fn: (nitro: Nitro, nuxt: Nux
     ready: true,
     overrides: {
       ...overrides,
+      server: { builder: '@nuxt/nitropack-server', ...overrides.server },
       nitro: { ...overrides.nitro, output: { dir: outputDir } },
       hooks: {
         'nitro:init' (_nitro) {

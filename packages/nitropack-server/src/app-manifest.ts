@@ -6,7 +6,7 @@ import type { NitroConfig } from 'nitropack/types'
 import { addTemplate } from '@nuxt/kit'
 import { defu } from 'defu'
 
-import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../../nuxt/src/core/utils/route-rules.ts'
+import { createNormalizedRouteRulesRouter, resolveRouteRules } from './route-rules-utils.ts'
 import { relativeWithDot } from './utils.ts'
 
 /**
@@ -14,7 +14,8 @@ import { relativeWithDot } from './utils.ts'
  * `prerender` route rule, which the client reads to tell which routes have a payload file.
  */
 export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options: { baseURL: string, typesDir: string }): void {
-  const buildId = nuxt.options.runtimeConfig.app.buildId ||= nuxt.options.buildId
+  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
   const buildTimestamp = Date.now()
 
   const manifestPrefix = joinURL(nuxt.options.app.buildAssetsDir, 'builds')
@@ -73,7 +74,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
       const fold = !nuxt.options.router.options.sensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
       if (nitro._prerenderedRoutes?.length) {
-        const payloadSuffix = nuxt.options.experimental.renderJsonPayloads ? '/_payload.json' : '/_payload.js'
+        const payloadSuffix = '/_payload.json'
         for (const route of nitro._prerenderedRoutes) {
           if (!route.error && route.route.endsWith(payloadSuffix)) {
             const url = route.route.slice(0, -payloadSuffix.length) || '/'
@@ -106,7 +107,7 @@ const TRAILING_SLASHES_RE = /\/+$/
 const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'swr', 'redirect', 'proxy', 'headers', 'cors']
 
 /**
- * Add a `_payload.json` (or `_payload.js`) route rule for every route that sets its own caching,
+ * Add a `_payload.json` route rule for every route that sets its own caching,
  * redirect, proxy, headers or cors, is rendered only on the client, or in development is
  * prerendered, so its payload URL resolves to the same server rules as the route.
  */
@@ -124,7 +125,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
   }
   nuxt.hook('nitro:init', (nitro) => {
     nitro.hooks.hook('build:before', (nitro) => {
-      const payloadSuffix = nuxt.options.experimental.renderJsonPayloads ? '/_payload.json' : '/_payload.js'
+      const payloadSuffix = '/_payload.json'
       const fold = !nuxt.options.router.options.sensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
       for (const [route, value] of Object.entries(nitro.options.routeRules)) {

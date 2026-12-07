@@ -5,6 +5,7 @@ import { createError, createEvent } from 'h3'
 
 const localFetch = vi.hoisted(() => vi.fn())
 const observeDevError = vi.hoisted(() => vi.fn())
+const serializeErrorCause = vi.hoisted(() => vi.fn())
 const flags = vi.hoisted(() => ({ inlineErrors: false }))
 
 vi.mock('nitropack/runtime', () => ({
@@ -13,7 +14,7 @@ vi.mock('nitropack/runtime', () => ({
 }))
 vi.mock('#internal/nuxt/error-channel', () => ({
   observeDevError,
-  serializeErrorCause: () => undefined,
+  serializeErrorCause,
 }))
 vi.mock('nuxt/internal/renderer-config', () => ({
   get NUXT_INLINE_ERROR_RENDERING () {
@@ -26,6 +27,7 @@ vi.mock('h3', async importOriginal => ({
 }))
 
 const { default: errorHandler } = await import('../src/runtime/handlers/error.ts')
+const { SSR_ERROR_PARAM, decodeSSRError } = await import('nuxt/internal/renderer/error')
 
 function handle (error: Error, accept: string, defaults: { status?: number, statusText?: string, body?: unknown, headers?: Record<string, string> } = {}, path = '/unknown') {
   const req = new IncomingMessage(new Socket())
@@ -50,6 +52,34 @@ beforeEach(() => {
   localFetch.mockResolvedValue(new Response('<html></html>'))
   observeDevError.mockReset()
   observeDevError.mockResolvedValue(undefined)
+  serializeErrorCause.mockReset()
+})
+
+describe('error handler rendering the error page', () => {
+  function renderedRequest () {
+    const [url, init] = localFetch.mock.lastCall!
+    return { payload: decodeSSRError(new URL(url, 'http://localhost').searchParams.get(SSR_ERROR_PARAM) ?? undefined), context: init.context }
+  }
+
+  it('passes the error to `/__nuxt_error` in the query', async () => {
+    const error = Object.assign(createError({ statusCode: 500, statusMessage: 'Server Error', message: 'boom' }), { fatal: true })
+    await handle(error, 'text/html', { status: 500, statusText: 'Server Error', body: { url: 'http://localhost/boom?x=1' } }, '/boom').body
+
+    expect(renderedRequest()).toMatchObject({
+      payload: { url: '/boom?x=1', message: 'boom', fatal: true },
+      context: { nuxt: { '~rendering-error': true } },
+    })
+    expect(renderedRequest().context.nuxt).not.toHaveProperty('~error-cause')
+  })
+
+  it('passes the serialised cause along in development', async () => {
+    vi.stubGlobal('__TEST_DEV__', true)
+    const cause = { message: 'root cause' }
+    serializeErrorCause.mockReturnValue(cause)
+    await handle(new Error('boom', { cause: new Error('root cause') }), 'text/html', { status: 500, statusText: 'Server Error', body: { url: 'http://localhost/boom' } }, '/boom').body
+
+    expect(renderedRequest().context).toEqual({ nuxt: { '~rendering-error': true, '~error-cause': cause } })
+  })
 })
 
 afterEach(() => {

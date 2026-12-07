@@ -15,10 +15,23 @@ export class NodeRenderResponse {
   /** The rendered document as ordered chunks, which the render handler encodes in place of `body`. */
   chunks?: string[]
 
-  constructor (readonly body: BodyInit | null, init?: ResponseInit) {
+  readonly #body: BodyInit | null
+
+  constructor (body: BodyInit | null, init?: ResponseInit) {
+    this.#body = body
     this.status = init?.status || 200
     this.statusText = init?.statusText || ''
     this.headers = init?.headers instanceof Headers ? init.headers : new Headers(init?.headers)
+  }
+
+  /** The body as given, or the joined document when it was rendered as chunks. */
+  get body (): BodyInit | null {
+    return this.chunks ? this.chunks.join('') : this.#body
+  }
+
+  text (): Promise<string> {
+    const body = this.body
+    return typeof body === 'string' ? Promise.resolve(body) : new Response(body).text()
   }
 }
 

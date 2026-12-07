@@ -52,10 +52,8 @@ export default (nitroApp: NitroApp): void => {
 
     const trace: ParsedTrace[] = []
     let filename = ''
-    let caller: string | undefined
     for (const entry of parseRawStackTrace(rawStack)) {
       if (entry.source === import.meta.url || CONSOLA_RE.test(entry.source)) { continue }
-      caller ??= entry.source
       if (EXCLUDE_TRACE_RE.test(entry.source)) { continue }
 
       filename ||= entry.source.replace(withTrailingSlash(rootDir), '')
@@ -64,10 +62,6 @@ export default (nitroApp: NitroApp): void => {
         source: entry.source.startsWith('file://') ? entry.source.replace('file://', '') : entry.source,
       })
     }
-
-    // the vite-node entry logs its hmr summary, but consola re-reports throttled
-    // records from the stack that flushes them, so match the record type as well
-    if (caller && VITE_NODE_ENTRY_RE.test(caller) && _log.type === 'success') { return }
 
     const log = {
       ..._log,
@@ -106,7 +100,6 @@ export default (nitroApp: NitroApp): void => {
 
 const CONSOLA_RE = /\/node_modules\/(?:.*\/)?consola\//
 const EXCLUDE_TRACE_RE = /\/node_modules\/(?:.*\/)?(?:nuxt|nuxt-nightly|nuxt-edge|nuxt3|@vue)\/|core\/runtime\/nitro/
-const VITE_NODE_ENTRY_RE = /[\\/]vite-node-entry\.(?:mjs|ts)(?:$|[?#])/
 
 function onConsoleLog (callback: (log: LogObject) => void) {
   consola.addReporter({

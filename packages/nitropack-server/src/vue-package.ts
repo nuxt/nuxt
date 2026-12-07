@@ -42,7 +42,6 @@ export function setupVuePackage (nuxt: Nuxt, nitro: Nitro): void {
   if (
     nuxt.options.dev ||
     nuxt.options.vue.runtimeCompiler ||
-    !nuxt.options.experimental.externalVue ||
     nitro.options.node === false ||
     nitro.options.noExternals ||
     nitro.options.inlineDynamicImports ||

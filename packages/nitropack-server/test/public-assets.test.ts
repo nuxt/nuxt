@@ -32,7 +32,9 @@ async function withNitro (config: NuxtConfig, fn: (nitro: Nitro, nuxt: Nuxt) => 
     dev: config.dev,
     ready: true,
     overrides: {
+      ...config.dev ? { builder: 'webpack' as const } : {},
       ...config,
+      server: { builder: '@nuxt/nitropack-server', ...config.server },
       hooks: {
         'nitro:init' (_nitro) {
           nitro = _nitro

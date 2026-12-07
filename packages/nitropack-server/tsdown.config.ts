@@ -33,6 +33,7 @@ export default defineConfig([
         '#internal/nuxt/entry-ids.mjs',
         '#internal/nuxt/nitro-config.mjs',
         '#internal/nuxt/error-channel',
+        '#internal/nuxt/island-renderer.mjs',
       ],
     },
   },

@@ -1,8 +1,7 @@
-import type { RenderResponse } from 'nitropack/types'
 import type { Link } from '@unhead/vue/types'
 import { destr } from 'destr'
 import type { EventHandler, H3Event } from 'h3'
-import { createError, defineEventHandler, getQuery, getRequestHeader, getRequestWebStream, setResponseHeader, setResponseHeaders, setResponseStatus } from 'h3'
+import { createError, defineEventHandler, getQuery, getRequestHeader, getRequestWebStream, setResponseHeaders, setResponseStatus } from 'h3'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { filterIslandProps, getIslandHash } from '#app/island-hash'
@@ -29,7 +28,7 @@ const URL_DOT_SEGMENT_RE = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i
 const URL_SEARCH_RE = /[?#][\s\S]*$/
 
 /** A response produced by the render itself (redirect, abort, ...), bound to the request that made it. */
-interface RawIslandResponse { raw: Partial<RenderResponse> }
+interface RawIslandResponse { raw: Response }
 
 type IslandRenderResult = NuxtIslandResponse | RawIslandResponse
 
@@ -94,7 +93,7 @@ function toResponse (event: H3Event, result: IslandRenderResult) {
   if (import.meta.prerender) {
     applyIslandPrerenderHints(event)
   }
-  return 'raw' in result ? returnIslandResponse(event, result.raw) : result
+  return 'raw' in result ? result.raw : result
 }
 
 function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRenderResult> {
@@ -155,10 +154,10 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
 
   if (ssrContext['~renderResponse']) {
     const response = ssrContext['~renderResponse']
-    if (response.statusCode && response.statusCode >= 400) {
+    if (response.status >= 400) {
       throw createError({
-        statusCode: response.statusCode,
-        statusMessage: response.statusMessage,
+        statusCode: response.status,
+        statusMessage: response.statusText,
       })
     }
     return { raw: response }
@@ -204,19 +203,9 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     slots: getSlotIslandResponse(ssrContext),
   }
 
-  await rendererInstance.hooks.callHook('render:island', islandResponse, { event, islandContext })
+  await rendererInstance.hooks.callHook('render:island', islandResponse, { event: ssrContext.event, islandContext })
 
   return islandResponse
-}
-
-function returnIslandResponse (event: H3Event, response: Partial<RenderResponse>) {
-  for (const header in response.headers || {}) {
-    setResponseHeader(event, header, response.headers![header]!)
-  }
-  if (response.statusCode) {
-    setResponseStatus(event, response.statusCode, response.statusMessage)
-  }
-  return response.body
 }
 
 const ISLAND_PATH_PREFIX = '/__nuxt_island/'

@@ -10,11 +10,11 @@ import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
 import type { NuxtSSRContext } from '#app/types'
 
 import { NUXT_SHARED_DATA } from '#internal/nuxt/nitro-config.mjs'
-import { buildAssetsURL, publicAssetsURL } from '../paths'
+import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 import { getRouteRules } from '../route-rules'
 import { payloadCache, prerenderRenderingURLs, sharedPrerenderCache } from '../cache'
 import { NodeRenderResponse } from '../response'
-import { toPortableEvent } from '../event'
+import { withPortableStatus } from '../error'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 
 // @ts-expect-error private property consumed by vite-generated url helpers
@@ -29,18 +29,17 @@ export const rendererOptions: NuxtRendererOptions = {
   publicAssetsURL,
   getRouteRules: event => getRouteRules(appEvent(event)) satisfies RendererRouteRules,
   hooks: () => useNitroApp().hooks as unknown as RendererHooks,
-  pluginEvent: event => toPortableEvent(event as unknown as H3Event),
   // the response never leaves this bundle, so the fields the renderer sets are enough
   createResponse: (body, init) => new NodeRenderResponse(body, init) as unknown as Response,
   createDocumentResponse: (chunks, init) => Object.assign(new NodeRenderResponse(null, init), { chunks }) as unknown as Response,
   // h3 v1 reads the message of an error from `message`/`statusMessage`, and recognises an
   // error of its own by the marker its constructor carries, so this cannot construct one
-  createError: init => createError({
+  createError: init => withPortableStatus(createError({
     statusCode: init.status,
     statusMessage: init.statusText,
     message: init.statusText,
     data: init.data,
-  }),
+  })),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints.link),
   onRenderSuccess: import.meta.dev
     ? (event) => {

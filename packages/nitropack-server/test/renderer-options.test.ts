@@ -32,3 +32,14 @@ describe('renderer options while prerendering', () => {
     expect(loop).toHaveBeenCalledWith({ url: '/page', chain: '`/page` -> `/other` -> `/page`' })
   })
 })
+
+describe('renderer options', () => {
+  it('creates an error that describeError reads the status and reason of', async () => {
+    const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
+    const { describeError } = await import('nuxt/internal/renderer/error')
+    const error = rendererOptions.createError({ status: 404, statusText: 'Page Not Found: /__nuxt_error' })
+
+    expect(error).toMatchObject({ statusCode: 404, statusMessage: 'Page Not Found: /__nuxt_error' })
+    expect(describeError(error)).toMatchObject({ status: 404, statusText: 'Page Not Found: /__nuxt_error' })
+  })
+})

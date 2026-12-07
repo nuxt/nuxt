@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
 
-import { matchAllRouteRules } from '../../nuxt/src/core/utils/index.ts'
-import { normalizeRouteRulePath } from '../../nuxt/src/core/utils/route-rules.ts'
+import { matchAllRouteRules } from '@nuxt/kit/internal'
+import { normalizeRouteRulePath } from '../src/route-rules-utils.ts'
 
 const state = vi.hoisted(() => ({
   fold: true,

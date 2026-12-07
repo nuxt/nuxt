@@ -4,10 +4,12 @@ import { appendResponseHeader, getResponseHeader, isError, send, setResponseHead
 import type { H3Event } from 'h3'
 import type { DevErrorReport } from 'nuxt/internal/dev-error'
 import type { NuxtRequestContext } from 'nuxt/schema'
-import type { NuxtPayload, SerializedErrorCause } from '#app/types'
+import type { SerializedErrorCause } from '#app/types'
 
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
+import { SSR_ERROR_PARAM, encodeSSRError } from 'nuxt/internal/renderer/error'
+import type { SSRErrorInput } from 'nuxt/internal/renderer/error'
 import { isJsonRequest } from '../utils/error'
 import { getFetchedRequestContext } from '../utils/event'
 import { applyPrerenderHints } from '../utils/prerender'
@@ -81,7 +83,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
     defaultRes.body.stack = defaultRes.body.stack.join('\n')
   }
 
-  const errorObject = defaultRes.body as Pick<NonNullable<NuxtPayload['error']>, 'error' | 'status' | 'statusText' | 'message' | 'stack'> & { url: string, data: any }
+  const errorObject = defaultRes.body as SSRErrorInput & { url: string }
   // remove proto/hostname/port from URL
   const url = new URL(errorObject.url)
   errorObject.url = withoutBase(url.pathname, useRuntimeConfig(event).app.baseURL) + url.search + url.hash
@@ -94,6 +96,8 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
     errorObject.data ||= error.data
   }
   errorObject.statusText ||= (error as any).statusText || error.statusMessage
+  // `fatal` is Nuxt-only, so Nitro's error body does not carry it
+  errorObject.fatal = (error as { fatal?: boolean }).fatal ?? false
 
   delete defaultRes.headers['content-type'] // this would be set to application/json
   delete defaultRes.headers['content-security-policy'] // this would disable JS execution in the error page
@@ -109,15 +113,15 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   const res = isRenderingError
     ? null
     : await useNitroApp().localFetch(
-        withQuery(joinURL(useRuntimeConfig(event).app.baseURL, '/__nuxt_error'), {
-          ...errorObject,
-          ...(errorCause !== undefined && { cause: JSON.stringify(errorCause) }),
-        }),
+        withQuery(joinURL(useRuntimeConfig(event).app.baseURL, '/__nuxt_error'), { [SSR_ERROR_PARAM]: encodeSSRError(errorObject) }),
         {
           headers: event.headers,
           redirect: 'manual',
           context: {
-            nuxt: { '~rendering-error': true } satisfies NuxtRequestContext,
+            nuxt: {
+              '~rendering-error': true,
+              ...(errorCause !== undefined && { '~error-cause': errorCause }),
+            } satisfies NuxtRequestContext,
           },
         },
       ).catch(() => null)

@@ -339,7 +339,7 @@ export function getFetchedRequestContext (event: H3Event): NuxtRequestContext | 
 /**
  * The event the SSR renderer reads, which reaches the h3 v1 event itself through `~app`.
  * Of the Nuxt context a request nitro made to itself was fetched with, only the error render
- * flag carries over.
+ * flag and the cause of the error being rendered carry over.
  *
  * Paths with `.` or `..` segments 404, as `url` would resolve them to a page other than the
  * one `event.path` names.
@@ -352,8 +352,13 @@ export function toRequestEvent (event: H3Event): RendererEvent {
 
   const requestEvent = toWebView(event)
 
-  if (getFetchedRequestContext(event)?.['~rendering-error']) {
-    event.context.nuxt = { '~rendering-error': true, ...event.context.nuxt }
+  const fetched = getFetchedRequestContext(event)
+  if (fetched?.['~rendering-error']) {
+    event.context.nuxt = {
+      '~rendering-error': true,
+      ...fetched['~error-cause'] !== undefined && { '~error-cause': fetched['~error-cause'] },
+      ...event.context.nuxt,
+    }
   }
 
   return requestEvent
@@ -371,11 +376,11 @@ function resolveEventURL (event: H3Event): URL {
 }
 
 /**
- * Describe an h3 v1 event in the web-standard shape, rather than adapting it in place:
- * `event.req` and `event.res` already name the node request and response, and that is the
- * shape `useRequestEvent()` and the render hooks must keep seeing.
+ * Describe an h3 v1 event in the web-standard shape, rather than adapting it in place, as
+ * nitro's own hooks and handlers keep reading `event.req` and `event.res` as the node request
+ * and response.
  *
- * Everything is resolved on access, and the response is backed by the node response rather
+ * Everything is resolved on access, `url` follows the event's path, and the response is backed by the node response rather
  * than a copy of it, so a header the application sets through h3 and a header the renderer
  * sets are the same header.
  */
@@ -383,6 +388,7 @@ function toWebView (event: H3Event, resolveURL = () => resolveEventURL(event)): 
   const node = event.node
   let request: Request | undefined
   let url: URL | undefined
+  let urlPath: string | undefined
   const res = {
     get status () {
       return node.res.statusCode
@@ -405,18 +411,23 @@ function toWebView (event: H3Event, resolveURL = () => resolveEventURL(event)): 
       return (request ??= toWebRequest(event))
     },
     get url () {
-      return (url ??= resolveURL())
+      if (!url || urlPath !== event.path) {
+        url = resolveURL()
+        urlPath = event.path
+      }
+      return url
     },
     // the renderer rewrites the URL when a payload request renders the page it belongs to
     set url (value: URL) {
-      url = value
       event._path = node.req.url = value.pathname + value.search
+      url = value
+      urlPath = event.path
     },
   } as RendererEvent
 
-  // read through `appEvent()`, which is how the renderer passes the application and the
-  // render hooks the event this runtime gave it rather than this view of it
-  requestEvent['~app'] = event as unknown as RendererEvent['~app']
+  // read through `appEvent()`: the application and the render hooks receive the portable
+  // event, which h3 v1 helpers accept as well
+  requestEvent['~app'] = toPortableEvent(event) as RendererEvent['~app']
 
   return requestEvent
 }

@@ -21,14 +21,19 @@ import { setupVuePackage } from '../src/vue-package.ts'
 
 const fixtureDir = resolve(import.meta.dirname, '../../../test/fixtures/minimal')
 
-const serverReplacements = {
-  '__VUE_OPTIONS_API__': 'true',
+const serverReplacements = (nuxt: Nuxt) => ({
+  '__VUE_OPTIONS_API__': String(!!nuxt.options.vue.optionsApi),
   '__VUE_PROD_DEVTOOLS__': 'false',
   '__VUE_PROD_HYDRATION_MISMATCH_DETAILS__': 'false',
   'import.meta.test': 'false',
-}
+})
+
+const entryPlugins = (config: ReturnType<typeof getRollupConfig>) => (config.plugins as Array<{ name?: string } | null>).filter(plugin => plugin?.name !== 'nuxt:runtime-config') as InputPluginOption[]
 
 const getSchema = (nitro: Nitro) => JSON.parse((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)().split('\n')[0]!.replace(/^export default /, ''))
+
+const loadSchemaModule = (nitro: Nitro): Promise<{ skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
+  import(`data:text/javascript,${encodeURIComponent((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)())}`)
 
 const hasBundledVuePlugin = (nitroConfig: NitroConfig) => (nitroConfig.rollupConfig!.plugins as Array<{ name?: string }>).some(plugin => plugin?.name === 'nuxt:bundled-vue')
 
@@ -48,7 +53,9 @@ async function withNitro<T> (overrides: NuxtConfig, fn: (nitro: Nitro, nitroConf
     dev: overrides.dev,
     ready: true,
     overrides: {
+      ...overrides.dev ? { builder: 'webpack' as const } : {},
       ...overrides,
+      server: { builder: '@nuxt/nitropack-server', ...overrides.server },
       hooks: {
         'nitro:config' (config) {
           nitroConfig = config
@@ -76,7 +83,7 @@ async function bundleRuntimeRouteRules (nitro: Nitro, config: ReturnType<typeof 
         resolveId: id => id === 'entry' ? id : undefined,
         load: id => id === 'entry' ? 'export default process.env.RUNTIME_CONFIG' : undefined,
       },
-      ...config.plugins as InputPluginOption[],
+      ...entryPlugins(config),
     ],
   })
   const { output } = await bundle.generate({ format: 'esm' })
@@ -138,6 +145,34 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it('emits the runtime config paths whose environment variables the build sets', async () => {
+    await withNitro({}, async (nitro, _nitroConfig, nuxt) => {
+      const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
+      expect(buildTimeValues).toEqual({
+        'app.buildAssetsDir': nuxt.options.app.buildAssetsDir,
+        'app.buildId': nuxt.options.runtimeConfig.app.buildId,
+        'app.baseURL': '/',
+      })
+    })
+    await withNitro({ experimental: { runtimeBaseURL: true } }, async (nitro) => {
+      const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId'])
+      expect(buildTimeValues).not.toHaveProperty('app.baseURL')
+    })
+  }, 60_000)
+
+  it('serves the asset URL helpers from the paths template the app is built with', async () => {
+    await withNitro({}, (nitro, _nitroConfig, nuxt) => {
+      nuxt.vfs['#build/paths.mjs'] = 'export const buildId = "build-id"'
+      expect((nitro.options.virtual['#internal/nuxt/paths'] as () => string)()).toBe('export const buildId = "build-id"')
+      expect(nitro.options.imports && nitro.options.imports.imports).toEqual(expect.arrayContaining([
+        expect.objectContaining({ as: '__buildAssetsURL', name: 'buildAssetsURL', from: '#internal/nuxt/paths' }),
+        expect.objectContaining({ as: '__publicAssetsURL', name: 'publicAssetsURL', from: '#internal/nuxt/paths' }),
+      ]))
+    })
+  }, 60_000)
+
   it('merges `nitro.tracingChannel` over `tracingChannel`', async () => {
     await withNitro({
       tracingChannel: { h3: false },
@@ -182,8 +217,14 @@ describe('nitro config', () => {
   })
 
   it('passes the server replacements to nitro as `replace`', async () => {
-    await withNitro({}, (_nitro, nitroConfig) => {
-      expect(nitroConfig.replace).toMatchObject(serverReplacements)
+    await withNitro({}, (_nitro, nitroConfig, nuxt) => {
+      expect(nitroConfig.replace).toMatchObject(serverReplacements(nuxt))
+    })
+  })
+
+  it('has rollup track bindings that are read before their declaration runs', async () => {
+    await withNitro({}, (nitro) => {
+      expect(nitro.options.rollupConfig!.treeshake).toMatchObject({ correctVarValueBeforeDeclaration: true })
     })
   })
 
@@ -197,11 +238,11 @@ describe('nitro config', () => {
   })
 
   it('passes the server replacements to the prerenderer', async () => {
-    await withNitro({}, async (nitro) => {
+    await withNitro({}, async (nitro, _nitroConfig, nuxt) => {
       // nitro creates the prerenderer from a copy of this config
       const prerendererConfig: NitroConfig = { ...nitro.options._config }
       await nitro.hooks.callHook('prerender:config', prerendererConfig)
-      expect(prerendererConfig.replace).toMatchObject(serverReplacements)
+      expect(prerendererConfig.replace).toMatchObject(serverReplacements(nuxt))
     })
   })
 
@@ -238,7 +279,7 @@ describe('nitro config', () => {
             resolveId: id => id === 'entry' ? id : undefined,
             load: id => id === 'entry' ? `import { isArray } from ${JSON.stringify(shared)}\nexport default isArray` : undefined,
           },
-          ...config.plugins as InputPluginOption[],
+          ...entryPlugins(config),
         ],
       })
       const { output } = await bundle.generate(config.output)
@@ -363,7 +404,7 @@ describe('nitro config', () => {
         runtimeRouteRules = await bundleRuntimeRouteRules(nitro, config)
       }
 
-      const builtIn = ['/__nuxt_error', '/_nuxt/**', '/_nuxt/builds/**', '/_nuxt/builds/meta/**']
+      const builtIn = ['/**', '/__nuxt_error', '/_nuxt/**', '/_nuxt/builds/**', '/_nuxt/builds/meta/**']
       const configured = ['/:/:/about', '/:/about']
       const derived = ['/:/:/about/_payload.json', '/:/about/_payload.json', ...phase === 'updateConfig' ? [] : ['/added/_payload.json']]
       const expected = [...builtIn, ...configured, ...derived, '/added']
@@ -745,7 +786,6 @@ describe('nitro config', () => {
   it.each([
     [{ typescript: { tsConfig: { compilerOptions: { tsBuildInfoFile: './global.tsbuildinfo' } } } }, './global.tsbuildinfo'],
     [{ typescript: { serverTsConfig: { compilerOptions: { tsBuildInfoFile: './server.tsbuildinfo' } } } }, './server.tsbuildinfo'],
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     [{ nitro: { typescript: { tsConfig: { compilerOptions: { tsBuildInfoFile: './nitro.tsbuildinfo' } } } } }, './nitro.tsbuildinfo'],
   ] satisfies Array<[NuxtConfig, string]>)('keeps a server build info file set by the project (%j)', async (overrides, tsBuildInfoFile) => {
     await withNitro(overrides, (nitro) => {
