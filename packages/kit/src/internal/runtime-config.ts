@@ -286,9 +286,27 @@ export function assignRuntimeConfigSchemaValues (target: Record<string, unknown>
     if (key === undefined) {
       Object.assign(parent, value)
     } else {
-      parent[key] = value
+      parent[key] = mergeResolvedValue(parent[key], value)
     }
   }
+}
+
+/**
+ * Merge a resolved schema value into the value it replaces. Keys only the target has are kept,
+ * so keys another source added to the same object are not dropped. Arrays and `null` are
+ * replaced rather than merged.
+ */
+function mergeResolvedValue (existing: unknown, resolved: unknown): unknown {
+  if (!isPlainRecord(existing) || !isPlainRecord(resolved)) {
+    return resolved
+  }
+  const merged: Record<string, unknown> = { ...existing }
+  for (const [key, value] of Object.entries(resolved)) {
+    if (value !== undefined) {
+      merged[key] = mergeResolvedValue(existing[key], value)
+    }
+  }
+  return merged
 }
 
 type SchemaHandler = (schema: RuntimeConfigSchema, path: string[], configured: unknown) => unknown

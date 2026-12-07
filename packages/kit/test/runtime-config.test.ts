@@ -426,6 +426,27 @@ describe('updateRuntimeConfig', () => {
     expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', tags: ['a'] })
   })
 
+  it('should keep keys the nitro runtime config adds at a schema path', () => {
+    const updateConfig = vi.fn()
+    const nuxt = stubNuxt({ options: { runtimeConfig: { existing: 'value', myModule: { endpoint: '/api' } } }, updateConfig })
+    nuxt.options.nitro.runtimeConfig = { existing: 'value', myModule: { host: 'example.com' } } as any
+
+    updateRuntimeConfig({ myModule: z.object({ host: z.string().default('localhost') }) })
+
+    expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', myModule: { host: 'example.com' } })
+    expect(updateConfig.mock.calls[0]![0].runtimeConfig).toEqual({ existing: 'value', myModule: { host: 'example.com', endpoint: '/api' } })
+  })
+
+  it('should replace an array at a schema path rather than concatenating it', () => {
+    const updateConfig = vi.fn()
+    const nuxt = stubNuxt({ options: { runtimeConfig: { existing: 'value', myModule: { tags: ['b'] } } }, updateConfig })
+    nuxt.options.nitro.runtimeConfig = { existing: 'value', myModule: { tags: ['a'] } } as any
+
+    updateRuntimeConfig({ myModule: { tags: z.array(z.string()).default(['a']) } })
+
+    expect(updateConfig.mock.calls[0]![0].runtimeConfig).toEqual({ existing: 'value', myModule: { tags: ['a'] } })
+  })
+
   it('should replace a schema with its default on versions of Nuxt without runtime config schemas', () => {
     const nuxt = stubNuxt(undefined, { schemas: false })
     nuxt.options.nitro.runtimeConfig = { existing: 'value', myModule: { retries: 5 } } as any
