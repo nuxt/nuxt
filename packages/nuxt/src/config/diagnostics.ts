@@ -76,5 +76,10 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Remove `experimental.nitroViteEnvironment` from your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
       docs: false,
     },
+    NUXT_B5045: {
+      why: '`experimental.asyncContext` is deprecated, as native async context is now stable and enabled by default.',
+      fix: 'Move the option to `features.asyncContext` in your `nuxt.config`, or remove it to keep the default. See `https://nuxt.com/docs/5.x/getting-started/upgrade#native-async-context-enabled-by-default`.',
+      docs: false,
+    },
   },
 })
