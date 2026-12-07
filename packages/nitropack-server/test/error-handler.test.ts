@@ -187,6 +187,18 @@ describe('error handler cache-control', () => {
     expect(await respond(new Error('boom'), 'application/json', 'public, max-age=5')).toBe('no-cache')
   })
 
+  it('sends the `cache-control` of the error page when the response has none', async () => {
+    const page = async (pageCacheControl: string) => {
+      localFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'cache-control': pageCacheControl } }))
+      const { res, body } = handle(new Error('boom'), 'text/html', { status: 500, body: { url: 'http://localhost/page' } }, '/page')
+      await body
+      return res.getHeader('cache-control')
+    }
+
+    expect(await page('private, no-store')).toBe('private, no-store')
+    expect(await page('public, max-age=60')).toBe('no-cache')
+  })
+
   it('replaces a cacheable route rule sent with surrounding whitespace', async () => {
     flags.inlineErrors = true
     rule.headers = { 'cache-control': ' public, max-age=3600 ' }
