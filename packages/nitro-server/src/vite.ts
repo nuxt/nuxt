@@ -12,7 +12,7 @@ import { hash } from 'ohash'
 import { nitro as nitroPlugin } from 'nitro/vite'
 import { H3Event, handleCors } from 'nitro/h3'
 import escapeRE from 'escape-string-regexp'
-import { parseURL, withBase } from 'ufo'
+import { parseURL, withBase, withoutBase } from 'ufo'
 
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
@@ -389,7 +389,7 @@ function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
 
         server.middlewares.use((req, res, next) => {
           const url = req.originalUrl ?? req.url
-          if (!url || !isViteRoute(url) || isExplicitNitroRoute(nitro, req, url)) {
+          if (!url || !isViteRoute(url) || isExplicitNitroRoute(nitro, server.config.base, req, url)) {
             return next()
           }
           const event = new H3Event(new NodeRequest({ req, res }))
@@ -410,7 +410,8 @@ function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
 
 const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
 
-function isExplicitNitroRoute (nitro: Nitro, req: IncomingMessage, url: string): boolean {
+function isExplicitNitroRoute (nitro: Nitro, viteBase: string, req: IncomingMessage, url: string): boolean {
+  if (withoutBase(url, viteBase).startsWith('/@')) { return false }
   const requestMethod = req.headers['access-control-request-method']
   const method = req.method === 'OPTIONS' && typeof requestMethod === 'string' ? requestMethod.toUpperCase() : req.method || ''
   const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname

@@ -12,7 +12,10 @@ const viteRoute = '/_nuxt/@vite/client'
 await setupFixture('basic', runs, {
   nuxtConfig: {
     devServer: { cors: { origin: [origin] } },
-    serverHandlers: [{ route: '/_nuxt/nitro-route', handler: '~~/server/api/hello.ts' }],
+    serverHandlers: [
+      { route: '/_nuxt/nitro-route', handler: '~~/server/api/hello.ts' },
+      { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
+    ],
     vite: {
       server: {
         proxy: {
