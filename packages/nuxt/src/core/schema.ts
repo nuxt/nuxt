@@ -193,7 +193,11 @@ function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<
         if (keyword === '$ref' && typeof child === 'string' && child.startsWith('#')) {
           const [, segment, path] = child.match(LOCAL_DEFINITION_RE) ?? []
           const renamed = segment ? renames.get(unescapePointer(segment)) : undefined
-          value.$ref = renamed ? `#/$defs/${escapePointer(renamed)}${path ?? ''}` : segment ? child : location + child.slice(1)
+          if (renamed) {
+            value.$ref = `#/$defs/${escapePointer(renamed)}${path ?? ''}`
+          } else if (!segment && (child === '#' || child.startsWith('#/'))) {
+            value.$ref = location + child.slice(1)
+          }
         } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
           Object.values(child).forEach(item => rewrite(item, renames))
         } else if (!VALUE_KEYWORDS.has(keyword)) {
