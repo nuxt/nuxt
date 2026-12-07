@@ -3,6 +3,7 @@ import { satisfies } from 'verkit'
 import { readPackageJSON, resolvePackageJSON } from './internal/package-json.ts'
 import type { Nuxt, NuxtCompatibility, NuxtCompatibilityIssues } from '@nuxt/schema'
 import { directoryToURL } from './internal/esm.ts'
+import { getNitroMajor, getServerBuilderMeta } from './internal/server-builder.ts'
 import { useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
@@ -84,7 +85,7 @@ export async function checkNuxtCompatibility (constraints: NuxtCompatibility, nu
 export async function assertNuxtCompatibility (constraints: NuxtCompatibility, nuxt: Nuxt = useNuxt()): Promise<true> {
   const issues = await checkNuxtCompatibility(constraints, nuxt)
   if (issues.length) {
-    throw kitDiagnostics.NUXT_B8004({ issues: issues.toString() })
+    throw kitDiagnostics.NUXT_B8004({ issues: issues.toString() }, { method: 'error' })
   }
   return true
 }
@@ -140,12 +141,8 @@ function getNitroFullVersion (nuxt: Nuxt): string | undefined {
       import.meta.url,
     ]
     // a nuxt <5 host always builds with nitropack, so prefer it there.
-    let nuxtMajor: number | undefined
-    try {
-      nuxtMajor = Number.parseInt(getNuxtVersion(nuxt), 10)
-    } catch {
-      // no nuxt version available; keep the default order
-    }
+    const nuxtVersion = readNuxtVersion(nuxt)
+    const nuxtMajor = nuxtVersion ? Number.parseInt(nuxtVersion, 10) : undefined
     const packages = nuxtMajor !== undefined && nuxtMajor < 5 ? ['nitropack', 'nitro'] : ['nitro', 'nitropack']
     for (const pkg of packages) {
       const path = resolvePackageJSON(pkg, { from, try: true })
@@ -173,14 +170,20 @@ function getNitroFullVersion (nuxt: Nuxt): string | undefined {
  *
  * Resolution order:
  *
- * 1. `nuxt.options._nitroMajor`, stamped by the host before any module runs.
- * 2. `nuxt._nitro.meta.majorVersion` from the initialized nitro instance.
- * 3. Resolving the `nitro` / `nitropack` package from the project, which is correct on
+ * 1. The `engine` the server builder declares in its `meta`, read by the host before any
+ *    module runs. A server builder that does not run on Nitro has no Nitro version.
+ * 2. `nuxt.options._nitroMajor`, stamped by an older host before any module runs.
+ * 3. `nuxt._nitro.meta.majorVersion` from the initialized nitro instance.
+ * 4. Resolving the `nitro` / `nitropack` package from the project, which is correct on
  *    older hosts where the package is a direct dependency.
  *
  * Returns `undefined` when no nitro version can be determined; it never throws.
  */
 export function getNitroVersion (nuxt: Nuxt = useNuxt()): number | undefined {
+  const meta = getServerBuilderMeta(nuxt)
+  if (meta) {
+    return getNitroMajor(meta)
+  }
   const declaredMajor = nuxt?.options?._nitroMajor
   if (declaredMajor === 2 || declaredMajor === 3) {
     return declaredMajor
@@ -203,9 +206,14 @@ const NUXT_VERSION_RE = /^v/g
  * Get nuxt version
  */
 export function getNuxtVersion (nuxt: Nuxt | any = useNuxt() /* TODO: LegacyNuxt */): string {
-  const rawVersion = nuxt?._version || nuxt?.version || nuxt?.constructor?.version
-  if (typeof rawVersion !== 'string') {
-    throw kitDiagnostics.NUXT_B8005()
+  const version = readNuxtVersion(nuxt)
+  if (version === undefined) {
+    throw kitDiagnostics.NUXT_B8005({}, { method: 'error' })
   }
-  return rawVersion.replace(NUXT_VERSION_RE, '')
+  return version
+}
+
+function readNuxtVersion (nuxt: Nuxt | any): string | undefined {
+  const rawVersion = nuxt?._version || nuxt?.version || nuxt?.constructor?.version
+  return typeof rawVersion === 'string' ? rawVersion.replace(NUXT_VERSION_RE, '') : undefined
 }

@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest'
 
-import type { NuxtOptions, RuntimeConfigSchema, RuntimeValue, SharedAppConfig, UpperSnakeCase } from 'nuxt/schema'
+import type { NuxtConfig, NuxtOptions, RuntimeConfigSchema, RuntimeValue, SharedAppConfig, UpperSnakeCase } from 'nuxt/schema'
 import { defineNuxtModule } from 'nuxt/kit'
 import { defineNuxtConfig } from 'nuxt/config'
 
@@ -11,6 +11,29 @@ describe('modules', () => {
     defineNuxtConfig({ sampleModule: { other: false } })
     // @ts-expect-error we want to ensure we throw type error on invalid key
     defineNuxtConfig({ undeclaredKey: { other: false } })
+  })
+
+  it('augments schema with options of a module defined using `.with()`', () => {
+    defineNuxtConfig({ withOptionsModule: { foo: 'qux', baz: 1 } })
+    defineNuxtConfig({ withOptionsModule: { foo: 'qux' } })
+    defineNuxtConfig({ withOptionsModule: false })
+    // @ts-expect-error `baz` is a number
+    defineNuxtConfig({ withOptionsModule: { baz: 'qux' } })
+    // @ts-expect-error `other` is not an option of the module
+    defineNuxtConfig({ withOptionsModule: { other: false } })
+    expectTypeOf<NuxtOptions['withOptionsModule']>().toEqualTypeOf<{ foo?: string, baz: number } | false>()
+  })
+
+  it('augments schema with the input of a module schema', () => {
+    defineNuxtConfig({ withSchemaModule: { enabled: false, timeout: '20' } })
+    defineNuxtConfig({ withSchemaModule: { timeout: 20 } })
+    defineNuxtConfig({ withSchemaModule: false })
+    // @ts-expect-error `enabled` is a boolean
+    defineNuxtConfig({ withSchemaModule: { enabled: 'yes' } })
+    // @ts-expect-error `other` is not an option of the module
+    defineNuxtConfig({ withSchemaModule: { other: false } })
+    expectTypeOf<NuxtConfig['withSchemaModule']>().toEqualTypeOf<{ enabled?: boolean | undefined, timeout?: string | number | undefined } | false | undefined>()
+    expectTypeOf<NuxtOptions['withSchemaModule']>().toEqualTypeOf<{ enabled?: boolean | undefined, timeout?: string | number | undefined } | false>()
   })
 
   it('preserves options in defineNuxtModule setup without `.with()`', () => {
@@ -48,6 +71,11 @@ describe('modules', () => {
           overrides: {
             foo: 'bar',
           },
+        },
+        'with-schema-module': {
+          defaults: { timeout: '20' },
+          // @ts-expect-error `enabled` is a boolean
+          overrides: { enabled: 'yes' },
         },
         // TODO: add back when we reenable @nuxt/devtools
         // '@nuxt/devtools': {

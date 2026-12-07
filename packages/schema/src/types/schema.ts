@@ -34,12 +34,12 @@ import type { ModuleMeta, NuxtModule } from './module.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { Nuxt, NuxtPlugin, NuxtTemplate } from './nuxt.ts'
 import type { SerializableHtmlAttributes } from './head.ts'
-import type { NuxtAppConfig, NuxtOptions, RsbuildOptions, RuntimeConfig, Serializable, SharedAppConfig, ViewTransitionOptions, ViteOptions } from './config.ts'
+import type { NuxtAppConfig, NuxtBuilder, NuxtConfig, NuxtOptions, NuxtServerBuilder, RsbuildOptions, RuntimeConfig, Serializable, SharedAppConfig, ViewTransitionOptions, ViteOptions } from './config.ts'
 import type { NuxtIgnoreOptions } from './ignore.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { ComponentsOptions } from './components.ts'
 import type { KeyedFunction, KeyedFunctionFactory, NuxtCompilerOptions } from './compiler.ts'
-import type { DevServerHandler, NitroConfig, PrerenderOptions, RendererPluginEntry, ResolveNuxtNitroConfig, RouteRuleConfig, ServerHandler, ServerPlugin, TracingChannelOptions } from './nitro.ts'
+import type { DevServerHandler, NitroConfig, NitroLegacyOptions, PrerenderOptions, RendererPluginEntry, ResolveNuxtNitroConfig, RouteRuleConfig, ServerHandler, ServerPlugin, TracingChannelOptions } from './nitro.ts'
 
 export interface ConfigSchema {
   /**
@@ -49,7 +49,7 @@ export interface ConfigSchema {
    *
    * @see [`components/` directory documentation](https://nuxt.com/docs/5.x/directory-structure/app/components)
    */
-  components: boolean | ComponentsOptions | ComponentsOptions['dirs']
+  components: boolean | Partial<ComponentsOptions> | ComponentsOptions['dirs']
 
   /**
    * Configure how Nuxt auto-imports composables into your application.
@@ -67,6 +67,10 @@ export interface ConfigSchema {
    * Whether to use the vue-router integration in Nuxt 3. If you do not provide a value it will be enabled if you have a `pages/` directory in your source folder.
    *
    * Additionally, you can provide a glob pattern or an array of patterns to scan only certain files for pages.
+   *
+   * In `nuxt.options`, `pages` is an object and a configured `pattern` is an array. `enabled` and the default
+   * `pattern` are set by the pages module once it has run, so both may be `undefined` before then. The default `pattern` matches files with any of
+   * `extensions`, including extensions that modules add before the pages module runs.
    *
    * @example
    * ```js
@@ -101,6 +105,8 @@ export interface ConfigSchema {
 
     /**
      * Options for the Vue compiler that will be passed at build time.
+     *
+     * Nuxt adds its own `nodeTransforms` here, and each builder merges its own Vue compiler options on top.
      *
      * @see [Vue documentation](https://vuejs.org/api/application#app-config-compileroptions)
      */
@@ -167,12 +173,8 @@ export interface ConfigSchema {
    * })
    * ```
    *
-   * This can also be set at runtime by setting the NUXT_APP_BASE_URL environment variable.
-   *
-   * @example
-   * ```bash
-   * NUXT_APP_BASE_URL=/prefix/ NODE_ENV=production node .output/server/index.mjs
-   * ```
+   * This is applied when the app is built. To set it on a running server instead, enable
+   * `experimental.runtimeBaseURL` and set the NUXT_APP_BASE_URL environment variable.
    */
     baseURL: string
 
@@ -454,7 +456,7 @@ export interface ConfigSchema {
    * The builder to use for bundling the Vue part of your application.
    *
    */
-  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | { bundle: (nuxt: Nuxt) => Promise<void> }
+  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | NuxtBuilder
 
   /**
    * Configures whether and how sourcemaps are generated for server and/or client bundles.
@@ -1030,7 +1032,7 @@ export interface ConfigSchema {
      *
      * An entry with a leading `.` also allows its subdomains. Set to `true` to allow any host.
      *
-     * Includes `devServer.host` and `vite.server.allowedHosts`.
+     * Includes `devServer.host`. Each builder also allows the hosts in `vite.server.allowedHosts`.
      */
     allowedHosts: string[] | true
 
@@ -1294,6 +1296,23 @@ export interface ConfigSchema {
     templateDiagnostics: boolean
 
     /**
+     * Offer the app's actions to AI agents in the browser through [WebMCP](https://webmachinelearning.github.io/webmcp/).
+     *
+     * Functions bound in a template and tagged with `@tool` in their JSDoc become tools, as do
+     * tools defined with `defineAgentTool()` and activated with `useAgentTool()`. Tools register
+     * only in browsers that support WebMCP.
+     *
+     * - `navigate`: register a `navigate` tool listing the app's pages. Defaults to `true`.
+     * - `schema`: where `nuxt dev` writes the tools registered while you browse, relative to
+     *   `rootDir`, or `false` to skip it. Defaults to `<buildDir>/webmcp/schema.json`. Only the
+     *   Vite builder writes this file.
+     *
+     * @see [WebMCP](https://nuxt.com/docs/guide/ai/webmcp)
+     * @default false
+     */
+    webmcp: boolean | { navigate?: boolean, schema?: string | false }
+
+    /**
      * Whether to enable the experimental `<NuxtClientFallback>` component for rendering content on the client if there's an error in SSR.
      *
      * @deprecated Use `<NuxtErrorBoundary retry-on-client>` instead, which catches server-side errors
@@ -1320,6 +1339,18 @@ export interface ConfigSchema {
      * @default false
      */
     crossOriginPrefetch: boolean
+
+    /**
+     * Emit a speculation rules tag for routes served without scripts, so supporting browsers
+     * prefetch and prerender the next navigation. Scripted pages that can link to those routes
+     * emit their own rules.
+     *
+     * Set this to `false` to omit the tag. Matching every link against every rule takes time on
+     * a page with many links.
+     *
+     * @default true
+     */
+    speculationRules: boolean
 
     /**
      * Whether to render `<link rel="prefetch">` hints inert and activate them once the app is ready, so they do not compete with the page's own resources while it loads.
@@ -1865,8 +1896,9 @@ export interface ConfigSchema {
     /**
      * Whether to add a middleware to handle changes of base URL at runtime (has a performance overhead)
      *
-     * A base URL set in `app.baseURL` is applied when the app is built, at no runtime cost; this
-     * option is only needed to serve the app under a base URL set at runtime.
+     * A base URL set in `app.baseURL` is applied when the app is built, at no runtime cost, and an
+     * environment variable cannot change it on a running server; this option is what allows serving
+     * the app under a base URL set at runtime.
      *
      * This option only has effect when using Nitro v3+.
      * @default false
@@ -1914,10 +1946,12 @@ export interface ConfigSchema {
     }
 
     /**
-     * Run Nitro as a Vite environment using the `nitro/vite` plugin instead of
-     * Nitro's own Rolldown pipeline.
+     * Whether Nitro runs as a Vite environment using the `nitro/vite` plugin.
      *
-     * Only effective when using `@nuxt/vite-builder`.
+     * No longer configurable. Resolves to `true` when the server builds as an environment of
+     * the app builder's build, and `false` when it builds separately.
+     *
+     * @deprecated Will be removed.
      * @default true
      */
     nitroViteEnvironment: boolean
@@ -1960,7 +1994,7 @@ export interface ConfigSchema {
     /**
      * Resolve auto-imported components in the Vue template compiler.
      *
-     * Components used in `.vue` templates are imported by a `compilerOptions.nodeTransforms` entry, which also applies
+     * Components used in `.vue` templates are imported by a `vue.compilerOptions.nodeTransforms` entry, which also applies
      * lazy hydration props such as `hydrate-on-visible` and omits the default slot of `<ClientOnly>` and the slots of
      * client-only components from the server build, including when they are nested in another component's slot.
      *
@@ -1982,17 +2016,11 @@ export interface ConfigSchema {
   }
 
   /**
-   *
+   * The Nitro major version the configured server builder runs on, read from its `meta`
+   * before any module runs. `undefined` for a server builder without Nitro.
    * @private
    */
-  _majorVersion: number
-
-  /**
-   * The nitro major version the host Nuxt builds against, set before any module
-   * runs so `@nuxt/kit` version detection is reliable during module setup.
-   * @private
-   */
-  _nitroMajor: number
+  readonly _nitroMajor: number | undefined
 
   /**
    *
@@ -2010,7 +2038,7 @@ export interface ConfigSchema {
    *
    * @private
    */
-  _loadOptions: { dotenv?: boolean | NuxtDotenvOptions, envName?: string | false }
+  _loadOptions: { dotenv?: boolean | NuxtDotenvOptions, envName?: string | false, overrides?: NuxtConfig } | undefined
 
   /**
    *
@@ -2063,7 +2091,7 @@ export interface ConfigSchema {
    * runtime) and `'@nuxt/vite-server'` (a static, client-only SPA).
    */
   server: {
-    builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | { bundle: (nuxt: Nuxt) => Promise<void> }
+    builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | NuxtServerBuilder
   }
 
   /**
@@ -2134,6 +2162,14 @@ export interface ConfigSchema {
   _rendererPlugins: RendererPluginEntry[]
 
   /**
+   * Virtual modules registered for the server build through `addServerTemplate()`, keyed by
+   * specifier. Shared with `nitro.virtual`.
+   *
+   * @private
+   */
+  _serverTemplates: Record<string, string | (() => string | Promise<string>)>
+
+  /**
    * Enable [diagnostics-channel](https://nodejs.org/api/diagnostics_channel.html)
    * tracing for Nuxt-owned subsystems, and forward the channels the configured
    * `server.builder` provides.
@@ -2143,6 +2179,24 @@ export interface ConfigSchema {
    * @see [Untracing naming registry](https://github.com/unjs/untracing)
    */
   tracingChannel: boolean | TracingChannelOptions
+
+  /**
+   * Opt-in Nitro v2 compatibility for your own server code (the `server/` directory
+   * and project code it imports). Pass `true` to enable every toggle, or an object to
+   * disable individual ones. Modules registering Nitro v2 server code through
+   * `@nuxt/kit` are handled automatically and are unaffected by this option.
+   *
+   * Transitional: this option and the compatibility layer behind it are removed in
+   * Nuxt 6. Prefer importing from `nuxt/server`.
+   *
+   * @note Enabling this, or installing any module whose server code gets the
+   * compatibility layer, also turns on Nitro v2 error-shape recovery app-wide: an error
+   * thrown as `{ statusCode, statusMessage }` keeps that status instead of being
+   * scrubbed to a 500.
+   *
+   * @default false
+   */
+  nitroLegacy: boolean | NitroLegacyOptions
 
   postcss: {
   /**
@@ -2208,7 +2262,7 @@ export interface ConfigSchema {
      *
      * If set to true, this will type check in development and at build time.
      * Set to `build` to type check only when building, or `dev` to type check only in the dev server.
-     * Requires installing `typescript` and `vue-tsc` as dev dependencies.
+     * Requires installing `typescript` (v6) and `vue-tsc` as dev dependencies.
      *
      * @see [Nuxt TypeScript docs](https://nuxt.com/docs/5.x/guide/concepts/typescript)
      */
@@ -2256,7 +2310,7 @@ export interface ConfigSchema {
 
   esbuild: {
   /**
-   * Configure shared esbuild options used within Nuxt and passed to other builders, such as Vite or Webpack.
+   * Configure the esbuild options used by the webpack and rspack builders, which merge `webpack.loaders.esbuild` on top.
    */
     options: EsbuildTransformOptions
   }
@@ -2272,6 +2326,9 @@ export interface ConfigSchema {
    *
    * @see [Vite configuration docs](https://vite.dev/config/) for more information.
    * Please note that not all vite options are supported in Nuxt.
+   *
+   * `nuxt.options.vite` holds only what is configured here or by modules. `@nuxt/vite-builder` fills in
+   * its defaults (such as `root`, `mode`, `define` and `vue`) when it creates the Vite config.
    */
   vite: ViteOptions
 
@@ -2290,6 +2347,8 @@ export interface ConfigSchema {
    * Nuxt uses `webpack-bundle-analyzer` to visualize your bundles and how to optimize them.
    *
    * Set to `true` to enable bundle analysis, or pass an object with options: [for webpack](https://github.com/webpack/webpack-bundle-analyzer#options-for-plugin) or [for vite](https://github.com/btd/rollup-plugin-visualizer#options).
+   *
+   * Merged on top of `build.analyze`.
    *
    * @example
    * ```js
@@ -2404,6 +2463,7 @@ export interface ConfigSchema {
      */
     loaders: {
       /**
+       * Merged on top of `esbuild.options`.
        * @see [esbuild loader](https://github.com/privatenumber/esbuild-loader)
        */
       esbuild: Omit<LoaderOptions, 'loader'>
@@ -2442,6 +2502,8 @@ export interface ConfigSchema {
 
       /**
        * See [vue-loader](https://github.com/vuejs/vue-loader) for available options.
+       *
+       * Merged on top of the `vue.compilerOptions`, `vue.transformAssetUrls` and `vue.propsDestructure` options.
        */
       vue: Partial<VueLoaderOptions>
 
@@ -2537,6 +2599,8 @@ export interface ConfigSchema {
 
     /**
      * Customize PostCSS Loader. same options as [`postcss-loader` options](https://github.com/webpack/postcss-loader#options)
+     *
+     * `postcssOptions` is merged on top of the `postcss` options.
      */
     postcss: { execute?: boolean, postcssOptions: ProcessOptions & { plugins: Record<string, unknown> & { autoprefixer?: AutoprefixerOptions, cssnano?: CssnanoOptions } }, sourceMap?: boolean, implementation?: any }
 

@@ -2,13 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Nuxt } from '@nuxt/schema'
 import type { RsbuildConfig, RsbuildInstance } from '@rsbuild/core'
 import { createRsbuild } from '@rsbuild/core'
-import { bundlerDiagnostics } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, resolveAllowedHosts } from '@nuxt/kit/internal'
 import { resolve } from 'pathe'
 import { joinURL } from 'ufo'
 import type { Compiler, Configuration, MultiCompiler, Stats } from 'webpack'
 
 import { compile, defineEventHandler, kHandled, resolveConfigs } from '../../webpack/src/webpack.ts'
-import { isSameOriginRequest, resolveAllowedHosts } from '../../webpack/src/utils/same-origin.ts'
+import { isSameOriginRequest } from '../../webpack/src/utils/same-origin.ts'
 
 /**
  * Bundle with the Rspack configurations generated for the webpack builder, with Rsbuild

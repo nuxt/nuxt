@@ -11,6 +11,7 @@ import { buildDiagnostics, isWithinDir } from '@nuxt/kit/internal'
 import type { KeyedFunction } from '@nuxt/schema'
 import type { ESTree } from 'rolldown/utils'
 
+import { vitestCacheKey } from '../../core/utils/index.ts'
 import { getStaticImports } from '../../core/utils/static-imports.ts'
 import { MACRO_QUERY_RE, NUXT_LIB_RE, STYLE_QUERY_RE, SUPPORTED_EXT_RE, isWhitespace, stripExtension } from '../../utils.ts'
 import { type FunctionCallMetadata, parseStaticExportIdentifiers, parseStaticFunctionCall, processImports } from '../../core/utils/parse-utils.ts'
@@ -45,7 +46,7 @@ const explicitKeyArguments: Record<string, { index: number, source: string }> = 
  * It does NOT include local import renames — the transform handler builds per-file local
  * name mappings separately. The `source`s have resolved aliases and are without extensions.
  */
-function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[]) {
+function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[], dev?: boolean) {
   const namesToSourcesToFunctionMeta = new Map<string, Map<string, KeyedFunction>>()
   // filenames (without extension) of files that have a `default` keyed function export
   const defaultExportSources = new Set<string>()
@@ -60,7 +61,7 @@ function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[]) {
       functionName = camelCase(parsedSource.name)
     }
 
-    if (import.meta.dev) {
+    if (dev) {
       const sourcesToFunctionMeta = namesToSourcesToFunctionMeta.get(functionName)
       const existingEntry = sourcesToFunctionMeta?.get(fnSource)
       if (existingEntry?.source && existingEntry.source === fnSource) {
@@ -100,16 +101,17 @@ function getImportedFunctionName (directImport: { originalName: string, source: 
 
 export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUnplugin(() => {
   // Build initial state from the static keyedFunctions list
-  let state = buildKeyedFunctionsState(options.keyedFunctions)
-  let lastKeyedFunctionsLength = options.keyedFunctions.length
+  let state = buildKeyedFunctionsState(options.keyedFunctions, options.dev)
+  let keyedFunctionsKey = JSON.stringify(options.keyedFunctions)
 
   // In dev mode with a reactive getter, rebuild state when data changes
   function getState () {
     if (options.dev && options.getKeyedFunctions) {
       const current = options.getKeyedFunctions()
-      if (current.length !== lastKeyedFunctionsLength) {
-        state = buildKeyedFunctionsState(current)
-        lastKeyedFunctionsLength = current.length
+      const currentKey = JSON.stringify(current)
+      if (currentKey !== keyedFunctionsKey) {
+        state = buildKeyedFunctionsState(current, options.dev)
+        keyedFunctionsKey = currentKey
       }
     }
     return state
@@ -118,6 +120,10 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
   return {
     name: 'nuxt:compiler:keyed-functions',
     enforce: 'post',
+    vite: vitestCacheKey(() => {
+      getState()
+      return keyedFunctionsKey
+    }),
     transform: {
       filter: {
         id: {

@@ -4,7 +4,16 @@ import { matchesGlob } from 'node:path'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
 import { withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import escapeRE from 'escape-string-regexp'
+import { useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
+
+/**
+ * Whether the server is built and served through Nitro's Vite environment rather than in a
+ * Nitro build of its own.
+ */
+export function usesNitroViteEnvironment (nuxt: Nuxt): boolean {
+  return !useServerBuild(nuxt).buildsSeparately
+}
 
 /**
  * Compile-time constants the server bundle needs which Nitro does not inject itself.
@@ -32,6 +41,13 @@ export async function linkStaticDist (rootDir: string, publicDir: string): Promi
   }
   await symlink(publicDir, dist, 'junction').catch(() => {})
 }
+
+/**
+ * Absolute paths of files Node cannot import without an import attribute (JSON) or a
+ * loader, such as the targets of `text` and `bytes` imports. Everything but JavaScript,
+ * native addons and WebAssembly.
+ */
+export const NON_JS_FILE_RE = /^(?:[a-z]:)?[\\/].*\.(?!(?:[cm]?js|node|wasm)$)[^.\\/]+$/i
 
 const RELATIVE_RE = /^([^.])/
 
@@ -68,6 +84,12 @@ export function withoutServerDirDeny (deny: string[], serverDir: string | undefi
   }
   const pattern = `${resolve(serverDir).replace(GLOB_SPECIAL_CHARS_RE, '\\$&')}/**`
   return deny.filter(entry => entry !== pattern)
+}
+
+/** Nitro v3 resolves aliases in insertion order, so a prefix must never precede a longer key. */
+export function sortAliasesByPrecedence<T> (aliases: Record<string, T>): Record<string, T> {
+  const keys = Object.keys(aliases).sort((a, b) => b.split('/').length - a.split('/').length || b.length - a.length)
+  return Object.fromEntries(keys.map(key => [key, aliases[key]!]))
 }
 
 export function toArray<T> (value: T | T[]): T[] {
@@ -193,6 +215,16 @@ function toFsDriverGlob (pattern: string): string | undefined {
  */
 export function getSsrResolveConditions (...sources: Array<string[] | undefined>): string[] {
   return [...new Set([...sources.flatMap(conditions => conditions || []), 'import'])]
+}
+
+const WASM_CONDITIONS = new Set(['wasm', 'unwasm'])
+
+/**
+ * Nitro's export conditions without `'wasm'` and `'unwasm'`, which select WebAssembly
+ * modules that only Nitro's unwasm plugin can load. It does not run in the SSR environment.
+ */
+export function withoutWasmConditions (conditions: string[] | undefined): string[] | undefined {
+  return conditions?.filter(condition => !WASM_CONDITIONS.has(condition))
 }
 
 /**

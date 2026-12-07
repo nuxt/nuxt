@@ -4,10 +4,13 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { exec } from 'tinyexec'
 import { join } from 'pathe'
 import { projectSuffix, runsOnceInMatrix } from './matrix'
+import { buildInProcess } from './utils'
 
 const stylesheetLinks = (html: string) => [...html.matchAll(/<link [^>]*rel="stylesheet"[^>]*>/g)]
   .filter(m => !/\sdisabled[\s>]/.test(m[0]))
   .map(m => m[0].match(/href="([^"]+)"/)![1]!)
+
+const isEntryStylesheet = (href: string) => /\/entry\.[\w-]+\.css$/.test(href)
 
 describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
   const rootDir = fileURLToPath(new URL('./fixtures/inline-styles', import.meta.url))
@@ -33,6 +36,28 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
 
     const cssLinks = stylesheetLinks(html)
     expect(cssLinks, page).toEqual([])
+  })
+
+  it('drops the entry stylesheet link when a global CSS source is empty', async () => {
+    const html = await readFile(join(outputDir, 'public', 'index.html'), 'utf-8')
+    expect(stylesheetLinks(html).filter(isEntryStylesheet)).toEqual([])
+  })
+
+  it('keeps the entry stylesheet link when a global CSS source has rules', async () => {
+    const buildDir = join(rootDir, '.nuxt-global-css')
+    const globalOutputDir = join(rootDir, '.output-global-css')
+    await buildInProcess(rootDir, {
+      css: ['~/assets/empty-global.css', '~/assets/global.css'],
+      buildDir,
+      nitro: { output: { dir: globalOutputDir }, prerender: { routes: ['/'] } },
+    })
+
+    const html = await readFile(join(globalOutputDir, 'public', 'index.html'), 'utf-8')
+    const [entryLink] = stylesheetLinks(html).filter(isEntryStylesheet)
+    expect(entryLink).toBeDefined()
+
+    const linked = await readFile(join(globalOutputDir, 'public', entryLink!.replace(/^\//, '')), 'utf-8')
+    expect(linked).toContain('--inline-global-token:global')
   })
 
   it('renders inlined stylesheets as disabled links so the client does not fetch them again', async () => {

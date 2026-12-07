@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { addNitroPlugin, addRendererPlugin, addServerHandler, runWithNuxtContext } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
+import { kServerApi } from '@nuxt/kit/internal'
 import type { NitroConfig } from 'nitro/types'
 
-import { addDevServerHandlers, collectServerRegistrations, migratedPlugins, serverApiOf } from '../src/registrations.ts'
+import { addDevServerHandlers, collectServerRegistrations, migratedPlugins } from '../src/registrations.ts'
+
+const serverApiOf = (entry: object) => (entry as Record<symbol, string | undefined>)[kServerApi]
 
 function createNuxt (options: Record<string, any> = {}) {
   return {

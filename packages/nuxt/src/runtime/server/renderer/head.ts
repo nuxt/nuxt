@@ -1,9 +1,10 @@
 import { getQuery as getURLQuery, joinURL } from 'ufo'
 import { relative } from 'pathe'
+import { propsToString } from 'unhead/server'
 import type { RendererContext } from 'vue-bundle-renderer/runtime'
-import type { Link, Script } from '@unhead/vue/types'
+import type { Link, Script } from 'unhead/types'
 import type { NuxtSSRContext } from '#app/types'
-import { NUXT_HAS_NO_SCRIPTS_ROUTES, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PATTERNS, NUXT_PAGE_PATTERNS, NUXT_VIEW_TRANSITIONS } from 'nuxt/internal/renderer-config'
+import { NUXT_HAS_NO_SCRIPTS_ROUTES, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PATTERNS, NUXT_PAGE_PATTERNS, NUXT_SPECULATION_RULES, NUXT_VIEW_TRANSITIONS } from 'nuxt/internal/renderer-config'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
 import { renderPayloadJsonScript, splitPayload } from './payload'
@@ -79,15 +80,14 @@ function withoutPrefetchLinks (payload: NuxtSSRContext['payload']): NuxtSSRConte
  * Both tags are declarative and execute no JavaScript.
  */
 export function pushNoScriptsHints (ssrContext: NuxtSSRContext, noScripts: boolean): void {
-  if (noScripts) {
-    // scope to same-origin page routes (safe to GET) so we do not prefetch or
-    // prerender non-idempotent server routes; fall back to a blanket rule when
-    // there are no pages to enumerate (e.g. pages disabled)
-    pushSpeculationRulesScript(ssrContext, NUXT_PAGE_PATTERNS.length ? NUXT_PAGE_PATTERNS : ['/*'])
-  } else if (NUXT_NO_SCRIPTS_PATTERNS.length) {
-    pushSpeculationRulesScript(ssrContext, NUXT_NO_SCRIPTS_PATTERNS)
-  } else {
-    return
+  // scope to same-origin page routes (safe to GET) so we do not prefetch or
+  // prerender non-idempotent server routes; fall back to a blanket rule when
+  // there are no pages to enumerate (e.g. pages disabled). A scripted page only
+  // hints the `noScripts` routes it can link to, and gets no hints without any.
+  const patterns = noScripts ? (NUXT_PAGE_PATTERNS.length ? NUXT_PAGE_PATTERNS : ['/*']) : NUXT_NO_SCRIPTS_PATTERNS
+  if (!patterns.length) { return }
+  if (NUXT_SPECULATION_RULES) {
+    pushSpeculationRulesScript(ssrContext, patterns)
   }
   if (NUXT_VIEW_TRANSITIONS) {
     ssrContext.head.push({
@@ -143,7 +143,11 @@ export function pushEntryImportMap (instance: NuxtRendererInstance, event: Rende
   })
 }
 
-/** Rendered without `href`, so the browser ignores it until the client activates it. */
-export function inertPrefetchLink ({ href, ...link }: Link): Link {
-  return { ...link, 'data-href': href } as Link
+/** Prefetch hints in an inert `<template>`, which the client moves into the head to activate them. */
+export function renderDeferredPrefetchHints (links: Link[]): string {
+  let html = ''
+  for (const link of links) {
+    html += `<link${propsToString('crossorigin' in link && link.crossorigin === '' ? { ...link, crossorigin: true } : link)}>`
+  }
+  return html && `<template data-nuxt-prefetch>${html}</template>`
 }

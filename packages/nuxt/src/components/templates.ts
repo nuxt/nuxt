@@ -1,7 +1,6 @@
-import { isAbsolute, join, relative, resolve } from 'pathe'
+import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
-import { distDir } from '../dirs.ts'
 import type { Component, ComponentMeta, NuxtApp, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
@@ -166,7 +165,6 @@ function renderComponentJsDoc (meta?: ComponentMeta, options: { indent?: string,
 }
 
 function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean) {
-  const serverPlaceholderPath = resolve(distDir, 'app/components/server-placeholder')
   const componentTypes: ResolvedComponentType[] = []
   for (const c of app.components) {
     if (c.island) {
@@ -178,12 +176,9 @@ function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean)
 
     if (c.mode === 'server') {
       if (app.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')) {
-        if (c.filePath.startsWith(serverPlaceholderPath)) {
-          continue
-        }
-      } else {
-        type = `IslandComponent<${type}>`
+        continue
       }
+      type = `IslandComponent<${type}>`
     }
     componentTypes.push({ pascalName: c.pascalName, type, meta: c.meta })
   }
@@ -216,7 +211,7 @@ type IslandSerialized<T> = T extends string | number | boolean | null | undefine
 type IslandProps<T> = T extends new (...args: any) => { $props: infer P }
   ? new () => { $props: { [K in keyof P]: K extends \`on\${Capitalize<string>}\` | keyof VNodeProps ? P[K] : P[K] & IslandSerialized<P[K]> } }
   : unknown
-type IslandComponent<T> = DefineComponent<{}, {refresh: () => Promise<void>}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, SlotsType<{ fallback: { error: unknown } }>> & T & IslandProps<T>
+type IslandComponent<T> = DefineComponent<{}, {refresh: () => Promise<void>}, {}, {}, {}, {}, {}, {}, string, {}, {}, {}, SlotsType<{ fallback: { error: unknown } }>> & T & IslandProps<T>
 `
 const hydrationTypes = `
 type HydrationStrategies = {

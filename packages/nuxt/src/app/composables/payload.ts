@@ -4,7 +4,6 @@ import { defineLink } from '@unhead/vue'
 import { onServerPrefetch, reactive } from 'vue'
 import { isInComponentSetup, tryUseNuxtApp, useNuxtApp, useRuntimeConfig } from '../nuxt'
 import type { NuxtPayload } from '../nuxt'
-import { useHead } from './head'
 import { onServerPrefetch as markServerPrefetch } from './server-prefetch'
 
 import { useRoute } from './router'
@@ -12,6 +11,7 @@ import { getAppManifest, getRouteRules } from './manifest'
 import { stateDiagnostics } from '../diagnostics/state'
 
 import { appId, appManifest, multiApp, payloadExtraction } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 
 interface LoadPayloadOptions {
   fresh?: boolean
@@ -105,6 +105,7 @@ export function preloadPayload (url: string, opts: LoadPayloadOptions = {}): Pro
 
     if (import.meta.server) {
       const link = defineLink({ rel, as: 'fetch', crossorigin: 'anonymous', href: payloadURL })
+      const { useHead } = await import('./head')
       nuxtApp.runWithContext(() => useHead({ link: [link] }))
     } else {
       const existing = preloadedPayloads.get(payloadURL)
@@ -153,7 +154,7 @@ async function _getPayloadURL (url: string, opts: LoadPayloadOptions = {}, rules
   const cached = !!rules.payload
   const hash = opts.hash || (opts.fresh || import.meta.dev ? Date.now() : cached ? undefined : config.app.buildId)
   const cdnURL = config.app.cdnURL
-  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : config.app.baseURL
+  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : baseURL()
   const payloadURL = joinURL(baseOrCdnURL, u.pathname, filename)
 
   if (!cached) {

@@ -4,7 +4,7 @@ import type { NuxtIgnoreMatcher } from './ignore.ts'
 import type { NuxtModule } from './module.ts'
 import type { NuxtHooks, NuxtLayout, NuxtMiddleware, NuxtPage, WatchEvent } from './hooks.ts'
 import type { Component } from './components.ts'
-import type { NuxtOptions } from './config.ts'
+import type { NuxtOptions, NuxtServerBuilder } from './config.ts'
 import type { NuxtDebugContext } from './debug.ts'
 import type { Import } from 'unimport'
 import type { BuildEnvironment } from 'vite'
@@ -25,6 +25,11 @@ export interface NuxtPlugin {
    * @internal
    */
   name?: string
+  /**
+   * Left out of the generated plugin types.
+   * @internal
+   */
+  _skipTypes?: boolean
 }
 
 // Internal type for simpler NuxtTemplate interface extension
@@ -250,6 +255,20 @@ export interface NuxtServerBuildPreview {
 }
 
 /**
+ * How to deploy the build output.
+ *
+ * @internal
+ */
+export interface NuxtServerBuildDeploy {
+  /**
+   * Shell command that deploys the build with the deploy target's own tooling, such as
+   * `npx wrangler --cwd .output pages deploy`, when the target has one. Runs from `rootDir`
+   * (`output.root()`), and the paths in it are relative to that directory.
+   */
+  command?: () => string | undefined
+}
+
+/**
  * A description of the build the configured `server.builder` produces, for consumers
  * (the Nuxt CLI, deployment tooling) that need to know what was built and where without
  * reaching for a Nitro instance.
@@ -281,6 +300,9 @@ export interface NuxtServerBuild {
    * an environment of the app builder's build. A builder that builds separately also hosts
    * the dev server, and reads the client manifest from disk rather than from the app
    * builder's own build.
+   *
+   * Resolved by Nuxt before modules run: `false` when the app builder can host a server
+   * environment and the server builder can build as one, otherwise `true`.
    */
   buildsSeparately: boolean
   /**
@@ -289,11 +311,18 @@ export interface NuxtServerBuild {
    * can type the shared context without naming a particular server runtime.
    */
   imports?: () => Promise<Import[]>
+  /**
+   * Render the ambient declarations of the server auto-imports, leaving out the values named in
+   * `exclude`. Read by the app layer to declare them in the app program, which loads server
+   * handlers for the generated route types, alongside the app's own auto-imports.
+   */
+  declarations?: (exclude: ReadonlySet<string>) => Promise<string>
   input: NuxtServerBuildInput
   output: NuxtServerBuildOutput
   capabilities: NuxtServerBuildCapabilities
   runtime: NuxtServerBuildRuntime
   preview?: NuxtServerBuildPreview
+  deploy?: NuxtServerBuildDeploy
   /**
    * Whether the `ssr` environment output restored by a build cache hit can be used as is.
    * When omitted, or when it resolves to `false`, the `ssr` environment builds again.
@@ -327,12 +356,12 @@ export interface Nuxt {
   '_asyncLocalStorageModule'?: AsyncLocalStorage<NuxtModule>
 
   /**
-   * The Node HTTP(S) server the dev server is listening on, captured from the
+   * The Node HTTP, HTTPS or HTTP/2 server the dev server is listening on, captured from the
    * `listen` hook. Builders use it to attach their HMR websocket to the same
    * server (and therefore the same port and certificate) as the app.
    * @internal
    */
-  '_devServerListener'?: import('node:http').Server | import('node:https').Server
+  '_devServerListener'?: import('node:http').Server | import('node:https').Server | import('node:http2').Http2SecureServer
   /**
    * Names of the bundler environments that build the app for the server, beyond `ssr`.
    * Plugins registered with `addVitePlugin()` apply to these too, so that an environment a
@@ -358,6 +387,14 @@ export interface Nuxt {
    * @internal
    */
   '_clientBuild'?: Promise<void>
+
+  /**
+   * The configured server builder, loaded before modules are installed. `name` is the
+   * configured specifier, or `custom` for a builder given as an object. `routeRulesMatching` is
+   * the route-rule matching the builder exports, if any.
+   * @internal
+   */
+  '_serverBuilder'?: NuxtServerBuilder & { name: string, routeRulesMatching?: unknown }
 
   /** The resolved Nuxt configuration. */
   'options': NuxtOptions

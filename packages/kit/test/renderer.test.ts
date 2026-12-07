@@ -62,15 +62,18 @@ describe('getRendererConfig', () => {
     const code = getRendererConfig({}, nuxt({
       ssr: false,
       features: { inlineStyles: true, noScripts: 'production' },
-      experimental: { payloadExtraction: true, spaLoadingTemplateLocation: 'body' },
+      experimental: { payloadExtraction: true, spaLoadingTemplateLocation: 'body', speculationRules: false },
     }))
 
     expect(code).toContain('export const NUXT_NO_SSR = true')
     expect(code).toContain('export const NUXT_INLINE_STYLES = true')
     expect(code).toContain('export const NUXT_NO_SCRIPTS_PROD = true')
+    expect(code).toContain('export const NUXT_SPECULATION_RULES = false')
     expect(code).toContain('export const NUXT_PAYLOAD_INLINE = false')
     expect(code).toContain('export const spaLoadingTemplateOutside = true')
     expect(code).toContain('export const appRootAttrs = {"id":"__nuxt"}')
+
+    expect(getRendererConfig({}, nuxt({ experimental: { speculationRules: true } }))).toContain('export const NUXT_SPECULATION_RULES = true')
   })
 
   it('provides `NUXT_JSON_PAYLOADS` to a host that can render JS payloads', () => {
@@ -178,6 +181,24 @@ describe('getServerRuntime', () => {
     expect(await modules['nuxt/internal/manifest']!.code()).toBe(manifest)
     expect(modules['nuxt/internal/manifest']!.output).toBe('clientManifest')
     expect(modules['nuxt/internal/renderer-config']!.output).toBeUndefined()
+  })
+
+  it('provides the modules registered with `addServerTemplate()`', async () => {
+    const { modules } = getServerRuntime({}, nuxt({
+      buildOutputs: buildOutputs(),
+      _serverTemplates: {
+        '#string': 'export const a = 1',
+        '#sync': () => 'export const b = 2',
+        '#async': () => Promise.resolve('export const c = 3'),
+        'nuxt/internal/styles': 'export default { replaced: true }',
+      },
+    }))
+
+    expect(await modules['#string']!.code()).toBe('export const a = 1')
+    expect(await modules['#sync']!.code()).toBe('export const b = 2')
+    expect(await modules['#async']!.code()).toBe('export const c = 3')
+    expect(modules['#string']!.output).toBeUndefined()
+    expect(await modules['nuxt/internal/styles']!.code()).toBe('export default { replaced: true }')
   })
 
   it('resolves the renderer config overrides each time the module is read', async () => {

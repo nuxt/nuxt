@@ -13,6 +13,11 @@ import { generatedTemplateCopies } from './packages/ui-templates/lib/paths.mjs'
 const DIR_NAME_RE = /dir|root|cwd/i
 const SLASHED_NAME_RE = /slash/i
 
+const throwDiagnosticRestriction = {
+  message: 'Pass `{ method: \'error\' }` when throwing a diagnostic, so that it is reported as an error.',
+  selector: 'ThrowStatement > CallExpression[callee.object.name=/Diagnostics$/]:not(:has(Property[key.name="method"]))',
+}
+
 /**
  * Flags `.startsWith(x)` where `x` is named like a directory: without a trailing slash, `/foo`
  * also matches `/foo-bar`.
@@ -222,6 +227,8 @@ export default createConfigForNuxt({
               'experimental',
               'knipignore',
               '__NO_SIDE_EFFECTS__',
+              'tool',
+              'input',
             ],
           },
         ],
@@ -239,16 +246,22 @@ export default createConfigForNuxt({
       },
     },
     {
-      files: ['packages/{nuxt,kit,nitro-server,schema,vite,webpack,rsbuild,rspack}/src/**'],
-      // vite-node* files execute inside the nitro dev process rather than the
-      // Nuxt build process, so nostics catalogs do not apply there.
-      ignores: ['packages/nuxt/src/app/**', '**/runtime/**', '**/*.{spec,test}.{js,mjs,ts,mts}', 'packages/vite/src/vite-node*.ts'],
+      files: ['packages/{nuxt,kit,nitro-compat,nitro-server,schema,vite,webpack,rsbuild,rspack}/src/**'],
+      ignores: ['packages/nuxt/src/app/**', '**/runtime/**', '**/*.{spec,test}.{js,mjs,ts,mts}'],
       name: 'local/requires/nostics-diagnostics',
       rules: {
         'no-restricted-syntax': ['error', {
           message: 'Use a nostics diagnostic (see packages/kit/src/diagnostics/) instead of logger/console for build-time warnings and errors.',
           selector: 'CallExpression[callee.object.name=/^(logger|console)$/][callee.property.name=/^(warn|error)$/]',
-        }],
+        }, throwDiagnosticRestriction],
+      },
+    },
+    {
+      files: ['packages/vite-server/src/**'],
+      ignores: ['**/runtime/**', '**/*.{spec,test}.{js,mjs,ts,mts}'],
+      name: 'local/requires/thrown-diagnostics',
+      rules: {
+        'no-restricted-syntax': ['error', throwDiagnosticRestriction],
       },
     },
     {

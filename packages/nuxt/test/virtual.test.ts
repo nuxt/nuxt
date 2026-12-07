@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 import { rolldown } from 'rolldown'
 
 import { VirtualFSPlugin } from '../src/core/plugins/virtual.ts'
+import { fromVirtualId, toVirtualId } from '../src/core/utils/virtual.ts'
 
 describe('virtual fs plugin', () => {
   it('should support loading files virtually', async () => {
@@ -87,7 +88,44 @@ describe('virtual fs plugin', () => {
     expect(plugin.resolveId.handler('../node_modules/pkg/index', '/src/main.ts')).toBeUndefined()
     expect(lookups).toEqual([])
 
-    expect(plugin.resolveId.handler('../.nuxt/foo', '/src/main.ts')).toBe('virtual:nuxt:.nuxt%2Ffoo.ts')
+    expect(plugin.resolveId.handler('../.nuxt/foo', '/src/main.ts')).toBe('virtual:nuxt:%23build%2Ffoo.ts')
+  })
+
+  it('should resolve virtual files imported from a real build file', () => {
+    const plugin = VirtualFSPlugin(createStubNuxt({ '/.nuxt/foo.ts': 'export const foo = 1' }), { mode: 'client' }).raw({}, { framework: 'rollup', versions: {} }) as unknown as {
+      resolveId: { handler: (id: string, importer?: string) => string | undefined }
+    }
+
+    expect(plugin.resolveId.handler('./foo', '/.nuxt/bar.ts')).toBe('virtual:nuxt:%23build%2Ffoo.ts')
+  })
+
+  it('should resolve relative imports from a virtual build file against the build directory', async () => {
+    const plugin = VirtualFSPlugin(createStubNuxt({}), { mode: 'client' }).raw({}, { framework: 'vite', versions: {} }) as unknown as {
+      vite: { resolveId: { handler: (this: unknown, id: string, importer?: string) => Promise<unknown> } }
+    }
+    const resolve = vi.fn().mockResolvedValue({ id: '/.nuxt/real.ts' })
+
+    await plugin.vite.resolveId.handler.call({ resolve }, './real', 'virtual:nuxt:%23build%2Ffoo.ts?macro=true')
+
+    expect(resolve).toHaveBeenCalledWith('./real', '/.nuxt/foo.ts', { skipSelf: true })
+  })
+
+  it('should not include the build directory name in virtual ids', () => {
+    const nuxt = (buildDir: string) => ({ options: { buildDir, rootDir: '/root' } }) as Nuxt
+    const virtualId = (buildDir: string) => toVirtualId(`${buildDir}/foo.ts`, nuxt(buildDir))
+
+    expect(virtualId('/root/.nuxt')).toBe(virtualId('/root/.nuxt-other'))
+    expect(virtualId('/root/.nuxt')).toBe('virtual:nuxt:%23build%2Ffoo.ts')
+  })
+
+  it('should resolve virtual ids back to their path', () => {
+    const nuxt = { options: { buildDir: '/root/.nuxt-other', rootDir: '/root' } } as Nuxt
+    const virtualId = toVirtualId('/root/.nuxt-other/foo.ts', nuxt)
+
+    expect(fromVirtualId(virtualId, nuxt)).toBe('/root/.nuxt-other/foo.ts')
+    expect(fromVirtualId(`\0${virtualId}?macro=true`, nuxt)).toBe('/root/.nuxt-other/foo.ts?macro=true')
+    expect(fromVirtualId(toVirtualId('/root/src/foo.ts', nuxt), nuxt)).toBe('/root/src/foo.ts')
+    expect(fromVirtualId(toVirtualId('/root/#build/foo.ts', nuxt), nuxt)).toBe('/root/#build/foo.ts')
   })
 
   it('should not treat directories sharing a name prefix with the build directory as vfs directories', () => {

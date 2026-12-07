@@ -1,6 +1,10 @@
 import { createConsoleReporter, defineDiagnostics } from 'nostics'
 import { ansiFormatter } from 'nostics/formatters/ansi'
 
+import { describeIgnoredEnv, describeMismatch, fixIgnoredEnv, fixMismatch } from './messages'
+import type { RuntimeConfigValueMismatch } from './messages'
+import type { IgnoredRuntimeConfigEnv } from './schema'
+
 const ansi = (open: number, close: number) => (s: string) => `\x1B[${open}m${s}\x1B[${close}m`
 const colors = {
   red: ansi(31, 39),
@@ -27,18 +31,14 @@ export const runtimeConfigDiagnostics = /* #__PURE__ */ defineDiagnostics({
       why: (p: { issues: string }) => `The runtime config does not match its schema:\n  - ${p.issues}`,
       fix: 'Set the listed environment variables to valid values, or update the schema or default value in `runtimeConfig` in `nuxt.config`.',
     },
-  },
-})
-
-/** Diagnostics reported only while prerendering. */
-export const prerenderDiagnostics = /* #__PURE__ */ defineDiagnostics({
-  docsBase,
-  // eslint-disable-next-line
-  reporters: [/* #__PURE__ */ (createConsoleReporter(import.meta.dev && process.env.NODE_ENV !== 'test' ? { formatter: ansiFormatter(colors) } : undefined))] as const,
-  codes: {
-    NUXT_E8015: {
-      why: (p: { path: string, env: string }) => `\`${p.path}\` was read while prerendering, but it is required and \`${p.env}\` is not set.`,
-      fix: 'Set the environment variable when prerendering, or make the value optional in its schema. The server will not start without it.',
+    NUXT_E8021: {
+      why: (p: IgnoredRuntimeConfigEnv) => describeIgnoredEnv(p),
+      fix: (p: IgnoredRuntimeConfigEnv) => fixIgnoredEnv(p.path),
+      docs: false,
+    },
+    NUXT_E8022: {
+      why: (p: RuntimeConfigValueMismatch) => describeMismatch(p),
+      fix: (p: RuntimeConfigValueMismatch) => fixMismatch(p.path),
       docs: false,
     },
   },

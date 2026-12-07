@@ -1,7 +1,7 @@
 import { getPrefetchLinks, getPreloadLinks, getRequestDependencies, renderResourceHeaders } from 'vue-bundle-renderer/runtime'
 import { joinURL } from 'ufo'
-import { renderSSRHead } from '@unhead/vue/server'
-import type { Link } from '@unhead/vue/types'
+import { renderSSRHead } from 'unhead/server'
+import type { Link } from 'unhead/types'
 
 import { SSR_ERROR_PARAM, decodeSSRError, stringifyErrorData } from './error'
 import type { SSRError } from './error'
@@ -11,30 +11,31 @@ import { traceAsync } from '../../../app/internal/tracing'
 
 import { renderPayloadResponse } from './payload'
 import { createSSRContext, rethrowWithResponseHeaders, returnRenderResponse, setSSRError } from './app'
-import { patchDevClientCss } from './dev-css'
+import { refreshDevClientCss } from './dev-css'
 import { renderSplitInlineStyles } from './inline-styles'
 import { createInlinedCSSFilter } from './inlined-css'
 import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
 import { replaceIslandTeleports } from './islands'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { PAYLOAD_FILENAME, payloadRequestToRoute, routeToPayloadURL } from './url'
+import { baseURL, buildId } from '#internal/nuxt/paths'
 import { addPrerenderRoutes, appEvent, getRequestState } from './runtime'
 import { createRendererInstance } from './instance'
 import type { NuxtRendererInstance } from './instance'
 import type { NuxtRendererOptions, RendererEvent } from './runtime'
 import { getPrerenderedErrorPage, isPrerenderedErrorPage, renderErrorResponse } from './error-page'
-import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument, renderHTMLDocumentChunks } from './document'
+import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument, renderHTMLDocumentChunks, stampDevBadgeNonce } from './document'
 import { extractCspNonce } from './csp-nonce'
-import { inertPrefetchLink, inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript } from './head'
+import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { renderStreamedResponse } from './stream'
-import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_EXTRACTION, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_RUNTIME_PAYLOAD_EXTRACTION, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, appHead, componentIslands, componentIslandsActive, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
+import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_EXTRACTION, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_RUNTIME_PAYLOAD_EXTRACTION, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
 export type { NuxtRendererOptions, RendererEvent, RendererHooks, RendererRouteRules, CachedResponse, PayloadCache, NuxtRequestState } from './runtime'
 export { appEvent } from './runtime'
 
-const PAYLOAD_URL_RE = /^[^?]*\/_payload.json(?:\?.*)?$/
+const PAYLOAD_URL_RE = /^[^?]*\/_payload\.json(?:\?.*)?$/
 
 /**
  * Create a Nuxt SSR renderer, returning a web-standard handler for the requests a Nuxt
@@ -97,10 +98,8 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
 async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent, ssrError?: SSRError): Promise<Response> {
   const runtime = instance.options
 
-  const ssrContext: NuxtSSRContext = createSSRContext(runtime, event)
+  const ssrContext: NuxtSSRContext = createSSRContext(runtime, event, true)
   const hookEvent = appEvent(event)
-
-  ssrContext.head.push(appHead)
 
   if (ssrError) {
     if (!PARSE_ERROR_DATA) {
@@ -161,7 +160,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const { rendererContext } = renderer
 
   if (import.meta.dev) {
-    patchDevClientCss(event, rendererContext)
+    await refreshDevClientCss(event, rendererContext)
   }
 
   if (NUXT_EARLY_HINTS && !isRenderingPayload && !import.meta.prerender) {
@@ -272,6 +271,10 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     warnNoScriptsClientReliance(ssrContext, event.url.pathname)
   }
 
+  if (import.meta.dev) {
+    await refreshDevClientCss(event, rendererContext)
+  }
+
   const { styles, scripts } = getRequestDependencies(ssrContext, rendererContext)
 
   pushNoScriptsHints(ssrContext, NO_SCRIPTS)
@@ -329,9 +332,6 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   for (const href of inlinedHrefs) {
     excludeHrefs.add(href)
   }
-  for (const resource of Object.values(scripts)) {
-    excludeHrefs.add(rendererContext.buildAssetsURL(resource.file))
-  }
   for (const id of ssrContext['~neverHydratedModules'] ?? []) {
     const file = (rendererContext.manifest ?? rendererContext.precomputed?.modules)?.[id]?.file
     if (file) {
@@ -339,6 +339,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     }
   }
   const hints: Link[] = []
+  const deferredHints: Link[] = []
   let preloadContext: Pick<NuxtSSRContext, 'modules'> = ssrContext
   if (NUXT_SPA_PAGE_MATCHER && ssrContext.noSSR && !ssrError && !NO_SCRIPTS && !(import.meta.prerender && NUXT_PRERENDER_NO_SSR_ROUTES.includes(event.url.pathname))) {
     const spaPageSources = NUXT_SPA_PAGE_MATCHER('', toPageMatcherPath(event.url.pathname))?.data
@@ -359,7 +360,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   }
   for (const l of getPrefetchLinks(preloadContext, rendererContext, dependencyOptions) as Link[]) {
     if (!excludeHrefs.has(l.href)) {
-      hints.push(DEFER_PREFETCH ? inertPrefetchLink(l) : l)
+      (DEFER_PREFETCH ? deferredHints : hints).push(l)
     }
   }
   if (hints.length) {
@@ -375,9 +376,11 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   const { headTags, bodyTags, bodyTagsOpen, htmlAttrs, bodyAttrs } = renderSSRHead(ssrContext.head, renderSSRHeadOptions)
 
+  const headNonce = import.meta.dev ? extractCspNonce(headTags) : undefined
+  const devBadge = import.meta.dev ? await renderDevBadge(runtime, event, NO_SCRIPTS, headNonce) : undefined
   const htmlContext: NuxtRenderHTMLContext = {
     htmlAttrs: htmlAttrs ? [htmlAttrs] : [],
-    head: normalizeChunks([headTags, import.meta.dev ? await renderDevBadge(runtime, event, NO_SCRIPTS, extractCspNonce(headTags)) : undefined]),
+    head: normalizeChunks([headTags, renderDeferredPrefetchHints(deferredHints), devBadge]),
     bodyAttrs: bodyAttrs ? [bodyAttrs] : [],
     bodyPrepend: normalizeChunks([bodyTagsOpen, ssrContext.teleports?.body]),
     body: [
@@ -389,6 +392,9 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   const renderHtmlResult = hooks.callHook('render:html', htmlContext, { event: hookEvent })
   if (renderHtmlResult instanceof Promise) { await renderHtmlResult }
+  if (import.meta.dev) {
+    await stampDevBadgeNonce(runtime, event, htmlContext, devBadge, headNonce)
+  }
 
   // the document is only serialised here if a listener reads it
   let documentHtml: string | undefined
@@ -415,6 +421,6 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 }
 
 function buildPayloadURL (ssrContext: NuxtSSRContext, cached: boolean): string {
-  const baseURL = ssrContext.runtimeConfig.app.cdnURL || ssrContext.runtimeConfig.app.baseURL
-  return routeToPayloadURL(baseURL, ssrContext.url, cached ? undefined : ssrContext.runtimeConfig.app.buildId)
+  const base = ssrContext.runtimeConfig.app.cdnURL || baseURL()
+  return routeToPayloadURL(base, ssrContext.url, cached ? undefined : buildId)
 }

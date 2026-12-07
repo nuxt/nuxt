@@ -193,7 +193,7 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       dependsOn: (change, { app }) => !!app.mainComponent && normalize(change.path) === normalize(app.mainComponent),
       async getContents ({ app }) {
         return [
-          `export const renderSSRHeadOptions = ${JSON.stringify(options.renderSSRHeadOptions || {})}`,
+          `export const renderSSRHeadOptions = ${JSON.stringify(options.renderSSRHeadOptions)}`,
           // in dev the bootstrap code is inlined into the document instead of emitted
           `export const iifeChunkFileName = ${JSON.stringify(ssrStreamingEnabled && !nuxt.options.dev ? iifeChunkFileName : undefined)}`,
           `export const appComponentHead = ${JSON.stringify(await getAppComponentHead(app))}`,
@@ -258,5 +258,8 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
     // Add library-specific plugins
     addPlugin({ src: resolve(runtimeDir, 'plugins/unhead.client') })
     addPlugin({ src: resolve(runtimeDir, 'plugins/unhead.server') })
+    if (nuxt.options.dev) {
+      addPlugin({ src: resolve(runtimeDir, 'plugins/unhead-eager.client'), _skipTypes: true })
+    }
   },
 })

@@ -18,6 +18,7 @@ const RUNTIME_TREES = [
   'src/components/runtime',
   'src/pages/runtime',
   'src/compiler/runtime',
+  'src/webmcp/runtime',
   'src/runtime/server',
   'src/server',
 ]
@@ -73,6 +74,21 @@ export default defineConfig([
           copyFile(join(options.outDir, 'index.d.mts'), join(options.outDir, 'index.d.ts')),
         ])
       },
+    },
+  },
+  {
+    // types are declared by hand in `config.d.ts`, so that `DefineNuxtConfig` stays augmentable
+    dts: false,
+    entry: { config: 'src/config/index.ts' },
+    plugins: [failOnInvalidAnnotation()],
+    deps: {
+      // the only thing this entry uses from `unhead` is `escapeHtml`, which is inlined
+      alwaysBundle: [/^unhead(\/|$)/],
+      onlyBundle: [/^unhead(\/|$)/],
+    },
+    clean: false,
+    hooks: {
+      'build:prepare': ({ options }) => cleanDist(options.outDir),
     },
   },
   {

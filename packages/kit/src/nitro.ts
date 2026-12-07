@@ -3,21 +3,26 @@ import type { DevServerHandler, DevServerHandlerInput, NitroInstance, Nuxt, Nuxt
 
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { getNitroVersion } from './compatibility.ts'
+import { getServerBuilderMeta } from './internal/server-builder.ts'
 import { toArray } from './utils.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
 const SERVER_APIS = new Set<ServerApi>(['nitro2', 'nitro3', 'nuxt'])
 // `nuxt/server` has no plugin surface, so a startup plugin is written against a nitro major
 const NITRO_APIS = new Set<ServerApi>(['nitro2', 'nitro3'])
-// `server.builder` may be a package name or a path to one
 const NITRO_SERVER_BUILDER_RE = /(?:^|[\\/])(?:@nuxt\/)?nitro-server(?:$|[\\/.])/
 
 /**
  * The server APIs the configured `server.builder` runs, most preferred first, or
- * `undefined` when nothing identifies it. Hardcoded per builder for now.
+ * `undefined` when nothing identifies it. Read from the server builder's `meta`, or on a host
+ * that does not load it before modules run, from the Nitro version of the default builder.
  * @internal
  */
 export function getHostServerApis (nuxt: Nuxt = useNuxt()): ServerApi[] | undefined {
+  const meta = getServerBuilderMeta(nuxt)
+  if (meta) {
+    return [...meta.serverApis]
+  }
   const builder = (nuxt.options as { server?: { builder?: unknown } }).server?.builder
   if (builder !== undefined && !(typeof builder === 'string' && NITRO_SERVER_BUILDER_RE.test(builder))) {
     return ['nuxt']
@@ -86,7 +91,7 @@ function resolveVariant<T, Api extends ServerApi> (api: string, variants: Server
   const declared = new Map<ServerApi, T>()
   for (const key in variants) {
     if (!accepted.has(key as ServerApi)) {
-      throw kitDiagnostics.NUXT_B8025({ api, value: key, accepted: [...accepted].join('`, `') })
+      throw kitDiagnostics.NUXT_B8025({ api, value: key, accepted: [...accepted].join('`, `') }, { method: 'error' })
     }
     declared.set(key as ServerApi, normalizeValue((variants as Record<string, T>)[key]!))
   }
@@ -114,12 +119,16 @@ function withVariantMeta<T extends object, V> (entry: T, resolved: ResolvedVaria
 
 const HANDLER_METHOD_RE = /\.(get|head|patch|post|put|delete|connect|options|trace|query)(\.\w+)*$/
 const WILDCARD_SUFFIX_RE = /\/\*\*(?::\w+)?$/
+const UNNAMED_WILDCARD_SUFFIX_RE = /\/\*\*$/
 
 /**
  * h3 v1 routes with radix3, where `/fonts/**` matches every path below `/fonts` but not
  * `/fonts` itself; h3 v2 routes with rou3, where it matches both. A second registration on
  * the base path gives one wildcard route the same reach on either, and rou3 prefers the
  * static route, so the pair is unambiguous where both are registered.
+ *
+ * A named catch-all such as `/raw/**:slug` matches one or more segments on both routers, so
+ * its base path is out of reach on either and it is not given a second registration.
  *
  * A handler already registered on the base path for the same method keeps it: a
  * method-specific handler there does not answer the other methods the wildcard covers.
@@ -132,7 +141,7 @@ function addLegacyBaseRoute (nuxt: Nuxt, entry: ServerHandler, resolved: Resolve
   if (!route || entry.middleware || getNitroVersion(nuxt) !== 2) {
     return
   }
-  const base = route.replace(WILDCARD_SUFFIX_RE, '')
+  const base = route.replace(UNNAMED_WILDCARD_SUFFIX_RE, '')
   if (base === route || !base || base === '/') {
     return
   }
@@ -331,7 +340,7 @@ export function addPrerenderRoutes (routes: string | string[]): void {
 export function useNitro (): NitroInstance {
   const nitro = tryUseNitro()
   if (!nitro) {
-    throw kitDiagnostics.NUXT_B8003()
+    throw kitDiagnostics.NUXT_B8003({}, { method: 'error' })
   }
   return nitro
 }

@@ -13,7 +13,7 @@ const middleware: RouteMiddleware = defineNuxtRouteMiddleware(async (to) => {
   const error = createError({
     fatal: import.meta.client,
     status: (result && result.status) || 404,
-    statusText: (result && result.statusText) || `Page Not Found: ${to.fullPath}`,
+    statusText: (result ? result.statusText : undefined) ?? `Page Not Found: ${to.fullPath}`,
     data: {
       path: to.fullPath,
     },

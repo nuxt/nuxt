@@ -26,6 +26,7 @@ export async function AnalyzePlugin (nuxt: Nuxt): Promise<Plugin | undefined> {
   }
 
   let config: ResolvedConfig
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- only the callback overload of `visualizer` is deprecated; this passes an options object
   const { visualizer } = await import('rollup-plugin-visualizer')
 
   return {

@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { clearServerLogs, fetch, getServerLogs } from '@nuxt/test-utils/e2e'
 import type { Frame } from 'my-bad'
 
-import { isDev, legacyErrorRendering, projectSuffix, runsOncePerViteBuilderInMatrix } from './matrix'
+import { isDev, legacyErrorRendering, projectSuffix, runsOncePerEnvInMatrix } from './matrix'
 import { channelState, copyFixture, frameAt, renderErrorPage, reports, sourcePosition } from './dev-error-utils'
 import { editFixture } from './fixture-copy'
 import { setupFixture } from './utils'
 
 // stack mapping only applies in dev under the vite builders
-const runs = isDev && (runsOncePerViteBuilderInMatrix || legacyErrorRendering)
+const runs = isDev && (runsOncePerEnvInMatrix || legacyErrorRendering)
 
 const fixtureURL = runs
   ? copyFixture('dev-error-sourcemap', `dev-error-sourcemap-${projectSuffix}`)
@@ -91,6 +91,18 @@ describe.skipIf(!runs)('dev ssr error page', () => {
     expect(badge).toHaveLength(2)
     for (const tag of badge!) {
       expect(tag).toContain('nonce="abc123"')
+    }
+  })
+
+  it.each(['/ok', '/streamed'])('stamps the badge with a nonce a `render:html` listener adds (%s)', async (path) => {
+    const res = await fetch(path, { headers: { 'accept': 'text/html', 'x-boom': 'fixed', 'x-nonce-hook': 'yes' } })
+    const html = await res.text()
+    const badge = html.match(/<script[^>]*>(?=window\.__NUXT_DEV_ERROR__)|<script[^>]*badge\.js[^>]*>/g)
+
+    expect(html).toContain('nonce="fromhook"')
+    expect(badge).toHaveLength(2)
+    for (const tag of badge!) {
+      expect(tag).toContain('nonce="fromhook"')
     }
   })
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { basename, isAbsolute, join, normalize, parse, relative, resolve } from 'pathe'
-import type { Nuxt, NuxtServerTemplate, NuxtTemplate, NuxtTypeTemplate, ResolvedNuxtTemplate, TSReference } from '@nuxt/schema'
+import type { Nuxt, NuxtOptions, NuxtServerTemplate, NuxtTemplate, NuxtTypeTemplate, ResolvedNuxtTemplate, TSReference } from '@nuxt/schema'
 import { defu } from 'defu'
 import type { TSConfig } from 'pkg-types'
 import { isGreaterThanOrEqual } from 'verkit'
@@ -17,10 +17,10 @@ import { distDirURL, filterInPlace } from './utils.ts'
 import { directoryToURL } from './internal/esm.ts'
 import { isWithinDir } from './internal/paths.ts'
 import { resolveDeclarationPath } from './types.ts'
-import { getDirectory } from './module/install.ts'
+import { getDirectory, resolveModuleEntryPath } from './module/install.ts'
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
-import { resolveNuxtModule } from './resolve.ts'
+import { resolveAlias, resolveNuxtModule } from './resolve.ts'
 import { getLayerDirectories } from './layers.ts'
 import type { LayerDirectories } from './layers.ts'
 
@@ -58,8 +58,9 @@ export function addTemplate<T> (_template: NuxtTemplate<T> | string): ResolvedNu
  */
 export function addServerTemplate (template: NuxtServerTemplate): NuxtServerTemplate {
   const nuxt = useNuxt()
-  nuxt.options.nitro.virtual ||= {}
-  nuxt.options.nitro.virtual[template.filename] = template.getContents
+  // a host without `_serverTemplates` predates them, and reads its Nitro config instead
+  const templates = (nuxt.options._serverTemplates as NuxtOptions['_serverTemplates'] | undefined) ?? (nuxt.options.nitro.virtual ||= {})
+  templates[template.filename] = template.getContents
 
   return template
 }
@@ -78,7 +79,7 @@ export function addTypeTemplate<T> (_template: NuxtTypeTemplate<T>, context?: { 
   const template = addTemplate(_template)
 
   if (!template.filename.endsWith('.d.ts')) {
-    throw kitDiagnostics.NUXT_B8007({ template: template.filename })
+    throw kitDiagnostics.NUXT_B8007({ template: template.filename }, { method: 'error' })
   }
 
   if (!context || context.nuxt) {
@@ -129,7 +130,7 @@ function hashPath (path: string) {
  */
 export function normalizeTemplate<T> (template: NuxtTemplate<T> | string, buildDir?: string): ResolvedNuxtTemplate<T> {
   if (!template) {
-    throw kitDiagnostics.NUXT_B8008({ template: JSON.stringify(template) })
+    throw kitDiagnostics.NUXT_B8008({ template: JSON.stringify(template) }, { method: 'error' })
   }
 
   if (typeof template === 'string') {
@@ -140,7 +141,7 @@ export function normalizeTemplate<T> (template: NuxtTemplate<T> | string, buildD
 
   if (template.src) {
     if (!existsSync(template.src)) {
-      throw kitDiagnostics.NUXT_B8009({ template: template.src })
+      throw kitDiagnostics.NUXT_B8009({ template: template.src }, { method: 'error' })
     }
     if (!template.filename) {
       const srcPath = parse(template.src)
@@ -149,11 +150,11 @@ export function normalizeTemplate<T> (template: NuxtTemplate<T> | string, buildD
   }
 
   if (!template.src && !template.getContents) {
-    throw kitDiagnostics.NUXT_B8010({ template: template.filename || template.src || JSON.stringify(template) })
+    throw kitDiagnostics.NUXT_B8010({ template: template.filename || template.src || JSON.stringify(template) }, { method: 'error' })
   }
 
   if (!template.filename) {
-    throw kitDiagnostics.NUXT_B8011({ template: JSON.stringify(template) })
+    throw kitDiagnostics.NUXT_B8011({ template: JSON.stringify(template) }, { method: 'error' })
   }
 
   if (template.filename.endsWith('.d.ts') || template.filename.endsWith('.d.mts') || template.filename.endsWith('.d.cts')) {
@@ -246,6 +247,8 @@ const TS_PATH_TARGET_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts', '.ts', '.tsx', '
 // because we always set `allowJs`).
 const TS_MATCHED_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'])
 
+const DECLARATION_FILE_EXTENSIONS = ['.d.ts', '.d.mts', '.d.cts']
+
 /**
  * Rewrite an `include` entry so it names `extension` explicitly, or return `undefined` when the
  * entry already targets specific files.
@@ -259,6 +262,56 @@ function withExplicitExtension (entry: string, extension: string): string | unde
   }
   // directories are expanded by TypeScript to the extensions it recognises
   return join(entry, '**/*' + extension)
+}
+
+const NODE_MODULES_RE = /(?:^|\/)node_modules(?:\/|$)/
+const GLOB_RE = /[*?]/
+
+/** Everything before the first wildcard segment of an `include` or `exclude` entry. */
+function staticRoot (entry: string): string {
+  const index = entry.search(GLOB_RE)
+  return index === -1 ? entry : entry.slice(0, entry.lastIndexOf('/', index))
+}
+
+/**
+ * Remove the `candidates` from `config.exclude` that no `include` entry can reach.
+ *
+ * TypeScript does not expand a wildcard into `node_modules`, so files there are matched only by an
+ * `include` entry that names the path. Paths are compared in lower case, as TypeScript matches
+ * them case-insensitively on case-insensitive file systems.
+ */
+function pruneDependencyExcludes (config: TSConfig, candidates: Set<string>, userExclude: string[], typesDir: string): void {
+  if (!config.exclude || !candidates.size) {
+    return
+  }
+
+  const includeRoots: string[] = []
+  for (const entry of config.include ?? []) {
+    const absolute = resolve(typesDir, entry).toLowerCase()
+    if (NODE_MODULES_RE.test(absolute)) {
+      // the trailing slash marks a directory: a literal entry can also name a file
+      includeRoots.push(GLOB_RE.test(absolute) ? withTrailingSlash(staticRoot(absolute)) : absolute)
+    }
+  }
+
+  config.exclude = config.exclude.filter((entry) => {
+    if (!candidates.has(entry) || userExclude.includes(entry)) {
+      return true
+    }
+    const excludeRoot = staticRoot(resolve(typesDir, entry).toLowerCase())
+    // `dir/*.ext` covers only the files directly inside `dir`
+    const isShallow = GLOB_RE.test(entry)
+    return includeRoots.some((includeRoot) => {
+      if (isWithinDir(excludeRoot, includeRoot)) {
+        return true
+      }
+      return isWithinDir(includeRoot, excludeRoot) && (!isShallow || !includeRoot.slice(excludeRoot.length + 1).includes('/'))
+    })
+  })
+}
+
+function isFile (path: string): Promise<boolean> {
+  return fsp.stat(path).then(stats => stats.isFile(), () => false)
 }
 
 /**
@@ -282,7 +335,7 @@ async function resolveExtensionlessTarget (absolutePath: string): Promise<string
 const excludedAlias = [/^@vue\/.*$/, /^#internal\/nuxt/]
 
 // Left out of the server tsconfig: these resolve only in the app environment.
-const appOnlyAlias = [/^@vue\/.*$/, 'vue', /vue-router/, 'vite/client', 'vue-demi', /^#app/, /^#imports/, '~', '@', '~~', '@@']
+const appOnlyAlias = [/^@vue\/.*$/, 'vue', /vue-router/, 'vite/client', 'vue-demi', /^#app/, /^#imports/]
 
 interface GenerateTypesReturn {
   declaration: string
@@ -343,76 +396,86 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
 
   const rootDirWithSlash = withTrailingSlash(nuxt.options.rootDir)
   for (const dirs of layerDirs) {
-    if (!dirs.app.startsWith(rootDirWithSlash) || dirs.root === rootDirWithSlash || dirs.app.includes('node_modules')) {
-      const rootGlob = join(relativeWithDot(typesDir, dirs.root), '**/*')
-      const paths = resolveLayerPaths(dirs, typesDir, nuxt.options.extensions)
-      for (const path of paths.nuxt) {
-        include.add(path)
-        legacyInclude.add(path)
-        if (path !== rootGlob) {
-          nodeExclude.add(path)
-        }
-      }
-      for (const path of paths.server) {
-        serverInclude.add(path)
-        exclude.add(path)
+    const rootGlob = join(relativeWithDot(typesDir, dirs.root), '**/*')
+    const paths = resolveLayerPaths(dirs, typesDir, nuxt.options.extensions)
+    for (const path of paths.nuxt) {
+      include.add(path)
+      legacyInclude.add(path)
+      if (path !== rootGlob) {
         nodeExclude.add(path)
-        legacyExclude.add(path)
       }
-      for (const path of paths.node) {
-        nodeInclude.add(path)
-        legacyInclude.add(path)
-        exclude.add(path)
-      }
-      for (const path of paths.shared) {
-        legacyInclude.add(path)
-        sharedInclude.add(path)
-        serverInclude.add(path)
-      }
-      for (const path of paths.sharedDeclarations) {
-        include.add(path)
-      }
-      for (const path of paths.globalDeclarations) {
-        include.add(path)
-        legacyInclude.add(path)
-        sharedInclude.add(path)
-        serverInclude.add(path)
-      }
+    }
+    for (const path of paths.server) {
+      serverInclude.add(path)
+      exclude.add(path)
+      nodeExclude.add(path)
+      legacyExclude.add(path)
+    }
+    for (const path of paths.node) {
+      nodeInclude.add(path)
+      legacyInclude.add(path)
+      exclude.add(path)
+    }
+    for (const path of paths.shared) {
+      legacyInclude.add(path)
+      sharedInclude.add(path)
+      serverInclude.add(path)
+    }
+    for (const path of paths.sharedDeclarations) {
+      include.add(path)
+    }
+    for (const path of paths.globalDeclarations) {
+      include.add(path)
+      legacyInclude.add(path)
+      sharedInclude.add(path)
+      serverInclude.add(path)
     }
   }
 
-  // a layer added through `extends` may resolve anywhere, so the `layers/*` globs above do not
-  // necessarily cover its server directory
-  for (const dirs of layerDirs) {
-    const serverGlob = join(relativeWithDot(typesDir, dirs.server), '**/*')
-    serverInclude.add(serverGlob)
-    serverInclude.add(join(relativeWithDot(typesDir, dirs.shared), '**/*.d.ts'))
-
-    // a layer whose source directory is its root would otherwise match these with its own `**/*`
-    exclude.add(serverGlob)
-    nodeExclude.add(serverGlob)
-    legacyExclude.add(serverGlob)
-  }
-
   const moduleEntryPaths: string[] = []
+  const declarationFiles = new Set<string>()
   for (const m of nuxt.options._installedModules) {
     const path = m.meta?.rawPath || m.entryPath
-    if (path) {
-      moduleEntryPaths.push(getDirectory(path))
+    if (!path) { continue }
+
+    const directory = getDirectory(path)
+    moduleEntryPaths.push(directory)
+
+    // no include reaches a module registered by a path outside the project root, so the declarations
+    // named after its entry are listed as files instead
+    const entry = resolveModuleEntryPath(m.entryPath || path, nuxt)
+    if (entry.includes('node_modules') || entry.startsWith(rootDirWithSlash)) { continue }
+    const { dir: entryDir, name } = parse(entry)
+    for (const dir of [entryDir, join(entryDir, 'dist')]) {
+      for (const extension of DECLARATION_FILE_EXTENSIONS) {
+        const declaration = join(dir, `${name}${extension}`)
+        if (await isFile(declaration)) {
+          declarationFiles.add(relativeWithDot(typesDir, declaration))
+        }
+      }
     }
   }
 
   const modulePaths = await resolveNuxtModule(rootDirWithSlash, moduleEntryPaths)
 
+  const dependencyExcludes = new Set<string>()
+  const serverDependencyExcludes = new Set<string>()
+
   for (const path of modulePaths) {
+    const isDependency = NODE_MODULES_RE.test(path)
     const relative = relativeWithDot(typesDir, path)
     const sourceGlobs = moduleFileGlobs(relative, nuxt.options.extensions)
     const entryGlobs = [...sourceGlobs, ...moduleFileGlobs(join(relative, 'dist'), nuxt.options.extensions)]
-    if (!path.includes('node_modules') && path.startsWith(rootDirWithSlash)) {
-      include.add(join(relative, 'runtime'))
-      include.add(join(relative, 'dist/runtime'))
+    const isWithinRoot = path.startsWith(rootDirWithSlash)
+    if (!path.includes('node_modules')) {
+      // module entry files belong to the node program, and a module under the project root also
+      // contributes its runtime directories to the app program
       for (const glob of sourceGlobs) {
         nodeInclude.add(glob)
+      }
+      if (isWithinRoot) {
+        include.add(join(relative, 'runtime'))
+        include.add(join(relative, 'dist/runtime'))
       }
     }
 
@@ -425,11 +488,17 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     serverInclude.add(join(relative, 'runtime/server'))
     serverInclude.add(join(relative, 'dist/runtime/server'))
 
-    exclude.add(join(relative, 'runtime/server'))
-    exclude.add(join(relative, 'dist/runtime/server'))
+    for (const entry of [join(relative, 'runtime/server'), join(relative, 'dist/runtime/server'), ...entryGlobs]) {
+      exclude.add(entry)
+      if (isDependency) {
+        dependencyExcludes.add(entry)
+      }
+    }
     for (const glob of entryGlobs) {
       serverExclude.add(glob)
-      exclude.add(glob)
+      if (isDependency) {
+        serverDependencyExcludes.add(glob)
+      }
     }
     legacyExclude.add(join(relative, 'runtime/server'))
     legacyExclude.add(join(relative, 'dist/runtime/server'))
@@ -526,6 +595,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       allowSyntheticDefaultImports: true,
     },
     include: [...include],
+    ...(declarationFiles.size > 0 ? { files: [...declarationFiles] } : {}),
     exclude: [...exclude],
   } satisfies TSConfig) as TSConfig
 
@@ -666,14 +736,20 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (id) => {
     if (typeof id !== 'string') { return }
 
+    const resolvedId = resolveAlias(id, nuxt.options.alias)
+    // a module registered by path is covered by the generated `include`, unless the path names an installed package
+    const isPath = resolvedId[0] === '.' || isAbsolute(resolvedId)
+    if (isPath && !NODE_MODULES_RE.test(resolvedId)) { return }
+
     for (const parent of nestedModulesDirs) {
-      const pkg = await readPackageJSON(id, { parent }).catch(() => null)
-      if (pkg) {
-        return pkg.name ?? id
+      // an aliased module id does not resolve as a package, so look its package up from the path it resolves to
+      const pkg = await readPackageJSON(isPath ? resolvedId : id, { parent }).catch(() => null)
+      if (pkg?.name) {
+        return pkg.name
       }
     }
 
-    return id
+    if (!isPath) { return id }
   }))
   for (const types of moduleTypes) {
     if (types) {
@@ -685,6 +761,9 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const declarations: string[] = []
 
   await nuxt.callHook('prepare:types', { references, declarations, tsConfig, nodeTsConfig, nodeReferences, sharedTsConfig, sharedReferences, serverTsConfig, serverReferences })
+
+  pruneDependencyExcludes(tsConfig, dependencyExcludes, userExclude, typesDir)
+  pruneDependencyExcludes(serverTsConfig, serverDependencyExcludes, nuxt.options.typescript?.serverTsConfig?.exclude ?? [], typesDir)
 
   // Legacy tsConfig for backward compatibility
   const legacyTsConfig: TSConfig = defu({}, {
@@ -733,8 +812,12 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       nuxt.options.typescript?.hoist ?? [],
     )
 
-    // the generated declaration must be the first root file for its globals to take precedence
+    // the generated declaration must be the first root file for its globals to take precedence, and
+    // `files` are loaded before anything matched by `include`
     tsConfig.include = [...new Set([declarationEntry, ...tsConfig.include!.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p)])]
+    if (tsConfig.files?.length) {
+      tsConfig.files = [...new Set([declarationEntry, ...tsConfig.files.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p)])]
+    }
     tsConfig.exclude = [...new Set(tsConfig.exclude!.map(p => isAbsolute(p) ? relativeWithDot(typesDir, p) : p))]
   }
 
@@ -915,7 +998,9 @@ function tsBuildInfoFile (configName: string) {
 
 const RELATIVE_WITH_DOT_RE = /^([^.])/
 function relativeWithDot (from: string, to: string) {
-  return relative(from, to).replace(RELATIVE_WITH_DOT_RE, './$1') || '.'
+  const path = relative(from, to)
+  // a path on another drive cannot be expressed relative to `from`
+  return isAbsolute(path) ? path : path.replace(RELATIVE_WITH_DOT_RE, './$1') || '.'
 }
 
 function withTrailingSlash (dir: string) {

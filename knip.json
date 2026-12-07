@@ -7,7 +7,8 @@
   "tags": ["-knipignore"],
   "ignore": ["**/.nuxt-*/**", "packages/*/dist/**"],
   "ignoreIssues": {
-    "**/.nuxt/**": ["unlisted", "unresolved"]
+    "**/.nuxt/**": ["unlisted", "unresolved"],
+    "packages/{nuxt,rspack,vite,webpack}/package.json": ["subpaths"]
   },
   "ignoreDependencies": [
     "bing",
@@ -79,6 +80,17 @@
       },
       "ignoreUnresolved": ["#compat-virtual/nitro-dependent"]
     },
+    "test/fixtures/vite-server-ssr": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreUnresolved": ["#renderer-plugin/template"]
+    },
     "test/fixtures/basic": {
       "entry": [
         "**/*.{js,ts,tsx,mjs,mts,vue}!"
@@ -93,7 +105,8 @@
         "@babel/plugin-syntax-jsx",
         "@rsbuild/plugin-pug",
         "nested-dep"
-      ]
+      ],
+      "ignoreUnresolved": ["#auto-registered/template"]
     },
     "test/fixtures/lazy-hydration": {
       "entry": [
@@ -106,11 +119,42 @@
       },
       "ignoreDependencies": ["@rsbuild/plugin-pug", "pug"]
     },
+    "test/fixtures/server-module-imports": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreDependencies": ["module-only-dep"]
+    },
+    "test/fixtures/ssr-external-resolve": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "ignoreDependencies": [
+        "redirect-to-cjs-package",
+        "redirect-to-esm-package",
+        "redirect-to-project",
+        "redirect-to-same-package",
+        "redirect-to-virtual"
+      ]
+    },
     "test/fixtures/unhead-duplicate": {
       "entry": [
         "**/*.{js,ts,tsx,mjs,mts,vue}!"
       ],
       "ignoreDependencies": ["unhead"]
+    },
+    "packages/nitro-compat": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!"
+      ],
+      "ignoreDependencies": [
+        "h3"
+      ]
     },
     "packages/nitro-server": {
       "entry": [
@@ -178,7 +222,7 @@
         "templates/**/shader/start.ts!"
       ],
       "ignoreDependencies": [
-        "@vue/shared"
+        "unhead"
       ]
     },
     "packages/webpack": {

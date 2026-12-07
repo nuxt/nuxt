@@ -50,6 +50,7 @@
     "tinyexec": "catalog:build",
     "tinyglobby": "catalog:build",
     "unctx": "catalog:build",
+    "unrouting": "catalog:build",
     "verkit": "catalog:build"
   },
   "peerDependencies": {
@@ -90,6 +91,7 @@
   },
   "devDependencies": {
     "@nuxt/schema": "workspace:*",
+    "@nuxt/schema-v4": "npm:@nuxt/schema@4.7.1",
     "c12": "catalog:build",
     "chokidar": "catalog:build",
     "confbox": "catalog:build",
@@ -100,6 +102,7 @@
     "mlly": "catalog:build",
     "oxc-parser": "catalog:build",
     "pkg-types": "catalog:build",
+    "radix3": "1.1.2",
     "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
     "untyped": "catalog:build",
@@ -119,7 +122,6 @@
   },
   "inlinedDependencies": {
     "c12": "4.0.0-rc.4",
-    "pkg-types": "2.4.0",
-    "untyped": "2.0.0"
+    "pkg-types": "2.4.0"
   }
 }

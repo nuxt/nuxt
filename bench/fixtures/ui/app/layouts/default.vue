@@ -84,7 +84,7 @@ const columns = [
     </UMain>
 
     <USeparator
-      icon="i-simple-icons-nuxtdotjs"
+      icon="i-simple-icons-nuxt"
       class="h-px"
     />
 

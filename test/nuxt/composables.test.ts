@@ -55,6 +55,15 @@ vi.mock('#build/route-rules.mjs', async (importOriginal) => {
   }
 })
 
+const appBaseURL = vi.hoisted(() => ({ value: undefined as string | undefined }))
+vi.mock('#internal/nuxt/paths', async (importOriginal) => {
+  const original = await importOriginal<{ baseURL: () => string }>()
+  return {
+    ...original,
+    baseURL: () => appBaseURL.value ?? original.baseURL(),
+  }
+})
+
 describe('app config', () => {
   it('can be updated', () => {
     const appConfig = useAppConfig()
@@ -885,6 +894,13 @@ describe('encoded slash route rules', () => {
     }
   })
 
+  it('applies rules for the path with each run of slashes collapsed', () => {
+    for (const path of ['//pre/test', '///pre/test', '/%2Fpre/test', '/%2Fpre%2F%2Ftest']) {
+      expect(getRouteRules({ path }), path).toMatchObject({ prerender: true, redirect: '/' })
+    }
+    expect(getRouteRules({ path: '/pre//spa/thing' })).toMatchObject({ ssr: false })
+  })
+
   it('does not treat a double-encoded slash as a separator', () => {
     expect(getRouteRules({ path: '/pre%252Ftest' })).not.toHaveProperty('redirect')
   })
@@ -1110,9 +1126,7 @@ describe('routing utilities: `navigateTo`', () => {
 
   it('navigateTo should respect app.baseURL when opening internal routes', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    const config = useRuntimeConfig()
-    const originalBaseURL = config.app.baseURL
-    config.app.baseURL = '/docs/'
+    appBaseURL.value = '/docs/'
     try {
       navigateTo('/guide', { open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('/docs/guide', '_blank', 'noopener=true')
@@ -1123,7 +1137,7 @@ describe('routing utilities: `navigateTo`', () => {
       navigateTo('https://example.com', { open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
     } finally {
-      config.app.baseURL = originalBaseURL
+      appBaseURL.value = undefined
       open.mockRestore()
     }
   })
@@ -1172,9 +1186,8 @@ describe('routing utilities: `navigateTo`', () => {
     expect(location.query).toEqual(router.resolve('/?flag&empty=').query)
   })
   it('navigateTo should use `parseQuery` from the router options when replacing within middleware', () => {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     routerOptions.parseQuery = search => ({ search })
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     onTestFinished(() => { delete routerOptions.parseQuery })
     const nuxtApp = useNuxtApp()
     nuxtApp._processingMiddleware = true
@@ -1369,9 +1382,9 @@ describe('routing utilities: `resolveRouteObject`', () => {
   })
   it('resolveRouteObject should only call `parseQuery` from the router options when the path has a query', () => {
     const parseQuery = vi.fn(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     routerOptions.parseQuery = parseQuery
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     onTestFinished(() => { delete routerOptions.parseQuery })
     expect(resolveRouteObject({ path: '/test', query: { a: '1' } })).toBe('/test?a=1')
     expect(parseQuery).not.toHaveBeenCalled()
@@ -1823,6 +1836,81 @@ describe('callOnce', () => {
       await nuxtApp.callHook('page:start')
       await p3
       expect(fn).toHaveBeenCalledTimes(3)
+    })
+
+    // https://github.com/nuxt/nuxt/issues/37146
+    it.runIf(options?.mode === 'navigation')('should rerun on the next navigation after navigating away while it was still running', async () => {
+      let finish!: () => void
+      const fn = vi.fn()
+        .mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+        .mockImplementation(() => {})
+      const execute = () => callOnce('superseded-nav', fn, options)
+
+      await navigateTo('/superseded-1')
+      const pending = execute()
+
+      // navigate away while the callback is still running
+      await navigateTo('/superseded-2')
+      finish()
+      await pending
+      expect(fn).toHaveBeenCalledTimes(1)
+
+      // the next navigation must run the callback again
+      await navigateTo('/superseded-3')
+      await execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    it.runIf(options?.mode === 'navigation').each(['resolves', 'rejects'] as const)('should not reuse a callback still running from the previous route when it %s', async (outcome) => {
+      const settlers: Array<{ resolve: () => void, reject: (e: Error) => void }> = []
+      const fn = vi.fn().mockImplementation(() => new Promise<void>((resolve, reject) => { settlers.push({ resolve, reject }) }))
+      const key = `superseded-reuse-${outcome}`
+      const execute = () => callOnce(key, fn, options)
+
+      await navigateTo(`/${key}-1`)
+      const first = execute()
+
+      await navigateTo(`/${key}-2`)
+      const second = execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+
+      // settling the first call must not drop the second, still running one
+      if (outcome === 'resolves') {
+        settlers[0]!.resolve()
+        await first
+      } else {
+        settlers[0]!.reject(new Error('first'))
+        await expect(first).rejects.toThrow('first')
+      }
+      expect(nuxtApp.payload.once.has(key)).toBe(false)
+      const third = execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+
+      settlers[1]!.resolve()
+      await Promise.all([second, third])
+      await execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    it.runIf(options?.mode === 'navigation')('should tell runs apart when the callback returns a shared promise', async () => {
+      let finish!: () => void
+      const shared = new Promise<void>((resolve) => { finish = resolve })
+      const fn = vi.fn(() => shared)
+      const execute = () => callOnce('superseded-shared', fn, options)
+
+      await navigateTo('/superseded-shared-1')
+      const first = execute()
+      let rerun: Promise<void> | undefined
+      void shared.then(() => { rerun = execute() })
+
+      await navigateTo('/superseded-shared-2')
+      const second = execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+
+      finish()
+      await Promise.all([first, second])
+      await rerun
+      expect(fn).toHaveBeenCalledTimes(2)
     })
 
     it('should retry after a rejected promise', async () => {

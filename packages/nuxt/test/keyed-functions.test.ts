@@ -29,6 +29,19 @@ describe('keyed functions plugin - reactive getter (dev mode)', () => {
     expect(await transform(code)).toContain('/* nuxt-injected */')
   })
 
+  it('should pick up a renamed keyed function', async () => {
+    const keyedFunctions: KeyedFunction[] = [
+      { name: 'useFoo', source: '#app/composables/data', argumentLength: 1 },
+    ]
+    const transform = createTransform({ keyedFunctions, getKeyedFunctions: () => keyedFunctions, dev: true })
+
+    expect(await transform(`import { useFoo } from '#app/composables/data'\nuseFoo()`)).toContain('/* nuxt-injected */')
+
+    keyedFunctions.splice(0, 1, { name: 'useBar', source: '#app/composables/data', argumentLength: 1 })
+    expect(await transform(`import { useBar } from '#app/composables/data'\nuseBar()`)).toContain('/* nuxt-injected */')
+    expect(await transform(`import { useFoo } from '#app/composables/data'\nuseFoo()`)).toBeUndefined()
+  })
+
   it('should use static code filter in production mode', () => {
     const keyedFunctions: KeyedFunction[] = [
       { name: 'useExisting', source: '#app', argumentLength: 1 },
@@ -201,17 +214,21 @@ shouldNotAddHash()
     `)
   })
 
-  it('should warn if there are duplicate entries in keyed functions', () => {
-    vi.stubGlobal('__TEST_DEV__', true)
+  it('should warn about duplicate entries in keyed functions only in dev', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    createTransform({ keyedFunctions })
+    createTransform({ keyedFunctions, dev: false })
+    expect(warn).not.toHaveBeenCalled()
+
+    const current = keyedFunctions.slice(0, 3)
+    const transform = createTransform({ keyedFunctions: current, getKeyedFunctions: () => current, dev: true })
+    current.push({ name: 'useKeyTwo', source: '#app', argumentLength: 2 })
+    await transform(`import { useKeyTwo } from '#app'\nuseKeyTwo()`)
 
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(
       /Duplicate keyed function name `useKeyTwo`.* with the same source `#app` found\. Overwriting the existing entry\./,
     ))
     warn.mockRestore()
-    vi.unstubAllGlobals()
   })
 
   it('should handle multi-line parameters and trailing commas', async () => {
@@ -454,7 +471,7 @@ useKeyTwo(...args)
 })
 
 describe('core keyed functions', () => {
-  // these entries must match those in `packages/schema/src/config/build.ts`, as some values are
+  // these entries must match those in `packages/nuxt/src/config/resolve/core.ts`, as some values are
   // hard-coded in the plugin implementation
   const transform = createTransform({
     keyedFunctions: [
