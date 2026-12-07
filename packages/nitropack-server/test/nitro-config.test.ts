@@ -234,6 +234,15 @@ describe('nitro config', () => {
     })
   })
 
+  it.each(['webpack', 'rspack'] as const)('aliases vue to its runtime compiler build in a %s client config without `resolve`', async (builder) => {
+    await withNitro({ vue: { runtimeCompiler: true } }, async (_nitro, _nitroConfig, nuxt) => {
+      const client: { name: string, resolve?: { alias?: Record<string, string> } } = { name: 'client' }
+      await nuxt.callHook(`${builder}:config`, [client] as any)
+
+      expect(client.resolve?.alias?.vue).toBe('vue/dist/vue.esm-bundler')
+    })
+  })
+
   it('has rollup track bindings that are read before their declaration runs', async () => {
     await withNitro({}, (nitro) => {
       expect(nitro.options.rollupConfig!.treeshake).toMatchObject({ correctVarValueBeforeDeclaration: true })
