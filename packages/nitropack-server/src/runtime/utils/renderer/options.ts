@@ -34,13 +34,14 @@ export const rendererOptions: NuxtRendererOptions = {
   createResponse: (body, init) => new NodeRenderResponse(body, init) as unknown as Response,
   createDocumentResponse: (chunks, init) => Object.assign(new NodeRenderResponse(null, init), { chunks }) as unknown as Response,
   // h3 v1 reads the message of an error from `message`/`statusMessage`, and recognises an
-  // error of its own by the marker its constructor carries, so this cannot construct one
-  createError: init => withPortableStatus(createError({
+  // error of its own by the marker its constructor carries, so this cannot construct one.
+  // The renderer recognises an error the app raised by its `HTTPError` name.
+  createError: init => Object.assign(withPortableStatus(createError({
     statusCode: init.status,
     statusMessage: init.statusText,
     message: init.statusText,
     data: init.data,
-  })),
+  })), { name: 'HTTPError' }, init.headers && { headers: init.headers }),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints.link),
   onRenderSuccess: import.meta.dev
     ? (event) => {

@@ -44,6 +44,17 @@ describe('renderer options', () => {
     expect(describeError(error)).toMatchObject({ status: 404, statusText: 'Page Not Found: /__nuxt_error' })
   })
 
+  it('creates an error the renderer treats as raised by the app, with its headers', async () => {
+    const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
+    const { describeError, isExpectedError } = await import('nuxt/internal/renderer/error')
+    const error = rendererOptions.createError({ status: 404, statusText: 'Page not found: /x', data: { path: '/x' }, headers: { 'cache-control': 'public, max-age=60' } })
+    const described = describeError(error)
+
+    expect(isExpectedError(error, described)).toBe(true)
+    expect(described.data).toEqual({ path: '/x' })
+    expect(described.headers.get('cache-control')).toBe('public, max-age=60')
+  })
+
   it('marks a request the renderer answers with its own error page', async () => {
     const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
     const { isRenderedErrorPage } = await import('../src/runtime/utils/error-page.ts')
