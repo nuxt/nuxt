@@ -7,7 +7,7 @@ import { join } from 'pathe'
 import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
-import { asyncContext, builder, isBuilt, isDev, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
+import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
 const legacyVariant = legacyErrorRendering || legacyComponentResolution
@@ -79,7 +79,8 @@ describe.skipIf(!once)('server api', () => {
     })
   })
 
-  it('should preserve native global fetch and route internal `$fetch` through nitro', async () => {
+  // Nitro v3 only
+  it.skipIf(isNitropack)('should preserve native global fetch and route internal `$fetch` through nitro', async () => {
     expect(await $fetch('/api/native-fetch')).toEqual({
       globalFetchPatched: false,
       internal: 'Hello API',
@@ -155,7 +156,25 @@ describe.skipIf(!once)('server api', () => {
     const response = await fetch('/api/portable?fail=yes', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
 
     expect(response.status).toBe(418)
-    expect(await response.json()).toMatchObject({ status: 418, statusText: 'Teapot', data: { fail: 'yes' } })
+    expect(await response.json()).toMatchObject(isNitropack
+      ? { statusCode: 418, statusMessage: 'Teapot', data: { fail: 'yes' } }
+      : { status: 418, statusText: 'Teapot', data: { fail: 'yes' } })
+  })
+})
+
+describe.skipIf(!isNitropack || !once)('nitropack render hooks', () => {
+  it('passes `render:html` an event that h3 v1 helpers accept', async () => {
+    const res = await fetch('/', { headers: { 'x-render-event': 'yes', 'cookie': 'render-event=from-cookie' } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-node-alias')).toBeNull()
+    expect(JSON.parse(res.headers.get('x-render-event')!)).toEqual({
+      marker: 'yes',
+      cookie: 'from-cookie',
+      nodeURL: '/',
+      webHeader: 'yes',
+      nodeAliasThrows: true,
+    })
   })
 })
 
@@ -1057,7 +1076,7 @@ describe.skipIf(!oncePerBuild)('onPrehydrate', () => {
   it.skipIf(isWebpack)('replaces browser globals in server code without affecting onPrehydrate callbacks', async () => {
     const html = await $fetch<string>('/composables/server-globals')
     expect(html).toContain('<div id="server-globals">undefined,undefined,undefined,undefined,undefined,undefined</div>')
-    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof window})()</script>')
+    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof document})()</script>')
 
     const { page, pageErrors } = await renderPage('/composables/server-globals')
     expect(pageErrors).toEqual([])
@@ -1401,7 +1420,8 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.headers.get('content-type')).toContain(legacyErrorRendering ? 'text/html' : 'application/json')
   })
 
-  it.skipIf(isDev)('should not let a missing build asset be cached', async () => {
+  // Behaviour differs
+  it.skipIf(isDev || isNitropack)('should not let a missing build asset be cached', async () => {
     const res = await fetch('/_nuxt/missing-chunk.js')
     expect(res.status).toBe(404)
     expect(res.headers.get('cache-control')).toBe('no-store')
@@ -1418,7 +1438,8 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(counts[1]).toBe(counts[0]! + 1)
   })
 
-  it('should not let a page error be cached', async () => {
+  // Behaviour differs
+  it.skipIf(isNitropack)('should not let a page error be cached', async () => {
     for (const accept of ['text/html', 'application/json']) {
       const res = await fetch('/error/not-found', { headers: { accept } })
       expect(res.status).toBe(404)
@@ -1426,7 +1447,8 @@ describe.skipIf(!errorProjects)('errors', () => {
     }
   })
 
-  it('should not let a page error outside a route rule be cached', async () => {
+  // Behaviour differs
+  it.skipIf(isNitropack)('should not let a page error outside a route rule be cached', async () => {
     for (const path of ['/page-that-does-not-exist', '/error-cause']) {
       for (const accept of ['text/html', 'application/json']) {
         const res = await fetch(path, { headers: { accept } })

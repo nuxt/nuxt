@@ -8,7 +8,7 @@ import { getIslandHash, serializeIslandProps } from '../packages/nuxt/src/app/is
 import { MAX_VFOR_LENGTH } from '../packages/nuxt/src/app/components/vfor'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES } from '../packages/nitro-server/src/runtime/utils/island-props'
 
-import { isDev, isWebpack, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
+import { isDev, isNitropack, isWebpack, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { fixturePath, renderPage, setupFixture } from './utils'
 
 /** Projects asserting on error responses, including the legacy error rendering variants. */
@@ -551,10 +551,9 @@ describe('component islands', () => {
   it.skipIf(!errorProjects)('maps a nuxt error thrown inside an island to its HTTP status', async () => {
     const res = await fetch(islandURL('ThrowingComponent'))
     expect(res.status).toBe(404)
-    expect(await res.json()).toMatchObject({
-      status: 404,
-      statusText: 'Island not found',
-    })
+    expect(await res.json()).toMatchObject(isNitropack
+      ? { statusCode: 404, statusMessage: 'Island not found' }
+      : { status: 404, statusText: 'Island not found' })
   })
 
   it.skipIf(!errorProjects)('should show error on 404 error for server pages during client navigation', async () => {
