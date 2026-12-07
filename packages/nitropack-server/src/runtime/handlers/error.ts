@@ -53,6 +53,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
     const { headers: { 'cache-control': _, ...headers }, status, statusText, body } = await defaultHandler(error, event, { json: true, silent: !!devError })
     stacks?.restore()
     setResponseHeaders(event, headers)
+    setErrorHeaders(event, error)
     setErrorCacheControl(event, error)
     if (!NUXT_INLINE_ERROR_RENDERING) {
       appendVary(event, 'accept, sec-fetch-mode')
@@ -106,6 +107,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   delete defaultRes.headers['cache-control']
 
   setResponseHeaders(event, defaultRes.headers)
+  setErrorHeaders(event, error)
   setErrorCacheControl(event, error)
   appendVary(event, 'accept, sec-fetch-mode')
 
@@ -199,6 +201,18 @@ function snapshotStacks (error: unknown): { restore: () => void } {
         }
       }
     },
+  }
+}
+
+/** Send the headers of an error the app raised. */
+function setErrorHeaders (event: H3Event, error: { headers?: unknown, unhandled?: boolean }): void {
+  if (error.unhandled || !error.headers) { return }
+  for (const [name, value] of new Headers(error.headers as HeadersInit)) {
+    if (name === 'set-cookie') {
+      appendResponseHeader(event, name, value)
+    } else {
+      setResponseHeader(event, name, value)
+    }
   }
 }
 
