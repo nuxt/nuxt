@@ -31,4 +31,23 @@ describe('createAppConfigJSONSchema', () => {
       properties: { appConfig: { properties: { theme: { properties: { color: { $ref: '#/properties/appConfig/properties/theme/properties/dark' } } } } } },
     })
   })
+
+  it('renames an anchor that two entries declare', () => {
+    const schema = createAppConfigJSONSchema([
+      createEntry(['theme'], { type: 'object', properties: { color: { $ref: '#item' } }, $defs: { item: { $anchor: 'item', type: 'string' } } }),
+      createEntry(['layout'], { type: 'object', properties: { size: { $ref: '#item' } }, $defs: { item: { $anchor: 'item', type: 'number' } } }),
+    ])
+
+    expect(schema).toMatchObject({
+      $defs: {
+        item: { $anchor: 'item', type: 'string' },
+        item_1: { $anchor: 'item_1', type: 'number' },
+      },
+      properties: { appConfig: { properties: {
+        theme: { properties: { color: { $ref: '#item' } } },
+        layout: { properties: { size: { $ref: '#item_1' } } },
+      } } },
+    })
+    expect([...JSON.stringify(schema).matchAll(/"\$anchor":"([^"]+)"/g)].map(match => match[1])).toEqual(['item', 'item_1'])
+  })
 })

@@ -185,6 +185,7 @@ function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<
   const { $defs, ...rest } = json
   const definitions = isObject($defs) ? $defs : {}
   const target = root.$defs ||= {}
+  const anchorRenames = uniqueAnchors(root, json)
   const rewrite = (value: unknown, renames: Map<string, string>): unknown => {
     if (Array.isArray(value)) {
       value.forEach(item => rewrite(item, renames))
@@ -193,10 +194,18 @@ function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<
         if (keyword === '$ref' && typeof child === 'string' && child.startsWith('#')) {
           const [, segment, path] = child.match(LOCAL_DEFINITION_RE) ?? []
           const renamed = segment ? renames.get(unescapePointer(segment)) : undefined
+          const anchor = segment || child.length === 1 || child.startsWith('#/') ? undefined : anchorRenames.get(child.slice(1))
           if (renamed) {
             value.$ref = `#/$defs/${escapePointer(renamed)}${path ?? ''}`
+          } else if (anchor) {
+            value.$ref = `#${anchor}`
           } else if (!segment && (child === '#' || child.startsWith('#/'))) {
             value.$ref = location + child.slice(1)
+          }
+        } else if (keyword === '$anchor' && typeof child === 'string') {
+          const renamed = anchorRenames.get(child)
+          if (renamed) {
+            value.$anchor = renamed
           }
         } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
           Object.values(child).forEach(item => rewrite(item, renames))
@@ -248,6 +257,46 @@ function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<
     delete root.$defs
   }
   return rest
+}
+
+/**
+ * Rename the `$anchor`s of `json` that `root` already uses, so that entries combined into one
+ * schema do not end up declaring the same anchor twice.
+ */
+function uniqueAnchors (root: NuxtJSONSchema, json: Record<string, unknown>): Map<string, string> {
+  const taken = new Set<string>()
+  eachAnchor(root, name => taken.add(name))
+  const renames = new Map<string, string>()
+  eachAnchor(json, (name) => {
+    if (renames.has(name)) {
+      return
+    }
+    let id = name
+    for (let index = 1; taken.has(id); index++) {
+      id = `${name}_${index}`
+    }
+    taken.add(id)
+    if (id !== name) {
+      renames.set(name, id)
+    }
+  })
+  return renames
+}
+
+function eachAnchor (value: unknown, onAnchor: (name: string) => void): void {
+  if (Array.isArray(value)) {
+    value.forEach(item => eachAnchor(item, onAnchor))
+  } else if (isObject(value)) {
+    for (const [keyword, child] of Object.entries(value)) {
+      if (keyword === '$anchor' && typeof child === 'string') {
+        onAnchor(child)
+      } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
+        Object.values(child).forEach(item => eachAnchor(item, onAnchor))
+      } else if (!VALUE_KEYWORDS.has(keyword)) {
+        eachAnchor(child, onAnchor)
+      }
+    }
+  }
 }
 
 function withMissingKeys (first: Record<string, unknown>, second: Record<string, unknown>) {
