@@ -90,7 +90,8 @@ const baseCookieOptions = {
  * The serializer `useCookie` used by default before Nuxt 5: values are stored as JSON, except
  * strings that would not be read back as strings.
  *
- * @deprecated todo link to docs
+ * @deprecated pass your own `encode` and `decode` instead
+ * @see https://nuxt.com/docs/5.x/getting-started/upgrade#usecookie-stores-values-as-strings
  *
  * @since 5.0.0
  */
