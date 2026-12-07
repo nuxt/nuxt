@@ -116,7 +116,6 @@ const nitroV3OnlySuites = ['test/vite-server-*.test.ts', 'test/nitro-vite-enviro
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
   if (entry.legacyErrors) { return legacyErrorInclude }
   if (entry.legacyComponentResolution) { return ['test/basic.test.ts'] }
-  if (entry.nitro) { return ['test/*.test.ts', ...nitroV3OnlySuites.map(suite => `!${suite}`)] }
   return ['test/*.test.ts']
 }
 
@@ -229,7 +228,7 @@ export default defineConfig({
         test: {
           name: fixtureProjectName(entry),
           include: fixtureProjectInclude(entry),
-          exclude: [...fixtureExclude, 'test/bundle.test.ts'],
+          exclude: [...fixtureExclude, 'test/bundle.test.ts', ...entry.nitro ? nitroV3OnlySuites : []],
           globalSetup: ['./test/setup-prepare.ts'],
           setupFiles: ['./test/setup-env.ts'],
           testTimeout: isWindows ? 60000 : 20000,
