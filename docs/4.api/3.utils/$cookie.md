@@ -57,7 +57,7 @@ You can create your own `$cookie` instance and pass it to `useCookie()`.
 
 ::code-group
 
-  ```ts twoslash [app/utils/preferences.ts]
+```ts twoslash [app/utils/preferences.ts]
 import {$cookie} from '#app'
 
 // ---cut---
@@ -69,9 +69,9 @@ export const $preferences = $cookie.create({
 export function setLocale(locale: string) {
   $preferences.set('locale', locale)
 }
-  ```
+```
 
-  ```vue twoslash [app/components/ThemeSwitch.vue]
+```vue twoslash [app/components/ThemeSwitch.vue]
 <script setup lang="ts">
   // ---cut-start---
   import {$cookie} from '#app'
@@ -86,6 +86,6 @@ export function setLocale(locale: string) {
     {{ theme }}
   </button>
 </template>
-  ```
+```
 
 ::
