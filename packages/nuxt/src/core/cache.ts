@@ -2,7 +2,7 @@ import { mkdir, open, readFile, stat, unlink, writeFile } from 'node:fs/promises
 import type { FileHandle } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { createIsIgnored, setBuildOutput } from '@nuxt/kit'
-import { buildDiagnostics, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
+import { buildDiagnostics, resolveBuildId, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfig, NuxtConfigLayer } from '@nuxt/schema'
 import { hash, serialize } from 'ohash'
 import { glob } from 'tinyglobby'
@@ -39,7 +39,7 @@ export async function getVueHash (nuxt: Nuxt) {
 
       // Cache buildId so it can be restored before modules are initialised on the next build
       await mkdir(dirname(buildIdCacheFile), { recursive: true })
-      await writeFile(buildIdCacheFile, nuxt.options.buildId)
+      await writeFile(buildIdCacheFile, resolveBuildId(nuxt))
 
       const elapsed = Date.now() - start
       consola.success(`Cached Vue client and server builds in \`${elapsed}ms\`.`)
@@ -146,12 +146,13 @@ export async function restoreCachedBuildId (nuxt: Nuxt) {
   }
 
   const cachedBuildId = (await readFile(buildIdCacheFile, 'utf-8')).trim()
-  if (!cachedBuildId || !/^[\w-]+$/.test(cachedBuildId)) {
+  // the id names files inside the manifest directory, so it cannot lead with a dot or name a path
+  if (!cachedBuildId || !/^[\w-][\w.-]*$/.test(cachedBuildId)) {
     return
   }
 
   nuxt.options.buildId = cachedBuildId
-  nuxt.options.runtimeConfig.app.buildId = cachedBuildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: cachedBuildId }
   consola.debug(`Restored cached buildId: ${cachedBuildId}`)
 }
 

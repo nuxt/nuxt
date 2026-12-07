@@ -6,11 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { join } from 'pathe'
 import { buildNuxt, loadNuxt } from '@nuxt/kit'
 
-import { builder, isBuilt } from './matrix'
+import { isBuilt, runsOncePerEnvInMatrix } from './matrix'
 
 const rootDir = fileURLToPath(new URL('./fixtures/nitro-vite-environment', import.meta.url))
 
-describe.skipIf(builder !== 'nitro-vite' || !isBuilt)('nitro/vite environment prerender', () => {
+describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment prerender', () => {
   const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-prerender')
 
   beforeAll(async () => {
@@ -47,7 +47,7 @@ describe.skipIf(builder !== 'nitro-vite' || !isBuilt)('nitro/vite environment pr
   })
 })
 
-describe.skipIf(builder !== 'nitro-vite' || !isBuilt)('nitro/vite environment shared modules', () => {
+describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment shared modules', () => {
   const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-shared')
   let fetchHandler: (request: Request) => Promise<Response>
 
@@ -83,7 +83,7 @@ describe.skipIf(builder !== 'nitro-vite' || !isBuilt)('nitro/vite environment sh
   })
 })
 
-describe.skipIf(builder !== 'nitro-vite' || isBuilt)('nitro/vite environment dev middleware', () => {
+describe.skipIf(!runsOncePerEnvInMatrix || isBuilt)('nitro/vite environment dev middleware', () => {
   let nuxt: Awaited<ReturnType<typeof import('@nuxt/kit').loadNuxt>>
   let server: http.Server
   let port: number
@@ -144,14 +144,14 @@ describe.skipIf(builder !== 'nitro-vite' || isBuilt)('nitro/vite environment dev
   }, 120 * 1000)
 
   it.each([
-    ['/public-script.js', undefined, 'console.log("public-script")\n'],
-    ['/public-script.js', 'script', 'console.log("public-script")\n'],
-    ['/public-style.css', undefined, 'body { color: rebeccapurple }\n'],
-    ['/public-style.css', 'style', 'body { color: rebeccapurple }\n'],
-  ])('serves public file %s as written (sec-fetch-dest=%s)', async (path, secFetchDest, contents) => {
+    ['/public-script.js', undefined],
+    ['/public-script.js', 'script'],
+    ['/public-style.css', undefined],
+    ['/public-style.css', 'style'],
+  ])('serves public file %s as written (sec-fetch-dest=%s)', async (path, secFetchDest) => {
     const res = await fetch(`http://127.0.0.1:${port}${path}`, secFetchDest ? { headers: { 'sec-fetch-dest': secFetchDest } } : undefined)
     expect(res.status, path).toBe(200)
-    await expect(res.text()).resolves.toBe(contents)
+    await expect(res.text()).resolves.toBe(await readFile(join(rootDir, 'public', path), 'utf-8'))
   }, 120 * 1000)
 
   it('handles websocket upgrades for nitro routes', async () => {

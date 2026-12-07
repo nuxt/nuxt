@@ -7,7 +7,7 @@ import { join } from 'pathe'
 import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
-import { asyncContext, builder, isBuilt, isDev, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv, runsOncePerViteBuilderInMatrix as oncePerServer } from './matrix'
+import { asyncContext, builder, isBuilt, isDev, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
 const legacyVariant = legacyErrorRendering || legacyComponentResolution
@@ -16,11 +16,11 @@ const oncePerManifest = !legacyVariant && builder === 'vite' && isBuilt && !asyn
 /** The built vite projects with and without async context. */
 const oncePerContext = !legacyVariant && builder === 'vite' && isBuilt && isTestingAppManifest
 /** Projects asserting on error responses, including the legacy error rendering variants. */
-const errorProjects = oncePerServer || legacyErrorRendering
+const errorProjects = oncePerEnv || legacyErrorRendering
 /** Projects asserting on component resolution, including the legacy component resolution variant. */
 const componentProjects = oncePerBuild || legacyComponentResolution
 
-const runsInProject = oncePerServer || oncePerManifest || oncePerContext || errorProjects || componentProjects
+const runsInProject = oncePerEnv || oncePerManifest || oncePerContext || errorProjects || componentProjects
 
 const appSecret = 'nuxt-runtime-app-secret-test-value'
 
@@ -58,7 +58,7 @@ describe('application secret', () => {
     }
   })
 
-  it.skipIf(!oncePerServer || isDev).each([
+  it.skipIf(!oncePerEnv || isDev).each([
     undefined, '', '123', 'true', 'null', '4848e0', '"quoted-secret"', '{"key":"secret"}',
   ])('preserves the runtime environment secret %j', async (value) => {
     try {
@@ -159,7 +159,7 @@ describe.skipIf(!once)('server api', () => {
   })
 })
 
-describe.skipIf(!oncePerServer)('server auto-imports', () => {
+describe.skipIf(!oncePerEnv)('server auto-imports', () => {
   it('should auto-import', async () => {
     const res = await $fetch('/api/auto-imports')
     expect(res).toMatchInlineSnapshot(`
@@ -192,17 +192,17 @@ describe.skipIf(!once)('server sessions', () => {
 })
 
 describe('renderer plugins', () => {
-  it.skipIf(!oncePerServer)('should run for a server-rendered page and send the response headers a hook sets', async () => {
+  it.skipIf(!oncePerEnv)('should run for a server-rendered page and send the response headers a hook sets', async () => {
     const res = await fetch('/')
     expect(res.headers.get('x-renderer-plugin')).toBe('true')
     expect((await res.text()).match(/<meta name="renderer-plugin">/g)).toHaveLength(1)
   })
 
-  it.skipIf(!oncePerServer)('should resolve a module registered with `addServerTemplate()`', async () => {
+  it.skipIf(!oncePerEnv)('should resolve a module registered with `addServerTemplate()`', async () => {
     expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from a server template">')
   })
 
-  it.skipIf(!oncePerServer)('should run for a route with an `ssr: false` route rule', async () => {
+  it.skipIf(!oncePerEnv)('should run for a route with an `ssr: false` route rule', async () => {
     const html = await $fetch<string>('/route-rules/spa')
     expect(html).toContain('<div id="__nuxt"></div>')
     expect(html).toContain('<meta name="renderer-plugin">')
@@ -214,7 +214,7 @@ describe('renderer plugins', () => {
     expect(await res.text()).toContain('<meta name="renderer-plugin">')
   })
 
-  it.skipIf(!oncePerServer)('should call `render:document` once every `render:html` handler has run', async () => {
+  it.skipIf(!oncePerEnv)('should call `render:document` once every `render:html` handler has run', async () => {
     const html = await $fetch<string>('/?render-document')
     expect(html).toContain('<meta name="render-document" content="before after user"></head>')
     expect(html).toContain('<p class="before-marker"></p><p class="after-marker"></p><p class="user-marker"></p>')
@@ -750,12 +750,12 @@ describe('pages', () => {
     expect(await $fetch('/prerender/ç')).toContain('should be prerendered: true')
   })
 
-  it.skipIf(!oncePerServer)('sets import.meta.prerender in app code only while prerendering', async () => {
+  it.skipIf(!oncePerEnv)('sets import.meta.prerender in app code only while prerendering', async () => {
     expect(await $fetch<string>('/prerender/test')).toContain(`should be prerendered: ${isBuilt}`)
     expect(await $fetch<string>('/import-meta-prerender')).toContain('prerender flag: false')
   })
 
-  it.skipIf(!oncePerServer || isDev)('substitutes the server compile-time constants in the prerenderer', async () => {
+  it.skipIf(!oncePerEnv || isDev)('substitutes the server compile-time constants in the prerenderer', async () => {
     const html = await $fetch<string>('/prerender/import-meta-test')
     expect(html).toContain('server test flag: true')
   })

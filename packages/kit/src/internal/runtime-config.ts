@@ -8,6 +8,7 @@ import type { RuntimeConfigSchemaEntry, RuntimeConfigSchemaNode, RuntimeConfigSc
 
 import { applyRuntimeConfigSchema } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import type { RuntimeConfigIssue } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
+import { resolveAppBaseURL } from './base-url.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 
 type JSONSchema = Record<string, unknown>
@@ -55,6 +56,35 @@ function mergeDefaults (higher: unknown, lower: unknown): unknown {
   return isPlainRecord(higher) && isPlainRecord(lower) ? defu(higher, lower) : higher ?? lower
 }
 
+function pruneRequired (node: RuntimeConfigSchemaNode, value: unknown): void {
+  if (typeof node !== 'object') {
+    return
+  }
+  if ('o' in node) {
+    for (const member of node.o) {
+      pruneRequired(member, value)
+    }
+    return
+  }
+  if ('a' in node || 'e' in node) {
+    return
+  }
+  const defaults = node.d
+  const values = isPlainObject(value) ? value : undefined
+  const fallbacks = isPlainObject(defaults) ? defaults : undefined
+  if (node.r) {
+    const required = node.r.filter(key => values?.[key] === undefined && fallbacks?.[key] === undefined)
+    if (required.length) {
+      node.r = required
+    } else {
+      delete node.r
+    }
+  }
+  for (const key in node.p) {
+    pruneRequired(node.p[key]!, mergeDefaults(values?.[key], fallbacks?.[key]))
+  }
+}
+
 /**
  * Replace each schema within `runtimeConfig` with its default value, returning the plain
  * config alongside the schemas and the paths they were declared at.
@@ -67,6 +97,7 @@ export function extractRuntimeConfigSchemas (runtimeConfig: unknown): { config: 
       throw configDiagnostics.NUXT_B5031({ path: 'runtimeConfig', error: 'a schema for the whole runtime config must describe a single object' }, { method: 'error' })
     }
     const resolved = mergeDefaults(configured, compiled.value)
+    pruneRequired(compiled.node, resolved)
     entries.push({ path, node: compiled.node, required: resolved === undefined && compiled.required })
     return resolved
   })
@@ -87,6 +118,7 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
     }
     const compiled = compileRuntimeConfigSchema(schema, path)
     const resolved = mergeDefaults(existing, compiled.value)
+    pruneRequired(compiled.node, resolved)
     const entry: RuntimeConfigSchemaEntry = { path, node: compiled.node, required: resolved === undefined && compiled.required, module: true }
     if (index === -1) {
       entries.push(entry)
@@ -625,6 +657,7 @@ export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>
     prefix: 'NITRO_',
     altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
     envExpansion: nuxt.options.nitro.experimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
+    skip: getBuildTimeRuntimeConfigPaths(nuxt),
   }
   if (!supportsRuntimeConfigSchemas(nuxt)) {
     return { config: applyEnv(config, options), issues: [] }
@@ -642,32 +675,62 @@ export function supportsRuntimeConfigSchemas (nuxt: Nuxt): nuxt is Nuxt & { opti
   return Array.isArray(nuxt.options._runtimeConfigSchemas)
 }
 
+/**
+ * Runtime config values the build sets. An environment variable cannot change them on a running
+ * server: the build output and the routes that serve it were created with the build value.
+ */
+export function getBuildTimeRuntimeConfigPaths (nuxt: Nuxt): string[] {
+  return [
+    'app.buildAssetsDir',
+    'app.buildId',
+    ...(!nuxt.options.experimental?.runtimeBaseURL ? ['app.baseURL'] : []),
+  ]
+}
+
+/** The build id the app is built with: a pinned `runtimeConfig.app.buildId`, or the generated one. */
+export function resolveBuildId (nuxt: Nuxt): string {
+  return nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+}
+
+/** The values the build gives the paths in `getBuildTimeRuntimeConfigPaths`. */
+export function getBuildTimeRuntimeConfigValues (nuxt: Nuxt): Record<string, string> {
+  return {
+    'app.buildAssetsDir': nuxt.options.app.buildAssetsDir,
+    'app.buildId': resolveBuildId(nuxt),
+    ...(!nuxt.options.experimental?.runtimeBaseURL ? { 'app.baseURL': resolveAppBaseURL(nuxt.options.app.baseURL) } : {}),
+  }
+}
+
 interface EnvOptions {
   prefix: string
   altPrefix: string
   envExpansion?: boolean
+  skip?: readonly string[]
 }
 
 /**
  * Apply environment variables as Nitro does without runtime config schemas, casting each value
- * with `destr`. Values that `schema` describes are left as they are.
+ * with `destr`. Values that `schema` describes are left as they are, and so are the values in
+ * `skip`.
  */
-function applyEnv (obj: Record<string, any>, opts: EnvOptions, schema?: RuntimeConfigSchemaNode, parentKey = '') {
+function applyEnv (obj: Record<string, any>, opts: EnvOptions, schema?: RuntimeConfigSchemaNode, parentKey = '', parentPath = '') {
   for (const key in obj) {
     const node = typeof schema === 'object' && 'p' in schema ? schema.p[key] : undefined
     if (node && !(typeof node === 'object' && 'p' in node)) {
       continue
     }
     const subKey = parentKey ? `${parentKey}_${key}` : key
+    const path = parentPath ? `${parentPath}.${key}` : key
     const envKey = snakeCase(subKey).toUpperCase()
-    const envValue = destr(process.env[opts.prefix + envKey] ?? process.env[opts.altPrefix + envKey])
+    const envValue = opts.skip?.includes(path) ? undefined : destr(process.env[opts.prefix + envKey] ?? process.env[opts.altPrefix + envKey])
     if (isObject(obj[key])) {
       if (isObject(envValue)) {
         const described = typeof node === 'object' && 'p' in node ? node.p : {}
-        obj[key] = { ...obj[key], ...Object.fromEntries(Object.entries(envValue ?? {}).filter(([child]) => !Object.hasOwn(described, child))) }
-        applyEnv(obj[key], opts, node, subKey)
+        const kept = Object.entries(envValue ?? {}).filter(([child]) => !Object.hasOwn(described, child) && !opts.skip?.includes(path ? `${path}.${child}` : child))
+        obj[key] = { ...obj[key], ...Object.fromEntries(kept) }
+        applyEnv(obj[key], opts, node, subKey, path)
       } else if (envValue === undefined) {
-        applyEnv(obj[key], opts, node, subKey)
+        applyEnv(obj[key], opts, node, subKey, path)
       } else {
         obj[key] = envValue ?? obj[key]
       }

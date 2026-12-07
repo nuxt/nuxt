@@ -1,5 +1,4 @@
-import type { SerializableHead } from '@unhead/vue/types'
-import type { CreateServerHeadOptions } from '@unhead/vue/server'
+import type { CreateServerHeadOptions, SerializableHead } from 'unhead/types'
 
 /**
  * Build-time configuration for the SSR renderer, provided by the configured

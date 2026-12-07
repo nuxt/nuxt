@@ -5,7 +5,7 @@ import { bundlerDiagnostics, setServerBuild, useServerBuild } from '@nuxt/kit/in
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import { joinURL } from 'ufo'
-import type { Nuxt } from '@nuxt/schema'
+import type { Nuxt, NuxtServerBuilderMeta } from '@nuxt/schema'
 
 import { distDir } from './dirs.ts'
 import { setupSSR } from './ssr.ts'
@@ -17,6 +17,12 @@ import { RUNTIME_CONFIG_ID, RuntimeConfigPlugin } from './runtime-config.ts'
 import { SpaDocumentPlugins, rendersSpaDocument } from './spa-document.ts'
 import { isPrerendering, manifestTimestamp, prerenderRoutes, writeAppManifest } from './prerender.ts'
 import { DeployTargetPlugin } from './target.ts'
+
+export const meta: NuxtServerBuilderMeta = {
+  contract: 1,
+  serverApis: ['nuxt'],
+  serverBuild: 'environment',
+}
 
 /**
  * Experimental server builder implemented with Vite alone.
@@ -35,10 +41,6 @@ import { DeployTargetPlugin } from './target.ts'
  * `useNitro()` throws and the `nitro:config` / `nitro:init` hooks never fire.
  */
 export function bundle (nuxt: Nuxt): Promise<void> {
-  if (nuxt.options.builder !== '@nuxt/vite-builder') {
-    throw new Error('`@nuxt/vite-server` requires the Vite builder.')
-  }
-
   const outputDir = resolve(nuxt.options.rootDir, nuxt.options.nitro.output?.dir || '.output')
 
   // a deploy target resolves its own configuration file, and the paths written inside it,
@@ -61,7 +63,6 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     targetLabel: 'deploy target',
     output: { dir: () => outputDir, publicDir: () => publicDir },
     capabilities: { server: ssr && !prerender, dev: true },
-    buildsSeparately: false,
     // neither `nitro` nor `nitro/runtime-config` resolves in a build without nitro
     runtime: {
       fetch: ssr ? resolve(nuxt.options.buildDir, 'vite-server/fetch.mjs') : resolve(distDir, 'runtime/fetch'),
@@ -200,7 +201,8 @@ function setupAppManifest (nuxt: Nuxt, prerender: boolean): void {
     return
   }
 
-  const buildId = nuxt.options.runtimeConfig.app.buildId ||= nuxt.options.buildId
+  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
 
   // the bundle inlines an empty list: the crawl that discovers the routes runs afterwards
   const { dst } = addTemplate({

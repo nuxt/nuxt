@@ -67,6 +67,28 @@ describe('template', () => {
     expect.soft(results).toEqual([])
   })
 
+  it('escapes message values in text and attributes', async () => {
+    const { template } = await import(`file://${distDir}/loading.ts`) as { template: (messages: Record<string, string>) => string }
+    const appName = '<b class="app">Nuxt</b>'
+    const escaped = '&lt;b class=&quot;app&quot;&gt;Nuxt&lt;&#x2F;b&gt;'
+    const html = template({ appName })
+
+    expect(html).toContain(`data-app-name="${escaped}"`)
+    expect(html).toContain(`| ${escaped}</title>`)
+    expect(html).not.toContain(appName)
+  })
+
+  it('escapes message values in the error template', async () => {
+    const { template } = await import(`file://${distDir}/error-500.ts`) as { template: (messages: Record<string, string>) => string }
+    const statusText = '<b>/secret</b>'
+    const escaped = '&lt;b&gt;&#x2F;secret&lt;&#x2F;b&gt;'
+    const html = template({ statusText })
+
+    expect(html).toContain(`<title>500 - ${escaped} | Nuxt</title>`)
+    expect(html).toContain(`>${escaped}</h2>`)
+    expect(html).not.toContain(statusText)
+  })
+
   describe('loading template poll', () => {
     async function runPoll (options: { body: string }) {
       const { template } = await import(`file://${distDir}/loading.ts`) as { template: () => string }

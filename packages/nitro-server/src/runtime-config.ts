@@ -1,6 +1,6 @@
 import type { Nuxt } from '@nuxt/schema'
 import { isNuxtMajorVersion } from '@nuxt/kit'
-import { getRuntimeConfigSchema } from '@nuxt/kit/internal'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema } from '@nuxt/kit/internal'
 import { normalize } from 'pathe'
 import type { Nitro } from 'nitro/types'
 
@@ -21,7 +21,7 @@ export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string 
   const strictPaths = isNuxtMajorVersion(4, nuxt) && (nuxt.options.future?.compatibilityVersion ?? 4) < 5
     ? (nuxt.options._runtimeConfigSchemas ?? []).filter(entry => !entry.module).map(entry => entry.path.join('.'))
     : undefined
-  return `export default ${JSON.stringify(schema)}\nexport const strictPaths = ${JSON.stringify(strictPaths) ?? 'undefined'}`
+  return `export default ${JSON.stringify(schema)}\nexport const strictPaths = ${JSON.stringify(strictPaths) ?? 'undefined'}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
 }
 
 /**

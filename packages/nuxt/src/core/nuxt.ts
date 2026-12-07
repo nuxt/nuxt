@@ -9,7 +9,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, nuxtCtx, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, installModules, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -41,7 +41,7 @@ import { linkToAlias, logger } from '../utils.ts'
 import { setupProxyFromEnv } from './utils/proxy.ts'
 import { NavigateToEarlyReturnPlugin } from './plugins/navigate-to.ts'
 import { addModuleTranspiles, resolveModules } from './modules.ts'
-import { bundleServer } from './server.ts'
+import { bundleServer, loadServerBuilder } from './server.ts'
 import { NuxtPerfProfiler, claimCliStartTime } from './perf.ts'
 import schemaModule from './schema.ts'
 import { setupTemplateDiagnostics } from './template-diagnostics.ts'
@@ -90,6 +90,15 @@ export function createNuxt (options: NuxtOptions): Nuxt {
     options,
   }
 
+  Object.defineProperty(options, '_nitroMajor', {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      const meta = getServerBuilderMeta(nuxt)
+      return meta && getNitroMajor(meta)
+    },
+  })
+
   if (options.experimental.debugModuleMutation) {
     trackModuleMutations(nuxt, options)
   }
@@ -130,6 +139,8 @@ async function initNuxt (nuxt: Nuxt) {
       nuxt.hooks.addHooks(config.hooks)
     }
   }
+
+  await loadServerBuilder(nuxt)
 
   if (nuxt.options.dev) {
     nuxt.hook('listen', (server) => {

@@ -9,6 +9,7 @@ import pkg from '../package.json' with { type: 'json' }
 
 const nuxtEntry = pathToFileURL(fileURLToPath(new URL('../src/index.ts', import.meta.url))).href
 const kitEntry = pathToFileURL(fileURLToPath(new URL('../../kit/src/index.ts', import.meta.url))).href
+const loaderEntry = pathToFileURL(fileURLToPath(new URL('../src/core/utils/schema-loader.ts', import.meta.url))).href
 
 // The schema module imports schema files natively, which the test runner's own module loader
 // would intercept, so projects are loaded in a plain node process.
@@ -222,6 +223,19 @@ describe('nuxt.schema', () => {
       expect(result.logs).toMatch(/fix: `@phantom\/package` is not installed as a dependency of your project\. Run `.* -D @phantom\/package` to add it\.\n/)
       expect(result.logs).not.toMatch(/keep loading it through jiti/)
     })
+  })
+
+  it('imports the dependencies a published layer installs itself only once', async () => {
+    const rootDir = await createProject({
+      'node_modules/published-layer/package.json': JSON.stringify({ name: 'published-layer', type: 'module' }),
+      'node_modules/published-layer/nuxt.schema.mjs': `import { tagged } from 'nested'\nexport default { tagged }`,
+      'node_modules/published-layer/node_modules/nested/package.json': JSON.stringify({ name: 'nested', type: 'module', exports: './index.js' }),
+      'node_modules/published-layer/node_modules/nested/index.js': `export const tagged = import.meta.url.includes('nuxt-schema=')`,
+    })
+    const { stdout } = await exec(process.execPath, ['--input-type=module', '-e', `const { importSchema } = await import(${JSON.stringify(loaderEntry)})
+console.log(JSON.stringify(await importSchema(${JSON.stringify(join(rootDir, 'node_modules/published-layer/nuxt.schema.mjs'))})))`], { nodeOptions: { cwd: rootDir } })
+
+    expect(JSON.parse(stdout.trim())).toEqual({ tagged: false })
   })
 
   describe('on a runtime without synchronous module hooks', () => {

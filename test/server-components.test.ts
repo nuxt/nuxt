@@ -8,11 +8,11 @@ import { getIslandHash, serializeIslandProps } from '../packages/nuxt/src/app/is
 import { MAX_VFOR_LENGTH } from '../packages/nuxt/src/app/components/vfor'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES } from '../packages/nitro-server/src/runtime/utils/island-props'
 
-import { isDev, isWebpack, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerViteBuilderInMatrix as oncePerServer } from './matrix'
+import { isDev, isWebpack, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { fixturePath, renderPage, setupFixture } from './utils'
 
 /** Projects asserting on error responses, including the legacy error rendering variants. */
-const errorProjects = oncePerServer || legacyErrorRendering
+const errorProjects = oncePerEnv || legacyErrorRendering
 
 function islandURL (name: string, opts: { props?: Record<string, any>, context?: Record<string, any> } = {}) {
   const serializedProps = serializeIslandProps(opts.props)
@@ -512,7 +512,7 @@ describe('component islands', () => {
     await page.close()
   })
 
-  it.skipIf(!oncePerServer || isDev)('should not render an error when having a baseURL', async () => {
+  it.skipIf(!oncePerEnv || isDev)('should not render an error when having a baseURL', async () => {
     await startServer({
       env: {
         NUXT_APP_BASE_URL: '/foo/',
@@ -571,7 +571,7 @@ function islandURLWithHash (props: string, hashedProps: Record<string, unknown> 
   return withQuery(`/__nuxt_island/${name}_${getIslandHash({ name, props: hashedProps })}.json`, { props })
 }
 
-describe.skipIf(!oncePerServer)('hash binding', () => {
+describe.skipIf(!oncePerEnv)('hash binding', () => {
   it.each([
     ['props matching the hash', islandURL('PureComponent', { props: pureProps })],
     ['props that change during JSON serialization', islandURL('PureComponent', { props: { ...pureProps, obj: { optional: undefined, callback: () => {}, items: [undefined] } } })],
@@ -603,7 +603,7 @@ describe.skipIf(!oncePerServer)('hash binding', () => {
   })
 })
 
-describe.skipIf(!oncePerServer)('denial-of-service protections', () => {
+describe.skipIf(!oncePerEnv)('denial-of-service protections', () => {
   it('rejects an oversized island body before hashing', async () => {
     const props = JSON.stringify(Object.fromEntries(Array.from({ length: 150_000 }, (_, i) => [`k${i}`, i])))
     expect(props.length).toBeGreaterThan(MAX_ISLAND_BODY_BYTES)
@@ -735,7 +735,7 @@ describe.skipIf(!once)('hash/render input alignment', () => {
   })
 })
 
-describe.skipIf(!oncePerServer)('reserved island prop keys', () => {
+describe.skipIf(!oncePerEnv)('reserved island prop keys', () => {
   // Without `vue.runtimeCompiler` a `template` value is inert, so data that merely contains
   // that key (e.g. CMS content) must still render.
   it('allows a nested template key when the runtime compiler is disabled', async () => {
@@ -771,7 +771,7 @@ describe.skipIf(!oncePerServer)('reserved island prop keys', () => {
   })
 })
 
-describe.skipIf(!oncePerServer)('page-island middleware', () => {
+describe.skipIf(!oncePerEnv)('page-island middleware', () => {
   it('runs page middleware and honours redirects for `page_*` islands', async () => {
     const res = await fetch(islandURL('page_gated-server-page', {
       context: { url: '/gated-server-page' },
@@ -816,7 +816,7 @@ describe.skipIf(!oncePerServer)('page-island middleware', () => {
   })
 })
 
-describe.skipIf(!oncePerServer)('island request headers', () => {
+describe.skipIf(!oncePerEnv)('island request headers', () => {
   it('forwards the page request headers to the island subrequest', async () => {
     const html = await $fetch<string>('/island-headers', {
       headers: {

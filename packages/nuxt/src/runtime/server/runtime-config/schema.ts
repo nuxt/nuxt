@@ -5,6 +5,23 @@ export interface RuntimeConfigEnvOptions {
   prefix: string
   altPrefix: string
   envExpansion?: boolean
+  /** Values whose environment variables are ignored at runtime because the build sets them. */
+  skip?: readonly string[]
+  /** The values the build gave the paths in `skip`, which `onSkip` reports against. */
+  buildTimeValues?: Record<string, string>
+  /** Called with each environment variable that `skip` makes the server ignore. */
+  onSkip?: (ignored: IgnoredRuntimeConfigEnv) => void
+}
+
+export interface IgnoredRuntimeConfigEnv {
+  /** Dot-separated path of the value within the runtime config. */
+  path: string
+  /** The environment variable that was ignored. */
+  env: string
+  /** The value the ignored environment variable holds. */
+  value: string
+  /** The value the app was built with. */
+  buildValue: string
 }
 
 export interface RuntimeConfigIssue {
@@ -35,7 +52,7 @@ export function applyRuntimeConfigSchema (config: Record<string, unknown>, schem
   return issues
 }
 
-function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>) {
+function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>, envProvided?: unknown) {
   const reject = (key: string, issue: RuntimeConfigIssue) => {
     issues.push(issue)
     if (defaults && Object.hasOwn(defaults, key)) {
@@ -50,17 +67,22 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     const envKey = toEnvKey(subKey)
     const prefixed = options.env[options.prefix + envKey]
     const envValue = prefixed ?? options.env[options.altPrefix + envKey]
-    const expandEnv = options.envExpansion && envValue !== undefined && (isScalar(child) || parseJSON(envValue) === INVALID)
-    const raw = expandEnv ? expand(envValue, options.env) : envValue
     const issue: RuntimeConfigIssue = {
       path: path ? `${path}.${key}` : key,
       env: (prefixed === undefined ? options.altPrefix : options.prefix) + envKey,
       expected: describe(child),
       ...(isPublic || (!path && key === 'public')) && { public: true },
     }
+    const fixed = envValue !== undefined && !!options.skip?.includes(issue.path)
+    if (fixed) {
+      reportSkipped(issue.path, issue.env, envValue, target[key], options)
+    }
+    const expandEnv = options.envExpansion && envValue !== undefined && (isScalar(child) || parseJSON(envValue) === INVALID)
+    const raw = fixed ? undefined : expandEnv ? expand(envValue, options.env) : envValue
     const required = !!node.r?.includes(key)
 
     let value = target[key]
+    let envChild: unknown = isObject(envProvided) && Object.hasOwn(envProvided, key) ? envProvided[key] : undefined
     if (raw !== undefined) {
       const parsed = coerce(raw, child)
       if (parsed === INVALID) {
@@ -69,7 +91,9 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
           continue
         }
       } else {
-        value = isObject(parsed) && isObject(value) ? merge(value, parsed) : parsed
+        const objectValue = isObject(parsed) ? withoutSkipped(parsed, issue.path, issue.env, value, options) : parsed
+        value = isObject(objectValue) && isObject(value) ? merge(value, objectValue) : objectValue
+        envChild = isObject(objectValue) && isObject(envChild) ? merge(envChild, objectValue) : objectValue
       }
     }
 
@@ -92,7 +116,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
             }
           }
           const candidateIssues: RuntimeConfigIssue[] = []
-          applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined)
+          applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild)
           if (member === objectNode || !candidateIssues.length) {
             nested = candidate
             nestedIssues = candidateIssues
@@ -116,13 +140,14 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       continue
     }
 
-    if (value === undefined) {
+    const emptyFallback = required && child === 's' && value === '' && envChild === undefined && node.d?.[key] !== value
+    if (value === undefined || emptyFallback) {
       if (required) {
         issues.push(issue)
       }
       continue
     }
-    if (options.envExpansion && !expandEnv && typeof value === 'string') {
+    if (options.envExpansion && (fixed || !expandEnv) && typeof value === 'string') {
       value = expand(value, options.env)
     }
     if (!check(value, child)) {
@@ -135,6 +160,47 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
 
 function expand (value: string, env: Record<string, string | undefined>): string {
   return value.replace(ENV_EXPANSION_RE, (match, name) => env[name] || match)
+}
+
+/** Drop the values `skip` lists from an object an environment variable supplies. */
+function withoutSkipped (value: Record<string, unknown>, path: string, env: string, current: unknown, options: RuntimeConfigEnvOptions): Record<string, unknown> {
+  const skip = options.skip
+  if (!skip?.length) {
+    return value
+  }
+  const copy: Record<string, unknown> = {}
+  for (const key in value) {
+    // assigning `__proto__` would set the prototype of `copy` and hand its members to the merge
+    if (key === '__proto__') {
+      continue
+    }
+    const childPath = path ? `${path}.${key}` : key
+    const child = value[key]
+    const childCurrent = isObject(current) ? current[key] : undefined
+    if (skip.includes(childPath)) {
+      reportSkipped(childPath, env, child, childCurrent, options)
+      continue
+    }
+    copy[key] = isObject(child) ? withoutSkipped(child, childPath, env, childCurrent, options) : child
+  }
+  return copy
+}
+
+/**
+ * Path-valued settings, where a relative value such as `./` names the root once the app runs, so
+ * `./` and `/` are the same value and setting it again is not an override.
+ */
+export function canonicalValue (path: string, value: string): string {
+  return path === 'app.baseURL' || path === 'app.buildAssetsDir' ? value.replace(/^\.(?=\/|$)/, '') : value
+}
+
+/** Report a value an environment variable would have replaced, unless it holds the built value. */
+function reportSkipped (path: string, env: string, value: unknown, buildValue: unknown, options: RuntimeConfigEnvOptions): void {
+  const current = options.buildTimeValues?.[path] ?? (buildValue == null ? '' : String(buildValue))
+  const received = typeof value === 'string' ? value : JSON.stringify(value)
+  if (canonicalValue(path, current) !== canonicalValue(path, received)) {
+    options.onSkip?.({ path, env, value: received, buildValue: current })
+  }
 }
 
 function isScalar (node: RuntimeConfigSchemaNode): boolean {

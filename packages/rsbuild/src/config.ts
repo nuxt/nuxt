@@ -28,7 +28,7 @@ import { TildeAliasPostcssPlugin } from './utils/postcss.ts'
 export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> {
   const { vue: vuePluginOptions, ...userConfig } = nuxt.options.rsbuild
 
-  const entry = resolve(nuxt.options.appDir, nuxt.options.experimental.asyncEntry ? 'entry.async' : 'entry')
+  const entry = resolve(nuxt.options.appDir, nuxt.options.dev || nuxt.options.experimental.asyncEntry ? 'entry.async' : 'entry')
   const assetPrefix = joinURL(nuxt.options.app.baseURL, nuxt.options.app.buildAssetsDir)
   const [postcssPlugins, preprocessorPlugins, typeCheck, rsdoctorPlugin] = await Promise.all([
     resolvePostcssPlugins<PostCSSPlugin>(nuxt),

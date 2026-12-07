@@ -130,11 +130,31 @@
       },
       "ignoreDependencies": ["module-only-dep"]
     },
+    "test/fixtures/ssr-external-resolve": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "ignoreDependencies": [
+        "redirect-to-cjs-package",
+        "redirect-to-esm-package",
+        "redirect-to-project",
+        "redirect-to-same-package",
+        "redirect-to-virtual"
+      ]
+    },
     "test/fixtures/unhead-duplicate": {
       "entry": [
         "**/*.{js,ts,tsx,mjs,mts,vue}!"
       ],
       "ignoreDependencies": ["unhead"]
+    },
+    "packages/nitro-compat": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!"
+      ],
+      "ignoreDependencies": [
+        "h3"
+      ]
     },
     "packages/nitro-server": {
       "entry": [
@@ -156,8 +176,6 @@
     },
     "packages/vite": {
       "entry": [
-        "src/ssr-sourcemap.ts!",
-        "src/vite-node-entry.ts!",
         "test/utils.ts"
       ],
       "ignoreDependencies": [
@@ -204,7 +222,7 @@
         "templates/**/shader/start.ts!"
       ],
       "ignoreDependencies": [
-        "@vue/shared"
+        "unhead"
       ]
     },
     "packages/webpack": {

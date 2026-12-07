@@ -7,32 +7,18 @@ type E2eConfigOptions = ConfigOptions & MatrixOptions
 
 // dev-mode entries are interleaved to spread them across the CI shards
 const e2eMatrix = [
-  { builder: 'webpack', isDev: false, nitroViteEnvironment: false },
-  { builder: 'rsbuild', isDev: false, nitroViteEnvironment: false },
-  { builder: 'rspack', isDev: false, nitroViteEnvironment: false },
-  { builder: 'vite', isDev: true, nitroViteEnvironment: false },
-  { builder: 'vite', isDev: false, nitroViteEnvironment: false },
-  { builder: 'vite', isDev: true, nitroViteEnvironment: true },
-  { builder: 'vite', isDev: false, nitroViteEnvironment: true },
+  { builder: 'webpack', isDev: false },
+  { builder: 'rsbuild', isDev: false },
+  { builder: 'rspack', isDev: false },
+  { builder: 'vite', isDev: true },
+  { builder: 'vite', isDev: false },
 ] as const
-
-/**
- * `nitro-vite` is the vite builder with `experimental.nitroViteEnvironment`, not
- * a builder of its own. `withMatrix` keys the flag off `TEST_BUILDER`, so that
- * is the name the fixtures need to see, while `builder` stays `vite` for the
- * suites that gate on which bundler is in use.
- */
-function testBuilderFor (entry: typeof e2eMatrix[number]) {
-  return entry.nitroViteEnvironment ? 'nitro-vite' : entry.builder
-}
 
 const devOnlyTests = ['hmr', 'dev-error-*']
 const builtOnlyTests = ['spa-preloader-*', 'server-page-css', 'chunk-error', 'no-scripts*']
 const viteOnlyTests = ['server-page-css', 'no-scripts*', 'dev-error-*']
-/** Suites of client runtime behaviour, which depends on neither the builder nor the Nitro environment. */
+/** Suites of client runtime behaviour, which does not depend on the builder. */
 const runtimeTests = ['nested-suspense', 'navigation-repaint', 'nuxt-time', 'preview', 'server-path-fallback', 'spa-preloader-*', 'suspense', 'ui-templates', 'webmcp']
-/** Suites that write their fixture mid-test, so cannot share a fixture directory. */
-const singleProjectTests = ['dev-error-recovery', 'dev-error-compile', 'dev-error-warnings']
 /**
  * The chunk error runtime module is only applied with webpack, and vue-loader compiles vapor
  * SFCs as vdom components, which the webpack project already covers.
@@ -44,8 +30,7 @@ function testIgnoreForProject (entry: typeof e2eMatrix[number]) {
   return [
     ...entry.isDev ? builtOnlyTests : devOnlyTests,
     ...isVite ? [] : viteOnlyTests,
-    ...isVite && !entry.nitroViteEnvironment ? [] : runtimeTests,
-    ...entry.nitroViteEnvironment ? singleProjectTests : [],
+    ...isVite ? [] : runtimeTests,
     ...entry.builder === 'rspack' || entry.builder === 'rsbuild' ? rspackExcludedTests : [],
   ].map(name => `**/${name}.test.ts`)
 }
@@ -77,7 +62,7 @@ export default defineConfig<E2eConfigOptions>({
       testMatch: /global\.teardown\.ts/,
     },
     ...e2eMatrix.map((entry) => {
-      const name = `e2e-${testBuilderFor(entry)}-${entry.isDev ? 'dev' : 'built'}`
+      const name = `e2e-${entry.builder}-${entry.isDev ? 'dev' : 'built'}`
       return {
         name,
         testIgnore: testIgnoreForProject(entry),
@@ -96,11 +81,10 @@ export default defineConfig<E2eConfigOptions>({
                 devtools: { enabled: false },
                 experimental: {
                   appManifest: true,
-                  nitroViteEnvironment: entry.nitroViteEnvironment,
                 },
               },
               env: {
-                TEST_BUILDER: testBuilderFor(entry),
+                TEST_BUILDER: entry.builder,
                 TEST_ENV: entry.isDev ? 'dev' : 'built',
                 // dev projects share fixture directories, and each runs its own dev server
                 ...entry.isDev ? { NUXT_IGNORE_LOCK: '1' } : {},

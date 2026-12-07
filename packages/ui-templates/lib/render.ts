@@ -93,6 +93,7 @@ export const RenderPlugin = () => {
           removeAttributeQuotes: false,
           removeOptionalTags: false,
           normalizeDoctype: false,
+          minifyCss: {},
         }).then(r => r.html)
 
         if (!isCompleteHTML) {
@@ -113,14 +114,14 @@ export const RenderPlugin = () => {
         for (const [_, expression] of html.matchAll(/\{{2,3}([^{}]+)\}{2,3}/g)) {
           if (expression) {
             hasExpression = true
-            templateString += ` + escapeHtml(${expression.trim()}) + ${chunks.shift()}`
+            templateString += ` + escapeHtml(String(${expression.trim()})) + ${chunks.shift()}`
           }
         }
         if (chunks.length > 0) {
           templateString += ' + ' + chunks.join(' + ')
         }
         const functionalCode = [
-          hasExpression ? 'import { escapeHtml } from \'@vue/shared\'\n' : '',
+          hasExpression ? 'import { escapeHtml } from \'unhead/server\'\n' : '',
           hasMessages ? `export type DefaultMessages = Record<${Object.keys({ ...genericMessages, ...messages }).map(a => `"${a}"`).join(' | ') || 'string'}, string | boolean | number >` : '',
           hasMessages ? `const _messages = ${JSON.stringify({ ...genericMessages, ...messages })}` : '',
           `export const template = (${hasMessages ? 'messages: Partial<DefaultMessages>' : ''}): string => {`,

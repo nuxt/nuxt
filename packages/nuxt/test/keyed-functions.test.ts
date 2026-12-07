@@ -214,17 +214,21 @@ shouldNotAddHash()
     `)
   })
 
-  it('should warn if there are duplicate entries in keyed functions', () => {
-    vi.stubGlobal('__TEST_DEV__', true)
+  it('should warn about duplicate entries in keyed functions only in dev', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    createTransform({ keyedFunctions })
+    createTransform({ keyedFunctions, dev: false })
+    expect(warn).not.toHaveBeenCalled()
+
+    const current = keyedFunctions.slice(0, 3)
+    const transform = createTransform({ keyedFunctions: current, getKeyedFunctions: () => current, dev: true })
+    current.push({ name: 'useKeyTwo', source: '#app', argumentLength: 2 })
+    await transform(`import { useKeyTwo } from '#app'\nuseKeyTwo()`)
 
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(
       /Duplicate keyed function name `useKeyTwo`.* with the same source `#app` found\. Overwriting the existing entry\./,
     ))
     warn.mockRestore()
-    vi.unstubAllGlobals()
   })
 
   it('should handle multi-line parameters and trailing commas', async () => {

@@ -4,7 +4,7 @@ import { snakeCase } from 'scule'
 import { z } from 'zod'
 import * as context from '../src/context.ts'
 import { updateRuntimeConfig, useRuntimeConfig } from '../src/runtime-config.ts'
-import { resolveRuntimeConfig } from '../src/internal/runtime-config.ts'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, resolveRuntimeConfig } from '../src/internal/runtime-config.ts'
 
 const { mockKlona } = vi.hoisted(() => ({
   mockKlona: vi.fn(),
@@ -150,6 +150,67 @@ describe('useRuntimeConfig', () => {
     vi.stubEnv('NUXT_SESSION_MAX_AGE', '')
     vi.stubEnv('NUXT_SESSION', '{"secure":true,"maxAge":5}')
     expect(useRuntimeConfig().session).toEqual({ secure: false, maxAge: 5 })
+  })
+})
+
+describe('values the build sets', () => {
+  const config = () => ({ app: { baseURL: '/', buildAssetsDir: '/_nuxt/', buildId: 'build-id', cdnURL: '' } })
+
+  function resolve (experimental: Record<string, unknown> = {}, schemas?: unknown[]) {
+    vi.spyOn(context, 'useNuxt').mockReturnValue({ options: { nitro: { runtimeConfig: config(), experimental: {} }, experimental, future: { compatibilityVersion: schemas ? 5 : 4 }, ...schemas ? { _runtimeConfigSchemas: schemas } : {} } } as any)
+    mockKlona.mockImplementation(() => structuredClone(config()))
+    return useRuntimeConfig()
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('should ignore their environment variables without runtime config schemas', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ASSETS_DIR', '/assets/')
+    vi.stubEnv('NUXT_APP_BUILD_ID', 'other-build')
+    vi.stubEnv('NUXT_APP_BASE_URL', '/base/')
+
+    expect(resolve().app).toEqual({ baseURL: '/', buildAssetsDir: '/_nuxt/', buildId: 'build-id', cdnURL: '' })
+  })
+
+  it('should ignore their environment variables with runtime config schemas', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ASSETS_DIR', '/assets/')
+    vi.stubEnv('NUXT_APP_BUILD_ID', 'other-build')
+    vi.stubEnv('NUXT_APP_BASE_URL', '/base/')
+
+    expect(resolve({}, []).app).toEqual({ baseURL: '/', buildAssetsDir: '/_nuxt/', buildId: 'build-id', cdnURL: '' })
+  })
+
+  it('should apply the base URL from the environment with `experimental.runtimeBaseURL`', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ASSETS_DIR', '/assets/')
+    vi.stubEnv('NUXT_APP_BUILD_ID', 'other-build')
+    vi.stubEnv('NUXT_APP_BASE_URL', '/base/')
+
+    expect(resolve({ runtimeBaseURL: true }, []).app).toEqual({ baseURL: '/base/', buildAssetsDir: '/_nuxt/', buildId: 'build-id', cdnURL: '' })
+  })
+
+  it('should list the values the build sets, with the base URL only without `experimental.runtimeBaseURL`', () => {
+    expect(getBuildTimeRuntimeConfigPaths({ options: { experimental: {} } } as any)).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
+    expect(getBuildTimeRuntimeConfigPaths({ options: { experimental: { runtimeBaseURL: true } } } as any)).toEqual(['app.buildAssetsDir', 'app.buildId'])
+
+    const options = { app: { baseURL: './', buildAssetsDir: '/_nuxt/' }, buildId: 'build-id', runtimeConfig: { app: { buildId: 'build-id' } }, experimental: {} }
+    expect(getBuildTimeRuntimeConfigValues({ options } as any)).toEqual({
+      'app.buildAssetsDir': '/_nuxt/',
+      'app.buildId': 'build-id',
+      'app.baseURL': '/',
+    })
+    expect(getBuildTimeRuntimeConfigValues({ options: { ...options, experimental: { runtimeBaseURL: true } } } as any)).toEqual({
+      'app.buildAssetsDir': '/_nuxt/',
+      'app.buildId': 'build-id',
+    })
+  })
+
+  it('should keep them when they arrive in an object environment variable', () => {
+    vi.stubEnv('NUXT_APP', '{"buildId":"other","buildAssetsDir":"/assets/","cdnURL":"https://cdn.example.com/"}')
+
+    expect(resolve().app).toEqual({ baseURL: '/', buildAssetsDir: '/_nuxt/', buildId: 'build-id', cdnURL: 'https://cdn.example.com/' })
   })
 })
 
@@ -305,7 +366,7 @@ describe('updateRuntimeConfig', () => {
 
     expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', myModule: { apiKey: 'user', retries: 3 } })
     expect(nuxt.options._runtimeConfigSchemas).toEqual([
-      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' }, r: ['apiKey', 'retries'] }, required: false, module: true },
+      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' } }, required: false, module: true },
     ])
   })
 

@@ -38,13 +38,6 @@ function defineVitestProject (config: Parameters<typeof _defineVitestProject>[0]
       // https://github.com/nuxt/test-utils/blob/main/src/environments/vitest.ts
       alias: { 'vitest/environments': 'vitest/runtime' },
     },
-    test: {
-      environmentOptions: {
-        nuxt: {
-          overrides: { experimental: { nitroViteEnvironment: false } } satisfies NuxtConfig,
-        },
-      },
-    },
   }, config))
 }
 
@@ -74,7 +67,7 @@ const commonSettings: NuxtConfig = {
 // Matrix combinations for fixture tests (matches CI matrix with exclusions)
 interface FixtureMatrixEntry {
   env: 'dev' | 'built'
-  builder: 'vite' | 'rsbuild' | 'rspack' | 'webpack' | 'nitro-vite'
+  builder: 'vite' | 'rsbuild' | 'rspack' | 'webpack'
   context: 'async' | 'default'
   manifest: 'manifest-on' | 'manifest-off'
   legacyErrors?: boolean
@@ -87,8 +80,6 @@ const fixtureMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'async', manifest: 'manifest-on' },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on' },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-off' },
-  { env: 'dev', builder: 'nitro-vite', context: 'default', manifest: 'manifest-on' },
-  { env: 'built', builder: 'nitro-vite', context: 'default', manifest: 'manifest-on' },
   { env: 'dev', builder: 'rsbuild', context: 'async', manifest: 'manifest-on' },
   { env: 'built', builder: 'rsbuild', context: 'default', manifest: 'manifest-on' },
   { env: 'dev', builder: 'rspack', context: 'async', manifest: 'manifest-on' },
@@ -100,7 +91,6 @@ const fixtureMatrix: FixtureMatrixEntry[] = [
 // The matrix above runs with `experimental.inlineErrorRendering` at its default, which is on from
 // compatibility version 5. These re-run every suite asserting on an error response with it off.
 const legacyErrorMatrix: FixtureMatrixEntry[] = [
-  { env: 'built', builder: 'nitro-vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
   { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
 ]
@@ -284,6 +274,10 @@ export default defineConfig({
             '#internal/nuxt/host': resolve('./packages/nitro-server/src/runtime/host/nuxt5'),
             '#nuxt-compat/import-meta': resolve('./test/mocks/nitro-compat-import-meta'),
             '#nuxt-compat/flags': resolve('./test/mocks/nitro-compat-flags'),
+            '#nuxt-compat/runtime': resolve('./packages/nitro-compat/src/runtime/entry'),
+            '#nuxt-compat/host': resolve('./packages/nitro-server/src/runtime/host/nuxt5'),
+            '#nuxt-compat/route-rules': resolve('./packages/nitro-server/src/runtime/utils/route-rules'),
+            '#nuxt-compat/app-config': resolve('./packages/nitro-server/src/runtime/utils/app-config'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
             '#app': resolve('./packages/nuxt/src/app'),
           },

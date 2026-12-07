@@ -16,12 +16,14 @@ import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
 // deliberately partial, as the objects that reach a template in a unit test, in
 // `@nuxt/test-utils` or in devtools are: `serverBuild` is only present when a caller
 // supplies it, and templates have to cope either way
-function makeNuxt (overrides: Partial<Nuxt['options']> = {}, serverBuild?: Partial<Nuxt['serverBuild']>): Nuxt {
+function makeNuxt (overrides: Record<string, any> = {}, serverBuild?: Partial<Nuxt['serverBuild']>): Nuxt {
   return {
     options: {
       dev: false,
       appConfig: {},
       app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '' },
+      experimental: {},
+      runtimeConfig: { app: { buildId: 'build-id' } },
       ...overrides,
     },
     serverBuild,
@@ -205,9 +207,9 @@ describe('publicPathTemplate', () => {
     expect(contents).toMatch(/getAppConfig = \(\) => \(/)
   })
 
-  it('builds server asset urls from the current runtime config', async () => {
+  it('builds server asset urls from the runtime base and CDN urls', async () => {
     const { joinRelativeURL } = await import('ufo')
-    const contents = await publicPathTemplate.getContents!({ nuxt: makeNuxt(), app: makeApp(), options: {} })
+    const contents = await publicPathTemplate.getContents!({ nuxt: makeNuxt({ experimental: { runtimeBaseURL: true } }), app: makeApp(), options: {} })
     const source = contents
       .replace(/^import .*$/gm, '')
       .replace(/\bexport /g, '')
@@ -226,9 +228,28 @@ describe('publicPathTemplate', () => {
     app = { ...app, cdnURL: 'https://cdn.example.com/' }
     expect(buildAssetsURL('entry.js')).toBe('https://cdn.example.com/_nuxt/entry.js')
     app = { ...app, buildAssetsDir: '/assets/' }
-    expect(buildAssetsURL('entry.js')).toBe('https://cdn.example.com/assets/entry.js')
-    expect(buildAssetsURL('chunks', 'entry.js')).toBe('https://cdn.example.com/assets/chunks/entry.js')
-    expect(buildAssetsURL()).toBe('https://cdn.example.com/assets/')
+    expect(buildAssetsURL('entry.js')).toBe('https://cdn.example.com/_nuxt/entry.js')
+    expect(buildAssetsURL('chunks', 'entry.js')).toBe('https://cdn.example.com/_nuxt/chunks/entry.js')
+    expect(buildAssetsURL()).toBe('https://cdn.example.com/_nuxt/')
+  })
+
+  it('inlines the base URL when the app is built without `experimental.runtimeBaseURL`', async () => {
+    const { joinRelativeURL } = await import('ufo')
+    const contents = await publicPathTemplate.getContents!({ nuxt: makeNuxt({ app: { baseURL: '/base/', buildAssetsDir: '/_nuxt/', cdnURL: '' } }), app: makeApp(), options: {} })
+    const source = contents
+      .replace(/^import .*$/gm, '')
+      .replace(/\bexport /g, '')
+      .replace(/import\.meta\.(server|client)/g, (_, env) => String(env === 'server'))
+    vi.stubGlobal('__TEST_SERVER__', true)
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const app = { baseURL: '/other/', buildAssetsDir: '/_nuxt/', cdnURL: '' }
+    const evalSource = (name: string) => new Function('joinRelativeURL', 'useRuntimeConfig', `${source}\nreturn ${name}`)(joinRelativeURL, () => ({ app }))
+    const baseURL = evalSource('baseURL') as () => string
+    const publicAssetsURL = evalSource('publicAssetsURL') as (...path: string[]) => string
+
+    expect(source).toContain('const APP_BASE_URL = "/base/"')
+    expect(baseURL()).toBe('/base/')
+    expect(publicAssetsURL('img.png')).toBe('/base/img.png')
   })
 })
 

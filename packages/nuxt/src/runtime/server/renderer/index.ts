@@ -1,7 +1,7 @@
 import { getPrefetchLinks, getPreloadLinks, getRequestDependencies, renderResourceHeaders } from 'vue-bundle-renderer/runtime'
 import { joinURL } from 'ufo'
-import { renderSSRHead } from '@unhead/vue/server'
-import type { Link } from '@unhead/vue/types'
+import { renderSSRHead } from 'unhead/server'
+import type { Link } from 'unhead/types'
 
 import { SSR_ERROR_PARAM, decodeSSRError, stringifyErrorData } from './error'
 import type { SSRError } from './error'
@@ -11,13 +11,14 @@ import { traceAsync } from '../../../app/internal/tracing'
 
 import { renderPayloadResponse } from './payload'
 import { createSSRContext, rethrowWithResponseHeaders, returnRenderResponse, setSSRError } from './app'
-import { patchDevClientCss } from './dev-css'
+import { refreshDevClientCss } from './dev-css'
 import { renderSplitInlineStyles } from './inline-styles'
 import { createInlinedCSSFilter } from './inlined-css'
 import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
 import { replaceIslandTeleports } from './islands'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { PAYLOAD_FILENAME, payloadRequestToRoute, routeToPayloadURL } from './url'
+import { baseURL, buildId } from '#internal/nuxt/paths'
 import { addPrerenderRoutes, appEvent, getRequestState } from './runtime'
 import { createRendererInstance } from './instance'
 import type { NuxtRendererInstance } from './instance'
@@ -159,7 +160,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const { rendererContext } = renderer
 
   if (import.meta.dev) {
-    patchDevClientCss(event, rendererContext)
+    await refreshDevClientCss(event, rendererContext)
   }
 
   if (NUXT_EARLY_HINTS && !isRenderingPayload && !import.meta.prerender) {
@@ -268,6 +269,10 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   if (import.meta.dev && NUXT_NO_SCRIPTS_PROD && !NO_SCRIPTS && !ssrError) {
     warnNoScriptsClientReliance(ssrContext, event.url.pathname)
+  }
+
+  if (import.meta.dev) {
+    await refreshDevClientCss(event, rendererContext)
   }
 
   const { styles, scripts } = getRequestDependencies(ssrContext, rendererContext)
@@ -416,6 +421,6 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 }
 
 function buildPayloadURL (ssrContext: NuxtSSRContext, cached: boolean): string {
-  const baseURL = ssrContext.runtimeConfig.app.cdnURL || ssrContext.runtimeConfig.app.baseURL
-  return routeToPayloadURL(baseURL, ssrContext.url, cached ? undefined : ssrContext.runtimeConfig.app.buildId)
+  const base = ssrContext.runtimeConfig.app.cdnURL || baseURL()
+  return routeToPayloadURL(base, ssrContext.url, cached ? undefined : buildId)
 }

@@ -8,7 +8,7 @@ export const clientEnvironment = (nuxt: Nuxt, entry: string, viteConfig: Pick<Vi
     optimizeDeps: {
       entries: [entry],
       include: [],
-      // We exclude Vue and Nuxt common dependencies from optimization
+      // We exclude Nuxt common dependencies from optimization
       // as they already ship ESM.
       //
       // This will help to reduce the chance for users to encounter
@@ -21,24 +21,12 @@ export const clientEnvironment = (nuxt: Nuxt, entry: string, viteConfig: Pick<Vi
       //
       // @see https://github.com/antfu/nuxt-better-optimize-deps#how-it-works
       exclude: [
-        // Vue
-        'vue',
-        '@vue/runtime-core',
-        '@vue/runtime-dom',
-        '@vue/reactivity',
-        '@vue/shared',
-        '@vue/devtools-api',
-        '@vue/test-utils',
-        'vue-router',
-        'vue-demi',
-
         // Nuxt
         'nuxt',
         'nuxt/app',
         '@nuxt/test-utils',
 
         // Nuxt Deps
-        '@unhead/vue',
         'consola',
         'defu',
         'devalue',

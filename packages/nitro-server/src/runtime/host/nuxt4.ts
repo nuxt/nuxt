@@ -3,6 +3,7 @@
  * implemented for Nuxt 4. Resolved as `#internal/nuxt/host`.
  */
 import type { RendererContext } from 'vue-bundle-renderer/runtime'
+import type { LogObject } from 'consola'
 import { H3Event } from 'nitro/h3'
 import type { ServerRequest } from 'srvx'
 import { normalizeViteManifest } from 'vue-bundle-renderer'
@@ -122,7 +123,7 @@ export function withRouteRuleDefaults<T extends object> (rules: T): T & { ssr: b
  * Create `useRuntimeConfig` from the serialised runtime config. With `strictPaths`, only issues
  * with values at or below one of those paths stop the server, and the rest only warn.
  */
-export const createRuntimeConfig: <T extends Record<string, any>>(config: T, schema: RuntimeConfigSchemaObject, strictPaths?: string[]) => () => T = createCoreRuntimeConfig
+export const createRuntimeConfig: <T extends Record<string, any>>(config: T, schema: RuntimeConfigSchemaObject, strictPaths?: string[], skipEnvPaths?: string[], buildTimeValues?: Record<string, string>) => () => T = createCoreRuntimeConfig
 
 /**
  * The request state of a request the base URL middleware dispatches again without the base URL.
@@ -169,4 +170,13 @@ function withRequestURL (event: RendererEvent, url: URL): NonNullable<RendererEv
     // h3 creates the response on first read, on the object it is read from
     res: { value: event.res, enumerable: true, configurable: true },
   })
+}
+
+const VITE_NODE_ENTRY_RE = /[\\/]vite-node-entry\.(?:mjs|ts)(?:$|[?#])/
+
+/** Whether a dev server log record belongs to the host runtime and should not be forwarded to the client. */
+export function shouldIgnoreDevLog (caller: string | undefined, log: Pick<LogObject, 'type'>): boolean {
+  // the vite-node entry logs its hmr summary, but consola re-reports throttled
+  // records from the stack that flushes them, so match the record type as well
+  return !!caller && VITE_NODE_ENTRY_RE.test(caller) && log.type === 'success'
 }

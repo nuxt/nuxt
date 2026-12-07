@@ -218,5 +218,10 @@ export const bundlerDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Run `npx nuxt upgrade --dedupe` to update `vue` alongside Nuxt, or bump `vue` yourself.',
       docs: false,
     },
+    NUXT_B7043: {
+      why: (p: { builder: string }) => `The \`${p.builder}\` server builder builds the server separately, but \`@nuxt/vite-builder\` does not build a server entry in development, so server rendering will fail.`,
+      fix: 'Declare `serverBuild: \'either\'` or `serverBuild: \'environment\'` in the `meta` the server builder exports, so the server renders through the Vite `ssr` environment in development.',
+      docs: false,
+    },
   },
 })

@@ -19,7 +19,7 @@ import type { NuxtCompilerOptions } from './compiler.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
-import type { ResolvedNitroLegacyOptions } from './nitro.ts'
+import type { ResolvedNitroLegacyOptions, ServerApi } from './nitro.ts'
 
 export type { SchemaDefinition } from 'untyped'
 
@@ -44,7 +44,7 @@ export type UpperSnakeCase<S extends string> = Uppercase<SnakeCase<S>>
 const message: symbol = Symbol('message')
 export type RuntimeValue<T, B extends string> = T & { [message]?: B } | T
 type Overrideable<T extends Record<string, any>, Path extends string = ''> = {
-  [K in keyof T]?: K extends string
+  -readonly [K in keyof T]?: K extends string
     ? unknown extends T[K]
       ? unknown
       : T[K] extends Record<string, unknown>
@@ -91,11 +91,11 @@ export interface RuntimeConfigApp extends RuntimeConfigNamespace {
   /** The base path the app is served from. */
   baseURL: string
   /** The folder name for the built site assets, relative to `baseURL` (or `cdnURL` if set). */
-  buildAssetsDir: string
+  readonly buildAssetsDir: string
   /** An absolute URL the public folder is served from (production-only). */
   cdnURL: string
   /** Identifier of the current build, regenerated on every build. */
-  buildId: string
+  readonly buildId: string
 }
 
 export interface RuntimeConfig extends RuntimeConfigNamespace {
@@ -157,6 +157,40 @@ export interface NuxtBuilder {
    * clean up any resources it allocates.
    */
   setupWatcher?: (nuxt: Nuxt) => Promise<void> | void
+  /** What the app builder supports. Exported as `meta` beside `bundle`. */
+  meta?: NuxtBuilderMeta
+}
+
+export interface NuxtBuilderMeta {
+  /**
+   * Whether the app builder can host the server build as an environment of its own build.
+   * @default false
+   */
+  serverEnvironment?: boolean
+}
+
+export interface NuxtServerBuilder {
+  bundle: (nuxt: Nuxt) => Promise<void>
+  /**
+   * What the server builder is. Exported as `meta` beside `bundle`. A builder without it is
+   * treated as `{ serverApis: ['nuxt'], serverBuild: 'separate' }`, with no engine.
+   */
+  meta?: NuxtServerBuilderMeta
+}
+
+export interface NuxtServerBuilderMeta {
+  /** The version of the server builder contract the builder was written for. */
+  contract: number
+  /** The server APIs module code can target on this builder, most preferred first. */
+  serverApis: ServerApi[]
+  /** The server engine the builder runs on, if any. */
+  engine?: { name: 'nitro' | (string & {}), major: number }
+  /**
+   * Whether the builder builds its server as a pass of its own (`separate`), only as an
+   * environment of the app builder's build (`environment`), or as either, depending on what the
+   * app builder can host.
+   */
+  serverBuild: 'separate' | 'environment' | 'either'
 }
 
 type IsNamespace<T> = [T] extends [Record<string, any>]

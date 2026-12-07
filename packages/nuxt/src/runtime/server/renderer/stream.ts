@@ -1,8 +1,8 @@
 import { getPrefetchLinks, getPreloadLinks, getRequestDependencies, renderResourceHeaders } from 'vue-bundle-renderer/runtime'
 import { renderToWebStream } from 'vue/server-renderer'
-import { createBootstrapScript, renderSSRHeadSuspenseChunk, renderShell, renderStreamBodyTags } from '@unhead/vue/stream/server'
-import { streamingIifeCode } from '@unhead/vue/stream/iife'
-import type { Link } from '@unhead/vue/types'
+import { createBootstrapScript, renderSSRHeadSuspenseChunk, renderShell, renderStreamBodyTags } from 'unhead/stream/server'
+import { streamingIifeCode } from 'unhead/stream/iife'
+import type { Link } from 'unhead/types'
 
 import type { NuxtPayload, NuxtRenderHTMLContext, NuxtSSRContext } from '#app/types'
 import { NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS_PROD, iifeChunkFileName, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
@@ -15,6 +15,7 @@ import { captureError } from './error-page'
 import { returnRenderResponse } from './app'
 import { applyRenderOptions, joinTags, normalizeChunks, renderAppTeleports, renderDevBadge, renderDocumentOpen, stampDevBadgeNonce } from './document'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
+import { refreshDevClientCss } from './dev-css'
 import { renderInlineStyles } from './inline-styles'
 import { renderPayloadJsonScript } from './payload'
 import { renderStreamedIslandTeleports } from './islands'
@@ -276,6 +277,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
       // a scriptless render inlines only its own modules; the rest still need links
       if (NUXT_INLINE_STYLES) { return tags }
+    }
+    if (import.meta.dev) {
+      await refreshDevClientCss(event, rendererContext)
     }
     for (const resource of Object.values(getRequestDependencies(ssrContext, rendererContext).styles)) {
       if (emittedStyles.has(resource.file) || isDevInlineStyle(resource.file)) { continue }
