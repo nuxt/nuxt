@@ -415,7 +415,11 @@ function isExplicitNitroRoute (nitro: Nitro, viteBase: string, req: IncomingMess
   const requestMethod = req.headers['access-control-request-method']
   const method = req.method === 'OPTIONS' && typeof requestMethod === 'string' ? requestMethod.toUpperCase() : req.method || ''
   const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
-  const handlers = [nitro.routing.routes.match(method, pathname) ?? []].flat()
+  let match = nitro.routing.routes.match(method, pathname)
+  if (method === 'HEAD' && !(match && !Array.isArray(match) && match.method)) {
+    match = nitro.routing.routes.match('GET', pathname)
+  }
+  const handlers = [match ?? []].flat()
   return handlers.some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
 }
 

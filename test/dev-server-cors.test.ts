@@ -14,6 +14,7 @@ await setupFixture('basic', runs, {
     devServer: { cors: { origin: [origin] } },
     serverHandlers: [
       { route: '/_nuxt/nitro-route', handler: '~~/server/api/hello.ts' },
+      { route: '/_nuxt/nitro-get-route', method: 'GET', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
     ],
     vite: {
@@ -59,6 +60,13 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
   ])('does not set a CORS header on %s', async (path, headers) => {
     const res = await fetch(path, { headers: { origin, ...headers } })
 
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('does not set a CORS header on a HEAD request to a GET-only nitro route', async () => {
+    const res = await fetch('/_nuxt/nitro-get-route', { method: 'HEAD', headers: { origin } })
+
+    expect(res.status).toBe(200)
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
 
