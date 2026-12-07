@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
+import { joinURL } from 'ufo'
 import type { BuildEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import { toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
@@ -71,6 +72,16 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
 
   if (nuxt.options.dev) {
     nuxt.options.vite.plugins.push(DevRequestUrlPlugin())
+
+    // Registered as middleware so `nitro/vite` does not match `buildAssetsDir` as a
+    // server route before Vite handles the request.
+    if (nuxt.options.app.buildAssetsDir !== '/') {
+      nitro.options.handlers.unshift({
+        route: joinURL(nuxt.options.app.buildAssetsDir, '**'),
+        middleware: true,
+        handler: resolve(distDir, 'runtime/handlers/dev-assets-404'),
+      })
+    }
   }
   nuxt.options.vite.plugins.push(nitroPlugin({
     // reuse the Nitro instance we have created
