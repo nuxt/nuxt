@@ -100,6 +100,14 @@ catalogs:
     srvx: ^1.0.8
     unstorage: ^2.0.0-beta.0
 
+  # nitro v2 server runtime (packages/nitropack-server)
+  nitropack:
+    h3: ^1.15.11
+    nitropack: ^2.14.0
+    radix3: ^1.1.2
+    rou3: ^0.9.2
+    unstorage: ^1.17.6
+
   # vue compiler/tooling
   vue:
     '@rsbuild/plugin-vue': ^2.0.1

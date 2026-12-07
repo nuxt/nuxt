@@ -290,7 +290,35 @@ export default defineConfig({
           include: ['packages/**/*.{test,spec}.ts', 'scripts/*.test.ts'],
           testTimeout: isWindows ? 60000 : 10000,
           // Excluded plugin because it should throw an error when accidentally loaded via Nuxt
-          exclude: [...fixtureExclude, 'packages/nuxt/test/typed-fetch-budget.test.ts'],
+          exclude: [...fixtureExclude, 'packages/nuxt/test/typed-fetch-budget.test.ts', 'packages/nitropack-server/**'],
+        },
+      },
+      {
+        plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)', server: '(globalThis.__TEST_SERVER__ ?? false)', test: '(globalThis.__TEST_TEST__ ?? false)', prerender: '(globalThis.__TEST_PRERENDER__ ?? false)', hot: '(globalThis.__TEST_HOT__ ?? undefined)' })],
+        resolve: {
+          alias: {
+            '#build/nuxt.config.mjs': resolve('./test/mocks/nuxt-config'),
+            '#build/router.options.mjs': resolve('./test/mocks/router-options'),
+            '#build/route-rules.mjs': resolve('./test/mocks/route-rules'),
+            '#build/unhead-client.mjs': resolve('./test/mocks/unhead-client'),
+            '#app-manifest': resolve('./test/mocks/app-manifest'),
+            '#build/pages': resolve('./test/mocks/pages'),
+            '#build/routes': resolve('./test/mocks/routes'),
+            '#internal/nuxt.config.mjs': resolve('./test/mocks/nitro-nuxt-config'),
+            '#internal/nuxt/paths': resolve('./test/mocks/paths'),
+            '#internal/nuxt/error-channel': resolve('./packages/nitropack-server/src/runtime/utils/error-channel'),
+            '#build/app.config.mjs': resolve('./test/mocks/app-config'),
+            '#app': resolve('./packages/nuxt/src/app'),
+          },
+        },
+        test: {
+          name: 'unit-nitropack',
+          benchmark: { include: [] },
+          globalSetup: ['./test/setup-prepare.ts'],
+          setupFiles: ['./test/setup-env.ts'],
+          include: ['packages/nitropack-server/**/*.{test,spec}.ts'],
+          testTimeout: isWindows ? 60000 : 10000,
+          exclude: fixtureExclude,
         },
       },
       await defineVitestProject({

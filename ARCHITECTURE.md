@@ -13,6 +13,7 @@ This is a map of the `nuxt/nuxt` monorepo for contributors: what each package do
 | `packages/webpack`, `packages/rsbuild`, `packages/rspack` | `@nuxt/webpack-builder`, `@nuxt/rsbuild-builder`, `@nuxt/rspack-builder` | Alternative bundlers (`builder: 'webpack' \| 'rsbuild' \| 'rspack'`); rspack is deprecated in favour of rsbuild |
 | `packages/nitro-server` | `@nuxt/nitro-server` | Default server builder: builds the server with Nitro and adapts Nitro to the renderer |
 | `packages/nitro-compat` | `@nuxt/nitro-compat` | Nitro v2 compatibility layer behind the `nitroLegacy` option, installed by `@nuxt/nitro-server` |
+| `packages/nitropack-server` | `@nuxt/nitropack-server` | Opt-in server builder on Nitro v2 (`nitropack`, h3 v1), selected with `server.builder: '@nuxt/nitropack-server'` |
 | `packages/vite-server` | `@nuxt/vite-server` | Experimental server builder that builds the server with Vite alone (`server.builder: 'vite'`) |
 | `packages/ui-templates` | private | Source of the HTML templates (error pages, loading screen, welcome page); the build writes them into `nuxt` and `kit`, where they are committed |
 

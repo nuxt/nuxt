@@ -36,6 +36,7 @@ jobs:
             vite-server
             webpack
             nitro
+            nitropack
             deps
           subjectPattern: ^(?![A-Z]).+$
           subjectPatternError: |

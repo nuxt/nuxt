@@ -1,12 +1,12 @@
 {
-  "name": "@nuxt/nitro-server",
-  "version": "4.7.1",
+  "name": "@nuxt/nitropack-server",
+  "version": "5.0.0-0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
-    "directory": "packages/nitro-server"
+    "directory": "packages/nitropack-server"
   },
-  "description": "Nitro server integration for Nuxt",
+  "description": "Nitro v2 (nitropack) server integration for Nuxt",
   "homepage": "https://nuxt.com",
   "license": "MIT",
   "type": "module",
@@ -50,24 +50,24 @@
     "escape-string-regexp": "catalog:build",
     "exsolve": "catalog:build",
     "flru": "catalog:nitro-runtime",
-    "h3": "^1.15.11",
+    "h3": "catalog:nitropack",
     "impound": "catalog:build",
     "js-tokens": "catalog:build",
     "klona": "catalog:app-runtime",
     "mocked-exports": "catalog:build",
     "my-bad": "catalog:nitro-runtime",
-    "nitropack": "^2.14.0",
+    "nitropack": "catalog:nitropack",
     "nostics": "catalog:app-runtime",
     "ohash": "catalog:app-runtime",
     "pathe": "catalog:app-runtime",
-    "radix3": "^1.1.2",
+    "radix3": "catalog:nitropack",
     "rou3": "catalog:nitropack",
     "scule": "catalog:build",
     "std-env": "catalog:build",
     "ufo": "catalog:app-runtime",
     "unctx": "catalog:app-runtime",
     "unimport": "catalog:build",
-    "unstorage": "catalog:nitro-runtime",
+    "unstorage": "catalog:nitropack",
     "vue": "catalog:app-runtime",
     "vue-bundle-renderer": "catalog:app-runtime",
     "vue-devtools-stub": "catalog:vue"
@@ -100,7 +100,7 @@
     "vitest": "catalog:dev"
   },
   "engines": {
-    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+    "node": "^22.22.0 || ^24.15.0 || >=26.0.0"
   },
   "publishConfig": {
     "exports": {
