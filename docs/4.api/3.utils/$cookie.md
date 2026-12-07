@@ -9,29 +9,33 @@ links:
     size: xs
 ---
 
-:badge[v5.0]{color="info" size="xs" class="align-middle"}
-
 ## Usage
 
-## Type
+```ts
+import {$cookie} from 'nuxt/app'
+import type {UseCookieOptions} from 'nuxt/app'
 
-## Methods
+const opts: UseCookieOptions = {}
+// ---cut---
+$cookie.get('session', opts)
+$cookie.getAll(opts)
+$cookie.has('session', opts)
+$cookie.set('session', 'value', opts)
+$cookie.remove('session')
+const stop = $cookie.onChange('session', (newValue) => {
+  console.log(newValue)
+}, opts)
+```
 
-### `get`
+## `$cookie` factory
 
-### `getAll`
+```ts
+import type {CookieOptions} from 'nuxt/app'
 
-### `has`
-
-### `set`
-
-### `remove`
-
-### `onChange`
-
-### `create`
-
-## Options
+const opts: CookieOptions = {}
+// ---cut---
+const $myCookie = $cookie.create(opts)
+```
 
 ## Examples
 
