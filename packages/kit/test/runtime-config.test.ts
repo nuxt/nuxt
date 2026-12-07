@@ -447,6 +447,15 @@ describe('updateRuntimeConfig', () => {
     expect(updateConfig.mock.calls[0]![0].runtimeConfig).toEqual({ existing: 'value', myModule: { tags: ['a'] } })
   })
 
+  it('should not append an array schema default to a configured array', () => {
+    const nuxt = stubNuxt()
+    nuxt.options.nitro.runtimeConfig = { existing: 'value', myModule: { tags: ['a'] } } as any
+
+    updateRuntimeConfig({ myModule: z.object({ tags: z.array(z.string()).default(['a']) }) })
+
+    expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', myModule: { tags: ['a'] } })
+  })
+
   it('should replace a schema with its default on versions of Nuxt without runtime config schemas', () => {
     const nuxt = stubNuxt(undefined, { schemas: false })
     nuxt.options.nitro.runtimeConfig = { existing: 'value', myModule: { retries: 5 } } as any
