@@ -207,6 +207,110 @@ describe('applyRuntimeConfigSchema', () => {
     })
   })
 
+  it('should apply variables when the default matches a non-object member of a union', () => {
+    const schema: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: { e: ['redis'] }, port: 'n' }, r: ['driver', 'port'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs' } }, schema, { NUXT_STORAGE_DRIVER: 'redis', NUXT_STORAGE_PORT: '6380' })).toEqual({
+      config: { storage: { driver: 'redis', port: 6380 } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, schema)).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, schema, { NUXT_STORAGE_DRIVER: 's3' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [
+        { path: 'storage.driver', env: 'NUXT_STORAGE_DRIVER', expected: '"redis"', received: 's3' },
+        { path: 'storage.port', env: 'NUXT_STORAGE_PORT', expected: 'number' },
+      ],
+    })
+    expect(apply({}, schema, { NUXT_STORAGE: '{"driver":"fs"}' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+
+    const withDefaults: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: { e: ['redis'] }, port: 'n' }, r: ['driver', 'port'], d: { port: 6379 } },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs' } }, withDefaults)).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, withDefaults, { NUXT_STORAGE_DRIVER: 'redis' })).toEqual({
+      config: { storage: { driver: 'redis', port: 6379 } },
+      issues: [],
+    })
+
+    const stringDriver: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: 's', port: 'n' }, r: ['driver', 'port'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs' } }, stringDriver, { NUXT_STORAGE_DRIVER: 'fs' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+
+    const nested: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ connection: { port: 'local' } }] },
+            { p: { connection: { p: { port: 'n' }, r: ['port'] } }, r: ['connection'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { connection: { port: 'local' } } }, nested, { NUXT_STORAGE_CONNECTION_PORT: '6380' })).toEqual({
+      config: { storage: { connection: { port: 6380 } } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: { port: 'local' } } }, nested)).toEqual({
+      config: { storage: { connection: { port: 'local' } } },
+      issues: [],
+    })
+
+    const expandable: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: '{{DRIVER}}' }] },
+            { p: { driver: { e: ['redis'] } }, r: ['driver'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: '{{DRIVER}}' } }, expandable, { DRIVER: 'redis' }, true)).toEqual({
+      config: { storage: { driver: 'redis' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: '{{DRIVER}}' } }, expandable, {}, true)).toEqual({
+      config: { storage: { driver: '{{DRIVER}}' } },
+      issues: [],
+    })
+  })
+
   it('should report a default that does not match its schema', () => {
     expect(apply({ port: 'abc' }, { p: { port: 'n' } }).issues).toEqual([{ path: 'port', env: 'NUXT_PORT', expected: 'number', received: 'abc' }])
   })
