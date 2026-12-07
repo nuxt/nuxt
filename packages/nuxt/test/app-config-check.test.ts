@@ -61,6 +61,18 @@ describe('checkAppConfig', () => {
     })
   })
 
+  it('rejects values outside an enum that cannot be serialised', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    checkAppConfig({ size: 1n, count: Number.NaN, theme: { size: 1n } }, { p: { size: { e: [1, '1'] }, count: { e: [null] }, theme: { e: [{ size: 1 }] } } }, {})
+    expect(report).toHaveBeenCalledWith({
+      issues: [
+        '`size` must be 1 | "1", but received 1n.',
+        '`count` must be null, but received NaN.',
+        '`theme` must be {"size":1}, but received an object.',
+      ].join('\n  - '),
+    })
+  })
+
   it('reports values that differ from the reported ones', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
     checkAppConfig(

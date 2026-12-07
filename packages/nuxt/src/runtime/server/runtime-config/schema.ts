@@ -280,8 +280,11 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
       return true
   }
   if ('e' in node) {
-    const serialized = JSON.stringify(value)
-    return node.e.some(member => JSON.stringify(member) === serialized)
+    if (value === null || typeof value !== 'object') {
+      return node.e.includes(value)
+    }
+    const serialized = serialize(value)
+    return serialized !== undefined && node.e.some(member => JSON.stringify(member) === serialized)
   }
   if ('o' in node) {
     return node.o.some(member => check(value, member))
@@ -381,6 +384,14 @@ function parseJSON (raw: string): unknown {
     return JSON.parse(raw)
   } catch {
     return INVALID
+  }
+}
+
+function serialize (value: unknown): string | undefined {
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return undefined
   }
 }
 
