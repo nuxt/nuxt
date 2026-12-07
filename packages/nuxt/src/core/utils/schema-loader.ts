@@ -43,7 +43,7 @@ export async function importSchema (filePath: string): Promise<unknown> {
   const hooks = nodeModule.registerHooks({
     resolve (specifier, context, nextResolve) {
       const resolved = nextResolve(specifier, context)
-      if (!isSchemaImport(context.parentURL) || !isWithinDir(resolved.url, packageRoot) || NODE_MODULES_RE.test(resolved.url.slice(packageRoot.length))) {
+      if (!isSchemaImport(context.parentURL) || !isWithinDir(resolved.url, packageRoot) || NODE_MODULES_RE.test(resolved.url.slice(packageRoot.length - 1))) {
         return resolved
       }
       if (context.conditions?.includes('require')) {
