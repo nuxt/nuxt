@@ -40,6 +40,8 @@ const $myCookie = $cookie.create(opts)
 
 ## Examples
 
+It is better to use `$cookie.has()` than `useCookie().value`:
+
 ```ts twoslash [app/middleware/auth.global.ts]
 import {$cookie, defineNuxtRouteMiddleware, navigateTo} from '#app'
 
@@ -50,6 +52,8 @@ export default defineNuxtRouteMiddleware((to) => {
   }
 })
 ```
+
+You can create your own `$cookie` instance and pass it to `useCookie()`.
 
 ::code-group
 
@@ -72,7 +76,7 @@ export function setLocale(locale: string) {
   // ---cut-start---
   import {$cookie} from '#app'
 
-  export const $preferences = $cookie.create()
+  const $preferences = $cookie.create()
   // ---cut-end---
   const theme = useCookie('theme', {$cookie: $preferences, default: () => 'light'})
 </script>
