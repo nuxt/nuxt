@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { exec } from 'tinyexec'
 import { join } from 'pathe'
-import { projectSuffix, runsOnceInMatrix } from './matrix'
+import { isNitropack, projectSuffix, runsOnceInMatrix } from './matrix'
 
 describe.skipIf(!runsOnceInMatrix)('a template whose contents never resolve', () => {
   const rootDir = fileURLToPath(new URL(`./fixtures/.hung-template-${projectSuffix}`, import.meta.url))
@@ -18,6 +18,7 @@ describe.skipIf(!runsOnceInMatrix)('a template whose contents never resolve', ()
     writeFileSync(join(rootDir, 'app.vue'), `<template><div>hung</div></template>`)
     writeFileSync(join(rootDir, 'nuxt.config.mjs'), [
       `export default {`,
+      ...isNitropack ? [`  server: { builder: '@nuxt/nitropack-server' },`] : [],
       `  modules: [(_options, nuxt) => {`,
       `    nuxt.options.build.templates.push({ filename: 'never-settles.mjs', getContents: () => new Promise(() => {}) })`,
       `  }],`,

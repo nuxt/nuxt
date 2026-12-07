@@ -26,6 +26,9 @@ export const nitroMajor = process.env.TEST_NITRO_MAJOR ? Number(process.env.TEST
 /** Whether the fixtures are built with `@nuxt/nitropack-server` (nitropack v2) rather than nitro v3. */
 export const isNitropack = nitroMajor === 2
 
+/** Selects the server builder of the current run, for a build that does not go through {@link withMatrix}. */
+export const serverBuilderConfig: NuxtConfig = isNitropack ? { server: { builder: '@nuxt/nitropack-server' } } : {}
+
 /**
  * Suffix identifying the current matrix combination.
  */
@@ -75,7 +78,7 @@ export const isNuxtPrepare = process.argv.slice(2).includes('prepare')
 
 export function withMatrix (config: NuxtConfig) {
   return defu(config, {
-    ...isNitropack ? { server: { builder: '@nuxt/nitropack-server' } } : {},
+    ...serverBuilderConfig,
     builder,
     devtools: { enabled: false },
     future: {

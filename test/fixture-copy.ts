@@ -1,5 +1,6 @@
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'pathe'
+import { isNitropack } from './matrix'
 
 /** Build output and sockets left behind by a previous run, which a copy must not carry over. */
 const filter = (src: string) => !src.includes('.cache') && !src.endsWith('.sock') && !src.includes('.output') && !src.includes('.nuxt-')
@@ -7,11 +8,12 @@ const filter = (src: string) => !src.includes('.cache') && !src.endsWith('.sock'
 /**
  * Copy `fixtures/<name>` to `fixtures-temp/<dest>`, so a suite that starts its own dev server
  * or rewrites files does not race the matrix project. The copy keeps the directory depth, so
- * the workspace symlinks under `node_modules` still resolve.
+ * the workspace symlinks under `node_modules` still resolve. Under nitropack the copy is
+ * `fixtures-temp/<dest>-nitro2`, so both nitro majors can run in one invocation.
  */
 export function copyFixture (name: string, dest: string): URL {
   const source = new URL(`./fixtures/${name}/`, import.meta.url)
-  const target = new URL(`./fixtures-temp/${dest}/`, import.meta.url)
+  const target = new URL(`./fixtures-temp/${isNitropack ? `${dest}-nitro2` : dest}/`, import.meta.url)
   rmSync(target, { force: true, recursive: true })
   cpSync(source, target, { recursive: true, filter })
   return target

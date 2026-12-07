@@ -1,10 +1,11 @@
-import { fileURLToPath } from 'node:url'
-import { addBuildPlugin, addComponent } from 'nuxt/kit'
+import { addBuildPlugin, addComponent, createResolver } from 'nuxt/kit'
 import type { NuxtPage } from 'nuxt/schema'
 import { defu } from 'defu'
 import { createUnplugin } from 'unplugin'
 import { withoutLeadingSlash } from 'ufo'
 import { isNitropack, isNuxtPrepare, projectSuffix, withMatrix } from '../../matrix.ts'
+
+const { resolve } = createResolver(import.meta.url)
 
 export default withMatrix({
   ...(isNuxtPrepare ? {} : { buildDir: `.nuxt-${projectSuffix}` }),
@@ -186,8 +187,11 @@ export default withMatrix({
           // Nitro v3 only
           ignore: ['api/native-fetch.ts'],
           esbuild: { options: { target: 'es2022', jsx: 'automatic', jsxImportSource: 'vue' } },
-          plugins: [fileURLToPath(new URL('./nitro2/render-event.ts', import.meta.url))],
-          handlers: [{ route: '/api/nitro2/platform-render', handler: fileURLToPath(new URL('./nitro2/platform-render.ts', import.meta.url)) }],
+          plugins: [resolve('./nitro2/render-event.ts')],
+          handlers: [
+            { route: '/api/nitro2/platform-render', handler: resolve('./nitro2/platform-render.ts') },
+            { route: '/api/native-fetch', handler: resolve('./nitro2/native-fetch.ts') },
+          ],
         }
       : {},
     typescript: {

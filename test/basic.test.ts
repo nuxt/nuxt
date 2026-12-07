@@ -79,8 +79,7 @@ describe.skipIf(!once)('server api', () => {
     })
   })
 
-  // Nitro v3 only
-  it.skipIf(isNitropack)('should preserve native global fetch and route internal `$fetch` through nitro', async () => {
+  it('should preserve native global fetch and route internal `$fetch` through nitro', async () => {
     expect(await $fetch('/api/native-fetch')).toEqual({
       globalFetchPatched: false,
       internal: 'Hello API',

@@ -33,7 +33,7 @@ describe.skipIf(!runsOnceInMatrix)('generated declarations', () => {
     expect(r.exitCode, r.stderr).toBe(0)
   }, 120_000)
 
-  // Behaviour differs
+  // under nitropack the generated `app` declarations declare `$fetch` twice, as nitropack's global and as an auto-import (TS2451)
   it.each(isNitropack ? ['node', 'server', 'shared'] : ['app', 'node', 'server', 'shared'])('typechecks with `skipLibCheck: false` in tsconfig.%s.json', (name) => {
     const configPath = join(buildDir, `tsconfig.${name}.json`)
     const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile)

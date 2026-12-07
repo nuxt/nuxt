@@ -103,9 +103,11 @@ const legacyComponentResolutionMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyComponentResolution: true },
 ]
 
-// re-runs the fixture suites on `@nuxt/nitropack-server`, outside CI
+// re-runs the fixture suites on `@nuxt/nitropack-server`
 const nitropackMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'rsbuild', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'rspack', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'dev', builder: 'webpack', context: 'async', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true, nitro: 2 },
@@ -113,6 +115,9 @@ const nitropackMatrix: FixtureMatrixEntry[] = [
 
 // Nitro v3 only: suites for the vite server builder and the nitro v3 compatibility layers
 const nitroV3OnlySuites = ['test/vite-server-*.test.ts', 'test/nitro-vite-environment.test.ts', 'test/nitro-legacy.test.ts', 'test/nitro-module-compat.test.ts', 'test/server-module-imports.test.ts', 'test/unhead-duplicate.test.ts']
+
+// suites that start vite dev, which no `@nuxt/nitropack-server` project covers
+const nitropackDevSuites = ['test/dev-server-fs.test.ts']
 
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
   if (entry.legacyErrors) { return legacyErrorInclude }
@@ -229,7 +234,7 @@ export default defineConfig({
         test: {
           name: fixtureProjectName(entry),
           include: fixtureProjectInclude(entry),
-          exclude: [...fixtureExclude, 'test/bundle.test.ts', ...entry.nitro ? nitroV3OnlySuites : []],
+          exclude: [...fixtureExclude, 'test/bundle.test.ts', ...entry.nitro ? [...nitroV3OnlySuites, ...nitropackDevSuites] : []],
           globalSetup: ['./test/setup-prepare.ts'],
           setupFiles: ['./test/setup-env.ts'],
           testTimeout: isWindows ? 60000 : 20000,
