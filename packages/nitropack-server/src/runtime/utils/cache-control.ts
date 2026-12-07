@@ -42,7 +42,7 @@ export function setErrorCacheControl (event: H3Event, error: { headers?: unknown
 function setRuleErrorCacheControl (event: H3Event): void {
   const rule = ruleCacheControl(event)
   const value = getResponseHeader(event, 'cache-control')
-  if (value === undefined || value === rule) {
+  if (value === undefined || String(value).trim() === rule) {
     setResponseHeader(event, 'cache-control', errorCacheControl(rule))
   }
 }

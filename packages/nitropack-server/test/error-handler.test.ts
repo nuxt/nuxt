@@ -185,6 +185,12 @@ describe('error handler cache-control', () => {
     expect(await respond(error, 'application/json', 'public, max-age=60')).toBe('public, max-age=30')
     expect(await respond(new Error('boom'), 'application/json', 'private, max-age=5')).toBe('private, max-age=5')
   })
+
+  it('replaces a cacheable route rule sent with surrounding whitespace', async () => {
+    flags.inlineErrors = true
+    rule.headers = { 'cache-control': ' public, max-age=3600 ' }
+    expect(await respond(new Error('boom'), 'application/json', ' public, max-age=3600 ')).toBe('no-cache')
+  })
 })
 
 describe('dev error handler', () => {
