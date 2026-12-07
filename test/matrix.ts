@@ -10,7 +10,7 @@ export const isBuilt = !isDev
 
 export const isTestingAppManifest = process.env.TEST_MANIFEST !== 'manifest-off'
 
-export const asyncContext = process.env.TEST_CONTEXT === 'async'
+export const asyncContext = process.env.TEST_CONTEXT !== 'sync'
 
 /** Whether to opt out of the renderer rendering the error page itself, which v5 does by default. */
 export const legacyErrorRendering = process.env.TEST_ERROR_RENDERING === 'legacy-errors'
@@ -33,7 +33,7 @@ export const projectSuffix = [
 ].filter(Boolean).join('-') || 'default'
 
 const isMatrixRun = !!process.env.TEST_BUILDER
-const isDefaultCombo = !asyncContext && isTestingAppManifest && !legacyErrorRendering && !legacyComponentResolution
+const isDefaultCombo = asyncContext && isTestingAppManifest && !legacyErrorRendering && !legacyComponentResolution
 const isCanonicalCombo = builder === 'vite' && isDefaultCombo
 
 /**
@@ -60,9 +60,9 @@ export const runsOncePerBuilderInMatrix = !isMatrixRun || (isBuilt && isDefaultC
 
 /**
  * True in one dev and one built project per builder, for behaviour that depends on the compiled
- * app. The webpack-based builders only have a dev project with async context.
+ * app. The webpack-based builders only have a dev project with async context off.
  */
-export const runsOncePerBuildInMatrix = !isMatrixRun || (!legacyErrorRendering && !legacyComponentResolution && isTestingAppManifest && (!asyncContext || (isWebpack && isDev)))
+export const runsOncePerBuildInMatrix = !isMatrixRun || (!legacyErrorRendering && !legacyComponentResolution && isTestingAppManifest && (asyncContext || (isWebpack && isDev)))
 
 export const isNuxtPrepare = process.argv.slice(2).includes('prepare')
 
@@ -73,8 +73,10 @@ export function withMatrix (config: NuxtConfig) {
     future: {
       typescriptBundlerResolution,
     },
-    experimental: {
+    features: {
       asyncContext,
+    },
+    experimental: {
       appManifest: isTestingAppManifest,
       ...legacyErrorRendering ? { inlineErrorRendering: false } : {},
       ...legacyComponentResolution ? { compilerComponentResolution: false } : {},

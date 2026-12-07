@@ -188,7 +188,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
       },
       define: {
         __NUXT_VERSION__: JSON.stringify(nuxt._version),
-        __NUXT_ASYNC_CONTEXT__: nuxt.options.experimental.asyncContext,
+        __NUXT_ASYNC_CONTEXT__: nuxt.options.features.asyncContext,
       },
       build: {
         copyPublicDir: false,

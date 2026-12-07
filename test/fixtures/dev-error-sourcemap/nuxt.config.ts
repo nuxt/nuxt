@@ -7,6 +7,11 @@ export default withMatrix({
     '/client-only': { ssr: false },
     '/streamed': { streaming: true },
   },
+  features: {
+    // `/diagnostic` calls `useNuxtApp()` at module scope to raise `NUXT_E1001`, which async
+    // context would resolve
+    asyncContext: false,
+  },
   experimental: {
     ssrStreaming: true,
   },
