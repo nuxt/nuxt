@@ -187,7 +187,10 @@ export default withMatrix({
           ignore: ['api/native-fetch.ts'],
           esbuild: { options: { target: 'es2022', jsx: 'automatic', jsxImportSource: 'vue' } },
           plugins: [fileURLToPath(new URL('./nitro2/render-event.ts', import.meta.url))],
-          handlers: [{ route: '/api/nitro2/platform-render', handler: fileURLToPath(new URL('./nitro2/platform-render.ts', import.meta.url)) }],
+          handlers: [
+            { route: '/api/nitro2/platform-render', handler: fileURLToPath(new URL('./nitro2/platform-render.ts', import.meta.url)) },
+            { route: '/api/native-fetch', handler: fileURLToPath(new URL('./nitro2/native-fetch.ts', import.meta.url)) },
+          ],
         }
       : {},
     typescript: {
