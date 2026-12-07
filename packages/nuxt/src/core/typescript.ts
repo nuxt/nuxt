@@ -11,20 +11,20 @@ import { pkgDir } from '../dirs.ts'
 import { findVitePlusConfig } from './external-config-files.ts'
 import { buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRoutes } from './utils/server-routes.ts'
 
-const builderEnvTypes: Record<string, string> = {
+const builderEnvTypes = new Map<string, string>([
   // defaults from `builder` based on package name
-  '@nuxt/rsbuild-builder': '@rsbuild/core/types',
-  '@nuxt/rspack-builder': '@rsbuild/core/types',
-  '@nuxt/vite-builder': 'vite/client',
-  '@nuxt/webpack-builder': 'webpack/module',
+  ['@nuxt/rsbuild-builder', '@rsbuild/core/types'],
+  ['@nuxt/rspack-builder', '@rsbuild/core/types'],
+  ['@nuxt/vite-builder', 'vite/client'],
+  ['@nuxt/webpack-builder', 'webpack/module'],
   // simpler overrides from `typescript.builder`
-  'rsbuild': '@rsbuild/core/types',
-  'rspack': '@rsbuild/core/types',
-  'vite': 'vite/client',
-  'webpack': 'webpack/module',
+  ['rsbuild', '@rsbuild/core/types'],
+  ['rspack', '@rsbuild/core/types'],
+  ['vite', 'vite/client'],
+  ['webpack', 'webpack/module'],
   // default 'merged' builder environment for module authors
-  'shared': '@nuxt/schema/builder-env',
-}
+  ['shared', '@nuxt/schema/builder-env'],
+])
 
 const nightlies = new Map(['nitropack', 'nitro', 'h3', 'nuxt', '@nuxt/schema', '@nuxt/kit'].map(pkg => [pkg, `${pkg}-nightly`]))
 
@@ -87,9 +87,9 @@ export function setupTypes (nuxt: Nuxt) {
   }, { nuxt: true, nitro: true, node: true })
 
   if (nuxt.options.typescript.builder !== false) {
-    const overrideEnv = nuxt.options.typescript.builder && builderEnvTypes[nuxt.options.typescript.builder]
+    const overrideEnv = nuxt.options.typescript.builder && builderEnvTypes.get(nuxt.options.typescript.builder)
     // a custom builder object gets no environment types
-    const defaultEnv = typeof nuxt.options.builder === 'string' && builderEnvTypes[nuxt.options.builder]
+    const defaultEnv = typeof nuxt.options.builder === 'string' && builderEnvTypes.get(nuxt.options.builder)
     const environmentTypes = overrideEnv || defaultEnv
 
     if (environmentTypes) {
