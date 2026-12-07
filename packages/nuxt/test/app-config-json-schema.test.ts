@@ -3,8 +3,8 @@ import type { AppConfigSchemaEntry } from '@nuxt/schema/internal'
 
 import { createAppConfigJSONSchema } from '../src/core/schema.ts'
 
-function createEntry (path: string[], json: Record<string, unknown>): AppConfigSchemaEntry {
-  return { path, json, node: { p: {} }, required: false, module: true }
+function createEntry (path: string[], json: Record<string, unknown>, module = true): AppConfigSchemaEntry {
+  return { path, json, node: { p: {} }, required: false, module }
 }
 
 describe('createAppConfigJSONSchema', () => {
@@ -49,5 +49,20 @@ describe('createAppConfigJSONSchema', () => {
       } } },
     })
     expect([...JSON.stringify(schema).matchAll(/"\$anchor":"([^"]+)"/g)].map(match => match[1])).toEqual(['item', 'item_1'])
+  })
+
+  it('keeps the anchor a retained reference points at', () => {
+    const schema = createAppConfigJSONSchema([
+      createEntry(['theme'], { type: 'object', properties: { palette: { $anchor: 'item', type: 'object', properties: { child: { $ref: '#item' } } } } }),
+      createEntry(['theme', 'palette'], { $anchor: 'item', type: 'object', properties: { label: { type: 'string' } } }, false),
+    ])
+
+    expect(schema).toMatchObject({
+      properties: { appConfig: { properties: { theme: { properties: { palette: {
+        $anchor: 'item',
+        properties: { label: { type: 'string' }, child: { $ref: '#item' } },
+      } } } } } },
+    })
+    expect([...JSON.stringify(schema).matchAll(/"\$anchor":"item"/g)]).toHaveLength(1)
   })
 })

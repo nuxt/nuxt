@@ -89,13 +89,13 @@ export function createAppConfigJSONSchema (entries: AppConfigSchemaEntry[]): Nux
   const sorted = [...entries].sort((a, b) => Number(!a.module) - Number(!b.module) || a.path.length - b.path.length)
   for (const entry of sorted) {
     const path = ['appConfig', ...entry.path]
-    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${escapePointer(key)}`).join('')}`, structuredClone(entry.json))
     let parent = schema as unknown as Record<string, unknown>
     for (const key of path.slice(0, -1)) {
       parent = childSchema(parent, key) ?? setProperty(parent, key, { type: 'object', properties: {} })
     }
     const key = path.at(-1)!
     const existing = childSchema(parent, key)
+    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${escapePointer(key)}`).join('')}`, structuredClone(entry.json), !!existing)
     setProperty(parent, key, existing ? mergeJSONSchema(json, existing) : json)
     const required = new Set(Array.isArray(parent.required) ? parent.required : [])
     if (entry.required) {
@@ -179,13 +179,15 @@ const SCHEMA_MAP_KEYWORDS = new Set(['$defs', 'dependentSchemas', 'patternProper
 
 /**
  * Move the `$defs` of `json`, a JSON Schema placed at `location` within `root`, to the root,
- * reusing identical definitions and renaming conflicting ones.
+ * reusing identical definitions and renaming conflicting ones. Anchors are only renamed when the
+ * entry does not merge into the schema already at `location`, because a merge keeps one `$anchor`
+ * and would leave the references it retained pointing at a declaration that is no longer there.
  */
-function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<string, unknown>) {
+function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<string, unknown>, merge = false) {
   const { $defs, ...rest } = json
   const definitions = isObject($defs) ? $defs : {}
   const target = root.$defs ||= {}
-  const anchorRenames = uniqueAnchors(root, json)
+  const anchorRenames = merge ? new Map<string, string>() : uniqueAnchors(root, json)
   const rewrite = (value: unknown, renames: Map<string, string>): unknown => {
     if (Array.isArray(value)) {
       value.forEach(item => rewrite(item, renames))
