@@ -41,6 +41,10 @@ export interface CookieOptions<T = any> extends Omit<CookieSerializeOptions & Co
   watch?: boolean | 'shallow'
   readonly?: boolean
   refresh?: boolean
+  /**
+   * @since 5.0.0
+   */
+  $cookie: $Cookie<any>
 }
 
 export interface CookieRef<T> extends Ref<T> {}
@@ -75,6 +79,7 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 | `domain`      | `string`               | `undefined`                                                    | Sets the [`Domain` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.3). By default, no domain is set, and most clients will consider applying the cookie only to the current domain.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `path`        | `string`               | `'/'`                                                          | Sets the [`Path` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.4). By default, the path is considered the ["default path"](https://datatracker.ietf.org/doc/html/rfc6265#section-5.1.4).                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `sameSite`    | `boolean \| string`    | `undefined`                                                    | Sets the [`SameSite` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-03#section-4.1.2.7). <br/>- `true` will set the `SameSite` attribute to `Strict` for strict same-site enforcement.<br/>- `false` will not set the `SameSite` attribute.<br/>- `'lax'` will set the `SameSite` attribute to `Lax` for lax same-site enforcement.<br/>- `'none'` will set the `SameSite` attribute to `None` for an explicit cross-site cookie.<br/>- `'strict'` will set the `SameSite` attribute to `Strict` for strict same-site enforcement.                                                                    |
+| `$cookie` :badge[v5.0]{color="info" size="xs" class="align-middle"}    | `$Cookie<any>`    | `$cookie`                                                    | Sets the [`$cookie` instance](/docs/api/utils/$cookie) thats used under the hood.                                                                    |
 
 ## Return Values
 
