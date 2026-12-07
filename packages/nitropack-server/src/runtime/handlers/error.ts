@@ -59,7 +59,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
       appendVary(event, 'accept, sec-fetch-mode')
     }
     setResponseStatus(event, status, statusText)
-    return send(event, typeof body === 'string' ? body : JSON.stringify(body, null, 2))
+    return send(event, typeof body === 'string' ? body : JSON.stringify(toJSONErrorBody(error, body, status, statusText), null, 2))
   }
 
   // invoke default Nitro error handler (which will log appropriately if required)
@@ -201,6 +201,19 @@ function snapshotStacks (error: unknown): { restore: () => void } {
         }
       }
     },
+  }
+}
+
+/**
+ * The JSON body of an error response, with its status under both h3 majors' names. An error
+ * the app raised keeps its message and data, even when fatal.
+ */
+function toJSONErrorBody (error: { message: string, data?: unknown, unhandled?: boolean }, body: Record<string, unknown>, status: number, statusText?: string): Record<string, unknown> {
+  return {
+    ...body,
+    status,
+    statusText,
+    ...!error.unhandled && { message: error.message, data: error.data },
   }
 }
 

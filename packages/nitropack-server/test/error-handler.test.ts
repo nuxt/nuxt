@@ -105,9 +105,27 @@ describe('error handler with inline error rendering', () => {
     flags.inlineErrors = true
     const { res, body } = handle(createError({ statusCode: 401 }), 'text/html', { status: 401, statusText: 'Unauthorized', body: { statusCode: 401 }, headers: { 'content-type': 'application/json' } }, '/admin')
 
-    expect(JSON.parse(await body as string)).toEqual({ statusCode: 401 })
+    expect(JSON.parse(await body as string)).toEqual({ statusCode: 401, status: 401, statusText: 'Unauthorized', message: '' })
     expect(res.getHeader('vary')).toBeUndefined()
     expect(localFetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('error handler JSON body', () => {
+  it('keeps the message and data of a fatal error the app raised, with its status under both names', async () => {
+    flags.inlineErrors = true
+    const error = Object.assign(createError({ statusCode: 422, statusMessage: 'Invalid', message: 'Invalid input', data: { field: 'name' } }), { fatal: true })
+    const { body } = handle(error, 'application/json', { status: 422, statusText: 'Invalid', body: { error: true, statusCode: 422, statusMessage: 'Invalid', message: 'Server Error' } }, '/api/form')
+
+    expect(JSON.parse(await body as string)).toEqual({ error: true, statusCode: 422, statusMessage: 'Invalid', status: 422, statusText: 'Invalid', message: 'Invalid input', data: { field: 'name' } })
+  })
+
+  it('keeps the masked message of an unhandled error', async () => {
+    flags.inlineErrors = true
+    const error = Object.assign(createError({ statusCode: 500, message: 'secret' }), { unhandled: true })
+    const { body } = handle(error, 'application/json', { status: 500, statusText: 'Server Error', body: { error: true, statusCode: 500, message: 'Server Error' } }, '/api/form')
+
+    expect(JSON.parse(await body as string)).toEqual({ error: true, statusCode: 500, status: 500, statusText: 'Server Error', message: 'Server Error' })
   })
 })
 

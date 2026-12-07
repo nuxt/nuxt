@@ -156,9 +156,7 @@ describe.skipIf(!once)('server api', () => {
     const response = await fetch('/api/portable?fail=yes', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
 
     expect(response.status).toBe(418)
-    expect(await response.json()).toMatchObject(isNitropack
-      ? { statusCode: 418, statusMessage: 'Teapot', data: { fail: 'yes' } }
-      : { status: 418, statusText: 'Teapot', data: { fail: 'yes' } })
+    expect(await response.json()).toMatchObject({ status: 418, statusText: 'Teapot', data: { fail: 'yes' } })
   })
 })
 
@@ -1470,16 +1468,14 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.statusText).toBe('This is a custom error')
     const error = await res.json()
     delete error.stack
-    if (isNitropack) {
-      expect(error).toMatchObject({ message: 'Server Error', statusCode: 422, statusMessage: 'This is a custom error' })
-      return
-    }
     expect(error).toMatchObject({
       message: 'This is a custom error',
       status: 422,
       statusText: 'This is a custom error',
     })
-    expect(error).not.toHaveProperty('url')
+    if (!isNitropack) {
+      expect(error).not.toHaveProperty('url')
+    }
   })
 
   it('should map a createError status thrown in a page to the HTTP status', async () => {
@@ -1491,9 +1487,7 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.status).toBe(404)
     expect(res.statusText).toBe('This page does not exist')
     if (legacyErrorRendering) {
-      expect(await res.json()).toMatchObject(isNitropack
-        ? { statusCode: 404, statusMessage: 'This page does not exist' }
-        : { status: 404, statusText: 'This page does not exist', data: { reason: 'missing' } })
+      expect(await res.json()).toMatchObject({ status: 404, statusText: 'This page does not exist', data: { reason: 'missing' } })
     }
 
     const html = await fetch('/error/not-found').then(r => r.text())
@@ -1642,17 +1636,15 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.status).toBe(404)
     const error = await res.json()
     delete error.stack
-    if (isNitropack) {
-      expect(error).toMatchObject({ error: true, message: 'Page Not Found: /__nuxt_error', statusCode: 404, statusMessage: 'Page Not Found: /__nuxt_error' })
-      return
-    }
     expect(error).toMatchObject({
       error: true,
       message: 'Page Not Found: /__nuxt_error',
       status: 404,
       statusText: 'Page Not Found: /__nuxt_error',
     })
-    expect(error).not.toHaveProperty('url')
+    if (!isNitropack) {
+      expect(error).not.toHaveProperty('url')
+    }
   })
 
   it('should render the app error page when accessing error route directly', async () => {
