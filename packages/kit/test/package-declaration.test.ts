@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'pathe'
 import { afterAll, describe, expect, it } from 'vitest'
 
-import { resolveBuilderDeclaration } from '../src/core/typescript.ts'
+import { resolvePackageDeclaration } from '../src/internal/package-declaration.ts'
 
-const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-builder-declaration-'))
+const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-package-declaration-'))
 
 afterAll(() => rmSync(rootDir, { recursive: true, force: true }))
 
-function createBuilder (name: string, manifest: Record<string, unknown>, files: string[]) {
+function createPackage (name: string, manifest: Record<string, unknown>, files: string[]) {
   const dir = join(rootDir, 'node_modules', name)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, ...manifest }))
@@ -19,7 +19,7 @@ function createBuilder (name: string, manifest: Record<string, unknown>, files: 
   }
 }
 
-describe('builder declarations', () => {
+describe('package declarations', () => {
   const cases: Array<{ name: string, manifest: Record<string, unknown>, files: string[], expected: string | undefined }> = [
     { name: 'types-field', manifest: { main: './index.js', types: './types/index.d.ts' }, files: ['index.js', 'types/index.d.ts'], expected: 'types/index.d.ts' },
     { name: 'typings-field', manifest: { main: './index.js', typings: './types/index.d.ts' }, files: ['index.js', 'types/index.d.ts'], expected: 'types/index.d.ts' },
@@ -32,15 +32,15 @@ describe('builder declarations', () => {
   ]
 
   for (const { name, manifest, files } of cases) {
-    createBuilder(name, manifest, files)
+    createPackage(name, manifest, files)
   }
 
   it.each(cases)('$name', async ({ name, expected }) => {
-    const declaration = await resolveBuilderDeclaration(name, rootDir)
+    const declaration = await resolvePackageDeclaration(name, rootDir)
     expect(declaration && relative(join(rootDir, 'node_modules', name), declaration)).toBe(expected)
   })
 
-  it('ignores a builder that is not installed', async () => {
-    expect(await resolveBuilderDeclaration('missing-builder', rootDir)).toBeUndefined()
+  it('ignores a package that is not installed', async () => {
+    expect(await resolvePackageDeclaration('missing-package', rootDir)).toBeUndefined()
   })
 })
