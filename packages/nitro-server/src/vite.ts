@@ -429,8 +429,15 @@ function createNitroDevRouter (nitro: Nitro): RouterContext {
 function isExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, viteBase: string, req: IncomingMessage, url: string): boolean {
   if (withoutBase(url, viteBase).startsWith('/@')) { return false }
   const requestMethod = req.headers['access-control-request-method']
-  const method = req.method === 'OPTIONS' && typeof requestMethod === 'string' ? requestMethod.toUpperCase() : req.method || ''
   const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
+  if (req.method === 'OPTIONS' && typeof requestMethod === 'string') {
+    return matchesExplicitNitroRoute(nitro, devRoutes, 'OPTIONS', pathname)
+      || matchesExplicitNitroRoute(nitro, devRoutes, requestMethod.toUpperCase(), pathname)
+  }
+  return matchesExplicitNitroRoute(nitro, devRoutes, req.method || '', pathname)
+}
+
+function matchesExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, method: string, pathname: string): boolean {
   let match = nitro.routing.routes.match(method, pathname)
   if (method === 'HEAD' && !(match && !Array.isArray(match) && match.method)) {
     match = nitro.routing.routes.match('GET', pathname)
