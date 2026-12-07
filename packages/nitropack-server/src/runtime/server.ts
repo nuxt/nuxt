@@ -10,7 +10,6 @@
  * a runtime error rather than a type error; `test/server.test.ts` guards that.
  */
 import {
-  createError as createH3Error,
   deleteCookie as deleteH3Cookie,
   getCookie as getH3Cookie,
   getQuery as getH3Query,
@@ -44,8 +43,8 @@ import {
   useSession as usePortableSession,
 } from 'nuxt/internal/server-default'
 
-import { NUXT_ERROR_SIGNATURE } from '#app/error'
-import { withPortableStatus } from './utils/error'
+import { NUXT_ERROR_SIGNATURE, createError as createNuxtError } from '#app/error'
+import { fromHTTPError, withPortableStatus } from './utils/error'
 import { PORTABLE_EVENT, toPortableEvent } from './utils/event'
 import { baseURL } from '#internal/nuxt/paths'
 import { NUXT_LEGACY_H3 } from '#internal/nuxt/nitro-config.mjs'
@@ -103,19 +102,10 @@ export const defineEventHandler: typeof defineHandler = defineHandler
  * @see {@link import('nuxt/server').createError}
  *
  * h3 v1 recognises an error of its own by the marker its constructor carries, so the error
- * has to be one it made; `status`/`statusText` are the names it knows as
- * `statusCode`/`statusMessage`.
+ * is an h3 v1 error carrying what the `NuxtError` for `input` carries.
  */
-export function createError (input: string | (Error & { status?: number, statusText?: string, data?: unknown }) | { status?: number, statusText?: string, message?: string, data?: unknown, fatal?: boolean, unhandled?: boolean }): NuxtErrorLike {
-  if (typeof input === 'string') {
-    return withSignature(createH3Error(input))
-  }
-  const { status, statusText, ...rest } = input as { status?: number, statusText?: string }
-  return withSignature(createH3Error({
-    ...rest,
-    ...status === undefined ? {} : { statusCode: status },
-    ...statusText === undefined ? {} : { statusMessage: statusText, message: (input as { message?: string }).message ?? statusText },
-  }))
+export function createError (...args: Parameters<typeof createNuxtError>): NuxtErrorLike {
+  return withSignature(fromHTTPError(createNuxtError(...args)))
 }
 
 /** Mark an h3 error as Nuxt's, so `isNuxtError()` recognises it either side of the wire. */

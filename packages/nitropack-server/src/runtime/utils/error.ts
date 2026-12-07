@@ -55,5 +55,10 @@ export function toH3Error (error: unknown): unknown {
   if (!(error instanceof Error) || isError(error) || candidate.name !== 'HTTPError' || typeof candidate.status !== 'number' || candidate.unhandled) {
     return error
   }
-  return Object.assign(withPortableStatus(createError(error)), { name: 'HTTPError', headers: candidate.headers })
+  return fromHTTPError(error)
+}
+
+/** The h3 v1 error carrying the status, message, data, flags and headers of an `HTTPError`. */
+export function fromHTTPError (error: Error & { headers?: unknown }): NuxtErrorLike {
+  return Object.assign(withPortableStatus(createError(error)), { name: 'HTTPError', headers: error.headers })
 }

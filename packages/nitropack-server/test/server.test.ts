@@ -298,6 +298,15 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     expect(delegate.isNuxtError(error)).toBe(true)
   })
 
+  it('constructs an error carrying what a `NuxtError` carries', () => {
+    const fromError = delegate.createError(new Error('Inventory lookup failed'))
+    expect(fromError).toMatchObject({ message: 'Inventory lookup failed', status: 500 })
+
+    const withHeaders = delegate.createError({ status: 429, headers: { 'retry-after': '60' }, data: { retry: true } }) as ReturnType<typeof delegate.createError> & { headers: Headers }
+    expect(withHeaders).toMatchObject({ name: 'HTTPError', status: 429, statusCode: 429, data: { retry: true } })
+    expect(withHeaders.headers.get('retry-after')).toBe('60')
+  })
+
   it('recognises an error h3 v1 threw for itself, and exposes its status portably', () => {
     class H3Error extends Error {
       static __h3_error__ = true
