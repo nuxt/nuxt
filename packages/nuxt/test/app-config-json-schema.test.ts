@@ -449,7 +449,7 @@ describe('createAppConfigJSONSchema', () => {
       createEntry(['theme'], {
         type: 'object',
         properties: {
-          source: {
+          'source': {
             type: 'object',
             properties: {
               rule: { type: 'object', properties: { mode: { type: 'number' }, label: { type: 'string' } } },
@@ -459,7 +459,7 @@ describe('createAppConfigJSONSchema', () => {
             type: 'object',
             properties: { mode: { type: 'number' }, label: { type: 'boolean' } },
           },
-          alias: { $ref: '#/properties/source%2Fproperties%2Frule' },
+          'alias': { $ref: '#/properties/source%2Fproperties%2Frule' },
         },
       }),
       createEntry(['theme', 'alias', 'mode'], { type: 'string' }, false),
@@ -468,6 +468,58 @@ describe('createAppConfigJSONSchema', () => {
     expect((schema.properties.appConfig.properties as Record<string, any>).theme.properties.alias).toEqual({
       type: 'object',
       properties: { mode: { type: 'string' }, label: { type: 'string' } },
+    })
+  })
+
+  it('does not copy `unevaluatedProperties` over a key already evaluated by a sibling `allOf`', () => {
+    const schema = createAppConfigJSONSchema([
+      createEntry(['theme'], {
+        allOf: [{
+          type: 'object',
+          allOf: [{
+            type: 'object',
+            properties: {
+              palette: {
+                type: 'object',
+                properties: { primary: { type: 'string' }, secondary: { type: 'number' } },
+              },
+            },
+          }],
+          unevaluatedProperties: {
+            type: 'object',
+            properties: { secondary: { type: 'string' } },
+          },
+        }],
+      }),
+      createEntry(['theme', 'palette', 'primary'], { type: 'number' }, false),
+    ])
+
+    expect(schema.properties.appConfig.properties).toEqual({
+      theme: {
+        allOf: [{
+          type: 'object',
+          properties: { palette: {} },
+          allOf: [{
+            type: 'object',
+            properties: {
+              palette: {
+                type: 'object',
+                properties: { secondary: { type: 'number' } },
+              },
+            },
+          }],
+          unevaluatedProperties: {
+            type: 'object',
+            properties: { secondary: { type: 'string' } },
+          },
+        }],
+        properties: {
+          palette: {
+            type: 'object',
+            properties: { primary: { type: 'number' } },
+          },
+        },
+      },
     })
   })
 })

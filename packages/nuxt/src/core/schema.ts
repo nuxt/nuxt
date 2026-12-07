@@ -277,11 +277,15 @@ function relaxBranch (root: NuxtJSONSchema, branch: Record<string, unknown>, sub
       changed = true
     }
   } else if (restrictsUnknown) {
-    const extra = isObject(branch.additionalProperties)
-      ? branch.additionalProperties
-      : !Object.hasOwn(branch, 'additionalProperties') && isObject(branch.unevaluatedProperties)
-          ? branch.unevaluatedProperties
-          : undefined
+    const hasPatterns = isObject(branch.patternProperties)
+    const hasCombinator = COMBINATOR_KEYWORDS.some(keyword => Array.isArray(branch[keyword]))
+    const extra = hasPatterns
+      ? undefined
+      : isObject(branch.additionalProperties)
+        ? branch.additionalProperties
+        : !Object.hasOwn(branch, 'additionalProperties') && !hasCombinator && isObject(branch.unevaluatedProperties)
+            ? branch.unevaluatedProperties
+            : undefined
     let placeholder: Record<string, unknown> = {}
     if (rest.length && extra && !cannotBeObject(root, extra)) {
       placeholder = structuredClone(extra)
