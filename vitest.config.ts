@@ -106,6 +106,8 @@ const legacyComponentResolutionMatrix: FixtureMatrixEntry[] = [
 // re-runs the fixture suites on `@nuxt/nitropack-server`
 const nitropackMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'rsbuild', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'rspack', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'dev', builder: 'webpack', context: 'async', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true, nitro: 2 },
