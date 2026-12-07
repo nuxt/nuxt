@@ -1,18 +1,23 @@
-import type { HeadEntryOptions, HeadTag, SerializableHead } from '@unhead/vue/types'
-import { FlatMetaPlugin, SafeInputPlugin } from '@unhead/vue/plugins'
+import type { HeadTag, SerializableHead, Unhead } from '@unhead/vue/types'
+import { SafeInputPlugin } from '@unhead/vue/plugins'
 import { createHead } from '@unhead/vue/server'
 import { TagConfigKeys, ValidHeadTags, VueResolver, resolveTags, walkResolver } from '@unhead/vue/utils'
 
 const SINGLE_TAGS = new Set(['htmlAttrs', 'bodyAttrs', 'base'])
 
 /**
- * Resolve head entries into a single serializable head input for an island response,
- * applying unhead's merging, deduplication and `useHeadSafe` rules.
+ * Resolve the entries of an island's head into a single serializable head input for the
+ * island response, applying unhead's merging, deduplication and `useHeadSafe` rules.
  */
-export function mergeIslandHead (entries: Iterable<{ input: unknown, options?: HeadEntryOptions }>): SerializableHead {
-  const head = createHead({ disableDefaults: true, plugins: [SafeInputPlugin, FlatMetaPlugin] })
+export function mergeIslandHead (source: Pick<Unhead<any>, 'entries' | 'plugins'>): SerializableHead {
+  const head = createHead({ disableDefaults: true, plugins: [SafeInputPlugin] })
+  // registered by `useSeoMeta`
+  const flatMeta = source.plugins.get('flatMeta')
+  if (flatMeta) {
+    head.use(flatMeta)
+  }
   const islandHead: Record<string, any> = {}
-  for (const entry of entries) {
+  for (const entry of source.entries.values()) {
     const input = walkResolver(entry.input, VueResolver) as Record<string, unknown> | null | undefined
     if (!input) {
       continue

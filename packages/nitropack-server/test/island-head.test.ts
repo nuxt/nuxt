@@ -84,7 +84,7 @@ describe('mergeIslandHead', () => {
           setup()
         })
 
-        const islandHead = JSON.parse(JSON.stringify(mergeIslandHead(await renderHeadEntries(setup))))
+        const islandHead = JSON.parse(JSON.stringify(mergeIslandHead(await renderIslandHead(setup))))
         const actual = await renderPageHead(() => {
           if (page) { useHead(page) }
           useHead(islandHead)
@@ -96,7 +96,7 @@ describe('mergeIslandHead', () => {
   }
 
   it('should drop input that useHeadSafe does not allow', async () => {
-    const head = mergeIslandHead(await renderHeadEntries(() => {
+    const head = mergeIslandHead(await renderIslandHead(() => {
       useHeadSafe({
         titleTemplate: '%s | Unsafe',
         htmlAttrs: { lang: 'en', onclick: 'run()' },
@@ -117,10 +117,10 @@ describe('mergeIslandHead', () => {
 
   it('should merge entries without mutating their input', () => {
     const sharedMeta = [{ name: 'theme-color', content: '#00dc82' }]
-    const head = mergeIslandHead([
-      { input: { meta: sharedMeta } },
-      { input: { meta: [{ name: 'csrf-token', content: 'secret' }] } },
-    ])
+    const islandHead = createHead({ disableDefaults: true })
+    islandHead.push({ meta: sharedMeta })
+    islandHead.push({ meta: [{ name: 'csrf-token', content: 'secret' }] })
+    const head = mergeIslandHead(islandHead)
 
     expect(head.meta).toEqual([
       { name: 'theme-color', content: '#00dc82' },
@@ -130,12 +130,12 @@ describe('mergeIslandHead', () => {
   })
 })
 
-async function renderHeadEntries (setup: () => void) {
+async function renderIslandHead (setup: () => void) {
   const head = createHead({ disableDefaults: true })
   const app = createSSRApp({ setup: () => { setup(); return () => h('div') } })
   app.use(head)
   await renderToString(app)
-  return head.entries.values()
+  return head
 }
 
 async function renderPageHead (setup: () => void) {

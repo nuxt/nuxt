@@ -858,6 +858,14 @@ describe.skipIf(!once)('island head', () => {
     expect(result.head.link).toEqual([{ rel: 'preconnect', href: 'https://example.com' }])
   })
 
+  it('resolves useSeoMeta input in the island response', async () => {
+    const result = await $fetch<NuxtIslandResponse>(islandURL('SeoMetaHead'))
+    expect(result.head.meta).toEqual([
+      { name: 'description', content: 'island description' },
+      { property: 'og:image', content: '/island.png' },
+    ])
+  })
+
   it('applies useHeadSafe rules to island head when server rendering the page', async () => {
     const html = await $fetch<string>('/island-safe-head')
     expect(html).toContain('<meta name="island-trusted-meta" content="trusted">')
