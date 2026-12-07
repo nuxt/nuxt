@@ -262,20 +262,18 @@ function relaxBranch (root: NuxtJSONSchema, branch: Record<string, unknown>, sub
 
   if (properties && Object.hasOwn(properties, key)) {
     const child = properties[key]
-    if (rest.length === 0 || child === false || (isObject(child) && cannotBeObject(root, child))) {
+    const unconstrained = child === true || (isObject(child) && !Object.keys(child).length)
+    if (!unconstrained && (rest.length === 0 || child === false || (isObject(child) && cannotBeObject(root, child)))) {
       if (restrictsUnknown) {
-        if (!isObject(child) || Object.keys(child).length) {
-          setOwn(properties, key, {})
-          changed = true
-        }
+        setOwn(properties, key, {})
       } else {
         delete properties[key]
         if (!Object.keys(properties).length) {
           delete branch.properties
         }
-        changed = true
       }
-    } else if (isObject(child) && relaxBranch(root, child, rest, new Set())) {
+      changed = true
+    } else if (!unconstrained && isObject(child) && relaxBranch(root, child, rest, new Set())) {
       changed = true
     }
   } else if (restrictsUnknown) {

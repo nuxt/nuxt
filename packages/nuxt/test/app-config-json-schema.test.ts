@@ -379,4 +379,26 @@ describe('createAppConfigJSONSchema', () => {
       },
     })
   })
+
+  it('keeps `oneOf` intact when branches do not constrain the overridden property', () => {
+    const schema = createAppConfigJSONSchema([
+      createEntry(['theme'], {
+        oneOf: [
+          { type: 'object', properties: { mode: {} }, required: ['a'] },
+          { type: 'object', properties: { mode: {} }, required: ['b'] },
+        ],
+      }),
+      createEntry(['theme', 'mode'], { type: 'string', const: 'c' }, false),
+    ])
+
+    expect(schema.properties.appConfig.properties).toEqual({
+      theme: {
+        oneOf: [
+          { type: 'object', properties: { mode: {} }, required: ['a'] },
+          { type: 'object', properties: { mode: {} }, required: ['b'] },
+        ],
+        properties: { mode: { type: 'string', const: 'c' } },
+      },
+    })
+  })
 })
