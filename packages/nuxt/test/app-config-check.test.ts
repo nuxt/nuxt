@@ -80,6 +80,13 @@ describe('checkAppConfig', () => {
     })
   })
 
+  it('does not match an object against a string enum member', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    const card: RuntimeConfigSchemaNode = { o: [{ e: ['1970-01-01T00:00:00.000Z'] }, { p: { kind: { e: ['s'] } }, r: ['kind'] }] }
+    checkAppConfig({ card: new Date(0) }, { p: { card } }, {})
+    expect(report).toHaveBeenCalledWith({ issues: '`card.kind` is required.' })
+  })
+
   it('reports values that differ from the reported ones', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
     checkAppConfig(

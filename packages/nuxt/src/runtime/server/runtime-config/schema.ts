@@ -284,7 +284,7 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
       return node.e.includes(value)
     }
     const serialized = serialize(value)
-    return serialized !== undefined && node.e.some(member => JSON.stringify(member) === serialized)
+    return serialized !== undefined && node.e.some(member => typeof member === 'object' && member !== null && JSON.stringify(member) === serialized)
   }
   if ('o' in node) {
     return node.o.some(member => check(value, member))
