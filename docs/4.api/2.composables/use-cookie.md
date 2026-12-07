@@ -24,35 +24,48 @@ const cookie = useCookie(name, options)
 :badge[v5.0]{color="info" size="xs" class="align-middle"} If you only need to read or write a cookie once and don't need a reactive ref, for example in route middleware, plugins or event handlers, use the `$cookie` utility instead (`$cookie.get()`, `$cookie.has()`, `$cookie.set()`, `$cookie.remove()`).
 ::
 
-::tip
-The returned ref will automatically serialize and deserialize cookie values to JSON.
+::important
+:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass `encode` and `decode`, or a [`$cookie` instance](#json-values) that defines them.
 ::
 
 ## Type
 
 ```ts [Signature]
 import type { Ref } from 'vue'
-import type { CookieParseOptions, CookieSerializeOptions } from 'cookie-es'
+import type { CookieSerializeOptions } from 'cookie-es'
 
-export interface CookieOptions<T = any> extends Omit<CookieSerializeOptions & CookieParseOptions, 'decode' | 'encode'> {
-  decode?(value: string): T
+export interface UseCookieOptions<T = any> extends Omit<CookieSerializeOptions, 'encode' | 'expires'> {
+  decode?(value: string | null | undefined): T
   encode?(value: T): string
   default?: () => T | Ref<T>
+  expires?: Date | (() => Date | undefined)
   watch?: boolean | 'shallow'
   readonly?: boolean
   refresh?: boolean
+  filter?(key: string): boolean
   /**
    * @since 5.0.0
    */
-  $cookie: $Cookie<any>
+  $cookie?: $Cookie<T>
 }
 
 export interface CookieRef<T> extends Ref<T> {}
 
 export function useCookie<T = string | null | undefined> (
   name: string,
-  options?: CookieOptions<T>,
+  options?: UseCookieOptions<T>,
 ): CookieRef<T>
+
+export interface UseCookie<D = string | null | undefined> {
+  <T = D> (name: string, options?: UseCookieOptions<T>): CookieRef<T>
+}
+
+/**
+ * @since 5.0.0
+ */
+export function createUseCookie<D = string | null | undefined> (
+  defaults?: UseCookieOptions<D>,
+): UseCookie<D>
 ```
 
 ## Parameters
@@ -65,12 +78,13 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 
 | Property      | Type                   | Default                                                        | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 |---------------|------------------------|----------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `decode`      | `(value: string) => T` | `decodeURIComponent` + [destr](https://github.com/unjs/destr). | Custom function to decode the cookie value.  Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to decode a previously encoded cookie value into a JavaScript string or other object. <br/> **Note:** If an error is thrown from this function, the original, non-decoded cookie value will be returned as the cookie's value.                                                                                                                                                                                                                                                       |
-| `encode`      | `(value: T) => string` | `JSON.stringify` + `encodeURIComponent`                        | Custom function to encode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to encode a value into a string suited for a cookie's value.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `decode`      | `(value: string \| null \| undefined) => T` | `decodeURIComponent`                                           | Custom function to decode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to decode a previously encoded cookie value into a JavaScript string or other object. <br/> **Note:** Errors thrown from this function are not caught.                                                                                                                                                                                                                                                                                                                                |
+| `encode`      | `(value: T) => string` | `encodeURIComponent`                                           | Custom function to encode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to encode a value into a string suited for a cookie's value.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `default`     | `() => T \| Ref<T>`    | `undefined`                                                    | Function returning the default value if the cookie does not exist.  The function can also return a `Ref`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `watch`       | `boolean \| 'shallow'` | `true`                                                         | Whether to watch for changes and update the cookie. `true` for deep watch, `'shallow'` for shallow watch, i.e. data changes for only top level properties, `false` to disable. <br/> **Note:** Refresh `useCookie` values manually when a cookie has changed with [`refreshCookie`](/docs/api/utils/refresh-cookie).                                                                                                                                                                                                                                                                                                                           |
 | `refresh` :badge[v4.4]{color="info" size="xs" class="align-middle"} | `boolean`              | `false`                                                        | If `true`, the cookie expiration will be refreshed on every explicit write (e.g. `cookie.value = cookie.value`), even if the value itself hasn’t changed. Note: the expiration is not refreshed automatically; you must assign to `.value` to trigger it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `readonly`    | `boolean`              | `false`                                                        | If `true`, disables writing to the cookie, on both server and client. A `default` value is still returned by the composable but is never persisted to the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `filter`      | `(key: string) => boolean` | `key => key === name`                                          | Called with the cookie name to decide whether the existing cookie value is read. If it returns `false`, the cookie is treated as missing when reading it. Writes are not affected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `maxAge`      | `number`               | `undefined`                                                    | Max age in seconds for the cookie, i.e. the value for the [`Max-Age` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.2). The given number will be converted to an integer by rounding down. By default, no maximum age is set.                                                                                                                                                                                                                                                                                                                                                                                   |
 | `expires`     | `Date \| (() => Date \| undefined)` | `undefined`                                                    | Expiration date for the cookie, or a getter that returns one. When a function is provided, it is evaluated on every cookie write, so the expiration can be refreshed when the value is re-set. Returning `undefined` creates a session cookie. The getter should be pure (no side effects). By default, no expiration is set. Most clients will consider this a "non-persistent cookie" and will delete it on a condition like exiting a web browser application. <br/> **Note:** The [cookie storage model specification](https://datatracker.ietf.org/doc/html/rfc6265#section-5.3) states that if both `expires` and `maxAge` is set, then `maxAge` takes precedence, but not all clients may obey this, so if both are set, they should point to the same date and time! <br/>If neither of `expires` and `maxAge` is set, the cookie will be session-only and removed when the user closes their browser. |
 | `httpOnly`    | `boolean`              | `false`                                                        | Sets the HttpOnly attribute. <br/> **Note:** Be careful when setting this to `true`, as compliant clients will not allow client-side JavaScript to see the cookie in `document.cookie`.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -79,7 +93,7 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 | `domain`      | `string`               | `undefined`                                                    | Sets the [`Domain` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.3). By default, no domain is set, and most clients will consider applying the cookie only to the current domain.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `path`        | `string`               | `'/'`                                                          | Sets the [`Path` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.4). By default, the path is considered the ["default path"](https://datatracker.ietf.org/doc/html/rfc6265#section-5.1.4).                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `sameSite`    | `boolean \| string`    | `undefined`                                                    | Sets the [`SameSite` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-03#section-4.1.2.7). <br/>- `true` will set the `SameSite` attribute to `Strict` for strict same-site enforcement.<br/>- `false` will not set the `SameSite` attribute.<br/>- `'lax'` will set the `SameSite` attribute to `Lax` for lax same-site enforcement.<br/>- `'none'` will set the `SameSite` attribute to `None` for an explicit cross-site cookie.<br/>- `'strict'` will set the `SameSite` attribute to `Strict` for strict same-site enforcement.                                                                    |
-| `$cookie` :badge[v5.0]{color="info" size="xs" class="align-middle"}    | `$Cookie<any>`    | `$cookie`                                                    | Sets the [`$cookie` instance](/docs/api/utils/$cookie) thats used under the hood.                                                                    |
+| `$cookie` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `$Cookie<T>`           | `$cookie`                                                      | Sets the [`$cookie` instance](/docs/api/utils/$cookie) that's used under the hood. Its options are used as defaults for this cookie.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Return Values
 
@@ -89,11 +103,17 @@ Returns a Vue `Ref<T>` representing the cookie value. Updating the ref will upda
 
 ### Basic Usage
 
-The example below creates a cookie called `counter`. If the cookie doesn't exist, it is initially set to a random value. Whenever we update the `counter` variable, the cookie will be updated accordingly.
+The example below creates a cookie called `counter`. If the cookie doesn't exist, it is initially set to a random value. Whenever we update the `counter` variable, the cookie will be updated accordingly. The `encode` and `decode` options store the value as a number.
 
 ```vue [app/app.vue]
 <script setup lang="ts">
-const counter = useCookie('counter')
+const counter = useCookie<number | null>('counter', {
+  encode: value => String(value),
+  decode: (value) => {
+    const number = Number(value)
+    return value && Number.isFinite(number) ? number : null
+  },
+})
 
 counter.value ||= Math.round(Math.random() * 1000)
 </script>
@@ -114,6 +134,26 @@ counter.value ||= Math.round(Math.random() * 1000)
 </template>
 ```
 
+### JSON Values
+
+Create a `$cookie` instance that stores values as JSON, and pass it to `useCookie` with the `$cookie` option.
+
+```ts [app/utils/json-cookie.ts]
+export const $jsonCookie = $cookie.create<any>({
+  encode: value => encodeURIComponent(JSON.stringify(value)),
+  decode: (value) => {
+    if (!value) {
+      return undefined
+    }
+    try {
+      return JSON.parse(decodeURIComponent(value))
+    } catch {
+      return undefined
+    }
+  },
+})
+```
+
 ### Readonly Cookies
 
 ```vue [app/app.vue]
@@ -121,6 +161,7 @@ counter.value ||= Math.round(Math.random() * 1000)
 const user = useCookie(
   'userInfo',
   {
+    $cookie: $jsonCookie,
     default: () => ({ score: -1 }),
     watch: false,
   },
@@ -141,9 +182,10 @@ if (user.value) {
 
 ```vue [app/app.vue]
 <script setup lang="ts">
-const list = useCookie(
+const list = useCookie<number[]>(
   'list',
   {
+    $cookie: $jsonCookie,
     default: () => [],
     watch: 'shallow',
   },
@@ -211,6 +253,29 @@ const token = useCookie('token', {
 token.value = 'new-token'
 </script>
 ```
+
+### Shared Defaults with `createUseCookie`
+
+:badge[v5.0]{color="info" size="xs" class="align-middle"} Use `createUseCookie` to create your own `useCookie` composable with default options. Options passed when calling it override the defaults.
+
+::code-group
+
+```ts [app/composables/use-preference-cookie.ts]
+export const usePreferenceCookie = createUseCookie({
+  maxAge: 60 * 60 * 24 * 365,
+  sameSite: 'lax',
+})
+```
+
+```vue [app/app.vue]
+<script setup lang="ts">
+const theme = usePreferenceCookie('theme', { default: () => 'light' })
+</script>
+```
+
+::
+
+The defaults only apply to refs created with this composable. To share options with [`$cookie`](/docs/api/utils/$cookie) calls as well, create a `$cookie` instance with `$cookie.create()` and pass it with the `$cookie` option.
 
 ### Cookies in API Routes
 
