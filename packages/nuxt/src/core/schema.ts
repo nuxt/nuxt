@@ -152,8 +152,15 @@ function mergeJSONSchema (first: Record<string, unknown>, second: Record<string,
     }
   }
   merged.properties = properties
-  if (Array.isArray(first.required) && Array.isArray(second.required)) {
-    merged.required = [...new Set([...first.required, ...second.required])]
+  const firstProperties = first.properties
+  const required = new Set([
+    ...Array.isArray(first.required) ? first.required : [],
+    ...Array.isArray(second.required) ? second.required.filter(key => !Object.hasOwn(firstProperties, key)) : [],
+  ])
+  if (required.size) {
+    merged.required = [...required]
+  } else {
+    delete merged.required
   }
   for (const keyword of STRICT_KEYWORDS) {
     if (!isDeepStrictEqual(first[keyword], second[keyword])) {

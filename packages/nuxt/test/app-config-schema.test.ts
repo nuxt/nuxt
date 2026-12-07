@@ -194,6 +194,21 @@ describe('app config schemas', () => {
     }
   })
 
+  it('keeps the requiredness of the higher-priority schema when merging the schemas of an object', async () => {
+    const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
+    const { nuxt, schemas } = await load(rootDir, {
+      appConfig: { theme: { palette: z.object({ mode: z.string().optional(), accent: z.string() }), font: z.object({ family: z.string().optional() }) } } as NuxtConfig['appConfig'],
+      modules: [() => updateAppConfig({ theme: z.object({ palette: z.object({ mode: z.string(), keep: z.string() }), font: z.object({ family: z.string() }) }) })],
+    })
+    try {
+      const theme = (schemas[0]!.properties.appConfig.properties as Record<string, any>).theme.properties
+      expect(theme.palette.required).toEqual(['accent', 'keep'])
+      expect(theme.font.required).toBeUndefined()
+    } finally {
+      await nuxt.close()
+    }
+  })
+
   it('renames conflicting definitions with escaped names', async () => {
     const Link = z.object({ to: z.string() }).meta({ id: 'nav/item' })
     const Item = z.object({ label: z.string() }).meta({ id: 'nav/item' })
