@@ -129,8 +129,10 @@ export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' 
 }
 
 type AppConfigWithSchemas<T> = {
-  [K in keyof T]?: (T[K] extends ((...args: any[]) => any) | readonly any[] ? T[K] : T[K] extends Record<string, any> ? AppConfigWithSchemas<T[K]> : T[K]) | RuntimeConfigSchema<T[K]>
+  [K in keyof T]?: AppConfigValueWithSchemas<T[K]> | RuntimeConfigSchema<T[K]>
 }
+
+type AppConfigValueWithSchemas<T> = T extends ((...args: any[]) => any) | readonly any[] ? T : T extends Record<string, any> ? AppConfigWithSchemas<T> : T
 
 /**
  * Environment- and metadata-aware wrapper around a user configuration object, allowing

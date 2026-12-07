@@ -157,6 +157,8 @@ describe('app config', () => {
     defineNuxtConfig({ appConfig: { theme: { primary: 'red' } } })
     defineNuxtConfig({ appConfig: { theme: z.object({ primary: z.string(), dark: z.boolean() }) } })
     defineNuxtConfig({ appConfig: z.object({ extra: z.string() }) })
+    defineNuxtConfig({ appConfig: { optionalTheme: { primary: 'blue' } } })
+    defineNuxtConfig({ appConfig: { optionalTheme: { primary: z.string() } } })
     // @ts-expect-error the schema describes a different type
     defineNuxtConfig({ appConfig: { theme: z.string() } })
   })
