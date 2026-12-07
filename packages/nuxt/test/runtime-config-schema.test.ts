@@ -226,6 +226,10 @@ describe('applyRuntimeConfigSchema', () => {
       config: { storage: { driver: 'fs' } },
       issues: [],
     })
+    expect(apply({ storage: { driver: 'fs' } }, schema, { NUXT_STORAGE_DRIVER: 'fs' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
     expect(apply({ storage: { driver: 'fs' } }, schema, { NUXT_STORAGE_DRIVER: 's3' })).toEqual({
       config: { storage: { driver: 'fs' } },
       issues: [
@@ -249,6 +253,10 @@ describe('applyRuntimeConfigSchema', () => {
       },
     }
     expect(apply({ storage: { driver: 'fs' } }, withDefaults)).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, withDefaults, { NUXT_STORAGE_DRIVER: 'fs' })).toEqual({
       config: { storage: { driver: 'fs' } },
       issues: [],
     })
@@ -289,6 +297,32 @@ describe('applyRuntimeConfigSchema', () => {
     expect(apply({ storage: { connection: { port: 'local' } } }, nested)).toEqual({
       config: { storage: { connection: { port: 'local' } } },
       issues: [],
+    })
+    expect(apply({ storage: { connection: { port: 'local' } } }, nested, { NUXT_STORAGE_CONNECTION_PORT: 'local' })).toEqual({
+      config: { storage: { connection: { port: 'local' } } },
+      issues: [],
+    })
+
+    const booleanFlag: RuntimeConfigSchemaObject = {
+      p: {
+        feature: {
+          o: [
+            { e: [{ enabled: false }] },
+            { p: { enabled: { e: [true] }, url: 's' }, r: ['enabled', 'url'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ feature: { enabled: false } }, booleanFlag, { NUXT_FEATURE_ENABLED: 'false' })).toEqual({
+      config: { feature: { enabled: false } },
+      issues: [],
+    })
+    expect(apply({ feature: { enabled: false } }, booleanFlag, { NUXT_FEATURE_ENABLED: 'other' })).toEqual({
+      config: { feature: { enabled: false } },
+      issues: [
+        { path: 'feature.enabled', env: 'NUXT_FEATURE_ENABLED', expected: 'true', received: 'other' },
+        { path: 'feature.url', env: 'NUXT_FEATURE_URL', expected: 'string' },
+      ],
     })
 
     const expandable: RuntimeConfigSchemaObject = {

@@ -92,7 +92,9 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       const parsed = coerce(raw, child)
       if (parsed === INVALID) {
         if (raw !== '') {
-          overridden = true
+          if (!matchesRaw(raw, value)) {
+            overridden = true
+          }
           reject(key, { ...issue, received: raw })
           continue
         }
@@ -400,6 +402,21 @@ function merge (base: Record<string, unknown>, override: Record<string, unknown>
     }
   }
   return result
+}
+
+function matchesRaw (raw: string, value: unknown): boolean {
+  if (typeof value === 'string') {
+    return raw === value
+  }
+  if (value === undefined || (typeof value === 'number' && !Number.isFinite(value))) {
+    return false
+  }
+  const parsed = parseJSON(raw)
+  if (parsed === INVALID || typeof parsed !== typeof value) {
+    return false
+  }
+  const serialized = serialize(value)
+  return serialized !== undefined && serialize(parsed) === serialized
 }
 
 function parseJSON (raw: string): unknown {
