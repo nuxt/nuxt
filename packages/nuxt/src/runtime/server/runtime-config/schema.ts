@@ -101,7 +101,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       }
     }
 
-    const objectNode = isObjectNode(child) ? child : value === undefined || isObject(value) ? findObjectNode(child, value ?? {}) : undefined
+    const objectNode = isObjectNode(child) ? child : value === undefined ? findObjectNode(child, {}) : isObject(value) ? findObjectNode(child, value, true) : undefined
     if (objectNode) {
       if (value !== undefined && !isObject(value)) {
         reject(key, { ...issue, received: value })
@@ -284,7 +284,7 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
       return node.e.includes(value)
     }
     const serialized = serialize(value)
-    return serialized !== undefined && node.e.some(member => JSON.stringify(member) === serialized)
+    return serialized !== undefined && node.e.some(member => typeof member === 'object' && member !== null && serialize(member) === serialized)
   }
   if ('o' in node) {
     return node.o.some(member => check(value, member))
@@ -303,10 +303,17 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
   return true
 }
 
-function findObjectNode (node: RuntimeConfigSchemaNode, value: Record<string, unknown>): RuntimeConfigSchemaObject | undefined {
+/**
+ * The object member of a union that `value` is applied against. With `provided`, no member is
+ * returned when only a member that is not an object schema matches the value.
+ */
+function findObjectNode (node: RuntimeConfigSchemaNode, value: Record<string, unknown>, provided = false): RuntimeConfigSchemaObject | undefined {
   if (typeof node === 'object' && 'o' in node) {
     const members = node.o.filter(isObjectNode)
-    return members.find(member => check(value, member)) ?? members[0]
+    const match = members.find(member => check(value, member))
+    if (match || !provided || !node.o.some(member => !isObjectNode(member) && check(value, member))) {
+      return match ?? members[0]
+    }
   }
 }
 
@@ -387,12 +394,30 @@ function parseJSON (raw: string): unknown {
   }
 }
 
+/**
+ * Serialise a value with the keys of its objects sorted, so that two objects with the same
+ * entries compare equal.
+ */
 function serialize (value: unknown): string | undefined {
   try {
-    return JSON.stringify(value)
+    return JSON.stringify(sortKeys(value))
   } catch {
     return undefined
   }
+}
+
+function sortKeys (value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortKeys)
+  }
+  if (!isObject(value)) {
+    return value
+  }
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) {
+    return value
+  }
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, sortKeys(value[key])]))
 }
 
 export function isObject (value: unknown): value is Record<string, unknown> {

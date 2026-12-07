@@ -50,6 +50,13 @@ describe('checkAppConfig', () => {
     expect(report).toHaveBeenCalledWith({ issues: '`name` is required.' })
   })
 
+  it('accepts an object that matches a member of a union other than its object schemas', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    const card: RuntimeConfigSchemaNode = { o: [{ e: [{ kind: 'b' }] }, { p: { kind: { e: ['a'] } }, r: ['kind'] }] }
+    checkAppConfig({ card: { kind: 'b' }, other: { kind: 'c' } }, { p: { card, other: card } }, {})
+    expect(report).toHaveBeenCalledWith({ issues: '`other.kind` must be "a", but received "c".' })
+  })
+
   it('describes functions and bigints that do not match their schema', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
     checkAppConfig({ render: () => 'ok', size: 1n }, { p: { render: 's', size: 'n' } }, { size: '1' })
@@ -71,6 +78,19 @@ describe('checkAppConfig', () => {
         '`theme` must be {"size":1}, but received an object.',
       ].join('\n  - '),
     })
+  })
+
+  it('accepts an object enum member whatever the order of its keys', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    checkAppConfig({ theme: { mode: 'a', size: 1 }, other: { mode: 'a', size: 2 } }, { p: { theme: { e: [{ size: 1, mode: 'a' }] }, other: { e: [{ size: 1, mode: 'a' }] } } }, {})
+    expect(report).toHaveBeenCalledWith({ issues: '`other` must be {"size":1,"mode":"a"}, but received an object.' })
+  })
+
+  it('does not match an object against a string enum member', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
+    const card: RuntimeConfigSchemaNode = { o: [{ e: ['1970-01-01T00:00:00.000Z'] }, { p: { kind: { e: ['s'] } }, r: ['kind'] }] }
+    checkAppConfig({ card: new Date(0) }, { p: { card } }, {})
+    expect(report).toHaveBeenCalledWith({ issues: '`card.kind` is required.' })
   })
 
   it('reports values that differ from the reported ones', () => {

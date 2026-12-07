@@ -129,4 +129,13 @@ describe('updateAppConfig', () => {
 
     expect(appConfig).toEqual({ icon: { size: '1em' } })
   })
+
+  it('keeps a configured array rather than appending the default of an object schema', () => {
+    const appConfig = { theme: { colors: ['blue'] } }
+    const nuxt = { options: { appConfig, _appConfigSchemas: [] } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => updateAppConfig({ theme: z.object({ colors: z.array(z.string()).default(['red']) }) }))
+
+    expect(appConfig.theme.colors).toEqual(['blue'])
+  })
 })

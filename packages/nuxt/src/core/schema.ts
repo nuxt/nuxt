@@ -89,13 +89,13 @@ export function createAppConfigJSONSchema (entries: AppConfigSchemaEntry[]): Nux
   const sorted = [...entries].sort((a, b) => Number(!a.module) - Number(!b.module) || a.path.length - b.path.length)
   for (const entry of sorted) {
     const path = ['appConfig', ...entry.path]
-    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${escapePointer(key)}`).join('')}`, structuredClone(entry.json))
     let parent = schema as unknown as Record<string, unknown>
     for (const key of path.slice(0, -1)) {
       parent = childSchema(parent, key) ?? setProperty(parent, key, { type: 'object', properties: {} })
     }
     const key = path.at(-1)!
     const existing = childSchema(parent, key)
+    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${escapePointer(key)}`).join('')}`, structuredClone(entry.json), !!existing)
     setProperty(parent, key, existing ? mergeJSONSchema(json, existing) : json)
     const required = new Set(Array.isArray(parent.required) ? parent.required : [])
     if (entry.required) {
@@ -179,12 +179,15 @@ const SCHEMA_MAP_KEYWORDS = new Set(['$defs', 'dependentSchemas', 'patternProper
 
 /**
  * Move the `$defs` of `json`, a JSON Schema placed at `location` within `root`, to the root,
- * reusing identical definitions and renaming conflicting ones.
+ * reusing identical definitions and renaming conflicting ones. An anchor is renamed unless the
+ * entry merges into the schema at `location` and declares it at its own root, where the two
+ * declarations coalesce and renaming would strand the references the merge keeps.
  */
-function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<string, unknown>) {
+function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<string, unknown>, merge = false) {
   const { $defs, ...rest } = json
   const definitions = isObject($defs) ? $defs : {}
   const target = root.$defs ||= {}
+  const anchorRenames = uniqueAnchors(root, json, merge && typeof json.$anchor === 'string' ? json.$anchor : undefined)
   const rewrite = (value: unknown, renames: Map<string, string>): unknown => {
     if (Array.isArray(value)) {
       value.forEach(item => rewrite(item, renames))
@@ -193,7 +196,19 @@ function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<
         if (keyword === '$ref' && typeof child === 'string' && child.startsWith('#')) {
           const [, segment, path] = child.match(LOCAL_DEFINITION_RE) ?? []
           const renamed = segment ? renames.get(unescapePointer(segment)) : undefined
-          value.$ref = renamed ? `#/$defs/${escapePointer(renamed)}${path ?? ''}` : segment ? child : location + child.slice(1)
+          const anchor = segment || child.length === 1 || child.startsWith('#/') ? undefined : anchorRenames.get(child.slice(1))
+          if (renamed) {
+            value.$ref = `#/$defs/${escapePointer(renamed)}${path ?? ''}`
+          } else if (anchor) {
+            value.$ref = `#${anchor}`
+          } else if (!segment && (child === '#' || child.startsWith('#/'))) {
+            value.$ref = location + child.slice(1)
+          }
+        } else if (keyword === '$anchor' && typeof child === 'string') {
+          const renamed = anchorRenames.get(child)
+          if (renamed) {
+            value.$anchor = renamed
+          }
         } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
           Object.values(child).forEach(item => rewrite(item, renames))
         } else if (!VALUE_KEYWORDS.has(keyword)) {
@@ -244,6 +259,47 @@ function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<
     delete root.$defs
   }
   return rest
+}
+
+/**
+ * Rename the `$anchor`s of `json` that `root` already uses, so that entries combined into one
+ * schema do not end up declaring the same anchor twice. `coalesced` is an anchor whose
+ * declaration the merge replaces rather than duplicates.
+ */
+function uniqueAnchors (root: NuxtJSONSchema, json: Record<string, unknown>, coalesced?: string): Map<string, string> {
+  const taken = new Set<string>()
+  eachAnchor(root, name => taken.add(name))
+  const renames = new Map<string, string>()
+  eachAnchor(json, (name) => {
+    if (renames.has(name) || name === coalesced) {
+      return
+    }
+    let id = name
+    for (let index = 1; taken.has(id); index++) {
+      id = `${name}_${index}`
+    }
+    taken.add(id)
+    if (id !== name) {
+      renames.set(name, id)
+    }
+  })
+  return renames
+}
+
+function eachAnchor (value: unknown, onAnchor: (name: string) => void): void {
+  if (Array.isArray(value)) {
+    value.forEach(item => eachAnchor(item, onAnchor))
+  } else if (isObject(value)) {
+    for (const [keyword, child] of Object.entries(value)) {
+      if (keyword === '$anchor' && typeof child === 'string') {
+        onAnchor(child)
+      } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
+        Object.values(child).forEach(item => eachAnchor(item, onAnchor))
+      } else if (!VALUE_KEYWORDS.has(keyword)) {
+        eachAnchor(child, onAnchor)
+      }
+    }
+  }
 }
 
 function withMissingKeys (first: Record<string, unknown>, second: Record<string, unknown>) {

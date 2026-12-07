@@ -59,6 +59,21 @@ function mergeDefaults (higher: unknown, lower: unknown): unknown {
   return isPlainRecord(higher) && isPlainRecord(lower) ? defu(higher, lower) : higher ?? lower
 }
 
+/**
+ * Apply the values a schema defaults to a configured value. A configured array replaces the array
+ * of the schema rather than being combined with it.
+ */
+function applySchemaDefaults (value: unknown, defaults: unknown): unknown {
+  if (!isPlainRecord(value) || !isPlainRecord(defaults)) {
+    return value ?? defaults
+  }
+  const merged: Record<string, unknown> = { ...defaults }
+  for (const [key, item] of Object.entries(value)) {
+    merged[key] = applySchemaDefaults(item, defaults[key])
+  }
+  return merged
+}
+
 function pruneRequired (node: RuntimeConfigSchemaNode, value: unknown): void {
   if (typeof node !== 'object') {
     return
@@ -111,7 +126,7 @@ function extractConfigSchemas (value: unknown, root: ConfigSchemaRoot): { config
     if (!path.length && !isObjectNode(compiled.node)) {
       throw configDiagnostics.NUXT_B5031({ path: root, error: `a schema for the whole ${root === 'appConfig' ? 'app' : 'runtime'} config must describe a single object` }, { method: 'error' })
     }
-    const resolved = mergeDefaults(configured, compiled.value)
+    const resolved = applySchemaDefaults(configured, compiled.value)
     pruneRequired(compiled.node, resolved)
     const entry = createEntry(schema, path, root, compiled, resolved)
     if (root === 'appConfig' && configured !== undefined) {
@@ -199,7 +214,7 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
       return existing
     }
     const compiled = compileRuntimeConfigSchema(schema, path, root)
-    const resolved = mergeDefaults(existing, compiled.value)
+    const resolved = applySchemaDefaults(existing, compiled.value)
     pruneRequired(compiled.node, resolved)
     const entry = createEntry(schema, path, root, compiled, resolved, true)
     if (root === 'appConfig' && existing !== undefined) {
@@ -224,7 +239,7 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
 export function stripRuntimeConfigSchemas (update: Record<string, unknown>, current: Record<string, unknown>, root: ConfigSchemaRoot = 'runtimeConfig'): Record<string, unknown> {
   return extract(update, [], (schema, path) => {
     const compiled = compileRuntimeConfigSchema(schema, path, root)
-    const resolved = mergeDefaults(getAt(current, path), compiled.value)
+    const resolved = applySchemaDefaults(getAt(current, path), compiled.value)
     return root === 'appConfig' || (resolved === undefined && !compiled.required) ? resolved : fillRequired(resolved, compiled.node)
   }) as Record<string, unknown>
 }
@@ -286,9 +301,27 @@ export function assignRuntimeConfigSchemaValues (target: Record<string, unknown>
     if (key === undefined) {
       Object.assign(parent, value)
     } else {
-      parent[key] = value
+      parent[key] = mergeResolvedValue(parent[key], value)
     }
   }
+}
+
+/**
+ * Merge a resolved schema value into the value it replaces. Keys only the target has are kept,
+ * so keys another source added to the same object are not dropped. Arrays and `null` are
+ * replaced rather than merged.
+ */
+function mergeResolvedValue (existing: unknown, resolved: unknown): unknown {
+  if (!isPlainRecord(existing) || !isPlainRecord(resolved)) {
+    return resolved
+  }
+  const merged: Record<string, unknown> = { ...existing }
+  for (const [key, value] of Object.entries(resolved)) {
+    if (value !== undefined) {
+      merged[key] = mergeResolvedValue(existing[key], value)
+    }
+  }
+  return merged
 }
 
 type SchemaHandler = (schema: RuntimeConfigSchema, path: string[], configured: unknown) => unknown
