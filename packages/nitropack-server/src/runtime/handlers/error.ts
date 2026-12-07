@@ -13,7 +13,7 @@ import type { SSRErrorInput } from 'nuxt/internal/renderer/error'
 import { isJsonRequest } from '../utils/error'
 import { getFetchedRequestContext } from '../utils/event'
 import { applyPrerenderHints } from '../utils/prerender'
-import { errorCacheControl, setErrorCacheControl } from '../utils/cache-control'
+import { errorCacheControl, ruleCacheControl, setErrorCacheControl } from '../utils/cache-control'
 
 export default <NitroErrorHandler> async function errorhandler (error, event, { defaultHandler }) {
   if (event.handled) {
@@ -108,7 +108,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
 
   setResponseHeaders(event, defaultRes.headers)
   setErrorHeaders(event, error)
-  const sentCacheControl = getResponseHeader(event, 'cache-control')
+  const sentCacheControl = getResponseHeader(event, 'cache-control') ?? ruleCacheControl(event)
   setErrorCacheControl(event, error)
   appendVary(event, 'accept, sec-fetch-mode')
 
@@ -159,7 +159,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   let html = await res.text()
   for (const [header, value] of res.headers.entries()) {
     if (header === ERROR_PAGE_HEADER) { continue }
-    // the error page's `cache-control` applies when the response does not already have one
+    // the error page's `cache-control` applies when neither the response nor its route rule has one
     if (header === 'cache-control') {
       if (sentCacheControl === undefined) {
         setResponseHeader(event, header, errorCacheControl(value))
