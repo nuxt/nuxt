@@ -554,6 +554,7 @@ describe('component islands', () => {
     expect(await res.json()).toMatchObject({
       status: 404,
       statusText: 'Island not found',
+      message: 'Island not found',
     })
   })
 

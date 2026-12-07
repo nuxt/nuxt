@@ -1,0 +1,115 @@
+{
+  "name": "@nuxt/nitropack-server",
+  "version": "5.0.0-0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nuxt/nuxt.git",
+    "directory": "packages/nitropack-server"
+  },
+  "description": "Nitro v2 (nitropack) server integration for Nuxt",
+  "homepage": "https://nuxt.com",
+  "license": "MIT",
+  "type": "module",
+  "types": "./src/index.ts",
+  "typesVersions": {
+    "*": {
+      "augments": [
+        "./dist/augments.d.mts"
+      ],
+      "h3": [
+        "./dist/h3.d.mts"
+      ],
+      "request-types": [
+        "./dist/request-types.d.mts"
+      ]
+    }
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./augments": "./src/augments.ts",
+    "./h3": "./src/h3.ts",
+    "./request-types": "./src/request-types.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "node ../../scripts/prepack.ts && tsdown",
+    "build": "tsdown",
+    "test:attw": "node ../../scripts/test-attw.ts"
+  },
+  "dependencies": {
+    "@nuxt/kit": "workspace:*",
+    "@unhead/vue": "catalog:app-runtime",
+    "consola": "catalog:app-runtime",
+    "defu": "catalog:app-runtime",
+    "destr": "catalog:nitro-runtime",
+    "devalue": "catalog:app-runtime",
+    "errx": "catalog:app-runtime",
+    "escape-string-regexp": "catalog:build",
+    "exsolve": "catalog:build",
+    "flru": "catalog:nitro-runtime",
+    "h3": "catalog:nitropack",
+    "impound": "catalog:build",
+    "js-tokens": "catalog:build",
+    "klona": "catalog:app-runtime",
+    "mocked-exports": "catalog:build",
+    "my-bad": "catalog:nitro-runtime",
+    "nitropack": "catalog:nitropack",
+    "nostics": "catalog:app-runtime",
+    "ofetch": "catalog:app-runtime",
+    "ohash": "catalog:app-runtime",
+    "pathe": "catalog:app-runtime",
+    "radix3": "catalog:nitropack",
+    "rou3": "catalog:nitropack",
+    "std-env": "catalog:build",
+    "ufo": "catalog:app-runtime",
+    "unctx": "catalog:app-runtime",
+    "unimport": "catalog:build",
+    "unstorage": "catalog:nitropack",
+    "vue": "catalog:app-runtime",
+    "vue-bundle-renderer": "catalog:app-runtime",
+    "vue-devtools-stub": "catalog:vue"
+  },
+  "peerDependencies": {
+    "@babel/plugin-proposal-decorators": "^7.25.0 || ^8.0.0",
+    "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
+    "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
+    "nuxt": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@babel/plugin-proposal-decorators": {
+      "optional": true
+    },
+    "@babel/plugin-syntax-typescript": {
+      "optional": true
+    },
+    "@rollup/plugin-babel": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@babel/plugin-proposal-decorators": "catalog:dev",
+    "@babel/plugin-syntax-typescript": "catalog:dev",
+    "@nuxt/schema": "workspace:*",
+    "@rollup/plugin-babel": "catalog:dev",
+    "nuxt": "workspace:*",
+    "rollup": "catalog:dev",
+    "tsdown": "catalog:dev",
+    "vitest": "catalog:dev"
+  },
+  "engines": {
+    "node": "^22.22.0 || ^24.15.0 || >=26.0.0"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.mjs",
+      "./augments": "./dist/augments.mjs",
+      "./h3": "./dist/h3.mjs",
+      "./request-types": "./dist/request-types.mjs",
+      "./package.json": "./package.json"
+    },
+    "types": "./dist/index.d.mts"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "packages/nitropack-server/*.ts",
+    "packages/nitropack-server/src",
+    "packages/nitropack-server/test"
+  ],
+  "exclude": [
+    "packages/nitropack-server/dist"
+  ]
+}
