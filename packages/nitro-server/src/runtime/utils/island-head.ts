@@ -53,7 +53,7 @@ function toInputValue (tag: HeadTag): Record<string, unknown> {
     value[name] = prop instanceof Set
       ? [...prop].join(' ')
       : prop instanceof Map
-        ? [...prop].map(([property, propertyValue]) => `${property}:${propertyValue}`).join(';')
+        ? Object.fromEntries(prop)
         : prop
   }
   for (const key of TagConfigKeys) {

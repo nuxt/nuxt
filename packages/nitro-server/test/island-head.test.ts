@@ -47,6 +47,9 @@ const cases: Record<string, () => void> = {
     useHead({ htmlAttrs: { lang: 'en' }, bodyAttrs: { class: ['b', 'c'], style: 'margin:0' } })
     useHead({ htmlAttrs: undefined, bodyAttrs: undefined })
   },
+  'style values that contain a semicolon': () => {
+    useHead({ bodyAttrs: { style: { 'background-image': 'url("data:image/svg+xml;base64,PHN2Zy8+")' } } })
+  },
   'deduplicated tags': () => {
     useHead({ meta: [{ name: 'description', content: 'A' }], link: [{ key: 'preload', rel: 'preload', as: 'script', href: '/a.js' }] })
     useHead({ meta: [{ name: 'description', content: 'B' }], link: [{ key: 'preload', rel: 'preload', as: 'script', href: '/b.js' }] })
