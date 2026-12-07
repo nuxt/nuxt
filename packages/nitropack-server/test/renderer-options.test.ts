@@ -55,6 +55,11 @@ describe('renderer options', () => {
     expect(described.headers.get('cache-control')).toBe('public, max-age=60')
   })
 
+  it('keeps falsy data on the error it creates', async () => {
+    const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
+    expect(rendererOptions.createError({ status: 400, data: 0 })).toHaveProperty('data', 0)
+  })
+
   it('marks a request the renderer answers with its own error page', async () => {
     const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
     const { isRenderedErrorPage } = await import('../src/runtime/utils/error-page.ts')

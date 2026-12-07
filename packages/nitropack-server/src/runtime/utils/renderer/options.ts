@@ -41,7 +41,7 @@ export const rendererOptions: NuxtRendererOptions = {
     statusMessage: init.statusText,
     message: init.statusText,
     data: init.data,
-  })), { name: 'HTTPError' }, init.headers && { headers: init.headers }),
+  })), { name: 'HTTPError' }, 'data' in init && { data: init.data }, init.headers && { headers: init.headers }),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints.link),
   onRenderSuccess: import.meta.dev
     ? (event) => {
