@@ -53,7 +53,6 @@ minimumReleaseAgeExclude:
   - vite@8.4.0
   - vue
   - '@vue/*'
-  - fetchdts@0.2.0
   - package-manager-detector@1.9.0
   # manual bump to 2.14.0 (and the @vercel/nft it requires); drop once they clear the release-age window
   - nitropack@2.14.0
@@ -241,7 +240,7 @@ catalogs:
     '@vitest/coverage-v8': 5.1.2
     '@vue/compiler-core': 3.5.47
     '@vue/devtools-api': 8.2.1
-    '@vue/language-core': 3.4.1
+    '@vue/language-core': 3.4.0
     '@vue/test-utils': 2.6.0
     acorn: 8.19.0
     arktype: 2.2.10
