@@ -56,7 +56,7 @@ export function applyRuntimeConfigSchema (config: Record<string, unknown>, schem
   return issues
 }
 
-function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>, envProvided?: unknown): boolean {
+function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>, envProvided?: unknown, fillDefaults = true): boolean {
   let overridden = false
   const reject = (key: string, issue: RuntimeConfigIssue) => {
     issues.push(issue)
@@ -132,7 +132,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
             }
           }
           const candidateIssues: RuntimeConfigIssue[] = []
-          if (applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild)) {
+          if (applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild, fillDefaults && (!nonObjectMatch || fill))) {
             nestedOverridden = true
           }
           if (member === objectNode || !candidateIssues.length) {
@@ -145,13 +145,13 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         }
         return { nested, nestedIssues, nestedOverridden }
       }
-      const resolved = resolve((value ?? {}) as Record<string, unknown>, value !== undefined && !nonObjectMatch)
+      const resolved = resolve((value ?? {}) as Record<string, unknown>, fillDefaults && value !== undefined && !nonObjectMatch)
       let { nested, nestedIssues } = resolved
       if (nonObjectMatch && !resolved.nestedOverridden) {
         target[key] = value
         continue
       }
-      if ((value === undefined ? Object.keys(nested).length : nonObjectMatch) && order.some(member => member.d)) {
+      if (fillDefaults && (value === undefined ? Object.keys(nested).length && order.some(member => member.d) : nonObjectMatch && order.some(hasDefaults))) {
         ({ nested, nestedIssues } = resolve((value ?? {}) as Record<string, unknown>, true))
       }
       if (resolved.nestedOverridden) {
@@ -339,6 +339,16 @@ function findObjectNode (node: RuntimeConfigSchemaNode, value: Record<string, un
 
 function isObjectNode (node: RuntimeConfigSchemaNode): node is RuntimeConfigSchemaObject {
   return typeof node === 'object' && 'p' in node
+}
+
+function hasDefaults (node: RuntimeConfigSchemaNode): boolean {
+  if (typeof node !== 'object') {
+    return false
+  }
+  if ('o' in node) {
+    return node.o.some(hasDefaults)
+  }
+  return 'p' in node && (!!node.d || Object.values(node.p).some(hasDefaults))
 }
 
 function describe (node: RuntimeConfigSchemaNode): string {

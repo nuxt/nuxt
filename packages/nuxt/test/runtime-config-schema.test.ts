@@ -322,6 +322,43 @@ describe('applyRuntimeConfigSchema', () => {
       issues: [],
     })
 
+    const nestedDefaults: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ connection: {} }, { connection: { port: null } }] },
+            {
+              p: {
+                connection: {
+                  o: [
+                    { e: [false] },
+                    { p: { host: 's', port: 'n' }, r: ['host', 'port'], d: { host: 'localhost', port: 6379 } },
+                  ],
+                },
+              },
+              r: ['connection'],
+            },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { connection: {} } }, nestedDefaults, { NUXT_STORAGE_CONNECTION_PORT: '6379' })).toEqual({
+      config: { storage: { connection: { host: 'localhost', port: 6379 } } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: { port: null } } }, nestedDefaults, { NUXT_STORAGE_CONNECTION_PORT: '6379' })).toEqual({
+      config: { storage: { connection: { host: 'localhost', port: 6379 } } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: {} } }, nestedDefaults)).toEqual({
+      config: { storage: { connection: {} } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: { port: null } } }, nestedDefaults)).toEqual({
+      config: { storage: { connection: { port: null } } },
+      issues: [],
+    })
+
     const booleanFlag: RuntimeConfigSchemaObject = {
       p: {
         feature: {
