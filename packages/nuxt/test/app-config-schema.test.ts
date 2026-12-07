@@ -194,6 +194,20 @@ describe('app config schemas', () => {
     }
   })
 
+  it('describes a value without a default as required', async () => {
+    const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
+    const { nuxt, schemas } = await load(rootDir, {
+      appConfig: { title: z.string(), subtitle: z.string().default('Docs'), site: { name: z.string() } } as NuxtConfig['appConfig'],
+    })
+    try {
+      const appConfig = schemas[0]!.properties.appConfig as Record<string, any>
+      expect(appConfig.required).toEqual(['title'])
+      expect(appConfig.properties.site.required).toEqual(['name'])
+    } finally {
+      await nuxt.close()
+    }
+  })
+
   it('keeps the requiredness of the higher-priority schema when merging the schemas of an object', async () => {
     const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
     const { nuxt, schemas } = await load(rootDir, {
