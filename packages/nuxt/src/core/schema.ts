@@ -179,15 +179,15 @@ const SCHEMA_MAP_KEYWORDS = new Set(['$defs', 'dependentSchemas', 'patternProper
 
 /**
  * Move the `$defs` of `json`, a JSON Schema placed at `location` within `root`, to the root,
- * reusing identical definitions and renaming conflicting ones. Anchors are only renamed when the
- * entry does not merge into the schema already at `location`, because a merge keeps one `$anchor`
- * and would leave the references it retained pointing at a declaration that is no longer there.
+ * reusing identical definitions and renaming conflicting ones. An anchor is renamed unless the
+ * entry merges into the schema at `location` and declares it at its own root, where the two
+ * declarations coalesce and renaming would strand the references the merge keeps.
  */
 function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<string, unknown>, merge = false) {
   const { $defs, ...rest } = json
   const definitions = isObject($defs) ? $defs : {}
   const target = root.$defs ||= {}
-  const anchorRenames = merge ? new Map<string, string>() : uniqueAnchors(root, json)
+  const anchorRenames = uniqueAnchors(root, json, merge && typeof json.$anchor === 'string' ? json.$anchor : undefined)
   const rewrite = (value: unknown, renames: Map<string, string>): unknown => {
     if (Array.isArray(value)) {
       value.forEach(item => rewrite(item, renames))
@@ -263,14 +263,15 @@ function hoistDefinitions (root: NuxtJSONSchema, location: string, json: Record<
 
 /**
  * Rename the `$anchor`s of `json` that `root` already uses, so that entries combined into one
- * schema do not end up declaring the same anchor twice.
+ * schema do not end up declaring the same anchor twice. `coalesced` is an anchor whose
+ * declaration the merge replaces rather than duplicates.
  */
-function uniqueAnchors (root: NuxtJSONSchema, json: Record<string, unknown>): Map<string, string> {
+function uniqueAnchors (root: NuxtJSONSchema, json: Record<string, unknown>, coalesced?: string): Map<string, string> {
   const taken = new Set<string>()
   eachAnchor(root, name => taken.add(name))
   const renames = new Map<string, string>()
   eachAnchor(json, (name) => {
-    if (renames.has(name)) {
+    if (renames.has(name) || name === coalesced) {
       return
     }
     let id = name

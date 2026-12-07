@@ -65,4 +65,23 @@ describe('createAppConfigJSONSchema', () => {
     })
     expect([...JSON.stringify(schema).matchAll(/"\$anchor":"item"/g)]).toHaveLength(1)
   })
+
+  it('renames an anchor a merged entry declares away from the merged value', () => {
+    const schema = createAppConfigJSONSchema([
+      createEntry(['theme'], { type: 'object', properties: { colour: { $anchor: 'item', type: 'string' }, palette: { type: 'object', properties: { base: { type: 'string' } } } } }),
+      createEntry(['theme', 'palette'], { type: 'object', properties: { size: { $anchor: 'item', type: 'number' }, copy: { $ref: '#item' } } }, false),
+    ])
+
+    expect(schema).toMatchObject({
+      properties: { appConfig: { properties: { theme: { properties: {
+        colour: { $anchor: 'item', type: 'string' },
+        palette: { properties: {
+          base: { type: 'string' },
+          size: { $anchor: 'item_1', type: 'number' },
+          copy: { $ref: '#item_1' },
+        } },
+      } } } } },
+    })
+    expect([...JSON.stringify(schema).matchAll(/"\$anchor":"item"/g)]).toHaveLength(1)
+  })
 })
