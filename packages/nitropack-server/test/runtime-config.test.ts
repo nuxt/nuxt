@@ -7,7 +7,8 @@ import { getRuntimeConfigSchemaModule, runtimeConfigPlugin } from '../src/runtim
 
 vi.mock('#nitro-internal-virtual/app-config', () => ({ appConfig: {} }))
 vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, skipEnvPaths: ['app.buildId'], buildTimeValues: { 'app.buildId': 'build-id' } }))
-vi.mock('nuxt/internal/runtime-config', () => ({ createRuntimeConfig: vi.fn(() => () => ({})) }))
+const resolved = vi.hoisted(() => ({ config: {} as object }))
+vi.mock('nuxt/internal/runtime-config', () => ({ createRuntimeConfig: vi.fn(() => () => resolved.config) }))
 
 const RUNTIME_CONFIG = '/nuxt/nitropack-server/dist/runtime/runtime-config'
 const NITRO_CONFIG = '/project/node_modules/nitropack/dist/runtime/internal/config.mjs'
@@ -82,5 +83,18 @@ describe('useRuntimeConfig', () => {
     await import('../src/runtime/runtime-config.ts')
 
     expect(createRuntimeConfig).toHaveBeenCalledWith(process.env.RUNTIME_CONFIG, { p: { apiSecret: 's' } }, undefined, ['app.buildId'], { 'app.buildId': 'build-id' })
+  })
+
+  it('should return the resolved config itself while prerendering', async () => {
+    const guarded = new Proxy({ public: {} }, {})
+    resolved.config = guarded
+    vi.stubGlobal('__TEST_PRERENDER__', true)
+    try {
+      const { useRuntimeConfig } = await import('../src/runtime/runtime-config.ts')
+      expect(useRuntimeConfig()).toBe(guarded)
+      expect(useRuntimeConfig({ context: {} } as any)).toBe(guarded)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

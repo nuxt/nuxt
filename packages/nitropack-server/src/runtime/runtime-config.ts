@@ -15,6 +15,10 @@ const resolveRuntimeConfig = createRuntimeConfig(_inlineRuntimeConfig, schema, u
 let _sharedRuntimeConfig: NitroRuntimeConfig | undefined
 
 export function useRuntimeConfig (event?: H3Event): NitroRuntimeConfig {
+  // while prerendering, the config throws when a value missing from the environment is read, which a copy would not
+  if (import.meta.prerender) {
+    return resolveRuntimeConfig()
+  }
   if (!event) {
     return _sharedRuntimeConfig ??= deepFreeze(klona(resolveRuntimeConfig()))
   }
