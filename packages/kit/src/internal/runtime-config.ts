@@ -113,10 +113,11 @@ function extractConfigSchemas (value: unknown, root: ConfigSchemaRoot): { config
     }
     const resolved = mergeDefaults(configured, compiled.value)
     pruneRequired(compiled.node, resolved)
+    const entry = createEntry(schema, path, root, compiled, resolved)
     if (root === 'appConfig' && configured !== undefined) {
-      warnInvalidAppConfig(schema, path, resolved, entries)
+      warnInvalidAppConfig(entry as AppConfigSchemaEntry, schema, resolved, entries)
     }
-    entries.push(createEntry(schema, path, root, compiled, resolved))
+    entries.push(entry)
     return resolved
   })
   return { config, entries }
@@ -136,27 +137,38 @@ function createEntry (schema: RuntimeConfigSchema, path: string[], root: ConfigS
 /**
  * Warn about each value set for an app config schema that the schema rejects. Missing values are
  * not reported, as an `app.config` file can still provide them, and neither are values within or
- * containing a path that one of `entries` declares a nested schema for.
+ * containing a path that one of `entries` declares a nested schema for. The reported values are
+ * recorded on `entry`.
  */
-function warnInvalidAppConfig (schema: RuntimeConfigSchema, path: string[], value: unknown, entries: RuntimeConfigSchemaEntry[]): void {
+function warnInvalidAppConfig (entry: AppConfigSchemaEntry, schema: RuntimeConfigSchema, value: unknown, entries: RuntimeConfigSchemaEntry[]): void {
   const result = schema['~standard'].validate(value)
   if (result instanceof Promise || !result.issues) {
     return
   }
+  const path = entry.path
+  const invalid: Record<string, unknown> = {}
   const overridden = entries.filter(entry => entry.path.length > path.length && path.every((key, i) => key === entry.path[i])).map(entry => entry.path)
   const issues: string[] = []
   for (const issue of result.issues) {
     const issuePath = (issue.path ?? []).map(segment => String(typeof segment === 'object' ? segment.key : segment))
     let received: unknown = value
-    for (const key of issuePath) {
+    let objectPath: string[] = []
+    let objectValue: unknown = value
+    for (const [i, key] of issuePath.entries()) {
+      if (objectPath.length === i && isPlainObject(received)) {
+        objectPath = issuePath.slice(0, i + 1)
+        objectValue = received[key]
+      }
       received = received !== null && typeof received === 'object' ? (received as Record<string, unknown>)[key] : undefined
     }
     const fullPath = [...path, ...issuePath]
     if (received !== undefined && !overridden.some(other => isPathPrefix(other, fullPath) || isPathPrefix(fullPath, other))) {
-      issues.push(`\`${['appConfig', ...path, ...issuePath].join('.')}\`: ${issue.message}`)
+      issues.push(`\`${['appConfig', ...fullPath].join('.')}\`: ${issue.message}`)
+      invalid[[...path, ...objectPath].join('.')] = objectValue
     }
   }
   if (issues.length) {
+    entry.invalid = invalid
     configDiagnostics.NUXT_B5048({ issues: issues.join('\n  - ') })
   }
 }
@@ -189,10 +201,10 @@ export function extractModuleRuntimeConfigSchemas (update: Record<string, unknow
     const compiled = compileRuntimeConfigSchema(schema, path, root)
     const resolved = mergeDefaults(existing, compiled.value)
     pruneRequired(compiled.node, resolved)
-    if (root === 'appConfig' && existing !== undefined) {
-      warnInvalidAppConfig(schema, path, resolved, entries)
-    }
     const entry = createEntry(schema, path, root, compiled, resolved, true)
+    if (root === 'appConfig' && existing !== undefined) {
+      warnInvalidAppConfig(entry as AppConfigSchemaEntry, schema, resolved, entries)
+    }
     if (index === -1) {
       entries.push(entry)
     } else {

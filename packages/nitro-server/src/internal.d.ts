@@ -4,7 +4,7 @@ declare module '#internal/nuxt/app-config'
 declare module '#internal/nuxt/app-config-schema' {
   const schema: import('@nuxt/schema/internal').RuntimeConfigSchemaObject
   export default schema
-  export const buildTimeConfig: Record<string, unknown>
+  export const reported: Record<string, unknown>
 }
 declare module '#internal/nuxt/dev-client-css'
 declare module '#internal/nuxt/error-channel' {

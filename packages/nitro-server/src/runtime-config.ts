@@ -26,12 +26,28 @@ export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string 
 }
 
 /**
- * The schema the app config is checked against in development, and the app config set in
- * `nuxt.config`, which is checked when the config is loaded.
+ * The schema the app config is checked against in development, and the invalid values that were
+ * reported when the schemas were declared.
  */
 export function getAppConfigSchemaModule (nuxt: Nuxt): string {
   const schema = getRuntimeConfigSchema(nuxt.options.appConfig, nuxt.options._appConfigSchemas, { infer: false })
-  return `export default ${JSON.stringify(schema)}\nexport const buildTimeConfig = ${JSON.stringify(nuxt.options.appConfig)}`
+  const reported: Record<string, unknown> = {}
+  for (const entry of nuxt.options._appConfigSchemas ?? []) {
+    for (const path in entry.invalid) {
+      if (isSerialisable(entry.invalid[path])) {
+        reported[path] = entry.invalid[path]
+      }
+    }
+  }
+  return `export default ${JSON.stringify(schema)}\nexport const reported = ${JSON.stringify(reported)}`
+}
+
+function isSerialisable (value: unknown): boolean {
+  try {
+    return JSON.stringify(value) !== undefined
+  } catch {
+    return false
+  }
 }
 
 /**

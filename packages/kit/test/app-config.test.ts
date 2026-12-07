@@ -63,22 +63,26 @@ describe('updateAppConfig', () => {
 
     expect(warn).toHaveBeenCalledWith({ path: 'appConfig.icon' })
     expect(invalid).toHaveBeenCalledExactlyOnceWith({ issues: expect.stringMatching(/^`appConfig\.icon`: /) })
-    expect(nuxt.options._appConfigSchemas).toEqual([{ path: ['icon'], node: 'n', required: false, module: true, json: { type: 'number', default: 1 } }])
+    expect(nuxt.options._appConfigSchemas).toEqual([{ path: ['icon'], node: 'n', required: false, module: true, json: { type: 'number', default: 1 }, invalid: { icon: 'a' } }])
     warn.mockRestore()
     invalid.mockRestore()
   })
 
   it('warns about existing values that do not match a module schema', () => {
     const warn = vi.spyOn(configDiagnostics, 'NUXT_B5048').mockImplementation(() => undefined as any)
-    const nuxt = { options: { appConfig: { icon: { size: 123 } }, _appConfigSchemas: [] } } as unknown as Nuxt
+    const nuxt = { options: { appConfig: { icon: { size: 123 }, nav: { links: ['a', 1] } }, _appConfigSchemas: [] } } as unknown as Nuxt
 
     runWithNuxtContext(nuxt, () => {
       updateAppConfig({ icon: z.object({ size: z.string().default('1em'), name: z.string() }) })
       updateAppConfig({ theme: z.object({ dark: z.boolean() }) })
+      updateAppConfig({ nav: z.object({ links: z.array(z.string()).default([]) }) })
     })
 
-    expect(warn).toHaveBeenCalledTimes(1)
-    expect(warn).toHaveBeenCalledWith({ issues: expect.stringMatching(/^`appConfig\.icon\.size`: [^\n]+$/) })
+    expect(warn.mock.calls).toEqual([
+      [{ issues: expect.stringMatching(/^`appConfig\.icon\.size`: [^\n]+$/) }],
+      [{ issues: expect.stringMatching(/^`appConfig\.nav\.links\.1`: [^\n]+$/) }],
+    ])
+    expect(nuxt.options._appConfigSchemas!.map(entry => entry.invalid)).toEqual([{ 'icon.size': 123 }, undefined, { 'nav.links': ['a', 1] }])
     warn.mockRestore()
   })
 

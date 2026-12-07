@@ -37,4 +37,9 @@ export interface RuntimeConfigSchemaEntry {
 export interface AppConfigSchemaEntry extends RuntimeConfigSchemaEntry {
   /** The JSON Schema (draft 2020-12) of the value's input. */
   json: Record<string, unknown>
+  /**
+   * The values that did not match the schema when it was declared, by their dot-separated path
+   * within `appConfig`. An array with an invalid item is recorded as a whole.
+   */
+  invalid?: Record<string, unknown>
 }

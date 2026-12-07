@@ -467,6 +467,11 @@ export default defineNuxtConfig({ appConfig: { theme: { primary: 'purple' }, sit
         expect.stringMatching(/^`appConfig\.site\.url`: /),
         expect.stringMatching(/^`appConfig\.nav\.dark`: [^\n]+$/),
       ])
+      expect(config._appConfigSchemas!.filter(entry => entry.invalid).map(entry => entry.invalid)).toEqual([
+        { 'theme.primary': 'purple' },
+        { 'site.url': 'not a url' },
+        { 'nav.dark': 'bad' },
+      ])
     } finally {
       warn.mockRestore()
     }

@@ -5,13 +5,12 @@ import type { RuntimeConfigIssue } from './schema'
 import { runtimeConfigDiagnostics } from './diagnostics'
 
 /**
- * Warn about each value in the app config that does not match the schema it is declared with.
- * Values that are unchanged from `buildTimeConfig`, the app config set in `nuxt.config`, are
- * checked when the config is loaded, and are not reported again.
+ * Warn about each value in the app config that does not match the schema it is declared with,
+ * apart from the values in `reported`, by their path, which have already been reported.
  */
-export function checkAppConfig (config: Record<string, unknown>, schema: RuntimeConfigSchemaObject, buildTimeConfig: Record<string, unknown>): void {
+export function checkAppConfig (config: Record<string, unknown>, schema: RuntimeConfigSchemaObject, reported: Record<string, unknown>): void {
   const issues = applyRuntimeConfigSchema(klona(config), schema, { env: Object.create(null), prefix: '', altPrefix: '' })
-    .filter(issue => !('received' in issue) || JSON.stringify(getAt(buildTimeConfig, issue.path)) !== JSON.stringify(issue.received))
+    .filter(issue => !('received' in issue) || !Object.hasOwn(reported, issue.path) || !isEqual(reported[issue.path], issue.received))
   if (issues.length) {
     runtimeConfigDiagnostics.NUXT_E8024({ issues: issues.map(formatIssue).join('\n  - ') })
   }
@@ -25,9 +24,16 @@ function formatIssue (issue: RuntimeConfigIssue): string {
   return `\`${issue.path}\` must be ${issue.expected}, but received ${received}.`
 }
 
-function getAt (value: unknown, path: string): unknown {
-  for (const key of path.split('.')) {
-    value = isObject(value) ? value[key] : undefined
+function isEqual (a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true
   }
-  return value
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, i) => isEqual(item, b[i]))
+  }
+  if (isObject(a) && isObject(b)) {
+    const keys = Object.keys(a)
+    return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && isEqual(a[key], b[key]))
+  }
+  return false
 }
