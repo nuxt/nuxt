@@ -456,7 +456,7 @@ export interface ConfigSchema {
    * The builder to use for bundling the Vue part of your application.
    *
    */
-  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | NuxtBuilder
+  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | (string & {}) | NuxtBuilder
 
   /**
    * Configures whether and how sourcemaps are generated for server and/or client bundles.

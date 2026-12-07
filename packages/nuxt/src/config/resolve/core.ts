@@ -27,8 +27,6 @@ const BUILDERS = {
   webpack: '@nuxt/webpack-builder',
 } as const
 
-const BUILDER_PACKAGES = new Set<string>(Object.values(BUILDERS))
-
 const SERVER_BUILDERS = {
   nitro: '@nuxt/nitro-server',
   vite: '@nuxt/vite-server',
@@ -163,12 +161,7 @@ function resolveBuilder (value: unknown): NuxtOptions['builder'] {
     return value as Extract<NuxtOptions['builder'], object>
   }
   if (typeof value === 'string') {
-    if (value in BUILDERS) {
-      return BUILDERS[value as keyof typeof BUILDERS]
-    }
-    if (BUILDER_PACKAGES.has(value)) {
-      return value as Extract<NuxtOptions['builder'], string>
-    }
+    return Object.hasOwn(BUILDERS, value) ? BUILDERS[value as keyof typeof BUILDERS] : value
   }
   return BUILDERS.vite
 }
