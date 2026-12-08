@@ -1,6 +1,7 @@
+import { request } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { fetch } from '@nuxt/test-utils/e2e'
+import { fetch, url } from '@nuxt/test-utils/e2e'
 
 import { isDev, isNitropack, runsOncePerEnvInMatrix } from './matrix'
 import { setupFixture } from './utils'
@@ -21,17 +22,17 @@ await setupFixture('basic', runs, {
       { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/files/:name.json', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/digits/:id(\\d+)', handler: '~~/server/api/hello.ts' },
-      ...isNitropack ? [{ route: '/_nuxt/marked', handler: '#dev-server-cors/marked' }] : [],
+      { route: '/_nuxt/marked', handler: '#dev-server-cors/marked' },
     ],
     routeRules: {
       '/_nuxt/redirected': { redirect: '/api/hello' },
       '/_nuxt/proxied': { proxy: '/api/hello' },
-      ...isNitropack && { '/_nuxt/proxied-marked': { proxy: '/_nuxt/marked' } },
+      '/_nuxt/proxied-marked': { proxy: '/_nuxt/marked' },
     },
     nitro: {
       devProxy: { '/_nuxt/nitro-dev-proxy': 'http://127.0.0.1:9', '/__open-in-editor': 'http://127.0.0.1:9' },
       publicAssets: [{ dir: fileURLToPath(new URL('./fixtures/basic/public', import.meta.url)), baseURL: '/_nuxt/public-assets' }],
-      ...isNitropack && { virtual: { '#dev-server-cors/marked': `export default () => new Response('marked', { headers: { 'x-nuxt-dev-assets-404': '1' } })` } },
+      virtual: { '#dev-server-cors/marked': `export default () => new Response('marked', { headers: { 'x-nuxt-dev-assets-404': '1' } })` },
     },
     vite: {
       server: {
@@ -48,6 +49,20 @@ function preflight (path: string) {
   return fetch(path, {
     method: 'OPTIONS',
     headers: { origin, 'access-control-request-method': 'GET' },
+  })
+}
+
+/** Sends `path` as it is, without the dot segment resolution of `fetch`. */
+function rawRequest (path: string, method = 'GET') {
+  const { hostname, port } = new URL(url('/'))
+  const headers = method === 'OPTIONS' ? { origin, 'access-control-request-method': 'GET' } : { origin }
+  return new Promise<{ status: number, allowOrigin: string | undefined, body: string }>((resolve, reject) => {
+    request({ hostname, port, path, method, headers }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (chunk) => { body += chunk })
+      res.on('end', () => resolve({ status: res.statusCode!, allowOrigin: res.headers['access-control-allow-origin'] as string | undefined, body }))
+    }).on('error', reject).end()
   })
 }
 
@@ -147,13 +162,20 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
 
-  it.skipIf(!isNitropack).each(['/_nuxt/files/anything', '/_nuxt/digits/ab', '/_nuxt/builds/latest.json', '/_nuxt/public-assets/public.svg'])('does not answer a preflight for %s, which nitro routes', async (path) => {
+  it.each(['/_nuxt/builds/latest.json', '/_nuxt/public-assets/public.svg'])('does not answer a preflight for %s, which nitro routes', async (path) => {
     const res = await preflight(path)
 
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
 
-  it.skipIf(!isNitropack).each([
+  // nitropack matches these params without their suffix or pattern
+  it.skipIf(!isNitropack).each(['/_nuxt/files/anything', '/_nuxt/digits/ab'])('does not answer a preflight for %s, which nitro routes', async (path) => {
+    const res = await preflight(path)
+
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it.each([
     ['/_nuxt/redirected', 307],
     ['/_nuxt/%72edirected', 307],
     ['/_nuxt/proxied', 200],
@@ -166,7 +188,35 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect((await preflight(path)).headers.get('access-control-allow-origin')).toBeNull()
   })
 
-  it.skipIf(!isNitropack)('does not set a CORS header on a nitro response that sets the missing asset marker', async () => {
+  it.each(['/_nuxt/public-assets/public.svg', '/_nuxt/public-assets/%70ublic.svg'])('does not set a CORS header on the public asset %s', async (path) => {
+    const res = await fetch(path, { headers: { origin, 'sec-fetch-dest': 'image' } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/svg+xml')
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    expect((await preflight(path)).headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('does not set a CORS header on the app manifest', async () => {
+    const res = await fetch('/_nuxt/builds/latest.json', { headers: { origin } })
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toHaveProperty('id')
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    expect((await preflight('/_nuxt/builds/latest.json')).headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  // nitropack routes a path with dot segments to the missing asset 404
+  it.skipIf(isNitropack).each(['/_nuxt/x/../nitro-route', '/_nuxt/%2e%2e/_nuxt/nitro-route', '/_nuxt/./nitro-route'])('does not set a CORS header on a path with dot segments to a nitro route %s', async (path) => {
+    const res = await rawRequest(path)
+
+    expect(res.status).toBe(200)
+    expect(res.body).toContain('Hello API')
+    expect(res.allowOrigin).toBeUndefined()
+    expect((await rawRequest(path, 'OPTIONS')).allowOrigin).toBeUndefined()
+  })
+
+  it('does not set a CORS header on a nitro response that sets the missing asset marker', async () => {
     const res = await fetch('/_nuxt/marked', { headers: { origin } })
 
     expect(await res.text()).toBe('marked')
@@ -174,7 +224,7 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('x-nuxt-dev-assets-404')).toBeNull()
   })
 
-  it.skipIf(!isNitropack)('does not set a CORS header on a proxied response whose upstream sets the missing asset marker', async () => {
+  it('does not set a CORS header on a proxied response whose upstream sets the missing asset marker', async () => {
     const res = await fetch('/_nuxt/proxied-marked', { headers: { origin } })
 
     expect(await res.text()).toBe('marked')
@@ -198,8 +248,7 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     '/_nuxt/missing-asset.js',
   ]
 
-  // TODO: enable under nitro v3, where some of these responses get the CORS headers
-  it.skipIf(!isNitropack)('sets a CORS header only on the missing asset response for any of the listed paths vite passes on', async () => {
+  it('sets a CORS header only on the missing asset response for any of the listed paths vite passes on', async () => {
     const mismatched: string[] = []
     for (const path of passedOnPaths) {
       const res = await fetch(path, { headers: { origin }, redirect: 'manual' })
