@@ -41,7 +41,7 @@ export function createViteDevHandler (viteServer: ViteDevServer, devAssets404Tok
 }
 
 function removeDevServerCorsHeaders (res: ServerResponse, devAssets404Token: string) {
-  const headers = (devServerCorsHeaders.get(res) || []).map(([name, previous]) => [name, previous, res.getHeader(name)!] as const)
+  const headers = (devServerCorsHeaders.get(res) || []).map(([name, previous]) => [name, previous, res.getHeader(name)] as const)
   for (const [name, previous] of headers) {
     if (previous === undefined) {
       res.removeHeader(name)
@@ -56,7 +56,9 @@ function removeDevServerCorsHeaders (res: ServerResponse, devAssets404Token: str
     res.removeHeader(DEV_ASSETS_404_HEADER)
     if (marker === devAssets404Token) {
       for (const [name, , value] of headers) {
-        res.setHeader(name, value)
+        if (value !== undefined) {
+          res.setHeader(name, value)
+        }
       }
     }
     return writeHead.apply(this, args)
