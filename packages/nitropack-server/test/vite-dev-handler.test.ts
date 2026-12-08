@@ -146,6 +146,14 @@ describe('dev server cors for vite routes', () => {
     expect(await request('/_nuxt/nitro-route', 'GET')).toMatchObject({ passedOn: true, allowOrigin: '*' })
   })
 
+  it.each([
+    ['replaced', (res: ServerResponse) => res.setHeader('access-control-allow-origin', 'http://later.test'), 'http://later.test'],
+    ['removed', (res: ServerResponse) => res.removeHeader('access-control-allow-origin'), undefined],
+  ] as const)('keeps a CORS header a later middleware %s on a request vite passes on', async (_, laterMiddleware, allowOrigin) => {
+    const request = setup({ baseURL: '/', handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }], responseHeaders: { 'access-control-allow-origin': '*' }, laterMiddleware })
+    expect(await request('/_nuxt/nitro-route', 'GET')).toMatchObject({ passedOn: true, allowOrigin })
+  })
+
   it('does not throw on a marked missing asset response whose CORS header a later middleware removed', async () => {
     const request = setup({ baseURL: '/', laterMiddleware: res => res.removeHeader('access-control-allow-origin') })
     const { res } = await request('/_nuxt/missing.js', 'GET')

@@ -12,14 +12,14 @@ import { normalizeRouteRulePath } from '../route-rules-utils.ts'
 
 type HeaderValue = ReturnType<ServerResponse['getHeader']>
 
-const devServerCorsHeaders = new WeakMap<ServerResponse, Array<[name: string, previous: HeaderValue]>>()
+const devServerCorsHeaders = new WeakMap<ServerResponse, Array<[name: string, previous: HeaderValue, applied: NonNullable<HeaderValue>]>>()
 
 const DEV_ASSETS_404_HEADER = 'x-nuxt-dev-assets-404'
 
 /**
  * Hands requests to the Vite dev server's middleware, and on to Nitro when Vite does not serve them.
- * The CORS headers `applyDevServerCors` set are reverted on a request Vite passes on, and restored
- * on a response whose `x-nuxt-dev-assets-404` header equals `devAssets404Token`. That header is always removed.
+ * The CORS headers `applyDevServerCors` set, unless a later middleware changed them, are reverted on
+ * a request Vite passes on, and restored on a response whose `x-nuxt-dev-assets-404` header equals `devAssets404Token`. That header is always removed.
  */
 export function createViteDevHandler (viteServer: ViteDevServer, devAssets404Token: string): EventHandler {
   return defineEventHandler(async (event) => {
@@ -41,7 +41,7 @@ export function createViteDevHandler (viteServer: ViteDevServer, devAssets404Tok
 }
 
 function removeDevServerCorsHeaders (res: ServerResponse, devAssets404Token: string) {
-  const headers = (devServerCorsHeaders.get(res) || []).map(([name, previous]) => [name, previous, res.getHeader(name)] as const)
+  const headers = (devServerCorsHeaders.get(res) || []).filter(([name, , applied]) => res.getHeader(name) === applied)
   for (const [name, previous] of headers) {
     if (previous === undefined) {
       res.removeHeader(name)
@@ -55,10 +55,8 @@ function removeDevServerCorsHeaders (res: ServerResponse, devAssets404Token: str
     const marker = res.getHeader(DEV_ASSETS_404_HEADER)
     res.removeHeader(DEV_ASSETS_404_HEADER)
     if (marker === devAssets404Token) {
-      for (const [name, , value] of headers) {
-        if (value !== undefined) {
-          res.setHeader(name, value)
-        }
+      for (const [name, , applied] of headers) {
+        res.setHeader(name, applied)
       }
     }
     return writeHead.apply(this, args)
@@ -109,7 +107,7 @@ export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevSer
     const previous = new Map(res.getHeaderNames().map(name => [name, res.getHeader(name)]))
     const preflight = handleCors(createEvent(req, res), nuxt.options.devServer.cors)
     if (!preflight) {
-      devServerCorsHeaders.set(res, res.getHeaderNames().filter(name => name.startsWith('access-control-') && res.getHeader(name) !== previous.get(name)).map(name => [name, previous.get(name)]))
+      devServerCorsHeaders.set(res, res.getHeaderNames().filter(name => name.startsWith('access-control-') && res.getHeader(name) !== previous.get(name)).map(name => [name, previous.get(name), res.getHeader(name)!]))
       keepVary(res)
       return next()
     }
