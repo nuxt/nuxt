@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { defu } from 'defu'
 import { findWorkspaceDir } from 'pkg-types'
-import { join, relative } from 'pathe'
+import { isAbsolute, join, relative } from 'pathe'
 
 import { DEFAULT_JS_FILE_EXTENSIONS } from '../src/constants.ts'
 import { loadNuxtConfig } from '../src/loader/config.ts'
@@ -110,6 +110,18 @@ describe('tsConfig generation', () => {
         ],
       }
     `)
+  })
+
+  it('should not substitute an alias whose bare target does not resolve', async () => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      future: { compatibilityVersion: 5 },
+      alias: { '#vue-router': 'vue-router' },
+      modulesDir: ['/my-app/node_modules'],
+    }))
+
+    expect(tsConfig.compilerOptions?.paths).not.toHaveProperty('#vue-router')
+    const substitutions = Object.values(tsConfig.compilerOptions?.paths ?? {}).flat()
+    expect(substitutions.filter(target => !target.startsWith('.') && !isAbsolute(target))).toEqual([])
   })
 
   it('should map the app and project root aliases in the server tsconfig', async () => {
