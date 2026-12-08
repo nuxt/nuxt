@@ -56,7 +56,8 @@ export function applyRuntimeConfigSchema (config: Record<string, unknown>, schem
   return issues
 }
 
-function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>, envProvided?: unknown) {
+function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>, envProvided?: unknown, fillDefaults = true): boolean {
+  let overridden = false
   const reject = (key: string, issue: RuntimeConfigIssue) => {
     issues.push(issue)
     if (defaults && Object.hasOwn(defaults, key)) {
@@ -91,56 +92,73 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       const parsed = coerce(raw, child)
       if (parsed === INVALID) {
         if (raw !== '') {
+          overridden ||= typeof value === 'string' ? raw !== value : value === undefined || serialize(parseJSON(raw)) !== serialize(value)
           reject(key, { ...issue, received: raw })
           continue
         }
       } else {
+        const previous = serialize(value)
         const objectValue = isObject(parsed) ? withoutSkipped(parsed, issue.path, issue.env, value, options) : parsed
         value = isObject(objectValue) && isObject(value) ? merge(value, objectValue) : objectValue
+        overridden ||= serialize(value) !== previous
         envChild = isObject(objectValue) && isObject(envChild) ? merge(envChild, objectValue) : objectValue
       }
     }
 
-    const objectNode = isObjectNode(child) ? child : value === undefined ? findObjectNode(child, {}) : isObject(value) ? findObjectNode(child, value, true) : undefined
+    const objectNode = isObjectNode(child) ? child : value === undefined || isObject(value) ? findObjectNode(child, value ?? {}) : undefined
     if (objectNode) {
       if (value !== undefined && !isObject(value)) {
         reject(key, { ...issue, received: value })
         continue
       }
       const members = typeof child === 'object' && 'o' in child ? child.o.filter(isObjectNode) : []
+      const nonObjectMatch = isObject(value) && typeof child === 'object' && 'o' in child && !check(value, objectNode) && child.o.some(member => !isObjectNode(member) && check(value, member))
       const order = [objectNode, ...members.filter(member => member !== objectNode)]
+      const overriddenMembers = new Set<RuntimeConfigSchemaObject>()
       const resolve = (start: Record<string, unknown>, fill: boolean) => {
         let nested = start
         let nestedIssues: RuntimeConfigIssue[] = []
+        let matched: RuntimeConfigSchemaObject | undefined
         for (const member of order) {
-          const candidate = members.length > 1 ? (options.clone ?? structuredClone)(start) : nested
+          const candidate = members.length > 1 || nonObjectMatch ? (options.clone ?? structuredClone)(start) : nested
           if (fill && member.d) {
             for (const name in member.d) {
-              candidate[name] ??= structuredClone(member.d[name])
+              if (candidate[name] === undefined) {
+                candidate[name] = structuredClone(member.d[name])
+              }
             }
           }
           const candidateIssues: RuntimeConfigIssue[] = []
-          applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild)
+          if (applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild, fillDefaults && (!nonObjectMatch || fill))) {
+            overriddenMembers.add(member)
+          }
           if (member === objectNode || !candidateIssues.length) {
             nested = candidate
             nestedIssues = candidateIssues
           }
           if (!candidateIssues.length) {
+            matched = member
             break
           }
         }
-        return { nested, nestedIssues }
+        return { nested, nestedIssues, overridden: matched ? overriddenMembers.has(matched) : overriddenMembers.size > 0 }
       }
-      let { nested, nestedIssues } = resolve((value ?? {}) as Record<string, unknown>, value !== undefined)
-      if (value === undefined && Object.keys(nested).length && order.some(member => member.d)) {
-        ({ nested, nestedIssues } = resolve({}, true))
+      let resolved = resolve((value ?? {}) as Record<string, unknown>, fillDefaults && value !== undefined && !nonObjectMatch)
+      if (fillDefaults && (value === undefined ? Object.keys(resolved.nested).length && order.some(member => member.d) : nonObjectMatch && overriddenMembers.size > 0)) {
+        resolved = resolve((value ?? {}) as Record<string, unknown>, true)
       }
-      if (value === undefined && !required && !Object.keys(nested).length) {
-        issues.push(...nestedIssues.filter(nestedIssue => 'received' in nestedIssue))
+      const nestedOverridden = fillDefaults ? resolved.overridden : overriddenMembers.size > 0
+      if (nonObjectMatch && !nestedOverridden) {
+        target[key] = value
         continue
       }
-      issues.push(...nestedIssues)
-      target[key] = nested
+      overridden ||= nestedOverridden
+      if (value === undefined && !required && !Object.keys(resolved.nested).length) {
+        issues.push(...resolved.nestedIssues.filter(nestedIssue => 'received' in nestedIssue))
+        continue
+      }
+      issues.push(...resolved.nestedIssues)
+      target[key] = resolved.nested
       continue
     }
 
@@ -152,7 +170,9 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       continue
     }
     if (options.envExpansion && (fixed || !expandEnv) && typeof value === 'string') {
-      value = expand(value, options.env)
+      const expanded = expand(value, options.env)
+      overridden ||= expanded !== value
+      value = expanded
     }
     if (!check(value, child)) {
       reject(key, { ...issue, received: value })
@@ -160,6 +180,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     }
     target[key] = value
   }
+  return overridden
 }
 
 function expand (value: string, env: Record<string, string | undefined>): string {
@@ -303,17 +324,10 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
   return true
 }
 
-/**
- * The object member of a union that `value` is applied against. With `provided`, no member is
- * returned when only a member that is not an object schema matches the value.
- */
-function findObjectNode (node: RuntimeConfigSchemaNode, value: Record<string, unknown>, provided = false): RuntimeConfigSchemaObject | undefined {
+function findObjectNode (node: RuntimeConfigSchemaNode, value: Record<string, unknown>): RuntimeConfigSchemaObject | undefined {
   if (typeof node === 'object' && 'o' in node) {
     const members = node.o.filter(isObjectNode)
-    const match = members.find(member => check(value, member))
-    if (match || !provided || !node.o.some(member => !isObjectNode(member) && check(value, member))) {
-      return match ?? members[0]
-    }
+    return members.find(member => check(value, member)) ?? members[0]
   }
 }
 
