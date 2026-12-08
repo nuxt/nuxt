@@ -371,16 +371,20 @@ function DevRequestUrlPlugin (): VitePlugin {
 
 /**
  * Applies `devServer.cors` to the requests Vite serves: the Vite base, routes mounted on Vite's
- * middleware stack, and `server.proxy` paths. The headers are removed while the middleware of
- * `nitroPlugins` handles a request, and put back when it passes the request on or when a response
- * of the Nitro environment carries `devAssets404Token` in the `x-nuxt-dev-assets-404` header.
+ * middleware stack, and `server.proxy` paths. The headers, unless a later middleware changed them,
+ * are reverted while the middleware of `nitroPlugins` handles a request, and put back when it passes
+ * the request on or when a response of the Nitro environment carries `devAssets404Token` in the
+ * `x-nuxt-dev-assets-404` header.
  * Preflights to Nitro routes are left to Nitro.
  */
 export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlugin[], devAssets404Token: string): VitePlugin[] {
   const corsHeaders = new WeakMap<ServerResponse, Array<[name: string, value: string, previous: ReturnType<ServerResponse['getHeader']>]>>()
   const removeCorsHeaders = (res: ServerResponse) => {
-    if (res.headersSent) { return }
-    for (const [name, , previous] of corsHeaders.get(res) || []) {
+    const applied = corsHeaders.get(res)
+    if (res.headersSent || !applied) { return }
+    const headers = applied.filter(([name, value]) => res.getHeader(name) === value)
+    corsHeaders.set(res, headers)
+    for (const [name, , previous] of headers) {
       if (previous === undefined) {
         res.removeHeader(name)
       } else {

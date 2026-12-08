@@ -28,6 +28,7 @@ await setupFixture('basic', runs, {
       '/_nuxt/redirected': { redirect: '/api/hello' },
       '/_nuxt/proxied': { proxy: '/api/hello' },
       '/_nuxt/proxied-marked': { proxy: '/_nuxt/marked' },
+      '/_nuxt/proxied-glob/**': { proxy: '/api/hello' },
     },
     nitro: {
       devProxy: { '/_nuxt/nitro-dev-proxy': 'http://127.0.0.1:9', '/__open-in-editor': 'http://127.0.0.1:9' },
@@ -186,6 +187,13 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.status).toBe(status)
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
     expect((await preflight(path)).headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it.each(['/_nuxt/proxied%3Fx', '/_nuxt/redirected%3Fx', '/_nuxt/proxied-glob%3Fx', '/_nuxt/proxied-glob/a%3Fx'])('sets a CORS header on a preflight to %s only when the response has one', async (path) => {
+    const res = await rawRequest(path)
+    const pre = await rawRequest(path, 'OPTIONS')
+
+    expect(pre.allowOrigin).toBe(res.allowOrigin)
   })
 
   it.each(['/_nuxt/public-assets/public.svg', '/_nuxt/public-assets/%70ublic.svg'])('does not set a CORS header on the public asset %s', async (path) => {
