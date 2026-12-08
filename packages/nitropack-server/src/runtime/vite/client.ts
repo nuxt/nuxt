@@ -83,7 +83,9 @@ function connectSocket (): Promise<Socket> {
         }
       }, (requiredSize, maxSize) => new Error(`Buffer size limit exceeded: ${requiredSize} > ${maxSize}`))
 
+      let connected = false
       const onConnect = () => {
+        connected = true
         clientSocket = socket
         resolve(socket)
       }
@@ -97,6 +99,9 @@ function connectSocket (): Promise<Socket> {
       }
 
       const onError = (err: Error) => {
+        if (connected) {
+          return dropSocket(err)
+        }
         cleanup()
         decoder.reset()
 
@@ -116,16 +121,17 @@ function connectSocket (): Promise<Socket> {
         }
       }
 
-      const onClose = () => {
+      const dropSocket = (reason: Error) => {
         cleanup()
         decoder.reset()
         for (const { reject: rejectRequest } of pendingRequests.values()) {
-          rejectRequest(new Error('IPC connection closed'))
+          rejectRequest(reason)
         }
         pendingRequests.clear()
         if (clientSocket === socket) { clientSocket = undefined }
         if (currentConnectPromise === thisPromise) { currentConnectPromise = undefined }
       }
+      const onClose = () => dropSocket(new Error('IPC connection closed'))
 
       socket.on('connect', onConnect)
       socket.on('data', onData)
