@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { describe, expect, it } from 'vitest'
 
-import { createMessageDecoder, encodeMessage } from '../src/utils/ipc.ts'
+import { createMessageDecoder, encodeMessage } from '../src/runtime/vite/ipc.ts'
 
 function decode (chunks: Buffer[]) {
   const messages: unknown[] = []

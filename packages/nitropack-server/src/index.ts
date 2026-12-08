@@ -19,6 +19,7 @@ import { MAY_CONTAIN_DECORATOR_RE, bundlerDiagnostics, foldRouteCase, getServerR
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader, setResponseStatus } from 'h3'
+import type { EventHandler } from 'h3'
 import { isWindows } from 'std-env'
 import { ImpoundPlugin } from 'impound'
 import { resolveModulePath } from 'exsolve'
@@ -91,9 +92,6 @@ export const meta: NuxtServerBuilderMeta = {
 }
 
 export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
-  if (nuxt.options.dev && nuxt.options.builder === '@nuxt/vite-builder') {
-    throw new Error('`@nuxt/nitropack-server` does not support `nuxt dev` with `@nuxt/vite-builder` yet. Use `@nuxt/webpack-builder`, `@nuxt/rspack-builder` or `@nuxt/rsbuild-builder` for development, or `nuxt build` with Vite.')
-  }
   // Resolve config
   // status codes whose error page is server-rendered at build time
   const errorPageOption = nuxt.options.experimental.prerenderErrorPages
@@ -961,6 +959,11 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     ...nitro.options.inlineDynamicImports ? ['vue', '@vue/server-renderer'] : [],
   )
 
+  if (!nuxt.options.dev && nuxt.options.builder === '@nuxt/vite-builder') {
+    const { setupViteBuild } = await import('./vite/index.ts')
+    setupViteBuild(nuxt)
+  }
+
   addVitePlugin({
     name: 'nuxt:nitro:ssr-conditions',
     configEnvironment (name, config) {
@@ -1262,7 +1265,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       }
     })
 
-    nuxt.hook('server:devHandler', (h, options) => {
+    const setDevHandler = (h: EventHandler, options: { cors: (path: string) => boolean }) => {
       devMiddlewareHandler.set(defineEventHandler((event) => {
         if (options.cors(event.path)) {
           const isPreflight = handleCors(event, nuxt.options.devServer.cors)
@@ -1273,7 +1276,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         }
         return h(event)
       }))
-    })
+    }
+    nuxt.hook('server:devHandler', setDevHandler)
+    if (nuxt.options.builder === '@nuxt/vite-builder') {
+      const { setupViteDev } = await import('./vite/index.ts')
+      setupViteDev(nuxt, nitro, setDevHandler)
+    }
     nuxt.server = createDevServer(nitro)
 
     waitUntilCompile = new Promise<void>(resolve => nitro.hooks.hook('compiled', () => {

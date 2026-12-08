@@ -16,6 +16,10 @@ declare module '#internal/nuxt/island-renderer.mjs'
 declare module '#internal/unhead.config.mjs'
 declare module '#internal/unhead-options.mjs'
 declare module '#internal/dev-server-logs-options'
+declare module '#internal/nuxt/vite-dev-options' {
+  const options: import('./vite/socket-server').ViteNodeServerOptions
+  export default options
+}
 declare module '#nitro-internal-virtual/app-config' {
   export const appConfig: Record<string, unknown>
 }

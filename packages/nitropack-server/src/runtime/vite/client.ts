@@ -2,29 +2,20 @@ import process from 'node:process'
 import type { Socket } from 'node:net'
 import net from 'node:net'
 import { isTest } from 'std-env'
-import type { ViteNodeFetch, ViteNodeRequestMap, ViteNodeServerOptions } from './plugins/vite-node.ts'
-import { createMessageDecoder, encodeMessage } from './utils/ipc.ts'
+import options from '#internal/nuxt/vite-dev-options'
+import type { ViteNodeFetch, ViteNodeRequestMap, ViteNodeServerOptions } from '../../vite/socket-server.ts'
+import { createMessageDecoder, encodeMessage } from './ipc.ts'
 
-function getViteNodeOptionsEnvVar () {
-  const envVar = process.env.NUXT_VITE_NODE_OPTIONS
-  try {
-    return JSON.parse(envVar || '{}')
-  } catch (e) {
-    console.error('vite-node-shared: Failed to parse NUXT_VITE_NODE_OPTIONS environment variable.', e)
-    return {}
-  }
-}
-
-export const viteNodeOptions: ViteNodeServerOptions = getViteNodeOptionsEnvVar()
+export const viteNodeOptions: ViteNodeServerOptions = options
 
 const pendingRequests = new Map<number, { resolve: (value: any) => void, reject: (reason?: any) => void }>()
 let requestIdCounter = 0
 let clientSocket: Socket | undefined
 let currentConnectPromise: Promise<Socket> | undefined
-const MAX_RETRY_ATTEMPTS = viteNodeOptions.maxRetryAttempts ?? 5
-const BASE_RETRY_DELAY_MS = viteNodeOptions.baseRetryDelay ?? 100
-const MAX_RETRY_DELAY_MS = viteNodeOptions.maxRetryDelay ?? 2000
-const REQUEST_TIMEOUT_MS = viteNodeOptions.requestTimeout ?? 60000
+const MAX_RETRY_ATTEMPTS = 5
+const BASE_RETRY_DELAY_MS = 100
+const MAX_RETRY_DELAY_MS = 2000
+const REQUEST_TIMEOUT_MS = 60000
 
 /**
  * Calculates exponential backoff delay with jitter.
@@ -52,7 +43,6 @@ function connectSocket (): Promise<Socket> {
 
   const thisPromise = new Promise<Socket>((resolve, reject) => {
     if (!viteNodeOptions.socketPath) {
-      console.error('vite-node-shared: NUXT_VITE_NODE_OPTIONS.socketPath is not defined.')
       return reject(new Error('Vite Node IPC socket path not configured.'))
     }
 
@@ -210,17 +200,17 @@ async function sendRequest<T extends keyof ViteNodeRequestMap> (type: T, payload
 }
 
 export const viteNodeFetch: ViteNodeFetch = {
-  getManifest () {
-    return sendRequest('manifest', undefined)
+  getCss () {
+    return sendRequest('css', undefined)
   },
   getInvalidates () {
     return sendRequest('invalidates', undefined)
   },
-  resolveId (id, importer) {
-    return sendRequest('resolve', { id, importer })
+  invoke (payload) {
+    return sendRequest('invoke', payload)
   },
-  fetchModule (moduleId) {
-    return sendRequest('module', { moduleId })
+  fetchModule (moduleId, importer, options) {
+    return sendRequest('module', { moduleId, importer, options })
   },
   ensureConnected () {
     return connectSocket()

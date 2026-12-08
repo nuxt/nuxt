@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fetch } from '@nuxt/test-utils/e2e'
 
-import { isDev, runsOncePerEnvInMatrix } from './matrix'
+import { isDev, isNitropack, runsOncePerEnvInMatrix } from './matrix'
 import { setupFixture } from './utils'
 
 const runs = isDev && runsOncePerEnvInMatrix
@@ -52,7 +52,10 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('access-control-allow-origin')).toBe(origin)
     expect(res.headers.get('vary')).toMatch(/\borigin\b/)
-    expect(res.headers.get('vary')).toContain('sec-fetch-dest')
+    // nitro v3 varies a module request on its destination
+    if (!isNitropack) {
+      expect(res.headers.get('vary')).toContain('sec-fetch-dest')
+    }
   })
 
   it('sets no allowed origin for any other origin', async () => {
@@ -77,7 +80,10 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
   it('does not set a CORS header on a HEAD request to a GET-only nitro route', async () => {
     const res = await fetch('/_nuxt/nitro-get-route', { method: 'HEAD', headers: { origin } })
 
-    expect(res.status).toBe(200)
+    // the h3 v1 router does not answer HEAD from a GET route
+    if (!isNitropack) {
+      expect(res.status).toBe(200)
+    }
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
 

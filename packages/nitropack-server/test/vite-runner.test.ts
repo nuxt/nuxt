@@ -1,67 +1,155 @@
 import { Buffer } from 'node:buffer'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import type { Server } from 'node:net'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import vm from 'node:vm'
-import { afterAll, describe, expect, it } from 'vitest'
-import runner, { buildViteError, getCode, getCompiledPosition, prepareStackTrace } from '../src/vite-node-runner.ts'
-import { serializeViteNodeError } from '../src/plugins/vite-node.ts'
+import type { Nuxt } from '@nuxt/schema'
+import { createServer } from 'vite'
+import type { ViteDevServer } from 'vite'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import runner, { buildViteError, getCode, getCompiledPosition, invalidateDepTree, prepareStackTrace } from '../src/runtime/vite/runner.ts'
+import type { ViteNodeError } from '../src/runtime/vite/runner.ts'
+import { viteNodeFetch } from '../src/runtime/vite/client.ts'
+import { createViteNodeSocketServer, pickSocketPath, serializeViteNodeError } from '../src/vite/socket-server.ts'
+
+const options = vi.hoisted(() => ({ socketPath: '', entryPath: '' }))
+vi.mock('#internal/nuxt/vite-dev-options', () => ({ default: options }))
 
 // a literal inline map comment in this file would be picked up as its own sourcemap by vitest's module cache
-function sourceMapComment (map: object, type = 'application/json') {
-  return `//# sourceMappingURL=data:${type};base64,${Buffer.from(JSON.stringify(map)).toString('base64')}\n`
+function sourceMapComment (map: object) {
+  return `//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}\n`
 }
 
-// transformed output of `export function useBoom () {\n  throw new Error('boom')\n}`,
-// shifted down a line by an injected import, as an SSR transform would
-function inlineSourceMap (file: string, charset: boolean, mappings = ';AAAO,gBAAS,UAAW;AACzB,QAAM,IAAI,MAAM,MAAM;AACxB;') {
-  const map = {
-    version: 3,
-    sources: [file],
-    sourcesContent: ['export function useBoom () {\n  throw new Error("boom")\n}\n'],
-    mappings,
-    names: [],
+const useBoomSource = (message: string) => `export const value = ${JSON.stringify(message)}\nexport function useBoom () {\n  throw new Error(${JSON.stringify(message)})\n}\n`
+
+// a directory name with a space, which vite percent-encodes in the `sourceURL` of the code it serves
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt vite runner ')))
+const useBoomFile = join(root, 'use-boom.ts')
+const entryFile = join(root, 'entry.ts')
+const brokenFile = join(root, 'broken.ts')
+
+let viteServer: ViteDevServer
+let socketServer: Server
+let socketDir: string | undefined
+
+beforeAll(async () => {
+  writeFileSync(useBoomFile, useBoomSource('boom'))
+  writeFileSync(entryFile, `export { value, useBoom } from './use-boom.ts'\n`)
+  writeFileSync(brokenFile, `export const broken = {\n`)
+
+  viteServer = await createServer({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    appType: 'custom',
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+  })
+  const { socketPath, parentDir } = pickSocketPath(process.platform)
+  socketDir = parentDir
+  options.socketPath = socketPath
+  socketServer = createViteNodeSocketServer({} as Nuxt, viteServer, socketPath, () => [])
+})
+
+afterAll(async () => {
+  ;(await viteNodeFetch.ensureConnected()).destroy()
+  socketServer.close()
+  await viteServer.close()
+  rmSync(root, { recursive: true, force: true })
+  if (socketDir) {
+    rmSync(socketDir, { recursive: true, force: true })
   }
-  const type = charset ? 'application/json;charset=utf-8' : 'application/json'
-  return 'import { x } from "vite";\nexport function useBoom() {\n  throw new Error("boom");\n}\n'
-    + `//# sourceMappingSource=vite-generated\n${sourceMapComment(map, type)}`
+})
+
+function editUseBoom (message: string) {
+  writeFileSync(useBoomFile, useBoomSource(message))
+  for (const mod of viteServer.environments.ssr.moduleGraph.getModulesByFile(useBoomFile) || []) {
+    viteServer.environments.ssr.moduleGraph.invalidateModule(mod)
+  }
 }
 
-const viteFile = '/src/useBoom.ts'
-const charsetFile = '/src/useBoomCharset.ts'
-runner.moduleCache.update(viteFile, { code: inlineSourceMap(viteFile, false) })
-runner.moduleCache.update(charsetFile, { code: inlineSourceMap(charsetFile, true) })
+function stackOf (fn: () => void) {
+  try {
+    fn()
+  } catch (error) {
+    return (error as Error).stack!
+  }
+  throw new Error('did not throw')
+}
 
-const rootAbsoluteFile = '/D:/src/useBoomRootAbsolute.ts'
-const driveFile = 'D:/src/useBoomDrive.ts'
-runner.moduleCache.update(rootAbsoluteFile, { code: inlineSourceMap(rootAbsoluteFile, false) })
-runner.moduleCache.update(driveFile, { code: inlineSourceMap(driveFile, false) })
-
-describe('vite-node runner sourcemaps', () => {
-  it('exposes the transformed code with its inline sourcemap comment intact', () => {
-    expect(getCode(viteFile)).toBe(inlineSourceMap(viteFile, false))
-    expect(getCode('/src/unknown.ts')).toBeUndefined()
+describe('module runner', () => {
+  it('evaluates a module fetched from the ssr environment', async () => {
+    const entry = await runner.import(entryFile)
+    expect(entry.value).toBe('boom')
   })
 
-  it('reports the position in the transformed code a source position was mapped from', () => {
-    expect(getCompiledPosition(viteFile, 2, 9)).toEqual({ file: viteFile, line: 3, column: 9 })
-    expect(getCompiledPosition(charsetFile, 2, 9)).toEqual({ file: charsetFile, line: 3, column: 9 })
-    expect(getCompiledPosition('/src/unknown.ts', 2, 9)).toBeUndefined()
+  it('maps frames raised in an evaluated module to their source position', async () => {
+    const { useBoom } = await runner.import(entryFile)
+    expect(stackOf(useBoom)).toContain(`    at useBoom (${useBoomFile}:3:9)`)
   })
 
-  it.each([
-    ['a native path', 'D:\\src\\useBoomDrive.ts', driveFile],
-    ['a root-absolute path', '/D:/src/useBoomDrive.ts', driveFile],
-    ['a path without the runner\'s leading slash', 'D:/src/useBoomRootAbsolute.ts', rootAbsoluteFile],
-    ['a lowercase drive letter', 'd:/src/useBoomDrive.ts', driveFile],
-  ])('finds a module the runner holds under a different id for %s', (_, lookup, stored) => {
-    expect(getCode(lookup)).toBe(inlineSourceMap(stored, false))
+  it('exposes the code it evaluated with its inline sourcemap comment intact', async () => {
+    await runner.import(entryFile)
+    expect(getCode(useBoomFile)).toContain('throw new Error("boom")')
+    expect(getCode(useBoomFile)).toContain('//# sourceMappingURL=data:application/json')
+    expect(getCode(join(root, 'unknown.ts'))).toBeUndefined()
   })
 
-  it('does not invent a module for a drive path the runner never evaluated', () => {
-    expect(getCode('D:/src/unknown.ts')).toBeUndefined()
+  it('reports the position in the code it evaluated a source position was mapped from', async () => {
+    await runner.import(entryFile)
+    const position = getCompiledPosition(useBoomFile, 3, 9)!
+    const line = getCode(useBoomFile)!.split('\n')[position.line - 1]!
+    expect(line.slice(position.column - 1)).toMatch(/^new Error\("boom"\)/)
+    expect(getCompiledPosition(join(root, 'unknown.ts'), 3, 9)).toBeUndefined()
+  })
+
+  it('evaluates a module and its importers again once they are invalidated', async () => {
+    await runner.import(entryFile)
+    editUseBoom('edited')
+    try {
+      const invalidated = invalidateDepTree([useBoomFile])
+      expect([...invalidated]).toEqual(expect.arrayContaining([useBoomFile, entryFile]))
+
+      const entry = await runner.import(entryFile)
+      expect(entry.value).toBe('edited')
+      expect(stackOf(entry.useBoom)).toContain(`    at useBoom (${useBoomFile}:3:9)`)
+      expect(getCode(useBoomFile)).toContain('throw new Error("edited")')
+    } finally {
+      editUseBoom('boom')
+      invalidateDepTree([useBoomFile])
+    }
+  })
+
+  it('keeps a module it has not been told about', async () => {
+    const before = await runner.import(entryFile)
+    expect(invalidateDepTree([join(root, 'unknown.ts')]).size).toBe(0)
+    expect(await runner.import(entryFile)).toBe(before)
+  })
+
+  it('rejects with the error built from the transform failure', async () => {
+    const error = await runner.import(brokenFile).catch((error: ViteNodeError) => error)
+    expect(error).toBeInstanceOf(Error)
+    expect(error).toMatchObject({
+      name: 'ViteError',
+      statusMessage: 'Vite Error',
+      id: brokenFile,
+      plugin: 'vite:oxc',
+      frame: expect.stringContaining('`}` expected'),
+    })
+  })
+
+  it('leaves frames of files it did not evaluate alone', () => {
+    const stack = (() => {
+      try {
+        vm.runInThisContext('var import_x;\nfunction useBoom() {\n  throw new Error("boom");\n}\nuseBoom()', { filename: '/src/not-evaluated.ts' })
+      } catch (error) {
+        return (error as Error).stack!
+      }
+    })()
+    expect(stack).toContain('    at useBoom (/src/not-evaluated.ts:3:9)')
+    expect(runner.evaluatedModules.getModuleById('/src/not-evaluated.ts')).toBeUndefined()
   })
 })
 
@@ -97,53 +185,7 @@ describe('vite transform errors over the socket', () => {
   })
 })
 
-describe('vite-node runner stacks', () => {
-  const raise = (file: string) => {
-    try {
-      vm.runInThisContext('var import_x;\nfunction useBoom() {\n  throw new Error("boom");\n}\nuseBoom()', { filename: file })
-    } catch (error) {
-      return (error as Error).stack!
-    }
-    throw new Error('did not throw')
-  }
-
-  it('maps frames raised in a transformed module to their source position', () => {
-    const stack = raise(viteFile)
-    expect(stack).toContain(`    at useBoom (${viteFile}:2:9)`)
-    expect(stack).toContain(`    at ${viteFile}:5:1`)
-  })
-
-  it('maps with the map the runner holds now, after a module is re-evaluated', () => {
-    const file = '/src/useBoomEdited.ts'
-    runner.moduleCache.update(file, { code: inlineSourceMap(file, false) })
-    expect(raise(file)).toContain(`    at useBoom (${file}:2:9)`)
-
-    runner.moduleCache.invalidateModule(runner.moduleCache.get(file))
-    runner.moduleCache.update(file, { code: inlineSourceMap(file, false, ';AACO,gBAAS,UAAW;AACzB,QAAM,IAAI,MAAM,MAAM;AACxB;') })
-    expect(raise(file)).toContain(`    at useBoom (${file}:3:9)`)
-  })
-
-  it('leaves frames of files the runner did not evaluate alone', () => {
-    const stack = raise('/src/not-evaluated.ts')
-    expect(stack).toContain('    at useBoom (/src/not-evaluated.ts:3:9)')
-    expect(runner.moduleCache.has('/src/not-evaluated.ts')).toBe(false)
-  })
-
-  it('maps a frame of a module the runner holds under a drive-lettered id', () => {
-    expect(raise('D:\\src\\useBoomDrive.ts')).toContain(':2:9')
-  })
-
-  it('maps a frame whose call site spells its file differently from the name it reports', () => {
-    const callSite = {
-      toString: () => 'useBoom (D:\\src\\useBoomDrive.ts:3:9)',
-      getFileName: () => driveFile,
-      getLineNumber: () => 3,
-      getColumnNumber: () => 9,
-    } as unknown as NodeJS.CallSite
-
-    expect(prepareStackTrace(new Error('boom'), [callSite])).toBe(`Error: boom\n    at useBoom (${driveFile}:2:9)`)
-  })
-
+describe('module runner stacks', () => {
   describe('in a module node loaded itself', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt-vite-node-runner-')))
     const sourceMapsEnabled = process.sourceMapsEnabled
@@ -194,7 +236,7 @@ describe('vite-node runner stacks', () => {
   it('leaves a frame alone when its reported position is not in the text', () => {
     const callSite = {
       toString: () => 'useBoom (<anonymous>)',
-      getFileName: () => driveFile,
+      getFileName: () => useBoomFile,
       getLineNumber: () => 3,
       getColumnNumber: () => 9,
     } as unknown as NodeJS.CallSite

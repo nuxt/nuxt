@@ -5,7 +5,7 @@ import process from 'node:process'
 import { Buffer } from 'node:buffer'
 import { join } from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listenAndRestrict, pickSocketPath } from '../src/plugins/vite-node.ts'
+import { listenAndRestrict, pickSocketPath } from '../src/vite/socket-server.ts'
 
 const createdDirs: string[] = []
 

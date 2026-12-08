@@ -1,74 +1,114 @@
-import { ViteNodeRunner } from 'vite-node/client'
+import { ESModulesEvaluator, ModuleRunner } from 'vite/module-runner'
+import type { EvaluatedModuleNode } from 'vite/module-runner'
 
 import { consola } from 'consola'
 import { parseInlineSourceMap } from 'my-bad'
 import type { RawSourceMap } from 'my-bad'
 import { generatedPosition, originalPosition, resolveSource, traceMapFor as traceMap } from 'nuxt/internal/dev-error/sourcemap'
 import type { SourcePosition, TraceMap } from 'nuxt/internal/dev-error/sourcemap'
-import { viteNodeFetch, viteNodeOptions } from '#vite-node'
+import { viteNodeFetch } from './client.ts'
+import { AsyncResource } from 'node:async_hooks'
 import { findSourceMap } from 'node:module'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
-const runner: ViteNodeRunner = createRunner()
+const evaluator = new ESModulesEvaluator()
+const runner: ModuleRunner = createRunner()
 
 // stacks raised in a transformed module arrive mapped, rather than being rewritten later
 Error.prepareStackTrace = prepareStackTrace
 
 /** Transformed code of a module as it was evaluated, if the runner still holds it. */
 export function getCode (file: string): string | undefined {
-  return moduleCacheFor(file)?.code
+  return codeOf(moduleFor(file))
 }
 
-/** A path led by a drive letter, optionally root-absolute. */
-const DRIVE_LETTER_RE = /^\/?[a-z]:\//i
+function codeOf (mod: EvaluatedModuleNode | undefined): string | undefined {
+  return mod?.meta && 'code' in mod.meta ? mod.meta.code : undefined
+}
 
 /** The runner's entry for `file`, without creating one for a file it never evaluated. */
-function moduleCacheFor (file: string): ReturnType<ViteNodeRunner['moduleCache']['get']> | undefined {
-  for (const id of moduleIds(file)) {
-    if (runner.moduleCache.has(id)) {
-      return runner.moduleCache.getByModuleId(id)
-    }
+function moduleFor (file: string): EvaluatedModuleNode | undefined {
+  const id = decodeSourceURL(file.replaceAll('\\', '/'))
+  const byId = runner.evaluatedModules.getModuleById(id)
+  if (byId) {
+    return byId
+  }
+  for (const mod of runner.evaluatedModules.getModulesByFile(id) || []) {
+    return mod
   }
   return undefined
 }
 
+const PERCENT_ENCODED_RE = /(?:%[0-9a-f]{2})+/gi
+const WHITESPACE_ONLY_RE = /^\s+$/
+
+/** A module id as it was before vite percent-encoded its whitespace for a `sourceURL` comment. */
+function decodeSourceURL (url: string): string {
+  return url.replace(PERCENT_ENCODED_RE, (match) => {
+    try {
+      const decoded = decodeURIComponent(match)
+      return WHITESPACE_ONLY_RE.test(decoded) ? decoded : match
+    } catch {
+      return match
+    }
+  })
+}
+
 /**
- * Ids the runner may hold `file` under. V8 names a module by the path the evaluator was
- * given, which for a windows drive differs from the runner's own id in its leading slash
- * and in the case of the drive letter.
+ * Logs how many modules were evaluated again for a render. Bound to the context the runner
+ * is created in, at startup, so the line stays out of the logs forwarded to the browser for
+ * the request.
  */
-function* moduleIds (file: string): Generator<string> {
-  const id = runner.moduleCache.normalizePath(file).replaceAll('\\', '/')
-  yield id
-  if (!DRIVE_LETTER_RE.test(id)) {
-    return
-  }
-  const bare = id.startsWith('/') ? id.slice(1) : id
-  const drive = bare[0]!
-  const flipped = (drive === drive.toUpperCase() ? drive.toLowerCase() : drive.toUpperCase()) + bare.slice(1)
-  for (const candidate of [bare, `/${bare}`, flipped, `/${flipped}`]) {
-    if (candidate !== id) {
-      yield candidate
+export const logHmrUpdate: (count: number, time: number) => void = AsyncResource.bind((count: number, time: number) => {
+  consola.success(`Vite server hmr ${count} files`, time ? `in ${time}ms` : '')
+})
+
+/**
+ * Marks the modules named by `ids`, and every module importing them, for evaluation on
+ * their next import. An id is a module id or a file path.
+ */
+export function invalidateDepTree (ids: Iterable<string>): Set<string> {
+  const invalidated = new Set<string>()
+  const visit = (mod: EvaluatedModuleNode) => {
+    if (invalidated.has(mod.id)) {
+      return
+    }
+    invalidated.add(mod.id)
+    const importers = [...mod.importers]
+    runner.evaluatedModules.invalidateModule(mod)
+    for (const importer of importers) {
+      const importerMod = runner.evaluatedModules.getModuleById(importer)
+      if (importerMod) {
+        visit(importerMod)
+      }
     }
   }
+  for (const id of ids) {
+    const byId = runner.evaluatedModules.getModuleById(id)
+    if (byId) {
+      visit(byId)
+    }
+    for (const mod of runner.evaluatedModules.getModulesByFile(id) || []) {
+      visit(mod)
+    }
+  }
+  return invalidated
 }
 
 const parsedMaps = new WeakMap<object, { code: string, map: RawSourceMap | undefined }>()
 
-/**
- * The inline map of the code the runner holds for `file`. Vite inlines it without the
- * charset `moduleCache.getSourceMap` expects, and a re-evaluated module keeps its entry.
- */
+/** The inline map of the code the runner holds for `file`, parsed once for each evaluation. */
 function sourceMapFor (file: string): RawSourceMap | undefined {
   try {
-    const cache = moduleCacheFor(file)
-    if (!cache?.code) {
+    const cache = moduleFor(file)
+    const code = codeOf(cache)
+    if (!cache || !code) {
       return undefined
     }
     let parsed = parsedMaps.get(cache)
-    if (parsed?.code !== cache.code) {
-      parsed = { code: cache.code, map: parseInlineSourceMap(cache.code) ?? undefined }
+    if (parsed?.code !== code) {
+      parsed = { code, map: parseInlineSourceMap(code) ?? undefined }
       parsedMaps.set(cache, parsed)
     }
     return parsed.map
@@ -94,7 +134,8 @@ export function getCompiledPosition (file: string, line: number, column?: number
   const trace = traceMapFor(file)
   const source = trace && resolveSource(trace, file)
   const position = source ? generatedPosition(trace, source, line, column) : undefined
-  return position && { file, ...position }
+  // the inline map counts lines from the start of the function the evaluator wraps the code in
+  return position && { file, ...position, line: position.line - evaluator.startOffset }
 }
 
 /**
@@ -128,7 +169,8 @@ function getNodeOriginalPosition (file: string, line: number, column: number): S
 export function prepareStackTrace (error: Error, callSites: NodeJS.CallSite[]): string {
   const frames = callSites.map((callSite) => {
     const text = `    at ${callSite.toString()}`
-    const file = callSite.getFileName()
+    // code the evaluator runs has no script name, only the `sourceURL` vite appends to it
+    const file = callSite.getFileName() || decodeSourceURL(callSite.getScriptNameOrSourceURL() || '')
     const line = callSite.getLineNumber()
     const column = callSite.getColumnNumber()
     if (!file || line === null || column === null) {
@@ -169,35 +211,44 @@ function headerOf (error: Error): string {
 }
 
 function createRunner () {
-  return new ViteNodeRunner({
-    root: viteNodeOptions.root, // Equals to Nuxt `srcDir`
-    base: viteNodeOptions.base,
-    resolveId (id, importer) {
-      return viteNodeFetch.resolveId(id, importer)
+  return new ModuleRunner({
+    hmr: false,
+    sourcemapInterceptor: false,
+    transport: {
+      // rejecting, rather than resolving with `{ error }`, keeps the error as it was built
+      async invoke (payload) {
+        const { name, data } = (payload as { data: { name: string, data: unknown[] } }).data
+        if (name !== 'fetchModule') {
+          return viteNodeFetch.invoke(payload)
+        }
+        const [id, importer, options] = data as Parameters<typeof viteNodeFetch.fetchModule>
+        return { result: await fetchModule(id, importer, options) }
+      },
     },
-    fetchModule (id) {
-      id = id.replace(/\/\//g, '/') // TODO: fix in vite-node
-      return viteNodeFetch.fetchModule(id).catch((err) => {
-        const errorData = err?.data
-        if (!errorData) {
-          throw err
-        }
-        let built: Error
-        try {
-          built = buildViteError(errorData, id)
-        } catch (buildErr) {
-          consola.warn('Internal nuxt error while formatting vite-node error. Please report this!', buildErr)
-          const message = `[vite-node] [TransformError] ${errorData?.message || '-'}`
-          consola.error(message, errorData)
-          built = Object.assign(new Error(message), {
-            statusText: 'Vite Error',
-            statusMessage: 'Vite Error',
-            stack: `${message}\nat ${id}\n` + (errorData?.stack || ''),
-          })
-        }
-        throw built
+  }, evaluator)
+}
+
+function fetchModule (...args: Parameters<typeof viteNodeFetch.fetchModule>) {
+  const id = args[0]
+  return viteNodeFetch.fetchModule(...args).catch((err) => {
+    const errorData = err?.data
+    if (!errorData) {
+      throw err
+    }
+    let built: Error
+    try {
+      built = buildViteError(errorData, id)
+    } catch (buildErr) {
+      consola.warn('Internal nuxt error while formatting vite-node error. Please report this!', buildErr)
+      const message = `[vite-node] [TransformError] ${errorData?.message || '-'}`
+      consola.error(message, errorData)
+      built = Object.assign(new Error(message), {
+        statusText: 'Vite Error',
+        statusMessage: 'Vite Error',
+        stack: `${message}\nat ${id}\n` + (errorData?.stack || ''),
       })
-    },
+    }
+    throw built
   })
 }
 
