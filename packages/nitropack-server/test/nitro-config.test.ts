@@ -274,6 +274,14 @@ describe('nitro config', () => {
     })
   })
 
+  it('hands nitro handler paths with forward slashes', async () => {
+    await withNitro({
+      nitro: { handlers: [{ route: '/api/repro', handler: 'D:\\project\\server\\api\\repro.ts' }] },
+    }, (nitro) => {
+      expect(nitro.options.handlers).toContainEqual({ route: '/api/repro', handler: 'D:/project/server/api/repro.ts' })
+    })
+  }, 60_000)
+
   it('resolves inlined vue to its esm-bundler builds in production', async () => {
     await withNitro({ dev: false }, (_nitro, nitroConfig) => {
       expect(hasBundledVuePlugin(nitroConfig)).toBe(true)
