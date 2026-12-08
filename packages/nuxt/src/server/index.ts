@@ -345,7 +345,7 @@ export function getQuery<T extends Record<string, unknown> = Record<string, stri
  */
 export async function readBody<T = unknown> (event: EventWithRequest): Promise<T> {
   const request = event.req
-  const contentType = request.headers.get('content-type') || ''
+  const contentType = (request.headers.get('content-type') || '').toLowerCase()
 
   // checked before reading, so the body is still available to `event.req.formData()`
   if (contentType.startsWith('multipart/form-data')) {
