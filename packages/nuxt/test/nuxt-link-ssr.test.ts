@@ -159,6 +159,15 @@ const customCases: Case[] = [
 ]
 
 describe('nuxt-link ssr', () => {
+  it('uses the parent scope when rendering outside the current instance', () => {
+    const parent = { type: { __scopeId: 'data-v-parent' } } as unknown as ComponentInternalInstance
+    const link = { __ssrLink: () => ({ attrs: () => ({ href: '/about' }), link: {} }) }
+    const slots = { default: (_props: unknown, push: (html: string) => void) => push('About') }
+
+    expect(ssrRenderNuxtLink(link as any, { to: '/about' }, slots as any, parent)).toBe('<a href="/about" data-v-parent>About</a>')
+    expect(ssrRenderNuxtLink(link as any, { to: '/about' }, slots as any, parent, 'data-v-parent data-v-slot')).toBe('<a href="/about" data-v-parent data-v-slot>About</a>')
+  })
+
   for (const testCase of cases) {
     it(testCase.name, async () => {
       const viaRouterLink = (await renderLink(testCase, false)).replaceAll(' class=""', '')
