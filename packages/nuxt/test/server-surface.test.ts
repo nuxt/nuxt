@@ -185,6 +185,16 @@ describe('`readBody`', () => {
   it('rejects a body that is not valid JSON with a 400', async () => {
     await expect(readBody(post('not json', 'text/plain'))).rejects.toMatchObject({ status: 400, statusText: 'Bad Request' })
   })
+
+  it('rejects a multipart body with a 415 and leaves it unread for `event.req.formData()`', async () => {
+    const form = new FormData()
+    form.append('name', 'nuxt')
+    // the request sets the multipart content type and boundary itself
+    const e = post(form)
+
+    await expect(readBody(e)).rejects.toMatchObject({ status: 415, statusText: 'Unsupported Media Type', message: expect.stringContaining('event.req.formData()') })
+    expect((await e.req.formData()).get('name')).toBe('nuxt')
+  })
 })
 
 describe('response', () => {
