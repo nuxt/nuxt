@@ -446,7 +446,7 @@ function isExpiredWrite (opts: UseCookieOptions) {
 function updateClientCookieJar (name: string, value: string | undefined, opts: UseCookieOptions) {
   if (!clientCookieJar) { return }
 
-  if (!isWriteVisibleToDocument(opts)) {
+  if (opts.domain || !isWriteVisibleToDocument(opts)) {
     return invalidateClientCookieJar()
   }
 

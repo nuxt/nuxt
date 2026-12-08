@@ -61,9 +61,14 @@ describe('useCookie', () => {
       useCookie('read-count-a')
       expect(reads).toBe(2)
 
-      await nextTick()
+      // a cookie with the same name can survive a write scoped to the current domain
+      useCookie('read-count-current-domain', { default: () => 'value', domain: location.hostname })
       useCookie('read-count-a')
       expect(reads).toBe(3)
+
+      await nextTick()
+      useCookie('read-count-a')
+      expect(reads).toBe(4)
     } finally {
       delete (document as any).cookie
     }
