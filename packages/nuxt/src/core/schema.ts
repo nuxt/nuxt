@@ -90,13 +90,18 @@ export function createAppConfigJSONSchema (entries: AppConfigSchemaEntry[]): Nux
   for (const entry of sorted) {
     const path = ['appConfig', ...entry.path]
     let parent = schema as unknown as Record<string, unknown>
-    for (const key of path.slice(0, -1)) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const key = path[i]!
+      inlineRef(schema, parent)
+      relaxCombinators(schema, parent, path.slice(i))
       parent = childSchema(parent, key) ?? setProperty(parent, key, { type: 'object', properties: {} })
     }
     const key = path.at(-1)!
+    inlineRef(schema, parent)
+    relaxCombinators(schema, parent, [key])
     const existing = childSchema(parent, key)
-    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${escapePointer(key)}`).join('')}`, structuredClone(entry.json), !!existing)
-    setProperty(parent, key, existing ? mergeJSONSchema(json, existing) : json)
+    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${escapePointer(key)}`).join('')}`, structuredClone(entry.json), !!existing && typeof existing.$anchor === 'string' && existing.$anchor === entry.json.$anchor)
+    setProperty(parent, key, existing ? mergeJSONSchema(json, existing, schema) : json)
     const required = new Set(Array.isArray(parent.required) ? parent.required : [])
     if (entry.required) {
       required.add(key)
@@ -140,18 +145,223 @@ function setProperty (parent: Record<string, unknown>, key: string, value: Recor
 }
 
 const STRICT_KEYWORDS = ['additionalProperties', 'unevaluatedProperties']
+const COMBINATOR_KEYWORDS = ['allOf', 'anyOf', 'oneOf'] as const
 
-function mergeJSONSchema (first: Record<string, unknown>, second: Record<string, unknown>): Record<string, unknown> {
-  if (!isObject(first.properties) || !isObject(second.properties)) {
+function inlineRef (root: NuxtJSONSchema, target: Record<string, unknown>): boolean {
+  const seen = new Set<string>()
+  while (typeof target.$ref === 'string') {
+    const ref = target.$ref
+    delete target.$ref
+    const resolved = seen.has(ref) ? undefined : resolveRef(root, ref)
+    if (!resolved || resolved === target) {
+      return false
+    }
+    seen.add(ref)
+    const clone = structuredClone(resolved)
+    eachAnchor(clone, (_name, owner) => { delete owner.$anchor })
+    const merged = withMissingKeys(target, clone)
+    if (isObject(target.properties) && isObject(clone.properties)) {
+      const properties = withMissingKeys(target.properties, clone.properties)
+      for (const key of Object.keys(target.properties)) {
+        if (Object.hasOwn(clone.properties, key)) {
+          setOwn(properties, key, { allOf: [target.properties[key], clone.properties[key]] })
+        }
+      }
+      merged.properties = properties
+    }
+    if (Array.isArray(target.required) && Array.isArray(clone.required)) {
+      merged.required = [...new Set([...target.required, ...clone.required])]
+    }
+    if (Array.isArray(target.allOf) && Array.isArray(clone.allOf)) {
+      merged.allOf = [...target.allOf, ...clone.allOf]
+    }
+    for (const keyword of ['anyOf', 'oneOf'] as const) {
+      if (Array.isArray(target[keyword]) && Array.isArray(clone[keyword])) {
+        merged.allOf = [...Array.isArray(merged.allOf) ? merged.allOf : [], { [keyword]: clone[keyword] }]
+      }
+    }
+    replaceObject(target, merged)
+  }
+  return true
+}
+
+function resolveRef (root: NuxtJSONSchema, ref: string): Record<string, unknown> | undefined {
+  if (!ref.startsWith('#')) {
+    return undefined
+  }
+  if (ref === '#') {
+    return root as unknown as Record<string, unknown>
+  }
+  if (!ref.startsWith('#/')) {
+    let found: Record<string, unknown> | undefined
+    eachAnchor(root, (name, owner) => { found ??= name === ref.slice(1) ? owner : undefined })
+    return found
+  }
+  let pointer: string
+  try {
+    pointer = decodeURIComponent(ref.slice(2))
+  } catch {
+    pointer = ref.slice(2)
+  }
+  let current: unknown = root
+  for (const raw of pointer.split('/')) {
+    const segment = unescapePointer(raw)
+    if (Array.isArray(current) && /^(?:0|[1-9]\d*)$/.test(segment)) {
+      current = current[Number(segment)]
+    } else if (isObject(current) && Object.hasOwn(current, segment)) {
+      current = current[segment]
+    } else {
+      return undefined
+    }
+  }
+  return isObject(current) ? current : undefined
+}
+
+function relaxCombinators (root: NuxtJSONSchema, node: Record<string, unknown>, subpath: string[], seen = new Set<string>()): boolean {
+  let anyChanged = false
+  for (const keyword of COMBINATOR_KEYWORDS) {
+    const branches = node[keyword]
+    if (!Array.isArray(branches) || !branches.filter(branch => isObject(branch) && relaxBranch(root, branch, subpath, seen)).length) {
+      continue
+    }
+    anyChanged = true
+    if (keyword === 'oneOf') {
+      if (Array.isArray(node.anyOf)) {
+        node.allOf = [...Array.isArray(node.allOf) ? node.allOf : [], { anyOf: branches }]
+      } else {
+        node.anyOf = branches
+      }
+      delete node.oneOf
+    }
+  }
+  return anyChanged
+}
+
+function relaxBranch (root: NuxtJSONSchema, branch: Record<string, unknown>, subpath: string[], seen: Set<string>): boolean {
+  if (typeof branch.$ref === 'string') {
+    if (seen.has(branch.$ref)) {
+      return false
+    }
+    const clone = structuredClone(branch)
+    const resolved = inlineRef(root, clone)
+    const relaxed = relaxBranch(root, clone, subpath, new Set([...seen, branch.$ref]))
+    if (!resolved || relaxed) {
+      replaceObject(branch, clone)
+      return true
+    }
+    return false
+  }
+
+  const [key, ...rest] = subpath
+  if (key === undefined) {
+    return false
+  }
+  let changed = false
+  const restrictsUnknown = STRICT_KEYWORDS.some(keyword => Object.hasOwn(branch, keyword) && branch[keyword] !== true)
+  const properties = isObject(branch.properties) ? branch.properties : undefined
+
+  if (properties && Object.hasOwn(properties, key)) {
+    const child = properties[key]
+    const unconstrained = child === true || (isObject(child) && !Object.keys(child).length)
+    if (!unconstrained && (rest.length === 0 || child === false || (isObject(child) && cannotBeObject(root, child)))) {
+      if (restrictsUnknown) {
+        setOwn(properties, key, {})
+      } else {
+        delete properties[key]
+        if (!Object.keys(properties).length) {
+          delete branch.properties
+        }
+      }
+      changed = true
+    } else if (!unconstrained && isObject(child) && relaxBranch(root, child, rest, new Set())) {
+      changed = true
+    }
+  } else if (restrictsUnknown) {
+    const hasPatterns = isObject(branch.patternProperties)
+    const hasCombinator = COMBINATOR_KEYWORDS.some(keyword => Array.isArray(branch[keyword]))
+    const extra = hasPatterns
+      ? undefined
+      : isObject(branch.additionalProperties)
+        ? branch.additionalProperties
+        : !Object.hasOwn(branch, 'additionalProperties') && !hasCombinator && isObject(branch.unevaluatedProperties)
+            ? branch.unevaluatedProperties
+            : undefined
+    let placeholder: Record<string, unknown> = {}
+    if (rest.length && extra && !cannotBeObject(root, extra)) {
+      placeholder = structuredClone(extra)
+      eachAnchor(placeholder, (_name, owner) => { delete owner.$anchor })
+      relaxBranch(root, placeholder, rest, new Set())
+    }
+    setOwn(properties ?? (branch.properties = {}), key, placeholder)
+    changed = true
+  }
+
+  if (rest.length === 0 && Array.isArray(branch.required) && branch.required.includes(key)) {
+    const remaining = branch.required.filter(name => name !== key)
+    if (remaining.length) {
+      branch.required = remaining
+    } else {
+      delete branch.required
+    }
+    changed = true
+  }
+
+  return relaxCombinators(root, branch, subpath, seen) || changed
+}
+
+function cannotBeObject (root: NuxtJSONSchema, schema: Record<string, unknown>, seen = new Set<string>()): boolean {
+  const branchSeen = new Set(seen)
+  const disallowsObject = (branch: unknown) => branch === false || (isObject(branch) && cannotBeObject(root, branch, branchSeen))
+  for (let current: Record<string, unknown> | undefined = schema; current;) {
+    if ((typeof current.type === 'string' && current.type !== 'object')
+      || (Array.isArray(current.type) && !current.type.includes('object'))
+      || (Object.hasOwn(current, 'const') && !isObject(current.const))
+      || (Array.isArray(current.enum) && !current.enum.some(isObject))
+      || (Array.isArray(current.allOf) && current.allOf.some(disallowsObject))
+      || [current.anyOf, current.oneOf].some(branches => Array.isArray(branches) && branches.length > 0 && branches.every(disallowsObject))) {
+      return true
+    }
+    if (typeof current.$ref !== 'string' || branchSeen.has(current.$ref)) {
+      break
+    }
+    branchSeen.add(current.$ref)
+    current = resolveRef(root, current.$ref)
+  }
+  return false
+}
+
+function replaceObject (target: Record<string, unknown>, source: Record<string, unknown>) {
+  for (const key of Object.keys(target)) {
+    if (!Object.hasOwn(source, key)) {
+      delete target[key]
+    }
+  }
+  for (const [key, value] of Object.entries(source)) {
+    setOwn(target, key, value)
+  }
+}
+
+function mergeJSONSchema (first: Record<string, unknown>, second: Record<string, unknown>, root: NuxtJSONSchema): Record<string, unknown> {
+  if (!isObject(first.properties)) {
     return first
   }
+  if (typeof second.$ref === 'string') {
+    inlineRef(root, second)
+  }
+  const secondProperties = isObject(second.properties) ? second.properties : undefined
+  if (!secondProperties && (!COMBINATOR_KEYWORDS.some(keyword => Array.isArray(second[keyword]) && second[keyword].length) || cannotBeObject(root, second))) {
+    return first
+  }
+  for (const key of Object.keys(first.properties)) {
+    relaxCombinators(root, second, [key])
+  }
   const merged = withMissingKeys(first, second)
-  const properties = withMissingKeys(first.properties, second.properties)
+  const properties = secondProperties ? withMissingKeys(first.properties, secondProperties) : { ...first.properties }
   for (const key of Object.keys(first.properties)) {
     const a = first.properties[key]
-    const b = Object.hasOwn(second.properties, key) ? second.properties[key] : undefined
+    const b = secondProperties && Object.hasOwn(secondProperties, key) ? secondProperties[key] : undefined
     if (isObject(a) && isObject(b)) {
-      setOwn(properties, key, mergeJSONSchema(a, b))
+      setOwn(properties, key, mergeJSONSchema(a, b, root))
     }
   }
   merged.properties = properties
@@ -286,13 +496,13 @@ function uniqueAnchors (root: NuxtJSONSchema, json: Record<string, unknown>, coa
   return renames
 }
 
-function eachAnchor (value: unknown, onAnchor: (name: string) => void): void {
+function eachAnchor (value: unknown, onAnchor: (name: string, owner: Record<string, unknown>) => void): void {
   if (Array.isArray(value)) {
     value.forEach(item => eachAnchor(item, onAnchor))
   } else if (isObject(value)) {
     for (const [keyword, child] of Object.entries(value)) {
       if (keyword === '$anchor' && typeof child === 'string') {
-        onAnchor(child)
+        onAnchor(child, value)
       } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
         Object.values(child).forEach(item => eachAnchor(item, onAnchor))
       } else if (!VALUE_KEYWORDS.has(keyword)) {
