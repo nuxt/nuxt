@@ -13,9 +13,9 @@ const DEV_ASSETS_404_HEADER = 'x-nuxt-dev-assets-404'
 /**
  * Hands requests to the Vite dev server's middleware, and on to Nitro when Vite does not serve them.
  * The CORS headers `applyDevServerCors` set are removed from a request Vite passes on, and restored
- * on the response of `runtime/handlers/dev-assets-404`.
+ * on a response whose `x-nuxt-dev-assets-404` header equals `devAssets404Token`. That header is always removed.
  */
-export function createViteDevHandler (viteServer: ViteDevServer): EventHandler {
+export function createViteDevHandler (viteServer: ViteDevServer, devAssets404Token: string): EventHandler {
   return defineEventHandler(async (event) => {
     const { req, res } = event.node as { req: IncomingMessage, res: ServerResponse }
 
@@ -25,7 +25,7 @@ export function createViteDevHandler (viteServer: ViteDevServer): EventHandler {
       viteServer.middlewares.handle(req, res, (err?: Error) => {
         req.url = originalUrl
         if (!res.headersSent) {
-          removeDevServerCorsHeaders(res)
+          removeDevServerCorsHeaders(res, devAssets404Token)
         }
         devServerCorsHeaders.delete(res)
         return err ? reject(err) : resolve(null)
@@ -34,7 +34,7 @@ export function createViteDevHandler (viteServer: ViteDevServer): EventHandler {
   })
 }
 
-function removeDevServerCorsHeaders (res: ServerResponse) {
+function removeDevServerCorsHeaders (res: ServerResponse, devAssets404Token: string) {
   const headers = (devServerCorsHeaders.get(res) || []).map(name => [name, res.getHeader(name)!] as const)
   for (const [name] of headers) {
     res.removeHeader(name)
@@ -42,8 +42,9 @@ function removeDevServerCorsHeaders (res: ServerResponse) {
   const writeHead = res.writeHead
   res.writeHead = function (this: ServerResponse, ...args: Parameters<typeof writeHead>) {
     res.writeHead = writeHead
-    if (res.hasHeader(DEV_ASSETS_404_HEADER)) {
-      res.removeHeader(DEV_ASSETS_404_HEADER)
+    const marker = res.getHeader(DEV_ASSETS_404_HEADER)
+    res.removeHeader(DEV_ASSETS_404_HEADER)
+    if (marker === devAssets404Token) {
       for (const [name, value] of headers) {
         res.setHeader(name, value)
       }

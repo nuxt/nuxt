@@ -21,14 +21,17 @@ await setupFixture('basic', runs, {
       { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/files/:name.json', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/digits/:id(\\d+)', handler: '~~/server/api/hello.ts' },
+      ...isNitropack ? [{ route: '/_nuxt/marked', handler: '#dev-server-cors/marked' }] : [],
     ],
     routeRules: {
       '/_nuxt/redirected': { redirect: '/api/hello' },
       '/_nuxt/proxied': { proxy: '/api/hello' },
+      ...isNitropack && { '/_nuxt/proxied-marked': { proxy: '/_nuxt/marked' } },
     },
     nitro: {
       devProxy: { '/_nuxt/nitro-dev-proxy': 'http://127.0.0.1:9', '/__open-in-editor': 'http://127.0.0.1:9' },
       publicAssets: [{ dir: fileURLToPath(new URL('./fixtures/basic/public', import.meta.url)), baseURL: '/_nuxt/public-assets' }],
+      ...isNitropack && { virtual: { '#dev-server-cors/marked': `export default () => new Response('marked', { headers: { 'x-nuxt-dev-assets-404': '1' } })` } },
     },
     vite: {
       server: {
@@ -148,6 +151,22 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     const res = await preflight(path)
 
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it.skipIf(!isNitropack)('does not set a CORS header on a nitro response that sets the missing asset marker', async () => {
+    const res = await fetch('/_nuxt/marked', { headers: { origin } })
+
+    expect(await res.text()).toBe('marked')
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    expect(res.headers.get('x-nuxt-dev-assets-404')).toBeNull()
+  })
+
+  it.skipIf(!isNitropack)('does not set a CORS header on a proxied response whose upstream sets the missing asset marker', async () => {
+    const res = await fetch('/_nuxt/proxied-marked', { headers: { origin } })
+
+    expect(await res.text()).toBe('marked')
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    expect(res.headers.get('x-nuxt-dev-assets-404')).toBeNull()
   })
 
   const passedOnPaths = [

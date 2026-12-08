@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { applyDevServerCors, createViteDevHandler } from '../src/vite/dev-handler.ts'
 
 const origin = 'http://allowed.test'
+const devAssets404Token = 'dev-assets-404-token'
 
 function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publicAssets = [], serves = () => false }: { baseURL: string, handlers?: Array<{ route: string, handler: string, method?: string }>, devHandlers?: Array<{ route?: string, handler: string }>, devProxy?: Record<string, string>, publicAssets?: Array<{ baseURL: string, fallthrough: boolean }>, serves?: (url: string) => boolean }) {
   let middleware: Connect.NextHandleFunction | undefined
@@ -19,7 +20,7 @@ function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publi
       handle: (req: Connect.IncomingMessage, res: ServerResponse, out: Connect.NextFunction) => middleware!(req, res, () => serves(req.url!) ? res.end() : out()),
     },
   } as unknown as ViteDevServer
-  const viteDevHandler = createViteDevHandler(server)
+  const viteDevHandler = createViteDevHandler(server, devAssets404Token)
   const nitro = {
     hooks: { hook: () => {} },
     scannedHandlers: [],
@@ -122,11 +123,11 @@ describe('dev server cors for vite routes', () => {
     expect(await request(`${baseURL}_nuxt/entry.js`, 'GET')).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
-  it.each([[true, origin], [false, undefined]])('restores the CORS headers on a passed-on response with the missing asset marker (%s)', async (marked, allowOrigin) => {
+  it.each([[devAssets404Token, origin], ['1', undefined], [undefined, undefined]])('restores the CORS headers on a passed-on response only when the missing asset marker is the token (%s)', async (marker, allowOrigin) => {
     const request = setup({ baseURL: '/' })
     const { res } = await request('/_nuxt/missing.js', 'GET')
-    if (marked) {
-      res.setHeader('x-nuxt-dev-assets-404', '1')
+    if (marker) {
+      res.setHeader('x-nuxt-dev-assets-404', marker)
     }
     res.statusCode = 404
     res.end()

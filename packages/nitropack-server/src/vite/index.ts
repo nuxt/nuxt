@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { randomBytes } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import type net from 'node:net'
 import { join, resolve } from 'pathe'
@@ -29,6 +30,7 @@ type SetDevHandler = (handler: EventHandler, options: { cors: (path: string) => 
 export function setupViteDev (nuxt: Nuxt, nitro: Nitro, setDevHandler: SetDevHandler): void {
   const { socketPath, parentDir } = pickSocketPath(process.platform)
   const options: ViteDevOptions = { socketPath, entryPath: '' }
+  const devAssets404Token = randomBytes(16).toString('hex')
   let socketServer: net.Server | undefined
 
   let cleanedUp = false
@@ -89,6 +91,7 @@ export function setupViteDev (nuxt: Nuxt, nitro: Nitro, setDevHandler: SetDevHan
 
         // `server.cors` is applied by Vite itself when the project configures it
         if (nuxt.options.vite.server?.cors === undefined) {
+          options.devAssets404Token = devAssets404Token
           applyDevServerCors(nuxt, nitro, server, handler => handler === devAssets404)
         }
       },
@@ -100,7 +103,7 @@ export function setupViteDev (nuxt: Nuxt, nitro: Nitro, setDevHandler: SetDevHan
 
   nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
     if (!isServer) { return }
-    setDevHandler(createViteDevHandler(viteServer), { cors: () => false })
+    setDevHandler(createViteDevHandler(viteServer, devAssets404Token), { cors: () => false })
   })
 }
 
