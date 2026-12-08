@@ -2,9 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createApp, createEvent, createRouter, defineEventHandler, handleCors } from 'h3'
 import type { App, EventHandler, RouterMethod } from 'h3'
 import { joinURL, withoutBase, withoutTrailingSlash } from 'ufo'
-import type { Nitro } from 'nitropack/types'
+import { createRouter as createRadixRouter, toRouteMatcher } from 'radix3'
+import type { Nitro, NitroRouteRules } from 'nitropack/types'
 import type { Nuxt } from '@nuxt/schema'
+import { decodeRoutePath, foldRouteCase, matchAllRouteRules } from '@nuxt/kit/internal'
 import type { Connect, ViteDevServer } from 'vite'
+
+import { normalizeRouteRulePath } from '../route-rules-utils.ts'
 
 type HeaderValue = ReturnType<ServerResponse['getHeader']>
 
@@ -85,7 +89,7 @@ export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevSer
   nitro.hooks.hook('compiled', () => { nitroApps = undefined })
   const isPreflightToNitroRoute = async (req: IncomingMessage, url: string) => {
     if (withoutBase(url, server.config.base).startsWith('/@')) { return false }
-    const apps = nitroApps ||= createNitroDevApps(nitro, isOwnHandler)
+    const apps = nitroApps ||= createNitroDevApps(nitro, isOwnHandler, !nuxt.options.router.options.sensitive)
     const requestMethod = req.headers['access-control-request-method']
     for (const method of ['OPTIONS', ...typeof requestMethod === 'string' ? [requestMethod] : []]) {
       for (const app of apps) {
@@ -130,10 +134,11 @@ const NITRO_ROUTE = Symbol('nitro route')
 const nitroRoute = defineEventHandler(() => { throw NITRO_ROUTE })
 
 /**
- * h3 apps with the dev server's route mounts and the worker's routes, each handled by `nitroRoute`.
- * The dev server forwards the raw request URL to the worker, so the two are separate apps.
+ * h3 apps with the dev server's route mounts and the worker's routes and `proxy` and `redirect`
+ * route rules, each handled by `nitroRoute`. The dev server forwards the raw request URL to the
+ * worker, so the two are separate apps.
  */
-function createNitroDevApps (nitro: Nitro, isOwnHandler: (handler: unknown) => boolean): App[] {
+function createNitroDevApps (nitro: Nitro, isOwnHandler: (handler: unknown) => boolean, fold: boolean): App[] {
   const isRouteMount = (route: string) => withoutTrailingSlash(withoutBase(route, nitro.options.baseURL)).length > 1
   const devServer = createApp()
   const mounts = [
@@ -151,8 +156,34 @@ function createNitroDevApps (nitro: Nitro, isOwnHandler: (handler: unknown) => b
     if (handler.middleware || !handler.route || isOwnHandler(handler.handler) || CATCH_ALL_ROUTE_RE.test(withoutBase(handler.route, nitro.options.baseURL))) { continue }
     router.use(handler.route, nitroRoute, handler.method?.toLowerCase() as RouterMethod | undefined)
   }
-  const worker = createApp().use(nitro.options.baseURL, router.handler)
+  const hasForwardingRule = createForwardingRuleMatcher(nitro, fold)
+  const worker = createApp()
+    .use(defineEventHandler((event) => {
+      if (hasForwardingRule(withoutBase(event.node.req.url!.split('?')[0]!, nitro.options.baseURL))) {
+        throw NITRO_ROUTE
+      }
+    }))
+    .use(nitro.options.baseURL, router.handler)
   return [devServer, worker]
+}
+
+/**
+ * Whether a `proxy` or `redirect` route rule applies to a received path without the base URL.
+ * Keys and path are decoded, and case-folded when `fold` is set. The path matches both with its
+ * dot segments resolved and as written.
+ */
+function createForwardingRuleMatcher (nitro: Nitro, fold: boolean): (path: string) => boolean {
+  const routes: Record<string, NitroRouteRules> = {}
+  for (const [route, rules] of Object.entries(nitro.options.runtimeConfig.nitro?.routeRules ?? nitro.options.routeRules)) {
+    routes[normalizeRouteRulePath(route, fold)] = rules
+  }
+  const matcher = toRouteMatcher(createRadixRouter({ routes }))
+  const readings = [
+    (path: string) => normalizeRouteRulePath(path, fold),
+    (path: string) => fold ? foldRouteCase(decodeRoutePath(path)) : decodeRoutePath(path),
+  ]
+  return path => readings.some(read => matchAllRouteRules(reading => matcher.matchAll(read(reading)), path)
+    .some(rules => rules.proxy || rules.redirect))
 }
 
 async function routesToNitro (app: App, method: string, url: string): Promise<boolean> {

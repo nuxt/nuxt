@@ -10,7 +10,7 @@ import { applyDevServerCors, createViteDevHandler } from '../src/vite/dev-handle
 const origin = 'http://allowed.test'
 const devAssets404Token = 'dev-assets-404-token'
 
-function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publicAssets = [], serves = () => false, responseHeaders = {} }: { baseURL: string, handlers?: Array<{ route: string, handler: string, method?: string }>, devHandlers?: Array<{ route?: string, handler: string }>, devProxy?: Record<string, string>, publicAssets?: Array<{ baseURL: string, fallthrough: boolean }>, serves?: (url: string) => boolean, responseHeaders?: Record<string, string> }) {
+function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publicAssets = [], serves = () => false, responseHeaders = {}, routeRules = {} }: { baseURL: string, handlers?: Array<{ route: string, handler: string, method?: string }>, devHandlers?: Array<{ route?: string, handler: string }>, devProxy?: Record<string, string>, publicAssets?: Array<{ baseURL: string, fallthrough: boolean }>, serves?: (url: string) => boolean, responseHeaders?: Record<string, string>, routeRules?: Record<string, Record<string, unknown>> }) {
   let middleware: Connect.NextHandleFunction | undefined
   const server = {
     config: { base: `${baseURL}_nuxt/`, server: {} },
@@ -29,9 +29,9 @@ function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publi
   const nitro = {
     hooks: { hook: () => {} },
     scannedHandlers: [],
-    options: { baseURL, handlers, devHandlers, devProxy, publicAssets },
+    options: { baseURL, handlers, devHandlers, devProxy, publicAssets, routeRules, runtimeConfig: {} },
   } as unknown as Nitro
-  const nuxt = { options: { devServer: { cors: { origin: [origin] } } } } as unknown as Nuxt
+  const nuxt = { options: { devServer: { cors: { origin: [origin] } }, router: { options: {} } } } as unknown as Nuxt
   applyDevServerCors(nuxt, nitro, server, () => false)
 
   return async (url: string, method = 'OPTIONS') => {
@@ -96,6 +96,21 @@ describe('dev server cors for vite routes', () => {
   ])('leaves a preflight to %s, matched as h3 matches it, to nitro for %s', async (route, path) => {
     const preflight = setup({ baseURL: '/', handlers: [{ route, handler: 'route.ts' }] })
     expect(await preflight(path)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it.each(['/', '/app/'].flatMap(baseURL => ['_nuxt/redirected', '_nuxt/%72edirected', '_nuxt/proxied', '_nuxt/%70roxied', '_nuxt/PROXIED'].map(path => [baseURL, path])))('leaves a preflight to a proxy or redirect route rule to nitro under the %s base url for %s', async (baseURL, path) => {
+    const preflight = setup({ baseURL, routeRules: { '/_nuxt/redirected': { redirect: { to: '/api/hello' } }, '/_nuxt/proxied': { proxy: { to: '/api/hello' } } } })
+    expect(await preflight(`${baseURL}${path}`)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it.each(['/_nuxt/forwarded/../other', '/_nuxt/forwarded%2Fother', '/_nuxt/other/../forwarded/x'])('leaves a preflight to a wildcard proxy route rule to nitro for %s', async (path) => {
+    const preflight = setup({ baseURL: '/', routeRules: { '/_nuxt/forwarded/**': { proxy: { to: '/api/**' } } } })
+    expect(await preflight(path)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it('responds to a preflight to a path with only other route rules', async () => {
+    const preflight = setup({ baseURL: '/', routeRules: { '/_nuxt/headers': { headers: { 'x-test': '1' } } } })
+    expect(await preflight('/_nuxt/headers')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
   })
 
   it.each([[false, true], [true, false]])('leaves a preflight to a public asset under the vite base to nitro unless it falls through (fallthrough: %s)', async (fallthrough, passedOn) => {

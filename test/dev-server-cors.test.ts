@@ -153,6 +153,19 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
 
+  it.skipIf(!isNitropack).each([
+    ['/_nuxt/redirected', 307],
+    ['/_nuxt/%72edirected', 307],
+    ['/_nuxt/proxied', 200],
+    ['/_nuxt/%70roxied', 200],
+  ])('does not set a CORS header on the route rule response for %s', async (path, status) => {
+    const res = await fetch(path, { headers: { origin }, redirect: 'manual' })
+
+    expect(res.status).toBe(status)
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    expect((await preflight(path)).headers.get('access-control-allow-origin')).toBeNull()
+  })
+
   it.skipIf(!isNitropack)('does not set a CORS header on a nitro response that sets the missing asset marker', async () => {
     const res = await fetch('/_nuxt/marked', { headers: { origin } })
 
