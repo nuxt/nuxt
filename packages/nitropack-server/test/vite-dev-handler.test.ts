@@ -10,14 +10,19 @@ import { applyDevServerCors, createViteDevHandler } from '../src/vite/dev-handle
 const origin = 'http://allowed.test'
 const devAssets404Token = 'dev-assets-404-token'
 
-function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publicAssets = [], serves = () => false }: { baseURL: string, handlers?: Array<{ route: string, handler: string, method?: string }>, devHandlers?: Array<{ route?: string, handler: string }>, devProxy?: Record<string, string>, publicAssets?: Array<{ baseURL: string, fallthrough: boolean }>, serves?: (url: string) => boolean }) {
+function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publicAssets = [], serves = () => false, responseHeaders = {} }: { baseURL: string, handlers?: Array<{ route: string, handler: string, method?: string }>, devHandlers?: Array<{ route?: string, handler: string }>, devProxy?: Record<string, string>, publicAssets?: Array<{ baseURL: string, fallthrough: boolean }>, serves?: (url: string) => boolean, responseHeaders?: Record<string, string> }) {
   let middleware: Connect.NextHandleFunction | undefined
   const server = {
     config: { base: `${baseURL}_nuxt/`, server: {} },
     middlewares: {
       stack: [],
       use: (fn: Connect.NextHandleFunction) => { middleware = fn },
-      handle: (req: Connect.IncomingMessage, res: ServerResponse, out: Connect.NextFunction) => middleware!(req, res, () => serves(req.url!) ? res.end() : out()),
+      handle: (req: Connect.IncomingMessage, res: ServerResponse, out: Connect.NextFunction) => {
+        for (const [name, value] of Object.entries(responseHeaders)) {
+          res.setHeader(name, value)
+        }
+        return middleware!(req, res, () => serves(req.url!) ? res.end() : out())
+      },
     },
   } as unknown as ViteDevServer
   const viteDevHandler = createViteDevHandler(server, devAssets404Token)
@@ -116,6 +121,11 @@ describe('dev server cors for vite routes', () => {
   it.each(['/', '/app/'])('sets the CORS headers on a request to the vite base that vite serves under the %s base url', async (baseURL) => {
     const request = setup({ baseURL, serves: () => true })
     expect(await request(`${baseURL}_nuxt/entry.js`, 'GET')).toMatchObject({ passedOn: false, allowOrigin: origin })
+  })
+
+  it('restores the CORS headers an earlier middleware set on a request vite passes on', async () => {
+    const request = setup({ baseURL: '/', handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }], responseHeaders: { 'access-control-allow-origin': '*' } })
+    expect(await request('/_nuxt/nitro-route', 'GET')).toMatchObject({ passedOn: true, allowOrigin: '*' })
   })
 
   it.each(['/', '/app/'])('removes the CORS headers from a request to the vite base that vite passes on under the %s base url', async (baseURL) => {
