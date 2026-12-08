@@ -65,7 +65,7 @@ export { createServerBuild, defaultServerBuildRuntime, resolveNitroDeployCommand
 export { SERVER_BUILDER_CONTRACT, getNitroMajor, getServerBuilderMeta, resolveServerBuilderMeta } from './server-builder.ts'
 export type { ResolvedServerBuilderMeta } from './server-builder.ts'
 
-export { resolveAllowedHosts } from './allowed-hosts.ts'
+export { isAllowedDevHost, resolveAllowedHosts, toDevAllowedHosts } from './allowed-hosts.ts'
 
 export { applyForNuxtCommand } from './vite-plugin.ts'
 export { resolveAppBaseURL } from './base-url.ts'
