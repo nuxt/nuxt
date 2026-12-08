@@ -77,8 +77,10 @@ describe('the nitropack server builder', () => {
     expect(contents).toMatch(/globalThis\.\$fetch = _\$fetch\.create\(/)
   })
 
-  it('refuses to start `nuxt dev` with the vite builder', async () => {
-    await expect(load({ dev: true, builder: 'vite' })).rejects.toThrow('`@nuxt/nitropack-server` does not support `nuxt dev` with `@nuxt/vite-builder` yet.')
+  it('sets up the vite dev bridge for `nuxt dev` with the vite builder', async () => {
+    const { nuxt } = await load({ dev: true, builder: 'vite' })
+
+    expect((nuxt as any)._nitro.options.virtual).toHaveProperty(['#internal/nuxt/vite-dev-options'])
   })
 
   it('leaves `tsconfig.server.json` and `nuxt.server.d.ts` to nitro', async () => {
