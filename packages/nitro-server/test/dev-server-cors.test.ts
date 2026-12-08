@@ -1,7 +1,7 @@
 import { withBase } from 'ufo'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
-import { addRoute, createRouter, findRoute } from 'rou3'
+import { addRoute, createRouter, findAllRoutes, findRoute } from 'rou3'
 import type { RouterContext } from 'rou3'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt } from '@nuxt/schema'
@@ -14,13 +14,18 @@ const token = 'dev-assets-404-token'
 
 interface SetupOptions {
   baseURL?: string
+  runtimeBaseURL?: boolean
   /** `key` is the route as it is registered, which Nitro keeps percent-encoded. */
   routes?: Array<{ route: string, method?: string, key?: string }>
+  routeRules?: Record<string, Record<string, unknown>>
+  publicAssets?: Array<{ baseURL?: string, fallthrough?: boolean }>
+  devProxy?: Record<string, string>
   /** Responses of the Nitro environment, by request path. Paths ending in `.js` reach Nitro after Vite. */
   nitroResponses?: Record<string, () => Response>
 }
 
-function setup ({ baseURL = '/', routes = [], nitroResponses = {} }: SetupOptions = {}) {
+function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules = {}, publicAssets = [], devProxy = {}, nitroResponses = {} }: SetupOptions = {}) {
+  const nitroBaseURL = runtimeBaseURL ? '/' : baseURL
   const stack: Connect.NextHandleFunction[] = []
   const environments = {
     nitro: {
@@ -35,13 +40,26 @@ function setup ({ baseURL = '/', routes = [], nitroResponses = {} }: SetupOption
 
   const router: RouterContext<{ route: string, handler: string }> = createRouter()
   for (const { route, method, key } of routes) {
-    addRoute(router, method ?? 'GET', withBase(key ?? route, baseURL), { route, handler: 'route.ts' })
+    addRoute(router, method ?? 'GET', withBase(key ?? route, nitroBaseURL), { route, handler: 'route.ts' })
+  }
+  const rulesRouter: RouterContext<Record<string, unknown>> = createRouter()
+  for (const [route, rule] of Object.entries(routeRules)) {
+    addRoute(rulesRouter, '', withBase(route, nitroBaseURL), rule)
   }
   const nitro = {
-    options: { baseURL, devHandlers: [], devProxy: {} },
-    routing: { routes: { match: (method: string, path: string) => findRoute(router, method, path)?.data } },
+    options: { baseURL: nitroBaseURL, devHandlers: [], devProxy, publicAssets },
+    routing: {
+      routes: { match: (method: string, path: string) => findRoute(router, method, path)?.data },
+      routeRules: { matchAll: (method: string, path: string) => findAllRoutes(rulesRouter, method, path).map(route => route.data) },
+    },
   } as unknown as Nitro
-  const nuxt = { options: { devServer: { cors: { origin: [origin] } } } } as unknown as Nuxt
+  const nuxt = {
+    options: {
+      app: { baseURL },
+      experimental: { runtimeBaseURL },
+      devServer: { cors: { origin: [origin] } },
+    },
+  } as unknown as Nuxt
 
   const nitroMiddleware = (stage: 'pre' | 'post'): Connect.NextHandleFunction => async (req, res, next) => {
     const pathname = new URL(req.url!, 'http://localhost').pathname
@@ -109,6 +127,12 @@ describe('dev server cors for vite routes', () => {
     expect(await preflight(`${baseURL}_nuxt/nitro-route`)).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
+  it('leaves a preflight to a nitro route under a runtime base url to nitro', async () => {
+    const preflight = setup({ baseURL: '/app/', runtimeBaseURL: true, routes: [{ route: '/_nuxt/nitro-route' }] })
+    expect(await preflight('/app/_nuxt/nitro-route')).toMatchObject({ passedOn: true, allowOrigin: undefined })
+    expect(await preflight('/app/_nuxt/entry.js')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+  })
+
   it.each(['/', '/app/'])('sets the cors headers on a percent-encoded path to a vite route under the %s base url', async (baseURL) => {
     const request = setup({ baseURL, routes: [{ route: '/_nuxt/nitro-route' }] })
     expect(await request(`${baseURL}_nuxt/%65ntry.js`)).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
@@ -133,6 +157,26 @@ describe('dev server cors for vite routes', () => {
     const request = setup({ routes: [{ route: '/_nuxt/a%25b' }] })
     expect(await request('/_nuxt/a%25b')).toMatchObject({ passedOn: true, allowOrigin: undefined })
     expect(await request('/_nuxt/a%2525b')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+  })
+
+  it.each(['/_nuxt/x/../nitro-route', '/_nuxt/%2e%2e/_nuxt/nitro-route', '/_nuxt/./nitro-route'])('leaves a preflight to a nitro route with dot segments in %s to nitro', async (url) => {
+    const preflight = setup({ routes: [{ route: '/_nuxt/nitro-route' }] })
+    expect(await preflight(url)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it.each([
+    ['/_nuxt/redirected', { redirect: { to: '/api/hello' } }],
+    ['/_nuxt/proxied', { proxy: { to: '/api/hello' } }],
+  ])('leaves a preflight to the route rule on %s to nitro', async (route, rule) => {
+    const preflight = setup({ routeRules: { [route]: rule, '/_nuxt/**': { headers: { 'x-rule': '1' } } } })
+    expect(await preflight(route)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+    expect(await preflight('/_nuxt/entry.js')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+  })
+
+  it('leaves a preflight to public assets nitro serves under the vite base to nitro', async () => {
+    const preflight = setup({ publicAssets: [{ baseURL: '/_nuxt/public-assets' }, { baseURL: '/_nuxt/fallthrough', fallthrough: true }] })
+    expect(await preflight('/_nuxt/public-assets/public.svg')).toMatchObject({ passedOn: true, allowOrigin: undefined })
+    expect(await preflight('/_nuxt/fallthrough/public.svg')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
   })
 
   it.each(['/', '/app/'])('removes the cors headers from a response of nitro under the %s base url', async (baseURL) => {

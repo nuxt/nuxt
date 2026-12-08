@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
-import { decodePath, joinURL, parseURL, withBase, withoutBase } from 'ufo'
+import { joinURL, withBase, withoutBase, withoutTrailingSlash } from 'ufo'
 import type { BuildEnvironment, Connect, DevEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import { NodeRequest, toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
@@ -410,8 +410,7 @@ export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlug
         const isMountedRoute = (url: string) => server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
         const isViteRoute = (url: string) => url.startsWith(server.config.base)
           || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
-        const devRoutes = createNitroDevRouter(nitro)
-        const isPreflightToNitroRoute = (req: IncomingMessage, url: string) => isPreflightToExplicitNitroRoute(nitro, devRoutes, server.config.base, req, url)
+        const isPreflightToNitroRoute = createNitroPreflightMatcher(nuxt, nitro, server.config.base)
 
         server.middlewares.use((req, res, next) => {
           const url = req.originalUrl ?? req.url
@@ -494,45 +493,65 @@ function keepVary (res: ServerResponse) {
 
 const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
 
-function createNitroDevRouter (nitro: Nitro): RouterContext {
+function createNitroPreflightMatcher (nuxt: Nuxt, nitro: Nitro, viteBase: string) {
+  // the `base-url` middleware strips the app base URL and dispatches the request to Nitro again
+  const appBaseURL = withoutTrailingSlash(nuxt.options.app.baseURL)
+  const runtimeBaseURL = nuxt.options.experimental.runtimeBaseURL && appBaseURL.startsWith('/') && appBaseURL !== '/' ? appBaseURL : undefined
+  let devAppRoutes: RouterContext | undefined
+  return (req: IncomingMessage, url: string): boolean => {
+    if (withoutBase(url, viteBase).startsWith('/@')) { return false }
+    const requestMethod = req.headers['access-control-request-method']
+    const methods = ['OPTIONS', ...typeof requestMethod === 'string' ? [requestMethod.toUpperCase()] : []]
+    try {
+      const href = new URL(withBase(url, nitro.options.baseURL), 'http://localhost').href
+      const pathnames = new Set([new URL(href).pathname, new H3Event(new Request(href)).url.pathname])
+      for (const pathname of [...pathnames]) {
+        if (runtimeBaseURL && (pathname === runtimeBaseURL || pathname.startsWith(runtimeBaseURL + '/'))) {
+          pathnames.add(pathname.slice(runtimeBaseURL.length) || '/')
+        }
+      }
+      devAppRoutes ||= createNitroDevAppRoutes(nitro)
+      return methods.some(method => [...pathnames].some(pathname => matchesNitroRoute(nitro, devAppRoutes!, method, pathname)))
+    } catch {
+      return true
+    }
+  }
+}
+
+/** The routes `NitroDevApp` registers for its own handlers, which `nitro/vite` does not expose. */
+function createNitroDevAppRoutes (nitro: Nitro): RouterContext {
   const router = createRou3Router()
-  const routes = [
-    ...nitro.options.devHandlers.filter(handler => !handler.middleware && handler.route).map(handler => [handler.method || '', handler.route!] as const),
-    ...Object.keys(nitro.options.devProxy).map(route => ['', route] as const),
-  ]
-  for (const [method, route] of routes) {
-    if (!CATCH_ALL_ROUTE_RE.test(withoutBase(route, nitro.options.baseURL))) {
+  const addRoute = (method: string, route: string) => {
+    const path = withoutBase(route, nitro.options.baseURL)
+    if (path !== '/**' && !path.startsWith('/**:')) {
       addRou3Route(router, method.toUpperCase(), route)
     }
+  }
+  for (const handler of nitro.options.devHandlers) {
+    if (!handler.middleware && handler.route) {
+      addRoute(handler.method || '', handler.route)
+    }
+  }
+  for (const asset of nitro.options.publicAssets) {
+    if (!asset.fallthrough && asset.baseURL && asset.baseURL !== '/') {
+      addRoute('', joinURL(nitro.options.baseURL, asset.baseURL, ':path+'))
+    }
+  }
+  for (const route of Object.keys(nitro.options.devProxy)) {
+    addRoute('', route)
   }
   return router
 }
 
-function isPreflightToExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, viteBase: string, req: IncomingMessage, url: string): boolean {
-  if (withoutBase(url, viteBase).startsWith('/@')) { return false }
-  const requestMethod = req.headers['access-control-request-method']
-  const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
-  // Nitro keeps route keys percent-encoded, while a request can escape characters that need no
-  // encoding, so the path is matched as received and decoded
-  const pathnames = [pathname, decodeRequestPath(pathname)]
-  return pathnames.some(path => matchesExplicitNitroRoute(nitro, devRoutes, 'OPTIONS', path)
-    || (typeof requestMethod === 'string' && matchesExplicitNitroRoute(nitro, devRoutes, requestMethod.toUpperCase(), path)))
-}
-
-function matchesExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, method: string, pathname: string): boolean {
+function matchesNitroRoute (nitro: Nitro, devAppRoutes: RouterContext, method: string, pathname: string): boolean {
   let match = nitro.routing.routes.match(method, pathname)
   if (method === 'HEAD' && !(match && !Array.isArray(match) && match.method)) {
     match = nitro.routing.routes.match('GET', pathname)
   }
-  const handlers = [match ?? []].flat()
-  return handlers.some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
-    || !!findRoute(devRoutes, method, pathname)
-    || (method === 'HEAD' && !!findRoute(devRoutes, 'GET', pathname))
-}
-
-/** Decodes a path before it is matched against routes, leaving `%2F` and `%25` encoded. */
-function decodeRequestPath (path: string): string {
-  return decodePath(path.replace(/%25/g, '%2525'))
+  return [match ?? []].flat().some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
+    || !!findRoute(devAppRoutes, method, pathname)
+    || (method === 'HEAD' && !!findRoute(devAppRoutes, 'GET', pathname))
+    || nitro.routing.routeRules.matchAll(method, pathname).some(rule => rule.proxy || rule.redirect)
 }
 
 function matchesMiddlewareRoute (route: string, url: string): boolean {
