@@ -14,8 +14,8 @@ import type { ResolvedConfig } from 'vite'
 import { distDir } from '../utils.ts'
 import { applyDevServerCors, createViteDevHandler } from './dev-handler.ts'
 import { trackInvalidates } from './invalidation.ts'
-import { createViteNodeSocketServer, pickSocketPath } from './socket-server.ts'
-import type { ViteNodeServerOptions } from './socket-server.ts'
+import { createViteDevSocketServer, pickSocketPath } from './socket-server.ts'
+import type { ViteDevOptions } from './socket-server.ts'
 import { SourcemapPreserverPlugin } from './sourcemap-preserver.ts'
 
 export const VITE_DEV_OPTIONS_ID = '#internal/nuxt/vite-dev-options'
@@ -28,7 +28,7 @@ type SetDevHandler = (handler: EventHandler, options: { cors: (path: string) => 
  */
 export function setupViteDev (nuxt: Nuxt, nitro: Nitro, setDevHandler: SetDevHandler): void {
   const { socketPath, parentDir } = pickSocketPath(process.platform)
-  const options: ViteNodeServerOptions = { socketPath, entryPath: '' }
+  const options: ViteDevOptions = { socketPath, entryPath: '' }
   let socketServer: net.Server | undefined
 
   let cleanedUp = false
@@ -85,7 +85,7 @@ export function setupViteDev (nuxt: Nuxt, nitro: Nitro, setDevHandler: SetDevHan
           : undefined
 
         const invalidates = trackInvalidates(server)
-        socketServer = createViteNodeSocketServer(nuxt, server, socketPath, invalidates.collect)
+        socketServer = createViteDevSocketServer(nuxt, server, socketPath, invalidates.collect)
 
         // `server.cors` is applied by Vite itself when the project configures it
         if (nuxt.options.vite.server?.cors === undefined) {

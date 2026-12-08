@@ -49,31 +49,31 @@ describe('dev server logs plugin', () => {
     return collected
   }
 
-  it('keeps throttled logs re-reported from the vite-node entry', async () => {
+  it('keeps throttled logs re-reported from the vite dev entry', async () => {
     const logs = await collectLogs([
       'warn (file:///app/node_modules/consola/dist/core.mjs:1:1)',
-      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
+      'default (file:///app/node_modules/@nuxt/nitropack-server/dist/runtime/vite/entry.mjs:30:5)',
     ], 'warn')
     expect(logs).toHaveLength(1)
   })
 
-  it('keeps framework logs rendered through the vite-node entry', async () => {
+  it('keeps framework logs rendered through the vite dev entry', async () => {
     const logs = await collectLogs([
       'success (file:///app/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:1:1)',
-      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
+      'default (file:///app/node_modules/@nuxt/nitropack-server/dist/runtime/vite/entry.mjs:30:5)',
     ], 'success')
     expect(logs).toHaveLength(1)
   })
 
-  it('keeps application logs rendered through the vite-node entry', async () => {
+  it('keeps application logs rendered through the vite dev entry', async () => {
     const [log] = await collectLogs([
       'setup (file:///app/app/app.vue:2:9)',
-      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
+      'default (file:///app/node_modules/@nuxt/nitropack-server/dist/runtime/vite/entry.mjs:30:5)',
     ], 'success')
     expect(log).toMatchObject({ type: 'success', args: ['message'] })
     expect(log.stack.map((entry: { source: string }) => entry.source)).toEqual([
       '/app/app/app.vue',
-      '/app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs',
+      '/app/node_modules/@nuxt/nitropack-server/dist/runtime/vite/entry.mjs',
     ])
   })
 })

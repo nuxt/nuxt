@@ -12,18 +12,18 @@ import type { HotPayload, ViteDevServer } from 'vite'
 import type { FetchFunctionOptions, FetchResult } from 'vite/module-runner'
 import type { Nuxt } from '@nuxt/schema'
 
-import type { ViteNodeErrorData } from '../runtime/vite/runner.ts'
+import type { ViteErrorData } from '../runtime/vite/runner.ts'
 import { createMessageDecoder, encodeMessage } from '../runtime/vite/ipc.ts'
 
 /**
- * Serialise a Vite transform failure for transport over the vite-node socket, keeping the
+ * Serialise a Vite transform failure for transport over the Vite dev socket, keeping the
  * metadata an error handler needs to render an exact location.
  *
  * `file` is preferred over `moduleId`, since an id such as `/app.vue` reads as an absolute
  * path but is relative to the environment root, so an error naming it cannot be opened.
  */
-export function serializeViteNodeError (error: any, moduleId: string, file?: string): ViteNodeErrorData {
-  const errorData: ViteNodeErrorData = {
+export function serializeViteError (error: any, moduleId: string, file?: string): ViteErrorData {
+  const errorData: ViteErrorData = {
     code: 'VITE_ERROR',
     id: file || moduleId,
     stack: error.stack || '',
@@ -40,10 +40,10 @@ export function serializeViteNodeError (error: any, moduleId: string, file?: str
 interface ErrorPartial {
   status?: number
   message: string
-  data?: ViteNodeErrorData
+  data?: ViteErrorData
 }
 
-export interface ViteNodeRequestMap {
+export interface ViteDevRequestMap {
   css: {
     request: undefined
     response: string[]
@@ -63,16 +63,16 @@ export interface ViteNodeRequestMap {
 }
 
 type RequestOf = {
-  [K in keyof ViteNodeRequestMap]: {
+  [K in keyof ViteDevRequestMap]: {
     id: number
     type: K
-    payload: ViteNodeRequestMap[K]['request']
+    payload: ViteDevRequestMap[K]['request']
   }
 }
 
-type ViteNodeRequest = RequestOf[keyof RequestOf]
+type ViteDevRequest = RequestOf[keyof RequestOf]
 
-export interface ViteNodeFetch {
+export interface ViteDevFetch {
   /** Gets the CSS the SSR module graph has loaded. */
   getCss(): Promise<string[]>
   /** Gets the list of invalidated files. */
@@ -120,14 +120,14 @@ export function pickSocketPath (platform: NodeJS.Platform, tmpdir: string = os.t
   return { socketPath: join(parentDir, socketName), parentDir }
 }
 
-export function createViteNodeSocketServer (nuxt: Nuxt, viteServer: ViteDevServer, socketPath: string, collectInvalidates: () => string[]): net.Server {
+export function createViteDevSocketServer (nuxt: Nuxt, viteServer: ViteDevServer, socketPath: string, collectInvalidates: () => string[]): net.Server {
   const ssr = viteServer.environments.ssr
 
   const server = net.createServer((socket) => {
     socket.setNoDelay(true)
     socket.setKeepAlive(true, 0)
 
-    async function processMessage (request: ViteNodeRequest) {
+    async function processMessage (request: ViteDevRequest) {
       try {
         switch (request.type) {
           case 'css': {
@@ -150,7 +150,7 @@ export function createViteNodeSocketServer (nuxt: Nuxt, viteServer: ViteDevServe
             const response = await ssr.fetchModule(moduleId, importer, options)
               .catch(async (err) => {
                 const file = ssr.moduleGraph.getModuleById(request.payload.moduleId)?.file ?? undefined
-                const errorData = serializeViteNodeError(err, request.payload.moduleId, file)
+                const errorData = serializeViteError(err, request.payload.moduleId, file)
 
                 if (!errorData.frame && err.code === 'PARSE_ERROR') {
                   try {
@@ -239,10 +239,10 @@ export function listenAndRestrict (server: net.Server, socketPath: string): void
   }
 }
 
-function sendResponse<T extends keyof ViteNodeRequestMap> (
+function sendResponse<T extends keyof ViteDevRequestMap> (
   socket: net.Socket,
   id: number,
-  data: ViteNodeRequestMap[T]['response'],
+  data: ViteDevRequestMap[T]['response'],
 ): undefined {
   try {
     socket.write(encodeMessage({ id, type: 'response', data }))
@@ -256,7 +256,7 @@ function sendError (socket: net.Socket, id: number, error: any) {
   socket.write(encodeMessage({ id, type: 'error', error: { message, stack, status, statusText, data } }))
 }
 
-export type ViteNodeServerOptions = {
+export type ViteDevOptions = {
   socketPath: string
   entryPath: string
   warmupPath?: string

@@ -11,9 +11,9 @@ import { createServer } from 'vite'
 import type { ViteDevServer } from 'vite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import runner, { buildViteError, getCode, getCompiledPosition, invalidateDepTree, prepareStackTrace } from '../src/runtime/vite/runner.ts'
-import type { ViteNodeError } from '../src/runtime/vite/runner.ts'
-import { viteNodeFetch } from '../src/runtime/vite/client.ts'
-import { createViteNodeSocketServer, pickSocketPath, serializeViteNodeError } from '../src/vite/socket-server.ts'
+import type { ViteError } from '../src/runtime/vite/runner.ts'
+import { viteDevFetch } from '../src/runtime/vite/client.ts'
+import { createViteDevSocketServer, pickSocketPath, serializeViteError } from '../src/vite/socket-server.ts'
 
 const options = vi.hoisted(() => ({ socketPath: '', entryPath: '' }))
 vi.mock('#internal/nuxt/vite-dev-options', () => ({ default: options }))
@@ -50,11 +50,11 @@ beforeAll(async () => {
   const { socketPath, parentDir } = pickSocketPath(process.platform)
   socketDir = parentDir
   options.socketPath = socketPath
-  socketServer = createViteNodeSocketServer({} as Nuxt, viteServer, socketPath, () => [])
+  socketServer = createViteDevSocketServer({} as Nuxt, viteServer, socketPath, () => [])
 })
 
 afterAll(async () => {
-  ;(await viteNodeFetch.ensureConnected()).destroy()
+  ;(await viteDevFetch.ensureConnected()).destroy()
   socketServer.close()
   await viteServer.close()
   rmSync(root, { recursive: true, force: true })
@@ -129,7 +129,7 @@ describe('module runner', () => {
   })
 
   it('rejects with the error built from the transform failure', async () => {
-    const error = await runner.import(brokenFile).catch((error: ViteNodeError) => error)
+    const error = await runner.import(brokenFile).catch((error: ViteError) => error)
     expect(error).toBeInstanceOf(Error)
     expect(error).toMatchObject({
       name: 'ViteError',
@@ -163,7 +163,7 @@ describe('vite transform errors over the socket', () => {
       pluginCode: '<template><div></template>',
     })
 
-    const built = buildViteError(serializeViteNodeError(error, '/src/pages/broken.vue'), '/src/pages/broken.vue')
+    const built = buildViteError(serializeViteError(error, '/src/pages/broken.vue'), '/src/pages/broken.vue')
 
     expect(built).toMatchObject({
       id: '/src/pages/broken.vue',
@@ -177,7 +177,7 @@ describe('vite transform errors over the socket', () => {
   })
 
   it('falls back to the module id when vite reported no location', () => {
-    const built = buildViteError(serializeViteNodeError(new Error('Something broke'), '/src/pages/broken.vue'), '/src/pages/broken.vue')
+    const built = buildViteError(serializeViteError(new Error('Something broke'), '/src/pages/broken.vue'), '/src/pages/broken.vue')
 
     expect(built.loc).toBeUndefined()
     expect(built.id).toBe('/src/pages/broken.vue')
@@ -187,7 +187,7 @@ describe('vite transform errors over the socket', () => {
 
 describe('module runner stacks', () => {
   describe('in a module node loaded itself', () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt-vite-node-runner-')))
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt-vite-runner-')))
     const sourceMapsEnabled = process.sourceMapsEnabled
     afterAll(() => {
       process.setSourceMapsEnabled(sourceMapsEnabled)

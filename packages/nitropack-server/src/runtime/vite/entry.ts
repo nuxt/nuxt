@@ -1,6 +1,6 @@
 import process from 'node:process'
 import { performance } from 'node:perf_hooks'
-import { viteNodeFetch, viteNodeOptions } from './client.ts'
+import { viteDevFetch, viteDevOptions } from './client.ts'
 import type { NuxtSSRContext } from '#app/types'
 import runner, { invalidateDepTree, logHmrUpdate } from './runner.ts'
 
@@ -15,12 +15,12 @@ export default async (ssrContext: NuxtSSRContext): Promise<any> => {
   import.meta.server = true
 
   // Invalidate cache for files changed since last rendering
-  const invalidates = await viteNodeFetch.getInvalidates()
+  const invalidates = await viteDevFetch.getInvalidates()
   const updates = invalidateDepTree(invalidates)
 
   // Execute SSR bundle on demand
   const start = performance.now()
-  render = (updates.size || !render) ? (await runner.import(viteNodeOptions.entryPath)).default : render
+  render = (updates.size || !render) ? (await runner.import(viteDevOptions.entryPath)).default : render
   if (updates.size) {
     const time = Math.round((performance.now() - start) * 1000) / 1000
     logHmrUpdate(updates.size, time)

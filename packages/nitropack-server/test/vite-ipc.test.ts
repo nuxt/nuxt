@@ -12,7 +12,7 @@ function decode (chunks: Buffer[]) {
   return messages
 }
 
-describe('vite-node ipc', () => {
+describe('vite dev ipc', () => {
   it('prefixes the json of a message with its big-endian byte length', () => {
     expect(encodeMessage({ id: 2 })).toEqual(Buffer.from('000000087b226964223a327d', 'hex'))
   })

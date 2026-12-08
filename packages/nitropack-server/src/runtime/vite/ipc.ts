@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 const INITIAL_BUFFER_SIZE = 64 * 1024
 const MAX_BUFFER_SIZE = 1024 * 1024 * 1024
 
-/** Encode a message for the vite-node socket: its JSON, prefixed with its byte length. */
+/** Encode a message for the Vite dev socket: its JSON, prefixed with its byte length. */
 export function encodeMessage (data: unknown): Buffer {
   const message = Buffer.from(JSON.stringify(data), 'utf-8')
   const frame = Buffer.alloc(4 + message.length)

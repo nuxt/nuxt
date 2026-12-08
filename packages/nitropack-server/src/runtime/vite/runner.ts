@@ -6,7 +6,7 @@ import { parseInlineSourceMap } from 'my-bad'
 import type { RawSourceMap } from 'my-bad'
 import { generatedPosition, originalPosition, resolveSource, traceMapFor as traceMap } from 'nuxt/internal/dev-error/sourcemap'
 import type { SourcePosition, TraceMap } from 'nuxt/internal/dev-error/sourcemap'
-import { viteNodeFetch } from './client.ts'
+import { viteDevFetch } from './client.ts'
 import { AsyncResource } from 'node:async_hooks'
 import { findSourceMap } from 'node:module'
 import process from 'node:process'
@@ -219,18 +219,18 @@ function createRunner () {
       async invoke (payload) {
         const { name, data } = (payload as { data: { name: string, data: unknown[] } }).data
         if (name !== 'fetchModule') {
-          return viteNodeFetch.invoke(payload)
+          return viteDevFetch.invoke(payload)
         }
-        const [id, importer, options] = data as Parameters<typeof viteNodeFetch.fetchModule>
+        const [id, importer, options] = data as Parameters<typeof viteDevFetch.fetchModule>
         return { result: await fetchModule(id, importer, options) }
       },
     },
   }, evaluator)
 }
 
-function fetchModule (...args: Parameters<typeof viteNodeFetch.fetchModule>) {
+function fetchModule (...args: Parameters<typeof viteDevFetch.fetchModule>) {
   const id = args[0]
-  return viteNodeFetch.fetchModule(...args).catch((err) => {
+  return viteDevFetch.fetchModule(...args).catch((err) => {
     const errorData = err?.data
     if (!errorData) {
       throw err
@@ -239,8 +239,8 @@ function fetchModule (...args: Parameters<typeof viteNodeFetch.fetchModule>) {
     try {
       built = buildViteError(errorData, id)
     } catch (buildErr) {
-      consola.warn('Internal nuxt error while formatting vite-node error. Please report this!', buildErr)
-      const message = `[vite-node] [TransformError] ${errorData?.message || '-'}`
+      consola.warn('Internal nuxt error while formatting Vite error. Please report this!', buildErr)
+      const message = `[vite] [TransformError] ${errorData?.message || '-'}`
       consola.error(message, errorData)
       built = Object.assign(new Error(message), {
         statusText: 'Vite Error',
@@ -252,13 +252,13 @@ function fetchModule (...args: Parameters<typeof viteNodeFetch.fetchModule>) {
   })
 }
 
-export interface ViteNodeErrorLocation {
+export interface ViteErrorLocation {
   file?: string
   line?: number
   column?: number
 }
 
-export interface ViteNodeErrorData {
+export interface ViteErrorData {
   code?: string
   /** The compiler's own error name, when it has one. */
   name?: string
@@ -266,7 +266,7 @@ export interface ViteNodeErrorData {
   message?: string
   stack?: string
   frame?: string
-  loc?: ViteNodeErrorLocation
+  loc?: ViteErrorLocation
   plugin?: string
   pluginCode?: string
 }
@@ -278,16 +278,16 @@ const PLUGIN_PREFIX_RE = /^\[@?[\w.\-/:]+\]\s*/
 const MESSAGE_PREFIX_POSITION_RE = /^\S+:\d+(?::\d+)?\s+/
 
 /** Error thrown when Vite fails to transform an SSR module. */
-export interface ViteNodeError extends Error {
+export interface ViteError extends Error {
   code?: string
   frame?: string
   id?: string
-  loc?: ViteNodeErrorLocation
+  loc?: ViteErrorLocation
   plugin?: string
   pluginCode?: string
 }
 
-export function buildViteError (errorData: ViteNodeErrorData, id: string): ViteNodeError {
+export function buildViteError (errorData: ViteErrorData, id: string): ViteError {
   const file = (errorData.loc?.file || errorData.id || id || '').replace(process.cwd(), '.')
 
   // vite and compilers such as @vue/compiler-sfc prefix a message with `[scope/plugin]` and
@@ -312,7 +312,7 @@ export function buildViteError (errorData: ViteNodeErrorData, id: string): ViteN
     ...errorData.loc && { loc: errorData.loc },
     ...errorData.plugin && { plugin: errorData.plugin },
     ...errorData.pluginCode && { pluginCode: errorData.pluginCode },
-  }) satisfies ViteNodeError
+  }) satisfies ViteError
 
   // the stack of the compiler that failed, rather than of this runner
   if (errorData.stack) {

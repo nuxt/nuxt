@@ -3,10 +3,10 @@ import type { Socket } from 'node:net'
 import net from 'node:net'
 import { isTest } from 'std-env'
 import options from '#internal/nuxt/vite-dev-options'
-import type { ViteNodeFetch, ViteNodeRequestMap, ViteNodeServerOptions } from '../../vite/socket-server.ts'
+import type { ViteDevFetch, ViteDevOptions, ViteDevRequestMap } from '../../vite/socket-server.ts'
 import { createMessageDecoder, encodeMessage } from './ipc.ts'
 
-export const viteNodeOptions: ViteNodeServerOptions = options
+export const viteDevOptions: ViteDevOptions = options
 
 const pendingRequests = new Map<number, { resolve: (value: any) => void, reject: (reason?: any) => void }>()
 let requestIdCounter = 0
@@ -42,12 +42,12 @@ function connectSocket (): Promise<Socket> {
   }
 
   const thisPromise = new Promise<Socket>((resolve, reject) => {
-    if (!viteNodeOptions.socketPath) {
+    if (!viteDevOptions.socketPath) {
       return reject(new Error('Vite Node IPC socket path not configured.'))
     }
 
     const attemptConnection = (attempt = 0) => {
-      const socket = net.createConnection(viteNodeOptions.socketPath)
+      const socket = net.createConnection(viteDevOptions.socketPath)
       socket.setNoDelay(true)
       socket.setKeepAlive(true, 30000) // 30s
 
@@ -79,7 +79,7 @@ function connectSocket (): Promise<Socket> {
             pendingRequests.delete(response.id)
           }
         } catch (parseError) {
-          console.warn('vite-node-shared: Failed to parse IPC response:', parseError)
+          console.warn('vite-dev-client: Failed to parse IPC response:', parseError)
         }
       }, (requiredSize, maxSize) => new Error(`Buffer size limit exceeded: ${requiredSize} > ${maxSize}`))
 
@@ -143,7 +143,7 @@ function connectSocket (): Promise<Socket> {
 /**
  * Sends a request over the IPC socket with automatic reconnection.
  */
-async function sendRequest<T extends keyof ViteNodeRequestMap> (type: T, payload: ViteNodeRequestMap[T]['request']): Promise<ViteNodeRequestMap[T]['response']> {
+async function sendRequest<T extends keyof ViteDevRequestMap> (type: T, payload: ViteDevRequestMap[T]['request']): Promise<ViteDevRequestMap[T]['response']> {
   const requestId = requestIdCounter++
   let lastError
 
@@ -199,7 +199,7 @@ async function sendRequest<T extends keyof ViteNodeRequestMap> (type: T, payload
   throw lastError || new Error('Request failed after all retry attempts')
 }
 
-export const viteNodeFetch: ViteNodeFetch = {
+export const viteDevFetch: ViteDevFetch = {
   getCss () {
     return sendRequest('css', undefined)
   },
@@ -220,7 +220,7 @@ export const viteNodeFetch: ViteNodeFetch = {
 // attempt to pre-establish the IPC connection to reduce latency on first request
 let preConnectAttempted = false
 function preConnect () {
-  if (preConnectAttempted || !viteNodeOptions.socketPath) {
+  if (preConnectAttempted || !viteDevOptions.socketPath) {
     return
   }
   preConnectAttempted = true
