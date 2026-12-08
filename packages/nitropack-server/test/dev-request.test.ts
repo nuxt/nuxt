@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { H3Event } from 'h3'
+import { toDevAllowedHosts } from '@nuxt/kit/internal'
 import { DEV_PEER_HEADER } from 'nuxt/internal/dev/peer'
-import { isLocalDevRequest, isLoopbackPeer, toDevAllowedHosts, vouchForLoopbackPeer } from '../src/dev-request.ts'
+import { isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer } from '../src/dev-request.ts'
 
 function event (headers: Record<string, string>, remoteAddress?: string, clientAddress?: string, path = '/'): H3Event {
   return {
