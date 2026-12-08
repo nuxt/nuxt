@@ -5,23 +5,32 @@ import { addRoute, createRouter, findRoute } from 'rou3'
 import type { RouterContext } from 'rou3'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt } from '@nuxt/schema'
-import type { Connect, ViteDevServer } from 'vite'
-import { describe, expect, it, vi } from 'vitest'
+import type { Connect, ViteDevServer, Plugin as VitePlugin } from 'vite'
+import { describe, expect, it } from 'vitest'
 import { ViteCorsPlugin } from '../src/vite.ts'
 
 const origin = 'http://allowed.test'
+const token = 'dev-assets-404-token'
 
 interface SetupOptions {
   baseURL?: string
   /** `key` is the route as it is registered, which Nitro keeps percent-encoded. */
   routes?: Array<{ route: string, method?: string, key?: string }>
+  /** Responses of the Nitro environment, by request path. Paths ending in `.js` reach Nitro after Vite. */
+  nitroResponses?: Record<string, () => Response>
 }
 
-function setup ({ baseURL = '/', routes = [] }: SetupOptions = {}) {
-  let middleware: Connect.NextHandleFunction | undefined
+function setup ({ baseURL = '/', routes = [], nitroResponses = {} }: SetupOptions = {}) {
+  const stack: Connect.NextHandleFunction[] = []
+  const environments = {
+    nitro: {
+      dispatchFetch: (request: Request) => Promise.resolve(nitroResponses[new URL(request.url).pathname]?.() ?? new Response('renderer')),
+    },
+  }
   const server = {
     config: { base: `${baseURL}_nuxt/`, server: {} },
-    middlewares: { stack: [], use: (fn: Connect.NextHandleFunction) => { middleware = fn } },
+    environments,
+    middlewares: { stack: [], use: (fn: Connect.NextHandleFunction) => { stack.push(fn) } },
   } as unknown as ViteDevServer
 
   const router: RouterContext<{ route: string, handler: string }> = createRouter()
@@ -34,54 +43,117 @@ function setup ({ baseURL = '/', routes = [] }: SetupOptions = {}) {
   } as unknown as Nitro
   const nuxt = { options: { devServer: { cors: { origin: [origin] } } } } as unknown as Nuxt
 
-  const plugin = ViteCorsPlugin(nuxt, nitro)
-  ;(plugin.configureServer as { handler: (server: ViteDevServer) => void }).handler(server)
+  const nitroMiddleware = (stage: 'pre' | 'post'): Connect.NextHandleFunction => async (req, res, next) => {
+    const pathname = new URL(req.url!, 'http://localhost').pathname
+    if (!(pathname in nitroResponses) || (stage === 'pre' && pathname.endsWith('.js'))) {
+      return next()
+    }
+    const request = Object.assign(new Request(new URL(req.url!, 'http://localhost')), { runtime: { name: 'node', node: { req, res } } })
+    const response = await environments.nitro.dispatchFetch(request)
+    res.statusCode = response.status
+    for (const [name, value] of response.headers) {
+      res.setHeader(name, value)
+    }
+    res.end(await response.text())
+  }
+  const nitroPlugin: VitePlugin = {
+    name: 'nitro:main',
+    configureServer (server) {
+      server.middlewares.use(nitroMiddleware('pre'))
+      return () => { server.middlewares.use(nitroMiddleware('post')) }
+    },
+  }
 
-  return (url: string, method = 'OPTIONS') => {
+  const plugins = ViteCorsPlugin(nuxt, nitro, [nitroPlugin], token)
+  const hooks = plugins.flatMap(plugin => plugin.configureServer ? [plugin.configureServer] : [])
+  const sorted = [...hooks.filter(hook => typeof hook === 'object' && hook.order === 'pre'), ...hooks.filter(hook => typeof hook !== 'object' || hook.order !== 'pre')]
+  const postHooks = sorted.map(hook => (typeof hook === 'function' ? hook : hook.handler).call({} as never, server))
+  stack.push((req, res, next) => new URL(req.url!, 'http://localhost').pathname in nitroResponses ? next() : res.end('vite'))
+  for (const hook of postHooks) {
+    if (typeof hook === 'function') { hook() }
+  }
+
+  return async (url: string, method = 'OPTIONS') => {
     const req = new IncomingMessage(new Socket())
     const headers = method === 'OPTIONS' ? { origin, 'access-control-request-method': 'GET' } : { origin }
     Object.assign(req, { method, url, headers })
     const res = new ServerResponse(req)
-    const next = vi.fn()
-    middleware!(req, res, next)
-    return { passedOn: next.mock.calls.length > 0, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin') }
+    let body: string | undefined
+    let passedOn = false
+    const ended = new Promise<void>((resolve) => {
+      const end = res.end.bind(res)
+      res.end = ((chunk?: unknown) => {
+        body = typeof chunk === 'string' ? chunk : undefined
+        resolve()
+        return end()
+      }) as typeof res.end
+    })
+    const run = (index: number) => {
+      if (index > 0) { passedOn = true }
+      stack[index]!(req as Connect.IncomingMessage, res, () => run(index + 1))
+    }
+    run(0)
+    await ended
+    return { passedOn, body, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin'), marker: res.getHeader('x-nuxt-dev-assets-404') }
   }
 }
 
 describe('dev server cors for vite routes', () => {
-  it.each(['/', '/app/'])('responds to a preflight to the vite base under the %s base url', (baseURL) => {
+  it.each(['/', '/app/'])('responds to a preflight to the vite base under the %s base url', async (baseURL) => {
     const preflight = setup({ baseURL })
-    expect(preflight(`${baseURL}_nuxt/entry.js`)).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+    expect(await preflight(`${baseURL}_nuxt/entry.js`)).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
   })
 
-  it.each(['/', '/app/'])('leaves a preflight to a nitro route under the vite base to nitro under the %s base url', (baseURL) => {
+  it.each(['/', '/app/'])('leaves a preflight to a nitro route under the vite base to nitro under the %s base url', async (baseURL) => {
     const preflight = setup({ baseURL, routes: [{ route: '/_nuxt/nitro-route' }] })
-    expect(preflight(`${baseURL}_nuxt/nitro-route`)).toMatchObject({ passedOn: true })
+    expect(await preflight(`${baseURL}_nuxt/nitro-route`)).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
-  it.each(['/', '/app/'])('sets the cors headers on a percent-encoded path to a vite route under the %s base url', (baseURL) => {
+  it.each(['/', '/app/'])('sets the cors headers on a percent-encoded path to a vite route under the %s base url', async (baseURL) => {
     const request = setup({ baseURL, routes: [{ route: '/_nuxt/nitro-route' }] })
-    expect(request(`${baseURL}_nuxt/%65ntry.js`)).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+    expect(await request(`${baseURL}_nuxt/%65ntry.js`)).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
   })
 
-  it.each(['OPTIONS', 'GET'])('leaves %s requests to a percent-encoded nitro route under the vite base to nitro', (method) => {
+  it('leaves a preflight to a percent-encoded nitro route under the vite base to nitro', async () => {
     const request = setup({ routes: [{ route: '/_nuxt/nitro-route' }] })
-    expect(request('/_nuxt/%6Eitro-route', method)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+    expect(await request('/_nuxt/%6Eitro-route')).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
-  it('leaves a request to a nitro route with a non-ASCII name to nitro', () => {
+  it('leaves a request to a nitro route with a non-ASCII name to nitro', async () => {
     const request = setup({ routes: [{ route: '/_nuxt/café', key: '/_nuxt/caf%C3%A9' }] })
-    expect(request('/_nuxt/caf%C3%A9')).toMatchObject({ passedOn: true, allowOrigin: undefined })
+    expect(await request('/_nuxt/caf%C3%A9')).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
-  it('does not read an encoded slash as a segment of a nitro route', () => {
+  it('does not read an encoded slash as a segment of a nitro route', async () => {
     const request = setup({ routes: [{ route: '/_nuxt/nitro/route' }] })
-    expect(request('/_nuxt/nitro%2Froute')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+    expect(await request('/_nuxt/nitro%2Froute')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
   })
 
-  it('does not decode an encoded percent twice when matching nitro routes', () => {
+  it('does not decode an encoded percent twice when matching nitro routes', async () => {
     const request = setup({ routes: [{ route: '/_nuxt/a%25b' }] })
-    expect(request('/_nuxt/a%25b')).toMatchObject({ passedOn: true, allowOrigin: undefined })
-    expect(request('/_nuxt/a%2525b')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+    expect(await request('/_nuxt/a%25b')).toMatchObject({ passedOn: true, allowOrigin: undefined })
+    expect(await request('/_nuxt/a%2525b')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+  })
+
+  it.each(['/', '/app/'])('removes the cors headers from a response of nitro under the %s base url', async (baseURL) => {
+    const request = setup({ baseURL, nitroResponses: { [`${baseURL}_nuxt/nitro-route`]: () => new Response('nitro') } })
+    expect(await request(`${baseURL}_nuxt/nitro-route`, 'GET')).toMatchObject({ body: 'nitro', allowOrigin: undefined })
+    expect(await request(`${baseURL}_nuxt/entry.js`, 'GET')).toMatchObject({ body: 'vite', allowOrigin: origin })
+  })
+
+  it('removes the cors headers from a response of nitro after vite passes the request on', async () => {
+    const request = setup({ nitroResponses: { '/_nuxt/server-asset.js': () => new Response('nitro') } })
+    expect(await request('/_nuxt/server-asset.js', 'GET')).toMatchObject({ body: 'nitro', allowOrigin: undefined })
+  })
+
+  it('keeps the cors headers on the missing asset response', async () => {
+    const request = setup({
+      nitroResponses: {
+        '/_nuxt/missing.js': () => new Response('Not Found', { status: 404, headers: { 'x-nuxt-dev-assets-404': token } }),
+        '/_nuxt/marked.js': () => new Response('marked', { headers: { 'x-nuxt-dev-assets-404': '1' } }),
+      },
+    })
+    expect(await request('/_nuxt/missing.js', 'GET')).toMatchObject({ status: 404, allowOrigin: origin, marker: undefined })
+    expect(await request('/_nuxt/marked.js', 'GET')).toMatchObject({ body: 'marked', allowOrigin: undefined, marker: undefined })
   })
 })
