@@ -87,14 +87,14 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect((await preflight('/_nuxt/%6Eitro-route')).headers.get('access-control-allow-origin')).toBeNull()
   })
 
-  // nitro v3 responds with a 404 for this path
-  it.skipIf(!isNitropack)('does not set a CORS header on a nitro route path with an encoded query separator', async () => {
-    const res = await fetch('/_nuxt/nitro-route%3Fignored', { headers: { origin } })
+  // nitro v3 responds with a 404 for these paths
+  it.skipIf(!isNitropack).each(['/_nuxt/nitro-route%3Fignored', '/_nuxt/nitro-route%3F%0Aignored'])('does not set a CORS header on the nitro route path with an encoded query separator %s', async (path) => {
+    const res = await fetch(path, { headers: { origin } })
 
     expect(res.status).toBe(200)
     expect(await res.text()).toContain('Hello API')
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
-    expect((await preflight('/_nuxt/nitro-route%3Fignored')).headers.get('access-control-allow-origin')).toBeNull()
+    expect((await preflight(path)).headers.get('access-control-allow-origin')).toBeNull()
   })
 
   // nitropack mounts a dev proxy on every path that starts with its key

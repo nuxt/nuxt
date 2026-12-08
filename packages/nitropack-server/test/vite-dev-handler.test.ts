@@ -49,6 +49,10 @@ describe('dev server cors for vite routes', () => {
     ['GET', '/_nuxt/%6Eitro-route'],
     ['OPTIONS', '/_nuxt/nitro-route%3Fignored'],
     ['GET', '/_nuxt/nitro-route%3Fignored'],
+    ...['%0A', '%0D', '%E2%80%A8', '%E2%80%A9'].flatMap(terminator => [
+      ['OPTIONS', `/_nuxt/nitro-route%3F${terminator}ignored`],
+      ['GET', `/_nuxt/nitro-route%3F${terminator}ignored`],
+    ]),
   ])('leaves %s requests to the percent-encoded nitro route path %s to nitro', (method, path) => {
     const request = setup({ baseURL: '/', handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }] })
     expect(request(path, method)).toMatchObject({ passedOn: true, allowOrigin: undefined })

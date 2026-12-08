@@ -53,7 +53,8 @@ export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevSer
     if (withoutBase(url, server.config.base).startsWith('/@')) { return false }
     const requestMethod = req.headers['access-control-request-method']
     const pathname = decodeRequestPath(parseURL(withBase(url, nitro.options.baseURL)).pathname)
-    const workerPathname = withoutBase(pathname.replace(/\?.*$/, ''), nitro.options.baseURL)
+    const queryIndex = pathname.indexOf('?')
+    const workerPathname = withoutBase(queryIndex === -1 ? pathname : pathname.slice(0, queryIndex), nitro.options.baseURL)
     const methods = req.method === 'OPTIONS' && typeof requestMethod === 'string'
       ? ['OPTIONS', requestMethod.toUpperCase()]
       : [req.method || '']
