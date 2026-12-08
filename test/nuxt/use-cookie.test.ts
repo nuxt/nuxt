@@ -698,6 +698,20 @@ describe('useCookie outside components', () => {
     expect(cookie.value).toBeUndefined()
   })
 
+  it('should read the current value of a cookie scoped to the current domain', async () => {
+    const domain = location.hostname
+    const cookie = useCookie('outside-component-domain', { domain })
+    expect(cookie.value).toBeUndefined()
+
+    const scope = effectScope()
+    scope.run(() => useCookie('outside-component-domain', { domain }))!.value = 'set-elsewhere'
+    await nextTick()
+    scope.stop()
+
+    expect(useCookie('outside-component-domain', { domain })).toBe(cookie)
+    expect(cookie.value).toBe('set-elsewhere')
+  })
+
   it('should apply the default again once the cookie is removed', async () => {
     const cookie = useCookie<string | null>('outside-component-default', { default: () => 'fallback' })
     expect(cookie.value).toBe('fallback')

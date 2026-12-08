@@ -411,10 +411,18 @@ function readClientCookieJar () {
  */
 function isWriteVisibleToDocument (opts: UseCookieOptions) {
   // a partitioned cookie is readable from the partition that set it, so it is not excluded here
-  if (opts.domain || opts.httpOnly) { return false }
+  if (opts.httpOnly) { return false }
+  if (opts.domain && !isCurrentDomain(opts.domain)) { return false }
   if (opts.secure && location.protocol !== 'https:') { return false }
   if (opts.sameSite === 'none' && !opts.secure) { return false }
   return opts.path === undefined || isCurrentPath(opts.path)
+}
+
+// cookie domain matching, per RFC 6265 section 5.1.3
+function isCurrentDomain (domain: string) {
+  const hostname = location.hostname.toLowerCase()
+  const cookieDomain = domain.replace(/^\./, '').toLowerCase()
+  return hostname === cookieDomain || hostname.endsWith(`.${cookieDomain}`)
 }
 
 // cookie path matching, per RFC 6265 section 5.1.4
