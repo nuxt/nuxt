@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { fetch } from '@nuxt/test-utils/e2e'
 
@@ -18,8 +19,17 @@ await setupFixture('basic', runs, {
       { route: '/_nuxt/nitro-get-route', method: 'GET', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/nitro-options-route', method: 'OPTIONS', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
+      { route: '/_nuxt/files/:name.json', handler: '~~/server/api/hello.ts' },
+      { route: '/_nuxt/digits/:id(\\d+)', handler: '~~/server/api/hello.ts' },
     ],
-    nitro: { devProxy: { '/_nuxt/nitro-dev-proxy': 'http://127.0.0.1:9', '/__open-in-editor': 'http://127.0.0.1:9' } },
+    routeRules: {
+      '/_nuxt/redirected': { redirect: '/api/hello' },
+      '/_nuxt/proxied': { proxy: '/api/hello' },
+    },
+    nitro: {
+      devProxy: { '/_nuxt/nitro-dev-proxy': 'http://127.0.0.1:9', '/__open-in-editor': 'http://127.0.0.1:9' },
+      publicAssets: [{ dir: fileURLToPath(new URL('./fixtures/basic/public', import.meta.url)), baseURL: '/_nuxt/public-assets' }],
+    },
     vite: {
       server: {
         proxy: {
@@ -132,5 +142,35 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     const res = await preflight(path)
 
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  const passedOnPaths = [
+    '/_nuxt/nitro-route', '/_nuxt/%6Eitro-route', '/_nuxt/nitro-route%3Fx', '/_nuxt/nitro-route%3F', '/_nuxt/nitro-route%23x', '/_nuxt/nitro-route%2F', '/_nuxt/nitro-route/',
+    '/_nuxt//nitro-route', '/_nuxt/nitro%2Droute', '/_nuxt%2Fnitro-route', '/%5Fnuxt/nitro-route', '/_nuxt/NITRO-ROUTE', '/_nuxt/nitro-route%00', '/_nuxt/nitro-route;x',
+    '/_nuxt/nitro-route%20', '/_nuxt/nitro-route?x=%3F', '/_nuxt/%256Eitro-route', '/_nuxt/nitro-route%253Fx', '/_nuxt/nitro-get-route%3Fx', '/_nuxt/nitro-route%2F%3Fx',
+    '/_nuxt/nitro-route%E2%80%8B', '/_nuxt/nitro-route%3fx%3fy', '/_nuxt/nitro-route%26x', '/_nuxt/nitro-route%5C',
+    '/_nuxt/nitro-dev-proxy', '/_nuxt/nitro-dev-proxy/child', '/_nuxt/nitro-dev-proxyX', '/_nuxt/%6Eitro-dev-proxy/child', '/_nuxt/nitro-dev-proxy%3Fx', '/_nuxt/nitro-dev-proxy%2Fchild',
+    '/_nuxt/nitro-route%3F%0Ax', '/_nuxt/nitro-route%3F%0Dx', '/_nuxt/nitro-route%3F%E2%80%A8x', '/_nuxt/nitro-route%0A', '/_nuxt/nitro-route%0A%3Fx', '/_nuxt/nitro-route%09',
+    '/_nuxt/nitro-route%3F%00', '/_nuxt/nitro-route%3F%3F%0A', '/_nuxt/nitro-route%23%0Ax', '/_nuxt/nitro-get-route%3F%0Ax', '/_nuxt/nitro-dev-proxy%0A', '/_nuxt/nitro-dev-proxy%3F%0Ax',
+    '/_nuxt/nitro-dev-proxy/%0Achild', '/_nuxt/nitro-route%3F%0A?y=1', '/_nuxt/nitro-route%253F%0Ax', '/_nuxt/nitro-route%5Cx', '/_nuxt/nitro-route/%2E%2E/nitro-route', '/_nuxt/x/../nitro-route',
+    '/_nuxt/nitro-route%3B%0A', '/_nuxt/nitro-route%3F%C2%85x',
+    '/_nuxt/files/anything', '/_nuxt/files/x.json', '/_nuxt/digits/ab', '/_nuxt/digits/12',
+    '/_nuxt/redirected', '/_nuxt/%72edirected', '/_nuxt/proxied', '/_nuxt/%70roxied',
+    '/_nuxt/builds/latest.json', '/_nuxt/builds/missing.json', '/_nuxt/public-assets/public.svg', '/_nuxt/public-assets/%70ublic.svg', '/_nuxt/public-assets/missing.svg',
+    '/_nuxt/missing-asset.js',
+  ]
+
+  // TODO: enable under nitro v3, where some of these responses get the CORS headers
+  it.skipIf(!isNitropack)('does not set a CORS header on a response for any of the listed paths vite passes on', async () => {
+    const withHeader: string[] = []
+    for (const path of passedOnPaths) {
+      const res = await fetch(path, { headers: { origin }, redirect: 'manual' })
+      await res.arrayBuffer()
+      if (res.headers.get('access-control-allow-origin')) {
+        withHeader.push(path)
+      }
+    }
+
+    expect(withHeader).toEqual([])
   })
 })
