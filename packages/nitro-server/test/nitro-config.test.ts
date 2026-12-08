@@ -110,6 +110,7 @@ describe('nitro config', () => {
           runtimeConfig: { ...nitro.options.runtimeConfig, assets: { dir: ['public', 'layers/shared/public'] } },
           virtual: { ...nitro.options.virtual },
         },
+        routing: nitro.routing,
       } as unknown as Nitro
       await nitro.hooks.callHook('prerender:init', prerenderer)
 

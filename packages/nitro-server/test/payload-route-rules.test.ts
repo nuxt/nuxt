@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { resolve } from 'pathe'
 import { defu } from 'defu'
 import { loadNuxt } from '@nuxt/kit'
+import { createNitro } from 'nitro/builder'
 import { createNormalizedRouteRulesRouter, normalizeRouteRuleLookupPath } from '@nuxt/kit/internal'
 import type { NuxtConfig } from '@nuxt/schema'
 import type { Nitro } from 'nitro/types'
@@ -58,6 +59,23 @@ describe('payload route rules', () => {
       expect(resolvePathRules(nitro, '/admin/explicit/_payload.json')).toMatchObject({ ssr: true, headers: { 'x-payload': '1' } })
       expect(resolvePathRules(nitro, '/admin/opted-out/_payload.json')).toMatchObject({ ssr: false })
       expect(resolvePathRules(nitro, '/admin/other/_payload.json')).toMatchObject({ ssr: false })
+    })
+  })
+
+  it('adds the payload rules to the prerenderer', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/admin/**': { ssr: false },
+        '/admin/public': { ssr: true },
+      },
+    }, async (nitro) => {
+      const prerenderer = await createNitro({ ...nitro.options._config, static: false, rootDir: nitro.options.rootDir, preset: 'nitro-prerender', logLevel: 0 })
+      try {
+        await nitro.hooks.callHook('prerender:init', prerenderer)
+        expect(resolvePathRules(prerenderer, '/admin/public/_payload.json')).toMatchObject({ ssr: true })
+      } finally {
+        await prerenderer.close()
+      }
     })
   })
 

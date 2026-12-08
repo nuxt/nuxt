@@ -215,6 +215,7 @@ export default withMatrix({
       '/catchall/client-only/**': { ssr: false },
       '/catchall/cached-client-only/**': { ssr: false, swr: 60 },
       '/catchall/cached-client-only/page': { ssr: true },
+      '/catchall/client-only/prerendered': { ssr: true },
       '/route-rules/middleware': { appMiddleware: 'route-rules-middleware' },
       // Decoded key must still apply to the percent-encoded path generated for the page.
       '/route-rules/测试': { appMiddleware: 'route-rules-middleware' },
@@ -253,6 +254,7 @@ export default withMatrix({
         '/prefetch/hints/5',
         '/prefetch/hints/6',
         '/prerender/catchall/a/b',
+        '/catchall/client-only/prerendered',
         '/404.html',
       ],
     },

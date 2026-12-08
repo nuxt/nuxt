@@ -2636,6 +2636,11 @@ describe.skipIf(isWindows)('payload rendering', () => {
     expect(parsePayload(payload).data).toBeDefined()
   })
 
+  it.skipIf(!once)('should prerender payload for SSR routes that opt out of a catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/client-only/prerendered/_payload.json', { responseType: 'text' })
+    expect(typeof parsePayload(payload).prerenderedAt).toEqual('number')
+  })
+
   it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {
     for (const path of ['/payload-rules/redirect', '/payload-rules/redirect/_payload.json']) {
       const res = await fetch(path, { redirect: 'manual' })
