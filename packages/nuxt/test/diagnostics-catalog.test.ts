@@ -21,7 +21,7 @@ import { serverDiagnostics } from '../../nitro-server/src/runtime/diagnostics.ts
 import { nitroBuildDiagnostics } from '../../nitro-server/src/diagnostics.ts'
 import { nitroCompatServerDiagnostics } from '../../nitro-compat/src/runtime/diagnostics.ts'
 import { nitroCompatBuildDiagnostics } from '../../nitro-compat/src/diagnostics.ts'
-import { prerenderDiagnostics, rendererDiagnostics } from '../src/runtime/server/renderer/diagnostics.ts'
+import { prerenderDiagnostics, rendererDiagnostics, streamingDevDiagnostics } from '../src/runtime/server/renderer/diagnostics.ts'
 import { runtimeConfigDiagnostics } from '../src/runtime/server/runtime-config/diagnostics.ts'
 
 // `nuxt/config` continues kit's B5xxx configuration range, so it has to be swept too.
@@ -55,6 +55,7 @@ const catalogs = {
   nitroCompatServerDiagnostics,
   nitroCompatBuildDiagnostics,
   rendererDiagnostics,
+  streamingDevDiagnostics,
   runtimeConfigDiagnostics,
   prerenderDiagnostics,
   optionsDiagnostics,
@@ -66,7 +67,7 @@ describe('diagnostics catalog', () => {
   it('loads the development-only entries the sweeps have to see', () => {
     // without the `__TEST_DEV__` flag above these come back empty or short, and the sweeps below go quiet
     expect(Object.keys(appDiagnostics).length).toBeGreaterThan(0)
-    expect(Object.keys(rendererDiagnostics)).toContain('NUXT_E8020')
+    expect(Object.keys(streamingDevDiagnostics)).toContain('NUXT_E8020')
   })
 
   it('has no duplicate codes across every catalog', () => {

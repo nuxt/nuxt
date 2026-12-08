@@ -19,7 +19,7 @@ import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, 
 import { renderInlineStyles } from './inline-styles'
 import { renderPayloadJsonScript } from './payload'
 import { renderStreamedIslandTeleports } from './islands'
-import { rendererDiagnostics } from './diagnostics'
+import { rendererDiagnostics, streamingDevDiagnostics } from './diagnostics'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { extractCspNonce } from './csp-nonce'
 import { appEvent } from './runtime'
@@ -244,7 +244,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     const status = errorStatus(error) ?? 500
     if (status === sentStatus) { return }
     reportedDroppedError = true
-    rendererDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed: sentStatus })
+    streamingDevDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed: sentStatus })
   }
 
   // 7. Build the streaming response
