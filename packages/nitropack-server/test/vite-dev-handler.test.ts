@@ -22,9 +22,10 @@ function setup ({ baseURL, handlers = [], devHandlers = [] }: { baseURL: string,
   const nuxt = { options: { devServer: { cors: { origin: [origin] } } } } as unknown as Nuxt
   applyDevServerCors(nuxt, nitro, server, () => false)
 
-  return (url: string) => {
+  return (url: string, method = 'OPTIONS') => {
     const req = new IncomingMessage(new Socket())
-    Object.assign(req, { method: 'OPTIONS', url, originalUrl: url, headers: { origin, 'access-control-request-method': 'GET' } })
+    const headers = method === 'OPTIONS' ? { origin, 'access-control-request-method': 'GET' } : { origin }
+    Object.assign(req, { method, url, originalUrl: url, headers })
     const res = new ServerResponse(req)
     const next = vi.fn()
     middleware!(req, res, next)
@@ -41,6 +42,11 @@ describe('dev server cors for vite routes', () => {
   it.each(['/', '/app/'])('leaves a preflight to a nitro route under the vite base to nitro under the %s base url', (baseURL) => {
     const preflight = setup({ baseURL, handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }] })
     expect(preflight(`${baseURL}_nuxt/nitro-route`)).toMatchObject({ passedOn: true })
+  })
+
+  it.each(['OPTIONS', 'GET'])('leaves %s requests to a percent-encoded nitro route under the vite base to nitro', (method) => {
+    const request = setup({ baseURL: '/', handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }] })
+    expect(request('/_nuxt/%6Eitro-route', method)).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
   it('leaves a preflight to a dev handler mounted under the vite base to nitro', () => {

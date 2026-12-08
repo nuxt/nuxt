@@ -3,7 +3,7 @@ import { createEvent, defineEventHandler, handleCors } from 'h3'
 import type { EventHandler } from 'h3'
 import { addRoute, createRouter, findRoute } from 'rou3'
 import type { RouterContext } from 'rou3'
-import { parseURL, withBase, withoutBase } from 'ufo'
+import { decodePath, parseURL, withBase, withoutBase } from 'ufo'
 import type { Nitro } from 'nitropack/types'
 import type { Nuxt } from '@nuxt/schema'
 import type { ViteDevServer } from 'vite'
@@ -52,7 +52,7 @@ export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevSer
     const routes = nitroRoutes ||= createNitroDevRoutes(nitro, isOwnHandler)
     if (withoutBase(url, server.config.base).startsWith('/@')) { return false }
     const requestMethod = req.headers['access-control-request-method']
-    const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
+    const pathname = decodeRequestPath(parseURL(withBase(url, nitro.options.baseURL)).pathname)
     const workerPathname = withoutBase(pathname, nitro.options.baseURL)
     const methods = req.method === 'OPTIONS' && typeof requestMethod === 'string'
       ? ['OPTIONS', requestMethod.toUpperCase()]
@@ -113,6 +113,11 @@ function createNitroDevRoutes (nitro: Nitro, isOwnHandler: (handler: unknown) =>
       ...Object.keys(nitro.options.devProxy).map(route => ({ route, handler: undefined })),
     ]),
   }
+}
+
+/** Decodes a path as h3 does before it routes a request, leaving `%2F` and `%25` encoded. */
+function decodeRequestPath (path: string): string {
+  return decodePath(path.replace(/%25/g, '%2525'))
 }
 
 function matchesRoute (router: RouterContext<true>, method: string, pathname: string): boolean {
