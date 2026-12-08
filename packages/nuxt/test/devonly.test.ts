@@ -11,6 +11,43 @@ const viteTransform = async (source: string, id: string) => {
 }
 
 describe('test devonly transform ', () => {
+  it('preserves production content after a self-closing DevOnly', async () => {
+    const source = '<template><div><DevOnly /><main>Important production content</main><DevOnly>debug<template #fallback><span>prod fallback</span></template></DevOnly></div></template>'
+    const result = await viteTransform(source, '/app.vue')
+    expect(result).toContain('<main>Important production content</main>')
+    expect(result).toContain('<span>prod fallback</span>')
+  })
+
+  it('removes nested DevOnly elements as a single block', async () => {
+    const source = '<template><div>before<DevOnly>outer<DevOnly>inner</DevOnly>end</DevOnly>after</div></template>'
+    expect(await viteTransform(source, '/app.vue')).toBe('<template><div>beforeafter</div></template>')
+  })
+
+  it('does not treat commented tags as components', async () => {
+    const source = '<template><!-- <DevOnly> --><p>Production content</p><DevOnly>debug</DevOnly></template>'
+    expect(await viteTransform(source, '/app.vue')).toBe('<template><!-- <DevOnly> --><p>Production content</p></template>')
+  })
+
+  it('leaves script strings untouched', async () => {
+    const source = `<script setup>const example = '<DevOnly>debug</DevOnly>'</script><template><DevOnly>debug</DevOnly></template>`
+    expect(await viteTransform(source, '/app.vue')).toBe(`<script setup>const example = '<DevOnly>debug</DevOnly>'</script><template></template>`)
+  })
+
+  it.each(['#fallback', 'v-slot:fallback', 'fallback'])('preserves %s content and removes nested DevOnly', async (slot) => {
+    const source = `<template><DevOnly><template ${slot} data-example="a > b"><span>fallback</span><DevOnly>nested</DevOnly></template></DevOnly></template>`
+    expect(await viteTransform(source, '/app.vue')).toBe('<template><span>fallback</span></template>')
+  })
+
+  it('handles a template block request', async () => {
+    const source = '<div><DevOnly>debug</DevOnly><p>content</p></div>'
+    expect(await viteTransform(source, '/app.vue?vue&type=template')).toBe('<div><p>content</p></div>')
+  })
+
+  it('leaves lookalikes in attributes and interpolations untouched', async () => {
+    const source = `<template><div title="<DevOnly>debug</DevOnly>">{{ '<DevOnly>debug</DevOnly>' }}</div><DevOnly>debug</DevOnly></template>`
+    expect(await viteTransform(source, '/app.vue')).toBe(`<template><div title="<DevOnly>debug</DevOnly>">{{ '<DevOnly>debug</DevOnly>' }}</div></template>`)
+  })
+
   it('test dev only treeshaking', async () => {
     const result = await viteTransform(`<template>
     <div>

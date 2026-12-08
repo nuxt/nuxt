@@ -1,11 +1,12 @@
 import { generateTransform, rolldownString } from 'rolldown-string'
 import { createUnplugin } from 'unplugin'
-import { parse } from 'ultrahtml'
-import type { Node } from 'ultrahtml'
+import { parse } from 'vue/compiler-sfc'
+import type { ElementNode, TemplateChildNode } from '@vue/compiler-core'
 import { VUE_TEMPLATE_ID_FILTER } from '../utils/index.ts'
 
-const DEVONLY_COMP_RE = /<(?:dev-only|DevOnly|lazy-dev-only|LazyDevOnly)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>[\s\S]*?<\/(?:dev-only|DevOnly|lazy-dev-only|LazyDevOnly)>/g
-const DEVONLY_COMP_SINGLE_RE = new RegExp(DEVONLY_COMP_RE.source)
+const DEVONLY_TAG_RE = /<(?:dev-only|DevOnly|lazy-dev-only|LazyDevOnly)(?=[\s/>])/
+const DEVONLY_TAGS = new Set(['dev-only', 'DevOnly', 'lazy-dev-only', 'LazyDevOnly'])
+const TEMPLATE_OPEN_RE = /^<template(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/
 
 export const DevOnlyPlugin = () => createUnplugin(() => {
   return {
@@ -14,20 +15,43 @@ export const DevOnlyPlugin = () => createUnplugin(() => {
     transform: {
       filter: {
         id: { include: VUE_TEMPLATE_ID_FILTER },
-        code: { include: DEVONLY_COMP_SINGLE_RE },
+        code: { include: DEVONLY_TAG_RE },
       },
       handler (code, id, meta?: unknown) {
-        const s = rolldownString(code, id, meta)
-        for (const match of code.matchAll(DEVONLY_COMP_RE)) {
-          const ast: Node = parse(match[0]).children[0]
-          const fallback: Node | undefined = ast.children?.find((n: Node) => {
-            if (n.name !== 'template') { return false }
-            return 'fallback' in n.attributes || '#fallback' in n.attributes || 'v-slot:fallback' in n.attributes
-          })
-          const replacement = fallback ? match[0].slice(fallback.loc[0].end, fallback.loc.at(-1).start) : ''
-          s.overwrite(match.index!, match.index! + match[0].length, replacement)
-        }
+        if (/[?&]macro=/.test(id)) { return }
+        const isTemplateRequest = /[?&]vue&type=template\b/.test(id)
+        const prefix = isTemplateRequest ? '<template>' : ''
+        const source = isTemplateRequest ? `${prefix}${code}</template>` : code
+        const template = parse(source).descriptor.template
+        if (!template?.ast || (template.lang && template.lang !== 'html')) { return }
 
+        const s = rolldownString(code, id, meta)
+        const walk = (nodes: TemplateChildNode[]) => {
+          for (const node of nodes) {
+            if (node.type !== 1) { continue }
+            const element = node as ElementNode
+            if (!DEVONLY_TAGS.has(element.tag)) {
+              walk(element.children)
+              continue
+            }
+            const start = element.loc.start.offset - prefix.length
+            const end = element.loc.end.offset - prefix.length
+            const fallback = element.children.find((child): child is ElementNode => child.type === 1 && child.tag === 'template' && child.props.some(prop =>
+              (prop.type === 6 && prop.name === 'fallback') || (prop.type === 7 && prop.name === 'slot' && prop.arg?.type === 4 && prop.arg.isStatic && prop.arg.content === 'fallback'),
+            ))
+            const openTag = fallback?.loc.source.match(TEMPLATE_OPEN_RE)?.[0]
+            if (!fallback || !openTag || fallback.isSelfClosing) {
+              s.remove(start, end)
+              continue
+            }
+            const contentStart = fallback.loc.start.offset - prefix.length + openTag.length
+            const contentEnd = fallback.loc.end.offset - prefix.length - '</template>'.length
+            s.remove(start, contentStart)
+            s.remove(contentEnd, end)
+            walk(fallback.children)
+          }
+        }
+        walk(template.ast.children)
         return generateTransform(s, id)
       },
     },
