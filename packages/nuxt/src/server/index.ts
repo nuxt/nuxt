@@ -352,7 +352,7 @@ export async function readBody<T = unknown> (event: EventWithRequest): Promise<T
     throw createError({
       status: 415,
       statusText: 'Unsupported Media Type',
-      message: '`readBody` does not read multipart bodies. Use `await event.req.formData()` instead.',
+      message: 'Multipart bodies are not supported',
     })
   }
 
