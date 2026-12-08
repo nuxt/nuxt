@@ -2,7 +2,7 @@ import { promises as fsp } from 'node:fs'
 import type { Nuxt } from '@nuxt/schema'
 import { join, resolve } from 'pathe'
 import { joinURL } from 'ufo'
-import type { NitroConfig } from 'nitropack/types'
+import type { Nitro, NitroConfig } from 'nitropack/types'
 import { addTemplate } from '@nuxt/kit'
 import { defu } from 'defu'
 
@@ -128,7 +128,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
     })
   }
   nuxt.hook('nitro:init', (nitro) => {
-    nitro.hooks.hook('build:before', (nitro) => {
+    const addPayloadRouteRules = (nitro: Nitro) => {
       const payloadSuffix = '/_payload.json'
       const fold = !nuxt.options.router.options.sensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
@@ -149,6 +149,9 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
           }
         }
       }
-    })
+    }
+    nitro.hooks.hook('build:before', addPayloadRouteRules)
+    // the prerenderer is created from the nitro config, without the rules added at `build:before`
+    nitro.hooks.hook('prerender:init', addPayloadRouteRules)
   })
 }
