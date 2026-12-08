@@ -1,9 +1,11 @@
 import { pathToFileURL } from 'node:url'
-import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules } from '@nuxt/kit/internal'
+import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, dynamicGeneratedPayloadKeys, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import type { Nitro, NitroConfig } from 'nitro/types'
 import type { RouteRuleLayer } from 'h3/rules'
+
+type RouteRules = NonNullable<NitroConfig['routeRules']>
 
 /**
  * Rewrites `redirect.statusCode` to `redirect.status`, with one warning listing the routes.
@@ -47,18 +49,20 @@ export function keepCachedIslandQuery (nitroConfig: Pick<NitroConfig, 'routeRule
  * Re-key route rules by their folded pattern. Rules whose keys fold together are merged, with
  * object options merged one level deep and later keys taking precedence.
  */
-function foldRouteRules (routeRules: NitroConfig['routeRules']): NonNullable<NitroConfig['routeRules']> {
+function foldRouteRules (routeRules: NitroConfig['routeRules']): RouteRules {
   const folded: Record<string, Record<string, unknown>> = {}
   for (const key in routeRules) {
     assertCaseIndependentRouteRuleKey(key)
     const foldedKey = foldRouteRulePattern(key)
-    const rules = folded[foldedKey] ||= {}
-    for (const [name, options] of Object.entries(routeRules[key] || {})) {
-      const existing = rules[name]
-      rules[name] = isObject(existing) && isObject(options) ? { ...existing, ...options } : options
-    }
+    folded[foldedKey] = mergeRules(folded[foldedKey], (routeRules[key] || {}) as Record<string, unknown>)
   }
-  return folded as NonNullable<NitroConfig['routeRules']>
+  return folded as RouteRules
+}
+
+/** Give each rule the rules of every key that folds together with its own. */
+function withFoldedRules (routeRules: RouteRules): RouteRules {
+  const folded = foldRouteRules(routeRules)
+  return Object.fromEntries(Object.keys(routeRules).map(key => [key, folded[foldRouteRulePattern(key)]])) as RouteRules
 }
 
 function isObject (value: unknown): value is Record<string, unknown> {
@@ -83,45 +87,114 @@ const ROUTING_ID = '#nitro/virtual/routing'
 const FIND_ROUTE_RULES_EXPORT = 'export const findRouteRules = '
 
 /**
- * Rewrite nitro's route rule lookup so that a request also matches rules whose pattern differs
- * from its path only in casing. Rules are resolved from nitro's own table unless a table of
- * folded patterns matches more of them.
+ * The route rules a payload URL is matched against when it is the payload of a page,
+ * keyed by {@link toPayloadRouteRuleKey}. A rule authored for a payload URL is merged over the
+ * page rule whose key lifts onto it.
  */
-export function routeRulesCaseFoldPlugin (getNitro: () => Nitro) {
+function toPayloadRouteRules (routeRules: RouteRules, fold: boolean, payloadFilename: string): RouteRules {
+  const lifted: Record<string, Record<string, unknown>> = {}
+  const kept: Array<[string, Record<string, unknown>]> = []
+  for (const [key, rules] of Object.entries(routeRules)) {
+    const payloadKey = toPayloadRouteRuleKey(key, fold, 'any', payloadFilename)
+    if (payloadKey === key) {
+      kept.push([key, rules as Record<string, unknown>])
+    } else {
+      lifted[payloadKey] = mergeRules(lifted[payloadKey], rules as Record<string, unknown>)
+    }
+  }
+  for (const [key, rules] of kept) {
+    lifted[key] = mergeRules(lifted[key], rules)
+  }
+  return lifted as RouteRules
+}
+
+function mergeRules (existing: Record<string, unknown> | undefined, incoming: Record<string, unknown>): Record<string, unknown> {
+  if (!existing) { return incoming }
+  const merged = { ...existing }
+  for (const [name, options] of Object.entries(incoming)) {
+    merged[name] = isObject(merged[name]) && isObject(options) ? { ...merged[name], ...options } : options
+  }
+  return merged
+}
+
+export interface RouteRulesRoutingOptions {
+  /** Whether a request also matches rules whose pattern differs from its path only in casing. */
+  fold: boolean
+  /** The keys of the payload rules the server builder derived from page rules. */
+  generatedPayloadKeys: () => string[] | undefined
+  /** The file name of a page payload, `_payload.js` when JSON payloads are disabled. Defaults to `_payload.json`. */
+  payloadFilename?: string
+}
+
+/**
+ * Rewrite nitro's route rule lookup. Payload rules derived from page rules with a dynamic segment are left out, and the
+ * payload URL of a page whose rules extract a payload matches the rules in
+ * {@link toPayloadRouteRules} at the payload path `setPayloadPathResolver` resolves it to. With `fold`, a request also matches
+ * rules whose pattern differs from its path only in casing: rules are resolved from the table of
+ * patterns as written unless a table of folded patterns matches more of them.
+ */
+export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRulesRoutingOptions) {
   return {
-    name: 'nuxt:route-rules-case-fold',
+    name: 'nuxt:route-rules-routing',
     transform: {
       filter: { id: /^#nitro\/virtual\/routing$/ },
       async handler (code: string, id: string) {
         if (id !== ROUTING_ID) { return }
         if (!code.includes(FIND_ROUTE_RULES_EXPORT)) {
-          throw new Error(`[nuxt] Could not find \`findRouteRules\` in \`${ROUTING_ID}\` to match route rules case-insensitively.`)
+          throw new Error(`[nuxt] Could not find \`findRouteRules\` in \`${ROUTING_ID}\` to match route rules.`)
         }
 
         const nitro = getNitro()
         const { compileFindRouteRules, compileHandlersImport } = await importRouteRulesCompiler()
-        const rules = foldRouteRules(nitro.options.routeRules)
-        const options = {
+        const generated = dynamicGeneratedPayloadKeys(options.generatedPayloadKeys())
+        const rules = Object.fromEntries(Object.entries(nitro.options.routeRules || {}).filter(([key]) => !generated.has(key))) as RouteRules
+        const payloadFilename = options.payloadFilename ?? '_payload.json'
+        const payloadRules = toPayloadRouteRules(rules, options.fold, payloadFilename)
+        const compileOptions = {
           runtimeRules: { cache: '#nitro/runtime/route-rule-handlers' },
-          baseURL: foldRouteRulePattern(nitro.options.baseURL || ''),
-          handlersImportName: '__foldedRuleHandlers__',
+          baseURL: nitro.options.baseURL || '',
+          handlersImportName: '__nuxtRuleHandlers__',
           preMerge: true,
         }
-
         const lines = [
-          code.replace(FIND_ROUTE_RULES_EXPORT, 'const findSensitiveRouteRules = '),
-          compileHandlersImport(rules, options),
-          `const findFoldedRouteRules = ${compileFindRouteRules(rules, options)}`,
-          `const foldRouteCase = ${foldRouteCase.toString()}`,
-          `const foldRouteRulePath = ${foldRouteRulePath.toString()}`,
-          `const isObject = ${isObject.toString()}`,
-          `const withRequestBases = ${withRequestBases.toString()}`,
-          `export const findRouteRules = (method, path) => {`,
-          `  const sensitive = findSensitiveRouteRules(method, path)`,
-          `  const folded = findFoldedRouteRules(method, foldRouteRulePath(path))`,
-          `  return folded.length > sensitive.length ? withRequestBases(folded, path) : sensitive`,
-          `}`,
+          code.replace(FIND_ROUTE_RULES_EXPORT, 'const findNitroRouteRules = '),
+          compileHandlersImport(rules, compileOptions),
         ]
+        if (options.fold) {
+          const foldedOptions = { ...compileOptions, baseURL: foldRouteRulePattern(compileOptions.baseURL), handlersImportName: '__foldedRuleHandlers__' }
+          const foldedRules = foldRouteRules(rules)
+          lines.push(
+            `const findPageRouteRules = ${compileFindRouteRules(withFoldedRules(rules), compileOptions)}`,
+            `const findPayloadRouteRules = ${compileFindRouteRules(withFoldedRules(payloadRules), compileOptions)}`,
+            compileHandlersImport(foldedRules, foldedOptions),
+            `const findFoldedPageRouteRules = ${compileFindRouteRules(foldedRules, foldedOptions)}`,
+            `const findFoldedPayloadRouteRules = ${compileFindRouteRules(foldRouteRules(payloadRules), foldedOptions)}`,
+            `const foldRouteCase = ${foldRouteCase.toString()}`,
+            `const foldRouteRulePath = ${foldRouteRulePath.toString()}`,
+            `const isObject = ${isObject.toString()}`,
+            `const withRequestBases = ${withRequestBases.toString()}`,
+            `const withFolded = (findSensitive, findFolded) => (method, path) => {`,
+            `  const sensitive = findSensitive(method, path)`,
+            `  const folded = findFolded(method, foldRouteRulePath(path))`,
+            `  return folded.length > sensitive.length ? withRequestBases(folded, path) : sensitive`,
+            `}`,
+            `const findRequestRouteRules = withFolded(findPageRouteRules, findFoldedPageRouteRules)`,
+            `const findPayloadRequestRouteRules = withFolded(findPayloadRouteRules, findFoldedPayloadRouteRules)`,
+          )
+        } else {
+          lines.push(
+            `const findRequestRouteRules = ${compileFindRouteRules(rules, compileOptions)}`,
+            `const findPayloadRequestRouteRules = ${compileFindRouteRules(payloadRules, compileOptions)}`,
+          )
+        }
+        lines.push(
+          `let resolvePayloadPath = () => undefined`,
+          `export const setPayloadPathResolver = (resolver) => { resolvePayloadPath = resolver }`,
+          `export const findRouteRules = (method, path) => {`,
+          `  const payloadPath = path.endsWith(${JSON.stringify(`/${payloadFilename}`)}) ? resolvePayloadPath(method, path) : undefined`,
+          `  return payloadPath ? findPayloadRequestRouteRules(method, payloadPath) : findRequestRouteRules(method, path)`,
+          `}`,
+        )
         // the module is generated, so there is no source for a sourcemap to point at
         return { code: lines.join('\n'), map: { mappings: '' } }
       },

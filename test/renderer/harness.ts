@@ -17,6 +17,7 @@ export const options: NuxtRendererOptions = {
   buildAssetsURL: (...path) => joinURL(BUILD_ASSETS_DIR, ...path),
   publicAssetsURL: (...path) => joinURL('/', ...path),
   getRouteRules: () => ({ ssr: true }),
+  matchRouteRules: () => ({ ssr: true }),
   hooks: () => ({ callHook: () => {} }),
   createResponse: (body, init) => new Response(body, init),
   // h3 and `nuxt/server` both report `HTTPError` as the name, which is how an error the app

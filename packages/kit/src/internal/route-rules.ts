@@ -333,6 +333,36 @@ export function isGeneratedPayloadRouteRule (route: RouteRulesRoute, generatedKe
 }
 
 /**
+ * The payload rules the server builder derived from page rules with a dynamic segment. They can
+ * match the payload URL of a page other than the one they were derived from, so the server leaves
+ * them out of its route rules.
+ *
+ * @internal
+ */
+export function dynamicGeneratedPayloadKeys (generatedKeys: Array<string> | undefined): Set<string> {
+  return new Set(generatedKeys?.filter(key => /[:*]/.test(key)))
+}
+
+const CATCH_ALL_KEY_RE = /\/\*\*(?::[\w$]+)?$/
+const STAR_CATCH_ALL_KEY_RE = /\/\*{1,2}(?::[\w$]+)?$/
+const TRAILING_KEY_SLASHES_RE = /\/+$/
+
+/**
+ * The key of a route rule in the table the `_payload.json` URL of a page is matched against, in
+ * which a rule matches the payload URL of each path its own key matches. A catch-all key and a
+ * key for a payload URL are kept as they are. With `star` set to `'segment'`, a trailing `*`
+ * matches one segment rather than any number of them. `filename` is the payload file name,
+ * `_payload.js` when JSON payloads are disabled.
+ *
+ * @internal
+ */
+export function toPayloadRouteRuleKey (key: string, fold: boolean, star: 'segment' | 'any' = 'any', filename = '_payload.json'): string {
+  const suffix = `/${filename}`
+  if ((star === 'any' ? STAR_CATCH_ALL_KEY_RE : CATCH_ALL_KEY_RE).test(key) || normalizeRouteRuleKey(key, fold).endsWith(suffix)) { return key }
+  return key.replace(TRAILING_KEY_SLASHES_RE, '') + suffix
+}
+
+/**
  * Expand the rule shorthands a server runtime would expand: `redirect` as a string, and
  * `swr`/`cache` as the single `cache` rule everything downstream reads.
  *

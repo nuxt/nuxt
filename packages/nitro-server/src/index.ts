@@ -35,7 +35,7 @@ import { compileRouterToString } from 'rou3/compiler'
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { nitroSchemaTemplate, nuxt4HostTypeTemplate } from './templates.ts'
 import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs, watchServerAutoImports } from './auto-imports.ts'
-import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesCaseFoldPlugin } from './route-rules.ts'
+import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesRoutingPlugin } from './route-rules.ts'
 import { APP_CONFIG_SCHEMA_ID, RUNTIME_CONFIG_SCHEMA_ID, getAppConfigSchemaModule, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from './auto-imports-plugin.ts'
 import { unheadDedupePlugin } from './unhead.ts'
@@ -143,7 +143,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // Resolve aliases in user-provided input - so `~~/server/test` will work
   nuxt.options.nitro.plugins ||= []
   nuxt.options.nitro.plugins = nuxt.options.nitro.plugins.map(plugin => plugin ? resolveAlias(plugin, nuxt.options.alias) : plugin)
-  nuxt.options.nitro.plugins.unshift(resolve(distDir, 'runtime/plugins/runtime-config'))
+  nuxt.options.nitro.plugins.unshift(resolve(distDir, 'runtime/plugins/runtime-config'), resolve(distDir, 'runtime/plugins/payload-route-rules'))
   nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/error-cache-control'))
   if (nuxt4Host && !nuxt.options.experimental.inlineErrorRendering) {
     nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/arrival-request'))
@@ -508,7 +508,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.ignore.push(...resolveIgnorePatterns(nitroConfig.serverDir))
 
   if (nuxt.options.experimental.payloadExtraction) {
-    setupPayloadRouteRules(nuxt)
+    setupPayloadRouteRules(nuxt, { nuxt4Host })
   }
 
   if (nuxt.options.experimental.appManifest) {
@@ -635,9 +635,11 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.virtual![RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, nitro)
   nitroConfig.rollupConfig!.plugins!.push(unheadDedupePlugin(nuxt.options.appDir))
 
-  if (!nuxt.options.router.options.sensitive) {
-    nitroConfig.rollupConfig!.plugins!.push(routeRulesCaseFoldPlugin(() => nitro))
-  }
+  nitroConfig.rollupConfig!.plugins!.push(routeRulesRoutingPlugin(() => nitro, {
+    fold: !nuxt.options.router.options.sensitive,
+    generatedPayloadKeys: () => nuxt.options._payloadRouteRuleKeys,
+    payloadFilename: nuxt4Host && (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? '_payload.js' : '_payload.json',
+  }))
 
   compat.beforeNitroConfig(nitroConfig)
 

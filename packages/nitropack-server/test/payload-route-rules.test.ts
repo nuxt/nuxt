@@ -39,26 +39,21 @@ function resolvePathRules (nitro: Nitro, path: string): Record<string, any> {
 }
 
 describe('payload route rules', () => {
-  it('renders the payload of a server-rendered route under a client-only catch-all', async () => {
+  it('copies the server rules of a route to its payload url', async () => {
     await withPayloadRules({
       routeRules: {
         '/admin/**': { ssr: false },
         '/admin/public': { ssr: true },
-        '/admin/trailing/': { ssr: true },
-        '/admin/prerendered': { ssr: true, prerender: true },
-        '/admin/explicit': { ssr: true },
+        '/admin/cached': { ssr: true, isr: 60, headers: { 'x-cached': '1' } },
+        '/admin/trailing/': { swr: 60 },
+        '/admin/explicit': { headers: { 'x-page': '1' } },
         '/admin/explicit/_payload.json': { headers: { 'x-payload': '1' } },
-        '/admin/opted-out': { ssr: true },
-        '/admin/opted-out/_payload.json': { ssr: false },
       },
     }, (nitro) => {
-      expect(resolvePathRules(nitro, '/admin/public')).toMatchObject({ ssr: true })
-      expect(resolvePathRules(nitro, '/admin/public/_payload.json')).toMatchObject({ ssr: true })
-      expect(resolvePathRules(nitro, '/admin/trailing/_payload.json')).toMatchObject({ ssr: true })
-      expect(resolvePathRules(nitro, '/admin/prerendered/_payload.json')).toMatchObject({ ssr: true })
-      expect(resolvePathRules(nitro, '/admin/explicit/_payload.json')).toMatchObject({ ssr: true, headers: { 'x-payload': '1' } })
-      expect(resolvePathRules(nitro, '/admin/opted-out/_payload.json')).toMatchObject({ ssr: false })
-      expect(resolvePathRules(nitro, '/admin/other/_payload.json')).toMatchObject({ ssr: false })
+      expect(nitro.options.routeRules['/admin/public/_payload.json']).toBeUndefined()
+      expect(nitro.options.routeRules['/admin/cached/_payload.json']).toEqual({ isr: 60, headers: { 'x-cached': '1' } })
+      expect(nitro.options.routeRules['/admin/trailing/_payload.json']).toMatchObject({ cache: { maxAge: 60, swr: true } })
+      expect(resolvePathRules(nitro, '/admin/explicit/_payload.json')).toMatchObject({ headers: { 'x-page': '1', 'x-payload': '1' } })
     })
   })
 
@@ -66,29 +61,36 @@ describe('payload route rules', () => {
     await withPayloadRules({
       routeRules: {
         '/admin/**': { ssr: false },
-        '/admin/public': { ssr: true },
+        '/admin/cached': { ssr: true, isr: 60 },
       },
     }, async (nitro) => {
       const prerenderer = await createNitro({ ...nitro.options._config, static: false, rootDir: nitro.options.rootDir, preset: 'nitro-prerender', logLevel: 0 })
       try {
         await nitro.hooks.callHook('prerender:init', prerenderer)
-        expect(resolvePathRules(prerenderer, '/admin/public/_payload.json')).toMatchObject({ ssr: true })
-        expect(prerenderer.options.runtimeConfig.nitro.routeRules?.['/admin/public/_payload.json']).toMatchObject({ ssr: true })
+        expect(prerenderer.options.runtimeConfig.nitro.routeRules?.['/admin/cached/_payload.json']).toEqual({ isr: 60 })
       } finally {
         await prerenderer.close()
       }
     })
   })
 
-  it('renders the payload of a client-only route under a server-rendered catch-all on the client', async () => {
+  it('gives the prerenderer runtime config the route rule keys its matcher returns', async () => {
     await withPayloadRules({
       routeRules: {
-        '/docs/**': { ssr: true, prerender: true },
-        '/docs/spa': { ssr: false },
+        '/s/:a/x': { headers: { 'x-a': '1' } },
+        '/s/:b': { ssr: false },
       },
-    }, (nitro) => {
-      expect(resolvePathRules(nitro, '/docs/spa/_payload.json')).toMatchObject({ ssr: false })
-      expect(resolvePathRules(nitro, '/docs/other/_payload.json')).toMatchObject({ ssr: true })
+    }, async (nitro) => {
+      const prerenderer = await createNitro({ ...nitro.options._config, static: false, rootDir: nitro.options.rootDir, preset: 'nitro-prerender', logLevel: 0 })
+      try {
+        await nitro.hooks.callHook('prerender:init', prerenderer)
+        const rollupConfig = { plugins: [] as Array<{ name: string, buildStart?: () => void }> }
+        await prerenderer.hooks.callHook('rollup:before', prerenderer, rollupConfig as any)
+        for (const plugin of rollupConfig.plugins) { plugin.buildStart?.() }
+        expect(prerenderer.options.runtimeConfig.nitro.routeRules).toMatchObject({ '/s/:a': { ssr: false }, '/s/:a/x': { headers: { 'x-a': '1' } } })
+      } finally {
+        await prerenderer.close()
+      }
     })
   })
 
@@ -102,9 +104,9 @@ describe('payload route rules', () => {
         '/spa': { ssr: false, prerender: true },
       },
     }, (nitro) => {
-      expect(resolvePathRules(nitro, '/admin/public/_payload.json')).toMatchObject({ ssr: true, prerender: true })
-      expect(resolvePathRules(nitro, '/prerendered/_payload.json')).toMatchObject({ ssr: true, prerender: true })
-      expect(nitro.options.routeRules['/spa/_payload.json']).toEqual({ ssr: false })
+      expect(nitro.options.routeRules['/admin/public/_payload.json']).toEqual({ prerender: true })
+      expect(nitro.options.routeRules['/prerendered/_payload.json']).toEqual({ prerender: true })
+      expect(nitro.options.routeRules['/spa/_payload.json']).toBeUndefined()
     })
   })
 
@@ -112,11 +114,12 @@ describe('payload route rules', () => {
     await withPayloadRules({
       routeRules: {
         '/spa': { ssr: false },
+        '/headers': { headers: { 'x-a': '1' } },
         '/cached': { cache: { maxAge: 60 } },
         '/cached/_payload.json': { redirect: '/target' },
       },
     }, (nitro, nuxt) => {
-      expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/spa/_payload.json'])
+      expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/headers/_payload.json'])
       expect(nitro.options.routeRules['/cached/_payload.json']).toHaveProperty('redirect')
     })
   })

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { getRouteRulesMatching } from '@nuxt/kit/internal'
 import type { RouteRulesMatching } from '@nuxt/kit/internal'
-import type { NitroInstance } from '@nuxt/schema'
+import type { NitroInstance, Nuxt } from '@nuxt/schema'
+import type { Nitro } from 'nitropack/types'
 
-import { routeRulesMatching } from '../src/route-rules-matching.ts'
+import { getRouteRulesModule, routeRulesMatching } from '../src/route-rules-matching.ts'
 
 const nitroV3Matching = getRouteRulesMatching(undefined)
 
@@ -94,5 +95,28 @@ describe('nitropack route rule matching', () => {
     const normalizePath = new Function(`${code}\nreturn normalizePath`)() as (path: string) => string
     expect(normalizePath('/Foo/%62ar/../Baz')).toBe('/foo/baz')
     expect(routeRulesMatching.normalizeRouteRulePath('/Foo/%62ar', false)).toBe('/Foo/bar')
+  })
+
+  it('matches the server runtime against the keys of the runtime config', () => {
+    const nuxt = { options: { router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'] } } as unknown as Nuxt
+    const nitro = { options: { routeRules: {
+      '/s/:a/x': { ssr: false },
+      '/s/:b': { ssr: false },
+      '/s/:b/_payload.json': { headers: { 'x-payload': '1' } },
+      '/t/*': { ssr: false },
+      '/t/_payload.json': { isr: 60 },
+      '/u/:id/_payload.json': { isr: 60 },
+    } } } as unknown as Nitro
+    const code = getRouteRulesModule(nuxt, nitro).replace(/^export .*$/gm, '')
+    const { matchRouteRuleKeys, matchPayloadRouteRuleKeys } = new Function(`${code}\nreturn { matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)()
+    expect(matchRouteRuleKeys('/s/me/x')).toEqual(['/s/:a/x'])
+    expect(matchRouteRuleKeys('/s/me')).toEqual(['/s/:a'])
+    expect(matchRouteRuleKeys('/t/me')).toEqual(['/t/:_2'])
+    expect(matchRouteRuleKeys('/t')).toEqual([])
+    expect(matchRouteRuleKeys('/t/_payload.json')).toEqual(['/t/:_2', '/t/_payload.json'])
+    expect(matchRouteRuleKeys('/u/me/_payload.json')).toEqual([])
+    expect(matchPayloadRouteRuleKeys('/s/me/_payload.json')).toEqual(['/s/:a', '/s/:a/_payload.json'])
+    expect(matchPayloadRouteRuleKeys('/s/me/x/_payload.json')).toEqual(['/s/:a/x'])
+    expect(matchPayloadRouteRuleKeys('/t/_payload.json')).toEqual(['/t/_payload.json'])
   })
 })

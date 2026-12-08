@@ -52,13 +52,17 @@ export function normalizeRouteRulePath (path: string, fold: boolean): string {
 /**
  * Normalise a route-rule key as {@link normalizeRouteRulePath} does, except for its regex
  * constraints (`:id(\\D+)`), which are never folded, and in which a percent-encoded character
- * decodes to a literal match of that character rather than to regex syntax.
+ * decodes to a literal match of that character rather than to regex syntax. A `*` segment
+ * becomes a param, so it matches exactly one segment.
  */
 export function normalizeRouteRuleKey (key: string, fold: boolean): string {
   return splitRouteConstraints(key)
     .map(part => part.constraint ? decodeRouteConstraint(part.text) : normalizeRouteRulePath(part.text, fold))
     .join('')
+    .replace(STAR_SEGMENT_RE, '/:_')
 }
+
+const STAR_SEGMENT_RE = /\/\*(?=\/|$)/g
 
 const ENCODED_RUN_RE = /(?:%[\da-f]{2})+/gi
 const REGEX_SYNTAX_RE = /[\\^$.*+?()[\]{}|-]/g

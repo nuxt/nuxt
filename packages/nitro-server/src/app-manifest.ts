@@ -124,11 +124,12 @@ const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'redirect', 'proxy', 'headers', 'cors
 
 /**
  * Add a `_payload.json` route rule (and a `_payload.js` one with Nuxt 4's `renderJsonPayloads: false`)
- * for every route that sets its own caching, redirect, proxy, headers or cors, sets an `ssr` value
- * its payload URL does not match, or in development is prerendered, so its payload URL resolves to
- * the same server rules as the route.
+ * for every route that sets its own caching, redirect, proxy, headers or cors, or in development is
+ * prerendered, so its payload URL resolves to the same server rules as the route. The Nuxt 4
+ * renderer reads `ssr` for a payload from its URL, so on a Nuxt 4 host a route also gets one when
+ * it sets an `ssr` value its payload URL does not match.
  */
-export function setupPayloadRouteRules (nuxt: Nuxt): void {
+export function setupPayloadRouteRules (nuxt: Nuxt, options: { nuxt4Host?: boolean } = {}): void {
   if (nuxt.options.dev) {
     nuxt.hook('nitro:config', (nitroConfig) => {
       nitroConfig.prerender ||= {}
@@ -154,13 +155,13 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
         if (route === '/__nuxt_error' || CATCH_ALL_RE.test(route) || payloadSuffixes.some(suffix => route.endsWith(suffix))) { continue }
         const ssr = defu(value, resolveRules(route)).ssr !== false
         const keys = [...PAYLOAD_RULE_KEYS, ...nuxt.options.dev && ssr ? ['prerender'] : []].filter(key => key in value)
-        const defaults: Record<string, any> = { ssr }
+        const defaults: Record<string, any> = options.nuxt4Host ? { ssr } : {}
         for (const key of keys) {
           defaults[key] = value[key]
         }
         for (const suffix of payloadSuffixes) {
           const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + suffix
-          if (!keys.length && ssr === (resolveRules(payloadKey).ssr !== false)) { continue }
+          if (!keys.length && (!options.nuxt4Host || ssr === (resolveRules(payloadKey).ssr !== false))) { continue }
           const authored = !previouslyGenerated.has(payloadKey) && (nitro.options.routeRules[payloadKey] !== undefined || updatedRules[payloadKey] !== undefined)
           updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], updatedRules[payloadKey], defaults)
           if (!authored) { generatedKeys.push(payloadKey) }

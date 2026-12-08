@@ -5,7 +5,7 @@ import type { Nuxt } from '@nuxt/schema'
 import { addRoute, createRouter } from 'rou3'
 import { runWithNuxtContext } from '../src/context.ts'
 import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules } from '../src/internal/route-path.ts'
-import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes } from '../src/internal/route-rules.ts'
+import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadRouteRuleKey } from '../src/internal/route-rules.ts'
 
 const RESERVED_RE = /[%;/?:@&=+$,#]/g
 
@@ -317,6 +317,36 @@ describe('assertSingleCatchAllRouteRuleKey', () => {
         expect(() => assertSingleCatchAllRouteRuleKey(key), key).not.toThrow()
       }
     }
+  })
+})
+
+describe('toPayloadRouteRuleKey', () => {
+  it('appends the payload segment to a key for a page', () => {
+    expect(toPayloadRouteRuleKey('/', true)).toBe('/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/:id', true)).toBe('/s/:id/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/:id/', true)).toBe('/s/:id/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/:id?', true)).toBe('/s/:id?/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/:path+', true)).toBe('/s/:path+/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/*/x', true)).toBe('/s/*/x/_payload.json')
+    expect(toPayloadRouteRuleKey('GET /s', true)).toBe('GET /s/_payload.json')
+  })
+
+  it('keeps catch-all keys and keys for payload URLs', () => {
+    for (const key of ['/**', '/s/**', '/s/**:rest', '/s/*', '/*', '/s/_payload.json', '/s/_PAYLOAD.json', '/s/_payload%2Ejson']) {
+      expect(toPayloadRouteRuleKey(key, true), key).toBe(key)
+    }
+    expect(toPayloadRouteRuleKey('/s/_PAYLOAD.json', false)).toBe('/s/_PAYLOAD.json/_payload.json')
+  })
+
+  it('appends the payload file name it is given', () => {
+    expect(toPayloadRouteRuleKey('/s/:id', true, 'any', '_payload.js')).toBe('/s/:id/_payload.js')
+    expect(toPayloadRouteRuleKey('/s/_payload.js', true, 'any', '_payload.js')).toBe('/s/_payload.js')
+    expect(toPayloadRouteRuleKey('/s/_payload.json', true, 'any', '_payload.js')).toBe('/s/_payload.json/_payload.js')
+  })
+
+  it('appends the payload segment to a trailing `*` that matches one segment', () => {
+    expect(toPayloadRouteRuleKey('/s/*', true, 'segment')).toBe('/s/*/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/**', true, 'segment')).toBe('/s/**')
   })
 })
 

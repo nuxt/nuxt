@@ -2,37 +2,36 @@ import { defu } from 'defu'
 import type { H3Event } from 'h3'
 import { useRuntimeConfig } from 'nitropack/runtime'
 import type { NitroRouteRules } from 'nitropack/types'
-import { createRouter, toRouteMatcher } from 'radix3'
-import type { RouteMatcher } from 'radix3'
 import { withoutBase } from 'ufo'
+import { NUXT_NO_SSR } from 'nuxt/internal/renderer-config'
+import { resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
 
-import { matchAllRouteRules, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
+import { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
 import { getServedBaseURL } from './base-url'
 
-let matcher: RouteMatcher | undefined
-
-function getMatcher (): RouteMatcher {
-  if (!matcher) {
-    const routes: Record<string, NitroRouteRules> = {}
-    for (const [route, rules] of Object.entries(useRuntimeConfig().nitro?.routeRules || {})) {
-      routes[normalizeRouteRulePath(route)] = rules as NitroRouteRules
-    }
-    matcher = toRouteMatcher(createRouter({ routes }))
+function matchWith (path: string, match: (path: string) => string[]): NitroRouteRules {
+  const keys = matchAllRouteRules(path => match(normalizeRouteRulePath(path)), path)
+  for (const key of matchAllRouteRules(path => match(normalizeRouteRuleHandlerPath(path)), path)) {
+    if (!keys.includes(key)) { keys.push(key) }
   }
-  return matcher
+  const routeRules = (useRuntimeConfig().nitro?.routeRules || {}) as Record<string, NitroRouteRules | undefined>
+  return defu({}, ...keys.reverse().map(key => routeRules[key] || {})) as NitroRouteRules
+}
+
+function matchPageRouteRules (path: string): NitroRouteRules {
+  return matchWith(path, matchRouteRuleKeys)
 }
 
 /**
  * Resolve the route rules for a path without the base URL. Keys and path are decoded,
  * and case-folded unless routing is `sensitive`. A path with dot segments matches the rules
  * for it both with them resolved and as written, which is how h3 routes it to a handler.
+ * The payload of a page route matches at the `_payload.json` path of that route: the rules
+ * matching the route, and those of `_payload.json` rules.
  */
 export function matchRouteRules (path: string): NitroRouteRules {
-  const matches = matchAllRouteRules(path => getMatcher().matchAll(normalizeRouteRulePath(path)), path)
-  for (const rules of matchAllRouteRules(path => getMatcher().matchAll(normalizeRouteRuleHandlerPath(path)), path)) {
-    if (!matches.includes(rules)) { matches.push(rules) }
-  }
-  return defu({}, ...matches.reverse()) as NitroRouteRules
+  const payloadRequest = resolvePayloadRequest(path, matchPageRouteRules, NUXT_NO_SSR)
+  return payloadRequest ? matchWith(payloadRequest.path, matchPayloadRouteRuleKeys) : matchPageRouteRules(path)
 }
 
 const STRIP_BASE_KEYS = { redirect: '_redirectStripBase', proxy: '_proxyStripBase' } as const

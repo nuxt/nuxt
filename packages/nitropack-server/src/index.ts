@@ -7,7 +7,6 @@ import process from 'node:process'
 import type { Nuxt, NuxtOptions, NuxtPage, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
 import { addRoute, createRouter as createRou3Router, routeNodeKeys } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
-import { createRouter as createRadixRouter, toRouteMatcher } from 'radix3'
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import type { Plugin } from 'rollup'
@@ -34,7 +33,8 @@ import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 // TODO: figure out a good way to share this
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
-import { genServerNormalizePathCode, routeRulesMatching } from './route-rules-matching.ts'
+import { ROUTE_RULES_ID, getRouteRulesModule, routeRulesMatching } from './route-rules-matching.ts'
+import { createNormalizedRouteRulesRouter, resolveRouteRules } from './route-rules-utils.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
@@ -401,12 +401,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         `export const NUXT_SHARED_DATA = ${!!nuxt.options.experimental.sharedPrerenderData}`,
         `export const NUXT_LEGACY_H3 = ${!!forwardNodeResponse}`,
       ].join('\n'),
-      '#internal/nuxt/route-rules.mjs': () => [
-        genServerNormalizePathCode(!nuxt.options.router.options.sensitive),
-        `export const normalizeRouteRulePath = normalizePath`,
-        `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
-        `export { matchAllRouteRules }`,
-      ].join('\n'),
     },
     routeRules: builtInRouteRules,
     typescript: {
@@ -558,19 +552,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   )
 
   // only the runtime matchers need unified names; presets and modules read the keys as written
-  nuxt.hook('nitro:init', (nitro) => {
-    nitro.hooks.hook('rollup:before', (nitro, rollupConfig) => {
-      const plugins = rollupConfig.plugins as Plugin[]
-      plugins.push({
-        name: 'nuxt:unify-route-rules',
-        buildStart () {
-          const routeRules = { ...nitro.options.routeRules }
-          unifyDynamicRouteRuleSegments(routeRules)
-          nitro.options.runtimeConfig.nitro.routeRules = routeRules
-        },
-      })
-    })
-  })
+  nuxt.hook('nitro:init', unifyRuntimeRouteRules)
 
   if (nuxt.options.experimental.payloadExtraction) {
     setupPayloadRouteRules(nuxt)
@@ -688,6 +670,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     },
   }))
   nitroConfig.virtual![RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, nitro)
+  nitroConfig.virtual![ROUTE_RULES_ID] = () => getRouteRulesModule(nuxt, nitro)
 
   // resolve from nuxt's own dependency tree, where the bundled runtime imports unhead from
   const nuxtRuntimeImporter = join(nuxt.options.appDir, 'index.js')
@@ -881,6 +864,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // the prerenderer copies `virtual` from the server, but its runtime config and plugins come from `_config`
   nitro.hooks.hook('prerender:init', (prerenderer) => {
     prerenderer.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, prerenderer)
+    prerenderer.options.virtual[ROUTE_RULES_ID] = () => getRouteRulesModule(nuxt, prerenderer)
+    unifyRuntimeRouteRules(prerenderer)
     prerenderer.options.plugins.unshift(fetchPlugin)
   })
 
@@ -1211,8 +1196,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
           if (typeof pattern === 'function') { return pattern('/') === true }
           return pattern instanceof RegExp && new RegExp(pattern.source, pattern.flags).test('/')
         })
-        const routeMatcher = toRouteMatcher(createRadixRouter({ routes: nitro.options.routeRules }))
-        const rootRules = defu({} as NitroRouteRules, ...routeMatcher.matchAll('/').reverse())
+        const fold = !nuxt.options.router.options.sensitive
+        const ruleRoutes = Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, method: '', data }))
+        const rootRules = resolveRouteRules<NitroRouteRules>(createNormalizedRouteRulesRouter(ruleRoutes, '', fold), '/', fold)
 
         // Both routes write to index.html, so only prerender the fallback if the root won't be rendered.
         if (!routes.has('/') || rootIgnored || rootRules.prerender === false) {
@@ -1325,6 +1311,21 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     } finally {
       nuxt._perf?.endPhase('nitro:build')
     }
+  })
+}
+
+/** Give the route rules in the runtime config of `nitro` the unified keys its runtime matcher returns. */
+function unifyRuntimeRouteRules (nitro: Nitro) {
+  nitro.hooks.hook('rollup:before', (nitro, rollupConfig) => {
+    const plugins = rollupConfig.plugins as Plugin[]
+    plugins.push({
+      name: 'nuxt:unify-route-rules',
+      buildStart () {
+        const routeRules = { ...nitro.options.routeRules }
+        unifyDynamicRouteRuleSegments(routeRules)
+        nitro.options.runtimeConfig.nitro.routeRules = routeRules
+      },
+    })
   })
 }
 

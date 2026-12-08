@@ -61,6 +61,11 @@ export interface NuxtRendererOptions {
   publicAssetsURL: (...path: string[]) => string
   /** Route rules matched for a request, with any base URL applied by the caller. */
   getRouteRules: (event: RendererEvent) => RendererRouteRules
+  /**
+   * Route rules matched for a path relative to the base URL, as `getRouteRules` reads them for a
+   * request to that path. The event is the request being rendered.
+   */
+  matchRouteRules: (path: string, event: RendererEvent) => RendererRouteRules
   /** Hooks the surrounding server runtime exposes to modules. */
   hooks: () => RendererHooks
   /** Response constructor, so a runtime can provide a faster implementation than the platform's `Response`. */

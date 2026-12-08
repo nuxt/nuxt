@@ -11,7 +11,7 @@ import type { NuxtSSRContext } from '#app/types'
 
 import { NUXT_SHARED_DATA } from '#internal/nuxt/nitro-config.mjs'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
-import { getRouteRules } from '../route-rules'
+import { getRouteRules, matchRouteRules } from '../route-rules'
 import { payloadCache, prerenderRenderingURLs, sharedPrerenderCache } from '../cache'
 import { NodeRenderResponse } from '../response'
 import { withPortableStatus } from '../error'
@@ -29,6 +29,7 @@ export const rendererOptions: NuxtRendererOptions = {
   buildAssetsURL,
   publicAssetsURL,
   getRouteRules: event => getRouteRules(appEvent(event)) satisfies RendererRouteRules,
+  matchRouteRules: path => matchRouteRules(path) satisfies RendererRouteRules,
   hooks: () => useNitroApp().hooks as unknown as RendererHooks,
   // the response never leaves this bundle, so the fields the renderer sets are enough
   createResponse: (body, init) => new NodeRenderResponse(body, init) as unknown as Response,
