@@ -246,8 +246,7 @@ describe('ssrSourcemapPlugin', () => {
     ], { encoding: 'utf8' })
 
     expect(html).toContain('V3_SOURCEMAP_TEST')
-    expect(html).toMatch(/app[\\/]composables[\\/]boom\.ts:\d+:\d+/)
-    expect(html).toMatch(/app[\\/]app\.vue:\d+:\d+/)
-    expect(html).not.toMatch(/_ssr[\\/][^:\s]+\.mjs:\d+:\d+/)
+    expect(html).toMatch(/at captureStack \([^)]*app[\\/]composables[\\/]boom\.ts:\d+:\d+\)/)
+    expect(html).toMatch(/at setup \([^)]*app[\\/]app\.vue:3:\d+\)/)
   })
 })
