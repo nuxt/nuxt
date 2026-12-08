@@ -149,8 +149,9 @@ async function sendRequest<T extends keyof ViteDevRequestMap> (type: T, payload:
 
   // retry the entire request (including reconnection) up to MAX_RETRY_ATTEMPTS times
   for (let requestAttempt = 0; requestAttempt <= MAX_RETRY_ATTEMPTS; requestAttempt++) {
+    let socket: Socket | undefined
     try {
-      const socket = await connectSocket()
+      const connected = socket = await connectSocket()
 
       return await new Promise((resolve, reject) => {
         const timeoutId = setTimeout(() => {
@@ -170,7 +171,7 @@ async function sendRequest<T extends keyof ViteDevRequestMap> (type: T, payload:
         })
 
         try {
-          socket.write(encodeMessage({ id: requestId, type, payload }))
+          connected.write(encodeMessage({ id: requestId, type, payload }))
         } catch (error) {
           clearTimeout(timeoutId)
           pendingRequests.delete(requestId)
@@ -186,12 +187,12 @@ async function sendRequest<T extends keyof ViteDevRequestMap> (type: T, payload:
       if (requestAttempt < MAX_RETRY_ATTEMPTS) {
         const delay = calculateRetryDelay(requestAttempt)
         await new Promise(resolve => setTimeout(resolve, delay))
-        // clear current connection state to force reconnection
-        if (clientSocket) {
+        // a concurrent retry may already have replaced the socket this attempt used
+        if (socket && clientSocket === socket) {
           clientSocket.destroy()
           clientSocket = undefined
+          currentConnectPromise = undefined
         }
-        currentConnectPromise = undefined
       }
     }
   }
