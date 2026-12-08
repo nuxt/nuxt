@@ -6,7 +6,7 @@ import { createRouter, toRouteMatcher } from 'radix3'
 import type { RouteMatcher } from 'radix3'
 import { withoutBase } from 'ufo'
 
-import { matchAllRouteRules, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
+import { matchAllRouteRules, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
 import { getServedBaseURL } from './base-url'
 
 let matcher: RouteMatcher | undefined
@@ -24,10 +24,15 @@ function getMatcher (): RouteMatcher {
 
 /**
  * Resolve the route rules for a path without the base URL. Keys and path are decoded,
- * and case-folded unless routing is `sensitive`.
+ * and case-folded unless routing is `sensitive`. A path with dot segments matches the rules
+ * for it both with them resolved and as written, which is how h3 routes it to a handler.
  */
 export function matchRouteRules (path: string): NitroRouteRules {
-  return defu({}, ...matchAllRouteRules(path => getMatcher().matchAll(normalizeRouteRulePath(path)), path).reverse()) as NitroRouteRules
+  const matches = matchAllRouteRules(path => getMatcher().matchAll(normalizeRouteRulePath(path)), path)
+  for (const rules of matchAllRouteRules(path => getMatcher().matchAll(normalizeRouteRuleHandlerPath(path)), path)) {
+    if (!matches.includes(rules)) { matches.push(rules) }
+  }
+  return defu({}, ...matches.reverse()) as NitroRouteRules
 }
 
 const STRIP_BASE_KEYS = { redirect: '_redirectStripBase', proxy: '_proxyStripBase' } as const

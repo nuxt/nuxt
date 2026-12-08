@@ -33,7 +33,7 @@ import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 // TODO: figure out a good way to share this
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
-import { routeRulesMatching } from './route-rules-matching.ts'
+import { genServerNormalizePathCode, routeRulesMatching } from './route-rules-matching.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
@@ -400,8 +400,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         `export const NUXT_LEGACY_H3 = ${!!forwardNodeResponse}`,
       ].join('\n'),
       '#internal/nuxt/route-rules.mjs': () => [
-        routeRulesMatching.genNormalizePathCode(!nuxt.options.router.options.sensitive),
+        genServerNormalizePathCode(!nuxt.options.router.options.sensitive),
         `export const normalizeRouteRulePath = normalizePath`,
+        `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
         `export { matchAllRouteRules }`,
       ].join('\n'),
     },

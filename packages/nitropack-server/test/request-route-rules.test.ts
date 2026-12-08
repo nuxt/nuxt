@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
 
-import { matchAllRouteRules } from '@nuxt/kit/internal'
-import { normalizeRouteRulePath } from '../src/route-rules-utils.ts'
-
 const state = vi.hoisted(() => ({
   fold: true,
   baseURL: '/',
@@ -17,10 +14,16 @@ vi.mock('nitropack/runtime', () => ({
 vi.mock('#internal/nuxt/runtime-config-schema', () => ({
   get buildTimeValues () { return state.buildTimeValues },
 }))
-vi.mock('#internal/nuxt/route-rules.mjs', () => ({
-  normalizeRouteRulePath: (path: string) => normalizeRouteRulePath(path, state.fold),
-  matchAllRouteRules,
-}))
+vi.mock('#internal/nuxt/route-rules.mjs', async () => {
+  const { genServerNormalizePathCode } = await import('../src/route-rules-matching.ts')
+  const [unfolded, folded] = [false, true].map(fold => new Function(`${genServerNormalizePathCode(fold)}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules }`)())
+  const runtime = () => state.fold ? folded : unfolded
+  return {
+    normalizeRouteRulePath: (path: string) => runtime().normalizePath(path),
+    normalizeRouteRuleHandlerPath: (path: string) => runtime().normalizeHandlerPath(path),
+    matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
+  }
+})
 
 function load (options: Partial<typeof state>) {
   Object.assign(state, { fold: true, baseURL: '/', buildTimeValues: {}, routeRules: {} }, options)
@@ -94,6 +97,18 @@ describe('request route rules', () => {
     }
     for (const path of ['/./old', '/old/.', '/%2e%2e/old', '/a/b/../../old?x=1']) {
       expect(resolveRequestRouteRules(event(path))).toEqual({ redirect: { to: '/new', statusCode: 307 } })
+    }
+  })
+
+  it('resolves rules for a request path with dot segments as h3 routes it to a handler', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/api/admin/**': { headers: { 'x-admin': '1' } },
+        '/api': { headers: { 'x-api': '1' } },
+      },
+    })
+    for (const path of ['/api/admin/..', '/api/admin/%2e%2E', '/API/admin/x/../..', '/api/admin/..?x=1']) {
+      expect(resolveRequestRouteRules(event(path)), path).toEqual({ headers: { 'x-admin': '1', 'x-api': '1' } })
     }
   })
 
