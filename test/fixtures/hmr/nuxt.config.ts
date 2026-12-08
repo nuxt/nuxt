@@ -1,4 +1,4 @@
-import { withMatrix } from '../../matrix.ts'
+import { isNitropack, withMatrix } from '../../matrix.ts'
 import { virtualCounterPlugin } from './vite/virtual-counter-plugin.ts'
 
 export default withMatrix({
@@ -6,6 +6,9 @@ export default withMatrix({
   experimental: {
     nitroAutoImports: true,
     inlineRouteRules: true,
+  },
+  nitro: {
+    ignore: [isNitropack ? '**/plugins/hmr-header.ts' : '**/plugins/hmr-header-nitro2.ts'],
   },
   vite: {
     plugins: [virtualCounterPlugin()],
