@@ -98,7 +98,7 @@ describe('dev server cors for vite routes', () => {
     expect(await preflight(path)).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
-  it.each(['/', '/app/'].flatMap(baseURL => ['_nuxt/redirected', '_nuxt/%72edirected', '_nuxt/proxied', '_nuxt/%70roxied', '_nuxt/PROXIED'].map(path => [baseURL, path])))('leaves a preflight to a proxy or redirect route rule to nitro under the %s base url for %s', async (baseURL, path) => {
+  it.each(['/', '/app/'].flatMap(baseURL => ['_nuxt/redirected', '_nuxt/%72edirected', '_nuxt/proxied', '_nuxt/%70roxied', '_nuxt/PROXIED', '_nuxt/proxied%3Fignored'].map(path => [baseURL, path])))('leaves a preflight to a proxy or redirect route rule to nitro under the %s base url for %s', async (baseURL, path) => {
     const preflight = setup({ baseURL, routeRules: { '/_nuxt/redirected': { redirect: { to: '/api/hello' } }, '/_nuxt/proxied': { proxy: { to: '/api/hello' } } } })
     expect(await preflight(`${baseURL}${path}`)).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })

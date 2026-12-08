@@ -159,7 +159,7 @@ function createNitroDevApps (nitro: Nitro, isOwnHandler: (handler: unknown) => b
   const hasForwardingRule = createForwardingRuleMatcher(nitro, fold)
   const worker = createApp()
     .use(defineEventHandler((event) => {
-      if (hasForwardingRule(withoutBase(event.node.req.url!.split('?')[0]!, nitro.options.baseURL))) {
+      if ([event.node.req.url!, event.path].some(path => hasForwardingRule(withoutBase(path.split('?')[0]!, nitro.options.baseURL)))) {
         throw NITRO_ROUTE
       }
     }))
