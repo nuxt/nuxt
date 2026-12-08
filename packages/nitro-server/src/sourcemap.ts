@@ -1,5 +1,70 @@
+import { realpathSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { dirname, join, normalize, relative, resolve } from 'pathe'
+import escapeRE from 'escape-string-regexp'
+import { isWindows } from 'std-env'
+import { isWithinDir } from '@nuxt/kit/internal'
 import { decode, encode } from '@jridgewell/sourcemap-codec'
 import type { SourceMapSegment } from '@jridgewell/sourcemap-codec'
+
+const SOURCEMAP_COMMENT_RE = /(?:^|\r?\n)\/\/[#@][ \t]*sourceMappingURL=[^\r\n]+(?:\r?\n)*$/
+
+function resolveWithRealpath (path: string): string {
+  const resolved = normalize(resolve(path))
+  let current = resolved
+  while (true) {
+    try {
+      const real = normalize(realpathSync(current))
+      return current === resolved ? real : join(real, relative(current, resolved))
+    } catch {
+      const parent = dirname(current)
+      if (parent === current) {
+        return resolved
+      }
+      current = parent
+    }
+  }
+}
+
+/**
+ * Loads sidecar `.map` files alongside pre-built SSR chunks under `<buildDir>/vite/services/`
+ * and `<buildDir>/dist/server/` so the server bundle chains them into its output source maps.
+ */
+export function ssrSourcemapPlugin (buildDir: string) {
+  const roots = new Set([normalize(resolve(buildDir)), resolveWithRealpath(buildDir)])
+  const dirs = [...roots].flatMap(root => [join(root, 'vite/services'), join(root, 'dist/server')])
+  const dirPattern = dirs
+    .map(dir => escapeRE(dir.replace(/\/?$/, '/')).replace(/\//g, '[\\\\/]'))
+    .join('|')
+  const filterRE = new RegExp(`^(?:${dirPattern})[^?]*\\.[cm]?js$`, isWindows ? 'i' : undefined)
+  const matchDirs = isWindows ? dirs.map(dir => dir.toLowerCase()) : dirs
+
+  return {
+    name: 'nuxt:ssr-sourcemap',
+    load: {
+      filter: { id: filterRE },
+      async handler (id: string) {
+        if (id.includes('?')) { return }
+        const file = resolve(id)
+        const normalized = isWindows ? file.toLowerCase() : file
+        if (!matchDirs.some(dir => isWithinDir(normalized, dir))) {
+          return
+        }
+        const [code, map] = await Promise.all([
+          readFile(file, 'utf8').catch(() => undefined),
+          readFile(`${file}.map`, 'utf8').catch(() => undefined),
+        ])
+        if (code === undefined || map === undefined) {
+          return
+        }
+        return {
+          code: code.replace(SOURCEMAP_COMMENT_RE, ''),
+          map,
+        }
+      },
+    },
+  }
+}
 
 export interface CodeEdit {
   start: number

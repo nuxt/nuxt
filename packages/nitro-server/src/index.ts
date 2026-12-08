@@ -45,6 +45,7 @@ import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options
 import { addDevServerHandlers, collectServerRegistrations, migratedPlugins } from './registrations.ts'
 import { setupScanSuffixes } from './scan-suffixes.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
+import { ssrSourcemapPlugin } from './sourcemap.ts'
 // Re-export a type from the augment module rather than a bare `import './augments.ts'`
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
 export type { NuxtTracingChannelOptions } from './augments.ts'
@@ -730,13 +731,18 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.alias['#imports'] = autoImports.importsModulePath
   nitroConfig.rollupConfig!.plugins!.push(serverImportsModulePlugin(autoImports), serverImportSourcesPlugin(autoImports))
 
+  const nitroBuildDir = resolve(nitroConfig.rootDir!, nitroConfig.buildDir!)
   if (autoImports.enabled) {
     nitroConfig.rollupConfig!.plugins!.push(ServerAutoImportsPlugin.rollup({
       autoImports,
-      buildDir: resolve(nitroConfig.rootDir!, nitroConfig.buildDir!),
+      buildDir: nitroBuildDir,
       exclude: (nitroConfig.imports as ServerImportsOptions).exclude ?? [],
       sourcemap: !!nuxt.options.sourcemap.server,
     }))
+  }
+
+  if (!nuxt.options.dev && nitroConfig.sourcemap) {
+    nitroConfig.rollupConfig!.plugins!.push(ssrSourcemapPlugin(nitroBuildDir))
   }
 
   // a file added to or removed from a scanned directory changes the set of imports available
