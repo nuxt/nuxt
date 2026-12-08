@@ -165,7 +165,6 @@ describe('nuxt-link ssr', () => {
     const slots = { default: (_props: unknown, push: (html: string) => void) => push('About') }
 
     expect(ssrRenderNuxtLink(link as any, { to: '/about' }, slots as any, parent)).toBe('<a href="/about" data-v-parent>About</a>')
-    expect(ssrRenderNuxtLink(link as any, { to: '/about' }, slots as any, parent, 'data-v-parent data-v-slot')).toBe('<a href="/about" data-v-parent data-v-slot>About</a>')
   })
 
   for (const testCase of cases) {

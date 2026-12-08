@@ -14,7 +14,8 @@ type SSRSlot = (props: object, push: (item: SSRBufferItem) => void, parent: Comp
  */
 export function ssrRenderNuxtLink (comp: Component & { __ssrLink?: (props: Record<string, unknown>, parent: ComponentInternalInstance) => NuxtLinkSsrState | undefined }, props: Record<string, unknown> | null, slots: Slots | null, parent: ComponentInternalInstance, slotScopeId?: string) {
   const state = props && slots && comp.__ssrLink?.(props, parent)
-  if (!state || !slots) {
+  // Slotted content can have a different scope owner than its rendering parent.
+  if (!state || !slots || slotScopeId) {
     return ssrRenderComponent(comp, props, slots, parent, slotScopeId)
   }
 
