@@ -1,4 +1,4 @@
-import { createConsoleReporter, defineDiagnostics } from 'nostics'
+import { createConsoleReporter, defineDiagnostics, defineProdDiagnostics } from 'nostics'
 import { ansiFormatter } from 'nostics/formatters/ansi'
 
 const ansi = (open: number, close: number) => (s: string) => `\x1B[${open}m${s}\x1B[${close}m`
@@ -18,14 +18,6 @@ const colors = {
  */
 const docsBase = (code: string): string =>
   `https://nuxt.com/docs/5.x/errors/${code.replace('NUXT_', '').toLowerCase()}`
-
-type StreamingStatusCodes = {
-  NUXT_E8020: {
-    why: (p: { path: string, status: number, committed: number }) => string
-    fix: (p: { path: string }) => string
-    docs: false
-  }
-}
 
 export const rendererDiagnostics = /* #__PURE__ */ defineDiagnostics({
   docsBase,
@@ -60,18 +52,24 @@ export const rendererDiagnostics = /* #__PURE__ */ defineDiagnostics({
       why: (p: { path: string, what: string, cause: string }) => `A page error interrupted the stream for \`${p.path}\`, and ${p.what} also failed while rendering the error response.\n  ${p.cause}`,
       fix: 'Fix the page error first. If it keeps happening, report the failure below - the browser will show a blank or partial page instead of the error page.',
     },
-    // reported only in development, so the entry and its messages stay out of a production build
-    ...(import.meta.dev
-      ? {
-          NUXT_E8020: {
-            why: (p: { path: string, status: number, committed: number }) => `The render of \`${p.path}\` failed after the response started streaming, so the ${p.status} status the error would have carried did not reach the client. The response was already sent as ${p.committed}.`,
-            fix: (p: { path: string }) => `Set the status before rendering (in route middleware, a server route, or a \`render:route\` hook that awaits the data), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\`.`,
-            docs: false,
-          },
-        }
-      : {}) as StreamingStatusCodes,
   },
 })
+
+/** Streaming diagnostics reported only in development. */
+export const streamingDevDiagnostics = !import.meta.dev
+  ? /* #__PURE__ */ defineProdDiagnostics({ docsBase })
+  : /* #__PURE__ */ defineDiagnostics({
+      docsBase,
+      // eslint-disable-next-line
+      reporters: [/* #__PURE__ */ (createConsoleReporter(process.env.NODE_ENV !== 'test' ? { formatter: ansiFormatter(colors) } : undefined))] as const,
+      codes: {
+        NUXT_E8020: {
+          why: (p: { path: string, status: number, committed: number }) => `The render of \`${p.path}\` failed after the response started streaming, so the ${p.status} status the error would have carried did not reach the client. The response was already sent as ${p.committed}.`,
+          fix: (p: { path: string }) => `Set the status before rendering (in route middleware, a server route, or a \`render:route\` hook that awaits the data), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\`.`,
+          docs: false,
+        },
+      },
+    })
 
 /** Diagnostics reported only while prerendering. */
 export const prerenderDiagnostics = /* #__PURE__ */ defineDiagnostics({
