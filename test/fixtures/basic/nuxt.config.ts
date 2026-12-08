@@ -213,6 +213,8 @@ export default withMatrix({
       '/redirect/catchall': { ssr: false },
       '/catchall/route-rules/**': { appLayout: 'custom', headers: { 'x-catchall-route-rules': 'applied' } },
       '/catchall/client-only/**': { ssr: false },
+      '/catchall/cached-client-only/**': { ssr: false, swr: 60 },
+      '/catchall/cached-client-only/page': { ssr: true },
       '/route-rules/middleware': { appMiddleware: 'route-rules-middleware' },
       // Decoded key must still apply to the percent-encoded path generated for the page.
       '/route-rules/测试': { appMiddleware: 'route-rules-middleware' },

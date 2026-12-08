@@ -124,9 +124,9 @@ const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'redirect', 'proxy', 'headers', 'cors
 
 /**
  * Add a `_payload.json` route rule (and a `_payload.js` one with Nuxt 4's `renderJsonPayloads: false`)
- * for every route that sets its own caching, redirect, proxy, headers or cors, is rendered only on
- * the client, or in development is prerendered, so its payload URL resolves to the same server rules
- * as the route.
+ * for every route that sets its own caching, redirect, proxy, headers or cors, sets an `ssr` value
+ * its payload URL does not match, or in development is prerendered, so its payload URL resolves to
+ * the same server rules as the route.
  */
 export function setupPayloadRouteRules (nuxt: Nuxt): void {
   if (nuxt.options.dev) {
@@ -158,7 +158,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
         }
         for (const suffix of payloadSuffixes) {
           const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + suffix
-          if (!keys.length && (ssr || resolveRules(payloadKey).ssr === false)) { continue }
+          if (!keys.length && ssr === (resolveRules(payloadKey).ssr !== false)) { continue }
           updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
         }
       }

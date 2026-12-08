@@ -2631,6 +2631,11 @@ describe.skipIf(isWindows)('payload rendering', () => {
     expect(data.data['swr-in-spa-data']).toEqual({ ok: true })
   })
 
+  it.skipIf(!once)('should render payload for SSR routes that opt out of a cached catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/cached-client-only/page/_payload.json', { responseType: 'text' })
+    expect(parsePayload(payload).data).toBeDefined()
+  })
+
   it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {
     for (const path of ['/payload-rules/redirect', '/payload-rules/redirect/_payload.json']) {
       const res = await fetch(path, { redirect: 'manual' })
