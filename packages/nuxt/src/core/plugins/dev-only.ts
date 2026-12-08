@@ -8,6 +8,14 @@ const DEVONLY_TAG_RE = /<(?:dev-only|DevOnly|lazy-dev-only|LazyDevOnly)(?=[\s/>]
 const DEVONLY_TAGS = new Set(['dev-only', 'DevOnly', 'lazy-dev-only', 'LazyDevOnly'])
 const TEMPLATE_OPEN_RE = /^<template(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/
 
+function isFallbackTemplate (node: TemplateChildNode): node is ElementNode {
+  if (node.type !== 1 || node.tag !== 'template') { return false }
+  return node.props.some((prop) => {
+    if (prop.type === 6) { return prop.name === 'fallback' }
+    return prop.type === 7 && prop.name === 'slot' && prop.arg?.type === 4 && prop.arg.isStatic && prop.arg.content === 'fallback'
+  })
+}
+
 export const DevOnlyPlugin = () => createUnplugin(() => {
   return {
     name: 'nuxt:server-devonly:transform',
@@ -20,6 +28,7 @@ export const DevOnlyPlugin = () => createUnplugin(() => {
       handler (code, id, meta?: unknown) {
         if (/[?&]macro=/.test(id)) { return }
         const isTemplateRequest = /[?&]vue&type=template\b/.test(id)
+        // Template block requests need an SFC wrapper for the parser.
         const prefix = isTemplateRequest ? '<template>' : ''
         const source = isTemplateRequest ? `${prefix}${code}</template>` : code
         const template = parse(source).descriptor.template
@@ -36,9 +45,7 @@ export const DevOnlyPlugin = () => createUnplugin(() => {
             }
             const start = element.loc.start.offset - prefix.length
             const end = element.loc.end.offset - prefix.length
-            const fallback = element.children.find((child): child is ElementNode => child.type === 1 && child.tag === 'template' && child.props.some(prop =>
-              (prop.type === 6 && prop.name === 'fallback') || (prop.type === 7 && prop.name === 'slot' && prop.arg?.type === 4 && prop.arg.isStatic && prop.arg.content === 'fallback'),
-            ))
+            const fallback = element.children.find(isFallbackTemplate)
             const openTag = fallback?.loc.source.match(TEMPLATE_OPEN_RE)?.[0]
             if (!fallback || !openTag || fallback.isSelfClosing) {
               s.remove(start, end)
@@ -46,6 +53,7 @@ export const DevOnlyPlugin = () => createUnplugin(() => {
             }
             const contentStart = fallback.loc.start.offset - prefix.length + openTag.length
             const contentEnd = fallback.loc.end.offset - prefix.length - '</template>'.length
+            // Keep the fallback contents, but remove the surrounding DevOnly and template tags.
             s.remove(start, contentStart)
             s.remove(contentEnd, end)
             walk(fallback.children)
