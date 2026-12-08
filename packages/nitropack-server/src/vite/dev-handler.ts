@@ -3,7 +3,7 @@ import { createEvent, defineEventHandler, handleCors } from 'h3'
 import type { EventHandler } from 'h3'
 import { addRoute, createRouter, findRoute } from 'rou3'
 import type { RouterContext } from 'rou3'
-import { decodePath, parseURL, withBase, withoutBase } from 'ufo'
+import { decodePath, parseURL, withBase, withoutBase, withoutTrailingSlash } from 'ufo'
 import type { Nitro } from 'nitropack/types'
 import type { Nuxt } from '@nuxt/schema'
 import type { ViteDevServer } from 'vite'
@@ -57,7 +57,8 @@ export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevSer
     const methods = req.method === 'OPTIONS' && typeof requestMethod === 'string'
       ? ['OPTIONS', requestMethod.toUpperCase()]
       : [req.method || '']
-    return methods.some(method => matchesRoute(routes.worker, method, workerPathname) || matchesRoute(routes.dev, method, pathname))
+    return routes.devPrefixes.some(prefix => pathname.startsWith(prefix))
+      || methods.some(method => matchesRoute(routes.worker, method, workerPathname))
   }
 
   server.middlewares.use((req, res, next) => {
@@ -89,30 +90,26 @@ function keepVary (res: ServerResponse) {
 interface NitroDevRoutes {
   /** Routes the worker serves, relative to `baseURL`. */
   worker: RouterContext<true>
-  /** Dev handlers and dev proxies, which the dev server mounts at their full path. */
-  dev: RouterContext<true>
+  /** Path prefixes of dev handlers and dev proxies, which the dev server mounts at their full path. */
+  devPrefixes: string[]
 }
 
-type NitroHandler = { route?: string, method?: string, middleware?: boolean, handler: unknown }
-
 function createNitroDevRoutes (nitro: Nitro, isOwnHandler: (handler: unknown) => boolean): NitroDevRoutes {
-  const createHandlerRouter = (handlers: NitroHandler[]) => {
-    const router = createRouter<true>()
-    for (const handler of handlers) {
-      if (handler.middleware || !handler.route || isOwnHandler(handler.handler)) { continue }
-      if (!CATCH_ALL_ROUTE_RE.test(withoutBase(handler.route, nitro.options.baseURL))) {
-        addRoute(router, (handler.method || '').toUpperCase(), handler.route, true)
-      }
+  const worker = createRouter<true>()
+  for (const handler of [...nitro.scannedHandlers, ...nitro.options.handlers]) {
+    if (handler.middleware || !handler.route || isOwnHandler(handler.handler)) { continue }
+    if (!CATCH_ALL_ROUTE_RE.test(withoutBase(handler.route, nitro.options.baseURL))) {
+      addRoute(worker, (handler.method || '').toUpperCase(), handler.route, true)
     }
-    return router
   }
-  return {
-    worker: createHandlerRouter([...nitro.scannedHandlers, ...nitro.options.handlers]),
-    dev: createHandlerRouter([
-      ...nitro.options.devHandlers,
-      ...Object.keys(nitro.options.devProxy).map(route => ({ route, handler: undefined })),
-    ]),
-  }
+  const devMounts = [
+    ...nitro.options.devHandlers.filter(handler => !isOwnHandler(handler.handler)).map(handler => handler.route),
+    ...Object.keys(nitro.options.devProxy),
+  ]
+  const devPrefixes = devMounts
+    .map(route => withoutTrailingSlash(route || '/'))
+    .filter(route => withoutTrailingSlash(withoutBase(route, nitro.options.baseURL)).length > 1)
+  return { worker, devPrefixes }
 }
 
 /** Decodes a path as h3 does before it routes a request, leaving `%2F` and `%25` encoded. */

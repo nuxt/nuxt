@@ -8,7 +8,7 @@ import { applyDevServerCors } from '../src/vite/dev-handler.ts'
 
 const origin = 'http://allowed.test'
 
-function setup ({ baseURL, handlers = [], devHandlers = [] }: { baseURL: string, handlers?: Array<{ route: string, handler: string }>, devHandlers?: Array<{ route: string, handler: string }> }) {
+function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {} }: { baseURL: string, handlers?: Array<{ route: string, handler: string }>, devHandlers?: Array<{ route?: string, handler: string }>, devProxy?: Record<string, string> }) {
   let middleware: Connect.NextHandleFunction | undefined
   const server = {
     config: { base: `${baseURL}_nuxt/`, server: {} },
@@ -17,7 +17,7 @@ function setup ({ baseURL, handlers = [], devHandlers = [] }: { baseURL: string,
   const nitro = {
     hooks: { hook: () => {} },
     scannedHandlers: [],
-    options: { baseURL, handlers, devHandlers, devProxy: {} },
+    options: { baseURL, handlers, devHandlers, devProxy },
   } as unknown as Nitro
   const nuxt = { options: { devServer: { cors: { origin: [origin] } } } } as unknown as Nuxt
   applyDevServerCors(nuxt, nitro, server, () => false)
@@ -57,5 +57,15 @@ describe('dev server cors for vite routes', () => {
   it('leaves a preflight to a dev handler mounted under the vite base to nitro', () => {
     const preflight = setup({ baseURL: '/app/', devHandlers: [{ route: '/app/_nuxt/dev-route', handler: 'dev.ts' }] })
     expect(preflight('/app/_nuxt/dev-route')).toMatchObject({ passedOn: true })
+  })
+
+  it.each(['/_nuxt/dev-route/child', '/_nuxt/dev-proxy/child'])('leaves a preflight to %s, under a dev mount, to nitro', (path) => {
+    const preflight = setup({ baseURL: '/', devHandlers: [{ route: '/_nuxt/dev-route', handler: 'dev.ts' }], devProxy: { '/_nuxt/dev-proxy/': 'http://127.0.0.1:9' } })
+    expect(preflight(path)).toMatchObject({ passedOn: true })
+  })
+
+  it.each([undefined, '/', '/app/'])('responds to a preflight to the vite base with a dev handler mounted at %s', (route) => {
+    const preflight = setup({ baseURL: '/app/', devHandlers: [{ route, handler: 'dev.ts' }], devProxy: { '/app': 'http://127.0.0.1:9' } })
+    expect(preflight('/app/_nuxt/entry.js')).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
   })
 })
