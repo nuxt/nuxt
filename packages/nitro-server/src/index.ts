@@ -212,11 +212,15 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   const islandHandlerPath = JSON.stringify(resolve(distDir, 'runtime/handlers/island'))
 
+  const hasServerPage = (pages?: NonNullable<typeof nuxt.apps.default>['pages']): boolean => {
+    return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
+  }
+
   // the page renderer resolves this specifier whether or not islands are enabled
   nuxt.options.nitro.virtual ||= {}
   nuxt.options.nitro.virtual['#internal/nuxt/island-renderer.mjs'] = () => {
     // sync conditions with /packages/nuxt/src/core/templates.ts#L539
-    if (nuxt.options.experimental.componentIslands && (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || nuxt.apps.default?.pages?.some(p => p.mode === 'server') || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')))) {
+    if (nuxt.options.experimental.componentIslands && (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')))) {
       return `export { default } from ${islandHandlerPath}`
     }
     return `export default { fetch: () => undefined }`

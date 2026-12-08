@@ -402,9 +402,8 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       // validate that a server page is rendering the correct url
       router.beforeResolve((to) => {
         const expected = pageIslandRoutes[nuxtApp.ssrContext!.islandContext!.name]
-        const actual = to.matched.find(m => (m.components?.default as any)?.__nuxt_island)
-          ?.components?.default as any
-        if (!expected || expected !== actual?.__nuxt_island) {
+        const matched = expected && to.matched.some(m => (m.components?.default as any)?.__nuxt_island === expected)
+        if (!matched) {
           nuxtApp.ssrContext!['~renderResponse'] = new Response(null, {
             status: 400,
             statusText: 'Invalid island request path',

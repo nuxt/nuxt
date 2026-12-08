@@ -13,7 +13,7 @@ import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, h
 import type { PluginCapability } from './app.ts'
 import { setPluginDependenciesForMode } from './plugins/plugin-metadata.ts'
 import { EXTENSION_RE } from './utils/index.ts'
-import type { Nuxt, NuxtApp, NuxtOptions, NuxtTemplate } from 'nuxt/schema'
+import type { Nuxt, NuxtApp, NuxtOptions, NuxtPage, NuxtTemplate } from 'nuxt/schema'
 
 const defuPath = resolveModulePath('defu', { try: true, from: import.meta.url }) ?? 'defu'
 const ufoPath = resolveModulePath('ufo', { try: true, from: import.meta.url }) ?? 'ufo'
@@ -758,10 +758,14 @@ export const dollarFetchTypeTemplate: NuxtTemplate = {
   },
 }
 
+function hasServerPage (pages?: NuxtPage[]): boolean {
+  return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
+}
+
 function hasActiveComponentIslands (ctx: { nuxt: { options: NuxtOptions }, app: NuxtApp }) {
   return ctx.nuxt.options.experimental.componentIslands && (
     ctx.nuxt.options.experimental.componentIslands !== 'auto' ||
-    ctx.app.pages?.some(p => p.mode === 'server') ||
+    hasServerPage(ctx.app.pages) ||
     ctx.app.components?.some(c => c.mode === 'server' && !ctx.app.components!.some(other => other.pascalName === c.pascalName && other.mode === 'client'))
   )
 }

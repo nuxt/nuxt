@@ -1,7 +1,7 @@
 import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
-import type { Component, ComponentMeta, NuxtApp, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
+import type { Component, ComponentMeta, NuxtApp, NuxtPage, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
   pascalName: string
@@ -87,6 +87,22 @@ export const componentNamesTemplate: NuxtTemplate = {
   },
 }
 
+function collectServerPages (pages?: NuxtPage[]): NuxtPage[] {
+  if (!pages?.length) {
+    return []
+  }
+  const result: NuxtPage[] = []
+  for (const page of pages) {
+    if (page.mode === 'server' && page.file && page.name) {
+      result.push(page)
+    }
+    if (page.children?.length) {
+      result.push(...collectServerPages(page.children))
+    }
+  }
+  return result
+}
+
 export const componentsIslandsTemplate: NuxtTemplate = {
   filename: 'components.islands.mjs',
   dependsOn: [],
@@ -99,7 +115,7 @@ export const componentsIslandsTemplate: NuxtTemplate = {
     const pages = app.pages
     const islands = components.filter(component => isIslandComponent(component, components))
 
-    const serverPages = pages?.filter(p => (p.mode === 'server' && p.file && p.name)) || []
+    const serverPages = collectServerPages(pages)
     const pageExports = serverPages.map((p) => {
       return `"page_${p.name}": defineAsyncComponent(${genDynamicImport(p.file!)}.then(c => c.default || c))`
     })
