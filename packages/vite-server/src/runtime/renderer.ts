@@ -87,6 +87,13 @@ const PRERENDER_HINTS_HEADER = 'x-nuxt-prerender'
  * `baseURL` is redirected under it.
  */
 export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules, baseURL = '/'): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
+  const devCss = import.meta.dev
+    ? import('./dev-css.ts').then((module) => {
+        module.connectDevClientCss()
+        return module
+      })
+    : undefined
+
   return async function fetch (request: Request, context?: Record<string, unknown>): Promise<Response> {
     if (import.meta.dev) {
       const devErrors = await import('./dev-error.ts')
@@ -97,6 +104,15 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
     }
     request.signal.throwIfAborted()
     const event = createRequestEvent(request, context)
+    if (devCss) {
+      const existing = (event.context as { nuxt?: Record<string, unknown> }).nuxt
+      if (!existing?.['~getDevClientCss']) {
+        ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = {
+          ...existing,
+          '~getDevClientCss': (await devCss).getDevClientCss,
+        }
+      }
+    }
     const url = withoutBaseURL(event.url, baseURL)
     if (!url) {
       return new Response(null, { status: 302, headers: { location: withBaseURL(event.url.pathname, baseURL) + event.url.search } })
@@ -241,6 +257,7 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
   const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
   state['~rendering-error'] = true
   const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
+    ?? (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
   if (getDevClientCss) {
     state['~getDevClientCss'] = getDevClientCss
   }

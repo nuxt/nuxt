@@ -1,4 +1,4 @@
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'pathe'
@@ -7,7 +7,8 @@ import { fetch } from '@nuxt/test-utils/e2e'
 
 import { glob } from 'tinyglobby'
 
-import { isDev, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { isDev, projectSuffix, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { copyFixture, editFixture } from './fixture-copy'
 import { buildInProcess, fixturePath, setupFixture } from './utils'
 import { channelState, frameAt, renderErrorPage } from './dev-error-utils'
 
@@ -21,7 +22,15 @@ const publicDir = join(rootDir, '.output/public')
 
 const runsDev = runsOncePerEnvInMatrix && isDev
 
-await setupFixture('vite-server-cloudflare', runsDev)
+const devFixtureURL = runsDev
+  ? copyFixture('vite-server-cloudflare', `vite-server-cloudflare-${projectSuffix}`)
+  : new URL('./fixtures/vite-server-cloudflare/', import.meta.url)
+
+await setupFixture(devFixtureURL, runsDev)
+
+function stylesheets (html: string): string[] {
+  return Array.from(html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g), match => match[1]!)
+}
 
 describe.skipIf(!runsDev)('pure vite dev server with a cloudflare deploy target', () => {
   it('renders the routes the worker passes to `#server-entry` in the worker runtime', async () => {
@@ -35,6 +44,36 @@ describe.skipIf(!runsDev)('pure vite dev server with a cloudflare deploy target'
     const html = await (await fetch('/about', { headers: { accept: 'text/html' } })).text()
 
     expect(html.match(/<meta name="renderer-runtime"[^>]*>/g)).toEqual(['<meta name="renderer-runtime" content="Cloudflare-Workers">'])
+  })
+
+  it('links the styles of a page the worker renders', async () => {
+    for (let render = 0; render < 2; render++) {
+      const links = stylesheets(await (await fetch('/styled', { headers: { accept: 'text/html' } })).text())
+
+      expect(links.filter(href => href.endsWith('/app/pages/styled.vue?vue&type=style&index=0&lang.css'))).toHaveLength(1)
+    }
+  })
+
+  it('updates stylesheet links when a worker page gains and loses a style block', async () => {
+    const fixture = editFixture(fileURLToPath(devFixtureURL))
+    const initial = '/app/pages/styled.vue?vue&type=style&index=0&lang.css'
+    const added = '/app/pages/styled.vue?vue&type=style&index=1&lang.css'
+    const pageStyles = async (suffix: string) => {
+      const response = await fetch('/styled', { headers: { accept: 'text/html' } })
+      expect(response.status).toBe(200)
+      return stylesheets(await response.text()).filter(href => href.endsWith(suffix))
+    }
+
+    try {
+      fixture.write('app/pages/styled.vue', fixture.read('app/pages/styled.vue') + '\n<style>\n#styled { font-weight: bold; }\n</style>\n')
+      await expect.poll(() => pageStyles(added), { timeout: 10_000 }).toHaveLength(1)
+
+      fixture.restore()
+      await expect.poll(() => pageStyles(added), { timeout: 10_000 }).toHaveLength(0)
+      expect(await pageStyles(initial)).toHaveLength(1)
+    } finally {
+      fixture.restore()
+    }
   })
 
   it('reports errors raised by the app the worker renders', async () => {

@@ -152,9 +152,13 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
       '',
       `export { fetch }`,
       '',
-      // the dev server hands the renderer the module graph its sourcemaps live in
+      // the dev server hands the renderer the module graph its sourcemaps and styles live in
       ...nuxt.options.dev
-        ? [`export { setDevErrorContext } from ${JSON.stringify(resolve(distDir, 'runtime/dev-error'))}`, '']
+        ? [
+            `export { setDevErrorContext } from ${JSON.stringify(resolve(distDir, 'runtime/dev-error'))}`,
+            `export { setDevClientCss } from ${JSON.stringify(resolve(distDir, 'runtime/dev-css'))}`,
+            '',
+          ]
         : [],
       `const server = import.meta.dev ? undefined : createNodeServer({ fetch, publicDir: new URL('../public/', import.meta.url), baseURL: ${baseURL()} })`,
       `export default server`,
