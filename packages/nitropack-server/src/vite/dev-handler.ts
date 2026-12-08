@@ -8,7 +8,12 @@ import type { Nitro } from 'nitropack/types'
 import type { Nuxt } from '@nuxt/schema'
 import type { ViteDevServer } from 'vite'
 
-/** Hands requests to the Vite dev server's middleware, and on to Nitro when Vite does not serve them. */
+const devServerCorsHeaders = new WeakMap<ServerResponse, string[]>()
+
+/**
+ * Hands requests to the Vite dev server's middleware, and on to Nitro when Vite does not serve them.
+ * The CORS headers `applyDevServerCors` set are removed from a request Vite passes on.
+ */
 export function createViteDevHandler (viteServer: ViteDevServer): EventHandler {
   return defineEventHandler(async (event) => {
     const { req, res } = event.node as { req: IncomingMessage, res: ServerResponse }
@@ -18,6 +23,12 @@ export function createViteDevHandler (viteServer: ViteDevServer): EventHandler {
     await new Promise((resolve, reject) => {
       viteServer.middlewares.handle(req, res, (err?: Error) => {
         req.url = originalUrl
+        if (!res.headersSent) {
+          for (const name of devServerCorsHeaders.get(res) || []) {
+            res.removeHeader(name)
+          }
+        }
+        devServerCorsHeaders.delete(res)
         return err ? reject(err) : resolve(null)
       })
     })
@@ -28,7 +39,7 @@ const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
 
 /**
  * Applies `devServer.cors` to requests for Vite routes: the Vite base, routes mounted on
- * Vite's middleware stack, and `server.proxy` paths. Explicit Nitro routes are left to Nitro.
+ * Vite's middleware stack, and `server.proxy` paths. Preflights to explicit Nitro routes are left to Nitro.
  * `isOwnHandler` names the Nitro handlers registered for Vite dev, which are not explicit routes.
  */
 export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevServer, isOwnHandler: (handler: unknown) => boolean): void {
@@ -64,11 +75,13 @@ export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevSer
 
   server.middlewares.use((req, res, next) => {
     const url = req.originalUrl ?? req.url
-    if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || isExplicitNitroRoute(req, url)))) {
+    if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || (req.method === 'OPTIONS' && isExplicitNitroRoute(req, url))))) {
       return next()
     }
+    const headers = new Set(res.getHeaderNames())
     const preflight = handleCors(createEvent(req, res), nuxt.options.devServer.cors)
     if (!preflight) {
+      devServerCorsHeaders.set(res, res.getHeaderNames().filter(name => name.startsWith('access-control-') && !headers.has(name)))
       keepVary(res)
       return next()
     }
