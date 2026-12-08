@@ -452,7 +452,7 @@ describe('component islands', () => {
         {
           "link": [
             {
-              "crossorigin": "",
+              "crossorigin": true,
               "href": "/_nuxt/components/islands/PureComponent.vue?vue&type=style&index=0&scoped=xxxxx&lang.css",
               "rel": "stylesheet",
             },
@@ -851,6 +851,19 @@ describe.skipIf(!once)('island head', () => {
     ])
     expect(result.head.bodyAttrs).toEqual({ class: 'island-safe-body' })
     expect(JSON.stringify(result.head)).not.toContain('__islandUnsafe')
+  })
+
+  it('keeps island head tags when other entries resolve to no input', async () => {
+    const result = await $fetch<NuxtIslandResponse>(islandURL('EmptyHead'))
+    expect(result.head.link).toEqual([{ rel: 'preconnect', href: 'https://example.com' }])
+  })
+
+  it('resolves useSeoMeta input in the island response', async () => {
+    const result = await $fetch<NuxtIslandResponse>(islandURL('SeoMetaHead'))
+    expect(result.head.meta).toEqual([
+      { name: 'description', content: 'island description' },
+      { property: 'og:image', content: '/island.png' },
+    ])
   })
 
   it('applies useHeadSafe rules to island head when server rendering the page', async () => {
