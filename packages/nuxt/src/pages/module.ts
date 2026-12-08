@@ -129,8 +129,13 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     const resolvePagesRoutes = () => scanPages(report => _resolvePagesRoutes(options.pattern, nuxt, pagesCtx, originalPagePaths, report))
 
     nuxt.options.alias['#vue-router'] = 'vue-router'
-    const routerPath = (await resolveTypePaths(['vue-router'], nuxt.options.modulesDir))[0]?.[1] || 'vue-router'
-    nuxt.hook('prepare:types', ({ tsConfig }) => {
+    nuxt.hook('prepare:types', async ({ tsConfig }) => {
+      // `vue-router` is an optional peer, so there may be no path to substitute
+      const routerPath = (await resolveTypePaths(['vue-router'], nuxt.options.modulesDir))[0]?.[1]
+      if (!routerPath) {
+        return
+      }
+
       tsConfig.compilerOptions ||= {}
       tsConfig.compilerOptions.paths ||= {}
       tsConfig.compilerOptions.paths['#vue-router'] = [routerPath]

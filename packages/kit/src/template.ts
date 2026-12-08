@@ -711,6 +711,12 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
         serverTsConfig.compilerOptions.paths[`${alias}/*`] = [`${serverRelativePath}/*`]
       }
     } else {
+      // a bare specifier that did not resolve has no path to substitute, and TypeScript rejects
+      // non-relative `paths` values in a config without `baseUrl`
+      if (!stats && !isAbsolute(aliases[alias]!) && !aliases[alias]!.startsWith('.')) {
+        continue
+      }
+
       const path = stats?.isFile()
         ? await getPathSubstitution(absolutePath, typesDir)
         // non-existent file probably shouldn't be resolved
