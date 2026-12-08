@@ -159,7 +159,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
         for (const suffix of payloadSuffixes) {
           const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + suffix
           if (!keys.length && ssr === (resolveRules(payloadKey).ssr !== false)) { continue }
-          updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
+          updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], updatedRules[payloadKey], defaults)
         }
       }
       if (Object.keys(updatedRules).length === 0) { return }

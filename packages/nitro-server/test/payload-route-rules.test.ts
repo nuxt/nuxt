@@ -79,6 +79,18 @@ describe('payload route rules', () => {
     })
   })
 
+  it('merges the payload rules of routes that differ only by a trailing slash', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/**': { ssr: false },
+        '/foo/': { ssr: true, headers: { 'x-test': 'yes' } },
+        '/foo': { ssr: true },
+      },
+    }, (nitro) => {
+      expect(resolvePathRules(nitro, '/foo/_payload.json')).toMatchObject({ ssr: true, headers: { 'x-test': 'yes' } })
+    })
+  })
+
   it('renders the `_payload.js` of a server-rendered route under a client-only catch-all', async () => {
     await withPayloadRules({
       experimental: { renderJsonPayloads: false } as NuxtConfig['experimental'],
