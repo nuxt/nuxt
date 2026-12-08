@@ -260,4 +260,5 @@ export type ViteDevOptions = {
   socketPath: string
   entryPath: string
   warmupPath?: string
+  devAssets404Token?: string
 }
