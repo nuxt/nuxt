@@ -87,6 +87,16 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect((await preflight('/_nuxt/%6Eitro-route')).headers.get('access-control-allow-origin')).toBeNull()
   })
 
+  // nitro v3 responds with a 404 for this path
+  it.skipIf(!isNitropack)('does not set a CORS header on a nitro route path with an encoded query separator', async () => {
+    const res = await fetch('/_nuxt/nitro-route%3Fignored', { headers: { origin } })
+
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('Hello API')
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    expect((await preflight('/_nuxt/nitro-route%3Fignored')).headers.get('access-control-allow-origin')).toBeNull()
+  })
+
   it('does not set a CORS header on a HEAD request to a GET-only nitro route', async () => {
     const res = await fetch('/_nuxt/nitro-get-route', { method: 'HEAD', headers: { origin } })
 

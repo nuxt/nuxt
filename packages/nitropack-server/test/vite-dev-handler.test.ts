@@ -44,9 +44,14 @@ describe('dev server cors for vite routes', () => {
     expect(preflight(`${baseURL}_nuxt/nitro-route`)).toMatchObject({ passedOn: true })
   })
 
-  it.each(['OPTIONS', 'GET'])('leaves %s requests to a percent-encoded nitro route under the vite base to nitro', (method) => {
+  it.each([
+    ['OPTIONS', '/_nuxt/%6Eitro-route'],
+    ['GET', '/_nuxt/%6Eitro-route'],
+    ['OPTIONS', '/_nuxt/nitro-route%3Fignored'],
+    ['GET', '/_nuxt/nitro-route%3Fignored'],
+  ])('leaves %s requests to the percent-encoded nitro route path %s to nitro', (method, path) => {
     const request = setup({ baseURL: '/', handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }] })
-    expect(request('/_nuxt/%6Eitro-route', method)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+    expect(request(path, method)).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
   it('leaves a preflight to a dev handler mounted under the vite base to nitro', () => {
