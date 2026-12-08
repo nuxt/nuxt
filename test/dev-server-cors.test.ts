@@ -14,6 +14,7 @@ await setupFixture('basic', runs, {
     devServer: { cors: { origin: [origin] } },
     serverHandlers: [
       { route: '/_nuxt/nitro-route', handler: '~~/server/api/hello.ts' },
+      { route: '/_nuxt/café', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/nitro-get-route', method: 'GET', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/nitro-options-route', method: 'OPTIONS', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
@@ -84,6 +85,15 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(await res.text()).toContain('Hello API')
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
     expect((await preflight('/_nuxt/%6Eitro-route')).headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('does not set a CORS header on a percent-encoded non-ASCII nitro route', async () => {
+    const res = await fetch('/_nuxt/caf%C3%A9', { headers: { origin } })
+
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('Hello API')
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    expect((await preflight('/_nuxt/caf%C3%A9')).headers.get('access-control-allow-origin')).toBeNull()
   })
 
   // nitro v3 responds with a 404 for these paths

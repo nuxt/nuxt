@@ -443,12 +443,15 @@ function createNitroDevRouter (nitro: Nitro): RouterContext {
 function isExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, viteBase: string, req: IncomingMessage, url: string): boolean {
   if (withoutBase(url, viteBase).startsWith('/@')) { return false }
   const requestMethod = req.headers['access-control-request-method']
-  const pathname = decodeRequestPath(parseURL(withBase(url, nitro.options.baseURL)).pathname)
+  const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
+  // Nitro keeps route keys percent-encoded, while a request can escape characters that need no
+  // encoding, so the path is matched as received and decoded
+  const pathnames = [pathname, decodeRequestPath(pathname)]
   if (req.method === 'OPTIONS' && typeof requestMethod === 'string') {
-    return matchesExplicitNitroRoute(nitro, devRoutes, 'OPTIONS', pathname)
-      || matchesExplicitNitroRoute(nitro, devRoutes, requestMethod.toUpperCase(), pathname)
+    return pathnames.some(path => matchesExplicitNitroRoute(nitro, devRoutes, 'OPTIONS', path)
+      || matchesExplicitNitroRoute(nitro, devRoutes, requestMethod.toUpperCase(), path))
   }
-  return matchesExplicitNitroRoute(nitro, devRoutes, req.method || '', pathname)
+  return pathnames.some(path => matchesExplicitNitroRoute(nitro, devRoutes, req.method || '', path))
 }
 
 function matchesExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, method: string, pathname: string): boolean {

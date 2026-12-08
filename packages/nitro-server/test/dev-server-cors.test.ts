@@ -13,7 +13,8 @@ const origin = 'http://allowed.test'
 
 interface SetupOptions {
   baseURL?: string
-  routes?: Array<{ route: string, method?: string }>
+  /** `key` is the route as it is registered, which Nitro keeps percent-encoded. */
+  routes?: Array<{ route: string, method?: string, key?: string }>
 }
 
 function setup ({ baseURL = '/', routes = [] }: SetupOptions = {}) {
@@ -24,8 +25,8 @@ function setup ({ baseURL = '/', routes = [] }: SetupOptions = {}) {
   } as unknown as ViteDevServer
 
   const router: RouterContext<{ route: string, handler: string }> = createRouter()
-  for (const { route, method } of routes) {
-    addRoute(router, method ?? 'GET', withBase(route, baseURL), { route, handler: 'route.ts' })
+  for (const { route, method, key } of routes) {
+    addRoute(router, method ?? 'GET', withBase(key ?? route, baseURL), { route, handler: 'route.ts' })
   }
   const nitro = {
     options: { baseURL, devHandlers: [], devProxy: {} },
@@ -66,6 +67,11 @@ describe('dev server cors for vite routes', () => {
   it.each(['OPTIONS', 'GET'])('leaves %s requests to a percent-encoded nitro route under the vite base to nitro', (method) => {
     const request = setup({ routes: [{ route: '/_nuxt/nitro-route' }] })
     expect(request('/_nuxt/%6Eitro-route', method)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it('leaves a request to a nitro route with a non-ASCII name to nitro', () => {
+    const request = setup({ routes: [{ route: '/_nuxt/café', key: '/_nuxt/caf%C3%A9' }] })
+    expect(request('/_nuxt/caf%C3%A9')).toMatchObject({ passedOn: true, allowOrigin: undefined })
   })
 
   it('does not read an encoded slash as a segment of a nitro route', () => {
