@@ -14,8 +14,7 @@ type SSRSlot = (props: object, push: (item: SSRBufferItem) => void, parent: Comp
  */
 export function ssrRenderNuxtLink (comp: Component & { __ssrLink?: (props: Record<string, unknown>, parent: ComponentInternalInstance) => NuxtLinkSsrState | undefined }, props: Record<string, unknown> | null, slots: Slots | null, parent: ComponentInternalInstance, slotScopeId?: string) {
   const state = props && slots && comp.__ssrLink?.(props, parent)
-  // Slotted content can have a different scope owner than its rendering parent.
-  if (!state || !slots || slotScopeId) {
+  if (!state || !slots) {
     return ssrRenderComponent(comp, props, slots, parent, slotScopeId)
   }
 
@@ -32,7 +31,8 @@ export function ssrRenderNuxtLink (comp: Component & { __ssrLink?: (props: Recor
     }
   }
 
-  const ret = (slots.default as SSRSlot | undefined)?.(state.link, push, parent, slotScopeId ? ' ' + slotScopeId : '')
+  const normalizedSlotScopeId = slotScopeId?.trim()
+  const ret = (slots.default as SSRSlot | undefined)?.(state.link, push, parent, normalizedSlotScopeId ? ' ' + normalizedSlotScopeId : '')
   if (ret !== undefined) {
     html = ''
     buffer = undefined
@@ -48,7 +48,10 @@ export function ssrRenderNuxtLink (comp: Component & { __ssrLink?: (props: Recor
 }
 
 function ssrScopeIds (parent: ComponentInternalInstance, slotScopeId?: string): string {
-  const scopeId = (parent.type as { __scopeId?: string }).__scopeId
+  // In a slot, `parent` is the outlet; `h('a').scopeId` reads the slot owner's `currentScopeId`.
+  const scopeId = slotScopeId !== undefined
+    ? h('a').scopeId
+    : (parent.type as { __scopeId?: string }).__scopeId
   let ids = scopeId ? ' ' + scopeId : ''
   if (slotScopeId) {
     for (const id of slotScopeId.trim().split(' ')) {
