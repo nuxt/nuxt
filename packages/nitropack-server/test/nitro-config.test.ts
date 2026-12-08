@@ -282,6 +282,14 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it('leaves file URL handler paths for the file-url plugin', async () => {
+    await withNitro({
+      nitro: { handlers: [{ route: '/api/repro', handler: 'file:///project/server/api/repro.ts' }] },
+    }, (nitro) => {
+      expect(nitro.options.handlers).toContainEqual({ route: '/api/repro', handler: 'file:///project/server/api/repro.ts' })
+    })
+  }, 60_000)
+
   it('resolves inlined vue to its esm-bundler builds in production', async () => {
     await withNitro({ dev: false }, (_nitro, nitroConfig) => {
       expect(hasBundledVuePlugin(nitroConfig)).toBe(true)

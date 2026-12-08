@@ -3,10 +3,13 @@ import type { NitroConfig } from 'nitropack/types'
 import { resolveAppBaseURL } from '@nuxt/kit/internal'
 import { normalize } from 'pathe'
 
-/** Normalise every string `handler` path Nitro receives to forward slashes. */
+/**
+ * Normalise every string `handler` path Nitro receives to forward slashes. `file://` URLs are
+ * left as they are, because `pathe` collapses their slashes.
+ */
 export function normalizeNitroHandlerPaths (handlers: NitroConfig['handlers']): void {
   for (const handler of handlers || []) {
-    if (typeof handler?.handler === 'string') {
+    if (typeof handler?.handler === 'string' && !handler.handler.startsWith('file://')) {
       handler.handler = normalize(handler.handler)
     }
   }
