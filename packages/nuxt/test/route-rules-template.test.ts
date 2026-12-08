@@ -70,6 +70,14 @@ describe('route rules template', () => {
     expect(contents).toBe(await getRouteRulesTemplate(true, undefined, {}))
   })
 
+  it('leaves rules for extracted payload URLs out of the matcher', async () => {
+    expect(await getRouteRulesTemplate(true, undefined, {
+      '/spa': { ssr: false },
+      '/spa/_payload.json': { ssr: true },
+      '/spa/_payload.js': { ssr: false },
+    })).toBe(await getRouteRulesTemplate(true, undefined, { '/spa': { ssr: false } }))
+  })
+
   it('matches base-relative paths when app.baseURL is set', async () => {
     const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, '/sub/'))
     expect(matcher('/protected/secret')).toMatchObject({ redirect: '/login' })
