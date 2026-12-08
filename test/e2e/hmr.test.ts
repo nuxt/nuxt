@@ -5,6 +5,9 @@ import { useTempFixture } from './temp-fixture'
 const fixture = useTempFixture('hmr')
 const siblingLayer = useTempFixture('hmr-sibling-layer')
 
+// read by the fixture config, both when the worker loads it and in the dev server
+process.env.TEST_HMR_SIBLING_LAYER = siblingLayer.fixtureDir
+
 test.use({
   nuxt: {
     rootDir: fixture.fixtureDir,
