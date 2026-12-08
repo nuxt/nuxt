@@ -34,6 +34,7 @@ export default defineConfig([
         '#internal/nuxt/nitro-config.mjs',
         '#internal/nuxt/error-channel',
         '#internal/nuxt/island-renderer.mjs',
+        '#internal/nuxt/vite-dev-options',
       ],
     },
   },

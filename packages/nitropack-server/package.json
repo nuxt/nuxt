@@ -76,7 +76,8 @@
     "@babel/plugin-proposal-decorators": "^7.25.0 || ^8.0.0",
     "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
-    "nuxt": "workspace:^"
+    "nuxt": "workspace:^",
+    "vite": "^8.4.0"
   },
   "peerDependenciesMeta": {
     "@babel/plugin-proposal-decorators": {
@@ -86,6 +87,9 @@
       "optional": true
     },
     "@rollup/plugin-babel": {
+      "optional": true
+    },
+    "vite": {
       "optional": true
     }
   },
@@ -97,6 +101,7 @@
     "nuxt": "workspace:*",
     "rollup": "catalog:dev",
     "tsdown": "catalog:dev",
+    "vite": "catalog:vite",
     "vitest": "catalog:dev"
   },
   "engines": {
