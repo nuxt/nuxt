@@ -420,9 +420,10 @@ function isWriteVisibleToDocument (opts: UseCookieOptions) {
 
 // cookie domain matching, per RFC 6265 section 5.1.3
 function isCurrentDomain (domain: string) {
-  const hostname = location.hostname.toLowerCase()
   const cookieDomain = domain.replace(/^\./, '').toLowerCase()
-  return hostname === cookieDomain || hostname.endsWith(`.${cookieDomain}`)
+  if (!cookieDomain) { return false }
+  const hostname = location.hostname.toLowerCase()
+  return hostname === cookieDomain || (!/^\d+(?:\.\d+){3}$/.test(hostname) && hostname.endsWith(`.${cookieDomain}`))
 }
 
 // cookie path matching, per RFC 6265 section 5.1.4

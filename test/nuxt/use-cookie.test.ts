@@ -717,6 +717,45 @@ describe('useCookie outside components', () => {
     expect(cookie.value).toBe('set-elsewhere')
   })
 
+  it.each([
+    ['parent-domain', 'app.example.com', '.EXAMPLE.COM', 'example.com'],
+    ['exact-ipv4', '127.0.0.1', '127.0.0.1', '127.0.0.1'],
+  ])('should re-read on sync for a matching domain (%s)', async (slug, hostname, initialDomain, syncDomain) => {
+    const { pathname, protocol } = window.location
+    const spy = vi.spyOn(window, 'location', 'get').mockReturnValue({ hostname, pathname, protocol } as Location)
+    onTestFinished(() => spy.mockRestore())
+
+    const name = `outside-component-domain-match-${slug}`
+    const cookie = useCookie(name, { domain: initialDomain })
+    expect(cookie.value).toBeUndefined()
+
+    await nextTick()
+    document.cookie = `${name}=updated`
+    expect(useCookie(name, { domain: syncDomain })).toBe(cookie)
+    expect(cookie.value).toBe('updated')
+  })
+
+  it.each([
+    ['unrelated', 'app.example.com', 'other.com'],
+    ['partial-label-suffix', 'notexample.com', 'example.com'],
+    ['ipv4-suffix', '127.0.0.1', '0.0.1'],
+    ['dot-empty-host', '', '.'],
+    ['dot-trailing-dot-host', 'example.com.', '.'],
+  ])('should not re-read on sync for a non-matching domain (%s)', async (slug, hostname, domain) => {
+    const { pathname, protocol } = window.location
+    const spy = vi.spyOn(window, 'location', 'get').mockReturnValue({ hostname, pathname, protocol } as Location)
+    onTestFinished(() => spy.mockRestore())
+
+    const name = `outside-component-domain-nomatch-${slug}`
+    const cookie = useCookie(name, { domain })
+    expect(cookie.value).toBeUndefined()
+
+    await nextTick()
+    document.cookie = `${name}=should-not-read`
+    expect(useCookie(name, { domain })).toBe(cookie)
+    expect(cookie.value).toBeUndefined()
+  })
+
   it('should apply the default again once the cookie is removed', async () => {
     const cookie = useCookie<string | null>('outside-component-default', { default: () => 'fallback' })
     expect(cookie.value).toBe('fallback')
