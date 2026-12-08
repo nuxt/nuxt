@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
-import { runsOncePerViteBuilderInMatrix } from './matrix'
+import { runsOncePerEnvInMatrix } from './matrix'
 import { parseData, setupFixture } from './utils'
 
-await setupFixture('insensitive-routing', runsOncePerViteBuilderInMatrix)
+await setupFixture('insensitive-routing', runsOncePerEnvInMatrix)
 
-describe.skipIf(!runsOncePerViteBuilderInMatrix)('server route rules with `sensitive: false`', () => {
+describe.skipIf(!runsOncePerEnvInMatrix)('server route rules with `sensitive: false`', () => {
   it('should preserve wildcard redirect tails and query strings', async () => {
     for (const base of ['/old', '/OLD', '/Old', '/%4Fld']) {
       for (const tail of ['/x', '/A/b', '/A/b?q=Value&other=two']) {

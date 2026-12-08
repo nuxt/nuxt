@@ -2,19 +2,20 @@ import { promises as fsp } from 'node:fs'
 import type { Nuxt } from '@nuxt/schema'
 import { join, resolve } from 'pathe'
 import { joinURL } from 'ufo'
-import type { NitroConfig } from 'nitro/types'
+import type { Nitro, NitroConfig } from 'nitro/types'
 import { addTemplate } from '@nuxt/kit'
 import { defu } from 'defu'
 
 import { createNormalizedRouteRulesRouter, mergeMethodRouteRulesRoutes, normalizeRouteRuleLookupPath } from '@nuxt/kit/internal'
-import { relativeWithDot } from './utils.ts'
+import { relativeWithDot, usesNitroViteEnvironment } from './utils.ts'
 
 /**
  * Serve the app manifest: the id of the build, and the routes prerendered without a
  * `prerender` route rule, which the client reads to tell which routes have a payload file.
  */
 export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options: { baseURL: string, typesDir: string }): void {
-  const buildId = nuxt.options.runtimeConfig.app.buildId ||= nuxt.options.buildId
+  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
   const buildTimestamp = Date.now()
 
   const manifestPrefix = joinURL(nuxt.options.app.buildAssetsDir, 'builds')
@@ -54,7 +55,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   })
 
   // write stub manifest before build so external import of #app-manifest can be resolved
-  if (!nuxt.options._prepare && (!nuxt.options.dev || nuxt.options.experimental.nitroViteEnvironment)) {
+  if (!nuxt.options._prepare && (!nuxt.options.dev || usesNitroViteEnvironment(nuxt))) {
     nuxt.hook('build:before', async () => {
       await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
       await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify({
@@ -71,7 +72,6 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   })
 
   nuxt.hook('nitro:init', (nitro) => {
-    const isEnvApi = nuxt.options.experimental.nitroViteEnvironment
     async function writeAppManifest (target?: 'public') {
       // Add pages prerendered but not covered by route rules
       const prerenderedRoutes = new Set<string>()
@@ -111,10 +111,10 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     // As a vite environment, nitro empties its output directory once the build
     // starts, so the final copy is emitted once public assets have been copied.
     nitro.hooks.hook('build:config', () => writeAppManifest())
-    if (isEnvApi) {
+    if (usesNitroViteEnvironment(nuxt)) {
       nitro.hooks.hook('compiled', () => writeAppManifest('public'))
     }
-    nitro.hooks.hook('prerender:done', () => writeAppManifest(isEnvApi ? 'public' : undefined))
+    nitro.hooks.hook('prerender:done', () => writeAppManifest('public'))
   })
 }
 
@@ -124,9 +124,9 @@ const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'redirect', 'proxy', 'headers', 'cors
 
 /**
  * Add a `_payload.json` route rule (and a `_payload.js` one with Nuxt 4's `renderJsonPayloads: false`)
- * for every route that sets its own caching, redirect, proxy, headers or cors, is rendered only on
- * the client, or in development is prerendered, so its payload URL resolves to the same server rules
- * as the route.
+ * for every route that sets its own caching, redirect, proxy, headers or cors, sets an `ssr` value
+ * its payload URL does not match, or in development is prerendered, so its payload URL resolves to
+ * the same server rules as the route.
  */
 export function setupPayloadRouteRules (nuxt: Nuxt): void {
   if (nuxt.options.dev) {
@@ -141,7 +141,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
     })
   }
   nuxt.hook('nitro:init', (nitro) => {
-    nitro.hooks.hook('build:before', (nitro) => {
+    const addPayloadRouteRules = (nitro: Nitro) => {
       const updatedRules: Record<string, Record<string, any>> = {}
       const payloadSuffixes = (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? ['/_payload.json', '/_payload.js'] : ['/_payload.json']
       const fold = !nuxt.options.router.options.sensitive
@@ -158,13 +158,16 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
         }
         for (const suffix of payloadSuffixes) {
           const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + suffix
-          if (!keys.length && (ssr || resolveRules(payloadKey).ssr === false)) { continue }
-          updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
+          if (!keys.length && ssr === (resolveRules(payloadKey).ssr !== false)) { continue }
+          updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], updatedRules[payloadKey], defaults)
         }
       }
       if (Object.keys(updatedRules).length === 0) { return }
       nitro.options.routeRules = { ...nitro.options.routeRules, ...updatedRules }
       nitro.routing.sync()
-    })
+    }
+    nitro.hooks.hook('build:before', addPayloadRouteRules)
+    // the prerenderer is created from the nitro config, without the rules added at `build:before`
+    nitro.hooks.hook('prerender:init', addPayloadRouteRules)
   })
 }

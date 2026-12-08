@@ -1,99 +1,32 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import type { IncomingMessage } from 'node:http'
-import { isAbsolute, resolve } from 'pathe'
-import { addVitePlugin, directoryToURL, resolveAlias } from '@nuxt/kit'
-import type { BuildEnvironment, EnvironmentModuleGraph, EnvironmentModuleNode, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
-import { toFetchHandler } from 'srvx/node'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { resolve } from 'pathe'
+import { addVitePlugin } from '@nuxt/kit'
+import { joinURL, parseURL, withBase, withoutBase } from 'ufo'
+import type { BuildEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
+import { NodeRequest, toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
-import { getQuery } from 'ufo'
 import { hash } from 'ohash'
 import { nitro as nitroPlugin } from 'nitro/vite'
+import { H3Event, handleCors } from 'nitro/h3'
 import escapeRE from 'escape-string-regexp'
+import { addRoute as addRou3Route, createRouter as createRou3Router, findRoute } from 'rou3'
+import type { RouterContext } from 'rou3'
 
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
 import { applyEdits } from './sourcemap.ts'
 import type { CodeEdit } from './sourcemap.ts'
 
-const IS_CSS_RE = /\.(?:css|scss|sass|postcss|pcss|less|stylus|styl)(?:\?[^.]+)?$/
-
 const DEV_CLIENT_CSS_EVENT = 'nuxt:dev-client-css'
 const DEV_CLIENT_CSS_SEED = 'nuxt:dev-client-css:seed'
-
-/**
- * Derive the CSS the ssr render touched from the main-process ssr module graph.
- * The graph is the cumulative union of every module the ssr runner has fetched,
- * so this is eventually consistent rather than a strict per-request subset
- * (which nothing tracks).
- */
-function collectSsrGraphCss (moduleGraph: EnvironmentModuleGraph): { urls: string[], files: Set<string> } {
-  const urls = new Set<string>()
-  const files = new Set<string>()
-  const seen = new Set<EnvironmentModuleNode>()
-  for (const [mod, node] of moduleGraph.urlToModuleMap.entries()) {
-    if (!IS_CSS_RE.test(mod) || 'raw' in getQuery(mod)) { continue }
-    const importers = node.importers
-    if (!importers?.size || [...importers].every(i => i.url && 'raw' in getQuery(i.url))) { continue }
-    if (seen.has(node)) { continue }
-    seen.add(node)
-    urls.add(toDevUrl(mod))
-    if (node.file) { files.add(node.file) }
-  }
-  return { urls: [...urls], files }
-}
-
-/**
- * Resolve `nuxt.options.css` entries to dev-server urls so globally-registered
- * styles are always present in the dev SSR manifest, even before the ssr graph
- * has loaded the component that imports them.
- */
-function resolveGlobalCss (nuxt: Nuxt): Array<{ file: string, url: string }> {
-  const out = new Map<string, string>()
-  for (const entry of nuxt.options.css) {
-    if (typeof entry !== 'string') { continue }
-    const resolved = resolveAlias(entry, nuxt.options.alias)
-    if (isAbsolute(resolved)) {
-      out.set(resolved, toFsUrl(resolved))
-      continue
-    }
-    const fromModules = resolveModulePath(resolved, {
-      try: true,
-      from: nuxt.options.modulesDir.map(d => directoryToURL(d)),
-    })
-    if (fromModules) {
-      out.set(fromModules, toFsUrl(fromModules))
-    }
-  }
-  return Array.from(out, ([file, url]) => ({ file, url }))
-}
-
-/** Vite serves non-path ids, such as `\0` virtual modules, from `/@id/`. */
-function toDevUrl (url: string): string {
-  if (url[0] === '/' || url[0] === '.') { return url }
-  if (isAbsolute(url)) { return toFsUrl(url) }
-  return '/@id/' + url.replace('\0', '__x00__')
-}
-
-function toFsUrl (path: string): string {
-  return '/@fs' + path.replace(/^(?!\/)/, '/')
-}
-
-/**
- * Union of the CSS the ssr graph has loaded and the globally-registered CSS,
- * with global entries the graph already covers dropped: the graph url and the
- * `/@fs/...` url for the same file are different strings that would otherwise
- * both be emitted as `<link>` tags.
- */
-function collectDevCss (nuxt: Nuxt, moduleGraph: EnvironmentModuleGraph): string[] {
-  const { urls, files } = collectSsrGraphCss(moduleGraph)
-  return [...urls, ...resolveGlobalCss(nuxt).filter(e => !files.has(e.file)).map(e => e.url)]
-}
 
 /**
  * Set up Nitro as a Vite environment using the `nitro/vite` plugin.
@@ -101,7 +34,7 @@ function collectDevCss (nuxt: Nuxt, moduleGraph: EnvironmentModuleGraph): string
 export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitro: Nitro, serverRuntime: NuxtServerRuntime): void {
   addVitePlugin(NuxtBuildOutputsPlugin(nuxt, serverRuntime))
   addVitePlugin(NitroVirtualBridge(nuxt, nitro))
-  addVitePlugin(NitroDefinePlugin(nuxt))
+  addVitePlugin(applyForNuxtCommand(nuxt, NitroDefinePlugin(nuxt)))
 
   // `nitro/vite` calls `build:before` before it derives its bundler config,
   // which is where the legacy path calls `nitro:build:before`: consumers use it
@@ -117,7 +50,6 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   if (nuxt.options.dev) {
     nitro.options.plugins.push(resolve(distDir, 'runtime/plugins/dev-ssr-sourcemap'))
 
-    nuxt.options.vite.plugins ||= []
     nuxt.options.vite.plugins.push(DevClientCssPlugin(nuxt))
 
     const globalCssCode = JSON.stringify(resolveGlobalCss(nuxt).map(e => e.url))
@@ -141,9 +73,18 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
     ].join('\n')
   }
 
-  nuxt.options.vite.plugins ||= []
   if (nuxt.options.dev) {
     nuxt.options.vite.plugins.push(DevRequestUrlPlugin())
+
+    // Registered as middleware so `nitro/vite` does not match `buildAssetsDir` as a
+    // server route before Vite handles the request.
+    if (nuxt.options.app.buildAssetsDir !== '/') {
+      nitro.options.handlers.unshift({
+        route: joinURL(nuxt.options.app.buildAssetsDir, '**'),
+        middleware: true,
+        handler: resolve(distDir, 'runtime/handlers/dev-assets-404'),
+      })
+    }
   }
   nuxt.options.vite.plugins.push(nitroPlugin({
     // reuse the Nitro instance we have created
@@ -157,7 +98,12 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
         },
       },
     },
-  }))
+  }).map(plugin => applyForNuxtCommand(nuxt, plugin)))
+
+  // `devServer.cors` covers the requests Vite serves unless the project configures Vite's own CORS
+  if (nuxt.options.dev && nuxt.options.vite.server?.cors === undefined) {
+    nuxt.options.vite.plugins.push(ViteCorsPlugin(nuxt, nitro))
+  }
 
   if (nuxt.options.dev) {
     nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
@@ -415,6 +361,115 @@ function DevRequestUrlPlugin (): VitePlugin {
       }
     },
   }
+}
+
+/**
+ * Applies `devServer.cors` to requests for Vite routes: the Vite base, routes mounted on
+ * Vite's middleware stack, and `server.proxy` paths. Explicit Nitro routes are left to Nitro.
+ */
+function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
+  return {
+    name: 'nuxt:dev-server-cors',
+    configureServer: {
+      // ahead of `nitro/vite`'s dev middleware, which passes preflights for module paths to the
+      // renderer
+      order: 'pre',
+      handler (server) {
+        const proxyPatterns = Object.keys(server.config.server.proxy || {}).flatMap((key): Array<string | RegExp> => {
+          if (!key.startsWith('^')) { return [key] }
+          try {
+            return [new RegExp(key)]
+          } catch {
+            return []
+          }
+        })
+        // the middleware stack can change, so it is checked on each request
+        const isMountedRoute = (url: string) => server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
+        const isViteRoute = (url: string) => url.startsWith(server.config.base)
+          || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
+        const devRoutes = createNitroDevRouter(nitro)
+
+        server.middlewares.use((req, res, next) => {
+          const url = req.originalUrl ?? req.url
+          if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || isExplicitNitroRoute(nitro, devRoutes, server.config.base, req, url)))) {
+            return next()
+          }
+          const event = new H3Event(new NodeRequest({ req, res }))
+          const preflight = handleCors(event, nuxt.options.devServer.cors)
+          for (const [name, value] of event.res.headers) {
+            res.setHeader(name, value)
+          }
+          if (!preflight) {
+            keepVary(res)
+            return next()
+          }
+          res.statusCode = preflight.status ?? 204
+          res.end()
+        })
+      },
+    },
+  }
+}
+
+function keepVary (res: ServerResponse) {
+  const vary = res.getHeader('vary')
+  if (!vary) { return }
+  const setHeader = res.setHeader.bind(res)
+  res.setHeader = (name, value) => {
+    if (name.toLowerCase() !== 'vary') {
+      return setHeader(name, value)
+    }
+    const fields = [vary, value].flat().join(',').split(',').map(field => field.trim()).filter(Boolean)
+    return setHeader(name, [...new Map(fields.map(field => [field.toLowerCase(), field])).values()].join(', '))
+  }
+}
+
+const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
+
+function createNitroDevRouter (nitro: Nitro): RouterContext {
+  const router = createRou3Router()
+  const routes = [
+    ...nitro.options.devHandlers.filter(handler => !handler.middleware && handler.route).map(handler => [handler.method || '', handler.route!] as const),
+    ...Object.keys(nitro.options.devProxy).map(route => ['', route] as const),
+  ]
+  for (const [method, route] of routes) {
+    if (!CATCH_ALL_ROUTE_RE.test(withoutBase(route, nitro.options.baseURL))) {
+      addRou3Route(router, method.toUpperCase(), route)
+    }
+  }
+  return router
+}
+
+function isExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, viteBase: string, req: IncomingMessage, url: string): boolean {
+  if (withoutBase(url, viteBase).startsWith('/@')) { return false }
+  const requestMethod = req.headers['access-control-request-method']
+  const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
+  if (req.method === 'OPTIONS' && typeof requestMethod === 'string') {
+    return matchesExplicitNitroRoute(nitro, devRoutes, 'OPTIONS', pathname)
+      || matchesExplicitNitroRoute(nitro, devRoutes, requestMethod.toUpperCase(), pathname)
+  }
+  return matchesExplicitNitroRoute(nitro, devRoutes, req.method || '', pathname)
+}
+
+function matchesExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, method: string, pathname: string): boolean {
+  let match = nitro.routing.routes.match(method, pathname)
+  if (method === 'HEAD' && !(match && !Array.isArray(match) && match.method)) {
+    match = nitro.routing.routes.match('GET', pathname)
+  }
+  const handlers = [match ?? []].flat()
+  return handlers.some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
+    || !!findRoute(devRoutes, method, pathname)
+    || (method === 'HEAD' && !!findRoute(devRoutes, 'GET', pathname))
+}
+
+function matchesMiddlewareRoute (route: string, url: string): boolean {
+  const base = route.replace(/\/$/, '').toLowerCase()
+  const path = url.replace(/[?#].*$/, '').toLowerCase()
+  if (!base || !path.startsWith(base)) {
+    return false
+  }
+  const boundary = path[base.length]
+  return !boundary || boundary === '/' || boundary === '.'
 }
 
 /**

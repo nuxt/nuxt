@@ -112,6 +112,8 @@ export interface NuxtRequestState {
   '~rendering-error'?: boolean
   /** Dev-only: CSS module URLs the builder has loaded for this request. */
   '~devClientCss'?: string[]
+  /** Dev-only: reads the CSS module URLs the builder has loaded, before and after the app renders. */
+  '~getDevClientCss'?: () => string[] | undefined | Promise<string[] | undefined>
   /** Dev-only: serialized cause of the error being rendered. */
   '~error-cause'?: unknown
   /** Headers the failed render had set, for the server runtime to send with its error response. */

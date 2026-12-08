@@ -1,5 +1,4 @@
-import type { SerializableHead } from '@unhead/vue/types'
-import type { CreateServerHeadOptions } from '@unhead/vue/server'
+import type { CreateServerHeadOptions, SerializableHead } from 'unhead/types'
 
 /**
  * Build-time configuration for the SSR renderer, provided by the configured
@@ -28,6 +27,8 @@ export const NUXT_NO_SCRIPTS_PROD: boolean = false
 export const NUXT_INLINE_STYLES: boolean = false
 /** Whether cross-document view transitions are enabled. */
 export const NUXT_VIEW_TRANSITIONS: boolean = false
+/** Whether the speculation rules tag for `noScripts` routes is emitted. */
+export const NUXT_SPECULATION_RULES: boolean = true
 /** `href_matches` patterns for routes served without scripts. */
 export const NUXT_NO_SCRIPTS_PATTERNS: string[] = []
 /** `href_matches` patterns for every page route. */

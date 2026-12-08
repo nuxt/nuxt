@@ -151,6 +151,18 @@ export default createConfigForNuxt({
     },
   })
 
+  // typechecked as its own program, against the Nitro v2 types
+  .append({
+    files: ['packages/nitropack-server/**/*.{mjs,js,ts}'],
+    languageOptions: {
+      parserOptions: {
+        project: ['./tsconfig.nitropack.json'],
+        projectService: false,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  })
+
   .override('nuxt/tooling/unicorn', {
     rules: {
       'unicorn/no-new-array': 'off',
@@ -246,10 +258,8 @@ export default createConfigForNuxt({
       },
     },
     {
-      files: ['packages/{nuxt,kit,nitro-server,schema,vite,webpack,rsbuild,rspack}/src/**'],
-      // vite-node* files execute inside the nitro dev process rather than the
-      // Nuxt build process, so nostics catalogs do not apply there.
-      ignores: ['packages/nuxt/src/app/**', '**/runtime/**', '**/*.{spec,test}.{js,mjs,ts,mts}', 'packages/vite/src/vite-node*.ts'],
+      files: ['packages/{nuxt,kit,nitro-compat,nitro-server,nitropack-server,schema,vite,webpack,rsbuild,rspack}/src/**'],
+      ignores: ['packages/nuxt/src/app/**', '**/runtime/**', '**/*.{spec,test}.{js,mjs,ts,mts}'],
       name: 'local/requires/nostics-diagnostics',
       rules: {
         'no-restricted-syntax': ['error', {

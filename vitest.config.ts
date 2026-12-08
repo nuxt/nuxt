@@ -38,13 +38,6 @@ function defineVitestProject (config: Parameters<typeof _defineVitestProject>[0]
       // https://github.com/nuxt/test-utils/blob/main/src/environments/vitest.ts
       alias: { 'vitest/environments': 'vitest/runtime' },
     },
-    test: {
-      environmentOptions: {
-        nuxt: {
-          overrides: { experimental: { nitroViteEnvironment: false } } satisfies NuxtConfig,
-        },
-      },
-    },
   }, config))
 }
 
@@ -74,11 +67,12 @@ const commonSettings: NuxtConfig = {
 // Matrix combinations for fixture tests (matches CI matrix with exclusions)
 interface FixtureMatrixEntry {
   env: 'dev' | 'built'
-  builder: 'vite' | 'rsbuild' | 'rspack' | 'webpack' | 'nitro-vite'
+  builder: 'vite' | 'rsbuild' | 'rspack' | 'webpack'
   context: 'async' | 'default'
   manifest: 'manifest-on' | 'manifest-off'
   legacyErrors?: boolean
   legacyComponentResolution?: boolean
+  nitro?: 2
 }
 
 const fixtureMatrix: FixtureMatrixEntry[] = [
@@ -87,8 +81,6 @@ const fixtureMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'async', manifest: 'manifest-on' },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on' },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-off' },
-  { env: 'dev', builder: 'nitro-vite', context: 'default', manifest: 'manifest-on' },
-  { env: 'built', builder: 'nitro-vite', context: 'default', manifest: 'manifest-on' },
   { env: 'dev', builder: 'rsbuild', context: 'async', manifest: 'manifest-on' },
   { env: 'built', builder: 'rsbuild', context: 'default', manifest: 'manifest-on' },
   { env: 'dev', builder: 'rspack', context: 'async', manifest: 'manifest-on' },
@@ -100,7 +92,6 @@ const fixtureMatrix: FixtureMatrixEntry[] = [
 // The matrix above runs with `experimental.inlineErrorRendering` at its default, which is on from
 // compatibility version 5. These re-run every suite asserting on an error response with it off.
 const legacyErrorMatrix: FixtureMatrixEntry[] = [
-  { env: 'built', builder: 'nitro-vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
   { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
 ]
@@ -112,6 +103,22 @@ const legacyComponentResolutionMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyComponentResolution: true },
 ]
 
+// re-runs the fixture suites on `@nuxt/nitropack-server`
+const nitropackMatrix: FixtureMatrixEntry[] = [
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'rsbuild', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'rspack', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'dev', builder: 'webpack', context: 'async', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true, nitro: 2 },
+]
+
+// Nitro v3 only: suites for the vite server builder and the nitro v3 compatibility layers
+const nitroV3OnlySuites = ['test/vite-server-*.test.ts', 'test/nitro-vite-environment.test.ts', 'test/nitro-legacy.test.ts', 'test/nitro-module-compat.test.ts', 'test/server-module-imports.test.ts', 'test/unhead-duplicate.test.ts']
+
+// suites that start vite dev, which no `@nuxt/nitropack-server` project covers
+const nitropackDevSuites = ['test/dev-server-fs.test.ts']
+
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
   if (entry.legacyErrors) { return legacyErrorInclude }
   if (entry.legacyComponentResolution) { return ['test/basic.test.ts'] }
@@ -119,7 +126,7 @@ function fixtureProjectInclude (entry: FixtureMatrixEntry) {
 }
 
 function fixtureProjectName (entry: FixtureMatrixEntry) {
-  return `fixtures:${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}${entry.legacyErrors ? '-legacy-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}`
+  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}${entry.legacyErrors ? '-legacy-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}`
 }
 
 function fixtureProjectEnv (entry: FixtureMatrixEntry) {
@@ -130,6 +137,7 @@ function fixtureProjectEnv (entry: FixtureMatrixEntry) {
     TEST_MANIFEST: entry.manifest,
     ...entry.legacyErrors ? { TEST_ERROR_RENDERING: 'legacy-errors' } : {},
     ...entry.legacyComponentResolution ? { TEST_COMPONENT_RESOLUTION: 'legacy' } : {},
+    ...entry.nitro ? { TEST_NITRO_MAJOR: String(entry.nitro) } : {},
   }
 }
 
@@ -173,7 +181,7 @@ function rendererProject (name: string, include: string[], rendererConfig: strin
 const rendererProjects = [
   {
     ...rendererProject('renderer', ['test/renderer/*.test.ts', '!test/renderer/legacy-errors.test.ts'], './test/fixtures/standalone-renderer/.nuxt/renderer/renderer-config.mjs'),
-    plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)' })],
+    plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)', prerender: '(globalThis.__TEST_PRERENDER__ ?? false)' })],
   },
   rendererProject('renderer-legacy-errors', ['test/renderer/legacy-errors.test.ts'], './test/fixtures/standalone-renderer/renderer-config-legacy-errors.mjs'),
 ]
@@ -221,12 +229,12 @@ export default defineConfig({
           benchmark: { include: ['test/bench/renderer.bench.ts'] },
         },
       },
-      ...[...fixtureMatrix, ...legacyErrorMatrix, ...legacyComponentResolutionMatrix].map(entry => ({
+      ...[...fixtureMatrix, ...legacyErrorMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix].map(entry => ({
         plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)' })],
         test: {
           name: fixtureProjectName(entry),
           include: fixtureProjectInclude(entry),
-          exclude: [...fixtureExclude, 'test/bundle.test.ts'],
+          exclude: [...fixtureExclude, 'test/bundle.test.ts', ...entry.nitro ? [...nitroV3OnlySuites, ...nitropackDevSuites] : []],
           globalSetup: ['./test/setup-prepare.ts'],
           setupFiles: ['./test/setup-env.ts'],
           testTimeout: isWindows ? 60000 : 20000,
@@ -284,6 +292,10 @@ export default defineConfig({
             '#internal/nuxt/host': resolve('./packages/nitro-server/src/runtime/host/nuxt5'),
             '#nuxt-compat/import-meta': resolve('./test/mocks/nitro-compat-import-meta'),
             '#nuxt-compat/flags': resolve('./test/mocks/nitro-compat-flags'),
+            '#nuxt-compat/runtime': resolve('./packages/nitro-compat/src/runtime/entry'),
+            '#nuxt-compat/host': resolve('./packages/nitro-server/src/runtime/host/nuxt5'),
+            '#nuxt-compat/route-rules': resolve('./packages/nitro-server/src/runtime/utils/route-rules'),
+            '#nuxt-compat/app-config': resolve('./packages/nitro-server/src/runtime/utils/app-config'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
             '#app': resolve('./packages/nuxt/src/app'),
           },
@@ -296,7 +308,35 @@ export default defineConfig({
           include: ['packages/**/*.{test,spec}.ts', 'scripts/*.test.ts'],
           testTimeout: isWindows ? 60000 : 10000,
           // Excluded plugin because it should throw an error when accidentally loaded via Nuxt
-          exclude: [...fixtureExclude, 'packages/nuxt/test/typed-fetch-budget.test.ts'],
+          exclude: [...fixtureExclude, 'packages/nuxt/test/typed-fetch-budget.test.ts', 'packages/nitropack-server/**'],
+        },
+      },
+      {
+        plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)', server: '(globalThis.__TEST_SERVER__ ?? false)', test: '(globalThis.__TEST_TEST__ ?? false)', prerender: '(globalThis.__TEST_PRERENDER__ ?? false)', hot: '(globalThis.__TEST_HOT__ ?? undefined)' })],
+        resolve: {
+          alias: {
+            '#build/nuxt.config.mjs': resolve('./test/mocks/nuxt-config'),
+            '#build/router.options.mjs': resolve('./test/mocks/router-options'),
+            '#build/route-rules.mjs': resolve('./test/mocks/route-rules'),
+            '#build/unhead-client.mjs': resolve('./test/mocks/unhead-client'),
+            '#app-manifest': resolve('./test/mocks/app-manifest'),
+            '#build/pages': resolve('./test/mocks/pages'),
+            '#build/routes': resolve('./test/mocks/routes'),
+            '#internal/nuxt.config.mjs': resolve('./test/mocks/nitro-nuxt-config'),
+            '#internal/nuxt/paths': resolve('./test/mocks/paths'),
+            '#internal/nuxt/error-channel': resolve('./packages/nitropack-server/src/runtime/utils/error-channel'),
+            '#build/app.config.mjs': resolve('./test/mocks/app-config'),
+            '#app': resolve('./packages/nuxt/src/app'),
+          },
+        },
+        test: {
+          name: 'unit-nitropack',
+          benchmark: { include: [] },
+          globalSetup: ['./test/setup-prepare.ts'],
+          setupFiles: ['./test/setup-env.ts'],
+          include: ['packages/nitropack-server/**/*.{test,spec}.ts'],
+          testTimeout: isWindows ? 60000 : 10000,
+          exclude: fixtureExclude,
         },
       },
       await defineVitestProject({

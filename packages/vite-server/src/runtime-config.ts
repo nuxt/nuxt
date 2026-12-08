@@ -1,5 +1,5 @@
 import type { Nuxt } from '@nuxt/schema'
-import { getRuntimeConfigSchema } from '@nuxt/kit/internal'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema } from '@nuxt/kit/internal'
 import type { Plugin } from 'vite'
 
 export const RUNTIME_CONFIG_ID = 'virtual:nuxt-vite-server/runtime-config'
@@ -27,7 +27,7 @@ export function RuntimeConfigPlugin (nuxt: Nuxt): Plugin {
         const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas)
         return [
           `import { createRuntimeConfig } from 'nuxt/internal/runtime-config'`,
-          `export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig(${JSON.stringify(runtimeConfig)}, ${JSON.stringify(schema)})`,
+          `export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig(${JSON.stringify(runtimeConfig)}, ${JSON.stringify(schema)}, undefined, ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}, ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))})`,
         ].join('\n')
       }
       return [

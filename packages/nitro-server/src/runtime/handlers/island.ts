@@ -193,7 +193,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
 
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
-    head: mergeIslandHead(ssrContext.head.entries.values()),
+    head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),

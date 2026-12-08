@@ -1,20 +1,74 @@
 import { pathToFileURL } from 'node:url'
+import { isAbsolute } from 'pathe'
 import { directoryToURL, getAddDependencyCommand, importModule } from '@nuxt/kit'
 import { resolveModulePath } from 'exsolve'
-import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics } from '@nuxt/kit/internal'
+import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, defaultServerBuildRuntime, getNitroMajor, resolveServerBuilderMeta, useServerBuild } from '@nuxt/kit/internal'
+import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
-import type { Nuxt, NuxtBuilder } from 'nuxt/schema'
+import type { Nuxt, NuxtBuilderMeta, NuxtServerBuilderMeta } from 'nuxt/schema'
+import { importBuilder, loadBuilder } from './builder.ts'
+
+const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
+
+const configuredServerBuilders = new WeakMap<Nuxt, NonNullable<Nuxt['options']['server']['builder']>>()
+const consultedAppBuilders = new WeakMap<Nuxt, Nuxt['options']['builder']>()
+
+/**
+ * Load the configured server builder, check the contract it declares, and resolve whether the
+ * server builds separately from the app builder's build and the runtime it defaults to.
+ */
+export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
+  let buildsSeparately: boolean
+  let meta: ResolvedServerBuilderMeta
+  try {
+    nuxt._perf?.startPhase('server:import')
+    const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
+    configuredServerBuilders.set(nuxt, configured)
+    const name = typeof configured === 'string' ? configured : 'custom'
+    const { bundle, meta: declared, routeRulesMatching } = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured as LoadedServerBuilder
+    nuxt._serverBuilder = { name, bundle, meta: declared, routeRulesMatching }
+    nuxt._perf?.endPhase('server:import')
+
+    if (declared) {
+      await checkServerBuilderContract(nuxt, name, declared)
+    }
+
+    meta = resolveServerBuilderMeta(declared)
+    if (meta.serverBuild !== 'separate') {
+      consultedAppBuilders.set(nuxt, nuxt.options.builder)
+    }
+    const appBuilder = meta.serverBuild === 'separate' ? undefined : await loadAppBuilderMeta(nuxt, meta.serverBuild === 'environment')
+    buildsSeparately = resolveBuildsSeparately(meta, appBuilder, { builder: name, appBuilder: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'custom' })
+  } catch (error: any) {
+    await nuxt.callHook('build:error', error)
+
+    throw error
+  }
+
+  const serverBuild = useServerBuild(nuxt)
+  serverBuild.buildsSeparately = buildsSeparately
+  serverBuild.runtime = defaultServerBuildRuntime(getNitroMajor(meta))
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  nuxt.options.experimental.nitroViteEnvironment = !buildsSeparately
+}
 
 export async function bundleServer (nuxt: Nuxt) {
   try {
-    nuxt._perf?.startPhase('server:import')
-    const { bundle } = !nuxt.options.server.builder || typeof nuxt.options.server.builder === 'string'
-      ? await loadServerBuilder(nuxt, nuxt.options.server.builder)
-      : nuxt.options.server.builder
-    nuxt._perf?.endPhase('server:import')
-
+    const loaded = nuxt._serverBuilder!
+    const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
+    if (configured !== configuredServerBuilders.get(nuxt) || (typeof configured !== 'string' && configured.bundle !== loaded.bundle)) {
+      throw buildDiagnostics.NUXT_B1034({ builder: loaded.name, configured: typeof configured === 'string' ? configured : 'custom' }, { method: 'error' })
+    }
+    const appBuilder = consultedAppBuilders.get(nuxt)
+    if (appBuilder !== undefined && nuxt.options.builder !== appBuilder) {
+      throw buildDiagnostics.NUXT_B1035({
+        builder: loaded.name,
+        appBuilder: typeof appBuilder === 'string' ? appBuilder : 'custom',
+        configured: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'custom',
+      }, { method: 'error' })
+    }
     nuxt._perf?.startPhase('server:setup')
-    await bundle(nuxt)
+    await loaded.bundle(nuxt)
     nuxt._perf?.endPhase('server:setup')
   } catch (error: any) {
     await nuxt.callHook('build:error', error)
@@ -23,7 +77,53 @@ export async function bundleServer (nuxt: Nuxt) {
   }
 }
 
-async function loadServerBuilder (nuxt: Nuxt, builder = '@nuxt/nitro-server'): Promise<NuxtBuilder> {
+/**
+ * Whether the server builds as a pass of its own: `false` only when the app builder can host a
+ * server environment and the server builder can build as one.
+ */
+export function resolveBuildsSeparately (serverBuilder: Pick<ResolvedServerBuilderMeta, 'serverBuild'>, appBuilder: NuxtBuilderMeta | undefined, names: { builder: string, appBuilder: string }): boolean {
+  const hostsEnvironment = appBuilder?.serverEnvironment === true
+  if (serverBuilder.serverBuild === 'environment' && !hostsEnvironment) {
+    throw buildDiagnostics.NUXT_B1033(names, { method: 'error' })
+  }
+  return !(hostsEnvironment && serverBuilder.serverBuild !== 'separate')
+}
+
+export async function checkServerBuilderContract (nuxt: Nuxt, builder: string, meta: Partial<NuxtServerBuilderMeta>): Promise<void> {
+  if (meta.contract === SERVER_BUILDER_CONTRACT) {
+    return
+  }
+  const outdated = typeof meta.contract !== 'number' || meta.contract < SERVER_BUILDER_CONTRACT
+  const upgrade = outdated ? builder : 'nuxt'
+  const installable = upgrade !== 'custom' && !isAbsolute(upgrade) && !upgrade.startsWith('.')
+  buildDiagnostics.NUXT_B1032({
+    builder,
+    contract: String(meta.contract),
+    supported: SERVER_BUILDER_CONTRACT,
+    upgrade: installable ? `\`${upgrade}\`` : `the \`${builder}\` server builder`,
+    upgradeCommand: installable ? await getAddDependencyCommand(upgrade, nuxt.options.rootDir, { dev: outdated }) : undefined,
+  })
+}
+
+async function loadAppBuilderMeta (nuxt: Nuxt, required: boolean): Promise<NuxtBuilderMeta | undefined> {
+  const builder = nuxt.options.builder
+  if (typeof builder !== 'string') {
+    return builder.meta
+  }
+  if (required) {
+    return (await loadBuilder(nuxt, builder)).meta
+  }
+  try {
+    return (await importBuilder(nuxt, builder)).meta
+  } catch {
+    // a builder that fails to load is reported when the build loads it
+    return undefined
+  }
+}
+
+type LoadedServerBuilder = Omit<NonNullable<Nuxt['_serverBuilder']>, 'name'>
+
+async function importServerBuilder (nuxt: Nuxt, builder: string): Promise<LoadedServerBuilder> {
   // prefer our own dependency tree before walking up from rootDir
   const resolved = resolveModulePath(builder, { from: import.meta.url, try: true })
   // importModule below resolves with these extensions, so the probe has to as well

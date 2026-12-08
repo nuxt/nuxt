@@ -15,8 +15,7 @@ import { withBaseURL } from '../utils/base'
 import { applyPrerenderHints } from '../utils/prerender'
 import { arrivalRequest } from '../utils/arrival-request'
 import { errorCacheControl, ruleCacheControl } from '../utils/cache-control'
-import { toLegacyError } from '../compat/error-shape'
-import { legacyCompat, legacyResponseHeaders } from '#nuxt-compat/flags'
+import { legacyCompat, legacyResponseHeaders, toLegacyError } from '#nuxt-compat/runtime'
 
 export default <NitroErrorHandler> async function errorhandler (error, event, options) {
   const response = await renderError(error, event, options)

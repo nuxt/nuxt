@@ -65,10 +65,11 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   // Client module graph (ids and importers with any query stripped), used to
   // check which components a CSS source can be reached from.
   const clientImporters = new Map<string, Set<string>>()
-  // For each emitted CSS asset (base file name), the CSS source module ids
-  // bundled into it.
+  // For each emitted CSS asset (base file name), the non-empty CSS source module
+  // ids bundled into it.
   const cssSourcesByCSSFile = new Map<string, Set<string>>()
   const clientCSSMap: Record<string, Set<string>> = {}
+  const emptyCSSModules = new Set<string>()
 
   // The ssr build reads all three maps above, which only the client build fills in.
   addClientBuildState<Record<'clientCSSMap' | 'clientImporters' | 'cssSourcesByCSSFile', SavedSets>>('ssr-styles', {
@@ -577,7 +578,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               }
               const cssSources = new Set<string>()
               for (const moduleId of chunk.moduleIds) {
-                if (isCSS(moduleId)) {
+                // An empty source, such as the empty global stylesheet a module can
+                // register, is not a reason to keep a stylesheet link.
+                if (isCSS(moduleId) && !emptyCSSModules.has(moduleId)) {
                   cssSources.add(stripQuery(moduleId))
                 }
               }
@@ -731,13 +734,18 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           filter: {
             id: {
               include: environment.name === 'client'
-                ? new RegExp('^' + escapeStringRegexp(clientEntry) + '$')
+                ? [new RegExp('^' + escapeStringRegexp(clientEntry) + '$'), IS_CSS_RE]
                 : undefined,
               exclude: environment.name === 'client' ? [] : [/\?.*macro=/, /\?.*nuxt_component=/],
             },
           },
           async handler (code, id, meta?: unknown) {
             if (environment.name === 'client') {
+              // Vite ignores `enforce` on plugins returned from `applyToEnvironment`, so
+              // this runs after `vite:css` compiled the source: `code` is the processed CSS.
+              if (isCSS(id) && !code.trim()) {
+                emptyCSSModules.add(id)
+              }
               // We will either teleport global CSS to the 'entry' chunk on the server side
               // or include it here in the client build so it is emitted in the CSS.
               if (id === clientEntry && (options.shouldInline === true || (typeof options.shouldInline === 'function' && options.shouldInline(id)))) {

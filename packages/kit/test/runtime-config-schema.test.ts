@@ -3,7 +3,7 @@ import { z } from 'zod'
 import * as v from 'valibot'
 import { toStandardJsonSchema } from '@valibot/to-json-schema'
 import { type } from 'arktype'
-import type { RuntimeConfigSchema } from '@nuxt/schema'
+import type { StandardSchemaWithJSONSchema } from '@nuxt/schema'
 import type { RuntimeConfigSchemaEntry } from '@nuxt/schema/internal'
 
 import { configDiagnostics } from '../src/diagnostics/config.ts'
@@ -16,6 +16,7 @@ import {
   mergeRuntimeConfigSchemas,
   runtimeConfigSchemaToType,
 } from '../src/internal/runtime-config.ts'
+import { createRuntimeConfig } from '../../nuxt/src/runtime/server/runtime-config/index.ts'
 
 describe('compileRuntimeConfigSchema', () => {
   it('should describe a zod schema and resolve its defaults', () => {
@@ -122,7 +123,7 @@ describe('compileRuntimeConfigSchema', () => {
   })
 
   it('should not create optional objects from the defaults in their JSON Schema', () => {
-    const schema = (required: string[]): RuntimeConfigSchema => ({
+    const schema = (required: string[]): StandardSchemaWithJSONSchema => ({
       '~standard': {
         version: 1,
         vendor: 'test',
@@ -146,7 +147,7 @@ describe('compileRuntimeConfigSchema', () => {
 
   it('should reject a schema that cannot be converted to JSON Schema', () => {
     expect(() => compileRuntimeConfigSchema(z.string().transform(value => value.length), ['length'])).toThrow('`runtimeConfig.length` cannot be converted to JSON Schema: Transforms cannot be represented in JSON Schema')
-    const standardOnly = { '~standard': { version: 1, vendor: 'x', validate: (value: unknown) => ({ value }) } } as unknown as RuntimeConfigSchema
+    const standardOnly = { '~standard': { version: 1, vendor: 'x', validate: (value: unknown) => ({ value }) } } as unknown as StandardSchemaWithJSONSchema
     expect(() => compileRuntimeConfigSchema(standardOnly, ['plain'])).toThrow('it does not implement Standard JSON Schema')
   })
 
@@ -179,10 +180,52 @@ describe('extractRuntimeConfigSchemas', () => {
     const merged = mergeRuntimeConfigSchemas({ name: 'user' }, schema)
     const { config, entries } = extractRuntimeConfigSchemas({ session: merged })
     expect(config).toEqual({ session: { name: 'user', secure: true } })
-    expect(entries).toEqual([{ path: ['session'], node: { p: { name: 's', secure: 'b' }, r: ['name', 'secure'] }, required: false }])
+    expect(entries).toEqual([{ path: ['session'], node: { p: { name: 's', secure: 'b' } }, required: false }])
 
     expect(mergeRuntimeConfigSchemas(schema, { name: 'lower' })).toBe(schema)
     expect(mergeRuntimeConfigSchemas('a', 'b')).toBeUndefined()
+  })
+
+  it('should not require values that the default provides', () => {
+    const { config, entries } = extractRuntimeConfigSchemas({
+      session: z.object({ name: z.string().default('a'), empty: z.string().default(''), secret: z.string() }),
+    })
+    expect(config).toEqual({ session: { name: 'a', empty: '' } })
+    expect(entries).toEqual([{ path: ['session'], node: { p: { name: 's', empty: 's', secret: 's' }, r: ['secret'] }, required: false }])
+
+    const merged = mergeRuntimeConfigSchemas({ secret: '' }, z.object({ secret: z.string() }))
+    expect(extractRuntimeConfigSchemas({ session: merged }).entries).toEqual([{ path: ['session'], node: { p: { secret: 's' } }, required: false }])
+  })
+})
+
+describe('defaults of optional objects', () => {
+  const libraries: Array<[string, StandardSchemaWithJSONSchema]> = [
+    ['zod', z.object({ auth: z.object({ nested: z.object({ secret: z.string().default('') }), name: z.string(), token: z.string() }).optional() })],
+    ['arktype', type({ 'auth?': { nested: { 'secret': 'string = ""' }, name: 'string', token: 'string' } })],
+    ['valibot', toStandardJsonSchema(v.object({ auth: v.optional(v.object({ nested: v.object({ secret: v.optional(v.string(), '') }), name: v.string(), token: v.string() })) }))],
+  ]
+
+  it.each(libraries)('should carry a nested default through an optional object (%s)', (_library, schema) => {
+    const { config, entries } = extractRuntimeConfigSchemas(schema)
+    const runtimeConfig = getRuntimeConfigSchema(config as Record<string, unknown>, entries)
+    const load = () => createRuntimeConfig(structuredClone(config as Record<string, unknown>), runtimeConfig)()
+
+    vi.stubEnv('NUXT_AUTH_NAME', 'user')
+    vi.stubEnv('NUXT_AUTH_TOKEN', 't')
+    try {
+      expect(load()).toEqual({ auth: { nested: { secret: '' }, name: 'user', token: 't' } })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    vi.stubEnv('NUXT_AUTH_NAME', 'user')
+    try {
+      const error = (() => { try { load() } catch (error) { return error as Error } })()
+      expect(error?.message).toContain('`auth.token` is required')
+      expect(error?.message).not.toContain('nested.secret')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 
@@ -196,7 +239,7 @@ describe('extractModuleRuntimeConfigSchemas', () => {
     )
     expect(update).toEqual({ myModule: { apiKey: 'user', retries: 3 }, public: { enabled: true } })
     expect(entries).toEqual([
-      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' }, r: ['apiKey', 'retries'] }, required: false, module: true },
+      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' } }, required: false, module: true },
       { path: ['public', 'enabled'], node: 'b', required: false, module: true },
     ])
   })

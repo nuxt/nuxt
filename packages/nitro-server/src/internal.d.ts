@@ -1,6 +1,11 @@
 declare module '#internal/nuxt.config.mjs'
 declare module '#internal/nuxt/nitro-config.mjs'
 declare module '#internal/nuxt/app-config'
+declare module '#internal/nuxt/app-config-schema' {
+  const schema: import('@nuxt/schema/internal').RuntimeConfigSchemaObject
+  export default schema
+  export const reported: Record<string, unknown>
+}
 declare module '#internal/nuxt/dev-client-css'
 declare module '#internal/nuxt/error-channel' {
   const errorChannel: typeof import('./runtime/utils/error-channel')
@@ -17,16 +22,13 @@ declare module '#internal/nuxt/runtime-config-schema' {
   const schema: import('@nuxt/schema/internal').RuntimeConfigSchemaObject
   export default schema
   export const strictPaths: string[] | undefined
+  export const skipEnvPaths: string[]
+  export const buildTimeValues: Record<string, string>
 }
 declare module '#nitro/virtual/runtime-config' {
   export const runtimeConfig: import('nitro/types').NitroRuntimeConfig
 }
-declare module '#nuxt-compat/import-meta' {
-  export const entryURL: string
-}
-declare module '#nuxt-compat/flags' {
-  /** Whether the app has any nitro v2 code, so the compat runtime is wanted. */
-  export const legacyCompat: boolean
-  /** Whether responses carry the headers Nitro v2 sent with them: `nitroLegacy.config` on a Nuxt 4 host. */
-  export const legacyResponseHeaders: boolean
+declare module '#nuxt-compat/runtime' {
+  const compat: typeof import('./runtime/utils/compat-stub')
+  export = compat
 }

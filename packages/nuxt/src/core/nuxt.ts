@@ -1,4 +1,3 @@
-import process from 'node:process'
 import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -10,11 +9,11 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, nuxtCtx, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, installModules, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
-import { formatDate, resolveCompatibilityDatesFromEnv } from 'compatx'
+import { formatDate } from 'compatx'
 import type { DateString } from 'compatx'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
@@ -32,7 +31,7 @@ import compilerModule from '../compiler/module.ts'
 import webmcpModule from '../webmcp/module.ts'
 
 import { resolveDevAppSecret } from './app-secret.ts'
-import { assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
+import { assertAppConfigWithoutSchemas, assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
 import { restoreCachedBuildId } from './cache.ts'
 import { distDir, pkgDir } from '../dirs.ts'
 import { runtimeDependencies } from '../../meta.js'
@@ -42,7 +41,7 @@ import { linkToAlias, logger } from '../utils.ts'
 import { setupProxyFromEnv } from './utils/proxy.ts'
 import { NavigateToEarlyReturnPlugin } from './plugins/navigate-to.ts'
 import { addModuleTranspiles, resolveModules } from './modules.ts'
-import { bundleServer } from './server.ts'
+import { bundleServer, loadServerBuilder } from './server.ts'
 import { NuxtPerfProfiler, claimCliStartTime } from './perf.ts'
 import schemaModule from './schema.ts'
 import { setupTemplateDiagnostics } from './template-diagnostics.ts'
@@ -91,6 +90,15 @@ export function createNuxt (options: NuxtOptions): Nuxt {
     options,
   }
 
+  Object.defineProperty(options, '_nitroMajor', {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      const meta = getServerBuilderMeta(nuxt)
+      return meta && getNitroMajor(meta)
+    },
+  })
+
   if (options.experimental.debugModuleMutation) {
     trackModuleMutations(nuxt, options)
   }
@@ -114,8 +122,9 @@ export function createNuxt (options: NuxtOptions): Nuxt {
 
 const fallbackCompatibilityDate = '2025-07-15' as DateString
 
-// TODO: remove in Nuxt 6, with `NUXT_B5030`
+// TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
 const REMOVED_EXPERIMENTAL_OPTIONS = ['externalVue', 'renderJsonPayloads', 'routeTypedFetch', 'viteEnvironmentApi']
+const REMOVED_OPTIONS = ['generate']
 
 let warnedAboutCompatDate = false
 
@@ -131,13 +140,13 @@ async function initNuxt (nuxt: Nuxt) {
     }
   }
 
+  await loadServerBuilder(nuxt)
+
   if (nuxt.options.dev) {
     nuxt.hook('listen', (server) => {
       nuxt._devServerListener = server
     })
   }
-
-  nuxt.options.compatibilityDate = resolveCompatibilityDatesFromEnv(nuxt.options.compatibilityDate)
 
   if (!nuxt.options.compatibilityDate.default) {
     nuxt.options.compatibilityDate.default = fallbackCompatibilityDate
@@ -185,8 +194,13 @@ async function initNuxt (nuxt: Nuxt) {
     })
 
     // Do not prefetch the default error page chunks
+    // Vite manifest keys are relative to the Vite root, webpack ones to `srcDir`
+    let manifestRoot = nuxt.options.srcDir
+    nuxt.hook('vite:configResolved', (config) => {
+      manifestRoot = config.root || manifestRoot
+    })
     nuxt.hook('build:manifest', (manifest) => {
-      const errorPageSources = new Set(['error-404.vue', 'error-500.vue'].map(f => relative(nuxt.options.vite.root || nuxt.options.srcDir, resolve(nuxt.options.appDir, 'components', f))))
+      const errorPageSources = new Set(['error-404.vue', 'error-500.vue'].map(f => relative(manifestRoot, resolve(nuxt.options.appDir, 'components', f))))
       for (const chunk of Object.values(manifest)) {
         if (chunk.isEntry && chunk.dynamicImports) {
           chunk.dynamicImports = chunk.dynamicImports.filter(i => !errorPageSources.has(i))
@@ -257,6 +271,7 @@ async function initNuxt (nuxt: Nuxt) {
 
   await nuxt.callHook('modules:done')
   assertRuntimeConfigWithoutSchemas(nuxt)
+  assertAppConfigWithoutSchemas(nuxt)
   nuxt._perf?.endPhase('modules')
   nuxt._perf?.collectModuleTimings(nuxt.options._installedModules)
 
@@ -348,7 +363,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   // Temporary until finding better placement for each
   options.appDir = options.alias['#app'] = withTrailingSlash(resolve(distDir, 'app'))
   options.alias['nuxt/app'] ||= options.appDir
-  options._majorVersion = 4
 
   // De-duplicate key arrays
   for (const key in options.app.head || {}) {
@@ -357,19 +371,13 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Nuxt DevTools only works for Vite
   if (options.builder === '@nuxt/vite-builder') {
-    const isDevToolsEnabled = typeof options.devtools === 'boolean'
-      ? options.devtools
-      : options.devtools?.enabled !== false
-
-    if (isDevToolsEnabled && !options._modules.some(m => m === '@nuxt/devtools-onboard' || m === '@nuxt/devtools' || m === '@nuxt/devtools-nightly' || m === '@nuxt/devtools-edge')) {
+    if (options.devtools.enabled && !options._modules.some(m => m === '@nuxt/devtools-onboard' || m === '@nuxt/devtools' || m === '@nuxt/devtools-nightly' || m === '@nuxt/devtools-edge')) {
       options._modules.push('@nuxt/devtools-onboard')
     }
   }
 
   if (!options._modules.some(m => m === '@nuxt/scripts' || m === '@nuxt/scripts-nightly')) {
-    options.imports = defu(options.imports, {
-      presets: [scriptsStubsPreset],
-    })
+    options.imports.presets.push(scriptsStubsPreset)
   }
 
   await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })
@@ -410,7 +418,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   )
   options.alias['vue-demi'] = resolve(options.appDir, 'compat/vue-demi')
   options.alias['@vue/composition-api'] = resolve(options.appDir, 'compat/capi')
-  if (options.telemetry !== false && !process.env.NUXT_TELEMETRY_DISABLED) {
+  if (options.telemetry.enabled !== false) {
     options._modules.push('@nuxt/telemetry')
   }
   if (options.experimental.typescriptPlugin) {
@@ -424,6 +432,11 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
       configDiagnostics.NUXT_B5003({ key })
       delete options.runtimeConfig.app[key]
     }
+  }
+
+  const removedOptions = REMOVED_OPTIONS.filter(key => key in options)
+  if (removedOptions.length > 0) {
+    configDiagnostics.NUXT_B5043({ options: removedOptions.map(key => `\`${key}\``).join(', ') })
   }
 
   const removedExperimental = REMOVED_EXPERIMENTAL_OPTIONS.filter(key => key in options.experimental)
@@ -446,7 +459,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
     options.devServerHandlers.unshift(...nitroOptions.devHandlers as DevServerHandler[])
   }
   createPortalProperties(options.devServerHandlers, options, ['nitro.devHandlers', 'devServerHandlers'])
-  createPortalProperties(nitroOptions.tracingChannel, options, ['nitro.tracingChannel', 'tracingChannel'])
+  createPortalProperties(nitroOptions.virtual ?? options._serverTemplates, options, ['nitro.virtual', '_serverTemplates'])
   const serverTsConfig = defu(options.typescript.serverTsConfig, nitroOptions.typescript?.tsConfig)
   createPortalProperties(serverTsConfig, options, ['nitro.typescript.tsConfig', 'typescript.serverTsConfig'])
 

@@ -48,9 +48,6 @@ export default defineNuxtModule<ComponentsOptions>({
     name: 'nuxt:components',
     configKey: 'components',
   },
-  defaults: {
-    dirs: [],
-  },
   async setup (moduleOptions, nuxt) {
     let componentDirs: ComponentsDir[] = []
     const context = {
@@ -274,7 +271,7 @@ export default defineNuxtModule<ComponentsOptions>({
       clientDelayedComponentRuntime,
       serverComponentRuntime,
       srcDir: nuxt.options.srcDir,
-      transform: typeof nuxt.options.components === 'object' && !Array.isArray(nuxt.options.components) ? nuxt.options.components.transform : undefined,
+      transform: nuxt.options.components.transform,
       experimentalComponentIslands: !!nuxt.options.experimental.componentIslands,
     }
 
@@ -410,7 +407,7 @@ export default defineNuxtModule<ComponentsOptions>({
 })
 
 /** Flatten the shapes `components` accepts in a layer config into directories resolved against `cwd`. */
-function normalizeDirs (dir: undefined | boolean | ComponentsOptions | ComponentsOptions['dirs'] | ComponentsOptions['dirs'][number], cwd: string, priority = 0): ComponentsDir[] {
+function normalizeDirs (dir: undefined | boolean | Partial<ComponentsOptions> | ComponentsOptions['dirs'] | ComponentsOptions['dirs'][number], cwd: string, priority = 0): ComponentsDir[] {
   if (Array.isArray(dir)) {
     return dir.flatMap(dir => normalizeDirs(dir, cwd, priority)).sort(compareDirByPathLength)
   }
@@ -429,7 +426,7 @@ function normalizeDirs (dir: undefined | boolean | ComponentsOptions | Component
   }
 
   const normalizedDirs: ComponentsDir[] = []
-  for (const d of ('dirs' in dir ? dir.dirs || [] : [dir])) {
+  for (const d of ('path' in dir ? [dir] : dir.dirs || [])) {
     const normalizedDir = typeof d === 'string' ? { path: d } : d
     if (!normalizedDir.path) {
       continue
@@ -445,20 +442,9 @@ function normalizeDirs (dir: undefined | boolean | ComponentsOptions | Component
 }
 
 function addTemplateNodeTransform (nuxt: Nuxt, resolver: ComponentResolver) {
-  const vite = nuxt.options.vite.vue ||= {}
-  vite.template ||= {}
-  vite.template.compilerOptions = withNodeTransform(vite.template.compilerOptions, resolver)
-
-  const vueLoader = nuxt.options.webpack.loaders.vue
-  vueLoader.compilerOptions = withNodeTransform(vueLoader.compilerOptions, resolver)
-
-  const rsbuildLoader = (nuxt.options.rsbuild.vue ||= {}).vueLoaderOptions ||= {}
-  rsbuildLoader.compilerOptions = withNodeTransform(rsbuildLoader.compilerOptions, resolver)
-}
-
-function withNodeTransform<T extends { nodeTransforms?: unknown[] }> (compilerOptions: T | undefined, resolver: ComponentResolver): T {
-  return {
+  const compilerOptions = nuxt.options.vue.compilerOptions
+  nuxt.options.vue.compilerOptions = {
     ...compilerOptions,
-    nodeTransforms: [...compilerOptions?.nodeTransforms || [], resolver.nodeTransform],
-  } as T
+    nodeTransforms: [...compilerOptions.nodeTransforms || [], resolver.nodeTransform],
+  }
 }

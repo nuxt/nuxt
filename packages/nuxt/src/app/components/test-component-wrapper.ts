@@ -27,7 +27,9 @@ const testComponentWrapper = (url: string, componentLoaders: Record<string, () =
       throw renderDiagnostics.NUXT_E4008({ path })
     }
     const loader = componentLoaders[path]
-    const comp = await (loader ? loader() : import(/* @vite-ignore */ path as string)).then(r => r.default)
+    // Vite's module runner resolves a specifier without a leading `/` (a Windows drive path) as a package
+    const id = path.startsWith('/') ? path : `/@fs/${path}`
+    const comp = await (loader ? loader() : import(/* @vite-ignore */ id)).then(r => r.default)
     return () => [
       h('div', 'Component Test Wrapper for ' + path),
       h('div', { id: 'nuxt-component-root' }, [

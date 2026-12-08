@@ -1,18 +1,28 @@
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { glob } from 'tinyglobby'
 import { parse } from 'acorn'
 import { join } from 'pathe'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
-import { isDev, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { isDev, projectSuffix, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { copyFixture, editFixture } from './fixture-copy'
 import { buildInProcess, fixturePath, parseData, setupFixture } from './utils'
 
 const rootDir = fixturePath('vite-server-ssr')
 
 const runsDev = runsOncePerEnvInMatrix && isDev
 
-await setupFixture('vite-server-ssr', runsDev)
+const devFixtureURL = runsDev
+  ? copyFixture('vite-server-ssr', `vite-server-ssr-${projectSuffix}`)
+  : new URL('./fixtures/vite-server-ssr/', import.meta.url)
+
+await setupFixture(devFixtureURL, runsDev)
+
+function stylesheets (html: string): string[] {
+  return Array.from(html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g), match => match[1]!)
+}
 
 describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
   it('renders the app on the server', async () => {
@@ -59,11 +69,49 @@ describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
     expect(await $fetch<string>('/')).toContain('<meta name="renderer-document" content="true"></head>')
   })
 
+  it('resolves a module registered with `addServerTemplate()`', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from a server template">')
+  })
+
+  it('matches the route rules a module declares a key for', async () => {
+    const html = await $fetch<string>('/rules')
+
+    expect(html).toContain('<meta name="route-rule-scope" content="every route">')
+    expect(html).toContain('<meta name="route-rule-label" content="from a route rule">')
+  })
+
   it('renders the error page for a request that accepts JSON', async () => {
     const response = await fetch('/not-a-page', { headers: { accept: 'application/json' } })
 
     expect(response.status).toBe(404)
     expect(response.headers.get('content-type')).toBe('text/html;charset=utf-8')
+  })
+
+  it('reloads a module registered with `addServerTemplate()` when its contents change', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template"')
+    expect(await $fetch<string>('/__renderer-plugin/update-template')).toBe('updated')
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from an updated server template">')
+  })
+
+  it('links the styles of the page and the global css once each', async () => {
+    for (let render = 0; render < 2; render++) {
+      const links = stylesheets(await $fetch<string>('/styled'))
+
+      expect(links.filter(href => href.endsWith('/app/assets/global.css'))).toHaveLength(1)
+      expect(links.filter(href => href.endsWith('/app/pages/styled.vue?vue&type=style&index=0&lang.css'))).toHaveLength(1)
+    }
+  })
+
+  it('links a style added to a page while the server runs', async () => {
+    const fixture = editFixture(fileURLToPath(devFixtureURL))
+    const added = '/app/pages/styled.vue?vue&type=style&index=1&lang.css'
+
+    try {
+      fixture.write('app/pages/styled.vue', fixture.read('app/pages/styled.vue') + '\n<style>\n#styled { font-weight: bold; }\n</style>\n')
+      await expect.poll(async () => stylesheets(await $fetch<string>('/styled')).filter(href => href.endsWith(added)), { timeout: 10_000 }).toHaveLength(1)
+    } finally {
+      fixture.restore()
+    }
   })
 })
 
@@ -167,6 +215,17 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
 
   it('calls `render:document` once every `render:html` hook has run', () => {
     expect(html).toContain('<meta name="renderer-document" content="true"></head>')
+  })
+
+  it('resolves a module registered with `addServerTemplate()`', () => {
+    expect(html).toContain('<meta name="server-template" content="from a server template">')
+  })
+
+  it('matches the route rules a module declares a key for', async () => {
+    const rendered = await (await render('/rules')).text()
+
+    expect(rendered).toContain('<meta name="route-rule-scope" content="every route">')
+    expect(rendered).toContain('<meta name="route-rule-label" content="from a route rule">')
   })
 
   it('renders a route ruled `noScripts` without scripts', async () => {

@@ -1,17 +1,56 @@
 import { defu } from 'defu'
-import { applyDefaults } from 'untyped'
 import type { ModuleDefinition, ModuleOptions, ModuleSetupReturn, Nuxt, NuxtModule, NuxtOptions, ResolvedModuleOptions } from '@nuxt/schema'
 import { tryUseNuxt, useNuxt } from '../context.ts'
 import { checkNuxtCompatibility } from '../compatibility.ts'
 import { kitDiagnostics } from '../diagnostics/kit-api.ts'
+import { applyDefaults } from '../loader/apply-defaults.ts'
+
+type Awaitable<T> = T | Promise<T>
+
+// `@nuxt/schema` 3 and 4 do not export `StandardSchema`, `InferInput` or `InferOutput`.
+interface ModuleSchemaIssue {
+  readonly message: string
+  readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined
+}
+
+type ModuleSchemaResult = { readonly value: unknown, readonly issues?: undefined } | { readonly issues: ReadonlyArray<ModuleSchemaIssue> }
+
+interface ModuleSchema {
+  readonly '~standard': {
+    readonly validate: (value: unknown) => ModuleSchemaResult | Promise<ModuleSchemaResult>
+    readonly types?: { readonly input: ModuleOptions, readonly output: ModuleOptions } | undefined
+  }
+}
+
+type ModuleSchemaTypes<TSchema extends ModuleSchema> = [NonNullable<TSchema['~standard']['types']>] extends [never] ? { input: ModuleOptions, output: ModuleOptions } : NonNullable<TSchema['~standard']['types']>
+type ModuleSchemaInput<TSchema extends ModuleSchema> = ModuleSchemaTypes<TSchema>['input']
+type ModuleSchemaOutput<TSchema extends ModuleSchema> = ModuleSchemaTypes<TSchema>['output']
+
+type ModuleInput<TOptions, TSchema extends ModuleSchema> = [TSchema] extends [never] ? Partial<TOptions> : Partial<ModuleSchemaInput<TSchema>>
+type ModuleOutput<TOptions, TSchema extends ModuleSchema> = [TSchema] extends [never] ? TOptions : ModuleSchemaOutput<TSchema>
+
+// Without `.with()`, the defaults type argument of `NuxtModule` is unused, so it carries the schema input type for the generated `modules.d.ts`.
+type ModuleSchemaDefaults<TSchema extends ModuleSchema> = Partial<ModuleSchemaOutput<TSchema>> & { '~input': Partial<ModuleSchemaInput<TSchema>> }
+
+interface NuxtModuleDefinition<TOptions extends ModuleOptions, TSchema extends ModuleSchema> extends Omit<ModuleDefinition<TOptions, Partial<TOptions>, false>, 'defaults' | 'schema' | 'onUpgrade' | 'setup'> {
+  schema?: TSchema
+  defaults?: ModuleInput<TOptions, TSchema> | ((nuxt: Nuxt) => Awaitable<ModuleInput<TOptions, TSchema>>)
+  onUpgrade?: (nuxt: Nuxt, options: ModuleOutput<TOptions, TSchema>, previousVersion: string) => Awaitable<void>
+  setup?: (this: void, resolvedOptions: ModuleOutput<TOptions, TSchema>, nuxt: Nuxt) => ModuleSetupReturn
+}
 
 /**
  * Define a Nuxt module, automatically merging defaults with user provided options, installing
  * any hooks that are provided, and calling an optional setup function for full control.
+ *
+ * With a [Standard Schema](https://standardschema.dev) in `schema`, the merged options are validated
+ * against it, and `setup` receives its output.
  */
-export function defineNuxtModule<TOptions extends ModuleOptions> (
-  definition: ModuleDefinition<TOptions, Partial<TOptions>, false> | NuxtModule<TOptions, Partial<TOptions>, false>,
-): NuxtModule<TOptions, TOptions, false>
+export function defineNuxtModule<TOptions extends ModuleOptions, TSchema extends ModuleSchema = never> (
+  definition: NuxtModuleDefinition<TOptions, TSchema> | ([TSchema] extends [never] ? NuxtModule<TOptions, Partial<TOptions>, false> : never),
+): [TSchema] extends [never]
+  ? NuxtModule<TOptions, TOptions, false>
+  : NuxtModule<ModuleSchemaOutput<TSchema>, ModuleSchemaDefaults<TSchema>, false>
 
 export function defineNuxtModule<TOptions extends ModuleOptions> (): {
   with: <TOptionsDefaults extends Partial<TOptions>> (
@@ -20,10 +59,10 @@ export function defineNuxtModule<TOptions extends ModuleOptions> (): {
 }
 
 export function defineNuxtModule<TOptions extends ModuleOptions> (
-  definition?: ModuleDefinition<TOptions, Partial<TOptions>, false> | NuxtModule<TOptions, Partial<TOptions>, false>,
+  definition?: NuxtModuleDefinition<TOptions, ModuleSchema> | NuxtModule<TOptions, Partial<TOptions>, false>,
 ) {
   if (definition) {
-    return _defineNuxtModule(definition)
+    return _defineNuxtModule(definition as ModuleDefinition<TOptions, Partial<TOptions>, false>)
   }
 
   return {
@@ -48,6 +87,8 @@ function _defineNuxtModule<
 
   module.meta.configKey ||= module.meta.name
 
+  let warnedLegacySchema = false
+
   // Resolves module options from inline options, [configKey] in nuxt.config, defaults and schema
   async function getOptions (inlineOptions?: Partial<TOptions>, nuxt: Nuxt = useNuxt()): Promise<
     TWith extends true
@@ -65,8 +106,22 @@ function _defineNuxtModule<
 
     let options = defu(inlineOptions, nuxtConfigOptions, optionsDefaults)
 
-    if (module.schema) {
-      options = await applyDefaults(module.schema, options) as any
+    if (isStandardSchema(module.schema)) {
+      const result = await module.schema['~standard'].validate(options)
+      if (result.issues) {
+        throw kitDiagnostics.NUXT_B8026({
+          name: module.meta.name || nuxtConfigOptionsKey || 'module',
+          configKey: nuxtConfigOptionsKey,
+          issues: result.issues.map(formatIssue).join('\n  - '),
+        }, { method: 'error' })
+      }
+      options = result.value as typeof options
+    } else if (module.schema) {
+      if (!warnedLegacySchema && (nuxt.options.future?.compatibilityVersion ?? 4) >= 5) {
+        warnedLegacySchema = true
+        kitDiagnostics.NUXT_B8027({ name: module.meta.name || nuxtConfigOptionsKey || 'module' })
+      }
+      options = await applyDefaults(module.schema as Record<string, any>, options) as any
     }
 
     // @ts-expect-error ignore type mismatch when calling `defineNuxtModule` without `.with()`
@@ -135,7 +190,19 @@ function _defineNuxtModule<
   normalizedModule.getModuleDependencies = getModuleDependencies
 
   normalizedModule.onInstall = module.onInstall
-  normalizedModule.onUpgrade = module.onUpgrade
+  if (module.onUpgrade) {
+    const onUpgrade = module.onUpgrade
+    normalizedModule.onUpgrade = async (nuxt: Nuxt, inlineOptions: Partial<TOptions>, previousVersion: string) => onUpgrade(nuxt, await getOptions(inlineOptions, nuxt) as TOptions, previousVersion)
+  }
 
   return normalizedModule as NuxtModule<TOptions, TOptionsDefaults, TWith>
+}
+
+function isStandardSchema (value: unknown): value is ModuleSchema {
+  return (typeof value === 'object' || typeof value === 'function') && value !== null && '~standard' in value
+}
+
+function formatIssue (issue: ModuleSchemaIssue): string {
+  const path = issue.path?.map(segment => String(typeof segment === 'object' ? segment.key : segment)).join('.')
+  return path ? `\`${path}\`: ${issue.message}` : issue.message
 }

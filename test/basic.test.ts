@@ -7,7 +7,7 @@ import { join } from 'pathe'
 import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
-import { asyncContext, builder, isBuilt, isDev, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv, runsOncePerViteBuilderInMatrix as oncePerServer } from './matrix'
+import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
 const legacyVariant = legacyErrorRendering || legacyComponentResolution
@@ -16,11 +16,11 @@ const oncePerManifest = !legacyVariant && builder === 'vite' && isBuilt && !asyn
 /** The built vite projects with and without async context. */
 const oncePerContext = !legacyVariant && builder === 'vite' && isBuilt && isTestingAppManifest
 /** Projects asserting on error responses, including the legacy error rendering variants. */
-const errorProjects = oncePerServer || legacyErrorRendering
+const errorProjects = oncePerEnv || legacyErrorRendering
 /** Projects asserting on component resolution, including the legacy component resolution variant. */
 const componentProjects = oncePerBuild || legacyComponentResolution
 
-const runsInProject = oncePerServer || oncePerManifest || oncePerContext || errorProjects || componentProjects
+const runsInProject = oncePerEnv || oncePerManifest || oncePerContext || errorProjects || componentProjects
 
 const appSecret = 'nuxt-runtime-app-secret-test-value'
 
@@ -58,7 +58,7 @@ describe('application secret', () => {
     }
   })
 
-  it.skipIf(!oncePerServer || isDev).each([
+  it.skipIf(!oncePerEnv || isDev).each([
     undefined, '', '123', 'true', 'null', '4848e0', '"quoted-secret"', '{"key":"secret"}',
   ])('preserves the runtime environment secret %j', async (value) => {
     try {
@@ -159,7 +159,30 @@ describe.skipIf(!once)('server api', () => {
   })
 })
 
-describe.skipIf(!oncePerServer)('server auto-imports', () => {
+describe.skipIf(!isNitropack || !once)('nitropack render hooks', () => {
+  it('passes `render:html` an event that h3 v1 helpers accept', async () => {
+    const res = await fetch('/', { headers: { 'x-render-event': 'yes', 'cookie': 'render-event=from-cookie' } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-node-alias')).toBeNull()
+    expect(JSON.parse(res.headers.get('x-render-event')!)).toEqual({
+      marker: 'yes',
+      cookie: 'from-cookie',
+      nodeURL: '/',
+      webHeader: 'yes',
+      nodeAliasThrows: true,
+    })
+  })
+
+  it('forwards the platform context to `useFetch` during SSR', async () => {
+    const html = await $fetch<string>('/api/nitro2/platform-render')
+
+    expect(html).toContain('<pre id="outer">forwarded</pre>')
+    expect(html).toContain('<pre id="inner">forwarded</pre>')
+  })
+})
+
+describe.skipIf(!oncePerEnv)('server auto-imports', () => {
   it('should auto-import', async () => {
     const res = await $fetch('/api/auto-imports')
     expect(res).toMatchInlineSnapshot(`
@@ -192,13 +215,17 @@ describe.skipIf(!once)('server sessions', () => {
 })
 
 describe('renderer plugins', () => {
-  it.skipIf(!oncePerServer)('should run for a server-rendered page and send the response headers a hook sets', async () => {
+  it.skipIf(!oncePerEnv)('should run for a server-rendered page and send the response headers a hook sets', async () => {
     const res = await fetch('/')
     expect(res.headers.get('x-renderer-plugin')).toBe('true')
     expect((await res.text()).match(/<meta name="renderer-plugin">/g)).toHaveLength(1)
   })
 
-  it.skipIf(!oncePerServer)('should run for a route with an `ssr: false` route rule', async () => {
+  it.skipIf(!oncePerEnv)('should resolve a module registered with `addServerTemplate()`', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from a server template">')
+  })
+
+  it.skipIf(!oncePerEnv)('should run for a route with an `ssr: false` route rule', async () => {
     const html = await $fetch<string>('/route-rules/spa')
     expect(html).toContain('<div id="__nuxt"></div>')
     expect(html).toContain('<meta name="renderer-plugin">')
@@ -210,7 +237,7 @@ describe('renderer plugins', () => {
     expect(await res.text()).toContain('<meta name="renderer-plugin">')
   })
 
-  it.skipIf(!oncePerServer)('should call `render:document` once every `render:html` handler has run', async () => {
+  it.skipIf(!oncePerEnv)('should call `render:document` once every `render:html` handler has run', async () => {
     const html = await $fetch<string>('/?render-document')
     expect(html).toContain('<meta name="render-document" content="before after user"></head>')
     expect(html).toContain('<p class="before-marker"></p><p class="after-marker"></p><p class="user-marker"></p>')
@@ -746,7 +773,12 @@ describe('pages', () => {
     expect(await $fetch('/prerender/ç')).toContain('should be prerendered: true')
   })
 
-  it.skipIf(!oncePerServer || isDev)('substitutes the server compile-time constants in the prerenderer', async () => {
+  it.skipIf(!oncePerEnv)('sets import.meta.prerender in app code only while prerendering', async () => {
+    expect(await $fetch<string>('/prerender/test')).toContain(`should be prerendered: ${isBuilt}`)
+    expect(await $fetch<string>('/import-meta-prerender')).toContain('prerender flag: false')
+  })
+
+  it.skipIf(!oncePerEnv || isDev)('substitutes the server compile-time constants in the prerenderer', async () => {
     const html = await $fetch<string>('/prerender/import-meta-test')
     expect(html).toContain('server test flag: true')
   })
@@ -1048,7 +1080,7 @@ describe.skipIf(!oncePerBuild)('onPrehydrate', () => {
   it.skipIf(isWebpack)('replaces browser globals in server code without affecting onPrehydrate callbacks', async () => {
     const html = await $fetch<string>('/composables/server-globals')
     expect(html).toContain('<div id="server-globals">undefined,undefined,undefined,undefined,undefined,undefined</div>')
-    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof window})()</script>')
+    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof document})()</script>')
 
     const { page, pageErrors } = await renderPage('/composables/server-globals')
     expect(pageErrors).toEqual([])
@@ -1395,7 +1427,7 @@ describe.skipIf(!errorProjects)('errors', () => {
   it.skipIf(isDev)('should not let a missing build asset be cached', async () => {
     const res = await fetch('/_nuxt/missing-chunk.js')
     expect(res.status).toBe(404)
-    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('cache-control')).toBe(isNitropack ? 'no-cache' : 'no-store')
   })
 
   it('should not let an error from a cached route be cached', async () => {
@@ -1447,7 +1479,9 @@ describe.skipIf(!errorProjects)('errors', () => {
       status: 422,
       statusText: 'This is a custom error',
     })
-    expect(error).not.toHaveProperty('url')
+    if (!isNitropack) {
+      expect(error).not.toHaveProperty('url')
+    }
   })
 
   it('should map a createError status thrown in a page to the HTTP status', async () => {
@@ -1459,11 +1493,7 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.status).toBe(404)
     expect(res.statusText).toBe('This page does not exist')
     if (legacyErrorRendering) {
-      expect(await res.json()).toMatchObject({
-        status: 404,
-        statusText: 'This page does not exist',
-        data: { reason: 'missing' },
-      })
+      expect(await res.json()).toMatchObject({ status: 404, statusText: 'This page does not exist', data: { reason: 'missing' } })
     }
 
     const html = await fetch('/error/not-found').then(r => r.text())
@@ -1618,7 +1648,9 @@ describe.skipIf(!errorProjects)('errors', () => {
       status: 404,
       statusText: 'Page Not Found: /__nuxt_error',
     })
-    expect(error).not.toHaveProperty('url')
+    if (!isNitropack) {
+      expect(error).not.toHaveProperty('url')
+    }
   })
 
   it('should render the app error page when accessing error route directly', async () => {
@@ -2597,6 +2629,16 @@ describe.skipIf(isWindows)('payload rendering', () => {
     const data = parsePayload(payload)
     expect(data.data).toBeDefined()
     expect(data.data['swr-in-spa-data']).toEqual({ ok: true })
+  })
+
+  it.skipIf(!once)('should render payload for SSR routes that opt out of a cached catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/cached-client-only/page/_payload.json', { responseType: 'text' })
+    expect(parsePayload(payload).data).toBeDefined()
+  })
+
+  it.skipIf(!once)('should prerender payload for SSR routes that opt out of a catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/client-only/prerendered/_payload.json', { responseType: 'text' })
+    expect(typeof parsePayload(payload).prerenderedAt).toEqual('number')
   })
 
   it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {

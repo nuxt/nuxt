@@ -28,7 +28,7 @@ describe('shared folder', () => {
   it('types inline and schema app config but not app-context `app.config` files', () => {
     const config = useAppConfig()
     expectTypeOf(config.fromNuxtConfig).toEqualTypeOf<boolean>()
-    expectTypeOf(config.userConfig).toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf(config.userConfig).toEqualTypeOf<123 | 456>()
     expectTypeOf(config.fromLayer).toEqualTypeOf<unknown>()
   })
 

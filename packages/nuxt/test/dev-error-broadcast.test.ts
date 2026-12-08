@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ErrorReport } from 'my-bad'
-import { createProblemSetPublisher, publishDevLog, publishDevProgress, publishErrorReport, resolveDevAllowedHosts, setErrorChannelAccess, setErrorChannelForwarding, useErrorChannel } from '../src/runtime/server/dev-error/index'
+import { createProblemSetPublisher, publishDevLog, publishDevProgress, publishErrorReport, setErrorChannelAccess, setErrorChannelForwarding, useErrorChannel } from '../src/runtime/server/dev-error/index'
 
 const report = { id: 'abc', kind: 'error', name: 'Error', message: 'boom', frames: [], causes: [], sections: [], timestamp: 0 } as unknown as ErrorReport
 
@@ -178,24 +178,9 @@ describe('dev error access', () => {
     setErrorChannelAccess({})
   })
 
-  const options = (devServer: unknown = ['myapp.test']) => ({
-    devServer: { allowedHosts: devServer },
-    vite: { server: { allowedHosts: ['.example.com', 'myapp.test'] } },
-  }) as unknown as Parameters<typeof resolveDevAllowedHosts>[0]
-
-  it('allows the hosts the dev server allows', () => {
-    expect(resolveDevAllowedHosts(options())).toEqual(['myapp.test', '.example.com'])
-    expect(resolveDevAllowedHosts(options(true))).toBe(true)
-  })
-
-  it('allows the hosts the vite plugins added once the server is configured', () => {
-    expect(resolveDevAllowedHosts(options(), ['.example.com', 'tunnel.test'])).toEqual(['myapp.test', '.example.com', 'tunnel.test'])
-    expect(resolveDevAllowedHosts(options(), true)).toBe(true)
-  })
-
   it('only answers the hosts it was allowed', async () => {
     setErrorChannelForwarding(() => false)
-    setErrorChannelAccess({ allowedHosts: resolveDevAllowedHosts(options()) })
+    setErrorChannelAccess({ allowedHosts: ['myapp.test', '.example.com'] })
     const channel = await useErrorChannel()
     const status = async (host: string) => {
       const response = await channel.fetchHandler(new Request(`http://${host}/__nuxt_dev__/error/events`), { trusted: true })

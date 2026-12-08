@@ -22,13 +22,15 @@
     },
     "./config": {
       "types": "./config.d.ts",
-      "import": "./config.js",
-      "require": "./config.js"
+      "default": "./src/config/index.ts"
     },
     "./schema": "./schema.js",
     "./kit": "./kit.js",
     "./meta": "./meta.js",
-    "./app": "./src/app/index.ts",
+    "./app": {
+      "types": "./app.dev.d.ts",
+      "default": "./src/app/index.ts"
+    },
     "./server": "./src/server/index.ts",
     "./internal/dev-error": "./src/runtime/server/dev-error/index.ts",
     "./internal/dev-error/sourcemap": "./src/runtime/server/dev-error/sourcemap.ts",
@@ -126,7 +128,6 @@
     "picomatch": "catalog:build",
     "pkg-types": "catalog:build",
     "rolldown-string": "catalog:vite",
-    "rou3": "catalog:build",
     "scule": "catalog:build",
     "std-env": "catalog:build",
     "tinyglobby": "catalog:build",
@@ -153,10 +154,10 @@
     "jiti": "catalog:build",
     "pug": "catalog:dev",
     "rolldown": "catalog:vite",
+    "rou3": "catalog:build",
     "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
     "undici": "catalog:build",
-    "untyped": "catalog:build",
     "vite": "catalog:vite",
     "vitest": "catalog:dev",
     "vue": "catalog:app-runtime",
@@ -196,8 +197,7 @@
       },
       "./config": {
         "types": "./config.d.ts",
-        "import": "./config.js",
-        "require": "./config.js"
+        "default": "./dist/config.mjs"
       },
       "./schema": "./schema.js",
       "./kit": "./kit.js",
@@ -218,8 +218,5 @@
       "#pages/composables": "./dist/pages/runtime/composables.js"
     },
     "types": "./types.d.ts"
-  },
-  "inlinedDependencies": {
-    "untyped": "2.0.0"
   }
 }

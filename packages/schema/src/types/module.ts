@@ -2,6 +2,7 @@ import type { NuxtHooks } from './hooks.ts'
 import type { Merged } from './merge.ts'
 import type { Nuxt } from './nuxt.ts'
 import type { NuxtCompatibility } from './compatibility.ts'
+import type { StandardSchema } from './standard-schema.ts'
 
 export interface ModuleMeta {
   /** Module name. */
@@ -88,7 +89,11 @@ export interface ModuleDefinition<
 > {
   meta?: ModuleMeta
   defaults?: TOptionsDefaults | ((nuxt: Nuxt) => Awaitable<TOptionsDefaults>)
-  schema?: TOptions
+  /**
+   * A [Standard Schema](https://standardschema.dev) that validates the options merged from inline
+   * options, `nuxt.config` and `defaults`. Its output is passed to `setup`.
+   */
+  schema?: StandardSchema<Partial<TOptions>, TOptions>
   hooks?: Partial<NuxtHooks>
   moduleDependencies?: ModuleDependencies | ((nuxt: Nuxt) => Awaitable<ModuleDependencies>)
   onInstall?: (nuxt: Nuxt) => Awaitable<void>
@@ -101,6 +106,8 @@ export interface ModuleDefinition<
     nuxt: Nuxt,
   ) => ModuleSetupReturn
 }
+
+type ModuleInlineOptions<TOptions, TOptionsDefaults> = TOptionsDefaults extends { '~input': infer TInput } ? TInput : Partial<TOptions>
 
 export interface NuxtModule<
   TOptions extends ModuleOptions = ModuleOptions,
@@ -115,7 +122,7 @@ export interface NuxtModule<
     nuxt: Nuxt
   ): ModuleSetupReturn
   getOptions?: (
-    inlineOptions?: Partial<TOptions>,
+    inlineOptions?: ModuleInlineOptions<TOptions, TOptionsDefaults>,
     nuxt?: Nuxt,
   ) => Promise<
     TWith extends true
@@ -127,9 +134,7 @@ export interface NuxtModule<
   onInstall?: (nuxt: Nuxt) => Awaitable<void>
   onUpgrade?: (
     nuxt: Nuxt,
-    options: TWith extends true
-      ? ResolvedModuleOptions<TOptions, TOptionsDefaults>
-      : TOptions,
+    inlineOptions: ModuleInlineOptions<TOptions, TOptionsDefaults> | undefined,
     previousVersion: string,
   ) => Awaitable<void>
 }

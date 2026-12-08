@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'pathe'
+import ts from 'typescript'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import type { Nuxt, ServerRouteHandler, ServerRouteSegment } from 'nuxt/schema'
 
 import { ALL_METHODS, buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRoutes } from '../src/core/utils/server-routes'
@@ -210,6 +214,146 @@ describe('buildServerRoutes', () => {
     ], typesDir, { module: '@builder/request-types', body: 'BodyOf' })
 
     expect(route!.metadata!.POST!.bodyType).toBeUndefined()
+  })
+
+  it('keeps explicit module extensions that TypeScript does not try on extensionless imports', () => {
+    const built = routes([
+      { segments: [path('/api/a')], routes: [], handlers: { get: ['/project/server/api/a.mjs'] } },
+      { segments: [path('/api/b')], routes: [], handlers: { get: ['/project/server/api/b.cjs'] } },
+      { segments: [path('/api/c')], routes: [], handlers: { get: ['/project/server/api/c.mts'] } },
+      { segments: [path('/api/d')], routes: [], handlers: { get: ['/project/server/api/d.cts'] } },
+      { segments: [path('/api/e')], routes: [], handlers: { get: ['/project/server/api/e.d.ts'] } },
+    ])
+
+    expect(built.map(r => r.metadata!.GET!.responseType)).toEqual([
+      'Serialize<Awaited<ReturnType<typeof import("../../server/api/a.mjs").default>>>',
+      'Serialize<Awaited<ReturnType<typeof import("../../server/api/b.cjs").default>>>',
+      'Serialize<Awaited<ReturnType<typeof import("../../server/api/c.mts").default>>>',
+      'Serialize<Awaited<ReturnType<typeof import("../../server/api/d.cts").default>>>',
+      'Serialize<Awaited<ReturnType<typeof import("../../server/api/e.js").default>>>',
+    ])
+  })
+
+  it('prefixes handlers inside the types directory so they stay relative', () => {
+    const built = routes([
+      { segments: [path('/api/a')], routes: [], handlers: { get: ['/project/.nuxt/types/local.mjs'] } },
+      { segments: [path('/api/b')], routes: [], handlers: { get: ['/project/.nuxt/types/.hidden/local.mjs'] } },
+    ])
+
+    expect(built.map(r => r.metadata!.GET!.responseType)).toEqual([
+      'Serialize<Awaited<ReturnType<typeof import("./local.mjs").default>>>',
+      'Serialize<Awaited<ReturnType<typeof import("./.hidden/local.mjs").default>>>',
+    ])
+  })
+
+  it('resolves extensionless handlers and sibling declarations on disk for both Bundler and nodenext', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nuxt-server-routes-'))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+
+    const buildDir = join(dir, '.nuxt')
+    const handlersDir = join(dir, 'runtime')
+    mkdirSync(buildDir, { recursive: true })
+    mkdirSync(join(handlersDir, 'dir-mjs'), { recursive: true })
+    mkdirSync(join(handlersDir, 'dir-ts'), { recursive: true })
+
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
+    writeFileSync(join(handlersDir, 'legacy.mjs'), 'export default function () { return { legacy: true } }\n')
+    writeFileSync(join(handlersDir, 'legacy.v2.mjs'), 'export default function () { return { v2: true } }\n')
+    writeFileSync(join(handlersDir, 'legacy-cjs.cjs'), 'exports.default = function () { return { cjs: true } }\n')
+    writeFileSync(join(handlersDir, 'typed-mjs.mjs'), 'export default function () { return { raw: 1 } }\n')
+    writeFileSync(join(handlersDir, 'typed-mjs.d.mts'), 'declare const handler: () => { dmts: true }\nexport default handler\n')
+    writeFileSync(join(handlersDir, 'typed-cjs.cjs'), 'exports.default = function () { return { raw: 1 } }\n')
+    writeFileSync(join(handlersDir, 'typed-cjs.d.cts'), 'declare const handler: () => { dcts: true }\nexport default handler\n')
+    writeFileSync(join(handlersDir, 'unbuild-mjs.mjs'), 'export default function () { return { raw: 1 } }\n')
+    writeFileSync(join(handlersDir, 'unbuild-mjs.d.ts'), 'declare const handler: () => { dts: true }\nexport default handler\n')
+    writeFileSync(join(handlersDir, 'esm.mts'), 'export default function (): { mts: true } { return { mts: true } }\n')
+    writeFileSync(join(handlersDir, 'cjs.cts'), 'export default function (): { cts: true } { return { cts: true } }\n')
+    writeFileSync(join(handlersDir, 'modern.ts'), 'export default function (): { ts: true } { return { ts: true } }\n')
+    writeFileSync(join(handlersDir, 'dir-mjs/index.mjs'), 'export default function () { return { dirMjs: true } }\n')
+    writeFileSync(join(handlersDir, 'dir-ts/index.ts'), 'export default function (): { dirTs: true } { return { dirTs: true } }\n')
+
+    const built = buildServerRoutes([
+      { segments: [path('/legacy')], routes: [], handlers: { get: [join(handlersDir, 'legacy')] } },
+      { segments: [path('/legacy-v2')], routes: [], handlers: { get: [join(handlersDir, 'legacy.v2')] } },
+      { segments: [path('/legacy-cjs')], routes: [], handlers: { get: [join(handlersDir, 'legacy-cjs')] } },
+      { segments: [path('/typed-mjs')], routes: [], handlers: { get: [join(handlersDir, 'typed-mjs.mjs')] } },
+      { segments: [path('/typed-cjs')], routes: [], handlers: { get: [join(handlersDir, 'typed-cjs.cjs')] } },
+      { segments: [path('/unbuild-mjs')], routes: [], handlers: { get: [join(handlersDir, 'unbuild-mjs.mjs')] } },
+      { segments: [path('/unbuild-noext')], routes: [], handlers: { get: [join(handlersDir, 'unbuild-mjs')] } },
+      { segments: [path('/esm')], routes: [], handlers: { get: [join(handlersDir, 'esm')] } },
+      { segments: [path('/cjs')], routes: [], handlers: { get: [join(handlersDir, 'cjs')] } },
+      { segments: [path('/modern')], routes: [], handlers: { get: [join(handlersDir, 'modern')] } },
+      { segments: [path('/dir-mjs')], routes: [], handlers: { get: [join(handlersDir, 'dir-mjs')] } },
+      { segments: [path('/dir-ts')], routes: [], handlers: { get: [join(handlersDir, 'dir-ts')] } },
+    ], buildDir)
+
+    const specifiers = Object.fromEntries(built.map((route) => {
+      const match = route.metadata!.GET!.responseType!.match(/typeof import\("([^"]+)"\)\.default/)
+      return [(route.segments[0] as { value: string }).value, match?.[1]]
+    }))
+
+    expect(specifiers).toEqual({
+      '/legacy': '../runtime/legacy.mjs',
+      '/legacy-v2': '../runtime/legacy.v2.mjs',
+      '/legacy-cjs': '../runtime/legacy-cjs.cjs',
+      '/typed-mjs': '../runtime/typed-mjs.mjs',
+      '/typed-cjs': '../runtime/typed-cjs.cjs',
+      '/unbuild-mjs': '../runtime/unbuild-mjs.js',
+      '/unbuild-noext': '../runtime/unbuild-mjs.js',
+      '/esm': '../runtime/esm.mts',
+      '/cjs': '../runtime/cjs.cts',
+      '/modern': '../runtime/modern',
+      '/dir-mjs': '../runtime/dir-mjs/index.mjs',
+      '/dir-ts': '../runtime/dir-ts',
+    })
+
+    const explicitEntries = Object.entries(specifiers).filter(([route]) => route !== '/modern' && route !== '/dir-ts')
+    const dtsPath = join(buildDir, 'server-routes.d.ts')
+    writeFileSync(
+      dtsPath,
+      explicitEntries
+        .map(([route, spec], index) => `export type R${index} = Awaited<ReturnType<typeof import(${JSON.stringify(spec)}).default>> // ${route}`)
+        .join('\n') + '\n',
+    )
+
+    const expectedTypes = [
+      '{ legacy: boolean; }',
+      '{ v2: boolean; }',
+      '{ cjs: boolean; }',
+      '{ dmts: true; }',
+      '{ dcts: true; }',
+      '{ dts: true; }',
+      '{ dts: true; }',
+      '{ mts: true; }',
+      '{ cts: true; }',
+      '{ dirMjs: boolean; }',
+    ]
+
+    for (const compilerOptions of [
+      { module: ts.ModuleKind.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler },
+      { module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext },
+    ]) {
+      const program = ts.createProgram([dtsPath], {
+        ...compilerOptions,
+        target: ts.ScriptTarget.ESNext,
+        allowJs: true,
+        allowImportingTsExtensions: true,
+        noEmit: true,
+        strict: true,
+        skipLibCheck: false,
+      })
+      const sourceFile = program.getSourceFile(dtsPath)!
+      expect(program.getSemanticDiagnostics(sourceFile)).toEqual([])
+
+      const checker = program.getTypeChecker()
+      const resolvedTypes: string[] = []
+      sourceFile.forEachChild((node) => {
+        if (ts.isTypeAliasDeclaration(node)) {
+          resolvedTypes.push(checker.typeToString(checker.getTypeAtLocation(node)))
+        }
+      })
+      expect(resolvedTypes).toEqual(expectedTypes)
+    }
   })
 })
 

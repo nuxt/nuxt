@@ -1,8 +1,9 @@
 import { describe, expectTypeOf, it } from 'vitest'
 
-import type { NuxtOptions, RuntimeConfigSchema, RuntimeValue, SharedAppConfig, UpperSnakeCase } from 'nuxt/schema'
+import type { NuxtConfig, NuxtOptions, RuntimeConfigSchema, RuntimeValue, SharedAppConfig, StandardSchemaWithJSONSchema, UpperSnakeCase } from 'nuxt/schema'
 import { defineNuxtModule } from 'nuxt/kit'
 import { defineNuxtConfig } from 'nuxt/config'
+import { z } from 'zod'
 
 describe('modules', () => {
   it('augments schema automatically', () => {
@@ -11,6 +12,29 @@ describe('modules', () => {
     defineNuxtConfig({ sampleModule: { other: false } })
     // @ts-expect-error we want to ensure we throw type error on invalid key
     defineNuxtConfig({ undeclaredKey: { other: false } })
+  })
+
+  it('augments schema with options of a module defined using `.with()`', () => {
+    defineNuxtConfig({ withOptionsModule: { foo: 'qux', baz: 1 } })
+    defineNuxtConfig({ withOptionsModule: { foo: 'qux' } })
+    defineNuxtConfig({ withOptionsModule: false })
+    // @ts-expect-error `baz` is a number
+    defineNuxtConfig({ withOptionsModule: { baz: 'qux' } })
+    // @ts-expect-error `other` is not an option of the module
+    defineNuxtConfig({ withOptionsModule: { other: false } })
+    expectTypeOf<NuxtOptions['withOptionsModule']>().toEqualTypeOf<{ foo?: string, baz: number } | false>()
+  })
+
+  it('augments schema with the input of a module schema', () => {
+    defineNuxtConfig({ withSchemaModule: { enabled: false, timeout: '20' } })
+    defineNuxtConfig({ withSchemaModule: { timeout: 20 } })
+    defineNuxtConfig({ withSchemaModule: false })
+    // @ts-expect-error `enabled` is a boolean
+    defineNuxtConfig({ withSchemaModule: { enabled: 'yes' } })
+    // @ts-expect-error `other` is not an option of the module
+    defineNuxtConfig({ withSchemaModule: { other: false } })
+    expectTypeOf<NuxtConfig['withSchemaModule']>().toEqualTypeOf<{ enabled?: boolean | undefined, timeout?: string | number | undefined } | false | undefined>()
+    expectTypeOf<NuxtOptions['withSchemaModule']>().toEqualTypeOf<{ enabled?: boolean | undefined, timeout?: string | number | undefined } | false>()
   })
 
   it('preserves options in defineNuxtModule setup without `.with()`', () => {
@@ -49,6 +73,11 @@ describe('modules', () => {
             foo: 'bar',
           },
         },
+        'with-schema-module': {
+          defaults: { timeout: '20' },
+          // @ts-expect-error `enabled` is a boolean
+          overrides: { enabled: 'yes' },
+        },
         // TODO: add back when we reenable @nuxt/devtools
         // '@nuxt/devtools': {
         //   defaults: {
@@ -73,15 +102,19 @@ describe('runtimeConfig', () => {
         },
       },
     })
-    type Plain<T> = Exclude<NonNullable<T>, RuntimeConfigSchema<any>>
+    type Plain<T> = Exclude<NonNullable<T>, StandardSchemaWithJSONSchema<any>>
     const runtimeConfig = val.runtimeConfig as Plain<typeof val.runtimeConfig>
     const publicConfig = runtimeConfig.public as Plain<typeof runtimeConfig.public>
-    expectTypeOf(publicConfig.testConfig).toEqualTypeOf<undefined | RuntimeValue<number, 'You can override this value at runtime with NUXT_PUBLIC_TEST_CONFIG'> | RuntimeConfigSchema<number>>()
-    expectTypeOf(runtimeConfig.privateConfig).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_PRIVATE_CONFIG'> | RuntimeConfigSchema<string>>()
-    expectTypeOf(runtimeConfig.baseURL).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_BASE_URL'> | RuntimeConfigSchema<string>>()
-    expectTypeOf(runtimeConfig.baseAPIToken).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_BASE_API_TOKEN'> | RuntimeConfigSchema<string>>()
-    expectTypeOf(publicConfig.ids).toEqualTypeOf<undefined | RuntimeValue<(1 | 2 | 3)[], 'You can override this value at runtime with NUXT_PUBLIC_IDS'> | RuntimeConfigSchema<(1 | 2 | 3)[]>>()
+    expectTypeOf(publicConfig.testConfig).toEqualTypeOf<undefined | RuntimeValue<number, 'You can override this value at runtime with NUXT_PUBLIC_TEST_CONFIG'> | StandardSchemaWithJSONSchema<unknown, number>>()
+    expectTypeOf(runtimeConfig.privateConfig).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_PRIVATE_CONFIG'> | StandardSchemaWithJSONSchema<unknown, string>>()
+    expectTypeOf(runtimeConfig.baseURL).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_BASE_URL'> | StandardSchemaWithJSONSchema<unknown, string>>()
+    expectTypeOf(runtimeConfig.baseAPIToken).toEqualTypeOf<undefined | RuntimeValue<string, 'You can override this value at runtime with NUXT_BASE_API_TOKEN'> | StandardSchemaWithJSONSchema<unknown, string>>()
+    expectTypeOf(publicConfig.ids).toEqualTypeOf<undefined | RuntimeValue<(1 | 2 | 3)[], 'You can override this value at runtime with NUXT_PUBLIC_IDS'> | StandardSchemaWithJSONSchema<unknown, (1 | 2 | 3)[]>>()
     expectTypeOf(runtimeConfig.unknown).toEqualTypeOf<unknown>()
+  })
+
+  it('keeps `RuntimeConfigSchema` as a deprecated alias', () => {
+    expectTypeOf<RuntimeConfigSchema<number>>().toEqualTypeOf<StandardSchemaWithJSONSchema<unknown, number>>()
   })
 
   it('correctly converts different kinds of names to snake case', () => {
@@ -118,8 +151,20 @@ describe('head', () => {
 describe('app config', () => {
   it('types inline and schema shared app config but not app-context `app.config` files', () => {
     expectTypeOf<SharedAppConfig['fromNuxtConfig']>().toEqualTypeOf<boolean>()
-    expectTypeOf<SharedAppConfig['userConfig']>().toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf<SharedAppConfig['userConfig']>().toEqualTypeOf<123 | 456>()
+    expectTypeOf<SharedAppConfig['theme']>().toEqualTypeOf<{ primary: string, dark: boolean }>()
+    expectTypeOf<SharedAppConfig['someThing']>().toEqualTypeOf<{ value: string | false }>()
     expectTypeOf<SharedAppConfig['fromLayer']>().toEqualTypeOf<unknown>()
+  })
+
+  it('accepts schemas in `appConfig`', () => {
+    defineNuxtConfig({ appConfig: { theme: { primary: 'red' } } })
+    defineNuxtConfig({ appConfig: { theme: z.object({ primary: z.string(), dark: z.boolean() }) } })
+    defineNuxtConfig({ appConfig: z.object({ extra: z.string() }) })
+    defineNuxtConfig({ appConfig: { optionalTheme: { primary: 'blue' } } })
+    defineNuxtConfig({ appConfig: { optionalTheme: { primary: z.string() } } })
+    // @ts-expect-error the schema describes a different type
+    defineNuxtConfig({ appConfig: { theme: z.string() } })
   })
 
   it('types `nuxt.options.appConfig` with the shared app config', () => {

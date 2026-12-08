@@ -50,6 +50,7 @@
     "tinyexec": "catalog:build",
     "tinyglobby": "catalog:build",
     "unctx": "catalog:build",
+    "unrouting": "catalog:build",
     "verkit": "catalog:build"
   },
   "peerDependencies": {
@@ -103,7 +104,6 @@
     "radix3": "1.1.2",
     "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
-    "untyped": "catalog:build",
     "vite": "catalog:vite",
     "vitest": "catalog:dev"
   },
@@ -120,7 +120,6 @@
   },
   "inlinedDependencies": {
     "c12": "4.0.0-rc.4",
-    "pkg-types": "2.4.0",
-    "untyped": "2.0.0"
+    "pkg-types": "2.4.0"
   }
 }

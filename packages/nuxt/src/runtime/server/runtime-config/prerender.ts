@@ -13,19 +13,29 @@ export function guardMissingRuntimeConfig<T extends Record<string, unknown>> (co
 }
 
 function guard<T extends Record<string, unknown>> (value: T, nodes: RuntimeConfigSchemaObject[], missing: Map<string, RuntimeConfigIssue>, errors: Map<string, Error>, path: string): T {
-  let guarded = false
   const target = value as Record<string, unknown>
+  const children = new Map<string, RuntimeConfigSchemaNode[]>()
   for (const node of nodes) {
     for (const key in node.p) {
-      const childPath = path ? `${path}.${key}` : key
-      const child = target[key]
-      if (missing.has(childPath) && child === undefined) {
-        guarded = true
-      } else if (isObject(child)) {
-        const members = objectMembers(node.p[key]!)
-        if (members.length) {
-          target[key] = guard(child, members, missing, errors, childPath)
-        }
+      children.set(key, [...children.get(key) ?? [], node.p[key]!])
+    }
+  }
+
+  const rejectsEmpty = new Set<string>()
+  let guarded = false
+  for (const [key, childNodes] of children) {
+    if (childNodes.includes('s') && !childNodes.some(acceptsEmpty)) {
+      rejectsEmpty.add(key)
+    }
+    const childPath = path ? `${path}.${key}` : key
+    const child = target[key]
+    if (missing.has(childPath) && (child === undefined || (child === '' && rejectsEmpty.has(key)))) {
+      delete target[key]
+      guarded = true
+    } else if (isObject(child)) {
+      const members = childNodes.flatMap(objectMembers)
+      if (members.length) {
+        target[key] = guard(child, members, missing, errors, childPath)
       }
     }
   }
@@ -34,7 +44,8 @@ function guard<T extends Record<string, unknown>> (value: T, nodes: RuntimeConfi
   }
   return new Proxy(value, {
     get (target, key, receiver) {
-      const issue = typeof key === 'string' && target[key] === undefined ? missing.get(path ? `${path}.${key}` : key) : undefined
+      const child = typeof key === 'string' ? target[key] : undefined
+      const issue = typeof key === 'string' && (child === undefined || (child === '' && rejectsEmpty.has(key))) ? missing.get(path ? `${path}.${key}` : key) : undefined
       if (!issue) {
         return Reflect.get(target, key, receiver)
       }
@@ -46,6 +57,19 @@ function guard<T extends Record<string, unknown>> (value: T, nodes: RuntimeConfi
       throw error
     },
   })
+}
+
+function acceptsEmpty (node: RuntimeConfigSchemaNode): boolean {
+  if (node === '*') {
+    return true
+  }
+  if (typeof node !== 'object') {
+    return false
+  }
+  if ('e' in node) {
+    return node.e.includes('')
+  }
+  return 'o' in node && node.o.some(member => member === 's' || acceptsEmpty(member))
 }
 
 function objectMembers (node: RuntimeConfigSchemaNode): RuntimeConfigSchemaObject[] {

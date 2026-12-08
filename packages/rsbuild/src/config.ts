@@ -3,16 +3,15 @@ import { resolve as resolvePlatformPath } from 'node:path'
 import type { Nuxt } from '@nuxt/schema'
 import type { EnvironmentConfig, PostCSSPlugin, RsbuildConfig, RsbuildPlugins } from '@rsbuild/core'
 import { mergeRsbuildConfig } from '@rsbuild/core'
-import { resolvePostcssPlugins } from '@nuxt/kit/internal'
+import { resolveAllowedHosts, resolvePostcssPlugins } from '@nuxt/kit/internal'
 import { pluginVue } from '@rsbuild/plugin-vue'
-import { defu } from 'defu'
 import { basename, resolve } from 'pathe'
 import { joinURL, withoutLeadingSlash } from 'ufo'
 import { defineEnv } from 'unenv'
 
-import { resolveAllowedHosts } from '../../webpack/src/utils/same-origin.ts'
 import { getDevtool, getNuxtDefines, getTranspilePatterns, resolveVueRouterAlias } from '../../webpack/src/utils/options.ts'
 import { createServerExternals } from '../../webpack/src/utils/server-externals.ts'
+import { resolveVueLoaderOptions } from '../../webpack/src/utils/vue-loader.ts'
 import { getHMRPath } from './dev-server.ts'
 import { DynamicBasePlugin } from './plugins/dynamic-base.ts'
 import { NuxtHooksPlugin } from './plugins/hooks.ts'
@@ -29,7 +28,7 @@ import { TildeAliasPostcssPlugin } from './utils/postcss.ts'
 export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> {
   const { vue: vuePluginOptions, ...userConfig } = nuxt.options.rsbuild
 
-  const entry = resolve(nuxt.options.appDir, nuxt.options.experimental.asyncEntry ? 'entry.async' : 'entry')
+  const entry = resolve(nuxt.options.appDir, nuxt.options.dev || nuxt.options.experimental.asyncEntry ? 'entry.async' : 'entry')
   const assetPrefix = joinURL(nuxt.options.app.baseURL, nuxt.options.app.buildAssetsDir)
   const [postcssPlugins, preprocessorPlugins, typeCheck, rsdoctorPlugin] = await Promise.all([
     resolvePostcssPlugins<PostCSSPlugin>(nuxt),
@@ -41,14 +40,12 @@ export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> 
   const plugins: RsbuildPlugins = [
     pluginVue({
       ...vuePluginOptions,
-      vueLoaderOptions: defu(vuePluginOptions?.vueLoaderOptions, {
-        compilerOptions: nuxt.options.vue.compilerOptions,
-        transformAssetUrls: nuxt.options.vue.transformAssetUrls,
-        propsDestructure: nuxt.options.vue.propsDestructure,
+      vueLoaderOptions: {
         // request SFC blocks with `?vue&type=` queries in both environments (as with vue-loader), which
         // the transforms of Nuxt rely on to process them in the same way in the client and server builds
         experimentalInlineMatchResource: false,
-      }),
+        ...resolveVueLoaderOptions(nuxt.options.vue, vuePluginOptions?.vueLoaderOptions),
+      },
     }),
     VueSSRPlugin(nuxt),
     DynamicBasePlugin(),

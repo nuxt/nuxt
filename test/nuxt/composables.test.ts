@@ -55,6 +55,15 @@ vi.mock('#build/route-rules.mjs', async (importOriginal) => {
   }
 })
 
+const appBaseURL = vi.hoisted(() => ({ value: undefined as string | undefined }))
+vi.mock('#internal/nuxt/paths', async (importOriginal) => {
+  const original = await importOriginal<{ baseURL: () => string }>()
+  return {
+    ...original,
+    baseURL: () => appBaseURL.value ?? original.baseURL(),
+  }
+})
+
 describe('app config', () => {
   it('can be updated', () => {
     const appConfig = useAppConfig()
@@ -1117,9 +1126,7 @@ describe('routing utilities: `navigateTo`', () => {
 
   it('navigateTo should respect app.baseURL when opening internal routes', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    const config = useRuntimeConfig()
-    const originalBaseURL = config.app.baseURL
-    config.app.baseURL = '/docs/'
+    appBaseURL.value = '/docs/'
     try {
       navigateTo('/guide', { open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('/docs/guide', '_blank', 'noopener=true')
@@ -1130,7 +1137,7 @@ describe('routing utilities: `navigateTo`', () => {
       navigateTo('https://example.com', { open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
     } finally {
-      config.app.baseURL = originalBaseURL
+      appBaseURL.value = undefined
       open.mockRestore()
     }
   })
@@ -1179,9 +1186,8 @@ describe('routing utilities: `navigateTo`', () => {
     expect(location.query).toEqual(router.resolve('/?flag&empty=').query)
   })
   it('navigateTo should use `parseQuery` from the router options when replacing within middleware', () => {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     routerOptions.parseQuery = search => ({ search })
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     onTestFinished(() => { delete routerOptions.parseQuery })
     const nuxtApp = useNuxtApp()
     nuxtApp._processingMiddleware = true
@@ -1376,9 +1382,9 @@ describe('routing utilities: `resolveRouteObject`', () => {
   })
   it('resolveRouteObject should only call `parseQuery` from the router options when the path has a query', () => {
     const parseQuery = vi.fn(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     routerOptions.parseQuery = parseQuery
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     onTestFinished(() => { delete routerOptions.parseQuery })
     expect(resolveRouteObject({ path: '/test', query: { a: '1' } })).toBe('/test?a=1')
     expect(parseQuery).not.toHaveBeenCalled()

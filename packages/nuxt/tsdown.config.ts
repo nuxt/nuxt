@@ -52,9 +52,7 @@ export default defineConfig([
     entry: 'src/index.ts',
     plugins: [failOnInvalidAnnotation()],
     deps: {
-      // `untyped` is inlined because its package pulls in `jiti` for a loader entry point Nuxt
-      // never imports.
-      onlyBundle: ['untyped'],
+      onlyBundle: [],
       neverBundle: [
         /^nuxt(\/|$)/,
         '@nuxt/schema',
@@ -74,6 +72,21 @@ export default defineConfig([
           copyFile(join(options.outDir, 'index.d.mts'), join(options.outDir, 'index.d.ts')),
         ])
       },
+    },
+  },
+  {
+    // types are declared by hand in `config.d.ts`, so that `DefineNuxtConfig` stays augmentable
+    dts: false,
+    entry: { config: 'src/config/index.ts' },
+    plugins: [failOnInvalidAnnotation()],
+    deps: {
+      // the only thing this entry uses from `unhead` is `escapeHtml`, which is inlined
+      alwaysBundle: [/^unhead(\/|$)/],
+      onlyBundle: [/^unhead(\/|$)/],
+    },
+    clean: false,
+    hooks: {
+      'build:prepare': ({ options }) => cleanDist(options.outDir),
     },
   },
   {
