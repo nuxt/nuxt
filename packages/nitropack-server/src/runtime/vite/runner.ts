@@ -170,31 +170,35 @@ export function prepareStackTrace (error: Error, callSites: NodeJS.CallSite[]): 
   const frames = callSites.map((callSite) => {
     const text = `    at ${callSite.toString()}`
     // code the evaluator runs has no script name, only the `sourceURL` vite appends to it
-    const file = callSite.getFileName() || decodeSourceURL(callSite.getScriptNameOrSourceURL() || '')
+    const name = callSite.getFileName() || callSite.getScriptNameOrSourceURL() || ''
+    const file = callSite.getFileName() || decodeSourceURL(name)
     const line = callSite.getLineNumber()
     const column = callSite.getColumnNumber()
     if (!file || line === null || column === null) {
       return text
     }
     const mapped = getOriginalPosition(file, line, column) ?? getNodeOriginalPosition(file, line, column)
-    return mapped ? withLocation(text, line, column, mapped) : text
+    return mapped ? withLocation(text, name, line, column, mapped) : text
   })
   return [headerOf(error), ...frames].join('\n')
 }
 
 /**
  * `text` with the location of its frame replaced by `mapped`. The location is found by its
- * `:line:column` suffix rather than by the file name, which a call site may spell
- * differently from the name it reports.
+ * `:line:column` suffix, preceded by the file name the call site reports. A call site may
+ * spell the name differently in its text, so the location otherwise starts after the last
+ * ` (` before the suffix.
  */
-function withLocation (text: string, line: number, column: number, mapped: SourcePosition): string {
+function withLocation (text: string, name: string, line: number, column: number, mapped: SourcePosition): string {
   const position = `:${line}:${column}`
   const index = text.lastIndexOf(position)
   if (index === -1) {
     return text
   }
-  const open = text.lastIndexOf('(', index)
-  const start = open === -1 ? text.indexOf(' at ') + ' at '.length : open + 1
+  const open = text.lastIndexOf(' (', index)
+  const start = name && text.slice(index - name.length, index) === name
+    ? index - name.length
+    : open === -1 ? text.indexOf(' at ') + ' at '.length : open + ' ('.length
   return start < index
     ? `${text.slice(0, start)}${mapped.file}:${mapped.line}:${mapped.column}${text.slice(index + position.length)}`
     : text

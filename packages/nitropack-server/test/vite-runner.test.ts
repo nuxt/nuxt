@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import type { Server } from 'node:net'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import process from 'node:process'
 import vm from 'node:vm'
 import type { Nuxt } from '@nuxt/schema'
@@ -30,6 +30,7 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt vite runner ')))
 const useBoomFile = join(root, 'use-boom.ts')
 const entryFile = join(root, 'entry.ts')
 const brokenFile = join(root, 'broken.ts')
+const groupedFile = join(root, '(group)', 'use-boom.ts')
 
 let viteServer: ViteDevServer
 let socketServer: Server
@@ -39,6 +40,8 @@ beforeAll(async () => {
   writeFileSync(useBoomFile, useBoomSource('boom'))
   writeFileSync(entryFile, `export { value, useBoom } from './use-boom.ts'\n`)
   writeFileSync(brokenFile, `export const broken = {\n`)
+  mkdirSync(dirname(groupedFile))
+  writeFileSync(groupedFile, useBoomSource('grouped'))
 
   viteServer = await createServer({
     root,
@@ -88,6 +91,11 @@ describe('module runner', () => {
   it('maps frames raised in an evaluated module to their source position', async () => {
     const { useBoom } = await runner.import(entryFile)
     expect(stackOf(useBoom)).toContain(`    at useBoom (${useBoomFile}:3:9)`)
+  })
+
+  it('maps frames raised in a module with a parenthesis in its path', async () => {
+    const { useBoom } = await runner.import(groupedFile)
+    expect(stackOf(useBoom)).toContain(`    at useBoom (${groupedFile}:3:9)`)
   })
 
   it('exposes the code it evaluated with its inline sourcemap comment intact', async () => {
