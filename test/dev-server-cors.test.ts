@@ -77,8 +77,7 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
 
-  // TODO: enable under nitro v3, where an encoded path to a nitro route gets the CORS headers
-  it.skipIf(!isNitropack)('does not set a CORS header on a percent-encoded path to a nitro route', async () => {
+  it('does not set a CORS header on a percent-encoded path to a nitro route', async () => {
     const res = await fetch('/_nuxt/%6Eitro-route', { headers: { origin } })
 
     expect(res.status).toBe(200)

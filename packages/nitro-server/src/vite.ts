@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
-import { joinURL, parseURL, withBase, withoutBase } from 'ufo'
+import { decodePath, joinURL, parseURL, withBase, withoutBase } from 'ufo'
 import type { BuildEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import { NodeRequest, toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
@@ -367,7 +367,7 @@ function DevRequestUrlPlugin (): VitePlugin {
  * Applies `devServer.cors` to requests for Vite routes: the Vite base, routes mounted on
  * Vite's middleware stack, and `server.proxy` paths. Explicit Nitro routes are left to Nitro.
  */
-function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
+export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
   return {
     name: 'nuxt:dev-server-cors',
     configureServer: {
@@ -443,7 +443,7 @@ function createNitroDevRouter (nitro: Nitro): RouterContext {
 function isExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, viteBase: string, req: IncomingMessage, url: string): boolean {
   if (withoutBase(url, viteBase).startsWith('/@')) { return false }
   const requestMethod = req.headers['access-control-request-method']
-  const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
+  const pathname = decodeRequestPath(parseURL(withBase(url, nitro.options.baseURL)).pathname)
   if (req.method === 'OPTIONS' && typeof requestMethod === 'string') {
     return matchesExplicitNitroRoute(nitro, devRoutes, 'OPTIONS', pathname)
       || matchesExplicitNitroRoute(nitro, devRoutes, requestMethod.toUpperCase(), pathname)
@@ -460,6 +460,11 @@ function matchesExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, meth
   return handlers.some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
     || !!findRoute(devRoutes, method, pathname)
     || (method === 'HEAD' && !!findRoute(devRoutes, 'GET', pathname))
+}
+
+/** Decodes a path before it is matched against routes, leaving `%2F` and `%25` encoded. */
+function decodeRequestPath (path: string): string {
+  return decodePath(path.replace(/%25/g, '%2525'))
 }
 
 function matchesMiddlewareRoute (route: string, url: string): boolean {
