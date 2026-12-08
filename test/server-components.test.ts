@@ -242,6 +242,15 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     expect(html).toContain('Parent body')
   })
 
+  it('/nested-server-page/child renders a nested .server.vue child page', async () => {
+    const res = await fetch('/nested-server-page/child')
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('id="nested-server-page-parent"')
+    expect(html).toContain('id="nested-server-page-child"')
+    expect(html).toContain('Nested server child')
+  })
+
   // https://github.com/nuxt/nuxt/issues/31510
   it.skipIf(isWebpack)('applies scoped styles to server component slots', async () => {
     const { page } = await renderPage('/slotted-styles')
