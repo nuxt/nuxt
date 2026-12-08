@@ -123,12 +123,12 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
 
-  it('does not set a CORS header on a HEAD request to a GET-only nitro route', async () => {
+  it('sets a CORS header on a HEAD request to a GET-only nitro route only when the route does not serve it', async () => {
     const res = await fetch('/_nuxt/nitro-get-route', { method: 'HEAD', headers: { origin } })
 
-    // a HEAD request to a GET-only route is a 404 under nitropack
+    // a HEAD request to a GET-only route ends in the missing asset 404 under nitropack
     expect(res.status).toBe(isNitropack ? 404 : 200)
-    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+    expect(res.headers.get('access-control-allow-origin')).toBe(isNitropack ? origin : null)
   })
 
   it.each([viteRoute, '/_nuxt/app.vue', '/__open-in-editor', '/__proxied/item', '/__regex-proxied/item'])('answers a preflight for %s', async (path) => {
@@ -161,16 +161,25 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
   ]
 
   // TODO: enable under nitro v3, where some of these responses get the CORS headers
-  it.skipIf(!isNitropack)('does not set a CORS header on a response for any of the listed paths vite passes on', async () => {
-    const withHeader: string[] = []
+  it.skipIf(!isNitropack)('sets a CORS header only on the missing asset response for any of the listed paths vite passes on', async () => {
+    const mismatched: string[] = []
     for (const path of passedOnPaths) {
       const res = await fetch(path, { headers: { origin }, redirect: 'manual' })
-      await res.arrayBuffer()
-      if (res.headers.get('access-control-allow-origin')) {
-        withHeader.push(path)
+      const body = await res.text()
+      const isMissingAsset = res.status === 404 && body === 'Not Found' && res.headers.get('content-type') === 'text/plain;charset=UTF-8'
+      if (!!res.headers.get('access-control-allow-origin') !== isMissingAsset) {
+        mismatched.push(path)
       }
     }
 
-    expect(withHeader).toEqual([])
+    expect(mismatched).toEqual([])
+  })
+
+  it('sets a CORS header on the response for a missing asset under the vite base', async () => {
+    const res = await fetch('/_nuxt/missing-asset.js', { headers: { origin } })
+
+    expect(res.status).toBe(404)
+    expect(res.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(res.headers.get('x-nuxt-dev-assets-404')).toBeNull()
   })
 })

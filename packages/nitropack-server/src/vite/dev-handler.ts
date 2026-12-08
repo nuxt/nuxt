@@ -10,9 +10,12 @@ import type { ViteDevServer } from 'vite'
 
 const devServerCorsHeaders = new WeakMap<ServerResponse, string[]>()
 
+const DEV_ASSETS_404_HEADER = 'x-nuxt-dev-assets-404'
+
 /**
  * Hands requests to the Vite dev server's middleware, and on to Nitro when Vite does not serve them.
- * The CORS headers `applyDevServerCors` set are removed from a request Vite passes on.
+ * The CORS headers `applyDevServerCors` set are removed from a request Vite passes on, and restored
+ * on the response of `runtime/handlers/dev-assets-404`.
  */
 export function createViteDevHandler (viteServer: ViteDevServer): EventHandler {
   return defineEventHandler(async (event) => {
@@ -24,15 +27,31 @@ export function createViteDevHandler (viteServer: ViteDevServer): EventHandler {
       viteServer.middlewares.handle(req, res, (err?: Error) => {
         req.url = originalUrl
         if (!res.headersSent) {
-          for (const name of devServerCorsHeaders.get(res) || []) {
-            res.removeHeader(name)
-          }
+          removeDevServerCorsHeaders(res)
         }
         devServerCorsHeaders.delete(res)
         return err ? reject(err) : resolve(null)
       })
     })
   })
+}
+
+function removeDevServerCorsHeaders (res: ServerResponse) {
+  const headers = (devServerCorsHeaders.get(res) || []).map(name => [name, res.getHeader(name)!] as const)
+  for (const [name] of headers) {
+    res.removeHeader(name)
+  }
+  const writeHead = res.writeHead
+  res.writeHead = function (this: ServerResponse, ...args: Parameters<typeof writeHead>) {
+    res.writeHead = writeHead
+    if (res.hasHeader(DEV_ASSETS_404_HEADER)) {
+      res.removeHeader(DEV_ASSETS_404_HEADER)
+      for (const [name, value] of headers) {
+        res.setHeader(name, value)
+      }
+    }
+    return writeHead.apply(this, args)
+  } as typeof writeHead
 }
 
 const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/

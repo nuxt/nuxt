@@ -41,7 +41,7 @@ function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, serve
       }) as typeof res.end
     })
     const passedOn = await Promise.race([Promise.resolve(viteDevHandler(createEvent(req, res))).then(() => true), ended])
-    return { passedOn, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin') }
+    return { passedOn, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin'), res }
   }
 }
 
@@ -93,5 +93,17 @@ describe('dev server cors for vite routes', () => {
   it.each(['/', '/app/'])('removes the CORS headers from a request to the vite base that vite passes on under the %s base url', async (baseURL) => {
     const request = setup({ baseURL })
     expect(await request(`${baseURL}_nuxt/entry.js`, 'GET')).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it.each([[true, origin], [false, undefined]])('restores the CORS headers on a passed-on response with the missing asset marker (%s)', async (marked, allowOrigin) => {
+    const request = setup({ baseURL: '/' })
+    const { res } = await request('/_nuxt/missing.js', 'GET')
+    if (marked) {
+      res.setHeader('x-nuxt-dev-assets-404', '1')
+    }
+    res.statusCode = 404
+    res.end()
+    expect(res.getHeader('access-control-allow-origin')).toBe(allowOrigin)
+    expect(res.hasHeader('x-nuxt-dev-assets-404')).toBe(false)
   })
 })
