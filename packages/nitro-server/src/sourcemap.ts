@@ -27,17 +27,16 @@ function resolveWithRealpath (path: string): string {
 }
 
 /**
- * Loads sidecar `.map` files alongside pre-built SSR chunks under `<buildDir>/vite/services/`
- * and `<buildDir>/dist/server/` so the server bundle chains them into its output source maps.
+ * Loads sidecar `.map` files alongside pre-built SSR chunks under `dirs` so the server bundle
+ * chains them into its output source maps.
  */
-export function ssrSourcemapPlugin (buildDir: string) {
-  const roots = new Set([normalize(resolve(buildDir)), resolveWithRealpath(buildDir)])
-  const dirs = [...roots].flatMap(root => [join(root, 'vite/services'), join(root, 'dist/server')])
-  const dirPattern = dirs
+export function ssrSourcemapPlugin (dirs: [string, ...string[]]) {
+  const expandedDirs = [...new Set(dirs.flatMap(dir => [normalize(resolve(dir)), resolveWithRealpath(dir)]))]
+  const dirPattern = expandedDirs
     .map(dir => escapeRE(dir.replace(/\/?$/, '/')).replace(/\//g, '[\\\\/]'))
     .join('|')
   const filterRE = new RegExp(`^(?:${dirPattern})[^?]*\\.[cm]?js$`, isWindows ? 'i' : undefined)
-  const matchDirs = isWindows ? dirs.map(dir => dir.toLowerCase()) : dirs
+  const matchDirs = isWindows ? expandedDirs.map(dir => dir.toLowerCase()) : expandedDirs
 
   return {
     name: 'nuxt:ssr-sourcemap',

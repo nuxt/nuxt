@@ -742,7 +742,10 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   }
 
   if (!nuxt.options.dev && nitroConfig.sourcemap) {
-    nitroConfig.rollupConfig!.plugins!.push(ssrSourcemapPlugin(nitroBuildDir))
+    nitroConfig.rollupConfig!.plugins!.push(ssrSourcemapPlugin([
+      join(nitroBuildDir, 'vite/services'),
+      join(nuxt.options.buildDir, 'dist/server'),
+    ]))
   }
 
   // a file added to or removed from a scanned directory changes the set of imports available

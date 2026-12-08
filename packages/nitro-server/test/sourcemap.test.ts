@@ -105,7 +105,7 @@ describe('ssrSourcemapPlugin', () => {
     await writeFile(outsideChunk, 'export const d = 4\n')
     await writeFile(`${outsideChunk}.map`, mapJson)
 
-    const plugin = ssrSourcemapPlugin(buildDir)
+    const plugin = ssrSourcemapPlugin([join(buildDir, 'vite/services'), join(buildDir, 'dist/server')])
 
     expect(plugin.load.filter.id.test(ssrChunk)).toBe(true)
     expect(plugin.load.filter.id.test(distChunk)).toBe(true)
@@ -134,7 +134,7 @@ describe('ssrSourcemapPlugin', () => {
     await writeFile(realChunk, 'export const x = 1\n//# sourceMappingURL=entry.mjs.map\n')
     await writeFile(`${realChunk}.map`, mapJson)
 
-    const plugin = ssrSourcemapPlugin(linkBuildDir)
+    const plugin = ssrSourcemapPlugin([join(linkBuildDir, 'vite/services')])
     expect(plugin.load.filter.id.test(realChunk)).toBe(true)
     expect(await plugin.load.handler(realChunk)).toEqual({ code: 'export const x = 1', map: mapJson })
   })
@@ -158,7 +158,7 @@ describe('ssrSourcemapPlugin', () => {
     const outDir = join(root, '.output/server/_ssr')
     const pass2 = await rolldown({
       input: join(ssrDir, 'server.mjs'),
-      plugins: [ssrSourcemapPlugin(buildDir)],
+      plugins: [ssrSourcemapPlugin([join(buildDir, 'vite/services')])],
     })
     await pass2.write({ dir: outDir, entryFileNames: 'entry.mjs', format: 'esm', sourcemap: true })
     await pass2.close()

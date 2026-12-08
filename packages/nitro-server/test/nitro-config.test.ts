@@ -388,6 +388,14 @@ describe('nitro config', () => {
     }
   })
 
+  it('matches both nitro vite/services and nuxt dist/server when nitro.buildDir differs from buildDir', async () => {
+    await withNitro({ nitro: { buildDir: '.nitro' }, sourcemap: { server: true } }, (_nitro, nitroConfig, nuxt) => {
+      const plugin = [nitroConfig.rollupConfig!.plugins].flat().find(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap') as { load: { filter: { id: RegExp } } }
+      expect(plugin.load.filter.id.test(join(nuxt.options.rootDir, '.nitro/vite/services/ssr/server.mjs'))).toBe(true)
+      expect(plugin.load.filter.id.test(join(nuxt.options.buildDir, 'dist/server/server.mjs'))).toBe(true)
+    })
+  })
+
   it.for(['vite', 'webpack'] as const)('registers the server auto-imports plugin once with the %s builder', async (builder) => {
     await withNitro({ builder }, (_nitro, nitroConfig, nuxt) => {
       const isAutoImportsPlugin = (plugin: unknown) => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports'
