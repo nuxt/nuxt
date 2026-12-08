@@ -7,11 +7,10 @@ import { join } from 'pathe'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { copyFixture, editFixture, sourcePosition } from './fixture-copy'
-import { isNitropack, runsOnceInMatrix } from './matrix'
+import { runsOnceInMatrix } from './matrix'
 import { buildInProcess } from './utils'
 
-// TODO: enable under nitro v3, where the frame maps to the ssr environment chunk and not to the page
-describe.skipIf(!runsOnceInMatrix || !isNitropack)('server source maps in a production build', () => {
+describe.skipIf(!runsOnceInMatrix)('server source maps in a production build', () => {
   let fixtureURL: URL
   let server: ChildProcess | undefined
   let url: string
