@@ -4,6 +4,7 @@ import { consola } from 'consola'
 import type { NitroApp } from 'nitropack/types'
 
 vi.mock('#internal/dev-server-logs-options', () => ({ rootDir: '/app' }))
+vi.mock('#internal/nuxt/vite-dev-options', () => ({ default: { socketPath: '', entryPath: '' } }))
 
 const hooks = createHooks<Record<string, (...args: any[]) => any>>()
 
@@ -13,8 +14,10 @@ afterEach(() => {
 })
 
 describe('dev server logs plugin', () => {
-  async function collectLogs (stack: string[], type = 'log') {
-    const reporters: Array<{ log: (entry: any) => void }> = []
+  type Reporter = { log: (entry: any) => void }
+
+  async function collectLogs (stack: string[], type = 'log', emit: (reporter: Reporter) => void | Promise<void> = reporter => reporter.log({ type, level: 2, args: ['message'] })) {
+    const reporters: Reporter[] = []
     vi.spyOn(consola, 'addReporter').mockImplementation((reporter) => {
       reporters.push(reporter as any)
       return consola
@@ -37,7 +40,7 @@ describe('dev server logs plugin', () => {
     const nitroApp = {
       h3App: {
         handler: async () => {
-          reporters[0]!.log({ type, level: 2, args: ['message'] })
+          await emit(reporters[0]!)
           await hooks.callHook('afterResponse')
         },
       },
@@ -48,6 +51,18 @@ describe('dev server logs plugin', () => {
     await nitroApp.h3App.handler({ path: '/', context: {} } as any)
     return collected
   }
+
+  it('omits the vite server hmr summary logged while a request renders', async () => {
+    const { logHmrUpdate } = await import('../src/runtime/vite/runner.ts')
+    const success = vi.spyOn(consola, 'success')
+    const logs = await collectLogs(['setup (file:///app/app/app.vue:2:9)'], 'success', async (reporter) => {
+      await Promise.resolve()
+      success.mockImplementation((...args) => reporter.log({ type: 'success', level: 3, args }))
+      logHmrUpdate(2, 5)
+    })
+    expect(success).toHaveBeenCalledWith('Vite server hmr 2 files', 'in 5ms')
+    expect(logs).toEqual([])
+  })
 
   it('keeps throttled logs re-reported from the vite dev entry', async () => {
     const logs = await collectLogs([
