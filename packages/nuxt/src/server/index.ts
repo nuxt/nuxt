@@ -345,10 +345,10 @@ export function getQuery<T extends Record<string, unknown> = Record<string, stri
  */
 export async function readBody<T = unknown> (event: EventWithRequest): Promise<T> {
   const request = event.req
-  const contentType = (request.headers.get('content-type') || '').toLowerCase()
+  const mediaType = (request.headers.get('content-type') || '').split(';', 1)[0]!.trim().toLowerCase()
 
   // checked before reading, so the body is still available to `event.req.formData()`
-  if (contentType.startsWith('multipart/form-data')) {
+  if (mediaType === 'multipart/form-data') {
     throw createError({
       status: 415,
       statusText: 'Unsupported Media Type',
@@ -362,7 +362,7 @@ export async function readBody<T = unknown> (event: EventWithRequest): Promise<T
     return undefined as T
   }
 
-  if (contentType.startsWith('application/x-www-form-urlencoded')) {
+  if (mediaType === 'application/x-www-form-urlencoded') {
     return collectEntries(new URLSearchParams(text).entries()) as T
   }
 
