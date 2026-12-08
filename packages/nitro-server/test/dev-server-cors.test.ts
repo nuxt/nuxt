@@ -22,11 +22,18 @@ interface SetupOptions {
   devProxy?: Record<string, string>
   /** Responses of the Nitro environment, by request path. Paths ending in `.js` reach Nitro after Vite. */
   nitroResponses?: Record<string, () => Response>
+  /** Headers a middleware ahead of the cors one sets. */
+  responseHeaders?: Record<string, string>
 }
 
-function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules = {}, publicAssets = [], devProxy = {}, nitroResponses = {} }: SetupOptions = {}) {
+function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules = {}, publicAssets = [], devProxy = {}, nitroResponses = {}, responseHeaders = {} }: SetupOptions = {}) {
   const nitroBaseURL = runtimeBaseURL ? '/' : baseURL
-  const stack: Connect.NextHandleFunction[] = []
+  const stack: Connect.NextHandleFunction[] = [(_req, res, next) => {
+    for (const [name, value] of Object.entries(responseHeaders)) {
+      res.setHeader(name, value)
+    }
+    next()
+  }]
   const environments = {
     nitro: {
       dispatchFetch: (request: Request) => Promise.resolve(nitroResponses[new URL(request.url).pathname]?.() ?? new Response('renderer')),
@@ -107,7 +114,7 @@ function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules
       }) as typeof res.end
     })
     const run = (index: number) => {
-      if (index > 0) { passedOn = true }
+      if (index > 1) { passedOn = true }
       stack[index]!(req as Connect.IncomingMessage, res, () => run(index + 1))
     }
     run(0)
@@ -188,6 +195,21 @@ describe('dev server cors for vite routes', () => {
   it('removes the cors headers from a response of nitro after vite passes the request on', async () => {
     const request = setup({ nitroResponses: { '/_nuxt/server-asset.js': () => new Response('nitro') } })
     expect(await request('/_nuxt/server-asset.js', 'GET')).toMatchObject({ body: 'nitro', allowOrigin: undefined })
+  })
+
+  it('restores the CORS headers an earlier middleware set on a request vite passes on', async () => {
+    const request = setup({
+      responseHeaders: { 'access-control-allow-origin': '*' },
+      nitroResponses: {
+        '/_nuxt/nitro-route': () => new Response('nitro'),
+        '/_nuxt/server-asset.js': () => new Response('nitro'),
+        '/_nuxt/missing.js': () => new Response('Not Found', { status: 404, headers: { 'x-nuxt-dev-assets-404': token } }),
+      },
+    })
+    expect(await request('/_nuxt/nitro-route', 'GET')).toMatchObject({ passedOn: true, body: 'nitro', allowOrigin: '*' })
+    expect(await request('/_nuxt/server-asset.js', 'GET')).toMatchObject({ passedOn: true, body: 'nitro', allowOrigin: '*' })
+    expect(await request('/_nuxt/missing.js', 'GET')).toMatchObject({ status: 404, allowOrigin: origin })
+    expect(await request('/_nuxt/entry.js', 'GET')).toMatchObject({ body: 'vite', allowOrigin: origin })
   })
 
   it('keeps the cors headers on the missing asset response', async () => {

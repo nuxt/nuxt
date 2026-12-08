@@ -377,11 +377,15 @@ function DevRequestUrlPlugin (): VitePlugin {
  * Preflights to Nitro routes are left to Nitro.
  */
 export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlugin[], devAssets404Token: string): VitePlugin[] {
-  const corsHeaders = new WeakMap<ServerResponse, Array<[name: string, value: string]>>()
+  const corsHeaders = new WeakMap<ServerResponse, Array<[name: string, value: string, previous: ReturnType<ServerResponse['getHeader']>]>>()
   const removeCorsHeaders = (res: ServerResponse) => {
     if (res.headersSent) { return }
-    for (const [name] of corsHeaders.get(res) || []) {
-      res.removeHeader(name)
+    for (const [name, , previous] of corsHeaders.get(res) || []) {
+      if (previous === undefined) {
+        res.removeHeader(name)
+      } else {
+        res.setHeader(name, previous)
+      }
     }
   }
   const restoreCorsHeaders = (res: ServerResponse) => {
@@ -419,12 +423,12 @@ export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlug
           }
           const event = new H3Event(new NodeRequest({ req, res }))
           const preflight = handleCors(event, nuxt.options.devServer.cors)
-          const headers: Array<[string, string]> = []
+          const headers: Array<[string, string, ReturnType<ServerResponse['getHeader']>]> = []
           for (const [name, value] of event.res.headers) {
-            res.setHeader(name, value)
             if (name.startsWith('access-control-')) {
-              headers.push([name, value])
+              headers.push([name, value, res.getHeader(name)])
             }
+            res.setHeader(name, value)
           }
           if (!preflight) {
             corsHeaders.set(res, headers)
