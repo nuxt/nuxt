@@ -193,6 +193,10 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
       build: {
         copyPublicDir: false,
         reportCompressedSize: reportsBuild ? false : undefined,
+        // TODO: drop once https://github.com/vitejs/vite-plugin-vue/pull/906 is released
+        ...(!nuxt.options.dev && !useServerBuild(nuxt).buildsSeparately && nuxt.options.sourcemap.server
+          ? { sourcemap: nuxt.options.sourcemap.server === 'nosource' ? true : nuxt.options.sourcemap.server }
+          : {}),
         rolldownOptions: {
           output: {
             sourcemapIgnoreList: createSourcemapIgnoreList(nuxt.options.buildDir),
