@@ -9,7 +9,7 @@ import { applyDevServerCors, createViteDevHandler } from '../src/vite/dev-handle
 
 const origin = 'http://allowed.test'
 
-function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, serves = () => false }: { baseURL: string, handlers?: Array<{ route: string, handler: string }>, devHandlers?: Array<{ route?: string, handler: string }>, devProxy?: Record<string, string>, serves?: (url: string) => boolean }) {
+function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publicAssets = [], serves = () => false }: { baseURL: string, handlers?: Array<{ route: string, handler: string, method?: string }>, devHandlers?: Array<{ route?: string, handler: string }>, devProxy?: Record<string, string>, publicAssets?: Array<{ baseURL: string, fallthrough: boolean }>, serves?: (url: string) => boolean }) {
   let middleware: Connect.NextHandleFunction | undefined
   const server = {
     config: { base: `${baseURL}_nuxt/`, server: {} },
@@ -23,7 +23,7 @@ function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, serve
   const nitro = {
     hooks: { hook: () => {} },
     scannedHandlers: [],
-    options: { baseURL, handlers, devHandlers, devProxy },
+    options: { baseURL, handlers, devHandlers, devProxy, publicAssets },
   } as unknown as Nitro
   const nuxt = { options: { devServer: { cors: { origin: [origin] } } } } as unknown as Nuxt
   applyDevServerCors(nuxt, nitro, server, () => false)
@@ -57,6 +57,15 @@ describe('dev server cors for vite routes', () => {
   })
 
   it.each([
+    ['GET', true],
+    ['OPTIONS', true],
+    ['POST', false],
+  ])('leaves a preflight for a GET request to a %s nitro route to nitro only when nitro routes either method (%s)', async (method, passedOn) => {
+    const preflight = setup({ baseURL: '/', handlers: [{ route: '/_nuxt/nitro-route', method, handler: 'route.ts' }] })
+    expect(await preflight('/_nuxt/nitro-route')).toMatchObject({ passedOn, allowOrigin: passedOn ? undefined : origin })
+  })
+
+  it.each([
     ['OPTIONS', '/_nuxt/%6Eitro-route'],
     ['GET', '/_nuxt/%6Eitro-route'],
     ['OPTIONS', '/_nuxt/nitro-route%3Fignored'],
@@ -68,6 +77,24 @@ describe('dev server cors for vite routes', () => {
   ])('leaves %s requests to the percent-encoded nitro route path %s to nitro', async (method, path) => {
     const request = setup({ baseURL: '/', handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }] })
     expect(await request(path, method)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it.each(['/app/_nuxt/%6Eitro-route', '/app/_nuxt/nitro-route%3Fignored', '/app/_nuxt/nitro-route%3F%0Aignored', '/app/_nuxt/nitro%2Droute'])('leaves a preflight to the percent-encoded nitro route path %s under the /app/ base url to nitro', async (path) => {
+    const preflight = setup({ baseURL: '/app/', handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }] })
+    expect(await preflight(path)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it.each([
+    ['/_nuxt/files/:name.json', '/_nuxt/files/anything'],
+    ['/_nuxt/digits/:id(\\d+)', '/_nuxt/digits/ab'],
+  ])('leaves a preflight to %s, matched as h3 matches it, to nitro for %s', async (route, path) => {
+    const preflight = setup({ baseURL: '/', handlers: [{ route, handler: 'route.ts' }] })
+    expect(await preflight(path)).toMatchObject({ passedOn: true, allowOrigin: undefined })
+  })
+
+  it.each([[false, true], [true, false]])('leaves a preflight to a public asset under the vite base to nitro unless it falls through (fallthrough: %s)', async (fallthrough, passedOn) => {
+    const preflight = setup({ baseURL: '/app/', publicAssets: [{ baseURL: '/_nuxt/public-assets', fallthrough }] })
+    expect(await preflight('/app/_nuxt/public-assets/file.svg')).toMatchObject({ passedOn })
   })
 
   it('leaves a preflight to a dev handler mounted under the vite base to nitro', async () => {
