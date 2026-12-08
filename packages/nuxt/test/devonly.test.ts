@@ -38,6 +38,11 @@ describe('test devonly transform ', () => {
     expect(await viteTransform(source, '/app.vue')).toBe('<template><span>fallback</span></template>')
   })
 
+  it('preserves fallback content when the closing tag contains whitespace', async () => {
+    const source = '<template><DevOnly><template #fallback><span>fallback</span></template ></DevOnly></template>'
+    expect(await viteTransform(source, '/app.vue')).toBe('<template><span>fallback</span></template>')
+  })
+
   it('handles a template block request', async () => {
     const source = '<div><DevOnly>debug</DevOnly><p>content</p></div>'
     expect(await viteTransform(source, '/app.vue?vue&type=template')).toBe('<div><p>content</p></div>')

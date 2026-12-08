@@ -52,7 +52,7 @@ export const DevOnlyPlugin = () => createUnplugin(() => {
               continue
             }
             const contentStart = fallback.loc.start.offset - prefix.length + openTag.length
-            const contentEnd = fallback.loc.end.offset - prefix.length - '</template>'.length
+            const contentEnd = fallback.loc.start.offset - prefix.length + fallback.loc.source.lastIndexOf('</')
             // Keep the fallback contents, but remove the surrounding DevOnly and template tags.
             s.remove(start, contentStart)
             s.remove(contentEnd, end)
