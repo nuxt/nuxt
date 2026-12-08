@@ -46,17 +46,18 @@ export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevSer
     || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
 
   // the handlers Nitro scans change as it rebuilds
-  let nitroRoutes: RouterContext<true> | undefined
+  let nitroRoutes: NitroDevRoutes | undefined
   nitro.hooks.hook('compiled', () => { nitroRoutes = undefined })
   const isExplicitNitroRoute = (req: IncomingMessage, url: string) => {
-    nitroRoutes ||= createNitroDevRouter(nitro, isOwnHandler)
+    const routes = nitroRoutes ||= createNitroDevRoutes(nitro, isOwnHandler)
     if (withoutBase(url, server.config.base).startsWith('/@')) { return false }
     const requestMethod = req.headers['access-control-request-method']
     const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
-    if (req.method === 'OPTIONS' && typeof requestMethod === 'string') {
-      return matchesRoute(nitroRoutes, 'OPTIONS', pathname) || matchesRoute(nitroRoutes, requestMethod.toUpperCase(), pathname)
-    }
-    return matchesRoute(nitroRoutes, req.method || '', pathname)
+    const workerPathname = withoutBase(pathname, nitro.options.baseURL)
+    const methods = req.method === 'OPTIONS' && typeof requestMethod === 'string'
+      ? ['OPTIONS', requestMethod.toUpperCase()]
+      : [req.method || '']
+    return methods.some(method => matchesRoute(routes.worker, method, workerPathname) || matchesRoute(routes.dev, method, pathname))
   }
 
   server.middlewares.use((req, res, next) => {
@@ -85,21 +86,33 @@ function keepVary (res: ServerResponse) {
   }
 }
 
-function createNitroDevRouter (nitro: Nitro, isOwnHandler: (handler: unknown) => boolean): RouterContext<true> {
-  const router = createRouter<true>()
-  const handlers: Array<{ route?: string, method?: string, middleware?: boolean, handler: unknown }> = [...nitro.scannedHandlers, ...nitro.options.handlers, ...nitro.options.devHandlers]
-  for (const handler of handlers) {
-    if (handler.middleware || !handler.route || isOwnHandler(handler.handler)) { continue }
-    if (!CATCH_ALL_ROUTE_RE.test(withoutBase(handler.route, nitro.options.baseURL))) {
-      addRoute(router, (handler.method || '').toUpperCase(), handler.route, true)
+interface NitroDevRoutes {
+  /** Routes the worker serves, relative to `baseURL`. */
+  worker: RouterContext<true>
+  /** Dev handlers and dev proxies, which the dev server mounts at their full path. */
+  dev: RouterContext<true>
+}
+
+type NitroHandler = { route?: string, method?: string, middleware?: boolean, handler: unknown }
+
+function createNitroDevRoutes (nitro: Nitro, isOwnHandler: (handler: unknown) => boolean): NitroDevRoutes {
+  const createHandlerRouter = (handlers: NitroHandler[]) => {
+    const router = createRouter<true>()
+    for (const handler of handlers) {
+      if (handler.middleware || !handler.route || isOwnHandler(handler.handler)) { continue }
+      if (!CATCH_ALL_ROUTE_RE.test(withoutBase(handler.route, nitro.options.baseURL))) {
+        addRoute(router, (handler.method || '').toUpperCase(), handler.route, true)
+      }
     }
+    return router
   }
-  for (const route of Object.keys(nitro.options.devProxy)) {
-    if (!CATCH_ALL_ROUTE_RE.test(withoutBase(route, nitro.options.baseURL))) {
-      addRoute(router, '', route, true)
-    }
+  return {
+    worker: createHandlerRouter([...nitro.scannedHandlers, ...nitro.options.handlers]),
+    dev: createHandlerRouter([
+      ...nitro.options.devHandlers,
+      ...Object.keys(nitro.options.devProxy).map(route => ({ route, handler: undefined })),
+    ]),
   }
-  return router
 }
 
 function matchesRoute (router: RouterContext<true>, method: string, pathname: string): boolean {

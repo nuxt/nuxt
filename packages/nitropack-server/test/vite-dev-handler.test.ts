@@ -1,0 +1,50 @@
+import { IncomingMessage, ServerResponse } from 'node:http'
+import { Socket } from 'node:net'
+import type { Nuxt } from '@nuxt/schema'
+import type { Nitro } from 'nitropack/types'
+import type { Connect, ViteDevServer } from 'vite'
+import { describe, expect, it, vi } from 'vitest'
+import { applyDevServerCors } from '../src/vite/dev-handler.ts'
+
+const origin = 'http://allowed.test'
+
+function setup ({ baseURL, handlers = [], devHandlers = [] }: { baseURL: string, handlers?: Array<{ route: string, handler: string }>, devHandlers?: Array<{ route: string, handler: string }> }) {
+  let middleware: Connect.NextHandleFunction | undefined
+  const server = {
+    config: { base: `${baseURL}_nuxt/`, server: {} },
+    middlewares: { stack: [], use: (fn: Connect.NextHandleFunction) => { middleware = fn } },
+  } as unknown as ViteDevServer
+  const nitro = {
+    hooks: { hook: () => {} },
+    scannedHandlers: [],
+    options: { baseURL, handlers, devHandlers, devProxy: {} },
+  } as unknown as Nitro
+  const nuxt = { options: { devServer: { cors: { origin: [origin] } } } } as unknown as Nuxt
+  applyDevServerCors(nuxt, nitro, server, () => false)
+
+  return (url: string) => {
+    const req = new IncomingMessage(new Socket())
+    Object.assign(req, { method: 'OPTIONS', url, originalUrl: url, headers: { origin, 'access-control-request-method': 'GET' } })
+    const res = new ServerResponse(req)
+    const next = vi.fn()
+    middleware!(req, res, next)
+    return { passedOn: next.mock.calls.length > 0, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin') }
+  }
+}
+
+describe('dev server cors for vite routes', () => {
+  it.each(['/', '/app/'])('responds to a preflight to the vite base under the %s base url', (baseURL) => {
+    const preflight = setup({ baseURL })
+    expect(preflight(`${baseURL}_nuxt/entry.js`)).toMatchObject({ passedOn: false, status: 204, allowOrigin: origin })
+  })
+
+  it.each(['/', '/app/'])('leaves a preflight to a nitro route under the vite base to nitro under the %s base url', (baseURL) => {
+    const preflight = setup({ baseURL, handlers: [{ route: '/_nuxt/nitro-route', handler: 'route.ts' }] })
+    expect(preflight(`${baseURL}_nuxt/nitro-route`)).toMatchObject({ passedOn: true })
+  })
+
+  it('leaves a preflight to a dev handler mounted under the vite base to nitro', () => {
+    const preflight = setup({ baseURL: '/app/', devHandlers: [{ route: '/app/_nuxt/dev-route', handler: 'dev.ts' }] })
+    expect(preflight('/app/_nuxt/dev-route')).toMatchObject({ passedOn: true })
+  })
+})
