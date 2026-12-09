@@ -1,17 +1,43 @@
 import { createFetch } from 'ofetch'
 import type { NitroApp } from 'nitropack/types'
-import { withBase } from 'ufo'
 
 import { useRuntimeConfig } from '../runtime-config'
 import { getServedBaseURL } from '../utils/base-url'
 
 export default (nitroApp: NitroApp): void => {
   const baseURL = getServedBaseURL(useRuntimeConfig())
+  // TODO(ofetch): pass `defaults: { baseURL }` once https://github.com/unjs/ofetch/pull/676 ships
   globalThis.$fetch = createFetch({
-    // ofetch v2 prefixes absolute URLs with `defaults.baseURL` too
     fetch: (input: RequestInfo | URL, init?: RequestInit & { baseURL?: string }, context?: Record<string, unknown>) => {
-      const request = typeof input === 'string' && !init?.baseURL ? withBase(input, baseURL) : input
+      const request = typeof input === 'string' && init?.baseURL === undefined ? withBase(input, baseURL) : input
       return nitroApp.localFetch(request as string, context ? { ...init, context } : init)
     },
   }) as unknown as typeof globalThis.$fetch
+}
+
+const BASE_ORIGIN = 'http://nuxt.invalid'
+
+// TODO(ofetch): remove once https://github.com/unjs/ofetch/pull/676 ships
+function withBase (input: string, base: string): string {
+  const normalized = base.replace(/\/+$/, '')
+  if (!normalized) {
+    return input
+  }
+  try {
+    if (URL.canParse?.(input) || new URL(input, BASE_ORIGIN).origin !== BASE_ORIGIN) {
+      return input
+    }
+  } catch {
+    return input
+  }
+  if (input.startsWith(normalized)) {
+    const next = input[normalized.length]
+    if (!next || next === '/' || next === '?' || next === '#') {
+      return input
+    }
+  }
+  if (!input || input === '/') {
+    return normalized
+  }
+  return input[0] === '/' ? `${normalized}${input}` : `${normalized}/${input}`
 }

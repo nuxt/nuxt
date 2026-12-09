@@ -44,6 +44,17 @@ function genNormalizePathCode (fold: boolean): string {
 }
 
 /**
+ * The code of {@link genNormalizePathCode}, plus `normalizeHandlerPath`, which normalises a path
+ * the same way but keeps its dot segments, as h3 does when it routes a request to a handler.
+ */
+export function genServerNormalizePathCode (fold: boolean): string {
+  return [
+    genNormalizePathCode(fold),
+    `const normalizeHandlerPath = (path) => typeof path === 'string' ? ${fold ? 'foldRouteCase(decodeRoutePath(path))' : 'decodeRoutePath(path)'} : path`,
+  ].join('\n')
+}
+
+/**
  * Route-rule matching in the pattern syntax of nitropack: keys carry no method, and a lookup
  * matches the decoded path.
  */

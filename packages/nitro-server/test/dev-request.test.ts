@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { H3Event } from 'nitro/h3'
+import { toDevAllowedHosts } from '@nuxt/kit/internal'
 import { DEV_PEER_HEADER } from 'nuxt/internal/dev/peer'
 import { isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer } from '../src/dev-request.ts'
 
@@ -61,6 +62,37 @@ describe('isLocalDevRequest', () => {
 
   it('allows a same-origin request to the IPv6 loopback', () => {
     expect(isLocalDevRequest(event({ host: '[::1]:3000', origin: 'http://[::1]:3000' }), allowedHosts)).toBe(true)
+  })
+})
+
+describe('toDevAllowedHosts', () => {
+  it('matches configured hosts in any case', () => {
+    const allowedHosts = toDevAllowedHosts(['Dev.Example.org'])
+    expect(isLocalDevRequest(event({ host: 'dev.example.org:3000' }), allowedHosts)).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'DEV.EXAMPLE.ORG:3000' }), allowedHosts)).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'dev.example.org:3000' }), new Set(['Dev.Example.org']))).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'localhost:3000' }), allowedHosts)).toBe(true)
+  })
+
+  it('matches a configured host with a leading dot and its subdomains', () => {
+    const allowedHosts = toDevAllowedHosts(['.Example.test'])
+    expect(isLocalDevRequest(event({ host: 'example.test:3000' }), allowedHosts)).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'foo.example.test:3000' }), allowedHosts)).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'fooexample.test:3000' }), allowedHosts)).toBe(false)
+    expect(isLocalDevRequest(event({ host: 'example.test.evil.com' }), allowedHosts)).toBe(false)
+  })
+
+  it('matches a bracketed IPv6 host', () => {
+    const allowedHosts = toDevAllowedHosts(['[2001:DB8::1]'])
+    expect(isLocalDevRequest(event({ host: '[2001:db8::1]:3000' }), allowedHosts)).toBe(true)
+    expect(isLocalDevRequest(event({ host: '[2001:db8::1]:3000' }), new Set(['[2001:DB8::1]']))).toBe(true)
+    expect(isLocalDevRequest(event({ host: '[2001:db8::2]:3000' }), allowedHosts)).toBe(false)
+  })
+
+  it('allows every host when any host is allowed', () => {
+    const allowedHosts = toDevAllowedHosts(true)
+    expect(allowedHosts).toBe(true)
+    expect(isLocalDevRequest(event({ host: 'any.example.org:3000' }), allowedHosts)).toBe(true)
   })
 })
 

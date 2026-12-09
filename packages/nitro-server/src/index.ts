@@ -11,7 +11,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { createNitro } from 'nitro/builder'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NormalizedRouteRules } from 'nitro/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSingleCatchAllRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, isWithinDir, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSingleCatchAllRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, isWithinDir, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts } from '@nuxt/kit/internal'
 import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
@@ -27,7 +27,7 @@ import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
 import { canReuseSsrBuild, setupNitroViteEnvironment } from './vite.ts'
 import { setupLegacyDevAndBuild } from './legacy.ts'
-import { LOOPBACK_HOSTS, isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer } from './dev-request.ts'
+import { isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer } from './dev-request.ts'
 import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 import { addRoute as addRou3Route, createRouter as createRou3Router, findAllRoutes, routeNodeKeys, routeToRegExp } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
@@ -45,6 +45,7 @@ import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options
 import { addDevServerHandlers, collectServerRegistrations, migratedPlugins } from './registrations.ts'
 import { setupScanSuffixes } from './scan-suffixes.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
+import { ssrSourcemapPlugin } from './sourcemap.ts'
 // Re-export a type from the augment module rather than a bare `import './augments.ts'`
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
 export type { NuxtTracingChannelOptions } from './augments.ts'
@@ -730,13 +731,21 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.alias['#imports'] = autoImports.importsModulePath
   nitroConfig.rollupConfig!.plugins!.push(serverImportsModulePlugin(autoImports), serverImportSourcesPlugin(autoImports))
 
+  const nitroBuildDir = resolve(nitroConfig.rootDir!, nitroConfig.buildDir!)
   if (autoImports.enabled) {
     nitroConfig.rollupConfig!.plugins!.push(ServerAutoImportsPlugin.rollup({
       autoImports,
-      buildDir: resolve(nitroConfig.rootDir!, nitroConfig.buildDir!),
+      buildDir: nitroBuildDir,
       exclude: (nitroConfig.imports as ServerImportsOptions).exclude ?? [],
       sourcemap: !!nuxt.options.sourcemap.server,
     }))
+  }
+
+  if (!nuxt.options.dev && nitroConfig.sourcemap) {
+    nitroConfig.rollupConfig!.plugins!.push(ssrSourcemapPlugin([
+      join(nitroBuildDir, 'vite/services'),
+      join(nuxt.options.buildDir, 'dist/server'),
+    ]))
   }
 
   // a file added to or removed from a scanned directory changes the set of imports available
@@ -1241,8 +1250,7 @@ function resolveAppBuilderDependency (nuxt: Nuxt, id: string): string | undefine
 }
 
 function getDevHandlerAllowedHosts (nuxt: Nuxt): ReadonlySet<string> | true {
-  const hosts = resolveAllowedHosts(nuxt.options)
-  return hosts === true ? true : new Set([...LOOPBACK_HOSTS, ...hosts])
+  return toDevAllowedHosts(resolveAllowedHosts(nuxt.options))
 }
 
 /**

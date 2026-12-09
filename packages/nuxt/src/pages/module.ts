@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, defineNuxtModule, ensureDependencyInstalled, findPath, getLayerDirectories, isIgnored, resolvePath, resolveTypePaths, tryUseNitro } from '@nuxt/kit'
-import { getRouteRulesMatching, isWithinDir, pageDiagnostics, routeToHrefMatches } from '@nuxt/kit/internal'
+import { getRouteRulesMatching, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, routeToHrefMatches } from '@nuxt/kit/internal'
 import { join, relative, resolve } from 'pathe'
 import { genInlineTypeImport, genObjectKey, genString, genTypeImport } from 'knitwork'
 import { joinURL } from 'ufo'
@@ -129,8 +129,13 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     const resolvePagesRoutes = () => scanPages(report => _resolvePagesRoutes(options.pattern, nuxt, pagesCtx, originalPagePaths, report))
 
     nuxt.options.alias['#vue-router'] = 'vue-router'
-    const routerPath = (await resolveTypePaths(['vue-router'], nuxt.options.modulesDir))[0]?.[1] || 'vue-router'
-    nuxt.hook('prepare:types', ({ tsConfig }) => {
+    nuxt.hook('prepare:types', async ({ tsConfig }) => {
+      // `vue-router` is an optional peer, so there may be no path to substitute
+      const routerPath = (await resolveTypePaths(['vue-router'], nuxt.options.modulesDir))[0]?.[1]
+      if (!routerPath) {
+        return
+      }
+
       tsConfig.compilerOptions ||= {}
       tsConfig.compilerOptions.paths ||= {}
       tsConfig.compilerOptions.paths['#vue-router'] = [routerPath]
@@ -595,7 +600,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       let resolvedRoutes: string[]
       const matching = getRouteRulesMatching(nuxt)
       for (const route of matching.resolvePageRoutes(matching.resolveRoutes(nuxt))) {
-        if (!route.data.redirect) { continue }
+        if (!route.data.redirect || isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys)) { continue }
         resolvedRoutes ||= routes.flatMap(route => resolveRoutePaths(route))
         // skip if there's already a route matching this path
         if (resolvedRoutes.includes(route.route)) { continue }

@@ -11,20 +11,27 @@ import { vueRouterToRou3 } from 'unrouting'
  */
 export function createInlineRouteRulesUpdater (nuxt: Nuxt) {
   let inlineRulesCache: Record<string, RouteRuleConfig> = {}
-  const overwritten = new Map<string, RouteRuleConfig | undefined>()
+  const overwritten = new Map<string, { rule: RouteRuleConfig | undefined, generated: boolean }>()
   const applyInlineRules = (rules: Record<string, RouteRuleConfig>, inlineRules: Record<string, RouteRuleConfig>) => {
+    const generated = new Set(nuxt.options._payloadRouteRuleKeys)
     for (const [route, previous] of overwritten) {
-      if (previous === undefined) {
+      if (previous.rule === undefined) {
         delete rules[route]
       } else {
-        rules[route] = previous
+        rules[route] = previous.rule
+      }
+      if (previous.generated) {
+        generated.add(route)
       }
     }
     overwritten.clear()
     for (const [route, inline] of Object.entries(inlineRules)) {
-      overwritten.set(route, rules[route])
+      overwritten.set(route, { rule: rules[route], generated: generated.has(route) })
       rules[route] = defu(inline, rules[route])
+      // a rule the app authors for a route the payload generation derived is the app's again
+      generated.delete(route)
     }
+    nuxt.options._payloadRouteRuleKeys = [...generated]
   }
   // without a server builder to register them with, the rules the build compiles are
   // the configured ones, so extracted rules are merged into the configuration itself

@@ -1,13 +1,7 @@
 import { getRequestHeader, getRequestIP } from 'h3'
 import type { H3Event } from 'h3'
+import { isAllowedDevHost } from '@nuxt/kit/internal'
 import { DEV_PEER_HEADER, isLoopbackAddress } from 'nuxt/internal/dev/peer'
-
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
-
-/** The hosts a dev handler accepts: the loopback hosts and the configured ones, in any case. */
-export function toDevAllowedHosts (hosts: string[] | true): ReadonlySet<string> | true {
-  return hosts === true ? true : new Set([...LOOPBACK_HOSTS, ...hosts.map(host => host.toLowerCase())])
-}
 
 /** Whether the connected peer is a loopback address. */
 export function isLoopbackPeer (event: H3Event): boolean {
@@ -38,19 +32,6 @@ function parseHostname (host: string): string | undefined {
   }
 }
 
-/** Whether `host` is in `allowedHosts`, where an entry with a leading dot also allows its subdomains. */
-function isAllowedHost (host: string, allowedHosts: ReadonlySet<string>): boolean {
-  if (allowedHosts.has(host)) {
-    return true
-  }
-  for (const allowed of allowedHosts) {
-    if (allowed.startsWith('.') && (host === allowed.slice(1) || host.endsWith(allowed))) {
-      return true
-    }
-  }
-  return false
-}
-
 /**
  * Header-based same-origin/allowed-host gate shared by dev-only handlers.
  *
@@ -65,7 +46,7 @@ export function isLocalDevRequest (event: H3Event, allowedHosts: ReadonlySet<str
   const hostHeader = getRequestHeader(event, 'host')
   if (allowedHosts !== true) {
     const host = hostHeader && parseHostname(hostHeader)
-    if (!host || !isAllowedHost(host, allowedHosts)) {
+    if (!host || !isAllowedDevHost(host, allowedHosts)) {
       return false
     }
   }

@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { createRequire } from 'node:module'
 import { resolve } from 'pathe'
 import { defineVitestProject as _defineVitestProject } from '@nuxt/test-utils/config'
 import { configDefaults, coverageConfigDefaults, defaultExclude, defineConfig } from 'vitest/config'
@@ -36,7 +37,15 @@ function defineVitestProject (config: Parameters<typeof _defineVitestProject>[0]
     resolve: {
       // `@nuxt/test-utils` still references the `vitest/environments` entrypoint removed in vitest 5
       // https://github.com/nuxt/test-utils/blob/main/src/environments/vitest.ts
-      alias: { 'vitest/environments': 'vitest/runtime' },
+      alias: {
+        'vitest/environments': 'vitest/runtime',
+        // `@nuxt/test-utils` reads Nitro's major from `@nuxt/nitro-server`'s dependencies, where it is
+        // an optional peer, so it builds the environment on h3 v1. Drop once it asks the Nuxt instance
+        '#nuxt-test-utils/h3': createRequire(import.meta.url).resolve('h3/generic'),
+      },
+    },
+    test: {
+      environmentOptions: { nuxt: { h3Version: 2 } },
     },
   }, config))
 }
@@ -108,6 +117,7 @@ const nitropackMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'rsbuild', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'rspack', context: 'default', manifest: 'manifest-on', nitro: 2 },
+  { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'dev', builder: 'webpack', context: 'async', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true, nitro: 2 },
@@ -115,9 +125,6 @@ const nitropackMatrix: FixtureMatrixEntry[] = [
 
 // Nitro v3 only: suites for the vite server builder and the nitro v3 compatibility layers
 const nitroV3OnlySuites = ['test/vite-server-*.test.ts', 'test/nitro-vite-environment.test.ts', 'test/nitro-legacy.test.ts', 'test/nitro-module-compat.test.ts', 'test/server-module-imports.test.ts', 'test/unhead-duplicate.test.ts']
-
-// suites that start vite dev, which no `@nuxt/nitropack-server` project covers
-const nitropackDevSuites = ['test/dev-server-fs.test.ts']
 
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
   if (entry.legacyErrors) { return legacyErrorInclude }
@@ -234,7 +241,7 @@ export default defineConfig({
         test: {
           name: fixtureProjectName(entry),
           include: fixtureProjectInclude(entry),
-          exclude: [...fixtureExclude, 'test/bundle.test.ts', ...entry.nitro ? [...nitroV3OnlySuites, ...nitropackDevSuites] : []],
+          exclude: [...fixtureExclude, 'test/bundle.test.ts', ...entry.nitro ? nitroV3OnlySuites : []],
           globalSetup: ['./test/setup-prepare.ts'],
           setupFiles: ['./test/setup-env.ts'],
           testTimeout: isWindows ? 60000 : 20000,

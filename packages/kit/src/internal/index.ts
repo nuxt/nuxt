@@ -43,7 +43,7 @@ export type { VuePackageName, VuePackages } from './vue-packages.ts'
 export { MAY_CONTAIN_DECORATOR_RE, hasDecoratorSyntax } from './decorators.ts'
 
 export { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules } from './route-path.ts'
-export { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, createNormalizedRouteRulesRouter, createRouteRulesRouter, encodeRoutePattern, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, genNormalizePathCode, isWildcardRedirect, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, normalizeRouteRules, parseRouteRulesRoute, resolveRouteRulesRoutes, resolveWildcardRedirect } from './route-rules.ts'
+export { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, createNormalizedRouteRulesRouter, createRouteRulesRouter, encodeRoutePattern, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, genNormalizePathCode, isGeneratedPayloadRouteRule, isWildcardRedirect, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, normalizeRouteRules, parseRouteRulesRoute, resolveRouteRulesRoutes, resolveWildcardRedirect } from './route-rules.ts'
 export type { RouteRulesRoute, RouteRulesRouter } from './route-rules.ts'
 export { getRouteRulesMatching } from './route-rules-matching.ts'
 export type { RouteRulesMatching } from './route-rules-matching.ts'
@@ -65,7 +65,7 @@ export { createServerBuild, defaultServerBuildRuntime, resolveNitroDeployCommand
 export { SERVER_BUILDER_CONTRACT, getNitroMajor, getServerBuilderMeta, resolveServerBuilderMeta } from './server-builder.ts'
 export type { ResolvedServerBuilderMeta } from './server-builder.ts'
 
-export { resolveAllowedHosts } from './allowed-hosts.ts'
+export { isAllowedDevHost, resolveAllowedHosts, toDevAllowedHosts } from './allowed-hosts.ts'
 
 export { applyForNuxtCommand } from './vite-plugin.ts'
 export { resolveAppBaseURL } from './base-url.ts'

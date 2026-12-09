@@ -310,6 +310,28 @@ describe('loadNuxt', () => {
     rmSync(modulesDir, { recursive: true, force: true })
   })
 
+  it('maps `#vue-router` only when `vue-router` can be resolved', async () => {
+    const generate = async (modulesDir?: string[]) => {
+      const nuxt = await loadNuxt({ cwd: repoRoot, ready: true, overrides: { future: { compatibilityVersion: 5 } } })
+      onTestFinished(() => nuxt.close())
+      if (modulesDir) {
+        nuxt.options.modulesDir = modulesDir
+      }
+      const { tsConfig } = await _generateTypes(nuxt)
+      return { nuxt, paths: tsConfig.compilerOptions?.paths }
+    }
+
+    const { nuxt, paths } = await generate()
+    const typesDir = nuxt.options.typesDir || nuxt.options.buildDir
+    const vueRouterDir = realpathSync(dirname(resolveModulePath('vue-router/package.json', { from: pathToFileURL(repoRoot + '/') })))
+    expect(realpathSync(resolve(typesDir, paths?.['#vue-router']?.[0] ?? ''))).toBe(vueRouterDir)
+
+    const emptyModulesDir = mkdtempSync(join(tmpdir(), 'nuxt-no-vue-router-'))
+    onTestFinished(() => rmSync(emptyModulesDir, { recursive: true, force: true }))
+    const unresolvable = await generate([emptyModulesDir])
+    expect(unresolvable.paths).not.toHaveProperty('#vue-router')
+  })
+
   it('resolves `#server` and, when the project depends on `h3`, `h3/rules` types from the copy nitro uses', async () => {
     const nuxt = await loadNuxt({ cwd: repoRoot, ready: true })
     expect(nuxt._dependencies?.has('h3')).toBe(true)

@@ -4,8 +4,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
-import { joinURL, parseURL, withBase, withoutBase } from 'ufo'
-import type { BuildEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
+import { joinURL, withBase, withoutBase, withoutTrailingSlash } from 'ufo'
+import type { BuildEnvironment, Connect, DevEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import { NodeRequest, toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
 import { hash } from 'ohash'
@@ -27,6 +27,8 @@ import type { CodeEdit } from './sourcemap.ts'
 
 const DEV_CLIENT_CSS_EVENT = 'nuxt:dev-client-css'
 const DEV_CLIENT_CSS_SEED = 'nuxt:dev-client-css:seed'
+const DEV_ASSETS_404_ID = '#internal/nuxt/dev-assets-404'
+const DEV_ASSETS_404_HEADER = 'x-nuxt-dev-assets-404'
 
 /**
  * Set up Nitro as a Vite environment using the `nitro/vite` plugin.
@@ -73,20 +75,28 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
     ].join('\n')
   }
 
+  // `devServer.cors` covers the requests Vite serves unless the project configures Vite's own CORS
+  const devServerCors = nuxt.options.dev && nuxt.options.vite.server?.cors === undefined
+  const devAssets404Token = randomBytes(16).toString('hex')
+
   if (nuxt.options.dev) {
     nuxt.options.vite.plugins.push(DevRequestUrlPlugin())
 
     // Registered as middleware so `nitro/vite` does not match `buildAssetsDir` as a
     // server route before Vite handles the request.
     if (nuxt.options.app.buildAssetsDir !== '/') {
+      nitro.options.virtual[DEV_ASSETS_404_ID] = () => [
+        `import { createDevAssets404Handler } from ${JSON.stringify(resolve(distDir, 'runtime/handlers/dev-assets-404'))}`,
+        `export default createDevAssets404Handler(${devServerCors ? JSON.stringify(devAssets404Token) : ''})`,
+      ].join('\n')
       nitro.options.handlers.unshift({
         route: joinURL(nuxt.options.app.buildAssetsDir, '**'),
         middleware: true,
-        handler: resolve(distDir, 'runtime/handlers/dev-assets-404'),
+        handler: DEV_ASSETS_404_ID,
       })
     }
   }
-  nuxt.options.vite.plugins.push(nitroPlugin({
+  const nitroPlugins = nitroPlugin({
     // reuse the Nitro instance we have created
     _nitro: nitro,
     vite: {
@@ -98,12 +108,8 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
         },
       },
     },
-  }).map(plugin => applyForNuxtCommand(nuxt, plugin)))
-
-  // `devServer.cors` covers the requests Vite serves unless the project configures Vite's own CORS
-  if (nuxt.options.dev && nuxt.options.vite.server?.cors === undefined) {
-    nuxt.options.vite.plugins.push(ViteCorsPlugin(nuxt, nitro))
-  }
+  }).map(plugin => applyForNuxtCommand(nuxt, plugin))
+  nuxt.options.vite.plugins.push(devServerCors ? ViteCorsPlugin(nuxt, nitro, nitroPlugins, devAssets404Token) : nitroPlugins)
 
   if (nuxt.options.dev) {
     nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
@@ -364,11 +370,38 @@ function DevRequestUrlPlugin (): VitePlugin {
 }
 
 /**
- * Applies `devServer.cors` to requests for Vite routes: the Vite base, routes mounted on
- * Vite's middleware stack, and `server.proxy` paths. Explicit Nitro routes are left to Nitro.
+ * Applies `devServer.cors` to the requests Vite serves: the Vite base, routes mounted on Vite's
+ * middleware stack, and `server.proxy` paths. The headers, unless a later middleware changed them,
+ * are reverted while the middleware of `nitroPlugins` handles a request, and put back when it passes
+ * the request on or when a response of the Nitro environment carries `devAssets404Token` in the
+ * `x-nuxt-dev-assets-404` header.
+ * Preflights to Nitro routes are left to Nitro.
  */
-function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
-  return {
+export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlugin[], devAssets404Token: string): VitePlugin[] {
+  const corsHeaders = new WeakMap<ServerResponse, Array<[name: string, value: string, previous: ReturnType<ServerResponse['getHeader']>]>>()
+  const removeCorsHeaders = (res: ServerResponse) => {
+    const applied = corsHeaders.get(res)
+    if (res.headersSent || !applied) { return }
+    const headers = applied.filter(([name, value]) => res.getHeader(name) === value)
+    corsHeaders.set(res, headers)
+    for (const [name, , previous] of headers) {
+      if (previous === undefined) {
+        res.removeHeader(name)
+      } else {
+        res.setHeader(name, previous)
+      }
+    }
+  }
+  const restoreCorsHeaders = (res: ServerResponse) => {
+    if (res.headersSent) { return }
+    for (const [name, value, previous] of corsHeaders.get(res) || []) {
+      if (res.getHeader(name) === previous) {
+        res.setHeader(name, value)
+      }
+    }
+  }
+
+  const corsPlugin: VitePlugin = {
     name: 'nuxt:dev-server-cors',
     configureServer: {
       // ahead of `nitro/vite`'s dev middleware, which passes preflights for module paths to the
@@ -387,26 +420,70 @@ function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
         const isMountedRoute = (url: string) => server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
         const isViteRoute = (url: string) => url.startsWith(server.config.base)
           || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
-        const devRoutes = createNitroDevRouter(nitro)
+        const isPreflightToNitroRoute = createNitroPreflightMatcher(nuxt, nitro, server.config.base)
 
         server.middlewares.use((req, res, next) => {
           const url = req.originalUrl ?? req.url
-          if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || isExplicitNitroRoute(nitro, devRoutes, server.config.base, req, url)))) {
+          if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || (req.method === 'OPTIONS' && isPreflightToNitroRoute(req, url))))) {
             return next()
           }
           const event = new H3Event(new NodeRequest({ req, res }))
           const preflight = handleCors(event, nuxt.options.devServer.cors)
+          const headers: Array<[string, string, ReturnType<ServerResponse['getHeader']>]> = []
           for (const [name, value] of event.res.headers) {
+            if (name.startsWith('access-control-')) {
+              headers.push([name, value, res.getHeader(name)])
+            }
             res.setHeader(name, value)
           }
           if (!preflight) {
+            corsHeaders.set(res, headers)
             keepVary(res)
             return next()
           }
           res.statusCode = preflight.status ?? 204
           res.end()
         })
+
+        const nitroEnv = server.environments.nitro as (DevEnvironment & { dispatchFetch?: (request: Request) => Promise<Response> }) | undefined
+        const dispatchFetch = nitroEnv?.dispatchFetch
+        if (!nitroEnv || !dispatchFetch) { return }
+        nitroEnv.dispatchFetch = async (request) => {
+          const response = await dispatchFetch.call(nitroEnv, request)
+          const marker = response.headers.get(DEV_ASSETS_404_HEADER)
+          if (marker === null) { return response }
+          const res = (request as { runtime?: { node?: { res?: ServerResponse } } }).runtime?.node?.res
+          if (res && marker === devAssets404Token) {
+            restoreCorsHeaders(res)
+          }
+          const headers = new Headers(response.headers)
+          headers.delete(DEV_ASSETS_404_HEADER)
+          return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+        }
       },
+    },
+  }
+
+  return [
+    corsPlugin,
+    aroundMiddlewareOf('nuxt:dev-server-cors:nitro-enter', removeCorsHeaders),
+    ...nitroPlugins,
+    aroundMiddlewareOf('nuxt:dev-server-cors:nitro-leave', restoreCorsHeaders),
+  ]
+}
+
+function aroundMiddlewareOf (name: string, handle: (res: ServerResponse) => void): VitePlugin {
+  const middleware: Connect.NextHandleFunction = (_req, res, next) => {
+    handle(res)
+    next()
+  }
+  return {
+    name,
+    configureServer (server) {
+      server.middlewares.use(middleware)
+      return () => {
+        server.middlewares.use(middleware)
+      }
     },
   }
 }
@@ -426,40 +503,65 @@ function keepVary (res: ServerResponse) {
 
 const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
 
-function createNitroDevRouter (nitro: Nitro): RouterContext {
+function createNitroPreflightMatcher (nuxt: Nuxt, nitro: Nitro, viteBase: string) {
+  // the `base-url` middleware strips the app base URL and dispatches the request to Nitro again
+  const appBaseURL = withoutTrailingSlash(nuxt.options.app.baseURL)
+  const runtimeBaseURL = nuxt.options.experimental.runtimeBaseURL && appBaseURL.startsWith('/') && appBaseURL !== '/' ? appBaseURL : undefined
+  let devAppRoutes: RouterContext | undefined
+  return (req: IncomingMessage, url: string): boolean => {
+    if (withoutBase(url, viteBase).startsWith('/@')) { return false }
+    const requestMethod = req.headers['access-control-request-method']
+    const methods = ['OPTIONS', ...typeof requestMethod === 'string' ? [requestMethod.toUpperCase()] : []]
+    try {
+      const href = new URL(withBase(url, nitro.options.baseURL), 'http://localhost').href
+      const pathnames = new Set([new URL(href).pathname, new H3Event(new Request(href)).url.pathname])
+      for (const pathname of [...pathnames]) {
+        if (runtimeBaseURL && (pathname === runtimeBaseURL || pathname.startsWith(runtimeBaseURL + '/'))) {
+          pathnames.add(pathname.slice(runtimeBaseURL.length) || '/')
+        }
+      }
+      devAppRoutes ||= createNitroDevAppRoutes(nitro)
+      return methods.some(method => [...pathnames].some(pathname => matchesNitroRoute(nitro, devAppRoutes!, method, pathname)))
+    } catch {
+      return true
+    }
+  }
+}
+
+/** The routes `NitroDevApp` registers for its own handlers, which `nitro/vite` does not expose. */
+function createNitroDevAppRoutes (nitro: Nitro): RouterContext {
   const router = createRou3Router()
-  const routes = [
-    ...nitro.options.devHandlers.filter(handler => !handler.middleware && handler.route).map(handler => [handler.method || '', handler.route!] as const),
-    ...Object.keys(nitro.options.devProxy).map(route => ['', route] as const),
-  ]
-  for (const [method, route] of routes) {
-    if (!CATCH_ALL_ROUTE_RE.test(withoutBase(route, nitro.options.baseURL))) {
+  const addRoute = (method: string, route: string) => {
+    const path = withoutBase(route, nitro.options.baseURL)
+    if (path !== '/**' && !path.startsWith('/**:')) {
       addRou3Route(router, method.toUpperCase(), route)
     }
+  }
+  for (const handler of nitro.options.devHandlers) {
+    if (!handler.middleware && handler.route) {
+      addRoute(handler.method || '', handler.route)
+    }
+  }
+  for (const asset of nitro.options.publicAssets) {
+    if (!asset.fallthrough && asset.baseURL && asset.baseURL !== '/') {
+      addRoute('', joinURL(nitro.options.baseURL, asset.baseURL, ':path+'))
+    }
+  }
+  for (const route of Object.keys(nitro.options.devProxy)) {
+    addRoute('', route)
   }
   return router
 }
 
-function isExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, viteBase: string, req: IncomingMessage, url: string): boolean {
-  if (withoutBase(url, viteBase).startsWith('/@')) { return false }
-  const requestMethod = req.headers['access-control-request-method']
-  const pathname = parseURL(withBase(url, nitro.options.baseURL)).pathname
-  if (req.method === 'OPTIONS' && typeof requestMethod === 'string') {
-    return matchesExplicitNitroRoute(nitro, devRoutes, 'OPTIONS', pathname)
-      || matchesExplicitNitroRoute(nitro, devRoutes, requestMethod.toUpperCase(), pathname)
-  }
-  return matchesExplicitNitroRoute(nitro, devRoutes, req.method || '', pathname)
-}
-
-function matchesExplicitNitroRoute (nitro: Nitro, devRoutes: RouterContext, method: string, pathname: string): boolean {
+function matchesNitroRoute (nitro: Nitro, devAppRoutes: RouterContext, method: string, pathname: string): boolean {
   let match = nitro.routing.routes.match(method, pathname)
   if (method === 'HEAD' && !(match && !Array.isArray(match) && match.method)) {
     match = nitro.routing.routes.match('GET', pathname)
   }
-  const handlers = [match ?? []].flat()
-  return handlers.some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
-    || !!findRoute(devRoutes, method, pathname)
-    || (method === 'HEAD' && !!findRoute(devRoutes, 'GET', pathname))
+  return [match ?? []].flat().some(handler => handler.route && !CATCH_ALL_ROUTE_RE.test(handler.route))
+    || !!findRoute(devAppRoutes, method, pathname)
+    || (method === 'HEAD' && !!findRoute(devAppRoutes, 'GET', pathname))
+    || nitro.routing.routeRules.matchAll(method, pathname).some(rule => rule.proxy || rule.redirect)
 }
 
 function matchesMiddlewareRoute (route: string, url: string): boolean {

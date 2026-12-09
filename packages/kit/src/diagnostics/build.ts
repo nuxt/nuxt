@@ -196,5 +196,17 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Set `builder` in your `nuxt.config` instead of changing it from a module.',
       docs: false,
     },
+    NUXT_B1036: {
+      why: (p: { builder: string, runtime: string }) => `The \`${p.builder}\` server builder needs \`${p.runtime}\`, which is not installed.`,
+      fix: (p: { installCommand: string, alternative?: string }) => p.alternative
+        ? `Run \`${p.installCommand}\` to install it, or \`${p.alternative}\` to build with the other Nitro major.`
+        : `Run \`${p.installCommand}\` to install it, or change \`server.builder\` in your \`nuxt.config\`.`,
+      docs: false,
+    },
+    NUXT_B1037: {
+      why: (p: { builder: string, runtime: string }) => `The \`${p.builder}\` server builder is not installed, and \`${p.runtime}\` selects it.`,
+      fix: (p: { installCommand: string, runtime: string }) => `Run \`${p.installCommand}\` to install it, or remove \`${p.runtime}\` to build with Nitro v3.`,
+      docs: false,
+    },
   },
 })
