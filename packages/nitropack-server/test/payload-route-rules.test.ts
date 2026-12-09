@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { resolve } from 'pathe'
 import { loadNuxt } from '@nuxt/kit'
 import { createNitro } from 'nitropack'
-import type { NuxtConfig } from '@nuxt/schema'
+import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../src/route-rules-utils.ts'
 
 const fixtureDir = resolve(import.meta.dirname, '../../../test/fixtures/minimal')
 
-async function withPayloadRules<T> (overrides: NuxtConfig, fn: (nitro: Nitro) => T | Promise<T>) {
+async function withPayloadRules<T> (overrides: NuxtConfig, fn: (nitro: Nitro, nuxt: Nuxt) => T | Promise<T>) {
   let nitro: Nitro | undefined
   const nuxt = await loadNuxt({
     cwd: fixtureDir,
@@ -27,7 +27,7 @@ async function withPayloadRules<T> (overrides: NuxtConfig, fn: (nitro: Nitro) =>
   })
   try {
     await nitro!.hooks.callHook('build:before', nitro!)
-    return await fn(nitro!)
+    return await fn(nitro!, nuxt)
   } finally {
     await nuxt.close()
   }
@@ -105,6 +105,19 @@ describe('payload route rules', () => {
       expect(resolvePathRules(nitro, '/admin/public/_payload.json')).toMatchObject({ ssr: true, prerender: true })
       expect(resolvePathRules(nitro, '/prerendered/_payload.json')).toMatchObject({ ssr: true, prerender: true })
       expect(nitro.options.routeRules['/spa/_payload.json']).toEqual({ ssr: false })
+    })
+  })
+
+  it('records the payload rules it creates, and not ones the app authored a rule for', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/spa': { ssr: false },
+        '/cached': { cache: { maxAge: 60 } },
+        '/cached/_payload.json': { redirect: '/target' },
+      },
+    }, (nitro, nuxt) => {
+      expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/spa/_payload.json'])
+      expect(nitro.options.routeRules['/cached/_payload.json']).toHaveProperty('redirect')
     })
   })
 })

@@ -2080,7 +2080,7 @@ export interface ConfigSchema {
   _noScriptsPageSources: Array<string>
 
   /**
-   * Route-rule keys the server builder derived payload rules for, which the app leaves out of its
+   * Route-rule keys the server builder created payload rules for, which the app leaves out of its
    * own route-rule matcher.
    *
    * @private

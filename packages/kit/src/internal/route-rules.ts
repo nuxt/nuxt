@@ -23,8 +23,6 @@ export interface RouteRulesRouter {
 
 const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE', 'QUERY'])
 const METHOD_KEY_RE = /^([A-Z]+)\s+(\/.*)$/i
-/** Route-rule keys only the app can set, which the payload generation never copies onto a payload URL. */
-const APP_ROUTE_RULE_KEYS = ['appMiddleware', 'appLayout', 'noScripts']
 
 /**
  * Split a `<METHOD> <path>` route-rule key into its HTTP method (empty when the key is not
@@ -324,14 +322,14 @@ export function normalizeRouteRuleLookupPath (path: string, fold: boolean): stri
 }
 
 /**
- * Whether a route-rule entry is one the payload generation added, so the app has nothing to do with
- * it. An entry carrying a rule only the app can set is not one of those, since the generation
- * `defu`s its defaults into a rule authored for the same key.
+ * Whether the server builder derived a payload rule for `route`, which the app leaves out of its
+ * own matcher. The builders record only the keys they create, so a rule the app authors for a
+ * payload URL stays the app's.
  *
  * @internal
  */
 export function isGeneratedPayloadRouteRule (route: RouteRulesRoute, generatedKeys: Array<string> | undefined): boolean {
-  return !!generatedKeys?.includes(route.route) && !APP_ROUTE_RULE_KEYS.some(key => key in route.data)
+  return !!generatedKeys?.includes(route.route)
 }
 
 /**

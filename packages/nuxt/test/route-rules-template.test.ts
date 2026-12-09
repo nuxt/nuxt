@@ -92,14 +92,6 @@ describe('route rules template', () => {
     expect(matcher('/layout/_payload.js').appLayout).toBe('special')
   })
 
-  it('keeps rules the app sets itself on extracted payload URLs', async () => {
-    const matcher = await evaluateMatcher(await getRouteRulesTemplateWithGeneratedKeys({
-      '/spa': { ssr: false },
-      '/spa/_payload.json': { ssr: false, appMiddleware: 'auth', noScripts: true },
-    }, ['/spa/_payload.json']))
-    expect(matcher('/spa/_payload.json')).toMatchObject({ ssr: false, appMiddleware: { auth: true }, noScripts: true })
-  })
-
   it('keeps a rule authored for a payload URL the generation did not touch', async () => {
     const matcher = await evaluateMatcher(await getRouteRulesTemplateWithGeneratedKeys({
       '/legacy/_payload.json': { redirect: '/new' },
