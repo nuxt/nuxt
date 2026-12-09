@@ -16,7 +16,7 @@ function isFallbackTemplate (node: TemplateChildNode): node is ElementNode {
   })
 }
 
-export const DevOnlyPlugin = () => createUnplugin(() => {
+export const DevOnlyPlugin = (options: { delimiters?: [string, string] } = {}) => createUnplugin(() => {
   return {
     name: 'nuxt:server-devonly:transform',
     enforce: 'pre',
@@ -31,7 +31,7 @@ export const DevOnlyPlugin = () => createUnplugin(() => {
         // Template block requests need an SFC wrapper for the parser.
         const prefix = isTemplateRequest ? '<template>' : ''
         const source = isTemplateRequest ? `${prefix}${code}</template>` : code
-        const template = parse(source).descriptor.template
+        const template = parse(source, { templateParseOptions: { delimiters: options.delimiters } }).descriptor.template
         if (!template?.ast || (template.lang && template.lang !== 'html')) { return }
 
         const s = rolldownString(code, id, meta)
@@ -39,7 +39,7 @@ export const DevOnlyPlugin = () => createUnplugin(() => {
           for (const node of nodes) {
             if (node.type !== 1) { continue }
             const element = node as ElementNode
-            if (!DEVONLY_TAGS.has(element.tag)) {
+            if (element.tagType !== 1 || !DEVONLY_TAGS.has(element.tag)) {
               walk(element.children)
               continue
             }

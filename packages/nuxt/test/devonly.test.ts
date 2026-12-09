@@ -58,6 +58,18 @@ describe('test devonly transform ', () => {
     expect(await viteTransform(source, '/app.vue')).toBe(`<template><div title="<DevOnly>debug</DevOnly>">{{ '<DevOnly>debug</DevOnly>' }}</div></template>`)
   })
 
+  it('preserves literal DevOnly elements inside v-pre', async () => {
+    const source = '<template><div v-pre><DevOnly>literal</DevOnly></div><DevOnly>debug</DevOnly></template>'
+    expect(await viteTransform(source, '/app.vue')).toBe('<template><div v-pre><DevOnly>literal</DevOnly></div></template>')
+  })
+
+  it('preserves DevOnly text in custom-delimited interpolations', async () => {
+    const plugin = DevOnlyPlugin({ delimiters: ['[[', ']]'] }).raw({}, { framework: 'vite', versions: {} }) as typeof pluginVite
+    const source = `<template><div>[[ '<DevOnly>literal</DevOnly>' ]]</div><DevOnly>debug</DevOnly></template>`
+    const result = await plugin.transform.handler(source, '/app.vue')
+    expect(result?.code).toBe(`<template><div>[[ '<DevOnly>literal</DevOnly>' ]]</div></template>`)
+  })
+
   it('test dev only treeshaking', async () => {
     const result = await viteTransform(`<template>
     <div>
