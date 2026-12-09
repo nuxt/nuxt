@@ -13,11 +13,15 @@ const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
 
 const configuredServerBuilders = new WeakMap<Nuxt, NonNullable<Nuxt['options']['server']['builder']>>()
 const consultedAppBuilders = new WeakMap<Nuxt, Nuxt['options']['builder']>()
+const preparedWithoutServerBuilder = new WeakSet<NuxtOptions>()
 
 /**
  * Prompt for the packages the configured server builder needs when neither the project nor this
  * copy of Nuxt can resolve them, and fail with the install command when there is nobody to
  * prompt.
+ *
+ * A run that is preparing warns instead and leaves the server builder unloaded, so that a
+ * `postinstall` on a fresh clone or a CI install does not fail.
  */
 export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise<void> {
   const builder = options.server.builder
@@ -36,27 +40,35 @@ export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise
   if (missing.length === 0) {
     return
   }
-  const stillMissing = await ensureDependencyInstalled(missing, { rootDir: options.rootDir, searchPaths: [], dev: false })
+  const preparing = options._prepare
+  const stillMissing = preparing
+    ? missing
+    : await ensureDependencyInstalled(missing, { rootDir: options.rootDir, searchPaths: [], dev: false })
   if (stillMissing === true) {
     return
   }
   const dev = { dev: false }
-  if (stillMissing.includes(runtime.builder)) {
-    throw buildDiagnostics.NUXT_B1037({
-      builder: runtime.builder,
-      runtime: runtime.name,
-      installCommand: await getAddDependencyCommand(runtime.builder, options.rootDir, dev),
-    }, { method: 'error' })
+  const report = { method: preparing ? 'warn' : 'error' } as const
+  const diagnostic = stillMissing.includes(runtime.builder)
+    ? buildDiagnostics.NUXT_B1037({
+        builder: runtime.builder,
+        runtime: runtime.name,
+        installCommand: await getAddDependencyCommand(runtime.builder, options.rootDir, dev),
+      }, report)
+    : buildDiagnostics.NUXT_B1036({
+        builder,
+        runtime: runtime.name,
+        installCommand: await getAddDependencyCommand(runtime.name, options.rootDir, dev),
+        // a builder the project configured keeps its runtime whatever else is installed
+        alternative: builder === resolveDefaultServerBuilder({ rootDir: options.rootDir, workspaceDir: options.workspaceDir })
+          ? await getAddDependencyCommand(getOtherNitroRuntime(runtime).name, options.rootDir, dev)
+          : undefined,
+      }, report)
+  if (preparing) {
+    preparedWithoutServerBuilder.add(options)
+    return
   }
-  throw buildDiagnostics.NUXT_B1036({
-    builder,
-    runtime: runtime.name,
-    installCommand: await getAddDependencyCommand(runtime.name, options.rootDir, dev),
-    // a builder the project configured keeps its runtime whatever else is installed
-    alternative: builder === resolveDefaultServerBuilder({ rootDir: options.rootDir, workspaceDir: options.workspaceDir })
-      ? await getAddDependencyCommand(getOtherNitroRuntime(runtime).name, options.rootDir, dev)
-      : undefined,
-  }, { method: 'error' })
+  throw diagnostic
 }
 
 /**
@@ -64,6 +76,9 @@ export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise
  * server builds separately from the app builder's build and the runtime it defaults to.
  */
 export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
+  if (preparedWithoutServerBuilder.has(nuxt.options)) {
+    return
+  }
   let buildsSeparately: boolean
   let meta: ResolvedServerBuilderMeta
   try {
@@ -99,6 +114,9 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
 }
 
 export async function bundleServer (nuxt: Nuxt) {
+  if (preparedWithoutServerBuilder.has(nuxt.options)) {
+    return
+  }
   try {
     const loaded = nuxt._serverBuilder!
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
