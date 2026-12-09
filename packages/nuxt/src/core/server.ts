@@ -6,7 +6,7 @@ import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, 
 import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
 import type { Nuxt, NuxtBuilderMeta, NuxtOptions, NuxtServerBuilderMeta } from 'nuxt/schema'
-import { getNitroRuntime, getOtherNitroRuntime } from '../config/resolve/server-builder.ts'
+import { getNitroRuntime, getOtherNitroRuntime, resolveDefaultServerBuilder } from '../config/resolve/server-builder.ts'
 import { importBuilder, loadBuilder } from './builder.ts'
 
 const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
@@ -52,7 +52,10 @@ export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise
     builder,
     runtime: runtime.name,
     installCommand: await getAddDependencyCommand(runtime.name, options.rootDir, dev),
-    alternative: await getAddDependencyCommand(getOtherNitroRuntime(runtime).name, options.rootDir, dev),
+    // a builder the project configured keeps its runtime whatever else is installed
+    alternative: builder === resolveDefaultServerBuilder({ rootDir: options.rootDir, workspaceDir: options.workspaceDir })
+      ? await getAddDependencyCommand(getOtherNitroRuntime(runtime).name, options.rootDir, dev)
+      : undefined,
   }, { method: 'error' })
 }
 

@@ -244,7 +244,21 @@ describe('a project that installs `nitropack` without its server builder', () =>
     await expect(loadNuxt({ cwd: createProject().rootDir, overrides: { server: { builder: '@nuxt/nitropack-server' } }, ready: false })).rejects.toMatchObject({
       name: 'NUXT_B1036',
       message: 'The `@nuxt/nitropack-server` server builder needs `nitropack`, which is not installed.',
-      fix: 'Run `npm i nitropack` to install it, or `npm i nitro` to build with the other Nitro major.',
+      fix: 'Run `npm i nitropack` to install it, or change `server.builder` in your `nuxt.config`.',
+    })
+  })
+
+  it('does not offer the other Nitro major when `server.builder` is configured', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    nitroResolution.uninstallable.add('nitropack')
+
+    await expect(loadNuxt({
+      cwd: createProject({ declared: ['@nuxt/nitropack-server'] }).rootDir,
+      overrides: { server: { builder: '@nuxt/nitropack-server' } },
+      ready: false,
+    })).rejects.toMatchObject({
+      name: 'NUXT_B1036',
+      fix: 'Run `npm i nitropack` to install it, or change `server.builder` in your `nuxt.config`.',
     })
   })
 })
