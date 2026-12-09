@@ -347,15 +347,16 @@ export const AppComponentHeadPlugin = (options: AppComponentHeadPluginOptions) =
         const { pathname, search } = parseModuleId(id)
         if (!component || VUE_SUBBLOCK_RE.test(search) || normalize(pathname) !== normalize(component)) { return }
 
-        const hoisted = options.getHoistedInput?.()
-        if (!HEAD_COMPOSABLE_RE.test(code) && !hoisted?.length) { return }
+        const checkComplete = !!options.getHoistedInput?.()?.length
+        if (!HEAD_COMPOSABLE_RE.test(code) && !checkComplete) { return }
 
         const { statements, entries, complete } = await extractAppComponentHead(code, pathname, await options.getImports(), {
-          checkComplete: !!hoisted?.length,
+          checkComplete,
         })
         if (!complete) { return }
 
         // the calls stay until the config holds this input, so the head is never missing
+        const hoisted = options.getHoistedInput?.()
         if (hoisted && JSON.stringify(hoisted) !== JSON.stringify(entries)) {
           options.onHoistedInputOutOfDate?.()
           return
