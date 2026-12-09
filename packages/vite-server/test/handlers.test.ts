@@ -18,6 +18,7 @@ const handlerFiles = {
   'params.mjs': `export default event => event.context.params`,
   'teapot.mjs': `export default event => event.url.pathname === '/teapot' ? new Response('short and stout', { status: 418 }) : undefined`,
   'missing.mjs': `export default () => new Response('not here', { status: 404 })`,
+  'missing-stream.mjs': `export default () => new Response(new ReadableStream({ cancel () { globalThis.__cancelledBody = true } }), { status: 404 })`,
   'status.mjs': `export default event => { event.res.status = 202; event.res.headers.set('x-handler', 'from the handler'); return 'accepted' }`,
   'throws.mjs': `export default () => { throw new Error('the handler failed') }`,
   'returns-error.mjs': `export default () => new Error('the handler failed')`,
@@ -138,6 +139,15 @@ describe('server handlers on the vite server', () => {
     expect(response.status).toBe(418)
     expect(await response.text()).toBe('short and stout')
     expect(await (await fetch('/about')).text()).toBe('rendered /about')
+  })
+
+  it('cancels the body of a 404 response it passes on to the renderer', async () => {
+    const fetch = await serve(() => {
+      addServerHandler({ route: '/**', handler: { nuxt: handler('missing-stream.mjs') } })
+    })
+
+    expect(await (await fetch('/about')).text()).toBe('rendered /about')
+    expect((globalThis as { __cancelledBody?: boolean }).__cancelledBody).toBe(true)
   })
 
   it('serves the handlers under the base URL', async () => {

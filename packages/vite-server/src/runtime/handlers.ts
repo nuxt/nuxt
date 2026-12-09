@@ -48,7 +48,12 @@ export async function callServerHandler (findRoute: FindServerHandler, event: Nu
   }
   for (const handler of route.data.handlers) {
     const result = await handler(event)
-    if (route.data.fallthrough && isUnanswered(result)) { continue }
+    if (route.data.fallthrough && isUnanswered(result)) {
+      if (result instanceof Response) {
+        result.body?.cancel().catch(() => {})
+      }
+      continue
+    }
     return toResponse(result, event)
   }
 }
