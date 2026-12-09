@@ -1454,9 +1454,6 @@ importers:
       unstorage:
         specifier: catalog:nitropack
         version: 1.17.6(@netlify/blobs@11.1.9(supports-color@10.2.2))(db0@0.3.4(@electric-sql/pglite@0.3.16))
-      vue:
-        specifier: 3.5.47
-        version: 3.5.47(typescript@6.0.3)
       vue-bundle-renderer:
         specifier: catalog:app-runtime
         version: 2.5.0
@@ -1494,6 +1491,9 @@ importers:
       vitest:
         specifier: catalog:dev
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+      vue:
+        specifier: 3.5.47
+        version: 3.5.47(typescript@6.0.3)
 
   packages/nuxt:
     dependencies:
