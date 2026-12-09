@@ -1,17 +1,63 @@
 import { pathToFileURL } from 'node:url'
 import { isAbsolute } from 'pathe'
-import { directoryToURL, getAddDependencyCommand, importModule } from '@nuxt/kit'
+import { directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, importModule } from '@nuxt/kit'
 import { resolveModulePath } from 'exsolve'
 import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, defaultServerBuildRuntime, getNitroMajor, resolveServerBuilderMeta, useServerBuild } from '@nuxt/kit/internal'
 import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
-import type { Nuxt, NuxtBuilderMeta, NuxtServerBuilderMeta } from 'nuxt/schema'
+import type { Nuxt, NuxtBuilderMeta, NuxtOptions, NuxtServerBuilderMeta } from 'nuxt/schema'
+import { getNitroRuntime, getOtherNitroRuntime, resolveDefaultServerBuilder } from '../config/resolve/server-builder.ts'
 import { importBuilder, loadBuilder } from './builder.ts'
 
 const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
 
 const configuredServerBuilders = new WeakMap<Nuxt, NonNullable<Nuxt['options']['server']['builder']>>()
 const consultedAppBuilders = new WeakMap<Nuxt, Nuxt['options']['builder']>()
+
+/**
+ * Prompt for the packages the configured server builder needs when neither the project nor this
+ * copy of Nuxt can resolve them, and fail with the install command when there is nobody to
+ * prompt.
+ */
+export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise<void> {
+  const builder = options.server.builder
+  if (typeof builder !== 'string') {
+    return
+  }
+  const runtime = getNitroRuntime(builder)
+  if (!runtime) {
+    return
+  }
+  const from = [new URL(import.meta.url), directoryToURL(options.rootDir)]
+  const missing = [
+    ...runtime.shipped || resolveModulePath(runtime.builder, { from, try: true }) ? [] : [runtime.builder],
+    ...resolveModulePath(runtime.name, { from, try: true }) ? [] : [runtime.name],
+  ]
+  if (missing.length === 0) {
+    return
+  }
+  const stillMissing = await ensureDependencyInstalled(missing, { rootDir: options.rootDir, searchPaths: [], dev: false })
+  if (stillMissing === true) {
+    return
+  }
+  const dev = { dev: false }
+  if (stillMissing.includes(runtime.builder)) {
+    throw buildDiagnostics.NUXT_B1037({
+      builder: runtime.builder,
+      runtime: runtime.name,
+      installCommand: await getAddDependencyCommand(runtime.builder, options.rootDir, dev),
+    }, { method: 'error' })
+  }
+  throw buildDiagnostics.NUXT_B1036({
+    builder,
+    runtime: runtime.name,
+    installCommand: await getAddDependencyCommand(runtime.name, options.rootDir, dev),
+    // a builder the project configured keeps its runtime whatever else is installed
+    alternative: builder === resolveDefaultServerBuilder({ rootDir: options.rootDir, workspaceDir: options.workspaceDir })
+      ? await getAddDependencyCommand(getOtherNitroRuntime(runtime).name, options.rootDir, dev)
+      : undefined,
+  }, { method: 'error' })
+}
 
 /**
  * Load the configured server builder, check the contract it declares, and resolve whether the

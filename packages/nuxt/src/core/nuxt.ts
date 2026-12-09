@@ -41,13 +41,14 @@ import { linkToAlias, logger } from '../utils.ts'
 import { setupProxyFromEnv } from './utils/proxy.ts'
 import { NavigateToEarlyReturnPlugin } from './plugins/navigate-to.ts'
 import { addModuleTranspiles, resolveModules } from './modules.ts'
-import { bundleServer, loadServerBuilder } from './server.ts'
+import { bundleServer, ensureServerBuilderRuntime, loadServerBuilder } from './server.ts'
 import { NuxtPerfProfiler, claimCliStartTime } from './perf.ts'
 import schemaModule from './schema.ts'
 import { setupTemplateDiagnostics } from './template-diagnostics.ts'
 import { setupTypes } from './typescript.ts'
 import { addCoreBuildPlugins } from './build-plugins.ts'
 import { checkPeerVersion } from './peer-version.ts'
+import { getNitroRuntime } from '../config/resolve/server-builder.ts'
 import { checkVueVersion } from './vue-version.ts'
 import { addAppPlugin, addBuiltinsAfterModules, addBuiltinsAfterServer, addBuiltinsBeforeModules } from './builtins.ts'
 import { stripDebugProxies, trackModuleMutations } from './debug-module-mutation.ts'
@@ -285,6 +286,10 @@ async function initNuxt (nuxt: Nuxt) {
     checkRuntimeConfig(nuxt)
     await checkPeerVersion(nuxt, 'vue')
     checkVueVersion(nuxt)
+    const runtime = getNitroRuntime(nuxt.options.server.builder)
+    if (runtime) {
+      await checkPeerVersion(nuxt, runtime.name)
+    }
   }
 
   await addBuiltinsAfterModules(nuxt)
@@ -381,6 +386,8 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
 
   await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })
+
+  await ensureServerBuilderRuntime(options)
 
   // Nuxt Webpack Builder is currently opt-in
   if (options.builder === '@nuxt/webpack-builder') {

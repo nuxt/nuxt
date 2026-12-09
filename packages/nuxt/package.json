@@ -152,6 +152,7 @@
     "@vue/compiler-core": "catalog:dev",
     "@vue/compiler-sfc": "catalog:vue",
     "jiti": "catalog:build",
+    "nitro": "catalog:nitro-runtime",
     "pug": "catalog:dev",
     "rolldown": "catalog:vite",
     "rou3": "catalog:build",
@@ -168,6 +169,8 @@
     "@parcel/watcher": "^2.1.0",
     "@types/node": ">=18.12.0",
     "jiti": "^2.7.0",
+    "nitro": "catalog:nitro-runtime",
+    "nitropack": "catalog:nitropack",
     "rolldown": "^1.1.5",
     "vue": "^3.5.46",
     "vue-router": "^5.5.1"
@@ -180,6 +183,12 @@
       "optional": true
     },
     "jiti": {
+      "optional": true
+    },
+    "nitro": {
+      "optional": true
+    },
+    "nitropack": {
       "optional": true
     },
     "vue-router": {

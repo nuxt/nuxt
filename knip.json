@@ -194,7 +194,6 @@
       ],
       "ignoreDependencies": [
         "mocked-exports",
-        "nitropack",
         "autoprefixer",
         "cssnano",
         "@babel/plugin-proposal-decorators",
