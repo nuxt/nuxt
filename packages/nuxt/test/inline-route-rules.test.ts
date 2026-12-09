@@ -2,8 +2,9 @@ import { fileURLToPath } from 'node:url'
 import { normalize } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it } from 'vitest'
-import type { NuxtApp } from 'nuxt/schema'
+import type { Nuxt, NuxtApp } from 'nuxt/schema'
 import { loadNuxt } from '../src/index.ts'
+import { createInlineRouteRulesUpdater } from '../src/pages/route-rules.ts'
 
 const fixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./inline-route-rules-fixture', import.meta.url))))
 
@@ -80,6 +81,20 @@ describe('inline route rules', () => {
     } finally {
       await nuxt.close()
     }
+  })
+
+  it('marks a payload rule as generated again when the inline rule is removed', async () => {
+    const nuxt = {
+      options: { routeRules: {}, _payloadRouteRuleKeys: ['/legacy/_payload.json'] },
+      hook: () => {},
+    } as unknown as Nuxt
+    const update = createInlineRouteRulesUpdater(nuxt)
+
+    await update([{ path: '/legacy/_payload.json', file: '/legacy.vue', rules: { appLayout: 'generated' } }])
+    expect(nuxt.options._payloadRouteRuleKeys).toEqual([])
+
+    await update([])
+    expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/legacy/_payload.json'])
   })
 
   it('restores nitro route rules when page rules are removed', async () => {
