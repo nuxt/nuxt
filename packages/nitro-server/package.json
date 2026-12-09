@@ -1,0 +1,62 @@
+{
+  "name": "@nuxt/nitro-server",
+  "version": "4.7.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nuxt/nuxt.git",
+    "directory": "packages/nitro-server"
+  },
+  "description": "Nitro v2 server integration for Nuxt (the same builder as @nuxt/nitropack-server)",
+  "homepage": "https://nuxt.com",
+  "license": "MIT",
+  "type": "module",
+  "types": "./src/index.ts",
+  "typesVersions": {
+    "*": {
+      "augments": [
+        "./dist/augments.d.mts"
+      ],
+      "h3": [
+        "./dist/h3.d.mts"
+      ],
+      "request-types": [
+        "./dist/request-types.d.mts"
+      ]
+    }
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./augments": "./src/augments.ts",
+    "./h3": "./src/h3.ts",
+    "./request-types": "./src/request-types.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "prepack": "node ../../scripts/prepack.ts && tsdown",
+    "build": "tsdown",
+    "test:attw": "node ../../scripts/test-attw.ts"
+  },
+  "dependencies": {
+    "@nuxt/nitropack-server": "workspace:*"
+  },
+  "devDependencies": {
+    "tsdown": "catalog:dev",
+    "vitest": "catalog:dev"
+  },
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.mjs",
+      "./augments": "./dist/augments.mjs",
+      "./h3": "./dist/h3.mjs",
+      "./request-types": "./dist/request-types.mjs",
+      "./package.json": "./package.json"
+    },
+    "types": "./dist/index.d.mts"
+  }
+}

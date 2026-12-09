@@ -435,12 +435,12 @@ describe('emitServerRoutesModule', () => {
     { route: '/api/hello', method: 'post', segments: [path('/api'), path('/hello')], handler: '/project/server/api/hello.post.ts' },
     { route: '/api/users/:id', segments: [path('/api'), path('/users'), dynamic], handler: '/project/server/api/users/[id].ts' },
     { route: '/files/**', method: 'get', segments: [path('/files'), wildcard], handler: '/project/server/routes/files/[...path].get.ts' },
-  ]), '/project/.nuxt', { module: '@nuxt/nitro-server/request-types', body: 'RequestBodyOf', response: 'ResponseBodyOf' })
+  ]), '/project/.nuxt', { module: '@nuxt/nitropack-server/request-types', body: 'RequestBodyOf', response: 'ResponseBodyOf' })
 
   it('emits the module the app layer resolves requests through', () => {
     expect(emitServerRoutesModule({
       routes,
-      requestTypes: { module: '@nuxt/nitro-server/request-types', body: 'RequestBodyOf', response: 'ResponseBodyOf' },
+      requestTypes: { module: '@nuxt/nitropack-server/request-types', body: 'RequestBodyOf', response: 'ResponseBodyOf' },
       strict: true,
     })).toMatchSnapshot()
   })

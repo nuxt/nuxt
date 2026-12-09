@@ -4,7 +4,7 @@ import type { SharedAppConfig } from './config.ts'
  * Extension point through which the configured `server.builder` contributes the type of the
  * request event its runtime hands to the app layer.
  *
- * `@nuxt/nitro-server` declares `event` here as h3's `H3Event` and `routeRules` as its own
+ * `@nuxt/nitropack-server` declares `event` here as h3's `H3Event` and `routeRules` as its own
  * `NitroRouteRules`, and Nuxt references its
  * declarations from the generated `.nuxt` types. Declaring the event where it is constructed
  * keeps the resolved shape accurate without the app layer depending on a server runtime.
@@ -29,7 +29,7 @@ export type ServerEventHandler = ResolveServerEventHandler<ServerTypes>
  * `**` segments) and values map a lowercased HTTP method - or `default`, for handlers that
  * answer every method - to the type that route resolves to.
  *
- * `@nuxt/nitro-server` declares the routes Nitro has scanned here, and Nuxt references its
+ * `@nuxt/nitropack-server` declares the routes Nitro has scanned here, and Nuxt references its
  * declarations from the generated `.nuxt` types. Declaring routes where they are scanned keeps
  * `$fetch` and `useFetch` typing accurate without the app layer depending on a particular
  * server runtime.

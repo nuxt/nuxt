@@ -131,7 +131,7 @@
         "h3"
       ]
     },
-    "packages/nitro-server": {
+    "packages/nitropack-server": {
       "entry": [
         "src/runtime/**/*.{js,ts,mjs}!"
       ],

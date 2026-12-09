@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 const repoRoot = resolve(import.meta.dirname, '..')
-const PACKAGES = ['kit', 'schema', 'nuxt', 'nitro-server', 'nitro-compat', 'nitro-v3-server', 'vite']
+const PACKAGES = ['kit', 'schema', 'nuxt', 'nitropack-server', 'nitro-server', 'nitro-compat', 'nitro-v3-server', 'vite']
 
 // a store of its own for the project, so nothing resolves through packages another project hoisted
 const env = { ...process.env, pnpm_config_virtual_store_dir: 'node_modules/.pnpm' }

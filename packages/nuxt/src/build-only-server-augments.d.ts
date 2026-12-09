@@ -7,6 +7,6 @@
  * declares, and a project configured with another `server.builder` resolves that builder's
  * declarations instead.
  */
-/// <reference path="../../nitro-server/src/augments.ts" />
+/// <reference path="../../nitropack-server/src/augments.ts" />
 
 export {}

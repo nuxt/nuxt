@@ -1,12 +1,12 @@
 {
-  "name": "@nuxt/nitro-server",
+  "name": "@nuxt/nitropack-server",
   "version": "4.7.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
-    "directory": "packages/nitro-server"
+    "directory": "packages/nitropack-server"
   },
-  "description": "Nitro server integration for Nuxt",
+  "description": "Nitro v2 (nitropack) server integration for Nuxt",
   "homepage": "https://nuxt.com",
   "license": "MIT",
   "type": "module",

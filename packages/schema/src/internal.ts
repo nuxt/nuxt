@@ -1,5 +1,5 @@
 /**
- * Types shared between first-party Nuxt packages (nuxt, kit, vite, nitro-server,
+ * Types shared between first-party Nuxt packages (nuxt, kit, vite, nitropack-server,
  * vite-server). Not public API: anything exported here may change in any release, and
  * third-party modules should not depend on it.
  *

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { getRuntimeConfigSchemaModule, runtimeConfigPlugin } from '../src/runtime-config.ts'
 import { createRuntimeConfigResolver } from '../src/runtime/utils/runtime-config.ts'
 
-const RUNTIME_CONFIG = '/nuxt/nitro-server/dist/runtime/runtime-config'
+const RUNTIME_CONFIG = '/nuxt/nitropack-server/dist/runtime/runtime-config'
 const NITRO_CONFIG = '/project/node_modules/nitropack/dist/runtime/internal/config.mjs'
 
 async function bundle (modules: Record<string, string>, strict?: boolean) {

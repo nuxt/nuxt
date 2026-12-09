@@ -1227,7 +1227,7 @@ describe('module augmentation of runtime app types', () => {
     expectTypeOf<import('#app').NuxtSSRContext>().toEqualTypeOf<import('#app/types').NuxtSSRContext>()
   })
   it('flows `#app` payload augmentations through to the `#app/types` leaf', () => {
-    // `@nuxt/nitro-server` reads `NuxtPayload` from `#app/types`; a user
+    // `@nuxt/nitropack-server` reads `NuxtPayload` from `#app/types`; a user
     // augmentation applied via `#app` must be visible there too.
     expectTypeOf<import('#app/types').NuxtPayload['poundAppPayloadField']>().toEqualTypeOf<'from-pound-app' | undefined>()
   })
@@ -1246,7 +1246,7 @@ describe('error typing', () => {
 })
 
 describe('request event typing', () => {
-  it('resolves the event to the one contributed by `@nuxt/nitro-server`', () => {
+  it('resolves the event to the one contributed by `@nuxt/nitropack-server`', () => {
     expectTypeOf(useRequestEvent()).toEqualTypeOf<H3Event | undefined>()
     expectTypeOf<NuxtSSRContext['event']>().toEqualTypeOf<H3Event>()
     expectTypeOf<NuxtRequestEvent>().toEqualTypeOf<H3Event>()
@@ -1254,7 +1254,7 @@ describe('request event typing', () => {
 })
 
 describe('route rules typing', () => {
-  it('resolves the rules contributed by `@nuxt/nitro-server`', () => {
+  it('resolves the rules contributed by `@nuxt/nitropack-server`', () => {
     const rules = getRouteRules(useRequestEvent()!)
     expectTypeOf(rules.redirect).toEqualTypeOf<string | undefined>()
     expectTypeOf(rules.prerender).toEqualTypeOf<boolean | undefined>()

@@ -337,7 +337,7 @@ describe('loadNuxt', () => {
     expect(existsSync(join(buildDir, 'manifest'))).toBe(false)
   })
 
-  it('resolves `#server`, and h3 and crossws types from the copy nitro-server depends on', async () => {
+  it('resolves `#server`, and h3 and crossws types from the copy nitropack-server depends on', async () => {
     const modulesDir = mkdtempSync(join(tmpdir(), 'nuxt-modules-dir-'))
     for (const pkg of ['h3', 'crossws']) {
       mkdirSync(join(modulesDir, pkg), { recursive: true })
@@ -346,7 +346,7 @@ describe('loadNuxt', () => {
     }
     const nuxt = await loadNuxt({ cwd: repoRoot, ready: true, overrides: { modulesDir: [modulesDir] } })
 
-    const nitroServerDir = resolve(repoRoot, 'packages/nitro-server')
+    const nitroServerDir = resolve(repoRoot, 'packages/nitropack-server')
     const h3Dir = dirname(resolveModulePath('h3/package.json', { from: pathToFileURL(nitroServerDir + '/') }))
     const crosswsDir = realpathSync(resolve(h3Dir, '../crossws'))
 

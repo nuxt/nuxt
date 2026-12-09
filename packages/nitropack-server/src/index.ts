@@ -50,7 +50,7 @@ export type { NuxtTracingChannelOptions } from './augments.ts'
 type NitroTSConfig = NonNullable<NonNullable<NitroConfig['typescript']>['tsConfig']>
 
 /** Subpath the request-shape extractors are imported from in generated declarations. */
-const REQUEST_TYPES_MODULE = '@nuxt/nitro-server/request-types'
+const REQUEST_TYPES_MODULE = '@nuxt/nitropack-server/request-types'
 
 const UNHEAD_IMPORT_RE = /^unhead(?:\/|$)/
 const GLOB_SPECIAL_CHARS_RE = /[\\*?[\]{}()!+@|]/g
@@ -666,7 +666,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       },
       {
         patterns: createImportProtectionPatterns(nuxt, { context: 'nitro-app' as const }),
-        exclude: [/node_modules[\\/]nitro(?:pack)?(?:-nightly)?[\\/]|(packages|@nuxt)[\\/]nitro-server(?:-nightly)?[\\/](src|dist)[\\/]runtime[\\/]/, ...sharedPatterns],
+        exclude: [/node_modules[\\/]nitro(?:pack)?(?:-nightly)?[\\/]|(packages|@nuxt)[\\/]nitropack-server(?:-nightly)?[\\/](src|dist)[\\/]runtime[\\/]/, ...sharedPatterns],
       },
     ],
   }))
