@@ -2081,7 +2081,7 @@ export interface ConfigSchema {
 
   /**
    * Route-rule keys the server builder created payload rules for, which the app leaves out of its
-   * own route-rule matcher.
+   * own route-rule matcher. A key drops out of the list once the app authors a rule for it.
    *
    * @private
    */

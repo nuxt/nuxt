@@ -63,6 +63,25 @@ describe('inline route rules', () => {
     }
   })
 
+  it('stops leaving a payload rule out once a page authors a rule for it', async () => {
+    const nuxt = await loadNuxt({ cwd: fixtureDir, ready: true, overrides: { dev: false } })
+    try {
+      const nitro = (nuxt as any)._nitro
+      // as `setupPayloadRouteRules` records it
+      nuxt.options._payloadRouteRuleKeys = ['/legacy/_payload.json']
+
+      nuxt.hook('pages:resolved', (pages) => {
+        pages.push({ path: '/legacy/_payload.json', file: '/legacy.vue', rules: { appLayout: 'generated' } })
+      })
+      await nuxt.callHook('app:templates', {} as NuxtApp)
+
+      expect(nuxt.options._payloadRouteRuleKeys).not.toContain('/legacy/_payload.json')
+      expect(nitro.options.routeRules['/legacy/_payload.json']).toMatchObject({ appLayout: 'generated' })
+    } finally {
+      await nuxt.close()
+    }
+  })
+
   it('restores nitro route rules when page rules are removed', async () => {
     const nuxt = await loadNuxt({ cwd: fixtureDir, ready: true, overrides: { dev: false } })
     try {

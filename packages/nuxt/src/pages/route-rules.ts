@@ -21,10 +21,13 @@ export function createInlineRouteRulesUpdater (nuxt: Nuxt) {
       }
     }
     overwritten.clear()
+    const authored = new Set(Object.keys(inlineRules))
     for (const [route, inline] of Object.entries(inlineRules)) {
       overwritten.set(route, rules[route])
       rules[route] = defu(inline, rules[route])
     }
+    // a rule the app authors for a route the payload generation derived is the app's again
+    nuxt.options._payloadRouteRuleKeys = nuxt.options._payloadRouteRuleKeys.filter(route => !authored.has(route))
   }
   // without a server builder to register them with, the rules the build compiles are
   // the configured ones, so extracted rules are merged into the configuration itself
