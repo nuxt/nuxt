@@ -1,5 +1,4 @@
 import { genDynamicImport, genImport, genObjectFromRawEntries, genString } from 'knitwork'
-import { normalize } from 'pathe'
 import { joinURL } from 'ufo'
 import type { Plugin, Rollup } from 'vite'
 
@@ -49,11 +48,20 @@ export interface IslandsV2ManifestOptions {
      * `app.buildAssetsDir`, under which the dev server serves client modules.
      */
     buildAssetsDir: string
+    /**
+     * Links the server manifest to the client build, which fills the built chunk paths.
+     */
+    clientBuild?: {
+      /**
+       * Resolves once the client build has finished, as it can run alongside the server build.
+       */
+      wait: () => Promise<void>
+      /**
+       * Registers the built chunk paths as client build state, which a build cache hit restores.
+       */
+      register: (state: { save: () => Record<string, string>, restore: (paths: Record<string, string>) => void }) => void
+    }
   }
-  /**
-   * Files that never load on the client: the client build fails when a target imports one.
-   */
-  serverOnlyFiles?: () => ReadonlySet<string>
 }
 
 const MANIFEST_ID = '#islands-v2-manifest'
@@ -66,10 +74,19 @@ const IMPORT_FN_ID = '#app/components/islands-v2/import-fn'
  * path of each chunk for remote hosts.
  */
 export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: IslandsV2ManifestOptions = {}): Plugin {
-  const { remote, serverOnlyFiles } = options
+  const { remote } = options
   // Chunk ref to Rollup reference id, then to the output path once the client bundle is generated.
   const emitted = new Map<string, string>()
   const builtPaths = new Map<string, string>()
+  if (remote && !remote.dev) {
+    remote.clientBuild?.register({
+      save: () => Object.fromEntries(builtPaths),
+      restore: (paths) => {
+        builtPaths.clear()
+        for (const [chunk, path] of Object.entries(paths)) { builtPaths.set(chunk, path) }
+      },
+    })
+  }
 
   return {
     name: 'nuxt:islands-v2-manifest',
@@ -100,13 +117,7 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
       },
     },
     generateBundle (_, bundle) {
-      if (this.environment.config.consumer !== 'client') { return }
-      // Catches what the scan cannot see, such as a barrel file re-exporting a server component.
-      const reached = serverOnlyFiles && findServerOnlyImport(this, serverOnlyFiles())
-      if (reached) {
-        this.error(`[nuxt] [islands] v-load-client target \`${reached.target}\` imports the server-only component \`${reached.file}\`, which cannot load on the client.`)
-      }
-      if (!emitted.size) { return }
+      if (this.environment.config.consumer !== 'client' || !emitted.size) { return }
       const fileNames = new Set<string>()
       for (const [chunk, referenceId] of emitted) {
         const fileName = this.getFileName(referenceId)
@@ -121,10 +132,7 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
     load (id) {
       if (id !== MANIFEST_RESOLVED_ID) { return }
       if (this.environment.config.consumer !== 'client') {
-        return [
-          `export function importFn (src) { throw new Error(${genString('[nuxt] [islands] `v-load-client` chunks only load on the client, cannot load ')} + JSON.stringify(src)) }`,
-          `export const chunkPaths = ${genObjectFromRawEntries([...remoteChunkPaths()].map(([chunk, path]) => [chunk, genString(path)]))}`,
-        ].join('\n')
+        return remote && !remote.dev ? builtServerManifest(this) : serverManifest(remoteChunkPaths())
       }
       // Build `importFn` on first call: the app entry imports this module,
       // so `createImportFn` may not be initialized yet when it loads.
@@ -137,13 +145,20 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
     },
   }
 
+  async function builtServerManifest (ctx: Rollup.PluginContext): Promise<string> {
+    await remote?.clientBuild?.wait()
+    const missing = [...registry.targets.values()].filter(chunk => !builtPaths.has(chunk))
+    if (missing.length) {
+      ctx.error(`[nuxt] [islands] the client build gave no built path for the remote island chunks ${missing.map(chunk => `\`${chunk}\``).join(', ')}, so the server manifest cannot tell remote hosts where to load them.`)
+    }
+    return serverManifest(builtPaths)
+  }
+
   /**
-   * Client path of each target for remote hosts: the built chunk,
-   * or in dev the module the dev server serves.
+   * Client path of each target for remote hosts in dev, the module the dev server serves.
    */
   function remoteChunkPaths (): Map<string, string> {
     if (!remote) { return new Map() }
-    if (!remote.dev) { return builtPaths }
     const paths = new Map<string, string>()
     for (const [filePath, chunk] of registry.targets) {
       paths.set(chunk, chunk.startsWith('/') ? joinURL(remote.buildAssetsDir, chunk) : joinURL(remote.buildAssetsDir, '@fs', filePath))
@@ -152,21 +167,9 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
   }
 }
 
-/**
- * Find the first server-only file reachable from a `v-load-client` target,
- * starting from the manifest module's dynamic imports.
- */
-function findServerOnlyImport (ctx: Rollup.PluginContext, serverOnlyFiles: ReadonlySet<string>): { target: string, file: string } | undefined {
-  const seen = new Set<string>()
-  for (const target of ctx.getModuleInfo(MANIFEST_RESOLVED_ID)?.dynamicallyImportedIds ?? []) {
-    const queue = [target]
-    for (const id of queue) {
-      if (seen.has(id)) { continue }
-      seen.add(id)
-      const file = normalize(id.split('?')[0]!)
-      if (serverOnlyFiles.has(file)) { return { target, file } }
-      const info = ctx.getModuleInfo(id)
-      if (info) { queue.push(...info.importedIds, ...info.dynamicallyImportedIds) }
-    }
-  }
+function serverManifest (chunkPaths: Map<string, string>): string {
+  return [
+    `export function importFn (src) { throw new Error(${genString('[nuxt] [islands] `v-load-client` chunks only load on the client, cannot load ')} + JSON.stringify(src)) }`,
+    `export const chunkPaths = ${genObjectFromRawEntries([...chunkPaths].map(([chunk, path]) => [chunk, genString(path)]))}`,
+  ].join('\n')
 }

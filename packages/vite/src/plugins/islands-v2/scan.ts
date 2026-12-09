@@ -148,7 +148,7 @@ export function indexComponents (components: Iterable<Component>): ComponentInde
     if (!component.filePath || component._raw) { continue }
     const serverOnly = component.island || component.mode === 'server'
     if (serverOnly) {
-      for (const file of filePathVariants(component.filePath)) { serverOnlyFiles.add(file) }
+      serverOnlyFiles.add(canonicalPath(component.filePath))
       if (component.pascalName) { serverNames.add(component.pascalName) }
     }
     if (!component.pascalName) { continue }
@@ -162,6 +162,20 @@ export function indexComponents (components: Iterable<Component>): ComponentInde
     if (ranks.get(name) === 0 && serverNames.has(name)) { target.mount = true }
   }
   return { additionalImports, serverOnlyFiles }
+}
+
+/**
+ * Path of a file as the file system stores it, without its query: symlinks resolved and, on
+ * case-insensitive systems, the case on disk. Specifiers and missing files keep their path.
+ */
+export function canonicalPath (path: string): string {
+  path = path.split('?')[0]!
+  if (!isAbsolute(path)) { return path }
+  try {
+    return normalize(realpathSync.native(path))
+  } catch {
+    return normalize(path)
+  }
 }
 
 /**
@@ -230,30 +244,18 @@ async function resolveSource (
   }
 }
 
-/**
- * Normalized path of a registered component file, plus its real path,
- * which is what the bundler resolves symlinked layers to.
- */
-function filePathVariants (filePath: string): string[] {
-  const path = filePath.split('?')[0]!
-  if (!isAbsolute(path)) { return [path] }
-  try {
-    return [normalize(path), normalize(realpathSync(path))]
-  } catch {
-    return [normalize(path)]
-  }
-}
-
 async function isServerOnly (
   path: string,
   serverOnlyFiles: ReadonlySet<string>,
   resolve: (source: string) => Promise<string | undefined>,
 ): Promise<boolean> {
-  path = path.split('?')[0]!
-  if (serverOnlyFiles.has(path)) { return true }
+  const file = canonicalPath(path)
+  if (serverOnlyFiles.has(file)) { return true }
   // Components registered by a package specifier only match once resolved.
-  for (const file of serverOnlyFiles) {
-    if (!isAbsolute(file) && await resolve(file) === path) { return true }
+  for (const serverOnlyFile of serverOnlyFiles) {
+    if (isAbsolute(serverOnlyFile)) { continue }
+    const resolved = await resolve(serverOnlyFile)
+    if (resolved && canonicalPath(resolved) === file) { return true }
   }
   return false
 }

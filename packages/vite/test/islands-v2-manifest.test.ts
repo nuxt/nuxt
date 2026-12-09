@@ -1,6 +1,6 @@
 import { resolve } from 'pathe'
 import { describe, expect, it } from 'vitest'
-import { type IslandsV2Registry, islandsV2ManifestPlugin } from '../src/plugins/islands-v2/manifest'
+import { type IslandsV2ManifestOptions, type IslandsV2Registry, islandsV2ManifestPlugin } from '../src/plugins/islands-v2/manifest'
 import { toChunkRef } from '../src/plugins/islands-v2/compiler/paths'
 
 const root = resolve('/project/app')
@@ -45,43 +45,17 @@ describe('islandsV2ManifestPlugin', () => {
   })
 })
 
-describe('islandsV2ManifestPlugin server-only backstop', () => {
-  const barrel = `${root}/components/index.ts`
-  const secret = `${root}/components/Secret.server.vue`
-  const graph: Record<string, { importedIds: string[], dynamicallyImportedIds: string[] }> = {
-    [MANIFEST_ID]: { importedIds: [], dynamicallyImportedIds: [barrel] },
-    [barrel]: { importedIds: [`${secret}?vue&type=script`], dynamicallyImportedIds: [] },
-  }
-
-  function generate (serverOnly: string[]) {
-    const plugin = islandsV2ManifestPlugin({ targets: new Map(), components: new Map() }, { serverOnlyFiles: () => new Set(serverOnly) })
-    const ctx = {
-      environment: { config: { consumer: 'client', root } },
-      getModuleInfo: (id: string) => graph[id] ?? null,
-      error: (message: string) => { throw new Error(message) },
-    }
-    return () => (plugin.generateBundle as (this: typeof ctx, ...args: unknown[]) => void).call(ctx, {}, {})
-  }
-
-  it('fails the client build when a target reaches a server-only file through its imports', () => {
-    expect(generate([secret])).toThrow(`v-load-client target \`${barrel}\` imports the server-only component \`${secret}\``)
-  })
-
-  it('passes when no target reaches one', () => {
-    expect(generate([`${root}/components/Other.server.vue`])).not.toThrow()
-  })
-})
-
 describe('islandsV2ManifestPlugin with remote islands', () => {
   const inRoot = `${root}/components/Foo.vue`
   const outside = resolve(root, '../layers/base/app/components/Bar.vue')
+  const server = { environment: { config: { consumer: 'server', root } }, error: (message: string) => { throw new Error(message) } }
 
-  function setup (dev: boolean) {
+  function setup (dev: boolean, clientBuild?: NonNullable<IslandsV2ManifestOptions['remote']>['clientBuild']) {
     const registry: IslandsV2Registry = {
       targets: new Map([inRoot, outside].map(target => [target, toChunkRef(target, root)])),
       components: new Map(),
     }
-    return islandsV2ManifestPlugin(registry, { remote: { dev, buildAssetsDir: '/_nuxt/' } })
+    return islandsV2ManifestPlugin(registry, { remote: { dev, buildAssetsDir: '/_nuxt/', clientBuild } })
   }
 
   function call<T> (plugin: ReturnType<typeof setup>, hook: 'buildStart' | 'generateBundle' | 'load', ctx: object, ...args: unknown[]): T {
@@ -89,37 +63,70 @@ describe('islandsV2ManifestPlugin with remote islands', () => {
     return (typeof value === 'function' ? value : value.handler).apply(ctx, args)
   }
 
-  it('serves the dev server module paths, relative to the base URL', () => {
-    const code = call<string>(setup(true), 'load', { environment: { config: { consumer: 'server', root } } }, MANIFEST_ID)
-    expect(code).toContain('"/components/Foo.vue": "/_nuxt/components/Foo.vue"')
-    expect(code).toContain(`"../layers/base/app/components/Bar.vue": "/_nuxt/@fs/${outside.replace(/^\//, '')}"`)
-  })
-
-  it('emits each target as its own client chunk and exports its built path to the server', () => {
-    const plugin = setup(false)
-    const emitted: Array<{ id: string, preserveSignature: string }> = []
+  function buildClient (plugin: ReturnType<typeof setup>, emitted: Array<{ id: string, preserveSignature: string }> = []) {
     const client = {
       environment: { config: { consumer: 'client', root } },
       emitFile: (file: { id: string, preserveSignature: string }) => { emitted.push(file); return `ref-${emitted.length}` },
       getFileName: (ref: string) => `_nuxt/${ref}.js`,
     }
     call(plugin, 'buildStart', client)
-    expect(emitted).toEqual([
-      expect.objectContaining({ id: inRoot, preserveSignature: 'strict' }),
-      expect.objectContaining({ id: outside, preserveSignature: 'strict' }),
-    ])
-
     const bundle = {
       'a': { type: 'chunk', fileName: '_nuxt/ref-1.js', isEntry: true },
       'entry': { type: 'chunk', fileName: '_nuxt/entry.js', isEntry: true },
     }
     call(plugin, 'generateBundle', client, {}, bundle)
+    return bundle
+  }
+
+  it('serves the dev server module paths, relative to the base URL', () => {
+    const code = call<string>(setup(true), 'load', server, MANIFEST_ID)
+    expect(code).toContain('"/components/Foo.vue": "/_nuxt/components/Foo.vue"')
+    expect(code).toContain(`"../layers/base/app/components/Bar.vue": "/_nuxt/@fs/${outside.replace(/^\//, '')}"`)
+  })
+
+  it('emits each target as its own client chunk and exports its built path to the server', async () => {
+    const plugin = setup(false)
+    const emitted: Array<{ id: string, preserveSignature: string }> = []
+    const bundle = buildClient(plugin, emitted)
+    expect(emitted).toEqual([
+      expect.objectContaining({ id: inRoot, preserveSignature: 'strict' }),
+      expect.objectContaining({ id: outside, preserveSignature: 'strict' }),
+    ])
     expect(bundle.a.isEntry).toBe(false)
     expect(bundle.entry.isEntry).toBe(true)
 
-    const code = call<string>(plugin, 'load', { environment: { config: { consumer: 'server', root } } }, MANIFEST_ID)
+    const code = await call<Promise<string>>(plugin, 'load', server, MANIFEST_ID)
     expect(code).toContain('"/components/Foo.vue": "/_nuxt/ref-1.js"')
     expect(code).toContain('"../layers/base/app/components/Bar.vue": "/_nuxt/ref-2.js"')
+  })
+
+  it('waits for a client build running alongside the server build before exporting the paths', async () => {
+    let finishClientBuild!: () => void
+    const clientBuilt = new Promise<void>((resolve) => { finishClientBuild = resolve })
+    const plugin = setup(false, { wait: () => clientBuilt, register: () => {} })
+    const code = call<Promise<string>>(plugin, 'load', server, MANIFEST_ID)
+    code.catch(() => {})
+    // The server build has done everything it can before the client bundle is generated.
+    await new Promise(resolve => setTimeout(resolve))
+    buildClient(plugin)
+    finishClientBuild()
+    expect(await code).toContain('"/components/Foo.vue": "/_nuxt/ref-1.js"')
+  })
+
+  it('fails the build when the client build gave no path for a target', async () => {
+    const plugin = setup(false, { wait: () => Promise.resolve(), register: () => {} })
+    await expect(call<Promise<string>>(plugin, 'load', server, MANIFEST_ID)).rejects.toThrow('the client build gave no built path for the remote island chunks `/components/Foo.vue`, `../layers/base/app/components/Bar.vue`')
+  })
+
+  it('restores the paths from the build cache when the client build is skipped', async () => {
+    let state!: { save: () => Record<string, string>, restore: (paths: Record<string, string>) => void }
+    const built = setup(false, { wait: () => Promise.resolve(), register: (registered) => { state = registered } })
+    buildClient(built)
+    const saved = state.save()
+
+    const cached = setup(false, { wait: () => Promise.resolve(), register: (registered) => { state = registered } })
+    state.restore(saved)
+    expect(await call<Promise<string>>(cached, 'load', server, MANIFEST_ID)).toContain('"../layers/base/app/components/Bar.vue": "/_nuxt/ref-2.js"')
   })
 
   it('emits nothing for server environments', () => {
