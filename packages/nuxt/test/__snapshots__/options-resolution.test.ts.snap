@@ -273,6 +273,7 @@ exports[`options resolution > resolves defaults 1`] = `
     "_modules": [],
     "_noScriptsPageSources": [],
     "_nuxtConfigFiles": [],
+    "_payloadRouteRuleKeys": [],
     "_prepare": false,
     "_rendererPlugins": [],
     "_requiredModules": {},
