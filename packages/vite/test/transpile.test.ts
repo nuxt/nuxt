@@ -19,6 +19,19 @@ describe('transpile patterns', () => {
       expect(getTranspileStrings({ isDev: false, isServer: true })).toEqual(['alpha', 'gamma'])
     })
   })
+
+  it('should not match dependencies installed beneath an absolute directory', () => {
+    const nuxt = { options: { build: { transpile: ['/project/modules/local'] } } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => {
+      const [pattern] = getTranspilePatterns({ isDev: true, isServer: true })
+      expect(pattern!.test('/project/modules/local')).toBe(true)
+      expect(pattern!.test('/project/modules/local/runtime/plugin.ts')).toBe(true)
+      expect(pattern!.test('/project/modules/local/node_modules/dep/index.mjs')).toBe(false)
+      expect(pattern!.test('/project/modules/local-other/index.ts')).toBe(false)
+      expect(pattern!.test('/other/project/modules/local/index.ts')).toBe(false)
+    })
+  })
 })
 
 // https://github.com/nuxt/nuxt/issues/33828
