@@ -129,6 +129,7 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
       if (handled) {
         return handled
       }
+      request.signal.throwIfAborted()
       event.url = url
       const response = await renderer.fetch(event)
       applyHeaders(response, rules.headers)

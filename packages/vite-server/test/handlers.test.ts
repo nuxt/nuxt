@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'pathe'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { addServerHandler, runWithNuxtContext } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 
@@ -24,6 +24,7 @@ const handlerFiles = {
   'returns-error.mjs': `export default () => new Error('the handler failed')`,
   'lazy.mjs': `globalThis.__lazyHandlerLoads = (globalThis.__lazyHandlerLoads || 0) + 1\nexport default () => 'loaded'`,
   'capture.mjs': `export default event => { globalThis.__capturedEvent = event; return 'captured' }`,
+  'aborts.mjs': `export default () => { globalThis.__abortRequest() }`,
 }
 
 let dir: string
@@ -53,11 +54,12 @@ function register (setup: () => void, options?: Record<string, unknown>): Nuxt {
   return nuxt
 }
 
-async function serve (setup: () => void, { baseURL = '/', matchRouteRules = () => ({}) }: { baseURL?: string, matchRouteRules?: MatchRouteRules } = {}) {
+const renderPath: NuxtRenderer = { fetch: event => Promise.resolve(new Response(`rendered ${event.url.pathname}`)) }
+
+async function serve (setup: () => void, { baseURL = '/', matchRouteRules = () => ({}), renderer = renderPath }: { baseURL?: string, matchRouteRules?: MatchRouteRules, renderer?: NuxtRenderer } = {}) {
   const file = join(dir, `server-handlers-${compiled++}.mjs`)
   await writeFile(file, compileServerHandlers(servedServerHandlers(register(setup))))
   const { default: findServerHandler } = await import(file) as { default: FindServerHandler }
-  const renderer: NuxtRenderer = { fetch: event => Promise.resolve(new Response(`rendered ${event.url.pathname}`)) }
   const fetch = createFetchHandler(renderer, matchRouteRules, baseURL, findServerHandler)
   return (path: string, init?: RequestInit) => fetch(new Request(new URL(path, 'http://localhost'), init))
 }
@@ -148,6 +150,18 @@ describe('server handlers on the vite server', () => {
 
     expect(await (await fetch('/about')).text()).toBe('rendered /about')
     expect((globalThis as { __cancelledBody?: boolean }).__cancelledBody).toBe(true)
+  })
+
+  it('does not render a request aborted while a server handler runs', async () => {
+    const controller = new AbortController()
+    ;(globalThis as { __abortRequest?: () => void }).__abortRequest = () => controller.abort(new Error('timeout'))
+    const renderer: NuxtRenderer = { fetch: vi.fn(() => Promise.resolve(new Response('rendered'))) }
+    const fetch = await serve(() => {
+      addServerHandler({ route: '/**', handler: { nuxt: handler('aborts.mjs') } })
+    }, { renderer })
+
+    await expect(fetch('/about', { signal: controller.signal })).rejects.toThrow('timeout')
+    expect(renderer.fetch).not.toHaveBeenCalled()
   })
 
   it('serves the handlers under the base URL', async () => {
