@@ -91,6 +91,29 @@ describe('test devonly transform ', () => {
     expect(await viteTransform(source, '/app.vue')).toBeUndefined()
   })
 
+  it('preserves conditional chains when removing conditional DevOnly elements', async () => {
+    expect(await viteTransform('<template><DevOnly v-if="enabled" /><div v-else>production</div></template>', '/app.vue'))
+      .toBe('<template><template v-if="enabled"></template><div v-else>production</div></template>')
+
+    expect(await viteTransform('<template><DevOnly v-if="enabled">debug</DevOnly><!-- note --><div v-else>production</div></template>', '/app.vue'))
+      .toBe('<template><template v-if="enabled"></template><!-- note --><div v-else>production</div></template>')
+
+    expect(await viteTransform('<template><div v-if="a">a</div><DevOnly v-else-if="b" /><div v-else>c</div></template>', '/app.vue'))
+      .toBe('<template><div v-if="a">a</div><template v-else-if="b"></template><div v-else>c</div></template>')
+
+    expect(await viteTransform('<template><DevOnly v-if="enabled">debug<template #fallback><span>fallback</span></template></DevOnly><div v-else>production</div></template>', '/app.vue'))
+      .toBe('<template><template v-if="enabled"><span>fallback</span></template><div v-else>production</div></template>')
+
+    expect(await viteTransform('<template><div v-if="a">a</div><DevOnly v-else>debug<template #fallback><span>fallback</span></template></DevOnly></template>', '/app.vue'))
+      .toBe('<template><div v-if="a">a</div><template v-else><span>fallback</span></template></template>')
+
+    expect(await viteTransform('<template><DevOnly v-if="enabled" /><main>production</main></template>', '/app.vue'))
+      .toBe('<template><main>production</main></template>')
+
+    expect(await viteTransform('<template><div v-if="a">a</div><DevOnly v-else>debug</DevOnly></template>', '/app.vue'))
+      .toBe('<template><div v-if="a">a</div></template>')
+  })
+
   it('test dev only treeshaking', async () => {
     const result = await viteTransform(`<template>
     <div>
