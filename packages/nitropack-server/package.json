@@ -56,7 +56,6 @@
     "klona": "catalog:app-runtime",
     "mocked-exports": "catalog:build",
     "my-bad": "catalog:nitro-runtime",
-    "nitropack": "catalog:nitropack",
     "nostics": "catalog:app-runtime",
     "ofetch": "catalog:app-runtime",
     "ohash": "catalog:app-runtime",
@@ -76,6 +75,7 @@
     "@babel/plugin-proposal-decorators": "^7.25.0 || ^8.0.0",
     "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
+    "nitropack": "catalog:nitropack",
     "nuxt": "workspace:^",
     "vite": "^8.4.0"
   },
@@ -89,6 +89,9 @@
     "@rollup/plugin-babel": {
       "optional": true
     },
+    "nitropack": {
+      "optional": true
+    },
     "vite": {
       "optional": true
     }
@@ -98,6 +101,7 @@
     "@babel/plugin-syntax-typescript": "catalog:dev",
     "@nuxt/schema": "workspace:*",
     "@rollup/plugin-babel": "catalog:dev",
+    "nitropack": "catalog:nitropack",
     "nuxt": "workspace:*",
     "rollup": "catalog:dev",
     "tsdown": "catalog:dev",

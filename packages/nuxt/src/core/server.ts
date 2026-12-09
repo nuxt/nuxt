@@ -1,17 +1,44 @@
 import { pathToFileURL } from 'node:url'
 import { isAbsolute } from 'pathe'
-import { directoryToURL, getAddDependencyCommand, importModule } from '@nuxt/kit'
+import { directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, importModule } from '@nuxt/kit'
 import { resolveModulePath } from 'exsolve'
 import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, defaultServerBuildRuntime, getNitroMajor, resolveServerBuilderMeta, useServerBuild } from '@nuxt/kit/internal'
 import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
-import type { Nuxt, NuxtBuilderMeta, NuxtServerBuilderMeta } from 'nuxt/schema'
+import type { Nuxt, NuxtBuilderMeta, NuxtOptions, NuxtServerBuilderMeta } from 'nuxt/schema'
+import { getOtherNitroRuntime, getServerBuilderRuntime } from '../config/resolve/server-builder.ts'
 import { importBuilder, loadBuilder } from './builder.ts'
 
 const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
 
 const configuredServerBuilders = new WeakMap<Nuxt, NonNullable<Nuxt['options']['server']['builder']>>()
 const consultedAppBuilders = new WeakMap<Nuxt, Nuxt['options']['builder']>()
+
+/**
+ * Prompt for the Nitro runtime the configured server builder needs when neither the project nor
+ * this copy of Nuxt can resolve it, and fail with the install command when there is nobody to
+ * prompt.
+ */
+export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise<void> {
+  const builder = options.server.builder
+  if (typeof builder !== 'string') {
+    return
+  }
+  const runtime = getServerBuilderRuntime(builder)
+  if (!runtime || resolveModulePath(runtime, { from: [new URL(import.meta.url), directoryToURL(options.rootDir)], try: true })) {
+    return
+  }
+  if (await ensureDependencyInstalled(runtime, { rootDir: options.rootDir, searchPaths: [], dev: true })) {
+    return
+  }
+  const other = getOtherNitroRuntime(runtime)
+  throw buildDiagnostics.NUXT_B1036({
+    builder,
+    runtime,
+    installCommand: await getAddDependencyCommand(runtime, options.rootDir, { dev: true }),
+    alternative: await getAddDependencyCommand(other.name, options.rootDir, { dev: true }),
+  }, { method: 'error' })
+}
 
 /**
  * Load the configured server builder, check the contract it declares, and resolve whether the

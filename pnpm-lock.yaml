@@ -1288,9 +1288,6 @@ importers:
       my-bad:
         specifier: catalog:nitro-runtime
         version: 1.3.1(vite@8.4.0)
-      nitro:
-        specifier: catalog:nitro-runtime
-        version: 3.0.261103-rc
       nostics:
         specifier: catalog:app-runtime
         version: 1.4.0
@@ -1355,6 +1352,9 @@ importers:
       hookable:
         specifier: catalog:app-runtime
         version: 6.1.2
+      nitro:
+        specifier: catalog:nitro-runtime
+        version: 3.0.261103-rc
       nuxt:
         specifier: workspace:*
         version: link:../nuxt
@@ -1421,9 +1421,6 @@ importers:
       my-bad:
         specifier: catalog:nitro-runtime
         version: 1.3.1(vite@8.4.0)
-      nitropack:
-        specifier: catalog:nitropack
-        version: 2.14.0(@electric-sql/pglite@0.3.16)(@netlify/blobs@11.1.9(supports-color@10.2.2))(@parcel/watcher@2.6.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(acorn@8.19.0)(bare-buffer@3.7.3)(oxc-parser@0.159.0)(rolldown@1.3.3)(srvx@1.0.8)(supports-color@10.2.2)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
       nostics:
         specifier: catalog:app-runtime
         version: 1.4.0
@@ -1479,6 +1476,9 @@ importers:
       '@rollup/plugin-babel':
         specifier: catalog:dev
         version: 7.2.0(@babel/core@8.1.5)(@types/babel__core@7.20.5)(rollup@4.70.0)(supports-color@10.2.2)
+      nitropack:
+        specifier: catalog:nitropack
+        version: 2.14.0(@electric-sql/pglite@0.3.16)(@netlify/blobs@11.1.9(supports-color@10.2.2))(@parcel/watcher@2.6.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(acorn@8.19.0)(bare-buffer@3.7.3)(oxc-parser@0.159.0)(rolldown@1.3.3)(srvx@1.0.8)(supports-color@10.2.2)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
       nuxt:
         specifier: workspace:*
         version: link:../nuxt
@@ -1515,6 +1515,9 @@ importers:
       '@nuxt/nitro-server':
         specifier: workspace:*
         version: link:../nitro-server
+      '@nuxt/nitropack-server':
+        specifier: workspace:*
+        version: link:../nitropack-server
       '@nuxt/schema':
         specifier: workspace:*
         version: link:../schema
@@ -1599,6 +1602,12 @@ importers:
       my-bad:
         specifier: catalog:nitro-runtime
         version: 1.3.1(vite@8.4.0)
+      nitro:
+        specifier: catalog:nitro-runtime
+        version: 3.0.261103-rc
+      nitropack:
+        specifier: catalog:nitropack
+        version: 2.14.0(@electric-sql/pglite@0.3.16)(@netlify/blobs@11.1.9(supports-color@10.2.2))(@parcel/watcher@2.6.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(acorn@8.19.0)(bare-buffer@3.7.3)(oxc-parser@0.159.0)(rolldown@1.3.3)(srvx@1.0.8)(supports-color@10.2.2)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
       nostics:
         specifier: catalog:app-runtime
         version: 1.4.0
@@ -11293,8 +11302,8 @@ packages:
     resolution: {integrity: sha512-i6W3epmp98tibZ2rycV6YP4FhSJvvui9JnJm7SicSC1fXzkPBGSS1g9BNZLGUqVGM6opWEq/Aw2uzD3Q0pnQOg==}
     peerDependencies:
       '@rspack/core': ^1.0.0 || ^2.0.0
-      '@vue/compiler-sfc': '*'
-      vue: '*'
+      '@vue/compiler-sfc': 3.5.47
+      vue: 3.5.47
     peerDependenciesMeta:
       '@rspack/core':
         optional: true
@@ -12510,8 +12519,8 @@ packages:
   vue-loader@17.4.2:
     resolution: {integrity: sha512-yTKOA4R/VN4jqjw4y5HrynFL8AK0Z3/Jt7eOJXEitsm0GMRHDBjCfCiuTiLP7OESvsZYo2pATCWhDqxC5ZrM6w==}
     peerDependencies:
-      '@vue/compiler-sfc': '*'
-      vue: '*'
+      '@vue/compiler-sfc': 3.5.47
+      vue: 3.5.47
       webpack: ^4.1.0 || ^5.0.0-0
     peerDependenciesMeta:
       '@vue/compiler-sfc':
