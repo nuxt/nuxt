@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { join, resolve } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { addTemplate } from '@nuxt/kit'
@@ -304,37 +304,116 @@ describe('app component head in a nuxt build', async () => {
     await Promise.all(rootDirs.map(dir => rm(dir, { recursive: true, force: true })))
   })
 
-  async function build (setup: (nuxt: Nuxt, rootDir: string) => void | Promise<void>) {
+  function headConfigOf (nuxt: Nuxt) {
+    const source = Object.entries(nuxt.vfs).find(([path]) => path.endsWith('/unhead.config.mjs'))![1]
+    return JSON.parse(source.match(/appComponentHead = (.*)/)![1]!)
+  }
+
+  async function build (setup: (nuxt: Nuxt, rootDir: string) => void | Promise<void>, { dev = false } = {}) {
     const rootDir = resolve(repoRoot, 'node_modules/.fixture', randomUUID())
     rootDirs.push(rootDir)
     await mkdir(rootDir, { recursive: true })
-    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { pages: false } })
+    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { pages: false, dev } })
     await setup(nuxt, rootDir)
     const app = nuxt.apps.default = createApp(nuxt)
-    await generateApp(nuxt, app)
+    const generate = () => generateApp(nuxt, app)
+    await generate()
+    // the dev watcher regenerates the templates a change selects
+    nuxt.hook('builder:generateApp', options => generateApp(nuxt, app, options))
 
     const config = { plugins: [] as any[] }
     await nuxt.callHook('vite:extend', { config } as any)
     const plugin = config.plugins.flat().find(p => p?.name === 'nuxt:head:app-component-head')
     const component = app.mainComponent!
-    const transformed = await plugin.transform.handler(sfc, component)
-    const appComponentHead = Object.entries(nuxt.vfs).find(([path]) => path.endsWith('/unhead.config.mjs'))![1]
-      .match(/appComponentHead = (.*)/)![1]
-    await nuxt.close()
-    return { appComponentHead: JSON.parse(appComponentHead!), removed: !!transformed }
+
+    return {
+      transform: async (code: string, id = component) => {
+        const { filter, handler } = plugin.transform
+        if (filter?.id?.exclude?.test(id)) { return }
+        if (filter?.code?.include && !filter.code.include.test(code)) { return }
+        return (await handler(code, id))?.code as string | undefined
+      },
+      headConfig: () => headConfigOf(nuxt),
+      generate,
+      component,
+      close: () => nuxt.close(),
+    }
   }
 
   it('moves static head out of an app component on disk', async () => {
-    expect(await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc))).toEqual({
+    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc))
+    expect({ appComponentHead: built.headConfig(), removed: !!(await built.transform(sfc)) }).toEqual({
       appComponentHead: [{ title: 'Site' }],
       removed: true,
     })
+    await built.close()
   })
 
   it('leaves an app component that only exists in the virtual file system alone', async () => {
-    expect(await build((nuxt) => {
+    const built = await build((nuxt) => {
       const template = addTemplate({ filename: 'virtual-app.vue', getContents: () => sfc })
       nuxt.hook('app:resolve', (app) => { app.mainComponent = template.dst })
-    })).toEqual({ appComponentHead: [], removed: false })
+    })
+    expect({ appComponentHead: built.headConfig(), removed: !!(await built.transform(sfc)) }).toEqual({ appComponentHead: [], removed: false })
+    await built.close()
+  })
+
+  it('keeps the calls of a component the head config was not generated from', async () => {
+    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc))
+    const edited = sfc.replace(`title: 'Site'`, `title: 'Edited'`)
+
+    for (const incomplete of ['', sfc.slice(0, sfc.indexOf('</script>'))]) {
+      await writeFile(built.component, incomplete)
+      await built.generate()
+      expect(built.headConfig()).toEqual([{ title: 'Site' }])
+    }
+
+    await writeFile(built.component, edited)
+    expect(await built.transform(edited)).toBeUndefined()
+
+    await vi.waitFor(() => expect(built.headConfig()).toEqual([{ title: 'Edited' }]))
+    expect((await built.transform(edited))?.includes('useHead')).toBe(false)
+
+    await built.close()
+  })
+
+  it('drops the input when the saved component no longer sets any', async () => {
+    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc))
+
+    await writeFile(built.component, `<script setup lang="ts">\nconst site = 'Site'\n</script>\n\n<template><div /></template>\n`)
+    await built.generate()
+
+    expect(built.headConfig()).toEqual([])
+    await built.close()
+  })
+
+  it('regenerates the head config when a static call becomes dynamic after an incomplete read', async () => {
+    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc), { dev: true })
+    const dynamic = sfc.replace(`title: 'Site'`, `title: () => 'Dynamic'`)
+
+    await writeFile(built.component, '')
+    await built.generate()
+    expect(built.headConfig()).toEqual([{ title: 'Site' }])
+
+    await writeFile(built.component, dynamic)
+    expect(await built.transform(dynamic)).toBeUndefined()
+
+    await vi.waitFor(() => expect(built.headConfig()).toEqual([]))
+    await built.close()
+  })
+
+  it('regenerates the head config when all head calls are removed after an incomplete read', async () => {
+    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc), { dev: true })
+    const withoutHead = `<template><div /></template>\n`
+
+    await writeFile(built.component, '')
+    await built.generate()
+    expect(built.headConfig()).toEqual([{ title: 'Site' }])
+
+    await writeFile(built.component, withoutHead)
+    expect(await built.transform(withoutHead)).toBeUndefined()
+
+    await vi.waitFor(() => expect(built.headConfig()).toEqual([]))
+    await built.close()
   })
 })
