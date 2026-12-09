@@ -182,8 +182,12 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       addPlugin({ src: resolve(runtimeDir, 'plugins/check-if-page-unused'), _skipTypes: true })
     }
 
+    const hasServerPage = (pages?: NuxtPage[], predicate?: (page: NuxtPage) => boolean): boolean => {
+      return Boolean(pages?.some(p => (p.mode === 'server' && (!predicate || predicate(p))) || hasServerPage(p.children, predicate)))
+    }
+
     nuxt.hook('app:templates', (app) => {
-      if (!nuxt.options.ssr && app.pages?.some(p => p.mode === 'server')) {
+      if (!nuxt.options.ssr && hasServerPage(app.pages)) {
         pageDiagnostics.NUXT_B4008()
       }
     })
@@ -650,7 +654,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       const sourceFiles = nuxt.apps.default?.pages?.length ? getSources(nuxt.apps.default.pages) : []
 
       for (const [key, chunk] of Object.entries(manifest)) {
-        if (chunk.src && Object.values(nuxt.apps).some(app => app.pages?.some(page => page.mode === 'server' && page.file === join(nuxt.options.srcDir, chunk.src!)))) {
+        if (chunk.src && Object.values(nuxt.apps).some(app => hasServerPage(app.pages, page => page.file === join(nuxt.options.srcDir, chunk.src!)))) {
           delete manifest[key]
           continue
         }

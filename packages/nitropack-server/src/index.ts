@@ -4,7 +4,7 @@ import { cpus } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { randomBytes, randomUUID } from 'node:crypto'
 import process from 'node:process'
-import type { Nuxt, NuxtOptions, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
+import type { Nuxt, NuxtOptions, NuxtPage, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
 import { addRoute, createRouter as createRou3Router, routeNodeKeys } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { createRouter as createRadixRouter, toRouteMatcher } from 'radix3'
@@ -213,10 +213,14 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     const h3Path = JSON.stringify(resolve(distDir, 'h3'))
     const ISLAND_RENDERER_KEY = '#internal/nuxt/island-renderer.mjs'
 
+    const hasServerPage = (pages?: NuxtPage[]): boolean => {
+      return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
+    }
+
     nuxt.options.nitro.virtual ||= {}
     nuxt.options.nitro.virtual[ISLAND_RENDERER_KEY] = () => {
       // sync conditions with /packages/nuxt/src/core/templates.ts#L539
-      if (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || nuxt.apps.default?.pages?.some(p => p.mode === 'server') || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client'))) {
+      if (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client'))) {
         return `export { default } from ${islandHandlerPath}`
       }
       return `import { defineEventHandler } from ${h3Path}; export default defineEventHandler(() => {});`

@@ -236,10 +236,28 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     expect(html).toContain('Child body')
   })
 
+  it('/server-page-with-nuxtpage/server-child renders a nested .server.vue child under a .server.vue parent', async () => {
+    const res = await fetch('/server-page-with-nuxtpage/server-child')
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('id="server-page-with-nuxtpage"')
+    expect(html).toContain('id="server-page-with-nuxtpage-server-child"')
+    expect(html).toContain('Nested server child body')
+  })
+
   it('/server-page-with-nuxtpage renders the parent without recursing into itself', async () => {
     const html = await $fetch<string>('/server-page-with-nuxtpage')
     expect(html).toContain('id="server-page-with-nuxtpage"')
     expect(html).toContain('Parent body')
+  })
+
+  it('/nested-server-page/child renders a nested .server.vue child page', async () => {
+    const res = await fetch('/nested-server-page/child')
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('id="nested-server-page-parent"')
+    expect(html).toContain('id="nested-server-page-child"')
+    expect(html).toContain('Nested server child')
   })
 
   // https://github.com/nuxt/nuxt/issues/31510
