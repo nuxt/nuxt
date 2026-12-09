@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'pathe'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { findWorkspaceDir } from 'pkg-types'
+import { buildDiagnostics } from '@nuxt/kit/internal'
 import { resolveNuxtOptions } from '../src/config/index.ts'
 import { resolveDefaultServerBuilder, resolveInstalledNitroRuntime } from '../src/config/resolve/server-builder.ts'
 import { loadNuxt } from '../src/index.ts'
+import pkg from '../package.json' with { type: 'json' }
 
 /** Whether the packages a test project needs may only be resolved from that project. */
 const nitroResolution = vi.hoisted(() => ({ projectOnly: false, uninstallable: new Set<string>() }))
@@ -52,12 +54,6 @@ function installPackage (nodeModulesDir: string, name: string) {
   writeFileSync(join(dir, 'index.mjs'), 'export default {}\n')
 }
 
-/**
- * A project directory in the OS temp dir. `declared` packages are installed and declared,
- * `missing` ones are only declared, and `hoisted` ones are only installed in a parent
- * `node_modules`, as npm, yarn and pnpm `shamefully-hoist` leave a transitive dependency.
- */
-/** Every package a load asked to install, flattened out of the calls, other than Nuxt's own. */
 function requestedPackages (): string[] {
   return ensureDependencyInstalled.mock.calls.flatMap(([names]) => [names].flat()).filter(name => name !== 'vue')
 }
@@ -160,6 +156,24 @@ describe('selecting the server builder', () => {
     expect(nuxt.options.server.builder).toBe('@nuxt/nitro-server')
     expect(requestedPackages()).toHaveLength(0)
   })
+
+  it('checks the installed Nitro version against the range Nuxt declares', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const report = vi.spyOn(buildDiagnostics, 'NUXT_B1023').mockImplementation(() => ({}) as never)
+    const declared = pkg.peerDependencies.nitro
+    pkg.peerDependencies.nitro = '^4.0.0'
+
+    try {
+      const nuxt = await loadNuxt({ cwd: repoRoot, ready: false })
+      onTestFinished(() => nuxt.close())
+      await nuxt.ready()
+
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({ name: 'nitro', range: '^4.0.0' }))
+    } finally {
+      pkg.peerDependencies.nitro = declared
+      report.mockRestore()
+    }
+  })
 })
 
 describe('a project with no Nitro runtime installed', () => {
@@ -217,6 +231,17 @@ describe('a project that installs `nitropack` without its server builder', () =>
     await expect(loadNuxt({ cwd: createProject().rootDir, overrides: { server: { builder: '@nuxt/nitropack-server' } }, ready: false })).rejects.toMatchObject({
       name: 'NUXT_B1037',
       message: 'The `@nuxt/nitropack-server` server builder is not installed, and `nitropack` selects it.',
+    })
+  })
+
+  it('fails with the runtime install command when only the runtime cannot be installed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    nitroResolution.uninstallable.add('nitropack')
+
+    await expect(loadNuxt({ cwd: createProject().rootDir, overrides: { server: { builder: '@nuxt/nitropack-server' } }, ready: false })).rejects.toMatchObject({
+      name: 'NUXT_B1036',
+      message: 'The `@nuxt/nitropack-server` server builder needs `nitropack`, which is not installed.',
+      fix: 'Run `npm i nitropack` to install it, or `npm i nitro` to build with the other Nitro major.',
     })
   })
 })

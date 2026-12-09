@@ -36,19 +36,22 @@ export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise
   if (missing.length === 0) {
     return
   }
-  if ((await ensureDependencyInstalled(missing, { rootDir: options.rootDir, searchPaths: [], dev: false })) === true) {
+  const stillMissing = await ensureDependencyInstalled(missing, { rootDir: options.rootDir, searchPaths: [], dev: false })
+  if (stillMissing === true) {
     return
   }
-  const [name] = missing
   const dev = { dev: false }
-  const installCommand = await getAddDependencyCommand(name!, options.rootDir, dev)
-  if (name === runtime.builder) {
-    throw buildDiagnostics.NUXT_B1037({ builder: name, runtime: runtime.name, installCommand }, { method: 'error' })
+  if (stillMissing.includes(runtime.builder)) {
+    throw buildDiagnostics.NUXT_B1037({
+      builder: runtime.builder,
+      runtime: runtime.name,
+      installCommand: await getAddDependencyCommand(runtime.builder, options.rootDir, dev),
+    }, { method: 'error' })
   }
   throw buildDiagnostics.NUXT_B1036({
     builder,
     runtime: runtime.name,
-    installCommand,
+    installCommand: await getAddDependencyCommand(runtime.name, options.rootDir, dev),
     alternative: await getAddDependencyCommand(getOtherNitroRuntime(runtime).name, options.rootDir, dev),
   }, { method: 'error' })
 }

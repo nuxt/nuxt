@@ -15,26 +15,20 @@ const NITRO_RUNTIMES = [
 export type NitroRuntime = typeof NITRO_RUNTIMES[number]['name']
 export type NitroRuntimeEntry = typeof NITRO_RUNTIMES[number]
 
-/** The Nitro runtime each first-party server builder needs. */
-const RUNTIME_DEMANDED_BY_BUILDER = {
-  '@nuxt/nitro-server': 'nitro',
-  '@nuxt/nitropack-server': 'nitropack',
-} as const satisfies Record<NuxtOptions['server']['builder'] & string, NitroRuntime>
-
 const PACKAGE_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const
 
-/** The packages a `package.json` in `dir` declares, or an empty set when there is none. */
 function declaredPackages (dir: string): Set<string> {
   const declared = new Set<string>()
+  let pkg: Record<string, Record<string, string> | undefined>
   try {
-    const pkg: Record<string, Record<string, string> | undefined> = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-    for (const field of PACKAGE_FIELDS) {
-      for (const name of Object.keys(pkg[field] ?? {})) {
-        declared.add(name)
-      }
-    }
+    pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   } catch {
-    // a directory without a package.json declares nothing
+    return declared
+  }
+  for (const field of PACKAGE_FIELDS) {
+    for (const name of Object.keys(pkg[field] ?? {})) {
+      declared.add(name)
+    }
   }
   return declared
 }
@@ -75,10 +69,9 @@ export function resolveDefaultServerBuilder (paths: { rootDir: string, workspace
   return NITRO_RUNTIMES.find(({ name }) => name === runtime)?.builder ?? NITRO_RUNTIMES[0].builder
 }
 
-/** The Nitro runtime and server builder the given `server.builder` needs, if Nuxt knows it. */
+/** The Nitro runtime and server builder the given `server.builder` needs. */
 export function getNitroRuntime (builder: NuxtOptions['server']['builder']): NitroRuntimeEntry | undefined {
-  const name = typeof builder === 'string' ? RUNTIME_DEMANDED_BY_BUILDER[builder as keyof typeof RUNTIME_DEMANDED_BY_BUILDER] : undefined
-  return NITRO_RUNTIMES.find(runtime => runtime.name === name)
+  return typeof builder === 'string' ? NITRO_RUNTIMES.find(runtime => runtime.builder === builder) : undefined
 }
 
 /** The other Nitro major, which a project can install instead. */
