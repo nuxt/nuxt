@@ -55,8 +55,10 @@ function removeDevServerCorsHeaders (res: ServerResponse, devAssets404Token: str
     const marker = res.getHeader(DEV_ASSETS_404_HEADER)
     res.removeHeader(DEV_ASSETS_404_HEADER)
     if (marker === devAssets404Token) {
-      for (const [name, , applied] of headers) {
-        res.setHeader(name, applied)
+      for (const [name, previous, applied] of headers) {
+        if (res.getHeader(name) === previous) {
+          res.setHeader(name, applied)
+        }
       }
     }
     return writeHead.apply(this, args)

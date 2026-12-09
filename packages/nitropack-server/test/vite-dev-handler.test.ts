@@ -163,6 +163,16 @@ describe('dev server cors for vite routes', () => {
     expect(res.getHeader('access-control-allow-origin')).toBeUndefined()
   })
 
+  it('keeps a CORS header nitro set on a marked missing asset response', async () => {
+    const request = setup({ baseURL: '/' })
+    const { res } = await request('/_nuxt/missing.js', 'GET')
+    res.setHeader('access-control-allow-origin', 'http://later.test')
+    res.setHeader('x-nuxt-dev-assets-404', devAssets404Token)
+    res.statusCode = 404
+    res.end()
+    expect(res.getHeader('access-control-allow-origin')).toBe('http://later.test')
+  })
+
   it.each(['/', '/app/'])('removes the CORS headers from a request to the vite base that vite passes on under the %s base url', async (baseURL) => {
     const request = setup({ baseURL })
     expect(await request(`${baseURL}_nuxt/entry.js`, 'GET')).toMatchObject({ passedOn: true, allowOrigin: undefined })
