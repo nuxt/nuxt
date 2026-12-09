@@ -1,13 +1,13 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'pathe'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { buildNuxt, writeTypes } from '@nuxt/kit'
-import { loadNuxt } from '../src/index.ts'
+import { writeTypes } from '@nuxt/kit'
+import { build, loadNuxt } from '../src/index.ts'
 
 describe('shared auto-import declarations', () => {
   it('declares the shared utils with the nitro v3 server builder', async () => {
-    const rootDir = mkdtempSync(fileURLToPath(new URL('./shared-imports-', import.meta.url)))
+    const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-shared-imports-'))
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
     const buildDir = join(rootDir, '.nuxt')
     const util = join(rootDir, 'shared/utils/greeting.ts')
@@ -25,7 +25,7 @@ describe('shared auto-import declarations', () => {
     })
     onTestFinished(() => nuxt.close())
 
-    await buildNuxt(nuxt)
+    await build(nuxt)
     await writeTypes(nuxt)
 
     expect(readFileSync(join(buildDir, 'types/shared-imports.d.ts'), 'utf8')).toContain('const useSharedGreeting:')
