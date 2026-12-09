@@ -104,7 +104,9 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
   })
 
   if (!nuxt.options.dev) {
-    addBuildPlugin(DevOnlyPlugin({ delimiters: nuxt.options.vue.compilerOptions.delimiters }))
+    addBuildPlugin(DevOnlyPlugin({
+      getDelimiters: () => nuxt.options.vue.compilerOptions.delimiters,
+    }))
 
     if (nuxt.options.experimental.extractAsyncDataHandlers) {
       addBuildPlugin(ExtractAsyncDataHandlersPlugin({

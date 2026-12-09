@@ -1,21 +1,33 @@
 import { describe, expect, it } from 'vitest'
 import { DevOnlyPlugin } from '../src/core/plugins/dev-only.ts'
+import type { DevOnlyPluginOptions } from '../src/core/plugins/dev-only.ts'
 import { normalizeLineEndings } from './utils.ts'
 
-const pluginVite = DevOnlyPlugin().raw({}, { framework: 'vite', versions: {} }) as { transform: { handler: (code: string, id: string) => { code: string } | null } }
-
-const viteTransform = async (source: string, id: string) => {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
-  const result = await (pluginVite.transform.handler as Function)(source, id)
-  return typeof result === 'string' ? result : result?.code
+const createViteTransform = (options?: DevOnlyPluginOptions) => {
+  const pluginVite = DevOnlyPlugin(options).raw({}, { framework: 'vite', versions: {} }) as { transform: { handler: (code: string, id: string) => Promise<{ code: string } | undefined> } }
+  return async (source: string, id: string) => {
+    const result = await pluginVite.transform.handler(source, id)
+    return typeof result === 'string' ? result : result?.code
+  }
 }
+
+const viteTransform = createViteTransform()
 
 describe('test devonly transform ', () => {
   it('preserves production content after a self-closing DevOnly', async () => {
     const source = '<template><div><DevOnly /><main>Important production content</main><DevOnly>debug<template #fallback><span>prod fallback</span></template></DevOnly></div></template>'
-    const result = await viteTransform(source, '/app.vue')
-    expect(result).toContain('<main>Important production content</main>')
-    expect(result).toContain('<span>prod fallback</span>')
+    expect(await viteTransform(source, '/app.vue')).toBe('<template><div><main>Important production content</main><span>prod fallback</span></div></template>')
+  })
+
+  it.each(['DevOnly', 'dev-only', 'LazyDevOnly', 'lazy-dev-only'])('matches standalone self-closing %s in the transform filter', async (tag) => {
+    const plugin = DevOnlyPlugin().raw({}, { framework: 'vite', versions: {} }) as {
+      transform: { filter: { id: { include: RegExp[] }, code: { include: RegExp } } }
+    }
+    const source = `<template><${tag}/><main>production</main></template>`
+    expect(plugin.transform.filter.id.include.some(re => re.test('/app.vue'))).toBe(true)
+    expect(plugin.transform.filter.code.include.test(source)).toBe(true)
+    expect(plugin.transform.filter.code.include.test(`<template><${tag}Extra /></template>`)).toBe(false)
+    expect(await viteTransform(source, '/app.vue')).toBe('<template><main>production</main></template>')
   })
 
   it('removes nested DevOnly elements as a single block', async () => {
@@ -44,13 +56,18 @@ describe('test devonly transform ', () => {
   })
 
   it('handles a template block request', async () => {
-    const source = '<div><DevOnly>debug</DevOnly><p>content</p></div>'
-    expect(await viteTransform(source, '/app.vue?vue&type=template')).toBe('<div><p>content</p></div>')
+    const source = '<div><DevOnly /><p>content</p><DevOnly>debug<template #fallback><span>fallback</span></template></DevOnly></div>'
+    expect(await viteTransform(source, '/app.vue?vue&type=template')).toBe('<div><p>content</p><span>fallback</span></div>')
+  })
+
+  it('skips non-html template block requests', async () => {
+    const source = '<DevOnly>debug</DevOnly>'
+    expect(await viteTransform(source, '/app.vue?vue&type=template&lang=pug')).toBeUndefined()
   })
 
   it('transforms Vue macro requests consistently with the original file', async () => {
-    const source = '<template><div><DevOnly>debug</DevOnly><p>content</p></div></template>'
-    expect(await viteTransform(source, '/app.vue?macro=true')).toBe('<template><div><p>content</p></div></template>')
+    const source = `<script setup>const example = '<DevOnly>literal</DevOnly>'</script><template><DevOnly>debug</DevOnly><p>content</p></template>`
+    expect(await viteTransform(source, '/app.vue?macro=true')).toBe(`<script setup>const example = '<DevOnly>literal</DevOnly>'</script><template><p>content</p></template>`)
   })
 
   it('leaves lookalikes in attributes and interpolations untouched', async () => {
@@ -59,15 +76,19 @@ describe('test devonly transform ', () => {
   })
 
   it('preserves literal DevOnly elements inside v-pre', async () => {
-    const source = '<template><div v-pre><DevOnly>literal</DevOnly></div><DevOnly>debug</DevOnly></template>'
-    expect(await viteTransform(source, '/app.vue')).toBe('<template><div v-pre><DevOnly>literal</DevOnly></div></template>')
+    const source = '<template><div v-pre><DevOnly>literal</DevOnly></div><DevOnly v-pre>self</DevOnly><DevOnly>debug</DevOnly></template>'
+    expect(await viteTransform(source, '/app.vue')).toBe('<template><div v-pre><DevOnly>literal</DevOnly></div><DevOnly v-pre>self</DevOnly></template>')
   })
 
-  it('preserves DevOnly text in custom-delimited interpolations', async () => {
-    const plugin = DevOnlyPlugin({ delimiters: ['[[', ']]'] }).raw({}, { framework: 'vite', versions: {} }) as typeof pluginVite
-    const source = `<template><div>[[ '<DevOnly>literal</DevOnly>' ]]</div><DevOnly>debug</DevOnly></template>`
-    const result = await plugin.transform.handler(source, '/app.vue')
-    expect(result?.code).toBe(`<template><div>[[ '<DevOnly>literal</DevOnly>' ]]</div></template>`)
+  it('uses configured interpolation delimiters when parsing templates', async () => {
+    const transformWithDelimiters = createViteTransform({ getDelimiters: () => ['[[', ']]'] })
+    const source = `<template><div>{{ <DevOnly>debug</DevOnly> }}[[ '<DevOnly>literal</DevOnly>' ]]</div></template>`
+    expect(await transformWithDelimiters(source, '/app.vue')).toBe(`<template><div>{{  }}[[ '<DevOnly>literal</DevOnly>' ]]</div></template>`)
+  })
+
+  it('leaves unclosed fallback templates untouched', async () => {
+    const source = '<template><DevOnly><template #fallback><span>fallback</span></DevOnly></template>'
+    expect(await viteTransform(source, '/app.vue')).toBeUndefined()
   })
 
   it('test dev only treeshaking', async () => {
@@ -94,7 +115,7 @@ describe('test devonly transform ', () => {
     </SomeComponent>
     </template>`, 'some id')
 
-    expect(normalizeLineEndings(result)).toMatchInlineSnapshot(`
+    expect(normalizeLineEndings(result!)).toMatchInlineSnapshot(`
       "<template>
           <div>
             
