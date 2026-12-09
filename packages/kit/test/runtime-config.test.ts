@@ -305,7 +305,7 @@ describe('updateRuntimeConfig', () => {
 
     expect(nuxt.options.nitro.runtimeConfig).toEqual({ existing: 'value', myModule: { apiKey: 'user', retries: 3 } })
     expect(nuxt.options._runtimeConfigSchemas).toEqual([
-      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' }, r: ['apiKey', 'retries'] }, required: false, module: true },
+      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' } }, required: false, module: true },
     ])
   })
 

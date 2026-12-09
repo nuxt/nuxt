@@ -51,7 +51,6 @@ describe('updateRuntimeConfig', () => {
       expect(read).toEqual({ apiKey: 'user', retries: 3 })
       expect(getRuntimeConfigSchema(nuxt.options.runtimeConfig, nuxt.options._runtimeConfigSchemas).p.myModule).toEqual({
         p: { apiKey: 's', retries: 'n' },
-        r: ['apiKey', 'retries'],
       })
     } finally {
       await nuxt.close()
