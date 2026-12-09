@@ -794,6 +794,15 @@ describe('component islands', () => {
     expect(renderId(a)).toBe(renderId(b))
   })
 
+  it.skipIf(!oncePerBuild || isDev || !islandsV2)('keeps the island nonces of a prerendered page in its inline payload only', async () => {
+    // The external payload can come from another render than the HTML, so hydration must not read nonces from it.
+    const html = await $fetch<string>('/prerender/island-a')
+    const inline = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([^<]*)<\/script>/)?.[1]
+    expect(inline).toContain('"islandNonces"')
+    const payload = await $fetch<string>('/prerender/island-a/_payload.json', { responseType: 'text' })
+    expect(payload).not.toContain('islandNonces')
+  })
+
   it.skipIf(!errorProjects)('maps a nuxt error thrown inside an island to its HTTP status', async () => {
     const res = await fetch(islandURL('ThrowingComponent'))
     expect(res.status).toBe(404)

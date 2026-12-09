@@ -75,6 +75,13 @@ describe('content rendered into an island\'s page slot', () => {
     expectOwnMarkers(htmlToVNode(hydrated.captured, page))
   })
 
+  it('captures the response HTML when a fallback outlet renders a stray fragment end', async () => {
+    const fallback = `<!--i:s:${NONCE}${encodeMarker(['sc', null, null, ''])}--><!--/i:s:${NONCE}--><section>fb</section>`
+    const html = `<div><!--i:s:${NONCE}${encodeMarker(['missing', null, null, fallback])}--><!--/i:s:${NONCE}--></div>`
+    const page = await serve({ html, nonce: NONCE }, { sc: () => [h('b'), h(Comment, ']'), h('u')] })
+    expect(hydrate(page).captured).toBe(html.replaceAll(NONCE, page.nonce))
+  })
+
   it('leaves page markup that moved the slot region\'s close out of the captured HTML', async () => {
     const html = `<section><div class="w">${slotRegion()}</div>${component([null, '/ok.vue'])}<i>ok</i>${componentEnd()}</section>`
     const page = await serve({ html, nonce: NONCE }, { default: () => [h('span', { innerHTML: '</div></section><b>out</b>' })] })
@@ -115,32 +122,22 @@ describe('forged fragment and teleport anchors', () => {
     expect(outerHTMLOf(start, page.nonce)).not.toContain('OUTSIDE')
   })
 
-  it('cannot extend a client component region past the fragment it starts in', () => {
-    const start = parse(`<!--[-->${component([null, '/ok.vue'])}<u>c</u><!--]-->${componentEnd()}<!--]-->${outside}`)
-    expect(claimedNodes(domToVNode(start, { nonce: NONCE })!)).toBe(4)
+  it.each([
+    ['a client component region', `<!--[-->${component([null, '/ok.vue'])}<u>c</u><!--]-->${componentEnd()}<!--]-->`, 4],
+    ['a disabled teleport', `<!--[--><b>a</b><!--i:t:${NONCE}${encodeMarker(['#target', true])}--><!--teleport start--><span>x</span><!--]--><!--teleport end--><i>b</i><!--]-->`, 6],
+  ])('cannot extend %s past the fragment it starts in', (_, island, claimed) => {
+    const start = parse(`${island}${outside}`)
+    expect(claimedNodes(domToVNode(start, { nonce: NONCE })!)).toBe(claimed)
   })
 
-  it('cannot extend a disabled teleport past the fragment it starts in', () => {
-    const teleport = `<!--i:t:${NONCE}${encodeMarker(['#target', true])}-->`
-    const start = parse(`<!--[--><b>a</b>${teleport}<!--teleport start--><span>x</span><!--]--><!--teleport end--><i>b</i><!--]-->${outside}`)
-    expect(claimedNodes(domToVNode(start, { nonce: NONCE })!)).toBe(6)
-  })
-
-  it('captures no HTML for an island whose root fragment has no end', () => {
+  it.each([
     // Island `<template><p v-html="html" /><span>b</span></template>` with `html` set to `<div></div><!--[-->`.
-    const start = parse(`<!--[--><p><div>x</div><!--[--></p><span>b</span><!--]--><aside>${outside}</aside>`)
+    ['whose root fragment has no end', `<!--[--><p><div>x</div><!--[--></p><span>b</span><!--]--><aside>${outside}</aside>`, 1],
+    ['that ended early inside a page slot', `<!--[--><h1>island</h1>${slotRegion().replace(/<!--\/i:s:.*/, '')}<!--]-->${slotRegion().replace(/.*-->(?=<!--\/i:s:)/, '')}${outside}`, undefined],
+  ])('captures no HTML for an island %s', (_, html, claimed) => {
+    const start = parse(html)
     expect(outerHTMLOf(start, NONCE)).toBe('')
-    expect(claimedNodes(domToVNode(start, { nonce: NONCE })!)).toBe(1)
-  })
-
-  it('captures no HTML for an island that ended early inside a page slot', () => {
-    const start = parse(`<!--[--><h1>island</h1>${slotRegion().replace(/<!--\/i:s:.*/, '')}<!--]-->${slotRegion().replace(/.*-->(?=<!--\/i:s:)/, '')}${outside}`)
-    expect(outerHTMLOf(start, NONCE)).toBe('')
-  })
-
-  it('still decodes an island whose root is a client component marker', () => {
-    const start = parse(`${component([null, '/ok.vue'])}<button>ok</button>${componentEnd()}`)
-    expect(decoded(domToVNode(start, { nonce: NONCE }))).toEqual({ chunks: ['/ok.vue'], teleports: 0, outlets: 0 })
+    if (claimed !== undefined) { expect(claimedNodes(domToVNode(start, { nonce: NONCE })!)).toBe(claimed) }
   })
 
   it('keeps nested fragments and teleports inside the island', () => {

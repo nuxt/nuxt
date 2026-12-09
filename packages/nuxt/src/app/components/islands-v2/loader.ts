@@ -2,7 +2,7 @@ import { ErrorCodes, computed, defineComponent, getCurrentInstance, h, handleErr
 import type { Component, FunctionalComponent, PropType, Slots, VNode } from 'vue'
 import { importFn as localImportFn } from '#islands-v2-manifest'
 import type { IslandComponentMarker } from './shared'
-import { type RemoteIsland, cloneVNodes, htmlToVNodes } from './dom-to-vnode'
+import { type IslandOutletBudgets, type RemoteIsland, cloneVNodes, htmlToVNodes } from './dom-to-vnode'
 import { createRemoteImportFn } from './import-fn'
 
 const LOAD_FAILED: FunctionalComponent = () => null
@@ -41,6 +41,14 @@ export default /* @__PURE__ */ defineComponent({
       required: false,
       default: undefined,
     },
+    /**
+     * Slot outlet budgets the slot HTML claims from, holding the outlets the server filled in this component.
+     */
+    outlets: {
+      type: Object as PropType<IslandOutletBudgets>,
+      required: false,
+      default: undefined,
+    },
   },
   setup (props) {
     const instance = getCurrentInstance()
@@ -71,7 +79,7 @@ export default /* @__PURE__ */ defineComponent({
     const renderHtmlSlot = (html: string): VNode[] => {
       let vnodes = htmlSlots.get(html)
       if (!vnodes) {
-        vnodes = htmlToVNodes(html, { nonce: props.nonce, nonces: props.nonces, slots: props.islandSlots, remote: props.remote })
+        vnodes = htmlToVNodes(html, { nonce: props.nonce, nonces: props.nonces, slots: props.islandSlots, remote: props.remote }, props.outlets)
         htmlSlots.set(html, vnodes)
       }
       return cloneVNodes(vnodes)

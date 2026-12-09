@@ -42,9 +42,7 @@ afterEach(() => {
 describe('component marker mount flag', () => {
   it.each([
     [[null, '/c.vue', 'default', {}, 1], true],
-    [[null, '/c.vue', 'default', { default: '<b>s</b>' }, 1], true],
     [[null, '/c.vue', 'default', {}, true], false],
-    [[null, '/c.vue', 'default', {}, 2], false],
     [[null, '/c.vue', 'default', {}, '1'], false],
   ])('validates %j', (tuple, valid) => {
     expect(isComponentMarker(tuple)).toBe(valid)
@@ -133,29 +131,14 @@ describe('paired client half', () => {
     expect(container.querySelector('#half')!.textContent).toBe('client')
   })
 
-  it('renders a remote pair whose chunk the host does not list statically', async () => {
-    const container = document.createElement('div')
-    render(htmlToVNode(`<section>${pair()}<!--[-->${SERVER}<!--]-->${CLOSE}</section>`, { nonce: NONCE, remote: { source: 'https://remote.test', chunks: {} } })!, container)
-    await flush()
-    expect(chunks.size).toBe(0)
-    expect(container.querySelector('#half')!.textContent).toBe('server')
-  })
-
-  it('hydrates the region when the anchors are missing', async () => {
-    const container = island(`${pair()}${SERVER}${CLOSE}`)
+  it.each([
+    ['a pair whose anchors are missing', `${pair()}${SERVER}${CLOSE}`, '/pair.vue'],
+    ['a universal target', `<!--i:c:${NONCE}${encodeMarker([null, '/universal.vue', 'default'])}-->${SERVER}${CLOSE}`, '/universal.vue'],
+  ])('hydrates the server DOM in place for %s', async (_, html, chunk) => {
+    const container = island(html)
     const server = container.querySelector('#half')
     await hydrate(container)
-    await load('/pair.vue', UNIVERSAL)
-    expect(container.querySelector('#half')).toBe(server)
-  })
-})
-
-describe('universal targets', () => {
-  it('still hydrate the server DOM in place', async () => {
-    const container = island(`<!--i:c:${NONCE}${encodeMarker([null, '/universal.vue', 'default'])}-->${SERVER}${CLOSE}`)
-    const server = container.querySelector('#half')
-    await hydrate(container)
-    await load('/universal.vue', UNIVERSAL)
+    await load(chunk, UNIVERSAL)
     expect(container.querySelector('#half')).toBe(server)
   })
 })

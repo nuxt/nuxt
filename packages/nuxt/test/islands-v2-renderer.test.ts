@@ -57,25 +57,27 @@ describe('pickDeclaredIslandProps', () => {
     expect(await render(Declared, pickDeclaredIslandProps(REQUEST_PROPS, Declared))).toBe('<div class="root">hi</div>')
   })
 
-  it('accepts array-form props', async () => {
-    expect(await render(ArrayProps, pickDeclaredIslandProps(REQUEST_PROPS, ArrayProps))).toBe('<div class="root">hi</div>')
+  it.each([
+    ['in array form', async () => {
+      expect(await render(ArrayProps, pickDeclaredIslandProps(REQUEST_PROPS, ArrayProps))).toBe('<div class="root">hi</div>')
+    }],
+    ['in kebab case or camel case', () => {
+      const component = { props: { 'itemCount': Number, 'max-size': Number } }
+      expect(pickDeclaredIslandProps({ 'item-count': 1, 'maxSize': 2, 'other': 3 }, component)).toEqual({ 'item-count': 1, 'maxSize': 2 })
+    }],
+    ['through extends, mixins and class components', () => {
+      const component = { extends: { props: ['base'] }, mixins: [{ props: { mixed: String } }], props: ['own'] }
+      expect(pickDeclaredIslandProps({ base: 1, mixed: 2, own: 3, id: 'x' }, component)).toEqual({ base: 1, mixed: 2, own: 3 })
+      expect(pickDeclaredIslandProps({ msg: 'hi', id: 'x' }, { __vccOpts: { props: ['msg'] } } as any)).toEqual({ msg: 'hi' })
+    }],
+  ])('passes the props declared %s', async (_, check) => {
+    await check()
   })
 
   it('renders islands without a props option or with `inheritAttrs: false`', async () => {
     expect(pickDeclaredIslandProps(REQUEST_PROPS, NoProps)).toEqual({})
     expect(await render(NoProps, pickDeclaredIslandProps(REQUEST_PROPS, NoProps))).toBe('<div class="root">static</div>')
     expect(await render(NoInherit, pickDeclaredIslandProps(REQUEST_PROPS, NoInherit))).toBe('<div class="root">hi</div>')
-  })
-
-  it('matches declared props written in kebab case or camel case', () => {
-    const component = { props: { 'itemCount': Number, 'max-size': Number } }
-    expect(pickDeclaredIslandProps({ 'item-count': 1, 'maxSize': 2, 'other': 3 }, component)).toEqual({ 'item-count': 1, 'maxSize': 2 })
-  })
-
-  it('includes props declared through `extends`, `mixins` and class components', () => {
-    const component = { extends: { props: ['base'] }, mixins: [{ props: { mixed: String } }], props: ['own'] }
-    expect(pickDeclaredIslandProps({ base: 1, mixed: 2, own: 3, id: 'x' }, component)).toEqual({ base: 1, mixed: 2, own: 3 })
-    expect(pickDeclaredIslandProps({ msg: 'hi', id: 'x' }, { __vccOpts: { props: ['msg'] } } as any)).toEqual({ msg: 'hi' })
   })
 
   it('ignores inherited keys', () => {

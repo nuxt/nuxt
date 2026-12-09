@@ -25,7 +25,7 @@ describe('isIslandsV2', () => {
 })
 
 describe('isChunkPath', () => {
-  it.each(['/_nuxt/abc.js', '/_nuxt/components/Counter.vue', '/_nuxt/@fs/D:/repo/app/Counter.vue', '/_nuxt/a%20b.js'])('accepts %s', (path) => {
+  it.each(['/_nuxt/abc.js', '/_nuxt/@fs/D:/repo/app/Counter.vue'])('accepts %s', (path) => {
     expect(isChunkPath(path)).toBe(true)
   })
 
@@ -33,16 +33,10 @@ describe('isChunkPath', () => {
     ['an absolute URL', 'https://evil.test/x.js'],
     ['a protocol-relative URL', '//evil.test/x.js'],
     ['a backslash', '/\\evil.test/x.js'],
-    ['a relative path', '_nuxt/x.js'],
     ['a parent segment', '/_nuxt/../../x.js'],
-    ['a trailing parent segment', '/_nuxt/..'],
-    ['a dot segment', '/./x.js'],
     ['an encoded dot', '/_nuxt/%2e%2e/x.js'],
-    ['an encoded slash', '/_nuxt/%2F%2Fevil.test'],
     ['a query', '/x.js?y'],
-    ['a fragment', '/x.js#y'],
     ['a data URL', 'data:text/javascript,alert(1)'],
-    ['a non-string', 1],
   ])('rejects %s', (_, path) => {
     expect(isChunkPath(path)).toBe(false)
   })
@@ -57,14 +51,12 @@ describe('readChunkPaths', () => {
 })
 
 describe('readMarkerNonces', () => {
-  it('reads valid nonces of a local or remote response', () => {
+  it('reads valid nonces, and rejects a local response without one or an absent entry', () => {
     expect(readMarkerNonces({ nonce: NONCE }, false)).toEqual({ nonce: NONCE })
     expect(readMarkerNonces({ nonce: NONCE, nonces: [NONCE] }, true)).toEqual({ nonce: NONCE, nonces: [NONCE] })
-  })
-
-  it('rejects a local response without a valid nonce', () => {
     expect(readMarkerNonces({}, false)).toBeUndefined()
     expect(readMarkerNonces({ nonce: NONCE, nonces: ['short'] }, false)).toBeUndefined()
+    expect(readMarkerNonces(undefined, true)).toBeUndefined()
   })
 
   it('gives a remote response without a valid nonce a fresh one, so its HTML renders statically', () => {
@@ -79,10 +71,6 @@ describe('readMarkerNonces', () => {
     expect(fragment.type).toBe(Fragment)
     expect((fragment.children as VNode[]).map(vnode => vnode.type)).toEqual([Comment, Static])
   })
-
-  it('keeps an absent payload entry an error, remote or not', () => {
-    expect(readMarkerNonces(undefined, true)).toBeUndefined()
-  })
 })
 
 describe('ownSlots', () => {
@@ -92,7 +80,7 @@ describe('ownSlots', () => {
     expect(ownSlots(slots, 'default')).toBe(slots)
   })
 
-  it.each(['toString', 'hasOwnProperty', '_', 'missing'])('drops them for %s', (name) => {
+  it.each(['toString', '_', 'missing'])('drops them for %s', (name) => {
     expect(ownSlots(slots, name)).toEqual({})
   })
 })

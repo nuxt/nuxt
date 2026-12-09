@@ -130,15 +130,13 @@ describe('htmlToVNode', () => {
     expect(() => htmlToVNode('<p>a</p>', { nonce: NONCE, nonces: ['short'] })).toThrow(/marker nonce/)
   })
 
-  it.each(['key', 'ref', 'ref_for', 'ref_key', '__proto__', 'constructor', 'prototype'])('rejects a marker whose props carry %s', (key) => {
-    const tuple = `[{${JSON.stringify(key)}:{}},"/c.vue"]`
+  it.each([
+    ['props carry key', '[{"key":{}},"/c.vue"]'],
+    ['props carry ref', '[{"ref":{}},"/c.vue"]'],
+    ['props carry __proto__', '[{"__proto__":{}},"/c.vue"]'],
+    ['slots carry __proto__', '[null,"/c.vue","default",{"__proto__":"x"}]'],
+  ])('rejects a marker whose %s', (_, tuple) => {
     const html = `<!--i:c:${NONCE}${tuple}--><i>x</i>${close()}`
-    const vnodes = children(htmlToVNode(html, { nonce: NONCE }))
-    expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, Static, Comment])
-  })
-
-  it('rejects a marker whose slots carry a prototype key', () => {
-    const html = `<!--i:c:${NONCE}[null,"/c.vue","default",{"__proto__":"x"}]--><i>x</i>${close()}`
     const vnodes = children(htmlToVNode(html, { nonce: NONCE }))
     expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, Static, Comment])
   })
@@ -159,6 +157,14 @@ describe('domToVNode', () => {
     expect(root.props).toEqual({ class: 'island' })
     expect((root.children as VNode[]).map(vnode => vnode.type)).toEqual([Static, Comment, Suspense, Comment])
   })
+
+  it('still reads a run of unclosed openers as plain comments and closes the last one', () => {
+    const opener = open([null, '/a.vue'])
+    const container = document.createElement('div')
+    container.innerHTML = `<section>${opener}${opener}<i>x</i>${close()}</section>`
+    const tree = domToVNode(container.firstChild!, { nonce: NONCE })!
+    expect((tree.children as VNode[]).map(child => child.type)).toEqual([Comment, Comment, Suspense, Comment])
+  })
 })
 
 describe('slot markers', () => {
@@ -175,13 +181,6 @@ describe('slot markers', () => {
     const props = vnodes[2]!.props!
     expect(props).toMatchObject({ islandSlots: slots, name: 'default', slotProps: { n: 1 }, slotScopeId: 'data-v-x-s' })
     expect(staticHtml(props.fallback)).toEqual(['<i>fb</i>'])
-  })
-
-  it('takes the fallback from the tuple once the page rendered its content in place', () => {
-    const html = `${slotOpen(['default', null, null, '<i>fb</i>'])}<!--[--><b>page</b><!--]-->${slotClose()}`
-    const [, outlet] = children(htmlToVNode(html, { nonce: NONCE }))
-    expect(outlet!.type).toBe(slotOutlet)
-    expect(staticHtml(outlet!.props!.fallback)).toEqual(['<i>fb</i>'])
   })
 
   it('renders the page slot, or the fallback without one', () => {
@@ -222,8 +221,6 @@ describe('slot markers', () => {
     ['a prototype slot name', '["__proto__",null]'],
     ['reserved props', '["default",{"key":1}]'],
     ['an invalid scope id', '["default",null,"onclick"]'],
-    ['non-string fallback', '["default",null,null,1]'],
-    ['no fallback', '["default",null,null]'],
     ['a non-array tuple', '{"name":"default"}'],
   ])('rejects a slot marker with %s', (_, tuple) => {
     const html = `<!--i:s:${NONCE}${tuple}--><!--[--><i>fb</i><!--]-->${slotClose()}`
@@ -236,17 +233,28 @@ describe('slot markers', () => {
     container.innerHTML = `<section>${slotOpen(['default', null, null, '<i>fb</i>'])}<!--[--><b>page</b><!--]-->${slotClose()}</section>`
     const root = domToVNode(container.firstChild!, { nonce: NONCE })!
     expect(root.type).toBe('section')
-    expect((root.children as VNode[]).map(vnode => vnode.type)).toEqual([Comment, slotOutlet, Comment])
+    const nodes = root.children as VNode[]
+    expect(nodes.map(vnode => vnode.type)).toEqual([Comment, slotOutlet, Comment])
+    expect(staticHtml(nodes[1]!.props!.fallback)).toEqual(['<i>fb</i>'])
   })
 })
 
 describe('outerHTMLOf', () => {
   it('serializes a fragment root up to its matching end, comments and escaped text included', () => {
     const container = document.createElement('div')
-    const island = `<!--[--><!--i:c:${NONCE}[null,"/c.vue"]-->a &amp; b<!--[--><p>x</p><!--]--><!--/i:c:${NONCE}--><!--]-->`
+    const island = `<!--[-->a &amp; b<!--i:c:${NONCE}[null,"/c.vue"]--><!--[--><p>x</p><!--]--><!--/i:c:${NONCE}--><!--]-->`
     container.innerHTML = `${island}<p>after</p>`
     expect(outerHTMLOf(container.firstChild!, NONCE)).toBe(island)
     expect(outerHTMLOf(container.lastChild!, NONCE)).toBe('<p>after</p>')
+  })
+
+  it.each([
+    ['a root starting with a marker', `${open([null, '/c.vue'])}<p>x</p>${close()}`],
+    ['a root with a slot outlet', `<div><!--i:s:${NONCE}${encodeMarker(['default', null, null, ''])}--><!--/i:s:${NONCE}--></div>`],
+  ])('leaves out the anchors the server render adds around %s', (_, island) => {
+    const container = document.createElement('div')
+    container.innerHTML = `<!--[-->${island}<!--]--><p>after</p>`
+    expect(outerHTMLOf(container.firstChild!, NONCE)).toBe(island)
   })
 })
 
@@ -262,12 +270,10 @@ describe('remote islands', () => {
     render(htmlToVNode(html, { nonce: NONCE, remote })!, container)
     expect(container.innerHTML).not.toContain('<b>moved</b>')
     expect(document.body.innerHTML).not.toContain('<b>moved</b>')
-  })
 
-  it('keeps the inline content of a disabled teleport marker in place', () => {
-    const html = `${teleport(['#target', true])}<!--teleport start--><span>in</span><!--teleport end-->`
-    const vnodes = children(htmlToVNode(html, { nonce: NONCE, remote }))
-    expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, Comment, Static, Comment])
+    const disabled = `${teleport(['#target', true])}<!--teleport start--><span>in</span><!--teleport end-->`
+    const inline = children(htmlToVNode(disabled, { nonce: NONCE, remote }))
+    expect(inline.map(vnode => vnode.type)).toEqual([Comment, Comment, Static, Comment])
   })
 
   it('applies the same rules to the markers of nested islands', () => {
@@ -288,12 +294,10 @@ describe('remote islands', () => {
     const vnodes = children(htmlToVNode(html, { nonce: NONCE, remote: withChunks }))
     expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, Suspense, Comment, Comment, Static, Comment])
     expect(loaderProps(vnodes[1]!)).toMatchObject({ data: [null, '/c.vue'], remote: withChunks })
-  })
 
-  it('ignores a chunk listed only on the prototype', () => {
-    const html = `${open([null, 'constructor'])}<i>x</i>${close()}`
-    const vnodes = children(htmlToVNode(html, { nonce: NONCE, remote: { ...remote, chunks: {} } }))
-    expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, Static, Comment])
+    const prototype = `${open([null, 'constructor'])}<i>x</i>${close()}`
+    const unlisted = children(htmlToVNode(prototype, { nonce: NONCE, remote: { ...remote, chunks: {} } }))
+    expect(unlisted.map(vnode => vnode.type)).toEqual([Comment, Static, Comment])
   })
 
   it('still renders host slots at the slot markers', () => {

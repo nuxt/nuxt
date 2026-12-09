@@ -124,12 +124,13 @@ export function isMarkerNonce (value: unknown): value is string {
 }
 
 /**
- * The page's slots if `name` is one of their own slot functions, else an empty object.
- * A slot marker's name comes from HTML, so it may be an inherited key or Vue's internal `_` flag,
- * which `renderSlot` would otherwise call.
+ * The page's slots if `name` is one of their own slot functions other than `fallback`, else an empty
+ * object. A slot marker's name comes from HTML, so it may be an inherited key or Vue's internal `_`
+ * flag, which `renderSlot` would otherwise call.
  */
 export function ownSlots (slots: Slots | undefined, name: string): Slots {
-  return slots && name !== '_' && Object.hasOwn(slots, name) && typeof slots[name] === 'function' ? slots : {}
+  // `<NuxtIsland>` renders its `fallback` slot itself while loading or on error.
+  return slots && name !== '_' && name !== 'fallback' && Object.hasOwn(slots, name) && typeof slots[name] === 'function' ? slots : {}
 }
 
 /**

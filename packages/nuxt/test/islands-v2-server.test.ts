@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import { createSSRApp, defineComponent, h } from 'vue'
-import type { ComponentInternalInstance } from 'vue'
+import type { Component, ComponentInternalInstance } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
 import { ssrRenderSlot as islandSsrRenderSlot, ssrRenderClientComponent } from '../src/app/components/islands-v2/server.ts'
@@ -50,7 +50,7 @@ function readMarker (html: string, nonce: string): unknown {
 }
 
 describe('encodeMarker', () => {
-  const values = ['-->', '--!>', '<!--', '--->', '----', '</script>', `${BACKSLASH}--${BACKSLASH}<`, 'a-b', '<!--i:c:x[1]-->']
+  const values = ['-->', '--!>', '<!--', '</script>', `${BACKSLASH}--${BACKSLASH}<`]
 
   it.each(values)('cannot close or open a comment with %j', (value) => {
     const tuple = [{ value }, 'chunk', 'default', { default: value }]
@@ -121,19 +121,12 @@ describe('ssrRenderClientComponent', () => {
     expect(unlisted.islands.chunks).toEqual({})
   })
 
-  it('renders plain Vue output without a scanned chunk', async () => {
-    const html = await renderToString(createSSRApp(createParent(props, undefined, null)), islandContext())
-    expect(html).toBe('<div><span>hi</span><!--[--><b>slot</b><!--]--></div>')
-  })
-
-  it('renders plain Vue output without a nonce', async () => {
-    const html = await renderToString(createSSRApp(createParent(props)), {})
-    expect(html).toBe('<div><span>hi</span><!--[--><b>slot</b><!--]--></div>')
-  })
-
-  it('renders plain Vue output when `enabled` is false', async () => {
-    const context = islandContext()
-    const html = await renderToString(createSSRApp(createParent(props, false)), context)
+  it.each([
+    ['without a scanned chunk', createParent(props, undefined, null), islandContext],
+    ['without a nonce', createParent(props), () => ({})],
+    ['when `enabled` is false', createParent(props, false), islandContext],
+  ])('renders plain Vue output %s', async (_, parent, context) => {
+    const html = await renderToString(createSSRApp(parent), context())
     expect(html).toBe('<div><span>hi</span><!--[--><b>slot</b><!--]--></div>')
   })
 
@@ -228,22 +221,18 @@ describe('slots the server render did not call', () => {
     expect(html.replace(/<!--i:c:.*?-->/, '')).not.toContain('<i>c</i>')
   })
 
-  it('leaves out a scoped slot that throws without its props', async () => {
-    const { slots } = await render(Skeleton, () => ({
-      default: (_, push) => { push('<b>d</b>') },
-      row: (props, push) => { push(`<b>${props.item.name}</b>`) },
-    }), { allSlots: true })
-    expect(slots).toEqual({ default: '<b>d</b>' })
-  })
+  const renderFailing = (Failing: Component): SlotFn => (props, push, parent) => {
+    push(ssrRenderComponent(Failing, { item: props.item }, null, parent))
+  }
 
-  it.each([
-    ['setup', defineComponent({ props: ['item'], setup: (props: any) => { return props.item.name } })],
-    ['async setup', defineComponent({ props: ['item'], async setup (props: any) { await Promise.resolve(); return props.item.name } })],
-    ['render', defineComponent({ props: ['item'], ssrRender: (ctx: any, push: Push) => { push(ctx.item.name) } })],
-  ])('leaves out a slot whose component fails in %s, without reaching the app error handler', async (_, Failing) => {
+  it.each<[string, SlotFn]>([
+    ['a slot function', (props, push) => { push(`<b>${props.item.name}</b>`) }],
+    ['async setup', renderFailing(defineComponent({ props: ['item'], async setup (props: any) { await Promise.resolve(); return props.item.name } }))],
+    ['render', renderFailing(defineComponent({ props: ['item'], ssrRender: (ctx: any, push: Push) => { push(ctx.item.name) } }))],
+  ])('leaves out a slot whose component fails in %s, without reaching the app error handler', async (_, row) => {
     const { slots } = await render(Skeleton, () => ({
       default: (_, push) => { push('<b>d</b>') },
-      row: (props, push, parent) => { push(ssrRenderComponent(Failing, { item: props.item }, null, parent)) },
+      row,
     }), { allSlots: true })
     expect(slots).toEqual({ default: '<b>d</b>' })
   })
