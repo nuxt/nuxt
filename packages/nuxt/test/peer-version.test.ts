@@ -49,8 +49,8 @@ it.each([
   try {
     await checkPeerVersion({ options: { rootDir, appDir: join(rootDir, 'nuxt/dist/app') } } as unknown as Nuxt, name)
 
-    // a project installs a Nitro runtime for its build, so the fix must not be a production dependency
-    expect(report.mock.calls).toMatchObject(warns ? [[{ name, version, range, installCommand: `npm i -D ${name}` }]] : [])
+    // a project installs a Nitro runtime as a dependency, so the fix must not add it as a dev one
+    expect(report.mock.calls).toMatchObject(warns ? [[{ name, version, range, installCommand: `npm i ${name}` }]] : [])
   } finally {
     pkg.peerDependencies[name] = catalogRange
     report.mockRestore()

@@ -28,15 +28,15 @@ export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise
   if (!runtime || resolveModulePath(runtime, { from: [new URL(import.meta.url), directoryToURL(options.rootDir)], try: true })) {
     return
   }
-  if (await ensureDependencyInstalled(runtime, { rootDir: options.rootDir, searchPaths: [], dev: true })) {
+  if (await ensureDependencyInstalled(runtime, { rootDir: options.rootDir, searchPaths: [], dev: false })) {
     return
   }
   const other = getOtherNitroRuntime(runtime)
   throw buildDiagnostics.NUXT_B1036({
     builder,
     runtime,
-    installCommand: await getAddDependencyCommand(runtime, options.rootDir, { dev: true }),
-    alternative: await getAddDependencyCommand(other.name, options.rootDir, { dev: true }),
+    installCommand: await getAddDependencyCommand(runtime, options.rootDir, { dev: false }),
+    alternative: await getAddDependencyCommand(other.name, options.rootDir, { dev: false }),
   }, { method: 'error' })
 }
 

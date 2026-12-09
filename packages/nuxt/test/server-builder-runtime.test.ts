@@ -166,7 +166,7 @@ describe('a project with no Nitro runtime installed', () => {
     const nuxt = await loadNuxt({ cwd: createProject().rootDir, ready: false })
     onTestFinished(() => nuxt.close())
 
-    expect(ensureDependencyInstalled).toHaveBeenCalledWith('nitro', expect.objectContaining({ dev: true }))
+    expect(ensureDependencyInstalled).toHaveBeenCalledWith('nitro', expect.objectContaining({ dev: false }))
     expect(nuxt.options.server.builder).toBe('@nuxt/nitro-server')
   })
 
@@ -177,7 +177,7 @@ describe('a project with no Nitro runtime installed', () => {
     await expect(loadNuxt({ cwd: createProject().rootDir, ready: false })).rejects.toMatchObject({
       name: 'NUXT_B1036',
       message: 'The `@nuxt/nitro-server` server builder needs `nitro`, which is not installed.',
-      fix: 'Run `npm i -D nitro` to install it, or `npm i -D nitropack` to build with the other Nitro major.',
+      fix: 'Run `npm i nitro` to install it, or `npm i nitropack` to build with the other Nitro major.',
     })
   })
 })
