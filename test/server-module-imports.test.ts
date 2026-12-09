@@ -6,11 +6,12 @@ import { $fetch } from '@nuxt/test-utils/e2e'
 import { buildNuxt, loadNuxt, writeTypes } from '@nuxt/kit'
 
 import { copyFixture } from './fixture-copy'
-import { nitroMajor, projectSuffix, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { nitroMajor, projectSuffix, runsOnceInMatrix, runsOncePerEnvInMatrix, serverBuilder } from './matrix'
 import { setupFixture } from './utils'
 
-// the fixture depends on `nitro`, which is what selects the nitro v3 server builder
-const shouldRun = runsOncePerEnvInMatrix && nitroMajor !== 2
+// the fixture depends on `nitro`, which is what selects the nitro v3 server builder, and a project
+// that pins `server.builder` overrides that choice
+const shouldRun = runsOncePerEnvInMatrix && nitroMajor !== 2 && !serverBuilder
 
 await setupFixture('server-module-imports', shouldRun)
 

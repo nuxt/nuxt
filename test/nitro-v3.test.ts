@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { isWindows } from 'std-env'
 import { $fetch, fetch, setup } from '@nuxt/test-utils/e2e'
 
-import { isDev, nitroMajor, runsOncePerEnvInMatrix } from './matrix'
+import { isDev, nitroMajor, runsOncePerEnvInMatrix, serverBuilder } from './matrix'
 
-// the fixture depends on `nitro`, which is what selects the nitro v3 server builder
-const shouldRun = runsOncePerEnvInMatrix && nitroMajor !== 2
+// the fixture depends on `nitro`, which is what selects the nitro v3 server builder, and a project
+// that pins `server.builder` overrides that choice
+const shouldRun = runsOncePerEnvInMatrix && nitroMajor !== 2 && !serverBuilder
 
 if (shouldRun) {
   await setup({
