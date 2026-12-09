@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest'
+import { resolve } from 'pathe'
+import { defu } from 'defu'
+import { loadNuxt } from '@nuxt/kit'
+import { createNitro } from 'nitro/builder'
+import { createNormalizedRouteRulesRouter, normalizeRouteRuleLookupPath } from '@nuxt/kit/internal'
+import type { Nuxt, NuxtConfig } from '@nuxt/schema'
+import type { Nitro } from 'nitro/types'
+import { setupPayloadRouteRules } from '../src/app-manifest.ts'
+
+const fixtureDir = resolve(import.meta.dirname, '../../../test/fixtures/minimal')
+
+async function withPayloadRules<T> (overrides: NuxtConfig, fn: (nitro: Nitro, nuxt: Nuxt) => T | Promise<T>) {
+  let nitro: Nitro | undefined
+  const nuxt = await loadNuxt({
+    cwd: fixtureDir,
+    dev: overrides.dev,
+    ready: true,
+    overrides: {
+      ...overrides,
+      _nitroMajor: 3,
+      hooks: {
+        'nitro:init' (_nitro) {
+          nitro = _nitro
+        },
+      },
+    },
+  })
+  try {
+    await nitro!.hooks.callHook('build:before', nitro!)
+    return await fn(nitro!, nuxt)
+  } finally {
+    await nuxt.close()
+  }
+}
+
+function resolvePathRules (nitro: Nitro, path: string): Record<string, any> {
+  const matcher = createNormalizedRouteRulesRouter(nitro.routing.routeRules.routes, '', true)
+  return defu({}, ...matcher.matchAll('', normalizeRouteRuleLookupPath(path, true)).reverse())
+}
+
+function payloadKeys (nitro: Nitro): string[] {
+  return Object.keys(nitro.options.routeRules).filter(route => /\/_payload\.js(?:on)?$/.test(route))
+}
+
+function applyPayloadRules (routeRules: Record<string, Record<string, any>>, options: { nuxt4Host: boolean, dev?: boolean, renderJsonPayloads?: boolean }): Nitro {
+  const hooks: Record<string, (arg: any) => void> = {}
+  const nitro = {
+    options: { routeRules },
+    routing: { routeRules: { routes: Object.entries(routeRules).map(([route, data]) => ({ route, data })) }, sync: () => {} },
+    hooks: { hook: (name: string, fn: (arg: any) => void) => { hooks[name] = fn } },
+  } as unknown as Nitro
+  const nuxt = {
+    options: { dev: !!options.dev, experimental: { renderJsonPayloads: options.renderJsonPayloads ?? true }, router: { options: {} } },
+    hook: (name: string, fn: (arg: any) => void) => { hooks[name] = fn },
+  } as unknown as Nuxt
+  setupPayloadRouteRules(nuxt, { nuxt4Host: options.nuxt4Host })
+  hooks['nitro:init']!(nitro)
+  hooks['build:before']!(nitro)
+  return nitro
+}
+
+describe('payload route rules', () => {
+  it('copies the server rules of a route to its payload url', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/admin/**': { ssr: false },
+        '/admin/public': { ssr: true },
+        '/admin/cached': { ssr: true, isr: 60, headers: { 'x-cached': '1' } },
+        '/admin/explicit': { headers: { 'x-page': '1' } },
+        '/admin/explicit/_payload.json': { headers: { 'x-payload': '1' } },
+      },
+    }, (nitro) => {
+      expect(nitro.options.routeRules['/admin/cached/_payload.json']).toMatchObject({ isr: 60, headers: { 'x-cached': '1' } })
+      expect(resolvePathRules(nitro, '/admin/explicit/_payload.json')).toMatchObject({ headers: { 'x-page': '1', 'x-payload': '1' } })
+    })
+  })
+
+  it('adds the payload rules to the prerenderer', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/admin/**': { ssr: false },
+        '/admin/cached': { ssr: true, isr: 60 },
+      },
+    }, async (nitro) => {
+      const prerenderer = await createNitro({ ...nitro.options._config, static: false, rootDir: nitro.options.rootDir, preset: 'nitro-prerender', logLevel: 0 })
+      try {
+        await nitro.hooks.callHook('prerender:init', prerenderer)
+        expect(resolvePathRules(prerenderer, '/admin/cached/_payload.json')).toMatchObject({ isr: 60 })
+      } finally {
+        await prerenderer.close()
+      }
+    })
+  })
+
+  it('merges the payload rules of routes that differ only by a trailing slash', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/foo/': { headers: { 'x-test': 'yes' } },
+        '/foo': { headers: { 'x-other': 'yes' } },
+      },
+    }, (nitro) => {
+      expect(resolvePathRules(nitro, '/foo/_payload.json')).toMatchObject({ headers: { 'x-test': 'yes', 'x-other': 'yes' } })
+    })
+  })
+
+  it('copies the server rules of a route to its `_payload.js` url', async () => {
+    await withPayloadRules({
+      experimental: { renderJsonPayloads: false } as NuxtConfig['experimental'],
+      routeRules: {
+        '/admin/cached': { isr: 60 },
+      },
+    }, (nitro) => {
+      expect(resolvePathRules(nitro, '/admin/cached/_payload.json')).toMatchObject({ isr: 60 })
+      expect(resolvePathRules(nitro, '/admin/cached/_payload.js')).toMatchObject({ isr: 60 })
+    })
+  })
+
+  it('copies no ssr setting to the payload url on a Nuxt 5 host', () => {
+    const nitro = applyPayloadRules({
+      '/admin/**': { ssr: false },
+      '/admin/public': { ssr: true },
+      '/admin/cached': { ssr: true, isr: 60 },
+    }, { nuxt4Host: false })
+    expect(payloadKeys(nitro)).toEqual(['/admin/cached/_payload.json'])
+    expect(nitro.options.routeRules['/admin/cached/_payload.json']).toEqual({ isr: 60 })
+  })
+
+  it('adds no payload rule for a route that only sets its ssr setting on a Nuxt 5 host', () => {
+    const nitro = applyPayloadRules({
+      '/admin/**': { ssr: false },
+      '/admin/public': { ssr: true },
+      '/docs/**': { ssr: true },
+      '/docs/spa': { ssr: false },
+      '/prerendered': { prerender: true },
+    }, { nuxt4Host: false })
+    expect(payloadKeys(nitro)).toEqual([])
+  })
+
+  it('marks no client-only payload prerendered in development', () => {
+    const routeRules = { '/spa': { ssr: false, prerender: true } }
+    expect(payloadKeys(applyPayloadRules(routeRules, { nuxt4Host: false, dev: true }))).toEqual([])
+    expect(applyPayloadRules(routeRules, { nuxt4Host: true, dev: true }).options.routeRules['/spa/_payload.json']).toEqual({ ssr: false })
+  })
+
+  it('adds the payload rule of a route whose ssr setting its payload url does not match on a Nuxt 4 host', () => {
+    const nitro = applyPayloadRules({
+      '/admin/**': { ssr: false },
+      '/admin/public': { ssr: true },
+      '/admin/spa': { ssr: false },
+    }, { nuxt4Host: true, renderJsonPayloads: false })
+    expect(payloadKeys(nitro)).toEqual(['/admin/public/_payload.json', '/admin/public/_payload.js'])
+    expect(nitro.options.routeRules['/admin/public/_payload.json']).toEqual({ ssr: true })
+  })
+
+  it('marks the payload of a server-rendered route prerendered in development', async () => {
+    await withPayloadRules({
+      dev: true,
+      routeRules: {
+        '/admin/**': { ssr: false },
+        '/admin/public': { ssr: true, prerender: true },
+        '/prerendered': { prerender: true },
+      },
+    }, (nitro) => {
+      expect(resolvePathRules(nitro, '/admin/public/_payload.json')).toMatchObject({ prerender: true })
+      expect(resolvePathRules(nitro, '/prerendered/_payload.json')).toMatchObject({ prerender: true })
+    })
+  })
+
+  it('records the payload rules it creates, and not ones the app authored a rule for', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/headers': { headers: { 'x-a': '1' } },
+        '/cached': { cache: { maxAge: 60 } },
+        '/cached/_payload.json': { redirect: '/target' },
+      },
+    }, (nitro, nuxt) => {
+      expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/headers/_payload.json'])
+      expect(nitro.options.routeRules['/cached/_payload.json']).toHaveProperty('redirect')
+    })
+  })
+})

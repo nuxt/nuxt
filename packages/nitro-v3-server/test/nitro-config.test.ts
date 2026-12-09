@@ -26,7 +26,7 @@ const serverReplacements = (nuxt: Nuxt) => ({
   'import.meta.test': 'false',
 })
 
-const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, strictPaths?: string[] }> =>
+const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, strictPaths?: string[], skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
   import(`data:text/javascript,${encodeURIComponent((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)())}`)
 
 const asNuxtMajor = (major: number) => (_options: unknown, nuxt: Nuxt) => {
@@ -110,6 +110,7 @@ describe('nitro config', () => {
           runtimeConfig: { ...nitro.options.runtimeConfig, assets: { dir: ['public', 'layers/shared/public'] } },
           virtual: { ...nitro.options.virtual },
         },
+        routing: nitro.routing,
       } as unknown as Nitro
       await nitro.hooks.callHook('prerender:init', prerenderer)
 
@@ -140,6 +141,23 @@ describe('nitro config', () => {
       expect(nuxt.options.app.baseURL).toBe('./')
       expect(nitro.options.baseURL).toBe('/')
       expect(nitro.routing.routeRules.routes.map(route => route.route)).toContain('/**')
+    })
+  })
+
+  it('emits the runtime config paths whose environment variables the build sets', async () => {
+    await withNitro({ experimental: { runtimeBaseURL: false } }, async (nitro, _nitroConfig, nuxt) => {
+      const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
+      expect(buildTimeValues).toEqual({
+        'app.buildAssetsDir': nuxt.options.app.buildAssetsDir,
+        'app.buildId': nuxt.options.runtimeConfig.app.buildId,
+        'app.baseURL': '/',
+      })
+    })
+    await withNitro({ experimental: { runtimeBaseURL: true } }, async (nitro) => {
+      const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
+      expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId'])
+      expect(buildTimeValues).not.toHaveProperty('app.baseURL')
     })
   })
 
@@ -444,6 +462,23 @@ describe('nitro config', () => {
     })
   })
 
+  it.for([
+    [5, true, true, true],
+    [5, true, false, false],
+    [5, false, true, false],
+    [4, true, true, false],
+  ] as const)('checks the app config on a Nuxt %i host (dev: %s, schemas: %s): %s', async ([major, dev, schemas, expected]) => {
+    const modules = [asNuxtMajor(major), (_options: unknown, nuxt: Nuxt) => {
+      if (schemas) {
+        nuxt.options._appConfigSchemas = [{ path: ['theme'], node: { p: { dark: 'b' } }, required: false, json: {} }]
+      }
+    }]
+    await withNitro({ dev, modules }, (_nitro, nitroConfig) => {
+      expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]dev-app-config$/.test(plugin))).toBe(expected)
+      expect(typeof nitroConfig.virtual?.['#internal/nuxt/app-config-schema']).toBe(expected ? 'function' : 'undefined')
+    })
+  })
+
   it.for([4, 5])('maps the app and project root aliases in the server tsconfig of a Nuxt %i app', async (major) => {
     const buildDir = await mkdtemp(join(tmpdir(), 'nitro-server-tsconfig-'))
     onTestFinished(() => rm(buildDir, { recursive: true, force: true }))
@@ -740,5 +775,29 @@ describe('nitro config from nuxt options', () => {
   it.each(['NUXT_', 1, true, []])('replaces `runtimeConfig.nitro` set to %j with the default prefix', (nitro) => {
     const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro } as unknown as NitroConfig['runtimeConfig']
     expect(resolveNitroRuntimeConfig(runtimeConfig)).toMatchObject({ nitro: { envPrefix: 'NUXT_' } })
+  })
+
+  it('activates the island renderer under `auto` for nested server pages', async () => {
+    await withNitro({ dev: false, experimental: { componentIslands: 'auto' } }, (nitro, _nitroConfig, nuxt) => {
+      const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as () => string
+      nuxt.apps.default = {
+        components: [],
+        pages: [{
+          name: 'parent',
+          file: '/app/pages/parent.vue',
+          path: '/parent',
+          children: [{
+            name: 'parent-child',
+            file: '/app/pages/parent/child.vue',
+            path: 'child',
+          }],
+        }],
+      } as unknown as NonNullable<Nuxt['apps']['default']>
+
+      expect(renderVirtual()).toBe('export default { fetch: () => undefined }')
+
+      nuxt.apps.default.pages![0]!.children![0]!.mode = 'server'
+      expect(renderVirtual()).toContain('export { default } from ')
+    })
   })
 })

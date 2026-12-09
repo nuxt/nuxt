@@ -5,14 +5,23 @@ import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
 import type { Import, InjectImportsOptions, InlinePreset, Unimport } from 'unimport'
+import type { Nitro } from 'nitro/types'
 import type { Nuxt, ServerImportsOptions } from '@nuxt/schema'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
+import { GLOB_SUFFIX_RE } from './utils.ts'
+
+export interface ServerAutoImportsRefreshResult {
+  /** Whether the runtime imports injected into server modules or `#imports/server` changed. */
+  runtimeChanged: boolean
+  /** Whether the type declarations for server auto-imports changed. */
+  typesChanged: boolean
+}
 
 export interface ServerAutoImports {
   /** Inject auto-imports into a server module, or `undefined` when auto-imports are disabled. */
   injectImports: (code: string, id: string, options?: InjectImportsOptions) => Promise<Awaited<ReturnType<Unimport['injectImports']>> | undefined>
-  /** Rescan the auto-import directories and regenerate declarations. */
-  refresh: () => Promise<void>
+  /** Rescan the auto-import directories and report whether runtime or type imports changed. */
+  refresh: () => Promise<ServerAutoImportsRefreshResult>
   /** The full set of auto-imports available in the server program. */
   getImports: () => Promise<Import[]>
   /** Write `#imports` and the type declarations for the server program. */
@@ -127,22 +136,20 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
 
   async function scan () {
     if (nestedUtilsCtx) {
-      await nestedUtilsCtx.modifyDynamicImports(async () => {
-        const scanned = await scanDirExports(nestedUtilsDirs, { fileFilter: file => !isIgnored(file) })
-        return scanned.filter(i => !i.type)
-      })
+      const scanned = await scanDirExports(nestedUtilsDirs, { fileFilter: file => !isIgnored(file) })
+      await nestedUtilsCtx.modifyDynamicImports(() => scanned.filter(i => !i.type))
     }
-    if (scanDirs.length === 0) { return }
-    await ctx.modifyDynamicImports(async (imports) => {
-      const scanned = await scanDirExports(scanDirs, {
-        fileFilter: file => !isIgnored(file),
-      })
-      for (const i of scanned) {
-        i.priority ??= layerPriorities.find(([dir]) => isWithinDir(i.from, dir))?.[1]
-      }
-      imports.push(...scanned)
-      return imports
+    if (scanDirs.length === 0) {
+      await ctx.modifyDynamicImports(() => [])
+      return
+    }
+    const scanned = await scanDirExports(scanDirs, {
+      fileFilter: file => !isIgnored(file),
     })
+    for (const i of scanned) {
+      i.priority ??= layerPriorities.find(([dir]) => isWithinDir(i.from, dir))?.[1]
+    }
+    await ctx.modifyDynamicImports(() => scanned)
   }
 
   async function reportNestedUtils (code: string, id: string) {
@@ -295,13 +302,19 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
     },
 
     async refresh () {
+      const wasInitialised = Boolean(initialised)
       await init()
-      resolvedTypePaths.clear()
-      await ctx.modifyDynamicImports((imports) => {
-        imports.length = 0
-        return imports
-      })
+      if (!wasInitialised) {
+        return { runtimeChanged: true, typesChanged: true }
+      }
+      const before = getImportSignatures(await ctx.getImports())
       await scan()
+      resolvedTypePaths.clear()
+      const after = getImportSignatures(await ctx.getImports())
+      return {
+        runtimeChanged: before.runtime !== after.runtime,
+        typesChanged: before.types !== after.types,
+      }
     },
 
     renderDeclarations,
@@ -334,6 +347,114 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
       await init()
       return renderModule(await ctx.getImports())
     },
+  }
+}
+
+const SERVER_IMPORTS_TEMPLATES = new Set(['types/shared-imports.d.ts', 'types/app-server-imports.d.ts'])
+
+/**
+ * Watch the directories scanned for server auto-imports during development, refreshing
+ * declarations, shared/app-server import templates, and Nitro's dev server when exports change.
+ */
+export function watchServerAutoImports (
+  nuxt: Nuxt,
+  nitro: Pick<Nitro, 'hooks'>,
+  autoImports: Pick<ServerAutoImports, 'refresh' | 'writeTypes'>,
+  dirs: string[],
+): void {
+  if (!nuxt.options.dev || nuxt.options._prepare) {
+    return
+  }
+  const scannedDirs = dirs.map(dir => resolve(nuxt.options.rootDir, dir.replace(GLOB_SUFFIX_RE, '')))
+  if (scannedDirs.length === 0) {
+    return
+  }
+
+  let pendingRefresh: Promise<void> | undefined
+  let dirty = false
+  let pendingWriteTypes = false
+  let pendingUpdateTemplates = false
+  let pendingReload = false
+
+  function scheduleRefresh () {
+    dirty = true
+    if (pendingRefresh) {
+      return pendingRefresh
+    }
+    pendingRefresh = (async () => {
+      try {
+        while (dirty) {
+          let error: unknown
+          while (dirty) {
+            dirty = false
+            try {
+              const { runtimeChanged, typesChanged } = await autoImports.refresh()
+              if (runtimeChanged || typesChanged) {
+                pendingWriteTypes = true
+              }
+              if (typesChanged) {
+                pendingUpdateTemplates = true
+              }
+              if (runtimeChanged) {
+                pendingReload = true
+              }
+              error = undefined
+            } catch (err) {
+              error = err
+            }
+          }
+          if (error) {
+            throw error
+          }
+          if (pendingWriteTypes) {
+            await autoImports.writeTypes()
+            pendingWriteTypes = false
+          }
+          if (pendingUpdateTemplates) {
+            await nuxt.callHook('builder:generateApp', {
+              filter: template => SERVER_IMPORTS_TEMPLATES.has(template.filename),
+            })
+            pendingUpdateTemplates = false
+          }
+          if (pendingReload) {
+            await nitro.hooks.callHook('build:reload')
+            pendingReload = false
+          }
+        }
+      } finally {
+        dirty = false
+        pendingRefresh = undefined
+      }
+    })()
+    return pendingRefresh
+  }
+
+  nuxt.hook('builder:watch', async (_event, relativePath) => {
+    const path = resolve(nuxt.options.srcDir, relativePath)
+    if (!scannedDirs.some(dir => isWithinDir(path, dir))) {
+      return
+    }
+    await scheduleRefresh()
+  })
+}
+
+function getImportSignatures (imports: Import[]) {
+  const runtime: string[] = []
+  const types: string[] = []
+  for (const i of imports) {
+    if (i.disabled) { continue }
+    if (!i.type) {
+      runtime.push(JSON.stringify([i.from, i.name, i.as ?? i.name, i.priority ?? 1, i.with]))
+    }
+    if (!i.dtsDisabled) {
+      types.push(JSON.stringify([i.from, i.typeFrom, i.name, i.as ?? i.name, Boolean(i.type), i.declarationType, i.priority ?? 1, i.with]))
+    }
+  }
+  runtime.sort()
+  types.sort()
+  return {
+    runtime: runtime.join('\n'),
+    types: types.join('\n'),
   }
 }
 

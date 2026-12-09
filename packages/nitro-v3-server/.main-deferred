@@ -1,2 +1,6 @@
-# held back from 4.x patch releases until 4.8 (features)
-b19192bc365d200c21928cd305ac1e3a00a8dfc0 feat(kit,nuxt,schema): resolve server templates with any server builder (#37264)
+# `[fuzz]` as the second field reverts the entry with reduced context, for a commit main has since added lines next to
+# a Nuxt 5 type break rather than a 4.8 feature: a 4.x module may still pass an untyped `schema`
+b445440ad6b7a4d81b09a754070b2ef7224e635e feat(kit,schema)!: reject untyped module schemas in types
+
+# breaking Nuxt 5 change: stops scanning `server/modules` by default
+c613d80ab11c2b0cb42559ffc1d3ffb1cc71ffae [fuzz] feat(nitro)!: stop scanning server/modules by default (#37514)

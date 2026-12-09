@@ -142,7 +142,7 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B4027: {
       why: (p: { route: string }) => `The route rule \`${p.route}\` in \`routeRules\` has more than one \`*\`, \`**\`, \`:name+\` or \`:name*\`, and a route rule pattern can have only one.`,
-      fix: 'Keep one of them and replace the others with named parameters, for example `/:post/comments/**` instead of `/*/comments/**`. A single `*` now matches any number of segments.',
+      fix: 'Keep one of them and replace the others with named parameters, for example `/:post/comments/**` instead of `/*/comments/**`. A `*` at the end of a pattern matches any number of segments.',
       docs: false,
     },
     NUXT_B4028: {
@@ -153,6 +153,11 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B4029: {
       why: (p: { route: string, part: string }) => `The route rule \`${p.route}\` contains \`${p.part}\`, which matches different paths with Nitro v3 than with nitropack.`,
       fix: 'Check that the rule still covers only the paths it should. With Nitro v3, a single `*` and `(.*)` match any number of segments, so use a named parameter such as `/blog/:slug` to match exactly one. A `**` followed by more of the pattern requires that suffix. A parameter name ends at the first character that is not a letter, digit or `_`, so `:user-id` is the parameter `:user` followed by `-id`. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
+      docs: false,
+    },
+    NUXT_B4030: {
+      why: (p: { route: string }) => `The route rule \`${p.route}\` in \`routeRules\` has a \`*\` before the end of the pattern. With Nitro v3, a \`*\` can only end a route rule pattern.`,
+      fix: 'Use a named parameter such as `/:post/comments` to match one segment, or end the pattern with `*` or `**` to match any number of segments. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
       docs: false,
     },
   },

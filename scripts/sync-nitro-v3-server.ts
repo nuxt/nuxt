@@ -7,6 +7,8 @@
  * Commits listed in `packages/nitro-v3-server/.main-deferred` (one full sha per line, oldest first,
  * `#` starts a comment) are reverted from the mirrored files, so a change on `main` can be held
  * back from 4.x while the mirror moves past it. Each must be an ancestor of the recorded commit.
+ * An entry whose second field is `[fuzz]` reverts with reduced context, for a commit that a later
+ * one on `main` has since added lines next to.
  *
  * Usage:
  *   node scripts/sync-nitro-v3-server.ts [ref]          copy from `ref` (default `origin/main`) and record it
@@ -245,15 +247,18 @@ export function syncNitroV3Server (options: SyncOptions = {}): { commit: string,
     return recorded
   }
 
-  function readDeferred (): string[] {
+  function readDeferred (): { sha: string, fuzz: boolean }[] {
     const file = resolve(repoRoot, BUILDER, DEFERRED_FILE)
     if (!existsSync(file)) { return [] }
-    const shas = readFileSync(file, 'utf8').split('\n').map(line => line.replace(/#.*$/, '').trim().split(/\s+/)[0]!).filter(Boolean)
-    const abbreviated = shas.filter(sha => !/^[0-9a-f]{40}$/.test(sha))
+    const entries = readFileSync(file, 'utf8').split('\n').map((line) => {
+      const fields = line.replace(/#.*$/, '').trim().split(/\s+/).filter(Boolean)
+      return { sha: fields[0]!, fuzz: fields[1] === '[fuzz]' }
+    }).filter(entry => entry.sha)
+    const abbreviated = entries.map(entry => entry.sha).filter(sha => !/^[0-9a-f]{40}$/.test(sha))
     if (abbreviated.length) {
       throw new Error(`${BUILDER}/${DEFERRED_FILE} must list full commit shas, so they can be fetched in a shallow clone: ${abbreviated.join(', ')}`)
     }
-    return shas
+    return entries
   }
 
   /** The mirrored files the deferred commits touch, as they are at `ref` with those commits reverted (`null` when reverting removes the file). */
@@ -269,10 +274,10 @@ export function syncNitroV3Server (options: SyncOptions = {}): { commit: string,
     }))]
     const dir = mkdtempSync(join(tmpdir(), 'nitro-v3-deferred-'))
     try {
-      const patches = deferred.map((sha) => {
+      const patches = deferred.map(({ sha, fuzz }) => {
         ensureCommit(sha, 2)
         const paths = git('diff', '--name-only', '--no-renames', `${sha}^`, sha, '--', ...sources).toString().split('\n').filter(Boolean)
-        return { sha, paths, patch: git('diff', '--binary', '--no-renames', `${sha}^`, sha, '--', ...sources) }
+        return { sha, fuzz, paths, patch: git('diff', '--binary', '--no-renames', `${sha}^`, sha, '--', ...sources) }
       })
       const paths = new Set(patches.flatMap(entry => entry.paths))
       for (const path of paths) {
@@ -284,12 +289,12 @@ export function syncNitroV3Server (options: SyncOptions = {}): { commit: string,
           // added by a deferred commit and removed again since; reverting the patch reports it
         }
       }
-      for (const { sha, paths, patch } of patches.reverse()) {
+      for (const { sha, fuzz, paths, patch } of patches.reverse()) {
         if (!paths.length) { continue }
         try {
-          execFileSync('git', ['apply', '--reverse', '--binary', '-'], { cwd: dir, input: patch, stdio: ['pipe', 'pipe', 'pipe'] })
+          execFileSync('git', ['apply', '--reverse', ...fuzz ? ['-C1'] : [], '--binary', '-'], { cwd: dir, input: patch, stdio: ['pipe', 'pipe', 'pipe'] })
         } catch (error) {
-          throw new Error(`${sha.slice(0, 10)} in ${BUILDER}/${DEFERRED_FILE} no longer reverts cleanly at ${ref}. Backport it, or move it after the commits that build on it.\n${(error as { stderr?: Buffer }).stderr?.toString() ?? error}`, { cause: error })
+          throw new Error(`${sha.slice(0, 10)} in ${BUILDER}/${DEFERRED_FILE} no longer reverts cleanly at ${ref}. Backport it, move it after the commits that build on it, or mark it [fuzz].\n${(error as { stderr?: Buffer }).stderr?.toString() ?? error}`, { cause: error })
         }
         log(`Deferred ${git('log', '-1', '--format=%h %s', sha).toString().trim()}`)
       }

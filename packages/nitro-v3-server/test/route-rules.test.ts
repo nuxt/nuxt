@@ -1,13 +1,10 @@
-import { mkdtemp, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
-import { join } from 'pathe'
-import { resolveModulePath } from 'exsolve'
 import { createMatcherFromFind } from 'h3/rules'
 import { compileRouteRules } from 'h3/rules/compiler'
 import type { Nitro, NitroConfig } from 'nitro/types'
-import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesCaseFoldPlugin } from '../src/route-rules.ts'
+import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesRoutingPlugin } from '../src/route-rules.ts'
+import type { RouteRulesRoutingOptions } from '../src/route-rules.ts'
+import { loadRouting } from './routing-module.ts'
 
 vi.mock('@nuxt/kit/internal', async importOriginal => ({
   ...await importOriginal<typeof import('@nuxt/kit/internal')>(),
@@ -115,16 +112,9 @@ describe('keepCachedIslandQuery', () => {
   })
 })
 
-describe('routeRulesCaseFoldPlugin', () => {
-  const nitroPackage = resolveModulePath('nitro/package.json', { from: import.meta.url })
-
+describe('routeRulesRoutingPlugin', () => {
   async function loadMatcher (routeRules: NonNullable<NitroConfig['routeRules']>, baseURL = '/', middleware = false) {
-    const options = { runtimeRules: { cache: '#nitro/runtime/route-rule-handlers' }, baseURL, preMerge: true }
-    const plugin = routeRulesCaseFoldPlugin(() => ({ options: { routeRules, baseURL } }) as Nitro)
-    const { code } = (await plugin.transform.handler(compileRouteRules(routeRules, options).toString(), '#nitro/virtual/routing'))!
-    const file = join(await mkdtemp(join(tmpdir(), 'nuxt-route-rules-')), 'routing.mjs')
-    await writeFile(file, code.replace(/from "(h3[^"]*)"/g, (_, id) => `from ${JSON.stringify(pathToFileURL(resolveModulePath(id, { from: nitroPackage })).href)}`))
-    const { findRouteRules } = await import(pathToFileURL(file).href)
+    const { findRouteRules } = await loadRouting(routeRules, baseURL)
     const match = createMatcherFromFind(findRouteRules)
     return (path: string, method = 'GET') => {
       const matched = match(method, path)
@@ -215,7 +205,9 @@ describe('routeRulesCaseFoldPlugin', () => {
       '/admin': { headers: { 'x-b': '1', 'x-c': '2' } },
     })
 
-    expect(match('/ADMIN').headers).toEqual({ 'x-a': '1', 'x-b': '1', 'x-c': '2' })
+    for (const path of ['/ADMIN', '/admin', '/Admin']) {
+      expect(match(path).headers, path).toEqual({ 'x-a': '1', 'x-b': '1', 'x-c': '2' })
+    }
   })
 
   it('matches constraints regardless of casing', async () => {
@@ -248,21 +240,121 @@ describe('routeRulesCaseFoldPlugin', () => {
     expect(match('/app/Admin').headers).toEqual({ 'x-admin': '1' })
   })
 
+  it('resolves the rules a path matches as written, without the rules of its other readings', async () => {
+    const routeRules = {
+      '/h/**': { headers: { 'x-rule': 'h' } },
+      '/h/:section/:id': { headers: { 'x-rule': 'h-detail' }, swr: 60 },
+    }
+    const { findRouteRules, getServedRouteRules } = await loadRouting(routeRules)
+
+    expect(createMatcherFromFind(findRouteRules)('GET', '/h/a%2Fb').routeRules).toMatchObject({ headers: { 'x-rule': 'h-detail' }, cache: { swr: true, maxAge: 60 } })
+    expect(getServedRouteRules('GET', '/h/a%2Fb')).toEqual({ headers: { 'x-rule': 'h' } })
+    expect(getServedRouteRules('GET', '/h/a/b')).toMatchObject({ headers: { 'x-rule': 'h-detail' }, cache: { swr: true, maxAge: 60 } })
+    expect(getServedRouteRules('GET', '/other')).toEqual({})
+  })
+
   it('returns an empty sourcemap for the module it rewrites', async () => {
     const routeRules: NonNullable<NitroConfig['routeRules']> = { '/admin': { headers: { 'x-a': 'admin' } } }
     const options = { runtimeRules: { cache: '#nitro/runtime/route-rule-handlers' }, baseURL: '/', preMerge: true }
-    const plugin = routeRulesCaseFoldPlugin(() => ({ options: { routeRules, baseURL: '/' } }) as Nitro)
+    const plugin = routeRulesRoutingPlugin(() => ({ options: { routeRules, baseURL: '/' } }) as Nitro, { fold: true, generatedPayloadKeys: () => [] })
     const result = await plugin.transform.handler(compileRouteRules(routeRules, options).toString(), '#nitro/virtual/routing')
     expect(result?.map).toEqual({ mappings: '' })
   })
 
   it('leaves other modules alone', async () => {
-    const plugin = routeRulesCaseFoldPlugin(() => { throw new Error('unreachable') })
+    const plugin = routeRulesRoutingPlugin(() => { throw new Error('unreachable') }, { fold: true, generatedPayloadKeys: () => [] })
     expect(await plugin.transform.handler('export const findRouteRules = 1', '#nitro/virtual/app')).toBeUndefined()
   })
 
   it('fails the build when the lookup cannot be found', async () => {
-    const plugin = routeRulesCaseFoldPlugin(() => ({ options: { routeRules: {} } }) as unknown as Nitro)
+    const plugin = routeRulesRoutingPlugin(() => ({ options: { routeRules: {} } }) as unknown as Nitro, { fold: true, generatedPayloadKeys: () => [] })
     await expect(plugin.transform.handler('export function findRouteRules () {}', '#nitro/virtual/routing')).rejects.toThrow('findRouteRules')
+  })
+})
+
+describe('payload route rules routing', () => {
+  async function loadPayloadMatcher (routeRules: NonNullable<NitroConfig['routeRules']>, options: Partial<RouteRulesRoutingOptions> & { baseURL?: string, payloadPages?: string[] } = {}) {
+    const { findRouteRules, setPayloadPathResolver } = await loadRouting(routeRules, options.baseURL, options)
+    const payloadPages = new Set(options.payloadPages)
+    const suffix = `/${options.payloadFilename ?? '_payload.json'}`
+    setPayloadPathResolver((_method, path) => path.endsWith(suffix) && payloadPages.has(path.slice(0, -suffix.length)) ? path : undefined)
+    const match = createMatcherFromFind(findRouteRules)
+    return (path: string) => match('GET', path).routeRules as Record<string, any>
+  }
+
+  const routeRules = {
+    '/p/**': { headers: { 'cache-control': 'private, no-store' } },
+    '/p/:section': { isr: 60, headers: { 'x-rule': 'page' } },
+    '/p/:section/:id': { swr: 600, headers: { 'x-rule': 'detail' } },
+  }
+
+  it('matches the payload of a page against the rules of the page', async () => {
+    for (const fold of [true, false]) {
+      const match = await loadPayloadMatcher(routeRules, { fold, payloadPages: ['/p/me'] })
+      expect(match('/p/me/_payload.json')).toEqual(match('/p/me'))
+      expect(match('/p/other/_payload.json').cache).toMatchObject({ swr: true, maxAge: 600 })
+      expect(match('/p/me/x').cache).toMatchObject({ swr: true, maxAge: 600 })
+    }
+  })
+
+  it('matches the payload of a page under the base URL', async () => {
+    const match = await loadPayloadMatcher(routeRules, { baseURL: '/base/', payloadPages: ['/base/p/me'] })
+    expect(match('/base/p/me/_payload.json')).toEqual(match('/base/p/me'))
+    expect(match('/base/p/me/_payload.json').cache).toBeUndefined()
+  })
+
+  it('matches the payload of a page with the rules authored for its payload URL', async () => {
+    const match = await loadPayloadMatcher({
+      ...routeRules,
+      '/p/:section/_payload.json': { headers: { 'x-rule': 'payload', 'x-payload': '1' } },
+    }, { payloadPages: ['/p/me'] })
+    expect(match('/p/me/_payload.json')).toEqual({ ...match('/p/me'), headers: { 'cache-control': 'private, no-store', 'x-rule': 'payload', 'x-payload': '1' } })
+  })
+
+  it('matches the payload of a page with the rules authored for its payload URL over page keys that differ only in case', async () => {
+    const match = await loadPayloadMatcher({
+      '/a': { headers: { 'x-rule': 'lower' } },
+      '/A': { headers: { 'x-rule': 'upper' } },
+      '/a/_payload.json': { headers: { 'x-rule': 'payload' } },
+    }, { payloadPages: ['/a'] })
+    expect(match('/a/_payload.json').headers).toEqual({ 'x-rule': 'payload' })
+  })
+
+  it('leaves out the payload rules derived from page rules', async () => {
+    const match = await loadPayloadMatcher({
+      '/s/:id': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
+      '/s/:id/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
+      '/s/me/**': { headers: { 'cache-control': 'private, no-store' } },
+    }, { generatedPayloadKeys: () => ['/s/:id/_payload.json'], payloadPages: ['/s/me'] })
+    expect(match('/s/me').headers).toEqual({ 'cache-control': 'private, no-store' })
+    expect(match('/s/me/_payload.json')).toEqual(match('/s/me'))
+    expect(match('/s/other/_payload.json')).toEqual({})
+  })
+
+  it('matches the `_payload.js` url of a page against the rules of the page without JSON payloads', async () => {
+    const match = await loadPayloadMatcher(routeRules, { payloadFilename: '_payload.js', payloadPages: ['/p/me'] })
+    expect(match('/p/me/_payload.js')).toEqual(match('/p/me'))
+    expect(match('/p/me/_payload.json').cache).toMatchObject({ swr: true, maxAge: 600 })
+  })
+
+  it('matches the payload url of a page as a page of its own when no request can be a payload request', async () => {
+    for (const fold of [true, false]) {
+      const match = await loadPayloadMatcher(routeRules, { fold, payloadRequests: () => 'never', payloadPages: ['/p/me'] })
+      expect(match('/p/me/_payload.json').cache).toMatchObject({ swr: true, maxAge: 600 })
+    }
+  })
+
+  it('matches the payload of a page against the rules of the page only when prerendering', async () => {
+    for (const fold of [true, false]) {
+      const serve = await loadPayloadMatcher(routeRules, { fold, payloadRequests: () => 'prerender', payloadPages: ['/p/me'] })
+      expect(serve('/p/me/_payload.json').cache).toMatchObject({ swr: true, maxAge: 600 })
+      vi.stubGlobal('__TEST_PRERENDER__', true)
+      try {
+        const prerender = await loadPayloadMatcher(routeRules, { fold, payloadRequests: () => 'prerender', payloadPages: ['/p/me'] })
+        expect(prerender('/p/me/_payload.json')).toEqual(prerender('/p/me'))
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
   })
 })

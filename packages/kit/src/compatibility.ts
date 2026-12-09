@@ -12,7 +12,7 @@ export function normalizeSemanticVersion (version: string): string {
   return version.replace(SEMANTIC_VERSION_RE, '') // Remove edge prefix
 }
 
-const builderMap = {
+const builderMap: Record<string, string> = {
   '@nuxt/rsbuild-builder': 'rsbuild',
   '@nuxt/rspack-builder': 'rspack',
   '@nuxt/vite-builder': 'vite',
@@ -213,7 +213,8 @@ export function getNuxtVersion (nuxt: Nuxt | any = useNuxt() /* TODO: LegacyNuxt
   return version
 }
 
-function readNuxtVersion (nuxt: Nuxt | any): string | undefined {
+/** Read the version of `nuxt`, or `undefined` when it cannot be determined, without reporting a diagnostic. */
+export function readNuxtVersion (nuxt: Nuxt | any): string | undefined {
   const rawVersion = nuxt?._version || nuxt?.version || nuxt?.constructor?.version
   return typeof rawVersion === 'string' ? rawVersion.replace(NUXT_VERSION_RE, '') : undefined
 }

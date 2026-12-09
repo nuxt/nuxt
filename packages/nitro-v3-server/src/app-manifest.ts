@@ -2,7 +2,7 @@ import { promises as fsp } from 'node:fs'
 import type { Nuxt } from '@nuxt/schema'
 import { join, resolve } from 'pathe'
 import { joinURL } from 'ufo'
-import type { NitroConfig } from 'nitro/types'
+import type { Nitro, NitroConfig } from 'nitro/types'
 import { addTemplate } from '@nuxt/kit'
 import { defu } from 'defu'
 
@@ -14,7 +14,8 @@ import { relativeWithDot, usesNitroViteEnvironment } from './utils.ts'
  * `prerender` route rule, which the client reads to tell which routes have a payload file.
  */
 export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options: { baseURL: string, typesDir: string }): void {
-  const buildId = nuxt.options.runtimeConfig.app.buildId ||= nuxt.options.buildId
+  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
   const buildTimestamp = Date.now()
 
   const manifestPrefix = joinURL(nuxt.options.app.buildAssetsDir, 'builds')
@@ -123,11 +124,12 @@ const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'redirect', 'proxy', 'headers', 'cors
 
 /**
  * Add a `_payload.json` route rule (and a `_payload.js` one with Nuxt 4's `renderJsonPayloads: false`)
- * for every route that sets its own caching, redirect, proxy, headers or cors, is rendered only on
- * the client, or in development is prerendered, so its payload URL resolves to the same server rules
- * as the route.
+ * for every route that sets its own caching, redirect, proxy, headers or cors, or in development is
+ * prerendered, so its payload URL resolves to the same server rules as the route. The Nuxt 4
+ * renderer reads `ssr` for a payload from its URL, so on a Nuxt 4 host a route also gets one when
+ * it sets an `ssr` value its payload URL does not match.
  */
-export function setupPayloadRouteRules (nuxt: Nuxt): void {
+export function setupPayloadRouteRules (nuxt: Nuxt, options: { nuxt4Host?: boolean } = {}): void {
   if (nuxt.options.dev) {
     nuxt.hook('nitro:config', (nitroConfig) => {
       nitroConfig.prerender ||= {}
@@ -140,8 +142,10 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
     })
   }
   nuxt.hook('nitro:init', (nitro) => {
-    nitro.hooks.hook('build:before', (nitro) => {
+    const addPayloadRouteRules = (nitro: Nitro) => {
       const updatedRules: Record<string, Record<string, any>> = {}
+      const generatedKeys: string[] = []
+      const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
       const payloadSuffixes = (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? ['/_payload.json', '/_payload.js'] : ['/_payload.json']
       const fold = !nuxt.options.router.options.sensitive
       const routes = mergeMethodRouteRulesRoutes(nitro.routing.routeRules.routes)
@@ -151,19 +155,25 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
         if (route === '/__nuxt_error' || CATCH_ALL_RE.test(route) || payloadSuffixes.some(suffix => route.endsWith(suffix))) { continue }
         const ssr = defu(value, resolveRules(route)).ssr !== false
         const keys = [...PAYLOAD_RULE_KEYS, ...nuxt.options.dev && ssr ? ['prerender'] : []].filter(key => key in value)
-        const defaults: Record<string, any> = { ssr }
+        const defaults: Record<string, any> = options.nuxt4Host ? { ssr } : {}
         for (const key of keys) {
           defaults[key] = value[key]
         }
         for (const suffix of payloadSuffixes) {
           const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + suffix
-          if (!keys.length && (ssr || resolveRules(payloadKey).ssr === false)) { continue }
-          updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
+          if (!keys.length && (!options.nuxt4Host || ssr === (resolveRules(payloadKey).ssr !== false))) { continue }
+          const authored = !previouslyGenerated.has(payloadKey) && (nitro.options.routeRules[payloadKey] !== undefined || updatedRules[payloadKey] !== undefined)
+          updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], updatedRules[payloadKey], defaults)
+          if (!authored) { generatedKeys.push(payloadKey) }
         }
       }
+      nuxt.options._payloadRouteRuleKeys = generatedKeys
       if (Object.keys(updatedRules).length === 0) { return }
       nitro.options.routeRules = { ...nitro.options.routeRules, ...updatedRules }
       nitro.routing.sync()
-    })
+    }
+    nitro.hooks.hook('build:before', addPayloadRouteRules)
+    // the prerenderer is created from the nitro config, without the rules added at `build:before`
+    nitro.hooks.hook('prerender:init', addPayloadRouteRules)
   })
 }

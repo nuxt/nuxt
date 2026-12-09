@@ -466,6 +466,47 @@ describe('syncNitroV3Server', () => {
     expect(logs.join('\n')).not.toContain('missing')
   })
 
+  function setupShiftedContext () {
+    const { repo, commitOnMain } = createFixtureRepo()
+    const lines = ['export const a = 1', 'export const b = 2', 'export const c = 3', 'export const d = 4', 'export const e = 5', 'export const f = 6', 'export const g = 7']
+    const source = (entries: string[]) => `${entries.join('\n')}\n`
+    commitOnMain('lay out the file', { 'packages/nitro-server/src/index.ts': source(lines) })
+    const inserted = commitOnMain('insert a line', {
+      'packages/nitro-server/src/index.ts': source([...lines.slice(0, 3), 'export const inserted = true', ...lines.slice(3)]),
+    })
+    // two lines below the deferred hunk, so a full-context revert no longer matches
+    const followUp = commitOnMain('change a line below', {
+      'packages/nitro-server/src/index.ts': source([...lines.slice(0, 3), 'export const inserted = true', 'export const d = 4', 'export const e = 40', ...lines.slice(5)]),
+    })
+    return { repo, inserted, followUp }
+  }
+
+  it('fails on a deferred commit whose context has shifted, and asks for the marker', () => {
+    const { repo, inserted, followUp } = setupShiftedContext()
+    writeFiles(repo, { 'packages/nitro-v3-server/.main-deferred': `${inserted} insert a line\n` })
+
+    expect(() => syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: followUp, check: false, log: () => {} }))
+      .toThrow(/no longer reverts cleanly[^]*mark it \[fuzz\]/)
+  })
+
+  it('reverts the same commit when its entry is marked [fuzz]', () => {
+    const { repo, inserted, followUp } = setupShiftedContext()
+    writeFiles(repo, { 'packages/nitro-v3-server/.main-deferred': `${inserted} [fuzz] insert a line\n` })
+
+    const synced = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: followUp, check: false, log: () => {} })
+    expect(synced).toStrictEqual({ commit: followUp, drift: 1 })
+    expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/index.ts'), 'utf8')).not.toContain('inserted')
+  })
+
+  it('reverts an unmarked entry with full context when nothing has shifted', () => {
+    const { repo, inserted } = setupShiftedContext()
+    writeFiles(repo, { 'packages/nitro-v3-server/.main-deferred': `${inserted} insert a line\n` })
+
+    const synced = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: inserted, check: false, log: () => {} })
+    expect(synced).toStrictEqual({ commit: inserted, drift: 1 })
+    expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/index.ts'), 'utf8')).not.toContain('inserted')
+  })
+
   it('reverts a subpath mirror manifest when a deferred commit changes kit dependencies', () => {
     const { repo, commitOnMain } = createFixtureRepo()
     const kitDepCommit = commitOnMain('add kit-helper dep to kit', {
