@@ -2237,6 +2237,9 @@ importers:
       pathe:
         specifier: catalog:build
         version: 2.0.3
+      rou3:
+        specifier: catalog:build
+        version: 1.0.0
       srvx:
         specifier: catalog:nitro-runtime
         version: 1.0.8

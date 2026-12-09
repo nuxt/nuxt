@@ -43,6 +43,11 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build under a base URL', ()
     expect(await (await render('/app/fetched')).text()).toContain('<p id="fetched">fetched the about page</p>')
   })
 
+  it('serves the server handlers under the base URL', async () => {
+    expect(await (await render('/app/api/greeting?name=nuxt')).json()).toEqual({ greeting: 'hello from runtime config', name: 'nuxt', path: '/app/api/greeting', rule: 'for a server handler' })
+    expect(await (await render('/app/api/files')).json()).toEqual({ path: null })
+  })
+
   it('serves the public directory and the client build under the base URL', async () => {
     expect(await (await render('/app/static.txt')).text()).toContain('static-asset')
 
@@ -85,7 +90,7 @@ describe.skipIf(!runsOnceInMatrix)('pure vite prerendered build under a base URL
     await buildInProcess(rootDir, {
       buildDir,
       app: { baseURL: '/app/' },
-      nitro: { static: true, output: { dir: join(publicDir, '..') }, prerender: { routes: ['/users/42'] } },
+      nitro: { static: true, output: { dir: join(publicDir, '..') }, prerender: { routes: ['/users/42', '/api/greeting'] } },
     })
   }, 240 * 1000)
 
@@ -93,5 +98,9 @@ describe.skipIf(!runsOnceInMatrix)('pure vite prerendered build under a base URL
     expect(await readFile(join(publicDir, 'index.html'), 'utf-8')).toContain('<p id="greeting">hello from runtime config</p>')
     expect(await readFile(join(publicDir, 'about/index.html'), 'utf-8')).toContain('<p id="about"> about page </p>')
     expect(await readFile(join(publicDir, 'users/42/index.html'), 'utf-8')).toContain('<p id="user">42 at /users/42</p>')
+  })
+
+  it('prerenders a route a server handler serves', async () => {
+    expect(JSON.parse(await readFile(join(publicDir, 'api/greeting'), 'utf-8'))).toEqual({ greeting: 'hello from runtime config', path: '/app/api/greeting', rule: 'for a server handler' })
   })
 })

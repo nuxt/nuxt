@@ -87,6 +87,13 @@ describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
     expect(response.headers.get('content-type')).toBe('text/html;charset=utf-8')
   })
 
+  it('serves the server handlers a module registers for the `nuxt` server API', async () => {
+    expect(await $fetch('/api/greeting?name=nuxt')).toEqual({ greeting: 'hello from runtime config', name: 'nuxt', path: '/api/greeting', rule: 'for a server handler' })
+    expect(await $fetch('/api/echo', { method: 'POST', body: { ping: true } })).toEqual({ echoed: { ping: true } })
+    expect(await $fetch('/api/files/a/b')).toEqual({ path: 'a/b' })
+    expect((await fetch('/api/echo')).status).toBe(404)
+  })
+
   it('reloads a module registered with `addServerTemplate()` when its contents change', async () => {
     expect(await $fetch<string>('/')).toContain('<meta name="server-template"')
     expect(await $fetch<string>('/__renderer-plugin/update-template')).toBe('updated')
@@ -119,7 +126,7 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
   const buildDir = join(rootDir, 'node_modules/.cache/nuxt/.nuxt-build')
   const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-build')
   let html: string
-  let render: (path: string) => Promise<Response>
+  let render: (path: string, init?: RequestInit) => Promise<Response>
   const targets: Array<string | undefined> = []
 
   beforeAll(async () => {
@@ -131,7 +138,7 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
     const server = await import(join(outputDir, 'server/index.mjs')) as {
       default: { fetch: (request: Request) => Promise<Response> }
     }
-    render = path => server.default.fetch(new Request(new URL(path, 'http://localhost')))
+    render = (path, init) => server.default.fetch(new Request(new URL(path, 'http://localhost'), init))
     html = await (await render('/')).text()
   }, 240 * 1000)
 
@@ -194,6 +201,13 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
     expect(response.status).toBe(404)
     expect(response.headers.get('content-type')).toBe('text/html;charset=utf-8')
     expect(await response.text()).toContain('id="__nuxt"')
+  })
+
+  it('serves the server handlers a module registers for the `nuxt` server API', async () => {
+    expect(await (await render('/api/greeting?name=nuxt')).json()).toEqual({ greeting: 'hello from runtime config', name: 'nuxt', path: '/api/greeting', rule: 'for a server handler' })
+    expect(await (await render('/api/echo', { method: 'POST', body: '{"ping":true}' })).json()).toEqual({ echoed: { ping: true } })
+    expect(await (await render('/api/files/a/b')).json()).toEqual({ path: 'a/b' })
+    expect((await render('/api/echo')).status).toBe(404)
   })
 
   it('renders a route ruled `ssr: false` as an empty shell', async () => {
