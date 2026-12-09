@@ -11,7 +11,8 @@ This is a map of the `nuxt/nuxt` monorepo for contributors: what each package do
 | `packages/schema` | `@nuxt/schema` | Public types (`NuxtConfig`, `NuxtOptions`, hooks) and `NuxtConfigSchema`, the config resolvers read by `@nuxt/kit` 4.7 and earlier |
 | `packages/vite` | `@nuxt/vite-builder` | Default bundler for the app (client and SSR bundles) |
 | `packages/webpack`, `packages/rsbuild`, `packages/rspack` | `@nuxt/webpack-builder`, `@nuxt/rsbuild-builder`, `@nuxt/rspack-builder` | Alternative bundlers (`builder: 'webpack' \| 'rsbuild' \| 'rspack'`); rspack is deprecated in favour of rsbuild |
-| `packages/nitro-server` | `@nuxt/nitro-server` | Default server builder: builds the server with Nitro and adapts Nitro to the renderer |
+| `packages/nitro-server` | `@nuxt/nitro-server` | Default server builder (`server.builder: 'nitro'`). Re-exports every subpath of `@nuxt/nitropack-server`, so both names load the same Nitro v2 builder |
+| `packages/nitropack-server` | `@nuxt/nitropack-server` | The Nitro v2 server builder: builds the server with Nitro and adapts Nitro to the renderer. On `main` (Nuxt 5) it keeps this name, while `@nuxt/nitro-server` is the Nitro v3 builder |
 | `packages/nitro-v3-server` | `@nuxt/nitro-v3-server` | The same server builder for a project on Nitro v3 (`_nitroMajor: 3`), loaded in place of `@nuxt/nitro-server`. Mirrored from `packages/nitro-server` on `main` by `scripts/sync-nitro-v3-server.ts`, so only its `package.json` is edited here (commits listed in its `.main-deferred` are held back from the mirror). `scripts/backport.ts` cherry-picks a commit from `main` and moves the mirror forward with it |
 | `packages/nitro-compat` | `@nuxt/nitro-compat` | Nitro v2 compatibility layer behind the `nitroLegacy` option, installed by `@nuxt/nitro-v3-server`. Mirrored from `main` alongside it, so only its `package.json` is edited here |
 | `packages/vite-server` | `@nuxt/vite-server` | Experimental server builder that builds the server with Vite alone (`server.builder: 'vite'`) |
@@ -90,10 +91,10 @@ The renderer is web-standard and has no Nitro or h3 dependency: `createNuxtRende
   - `renderRoute` handles early 404s and payload extraction, then either buffers the response (`head.ts`, `document.ts`) or streams it (`stream.ts`).
   - With `experimental.inlineErrorRendering`, failed renders are handled in `error-page.ts`. Otherwise the error goes to the server builder's error handler.
 - **Supporting code:**
-  - `packages/nuxt/src/server` (`nuxt/server`) has portable request helpers (session, cors, validation, fetch). A server builder can replace them with its own implementation; nitro-server uses an h3-backed one.
+  - `packages/nuxt/src/server` (`nuxt/server`) has portable request helpers (session, cors, validation, fetch). A server builder can replace them with its own implementation; nitropack-server uses an h3-backed one.
   - `runtime/server/dev-error` builds and streams dev error reports to the overlay.
 
-In `@nuxt/nitro-server`, `src/index.ts` assembles the Nitro config. `runtime/handlers/renderer.ts` adapts Nitro to the renderer. `@nuxt/vite-server` does the same without Nitro: `runtime/renderer.ts` for the request handler, and `prerender.ts` and `output.ts` for `nuxt generate`.
+In `@nuxt/nitropack-server`, `src/index.ts` assembles the Nitro config. `runtime/handlers/renderer.ts` adapts Nitro to the renderer. `@nuxt/vite-server` does the same without Nitro: `runtime/renderer.ts` for the request handler, and `prerender.ts` and `output.ts` for `nuxt generate`.
 
 ## Tests
 
