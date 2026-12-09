@@ -95,6 +95,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
         ...(import.meta.server && import.meta.prerender)
           ? {}
           : { params: { ...props.context, props: props.props ? serializedProps.value : undefined } },
+        // A remote island's key includes its `source`, so this app cannot serve that key.
+        ...remoteComponentIslands && props.source ? { remote: true } : {},
         result: revive,
       },
       ...data,
@@ -102,7 +104,6 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   }
 
   async function _fetchComponent (force: boolean): Promise<NuxtIslandResponse> {
-    // The name is read once, as it may change while the payload is awaited.
     const name = props.name
     if (typeof name !== 'string' || !ISLAND_NAME_RE.test(name)) {
       throw createError({ status: 400, statusText: 'Invalid island component name' })
@@ -110,10 +111,18 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
     const key = islandKey.value
 
-    if (!force) {
-      const cached = await nuxtApp.payload.data[key]
-      if (cached?.html) { return cached }
+    let entry = nuxtApp.payload.data[key]
+    // The payload reviver may have left its prefetch promise at this key. One in flight is reused
+    // unless it fails; any other is dropped, so that the reviver gives up on a key it no longer holds.
+    if (entry instanceof Promise) {
+      if (force || !(entry as { fetching?: boolean }).fetching) {
+        delete nuxtApp.payload.data[key]
+        entry = undefined
+      } else {
+        entry = await entry.catch(() => undefined)
+      }
     }
+    if (!force && entry?.html) { return entry }
 
     // The serving app computes the hash without `source`, which it does not know;
     // only the payload key includes it.
@@ -255,7 +264,10 @@ async function readRemoteResponse (r: Response, name: string, trustHead: boolean
   } catch {
     throw refuse('was refused: its response is not JSON')
   }
-  if (typeof result?.html !== 'string') {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) {
+    throw refuse('was refused: its response is not a JSON object')
+  }
+  if (typeof result.html !== 'string') {
     throw refuse('was refused: its response is not an island response')
   }
   // The payload serializer and the head renderer run outside the island's error handling,

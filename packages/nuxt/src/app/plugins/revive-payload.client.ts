@@ -31,27 +31,33 @@ const revivers: [string, (data: any) => any][] = [
 ]
 
 if (componentIslands) {
-  revivers.push(['Island', ({ key, params, result }: any) => {
+  revivers.push(['Island', ({ key, params, result, remote }: any) => {
     const nuxtApp = useNuxtApp()
-    if (!nuxtApp.isHydrating && !nuxtApp.payload.data[key]) {
+    // A remote island's key cannot be fetched from this app, so only `<NuxtIsland>` fetches it.
+    if (!remote && !nuxtApp.isHydrating && !nuxtApp.payload.data[key]) {
       const url = withQuery(joinURL(useRuntimeConfig().app.baseURL ?? '', `/__nuxt_island/${key}.json`), params ?? {})
       // an island-heavy payload has one of these per island, and each is a server render
       // rather than a static asset
-      const promise = new Promise((resolve, reject) => {
+      const promise: Promise<unknown> & { fetching?: boolean } = new Promise((resolve, reject) => {
         usePrefetchScheduler(nuxtApp).schedule({
           key: `island:${key}`,
           priority: 'island',
           scope: 'app',
           run: (signal) => {
-            // `<NuxtIsland>` fetches for itself if it mounts before this runs
+            // `<NuxtIsland>` takes the key over if it mounts before this runs, and reuses this
+            // fetch once `fetching` is set
             if (nuxtApp.payload.data[key] !== promise) { return resolve(nuxtApp.payload.data[key]) }
+            promise.fetching = true
             return fetch(url, { signal }).then((r) => {
               if (!r.ok) {
                 throw createError({ status: r.status, statusText: r.statusText })
               }
               return r.json()
             }).then((r) => {
-              nuxtApp.payload.data[key] = r
+              // `<NuxtIsland>` may have stored its own, newer response in the meantime
+              if (nuxtApp.payload.data[key] === promise) {
+                nuxtApp.payload.data[key] = r
+              }
               resolve(r)
             }, (error) => {
               // allow a later prefetch to retry
