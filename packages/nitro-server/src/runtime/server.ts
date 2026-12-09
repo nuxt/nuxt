@@ -34,6 +34,8 @@ export {
   getRouterParams,
   getValidatedQuery,
   handleCors,
+  readBody,
+  readValidatedBody,
   setCookie,
 } from 'nitro/h3'
 
