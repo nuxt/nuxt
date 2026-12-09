@@ -449,7 +449,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
 
       const nuxtImports = await ctx.getImports()
 
-      const nitroImports = await nitro?.unimport?.getImports() ?? []
+      const nitroImports = await nitro?.unimport?.getImports() ?? await useServerBuild(nuxt).imports?.() ?? []
       const nitroImportsByName = new Map<string, Import>(nitroImports.map(i => [i.as || i.name, i]))
 
       const sharedImports: Import[] = []
