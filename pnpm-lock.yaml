@@ -1602,9 +1602,6 @@ importers:
       my-bad:
         specifier: catalog:nitro-runtime
         version: 1.3.1(vite@8.4.0)
-      nitro:
-        specifier: catalog:nitro-runtime
-        version: 3.0.261103-rc
       nitropack:
         specifier: catalog:nitropack
         version: 2.14.0(@electric-sql/pglite@0.3.16)(@netlify/blobs@11.1.9(supports-color@10.2.2))(@parcel/watcher@2.6.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(acorn@8.19.0)(bare-buffer@3.7.3)(oxc-parser@0.159.0)(rolldown@1.3.3)(srvx@1.0.8)(supports-color@10.2.2)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
@@ -1708,6 +1705,9 @@ importers:
       jiti:
         specifier: catalog:build
         version: 2.7.0
+      nitro:
+        specifier: catalog:nitro-runtime
+        version: 3.0.261103-rc
       pug:
         specifier: catalog:dev
         version: 3.0.4

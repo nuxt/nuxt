@@ -153,6 +153,7 @@
     "@vue/compiler-core": "catalog:dev",
     "@vue/compiler-sfc": "catalog:vue",
     "jiti": "catalog:build",
+    "nitro": "catalog:nitro-runtime",
     "pug": "catalog:dev",
     "rolldown": "catalog:vite",
     "rou3": "catalog:build",
