@@ -5,6 +5,10 @@ import type { Component, Nuxt } from '@nuxt/schema'
 import { kebabCase } from 'scule'
 import { join, normalize } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
+import type { UnpluginContextMeta } from 'unplugin'
+import webpackTransformLoader from 'unplugin/webpack/loaders/transform'
+import webpack from 'webpack'
+import type { LoaderContext } from 'webpack'
 
 import { TransformPlugin } from '../src/components/plugins/transform.ts'
 
@@ -67,6 +71,27 @@ describe('components:transform', () => {
       "import { createServerComponent } from "<repo>/nuxt/src/components/runtime/server-component"
       export const Foo = createServerComponent("Foo")"
     `)
+  })
+
+  it.each(['server', 'client,async'])('returns an empty source map for the %s wrapper, without the original source', async (mode) => {
+    const id = `/Foo.server.vue?nuxt_component=${mode}&nuxt_component_name=Foo&nuxt_component_export=default`
+    for (const framework of ['vite', 'rolldown', 'webpack', 'rspack'] as const) {
+      const result = await wrapperOf(framework).transform.handler('<template>secret</template>', id)
+      const webpackLike = framework === 'webpack' || framework === 'rspack'
+      expect(result.map).toEqual({ version: 3, sources: [], names: [], mappings: webpackLike ? ';' : '' })
+    }
+
+    // In webpack the loader before this one passes the original source in its map, which unplugin
+    // merges with this one, keeping the input map when this one has empty `mappings`.
+    const inputMap = { version: 3, file: '/Foo.server.vue', sources: ['/Foo.server.vue'], sourcesContent: ['<template>secret</template>'], names: [], mappings: 'AAAA' }
+    const merged = await runWebpackLoader(wrapperOf('webpack'), '<template>secret</template>', id, inputMap)
+    expect(JSON.stringify(merged.map)).not.toContain('secret')
+    expect(JSON.stringify((await runWebpackLoader(wrapperOf('vite'), '<template>secret</template>', id, inputMap)).map)).toContain('secret')
+
+    // webpack reads a module's map through webpack-sources, which throws on a map without `sources`.
+    const bundled = new webpack.sources.ConcatSource('/* chunk */\n', new webpack.sources.SourceMapSource(merged.code, id, merged.map))
+    expect(() => bundled.sourceAndMap()).not.toThrow()
+    expect(JSON.stringify(bundled.map())).not.toContain('secret')
   })
 
   it('should skip ignored files', async () => {
@@ -142,6 +167,32 @@ function createTransformer (components: Component[], mode: 'client' | 'server' |
     }
     return transformResult?.replaceAll(normalize(repoRoot), '<repo>/')
   }
+}
+
+function wrapperOf (framework: UnpluginContextMeta['framework']): any {
+  const stubNuxt = { _ignore: ignore(), options: { rootDir: '/', buildDir: '/.nuxt', _layers: [] } } as unknown as Nuxt
+  return (TransformPlugin(stubNuxt, {
+    mode: 'all',
+    getComponents: () => [],
+    serverComponentRuntime: '<repo>/nuxt/src/components/runtime/server-component',
+  }).raw(undefined, { framework, versions: {} } as UnpluginContextMeta) as any[])[0]
+}
+
+// Runs unplugin's webpack transform loader with the context it reads, as webpack would.
+function runWebpackLoader (plugin: unknown, code: string, id: string, inputMap: unknown): Promise<{ code: string, map: any }> {
+  return new Promise((resolve, reject) => {
+    const context = {
+      query: { plugin },
+      resource: id,
+      sourceMap: true,
+      async: () => (error: Error | null, code: string, map: unknown) => error ? reject(error) : resolve({ code, map }),
+      addDependency: () => {},
+      getDependencies: () => [],
+      emitError: reject,
+      emitWarning: () => {},
+    }
+    webpackTransformLoader.call(context as unknown as LoaderContext<unknown>, code, inputMap)
+  })
 }
 
 function createComponent (pascalName: string, options: Partial<Component> = {}) {
