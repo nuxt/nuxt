@@ -6,7 +6,7 @@ import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRuntimeConfigSchema, pageDiagnostics, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, pageDiagnostics, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 import type { Nitro } from 'nitropack/types'
 import { resolveModulePath } from 'exsolve'
 
@@ -883,7 +883,7 @@ export const routeRulesTemplate: NuxtTemplate = {
     const allRoutes = matching.resolveRoutes(nuxt)
     reportChangedRouteRuleKeys(nuxt, allRoutes)
     const routes = matching.resolvePageRoutes(allRoutes)
-      .filter(({ route, data }) => route !== '/__nuxt_error' && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
+      .filter(({ route, data }) => route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule({ route, data }, nuxt.options._payloadRouteRuleKeys) && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
     const caseSensitiveRouteRules = !!nuxt.options.router.options.sensitive
     const caseDependent = routes
       .map(({ route }) => ({ route, part: matching.findCaseDependentRouteRuleKeyPart(route) }))

@@ -4,10 +4,19 @@ import { fileURLToPath } from 'node:url'
 import { join, normalize } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it } from 'vitest'
+import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { loadNuxt } from '../src/index.ts'
 import { routeRulesTemplate } from '../src/core/templates.ts'
 
 const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./pages-fixture', import.meta.url))))
+
+/** The template for `routeRules`, as the server builder has recorded `payloadRouteRuleKeys` as generated. */
+function getRouteRulesTemplateWithGeneratedKeys (routeRules: Record<string, any>, payloadRouteRuleKeys: string[] = []) {
+  const nuxt = {
+    options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: payloadRouteRuleKeys },
+  } as unknown as Nuxt
+  return routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
+}
 
 async function getRouteRulesTemplate (sensitive: boolean, routeRules: Record<string, any> = { '/admin/**': { prerender: true } }, routerOptions?: string, nitroMajor?: 2 | 3) {
   const routerOptionsDir = routerOptions === undefined ? undefined : await mkdtemp(join(tmpdir(), 'nuxt-router-options-'))
@@ -73,6 +82,27 @@ describe('route rules template', () => {
     expect(matcher('/string').appMiddleware).toEqual({ auth: true })
     expect(matcher('/array').appMiddleware).toEqual({ auth: true, admin: true })
     expect(matcher('/object').appMiddleware).toEqual({ auth: false })
+  })
+
+  it('leaves generated payload rules out of the matcher', async () => {
+    expect(await getRouteRulesTemplateWithGeneratedKeys({ '/spa': { ssr: false }, '/spa/_payload.json': { ssr: true } }, ['/spa/_payload.json']))
+      .toBe(await getRouteRulesTemplateWithGeneratedKeys({ '/spa': { ssr: false } }))
+  })
+
+  it('keeps the rules of a page whose path ends in `/_payload.js`', async () => {
+    const matcher = await evaluateMatcher(await getRouteRulesTemplateWithGeneratedKeys({
+      '/download/_payload.js': { ssr: false },
+      '/layout/_payload.js': { appLayout: 'special' },
+    }))
+    expect(matcher('/download/_payload.js').ssr).toBe(false)
+    expect(matcher('/layout/_payload.js').appLayout).toBe('special')
+  })
+
+  it('keeps a rule authored for a payload URL the generation did not touch', async () => {
+    const matcher = await evaluateMatcher(await getRouteRulesTemplateWithGeneratedKeys({
+      '/legacy/_payload.json': { redirect: '/new' },
+    }, ['/legacy/second/_payload.json']))
+    expect(matcher('/legacy/_payload.json').redirect).toBe('/new')
   })
 
   it('applies `appMiddleware` to every spelling vue-router matches case-insensitively', async () => {
@@ -143,6 +173,29 @@ async function evaluateMatcher (contents: string, routerOptions: { sensitive?: b
 }
 
 describe('wildcard route rule redirects', () => {
+  it('adds no route for a redirect the payload generation added', async () => {
+    const nuxt = await loadNuxt({
+      cwd: pagesFixtureDir,
+      ready: true,
+      overrides: {
+        routeRules: {
+          '/moved': { redirect: '/new' },
+          // as `setupPayloadRouteRules` adds them for a route with its own redirect
+          '/moved/_payload.json': { ssr: true, redirect: '/new' },
+          '/legacy/_payload.json': { redirect: '/new' },
+        },
+      },
+    })
+    nuxt.options._payloadRouteRuleKeys = ['/moved/_payload.json']
+    try {
+      const pages: NuxtPage[] = []
+      await nuxt.callHook('pages:extend', pages)
+      expect(pages.map(page => page.path)).toEqual(['/moved', '/legacy/_payload.json'])
+    } finally {
+      await nuxt.close()
+    }
+  })
+
   it('moves the tail of the path onto the target', async () => {
     const matcher = await evaluateMatcher(await getRouteRulesTemplate(true, {
       '/old/**': { redirect: '/new/**' },

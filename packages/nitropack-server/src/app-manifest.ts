@@ -124,6 +124,8 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
   }
   nuxt.hook('nitro:init', (nitro) => {
     nitro.hooks.hook('build:before', (nitro) => {
+      const generatedKeys: string[] = []
+      const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
       const payloadSuffix = nuxt.options.experimental.renderJsonPayloads ? '/_payload.json' : '/_payload.js'
       const fold = !nuxt.options.router.options.sensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
@@ -140,10 +142,13 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
                 defaults[key] = value[key as keyof typeof value]
               }
             }
+            const authored = !previouslyGenerated.has(payloadKey) && nitro.options.routeRules[payloadKey] !== undefined
             nitro.options.routeRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
+            if (!authored) { generatedKeys.push(payloadKey) }
           }
         }
       }
+      nuxt.options._payloadRouteRuleKeys = generatedKeys
     })
   })
 }

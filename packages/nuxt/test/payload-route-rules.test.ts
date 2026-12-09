@@ -126,4 +126,26 @@ describe('payload route rules', () => {
 
     await nuxt.close()
   })
+
+  it('records the payload rules it creates, and not ones the app authored a rule for', async () => {
+    const nuxt = await loadNuxt({
+      cwd: pagesFixtureDir,
+      ready: true,
+      overrides: {
+        routeRules: {
+          '/spa': { ssr: false },
+          '/cached': { cache: { maxAge: 60 } },
+          '/cached/_payload.json': { redirect: '/target' },
+        },
+      },
+    })
+
+    const nitro = (nuxt as any)._nitro
+    await nitro.hooks.callHook('build:before', nitro)
+
+    expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/spa/_payload.json'])
+    expect(nitro.options.routeRules['/cached/_payload.json']).toHaveProperty('redirect')
+
+    await nuxt.close()
+  })
 })
