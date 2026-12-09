@@ -600,7 +600,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       let resolvedRoutes: string[]
       const matching = getRouteRulesMatching(nuxt)
       for (const route of matching.resolvePageRoutes(matching.resolveRoutes(nuxt))) {
-        if (!route.data.redirect || isGeneratedPayloadRouteRule(route.route, route.data)) { continue }
+        if (!route.data.redirect || isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys)) { continue }
         resolvedRoutes ||= routes.flatMap(route => resolveRoutePaths(route))
         // skip if there's already a route matching this path
         if (resolvedRoutes.includes(route.route)) { continue }

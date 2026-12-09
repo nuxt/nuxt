@@ -932,7 +932,7 @@ export const routeRulesTemplate: NuxtTemplate = {
     const allRoutes = matching.resolveRoutes(nuxt)
     for (const { route } of allRoutes) { matching.assertEncodingIndependentRouteRuleKey(route) }
     const routes = allRoutes
-      .filter(({ route, data }) => route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, data) && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
+      .filter(route => route.route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys) && VALID_MANIFEST_KEYS.some(key => route.data[key] !== undefined))
     const hasRedirects = `export const hasRedirects = ${routes.some(({ data }) => !!data.redirect)}`
     if (!routes.length) {
       return [hasRedirects, `export default () => ({})`].join('\n')

@@ -143,6 +143,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
   nuxt.hook('nitro:init', (nitro) => {
     const addPayloadRouteRules = (nitro: Nitro) => {
       const updatedRules: Record<string, Record<string, any>> = {}
+      const generatedKeys: string[] = []
       const payloadSuffixes = (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? ['/_payload.json', '/_payload.js'] : ['/_payload.json']
       const fold = !nuxt.options.router.options.sensitive
       const routes = mergeMethodRouteRulesRoutes(nitro.routing.routeRules.routes)
@@ -160,8 +161,10 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
           const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + suffix
           if (!keys.length && ssr === (resolveRules(payloadKey).ssr !== false)) { continue }
           updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], updatedRules[payloadKey], defaults)
+          generatedKeys.push(payloadKey)
         }
       }
+      nuxt.options._payloadRouteRuleKeys = generatedKeys
       if (Object.keys(updatedRules).length === 0) { return }
       nitro.options.routeRules = { ...nitro.options.routeRules, ...updatedRules }
       nitro.routing.sync()

@@ -2080,6 +2080,14 @@ export interface ConfigSchema {
   _noScriptsPageSources: Array<string>
 
   /**
+   * Route-rule keys the server builder derived payload rules for, which the app leaves out of its
+   * own route-rule matcher.
+   *
+   * @private
+   */
+  _payloadRouteRuleKeys: Array<string>
+
+  /**
    * Sources of the pages that are only rendered on the client (`ssr: false` route rules), relative to `srcDir`.
    *
    * @private
