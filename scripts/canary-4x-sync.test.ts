@@ -1,0 +1,113 @@
+import process from 'node:process'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+import { ALL_CHECKS, canary, parseArgs, parseChecks, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
+
+describe('the canary arguments', () => {
+  it('reads the tree, the refs and the checks', () => {
+    expect(parseArgs(['/tmp/4x', '--main-ref', 'abc123', '--4x-ref', '4.x', '--from', 'https://example.com/nuxt.git', '--checks', 'sync,typecheck'])).toEqual({
+      dir: '/tmp/4x',
+      mainRef: 'abc123',
+      fourXRef: '4.x',
+      from: 'https://example.com/nuxt.git',
+      checks: ['sync', 'typecheck'],
+    })
+  })
+
+  it('accepts a value attached to its flag', () => {
+    expect(parseArgs(['/tmp/4x', '--checks=runtime']).checks).toEqual(['runtime'])
+  })
+
+  it('defaults the directory to the working directory', () => {
+    expect(parseArgs(['4x']).dir).toBe(join(process.cwd(), '4x'))
+  })
+
+  it('requires exactly one directory', () => {
+    expect(() => parseArgs([])).toThrow(/one directory/)
+    expect(() => parseArgs(['/tmp/a', '/tmp/b'])).toThrow(/one directory/)
+  })
+
+  it('rejects what it does not know', () => {
+    expect(() => parseArgs(['/tmp/4x', '--nope'])).toThrow(/Unknown option/)
+    expect(() => parseArgs(['/tmp/4x', '--main-ref'])).toThrow(/needs a value/)
+    expect(() => parseArgs(['/tmp/4x', '--checks', 'sync,lint'])).toThrow(/Unknown check/)
+  })
+})
+
+describe('parseChecks', () => {
+  it('keeps the canonical order and drops the checks left out', () => {
+    expect(parseChecks('runtime,sync')).toEqual(['sync', 'runtime'])
+    expect(parseChecks(' sync ')).toEqual(['sync'])
+    expect(ALL_CHECKS).toEqual(['sync', 'typecheck', 'runtime'])
+  })
+})
+
+describe('runtimeProjects', () => {
+  it('runs the projects every 4.x has', () => {
+    expect(runtimeProjects('')).toEqual([
+      'unit',
+      'unit-nitro-v3',
+      'fixtures:nitro3-*',
+      'fixtures:vite-dev-default-manifest-on-json',
+      'fixtures:vite-built-default-manifest-on-json',
+    ])
+  })
+
+  it('adds the nitropack-server leg once the matrix names that package', () => {
+    const entry = 'serverBuilder: \'@nuxt/nitropack-server\''
+    expect(runtimeProjects(entry).at(-1)).toBe('fixtures:*nitropack-server')
+    expect(runtimeProjects('@nuxt/nitropack-server')).toEqual(runtimeProjects(''))
+  })
+})
+
+describe('the typecheck check', () => {
+  it('splits the typecheck script into one command per program', () => {
+    expect(typecheckLegs('vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.nitro-v3.json')).toEqual([
+      ['vue-tsc', '--noEmit'],
+      ['vue-tsc', '--noEmit', '-p', 'tsconfig.nitro-v3.json'],
+    ])
+    expect(typecheckLegs('vue-tsc --noEmit')).toEqual([['vue-tsc', '--noEmit']])
+  })
+
+  it('keeps a quoted `&&` inside one command', () => {
+    expect(typecheckLegs('sh -c "a && b" && vue-tsc --noEmit')).toEqual([
+      ['sh', '-c', 'a && b'],
+      ['vue-tsc', '--noEmit'],
+    ])
+  })
+
+  it('refuses a script with nothing to run', () => {
+    expect(() => typecheckLegs('  ')).toThrow(/no command/)
+  })
+
+  it('reports every program that fails, not just the first', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'canary-4x-typecheck-'))
+    const ran = join(dir, 'ran.log')
+    writeFileSync(join(dir, 'fail.cjs'), `require('node:fs').appendFileSync(${JSON.stringify(ran)}, process.argv[2] + '\\n')\nprocess.exit(1)\n`)
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { typecheck: 'node fail.cjs first && node fail.cjs second' } }))
+
+    expect(() => runTypecheckLegs({ dir, log: () => {} })).toThrow('2 of 2 `typecheck` legs failed: node fail.cjs first, node fail.cjs second')
+    expect(readFileSync(ran, 'utf8').trim().split('\n')).toEqual(['first', 'second'])
+  })
+
+  it('refuses a tree with no typecheck script', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'canary-4x-typecheck-'))
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: {} }))
+    expect(() => runTypecheckLegs({ dir, log: () => {} })).toThrow(/no `typecheck` script/)
+  })
+})
+
+describe('canary', () => {
+  it('refuses to export over a directory that is in use', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'canary-4x-test-'))
+    writeFileSync(join(dir, 'package.json'), '{}')
+    expect(() => canary({ dir, fourXRef: '4.x', log: () => {} })).toThrow(/is not empty/)
+  })
+
+  it('refuses a directory without a 4.x tree', () => {
+    expect(() => canary({ dir: join(tmpdir(), 'canary-4x-test-missing'), log: () => {}, checks: ['sync'] })).toThrow(/holds no 4.x tree/)
+  })
+})
