@@ -894,4 +894,28 @@ describe('nitro config', () => {
       expect((await transform(1, 'const d = (v: unknown) => v\n@d class E {}', 'server/utils/e.tsx'))?.code).not.toContain('@d')
     })
   }, 60_000)
+
+  it('activates the island renderer under `auto` for nested server pages', async () => {
+    await withNitro({ dev: false, experimental: { componentIslands: 'auto' } }, (nitro, _nitroConfig, nuxt) => {
+      const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as () => string
+      nuxt.apps.default = {
+        components: [],
+        pages: [{
+          name: 'parent',
+          file: '/app/pages/parent.vue',
+          path: '/parent',
+          children: [{
+            name: 'parent-child',
+            file: '/app/pages/parent/child.vue',
+            path: 'child',
+          }],
+        }],
+      } as unknown as NonNullable<Nuxt['apps']['default']>
+
+      expect(renderVirtual()).toContain('defineEventHandler(() => {})')
+
+      nuxt.apps.default.pages![0]!.children![0]!.mode = 'server'
+      expect(renderVirtual()).toContain('export { default } from ')
+    })
+  })
 })

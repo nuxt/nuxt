@@ -4,7 +4,7 @@ import { cpus } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { randomBytes, randomUUID } from 'node:crypto'
 import process from 'node:process'
-import type { Nuxt, NuxtOptions, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
+import type { Nuxt, NuxtOptions, NuxtPage, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
 import { addRoute, createRouter as createRou3Router, routeNodeKeys } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { createRouter as createRadixRouter, toRouteMatcher } from 'radix3'
@@ -213,7 +213,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     const h3Path = JSON.stringify(resolve(distDir, 'h3'))
     const ISLAND_RENDERER_KEY = '#internal/nuxt/island-renderer.mjs'
 
-    const hasServerPage = (pages?: NonNullable<typeof nuxt.apps.default>['pages']): boolean => {
+    const hasServerPage = (pages?: NuxtPage[]): boolean => {
       return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
     }
 

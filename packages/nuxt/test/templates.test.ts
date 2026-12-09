@@ -8,7 +8,7 @@ import ts from 'typescript'
 // it does in production; otherwise the test would see partially-initialised
 // exports and crash before any assertions run.
 import '../src/core/app.ts'
-import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchTemplate, inlineAppConfigTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
+import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchTemplate, inlineAppConfigTemplate, nuxtConfigTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
 
 import type { Nuxt, NuxtApp, NuxtPlugin } from 'nuxt/schema'
 import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
@@ -584,5 +584,63 @@ describe('pluginsDeclaration', () => {
     expect(contents).toContain('import("../../app/plugins/user")')
     expect(contents).toContain(`'user'`)
     expect(contents).not.toContain('dev-overlay')
+  })
+})
+
+describe('nuxtConfigTemplate', () => {
+  const makeConfigNuxt = (overrides: Record<string, any> = {}) => makeNuxt({
+    app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', rootAttrs: { id: '__nuxt' }, rootTag: 'div' },
+    dir: { pages: 'pages' },
+    experimental: {
+      componentIslands: 'auto',
+      defaults: { nuxtLink: {}, useAsyncData: {}, useState: {}, navigateTo: {}, useFetch: {} },
+    },
+    future: {},
+    nitro: {},
+    prerender: { routes: [] },
+    vue: {},
+    ...overrides,
+  })
+
+  it('enables component islands under `auto` when only a nested server page exists', async () => {
+    const nuxt = makeConfigNuxt()
+    const nestedApp = {
+      plugins: [],
+      components: [],
+      pages: [{
+        name: 'parent',
+        file: '/app/pages/parent.vue',
+        path: '/parent',
+        children: [{
+          name: 'parent-child',
+          mode: 'server',
+          file: '/app/pages/parent/child.server.vue',
+          path: 'child',
+        }],
+      }],
+    } as unknown as NuxtApp
+
+    const nestedContents = await nuxtConfigTemplate.getContents!({ nuxt, app: nestedApp, options: {} })
+    expect(nestedContents).toContain('export const componentIslands = true')
+    expect(nestedContents).toContain('export const componentIslandsActive = true')
+
+    const plainApp = {
+      plugins: [],
+      components: [],
+      pages: [{
+        name: 'parent',
+        file: '/app/pages/parent.vue',
+        path: '/parent',
+        children: [{
+          name: 'parent-child',
+          file: '/app/pages/parent/child.vue',
+          path: 'child',
+        }],
+      }],
+    } as unknown as NuxtApp
+
+    const plainContents = await nuxtConfigTemplate.getContents!({ nuxt, app: plainApp, options: {} })
+    expect(plainContents).toContain('export const componentIslands = false')
+    expect(plainContents).toContain('export const componentIslandsActive = false')
   })
 })

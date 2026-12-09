@@ -4,7 +4,7 @@ import { existsSync, promises as fsp } from 'node:fs'
 import { cpus } from 'node:os'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { Nuxt, NuxtBuildOutputs, NuxtOptions, NuxtServerBuilderMeta, ServerApi, ServerImportsOptions, ServerRouteSegment } from '@nuxt/schema'
+import type { Nuxt, NuxtBuildOutputs, NuxtOptions, NuxtPage, NuxtServerBuilderMeta, ServerApi, ServerImportsOptions, ServerRouteSegment } from '@nuxt/schema'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
@@ -212,7 +212,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   const islandHandlerPath = JSON.stringify(resolve(distDir, 'runtime/handlers/island'))
 
-  const hasServerPage = (pages?: NonNullable<typeof nuxt.apps.default>['pages']): boolean => {
+  const hasServerPage = (pages?: NuxtPage[]): boolean => {
     return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
   }
 

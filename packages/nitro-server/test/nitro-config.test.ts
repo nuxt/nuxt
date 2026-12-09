@@ -800,4 +800,28 @@ describe('nitro config from nuxt options', () => {
     const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro } as unknown as NitroConfig['runtimeConfig']
     expect(resolveNitroRuntimeConfig(runtimeConfig)).toMatchObject({ nitro: { envPrefix: 'NUXT_' } })
   })
+
+  it('activates the island renderer under `auto` for nested server pages', async () => {
+    await withNitro({ dev: false, experimental: { componentIslands: 'auto' } }, (nitro, _nitroConfig, nuxt) => {
+      const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as () => string
+      nuxt.apps.default = {
+        components: [],
+        pages: [{
+          name: 'parent',
+          file: '/app/pages/parent.vue',
+          path: '/parent',
+          children: [{
+            name: 'parent-child',
+            file: '/app/pages/parent/child.vue',
+            path: 'child',
+          }],
+        }],
+      } as unknown as NonNullable<Nuxt['apps']['default']>
+
+      expect(renderVirtual()).toBe('export default { fetch: () => undefined }')
+
+      nuxt.apps.default.pages![0]!.children![0]!.mode = 'server'
+      expect(renderVirtual()).toContain('export { default } from ')
+    })
+  })
 })
