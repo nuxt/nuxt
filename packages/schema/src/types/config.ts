@@ -12,13 +12,14 @@ import type { NuxtConfigLayer, NuxtConfigLayerMeta } from './layers.ts'
 import type { ConfigSchema } from './schema.ts'
 import type { Nuxt } from './nuxt.ts'
 import type { AppHeadMetaObject } from './head.ts'
-import type { RuntimeConfigSchemaEntry } from './runtime-config.ts'
+import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry } from './runtime-config.ts'
 import type { ComponentsOptions } from './components.ts'
 import type { NuxtCompilerOptions } from './compiler.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
 import type { ResolvedNitroLegacyOptions, ServerApi } from './nitro.ts'
+import type { StandardSchemaWithJSONSchema } from './standard-schema.ts'
 
 export type { SchemaDefinition } from 'untyped'
 
@@ -47,36 +48,19 @@ type Overrideable<T extends Record<string, any>, Path extends string = ''> = {
     ? unknown extends T[K]
       ? unknown
       : T[K] extends Record<string, unknown>
-        ? RuntimeValue<Overrideable<T[K], `${Path}_${UpperSnakeCase<K>}`>, `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | RuntimeConfigSchema<T[K]>
-        : RuntimeValue<T[K], `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | RuntimeConfigSchema<T[K]>
+        ? RuntimeValue<Overrideable<T[K], `${Path}_${UpperSnakeCase<K>}`>, `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | StandardSchemaWithJSONSchema<unknown, T[K]>
+        : RuntimeValue<T[K], `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | StandardSchemaWithJSONSchema<unknown, T[K]>
     : K extends number
       ? T[K]
       : never
 }
 
-type RuntimeConfigSchemaResult<Output> =
-  | { readonly value: Output, readonly issues?: undefined }
-  | { readonly issues: ReadonlyArray<{ readonly message: string, readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined }> }
-
 /**
- * A [Standard Schema](https://standardschema.dev) that can also be converted to JSON Schema
- * ([Standard JSON Schema](https://standardschema.dev/json-schema)), for describing a runtime config value.
+ * A schema for a runtime config or app config value.
  *
- * Zod and ArkType schemas implement it directly; wrap a Valibot schema with `toStandardJsonSchema()`
- * from `@valibot/to-json-schema`.
+ * @deprecated Use {@link StandardSchemaWithJSONSchema}
  */
-export interface RuntimeConfigSchema<Output = unknown> {
-  readonly '~standard': {
-    readonly version: 1
-    readonly vendor: string
-    readonly validate: (value: unknown) => RuntimeConfigSchemaResult<Output> | Promise<RuntimeConfigSchemaResult<Output>>
-    readonly jsonSchema: {
-      readonly input: (options: { readonly target: 'draft-2020-12' }) => Record<string, unknown>
-      readonly output: (options: { readonly target: 'draft-2020-12' }) => Record<string, unknown>
-    }
-    readonly types?: { readonly input: unknown, readonly output: Output } | undefined
-  }
-}
+export type RuntimeConfigSchema<Output = unknown> = StandardSchemaWithJSONSchema<unknown, Output>
 
 // Runtime Config
 
@@ -118,7 +102,7 @@ export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' 
   vite?: ConfigSchema['vite']
   nitro?: ConfigSchema['nitro']
   rsbuild?: ConfigSchema['rsbuild']
-  runtimeConfig?: Overrideable<RuntimeConfig> | RuntimeConfigSchema<Record<string, unknown>>
+  runtimeConfig?: Overrideable<RuntimeConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
   webpack?: DeepPartial<ConfigSchema['webpack']> & {
     $client?: DeepPartial<ConfigSchema['webpack']>
     $server?: DeepPartial<ConfigSchema['webpack']>
@@ -246,6 +230,8 @@ export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack' | 'vi
   _layers: readonly NuxtConfigLayer[]
   /** Schemas declared in `runtimeConfig` or with `updateRuntimeConfig()`. */
   _runtimeConfigSchemas?: RuntimeConfigSchemaEntry[]
+  /** Schemas declared in `appConfig` or with `updateAppConfig()`. */
+  _appConfigSchemas?: AppConfigSchemaEntry[]
   $schema: SchemaDefinition
 }
 
