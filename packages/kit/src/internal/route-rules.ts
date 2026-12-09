@@ -23,7 +23,8 @@ export interface RouteRulesRouter {
 
 const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE', 'QUERY'])
 const METHOD_KEY_RE = /^([A-Z]+)\s+(\/.*)$/i
-const PAYLOAD_ROUTE_KEY_RE = /\/_payload\.(?:json|js)$/
+// payloads are extracted to `_payload.json`, so a path ending in `_payload.js` is an ordinary page
+const PAYLOAD_ROUTE_KEY_RE = /\/_payload\.json$/
 /** Route-rule keys only the app can set, which the payload generation never copies onto a payload URL. */
 const APP_ROUTE_RULE_KEYS = ['appMiddleware', 'appLayout', 'noScripts']
 

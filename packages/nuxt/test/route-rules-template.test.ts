@@ -74,8 +74,16 @@ describe('route rules template', () => {
     expect(await getRouteRulesTemplate(true, undefined, {
       '/spa': { ssr: false },
       '/spa/_payload.json': { ssr: true },
-      '/spa/_payload.js': { ssr: false },
     })).toBe(await getRouteRulesTemplate(true, undefined, { '/spa': { ssr: false } }))
+  })
+
+  it('keeps the rules of a page whose path ends in `/_payload.js`', async () => {
+    const matcher = await evaluateMatcher(await getRouteRulesTemplate(true, undefined, {
+      '/download/_payload.js': { ssr: false },
+      '/layout/_payload.js': { appLayout: 'special' },
+    }))
+    expect(matcher('/download/_payload.js').ssr).toBe(false)
+    expect(matcher('/layout/_payload.js').appLayout).toBe('special')
   })
 
   it('keeps rules the app sets itself on extracted payload URLs', async () => {
@@ -286,7 +294,6 @@ describe('route rule redirects', () => {
           '/moved': { redirect: '/new' },
           // as `setupPayloadRouteRules` adds them for a route with its own redirect
           '/moved/_payload.json': { ssr: true, redirect: '/new' },
-          '/moved/_payload.js': { ssr: true, redirect: '/new' },
         },
       },
     })
