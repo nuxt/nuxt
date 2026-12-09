@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'pathe'
+import { fileURLToPath } from 'node:url'
+import { join, normalize } from 'pathe'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { findWorkspaceDir } from 'pkg-types'
 import { buildDiagnostics } from '@nuxt/kit/internal'
@@ -11,6 +12,8 @@ import pkg from '../package.json' with { type: 'json' }
 
 /** Whether the packages a test project needs may only be resolved from that project. */
 const nitroResolution = vi.hoisted(() => ({ projectOnly: false, uninstallable: new Set<string>() }))
+/** The temporary directory every test project is created in, with native separators on Windows. */
+const testProjectsDir = `${normalize(tmpdir())}/`
 vi.mock('exsolve', async (original) => {
   const mod = await original<typeof import('exsolve')>()
   return {
@@ -21,9 +24,9 @@ vi.mock('exsolve', async (original) => {
       if (!nitroResolution.projectOnly || !/^(?:@nuxt\/nitropack-server|nitro(?:pack)?)(?:$|\/)/.test(id)) {
         return mod.resolveModulePath(id, options as Parameters<typeof mod.resolveModulePath>[1])
       }
-      const from = [options.from ?? []].flat().filter((origin) => {
-        return (origin instanceof URL ? origin.pathname : origin).startsWith(tmpdir())
-      })
+      const from = [options.from ?? []].flat().map((origin) => {
+        return normalize(origin instanceof URL ? fileURLToPath(origin) : origin)
+      }).filter(origin => origin.startsWith(testProjectsDir))
       return from.length ? mod.resolveModulePath(id, { ...options, from } as Parameters<typeof mod.resolveModulePath>[1]) : undefined
     },
   }
