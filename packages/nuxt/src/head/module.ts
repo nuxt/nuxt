@@ -107,6 +107,7 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
     }
 
     addBuildPlugin(AppComponentHeadPlugin({
+      dev: nuxt.options.dev,
       getAppComponent: () => getAppComponent(),
       getImports: getHeadImports,
       getHoistedInput: () => hoisted?.entries,

@@ -309,11 +309,11 @@ describe('app component head in a nuxt build', async () => {
     return JSON.parse(source.match(/appComponentHead = (.*)/)![1]!)
   }
 
-  async function build (setup: (nuxt: Nuxt, rootDir: string) => void | Promise<void>) {
+  async function build (setup: (nuxt: Nuxt, rootDir: string) => void | Promise<void>, { dev = false } = {}) {
     const rootDir = resolve(repoRoot, 'node_modules/.fixture', randomUUID())
     rootDirs.push(rootDir)
     await mkdir(rootDir, { recursive: true })
-    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { pages: false } })
+    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { pages: false, dev } })
     await setup(nuxt, rootDir)
     const app = nuxt.apps.default = createApp(nuxt)
     const generate = () => generateApp(nuxt, app)
@@ -327,7 +327,12 @@ describe('app component head in a nuxt build', async () => {
     const component = app.mainComponent!
 
     return {
-      transform: async (code: string) => (await plugin.transform.handler(code, component))?.code as string | undefined,
+      transform: async (code: string, id = component) => {
+        const { filter, handler } = plugin.transform
+        if (filter?.id?.exclude?.test(id)) { return }
+        if (filter?.code?.include && !filter.code.include.test(code)) { return }
+        return (await handler(code, id))?.code as string | undefined
+      },
       headConfig: () => headConfigOf(nuxt),
       generate,
       component,
@@ -383,7 +388,7 @@ describe('app component head in a nuxt build', async () => {
   })
 
   it('regenerates the head config when a static call becomes dynamic after an incomplete read', async () => {
-    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc))
+    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc), { dev: true })
     const dynamic = sfc.replace(`title: 'Site'`, `title: () => 'Dynamic'`)
 
     await writeFile(built.component, '')
@@ -392,6 +397,21 @@ describe('app component head in a nuxt build', async () => {
 
     await writeFile(built.component, dynamic)
     expect(await built.transform(dynamic)).toBeUndefined()
+
+    await vi.waitFor(() => expect(built.headConfig()).toEqual([]))
+    await built.close()
+  })
+
+  it('regenerates the head config when all head calls are removed after an incomplete read', async () => {
+    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc), { dev: true })
+    const withoutHead = `<template><div /></template>\n`
+
+    await writeFile(built.component, '')
+    await built.generate()
+    expect(built.headConfig()).toEqual([{ title: 'Site' }])
+
+    await writeFile(built.component, withoutHead)
+    expect(await built.transform(withoutHead)).toBeUndefined()
 
     await vi.waitFor(() => expect(built.headConfig()).toEqual([]))
     await built.close()

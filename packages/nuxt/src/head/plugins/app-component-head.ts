@@ -17,6 +17,7 @@ type HeadComposable = 'useHead' | 'useSeoMeta'
 const HEAD_COMPOSABLES = new Set<string>(['useHead', 'useSeoMeta'])
 const HEAD_SOURCES = new Set(['#app', 'nuxt/app', '#app/composables/head', '@unhead/vue'])
 const HEAD_COMPOSABLE_RE = /\buse(?:Head|SeoMeta)\b/
+const VUE_SUBBLOCK_RE = /[?&]vue(?:&|$)/
 const SCRIPT_LANGS = new Set(['js', 'jsx', 'ts', 'tsx'])
 
 const SCRIPT_SETUP_MACROS = new Set(['defineProps', 'defineEmits', 'defineOptions', 'defineSlots', 'defineExpose', 'defineModel', 'definePageMeta', 'withDefaults'])
@@ -325,6 +326,8 @@ interface AppComponentHeadPluginOptions {
   getHoistedInput?: () => SerializableHead[] | undefined
   /** Called when the head config does not hold the input the component would hoist. */
   onHoistedInputOutOfDate?: () => void
+  /** Skip the static code filter in dev so removing every head call still reconciles the config. */
+  dev?: boolean
 }
 
 /**
@@ -336,18 +339,23 @@ export const AppComponentHeadPlugin = (options: AppComponentHeadPluginOptions) =
     enforce: 'pre',
     transform: {
       filter: {
-        code: { include: HEAD_COMPOSABLE_RE },
+        id: { exclude: VUE_SUBBLOCK_RE },
+        ...(!options.dev && { code: { include: HEAD_COMPOSABLE_RE } }),
       },
       async handler (code, id, meta?: unknown) {
         const component = options.getAppComponent()
-        const { pathname } = parseModuleId(id)
-        if (!component || normalize(pathname) !== normalize(component)) { return }
+        const { pathname, search } = parseModuleId(id)
+        if (!component || VUE_SUBBLOCK_RE.test(search) || normalize(pathname) !== normalize(component)) { return }
 
-        const { statements, entries, complete } = await extractAppComponentHead(code, pathname, await options.getImports())
+        const hoisted = options.getHoistedInput?.()
+        if (!HEAD_COMPOSABLE_RE.test(code) && !hoisted?.length) { return }
+
+        const { statements, entries, complete } = await extractAppComponentHead(code, pathname, await options.getImports(), {
+          checkComplete: !!hoisted?.length,
+        })
         if (!complete) { return }
 
         // the calls stay until the config holds this input, so the head is never missing
-        const hoisted = options.getHoistedInput?.()
         if (hoisted && JSON.stringify(hoisted) !== JSON.stringify(entries)) {
           options.onHoistedInputOutOfDate?.()
           return
