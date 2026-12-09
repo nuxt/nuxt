@@ -20,7 +20,6 @@
     "verkit",
     "@nuxt/devtools",
     "@nuxt/webpack-builder",
-    "@nuxt/nitropack-server",
     "@nuxt/rsbuild-builder",
     "@nuxt/rspack-builder",
     "@rsbuild/core",

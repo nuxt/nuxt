@@ -201,5 +201,10 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { installCommand: string, alternative: string }) => `Run \`${p.installCommand}\` to install it, or \`${p.alternative}\` to build with the other Nitro major.`,
       docs: false,
     },
+    NUXT_B1037: {
+      why: (p: { builder: string, runtime: string }) => `The \`${p.builder}\` server builder is not installed, and \`${p.runtime}\` selects it.`,
+      fix: (p: { installCommand: string, runtime: string }) => `Run \`${p.installCommand}\` to install it, or remove \`${p.runtime}\` to build with Nitro v3.`,
+      docs: false,
+    },
   },
 })

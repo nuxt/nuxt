@@ -1515,9 +1515,6 @@ importers:
       '@nuxt/nitro-server':
         specifier: workspace:*
         version: link:../nitro-server
-      '@nuxt/nitropack-server':
-        specifier: workspace:*
-        version: link:../nitropack-server
       '@nuxt/schema':
         specifier: workspace:*
         version: link:../schema

@@ -90,7 +90,6 @@
     "@nuxt/devtools-onboard": "catalog:build",
     "@nuxt/kit": "workspace:*",
     "@nuxt/nitro-server": "workspace:*",
-    "@nuxt/nitropack-server": "workspace:*",
     "@nuxt/schema": "workspace:*",
     "@nuxt/telemetry": "catalog:build",
     "@nuxt/vite-builder": "workspace:*",

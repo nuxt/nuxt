@@ -48,7 +48,7 @@ import { setupTemplateDiagnostics } from './template-diagnostics.ts'
 import { setupTypes } from './typescript.ts'
 import { addCoreBuildPlugins } from './build-plugins.ts'
 import { checkPeerVersion } from './peer-version.ts'
-import { getServerBuilderRuntime } from '../config/resolve/server-builder.ts'
+import { getNitroRuntime } from '../config/resolve/server-builder.ts'
 import { checkVueVersion } from './vue-version.ts'
 import { addAppPlugin, addBuiltinsAfterModules, addBuiltinsAfterServer, addBuiltinsBeforeModules } from './builtins.ts'
 import { stripDebugProxies, trackModuleMutations } from './debug-module-mutation.ts'
@@ -286,9 +286,9 @@ async function initNuxt (nuxt: Nuxt) {
     checkRuntimeConfig(nuxt)
     await checkPeerVersion(nuxt, 'vue')
     checkVueVersion(nuxt)
-    const runtime = getServerBuilderRuntime(nuxt.options.server.builder)
+    const runtime = getNitroRuntime(nuxt.options.server.builder)
     if (runtime) {
-      await checkPeerVersion(nuxt, runtime)
+      await checkPeerVersion(nuxt, runtime.name)
     }
   }
 

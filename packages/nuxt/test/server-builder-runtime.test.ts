@@ -7,16 +7,16 @@ import { resolveNuxtOptions } from '../src/config/index.ts'
 import { resolveDefaultServerBuilder, resolveInstalledNitroRuntime } from '../src/config/resolve/server-builder.ts'
 import { loadNuxt } from '../src/index.ts'
 
-/** Whether runtime packages may only be resolved from the project a test created. */
-const nitroResolution = vi.hoisted(() => ({ projectOnly: false }))
+/** Whether the packages a test project needs may only be resolved from that project. */
+const nitroResolution = vi.hoisted(() => ({ projectOnly: false, uninstallable: new Set<string>() }))
 vi.mock('exsolve', async (original) => {
   const mod = await original<typeof import('exsolve')>()
   return {
     ...mod,
-    // this workspace has both runtimes installed, so a test project only has one when it
-    // resolves from that project rather than from Nuxt's own tree
+    // this workspace has the v2 builder and its runtime installed, so a test project only has
+    // them when they resolve from that project rather than from Nuxt's own tree
     resolveModulePath: (id: string, options: { from?: string | URL | Array<string | URL> } = {}) => {
-      if (!nitroResolution.projectOnly || !/^nitro(?:pack)?(?:$|\/)/.test(id)) {
+      if (!nitroResolution.projectOnly || !/^(?:@nuxt\/nitropack-server|nitro(?:pack)?)(?:$|\/)/.test(id)) {
         return mod.resolveModulePath(id, options as Parameters<typeof mod.resolveModulePath>[1])
       }
       const from = [options.from ?? []].flat().filter((origin) => {
@@ -27,7 +27,7 @@ vi.mock('exsolve', async (original) => {
   }
 })
 
-const ensureDependencyInstalled = vi.hoisted(() => vi.fn((_name: string, _options?: unknown) => Promise.resolve(true)))
+const ensureDependencyInstalled = vi.hoisted(() => vi.fn((_names: string | string[], _options?: unknown): Promise<boolean | string[]> => Promise.resolve(true)))
 vi.mock('@nuxt/kit', async (original) => {
   const mod = await original<typeof import('@nuxt/kit')>()
   return { ...mod, ensureDependencyInstalled }
@@ -37,8 +37,12 @@ const repoRoot = await findWorkspaceDir()
 
 beforeEach(() => {
   nitroResolution.projectOnly = false
+  nitroResolution.uninstallable.clear()
   ensureDependencyInstalled.mockReset()
-  ensureDependencyInstalled.mockImplementation(() => Promise.resolve(true))
+  ensureDependencyInstalled.mockImplementation((names) => {
+    const stillMissing = [names].flat().filter(name => nitroResolution.uninstallable.has(name))
+    return Promise.resolve(stillMissing.length ? stillMissing : true)
+  })
 })
 
 function installPackage (nodeModulesDir: string, name: string) {
@@ -53,6 +57,11 @@ function installPackage (nodeModulesDir: string, name: string) {
  * `missing` ones are only declared, and `hoisted` ones are only installed in a parent
  * `node_modules`, as npm, yarn and pnpm `shamefully-hoist` leave a transitive dependency.
  */
+/** Every package a load asked to install, flattened out of the calls, other than Nuxt's own. */
+function requestedPackages (): string[] {
+  return ensureDependencyInstalled.mock.calls.flatMap(([names]) => [names].flat()).filter(name => name !== 'vue')
+}
+
 function createProject ({ declared = [], missing = [], hoisted = [] }: { declared?: string[], missing?: string[], hoisted?: string[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'nuxt-nitro-runtime-'))
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
@@ -123,41 +132,33 @@ describe('resolving `server.builder`', () => {
   })
 })
 
-describe('loading a project with the Nitro runtime installed', () => {
-  it('selects the Nitro v2 server builder when only `nitropack` is installed', async () => {
-    const nuxt = await loadNuxt({ cwd: createProject({ declared: ['nitropack'] }).rootDir, ready: false })
-    onTestFinished(() => nuxt.close())
-    expect(nuxt.options.server.builder).toBe('@nuxt/nitropack-server')
-    expect(ensureDependencyInstalled).not.toHaveBeenCalledWith('nitropack', expect.anything())
-  })
-
+describe('selecting the server builder', () => {
   it('selects the Nitro v3 server builder when only `nitro` is installed', async () => {
     const nuxt = await loadNuxt({ cwd: createProject({ declared: ['nitro'] }).rootDir, ready: false })
     onTestFinished(() => nuxt.close())
     expect(nuxt.options.server.builder).toBe('@nuxt/nitro-server')
-    expect(ensureDependencyInstalled).not.toHaveBeenCalledWith('nitro', expect.anything())
+    expect(requestedPackages()).toHaveLength(0)
+  })
+
+  it('selects the Nitro v2 server builder when `nitropack` and the builder are installed', async () => {
+    const nuxt = await loadNuxt({ cwd: createProject({ declared: ['nitropack', '@nuxt/nitropack-server'] }).rootDir, ready: false })
+    onTestFinished(() => nuxt.close())
+    expect(nuxt.options.server.builder).toBe('@nuxt/nitropack-server')
+    expect(requestedPackages()).toHaveLength(0)
   })
 
   it('does not ask for Nitro when neither is installed but the project configures the Vite server builder', async () => {
     const nuxt = await loadNuxt({ cwd: createProject().rootDir, overrides: { server: { builder: '@nuxt/vite-server' } }, ready: false })
     onTestFinished(() => nuxt.close())
     expect(nuxt.options.server.builder).toBe('@nuxt/vite-server')
-    expect(ensureDependencyInstalled).not.toHaveBeenCalledWith('nitro', expect.anything())
-  })
-})
-
-describe('a project with a Nitro runtime installed', () => {
-  it('does not ask to install it', async () => {
-    const nuxt = await loadNuxt({ cwd: createProject({ declared: ['nitro'] }).rootDir, ready: false })
-    onTestFinished(() => nuxt.close())
-    expect(ensureDependencyInstalled).not.toHaveBeenCalledWith('nitro', expect.anything())
+    expect(requestedPackages()).toHaveLength(0)
   })
 
   it('keeps this workspace building with the default server builder', async () => {
     const nuxt = await loadNuxt({ cwd: repoRoot, ready: false })
     onTestFinished(() => nuxt.close())
     expect(nuxt.options.server.builder).toBe('@nuxt/nitro-server')
-    expect(ensureDependencyInstalled).not.toHaveBeenCalledWith('nitro', expect.anything())
+    expect(requestedPackages()).toHaveLength(0)
   })
 })
 
@@ -166,18 +167,56 @@ describe('a project with no Nitro runtime installed', () => {
     const nuxt = await loadNuxt({ cwd: createProject().rootDir, ready: false })
     onTestFinished(() => nuxt.close())
 
-    expect(ensureDependencyInstalled).toHaveBeenCalledWith('nitro', expect.objectContaining({ dev: false }))
+    expect(ensureDependencyInstalled).toHaveBeenCalledWith(['nitro'], expect.objectContaining({ dev: false }))
     expect(nuxt.options.server.builder).toBe('@nuxt/nitro-server')
   })
 
   it('fails with the install command when it cannot be installed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    ensureDependencyInstalled.mockImplementation(name => Promise.resolve(name !== 'nitro'))
+    nitroResolution.uninstallable.add('nitro')
 
     await expect(loadNuxt({ cwd: createProject().rootDir, ready: false })).rejects.toMatchObject({
       name: 'NUXT_B1036',
       message: 'The `@nuxt/nitro-server` server builder needs `nitro`, which is not installed.',
       fix: 'Run `npm i nitro` to install it, or `npm i nitropack` to build with the other Nitro major.',
+    })
+  })
+})
+
+describe('a project that installs `nitropack` without its server builder', () => {
+  it('asks to install `@nuxt/nitropack-server`', async () => {
+    const nuxt = await loadNuxt({ cwd: createProject({ declared: ['nitropack'] }).rootDir, ready: false })
+    onTestFinished(() => nuxt.close())
+
+    expect(ensureDependencyInstalled).toHaveBeenCalledWith(['@nuxt/nitropack-server'], expect.objectContaining({ dev: false }))
+    expect(nuxt.options.server.builder).toBe('@nuxt/nitropack-server')
+  })
+
+  it('fails with the install command when the builder cannot be installed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    nitroResolution.uninstallable.add('@nuxt/nitropack-server')
+
+    await expect(loadNuxt({ cwd: createProject({ declared: ['nitropack'] }).rootDir, ready: false })).rejects.toMatchObject({
+      name: 'NUXT_B1037',
+      message: 'The `@nuxt/nitropack-server` server builder is not installed, and `nitropack` selects it.',
+      fix: 'Run `npm i @nuxt/nitropack-server` to install it, or remove `nitropack` to build with Nitro v3.',
+    })
+  })
+
+  it('asks for both packages when `server.builder` is set without either installed', async () => {
+    const nuxt = await loadNuxt({ cwd: createProject().rootDir, overrides: { server: { builder: '@nuxt/nitropack-server' } }, ready: false })
+    onTestFinished(() => nuxt.close())
+
+    expect(ensureDependencyInstalled).toHaveBeenCalledWith(['@nuxt/nitropack-server', 'nitropack'], expect.objectContaining({ dev: false }))
+  })
+
+  it('fails with the builder install command when `server.builder` is set without either installed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    nitroResolution.uninstallable.add('@nuxt/nitropack-server').add('nitropack')
+
+    await expect(loadNuxt({ cwd: createProject().rootDir, overrides: { server: { builder: '@nuxt/nitropack-server' } }, ready: false })).rejects.toMatchObject({
+      name: 'NUXT_B1037',
+      message: 'The `@nuxt/nitropack-server` server builder is not installed, and `nitropack` selects it.',
     })
   })
 })

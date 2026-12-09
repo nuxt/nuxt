@@ -3,16 +3,17 @@ import { dirname, join } from 'pathe'
 import type { NuxtOptions } from '@nuxt/schema'
 
 /**
- * The packages a project installs to choose the Nitro major it builds with, and the server
- * builder each one selects. `nitro` comes first, so a project with both installed builds with
- * Nitro v3.
+ * The packages a project installs to choose the Nitro major it builds with, the server builder
+ * each one selects, and whether Nuxt ships that builder itself. `nitro` comes first, so a
+ * project with both installed builds with Nitro v3.
  */
 const NITRO_RUNTIMES = [
-  { name: 'nitro', builder: '@nuxt/nitro-server' },
-  { name: 'nitropack', builder: '@nuxt/nitropack-server' },
+  { name: 'nitro', builder: '@nuxt/nitro-server', shipped: true },
+  { name: 'nitropack', builder: '@nuxt/nitropack-server', shipped: false },
 ] as const
 
 export type NitroRuntime = typeof NITRO_RUNTIMES[number]['name']
+export type NitroRuntimeEntry = typeof NITRO_RUNTIMES[number]
 
 /** The Nitro runtime each first-party server builder needs. */
 const RUNTIME_DEMANDED_BY_BUILDER = {
@@ -74,12 +75,13 @@ export function resolveDefaultServerBuilder (paths: { rootDir: string, workspace
   return NITRO_RUNTIMES.find(({ name }) => name === runtime)?.builder ?? NITRO_RUNTIMES[0].builder
 }
 
-/** The Nitro runtime the given `server.builder` needs, or `undefined` for any other builder. */
-export function getServerBuilderRuntime (builder: NuxtOptions['server']['builder']): NitroRuntime | undefined {
-  return typeof builder === 'string' ? RUNTIME_DEMANDED_BY_BUILDER[builder as keyof typeof RUNTIME_DEMANDED_BY_BUILDER] : undefined
+/** The Nitro runtime and server builder the given `server.builder` needs, if Nuxt knows it. */
+export function getNitroRuntime (builder: NuxtOptions['server']['builder']): NitroRuntimeEntry | undefined {
+  const name = typeof builder === 'string' ? RUNTIME_DEMANDED_BY_BUILDER[builder as keyof typeof RUNTIME_DEMANDED_BY_BUILDER] : undefined
+  return NITRO_RUNTIMES.find(runtime => runtime.name === name)
 }
 
 /** The other Nitro major, which a project can install instead. */
-export function getOtherNitroRuntime (runtime: NitroRuntime): (typeof NITRO_RUNTIMES)[number] {
-  return NITRO_RUNTIMES.find(({ name }) => name !== runtime)!
+export function getOtherNitroRuntime (runtime: NitroRuntimeEntry): NitroRuntimeEntry {
+  return NITRO_RUNTIMES.find(entry => entry.name !== runtime.name)!
 }

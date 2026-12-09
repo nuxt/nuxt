@@ -6,7 +6,7 @@ import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, 
 import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
 import type { Nuxt, NuxtBuilderMeta, NuxtOptions, NuxtServerBuilderMeta } from 'nuxt/schema'
-import { getOtherNitroRuntime, getServerBuilderRuntime } from '../config/resolve/server-builder.ts'
+import { getNitroRuntime, getOtherNitroRuntime } from '../config/resolve/server-builder.ts'
 import { importBuilder, loadBuilder } from './builder.ts'
 
 const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
@@ -15,8 +15,8 @@ const configuredServerBuilders = new WeakMap<Nuxt, NonNullable<Nuxt['options']['
 const consultedAppBuilders = new WeakMap<Nuxt, Nuxt['options']['builder']>()
 
 /**
- * Prompt for the Nitro runtime the configured server builder needs when neither the project nor
- * this copy of Nuxt can resolve it, and fail with the install command when there is nobody to
+ * Prompt for the packages the configured server builder needs when neither the project nor this
+ * copy of Nuxt can resolve them, and fail with the install command when there is nobody to
  * prompt.
  */
 export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise<void> {
@@ -24,19 +24,32 @@ export async function ensureServerBuilderRuntime (options: NuxtOptions): Promise
   if (typeof builder !== 'string') {
     return
   }
-  const runtime = getServerBuilderRuntime(builder)
-  if (!runtime || resolveModulePath(runtime, { from: [new URL(import.meta.url), directoryToURL(options.rootDir)], try: true })) {
+  const runtime = getNitroRuntime(builder)
+  if (!runtime) {
     return
   }
-  if (await ensureDependencyInstalled(runtime, { rootDir: options.rootDir, searchPaths: [], dev: false })) {
+  const from = [new URL(import.meta.url), directoryToURL(options.rootDir)]
+  const missing = [
+    ...runtime.shipped || resolveModulePath(runtime.builder, { from, try: true }) ? [] : [runtime.builder],
+    ...resolveModulePath(runtime.name, { from, try: true }) ? [] : [runtime.name],
+  ]
+  if (missing.length === 0) {
     return
   }
-  const other = getOtherNitroRuntime(runtime)
+  if ((await ensureDependencyInstalled(missing, { rootDir: options.rootDir, searchPaths: [], dev: false })) === true) {
+    return
+  }
+  const [name] = missing
+  const dev = { dev: false }
+  const installCommand = await getAddDependencyCommand(name!, options.rootDir, dev)
+  if (name === runtime.builder) {
+    throw buildDiagnostics.NUXT_B1037({ builder: name, runtime: runtime.name, installCommand }, { method: 'error' })
+  }
   throw buildDiagnostics.NUXT_B1036({
     builder,
-    runtime,
-    installCommand: await getAddDependencyCommand(runtime, options.rootDir, { dev: false }),
-    alternative: await getAddDependencyCommand(other.name, options.rootDir, { dev: false }),
+    runtime: runtime.name,
+    installCommand,
+    alternative: await getAddDependencyCommand(getOtherNitroRuntime(runtime).name, options.rootDir, dev),
   }, { method: 'error' })
 }
 
