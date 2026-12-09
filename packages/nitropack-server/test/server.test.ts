@@ -1,5 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { Readable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { join, resolve } from 'pathe'
 import { rollup } from 'rollup'
@@ -427,5 +428,50 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     }
     expect(() => delegate.defineHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
     expect(() => delegate.defineEventHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
+  })
+
+  it('rejects a multipart body with a 415 and leaves it unread for `event.req.formData()`', async () => {
+    const form = new FormData()
+    form.append('name', 'nuxt')
+    const request = new Request('http://nuxt.com/api', { method: 'POST', body: form })
+    const raw = Buffer.from(await request.arrayBuffer())
+    const e = event('/api', {
+      method: 'POST',
+      headers: {
+        'content-type': request.headers.get('content-type')!,
+        'content-length': String(raw.byteLength),
+      },
+    })
+    let bytesRead = 0
+    const source = Readable.from((async function* () {
+      bytesRead += raw.byteLength
+      yield raw
+    })(), { highWaterMark: 0 })
+    e.node.req = Object.assign(source, e.node.req) as never
+    const portable = toPortableEvent(e)
+
+    const error = await delegate.readBody(portable as never).catch(err => err)
+    expect(error).toMatchObject({
+      status: 415,
+      statusCode: 415,
+      statusText: 'Unsupported Media Type',
+      statusMessage: 'Unsupported Media Type',
+      message: 'Multipart bodies are not supported',
+    })
+    expect(delegate.isNuxtError(error)).toBe(true)
+    expect(bytesRead).toBe(0)
+    expect((await portable.req.formData()).get('name')).toBe('nuxt')
+    expect(bytesRead).toBe(raw.byteLength)
+  })
+
+  it('does not treat a suffixed multipart media type as `multipart/form-data`', async () => {
+    const body = JSON.stringify({ name: 'nuxt' })
+    const e = event('/api', {
+      method: 'POST',
+      headers: { 'content-type': 'multipart/form-data+json', 'content-length': String(body.length) },
+    })
+    e._requestBody = body
+
+    await expect(delegate.readBody(e)).resolves.toEqual({ name: 'nuxt' })
   })
 })

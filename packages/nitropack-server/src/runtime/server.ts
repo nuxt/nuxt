@@ -258,8 +258,16 @@ function decodeH3Path (path: string): string {
 }
 
 /** @see {@link import('nuxt/server').readBody} */
-export function readBody<T = unknown> (event: H3Event): Promise<T> {
-  return readH3Body(event) as Promise<T>
+export async function readBody<T = unknown> (event: H3Event): Promise<T> {
+  const mediaType = (getH3RequestHeader(event, 'content-type') || '').split(';', 1)[0]!.trim().toLowerCase()
+  if (mediaType === 'multipart/form-data') {
+    throw createError({
+      status: 415,
+      statusText: 'Unsupported Media Type',
+      message: 'Multipart bodies are not supported',
+    })
+  }
+  return await readH3Body(event) as T
 }
 
 /** @see {@link import('nuxt/server').parseCookies} */
