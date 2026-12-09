@@ -49,6 +49,8 @@ export interface AppComponentHead {
   entries: SerializableHead[]
   /** Offsets of the hoisted statements in the source. */
   statements: Array<[start: number, end: number]>
+  /** Whether the source is a whole component, rather than the start of one being written. */
+  complete: boolean
 }
 
 const NOT_STATIC = Symbol('not static')
@@ -223,42 +225,53 @@ interface SetupScope {
 
 function parseScriptBlock (block: SFCBlock) {
   const lang = block.lang && SCRIPT_LANGS.has(block.lang) ? block.lang : 'js'
-  return parseModule(block.content, `script.${lang}`).program
+  return parseModule(block.content, `script.${lang}`)
 }
 
-async function findSetupScope (code: string, id: string, headImports: AppComponentHeadImports): Promise<SetupScope | undefined> {
+/**
+ * The setup scope of the component, and whether its source is a whole component rather than the
+ * start of one.
+ */
+async function findSetupScope (code: string, id: string, headImports: AppComponentHeadImports): Promise<{ scope?: SetupScope, complete: boolean }> {
+  if (!code.trim()) { return { complete: false } }
   const autoImported = (name: string) => headImports.autoImport ? resolveImportsName(name, headImports) : undefined
 
   if (!parseModuleId(id).pathname.endsWith('.vue')) {
-    const { program } = parseModule(code, id)
+    const { program, errors } = parseModule(code, id)
+    if (errors.length) { return { complete: false } }
     const body = findOptionsApiSetupBody(program, { exclusive: true })
-    return body && { program, body, offset: 0, isScriptSetup: false, fallback: autoImported }
+    return { scope: body && { program, body, offset: 0, isScriptSetup: false, fallback: autoImported }, complete: true }
   }
 
   const { parse } = await import('vue/compiler-sfc')
   const { descriptor, errors } = parse(code, { filename: id, sourceMap: false })
   const { script: scriptBlock, scriptSetup: setupBlock } = descriptor
-  if (errors.length || scriptBlock?.src || setupBlock?.src) { return }
+  if (errors.length) { return { complete: false } }
+  if (scriptBlock?.src || setupBlock?.src) { return { complete: true } }
 
   if (!setupBlock) {
-    if (!scriptBlock) { return }
-    const program = parseScriptBlock(scriptBlock)
+    if (!scriptBlock) { return { complete: true } }
+    const { program, errors: scriptErrors } = parseScriptBlock(scriptBlock)
+    if (scriptErrors.length) { return { complete: false } }
     const body = findOptionsApiSetupBody(program, { exclusive: true })
-    return body && { program, body, offset: scriptBlock.loc.start.offset, isScriptSetup: false, fallback: autoImported }
+    return { scope: body && { program, body, offset: scriptBlock.loc.start.offset, isScriptSetup: false, fallback: autoImported }, complete: true }
   }
 
-  const program = parseScriptBlock(setupBlock)
+  const { program, errors: setupErrors } = parseScriptBlock(setupBlock)
+  if (setupErrors.length) { return { complete: false } }
   let fallback = autoImported
   if (scriptBlock) {
+    const { program: scriptProgram, errors: scriptErrors } = parseScriptBlock(scriptBlock)
+    if (scriptErrors.length) { return { complete: false } }
     const scriptTracker = new ScopeTracker({ preserveExitedScopes: true })
-    walk(parseScriptBlock(scriptBlock), { scopeTracker: scriptTracker })
+    walk(scriptProgram, { scopeTracker: scriptTracker })
     scriptTracker.freeze()
     fallback = (name) => {
       const declaration = scriptTracker.getDeclaration(name, { mode: 'all' })
       return declaration ? resolveImportedComposable(declaration, headImports) : autoImported(name)
     }
   }
-  return { program, body: program.body, offset: setupBlock.loc.start.offset, isScriptSetup: true, fallback }
+  return { scope: { program, body: program.body, offset: setupBlock.loc.start.offset, isScriptSetup: true, fallback }, complete: true }
 }
 
 /**
@@ -270,10 +283,10 @@ async function findSetupScope (code: string, id: string, headImports: AppCompone
  * other head entry of the component is pushed before a hoisted one.
  */
 export async function extractAppComponentHead (code: string, id: string, headImports: AppComponentHeadImports): Promise<AppComponentHead> {
-  const result: AppComponentHead = { entries: [], statements: [] }
-  if (!HEAD_COMPOSABLE_RE.test(code)) { return result }
+  const { scope, complete } = await findSetupScope(code, id, headImports)
+  const result: AppComponentHead = { entries: [], statements: [], complete }
+  if (!complete || !HEAD_COMPOSABLE_RE.test(code)) { return result }
 
-  const scope = await findSetupScope(code, id, headImports)
   if (!scope?.body.length) { return result }
 
   const resolve = createComposableResolver(scope.program, scope.body, headImports, scope.fallback)
@@ -300,6 +313,13 @@ interface AppComponentHeadPluginOptions {
   /** The app component to hoist head input from, if hoisting is enabled. */
   getAppComponent: () => string | null | undefined
   getImports: () => Promise<AppComponentHeadImports>
+  /**
+   * The head input the generated head config holds for the app component, which is what the
+   * removed calls are replaced with. `undefined` before a head config is generated.
+   */
+  getHoistedInput?: () => SerializableHead[] | undefined
+  /** Called when the head config does not hold the input the component would hoist. */
+  onHoistedInputOutOfDate?: () => void
 }
 
 /**
@@ -318,8 +338,15 @@ export const AppComponentHeadPlugin = (options: AppComponentHeadPluginOptions) =
         const { pathname } = parseModuleId(id)
         if (!component || normalize(pathname) !== normalize(component)) { return }
 
-        const { statements } = await extractAppComponentHead(code, pathname, await options.getImports())
+        const { statements, entries } = await extractAppComponentHead(code, pathname, await options.getImports())
         if (!statements.length) { return }
+
+        // the calls stay until the config holds this input, so the head is never missing
+        const hoisted = options.getHoistedInput?.()
+        if (hoisted && JSON.stringify(hoisted) !== JSON.stringify(entries)) {
+          options.onHoistedInputOutOfDate?.()
+          return
+        }
 
         const s = rolldownString(code, id, meta)
         for (const [start, end] of statements) {

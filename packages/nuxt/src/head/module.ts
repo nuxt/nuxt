@@ -81,16 +81,36 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
         return normalize(app.mainComponent)
       }
     }
+    // the head input the last generated head config holds, which the calls removed from the app
+    // component are replaced with
+    let hoisted: { component: string, entries: SerializableHead[] } | undefined
+    let headConfigRequest: Promise<void> | undefined
     const getAppComponentHead = async (app: NuxtApp): Promise<SerializableHead[]> => {
       const component = getAppComponent(app)
       if (!component) { return [] }
-      const code = await readFile(component, 'utf-8')
-      return (await extractAppComponentHead(code, component, await getHeadImports())).entries
+
+      const extracted = await extractAppComponentHead(await readFile(component, 'utf-8'), component, await getHeadImports())
+      // a save truncates the file before writing it, so the `change` event that regenerates this
+      // can arrive while the file holds only the start of the component
+      if (!extracted.complete && hoisted?.component === component) {
+        return hoisted.entries
+      }
+
+      hoisted = { component, entries: extracted.entries }
+      return extracted.entries
     }
 
     addBuildPlugin(AppComponentHeadPlugin({
       getAppComponent: () => getAppComponent(),
       getImports: getHeadImports,
+      getHoistedInput: () => hoisted?.entries,
+      onHoistedInputOutOfDate () {
+        // a regeneration in flight may have read the component before this request, so a request
+        // waits for it rather than being dropped
+        headConfigRequest = (headConfigRequest ?? Promise.resolve())
+          .then(() => nuxt.callHook('builder:generateApp', { filter: template => template.filename === 'unhead.config.mjs' }))
+          .catch(() => {})
+      },
     }))
 
     if (!nuxt.options.dev) {
