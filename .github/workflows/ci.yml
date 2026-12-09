@@ -721,7 +721,7 @@ jobs:
         run: vp run test:prepare
 
       - name: Test (vapor e2e)
-        run: vp run test:e2e vapor.test.ts --project 'e2e-*vite-*'
+        run: vp run test:e2e vapor.test.ts --project 'e2e-vite-*'
 
   ci-ok:
     # This job is the single required check for merge queues and branch protection.
