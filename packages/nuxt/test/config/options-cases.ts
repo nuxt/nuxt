@@ -119,6 +119,8 @@ export const cases: Record<string, NuxtConfig> = {
   'nitro legacy disabled with nitro major 3': { _nitroMajor: 3, nitroLegacy: false },
   'nitro declared by the project': { rootDir: rootDirWithNitro, workspaceDir: rootDirWithNitro },
   'nitro declared by the workspace': { rootDir: rootDirInWorkspace, workspaceDir: workspaceWithNitro },
+  'nitropack server builder with nitro declared': { rootDir: rootDirWithNitro, workspaceDir: rootDirWithNitro, server: { builder: '@nuxt/nitropack-server' } },
+  'nitro v3 server builder with nitro major 2': { _nitroMajor: 2, server: { builder: '@nuxt/nitro-v3-server' } },
   'generate routes': { generate: { routes: ['/a'], exclude: [/b/] } } as NuxtConfig,
   'cli flags': { _build: true, _cli: true, _generate: true, _start: true, _legacyGenerate: true, _prepare: true } as NuxtConfig,
   'unknown keys': { myModule: { option: true } } as NuxtConfig,

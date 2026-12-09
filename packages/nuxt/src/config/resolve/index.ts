@@ -56,7 +56,23 @@ function detectNitroMajor (rootDir: string, workspaceDir: string): 2 | 3 | undef
   }
 }
 
-function resolveInternal (input: RawConfig, resolved: Pick<NuxtOptions, 'rootDir' | 'workspaceDir'>): RawConfig & Pick<NuxtOptions, InternalKeys> {
+const NITRO_MAJOR_BY_SERVER_BUILDER: Record<string, 2 | 3> = {
+  '@nuxt/nitropack-server': 2,
+  '@nuxt/nitro-v3-server': 3,
+}
+
+function resolveNitroMajor (input: RawConfig, resolved: Pick<NuxtOptions, 'rootDir' | 'workspaceDir' | 'server'>): 2 | 3 {
+  const builder = resolved.server?.builder
+  if (typeof builder === 'string' && Object.hasOwn(NITRO_MAJOR_BY_SERVER_BUILDER, builder)) {
+    return NITRO_MAJOR_BY_SERVER_BUILDER[builder]!
+  }
+  if (input._nitroMajor === 2 || input._nitroMajor === 3) {
+    return input._nitroMajor
+  }
+  return detectNitroMajor(resolved.rootDir, resolved.workspaceDir) ?? 2
+}
+
+function resolveInternal (input: RawConfig, resolved: Pick<NuxtOptions, 'rootDir' | 'workspaceDir' | 'server'>): RawConfig & Pick<NuxtOptions, InternalKeys> {
   return {
     ...withDefaults(input, {
       _majorVersion: 4,
@@ -78,9 +94,7 @@ function resolveInternal (input: RawConfig, resolved: Pick<NuxtOptions, 'rootDir
         exclude: [],
       },
     }),
-    _nitroMajor: input._nitroMajor === 2 || input._nitroMajor === 3
-      ? input._nitroMajor
-      : detectNitroMajor(resolved.rootDir, resolved.workspaceDir) ?? 2,
+    _nitroMajor: resolveNitroMajor(input, resolved),
   }
 }
 
@@ -94,8 +108,8 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
   const { sharedDir, ...paths } = resolvePaths(input)
   const compatibilityVersion = resolveCompatibilityVersion(input)
   const env = resolveEnv(input)
-  const internal = resolveInternal(input, paths)
   const core = resolveCore(input, { ...paths, ...env, sharedDir, compatibilityVersion })
+  const internal = resolveInternal(input, { ...paths, server: core.server })
   const { nitroAutoImports, ...experimental } = resolveExperimental(input, { ...env, ...core, ...paths, compatibilityVersion })
   const app = resolveApp(input, { ...paths, ...env, compatibilityVersion })
   const nitro = resolveNitro(input, { runtimeConfig: app.runtimeConfig, _nitroMajor: internal._nitroMajor, compatibilityVersion, nitroAutoImports, server: core.server })

@@ -25,10 +25,19 @@ async function detectNitroMajor (rootDir: string, workspaceDir: string): Promise
   }
 }
 
+const NITRO_MAJOR_BY_SERVER_BUILDER: Record<string, 2 | 3> = {
+  '@nuxt/nitropack-server': 2,
+  '@nuxt/nitro-v3-server': 3,
+}
+
 export default defineResolvers({
   _majorVersion: 4,
   _nitroMajor: {
     $resolve: async (val, get) => {
+      const builder = await get('server.builder')
+      if (typeof builder === 'string' && Object.hasOwn(NITRO_MAJOR_BY_SERVER_BUILDER, builder)) {
+        return NITRO_MAJOR_BY_SERVER_BUILDER[builder]!
+      }
       if (val === 2 || val === 3) {
         return val
       }

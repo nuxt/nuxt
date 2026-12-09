@@ -1717,6 +1717,21 @@ exports[`options resolution > resolves nitro major 3 without auto imports 1`] = 
 }
 `;
 
+exports[`options resolution > resolves nitro v3 server builder with nitro major 2 1`] = `
+{
+  "changes": {
+    "_nitroMajor": 3,
+    "nitroLegacy.config": true,
+    "nitroLegacy.h3": true,
+    "nitroLegacy.imports": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
+    "server.builder": "@nuxt/nitro-v3-server",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves nitro vite environment 1`] = `
 {
   "changes": {},
@@ -1734,6 +1749,47 @@ exports[`options resolution > resolves nitro vite environment with webpack 1`] =
   "diagnostics": [
     "NUXT_B5039",
   ],
+}
+`;
+
+exports[`options resolution > resolves nitropack server builder with nitro declared 1`] = `
+{
+  "changes": {
+    "alias.#build": "<tmp>/project-with-nitro/.nuxt/",
+    "alias.#internal/nuxt/paths": "<tmp>/project-with-nitro/.nuxt/paths.mjs",
+    "alias.#server": "<tmp>/project-with-nitro/server/",
+    "alias.#shared": "<tmp>/project-with-nitro/shared/",
+    "alias.@": "<tmp>/project-with-nitro/app/",
+    "alias.@@": "<tmp>/project-with-nitro/",
+    "alias.~": "<tmp>/project-with-nitro/app/",
+    "alias.~~": "<tmp>/project-with-nitro/",
+    "analyzeDir": "<tmp>/project-with-nitro/.nuxt/analyze",
+    "build.analyze.filename": "<tmp>/project-with-nitro/.nuxt/analyze/{name}.html",
+    "build.analyze.projectRoot": "<tmp>/project-with-nitro",
+    "buildDir": "<tmp>/project-with-nitro/.nuxt",
+    "dir.app": "<tmp>/project-with-nitro/app",
+    "dir.modules": "<tmp>/project-with-nitro/modules",
+    "dir.public": "<tmp>/project-with-nitro/public",
+    "modulesDir": [
+      "<tmp>/project-with-nitro/node_modules",
+    ],
+    "rootDir": "<tmp>/project-with-nitro",
+    "server.builder": "@nuxt/nitropack-server",
+    "serverDir": "<tmp>/project-with-nitro/server",
+    "srcDir": "<tmp>/project-with-nitro/app",
+    "typesDir": "<tmp>/project-with-nitro/.nuxt",
+    "vite.cacheDir": "<tmp>/project-with-nitro/node_modules/.cache/vite",
+    "vite.root": "<tmp>/project-with-nitro/app",
+    "vite.server.fs.allow": [
+      "<tmp>/project-with-nitro/.nuxt",
+      "<tmp>/project-with-nitro/app",
+      "<tmp>/project-with-nitro",
+    ],
+    "webpack.analyze.filename": "<tmp>/project-with-nitro/.nuxt/analyze/{name}.html",
+    "webpack.analyze.projectRoot": "<tmp>/project-with-nitro",
+    "workspaceDir": "<tmp>/project-with-nitro",
+  },
+  "diagnostics": [],
 }
 `;
 

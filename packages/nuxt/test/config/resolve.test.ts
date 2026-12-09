@@ -1,6 +1,8 @@
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { normalize, resolve } from 'pathe'
+import { join, normalize, resolve } from 'pathe'
 import type { NuxtConfig, NuxtOptions } from '@nuxt/schema'
 
 import { resolveNuxtOptions } from '../../src/config/index.ts'
@@ -468,6 +470,47 @@ describe('tracingChannel', () => {
     const options = resolveConfig({ tracingChannel: true, nitro: { tracingChannel: { srvx: false } } as never })
     expect(options.tracingChannel).toEqual({ nuxt: true, srvx: true, h3: true, unstorage: true })
     expect((options.nitro as { tracingChannel?: unknown }).tracingChannel).toEqual({ srvx: false })
+  })
+})
+
+describe('_nitroMajor', () => {
+  let rootDir: string
+
+  afterEach(() => {
+    rmSync(rootDir, { recursive: true, force: true })
+  })
+
+  function declare (dependencies: Record<string, string>) {
+    rootDir = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt-nitro-major-')))
+    writeFileSync(join(rootDir, 'package.json'), JSON.stringify({ dependencies }))
+    return { rootDir, workspaceDir: rootDir }
+  }
+
+  const declareNitro = () => declare({ nitro: '^3.0.0' })
+
+  it('is 2 when `server.builder` is `@nuxt/nitropack-server`, whatever the project depends on', () => {
+    const server = { builder: '@nuxt/nitropack-server' }
+    const options = resolveConfig({ ...declareNitro(), server })
+    expect(options._nitroMajor).toBe(2)
+    expect(options.nitroLegacy).toEqual({ imports: false, h3: false, specifiers: false, runtimeConfig: false, config: false })
+    expect(resolveConfig({ rootDir, workspaceDir: rootDir, server, _nitroMajor: 3 } as NuxtConfig)._nitroMajor).toBe(2)
+  })
+
+  it.each<Record<string, string>>([{}, { nitropack: '^2.13.0' }])('is 3 when `server.builder` is `@nuxt/nitro-v3-server` and the project depends on %j', (dependencies) => {
+    const server = { builder: '@nuxt/nitro-v3-server' }
+    const options = resolveConfig({ ...declare(dependencies), server })
+    expect(options._nitroMajor).toBe(3)
+    expect(options.nitroLegacy).toEqual({ imports: true, h3: true, specifiers: true, runtimeConfig: true, config: true })
+    expect(resolveConfig({ rootDir, workspaceDir: rootDir, server, _nitroMajor: 2 } as NuxtConfig)._nitroMajor).toBe(3)
+  })
+
+  it.each<[string, NuxtConfig['server']]>([
+    ['the default server builder', undefined],
+    ['`nitro`', { builder: 'nitro' }],
+    ['`@nuxt/nitro-server`', { builder: '@nuxt/nitro-server' }],
+    ['a builder object', { builder: { bundle: async () => {} } }],
+  ])('reads the dependencies for %s', (_name, server) => {
+    expect(resolveConfig({ ...declareNitro(), server })._nitroMajor).toBe(3)
   })
 })
 

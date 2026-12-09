@@ -64,6 +64,33 @@ describe('_nitroMajor', () => {
     const rootDir = await project({ dependencies: { nitro: '^3.0.0' } })
     expect((await resolve({ rootDir, workspaceDir: rootDir, _nitroMajor: 2 }))._nitroMajor).toBe(2)
   })
+
+  it('builds with nitropack when `server.builder` is `@nuxt/nitropack-server`, whatever the project depends on', async () => {
+    const rootDir = await project({ dependencies: { nitro: '^3.0.0' } })
+    const server = { builder: '@nuxt/nitropack-server' }
+    const options = await resolve({ rootDir, workspaceDir: rootDir, server })
+    expect(options._nitroMajor).toBe(2)
+    expect(options.nitroLegacy).toMatchObject({ h3: false, config: false })
+    expect((await resolve({ rootDir, workspaceDir: rootDir, server, _nitroMajor: 3 }))._nitroMajor).toBe(2)
+  })
+
+  it('builds with nitro v3 when `server.builder` is `@nuxt/nitro-v3-server`, whatever the project depends on', async () => {
+    const server = { builder: '@nuxt/nitro-v3-server' }
+    for (const pkg of [{ dependencies: {} }, { dependencies: { nitropack: '^2.13.0' } }]) {
+      const rootDir = await project(pkg)
+      const options = await resolve({ rootDir, workspaceDir: rootDir, server })
+      expect(options._nitroMajor).toBe(3)
+      expect(options.nitroLegacy).toMatchObject({ h3: true, config: true })
+      expect((await resolve({ rootDir, workspaceDir: rootDir, server, _nitroMajor: 2 }))._nitroMajor).toBe(3)
+    }
+  })
+
+  it('reads the dependencies for any other server builder', async () => {
+    const rootDir = await project({ dependencies: { nitro: '^3.0.0' } })
+    for (const builder of [undefined, 'nitro', '@nuxt/nitro-server', { bundle: async () => {} }]) {
+      expect((await resolve({ rootDir, workspaceDir: rootDir, server: { builder } }))._nitroMajor).toBe(3)
+    }
+  })
 })
 
 describe('experimental.nitroViteEnvironment', () => {
