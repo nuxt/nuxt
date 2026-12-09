@@ -7,7 +7,7 @@ import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isPayloadRouteRuleKey, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
@@ -932,7 +932,7 @@ export const routeRulesTemplate: NuxtTemplate = {
     const allRoutes = matching.resolveRoutes(nuxt)
     for (const { route } of allRoutes) { matching.assertEncodingIndependentRouteRuleKey(route) }
     const routes = allRoutes
-      .filter(({ route, data }) => route !== '/__nuxt_error' && !isPayloadRouteRuleKey(route) && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
+      .filter(({ route, data }) => route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, data) && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
     const hasRedirects = `export const hasRedirects = ${routes.some(({ data }) => !!data.redirect)}`
     if (!routes.length) {
       return [hasRedirects, `export default () => ({})`].join('\n')
