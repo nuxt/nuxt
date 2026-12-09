@@ -468,6 +468,38 @@ useKeyTwo(...args)
       useKeyTwo(...args, '$Cy7hQH5X5O' /* nuxt-injected */)"
     `)
   })
+
+  it('should inject keys into nested calls inside namespace, shadowed, and non-matching calls', async () => {
+    expect(await transform(`
+import * as app from '#app'
+import { useKey, useKeyTwo } from '#app'
+import { useKeyTwo as otherUseKeyTwo } from 'some-other-source'
+
+useKeyTwo(() => useKey(), '$existingKey')
+app.useKeyTwo(() => app.useKey())
+app?.useKeyTwo?.(() => app?.useKey?.())
+otherUseKeyTwo(() => useKey())
+
+function shadowed () {
+  const useKeyTwo = fn => fn()
+  return useKeyTwo(() => useKey())
+}
+    `)).toMatchInlineSnapshot(`
+      "import * as app from '#app'
+      import { useKey, useKeyTwo } from '#app'
+      import { useKeyTwo as otherUseKeyTwo } from 'some-other-source'
+
+      useKeyTwo(() => useKey('$HJiaryoL2y' /* nuxt-injected */), '$existingKey')
+      app.useKeyTwo(() => app.useKey('$Cy7hQH5X5O' /* nuxt-injected */), '$yysMIARJHe' /* nuxt-injected */)
+      app?.useKeyTwo?.(() => app?.useKey?.('$1GDT7saTf0' /* nuxt-injected */), '$Fl_F5LB-IM' /* nuxt-injected */)
+      otherUseKeyTwo(() => useKey('$8YFL1gGJy8' /* nuxt-injected */))
+
+      function shadowed () {
+        const useKeyTwo = fn => fn()
+        return useKeyTwo(() => useKey('$-6Jq0e1X0N' /* nuxt-injected */))
+      }"
+    `)
+  })
 })
 
 describe('core keyed functions', () => {
@@ -538,6 +570,74 @@ useLazyFetch('/api/data', { method: 'POST' })
       useFetch(() => '/api/data', '$yysMIARJHe' /* nuxt-injected */)
       useFetch(url, options, '$Cy7hQH5X5O' /* nuxt-injected */)
       useLazyFetch('/api/data', { method: 'POST' }, '$Fl_F5LB-IM' /* nuxt-injected */)"
+    `)
+  })
+
+  it('should inject keys into nested keyed calls inside arguments and callbacks', async () => {
+    expect(await transform(`
+import { callOnce } from '#app/composables/once'
+import { defineNuxtComponent } from '#app/composables/component'
+import { useState } from '#app/composables/state'
+import { useFetch } from '#app/composables/fetch'
+import { useAsyncData } from '#app/composables/asyncData'
+
+export default defineNuxtComponent({
+  setup () {
+    const s = useState(() => 0)
+    return { s }
+  },
+})
+
+useAsyncData(async () => {
+  const s = useState(() => 42)
+  return s.value
+})
+
+useAsyncData('explicit', async () => {
+  const s = useState(() => 1)
+  return s.value
+}, { server: true })
+
+callOnce(async () => {
+  await useFetch('/api/items')
+})
+
+useAsyncData?.(async () => {
+  const s = useState?.(() => 2)
+  return s?.value
+})
+    `)).toMatchInlineSnapshot(`
+      "import { callOnce } from '#app/composables/once'
+      import { defineNuxtComponent } from '#app/composables/component'
+      import { useState } from '#app/composables/state'
+      import { useFetch } from '#app/composables/fetch'
+      import { useAsyncData } from '#app/composables/asyncData'
+
+      export default defineNuxtComponent({
+        setup () {
+          const s = useState(() => 0, '$yysMIARJHe' /* nuxt-injected */)
+          return { s }
+        },
+      }, '$HJiaryoL2y' /* nuxt-injected */)
+
+      useAsyncData(async () => {
+        const s = useState(() => 42, '$Fl_F5LB-IM' /* nuxt-injected */)
+        return s.value
+      }, '$Cy7hQH5X5O' /* nuxt-injected */)
+
+      useAsyncData('explicit', async () => {
+        const s = useState(() => 1, '$1GDT7saTf0' /* nuxt-injected */)
+        return s.value
+      }, { server: true })
+
+      callOnce(async () => {
+        await useFetch('/api/items', '$-6Jq0e1X0N' /* nuxt-injected */)
+      }, '$8YFL1gGJy8' /* nuxt-injected */)
+
+      useAsyncData?.(async () => {
+        const s = useState?.(() => 2, '$wjhr0zrAT4' /* nuxt-injected */)
+        return s?.value
+      }, '$PysQIWKhwV' /* nuxt-injected */)"
     `)
   })
 
