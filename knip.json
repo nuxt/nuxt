@@ -20,6 +20,7 @@
     "verkit",
     "@nuxt/devtools",
     "@nuxt/webpack-builder",
+    "@nuxt/nitropack-server",
     "@nuxt/rsbuild-builder",
     "@nuxt/rspack-builder",
     "@rsbuild/core",
@@ -193,7 +194,6 @@
       ],
       "ignoreDependencies": [
         "mocked-exports",
-        "nitropack",
         "autoprefixer",
         "cssnano",
         "@babel/plugin-proposal-decorators",
@@ -222,7 +222,6 @@
       "ignoreDependencies": [
         "@dxup/nuxt",
         "@nuxt/devtools-onboard",
-        "@nuxt/nitro-server",
         "@nuxt/telemetry",
         "@nuxt/vite-builder",
         "@nuxt/vite-server",
