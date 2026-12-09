@@ -1,5 +1,7 @@
+import { defu } from 'defu'
 import { normalize } from 'pathe'
 import type { DevServerHandler, DevServerHandlerInput, NitroInstance, Nuxt, NuxtImport, RendererPluginEntry, RendererPluginInput, ServerApi, ServerApiVariants, ServerHandler, ServerHandlerInput, ServerPlugin, ServerPluginInput } from '@nuxt/schema'
+import type { NitroRouteConfig } from './nitro-types.ts'
 
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { getNitroVersion } from './compatibility.ts'
@@ -414,5 +416,20 @@ export function addServerScanDir (dirs: string | string[], opts: { prepend?: boo
     for (const dir of toArray(dirs)) {
       config.scanDirs[opts.prepend ? 'unshift' : 'push'](dir)
     }
+  })
+}
+
+/**
+ * Add route rules to the nitro router.
+ */
+export async function updateRouteRules (routeRules: Record<string, NitroRouteConfig> = {}, opts: { merge?: boolean } = {}): Promise<void> {
+  const nitro = useNitro()
+  await nitro.updateConfig({
+    routeRules: opts.merge
+      ? defu(routeRules, nitro.options.routeRules)
+      : {
+          ...nitro.options.routeRules,
+          ...routeRules,
+        } as any,
   })
 }
