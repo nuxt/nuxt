@@ -394,8 +394,10 @@ export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlug
   }
   const restoreCorsHeaders = (res: ServerResponse) => {
     if (res.headersSent) { return }
-    for (const [name, value] of corsHeaders.get(res) || []) {
-      res.setHeader(name, value)
+    for (const [name, value, previous] of corsHeaders.get(res) || []) {
+      if (res.getHeader(name) === previous) {
+        res.setHeader(name, value)
+      }
     }
   }
 

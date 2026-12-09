@@ -21,7 +21,7 @@ interface SetupOptions {
   publicAssets?: Array<{ baseURL?: string, fallthrough?: boolean }>
   devProxy?: Record<string, string>
   /** Responses of the Nitro environment, by request path. Paths ending in `.js` reach Nitro after Vite. */
-  nitroResponses?: Record<string, () => Response>
+  nitroResponses?: Record<string, (res: ServerResponse) => Response>
   /** Headers a middleware ahead of the cors one sets. */
   responseHeaders?: Record<string, string>
   /** A middleware after the cors one, from a plugin with `configureServer` ordered `pre`. */
@@ -38,7 +38,7 @@ function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules
   }]
   const environments = {
     nitro: {
-      dispatchFetch: (request: Request) => Promise.resolve(nitroResponses[new URL(request.url).pathname]?.() ?? new Response('renderer')),
+      dispatchFetch: (request: Request & { runtime: { node: { res: ServerResponse } } }) => Promise.resolve(nitroResponses[new URL(request.url).pathname]?.(request.runtime.node.res) ?? new Response('renderer')),
     },
   }
   const server = {
@@ -248,6 +248,18 @@ describe('dev server cors for vite routes', () => {
       nitroResponses: { '/_nuxt/missing.js': () => new Response('Not Found', { status: 404, headers: { 'x-nuxt-dev-assets-404': token } }) },
     })
     expect(await request('/_nuxt/missing.js', 'GET')).toMatchObject({ status: 404, allowOrigin: undefined })
+  })
+
+  it('keeps a CORS header the nitro environment replaced on the marked missing asset response', async () => {
+    const request = setup({
+      nitroResponses: {
+        '/_nuxt/missing.js': (res) => {
+          res.setHeader('access-control-allow-origin', 'http://later.test')
+          return new Response('Not Found', { status: 404, headers: { 'x-nuxt-dev-assets-404': token } })
+        },
+      },
+    })
+    expect(await request('/_nuxt/missing.js', 'GET')).toMatchObject({ status: 404, allowOrigin: 'http://later.test' })
   })
 
   it('keeps the cors headers on the missing asset response', async () => {
