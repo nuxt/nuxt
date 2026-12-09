@@ -47,16 +47,31 @@ function isPackageResolvable (name: string, dir: string): boolean {
   }
 }
 
+/** The nearest directory at or above `dir` holding a `package.json`, which owns it. */
+function owningPackageDir (dir: string): string | undefined {
+  let current = dir
+  while (true) {
+    if (existsSync(join(current, 'package.json'))) {
+      return current
+    }
+    const parent = dirname(current)
+    if (parent === current) {
+      return
+    }
+    current = parent
+  }
+}
+
 /**
  * The Nitro runtime the project installs, or `undefined` when it installs neither.
  *
- * A runtime counts as installed only when the project, or the workspace root it belongs to,
- * declares it in `package.json` and it resolves from there. A package hoisted out of a
- * module's own dependencies by npm, yarn or pnpm `shamefully-hoist` resolves without being
- * declared, so it does not count.
+ * A runtime counts as installed only when the project, the package holding `rootDir`, or the
+ * workspace root the project belongs to declares it in `package.json` and it resolves from
+ * there. A package hoisted out of a module's own dependencies by npm, yarn or pnpm
+ * `shamefully-hoist` resolves without being declared, so it does not count.
  */
 export function resolveInstalledNitroRuntime (paths: { rootDir: string, workspaceDir: string }): NitroRuntime | undefined {
-  const dirs = [...new Set([paths.rootDir, paths.workspaceDir])]
+  const dirs = [...new Set([paths.rootDir, owningPackageDir(paths.rootDir), paths.workspaceDir].filter(dir => dir !== undefined))]
   return NITRO_RUNTIMES.find(({ name }) => dirs.some(dir => declaredPackages(dir).has(name) && isPackageResolvable(name, dir)))?.name
 }
 

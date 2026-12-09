@@ -109,6 +109,13 @@ describe('resolving the installed Nitro runtime', () => {
     installPackage(join(workspaceDir, 'node_modules'), 'nitropack')
     expect(resolveInstalledNitroRuntime({ rootDir, workspaceDir })).toBe('nitropack')
   })
+
+  it('accepts a Nitro package declared by the package containing rootDir', () => {
+    const { rootDir } = createProject({ declared: ['nitropack'] })
+    const nested = join(rootDir, 'frontend')
+    mkdirSync(nested, { recursive: true })
+    expect(resolveInstalledNitroRuntime({ rootDir: nested, workspaceDir: nested })).toBe('nitropack')
+  })
 })
 
 describe('resolving `server.builder`', () => {
