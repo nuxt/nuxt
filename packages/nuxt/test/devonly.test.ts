@@ -48,6 +48,11 @@ describe('test devonly transform ', () => {
     expect(await viteTransform(source, '/app.vue?vue&type=template')).toBe('<div><p>content</p></div>')
   })
 
+  it('transforms Vue macro requests consistently with the original file', async () => {
+    const source = '<template><div><DevOnly>debug</DevOnly><p>content</p></div></template>'
+    expect(await viteTransform(source, '/app.vue?macro=true')).toBe('<template><div><p>content</p></div></template>')
+  })
+
   it('leaves lookalikes in attributes and interpolations untouched', async () => {
     const source = `<template><div title="<DevOnly>debug</DevOnly>">{{ '<DevOnly>debug</DevOnly>' }}</div><DevOnly>debug</DevOnly></template>`
     expect(await viteTransform(source, '/app.vue')).toBe(`<template><div title="<DevOnly>debug</DevOnly>">{{ '<DevOnly>debug</DevOnly>' }}</div></template>`)

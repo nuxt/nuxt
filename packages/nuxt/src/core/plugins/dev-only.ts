@@ -26,7 +26,7 @@ export const DevOnlyPlugin = () => createUnplugin(() => {
         code: { include: DEVONLY_TAG_RE },
       },
       handler (code, id, meta?: unknown) {
-        if (/[?&]macro=/.test(id)) { return }
+        // Transform macro requests too; they share Vue's descriptor cache with the original component.
         const isTemplateRequest = /[?&]vue&type=template\b/.test(id)
         // Template block requests need an SFC wrapper for the parser.
         const prefix = isTemplateRequest ? '<template>' : ''
