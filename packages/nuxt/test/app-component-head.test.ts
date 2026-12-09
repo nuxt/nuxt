@@ -381,4 +381,19 @@ describe('app component head in a nuxt build', async () => {
     expect(built.headConfig()).toEqual([])
     await built.close()
   })
+
+  it('regenerates the head config when a static call becomes dynamic after an incomplete read', async () => {
+    const built = await build((_, rootDir) => writeFile(join(rootDir, 'app.vue'), sfc))
+    const dynamic = sfc.replace(`title: 'Site'`, `title: () => 'Dynamic'`)
+
+    await writeFile(built.component, '')
+    await built.generate()
+    expect(built.headConfig()).toEqual([{ title: 'Site' }])
+
+    await writeFile(built.component, dynamic)
+    expect(await built.transform(dynamic)).toBeUndefined()
+
+    await vi.waitFor(() => expect(built.headConfig()).toEqual([]))
+    await built.close()
+  })
 })

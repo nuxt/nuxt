@@ -233,7 +233,6 @@ function parseScriptBlock (block: SFCBlock) {
  * start of one.
  */
 async function findSetupScope (code: string, id: string, headImports: AppComponentHeadImports): Promise<{ scope?: SetupScope, complete: boolean }> {
-  if (!code.trim()) { return { complete: false } }
   const autoImported = (name: string) => headImports.autoImport ? resolveImportsName(name, headImports) : undefined
 
   if (!parseModuleId(id).pathname.endsWith('.vue')) {
@@ -282,12 +281,18 @@ async function findSetupScope (code: string, id: string, headImports: AppCompone
  * considered, and collection stops at the first statement that could run code, so that no
  * other head entry of the component is pushed before a hoisted one.
  */
-export async function extractAppComponentHead (code: string, id: string, headImports: AppComponentHeadImports): Promise<AppComponentHead> {
+export async function extractAppComponentHead (code: string, id: string, headImports: AppComponentHeadImports, options?: { checkComplete?: boolean }): Promise<AppComponentHead> {
+  if (!code.trim()) {
+    return { entries: [], statements: [], complete: false }
+  }
+  const hasHeadCall = HEAD_COMPOSABLE_RE.test(code)
+  if (!hasHeadCall && !options?.checkComplete) {
+    return { entries: [], statements: [], complete: true }
+  }
+
   const { scope, complete } = await findSetupScope(code, id, headImports)
   const result: AppComponentHead = { entries: [], statements: [], complete }
-  if (!complete || !HEAD_COMPOSABLE_RE.test(code)) { return result }
-
-  if (!scope?.body.length) { return result }
+  if (!complete || !hasHeadCall || !scope?.body.length) { return result }
 
   const resolve = createComposableResolver(scope.program, scope.body, headImports, scope.fallback)
 
@@ -338,8 +343,8 @@ export const AppComponentHeadPlugin = (options: AppComponentHeadPluginOptions) =
         const { pathname } = parseModuleId(id)
         if (!component || normalize(pathname) !== normalize(component)) { return }
 
-        const { statements, entries } = await extractAppComponentHead(code, pathname, await options.getImports())
-        if (!statements.length) { return }
+        const { statements, entries, complete } = await extractAppComponentHead(code, pathname, await options.getImports())
+        if (!complete) { return }
 
         // the calls stay until the config holds this input, so the head is never missing
         const hoisted = options.getHoistedInput?.()
@@ -347,6 +352,8 @@ export const AppComponentHeadPlugin = (options: AppComponentHeadPluginOptions) =
           options.onHoistedInputOutOfDate?.()
           return
         }
+
+        if (!statements.length) { return }
 
         const s = rolldownString(code, id, meta)
         for (const [start, end] of statements) {

@@ -87,13 +87,19 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
     let headConfigRequest: Promise<void> | undefined
     const getAppComponentHead = async (app: NuxtApp): Promise<SerializableHead[]> => {
       const component = getAppComponent(app)
-      if (!component) { return [] }
+      if (!component) {
+        hoisted = undefined
+        return []
+      }
 
-      const extracted = await extractAppComponentHead(await readFile(component, 'utf-8'), component, await getHeadImports())
+      const previous = hoisted?.component === component ? hoisted.entries : undefined
+      const extracted = await extractAppComponentHead(await readFile(component, 'utf-8'), component, await getHeadImports(), {
+        checkComplete: !!previous?.length,
+      })
       // a save truncates the file before writing it, so the `change` event that regenerates this
       // can arrive while the file holds only the start of the component
-      if (!extracted.complete && hoisted?.component === component) {
-        return hoisted.entries
+      if (!extracted.complete && previous) {
+        return previous
       }
 
       hoisted = { component, entries: extracted.entries }
