@@ -268,6 +268,28 @@ describe('route rule redirects', () => {
       await nuxt.close()
     }
   })
+
+  it('adds no routes for redirects on extracted payload URLs', async () => {
+    const nuxt = await loadNuxt({
+      cwd: pagesFixtureDir,
+      ready: true,
+      overrides: {
+        routeRules: {
+          '/moved': { redirect: '/new' },
+          // as `setupPayloadRouteRules` adds them for a route with its own redirect
+          '/moved/_payload.json': { ssr: true, redirect: '/new' },
+          '/moved/_payload.js': { ssr: true, redirect: '/new' },
+        },
+      },
+    })
+    try {
+      const pages: NuxtPage[] = []
+      await nuxt.callHook('pages:extend', pages)
+      expect(pages.map(page => page.path)).toEqual(['/moved'])
+    } finally {
+      await nuxt.close()
+    }
+  })
 })
 
 describe('router options template', () => {

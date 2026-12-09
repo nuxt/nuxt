@@ -7,7 +7,7 @@ import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isPayloadRouteRuleKey, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
@@ -885,9 +885,6 @@ const strippedAtAliases = {
 
 const VALID_MANIFEST_KEYS = ['prerender', 'redirect', 'appMiddleware', 'appLayout', 'cache', 'isr', 'swr', 'ssr', 'noScripts']
 
-/** A payload URL is rendered or served by the server, so the app never needs a rule for it. */
-const PAYLOAD_ROUTE_RE = /\/_payload\.(?:json|js)$/
-
 /**
  * Route-rule keys already reported as colliding once normalised, so a collision is
  * reported once per build rather than once per compilation pass.
@@ -935,7 +932,7 @@ export const routeRulesTemplate: NuxtTemplate = {
     const allRoutes = matching.resolveRoutes(nuxt)
     for (const { route } of allRoutes) { matching.assertEncodingIndependentRouteRuleKey(route) }
     const routes = allRoutes
-      .filter(({ route, data }) => route !== '/__nuxt_error' && !PAYLOAD_ROUTE_RE.test(route) && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
+      .filter(({ route, data }) => route !== '/__nuxt_error' && !isPayloadRouteRuleKey(route) && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
     const hasRedirects = `export const hasRedirects = ${routes.some(({ data }) => !!data.redirect)}`
     if (!routes.length) {
       return [hasRedirects, `export default () => ({})`].join('\n')

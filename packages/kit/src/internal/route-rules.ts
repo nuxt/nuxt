@@ -23,6 +23,7 @@ export interface RouteRulesRouter {
 
 const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE', 'QUERY'])
 const METHOD_KEY_RE = /^([A-Z]+)\s+(\/.*)$/i
+const PAYLOAD_ROUTE_KEY_RE = /\/_payload\.(?:json|js)$/
 
 /**
  * Split a `<METHOD> <path>` route-rule key into its HTTP method (empty when the key is not
@@ -319,6 +320,16 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
  */
 export function normalizeRouteRuleLookupPath (path: string, fold: boolean): string {
   return encodeRoutePath(normalizeRouteRulePath(path, fold))
+}
+
+/**
+ * Whether a route-rule key is an extracted payload URL rather than a page. The server renders or
+ * serves those, and the app never navigates to them.
+ *
+ * @internal
+ */
+export function isPayloadRouteRuleKey (key: string): boolean {
+  return PAYLOAD_ROUTE_KEY_RE.test(key)
 }
 
 /**
