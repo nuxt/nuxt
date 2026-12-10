@@ -6,13 +6,10 @@ import { createRouter, toRouteMatcher } from 'radix3'
 import { withoutBase } from 'ufo'
 import { NUXT_NO_SSR } from 'nuxt/internal/renderer-config'
 import { PAYLOAD_REQUESTS, resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
+import { matchesOtherRules, withoutSharedCaching } from 'nuxt/internal/renderer/route-rule-readings'
 
 import { matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath, routePathReadings, serverHandlerRoutes } from '#internal/nuxt/route-rules.mjs'
 import { getServedBaseURL } from './base-url'
-
-const CACHE_RULE_NAMES = ['cache', 'swr', 'isr'] as const
-const UNCACHED = 'private, no-store'
-const AGREED_HEADER_RE = /^(?:cache-control$|access-control-)/i
 
 interface RouteRulesReadings {
   /** The rules of every reading of the path. */
@@ -34,40 +31,13 @@ function readRouteRules (path: string, match: (path: string) => RankedKey[]): Ro
   return {
     rules: merge([...new Set(readings.flat())].sort((a, b) => a.rank - b.rank)),
     readings: readings.map(merge),
-    ambiguous: readings.some(keys => keys.length !== routed.length || keys.some(key => !routed.includes(key))),
+    ambiguous: matchesOtherRules(routed, readings),
   }
 }
 
 function matchWith (path: string, match: (path: string) => RankedKey[]): NitroRouteRules {
   const { rules, readings, ambiguous } = readRouteRules(path, match)
   return ambiguous ? withoutSharedCaching(rules, readings) : rules
-}
-
-/**
- * The rules for a path whose readings match different rules: never cached, `ssr` off when any
- * reading turns it off, and `cache-control` and `access-control-*` headers only where every
- * reading agrees, with `cache-control: private, no-store` otherwise or when `uncached` is set.
- * Of several spellings of a header, the last is the value a response gets.
- */
-function withoutSharedCaching (rules: NitroRouteRules, readings: NitroRouteRules[], uncached = false): NitroRouteRules {
-  const result: Record<string, any> = { ...rules }
-  for (const name of CACHE_RULE_NAMES) {
-    if (result[name]) { delete result[name] }
-  }
-  if (readings.some(reading => reading.ssr === false)) { result.ssr = false }
-  const readingHeader = (reading: NitroRouteRules, name: string) => Object.entries(reading.headers || {}).reverse().find(([header]) => header.toLowerCase() === name)?.[1]
-  const agreed = (name: string) => readings.every(reading => readingHeader(reading, name) === readingHeader(result, name))
-  const headers = Object.entries((result.headers || {}) as Record<string, string>).filter(([name]) => {
-    const header = name.toLowerCase()
-    return !AGREED_HEADER_RE.test(header) || (agreed(header) && !(uncached && header === 'cache-control'))
-  })
-  if (uncached || !agreed('cache-control')) { headers.push(['cache-control', UNCACHED]) }
-  if (headers.length) {
-    result.headers = Object.fromEntries(headers)
-  } else {
-    delete result.headers
-  }
-  return result
 }
 
 function matchPageRouteRules (path: string): NitroRouteRules {

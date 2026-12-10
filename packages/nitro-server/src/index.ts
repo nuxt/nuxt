@@ -145,7 +145,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nuxt.options.nitro.plugins = nuxt.options.nitro.plugins.map(plugin => plugin ? resolveAlias(plugin, nuxt.options.alias) : plugin)
   nuxt.options.nitro.plugins.unshift(resolve(distDir, 'runtime/plugins/runtime-config'), resolve(distDir, 'runtime/plugins/payload-route-rules'))
   const runtimePayloadExtraction = () => !!nuxt.options.experimental.payloadExtraction && nitro.routing.routeRules.routes.some(r => r.data.isr || r.data.cache)
-  nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/error-cache-control'))
+  nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/error-cache-control'), resolve(distDir, 'runtime/plugins/route-rule-readings'))
   if (nuxt4Host && !nuxt.options.experimental.inlineErrorRendering) {
     nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/arrival-request'))
   }

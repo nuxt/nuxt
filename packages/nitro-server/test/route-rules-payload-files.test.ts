@@ -9,7 +9,10 @@ const state = vi.hoisted(() => ({ routing: undefined as RoutingModule | undefine
 vi.mock('nitro', () => ({ definePlugin: (plugin: unknown) => plugin }))
 vi.mock('nitro/app', async () => {
   const { createMatcherFromFind } = await import('h3/rules')
-  return { getRouteRules: (method: string, path: string) => createMatcherFromFind(state.routing!.findRouteRules)(method, path) }
+  const { setServedRouteRules } = await import('../src/runtime/utils/route-rule-readings.ts')
+  const nitroApp = {}
+  setServedRouteRules(nitroApp, (method, path) => state.routing!.getServedRouteRules(method, path))
+  return { getRouteRules: (method: string, path: string) => createMatcherFromFind(state.routing!.findRouteRules)(method, path), useNitroApp: () => nitroApp }
 })
 vi.mock('#nitro/virtual/routing', () => ({
   setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPathResolver(resolver),

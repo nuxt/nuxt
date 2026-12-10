@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
-import { defu } from 'defu'
 import type { Nuxt } from '@nuxt/schema'
 
 import { SERVER_ONLY_RULES, addRouteRulesTemplate, createRouteRulesMatcher } from '../src/route-rules'
-import { routeRulesArbitrary, separatedPathArbitrary, specReadingsRouteRules } from '../../../test/route-rules-spec.ts'
+import { headerRouteRulesArbitrary, routeRulesArbitrary, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { evaluateRouteRulesMatcher } from './route-rules-matcher.ts'
 
 const { templates } = vi.hoisted(() => ({ templates: [] as Array<{ getContents: (ctx: { nuxt: Nuxt }) => string }> }))
 
@@ -34,10 +34,9 @@ function load (routeRules: Record<string, Record<string, any>>) {
   const nuxt = { options: { routeRules, app: { baseURL: '/' }, router: { options: { sensitive: false } } } } as unknown as Nuxt
   templates.length = 0
   addRouteRulesTemplate()
-  const code = templates[0]!.getContents({ nuxt }).replace(/^import \{ defu \} from .*$/m, '').replace('export default', 'return')
   return {
     build: createRouteRulesMatcher(nuxt),
-    server: new Function('defu', code)(defu) as (path: string) => Record<string, any>,
+    server: evaluateRouteRulesMatcher(templates[0]!.getContents({ nuxt })),
   }
 }
 
@@ -52,7 +51,28 @@ describe('route rule matching engines', () => {
       for (const path of paths) {
         const expected = specReadingsRouteRules(routeRules, path, SPEC_OPTIONS)
         expect(build(path), `build ${path}`).toEqual(expected)
-        expect(server(path), `server ${path}`).toEqual(withoutServerOnlyRules(expected))
+        const readingKeys = specReadingKeys(routeRules, path, SPEC_OPTIONS)
+        const expectedServer = withoutServerOnlyRules(expected)
+        if (readingKeys.some(keys => keys.join() !== readingKeys[0]!.join()) && specPathReadings(path).some(reading => specRouteRules(routeRules, reading, SPEC_OPTIONS).ssr === false)) {
+          expectedServer.ssr = false
+        }
+        expect(server(path), `server ${path}`).toEqual(expectedServer)
+      }
+    }), { numRuns: 300, examples })
+  })
+
+  it('resolve rules for a path with separated segments in the server bundle that are no weaker than those of any of its readings', () => {
+    const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
+      [{ '/a/**': { ssr: false, headers: { 'cache-control': 'private, no-store' } }, '/a/:p': { ssr: true, headers: { 'cache-control': 'public, max-age=60' } } }, ['/a//b']],
+    ]
+    const routeRules = headerRouteRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey))
+    fc.assert(fc.property(routeRules, fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), (routeRules, paths) => {
+      const { server } = load(routeRules)
+      for (const path of paths) {
+        for (const reading of specPathReadings(path)) {
+          const expected = withoutServerOnlyRules(specRouteRules(routeRules, reading, SPEC_OPTIONS))
+          expect(weakenedRules(expected, server(path)), `${reading} as ${path}`).toEqual([])
+        }
       }
     }), { numRuns: 300, examples })
   })

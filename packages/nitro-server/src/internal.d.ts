@@ -28,6 +28,8 @@ declare module '#internal/nuxt/runtime-config-schema' {
 declare module '#nitro/virtual/routing' {
   /** Set how a `_payload.json` request path resolves to the payload path its rules are matched at, or to `undefined` when it is not a payload request. */
   export const setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => void
+  /** The rules a request path matches as written, without the alternate readings h3 merges in. */
+  export const getServedRouteRules: (method: string, path: string) => import('h3/rules').ResolvedRouteRules
 }
 declare module '#nitro/virtual/runtime-config' {
   export const runtimeConfig: import('nitro/types').NitroRuntimeConfig

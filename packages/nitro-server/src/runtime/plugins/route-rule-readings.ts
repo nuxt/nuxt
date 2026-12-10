@@ -1,0 +1,62 @@
+import { definePlugin } from 'nitro'
+import { getRouteRules } from 'nitro/app'
+import type { H3Event } from 'nitro/h3'
+import { getServedRouteRules } from '#nitro/virtual/routing'
+import { readRuleHeader, withoutSharedCaching } from 'nuxt/internal/renderer/route-rule-readings'
+
+import { getReadingRouteRules, setReadingRouteRules, setServedRouteRules } from '../utils/route-rule-readings'
+
+type RouteRules = Record<string, any>
+
+const AGREED_HEADER_RE = /^(?:cache-control$|access-control-)/
+const readingRules = new WeakMap<RouteRules, RouteRules | null>()
+
+/**
+ * h3 merges in the rules that other readings of a request path match. When they differ from the
+ * rules of the path as written, the request gets the rules {@link withoutSharedCaching} resolves,
+ * with `cache-control: private, no-store` when a `cache` rule applies, and its response is sent
+ * with their `cache-control` and `access-control-*` headers.
+ */
+export default definePlugin((nitroApp) => {
+  setServedRouteRules(nitroApp, getServedRouteRules)
+  nitroApp.hooks?.hook('request', (event) => {
+    const { req, url, context } = event as H3Event
+    const rules = resolveReadingRouteRules(req.method, url.pathname)
+    if (rules) {
+      setReadingRouteRules(context, rules)
+    }
+  })
+  nitroApp.hooks?.hook('response', (response, event) => {
+    const { context } = event as H3Event
+    const rules = getReadingRouteRules(context)
+    if (!rules) { return }
+    const applied = { headers: context.routeRules?.headers }
+    const names = new Set([...Object.keys(applied.headers || {}), ...Object.keys(rules.headers || {})].map(name => name.toLowerCase()))
+    for (const name of names) {
+      const value = readRuleHeader(rules, name)
+      const appliedValue = readRuleHeader(applied, name)
+      if (!AGREED_HEADER_RE.test(name) || value === appliedValue) { continue }
+      if (value !== undefined) {
+        response.headers.set(name, value)
+      } else if (response.headers.get(name) === appliedValue) {
+        response.headers.delete(name)
+      }
+    }
+  })
+})
+
+function resolveReadingRouteRules (method: string, path: string): RouteRules | undefined {
+  const applied = getRouteRules(method, path).routeRules as RouteRules
+  let rules = readingRules.get(applied)
+  if (rules === undefined) {
+    const served = getServedRouteRules(method, path) as RouteRules
+    rules = isSameRules(served, applied) ? null : withoutSharedCaching(applied, [served, applied], !!applied.cache)
+    readingRules.set(applied, rules)
+  }
+  return rules ?? undefined
+}
+
+function isSameRules (a: RouteRules, b: RouteRules): boolean {
+  const names = Object.keys(a)
+  return names.length === Object.keys(b).length && names.every(name => JSON.stringify(a[name]) === JSON.stringify(b[name]))
+}

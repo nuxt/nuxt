@@ -19,6 +19,7 @@ vi.mock('../src/runtime/utils/renderer/options', () => ({
 }))
 
 const { default: rendererHandler } = await import('../src/runtime/handlers/renderer.ts')
+const { setReadingRouteRules } = await import('../src/runtime/utils/route-rule-readings.ts')
 
 function buildResponse (event: RendererEvent, body = 'ok'): Response {
   const headers = new Headers(event.res.headers)
@@ -169,6 +170,27 @@ describe('renderer response headers', () => {
     expect(await second.text()).toBe('cookies=;private=')
     expect(second.headers.get('x-private')).toBeNull()
     expect(second.headers.getSetCookie()).toEqual([])
+  })
+
+  it('sends the cache-control of the rules recorded for a request whose path matches other rules when read another way, so a cache rule does not store it', async () => {
+    const app = new H3()
+    app.use((event) => {
+      if (event.url.pathname === '/cached/a%2Fb') {
+        setReadingRouteRules(event.context, { headers: { 'cache-control': 'private, no-store' } })
+      }
+    })
+    app.use(routeRules({ '/cached/**': { cache: { maxAge: 60 } } }, { handlers: { cache } }))
+    app.get('/**', toEventHandler(rendererHandler)!)
+
+    const first = await app.request('/cached/a%2Fb')
+    await app.request('/cached/a%2Fb')
+    expect(renderMock).toHaveBeenCalledTimes(2)
+    expect(first.headers.get('cache-control')).toBe('private, no-store')
+
+    renderMock.mockClear()
+    await app.request('/cached/a/b')
+    await app.request('/cached/a/b')
+    expect(renderMock).toHaveBeenCalledTimes(1)
   })
 
   it('preserves middleware headers on payload responses that build their own headers', async () => {

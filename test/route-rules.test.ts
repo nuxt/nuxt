@@ -9,7 +9,7 @@ import { url } from '@nuxt/test-utils/e2e'
 import { builder, isNitropack, runsOncePerBuilderInMatrix } from './matrix'
 import { copyFixture } from './fixture-copy'
 import { buildInProcess, parseData, parsePayload, setupFixture } from './utils'
-import { specRequestRouteRules } from './route-rules-spec'
+import { specPathReadings, specRequestRouteRules, specRouteRules } from './route-rules-spec'
 import { routeRules } from './fixtures/route-rules/route-rules'
 
 const runs = builder === 'vite' && runsOncePerBuilderInMatrix
@@ -43,7 +43,7 @@ const SPELLINGS = [
   (a: string, b: string) => `/${a}/${b}?x=/a/../b`,
 ]
 
-const PAGE_PATHS = ['h', 's', 't', 'H', 'S'].flatMap(prefix => SPELLINGS.map(spell => `/${prefix}${spell('a', 'b')}`))
+const PAGE_PATHS = ['h', 's', 't', 'u', 'H', 'S'].flatMap(prefix => SPELLINGS.map(spell => `/${prefix}${spell('a', 'b')}`))
 const PAYLOAD_PATHS = SPELLINGS.flatMap((spell) => {
   const [path, query = ''] = `/s${spell('a', 'b')}`.split('?')
   return [`${path!.replace(/\/$/, '')}/_payload.json${query && `?${query}`}`, `${path}/%2e/_payload.json`, `${path}//_payload.json`]
@@ -82,6 +82,8 @@ const PAGE_PATTERNS: Record<string, (params: Record<string, any>) => string> = {
   's-section-id': ({ section, id }) => `/s/${section}/${id}`,
   't-id': ({ id }) => `/t/${id}`,
   't-id-tab': ({ id, tab }) => `/t/${id}/${tab}`,
+  'u-id': ({ id }) => `/u/${id}`,
+  'u-id-tab': ({ id, tab }) => `/u/${id}/${tab}`,
   'slug': ({ slug }) => `/${[slug].flat().join('/')}`,
   'api': ({ id }) => `/api/${id}`,
 }
@@ -131,18 +133,22 @@ function weakerRules (response: Response): string[] {
   if (origin !== undefined && origin !== expected.headers?.['access-control-allow-origin']) {
     weaker.push(`access-control-allow-origin ${origin} for ${page}`)
   }
-  if (expected.ssr === false && !rendering.payload) {
+  if (!expected.isr && response.headers['x-cache'] === 'HIT') {
+    weaker.push(`server-cached ${page}`)
+  }
+  if (!rendering.payload && specPathReadings(page.replaceAll('%2F', '%2f')).some(reading => specRouteRules(SPEC_RULES, reading).ssr === false)) {
     weaker.push(`server-rendered ${page}`)
   }
   return weaker
 }
 
-/** Paths whose rules the nitro v3 runtime and the vite server matcher read with empty segments dropped and `%2F` decoded. */
-const SEPARATOR_READINGS = ['/h/a//b', '/h//a/b', '/h/a%2Fb', '/api//a']
+/** Payload paths whose rules nitro v3 matches at the payload path of their page with trailing slashes removed. */
+const TRAILING_SLASH_PAYLOADS = ['/s/a/b///_payload.json']
 
 function describeServer (name: string, origin: () => string, differences: string[] = []) {
   for (const path of [...PAGE_PATHS, ...PAYLOAD_PATHS, ...API_PATHS]) {
     (differences.includes(path) ? it.fails : it)(`${name}: applies rules no weaker than those of the route that rendered ${path}`, async () => {
+      await requestRaw(origin(), path)
       const response = await requestRaw(origin(), path)
       expect(weakerRules(response), JSON.stringify({ status: response.status, rendering: readRendering(response), headers: response.headers })).toEqual([])
     })
@@ -150,7 +156,7 @@ function describeServer (name: string, origin: () => string, differences: string
 }
 
 describe.skipIf(!runs)('route rules applied to a request for a raw path', () => {
-  describeServer(isNitropack ? 'nitropack' : 'nitro', () => url('/'), isNitropack ? [] : [...SEPARATOR_READINGS, '/h/a/x/..%2Fb'])
+  describeServer(isNitropack ? 'nitropack' : 'nitro', () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS)
 })
 
 describe.skipIf(!runsViteServer)('route rules applied by the vite server builder to a request for a raw path', () => {
@@ -175,7 +181,7 @@ describe.skipIf(!runsViteServer)('route rules applied by the vite server builder
     server?.kill()
   })
 
-  describeServer('vite server', () => origin, SEPARATOR_READINGS)
+  describeServer('vite server', () => origin)
 })
 
 function getFreePort (): Promise<number> {

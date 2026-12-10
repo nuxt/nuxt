@@ -122,7 +122,7 @@
     "/?x=1": {"build":{},"client":{},"server GET":{}},
     "/c.d/a;b/_payload.json/_payload.json": {"build":{},"client":{},"server GET":{}},
     "/x/%2e%2E/C.%44/a;b%2F_payload.json/_payload.json": {"build":{},"client":{},"server GET":{}},
-    "/x/%2e%2E/%61//a;b?x=/a/../b%2F": {"build":{},"client":{},"server GET":{"ssr":true,"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/:p1/**"},"appLayout":"/a/:p1/**"}},
+    "/x/%2e%2E/%61//a;b?x=/a/../b%2F": {"build":{},"client":{},"server GET":{"ssr":false,"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/:p1/**"},"appLayout":"/a/:p1/**"},"request GET":{"ssr":true,"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/:p1/**"},"appLayout":"/a/:p1/**"},"request HEAD":{"ssr":true,"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/:p1/**"},"appLayout":"/a/:p1/**"},"request POST":{"ssr":true,"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/:p1/**"},"appLayout":"/a/:p1/**"}},
     "/A/%2e/x/..%2Fb%2f%78/_payload.json/%2e": {"build":{},"client":{},"server GET":{}},
     "/a;b/a": {"build":{},"client":{},"server GET":{}},
     "/a;b/a;b": {"build":{},"client":{},"server GET":{}}
@@ -218,7 +218,7 @@
     "/_payload.json/_payload.json/_payload.json": {"build":{},"client":{},"server GET":{}},
     "/a/b/b/_payload.json": {"build":{},"client":{},"server GET":{"ssr":true,"isr":true}},
     "/_payload.json": {"build":{},"client":{},"server GET":{}},
-    "/a/%62/b/%2e/_payload.json": {"build":{},"client":{},"server GET":{"ssr":true,"isr":true}},
+    "/a/%62/b/%2e/_payload.json": {"build":{},"client":{},"server GET":{"ssr":false,"isr":true},"request GET":{"ssr":true,"isr":true},"request HEAD":{"ssr":true,"isr":true},"request POST":{"ssr":true,"isr":true}},
     "/1/:%78/A?x=/a/../b%2F": {"build":{},"client":{},"server GET":{}},
     "/1/:%78/./x/..%2FA?x=/A/.%2E/b%2F": {"build":{},"client":{},"server GET":{}},
     "/1/:%78/.//x/%2e.%2FA?x=/A/.%2E/b%2F": {"build":{},"client":{},"server GET":{}}
@@ -329,7 +329,7 @@
     "/x/y/_payload.json": {"build":{"ssr":false,"swr":600,"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**"},"client":{"ssr":false,"appLayout":"/**","payload":true},"server GET":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600}}},
     "/a/x/y/_payload.json": {"build":{"ssr":false,"swr":600,"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/**"},"appLayout":"/**","isr":true},"client":{"ssr":false,"appLayout":"/**","payload":true},"server GET":{"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/**"},"appLayout":"/**","cache":{"swr":true,"maxAge":600},"isr":true}},
     "/1/A/_payload.json": {"build":{"ssr":false,"swr":600,"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**"},"client":{"ssr":false,"appLayout":"/**","payload":true},"server GET":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600},"ssr":true}},
-    "//1/%41": {"build":{"ssr":true,"swr":600,"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**"},"client":{"ssr":true,"appLayout":"/**","payload":true},"server GET":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600},"ssr":true}},
+    "//1/%41": {"build":{"ssr":true,"swr":600,"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**"},"client":{"ssr":true,"appLayout":"/**","payload":true},"server GET":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600},"ssr":false},"request GET":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600},"ssr":true},"request HEAD":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600},"ssr":true},"request POST":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600},"ssr":true}},
     "/x/%2e%2E/1/./A%2f_payload.json?x=/a/../b%2F": {"build":{"ssr":false,"swr":600,"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**"},"client":{"ssr":false,"appLayout":"/**","payload":true},"server GET":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600}}},
     "/A/%2e/_payload.json": {"build":{"ssr":false,"swr":600,"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/**"},"appLayout":"/**","isr":true},"client":{"ssr":false,"appLayout":"/**","payload":true},"server GET":{"headers":{"access-control-allow-origin":"https://a.example","x-rule":"/a/**"},"appLayout":"/**","cache":{"swr":true,"maxAge":600},"isr":true}},
     "/x/%2e%2E/x/%62/x/../_payload.json": {"build":{"ssr":false,"swr":600,"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**"},"client":{"ssr":false,"appLayout":"/**","payload":true},"server GET":{"headers":{"access-control-allow-origin":"https://a.example"},"appLayout":"/**","cache":{"swr":true,"maxAge":600}}},

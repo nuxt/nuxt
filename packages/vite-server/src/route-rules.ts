@@ -12,6 +12,7 @@ import { createNormalizedRouteRulesRouter, genNormalizePathCode, matchAllRouteRu
 export const SERVER_ONLY_RULES = new Set(['cache', 'swr', 'isr', 'proxy', 'cors'])
 
 const defuPath = resolveModulePath('defu', { try: true, from: import.meta.url }) ?? 'defu'
+const routeRuleReadingsPath = 'nuxt/internal/renderer/route-rule-readings'
 
 const warnedRules = new WeakMap<Nuxt, Set<string>>()
 
@@ -60,11 +61,15 @@ export function addRouteRulesTemplate (): string {
       })
       return [
         `import { defu } from ${JSON.stringify(defuPath)}`,
+        `import { matchesOtherRules, withoutSharedCaching } from ${JSON.stringify(routeRuleReadingsPath)}`,
         `const matchers = new Map([${matchers.join(',\n')}])`,
         genNormalizePathCode(fold),
+        `const merge = matched => defu({}, ...matched.map(r => r.data).reverse())`,
         `export default (path, method = 'GET') => {`,
         `  const matcher = matchers.get(method.toUpperCase()) || matchers.get('')`,
-        `  return defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)), path).map(r => r.data).reverse())`,
+        `  const readings = routePathReadings(path).map(reading => matcher('', normalizePath(reading)))`,
+        `  const rules = merge([...new Set(readings.flat())].sort((a, b) => a.rank - b.rank))`,
+        `  return matchesOtherRules(readings[0], readings) ? withoutSharedCaching(rules, readings.map(merge)) : rules`,
         `}`,
       ].join('\n')
     },

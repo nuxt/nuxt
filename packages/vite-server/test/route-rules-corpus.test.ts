@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { defu } from 'defu'
 import type { Nuxt } from '@nuxt/schema'
 
 import { addRouteRulesTemplate, createRouteRulesMatcher } from '../src/route-rules'
 import { CORPUS_METHODS, attempt, generateRouteRulesCorpus, serializeCorpusResults, withoutRepeats } from '../../../test/route-rules-corpus.ts'
 import type { CorpusCase } from '../../../test/route-rules-corpus.ts'
+import { evaluateRouteRulesMatcher } from './route-rules-matcher.ts'
 
 const { templates } = vi.hoisted(() => ({ templates: [] as Array<{ getContents: (ctx: { nuxt: Nuxt }) => string }> }))
 
@@ -30,10 +30,9 @@ describe('route rule corpus', () => {
       const nuxt = { options: { routeRules, app: { baseURL: '/' }, router: { options: { sensitive: !fold } } } } as unknown as Nuxt
       templates.length = 0
       addRouteRulesTemplate()
-      const code = templates[0]!.getContents({ nuxt }).replace(/^import \{ defu \} from .*$/m, '').replace('export default', 'return')
       engines = {
         build: createRouteRulesMatcher(nuxt),
-        server: new Function('defu', code)(defu),
+        server: evaluateRouteRulesMatcher(templates[0]!.getContents({ nuxt })),
       }
     }
     const results = await serializeCorpusResults(generateRouteRulesCorpus({ methods: true }), (_, path) => withoutRepeats({

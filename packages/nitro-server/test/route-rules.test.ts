@@ -240,6 +240,19 @@ describe('routeRulesRoutingPlugin', () => {
     expect(match('/app/Admin').headers).toEqual({ 'x-admin': '1' })
   })
 
+  it('resolves the rules a path matches as written, without the rules of its other readings', async () => {
+    const routeRules = {
+      '/h/**': { headers: { 'x-rule': 'h' } },
+      '/h/:section/:id': { headers: { 'x-rule': 'h-detail' }, swr: 60 },
+    }
+    const { findRouteRules, getServedRouteRules } = await loadRouting(routeRules)
+
+    expect(createMatcherFromFind(findRouteRules)('GET', '/h/a%2Fb').routeRules).toMatchObject({ headers: { 'x-rule': 'h-detail' }, cache: { swr: true, maxAge: 60 } })
+    expect(getServedRouteRules('GET', '/h/a%2Fb')).toEqual({ headers: { 'x-rule': 'h' } })
+    expect(getServedRouteRules('GET', '/h/a/b')).toMatchObject({ headers: { 'x-rule': 'h-detail' }, cache: { swr: true, maxAge: 60 } })
+    expect(getServedRouteRules('GET', '/other')).toEqual({})
+  })
+
   it('returns an empty sourcemap for the module it rewrites', async () => {
     const routeRules: NonNullable<NitroConfig['routeRules']> = { '/admin': { headers: { 'x-a': 'admin' } } }
     const options = { runtimeRules: { cache: '#nitro/runtime/route-rule-handlers' }, baseURL: '/', preMerge: true }

@@ -151,7 +151,8 @@ export interface RouteRulesRoutingOptions {
  * {@link toPayloadRouteRules} at the payload path `setPayloadPathResolver` resolves it to, unless nitro
  * dispatches it to a handler other than the app renderer. With `fold`, a request also matches
  * rules whose pattern differs from its path only in casing: rules are resolved from the table of
- * patterns as written unless a table of folded patterns matches more of them.
+ * patterns as written unless a table of folded patterns matches more of them. `getServedRouteRules`
+ * resolves the rules a request path matches as written, without the alternate readings h3 merges in.
  */
 export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRulesRoutingOptions) {
   return {
@@ -234,6 +235,15 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
             `export const findRouteRules = ${payloadRequests === 'prerender' ? 'import.meta.prerender ? findPayloadAwareRouteRules : findRequestRouteRules' : 'findPayloadAwareRouteRules'}`,
           )
         }
+        lines.push(
+          `import { mergeMatchedRouteRules as __nuxtMergeMatchedRouteRules__ } from "h3/rules"`,
+          `export const getServedRouteRules = (method, path) => {`,
+          `  const matched = __nuxtMergeMatchedRouteRules__(findRouteRules(method, path))`,
+          `  const rules = {}`,
+          `  for (const name in matched) { rules[name] = matched[name].options }`,
+          `  return rules`,
+          `}`,
+        )
         // the module is generated, so there is no source for a sourcemap to point at
         return { code: lines.join('\n'), map: { mappings: '' } }
       },

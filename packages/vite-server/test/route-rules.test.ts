@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { defu } from 'defu'
 import { logger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 
 import { addRouteRulesTemplate } from '../src/route-rules'
 import { createFetchHandler } from '../src/runtime/renderer.ts'
+import { evaluateRouteRulesMatcher } from './route-rules-matcher.ts'
 
 const { templates } = vi.hoisted(() => ({ templates: [] as Array<{ getContents: (ctx: { nuxt: Nuxt }) => string }> }))
 
@@ -21,10 +21,7 @@ function compileMatcher (routeRules: Record<string, Record<string, unknown>>, { 
   templates.length = 0
   addRouteRulesTemplate()
   const nuxt = { options: { routeRules, app: { baseURL }, router: { options: { sensitive } } } } as unknown as Nuxt
-  const code = templates[0]!.getContents({ nuxt })
-    .replace(/^import \{ defu \} from .*$/m, '')
-    .replace('export default', 'return')
-  return new Function('defu', code)(defu) as (path: string, method?: string) => Record<string, any>
+  return evaluateRouteRulesMatcher(templates[0]!.getContents({ nuxt }))
 }
 
 describe('vite server route rules matcher', () => {
@@ -73,6 +70,29 @@ describe('vite server route rules matcher', () => {
     })
 
     expect(match('/blog/post')).toEqual({ headers: { 'x-all': '1' } })
+  })
+
+  it('keeps caching headers where every reading agrees and turns ssr off where any reading does, for a path whose readings match different rules', () => {
+    const match = compileMatcher({
+      '/h/**': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'h' } },
+      '/h/:section/:id': { headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'h-detail' } },
+      '/api/**': { headers: { 'access-control-allow-origin': 'https://a.example', 'x-rule': 'api' } },
+      '/api/:id': { headers: { 'access-control-allow-origin': 'https://b.example', 'x-rule': 'api-detail' } },
+      '/t/**': { ssr: false },
+      '/t/:id/:tab': { ssr: true },
+      '/same/**': { headers: { 'cache-control': 'public, max-age=60' } },
+      '/same/:id/:tab': { headers: { 'Cache-Control': 'public, max-age=60', 'x-rule': 'same-detail' } },
+    })
+
+    expect(match('/h/a/b').headers).toEqual({ 'cache-control': 'public, max-age=600', 'x-rule': 'h-detail' })
+    for (const path of ['/h/a%2Fb', '/h/a//b', '/h//a/b']) {
+      expect(match(path).headers, path).toEqual({ 'x-rule': 'h-detail', 'cache-control': 'private, no-store' })
+    }
+    expect(match('/api/a').headers).toEqual({ 'access-control-allow-origin': 'https://b.example', 'x-rule': 'api-detail' })
+    expect(match('/api//a').headers).toEqual({ 'x-rule': 'api-detail' })
+    expect(match('/t/a/b').ssr).toBe(true)
+    expect(match('/t/a%2Fb').ssr).toBe(false)
+    expect(match('/same/a%2Fb').headers).toEqual({ 'cache-control': 'public, max-age=60', 'Cache-Control': 'public, max-age=60', 'x-rule': 'same-detail' })
   })
 
   it('leaves out a rule value it cannot write into the matcher, and reports each key once', () => {

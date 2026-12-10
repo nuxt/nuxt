@@ -186,6 +186,9 @@
       "ignoreUnresolved": ["#nitro-internal-virtual/app-config"]
     },
     "packages/vite-server": {
+      "entry": [
+        "test/route-rules-matcher.ts"
+      ],
       "ignoreDependencies": [
         "mocked-exports"
       ]

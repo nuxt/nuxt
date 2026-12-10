@@ -19,6 +19,7 @@ const ROUTE_RULE_HANDLERS = `data:text/javascript,${encodeURIComponent('export c
 export interface RoutingModule {
   findRouteRules: Parameters<typeof createMatcherFromFind>[0]
   setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => void
+  getServedRouteRules: (method: string, path: string) => Record<string, any>
 }
 
 /** A server handler route, as nitro registers it. */

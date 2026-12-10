@@ -4,6 +4,8 @@ export const routeRules = {
   '/s/**': { headers: { 'cache-control': 'private, no-store', 'x-rule': 's' } },
   '/s/:section/:id': { swr: 600 },
   '/t/:id/:tab': { ssr: false },
+  '/u/**': { ssr: false },
+  '/u/:id/:tab': { ssr: true },
   '/api/**': { headers: { 'access-control-allow-origin': 'https://a.example', 'x-rule': 'api' } },
   '/api/:id': { headers: { 'access-control-allow-origin': 'https://b.example', 'x-rule': 'api-detail' } },
 }
