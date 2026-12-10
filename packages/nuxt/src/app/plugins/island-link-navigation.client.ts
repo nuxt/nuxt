@@ -1,3 +1,4 @@
+import type { RouterHistory } from 'vue-router'
 import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 import { useClassicRouter } from '../composables/router'
@@ -25,7 +26,8 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
       if (url.origin !== documentLocation.origin) { return }
 
       let path = url.pathname
-      const base = (router.options.history.base || '').replace(/\/$/, '')
+      // the experimental history type has no `base`, but the history Nuxt creates has one
+      const base = ((router.options.history as RouterHistory).base || '').replace(/\/$/, '')
       if (base) {
         if (path === base) {
           path = '/'
