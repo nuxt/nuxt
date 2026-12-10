@@ -5,6 +5,7 @@ import type { H3Event } from 'nitro/h3'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { FastResponse } from 'srvx'
+import type { ServerRequest } from 'srvx'
 import { filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
@@ -24,7 +25,7 @@ import { createEvent } from '../utils/base'
 import { applyIslandPrerenderHints } from '../utils/prerender'
 import { recordDevClientCss } from '../utils/renderer/dev-client-css'
 
-import { rendererInstance } from '../utils/renderer/options'
+import { isNullBodyStatus, rendererInstance } from '../utils/renderer/options'
 import { prerenderRenderingURLs } from '../utils/cache'
 import { useKV } from 'nitro/kv'
 import type { Storage } from 'unstorage'
@@ -47,44 +48,50 @@ type IslandRenderResult = NuxtIslandResponse | RawIslandResponse
  */
 const inFlightIslands: Map<string, Promise<IslandRenderResult>> | null = import.meta.prerender ? new Map() : null
 
-export default {
-  async fetch (request: Request): Promise<Response> {
-    const event = createEvent(request)
-    try {
-      event.res.headers.set('content-type', 'application/json;charset=utf-8')
-      event.res.headers.set('x-powered-by', 'Nuxt')
+async function handleIsland (event: H3Event): Promise<Response> {
+  try {
+    event.res.headers.set('content-type', 'application/json;charset=utf-8')
+    event.res.headers.set('x-powered-by', 'Nuxt')
 
-      if (!import.meta.prerender) {
-        return toResponse(event, await renderIsland(event))
-      }
-
-      const islandPath = event.url.pathname
-      const stack = prerenderRenderingURLs!.getStore()
-      if (stack?.includes(islandPath)) {
-        const chain = [...stack, islandPath].map(url => `\`${url}\``).join(' -> ')
-        prerenderDiagnostics.NUXT_E8019({ url: islandPath, chain })
-        return new FastResponse(null, { status: 508, statusText: 'Loop Detected' })
-      }
-
-      // Only a render holding no claim of its own may wait on another, or two nested island
-      // renders could await each other's claim and hang the build.
-      if (!stack?.some(url => url.startsWith(ISLAND_PATH_PREFIX))) {
-        // a raw response cannot be shared, so fall through and render our own
-        const shared = await inFlightIslands!.get(islandPath)
-        if (shared && !('raw' in shared)) {
-          return toResponse(event, shared)
-        }
-      }
-
-      return toResponse(event, await prerenderIsland(event, islandPath))
-    } catch (error) {
-      if (import.meta.prerender) {
-        applyIslandPrerenderHints(event)
-      }
-      rethrowWithResponseHeaders(event, error)
+    if (!import.meta.prerender) {
+      return toResponse(event, await renderIsland(event))
     }
-  },
+
+    const islandPath = event.url.pathname
+    const stack = prerenderRenderingURLs!.getStore()
+    if (stack?.includes(islandPath)) {
+      const chain = [...stack, islandPath].map(url => `\`${url}\``).join(' -> ')
+      prerenderDiagnostics.NUXT_E8019({ url: islandPath, chain })
+      return new FastResponse(null, { status: 508, statusText: 'Loop Detected' })
+    }
+
+    // Only a render holding no claim of its own may wait on another, or two nested island
+    // renders could await each other's claim and hang the build.
+    if (!stack?.some(url => url.startsWith(ISLAND_PATH_PREFIX))) {
+      // a raw response cannot be shared, so fall through and render our own
+      const shared = await inFlightIslands!.get(islandPath)
+      if (shared && !('raw' in shared)) {
+        return toResponse(event, shared)
+      }
+    }
+
+    return toResponse(event, await prerenderIsland(event, islandPath))
+  } catch (error) {
+    if (import.meta.prerender) {
+      applyIslandPrerenderHints(event)
+    }
+    rethrowWithResponseHeaders(event, error)
+  }
 }
+
+const handler: ((event: H3Event) => Promise<Response>) & { fetch: (request: Request) => Promise<Response> } = Object.assign(
+  (event: H3Event) => handleIsland(event),
+  {
+    fetch: (request: Request) => handleIsland(createEvent(request as ServerRequest)),
+  },
+)
+
+export default handler
 
 function toResponse (event: H3Event, result: IslandRenderResult): Response {
   if (import.meta.prerender) {
@@ -92,7 +99,7 @@ function toResponse (event: H3Event, result: IslandRenderResult): Response {
   }
   return 'raw' in result
     ? returnRenderResponse(rendererInstance.options, event, result.raw)
-    : new FastResponse(JSON.stringify(result), event.res)
+    : new FastResponse(isNullBodyStatus(event.res.status) ? null : JSON.stringify(result), event.res)
 }
 
 function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRenderResult> {
