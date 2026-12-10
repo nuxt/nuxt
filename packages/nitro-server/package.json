@@ -40,9 +40,11 @@
     "test:attw": "node ../../scripts/test-attw.ts"
   },
   "dependencies": {
-    "@nuxt/nitropack-server": "workspace:*"
+    "@nuxt/nitropack-server": "workspace:*",
+    "h3": "^1.15.11"
   },
   "devDependencies": {
+    "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
     "vitest": "catalog:dev"
   },
