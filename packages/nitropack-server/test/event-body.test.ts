@@ -139,6 +139,16 @@ router.post('/body-check-then-h3', eventHandler(async (event) => {
   return { hasBody, lockedTextError, web, h3 }
 }))
 
+router.post('/cancel-body-after-clone', eventHandler(async (event) => {
+  const request = toPortableEvent(event).req
+  const body = request.body!
+  const cloned = request.clone()
+  await body.cancel()
+  const text = await withTimeout(cloned.text(), 'cloned text after cancel')
+  const h3 = await withTimeout(readBody(event), 'readBody after cancel')
+  return { text, h3 }
+}))
+
 let unreadHeadersEvent: H3Event | undefined
 router.post('/unread-headers', eventHandler((event) => {
   unreadHeadersEvent = event
@@ -289,6 +299,13 @@ describe('portable event body', () => {
       stream: '{"hello":"world"}',
       secondCloneError: 'TypeError',
       web: '{"hello":"world"}',
+      h3: { hello: 'world' },
+    })
+  })
+
+  it('keeps cloned reads working when an unread body handle is cancelled after clone()', async () => {
+    await expect(postJSON('/cancel-body-after-clone', { hello: 'world' })).resolves.toEqual({
+      text: '{"hello":"world"}',
       h3: { hello: 'world' },
     })
   })

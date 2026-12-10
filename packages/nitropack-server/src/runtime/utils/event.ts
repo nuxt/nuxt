@@ -304,8 +304,10 @@ function toOneShotStream (event: H3Event, req: H3Event['node']['req'] & Record<P
       if (!state.preferBuffered && !isBufferedByH3(event, req, state)) {
         markStreamed(req, state)
       }
-      req.pause?.()
-      void iterator?.return?.().catch(() => {})
+      if (iterator) {
+        req.pause?.()
+        void iterator.return?.().catch(() => {})
+      }
     },
   }, { highWaterMark: 0 })
 }
