@@ -8,22 +8,28 @@ import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
 import { routeRulesMatching } from '../src/route-rules-matching.ts'
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../src/route-rules-utils.ts'
+import { isSpecPayloadRequest, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, securityRouteRulesArbitrary, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 
 const state = vi.hoisted(() => ({
   fold: true,
   routeRules: {} as Record<string, Record<string, any>>,
+  runtimeRouteRules: {} as Record<string, Record<string, any>>,
 }))
 
 vi.mock('nitropack/runtime', () => ({
-  useRuntimeConfig: () => ({ app: { baseURL: '/' }, nitro: { routeRules: state.routeRules } }),
+  useRuntimeConfig: () => ({ app: { baseURL: '/' }, nitro: { routeRules: state.runtimeRouteRules } }),
 }))
 vi.mock('#internal/nuxt/runtime-config-schema', () => ({ buildTimeValues: {} }))
+vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  NUXT_RUNTIME_PAYLOAD_EXTRACTION: true,
+}))
 vi.mock('#internal/nuxt/route-rules.mjs', async () => {
   const { genServerRouteRulesCode } = await import('../src/route-rules-matching.ts')
   let compiled: { routeRules: unknown, fold: boolean, runtime: any } | undefined
   const runtime = () => {
     if (compiled?.routeRules !== state.routeRules || compiled.fold !== state.fold) {
-      const code = `${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys }`
+      const code = `${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`
       compiled = { routeRules: state.routeRules, fold: state.fold, runtime: new Function(code)() }
     }
     return compiled.runtime
@@ -33,52 +39,9 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
     normalizeRouteRuleHandlerPath: (path: string) => runtime().normalizeHandlerPath(path),
     matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
     matchRouteRuleKeys: (path: string) => runtime().matchRouteRuleKeys(path),
+    matchPayloadRouteRuleKeys: (path: string) => runtime().matchPayloadRouteRuleKeys(path),
   }
 })
-
-type Segment = { kind: 'static', text: string } | { kind: 'param' } | { kind: 'wildcard' }
-
-function parseKey (key: string): Segment[] {
-  return key.split('/').slice(1).filter(Boolean).map(text =>
-    text === '**' ? { kind: 'wildcard' } : text === '*' || text.startsWith(':') ? { kind: 'param' } : { kind: 'static', text: text.toLowerCase() })
-}
-
-function pathSegments (path: string): string[] {
-  const segments = (path.endsWith('/') ? path.slice(0, -1) : path).split('/').slice(1)
-  if (segments.at(-1) === '') { segments.pop() }
-  return segments
-}
-
-function keyMatches (key: Segment[], path: string[]): boolean {
-  for (const [i, segment] of key.entries()) {
-    if (segment.kind === 'wildcard') { return true }
-    if (i >= path.length) { return false }
-    if (segment.kind === 'static' && segment.text !== path[i]) { return false }
-  }
-  return key.length === path.length
-}
-
-const RANK = { wildcard: 0, param: 1, static: 2 }
-
-const rank = (segment: Segment | undefined) => segment ? RANK[segment.kind] : 3
-
-function compareKeys (a: Segment[], b: Segment[]): number {
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    const order = rank(a[i]) - rank(b[i])
-    if (order) { return order }
-  }
-  return 0
-}
-
-/** Rules for a lowercase path without dot segments, encoded characters or repeated slashes. */
-function specRouteRules (routeRules: Record<string, Record<string, any>>, path: string) {
-  const segments = pathSegments(path)
-  const matches = Object.keys(routeRules)
-    .map(key => ({ key, segments: parseKey(key) }))
-    .filter(({ segments: key }) => keyMatches(key, segments))
-    .sort((a, b) => compareKeys(a.segments, b.segments))
-  return defu({}, ...matches.reverse().map(({ key }) => routeRules[key]!))
-}
 
 function buildRouteRules (routeRules: Record<string, Record<string, any>>, path: string) {
   const routes = Object.entries(routeRules).map(([route, data]) => ({ route, method: '', data }))
@@ -94,17 +57,6 @@ async function compileClientRouteRules (routeRules: Record<string, Record<string
   return new Function('defu', contents.replace(/^import \{ defu \} from .*$/m, '').replace(/^export const hasRedirects = .*$/m, '').replace('export default', 'return'))(defu) as (path: string) => Record<string, any>
 }
 
-const STATIC_SEGMENTS = ['a', 'b', 'A', '_payload.json']
-
-const keySegment = fc.oneof(fc.constantFrom(...STATIC_SEGMENTS), fc.constant(':p'), fc.constant(':q'), fc.constant('*'))
-const key = fc.tuple(fc.array(keySegment, { maxLength: 3 }), fc.boolean())
-  .map(([segments, wildcard]) => '/' + [...segments, ...wildcard ? ['**'] : []].join('/'))
-const routeRules = fc.uniqueArray(key, { minLength: 1, maxLength: 6 })
-  .chain(keys => fc.tuple(fc.constant(keys), fc.array(fc.boolean(), { minLength: keys.length, maxLength: keys.length })))
-  .map(([keys, ssr]) => Object.fromEntries(keys.map((key, i) => [key, { ssr: ssr[i], appLayout: key }])))
-const path = fc.tuple(fc.array(fc.constantFrom('a', 'b', 'c', '_payload.json'), { maxLength: 4 }), fc.boolean())
-  .map(([segments, slash]) => '/' + segments.join('/') + (slash && segments.length ? '/' : ''))
-
 describe('route rule matching engines', () => {
   beforeEach(() => {
     vi.resetModules()
@@ -112,17 +64,34 @@ describe('route rule matching engines', () => {
 
   it('resolve the rules of the specification on the server, at build time and on the client', async () => {
     const server = await import('../src/runtime/utils/route-rules.ts')
-    await fc.assert(fc.asyncProperty(routeRules, fc.array(path, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
+    await fc.assert(fc.asyncProperty(routeRulesArbitrary, fc.array(pathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
       const runtimeRouteRules = { ...routeRules }
       unifyDynamicRouteRuleSegments(runtimeRouteRules)
-      Object.assign(state, { fold: true, routeRules: runtimeRouteRules })
+      Object.assign(state, { fold: true, routeRules, runtimeRouteRules })
       const client = await compileClientRouteRules(routeRules)
       for (const path of paths) {
         const expected = specRouteRules(routeRules, path)
-        expect(server.matchRouteRules(path), `server ${path}`).toEqual(expected)
+        const expectedRequest = specRequestRouteRules(routeRules, path)
+        expect(server.matchRouteRules(path), `server ${path}`).toEqual(expectedRequest)
+        for (const variant of isSpecPayloadRequest(routeRules, path) ? payloadPathVariants(path) : []) {
+          expect(server.matchRouteRules(variant), `server ${variant}`).toEqual(expectedRequest)
+        }
         expect(buildRouteRules(routeRules, path), `build ${path}`).toEqual(expected)
-        expect(client(path), `client ${path}`).toEqual(expected)
+        expect(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))
       }
-    }), { numRuns: 300 })
+    }), { numRuns: 300, examples: routeRulesExamples })
+  })
+
+  it('resolve rules for every spelling of a path that are no weaker than those of the path', async () => {
+    const server = await import('../src/runtime/utils/route-rules.ts')
+    const spelledPaths = fc.array(pathArbitrary.chain(path => fc.tuple(fc.constant(path), pathSpellingArbitrary(path))), { minLength: 1, maxLength: 5 })
+    fc.assert(fc.property(securityRouteRulesArbitrary, spelledPaths, (routeRules, paths) => {
+      const runtimeRouteRules = { ...routeRules }
+      unifyDynamicRouteRuleSegments(runtimeRouteRules)
+      Object.assign(state, { fold: true, routeRules, runtimeRouteRules })
+      for (const [path, spelling] of paths) {
+        expect(weakenedRules(server.matchRouteRules(path), server.matchRouteRules(spelling)), `${path} as ${spelling}`).toEqual([])
+      }
+    }), { numRuns: 1000 })
   })
 })

@@ -1,0 +1,212 @@
+import fc from 'fast-check'
+import { defu } from 'defu'
+
+type RouteRules = Record<string, Record<string, any>>
+
+type Segment = { kind: 'static', text: string } | { kind: 'param' } | { kind: 'star' } | { kind: 'wildcard' }
+
+export interface SpecOptions {
+  /**
+   * How a pattern segment of `*` matches: one path segment, or, as rou3 1.0 reads it, any run of
+   * characters. In that reading, a `*` can only end a key, and matches any number of segments.
+   */
+  star?: 'segment' | 'any'
+}
+
+function parseKey (key: string, { star = 'segment' }: SpecOptions): Segment[] {
+  if (star === 'any' && key.includes('/*/')) { throw new Error(`Unspecified \`*\` segment in \`${key}\``) }
+  const texts = key.split('/').slice(1).filter(Boolean)
+  return texts.map((text, i): Segment => {
+    if (text === '**') { return { kind: 'wildcard' } }
+    if (text === '*' && star === 'any' && i === texts.length - 1) { return { kind: 'star' } }
+    return text === '*' || text.startsWith(':') ? { kind: 'param' } : { kind: 'static', text: text.toLowerCase() }
+  })
+}
+
+function pathSegments (path: string): string[] {
+  const segments = (path.endsWith('/') ? path.slice(0, -1) : path).split('/').slice(1)
+  if (segments.at(-1) === '') { segments.pop() }
+  return segments
+}
+
+function keyMatches (key: Segment[], path: string[]): boolean {
+  for (const [i, segment] of key.entries()) {
+    if (segment.kind === 'wildcard' || segment.kind === 'star') { return true }
+    if (i >= path.length) { return false }
+    if (segment.kind === 'static' && segment.text !== path[i]) { return false }
+  }
+  return key.length === path.length
+}
+
+const RANK = { wildcard: 0, star: 1, param: 2, static: 3 }
+
+const rank = (segment: Segment | undefined) => segment ? RANK[segment.kind] : 4
+
+function compareKeys (a: Segment[], b: Segment[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const order = rank(a[i]) - rank(b[i])
+    if (order) { return order }
+  }
+  return 0
+}
+
+const isCatchAllSegment = (segment: Segment | undefined) => segment?.kind === 'wildcard' || segment?.kind === 'star'
+
+/** Whether key `a` matches every path key `b` matches. */
+function contains (a: Segment[], b: Segment[]): boolean {
+  for (let i = 0; ; i++) {
+    if (isCatchAllSegment(a[i])) { return true }
+    if (isCatchAllSegment(b[i]) || !a[i] || !b[i]) { return !a[i] && !b[i] }
+    if (a[i]!.kind === 'static' && (b[i]!.kind !== 'static' || (b[i] as { text: string }).text !== (a[i] as { text: string }).text)) { return false }
+  }
+}
+
+/** For each key, the number of other keys matching a strict superset of the paths it matches. */
+const containmentRanks = (keys: Segment[][]) => keys.map(b => keys.filter(a => contains(a, b) && !contains(b, a)).length)
+
+function resolveSpec (routeRules: RouteRules, keys: Array<[string, Segment[]]>, path: string): Record<string, any> {
+  const segments = pathSegments(path)
+  const ranks = containmentRanks(keys.map(([, key]) => key))
+  const matches = keys
+    .map((entry, i) => [...entry, ranks[i]!] as const)
+    .filter(([, key]) => keyMatches(key, segments))
+    .sort(([, a, rankA], [, b, rankB]) => rankA - rankB || compareKeys(a, b))
+  return defu({}, ...matches.reverse().map(([key]) => routeRules[key]!))
+}
+
+/** Rules for a lowercase path without dot segments, encoded characters or repeated slashes. */
+export function specRouteRules (routeRules: RouteRules, path: string, options: SpecOptions = {}) {
+  return resolveSpec(routeRules, Object.keys(routeRules).map(key => [key, parseKey(key, options)]), path)
+}
+
+const PAYLOAD_TEXT = '_payload.json'
+
+const PAYLOAD_SEGMENT: Segment = { kind: 'static', text: PAYLOAD_TEXT }
+
+const isCatchAll = (segments: Segment[]) => segments.at(-1)?.kind === 'wildcard' || segments.at(-1)?.kind === 'star'
+
+const isPayloadKey = (segments: Segment[]) => segments.at(-1)?.kind === 'static' && (segments.at(-1) as { text: string }).text === PAYLOAD_TEXT
+
+/**
+ * Rules for a request as {@link specRouteRules}, except that the `_payload.json` URL of a page
+ * whose rules extract a payload, and whose path is not itself a `_payload.json` URL, matches each
+ * rule for a page path against that page path, and each catch-all and rule for a payload URL
+ * against the URL. Of keys with the same segments, a key for a payload URL takes precedence.
+ */
+/** Whether `path` requests the payload of a page whose rules extract one. */
+export function isSpecPayloadRequest (routeRules: RouteRules, path: string, options: SpecOptions = {}): boolean {
+  const pagePath = '/' + pathSegments(path).slice(0, -1).join('/')
+  if (!path.endsWith(`/${PAYLOAD_TEXT}`) || pagePath.endsWith(`/${PAYLOAD_TEXT}`)) { return false }
+  const page = specRouteRules(routeRules, pagePath, options)
+  return !!page.ssr && !!page.isr
+}
+
+/** Spellings of the `_payload.json` path `path` with an empty, `.` or `..` segment before the payload segment. */
+export const payloadPathVariants = (path: string) => ['/', '/.', '/%2e', '/x/..'].map(segment => path.slice(0, -PAYLOAD_TEXT.length - 1) + segment + `/${PAYLOAD_TEXT}`)
+
+export function specRequestRouteRules (routeRules: RouteRules, path: string, options: SpecOptions = {}) {
+  if (!isSpecPayloadRequest(routeRules, path, options)) { return specRouteRules(routeRules, path, options) }
+  const keys = Object.keys(routeRules).map(key => [key, parseKey(key, options)] as [string, Segment[]])
+  const lift = ([key, segments]: [string, Segment[]]): [string, Segment[]] => [key, isCatchAll(segments) ? segments : [...segments, PAYLOAD_SEGMENT]]
+  return resolveSpec(routeRules, [...keys.filter(([, s]) => !isPayloadKey(s)).map(lift), ...keys.filter(([, s]) => isPayloadKey(s))], path)
+}
+
+const CLIENT_KEYS = ['ssr', 'appLayout']
+
+export const pickClientKeys = (rules: Record<string, any>) => Object.fromEntries(Object.entries(rules).filter(([key]) => CLIENT_KEYS.includes(key)))
+
+const STATIC_SEGMENTS = ['a', 'b', 'A', '_payload.json']
+
+const keySegment = fc.oneof(fc.constantFrom(...STATIC_SEGMENTS), fc.constant(':p'), fc.constant(':q'), fc.constant('*'))
+const key = fc.tuple(fc.array(keySegment, { maxLength: 3 }), fc.boolean())
+  .map(([segments, wildcard]) => '/' + [...segments, ...wildcard ? ['**'] : []].join('/'))
+const rule = (key: string) => fc.record({ ssr: fc.boolean(), isr: fc.boolean(), appLayout: fc.constant(key) }, { requiredKeys: [] })
+
+/** Rule sets of up to six keys with optional `ssr`, `isr` and `appLayout` rules. */
+export const routeRulesArbitrary = fc.uniqueArray(key, { minLength: 1, maxLength: 6 })
+  .chain(keys => fc.tuple(...keys.map(key => rule(key).map(data => [key, data] as const))))
+  .map(entries => Object.fromEntries(entries) as RouteRules)
+
+/** Rule sets and paths to check before the generated ones. */
+export const routeRulesExamples: Array<[RouteRules, string[]]> = [
+  [{ '/b/**': { appLayout: '/b/**' }, '/:p/a': { appLayout: '/:p/a' }, '/:p/:q': {} }, ['/b/a']],
+  [{ '/:p/:q/**': {}, '/:p/:q/a': { appLayout: '/:p/:q/a' }, '/a/**': { appLayout: '/a/**' } }, ['/a/a/a']],
+  [{ '/A/:p': { appLayout: '/A/:p' }, '/a/:p': {} }, ['/a/a']],
+  [{ '/': { ssr: true, isr: true }, '/:q': {} }, ['/_payload.json']],
+  [{ '/**': { ssr: true }, '/:p': { isr: true }, '/:p/:q': { appLayout: '/:p/:q' } }, ['/a/_payload.json']],
+  [{ '/:p': { ssr: true, isr: true }, '/:p/:q/:r': { appLayout: '/:p/:q/:r' } }, ['/a/_payload.json/_payload.json', '/a/b/_payload.json']],
+]
+
+const SECURITY_HEADERS = fc.record({
+  'cache-control': fc.constantFrom('public, max-age=60', 'private, no-store'),
+  'access-control-allow-origin': fc.constantFrom('*', 'https://a.example'),
+  'x-frame-options': fc.constant('DENY'),
+}, { requiredKeys: [] })
+const securityRule = fc.record({ ssr: fc.boolean(), isr: fc.boolean(), headers: SECURITY_HEADERS }, { requiredKeys: [] })
+
+/** Rule sets of up to six keys with optional `ssr`, `isr`, caching, cors and framing headers. */
+export const securityRouteRulesArbitrary = fc.uniqueArray(key, { minLength: 1, maxLength: 6 })
+  .chain(keys => fc.tuple(...keys.map(key => securityRule.map(data => [key, data] as const))))
+  .map(entries => Object.fromEntries(entries) as RouteRules)
+
+const segmentSpelling = fc.record({
+  before: fc.constantFrom('', '', '', '/', '/.', '/%2e', '/%2E', '/a/..', '/zz/%2e%2e', '/_payload.json/..'),
+  upper: fc.boolean(),
+  encode: fc.option(fc.nat(), { freq: 2 }),
+  lowerHex: fc.boolean(),
+})
+
+function spellSegment (segment: string, { upper, encode, lowerHex }: { upper: boolean, encode: number | null, lowerHex: boolean }) {
+  const text = upper ? segment.toUpperCase() : segment
+  if (encode === null || !text) { return text }
+  const i = encode % text.length
+  const hex = text.charCodeAt(i).toString(16).padStart(2, '0')
+  return text.slice(0, i) + '%' + (lowerHex ? hex : hex.toUpperCase()) + text.slice(i + 1)
+}
+
+/**
+ * Spellings of a lowercase path that a case-insensitive app may render as the same page: segments
+ * in upper case or with a percent-encoded character, and empty, `.` or `..` segments. The
+ * `_payload.json` segments are kept as written, and a payload URL has no extra segments.
+ */
+export const pathSpellingArbitrary = (path: string) => {
+  const segments = pathSegments(path)
+  const payload = path.endsWith(`/${PAYLOAD_TEXT}`)
+  const ends = payload ? ['', '?x=1'] : path.endsWith('/') && segments.length ? ['/', '/?x=1'] : ['', '/', '/.', '?x=1']
+  const spelling = (i: number) => segmentSpelling.map(spelling => ({
+    ...spelling,
+    ...segments[i] === PAYLOAD_TEXT && { upper: false, encode: null },
+    ...payload && { before: '' },
+  }))
+  return fc.tuple(fc.tuple(...segments.map((_, i) => spelling(i))), fc.constantFrom(...ends))
+    .map(([spellings, end]) => (segments.map((segment, i) => spellings[i]!.before + '/' + spellSegment(segment, spellings[i]!)).join('') || '') + (segments.length ? end : end === '?x=1' ? '/?x=1' : '/'))
+}
+
+const CACHE_RULE_NAMES = ['cache', 'swr', 'isr']
+const UNCACHED = 'private, no-store'
+
+/**
+ * The ways the rules for a spelling of a path are weaker than the rules for the path: unless the
+ * two are equal, the spelling must not be cached, must keep `ssr: false` and every header of the
+ * path other than `cache-control` and `access-control-*`, and may only carry the `cache-control`
+ * and `access-control-*` headers of the path, or `private, no-store`.
+ */
+export function weakenedRules (path: Record<string, any>, spelling: Record<string, any>): string[] {
+  if (JSON.stringify(path) === JSON.stringify(spelling)) { return [] }
+  const weakened: string[] = []
+  if (path.ssr === false && spelling.ssr !== false) { weakened.push('ssr') }
+  weakened.push(...CACHE_RULE_NAMES.filter(name => spelling[name]))
+  const headers = (path.headers || {}) as Record<string, string>
+  const spelled = (spelling.headers || {}) as Record<string, string>
+  for (const [name, value] of Object.entries(headers)) {
+    if (name !== 'cache-control' && !name.startsWith('access-control-') && spelled[name] !== value) { weakened.push(name) }
+  }
+  for (const [name, value] of Object.entries(spelled)) {
+    if (name === 'cache-control' ? value !== UNCACHED && value !== headers[name] : name.startsWith('access-control-') && value !== headers[name]) { weakened.push(name) }
+  }
+  return weakened
+}
+
+/** Lowercase paths of up to four segments, with or without a trailing slash. */
+export const pathArbitrary = fc.tuple(fc.array(fc.constantFrom('a', 'b', 'c', '_payload.json'), { maxLength: 4 }), fc.boolean())
+  .map(([segments, slash]) => '/' + segments.join('/') + (slash && segments.length ? '/' : ''))
