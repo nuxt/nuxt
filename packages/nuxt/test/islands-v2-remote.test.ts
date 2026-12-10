@@ -4,9 +4,11 @@ import { Comment, Fragment, Static } from 'vue'
 import type { Slots, VNode } from 'vue'
 import { isIslandsV2 } from '@nuxt/kit/internal'
 
-import { htmlToVNode } from '../src/app/components/islands-v2/dom-to-vnode.ts'
-import { createRemoteImportFn } from '../src/app/components/islands-v2/import-fn.ts'
-import { encodeMarker, isChunkPath, isMarkerNonce, ownSlots, readBoundedText, readChunkPaths, readMarkerNonces, readRemoteHead } from '../src/app/components/islands-v2/shared.ts'
+import { htmlToVNode } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
+import { createRemoteImportFn } from '../src/app/components/islands-v2/utils/import-fn.ts'
+import { encodeMarker, isMarkerNonce, readMarkerNonces } from '../src/app/components/islands-v2/utils/markers.ts'
+import { isChunkPath, readBoundedText, readChunkPaths, readRemoteHead } from '../src/app/components/islands-v2/utils/remote.ts'
+import { ownSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
 vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
@@ -172,7 +174,7 @@ describe('readBoundedText', () => {
 describe('createRemoteImportFn', () => {
   it('only loads chunks listed in the response', async () => {
     const importFn = createRemoteImportFn('https://remote.test', { '/c.vue': '/_nuxt/c.js' })
-    await expect(importFn('/other.vue')).rejects.toThrow('No loader registered')
-    await expect(importFn('__proto__')).rejects.toThrow('No loader registered')
+    await expect(importFn('/other.vue')).rejects.toMatchObject({ name: 'NUXT_E4027' })
+    await expect(importFn('__proto__')).rejects.toMatchObject({ name: 'NUXT_E4027' })
   })
 })

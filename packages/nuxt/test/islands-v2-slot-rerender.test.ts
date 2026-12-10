@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Component, type Slots, createSSRApp, h, nextTick, ref } from 'vue'
 
-import { domToVNode } from '../src/app/components/islands-v2/dom-to-vnode.ts'
-import { encodeMarker } from '../src/app/components/islands-v2/shared.ts'
+import { domToVNode } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
+import { encodeMarker } from '../src/app/components/islands-v2/utils/markers.ts'
 
 const chunks = vi.hoisted(() => new Map<string, { promise: Promise<unknown>, resolve: (component: unknown) => void }>())
 
@@ -23,7 +23,7 @@ const NONCE = 'abcdef0123456789abcdef01'
 const CLOSE = `<!--/i:c:${NONCE}-->`
 const INNER = `<!--i:c:${NONCE}${encodeMarker([null, '/inner.vue', 'default'])}--><i id="inner">inner</i>${CLOSE}`
 const PAIR = `<!--i:c:${NONCE}${encodeMarker([null, '/pair.vue', 'default', {}, 1])}--><!--[--><p id="half">server</p><!--]-->${CLOSE}`
-const OUTLET = `<!--i:s:${NONCE}${encodeMarker(['default', null, null, ''])}--><!--/i:s:${NONCE}-->`
+const PLACEHOLDER = `<!--i:s:${NONCE}${encodeMarker(['default', null, null, ''])}--><!--/i:s:${NONCE}-->`
 const PAGE_SLOTS: Slots = { default: () => [h('em', 'page')] }
 
 const COMPONENTS: Record<string, Component> = {
@@ -50,7 +50,7 @@ describe('slot HTML of a client component', () => {
     ['static HTML', '<b>static</b>', '<b>static</b>', '<b>static</b>'],
     ['an ordinary target', `<b>a</b>${INNER}`, `<b>a</b>${INNER}`, `<b>a</b>${INNER}`],
     ['a mount pair', PAIR, PAIR, `<!--i:c:${NONCE}${encodeMarker([null, '/pair.vue', 'default', {}, 1])}--><p id="half">client</p>${CLOSE}`],
-    ['a page slot outlet', `<b>a</b>${OUTLET}`, `<b>a</b>${OUTLET.replace('--><!--/', '--><!--[--><em>page</em><!--]--><!--/')}`, `<b>a</b>${OUTLET.replace('--><!--/', '--><!--[--><em>page</em><!--]--><!--/')}`],
+    ['a page slot placeholder', `<b>a</b>${PLACEHOLDER}`, `<b>a</b>${PLACEHOLDER.replace('--><!--/', '--><!--[--><em>page</em><!--]--><!--/')}`, `<b>a</b>${PLACEHOLDER.replace('--><!--/', '--><!--[--><em>page</em><!--]--><!--/')}`],
   ])('renders again after being hidden, with %s', async (_, slotHtml, serverHtml, loadedHtml) => {
     const open = ref(true)
     const toggle: Component = { setup: (_props, { slots }) => () => h('div', open.value ? slots.default!() : []) }
@@ -100,16 +100,16 @@ describe('slot HTML of a client component', () => {
     target.remove()
   })
 
-  it('shows the slot outlet fallback again after the page slot content goes away', async () => {
+  it('shows the slot placeholder fallback again after the page slot content goes away', async () => {
     const show = ref(true)
     const pageSlots: Slots = { default: () => show.value ? [h('em', 'page')] : [] }
-    const fallbackOutlet = `<!--i:s:${NONCE}${encodeMarker(['default', null, null, `<b>fb</b>${INNER}`])}--><!--/i:s:${NONCE}-->`
-    const container = island(`${fallbackOutlet.replace('--><!--/', '--><!--[--><em>page</em><!--]--><!--/')}`)
+    const fallbackPlaceholder = `<!--i:s:${NONCE}${encodeMarker(['default', null, null, `<b>fb</b>${INNER}`])}--><!--/i:s:${NONCE}-->`
+    const container = island(`${fallbackPlaceholder.replace('--><!--/', '--><!--[--><em>page</em><!--]--><!--/')}`)
     await hydrate(container, undefined, pageSlots)
     for (const value of [false, true, false]) {
       show.value = value
       await flush()
-      expect(markup(container)).toBe(withoutAnchors(`<section>${fallbackOutlet.replace('--><!--/', `--><!--[-->${value ? '<em>page</em>' : `<b>fb</b>${INNER}`}<!--]--><!--/`)}</section>`))
+      expect(markup(container)).toBe(withoutAnchors(`<section>${fallbackPlaceholder.replace('--><!--/', `--><!--[-->${value ? '<em>page</em>' : `<b>fb</b>${INNER}`}<!--]--><!--/`)}</section>`))
     }
   })
 })

@@ -1,13 +1,23 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { createSSRApp, defineComponent, h } from 'vue'
+import { Teleport, createSSRApp, defineComponent, h } from 'vue'
 import type { Component, ComponentInternalInstance } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
-import { ssrRenderSlot as islandSsrRenderSlot, ssrRenderClientComponent } from '../src/app/components/islands-v2/server.ts'
-import { renderIslandSlots } from '../src/app/components/islands-v2/render-slots.ts'
-import { createMarkerNonce, createMarkerSet, encodeMarker, isMarkerNonce } from '../src/app/components/islands-v2/shared.ts'
-import type { IslandRenderState } from '../src/app/components/islands-v2/shared.ts'
+import type { IslandRenderState } from '../src/app/components/islands-v2/ssr/render-state.ts'
+import { ssrRenderSlot as islandSsrRenderSlot } from '../src/app/components/islands-v2/ssr/slot.ts'
+import { ssrRenderClientComponent } from '../src/app/components/islands-v2/ssr/client-component.ts'
+import { renderIslandSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
+import {
+  FRAGMENT_END,
+  FRAGMENT_START,
+  TELEPORT_END,
+  TELEPORT_START,
+  createMarkerNonce,
+  createMarkerSet,
+  encodeMarker,
+  isMarkerNonce,
+} from '../src/app/components/islands-v2/utils/markers.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
 vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
@@ -70,6 +80,19 @@ describe('createMarkerNonce', () => {
     const nonce = createMarkerNonce()
     expect(isMarkerNonce(nonce)).toBe(true)
     expect(createMarkerNonce()).not.toBe(nonce)
+  })
+})
+
+describe('Vue anchor comments', () => {
+  it('match the anchors Vue renders around fragments and teleports', async () => {
+    const html = await renderToString(createSSRApp({
+      render: () => [
+        h(Teleport, { to: 'body' }, [h('i')]),
+        h(Teleport, { to: 'body', disabled: true }, [h('b')]),
+      ],
+    }), {})
+    const [start, end] = [`<!--${TELEPORT_START}-->`, `<!--${TELEPORT_END}-->`]
+    expect(html).toBe(`<!--${FRAGMENT_START}-->${start}${end}${start}<b></b>${end}<!--${FRAGMENT_END}-->`)
   })
 })
 
@@ -149,7 +172,7 @@ describe('slots the server render did not call', () => {
     ssrRender (_ctx: unknown, push: Push) { push('<p>skeleton</p>') },
   })
 
-  // Renders `slots` for a target, as the island root, so its own `<slot>`s become outlets.
+  // Renders `slots` for a target, as the island root, so its own `<slot>`s become placeholders.
   async function render (target: object, slots: (rootSlots: any) => Record<string, SlotFn>, options: { mount?: boolean, allSlots?: boolean } = {}) {
     const context = islandContext()
     const errorHandler = vi.fn()
@@ -237,7 +260,7 @@ describe('slots the server render did not call', () => {
     expect(slots).toEqual({ default: '<b>d</b>' })
   })
 
-  it('gives nested targets and page slot outlets in a captured slot their markers', async () => {
+  it('gives nested targets and page slot placeholders in a captured slot their markers', async () => {
     const Async = defineComponent({
       async setup () {
         await new Promise(resolve => setTimeout(resolve))
@@ -277,7 +300,7 @@ describe('ssrRenderSlot', () => {
       push('<div>')
       islandSsrRenderSlot(ctx.$slots, 'default', { msg: 'hi', onClick: () => {}, fn: () => {}, key: 'k', __proto__: null }, (fallbackPush: HtmlPush) => { fallbackPush('<i>fallback</i>') }, push as any, parent, SCOPE_ID)
       push(ssrRenderComponent(Universal, null, {
-        // A root outlet inside a child's slot content is still the root's.
+        // A root placeholder inside a child's slot content is still the root's.
         default: (_: unknown, slotPush: Push, slotParent: ComponentInternalInstance) => {
           islandSsrRenderSlot(ctx.$slots, 'named', {}, null, slotPush as any, slotParent)
         },
@@ -297,7 +320,7 @@ describe('ssrRenderSlot', () => {
     })
   }
 
-  it('writes each island root outlet as an empty slot region with the fallback in its tuple', async () => {
+  it('writes each island root placeholder as an empty slot region with the fallback in its tuple', async () => {
     const context = islandContext()
     const nonce = context.islands.markers.nonce
     const html = await renderToString(createIsland(context), context)
@@ -311,7 +334,7 @@ describe('ssrRenderSlot', () => {
     ].join(''))
   })
 
-  it('keeps outlets nested in a fallback inside its tuple', async () => {
+  it('keeps placeholders nested in a fallback inside its tuple', async () => {
     const context = islandContext()
     const nonce = context.islands.markers.nonce
     const Nested = defineComponent({
@@ -334,7 +357,7 @@ describe('ssrRenderSlot', () => {
     expect(html).toBe(`<!--i:s:${nonce}${encodeMarker(['outer', {}, null, `<p>${inner}</p>`])}--><!--/i:s:${nonce}-->`)
   })
 
-  it('writes the tuple of a root outlet within client component slot HTML', async () => {
+  it('writes the tuple of a root placeholder within client component slot HTML', async () => {
     const context = islandContext()
     const nonce = context.islands.markers.nonce
     const ClientRoot = defineComponent({
@@ -358,7 +381,7 @@ describe('ssrRenderSlot', () => {
     expect((readMarker(html, nonce) as unknown[])[3]).toEqual({ default: slotHtml })
   })
 
-  it('leaves a universal child\'s own outlet unmarked', async () => {
+  it('leaves a universal child\'s own placeholder unmarked', async () => {
     const context = islandContext()
     const html = await renderToString(createSSRApp({
       render: () => {
@@ -371,7 +394,8 @@ describe('ssrRenderSlot', () => {
   })
 
   it('renders plain Vue output without a nonce or an island root', async () => {
-    // Vue takes a child slot holding only an empty outlet as empty and renders the child's fallback.
+    // Vue takes a child slot holding only an empty placeholder as empty,
+    // and renders the child's fallback.
     const plain = '<div><!--[--><i>fallback</i><!--]--><section><!--[--><i>child fallback</i><!--]--></section></div>'
     expect(await renderToString(createIsland({}), {})).toBe(plain)
     const context = islandContext()
@@ -382,7 +406,7 @@ describe('ssrRenderSlot', () => {
 describe('renderIslandSlots', () => {
   const nonce = createMarkerNonce()
   const markers = createMarkerSet(nonce)
-  // An outlet as the island render writes it.
+  // A placeholder as the island render writes it.
   const region = (tuple: unknown[]) => `<!--i:s:${nonce}${encodeMarker(tuple)}--><!--/i:s:${nonce}-->`
 
   function render (html: string, slots: Record<string, (props: any) => any>) {

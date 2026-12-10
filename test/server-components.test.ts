@@ -305,7 +305,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
-  it.skipIf(!islandsV2)('renders page slots interactively at the island\'s own slot outlets', async () => {
+  it.skipIf(!islandsV2)('renders page slots interactively at the island\'s own slot placeholders', async () => {
     // The island response is rendered without the page's slots, so it only holds markers and fallbacks.
     const island = await $fetch<NuxtIslandResponse>(islandURL('ServerSlots'))
     expect(normaliseIslandHTML(island.html!)).toMatchInlineSnapshot(`"<div class="server-slots"><div class="slot-box"><!--[--><p class="box-content"> island box content </p><!--]--></div><!--i:s:NONCE["default",{},null,"\\u003Cp class=\\"default-fallback\\"> default fallback \\u003C/p>"]--><!--/i:s:NONCE--><!--i:c:NONCE[null,"/components/SlotEcho.vue","default",{"default":"\\u003C!-\\u002Di:s:NONCE[\\"in-client\\",{},null,\\"\\"]-\\u002D>\\u003C!-\\u002D/i:s:NONCE-\\u002D>"}]--><div class="slot-echo"><button class="slot-echo-inc"> echo 0</button><!--[--><!--i:s:NONCE["in-client",{},null,""]--><!--/i:s:NONCE--><!--]--></div><!--/i:c:NONCE--><!--i:s:NONCE["unused",{},null,"\\u003Cp class=\\"unused-fallback\\"> unused fallback \\u003C/p>"]--><!--/i:s:NONCE--></div>"`)
@@ -487,7 +487,8 @@ describe('component islands', () => {
   it.skipIf(!oncePerBuild)('render async component', async () => {
     const result = normaliseIslandResponse(await $fetch<NuxtIslandResponse>(islandURL('LongAsyncComponent', { props: { count: 3 } })))
 
-    // Legacy teleports page slots into placeholders and ships fallbacks in `slots`; v2 renders them at `i:s` outlets.
+    // Legacy teleports page slots and ships fallbacks in `slots`;
+    // v2 renders them at `i:s` slot placeholders.
     if (islandsV2) {
       expect(result).toMatchInlineSnapshot(`
         {
@@ -954,12 +955,12 @@ describe.skipIf(!oncePerEnv)('denial-of-service protections', () => {
 describe.skipIf(!oncePerBuild)('v-for bounds in islands', () => {
   // Bounds both the plain-element path (`ssrRenderList`, rendered inline into `html`) and the
   // slot path (`vforToArray`, whose `:props` array and fallback content are teleported into
-  // the slot response rather than the island body; v2 writes one `i:s` outlet per item).
+  // the slot response rather than the island body; v2 writes one `i:s` placeholder per item).
   it('bounds plain and slot v-for over a large-integer prop', async () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('BoundedVForComponent', { props: { count: 10_000_000 } }))
     const html = result.html!
     expect(html.match(/class="plain-item"/g)?.length ?? 0).toBe(MAX_VFOR_LENGTH)
-    const loop = islandsV2 ? readSlotOutlets(result, 'loop') : result.slots?.loop
+    const loop = islandsV2 ? readSlotPlaceholders(result, 'loop') : result.slots?.loop
     expect(loop?.props?.length ?? 0).toBe(MAX_VFOR_LENGTH)
     expect(loop?.fallback?.match(/class="slot-item"/g)?.length ?? 0).toBe(MAX_VFOR_LENGTH)
   })
@@ -968,7 +969,7 @@ describe.skipIf(!oncePerBuild)('v-for bounds in islands', () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('BoundedVForComponent', { props: { count: 3 } }))
     const html = result.html!
     expect(html.match(/class="plain-item"/g)?.length ?? 0).toBe(3)
-    const loop = islandsV2 ? readSlotOutlets(result, 'loop') : result.slots?.loop
+    const loop = islandsV2 ? readSlotPlaceholders(result, 'loop') : result.slots?.loop
     expect(loop?.props?.length ?? 0).toBe(3)
     expect(loop?.fallback?.match(/class="slot-item"/g)?.length ?? 0).toBe(3)
   })
@@ -1439,9 +1440,10 @@ async function expectInteractive (page: Awaited<ReturnType<typeof renderPage>>['
 }
 
 /**
- * Props and joined fallback HTML of a v2 island's own `i:s` outlets named `name`, in the legacy `slots` entry shape.
+ * Props and joined fallback HTML of a v2 island's own `i:s` placeholders named `name`,
+ * in the legacy `slots` entry shape.
  */
-function readSlotOutlets (result: NuxtIslandResponse, name: string): { props: unknown[], fallback: string } {
+function readSlotPlaceholders (result: NuxtIslandResponse, name: string): { props: unknown[], fallback: string } {
   const tuples = [...result.html!.matchAll(new RegExp(`<!--i:s:${result.nonce}(\\[.*?\\])-->`, 'g'))]
     .map(match => JSON.parse(match[1]!) as [string, unknown, string | null, string])
     .filter(([slotName]) => slotName === name)

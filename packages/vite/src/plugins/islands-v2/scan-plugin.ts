@@ -42,10 +42,10 @@ export function islandsV2ScanPlugin (options: IslandsV2ScanPluginOptions): Plugi
       registry.targets.set(target.path, chunk)
       registry.invalidate?.()
     },
-    warn (message) {
-      if (warned.has(message)) { return }
-      warned.add(message)
-      ctx.warn(message)
+    warn (key, report) {
+      if (warned.has(key)) { return }
+      warned.add(key)
+      report()
     },
   })
 

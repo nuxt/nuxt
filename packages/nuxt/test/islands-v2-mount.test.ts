@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Component, createSSRApp, h, nextTick, render } from 'vue'
 
-import { domToVNode, htmlToVNode } from '../src/app/components/islands-v2/dom-to-vnode.ts'
-import { isComponentMarker } from '../src/app/components/islands-v2/markers.ts'
-import { encodeMarker } from '../src/app/components/islands-v2/shared.ts'
+import { domToVNode } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
+import { htmlToVNode } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
+import { encodeMarker, isComponentMarker } from '../src/app/components/islands-v2/utils/markers.ts'
 
 const chunks = vi.hoisted(() => new Map<string, { promise: Promise<unknown>, resolve: (component: unknown) => void, reject: (error: Error) => void }>())
 

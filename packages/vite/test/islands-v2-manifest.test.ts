@@ -115,7 +115,7 @@ describe('islandsV2ManifestPlugin with remote islands', () => {
 
   it('fails the build when the client build gave no path for a target', async () => {
     const plugin = setup(false, { wait: () => Promise.resolve(), register: () => {} })
-    await expect(call<Promise<string>>(plugin, 'load', server, MANIFEST_ID)).rejects.toThrow('the client build gave no built path for the remote island chunks `/components/Foo.vue`, `../layers/base/app/components/Bar.vue`')
+    await expect(call<Promise<string>>(plugin, 'load', server, MANIFEST_ID)).rejects.toThrow('The client build gave no built path for the remote island chunks `/components/Foo.vue`, `../layers/base/app/components/Bar.vue`')
   })
 
   it('restores the paths from the build cache when the client build is skipped', async () => {

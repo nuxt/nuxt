@@ -1,9 +1,10 @@
 import { ErrorCodes, computed, defineComponent, getCurrentInstance, h, handleError, shallowRef, watch } from 'vue'
 import type { Component, FunctionalComponent, PropType, Slots, VNode } from 'vue'
 import { importFn as localImportFn } from '#islands-v2-manifest'
-import type { IslandComponentMarker } from './shared'
-import { type IslandOutletBudgets, type RemoteIsland, cloneVNodes, htmlToVNodes } from './dom-to-vnode'
-import { createRemoteImportFn } from './import-fn'
+import type { IslandComponentMarker } from './utils/markers'
+import { type IslandPlaceholderBudgets, type RemoteIsland, cloneVNodes } from './vnode/dom-walker'
+import { htmlToVNodes } from './vnode/html-to-vnode'
+import { createRemoteImportFn } from './utils/import-fn'
 
 const LOAD_FAILED: FunctionalComponent = () => null
 
@@ -33,19 +34,13 @@ export default /* @__PURE__ */ defineComponent({
       required: false,
       default: undefined,
     },
-    /**
-     * Server HTML of a component the client mounts rather than hydrates, shown until its chunk loads.
-     */
     fallback: {
       type: Object as PropType<VNode>,
       required: false,
       default: undefined,
     },
-    /**
-     * Slot outlet budgets the slot HTML claims from, holding the outlets the server filled in this component.
-     */
-    outlets: {
-      type: Object as PropType<IslandOutletBudgets>,
+    placeholders: {
+      type: Object as PropType<IslandPlaceholderBudgets>,
       required: false,
       default: undefined,
     },
@@ -79,7 +74,7 @@ export default /* @__PURE__ */ defineComponent({
     const renderHtmlSlot = (html: string): VNode[] => {
       let vnodes = htmlSlots.get(html)
       if (!vnodes) {
-        vnodes = htmlToVNodes(html, { nonce: props.nonce, nonces: props.nonces, slots: props.islandSlots, remote: props.remote }, props.outlets)
+        vnodes = htmlToVNodes(html, { nonce: props.nonce, nonces: props.nonces, slots: props.islandSlots, remote: props.remote }, props.placeholders)
         htmlSlots.set(html, vnodes)
       }
       return cloneVNodes(vnodes)
@@ -91,7 +86,8 @@ export default /* @__PURE__ */ defineComponent({
           Object.entries(props.data[3] ?? {}).map(([name, html]) => [name, () => renderHtmlSlot(html)]),
         ))
       : fallback.value
-    // Replacing the hydrated fallback mounts the component; otherwise setup suspends and hydrates it.
+    // Replacing the hydrated fallback mounts the component.
+    // Otherwise setup suspends and hydrates it.
     return props.fallback ? render : loaded.then(() => render)
   },
 })

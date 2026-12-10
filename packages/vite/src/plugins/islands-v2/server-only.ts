@@ -3,14 +3,10 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { isAbsolute, normalize, relative } from 'pathe'
+import { bundlerDiagnostics } from '@nuxt/kit/internal'
 import type { DevEnvironment, Plugin, Rollup } from 'vite'
 import type { IslandsV2Registry } from './manifest.ts'
 import { canonicalPath } from './scan.ts'
-
-export interface IslandsV2ServerOnlyOptions {
-  registry: IslandsV2Registry
-  serverOnlyFiles: () => ServerOnlyFiles
-}
 
 export interface ServerOnlyFiles {
   /**
@@ -49,7 +45,6 @@ type NoCodeQuery = 'wrapper' | 'macro' | 'style'
 
 type Segment = [key: string, value: string | undefined]
 
-const REFUSAL_REASON = 'Server components and server pages only render on the server, so their code must not reach the client bundle. Render a server component by its name instead, which loads only its island wrapper on the client.'
 const MACRO_REFUSAL = 'its page meta module still holds the page itself instead of its page meta, which happens when the page mentions `__nuxt_page_meta` without calling `definePageMeta`, or re-exports another module as a whole'
 const ASSET_REFUSAL = 'the client build holds its source as an asset, which happens when `new URL(..., import.meta.url)` or a CSS `url()` refers to it'
 const MAX_SHOWN_ID_LENGTH = 200
@@ -88,7 +83,10 @@ const RESERVED_QUERY_RE = /[?&](?:(?:raw|url|inline|no-inline|worker|sharedworke
  * import reaches it, and fails a client build that holds one as an asset. The
  * `createServerComponent` wrapper, the page meta of server pages and style blocks still load.
  */
-export function islandsV2ServerOnlyPlugin (options: IslandsV2ServerOnlyOptions): Plugin[] {
+export function islandsV2ServerOnlyPlugin (options: {
+  registry: IslandsV2Registry
+  serverOnlyFiles: () => ServerOnlyFiles
+}): Plugin[] {
   const { registry, serverOnlyFiles } = options
   let canonical: { source: ServerOnlyFiles, files: Promise<CanonicalFiles> } | undefined
   // Real path of each module path, as a short name, a symlink or a junction
@@ -135,18 +133,18 @@ export function islandsV2ServerOnlyPlugin (options: IslandsV2ServerOnlyOptions):
         filter: { id: { exclude: /^\0/ } },
         async handler (id) {
           if (DEVICE_PREFIX_RE.test(id) && serverOnlyFiles().files.size) {
-            this.error(deviceRefusalMessage(id))
+            throw deviceRefusal(id)
           }
           const query = noCodeQuery(id)
           const [path, ...reads] = idPaths(id)
           // A no-code query only holds for the file of the whole path, as Vite still reads the file
           // cut at `#` when the plugin meant to take the query skips it.
           const cut = await findServerOnlyFile(this, reads)
-          if (cut) { this.error(refusalMessage(this, id, cut.file, registry.targets)) }
+          if (cut) { throw refusal(this, id, cut.file, registry.targets) }
           if (query === 'wrapper' || query === 'style') { return }
           const match = await findServerOnlyFile(this, [path!])
           if (match && !(query === 'macro' && match.page)) {
-            this.error(refusalMessage(this, id, match.file, registry.targets))
+            throw refusal(this, id, match.file, registry.targets)
           }
         },
       },
@@ -159,7 +157,7 @@ export function islandsV2ServerOnlyPlugin (options: IslandsV2ServerOnlyOptions):
           const match = noCodeQuery(id) === 'macro' ? await findServerOnlyFile(this, idPaths(id)) : undefined
           if (!match?.page) { return }
           if (!isPageMetaModule(this.parse(code))) {
-            this.error(refusalMessage(this, id, match.file, registry.targets, MACRO_REFUSAL))
+            throw refusal(this, id, match.file, registry.targets, MACRO_REFUSAL)
           }
           // The map of a page compiled before the page meta plugin, like a `.tsx` one,
           // carries the page.
@@ -176,7 +174,7 @@ export function islandsV2ServerOnlyPlugin (options: IslandsV2ServerOnlyOptions):
           for (const output of Object.values(bundle)) {
             const source = output.type === 'chunk' ? output.code : output.source
             const file = (typeof source === 'string' ? findDataUrl(source, sources) : undefined) ?? findSource(source, sources)
-            if (file) { this.error(refusalMessage(this, file, file, registry.targets, ASSET_REFUSAL)) }
+            if (file) { throw refusal(this, file, file, registry.targets, ASSET_REFUSAL) }
           }
         },
       },
@@ -204,7 +202,6 @@ async function canonicalize (ctx: Rollup.PluginContext, source: ServerOnlyFiles)
   const canonicalFiles = async (files: ReadonlySet<string>) => {
     const canonical = new Set<string>()
     await Promise.all([...files].map(async (file) => {
-      // Components registered by a package specifier or an alias are compared once resolved.
       const resolved = isAbsolute(absolutePath(file)) ? file : (await ctx.resolve(file))?.id
       const real = resolved && realPath(absolutePath(resolved))
       if (real) { canonical.add(real) }
@@ -337,8 +334,7 @@ function isPageMetaModule (program: ReturnType<Rollup.PluginContext['parse']>): 
     const [specifier] = statement.specifiers
     return moduleExportName(specifier!.local) === 'default' && moduleExportName(specifier!.exported) === 'default'
   }
-  // plugin-vue names the component it exports by default `_sfc_main`,
-  // and a module has one default export.
+  // `export default __nuxt_page_meta`, while plugin-vue exports a whole page as `_sfc_main`.
   return program.body.some(node => node.type === 'ExportDefaultDeclaration' && node.declaration.type === 'Identifier' && node.declaration.name === '__nuxt_page_meta')
 }
 
@@ -346,25 +342,23 @@ function moduleExportName (node: { type: string, name?: string, value?: unknown 
   return node.type === 'Identifier' ? node.name : node.value
 }
 
-function refusalMessage (ctx: Rollup.PluginContext, id: string, file: string, targets: ReadonlyMap<string, string>, detail?: string): string {
+function refusal (ctx: Rollup.PluginContext, id: string, file: string, targets: ReadonlyMap<string, string>, detail?: string): Error {
   const root = ctx.environment.config.root
   const short = (path: string) => relative(root, path.split('?')[0]!)
-  const message = `[nuxt] [islands] \`${short(file)}\` is server-only and cannot load on the client`
-  return `${message}${importedBy(short, findImportPath(ctx, id, targets))}${detail ? `; ${detail}` : ''}. ${REFUSAL_REASON}`
+  const { importer, target } = findImportPath(ctx, id, targets)
+  return bundlerDiagnostics.NUXT_B7044({
+    file: short(file),
+    importer: importer && short(importer),
+    target: target && short(target),
+    detail,
+  }, { method: 'error' })
 }
 
-function deviceRefusalMessage (id: string): string {
+function deviceRefusal (id: string): Error {
   const prefix = DEVICE_PREFIX_RE.exec(id)![0]
   const path = (prefix + id.slice(prefix.length).replace(CLEAN_URL_RE, '')).replace(CONTROL_CHARACTER_RE, '')
   const shown = path.length > MAX_SHOWN_ID_LENGTH ? `${path.slice(0, MAX_SHOWN_ID_LENGTH)}...` : path
-  return `[nuxt] [islands] \`${shown}\` starts with a Windows device prefix (\`//./\`, \`//?/\` or \`\\??\\\`), which Nuxt does not load on the client while the app has server components or server pages.`
-}
-
-function importedBy (short: (path: string) => string, { importer, target }: { importer?: string, target?: string }): string {
-  if (!importer) { return '' }
-  if (!target) { return `; it is imported by \`${short(importer)}\`` }
-  if (short(target) === short(importer)) { return `; it is imported by the v-load-client target \`${short(target)}\`` }
-  return `; it is imported by \`${short(importer)}\`, reached from the v-load-client target \`${short(target)}\``
+  return bundlerDiagnostics.NUXT_B7045({ id: shown }, { method: 'error' })
 }
 
 function findImportPath (ctx: Rollup.PluginContext, id: string, targets: ReadonlyMap<string, string>): { importer?: string, target?: string } {

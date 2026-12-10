@@ -1,6 +1,7 @@
 import { promises as fs, realpathSync } from 'node:fs'
 import type { Component } from '@nuxt/schema'
 import { resolveFiles } from '@nuxt/kit'
+import { componentDiagnostics } from '@nuxt/kit/internal'
 import { type SFCScriptBlock, compileScript, parse as parseSfc } from '@vue/compiler-sfc'
 import {
   type DirectiveNode,
@@ -48,7 +49,10 @@ export interface ScanSfcOptions {
    * Receives each `v-load-client` target of an SFC, by the tag as written in its template.
    */
   registerTarget: (sfcFile: string, tag: string, target: ScannedImport) => void
-  warn: (message: string) => void
+  /**
+   * Receives each warning as a key that identifies it and a callback that reports it.
+   */
+  warn: (key: string, report: () => Error) => void
 }
 
 /**
@@ -119,15 +123,15 @@ export async function scanSfcSource (source: string, filePath: string, options: 
   const relFile = relative(root, filePath)
   for (const tag of new Set(marked)) {
     if (tag === 'component' || tag === 'Component') {
-      warn(`[nuxt] [islands] ${relFile}: <component :is> with v-load-client cannot be scanned, so its targets have no client chunk and render without markers.`)
+      warn(`NUXT_B3016\0${relFile}`, () => componentDiagnostics.NUXT_B3016({ file: relFile }))
       continue
     }
 
     const target = await lookupTag(tag, importMap, additionalImports, resolve)
     if (!target) {
-      warn(`[nuxt] [islands] ${relFile}: cannot resolve v-load-client target "${tag}" through the file's <script> imports or auto-imported components; it has no client chunk.`)
+      warn(`NUXT_B3017\0${relFile}\0${tag}`, () => componentDiagnostics.NUXT_B3017({ file: relFile, tag }))
     } else if (await isServerOnly(target.path, serverOnlyFiles, resolve)) {
-      warn(`[nuxt] [islands] ${relFile}: v-load-client target "${tag}" is a server-only component, which cannot load on the client; it has no client chunk and renders without markers.`)
+      warn(`NUXT_B3018\0${relFile}\0${tag}`, () => componentDiagnostics.NUXT_B3018({ file: relFile, tag }))
     } else {
       registerTarget(sfcFile, tag, target)
     }
@@ -178,19 +182,13 @@ export function canonicalPath (path: string): string {
   }
 }
 
-/**
- * Casings Vue's `resolveComponent` tries for a template tag:
- * as written, PascalCase, camelCase and kebab-case.
- */
+// The casings Vue's `resolveComponent` tries for a template tag.
 function tagCasings (tag: string): [string, string, string, string] {
   const camel = camelize(tag)
   return [tag, capitalize(camel), camel, hyphenate(tag)]
 }
 
-/**
- * Tags of every element with `v-load-client`, in template order: `Counter` for both
- * `<Counter v-load-client />` and `<Counter v-load-client="enabled" />`.
- */
+// `Counter` for both `<Counter v-load-client />` and `<Counter v-load-client="enabled" />`.
 function findMarkedTags (template: string): string[] {
   const tags: string[] = []
   const visit = (nodes: TemplateChildNode[]): void => {
@@ -207,10 +205,7 @@ function findMarkedTags (template: string): string[] {
   return tags
 }
 
-/**
- * Map each local import name to the absolute file and export it imports,
- * e.g. `Foo` for `import Foo from './Foo.vue'`.
- */
+// `Foo` for `import Foo from './Foo.vue'`.
 async function buildImportMap (
   imports: ScriptImports | undefined,
   resolve: (source: string) => Promise<string | undefined>,

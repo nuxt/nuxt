@@ -11,7 +11,8 @@ import { prerenderRoutes, useRequestFetch } from '../composables/ssr'
 import { injectHead } from '../composables/head'
 import { ISLAND_NAME_RE, getIslandHash, serializeIslandProps } from '../island-hash'
 import { renderDiagnostics } from '../diagnostics/render'
-import { PROTOTYPE_KEYS, readBoundedText, readChunkPaths, readMarkerNonces, readRemoteHead } from './islands-v2/shared'
+import { PROTOTYPE_KEYS, readMarkerNonces } from './islands-v2/utils/markers'
+import { readBoundedText, readChunkPaths, readRemoteHead } from './islands-v2/utils/remote'
 
 import { remoteComponentIslands } from '#build/nuxt.config.mjs'
 import { $fetch } from '#build/fetch'
@@ -25,23 +26,25 @@ export interface IslandFetchProps {
   dangerouslyLoadClientComponents?: boolean
 }
 
-export interface IslandPayload {
-  revive: Partial<NuxtIslandResponse>
-  data: Partial<NuxtIslandResponse>
-}
-
 export interface IslandFetchOptions {
   props: IslandFetchProps
   /** Initial island uid, generated when empty. */
   uid?: string
   emit: (event: 'error', error: unknown) => void
-  toPayload: (result: NuxtIslandResponse) => IslandPayload
+  toPayload: (result: NuxtIslandResponse) => {
+    revive: Partial<NuxtIslandResponse>
+    data: Partial<NuxtIslandResponse>
+  }
   apply: (result: NuxtIslandResponse) => void | Promise<void>
-  /** Makes the instances with the same island key share one fetch, and so one response, during a server render. */
+  /**
+   * Makes instances with the same island key share one fetch, and so one response,
+   * during a server render.
+   */
   shareServerFetch?: boolean
   /**
-   * Guards the fetch of a remote island against a hostile server: redirects are refused, the response
-   * is bounded in time and size, its prerender hints are ignored and its head is filtered.
+   * Guards the fetch of a remote island against a hostile server: redirects are refused,
+   * the response is bounded in time and size, its prerender hints are ignored and its head
+   * is filtered.
    *
    * @remarks The head is kept whole when the island sets `dangerouslyLoadClientComponents`.
    */
@@ -112,8 +115,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     const key = islandKey.value
 
     let entry = nuxtApp.payload.data[key]
-    // The payload reviver may have left its prefetch promise at this key. One in flight is reused
-    // unless it fails; any other is dropped, so that the reviver gives up on a key it no longer holds.
+    // A prefetch the payload reviver left here is reused while in flight, unless it fails.
+    // Any other is dropped, so that the reviver gives up on a key it no longer holds.
     if (entry instanceof Promise) {
       if (force || !(entry as { fetching?: boolean }).fetching) {
         delete nuxtApp.payload.data[key]
@@ -180,7 +183,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
   function fetchComponent (force = false): Promise<void> {
     const promises = nuxtApp[PROMISES_KEY] ||= {}
-    // A shared server fetch stays cached for the whole render, as the payload keeps no HTML to reuse.
+    // A shared server fetch stays cached for the whole render,
+    // as the payload keeps no HTML to reuse.
     const shared = import.meta.server && !!options.shareServerFetch
     const id = shared ? `${SHARED_PREFIX}${islandKey.value}` : uid.value
     if (shared && force) { delete promises[id] }
@@ -275,7 +279,7 @@ async function readRemoteResponse (r: Response, name: string, trustHead: boolean
   if (trustHead && !isRenderableHead(result.head)) {
     throw refuse('was refused: its head cannot be rendered')
   }
-  // Other keys would reach the payload, where one such as `__nuxt_island` overrides the host's own entry.
+  // Other keys would reach the payload, where `__nuxt_island` would override the host's entry.
   const markerNonces = readMarkerNonces(result, false)
   const ownNonces = markerNonces ? [markerNonces.nonce, ...markerNonces.nonces ?? []] : []
   const keepNonces = ownNonces.length <= REMOTE_MAX_NONCES && ownNonces.every(nonce => nonce.length <= REMOTE_MAX_NONCE_LENGTH)

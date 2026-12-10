@@ -6,8 +6,8 @@ import { type ClientTargetLookup, createSsrLoadClientTransform } from '../src/pl
 import { ssrSlotFallbackTransform } from '../src/plugins/islands-v2/compiler/ssr-slot-fallback'
 import { withIslandsV2NodeTransform } from '../src/plugins/islands-v2'
 
-const SERVER_MODULE = '#app/components/islands-v2/server'
-const SSR_RUNTIME_MODULE = '#app/components/islands-v2/ssr-runtime'
+const SERVER_MODULE = '#app/components/islands-v2/ssr/client-component'
+const SSR_RUNTIME_MODULE = '#app/components/islands-v2/ssr/ssr-runtime'
 const FILE = '/project/app/components/Test.vue'
 
 const TARGETS: Record<string, { chunk: string, exportName: string, mount?: boolean }> = {

@@ -17,7 +17,8 @@ function abs (...segments: string[]) {
 function createOptions (overrides: Partial<ScanSfcOptions> = {}) {
   const targets: string[] = []
   const tags: [sfcFile: string, tag: string, target: ScannedImport][] = []
-  const warn = vi.fn()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const warn = vi.fn((_key: string, report: () => Error) => report())
   const options: ScanSfcOptions = {
     root,
     additionalImports: new Map(),
@@ -70,9 +71,9 @@ describe('scanSfcSource', () => {
     const { options, targets, warn } = createOptions()
     await scanSfcSource('<template><component :is="X" v-load-client /><Missing v-load-client /></template>', file, options)
     expect(targets).toEqual([])
-    expect(warn.mock.calls.map(([message]) => message)).toEqual([
-      expect.stringContaining('<component :is> with v-load-client cannot be scanned'),
-      expect.stringContaining('cannot resolve v-load-client target "Missing"'),
+    expect(warn.mock.results.map(({ value }) => value.message)).toEqual([
+      expect.stringContaining('uses `v-load-client` on `<component :is>`, which cannot be scanned'),
+      expect.stringContaining('uses `v-load-client` on `<Missing>`, which resolves through neither'),
     ])
   })
 
@@ -139,8 +140,8 @@ describe('server-only targets', () => {
   it('refuses unpaired server components and islands with a warning', async () => {
     const { targets, warn } = await scan('<template><Solo v-load-client /><Isle v-load-client /><Extended v-load-client /></template>')
     expect(targets).toEqual([])
-    expect(warn.mock.calls.map(([message]) => message)).toEqual(['Solo', 'Isle', 'Extended'].map(tag =>
-      expect.stringContaining(`v-load-client target "${tag}" is a server-only component, which cannot load on the client`),
+    expect(warn.mock.results.map(({ value }) => value.message)).toEqual(['Solo', 'Isle', 'Extended'].map(tag =>
+      expect.stringContaining(`uses \`v-load-client\` on \`<${tag}>\`, a server-only component, which cannot load on the client`),
     ))
   })
 

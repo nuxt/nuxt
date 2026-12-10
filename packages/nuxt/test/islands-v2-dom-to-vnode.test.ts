@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { Comment, Fragment, Static, Suspense, Teleport, h, render } from 'vue'
 import type { VNode } from 'vue'
 
-import { domToVNode, htmlToVNode, htmlToVNodes, outerHTMLOf } from '../src/app/components/islands-v2/dom-to-vnode.ts'
-import { encodeMarker } from '../src/app/components/islands-v2/shared.ts'
-import slotOutlet from '../src/app/components/islands-v2/slot-outlet.ts'
+import { domToVNode, outerHTMLOf } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
+import { htmlToVNode, htmlToVNodes } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
+import { encodeMarker } from '../src/app/components/islands-v2/utils/markers.ts'
+import slotPlaceholder from '../src/app/components/islands-v2/slot-placeholder.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
 vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
@@ -173,10 +174,10 @@ describe('slot markers', () => {
   // An empty region with the fallback in the tuple, as the island handler sends it.
   const region = ([name, props, slotScopeId = null]: unknown[], fallback: string, nonce = NONCE) => `${slotOpen([name, props, slotScopeId, fallback], nonce)}${slotClose(nonce)}`
 
-  it('turns an own slot marker into an outlet with the fallback from the tuple', () => {
+  it('turns an own slot marker into a placeholder with the fallback from the tuple', () => {
     const slots = { default: () => [h('b', 'page')] }
     const vnodes = children(htmlToVNode(`<p>a</p>${region(['default', { n: 1 }, 'data-v-x-s'], '<i>fb</i>')}`, { nonce: NONCE, slots }))
-    expect(vnodes.map(vnode => vnode.type)).toEqual([Static, Comment, slotOutlet, Comment])
+    expect(vnodes.map(vnode => vnode.type)).toEqual([Static, Comment, slotPlaceholder, Comment])
     expect(vnodes[3]!.children).toBe(`/i:s:${NONCE}`)
     const props = vnodes[2]!.props!
     expect(props).toMatchObject({ islandSlots: slots, name: 'default', slotProps: { n: 1 }, slotScopeId: 'data-v-x-s' })
@@ -195,12 +196,12 @@ describe('slot markers', () => {
     expect(fallback.querySelector('i')?.textContent).toBe('fb')
   })
 
-  it('pairs an outlet with its own closing comment when nested in a fallback', () => {
+  it('pairs a placeholder with its own closing comment when nested in a fallback', () => {
     const html = `${region(['outer', null], region(['inner', null], '<i>in</i>'))}<p>after</p>`
     const vnodes = children(htmlToVNode(html, { nonce: NONCE }))
-    expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, slotOutlet, Comment, Static])
+    expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, slotPlaceholder, Comment, Static])
     const fallback = vnodes[1]!.props!.fallback as VNode[]
-    expect(fallback.map(vnode => vnode.type)).toEqual([Comment, slotOutlet, Comment])
+    expect(fallback.map(vnode => vnode.type)).toEqual([Comment, slotPlaceholder, Comment])
     expect(fallback[1]!.props!.name).toBe('inner')
   })
 
@@ -234,7 +235,7 @@ describe('slot markers', () => {
     const root = domToVNode(container.firstChild!, { nonce: NONCE })!
     expect(root.type).toBe('section')
     const nodes = root.children as VNode[]
-    expect(nodes.map(vnode => vnode.type)).toEqual([Comment, slotOutlet, Comment])
+    expect(nodes.map(vnode => vnode.type)).toEqual([Comment, slotPlaceholder, Comment])
     expect(staticHtml(nodes[1]!.props!.fallback)).toEqual(['<i>fb</i>'])
   })
 })
@@ -250,11 +251,25 @@ describe('outerHTMLOf', () => {
 
   it.each([
     ['a root starting with a marker', `${open([null, '/c.vue'])}<p>x</p>${close()}`],
-    ['a root with a slot outlet', `<div><!--i:s:${NONCE}${encodeMarker(['default', null, null, ''])}--><!--/i:s:${NONCE}--></div>`],
+    ['a root with a slot placeholder', `<div><!--i:s:${NONCE}${encodeMarker(['default', null, null, ''])}--><!--/i:s:${NONCE}--></div>`],
   ])('leaves out the anchors the server render adds around %s', (_, island) => {
     const container = document.createElement('div')
     container.innerHTML = `<!--[-->${island}<!--]--><p>after</p>`
     expect(outerHTMLOf(container.firstChild!, NONCE)).toBe(island)
+  })
+
+  const slot = (nonce = NONCE) => `<!--i:s:${nonce}${encodeMarker(['default', null, null, ''])}-->`
+  const filled = (nonce = NONCE) => `${slot(nonce)}<!--[--><b>page</b><!--]--><!--/i:s:${nonce}-->`
+
+  it.each([
+    ['without placeholders', '<section><p>a &amp; b</p><!--c--></section>', undefined],
+    ['with a filled placeholder', `<div>${filled()}</div>`, `<div>${slot()}<!--/i:s:${NONCE}--></div>`],
+    ['with the marker text outside a comment', `<div title="<!--i:s:${NONCE}["><script>"<!--i:s:${NONCE}["</script></div>`, undefined],
+    ['holding a filled placeholder of a nested island', `<div>${filled(NESTED_NONCE)}</div>`, undefined],
+  ])('captures an element root %s', (_, island, expected = island) => {
+    const container = document.createElement('div')
+    container.innerHTML = `${island}<p>after</p>`
+    expect(outerHTMLOf(container.firstChild!, NONCE)).toBe(expected)
   })
 })
 
@@ -303,6 +318,6 @@ describe('remote islands', () => {
   it('still renders host slots at the slot markers', () => {
     const html = `<!--i:s:${NONCE}${encodeMarker(['default', null, null, '<i>fb</i>'])}--><!--/i:s:${NONCE}-->`
     const vnodes = children(htmlToVNode(html, { nonce: NONCE, remote }))
-    expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, slotOutlet, Comment])
+    expect(vnodes.map(vnode => vnode.type)).toEqual([Comment, slotPlaceholder, Comment])
   })
 })

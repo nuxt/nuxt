@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createImportFn } from '../src/app/components/islands-v2/import-fn.ts'
+import { createImportFn } from '../src/app/components/islands-v2/utils/import-fn.ts'
 
 const Foo = { name: 'Foo' }
 const Named = { name: 'Named' }
@@ -15,10 +15,10 @@ describe('createImportFn', () => {
   })
 
   it('throws for a chunk spelled differently from its key', async () => {
-    await expect(importFn('components/Foo.vue')).rejects.toThrow('No loader registered for chunk "components/Foo.vue"')
+    await expect(importFn('components/Foo.vue')).rejects.toMatchObject({ name: 'NUXT_E4027' })
   })
 
   it('ignores inherited keys', async () => {
-    await expect(importFn('constructor')).rejects.toThrow('No loader registered')
+    await expect(importFn('constructor')).rejects.toMatchObject({ name: 'NUXT_E4027' })
   })
 })

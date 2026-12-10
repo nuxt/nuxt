@@ -1,17 +1,16 @@
 import { defineComponent, renderSlot } from 'vue'
 import type { PropType, Slots, VNode } from 'vue'
-import { ownSlots } from './shared'
-import { cloneVNodes } from './dom-to-vnode'
+import { ownSlots } from './utils/render-slots'
+import { cloneVNodes } from './vnode/dom-walker'
 
-// `slotScopeIds` is internal to Vue's VNode type.
 type SlottedVNode = VNode & { slotScopeIds?: string[] }
 
 /**
- * Renders a page slot at an island's slot outlet. `renderSlot` needs a rendering instance,
+ * Renders a page slot at an island's slot placeholder. `renderSlot` needs a rendering instance,
  * which the DOM walk does not have, so the walk creates this component instead.
  */
 export default /* @__PURE__ */ defineComponent({
-  name: 'NuxtIslandSlotOutlet',
+  name: 'NuxtIslandSlotPlaceholder',
   props: {
     islandSlots: {
       type: Object as PropType<Slots>,

@@ -4,10 +4,11 @@ import { Comment, Fragment, Static, Suspense, Teleport, createStaticVNode, defin
 import type { Slots, VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
-import { domToVNode, htmlToVNode, outerHTMLOf } from '../src/app/components/islands-v2/dom-to-vnode.ts'
-import { type MarkerNonces, createMarkerSet, encodeMarker, rebindMarkerNonces, rebindMarkers } from '../src/app/components/islands-v2/shared.ts'
-import { renderIslandSlots } from '../src/app/components/islands-v2/render-slots.ts'
-import slotOutlet from '../src/app/components/islands-v2/slot-outlet.ts'
+import { domToVNode, outerHTMLOf } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
+import { htmlToVNode } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
+import { type MarkerNonces, createMarkerSet, encodeMarker, rebindMarkerNonces, rebindMarkers } from '../src/app/components/islands-v2/utils/markers.ts'
+import { renderIslandSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
+import slotPlaceholder from '../src/app/components/islands-v2/slot-placeholder.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
 vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
@@ -46,9 +47,9 @@ describe('content rendered into an island\'s page slot', () => {
   it('keeps legitimate content of the page slot out of the captured island HTML', async () => {
     const page = await serve({ html: island, nonce: NONCE }, { default: () => [h('b', 'page')] })
     const { tree, captured } = hydrate(page)
-    expect(decoded(tree)).toEqual({ chunks: ['/ok.vue'], teleports: 0, outlets: 1 })
+    expect(decoded(tree)).toEqual({ chunks: ['/ok.vue'], teleports: 0, placeholders: 1 })
     expect(captured).not.toContain('<b>page</b>')
-    expect(decoded(htmlToVNode(captured, page))).toEqual({ chunks: ['/ok.vue'], teleports: 0, outlets: 1 })
+    expect(decoded(htmlToVNode(captured, page))).toEqual({ chunks: ['/ok.vue'], teleports: 0, placeholders: 1 })
   })
 
   it('hydrates the same island nested in its page slot with the markers of the same render', async () => {
@@ -59,8 +60,8 @@ describe('content rendered into an island\'s page slot', () => {
 
     const container = document.createElement('div')
     container.innerHTML = page.html
-    expect(decoded(domToVNode(container.firstChild!, page))).toEqual({ chunks: ['/ok.vue'], teleports: 0, outlets: 1 })
-    expect(decoded(domToVNode(container.querySelector('div div')!, page))).toEqual({ chunks: ['/ok.vue'], teleports: 0, outlets: 1 })
+    expect(decoded(domToVNode(container.firstChild!, page))).toEqual({ chunks: ['/ok.vue'], teleports: 0, placeholders: 1 })
+    expect(decoded(domToVNode(container.querySelector('div div')!, page))).toEqual({ chunks: ['/ok.vue'], teleports: 0, placeholders: 1 })
     expect(outerHTMLOf(container.firstChild!, page.nonce)).not.toContain('inner')
   })
 
@@ -75,7 +76,7 @@ describe('content rendered into an island\'s page slot', () => {
     expectOwnMarkers(htmlToVNode(hydrated.captured, page))
   })
 
-  it('captures the response HTML when a fallback outlet renders a stray fragment end', async () => {
+  it('captures the response HTML when a fallback placeholder renders a stray fragment end', async () => {
     const fallback = `<!--i:s:${NONCE}${encodeMarker(['sc', null, null, ''])}--><!--/i:s:${NONCE}--><section>fb</section>`
     const html = `<div><!--i:s:${NONCE}${encodeMarker(['missing', null, null, fallback])}--><!--/i:s:${NONCE}--></div>`
     const page = await serve({ html, nonce: NONCE }, { sc: () => [h('b'), h(Comment, ']'), h('u')] })
@@ -217,25 +218,25 @@ function slotRegion (nonce = NONCE): string {
 }
 
 /**
- * Only the island's own client component and outlets decode: markup breaking out of its element
- * may leave them unpaired, and so static, but never adds one.
+ * Only the island's own client component and placeholders decode: markup breaking out of its
+ * element may leave them unpaired, and so static, but never adds one.
  */
-function expectOwnMarkers (tree: VNode | undefined, outlets = 1): void {
+function expectOwnMarkers (tree: VNode | undefined, placeholders = 1): void {
   const result = decoded(tree)
   expect(result.chunks.every(chunk => chunk === '/ok.vue')).toBe(true)
   expect(result.teleports).toBe(0)
-  expect(result.outlets).toBeLessThanOrEqual(outlets)
+  expect(result.placeholders).toBeLessThanOrEqual(placeholders)
 }
 
 /**
- * Chunks of the client components, teleports and slot outlets a tree decodes.
+ * Chunks of the client components, teleports and slot placeholders a tree decodes.
  */
-function decoded (tree: VNode | undefined): { chunks: string[], teleports: number, outlets: number } {
+function decoded (tree: VNode | undefined): { chunks: string[], teleports: number, placeholders: number } {
   const vnodes = collect(tree)
   return {
     chunks: vnodes.filter(vnode => vnode.type === Suspense).map(vnode => (vnode.children as { default: () => VNode }).default().props!.data[1]),
     teleports: vnodes.filter(vnode => vnode.type === Teleport).length,
-    outlets: vnodes.filter(vnode => vnode.type === slotOutlet).length,
+    placeholders: vnodes.filter(vnode => vnode.type === slotPlaceholder).length,
   }
 }
 

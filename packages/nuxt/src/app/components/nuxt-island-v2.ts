@@ -5,9 +5,19 @@ import { type NuxtApp, useNuxtApp } from '../nuxt'
 import { createError, isNuxtError } from '../composables/error'
 import { useIslandFetch } from './island-fetch'
 import { withIslandScopeId } from './utils'
-import { type RemoteIsland, domToVNode, htmlToVNode, outerHTMLOf } from './islands-v2/dom-to-vnode'
-import { type MarkerSet, createMarkerNonce, createMarkerSet, readChunkPaths, readMarkerNonces, rebindMarkers } from './islands-v2/shared'
-import { renderIslandSlots } from './islands-v2/render-slots'
+import type { RemoteIsland } from './islands-v2/vnode/dom-walker'
+import { domToVNode, outerHTMLOf } from './islands-v2/vnode/dom-to-vnode'
+import { htmlToVNode } from './islands-v2/vnode/html-to-vnode'
+import {
+  type MarkerSet,
+  createMarkerNonce,
+  createMarkerSet,
+  readMarkerNonces,
+  rebindMarkers,
+} from './islands-v2/utils/markers'
+import { readChunkPaths } from './islands-v2/utils/remote'
+import { renderIslandSlots } from './islands-v2/utils/render-slots'
+import { renderDiagnostics } from '../diagnostics/render'
 
 import { remoteComponentIslands } from '#build/nuxt.config.mjs'
 
@@ -82,17 +92,14 @@ const NuxtIsland = defineComponent({
       props,
       uid: id,
       emit,
-      // Instances that rendered separately would each get their own nonces, but the payload keeps one set.
+      // Separate renders would each get their own nonces, but the payload keeps one set.
       shareServerFetch: true,
       guardRemote: true,
       toPayload: ({ html, chunks, nonce, nonces, ...rest }) => {
-        // Chunk paths are only kept for a remote island allowed to load its client components.
         const data: Partial<NuxtIslandResponse> = chunks && remoteOf(props, { chunks })?.chunks ? { ...rest, chunks } : rest
         const revive: Partial<NuxtIslandResponse> = {}
         if (data.head) { revive.head = data.head }
         if (data.chunks) { revive.chunks = data.chunks }
-        // Hydration only trusts `islandNonces`, so the server leaves the nonces out of the entry.
-        // A response fetched on the client keeps them, as a later mount reuses it.
         return { revive, data: import.meta.server ? data : { ...data, html, nonce, nonces } }
       },
       apply: (res) => {
@@ -106,10 +113,7 @@ const NuxtIsland = defineComponent({
         }
         const html = withIslandScopeId(res.html, props.scopeId)
         if (import.meta.server) {
-          // Rebind the markers before the page's slots render into this HTML (see `rebindMarkerNonces`).
           const { html: boundHtml, ...bound } = rebindMarkers(html, markerNonces, reboundNoncesOf(nuxtApp, islandKey.value))
-          // Inside another island's render, list these nonces so the outer island's client accepts them.
-          // A remote island's markers are not listed and stay plain comments.
           const islands = nuxtApp.ssrContext?.islands
           if (islands && !remote && islands.markers.nonce !== markerNonces.nonce) {
             for (const nonce of [bound.nonce, ...bound.nonces ?? []]) { islands.nested.add(nonce) }
@@ -144,20 +148,20 @@ const NuxtIsland = defineComponent({
         error.value = serverError
         return
       }
-      // Only the inline payload is always from the render of this HTML,
-      // as an extracted payload can come from another render.
+      // Only the inline payload always comes from the render of this HTML.
       const markerNonces = readMarkerNonces(toRaw(nuxtApp.payload.islandNonces)?.[islandKey.value], false)
       const entry = toRaw(nuxtApp.payload.data[islandKey.value])
       if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, islandKey.value) }
       const el = instance.vnode.el as Node
       if (!markerNonces || !entry) {
-        // Hydrating a fetched tree would adopt the server DOM, so the server HTML is hydrated inert,
-        // with a nonce none of its markers carry, and the island is fetched once mounted.
+        // Hydrating a fetched tree would adopt the server DOM, so the server HTML is hydrated inert
+        // with a nonce no marker carries, and fetched again once mounted.
         tree.value = domToVNode(el, { nonce: createMarkerNonce() })
         inert = true
         return
       }
-      // The entry is reused as a response when the island mounts again, with the HTML captured here.
+      // The entry is reused as a response when the island mounts again,
+      // with the HTML captured here.
       entry.nonce = markerNonces.nonce
       entry.nonces = markerNonces.nonces
       entry.html = outerHTMLOf(el, markerNonces.nonce)
@@ -187,7 +191,7 @@ export default NuxtIsland
 function warnMissingNonces (name: string, islandKey: string): void {
   if (MISSING_NONCES_WARNED.has(islandKey)) { return }
   MISSING_NONCES_WARNED.add(islandKey)
-  console.warn(`[nuxt] [islands] <NuxtIsland name="${name}"> has no valid marker nonces in the inline payload (\`islandNonces["${islandKey}"]\`), so it is fetched again instead of hydrated. This can happen when the page HTML was cached or changed after rendering.`)
+  renderDiagnostics.NUXT_E4032({ name, islandKey })
 }
 
 function reboundNoncesOf (nuxtApp: NuxtApp, islandKey: string): Map<string, string> {

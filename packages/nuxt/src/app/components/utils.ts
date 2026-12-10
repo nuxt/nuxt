@@ -10,7 +10,7 @@ import { toArray } from '../utils'
 import type { NuxtApp } from '../nuxt'
 import { START_LOCATION } from '#build/pages'
 import { rawVaporSlotKey } from '#build/nuxt.config.mjs'
-import { VUE_SCOPE_ID_RE } from './islands-v2/shared'
+import { VUE_SCOPE_ID_RE } from './islands-v2/utils/markers'
 
 /**
  * Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.

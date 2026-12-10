@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Static, h } from 'vue'
 import type { VNode } from 'vue'
 
-import { domToVNode, htmlToVNode, outerHTMLOf } from '../src/app/components/islands-v2/dom-to-vnode.ts'
-import { renderIslandSlots } from '../src/app/components/islands-v2/render-slots.ts'
-import { createMarkerSet, encodeMarker } from '../src/app/components/islands-v2/shared.ts'
+import { domToVNode, outerHTMLOf } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
+import { htmlToVNode } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
+import { renderIslandSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
+import { createMarkerSet, encodeMarker } from '../src/app/components/islands-v2/utils/markers.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
 vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
@@ -14,8 +15,8 @@ const NONCE = 'abcdef0123456789abcdef01'
 const MARKERS = createMarkerSet(NONCE)
 const OPEN = `<!--${MARKERS.slot}${encodeMarker(['a', null, null, ''])}-->`
 const CLOSE = `<!--${MARKERS.slotEnd}-->`
-// A filled outlet whose content the page rendered with a fragment start it never closes.
-const STRAY_OUTLET = `${OPEN}<!--[--><!--[--><!--]-->${CLOSE}`
+// A filled placeholder whose content the page rendered with a fragment start it never closes.
+const STRAY_PLACEHOLDER = `${OPEN}<!--[--><!--[--><!--]-->${CLOSE}`
 const COMPONENT_OPEN = `<!--${MARKERS.component}${encodeMarker([null, '/a.vue'])}-->`
 const DISABLED_TELEPORT = `<!--${MARKERS.teleport}${encodeMarker(['body', true, ''])}-->`
 const SIZE = 1024 * 1024
@@ -44,17 +45,17 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('server scan of remote island HTML for slot outlets', () => {
+describe('server scan of remote island HTML for slot placeholders', () => {
   it.each([
     ['openers without any comment end', `<!--${MARKERS.slot}[`, ''],
-    ['openers each closing their comment, without an outlet end', `<!--${MARKERS.slot}["a",null,null,""]-->`, ''],
-    ['openers that share one comment end and outlet end', `<!--${MARKERS.slot}["`, `--><!--${MARKERS.slotEnd}-->`],
+    ['openers each closing their comment, without a placeholder end', `<!--${MARKERS.slot}["a",null,null,""]-->`, ''],
+    ['openers that share one comment end and placeholder end', `<!--${MARKERS.slot}["`, `--><!--${MARKERS.slotEnd}-->`],
   ])('stays linear on %s', (_, unit, end) => {
     const html = `${unit.repeat(SIZE / unit.length)}${end}`
     expect(scannedCharsOf(() => renderIslandSlots(html, MARKERS, {}))).toBeLessThan(4 * html.length)
   })
 
-  it('parses no marker data for openers that share one comment end and outlet end', () => {
+  it('parses no marker data for openers that share one comment end and placeholder end', () => {
     const html = `${`<!--${MARKERS.slot}[`.repeat(80_000)}--><!--${MARKERS.slotEnd}-->`
     const parse = vi.spyOn(JSON, 'parse')
     renderIslandSlots(html, MARKERS, {})
@@ -90,7 +91,7 @@ describe('client walk of island DOM', () => {
     }, 200)).toBeLessThan(MAX_GROWTH)
   })
 
-  describe.each(filledOutlets())('on %s nested in an element', (_, unit) => {
+  describe.each(filledPlaceholders())('on %s nested in an element', (_, unit) => {
     it('stays linear when hydrating', () => {
       expect(growthOf((n) => {
         const container = document.createElement('div')
@@ -100,8 +101,8 @@ describe('client walk of island DOM', () => {
     })
   })
 
-  // Each capture starts with no cache, so its outlet search must not read the later islands.
-  it('stays linear capturing fragment-rooted islands that share one parent and fill an outlet', () => {
+  // Each capture starts with no cache, so its placeholder search must not read the later islands.
+  it('stays linear capturing fragment-rooted islands that share one parent and fill a placeholder', () => {
     const unit = `<!--[--><li></li>${OPEN}<!--[--><b></b><!--]-->${CLOSE}<!--]-->`
     expect(growthOf((n) => {
       const container = document.createElement('div')
@@ -113,8 +114,9 @@ describe('client walk of island DOM', () => {
     }, 200)).toBeLessThan(MAX_GROWTH)
   })
 
-  // Each island has its own nonce, so the later islands hold no closing comment for its outlet.
-  it('stays linear on fragment-rooted islands that share one parent and leave a filled outlet open', () => {
+  // Each island has its own nonce,
+  // so the later islands hold no closing comment for its placeholder.
+  it('stays linear on fragment-rooted islands that share one parent and leave a filled placeholder open', () => {
     const islands = (n: number): { starts: Node[], nonces: string[] } => {
       const nonces = Array.from({ length: n }, (_, i) => i.toString(16).padStart(24, '0'))
       const container = document.createElement('div')
@@ -136,8 +138,8 @@ describe('client walk of island DOM', () => {
     }, 200)).toBeLessThan(MAX_GROWTH)
   })
 
-  describe('on a fragment-rooted island with outlets holding a stray fragment start', () => {
-    const island = (n: number): string => `<!--[-->${STRAY_OUTLET.repeat(n)}<!--]-->`
+  describe('on a fragment-rooted island with placeholders holding a stray fragment start', () => {
+    const island = (n: number): string => `<!--[-->${STRAY_PLACEHOLDER.repeat(n)}<!--]-->`
 
     it('stays linear when capturing the island HTML', () => {
       expect(growthOf((n) => {
@@ -149,9 +151,9 @@ describe('client walk of island DOM', () => {
   })
 
   it.each([
-    ['one `v-load-client` region holding outlets with a stray fragment start', (n: number) => `${COMPONENT_OPEN}${STRAY_OUTLET.repeat(n)}<!--${MARKERS.componentEnd}-->`],
-    ['disabled teleports holding an outlet with a stray fragment start', (n: number) => `${DISABLED_TELEPORT}<!--teleport start-->${STRAY_OUTLET}<!--teleport end-->`.repeat(n)],
-    ['slot outlet openers followed by a fragment start, without any end', (n: number) => `${OPEN}<!--[-->`.repeat(n)],
+    ['one `v-load-client` region holding placeholders with a stray fragment start', (n: number) => `${COMPONENT_OPEN}${STRAY_PLACEHOLDER.repeat(n)}<!--${MARKERS.componentEnd}-->`],
+    ['disabled teleports holding a placeholder with a stray fragment start', (n: number) => `${DISABLED_TELEPORT}<!--teleport start-->${STRAY_PLACEHOLDER}<!--teleport end-->`.repeat(n)],
+    ['slot placeholder openers followed by a fragment start, without any end', (n: number) => `${OPEN}<!--[-->`.repeat(n)],
   ])('stays linear on %s', (_, content) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const slots = { a: () => [h('i')] }
@@ -164,7 +166,7 @@ describe('client walk of island DOM', () => {
 })
 
 describe('client refetch of island HTML with the previous tree', () => {
-  it('stays linear on outlets with fallback HTML', () => {
+  it('stays linear on placeholders with fallback HTML', () => {
     const unit = `<i>x</i><!--${MARKERS.slot}${encodeMarker(['a', null, null, '<u>f</u>'])}--><!--${MARKERS.slotEnd}-->`
     expect(growthOf((n) => {
       const html = unit.repeat(n)
@@ -199,12 +201,12 @@ describe('client refetch of island HTML with the previous tree', () => {
   })
 })
 
-// Slot outlets as the server fills them,
+// Slot placeholders as the server fills them,
 // with the page's slot or a stray fragment start rendered in.
-function filledOutlets (): [string, string][] {
+function filledPlaceholders (): [string, string][] {
   return [
-    ['filled slot outlets', `${OPEN}<!--[--><!--]-->${CLOSE}`],
-    ['slot outlets holding a stray fragment start', STRAY_OUTLET],
+    ['filled slot placeholders', `${OPEN}<!--[--><!--]-->${CLOSE}`],
+    ['slot placeholders holding a stray fragment start', STRAY_PLACEHOLDER],
   ]
 }
 

@@ -5,8 +5,8 @@ import { renderToString } from 'vue/server-renderer'
 import { $fetch } from '#build/fetch'
 
 import NuxtIsland from '../../packages/nuxt/src/app/components/nuxt-island-v2'
-import { renderIslandSlots } from '../../packages/nuxt/src/app/components/islands-v2/render-slots'
-import { createMarkerSet, encodeMarker } from '../../packages/nuxt/src/app/components/islands-v2/shared'
+import { renderIslandSlots } from '../../packages/nuxt/src/app/components/islands-v2/utils/render-slots'
+import { createMarkerSet, encodeMarker } from '../../packages/nuxt/src/app/components/islands-v2/utils/markers'
 import { getIslandHash, serializeIslandProps } from '../../packages/nuxt/src/app/island-hash'
 
 const { importFn } = vi.hoisted(() => ({ importFn: vi.fn() }))
@@ -17,7 +17,7 @@ vi.mock('../../packages/nuxt/src/app/components/islands-v2/loader', async () => 
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      props: ['data', 'nonce', 'nonces', 'islandSlots', 'remote', 'fallback', 'outlets'],
+      props: ['data', 'nonce', 'nonces', 'islandSlots', 'remote', 'fallback', 'placeholders'],
       async setup (props) {
         const component = await importFn(props.data[1], props.data[2])
         return () => h(component, props.data[0])
@@ -70,10 +70,10 @@ describe('islands v2 hydration', () => {
       expectNoHydrationIssue()
     })
 
-    it('hydrates the page slot rendered into an outlet', async () => {
+    it('hydrates the page slot rendered into a placeholder', async () => {
       setInlineNonces()
       const slots = { default: () => [h('em', 'page')] }
-      const island = await serverHtml(`<div>${outlet(D)}</div>`, D, slots)
+      const island = await serverHtml(`<div>${placeholder(D)}</div>`, D, slots)
       const page = await hydrate(island, { slots })
 
       expect(page.innerHTML).toBe(`<main>${island}<footer>after</footer></main>`)
@@ -84,8 +84,8 @@ describe('islands v2 hydration', () => {
     // Vue pairs the anchors of a fragment root itself before the island's setup runs, so with the
     // stray start at the root's level it would not find the page nodes after the island.
     it.each([
-      ['an element root', `<div><p>before</p>${outlet(D)}<p>tail</p></div>`, true],
-      ['a fragment root', `<!--[--><p>before</p>${outlet(D)}<p>tail</p><!--]-->`, false],
+      ['an element root', `<div><p>before</p>${placeholder(D)}<p>tail</p></div>`, true],
+      ['a fragment root', `<!--[--><p>before</p>${placeholder(D)}<p>tail</p><!--]-->`, false],
     ])('keeps %s whose page slot renders a stray fragment start, its slot content static', async (_, html, footer) => {
       setInlineNonces()
       const fetchRaw = vi.spyOn($fetch, 'raw')
@@ -101,9 +101,9 @@ describe('islands v2 hydration', () => {
     })
 
     it.each([
-      ['an element root', (nonce: string, text: string) => `<div><p>${text}</p>${outlet(nonce)}</div>`],
-      ['a fragment root', (nonce: string, text: string) => `<!--[--><p>${text}</p>${outlet(nonce)}<!--]-->`],
-      ['a root starting with a marker', (nonce: string, text: string) => `${outlet(nonce)}<p>${text}</p>`],
+      ['an element root', (nonce: string, text: string) => `<div><p>${text}</p>${placeholder(nonce)}</div>`],
+      ['a fragment root', (nonce: string, text: string) => `<!--[--><p>${text}</p>${placeholder(nonce)}<!--]-->`],
+      ['a root starting with a marker', (nonce: string, text: string) => `${placeholder(nonce)}<p>${text}</p>`],
     ])('keeps the page slot of %s mounted when it refreshes', async (_, islandOf) => {
       setInlineNonces()
       const { slots, counts } = statefulSlot()
@@ -176,11 +176,11 @@ describe('islands v2 hydration', () => {
     nuxtApp.payload.serverRendered = false
     const { slots, counts } = statefulSlot()
     const island = shallowRef<{ refresh: () => Promise<void> }>()
-    respondWith({ html: `<div><p>old</p>${outlet(F)}</div>`, nonce: F })
+    respondWith({ html: `<div><p>old</p>${placeholder(F)}</div>`, nonce: F })
     const page = await mount(createApp, '', { slots, props: { ref: island } })
     const em = page.querySelector('em')
 
-    respondWith({ html: `<div><p>new</p>${outlet(F)}</div>`, nonce: F })
+    respondWith({ html: `<div><p>new</p>${placeholder(F)}</div>`, nonce: F })
     await island.value!.refresh()
     await flush()
 
@@ -273,7 +273,7 @@ function component (nonce: string, chunk: string): string {
   return `<!--i:c:${nonce}${encodeMarker([null, chunk, 'default'])}--><span>c</span><!--/i:c:${nonce}-->`
 }
 
-function outlet (nonce: string): string {
+function placeholder (nonce: string): string {
   return `<!--i:s:${nonce}${encodeMarker(['default', null, null, ''])}--><!--/i:s:${nonce}-->`
 }
 

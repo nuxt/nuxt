@@ -11,7 +11,7 @@ import { type ComponentIndex, collectSfcFiles, indexComponents } from './scan.ts
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
 import { type ServerOnlyFiles, islandsV2ServerOnlyPlugin } from './server-only.ts'
 
-const SSR_RUNTIME_MODULE = '#app/components/islands-v2/ssr-runtime'
+const SSR_RUNTIME_MODULE = '#app/components/islands-v2/ssr/ssr-runtime'
 const REGISTRIES = new WeakMap<Nuxt, IslandsV2Registry>()
 
 export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
@@ -78,8 +78,7 @@ export function withIslandsV2NodeTransform (nuxt: Nuxt, options: VuePluginOption
       compilerOptions: {
         ...compilerOptions,
         nodeTransforms: [...compilerOptions?.nodeTransforms ?? [], transform, ssrSlotFallbackTransform],
-        // Compiled SSR code imports its helpers from this module, which replaces Vue's
-        // `ssrRenderTeleport` and `ssrRenderSlot` with ones that write markers.
+        // Replaces Vue's `ssrRenderTeleport` and `ssrRenderSlot` with ones that write markers.
         ssrRuntimeModuleName: SSR_RUNTIME_MODULE,
       },
     },
@@ -123,9 +122,6 @@ function collectServerOnlyFiles (components: Component[], pages: Array<NuxtPage[
   return { files, pages: serverPages }
 }
 
-/**
- * Registry shared by the plugins and the plugin-vue options of one Nuxt instance.
- */
 function registryOf (nuxt: Nuxt): IslandsV2Registry {
   let registry = REGISTRIES.get(nuxt)
   if (!registry) {

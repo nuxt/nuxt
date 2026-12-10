@@ -1,10 +1,11 @@
 import { genDynamicImport, genImport, genObjectFromRawEntries, genString } from 'knitwork'
 import { joinURL } from 'ufo'
-import type { Plugin, Rollup } from 'vite'
+import type { Plugin } from 'vite'
+import { bundlerDiagnostics } from '@nuxt/kit/internal'
 
 /**
- * Client chunk a `v-load-client` tag loads. The template transform writes it into the SSR render call
- * as literals.
+ * Client chunk a `v-load-client` tag loads.
+ * The template transform writes it into the SSR render call as literals.
  */
 export interface IslandsV2ClientTarget {
   /**
@@ -13,7 +14,7 @@ export interface IslandsV2ClientTarget {
   chunk: string
   exportName: string
   /**
-   * Mounts the component on the client instead of hydrating, as its `.server.vue` half rendered the HTML.
+   * Mounts the component instead of hydrating it, as its `.server.vue` half rendered the HTML.
    */
   mount?: boolean
 }
@@ -66,12 +67,12 @@ export interface IslandsV2ManifestOptions {
 
 const MANIFEST_ID = '#islands-v2-manifest'
 const MANIFEST_RESOLVED_ID = '\0nuxt:islands-v2-manifest'
-const IMPORT_FN_ID = '#app/components/islands-v2/import-fn'
+const IMPORT_FN_ID = '#app/components/islands-v2/utils/import-fn'
 
 /**
- * Provides `#islands-v2-manifest`. On the client it exports `importFn`, which the island loader uses
- * to load `v-load-client` chunks. On the server `importFn` throws, and `chunkPaths` gives the client
- * path of each chunk for remote hosts.
+ * Provides `#islands-v2-manifest`. On the client it exports `importFn`, which loads
+ * `v-load-client` chunks. On the server `importFn` throws, and `chunkPaths` gives
+ * the client path of each chunk for remote hosts.
  */
 export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: IslandsV2ManifestOptions = {}): Plugin {
   const { remote } = options
@@ -111,7 +112,8 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
       handler () {
         if (!remote || remote.dev || this.environment.config.consumer !== 'client') { return }
         for (const [filePath, chunk] of registry.targets) {
-          // `strict` keeps the module's exports as written, so a remote host can import them by name.
+          // `strict` keeps the module's exports as written,
+          // so a remote host can import them by name.
           emitted.set(chunk, this.emitFile({ type: 'chunk', id: filePath, preserveSignature: 'strict' }))
         }
       },
@@ -132,7 +134,7 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
     load (id) {
       if (id !== MANIFEST_RESOLVED_ID) { return }
       if (this.environment.config.consumer !== 'client') {
-        return remote && !remote.dev ? builtServerManifest(this) : serverManifest(remoteChunkPaths())
+        return remote && !remote.dev ? builtServerManifest() : serverManifest(remoteChunkPaths())
       }
       // Build `importFn` on first call: the app entry imports this module,
       // so `createImportFn` may not be initialized yet when it loads.
@@ -145,18 +147,15 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
     },
   }
 
-  async function builtServerManifest (ctx: Rollup.PluginContext): Promise<string> {
+  async function builtServerManifest (): Promise<string> {
     await remote?.clientBuild?.wait()
     const missing = [...registry.targets.values()].filter(chunk => !builtPaths.has(chunk))
     if (missing.length) {
-      ctx.error(`[nuxt] [islands] the client build gave no built path for the remote island chunks ${missing.map(chunk => `\`${chunk}\``).join(', ')}, so the server manifest cannot tell remote hosts where to load them.`)
+      throw bundlerDiagnostics.NUXT_B7046({ chunks: missing }, { method: 'error' })
     }
     return serverManifest(builtPaths)
   }
 
-  /**
-   * Client path of each target for remote hosts in dev, the module the dev server serves.
-   */
   function remoteChunkPaths (): Map<string, string> {
     if (!remote) { return new Map() }
     const paths = new Map<string, string>()

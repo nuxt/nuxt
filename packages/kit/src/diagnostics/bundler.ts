@@ -208,5 +208,27 @@ export const bundlerDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Set `buildsSeparately: false` in the server builder, so the server renders through the Vite `ssr` environment in development.',
       docs: false,
     },
+    NUXT_B7044: {
+      why: (p: { file: string, importer?: string, target?: string, detail?: string }) => `\`${p.file}\` is server-only and cannot load on the client${importedBy(p)}${p.detail ? `; ${p.detail}` : ''}. Server components and server pages only render on the server, so their code must not reach the client bundle.`,
+      fix: 'Render a server component by its name instead, which loads only its island wrapper on the client.',
+      docs: false,
+    },
+    NUXT_B7045: {
+      why: (p: { id: string }) => `\`${p.id}\` starts with a Windows device prefix (\`//./\`, \`//?/\` or \`\\??\\\`), which Nuxt does not load on the client while the app has server components or server pages.`,
+      fix: 'Import the file by its regular path instead.',
+      docs: false,
+    },
+    NUXT_B7046: {
+      why: (p: { chunks: string[] }) => `The client build gave no built path for the remote island chunks ${p.chunks.map(chunk => `\`${chunk}\``).join(', ')}, so the server manifest cannot tell remote hosts where to load them.`,
+      fix: 'Please report this at https://github.com/nuxt/nuxt/issues.',
+      docs: false,
+    },
   },
 })
+
+function importedBy ({ importer, target }: { importer?: string, target?: string }): string {
+  if (!importer) { return '' }
+  if (!target) { return `; it is imported by \`${importer}\`` }
+  if (target === importer) { return `; it is imported by the v-load-client target \`${target}\`` }
+  return `; it is imported by \`${importer}\`, reached from the v-load-client target \`${target}\``
+}
