@@ -22,8 +22,8 @@ function isDecodable (route: string): boolean {
   }
 }
 
-/** The absolute paths of a page and its aliases, resolving relative ones against each parent path. */
-function resolvePageRoutes (page: NuxtPage, prefixes: string[]): Set<string> {
+/** The absolute paths of a page and its aliases (canonical path first), resolving relative ones against each parent path. */
+export function resolvePageRoutes (page: NuxtPage, prefixes: string[]): Set<string> {
   const routes = new Set<string>()
   for (const route of [page.path, ...toArray(page.alias || [])]) {
     if (route.startsWith('/')) {

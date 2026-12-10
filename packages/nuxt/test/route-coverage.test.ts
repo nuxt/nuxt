@@ -221,4 +221,36 @@ describe('markPagesCoveredByRouteRule', () => {
     expect(fullMarks.get('/admin')).toBe(true)
     expect(fullMarks.get('/admin/users')).toBe(true)
   })
+
+  it('should account for relative child aliases under an aliased parent', () => {
+    const pages: NuxtPage[] = [
+      {
+        path: '/admin',
+        alias: '/dashboard',
+        file: 'admin.vue',
+        children: [
+          { path: 'users', alias: 'members', file: 'admin/users.vue' },
+        ],
+      },
+    ]
+
+    const partialNitro = createNitro({
+      '/admin/**': { ssr: false },
+      '/dashboard': { ssr: false },
+      '/dashboard/users': { ssr: false },
+    })
+    const partialMarks = isCovered(partialNitro, pages)
+    expect(partialMarks.get('/admin')).toBe(false)
+    expect(partialMarks.get('/admin/users')).toBe(false)
+
+    const fullNitro = createNitro({
+      '/admin/**': { ssr: false },
+      '/dashboard': { ssr: false },
+      '/dashboard/users': { ssr: false },
+      '/dashboard/members': { ssr: false },
+    })
+    const fullMarks = isCovered(fullNitro, pages)
+    expect(fullMarks.get('/admin')).toBe(true)
+    expect(fullMarks.get('/admin/users')).toBe(true)
+  })
 })
