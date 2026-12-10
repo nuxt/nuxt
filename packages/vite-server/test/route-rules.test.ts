@@ -79,6 +79,45 @@ describe('vite server route rules matcher', () => {
     }
   })
 
+  it('matches reserved characters in a key however the request spells them', () => {
+    for (const sensitive of [true, false]) {
+      const match = compileMatcher({
+        '/user/@alice/**': { headers: { 'x-alice': '1' } },
+        '/docs/c++/**': { redirect: '/login' },
+        '/compare/cpu,mem': { ssr: false },
+      }, { sensitive })
+
+      for (const path of ['/user/@alice', '/user/%40alice', '/user/%40alice/x/%']) {
+        expect(match(path).headers, `${path} (sensitive: ${sensitive})`).toEqual({ 'x-alice': '1' })
+      }
+      for (const path of ['/docs/c++/x', '/docs/c%2B%2B/x', '/docs/c%2b%2b/x']) {
+        expect(match(path).redirect, `${path} (sensitive: ${sensitive})`).toMatchObject({ to: '/login' })
+      }
+      for (const path of ['/compare/cpu,mem', '/compare/cpu%2Cmem']) {
+        expect(match(path).ssr, `${path} (sensitive: ${sensitive})`).toBe(false)
+      }
+      expect(match('/user/%2540alice'), `sensitive: ${sensitive}`).not.toHaveProperty('headers')
+    }
+  })
+
+  it('matches pattern characters decoded from a key literally', () => {
+    for (const sensitive of [true, false]) {
+      const match = compileMatcher({
+        '/a%3Ab': { headers: { 'x-colon': '1' } },
+        '/s%2A/**': { headers: { 'x-star': '1' } },
+        '/n/:id(\\d+)%3Az': { headers: { 'x-constraint': '1' } },
+      }, { sensitive })
+
+      expect(match('/a:b').headers, `sensitive: ${sensitive}`).toEqual({ 'x-colon': '1' })
+      expect(match('/a%3Ab').headers, `sensitive: ${sensitive}`).toEqual({ 'x-colon': '1' })
+      expect(match('/afoo'), `sensitive: ${sensitive}`).not.toHaveProperty('headers')
+      expect(match('/s%2A/x').headers, `sensitive: ${sensitive}`).toEqual({ 'x-star': '1' })
+      expect(match('/sx/y'), `sensitive: ${sensitive}`).not.toHaveProperty('headers')
+      expect(match('/n/12%3Az').headers, `sensitive: ${sensitive}`).toEqual({ 'x-constraint': '1' })
+      expect(match('/n/ab:z'), `sensitive: ${sensitive}`).not.toHaveProperty('headers')
+    }
+  })
+
   it('leaves out the rule keys an HTTP layer handles', () => {
     const match = compileMatcher({
       '/**': { cache: { maxAge: 60 }, cors: true, headers: { 'x-all': '1' } },

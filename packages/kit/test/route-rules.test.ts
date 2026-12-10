@@ -8,7 +8,10 @@ import { runWithNuxtContext } from '../src/context.ts'
 import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, mergeAllRouteRules } from '../src/internal/route-path.ts'
 import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadRouteRuleKey } from '../src/internal/route-rules.ts'
 
-const RESERVED_RE = /[%;/?:@&=+$,#]/g
+const RESERVED_RE = /[%/?#\\]/g
+const STRUCTURAL_ESCAPE_RE = /(%(?:2f|3f|23|5c))/i
+
+const decodeComponent = (text: string) => text.split(STRUCTURAL_ESCAPE_RE).map((part, i) => i % 2 ? part : decodeURIComponent(part)).join('')
 
 const pathSegment = fc.oneof(
   fc.string(),
@@ -27,9 +30,20 @@ describe('decodeRoutePath', () => {
     expect(decodeRoutePath('/pre/%2574est')).toBe('/pre/%74est')
   })
 
-  it('leaves reserved characters encoded', () => {
+  it('leaves escapes of characters that delimit a path encoded', () => {
     expect(decodeRoutePath('/pre%2Ftest')).toBe('/pre%2Ftest')
     expect(decodeRoutePath('/pre%3Ftest')).toBe('/pre%3Ftest')
+    expect(decodeRoutePath('/pre%23test')).toBe('/pre%23test')
+    expect(decodeRoutePath('/pre%5Ctest%5c')).toBe('/pre%5Ctest%5c')
+    expect(decodeRoutePath('/pre%252Ftest')).toBe('/pre%2Ftest')
+  })
+
+  it('decodes other reserved characters as a page route param decodes them', () => {
+    expect(decodeRoutePath('/user/%40alice')).toBe('/user/@alice')
+    expect(decodeRoutePath('/docs/c%2B%2B/x')).toBe('/docs/c++/x')
+    expect(decodeRoutePath('/compare/cpu%2Cmem')).toBe('/compare/cpu,mem')
+    expect(decodeRoutePath('/%3B%3A%40%26%3D%2B%24%2C')).toBe('/;:@&=+$,')
+    expect(decodeRoutePath('/user/%40alice/%')).toBe('/user/@alice/%')
   })
 
   it('returns unchanged paths that are not percent-encoded or cannot be decoded', () => {
@@ -55,7 +69,7 @@ describe('decodeRoutePath', () => {
         if (code < 0xD800 || code > 0xDFFF) { text += String.fromCodePoint(code) }
       }
       const encoded = encodeURIComponent(text)
-      expect(decodeRoutePath(`/%/${encoded}`), start.toString(16)).toBe(`/%/${decodeURI(encoded)}`)
+      expect(decodeRoutePath(`/%/${encoded}`), start.toString(16)).toBe(`/%/${decodeComponent(encoded)}`)
     }
   })
 
@@ -67,7 +81,7 @@ describe('decodeRoutePath', () => {
     const malformed = fc.constantFrom('%', '%8', '%zz', 'x%', '%FF', '%c3', '%C0%AF', '%E0%80%80', '%ED%A0%80', '%F4%90%80%80', '%80%80')
     fc.assert(fc.property(fc.array(segment, { maxLength: 3 }), malformed, fc.array(segment, { maxLength: 3 }), (before, bad, after) => {
       const path = ['', ...before, bad, ...after].join('/')
-      expect(decodeRoutePath(path)).toBe(['', ...before.map(s => decodeURI(s)), bad, ...after.map(s => decodeURI(s))].join('/'))
+      expect(decodeRoutePath(path)).toBe(['', ...before.map(decodeComponent), bad, ...after.map(decodeComponent)].join('/'))
     }), { numRuns: 1000 })
   })
 
@@ -77,12 +91,12 @@ describe('decodeRoutePath', () => {
       for (let i = 0; i < run.length;) {
         const length = [12, 9, 6, 3].find((length) => {
           try {
-            return decodeURI(run.slice(i, i + length)) !== undefined
+            return decodeComponent(run.slice(i, i + length)) !== undefined
           } catch {
             return false
           }
         })
-        decoded += length ? decodeURI(run.slice(i, i + length)) : run.slice(i, i + 3)
+        decoded += length ? decodeComponent(run.slice(i, i + length)) : run.slice(i, i + 3)
         i += length || 3
       }
       return decoded
@@ -112,11 +126,13 @@ describe('decodeRoutePath', () => {
     }), { numRuns: 1000 })
   })
 
-  it('should leave every reserved character encoded', () => {
-    fc.assert(fc.property(fc.constantFrom(...';/?:@&=+$,#'), (char) => {
-      const path = '/x' + encodeURIComponent(char) + 'y'
-      expect(decodeRoutePath(path)).toBe(path)
-    }))
+  it('leaves `/`, `?`, `#` and `\\` encoded and decodes every other ASCII character', () => {
+    for (let code = 0; code < 0x80; code++) {
+      for (const escape of new Set([code.toString(16), code.toString(16).toUpperCase()].map(hex => '%' + hex.padStart(2, '0')))) {
+        const path = '/x' + escape + 'y'
+        expect(decodeRoutePath(path), escape).toBe('/\\#?'.includes(String.fromCharCode(code)) ? path : '/x' + String.fromCharCode(code) + 'y')
+      }
+    }
   })
 })
 
@@ -330,6 +346,82 @@ describe('normalizeRouteRuleKey', () => {
     }
     const folded = createNormalizedRouteRulesRouter([{ route: '/Range/:id([A-Za-z_]+)', data: { range: true } }], '', true)
     expect(folded.matchAll('', normalizeRouteRuleLookupPath('/RANGE/_', true))).toEqual([{ range: true }])
+  })
+
+  it('matches reserved characters in a key however the request spells them', () => {
+    for (const fold of [false, true]) {
+      const router = createNormalizedRouteRulesRouter([
+        { route: '/user/@alice/**', data: { alice: true } },
+        { route: '/user/%40bob/**', data: { bob: true } },
+        { route: '/docs/c++/**', data: { cpp: true } },
+        { route: '/compare/cpu,mem', data: { compare: true } },
+        { route: '/q/a=1&b=2', data: { query: true } },
+      ], '', fold)
+      const match = (path: string) => router.matchAll('', normalizeRouteRuleLookupPath(path, fold))
+      for (const path of ['/user/@alice', '/user/%40alice', '/user/%40alice/x', '/user/%40alice/x/%', '/user/%40alice/%FF']) {
+        expect(match(path), `${path} (fold: ${fold})`).toEqual([{ alice: true }])
+      }
+      for (const path of ['/user/@bob', '/user/%40bob/x']) {
+        expect(match(path), `${path} (fold: ${fold})`).toEqual([{ bob: true }])
+      }
+      for (const path of ['/docs/c++/x', '/docs/c%2B%2B/x', '/docs/c%2b+/x/%']) {
+        expect(match(path), `${path} (fold: ${fold})`).toEqual([{ cpp: true }])
+      }
+      for (const path of ['/compare/cpu,mem', '/compare/cpu%2Cmem', '/compare/cpu%2cmem']) {
+        expect(match(path), `${path} (fold: ${fold})`).toEqual([{ compare: true }])
+      }
+      expect(match('/q/a%3D1%26b%3D2'), `fold: ${fold}`).toEqual([{ query: true }])
+      expect(match('/user/%2540alice'), `fold: ${fold}`).toEqual([])
+      expect(match('/user%2F@alice'), `fold: ${fold}`).toEqual([])
+    }
+  })
+
+  it('matches pattern characters decoded from a key literally', () => {
+    for (const fold of [false, true]) {
+      expect(normalizeRouteRuleKey('/a%3Ab/%2A%2A/:id%2B/%28x%29%7By%7D', fold)).toBe('/a\\:b/\\*\\*/:id\\+/\\(x\\)\\{y\\}')
+      expect(normalizeRouteRuleKey('/a\\%3A', fold)).toBe('/a\\:')
+
+      const routes = {
+        colon: ['/a%3Ab', ['/a:b', '/a%3Ab', '/a%3ab'], ['/afoo', '/a']],
+        leadingColon: ['/%3Aid', ['/:id', '/%3Aid'], ['/x']],
+        star: ['/s%2A', ['/s*', '/s%2A'], ['/sx', '/s']],
+        doubleStar: ['/w/%2A%2A', ['/w/**', '/w/%2A%2A'], ['/w/x', '/w/x/y', '/w']],
+        plus: ['/p/:id%2B', ['/p/x+', '/p/x%2B'], ['/p/x', '/p/x/y']],
+        group: ['/g%28x%29', ['/g(x)', '/g%28x%29'], ['/gx']],
+        braces: ['/b%7Bx%7D', ['/b{x}', '/b%7Bx%7D'], ['/b', '/bx']],
+        constraint: ['/n/:id(\\d+)%3Az', ['/n/12:z', '/n/1%32%3Az'], ['/n/ab:z', '/n/12', '/n/12z']],
+      } as const
+      const router = createNormalizedRouteRulesRouter(Object.entries(routes).map(([name, [route]]) => ({ route, data: { [name]: true } })), '', fold)
+      const match = (path: string) => router.matchAll('', normalizeRouteRuleLookupPath(path, fold))
+      for (const [name, [, matching, other]] of Object.entries(routes)) {
+        for (const path of matching) {
+          expect(match(path), `${path} (fold: ${fold})`).toContainEqual({ [name]: true })
+        }
+        for (const path of other) {
+          expect(match(path), `${path} (fold: ${fold})`).not.toContainEqual({ [name]: true })
+        }
+      }
+
+      const withBase = createNormalizedRouteRulesRouter([{ route: '/x', data: { base: true } }], '/a%3Ab/', fold)
+      expect(withBase.matchAll('', normalizeRouteRuleLookupPath('/a:b/x', fold))).toEqual([{ base: true }])
+      expect(withBase.matchAll('', normalizeRouteRuleLookupPath('/afoo/x', fold))).toEqual([])
+    }
+  })
+
+  it('matches a percent-encoded key only at the path it encodes', () => {
+    const encodeEvery = (text: string) => [...new TextEncoder().encode(text)].map(byte => '%' + byte.toString(16).padStart(2, '0')).join('')
+    const text = fc.oneof(fc.string(), fc.string({ unit: 'grapheme' }), fc.stringMatching(/^[!$&'()*+,:;=@{}a-z]*$/))
+      .filter(text => !/[/?#\\%\t\n\r\uFFFD-\uFFFF]/.test(text) && text !== '.' && text !== '..')
+    fc.assert(fc.property(text, fc.boolean(), (text, fold) => {
+      const router = createNormalizedRouteRulesRouter([{ route: `/k/${encodeEvery(text)}/v`, data: { key: true } }], '', fold)
+      const match = (path: string) => router.matchAll('', normalizeRouteRuleLookupPath(path, fold))
+      expect(match(`/k/${encodeEvery(text)}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${encodeURIComponent(text)}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${text}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${encodeEvery(text)}z/v`)).toEqual([])
+      expect(match(`/k/z${encodeEvery(text)}/v`)).toEqual([])
+      expect(match(`/k/${encodeEvery(text)}/v/z`)).toEqual([])
+    }), { numRuns: 1000 })
   })
 })
 

@@ -78,6 +78,70 @@ describe('request route rules', () => {
     expect(sensitive.matchRouteRules('/Docs')).toEqual({ headers: { 'x-docs': '1' } })
   })
 
+  it('matches reserved characters in a key however the request spells them', async () => {
+    const routeRules = {
+      '/user/@alice/**': { headers: { 'x-alice': '1' } },
+      '/user/%40bob/**': { headers: { 'x-bob': '1' } },
+      '/docs/c%2B%2B/**': { redirect: { to: '/login', statusCode: 307 } },
+    }
+
+    for (const fold of [true, false]) {
+      vi.resetModules()
+      const { matchRouteRules } = await load({ fold, routeRules })
+      for (const path of ['/user/@alice/x', '/user/%40alice/x']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ headers: { 'x-alice': '1' } })
+      }
+      for (const path of ['/user/@bob/x', '/user/%40bob/x']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ headers: { 'x-bob': '1' } })
+      }
+      for (const path of ['/docs/c++/x', '/docs/c%2B%2B/x']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ redirect: { to: '/login', statusCode: 307 } })
+      }
+    }
+  })
+
+  it('matches pattern characters decoded from a key literally', async () => {
+    const cases: Record<string, { matches: string[], misses: string[] }> = {
+      '/%3Afoo/**': { matches: ['/:foo/x', '/%3Afoo/x'], misses: ['/other/x'] },
+      '/a%3Ab': { matches: ['/a:b'], misses: ['/afoo'] },
+      '/g%28x%29': { matches: ['/g(x)'], misses: ['/gx'] },
+      '/b%7Bx%7D': { matches: ['/b{x}'], misses: ['/bx'] },
+      '/v/%2A': { matches: ['/v/*'], misses: ['/v/x'] },
+      '/w/%2A%2A': { matches: ['/w/**'], misses: ['/w/x/y'] },
+      '/p/:id%2B': { matches: ['/p/x+'], misses: ['/p/x', '/p/x/y'] },
+      '/q/:id(\\d+)%2B': { matches: ['/q/1+'], misses: ['/q/1', '/q/1/2'] },
+    }
+    const routeRules = Object.fromEntries(Object.keys(cases).map(key => [key, { headers: { 'x-key': key } }]))
+
+    for (const fold of [true, false]) {
+      vi.resetModules()
+      const { matchRouteRules } = await load({ fold, routeRules })
+      for (const [key, { matches, misses }] of Object.entries(cases)) {
+        for (const path of matches) {
+          expect(matchRouteRules(path), `${key} at ${path} (fold: ${fold})`).toEqual({ headers: { 'x-key': key } })
+        }
+        for (const path of misses) {
+          expect(matchRouteRules(path), `${key} at ${path} (fold: ${fold})`).toEqual({})
+        }
+      }
+    }
+  })
+
+  it('matches no path for a key with a decoded pattern character rou3 cannot escape in its segment', async () => {
+    const routeRules = {
+      '/m/%3Afoo%2B': { headers: { 'x-key': 'm' } },
+      '/n/:id(\\d+)%3Az': { headers: { 'x-key': 'n' } },
+    }
+
+    for (const fold of [true, false]) {
+      vi.resetModules()
+      const { matchRouteRules } = await load({ fold, routeRules })
+      for (const path of ['/m/:foo+', '/m/x', '/m/x/y', '/n/12:z', '/n/12z', '/n/12/z']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({})
+      }
+    }
+  })
+
   it('merges matching rules with the most specific taking precedence', async () => {
     const { matchRouteRules } = await load({
       routeRules: {

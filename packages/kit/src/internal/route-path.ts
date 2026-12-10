@@ -1,20 +1,16 @@
 /**
- * Decode a route path for route-rule matching. Each run of escapes that forms well-formed
- * UTF-8 (RFC 3629) is decoded; other escapes, and a `%` not followed by two hex digits, are
- * left as written. Reserved characters (`%2F`, `%3F`, …) are left encoded, so decoding
- * cannot introduce additional path segments. Only the path portion is decoded; a query
- * string, if present, is left untouched to avoid double-decoding it.
+ * Decode a route path for route-rule matching, as `decodeURIComponent` decodes a page route
+ * param. Each run of escapes that forms well-formed UTF-8 (RFC 3629) is decoded; other escapes,
+ * and a `%` not followed by two hex digits, are left as written. `%2F` (`/`), `%3F` (`?`),
+ * `%23` (`#`) and `%5C` (`\`) are left encoded, so decoding cannot introduce additional path
+ * segments. Only the path portion is decoded; a query string, if present, is left untouched to
+ * avoid double-decoding it.
  */
 export function decodeRoutePath (path: string) {
   if (!path.includes('%')) { return path }
   const queryIndex = path.indexOf('?')
   const pathname = queryIndex === -1 ? path : path.slice(0, queryIndex)
-  let decoded: string
-  try {
-    decoded = decodeURI(pathname)
-  } catch {
-    decoded = pathname.replace(/(?:%[0-7][\da-f]|%(?:c[2-9a-f]|d[\da-f])%[89ab][\da-f]|%e0%[ab][\da-f]%[89ab][\da-f]|%e[1-9a-cef](?:%[89ab][\da-f]){2}|%ed%[89][\da-f]%[89ab][\da-f]|%f0%[9ab][\da-f](?:%[89ab][\da-f]){2}|%f[1-3](?:%[89ab][\da-f]){3}|%f4%8[\da-f](?:%[89ab][\da-f]){2})+/gi, run => decodeURI(run))
-  }
+  const decoded = pathname.replace(/(?:%(?!2f|3f|23|5c)[0-7][\da-f]|%(?:c[2-9a-f]|d[\da-f])%[89ab][\da-f]|%e0%[ab][\da-f]%[89ab][\da-f]|%e[1-9a-cef](?:%[89ab][\da-f]){2}|%ed%[89][\da-f]%[89ab][\da-f]|%f0%[9ab][\da-f](?:%[89ab][\da-f]){2}|%f[1-3](?:%[89ab][\da-f]){3}|%f4%8[\da-f](?:%[89ab][\da-f]){2})+/gi, run => decodeURIComponent(run))
   return queryIndex === -1 ? decoded : decoded + path.slice(queryIndex)
 }
 

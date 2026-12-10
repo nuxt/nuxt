@@ -52,14 +52,29 @@ export function normalizeRouteRulePath (path: string, fold: boolean): string {
 /**
  * Normalise a route-rule key as {@link normalizeRouteRulePath} does, except for its regex
  * constraints (`:id(\\D+)`), which are never folded, and in which a percent-encoded character
- * decodes to a literal match of that character rather than to regex syntax. A `*` segment
- * becomes a param, so it matches exactly one segment.
+ * decodes to a literal match of that character rather than to regex syntax. Escaped pattern
+ * characters in the rest of the key also stay literal (see {@link escapeEncodedRouteSyntax}).
+ * A `*` segment becomes a param, so it matches exactly one segment.
  */
 export function normalizeRouteRuleKey (key: string, fold: boolean): string {
   return splitRouteConstraints(key)
-    .map(part => part.constraint ? decodeRouteConstraint(part.text) : normalizeRouteRulePath(part.text, fold))
+    .map((part, i, parts) => part.constraint ? decodeRouteConstraint(part.text) : normalizeRouteRulePath(escapeEncodedRouteSyntax(part.text, !!parts[i - 1]?.constraint), fold))
     .join('')
     .replace(STAR_SEGMENT_RE, '/:_')
+}
+
+const ENCODED_ROUTE_SYNTAX_RE = /\\[\s\S]|(?<=^|\/)%2a(?:%2a)?(?=\/|$)|(?<=(?:(?<!\\):|%3a)[\w-]+|(?<!\\)\))%2b|%(?:28|29|3a|7b|7d)/gi
+
+/**
+ * Replace each escape of a route pattern character in the literal text of a route-rule key with
+ * the escape rou3 reads as that character, so that decoding the key matches the character
+ * literally rather than as pattern syntax: `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{` and `%7D`
+ * `}` anywhere, `%2A` `*` and `%2A%2A` `**` as a whole segment, and `%2B` `+` after a param
+ * name or, when the text follows a constraint, at its start.
+ */
+function escapeEncodedRouteSyntax (text: string, afterConstraint: boolean): string {
+  const escaped = (afterConstraint ? ')' + text : text).replace(ENCODED_ROUTE_SYNTAX_RE, token => token[0] === '\\' ? token : token.replace(/%([\da-f]{2})/gi, (_, hex: string) => '\\' + String.fromCharCode(Number.parseInt(hex, 16))))
+  return afterConstraint ? escaped.slice(1) : escaped
 }
 
 const STAR_SEGMENT_RE = /\/\*(?=\/|$)/g
