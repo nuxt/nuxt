@@ -32,15 +32,23 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
 
   function getComponentsImports (): Import[] {
     const components = options.getComponents(options.mode)
-    const allComponents = options.mode === 'server' ? options.getComponents('all') : components
-    const clientComponents = new Set(allComponents.filter(c => c.mode === 'client').map(c => c.pascalName))
+    let clientComponents: Set<string> | undefined
+    if (options.mode !== 'client') {
+      clientComponents = new Set<string>()
+      const allComponents = options.mode === 'server' ? options.getComponents('all') : components
+      for (const c of allComponents) {
+        if (c.mode === 'client') {
+          clientComponents.add(c.pascalName)
+        }
+      }
+    }
     const clientOrServerModes = new Set(['client', 'server'])
     return components.flatMap((c): Import[] => {
       const withMode = (mode: string | undefined) => mode
         ? `${c.filePath}${c.filePath.includes('?') ? '&' : '?'}nuxt_component=${mode}&nuxt_component_name=${c.pascalName}&nuxt_component_export=${c.export || 'default'}`
         : c.filePath
 
-      const isPairedServer = c.mode === 'server' && !c.island && clientComponents.has(c.pascalName)
+      const isPairedServer = c.mode === 'server' && clientComponents?.has(c.pascalName)
       const mode = !c._raw && c.mode && clientOrServerModes.has(c.mode) && !isPairedServer ? c.mode : undefined
 
       return [

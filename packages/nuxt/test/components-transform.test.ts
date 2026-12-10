@@ -116,29 +116,36 @@ describe('components:transform', () => {
       createComponent('Paired', { filePath: '/Paired.server.vue', mode: 'server' }),
       createComponent('Paired', { filePath: '/Paired.client.vue', mode: 'client' }),
       createComponent('Standalone', { filePath: '/Standalone.server.vue', mode: 'server' }),
-      createComponent('ExplicitIsland', { filePath: '/ExplicitIsland.island.vue', mode: 'server', island: true }),
-      createComponent('ExplicitIsland', { filePath: '/ExplicitIsland.client.vue', mode: 'client' }),
+      createComponent('StandaloneIsland', { filePath: '/StandaloneIsland.island.vue', mode: 'server', island: true }),
+      createComponent('PairedIsland', { filePath: '/PairedIsland.island.vue', mode: 'server', island: true }),
+      createComponent('PairedIsland', { filePath: '/PairedIsland.client.vue', mode: 'client' }),
     ]
 
     const serverTransform = createTransformer(components, 'server')
-    const serverCode = await serverTransform(`import { Paired, LazyPaired, Standalone, LazyStandalone, ExplicitIsland, LazyExplicitIsland } from '#components'`, '/app.vue')
+    const serverCode = await serverTransform(`import { Paired, LazyPaired, Standalone, LazyStandalone, StandaloneIsland, LazyStandaloneIsland, PairedIsland, LazyPairedIsland } from '#components'`, '/app.vue')
     expect(serverCode).toContain(`import Paired from '/Paired.server.vue';`)
     expect(serverCode).toContain(`import LazyPaired from '/Paired.server.vue?nuxt_component=async&nuxt_component_name=Paired&nuxt_component_export=default';`)
     expect(serverCode).toContain(`import Standalone from '/Standalone.server.vue?nuxt_component=server&nuxt_component_name=Standalone&nuxt_component_export=default';`)
     expect(serverCode).toContain(`import LazyStandalone from '/Standalone.server.vue?nuxt_component=server,async&nuxt_component_name=Standalone&nuxt_component_export=default';`)
-    expect(serverCode).toContain(`import ExplicitIsland from '/ExplicitIsland.island.vue?nuxt_component=server&nuxt_component_name=ExplicitIsland&nuxt_component_export=default';`)
-    expect(serverCode).toContain(`import LazyExplicitIsland from '/ExplicitIsland.island.vue?nuxt_component=server,async&nuxt_component_name=ExplicitIsland&nuxt_component_export=default';`)
+    expect(serverCode).toContain(`import StandaloneIsland from '/StandaloneIsland.island.vue?nuxt_component=server&nuxt_component_name=StandaloneIsland&nuxt_component_export=default';`)
+    expect(serverCode).toContain(`import LazyStandaloneIsland from '/StandaloneIsland.island.vue?nuxt_component=server,async&nuxt_component_name=StandaloneIsland&nuxt_component_export=default';`)
+    expect(serverCode).toContain(`import PairedIsland from '/PairedIsland.island.vue';`)
+    expect(serverCode).toContain(`import LazyPairedIsland from '/PairedIsland.island.vue?nuxt_component=async&nuxt_component_name=PairedIsland&nuxt_component_export=default';`)
 
     expect(await serverTransform('', '/Paired.server.vue?nuxt_component=async&nuxt_component_name=Paired&nuxt_component_export=default')).toContain('defineAsyncComponent')
     expect(await serverTransform('', '/Standalone.server.vue?nuxt_component=server&nuxt_component_name=Standalone&nuxt_component_export=default')).toContain('createServerComponent("Standalone")')
-    expect(await serverTransform('', '/ExplicitIsland.island.vue?nuxt_component=server&nuxt_component_name=ExplicitIsland&nuxt_component_export=default')).toContain('createServerComponent("ExplicitIsland")')
+    expect(await serverTransform('', '/StandaloneIsland.island.vue?nuxt_component=server&nuxt_component_name=StandaloneIsland&nuxt_component_export=default')).toContain('createServerComponent("StandaloneIsland")')
 
     const clientTransform = createTransformer(components, 'client')
-    const clientCode = await clientTransform(`import { Paired, LazyPaired, Standalone, LazyStandalone } from '#components'`, '/app.vue')
+    const clientCode = await clientTransform(`import { Paired, LazyPaired, Standalone, LazyStandalone, StandaloneIsland, LazyStandaloneIsland, PairedIsland, LazyPairedIsland } from '#components'`, '/app.vue')
     expect(clientCode).toContain(`import Paired from '/Paired.client.vue?nuxt_component=client&nuxt_component_name=Paired&nuxt_component_export=default';`)
     expect(clientCode).toContain(`import LazyPaired from '/Paired.client.vue?nuxt_component=client,async&nuxt_component_name=Paired&nuxt_component_export=default';`)
     expect(clientCode).toContain(`import Standalone from '/Standalone.server.vue?nuxt_component=server&nuxt_component_name=Standalone&nuxt_component_export=default';`)
     expect(clientCode).toContain(`import LazyStandalone from '/Standalone.server.vue?nuxt_component=server,async&nuxt_component_name=Standalone&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import StandaloneIsland from '/StandaloneIsland.island.vue?nuxt_component=server&nuxt_component_name=StandaloneIsland&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import LazyStandaloneIsland from '/StandaloneIsland.island.vue?nuxt_component=server,async&nuxt_component_name=StandaloneIsland&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import PairedIsland from '/PairedIsland.client.vue?nuxt_component=client&nuxt_component_name=PairedIsland&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import LazyPairedIsland from '/PairedIsland.client.vue?nuxt_component=client,async&nuxt_component_name=PairedIsland&nuxt_component_export=default';`)
     expect(await clientTransform('', '/Paired.client.vue?nuxt_component=client&nuxt_component_name=Paired&nuxt_component_export=default')).toContain('createClientOnly')
   })
 })
