@@ -213,7 +213,8 @@ export function getNuxtVersion (nuxt: Nuxt | any = useNuxt() /* TODO: LegacyNuxt
   return version
 }
 
-function readNuxtVersion (nuxt: Nuxt | any): string | undefined {
+/** Read the version of `nuxt`, or `undefined` when it cannot be determined, without reporting a diagnostic. */
+export function readNuxtVersion (nuxt: Nuxt | any): string | undefined {
   const rawVersion = nuxt?._version || nuxt?.version || nuxt?.constructor?.version
   return typeof rawVersion === 'string' ? rawVersion.replace(NUXT_VERSION_RE, '') : undefined
 }
