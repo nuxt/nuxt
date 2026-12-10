@@ -2,13 +2,12 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { H3Event } from 'nitro/h3'
 import type { ServerRequest } from 'nitro/types'
 import { useNitroApp, useNitroHooks } from 'nitro/app'
-import { FastResponse } from 'srvx'
 import { createNuxtRenderer } from 'nuxt/internal/renderer'
 
 import { NUXT_ASYNC_CONTEXT } from '#internal/nuxt/nitro-config.mjs'
 import { createEvent } from '../utils/base'
 import { applyPrerenderHints } from '../utils/prerender'
-import { isNullBodyStatus, rendererInstance, rendererOptions } from '../utils/renderer/options'
+import { rendererInstance, rendererOptions } from '../utils/renderer/options'
 import { renderPage, rethrowWithResponseHeaders } from '#internal/nuxt/host'
 import { applyLegacyRenderBefore, applyLegacyRenderResponseTo, decorateLegacyEvent, hasLegacyHookListener, legacyCompat } from '#nuxt-compat/runtime'
 
@@ -37,7 +36,7 @@ async function render (event: H3Event): Promise<Response> {
     if (legacyCompat) {
       const hooks = useNitroHooks()
       if (hasLegacyHookListener(hooks, 'render:response')) {
-        response = await applyLegacyRenderResponseTo(event, hooks, response, (body, init) => new FastResponse(isNullBodyStatus(init?.status) ? null : body, init))
+        response = await applyLegacyRenderResponseTo(event, hooks, response, rendererOptions.createResponse)
       }
     }
   } catch (error) {
