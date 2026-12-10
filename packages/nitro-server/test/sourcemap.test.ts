@@ -206,6 +206,7 @@ describe('ssrSourcemapPlugin', () => {
         pages: false,
         devtools: { enabled: false },
         telemetry: false,
+        _nitroMajor: 3,
         sourcemap: { server: true, client: false },
         nitro: {
           preset: 'standard',
@@ -220,13 +221,13 @@ describe('ssrSourcemapPlugin', () => {
       await nuxt.close()
     }
 
-    const ssrOutDir = join(outputDir, 'server/_ssr')
-    const mapFiles = (await readdir(ssrOutDir)).filter(file => file.endsWith('.map'))
+    const serverOutDir = join(outputDir, 'server')
+    const mapFiles = (await readdir(serverOutDir, { recursive: true })).filter(file => file.endsWith('.map'))
     expect(mapFiles.length).toBeGreaterThan(0)
 
     const maps = await Promise.all(mapFiles.map(async file => ({
       file,
-      map: JSON.parse(await readFile(join(ssrOutDir, file), 'utf8')) as { sources: string[], mappings: string },
+      map: JSON.parse(await readFile(join(serverOutDir, file), 'utf8')) as { sources: string[], mappings: string },
     })))
     const appMaps = maps.filter(({ map }) => map.sources.some(source => source.includes('app/composables/boom.ts')))
     expect(appMaps.length).toBeGreaterThan(0)
