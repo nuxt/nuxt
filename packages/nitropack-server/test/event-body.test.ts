@@ -115,10 +115,12 @@ router.post('/clone-stream-then-h3', eventHandler(async (event) => {
     reader.releaseLock()
   }
   const cloned = request.clone()
+  const distinct = cloned !== request
   const stream = await withTimeout(new Response(cloned.body).text(), 'cloned body')
+  const secondCloneError = await withTimeout(cloned.text(), 'second cloned read').then(() => null, (err: Error) => err.name)
   const web = await withTimeout(request.text(), 'req.text')
   const h3 = await withTimeout(readBody(event), 'readBody')
-  return { lockedCloneError, stream, web, h3 }
+  return { lockedCloneError, distinct, stream, secondCloneError, web, h3 }
 }))
 
 router.post('/body-check-then-h3', eventHandler(async (event) => {
@@ -283,7 +285,9 @@ describe('portable event body', () => {
   it('rejects cloning while locked and allows cloning before streaming once unlocked', async () => {
     await expect(postJSON('/clone-stream-then-h3', { hello: 'world' })).resolves.toEqual({
       lockedCloneError: 'TypeError',
+      distinct: true,
       stream: '{"hello":"world"}',
+      secondCloneError: 'TypeError',
       web: '{"hello":"world"}',
       h3: { hello: 'world' },
     })

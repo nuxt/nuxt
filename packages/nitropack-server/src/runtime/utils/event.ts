@@ -219,7 +219,14 @@ function toWebRequest (event: H3Event): Request {
             throw bodyUnusableError()
           }
           state.preferBuffered = true
-          return buffered
+          return new Request(url, {
+            method,
+            headers: target.headers,
+            body: toBufferedStream(event),
+            signal: target.signal,
+            // @ts-expect-error undici option, required to send a stream body
+            duplex: 'half',
+          })
         }
       }
       if (typeof property === 'string' && BODY_READ_METHODS.has(property)) {
