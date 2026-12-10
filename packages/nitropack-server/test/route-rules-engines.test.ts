@@ -21,7 +21,7 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
   let compiled: { routeRules: unknown, fold: boolean, runtime: any } | undefined
   const runtime = () => {
     if (compiled?.routeRules !== state.routeRules || compiled.fold !== state.fold) {
-      const code = `${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys }`
+      const code = `${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`
       compiled = { routeRules: state.routeRules, fold: state.fold, runtime: new Function(code)() }
     }
     return compiled.runtime
@@ -31,6 +31,7 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
     normalizeRouteRuleHandlerPath: (path: string) => runtime().normalizeHandlerPath(path),
     matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
     matchRouteRuleKeys: (path: string) => runtime().matchRouteRuleKeys(path),
+    matchPayloadRouteRuleKeys: (path: string) => runtime().matchPayloadRouteRuleKeys(path),
   }
 })
 

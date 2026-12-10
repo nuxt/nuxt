@@ -4,16 +4,11 @@ import { useRuntimeConfig } from 'nitropack/runtime'
 import type { NitroRouteRules } from 'nitropack/types'
 import { withoutBase } from 'ufo'
 import { NUXT_NO_SSR } from 'nuxt/internal/renderer-config'
-import { PAYLOAD_FILENAME, resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
+import { resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
 
-import { matchAllRouteRules, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
+import { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
 
-const PAYLOAD_SUFFIX = `/${PAYLOAD_FILENAME}`
-
-const isPayloadKey = (key: string) => normalizeRouteRulePath(key).endsWith(PAYLOAD_SUFFIX)
-
-function matchWith (path: string, filter?: (key: string) => boolean): NitroRouteRules {
-  const match = (path: string) => filter ? matchRouteRuleKeys(path).filter(filter) : matchRouteRuleKeys(path)
+function matchWith (path: string, match: (path: string) => string[]): NitroRouteRules {
   const keys = matchAllRouteRules(path => match(normalizeRouteRulePath(path)), path)
   for (const key of matchAllRouteRules(path => match(normalizeRouteRuleHandlerPath(path)), path)) {
     if (!keys.includes(key)) { keys.push(key) }
@@ -22,22 +17,20 @@ function matchWith (path: string, filter?: (key: string) => boolean): NitroRoute
   return defu({}, ...keys.reverse().map(key => routeRules[key] || {})) as NitroRouteRules
 }
 
+function matchPageRouteRules (path: string): NitroRouteRules {
+  return matchWith(path, matchRouteRuleKeys)
+}
+
 /**
  * Resolve the route rules for a path without the base URL. Keys and path are decoded,
  * and case-folded unless routing is `sensitive`. A path with dot segments matches the rules
  * for it both with them resolved and as written, which is how h3 routes it to a handler.
+ * The payload of a page route matches at the payload path of that route: the rules
+ * matching the route, and those of payload rules.
  */
 export function matchRouteRules (path: string): NitroRouteRules {
-  return matchWith(path)
-}
-
-/**
- * Resolve the route rules for a path without the base URL. The payload of a page route
- * resolves the rules of that route, with those of its payload rules over them.
- */
-export function matchRequestRouteRules (path: string): NitroRouteRules {
-  const payloadRequest = resolvePayloadRequest(path, matchRouteRules, NUXT_NO_SSR)
-  return payloadRequest ? defu(matchWith(path, isPayloadKey), payloadRequest.rules) as NitroRouteRules : matchRouteRules(path)
+  const payloadRequest = resolvePayloadRequest(path, matchPageRouteRules, NUXT_NO_SSR)
+  return payloadRequest ? matchWith(payloadRequest.path, matchPayloadRouteRuleKeys) : matchPageRouteRules(path)
 }
 
 const STRIP_BASE_KEYS = { redirect: '_redirectStripBase', proxy: '_proxyStripBase' } as const
@@ -58,13 +51,13 @@ function withRequestStripBases (rules: NitroRouteRules, path: string, baseURL: s
 }
 
 /**
- * Resolve the route rules for a request, as {@link matchRequestRouteRules} does for its path. The
+ * Resolve the route rules for a request, as {@link matchRouteRules} does for its path. The
  * strip base of a wildcard `redirect` or `proxy` rule is taken from the request path.
  */
 export function resolveRequestRouteRules (event: H3Event): NitroRouteRules {
   const path = event.path.split('?')[0]!
   const baseURL = useRuntimeConfig().app.baseURL
-  return withRequestStripBases(matchRequestRouteRules(withoutBase(path, baseURL)), path, baseURL)
+  return withRequestStripBases(matchRouteRules(withoutBase(path, baseURL)), path, baseURL)
 }
 
 /** The route rules for a request, reusing those already resolved for it. */

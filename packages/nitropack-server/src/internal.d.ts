@@ -5,6 +5,7 @@ declare module '#internal/nuxt/route-rules.mjs' {
   export const normalizeRouteRuleHandlerPath: (path: string) => string
   export const matchAllRouteRules: <T>(match: (path: string) => T[], path: string) => T[]
   export const matchRouteRuleKeys: (path: string) => string[]
+  export const matchPayloadRouteRuleKeys: (path: string) => string[]
 }
 declare module '#internal/nuxt/entry-ids.mjs'
 declare module '#internal/nuxt/app-config'

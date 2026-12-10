@@ -1,6 +1,7 @@
 import { defu } from 'defu'
 import type { Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
+import { dynamicGeneratedPayloadKeys, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
 
 import { createNormalizedRouteRulesRouter, normalizePathCode } from '../../nuxt/src/core/utils/route-rules.ts'
 
@@ -20,13 +21,15 @@ function conflictsWithin (segments: string[], name: string, index: number): bool
  * Rename dynamic segments in route rule keys, in place, so sibling segments share a single name.
  * `radix3` keys dynamic segments without their placeholder name, so `/:slug/about` and
  * `/:locale/:slug/about` collide and one silently loses its rules. Rule objects are not mutated:
- * a rule whose `redirect` or `proxy` target is rewritten is replaced with a copy.
+ * a rule whose `redirect` or `proxy` target is rewritten is replaced with a copy. Returns the key
+ * each original key was renamed to.
  *
  * @internal
  */
-export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record<string, any>>): void {
+export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record<string, any>>): Map<string, string> {
   const unifiedNames = new Map<string, string>()
   const unified: Array<[string, Record<string, any>]> = []
+  const keys = new Map<string, string>()
   let renamed = false
 
   for (const [route, original] of Object.entries(routeRules)) {
@@ -63,9 +66,10 @@ export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record
     const key = segments.join('/')
     renamed ||= key !== route
     unified.push([key, rules])
+    keys.set(route, key)
   }
 
-  if (!renamed) { return }
+  if (!renamed) { return keys }
 
   for (const route of Object.keys(routeRules)) {
     delete routeRules[route]
@@ -73,6 +77,7 @@ export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record
   for (const [route, rules] of unified) {
     routeRules[route] = route in routeRules ? defu(rules, routeRules[route]) : rules
   }
+  return keys
 }
 
 /**
@@ -87,22 +92,39 @@ function genServerNormalizePathCode (fold: boolean): string {
 }
 
 /**
- * The code of {@link genServerNormalizePathCode}, plus `matchRouteRuleKeys`, which returns the keys
- * of `routeRules` whose pattern matches a normalised path, least specific first. The keys are
- * compiled by the same router as the app route rules.
+ * The code of {@link genServerNormalizePathCode}, plus `matchRouteRuleKeys` and
+ * `matchPayloadRouteRuleKeys`. Each returns the keys of the route rules in the runtime config that
+ * match a normalised path, least specific first: the first through the patterns of `routeRules`,
+ * the second, for the payload URL of a page, through {@link toPayloadRouteRuleKey}. The runtime
+ * config holds `routeRules` with their dynamic segments unified by
+ * {@link unifyDynamicRouteRuleSegments}. Neither matches the `generatedPayloadKeys` with a dynamic
+ * segment. The keys are compiled by the same router as the app route rules.
  *
  * @internal
  */
-export function genServerRouteRulesCode (routeRules: Record<string, unknown>, fold: boolean): string {
-  const routes = Object.keys(routeRules).map(route => ({ route, method: '', data: { key: route } }))
-  const matcher = routes.length
-    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ matchAll: true, serialize: data => JSON.stringify(data.key) })
-    : '() => []'
+export function genServerRouteRulesCode (routeRules: Record<string, Record<string, any>>, fold: boolean, generatedPayloadKeys: string[] = [], payloadFilename = '_payload.json'): string {
+  const runtimeKeys = unifyDynamicRouteRuleSegments({ ...routeRules })
+  const generated = dynamicGeneratedPayloadKeys(generatedPayloadKeys)
+  const routes = Object.keys(routeRules)
+    .filter(route => !generated.has(route))
+    .map(route => ({ route, method: '', data: { key: runtimeKeys.get(route) ?? route } }))
+  const payloadRoutes = routes.map(route => ({ ...route, route: toPayloadRouteRuleKey(route.route, fold, 'segment', payloadFilename) }))
+  // a rule authored for a payload URL takes precedence over the page rule of the same key
+  const kept = payloadRoutes.filter((route, i) => route.route === routes[i]!.route)
+  const lifted = payloadRoutes.filter((route, i) => route.route !== routes[i]!.route)
   return [
     genServerNormalizePathCode(fold),
-    `const routeRuleKeysMatcher = ${matcher}`,
+    `const routeRuleKeysMatcher = ${compileRouteRuleKeysMatcher(routes, fold)}`,
+    `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher([...lifted, ...kept], fold)}`,
     `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path).map(r => r.data)`,
+    `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path).map(r => r.data)`,
   ].join('\n')
+}
+
+function compileRouteRuleKeysMatcher (routes: Array<{ route: string, method: string, data: { key: string } }>, fold: boolean): string {
+  return routes.length
+    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ matchAll: true, serialize: data => JSON.stringify(data.key) })
+    : '() => []'
 }
 
 export const ROUTE_RULES_ID = '#internal/nuxt/route-rules.mjs'
@@ -113,10 +135,11 @@ export const ROUTE_RULES_ID = '#internal/nuxt/route-rules.mjs'
  * @internal
  */
 export function getRouteRulesModule (nuxt: Nuxt, nitro: Nitro): string {
+  const payloadFilename = nuxt.options.experimental.renderJsonPayloads ? '_payload.json' : '_payload.js'
   return [
-    genServerRouteRulesCode(nitro.options.runtimeConfig.nitro?.routeRules ?? nitro.options.routeRules, !nuxt.options.router.options.sensitive),
+    genServerRouteRulesCode(nitro.options.routeRules as Record<string, Record<string, any>>, !nuxt.options.router.options.sensitive, nuxt.options._payloadRouteRuleKeys, payloadFilename),
     `export const normalizeRouteRulePath = path => normalizePath(path, ${!nuxt.options.router.options.sensitive})`,
     `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
-    `export { matchAllRouteRules, matchRouteRuleKeys }`,
+    `export { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys }`,
   ].join('\n')
 }
