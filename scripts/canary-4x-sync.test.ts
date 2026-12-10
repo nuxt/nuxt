@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { ALL_CHECKS, canary, parseArgs, parseChecks, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
+import { ALL_CHECKS, canary, parseArgs, parseChecks, resolveSource, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
 
 describe('the canary arguments', () => {
   it('reads the tree, the refs and the checks', () => {
@@ -65,6 +65,20 @@ describe('runtimeProjects', () => {
     const entry = 'serverBuilder: \'@nuxt/nitropack-server\''
     expect(runtimeProjects(entry).at(-1)).toBe('fixtures:*nitropack-server')
     expect(runtimeProjects('@nuxt/nitropack-server')).toEqual(runtimeProjects(''))
+  })
+})
+
+describe('resolveSource', () => {
+  it('resolves a relative path against the directory the script was invoked from', () => {
+    expect(resolveSource('.')).toBe(process.cwd())
+    expect(resolveSource('../nuxt')).toBe(join(process.cwd(), '..', 'nuxt'))
+    expect(resolveSource('nuxt')).toBe(join(process.cwd(), 'nuxt'))
+  })
+
+  it('leaves an absolute path and a repository URL alone', () => {
+    for (const source of ['/tmp/nuxt', 'https://github.com/nuxt/nuxt.git', 'file:///tmp/nuxt', 'git@github.com:nuxt/nuxt.git']) {
+      expect(resolveSource(source)).toBe(source)
+    }
   })
 })
 
