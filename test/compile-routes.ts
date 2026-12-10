@@ -1,59 +1,47 @@
 import { createRouterMatcher } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
-import { comparePathScore, compileStringPathMatcher } from 'vue-router/unplugin'
-import { MatcherPatternPathDynamic, MatcherPatternPathStatic, normalizeRouteRecord } from 'vue-router/experimental'
-import type { EXPERIMENTAL_RouteRecordNormalized_Matchable, MatcherPatternPath } from 'vue-router/experimental'
+import { createDynamicResolver } from 'vue-router/experimental'
+import type { EXPERIMENTAL_ResolverDynamic, EXPERIMENTAL_RouteRecordNormalized_Matchable } from 'vue-router/experimental'
 
 /**
- * Compiles classic route records into records of the experimental router, for tests that define
- * routes at runtime. Nuxt itself compiles the page routes at build time.
+ * Resolvers of classic route records, for tests that define routes at runtime. Nuxt itself
+ * compiles the page routes at build time.
  */
 
 type ClassicMatcher = ReturnType<ReturnType<typeof createRouterMatcher>['getRoutes']>[number]
 type Record = EXPERIMENTAL_RouteRecordNormalized_Matchable
 
-const matcherClasses = { MatcherPatternPathDynamic, MatcherPatternPathStatic }
-
-function compile (path: string) {
-  const { code, imports, score } = compileStringPathMatcher(path, { caseSensitive: true, trailingSlash: 'ignore' })
-  const matcher = new Function(...imports, `return ${code}`)(...imports.map(name => matcherClasses[name as keyof typeof matcherClasses])) as MatcherPatternPath
-  return { matcher, score }
+/** Creates a resolver with the classic records. */
+export function createTestResolver (routes: RouteRecordRaw[] = []): EXPERIMENTAL_ResolverDynamic {
+  const resolver = createDynamicResolver([], { caseSensitive: true, trailingSlash: 'ignore' })
+  addClassicRoutes(resolver, routes)
+  return resolver
 }
 
-/** Compiles classic records, ranked as Nuxt ranks the page routes. */
-export function compileRoutes (routes: RouteRecordRaw[]): Record[] {
-  // records of the same path share their matcher, as in the routes Nuxt generates
-  const compiled = new Map<string, ReturnType<typeof compile>>()
-  const compiledFor = (m: ClassicMatcher) => {
-    let result = compiled.get(m.record.path)
-    if (!result) { compiled.set(m.record.path, result = compile(m.record.path)) }
-    return result
-  }
-  const pathMatcherFor = (m: ClassicMatcher) => compiledFor(m).matcher
-  const depth = (m: ClassicMatcher) => m.record.path.split('/').filter(Boolean).length
-  // the classic matcher expands aliases and puts index children first; the sort is stable
-  const ranked = [...createRouterMatcher(routes, {}).getRoutes()]
-    .sort((a, b) => comparePathScore(compiledFor(a).score, compiledFor(b).score) || depth(b) - depth(a))
+/** Adds classic records to a resolver. The classic matcher joins the paths of nested records and expands aliases. */
+export function addClassicRoutes (resolver: EXPERIMENTAL_ResolverDynamic, routes: RouteRecordRaw[]): void {
+  const matchers = createRouterMatcher(routes, {}).getRoutes()
   const records = new Map<ClassicMatcher, Record>()
-  const toRecord = (m: ClassicMatcher): Record => {
+  const add = (m: ClassicMatcher): Record => {
     let record = records.get(m)
     if (record) { return record }
-    const { name, meta, redirect, components, props, aliasOf } = m.record
-    const parent = m.parent ? toRecord(m.parent) : undefined
-    const original = aliasOf && toRecord(ranked.find(other => other.record === aliasOf)!)
-    record = normalizeRouteRecord((original
-      // an alias shares everything but its path and position in the tree with the original
-      ? { ...original, path: pathMatcherFor(m), parent, aliasOf: original }
-      : {
-          name,
-          meta,
-          ...redirect !== undefined ? { redirect } : {},
-          ...components ? { components, props } : {},
-          path: pathMatcherFor(m),
-          parent,
-        }) as any) as unknown as Record
+    // a parent goes first: its children reference it
+    const parent = m.parent ? add(m.parent) : undefined
+    const original = m.record.aliasOf && matchers.find(other => other.record === m.record.aliasOf)!
+    const aliasOf = original ? add(original) : undefined
+    const { name, meta, redirect, components, props } = (original ?? m).record
+    record = resolver.addRoute({
+      // the resolver replaces a record of the same name
+      name: name ?? Symbol(m.record.path),
+      meta,
+      ...redirect !== undefined ? { redirect } : {},
+      ...components ? { components, props } : {},
+      path: m.record.path,
+      parent,
+      aliasOf,
+    } as any) as Record
     records.set(m, record)
     return record
   }
-  return ranked.map(toRecord)
+  matchers.forEach(add)
 }

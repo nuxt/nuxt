@@ -5,8 +5,8 @@ import type { ComponentInternalInstance, VNode } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 import { createMemoryHistory } from 'vue-router'
 import type { Router } from 'vue-router'
-import { RouterLink, createFixedResolver, experimental_createRouter } from 'vue-router/experimental'
-import { compileRoutes } from '../../../test/compile-routes'
+import { RouterLink, experimental_createRouter } from 'vue-router/experimental'
+import { createTestResolver } from '../../../test/compile-routes'
 
 const nuxtApp = {
   hooks: { callHook: () => Promise.resolve() },
@@ -64,7 +64,7 @@ interface Case {
 async function renderLink (testCase: Case, server: boolean, buffer = false) {
   vi.stubGlobal('__TEST_SERVER__', server)
 
-  const router = experimental_createRouter({ history: createMemoryHistory(), resolver: createFixedResolver(compileRoutes(routes)), ...testCase.routerOptions }) as unknown as Router
+  const router = experimental_createRouter({ history: createMemoryHistory(), resolver: createTestResolver(routes), ...testCase.routerOptions }) as unknown as Router
   nuxtApp.$router = router
   await router.push(testCase.at ?? '/')
   await router.isReady()
