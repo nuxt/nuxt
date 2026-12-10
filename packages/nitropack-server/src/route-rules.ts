@@ -1,6 +1,8 @@
 import { defu } from 'defu'
+import type { Nuxt } from '@nuxt/schema'
+import type { Nitro } from 'nitropack/types'
 
-import { normalizePathCode } from '../../nuxt/src/core/utils/route-rules.ts'
+import { createNormalizedRouteRulesRouter, normalizePathCode } from '../../nuxt/src/core/utils/route-rules.ts'
 
 // bare placeholders only: renaming `:id(\d+)` or `:slug?` would change what they match
 const DYNAMIC_SEGMENT_RE = /^(?::[$\w]+|\*)$/
@@ -76,12 +78,45 @@ export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record
 /**
  * The code of `normalizePathCode`, plus `normalizeHandlerPath`, which normalises a path the same
  * way but keeps its dot segments, as h3 does when it routes a request to a handler.
- *
- * @internal
  */
-export function genServerNormalizePathCode (fold: boolean): string {
+function genServerNormalizePathCode (fold: boolean): string {
   return [
     normalizePathCode,
     `const normalizeHandlerPath = (path) => typeof path === 'string' ? ${fold ? 'foldRouteCase(decodeRoutePath(path))' : 'decodeRoutePath(path)'} : path`,
+  ].join('\n')
+}
+
+/**
+ * The code of {@link genServerNormalizePathCode}, plus `matchRouteRuleKeys`, which returns the keys
+ * of `routeRules` whose pattern matches a normalised path, least specific first. The keys are
+ * compiled by the same router as the app route rules.
+ *
+ * @internal
+ */
+export function genServerRouteRulesCode (routeRules: Record<string, unknown>, fold: boolean): string {
+  const routes = Object.keys(routeRules).map(route => ({ route, method: '', data: { key: route } }))
+  const matcher = routes.length
+    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ matchAll: true, serialize: data => JSON.stringify(data.key) })
+    : '() => []'
+  return [
+    genServerNormalizePathCode(fold),
+    `const routeRuleKeysMatcher = ${matcher}`,
+    `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path).map(r => r.data)`,
+  ].join('\n')
+}
+
+export const ROUTE_RULES_ID = '#internal/nuxt/route-rules.mjs'
+
+/**
+ * The module the server runtime matches the route rules in the runtime config of `nitro` with.
+ *
+ * @internal
+ */
+export function getRouteRulesModule (nuxt: Nuxt, nitro: Nitro): string {
+  return [
+    genServerRouteRulesCode(nitro.options.runtimeConfig.nitro?.routeRules ?? nitro.options.routeRules, !nuxt.options.router.options.sensitive),
+    `export const normalizeRouteRulePath = path => normalizePath(path, ${!nuxt.options.router.options.sensitive})`,
+    `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
+    `export { matchAllRouteRules, matchRouteRuleKeys }`,
   ].join('\n')
 }

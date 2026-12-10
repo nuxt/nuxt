@@ -15,13 +15,20 @@ vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
   NUXT_RUNTIME_PAYLOAD_EXTRACTION: true,
 }))
 vi.mock('#internal/nuxt/route-rules.mjs', async () => {
-  const { genServerNormalizePathCode } = await import('../src/route-rules.ts')
-  const [unfolded, folded] = [false, true].map(fold => new Function(`${genServerNormalizePathCode(fold)}\nreturn { normalizePath: path => normalizePath(path, ${fold}), normalizeHandlerPath, matchAllRouteRules }`)())
-  const runtime = () => state.fold ? folded : unfolded
+  const { genServerRouteRulesCode } = await import('../src/route-rules.ts')
+  const compiled = new Map<unknown, any>()
+  const runtime = () => {
+    const key = JSON.stringify([state.routeRules, state.fold])
+    if (!compiled.has(key)) {
+      compiled.set(key, new Function(`${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys }`)())
+    }
+    return compiled.get(key)
+  }
   return {
-    normalizeRouteRulePath: (path: string) => runtime().normalizePath(path),
+    normalizeRouteRulePath: (path: string) => runtime().normalizePath(path, state.fold),
     normalizeRouteRuleHandlerPath: (path: string) => runtime().normalizeHandlerPath(path),
     matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
+    matchRouteRuleKeys: (path: string) => runtime().matchRouteRuleKeys(path),
   }
 })
 
@@ -88,6 +95,31 @@ describe('request route rules', () => {
     for (const path of ['/s/other/_payload.json', '/spa/page/_payload.json', '/s/me/_payload.json/x']) {
       expect(resolveRequestRouteRules(event(`/base${path}`))).toEqual(matchRouteRules(path))
     }
+  })
+
+  it('resolves rules for a request without the rules of deeper dynamic keys', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/s/**': { headers: { 'cache-control': 'private, no-store' } },
+        '/s/:section/:id': { swr: 600 },
+        '/s/:other/y': { headers: { 'x-y': '1' } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/s/me'))).toEqual({ headers: { 'cache-control': 'private, no-store' } })
+    expect(resolveRequestRouteRules(event('/s/me/x'))).toEqual({ swr: 600, headers: { 'cache-control': 'private, no-store' } })
+    expect(resolveRequestRouteRules(event('/s/me/y'))).toEqual({ swr: 600, headers: { 'cache-control': 'private, no-store', 'x-y': '1' } })
+  })
+
+  it('resolves rules for a payload request from payload keys that differ only in placeholder names', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/s/:a': { isr: 60 },
+        '/s/:a/_payload.json': { headers: { 'x-payload': '1' } },
+        '/s/:b/x/_payload.json': { headers: { 'x-deep': '1' } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/s/me/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-payload': '1' } })
   })
 
   it('resolves rules for a request without the base URL or query', async () => {

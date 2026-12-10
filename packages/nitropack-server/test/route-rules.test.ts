@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
+import type { Nuxt } from '@nuxt/schema'
+import type { Nitro } from 'nitropack/types'
+
+import { getRouteRulesModule, unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
 
 function unify (routeRules: Record<string, Record<string, any>>) {
   unifyDynamicRouteRuleSegments(routeRules)
@@ -68,5 +71,20 @@ describe('unifyDynamicRouteRuleSegments', () => {
       '/:slug/moved': { redirect: { to: '/new/:slug', statusCode: 301 } },
       '/:slug/api': { proxy: { to: 'https://example.com/:slug' } },
     })
+  })
+})
+
+describe('getRouteRulesModule', () => {
+  it('matches the server runtime against the keys of the runtime config', () => {
+    const nuxt = { options: { router: { options: { sensitive: false } } } } as unknown as Nuxt
+    const nitro = { options: {
+      routeRules: { '/S/:id/x': { ssr: false }, '/s/*': { ssr: false } },
+      runtimeConfig: { nitro: { routeRules: { '/S/:_2/x': { ssr: false }, '/s/:_2': { ssr: false } } } },
+    } } as unknown as Nitro
+    const code = getRouteRulesModule(nuxt, nitro).replace(/^export .*$/gm, '')
+    const matchRouteRuleKeys = new Function(`${code}\nreturn matchRouteRuleKeys`)() as (path: string) => string[]
+    expect(matchRouteRuleKeys('/s/a/x')).toEqual(['/S/:_2/x'])
+    expect(matchRouteRuleKeys('/s/a')).toEqual(['/s/:_2'])
+    expect(matchRouteRuleKeys('/s')).toEqual([])
   })
 })

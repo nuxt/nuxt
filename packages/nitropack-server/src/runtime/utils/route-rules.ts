@@ -2,40 +2,24 @@ import { defu } from 'defu'
 import type { H3Event } from 'h3'
 import { useRuntimeConfig } from 'nitropack/runtime'
 import type { NitroRouteRules } from 'nitropack/types'
-import { createRouter, toRouteMatcher } from 'radix3'
-import type { RouteMatcher } from 'radix3'
 import { withoutBase } from 'ufo'
 import { NUXT_NO_SSR } from 'nuxt/internal/renderer-config'
 import { PAYLOAD_FILENAME, resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
 
-import { matchAllRouteRules, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
+import { matchAllRouteRules, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
 
 const PAYLOAD_SUFFIX = `/${PAYLOAD_FILENAME}`
 
-let matchers: { all: RouteMatcher, payload: RouteMatcher } | undefined
+const isPayloadKey = (key: string) => normalizeRouteRulePath(key).endsWith(PAYLOAD_SUFFIX)
 
-function getMatchers (): { all: RouteMatcher, payload: RouteMatcher } {
-  if (!matchers) {
-    const routes: Record<string, NitroRouteRules> = {}
-    const payloadRoutes: Record<string, NitroRouteRules> = {}
-    for (const [route, rules] of Object.entries(useRuntimeConfig().nitro?.routeRules || {})) {
-      const key = normalizeRouteRulePath(route)
-      routes[key] = rules as NitroRouteRules
-      if (key.endsWith(PAYLOAD_SUFFIX)) {
-        payloadRoutes[key] = rules as NitroRouteRules
-      }
-    }
-    matchers = { all: toRouteMatcher(createRouter({ routes })), payload: toRouteMatcher(createRouter({ routes: payloadRoutes })) }
+function matchWith (path: string, filter?: (key: string) => boolean): NitroRouteRules {
+  const match = (path: string) => filter ? matchRouteRuleKeys(path).filter(filter) : matchRouteRuleKeys(path)
+  const keys = matchAllRouteRules(path => match(normalizeRouteRulePath(path)), path)
+  for (const key of matchAllRouteRules(path => match(normalizeRouteRuleHandlerPath(path)), path)) {
+    if (!keys.includes(key)) { keys.push(key) }
   }
-  return matchers
-}
-
-function matchWith (matcher: RouteMatcher, path: string): NitroRouteRules {
-  const matches = matchAllRouteRules(path => matcher.matchAll(normalizeRouteRulePath(path)), path)
-  for (const rules of matchAllRouteRules(path => matcher.matchAll(normalizeRouteRuleHandlerPath(path)), path)) {
-    if (!matches.includes(rules)) { matches.push(rules) }
-  }
-  return defu({}, ...matches.reverse()) as NitroRouteRules
+  const routeRules = (useRuntimeConfig().nitro?.routeRules || {}) as Record<string, NitroRouteRules | undefined>
+  return defu({}, ...keys.reverse().map(key => routeRules[key] || {})) as NitroRouteRules
 }
 
 /**
@@ -44,7 +28,7 @@ function matchWith (matcher: RouteMatcher, path: string): NitroRouteRules {
  * for it both with them resolved and as written, which is how h3 routes it to a handler.
  */
 export function matchRouteRules (path: string): NitroRouteRules {
-  return matchWith(getMatchers().all, path)
+  return matchWith(path)
 }
 
 /**
@@ -53,7 +37,7 @@ export function matchRouteRules (path: string): NitroRouteRules {
  */
 export function matchRequestRouteRules (path: string): NitroRouteRules {
   const payloadRequest = resolvePayloadRequest(path, matchRouteRules, NUXT_NO_SSR)
-  return payloadRequest ? defu(matchWith(getMatchers().payload, path), payloadRequest.rules) as NitroRouteRules : matchRouteRules(path)
+  return payloadRequest ? defu(matchWith(path, isPayloadKey), payloadRequest.rules) as NitroRouteRules : matchRouteRules(path)
 }
 
 const STRIP_BASE_KEYS = { redirect: '_redirectStripBase', proxy: '_proxyStripBase' } as const
