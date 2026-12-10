@@ -1,13 +1,12 @@
 import { defineComponent, h } from 'vue'
 import type { RouteRecordName, RouteRecordRaw } from 'vue-router'
-import { createFixedResolver } from 'vue-router/experimental'
-import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
+import type { EXPERIMENTAL_ResolverDynamic, EXPERIMENTAL_Router } from 'vue-router/experimental'
 import { useRouter } from '#app/composables/router'
-import { compileRoutes } from '../../compile-routes'
+import { addClassicRoutes } from '../../compile-routes'
 
 /**
  * Stand-ins for `router.addRoute()` and friends, which the experimental router does not have.
- * They compile classic records into a fixed resolver and swap it in with `_hmrReplaceResolver()`.
+ * They replace the routes of the dynamic resolver of the test app, see `test/setup-runtime.ts`.
  */
 
 export const baseRoutes: RouteRecordRaw[] = [
@@ -24,8 +23,9 @@ export const baseRoutes: RouteRecordRaw[] = [
 const registry: RouteRecordRaw[] = [...baseRoutes]
 
 function apply () {
-  const router = useRouter() as unknown as EXPERIMENTAL_Router
-  router._hmrReplaceResolver!(createFixedResolver(compileRoutes(registry)))
+  const resolver = (useRouter() as unknown as EXPERIMENTAL_Router).options.resolver as unknown as EXPERIMENTAL_ResolverDynamic
+  resolver.clearRoutes()
+  addClassicRoutes(resolver, registry)
 }
 
 /** Adds a route, or a child route to the route named `parent`. Returns a function that removes it. */
