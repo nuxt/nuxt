@@ -8,7 +8,7 @@ import { defineEventHandler } from 'h3'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 
 import { flushPromises } from '@vue/test-utils'
-import { Transition, isShallow, triggerRef, watch, watchSyncEffect } from 'vue'
+import { Transition, createSSRApp, isShallow, triggerRef, watch, watchSyncEffect } from 'vue'
 
 import type { NuxtApp } from '#app/nuxt'
 import * as idleCallback from '#app/compat/idle-callback'
@@ -1440,6 +1440,236 @@ describe('useAsyncData', () => {
       await flushPromises()
       expect(promiseFn).toHaveBeenCalledTimes(1)
       wrapper.unmount()
+    })
+
+    it('should fetch when custom `getCachedData` returns undefined even with a default value and server payload', async () => {
+      useNuxtApp().payload.data[uniqueKey] = 'server'
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const { wrapper, observed } = await mountAwaitingAsyncData(uniqueKey, promiseFn, {
+        default: () => 'fallback',
+        getCachedData: () => undefined,
+      })
+
+      expect(observed).toMatchObject({ status: 'idle', data: 'fallback' })
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtData(uniqueKey).data.value).toBe('client')
+      wrapper.unmount()
+    })
+
+    it('should expose `nuxtApp.isHydrating` to custom `getCachedData` during delayed component hydration', () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload.data[uniqueKey] = 'server'
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+      const seenHydrating: Array<boolean | undefined> = []
+
+      const observed: { status?: string, data?: unknown } = {}
+      const container = document.createElement('div')
+      container.innerHTML = '<div>server</div>'
+      const app = createSSRApp(defineComponent({
+        setup () {
+          const { data, status } = useAsyncData(uniqueKey, promiseFn, {
+            default: () => 'fallback',
+            getCachedData: (key, app) => {
+              seenHydrating.push(app.isHydrating)
+              return app.isHydrating ? app.payload.data[key] : undefined
+            },
+          })
+          observed.status = status.value
+          observed.data = data.value
+          return () => h('div', data.value)
+        },
+      }))
+
+      nuxtApp.runWithContext(() => app.mount(container))
+      onTestFinished(() => app.unmount())
+
+      expect(seenHydrating).toEqual([true])
+      expect(nuxtApp.isHydrating).toBe(false)
+      expect(observed).toMatchObject({ status: 'success', data: 'server' })
+      expect(promiseFn).not.toHaveBeenCalled()
+    })
+
+    it('should reuse payload when a reactive key changes during delayed component hydration', () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      const firstKey = `${uniqueKey}-first`
+      const secondKey = `${uniqueKey}-second`
+      nuxtApp.payload.data[firstKey] = 'server-first'
+      nuxtApp.payload.data[secondKey] = 'server-second'
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      let observedData: unknown
+      const container = document.createElement('div')
+      container.innerHTML = '<div>server-second</div>'
+      const app = createSSRApp(defineComponent({
+        setup () {
+          const activeKey = ref(firstKey)
+          const { data } = useAsyncData(() => activeKey.value, promiseFn)
+          activeKey.value = secondKey
+          observedData = data.value
+          return () => h('div', data.value)
+        },
+      }))
+
+      nuxtApp.runWithContext(() => app.mount(container))
+      onTestFinished(() => app.unmount())
+
+      expect(observedData).toBe('server-second')
+      expect(promiseFn).not.toHaveBeenCalled()
+    })
+
+    it('should preserve an SSR error during delayed component hydration without refetching', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload._errors[uniqueKey] = createError({ statusCode: 503, message: 'server failure' })
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const container = document.createElement('div')
+      container.innerHTML = '<div>server failure</div>'
+      let result!: ReturnType<typeof useAsyncData>
+      const app = createSSRApp(defineComponent({
+        setup () {
+          result = useAsyncData(uniqueKey, promiseFn)
+          return () => h('div', result.error.value?.message ?? result.data.value)
+        },
+      }))
+
+      nuxtApp.runWithContext(() => app.mount(container))
+      onTestFinished(() => app.unmount())
+      await flushPromises()
+
+      expect(result.status.value).toBe('error')
+      expect(result.error.value).toMatchObject({ statusCode: 503, message: 'server failure' })
+      expect(result.data.value).toBeUndefined()
+      expect(promiseFn).not.toHaveBeenCalled()
+    })
+
+    it('should consult custom `getCachedData` for a late-hydrating subscriber on a settled shared key', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload.data[uniqueKey] = 'server'
+      let count = 0
+      const promiseFn = vi.fn(() => Promise.resolve(`client-${++count}`))
+      const getCachedData = vi.fn(() => undefined)
+
+      const firstContainer = document.createElement('div')
+      firstContainer.innerHTML = '<div>server</div>'
+      const firstApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => firstApp.mount(firstContainer))
+      onTestFinished(() => firstApp.unmount())
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      const callsAfterFirst = getCachedData.mock.calls.length
+
+      const secondContainer = document.createElement('div')
+      secondContainer.innerHTML = '<div>server</div>'
+      const secondApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => secondApp.mount(secondContainer))
+      onTestFinished(() => secondApp.unmount())
+      await flushPromises()
+
+      expect(getCachedData.mock.calls.length).toBeGreaterThan(callsAfterFirst)
+      expect(promiseFn).toHaveBeenCalledTimes(2)
+      expect(useNuxtData(uniqueKey).data.value).toBe('client-2')
+    })
+
+    it('should not overwrite pending status of an active shared request when a subscriber hydrates late', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload.data[uniqueKey] = 'server'
+      let resolveRefresh!: (value: string) => void
+      const promiseFn = vi.fn(() => new Promise<string>((resolve) => { resolveRefresh = resolve }))
+
+      let first!: ReturnType<typeof useAsyncData<string | undefined>>
+      const firstContainer = document.createElement('div')
+      firstContainer.innerHTML = '<div>server</div>'
+      const firstApp = createSSRApp(defineComponent({
+        setup () {
+          first = useAsyncData(uniqueKey, promiseFn)
+          return () => h('div', first.data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => firstApp.mount(firstContainer))
+      onTestFinished(() => firstApp.unmount())
+
+      const refreshPromise = first.refresh()
+      expect(first.status.value).toBe('pending')
+      expect(first.pending.value).toBe(true)
+
+      const secondContainer = document.createElement('div')
+      secondContainer.innerHTML = '<div>server</div>'
+      const secondApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn)
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => secondApp.mount(secondContainer))
+      onTestFinished(() => secondApp.unmount())
+
+      expect(first.status.value).toBe('pending')
+      expect(first.pending.value).toBe(true)
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+
+      resolveRefresh('refreshed')
+      await refreshPromise
+      expect(first.status.value).toBe('success')
+      expect(first.pending.value).toBe(false)
+      expect(first.data.value).toBe('refreshed')
+    })
+
+    it('should expose `nuxtApp.isHydrating` to custom `getCachedData` for a late-hydrating subscriber on a settled shared key', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+      const seenHydrating: Array<boolean | undefined> = []
+      const getCachedData = vi.fn((key: string, app: NuxtApp) => {
+        seenHydrating.push(app.isHydrating)
+        return app.isHydrating ? app.payload.data[key] : undefined
+      })
+
+      const clientSubscriber = await mountSuspended(defineComponent({
+        setup () {
+          useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div')
+        },
+      }))
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      expect(seenHydrating).toEqual([false])
+
+      const container = document.createElement('div')
+      container.innerHTML = '<div>client</div>'
+      const hydratingApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => hydratingApp.mount(container))
+      onTestFinished(() => {
+        hydratingApp.unmount()
+        clientSubscriber.unmount()
+      })
+      await flushPromises()
+
+      expect(seenHydrating).toEqual([false, true])
+      expect(nuxtApp.isHydrating).toBe(false)
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtData(uniqueKey).data.value).toBe('client')
     })
   })
 
