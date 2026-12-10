@@ -18,6 +18,7 @@ import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
 import { replaceIslandTeleports } from './islands'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { PAYLOAD_FILENAME, payloadRequestToRoute, routeToPayloadURL } from './url'
+import { baseURL, buildId } from '#internal/nuxt/paths'
 import { addPrerenderRoutes, appEvent, getRequestState } from './runtime'
 import { createRendererInstance } from './instance'
 import type { NuxtRendererInstance } from './instance'
@@ -420,6 +421,6 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 }
 
 function buildPayloadURL (ssrContext: NuxtSSRContext, cached: boolean): string {
-  const baseURL = ssrContext.runtimeConfig.app.cdnURL || ssrContext.runtimeConfig.app.baseURL
-  return routeToPayloadURL(baseURL, ssrContext.url, cached ? undefined : ssrContext.runtimeConfig.app.buildId)
+  const base = ssrContext.runtimeConfig.app.cdnURL || baseURL()
+  return routeToPayloadURL(base, ssrContext.url, cached ? undefined : buildId)
 }

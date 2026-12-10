@@ -4,6 +4,7 @@ import { defu } from 'defu'
 import { genImport, genString } from 'knitwork'
 import { resolveModulePath } from 'exsolve'
 import { addTemplate, addTypeTemplate, directoryToURL, getLayerDirectories, resolveTypePaths } from '@nuxt/kit'
+import { resolvePackageDeclaration } from '@nuxt/kit/internal'
 import type { ResolveTypePathsOptions } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
@@ -11,20 +12,20 @@ import { pkgDir } from '../dirs.ts'
 import { findVitePlusConfig } from './external-config-files.ts'
 import { buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRoutes } from './utils/server-routes.ts'
 
-const builderEnvTypes: Record<string, string> = {
+const builderEnvTypes = new Map<string, string>([
   // defaults from `builder` based on package name
-  '@nuxt/rsbuild-builder': '@rsbuild/core/types',
-  '@nuxt/rspack-builder': '@rsbuild/core/types',
-  '@nuxt/vite-builder': 'vite/client',
-  '@nuxt/webpack-builder': 'webpack/module',
+  ['@nuxt/rsbuild-builder', '@rsbuild/core/types'],
+  ['@nuxt/rspack-builder', '@rsbuild/core/types'],
+  ['@nuxt/vite-builder', 'vite/client'],
+  ['@nuxt/webpack-builder', 'webpack/module'],
   // simpler overrides from `typescript.builder`
-  'rsbuild': '@rsbuild/core/types',
-  'rspack': '@rsbuild/core/types',
-  'vite': 'vite/client',
-  'webpack': 'webpack/module',
+  ['rsbuild', '@rsbuild/core/types'],
+  ['rspack', '@rsbuild/core/types'],
+  ['vite', 'vite/client'],
+  ['webpack', 'webpack/module'],
   // default 'merged' builder environment for module authors
-  'shared': '@nuxt/schema/builder-env',
-}
+  ['shared', '@nuxt/schema/builder-env'],
+])
 
 const nightlies = new Map(['nitropack', 'nitro', 'h3', 'nuxt', '@nuxt/schema', '@nuxt/kit'].map(pkg => [pkg, `${pkg}-nightly`]))
 
@@ -87,9 +88,9 @@ export function setupTypes (nuxt: Nuxt) {
   }, { nuxt: true, nitro: true, node: true })
 
   if (nuxt.options.typescript.builder !== false) {
-    const overrideEnv = nuxt.options.typescript.builder && builderEnvTypes[nuxt.options.typescript.builder]
+    const overrideEnv = nuxt.options.typescript.builder && builderEnvTypes.get(nuxt.options.typescript.builder)
     // a custom builder object gets no environment types
-    const defaultEnv = typeof nuxt.options.builder === 'string' && builderEnvTypes[nuxt.options.builder]
+    const defaultEnv = typeof nuxt.options.builder === 'string' && builderEnvTypes.get(nuxt.options.builder)
     const environmentTypes = overrideEnv || defaultEnv
 
     if (environmentTypes) {
@@ -152,8 +153,12 @@ export function setupTypes (nuxt: Nuxt) {
       { types: 'nuxt' },
       { path: resolveModulePath('@nuxt/vite-builder', { from: import.meta.url }).replace('.mjs', '.d.mts') },
     )
-    if (typeof nuxt.options.builder === 'string' && nuxt.options.builder !== '@nuxt/vite-builder') {
-      opts.nodeReferences.push({ types: nuxt.options.builder })
+    const builder = nuxt.options.builder
+    if (typeof builder === 'string' && builder !== '@nuxt/vite-builder' && !isAbsolute(builder) && !builder.startsWith('.')) {
+      const declaration = await resolvePackageDeclaration(builder, nuxt.options.rootDir)
+      if (declaration) {
+        opts.nodeReferences.push({ path: declaration })
+      }
     }
 
     const serverBuilderReference = getServerBuilderReference()

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { runtimeConfigPlugin } from '../src/runtime-config.ts'
 
 vi.mock('#nitro/virtual/runtime-config', () => ({ runtimeConfig: { apiSecret: '' } }))
-vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, strictPaths: ['apiSecret'] }))
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, strictPaths: ['apiSecret'], skipEnvPaths: ['app.buildId'], buildTimeValues: { 'app.buildId': 'build-id' } }))
 vi.mock('#internal/nuxt/host', () => ({ createRuntimeConfig: vi.fn(() => () => ({})) }))
 
 const RUNTIME_CONFIG = '/nuxt/nitro-server/dist/runtime/runtime-config'
@@ -98,10 +98,10 @@ describe('runtimeConfigPlugin', () => {
 })
 
 describe('useRuntimeConfig', () => {
-  it('should create the runtime config of the host with the strict paths of the schema', async () => {
+  it('should create the runtime config of the host with the paths of the generated schema module', async () => {
     const { createRuntimeConfig } = await import('#internal/nuxt/host')
     await import('../src/runtime/runtime-config.ts')
 
-    expect(createRuntimeConfig).toHaveBeenCalledWith({ apiSecret: '' }, { p: { apiSecret: 's' } }, ['apiSecret'])
+    expect(createRuntimeConfig).toHaveBeenCalledWith({ apiSecret: '' }, { p: { apiSecret: 's' } }, ['apiSecret'], ['app.buildId'], { 'app.buildId': 'build-id' })
   })
 })

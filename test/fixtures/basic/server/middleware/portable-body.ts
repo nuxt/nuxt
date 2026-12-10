@@ -1,3 +1,5 @@
+import { defineEventHandler } from 'nuxt/server'
+
 export default defineEventHandler(async (event) => {
   if (!event.url.pathname.startsWith('/api/portable-body')) {
     return

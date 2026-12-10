@@ -1,5 +1,6 @@
 import type { NuxtOptions } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
+import { resolveAppBaseURL } from '@nuxt/kit/internal'
 
 /**
  * The runtime config Nitro receives: `nitro.envPrefix` defaults to `NUXT_`, and a relative
@@ -10,13 +11,15 @@ export function resolveNitroRuntimeConfig (runtimeConfig: NitroConfig['runtimeCo
   const app = runtimeConfig?.app as { baseURL?: unknown } | undefined
   const nitroValue = runtimeConfig?.nitro as unknown
   const nitro = nitroValue && typeof nitroValue === 'object' ? nitroValue as Record<string, unknown> : undefined
-  const relativeBaseURL = typeof app?.baseURL === 'string' && app.baseURL.startsWith('./')
+  const configuredBaseURL = typeof app?.baseURL === 'string' ? app.baseURL : undefined
+  const baseURL = configuredBaseURL === undefined ? undefined : resolveAppBaseURL(configuredBaseURL)
+  const relativeBaseURL = baseURL !== configuredBaseURL
   if (!runtimeConfig || (!relativeBaseURL && nitro && 'envPrefix' in nitro)) {
     return runtimeConfig
   }
   return {
     ...runtimeConfig,
-    app: relativeBaseURL ? { ...app, baseURL: (app!.baseURL as string).slice(1) } : runtimeConfig.app,
+    app: relativeBaseURL ? { ...app, baseURL } : runtimeConfig.app,
     nitro: { envPrefix: 'NUXT_', ...nitro },
   } as NitroConfig['runtimeConfig']
 }

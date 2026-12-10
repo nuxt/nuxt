@@ -10,7 +10,7 @@ import type { RouteMiddleware } from '#app/composables/router'
 import { generateRouteKey } from '../utils'
 
 import { getRouteRules } from '#app/composables/manifest'
-import { defineNuxtPlugin, useRuntimeConfig } from '#app/nuxt'
+import { defineNuxtPlugin } from '#app/nuxt'
 import { _showErrorUnlessCrawler, clearError, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
 import { navigateTo } from '#app/composables/router'
 import { navigationDiagnostics } from '../../../app/diagnostics/navigation'
@@ -20,6 +20,7 @@ import routerOptions, { hashMode } from '#build/router.options.mjs'
 import { globalMiddleware, namedMiddleware } from '#build/middleware'
 import { pageIslandRoutes } from '#build/components.islands.mjs'
 import { serverPathFallback, staticRoutes, tracingChannelNuxt } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 import { traceAsync } from '#app/internal/tracing'
 import { toArray } from '#app/utils'
 import { documentURL } from '#app/internal/location'
@@ -66,7 +67,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
   name: 'nuxt:router',
   enforce: 'pre',
   async setup (nuxtApp) {
-    let routerBase = useRuntimeConfig().app.baseURL
+    let routerBase = baseURL()
     if (hashMode && !routerBase.includes('#')) {
       // allow the user to provide a `#` in the middle: `/base/#/app`
       routerBase += '#'
@@ -401,9 +402,8 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       // validate that a server page is rendering the correct url
       router.beforeResolve((to) => {
         const expected = pageIslandRoutes[nuxtApp.ssrContext!.islandContext!.name]
-        const actual = to.matched.find(m => (m.components?.default as any)?.__nuxt_island)
-          ?.components?.default as any
-        if (!expected || expected !== actual?.__nuxt_island) {
+        const matched = expected && to.matched.some(m => (m.components?.default as any)?.__nuxt_island === expected)
+        if (!matched) {
           nuxtApp.ssrContext!['~renderResponse'] = new Response(null, {
             status: 400,
             statusText: 'Invalid island request path',

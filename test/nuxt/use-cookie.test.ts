@@ -61,9 +61,14 @@ describe('useCookie', () => {
       useCookie('read-count-a')
       expect(reads).toBe(2)
 
-      await nextTick()
+      // a cookie with the same name can survive a write scoped to the current domain
+      useCookie('read-count-current-domain', { default: () => 'value', domain: location.hostname })
       useCookie('read-count-a')
       expect(reads).toBe(3)
+
+      await nextTick()
+      useCookie('read-count-a')
+      expect(reads).toBe(4)
     } finally {
       delete (document as any).cookie
     }
@@ -695,6 +700,59 @@ describe('useCookie outside components', () => {
     await nextTick()
     document.cookie = 'outside-component-read=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
     expect(useCookie('outside-component-read')).toBe(cookie)
+    expect(cookie.value).toBeUndefined()
+  })
+
+  it('should read the current value of a cookie scoped to the current domain', async () => {
+    const domain = location.hostname
+    const cookie = useCookie('outside-component-domain', { domain })
+    expect(cookie.value).toBeUndefined()
+
+    const scope = effectScope()
+    scope.run(() => useCookie('outside-component-domain', { domain }))!.value = 'set-elsewhere'
+    await nextTick()
+    scope.stop()
+
+    expect(useCookie('outside-component-domain', { domain })).toBe(cookie)
+    expect(cookie.value).toBe('set-elsewhere')
+  })
+
+  it.each([
+    ['parent-domain', 'app.example.com', '.EXAMPLE.COM', 'example.com'],
+    ['exact-ipv4', '127.0.0.1', '127.0.0.1', '127.0.0.1'],
+  ])('should re-read on sync for a matching domain (%s)', async (slug, hostname, initialDomain, syncDomain) => {
+    const { pathname, protocol } = window.location
+    const spy = vi.spyOn(window, 'location', 'get').mockReturnValue({ hostname, pathname, protocol } as Location)
+    onTestFinished(() => spy.mockRestore())
+
+    const name = `outside-component-domain-match-${slug}`
+    const cookie = useCookie(name, { domain: initialDomain })
+    expect(cookie.value).toBeUndefined()
+
+    await nextTick()
+    document.cookie = `${name}=updated`
+    expect(useCookie(name, { domain: syncDomain })).toBe(cookie)
+    expect(cookie.value).toBe('updated')
+  })
+
+  it.each([
+    ['unrelated', 'app.example.com', 'other.com'],
+    ['partial-label-suffix', 'notexample.com', 'example.com'],
+    ['ipv4-suffix', '127.0.0.1', '0.0.1'],
+    ['dot-empty-host', '', '.'],
+    ['dot-trailing-dot-host', 'example.com.', '.'],
+  ])('should not re-read on sync for a non-matching domain (%s)', async (slug, hostname, domain) => {
+    const { pathname, protocol } = window.location
+    const spy = vi.spyOn(window, 'location', 'get').mockReturnValue({ hostname, pathname, protocol } as Location)
+    onTestFinished(() => spy.mockRestore())
+
+    const name = `outside-component-domain-nomatch-${slug}`
+    const cookie = useCookie(name, { domain })
+    expect(cookie.value).toBeUndefined()
+
+    await nextTick()
+    document.cookie = `${name}=should-not-read`
+    expect(useCookie(name, { domain })).toBe(cookie)
     expect(cookie.value).toBeUndefined()
   })
 

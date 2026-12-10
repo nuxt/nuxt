@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest'
+import { getRouteRulesMatching } from '@nuxt/kit/internal'
+import type { RouteRulesMatching } from '@nuxt/kit/internal'
+import type { NitroInstance } from '@nuxt/schema'
+
+import { routeRulesMatching } from '../src/route-rules-matching.ts'
+
+const nitroV3Matching = getRouteRulesMatching(undefined)
+
+const changedKeys = [
+  '/foo/*',
+  '/*',
+  'foo/*',
+  '/foo/file.*',
+  '/foo/a*',
+  '/foo/*/end',
+  '/foo/:id(.*)',
+  '/foo/**/end',
+  '/foo/**:name/end',
+  '/foo/:user-id',
+  '/foo/:a-:b',
+]
+
+const unchangedKeys = [
+  '/foo',
+  '/foo/',
+  '/foo/**',
+  '/foo/**/',
+  '/foo/**:name',
+  '/foo/:id',
+  '/foo/:id?',
+  '/foo/:id+',
+  '/foo/:id*',
+  '/foo/:id(\\d+)',
+  '/foo/:id(\\d+)?',
+  '/foo/:id([a-z*]+)',
+  '/foo/:id/end',
+  '/foo/:id?/end',
+  '/foo/file.:ext',
+  '/foo/\\*',
+  '/book{s}?',
+  '/users{/:id}?/posts',
+]
+
+const probePaths = ['/', '/foo', '/foo/', '/foo/a', '/foo/a/', '/foo/a/b', '/foo/a/b/c', '/foo/end', '/foo/a/end', '/foo/a/b/end', '/foo/a-id', '/foo/a-b', '/foo/abc', '/foo/12', '/foo/file.txt', '/foo/file.txt/a', '/foo/*', '/book', '/books', '/users/posts', '/users/1/posts', '/a', '/a/b']
+
+function matchedPaths (matching: RouteRulesMatching, key: string) {
+  const router = matching.createRouter([{ route: key, data: { matched: true } }], true)
+  return probePaths.filter(path => matching.resolveRouteRules<{ matched?: boolean }>(router, path, true).matched)
+}
+
+describe('nitropack route rule matching', () => {
+  it.each(changedKeys)('matches `%s` in the nitropack pattern syntax', (key) => {
+    expect(matchedPaths(routeRulesMatching, key)).not.toEqual(matchedPaths(nitroV3Matching, key))
+  })
+
+  it.each(unchangedKeys)('matches `%s` as Nitro v3 does', (key) => {
+    expect(matchedPaths(routeRulesMatching, key)).toEqual(matchedPaths(nitroV3Matching, key))
+  })
+
+  it('matches link targets in the nitropack pattern syntax', () => {
+    const matcher = routeRulesMatching.createPatternMatcher(['/pages/:slug', '/old/*'], true)
+    expect(['/pages/a', '/Old/a', '/old/a/b', '/pages/a/b'].map(matcher)).toEqual([true, true, false, false])
+  })
+
+  it('reads keys without a method prefix', () => {
+    expect(routeRulesMatching.parseRoute({ route: 'GET /foo', data: {} })).toEqual({ method: '', path: 'GET /foo' })
+    expect(routeRulesMatching.parseRoute({ route: '/foo/**', data: {} })).toEqual({ method: '', path: '/foo/**' })
+  })
+
+  it('does not reject keys whose constraints depend on percent-encoding', () => {
+    expect(() => routeRulesMatching.assertEncodingIndependentRouteRuleKey('/foo/:id([%a-z]+)')).not.toThrow()
+  })
+
+  it('rejects keys whose constraints depend on letter case', () => {
+    expect(() => routeRulesMatching.assertCaseIndependentRouteRuleKey('/foo/:id([A-Z]+)')).toThrow(/letter case/)
+    expect(() => routeRulesMatching.assertCaseIndependentRouteRuleKey('/foo/:id([a-z]+)')).not.toThrow()
+  })
+
+  it('reads the rules nitropack resolved, with the base of a wildcard redirect', () => {
+    const nitro = { options: { routeRules: {
+      '/old/**': { redirect: { to: '/new/**', statusCode: 307, _redirectStripBase: '/old' } },
+      '/cached': { cache: { swr: true } },
+    } } } as unknown as NitroInstance
+    expect(routeRulesMatching.resolveServerRoutes(nitro)).toEqual([
+      { route: '/old/**', method: '', data: { redirect: { to: '/new/**', statusCode: 307, _redirectStripBase: '/old', base: '/old' } } },
+      { route: '/cached', method: '', data: { cache: { swr: true } } },
+    ])
+  })
+
+  it('looks up the decoded path, with dot segments resolved', () => {
+    const code = routeRulesMatching.genNormalizePathCode(true)
+
+    const normalizePath = new Function(`${code}\nreturn normalizePath`)() as (path: string) => string
+    expect(normalizePath('/Foo/%62ar/../Baz')).toBe('/foo/baz')
+    expect(routeRulesMatching.normalizeRouteRulePath('/Foo/%62ar', false)).toBe('/Foo/bar')
+  })
+})

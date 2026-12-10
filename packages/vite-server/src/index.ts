@@ -119,7 +119,9 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     // the directory `output.publicDir()` reports and the one the output is finished in
     // place from, so a configured value is reported and replaced rather than merged
     if (resolve(nuxt.options.rootDir, client.build.outDir) !== publicDir) {
-      bundlerDiagnostics.NUXT_B7024({ outDir: client.build.outDir, publicDir })
+      if (buildsOrServes(nuxt)) {
+        bundlerDiagnostics.NUXT_B7024({ outDir: client.build.outDir, publicDir })
+      }
       client.build.outDir = publicDir
     }
 
@@ -127,7 +129,9 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     // to it, and takes the app entry with it, so it is reported and replaced too
     const input = client.build.rolldownOptions.input
     if (typeof input !== 'object' || Array.isArray(input)) {
-      bundlerDiagnostics.NUXT_B7025({ input: JSON.stringify(input) })
+      if (buildsOrServes(nuxt)) {
+        bundlerDiagnostics.NUXT_B7025({ input: JSON.stringify(input) })
+      }
       client.build.rolldownOptions.input = { index: document }
     }
 
@@ -201,7 +205,8 @@ function setupAppManifest (nuxt: Nuxt, prerender: boolean): void {
     return
   }
 
-  const buildId = nuxt.options.runtimeConfig.app.buildId ||= nuxt.options.buildId
+  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
 
   // the bundle inlines an empty list: the crawl that discovers the routes runs afterwards
   const { dst } = addTemplate({
@@ -215,7 +220,18 @@ function setupAppManifest (nuxt: Nuxt, prerender: boolean): void {
   nuxt.options.prerender.ignore.push(joinURL(nuxt.options.app.baseURL, nuxt.options.app.buildAssetsDir, 'builds'))
 }
 
+/**
+ * Whether this load builds or serves the project. `nuxt prepare` only generates types, and
+ * `@nuxt/test-utils` loads a project to read its Vite config, so neither should report the shape
+ * of a build.
+ */
+function buildsOrServes (nuxt: Nuxt): boolean {
+  return !nuxt.options._prepare && !nuxt.options.test
+}
+
 function warnExperimental (nuxt: Nuxt, build: { ssr: boolean, unsupported: string[] }) {
+  if (!buildsOrServes(nuxt)) { return }
+
   const unsupported = [...build.unsupported]
 
   if (nuxt.options.serverHandlers.length || getLayerDirectories(nuxt).some(dirs => existsSync(dirs.server))) {

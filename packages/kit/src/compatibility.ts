@@ -12,7 +12,7 @@ export function normalizeSemanticVersion (version: string): string {
   return version.replace(SEMANTIC_VERSION_RE, '') // Remove edge prefix
 }
 
-const builderMap = {
+const builderMap: Record<string, string> = {
   '@nuxt/rsbuild-builder': 'rsbuild',
   '@nuxt/rspack-builder': 'rspack',
   '@nuxt/vite-builder': 'vite',

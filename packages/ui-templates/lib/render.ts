@@ -93,6 +93,7 @@ export const RenderPlugin = () => {
           removeAttributeQuotes: false,
           removeOptionalTags: false,
           normalizeDoctype: false,
+          minifyCss: {},
         }).then(r => r.html)
 
         if (!isCompleteHTML) {

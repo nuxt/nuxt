@@ -12,7 +12,7 @@ import type { PageRenderer, SSRErrorInput } from './nuxt4'
 export { NUXT_ERROR_SIGNATURE } from 'nuxt/internal/renderer/error'
 export { rethrowWithResponseHeaders, returnRenderResponse } from 'nuxt/internal/renderer/app'
 export { patchDevClientCss } from 'nuxt/internal/renderer/dev-css'
-export { createRuntimeConfig } from 'nuxt/internal/runtime-config'
+export { checkAppConfig, createRuntimeConfig } from 'nuxt/internal/runtime-config'
 
 export const docsVersion = '5.x'
 

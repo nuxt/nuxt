@@ -9,7 +9,7 @@ const globals = useState('server-globals', () => [
 ].join(','))
 
 onPrehydrate(() => {
-  document.documentElement.dataset.prehydrate = typeof window
+  document.documentElement.dataset.prehydrate = typeof document
 })
 </script>
 

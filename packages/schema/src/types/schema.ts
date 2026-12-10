@@ -173,12 +173,8 @@ export interface ConfigSchema {
    * })
    * ```
    *
-   * This can also be set at runtime by setting the NUXT_APP_BASE_URL environment variable.
-   *
-   * @example
-   * ```bash
-   * NUXT_APP_BASE_URL=/prefix/ NODE_ENV=production node .output/server/index.mjs
-   * ```
+   * This is applied when the app is built. To set it on a running server instead, enable
+   * `experimental.runtimeBaseURL` and set the NUXT_APP_BASE_URL environment variable.
    */
     baseURL: string
 
@@ -460,7 +456,7 @@ export interface ConfigSchema {
    * The builder to use for bundling the Vue part of your application.
    *
    */
-  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | NuxtBuilder
+  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | (string & {}) | NuxtBuilder
 
   /**
    * Configures whether and how sourcemaps are generated for server and/or client bundles.
@@ -996,6 +992,8 @@ export interface ConfigSchema {
    * Additional app configuration
    *
    * For programmatic usage and type support, you can directly provide app config with this option. It will be merged with `app.config` file as default value.
+   *
+   * Any value, or the whole app config, can be a [schema](https://nuxt.com/docs/5.x/directory-structure/app/app-config#declaring-a-schema) that sets its type and default value.
    *
    * This holds only the inline app config: values from user `app.config` files are resolved at build
    * time and are not present here, so it is typed as `SharedAppConfig` rather than `AppConfig`.
@@ -1900,8 +1898,9 @@ export interface ConfigSchema {
     /**
      * Whether to add a middleware to handle changes of base URL at runtime (has a performance overhead)
      *
-     * A base URL set in `app.baseURL` is applied when the app is built, at no runtime cost; this
-     * option is only needed to serve the app under a base URL set at runtime.
+     * A base URL set in `app.baseURL` is applied when the app is built, at no runtime cost, and an
+     * environment variable cannot change it on a running server; this option is what allows serving
+     * the app under a base URL set at runtime.
      *
      * This option only has effect when using Nitro v3+.
      * @default false
@@ -2079,6 +2078,14 @@ export interface ConfigSchema {
    * @private
    */
   _noScriptsPageSources: Array<string>
+
+  /**
+   * Route-rule keys the server builder created payload rules for, which the app leaves out of its
+   * own route-rule matcher. A key drops out of the list once the app authors a rule for it.
+   *
+   * @private
+   */
+  _payloadRouteRuleKeys: Array<string>
 
   /**
    * Sources of the pages that are only rendered on the client (`ssr: false` route rules), relative to `srcDir`.

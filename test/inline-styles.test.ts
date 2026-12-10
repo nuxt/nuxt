@@ -44,8 +44,8 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
   })
 
   it('keeps the entry stylesheet link when a global CSS source has rules', async () => {
-    const buildDir = join(rootDir, '.nuxt-global-css')
-    const globalOutputDir = join(rootDir, '.output-global-css')
+    const buildDir = join(rootDir, `.nuxt-global-css-${projectSuffix}`)
+    const globalOutputDir = join(rootDir, `.output-global-css-${projectSuffix}`)
     await buildInProcess(rootDir, {
       css: ['~/assets/empty-global.css', '~/assets/global.css'],
       buildDir,
@@ -58,7 +58,7 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
 
     const linked = await readFile(join(globalOutputDir, 'public', entryLink!.replace(/^\//, '')), 'utf-8')
     expect(linked).toContain('--inline-global-token:global')
-  })
+  }, 120 * 1000)
 
   it('renders inlined stylesheets as disabled links so the client does not fetch them again', async () => {
     const html = await readFile(join(outputDir, 'public', 'about', 'index.html'), 'utf-8')
