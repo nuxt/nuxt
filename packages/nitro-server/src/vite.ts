@@ -173,24 +173,27 @@ const NITRO_VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(NITRO_VIRTUAL_PREFIX)}`)
  * substitution inlines the expression, parenthesised, in its place. A provider
  * may append `export const <name> = <expression>` statements for the named
  * exports declared in `DEFERRED_NAMED_EXPORTS`; each gets its own sentinel and
- * resolves to `undefined` when the provider omits it.
+ * resolves to `undefined` when the provider omits it. A provider with named
+ * exports may omit the default export, which then resolves to `undefined`.
  *
- * `entryChunkName` is excluded: `StableEntryPlugin` finalises it in the client
- * env's `writeBundle`, and its provider waits for the client build.
+ * `entryChunkName` is deferred because `StableEntryPlugin` finalises it in the
+ * client env's `writeBundle` and its provider waits for the client build, so
+ * resolving it in `load()` would hold the ssr module graph until then.
  *
  * `ssrStyles` is deferred because the ssr environment cannot import its own
  * emitted `styles.mjs`; `SSRStylesPlugin` exposes the styles map as a code
  * string referencing the per-component style chunks by output-relative paths,
  * which we inline into the ssr entry where those paths resolve.
  */
-const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryIds', 'ssrStyles'])
+const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryChunkName', 'entryIds', 'ssrStyles'])
 
 /**
- * Named exports a deferred build output provides in addition to its default
- * export. Each one gets its own sentinel, and the provider must append an
- * `export const <name> = <expression>` statement for it.
+ * Named exports a deferred build output provides. Each one gets its own
+ * sentinel, and the provider supplies it with an
+ * `export const <name> = <expression>` statement.
  */
 const DEFERRED_NAMED_EXPORTS: Partial<Record<keyof NuxtBuildOutputs, readonly string[]>> = {
+  entryChunkName: ['entryFileName'],
   ssrStyles: ['inlinedCSS'],
 }
 
@@ -224,13 +227,17 @@ const NAMED_EXPORT_RE = /\nexport const (\w+) = /
 async function getDeferredExpressions (nuxt: Nuxt, key: keyof NuxtBuildOutputs): Promise<Map<string | undefined, string>> {
   const code = String(await nuxt.buildOutputs[key]() ?? 'export default {}')
   const body = code.trim().replace(/;$/, '')
-  if (!body.startsWith('export default ')) {
-    throw new Error(`[nuxt] Deferred build output \`${key}\` must be a module body of the form \`export default <expression>\`.`)
+  let rest: string
+  if (body.startsWith('export default ')) {
+    rest = body.slice('export default '.length)
+  } else if (body.startsWith('export const ')) {
+    rest = `undefined\n${body}`
+  } else {
+    throw new Error(`[nuxt] Deferred build output \`${key}\` must be a module body of the form \`export default <expression>\` or \`export const <name> = <expression>\`.`)
   }
 
   const expressions = new Map<string | undefined, string>()
   let name: string | undefined
-  let rest = body.slice('export default '.length)
   let match: RegExpMatchArray | null
   while ((match = rest.match(NAMED_EXPORT_RE))) {
     expressions.set(name, rest.slice(0, match.index).trim().replace(/;$/, ''))
