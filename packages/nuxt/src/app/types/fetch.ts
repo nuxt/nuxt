@@ -1,6 +1,6 @@
 import type { FetchRequest, FetchResponse, FetchOptions as OFetchOptions } from 'ofetch'
-import type { AnyHTTPMethod, LooseTypedHeaders, TypedFetchErrorBody, TypedFetchPath, TypedFetchRequestBody, TypedFetchRequestHeaders, TypedFetchRequestQuery, TypedFetchRequires, TypedFetchResponseBody, ValidFetchInput } from 'fetchdts'
-import type { ErrorBody, Methods, Path, RequestBody, RequestHeaders, RequestQuery, Requires, Response, StrictFetchPaths, ValidInput } from '#build/server-routes'
+import type { AnyHTTPMethod, LooseTypedHeaders, TypedFetchErrorBody, TypedFetchPath, TypedFetchRequestBody, TypedFetchRequestHeaders, TypedFetchRequestQuery, TypedFetchRequires, TypedFetchResolvedMeta, TypedFetchResponseBody, ValidFetchInput } from 'fetchdts'
+import type { ErrorBody, Meta, Methods, Path, RequestBody, RequestHeaders, RequestQuery, Requires, Response, StrictFetchPaths, ValidInput } from '#build/server-routes'
 
 /** A lowercased HTTP method a server route can be registered for. */
 export type ServerRouteMethod = 'get' | 'head' | 'patch' | 'post' | 'put' | 'delete' | 'connect' | 'options' | 'trace'
@@ -93,6 +93,29 @@ export type TypedServerError<Request, Method extends AnyServerRouteMethod = 'get
 
 /** The methods the matching route answers, uppercased as the schema declares them. */
 export type ServerRouteMethods<Request> = Methods<Request>
+
+/**
+ * Custom and resolved endpoint metadata for `Request` and `Method` from the generated server route schema.
+ *
+ * Pass `Field` to look up a single metadata property safely (returning `Fallback`, or `never` when
+ * the route or method does not declare it); omit `Field` to inspect the full resolved endpoint metadata object.
+ */
+export type TypedServerRouteMetadata<
+  Request,
+  Method extends AnyServerRouteMethod = 'get',
+  Field extends string = never,
+  Fallback = never,
+> = string extends Request
+  ? Fallback
+  : Meta<Request, Uppercase<Method>> extends infer Resolved
+    ? [Field] extends [never]
+        ? Resolved
+        : [Resolved] extends [never]
+            ? Fallback
+            : Resolved extends unknown
+              ? Field extends keyof Resolved ? Resolved[Field] : Fallback
+              : Fallback
+    : Fallback
 
 /**
  * The methods `Request` can be fetched with.
@@ -337,6 +360,25 @@ export type RequiredDeclaredBody<Schema, Request, Method extends AnyServerRouteM
 /** As {@link AcceptedMethod}, resolved against a declared route set. */
 export type AcceptedDeclaredMethod<Schema, Request, Method extends AnyServerRouteMethod> =
   unknown extends ValidDeclaredFetchPath<Schema, Request, Method> ? Method : never
+
+/** As {@link TypedServerRouteMetadata}, resolved against a declared route set. */
+export type DeclaredServerRouteMetadata<
+  Schema,
+  Request,
+  Method extends AnyServerRouteMethod = 'get',
+  Field extends string = never,
+  Fallback = never,
+> = string extends Request
+  ? Fallback
+  : TypedFetchResolvedMeta<Schema, Request, Uppercase<Method>> extends infer Resolved
+    ? [Field] extends [never]
+        ? Resolved
+        : [Resolved] extends [never]
+            ? Fallback
+            : Resolved extends unknown
+              ? Field extends keyof Resolved ? Resolved[Field] : Fallback
+              : Fallback
+    : Fallback
 
 /**
  * The method a call that passes none is resolved against: any method where the request is left at

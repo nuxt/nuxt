@@ -15,7 +15,7 @@ import type { NuxtImport, NuxtImportPreset, NuxtImportPresetSource } from './imp
 import type { NuxtManifest } from './manifest.ts'
 import type { Nuxt, NuxtApp, ResolvedNuxtTemplate } from './nuxt.ts'
 import type { ModuleMeta } from './module.ts'
-import type { ServerEventHandler, ServerRequestTypes, ServerRouteHandler } from './server.ts'
+import type { ServerEventHandler, ServerRequestTypes, ServerRouteHandler, ServerRouteInfo } from './server.ts'
 import type { NitroConfig, NitroInstance, RouteRuleConfig } from './nitro.ts'
 
 export type HookResult = Promise<void> | void
@@ -290,6 +290,16 @@ export interface NuxtHooks {
    * @returns Promise
    */
   'server:routes': (routes: ServerRouteHandler[], context: { requestTypes?: ServerRequestTypes }) => HookResult
+  /**
+   * Called after Nuxt collects discovered server route handlers so modules can inspect routes and
+   * attach custom type metadata before `.nuxt/server-routes.d.ts` is emitted.
+   * @param routes Collected route entries grouped by pattern and method
+   * @param context Context shared across route resolution
+   * @param context.requestTypes How the builder's types read a handler's validated request shapes and response
+   * @param context.imports Additional type-only import statements emitted into `.nuxt/server-routes.d.ts`
+   * @returns Promise
+   */
+  'server:routes:resolved': (routes: ServerRouteInfo[], context: { requestTypes?: ServerRequestTypes, imports: string[] }) => HookResult
   /**
    * Called when the dev middleware is being registered on the server builder's dev server.
    * @param handler the Vite or Webpack event handler
