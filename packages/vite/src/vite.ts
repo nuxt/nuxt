@@ -180,7 +180,6 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           'abort-controller': mockEmpty,
         },
       },
-      // TODO: devSourcemap
       css: {
         postcss: {
           plugins: await resolvePostcssPlugins<PostcssPlugin>(nuxt),
