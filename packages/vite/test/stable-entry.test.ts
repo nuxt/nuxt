@@ -70,6 +70,15 @@ const sharedChunkConfig = {
   },
 }
 
+// a global stylesheet ends up in the entry's CSS, which Vite adds to the preload list of
+// every chunk whose walk reaches the entry
+async function writeGlobalStylesheet (color: string) {
+  await mkdir(join(tmpDir, 'app/assets'), { recursive: true })
+  await writeFile(join(tmpDir, 'app/assets/global.css'), `body { color: ${color} }`)
+}
+
+const globalStylesheetConfig = { css: ['~/assets/global.css'] }
+
 async function build (overrides: NuxtConfig = {}) {
   let buildAssetsDir = ''
   await buildFixture(tmpDir, { ssr: true, ...overrides }, (nuxt) => { buildAssetsDir = nuxt.options.app.buildAssetsDir })
@@ -77,15 +86,17 @@ async function build (overrides: NuxtConfig = {}) {
   const dir = join(tmpDir, '.output/public', buildAssetsDir.replace(/^\/+/, ''))
   const chunks: Record<string, string> = {}
   const contents: Record<string, string> = {}
+  const stylesheets: string[] = []
   let importsEntrySpecifier = false
   for (const file of await readdir(dir)) {
+    if (file.endsWith('.css')) { stylesheets.push(file) }
     if (!file.endsWith('.js')) { continue }
     const code = await readFile(join(dir, file), 'utf8')
     importsEntrySpecifier ||= code.includes('"#entry"')
     chunks[file] = createHash('sha256').update(code).digest('hex')
     contents[file] = code
   }
-  return { chunks, contents, importsEntrySpecifier }
+  return { chunks, contents, stylesheets, importsEntrySpecifier }
 }
 
 // https://github.com/nuxt/nuxt/issues/36136
@@ -133,6 +144,28 @@ describe('stable entry', () => {
     // guard against the shared module being inlined into the entry, which would leave the
     // second build with nothing to collide on
     expect(before.contents[entryChunk!]).toContain(sharedChunk!)
+
+    const shared = Object.keys(before.chunks).filter(file => file in after.chunks)
+    expect(shared.length).toBeGreaterThan(0)
+
+    const collisions = shared.filter(file => before.chunks[file] !== after.chunks[file])
+    expect(collisions).toEqual([])
+  }, 240 * 1000)
+
+  it('emits identical content for unchanged chunks when a stylesheet of the entry changes', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+
+    await writeApp(0)
+    await writeGlobalStylesheet('red')
+    const before = await build(globalStylesheetConfig)
+
+    await writeGlobalStylesheet('blue')
+    const after = await build(globalStylesheetConfig)
+
+    expect(before.importsEntrySpecifier).toBe(true)
+    // guard against the stylesheet not being renamed, which would leave nothing to collide on
+    const renamed = before.stylesheets.filter(file => !after.stylesheets.includes(file))
+    expect(renamed.length).toBeGreaterThan(0)
 
     const shared = Object.keys(before.chunks).filter(file => file in after.chunks)
     expect(shared.length).toBeGreaterThan(0)
