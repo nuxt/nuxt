@@ -34,7 +34,7 @@ const cacheExclusionRules: NuxtConfig['routeRules'] = {
 }
 
 describe('payload route rules', () => {
-  it('generates payload route rules only for routes that can be server-rendered', async () => {
+  it('generates payload route rules without the ssr setting of the route', async () => {
     const nuxt = await loadNuxt({
       cwd: pagesFixtureDir,
       ready: true,
@@ -60,30 +60,26 @@ describe('payload route rules', () => {
       isr: 60,
       ssr: false,
     })
-    expect(nitro.options.routeRules['/route-rules/isr-spa/_payload.json']).toEqual({ ssr: false, isr: 60 })
+    expect(nitro.options.routeRules['/route-rules/isr-spa/_payload.json']).toEqual({ isr: 60 })
     expect(nitro.options.routeRules['/route-rules/isr-spa/_payload.js']).toBeUndefined()
 
     // https://github.com/nuxt/nuxt/issues/34856
     expect(nitro.options.routeRules['/route-rules/swr-in-spa/_payload.json']).toMatchObject({
-      ssr: true,
       cache: { swr: true },
     })
+    expect(nitro.options.routeRules['/route-rules/swr-in-spa/_payload.json']).not.toHaveProperty('ssr')
 
     expect(nitro.options.routeRules['/swr-dynamic/:slug/about/_payload.json']).toMatchObject({
-      ssr: true,
       cache: false,
     })
     expect(nitro.options.routeRules['/swr-dynamic/:locale/:slug/about/_payload.json']).toMatchObject({
-      ssr: true,
       cache: { swr: true },
     })
 
     expect(nitro.options.routeRules['/swr-optional/:slug?/about/_payload.json']).toMatchObject({
-      ssr: true,
       cache: { swr: true },
     })
     expect(nitro.options.routeRules['/swr-constrained/:id(\\d+)/about/_payload.json']).toMatchObject({
-      ssr: true,
       cache: { swr: true },
     })
 
@@ -107,10 +103,9 @@ describe('payload route rules', () => {
     expect(resolvePathRules(nitro, `/orders/${payloadFile}`)).toMatchObject({ cache: false })
     expect(resolvePathRules(nitro, `/user/1/${payloadFile}`)).toMatchObject({ isr: false })
     expect(resolvePathRules(nitro, `/team/a/${payloadFile}`)).toMatchObject({ isr: false })
-    expect(resolvePathRules(nitro, `/spa/${payloadFile}`)).toMatchObject({ ssr: false })
-    expect(resolvePathRules(nitro, `/spa-private/${payloadFile}`)).toMatchObject({ ssr: false, isr: false })
+    expect(resolvePathRules(nitro, `/spa-private/${payloadFile}`)).toMatchObject({ isr: false })
     expect(resolvePathRules(nitro, `/admin/stats/${payloadFile}`)).toMatchObject({ ssr: false })
-    expect(resolvePathRules(nitro, `/blog/${payloadFile}`)).toMatchObject({ ssr: true, isr: 120 })
+    expect(resolvePathRules(nitro, `/blog/${payloadFile}`)).toMatchObject({ isr: 120 })
     expect(resolvePathRules(nitro, `/other/${payloadFile}`)).toMatchObject({ isr: 60 })
     expect(resolvePathRules(nitro, `/admin/settings/${payloadFile}`)).toMatchObject({ ssr: false, headers: { 'x-admin': '1' } })
     expect(resolvePathRules(nitro, `/private/${payloadFile}`)).toMatchObject({ redirect: { to: '/login' } })
@@ -122,6 +117,7 @@ describe('payload route rules', () => {
     })
     expect(resolvePathRules(nitro, `/api-docs/${payloadFile}`)).toMatchObject({ cors: true })
 
+    expect(nitro.options.routeRules[`/spa/${payloadFile}`]).toBeUndefined()
     expect(nitro.options.routeRules[`/docs/**:slug/${payloadFile}`]).toBeUndefined()
 
     await nuxt.close()

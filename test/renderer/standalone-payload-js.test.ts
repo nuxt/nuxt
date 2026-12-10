@@ -13,11 +13,11 @@ vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
 describe('renderer without a server builder (js payloads)', () => {
   it('renders a payload only for a `_payload.js` url', async () => {
     const getRouteRules = () => ({ ssr: true, isr: 60 })
-    const payload = await render('/about/_payload.js', { getRouteRules })
+    const payload = await render('/about/_payload.js', { getRouteRules, matchRouteRules: getRouteRules })
     expect(payload.response.headers.get('content-type')).toContain('text/javascript')
 
     for (const path of ['/about/_payload-js', '/about/_payload/js', '/about/_payloadxjs?page=2']) {
-      const { response } = await render(path, { getRouteRules })
+      const { response } = await render(path, { getRouteRules, matchRouteRules: getRouteRules })
       expect(response.headers.get('content-type')).toContain('text/html')
     }
   })

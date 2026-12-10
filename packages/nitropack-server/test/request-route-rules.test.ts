@@ -10,6 +10,10 @@ const state = vi.hoisted(() => ({
 vi.mock('nitropack/runtime', () => ({
   useRuntimeConfig: () => ({ app: { baseURL: state.baseURL }, nitro: { routeRules: state.routeRules } }),
 }))
+vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  NUXT_RUNTIME_PAYLOAD_EXTRACTION: true,
+}))
 vi.mock('#internal/nuxt/route-rules.mjs', async () => {
   const { genServerNormalizePathCode } = await import('../src/route-rules.ts')
   const [unfolded, folded] = [false, true].map(fold => new Function(`${genServerNormalizePathCode(fold)}\nreturn { normalizePath: path => normalizePath(path, ${fold}), normalizeHandlerPath, matchAllRouteRules }`)())
@@ -64,12 +68,41 @@ describe('request route rules', () => {
     expect(matchRouteRules('/Blog/Post')).toEqual({ ssr: false, headers: { 'x-a': 'blog', 'x-b': 'blog' } })
   })
 
+  it('resolves rules for a payload request from its page route and the payload rules', async () => {
+    const { matchRouteRules, resolveRequestRouteRules } = await load({
+      baseURL: '/base/',
+      routeRules: {
+        '/**': { ssr: true },
+        '/s/**': { headers: { 'cache-control': 'private, no-store' } },
+        '/s/me': { isr: 60, headers: { 'x-page': '1' } },
+        '/s/me/_payload.json': { headers: { 'x-payload': '1' } },
+        '/spa/**': { ssr: false, isr: 60 },
+        '/trailing/': { isr: 60 },
+      },
+    })
+    const pageRules = { ssr: true, isr: 60, headers: { 'cache-control': 'private, no-store', 'x-page': '1', 'x-payload': '1' } }
+    expect(resolveRequestRouteRules(event('/base/s/me/_payload.json?_b=1'))).toEqual(pageRules)
+    expect(resolveRequestRouteRules(event('/base/S/Me/_payload.json'))).toEqual(pageRules)
+    expect(resolveRequestRouteRules(event('/base/trailing/_payload.json'))).toEqual({ ssr: true, isr: 60 })
+
+    for (const path of ['/s/other/_payload.json', '/spa/page/_payload.json', '/s/me/_payload.json/x']) {
+      expect(resolveRequestRouteRules(event(`/base${path}`))).toEqual(matchRouteRules(path))
+    }
+  })
+
   it('resolves rules for a request without the base URL or query', async () => {
     const { resolveRequestRouteRules } = await load({
       baseURL: '/base/',
       routeRules: { '/admin': { ssr: false } },
     })
     expect(resolveRequestRouteRules(event('/base/Admin?x=1'))).toEqual({ ssr: false })
+  })
+
+  it('resolves rules for a payload request from its page route when no rule sets `ssr`', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: { '/p/:section': { isr: 60, headers: { 'cache-control': 'private, no-store' } } },
+    })
+    expect(resolveRequestRouteRules(event('/p/me/_payload.json'))).toEqual({ isr: 60, headers: { 'cache-control': 'private, no-store' } })
   })
 
   it('resolves rules for a request path with dot segments', async () => {

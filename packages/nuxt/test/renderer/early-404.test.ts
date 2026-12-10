@@ -21,10 +21,14 @@ const options = {
 
 const knownMatcher = (_method: string, path: string) => path === '/known' ? 1 : undefined
 let matcher: (method: string, path: string) => unknown = knownMatcher
+const payloads = vi.hoisted(() => ({ json: true }))
 
 vi.mock('nuxt/internal/renderer-config', () => ({
   get NUXT_PAGE_MATCHER () {
     return matcher
+  },
+  get NUXT_JSON_PAYLOADS () {
+    return payloads.json
   },
 }))
 
@@ -57,6 +61,20 @@ describe('throwIfUnmatchedPagePath', () => {
     expect(errorFor('/known/')).toBeUndefined()
     expect(errorFor('/known///')).toBeUndefined()
     expect(errorFor('/known/_payload.json')).toBeUndefined()
+  })
+
+  it('matches a `_payload.js` request against its page route without JSON payloads', async () => {
+    payloads.json = false
+    vi.resetModules()
+    try {
+      const { throwIfUnmatchedPagePath } = await import('../../src/runtime/server/renderer/early-404.ts')
+      const check = (path: string) => () => throwIfUnmatchedPagePath(options, event(path), {})
+      expect(check('/known/_payload.js')).not.toThrow()
+      expect(check('/known/_payload.json')).toThrow()
+    } finally {
+      payloads.json = true
+      vi.resetModules()
+    }
   })
 
   it('handles long runs of slashes', () => {

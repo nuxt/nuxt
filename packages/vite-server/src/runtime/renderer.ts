@@ -64,6 +64,7 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
     buildAssetsURL,
     publicAssetsURL,
     getRouteRules: event => ({ ssr: true, ...matchRouteRules(withBaseURL(event.url.pathname, baseURL)) }),
+    matchRouteRules: path => ({ ssr: true, ...matchRouteRules(withBaseURL(path, baseURL)) }),
     hooks: () => hooks,
     createResponse: (body, init) => new Response(body, init),
     createDocumentResponse: (chunks, init) => new Response(encodeDocument(chunks), init),
