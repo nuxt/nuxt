@@ -87,6 +87,27 @@ describe.each([
     encodeDocument(['second'])
     expect(decode(first)).toBe('first')
   })
+
+  it.each([
+    ['coalesced non-Latin1 chunks', Array.from({ length: 40 }, (_, i) => [
+      '<li class="item">View →</li>',
+      '<p>日本語テキスト 😀🎉</p>',
+      '<a href="/café">Café — €42</a>',
+      '<div>plain ascii chunk</div>',
+    ][i % 4]!)],
+    ['split surrogate across a 256 code-unit batch boundary', [...Array.from({ length: 8 }, () => 'a'.repeat(31)), 'a'.repeat(7), '😀'.charAt(0), '', '😀'.charAt(1), 'b']],
+    ['split surrogate across a batch-to-direct boundary', ['a'.repeat(20) + '😀'.charAt(0), '😀'.charAt(1) + 'b'.repeat(40)]],
+    ['trailing lone high surrogate at a batch boundary', [...Array.from({ length: 8 }, () => 'a'.repeat(31)), 'a'.repeat(7), '😀'.charAt(0)]],
+    ['lone high surrogate followed by a large chunk and low surrogate', [...Array.from({ length: 8 }, () => 'a'.repeat(31)), 'a'.repeat(7), '😀'.charAt(0), 'x'.repeat(256), '😀'.charAt(1)]],
+    ['mixed empty, tiny, and large chunks', ['', '<a>', '', 'x'.repeat(2000), '<b>', '→'.repeat(10), '</b>', 'y'.repeat(2500), '', '</a>']],
+  ])('encodes %s byte-for-byte', async (_, chunks) => {
+    const expected = new TextEncoder().encode(chunks.join(''))
+    for (const version of ['24.0.0', '26.8.0']) {
+      stubNodeVersion(version)
+      const encodeDocument = await load()
+      expect(new Uint8Array(encodeDocument(chunks))).toEqual(expected)
+    }
+  })
 })
 
 describe('encodeDocument transcoder', () => {
