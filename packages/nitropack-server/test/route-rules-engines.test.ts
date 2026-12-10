@@ -9,6 +9,8 @@ import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../../nuxt/
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
 import { isSpecPayloadRequest, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, specRequestRouteRules, specRouteRules } from '../../../test/route-rules-spec.ts'
 
+const CACHE_RULE_NAMES = ['cache', 'swr', 'isr']
+
 const SPEC_OPTIONS = { containment: false, ssrByDefault: true } as const
 
 const state = vi.hoisted(() => ({
@@ -78,7 +80,10 @@ describe('route rule matching engines', () => {
         const expectedRequest = specRequestRouteRules(routeRules, path, SPEC_OPTIONS)
         expect(server.matchRouteRules(path), `server ${path}`).toEqual(expectedRequest)
         for (const variant of isSpecPayloadRequest(routeRules, path, SPEC_OPTIONS) ? payloadPathVariants(path) : []) {
-          expect(server.matchRouteRules(variant), `server ${variant}`).toEqual(expectedRequest)
+          const variantRules = server.matchRouteRules(variant)
+          const cacheRules = Object.entries(variantRules).filter(([name, value]) => CACHE_RULE_NAMES.includes(name) && value)
+          expect(cacheRules, `server ${variant}`).toEqual([])
+          expect(variantRules.headers?.['cache-control'], `server ${variant}`).toBe('private, no-store')
         }
         expect(buildRouteRules(routeRules, path), `build ${path}`).toEqual(expected)
         expect(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))

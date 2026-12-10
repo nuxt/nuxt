@@ -126,7 +126,7 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/s/me/_payload.json'))).toEqual(matchRouteRules('/s/me/_payload.json'))
   })
 
-  it('resolves rules for a payload request with dot segments or repeated slashes from its page route', async () => {
+  it('resolves rules for a payload request with dot segments or repeated slashes without caching or the rules of deeper keys', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
         '/**': { ssr: true },
@@ -135,9 +135,9 @@ describe('request route rules', () => {
         '/s/me': { isr: 60 },
       },
     })
-    const pageRules = { ssr: true, isr: 60, headers: { 'cache-control': 'private, no-store' } }
-    for (const path of ['/s/me/_payload.json', '/s/me/%2e/_payload.json', '/s/me/./_payload.json', '/s/me//_payload.json', '/s/x/../me/_payload.json']) {
-      expect(resolveRequestRouteRules(event(path)), path).toEqual(pageRules)
+    expect(resolveRequestRouteRules(event('/s/me/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'cache-control': 'private, no-store' } })
+    for (const path of ['/s/me/%2e/_payload.json', '/s/me/./_payload.json', '/s/me//_payload.json', '/s/x/../me/_payload.json']) {
+      expect(resolveRequestRouteRules(event(path)), path).toEqual({ ssr: true, headers: { 'cache-control': 'private, no-store' } })
     }
   })
 
@@ -315,6 +315,25 @@ describe('request route rules', () => {
     expect(fresh.context._nitro.routeRules).toEqual({ ssr: false })
   })
 
+  it('does not cache a path whose readings match different rules, and turns `ssr` off when any reading does', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/y/:section/:id': { ssr: false },
+        '/y/:section/:id/:tab': { ssr: true, swr: 600 },
+        '/w/**': { headers: { 'x-rule': 'catch-all' } },
+        '/w/:section/:id': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'detail' } },
+        '/w/:section/:id/:tab': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'tab' } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/y/me/x'))).toMatchObject({ ssr: false })
+    expect(resolveRequestRouteRules(event('/y/me/x%2Fy')), 'the page `/y/:section/:id`').toMatchObject({ ssr: false })
+    expect(resolveRequestRouteRules(event('/y/me/x%2Fy')), 'the page `/y/:section/:id`').not.toHaveProperty('swr')
+    expect(resolveRequestRouteRules(event('/w/me/x%2Fy')), 'the page `/w/:section/:id`').not.toHaveProperty('swr')
+    expect(resolveRequestRouteRules(event('/w/me/x%2Fy')).headers, 'the page `/w/:section/:id`').toMatchObject({ 'cache-control': 'private, no-store' })
+    expect(resolveRequestRouteRules(event('/w/me/x/y'))).toMatchObject({ swr: 600, headers: { 'cache-control': 'public, max-age=600' } })
+  })
+
   it('applies the headers of a prerendered page to its payload file', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
@@ -324,5 +343,31 @@ describe('request route rules', () => {
       generatedPayloadKeys: ['/pre/_payload.json'],
     })
     expect(resolveRequestRouteRules(event('/pre/_payload.json'))).toEqual({ headers: { 'x-rule': 'pre', 'cache-control': 'public, max-age=600' } })
+  })
+
+  it('applies the rules of a payload url as written, without caching and with a private cache-control header, when it is spelled with dot segments or repeated slashes', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/admin/**': { redirect: { to: '/login', statusCode: 307 }, headers: { 'x-admin': '1' } },
+        '/public': { isr: 60, headers: { 'cache-control': 'public, max-age=60' } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/public/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'cache-control': 'public, max-age=60' } })
+    for (const path of ['/admin/../public/_payload.json', '/admin/%2e%2e/public/_payload.json', '/admin/x/../../public/_payload.json']) {
+      expect(resolveRequestRouteRules(event(path)), path).toEqual({ ssr: true, redirect: { to: '/login', statusCode: 307 }, headers: { 'x-admin': '1', 'cache-control': 'private, no-store' } })
+    }
+    expect(resolveRequestRouteRules(event('/public//_payload.json'))).toEqual({ ssr: true, headers: { 'cache-control': 'private, no-store' } })
+  })
+
+  it('does not cache a path with an encoded slash and dot segments under the rules of the path it resolves to', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/b/**': { headers: { 'x-rule': 'catch-all' } },
+        '/b/:section': { swr: 60 },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/b/me'))).toEqual({ headers: { 'x-rule': 'catch-all' }, swr: 60 })
+    expect(resolveRequestRouteRules(event('/b/x/..%2Fme')), 'the page `/b/:section/:id`').toEqual({ headers: { 'x-rule': 'catch-all' } })
   })
 })

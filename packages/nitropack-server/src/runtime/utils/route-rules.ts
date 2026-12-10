@@ -8,13 +8,55 @@ import { resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
 
 import { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
 
-function matchWith (path: string, match: (path: string) => string[]): NitroRouteRules {
-  const keys = matchAllRouteRules(path => match(normalizeRouteRulePath(path)), path)
-  for (const key of matchAllRouteRules(path => match(normalizeRouteRuleHandlerPath(path)), path)) {
-    if (!keys.includes(key)) { keys.push(key) }
-  }
+const CACHE_RULE_NAMES = ['cache', 'swr', 'isr'] as const
+const UNCACHED_RULES: NitroRouteRules = { headers: { 'cache-control': 'private, no-store' } }
+
+interface RouteRulesReadings {
+  /** The rules of every reading of the path. */
+  rules: NitroRouteRules
+  /** The rules of the path as written, the reading h3 routes by. */
+  rendered: NitroRouteRules
+  readings: NitroRouteRules[]
+  ambiguous: boolean
+}
+
+function readRouteRules (path: string, match: (path: string) => string[]): RouteRulesReadings {
   const routeRules = (useRuntimeConfig().nitro?.routeRules || {}) as Record<string, NitroRouteRules | undefined>
-  return defu({}, ...keys.reverse().map(key => routeRules[key] || {})) as NitroRouteRules
+  const merge = (keys: string[]) => defu({}, ...[...keys].reverse().map(key => routeRules[key] || {})) as NitroRouteRules
+  const resolved = matchAllRouteRules(path => [match(normalizeRouteRulePath(path))], path)
+  const asWritten = matchAllRouteRules(path => [match(normalizeRouteRuleHandlerPath(path))], path)
+  const keys = [...new Set([...resolved, ...asWritten].flat())]
+  return {
+    rules: merge(keys),
+    rendered: merge(asWritten[0]!),
+    readings: [...resolved, ...asWritten].map(merge),
+    ambiguous: !keys.every(key => asWritten[0]!.includes(key)),
+  }
+}
+
+function matchWith (path: string, match: (path: string) => string[]): NitroRouteRules {
+  const { rules, rendered, readings, ambiguous } = readRouteRules(path, match)
+  return ambiguous ? withoutSharedCaching(rules, rendered, readings) : rules
+}
+
+/**
+ * The rules for a path whose readings match different rules: never cached, `ssr` off when any
+ * reading turns it off, and a `cache-control` header only from the rules of the page it renders.
+ */
+function withoutSharedCaching (rules: NitroRouteRules, rendered: NitroRouteRules, readings: NitroRouteRules[]): NitroRouteRules {
+  const result: Record<string, any> = { ...rules }
+  for (const name of CACHE_RULE_NAMES) {
+    if (result[name]) { delete result[name] }
+  }
+  if (readings.some(reading => reading.ssr === false)) { result.ssr = false }
+  const headers = Object.entries((result.headers || {}) as Record<string, string>).filter(([name]) => name.toLowerCase() !== 'cache-control')
+  headers.push(...Object.entries(rendered.headers || {}).filter(([name]) => name.toLowerCase() === 'cache-control'))
+  if (headers.length) {
+    result.headers = Object.fromEntries(headers)
+  } else {
+    delete result.headers
+  }
+  return result
 }
 
 function matchPageRouteRules (path: string): NitroRouteRules {
@@ -26,11 +68,17 @@ function matchPageRouteRules (path: string): NitroRouteRules {
  * and case-folded unless routing is `sensitive`. A path with dot segments matches the rules
  * for it both with them resolved and as written, which is how h3 routes it to a handler.
  * The payload of a page route matches at the payload path of that route: the rules
- * matching the route, and those of payload rules.
+ * matching the route, and those of payload rules. A payload URL spelled otherwise also
+ * matches the rules for it as a page, without caching and with a `private, no-store`
+ * `cache-control` header.
  */
 export function matchRouteRules (path: string): NitroRouteRules {
   const payloadRequest = resolvePayloadRequest(path, matchPageRouteRules, NUXT_NO_SSR)
-  return payloadRequest ? matchWith(payloadRequest.path, matchPayloadRouteRuleKeys) : matchPageRouteRules(path)
+  if (!payloadRequest) { return matchPageRouteRules(path) }
+  const payloadRules = matchWith(payloadRequest.path, matchPayloadRouteRuleKeys)
+  if (normalizeRouteRuleHandlerPath(path.split('?')[0]!) === normalizeRouteRuleHandlerPath(payloadRequest.path)) { return payloadRules }
+  const page = readRouteRules(path, matchRouteRuleKeys)
+  return withoutSharedCaching(defu({}, page.rules, payloadRules) as NitroRouteRules, UNCACHED_RULES, [...page.readings, payloadRules])
 }
 
 const STRIP_BASE_KEYS = { redirect: '_redirectStripBase', proxy: '_proxyStripBase' } as const
