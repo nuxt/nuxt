@@ -1,10 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { connect } from 'node:net'
+import v8 from 'node:v8'
+import vm from 'node:vm'
 import { H3, HTTPError, readBody, serve } from 'nitro/h3'
 import type { H3Event } from 'nitro/h3'
 import { defineEventHandler, defineHandler } from '../src/runtime/server.ts'
 import { bufferRequestBody } from '../src/runtime/utils/body.ts'
 import { readBody as readLegacyBody } from '../../nitro-compat/src/runtime/h3-v1.ts'
+
+v8.setFlagsFromString('--expose-gc')
+const runGC = vm.runInNewContext('gc') as () => void
 
 function withTimeout<T> (promise: Promise<T>, label: string): Promise<T> {
   return Promise.race([
@@ -65,14 +70,69 @@ app.post('/first-chunk', defineEventHandler(async (event) => {
 
 app.post('/stream-then-web', defineEventHandler(async (event) => {
   const stream = await new Response(event.req.body).text()
-  return { stream, web: await withTimeout(event.req.text(), 'req.text') }
+  const bodyUsed = event.req.bodyUsed
+  const webError = await withTimeout(event.req.text(), 'req.text').then(() => null, (err: Error) => err.name)
+  const h3Error = await withTimeout(readBody(event), 'readBody').then(() => null, (err: Error) => err.name)
+  let cloneError: string | null = null
+  try {
+    event.req.clone()
+  } catch (err) {
+    cloneError = (err as Error).name
+  }
+  return { stream, bodyUsed, webError, h3Error, cloneError }
 }))
 
 app.post('/partial-stream-then-web', defineEventHandler(async (event) => {
   const reader = event.req.body!.getReader()
   await reader.read()
   await reader.cancel()
-  return { web: (await withTimeout(event.req.text(), 'req.text')).length }
+  const bodyUsed = event.req.bodyUsed
+  const webError = await withTimeout(event.req.text(), 'req.text').then(() => null, (err: Error) => err.name)
+  return { bodyUsed, webError }
+}))
+
+app.post('/locked-stream-then-web', defineEventHandler(async (event) => {
+  const reader = event.req.body!.getReader()
+  const webError = await withTimeout(event.req.text(), 'req.text').then(() => null, (err: Error) => err.name)
+  const decoder = new TextDecoder()
+  let streamed = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) { break }
+    streamed += decoder.decode(value, { stream: true })
+  }
+  streamed += decoder.decode()
+  return { webError, streamed }
+}))
+
+app.post('/clone-stream-then-web', defineEventHandler(async (event) => {
+  const cloned = event.req.clone()
+  const stream = await withTimeout(new Response(cloned.body).text(), 'cloned body')
+  const secondCloneError = await withTimeout(cloned.text(), 'second cloned read').then(() => null, (err: Error) => err.name)
+  const web = await withTimeout(event.req.text(), 'req.text')
+  const h3 = await withTimeout(readBody(event), 'readBody')
+  return { stream, secondCloneError, web, h3 }
+}))
+
+app.post('/body-check-then-web', defineEventHandler(async (event) => {
+  const body = event.req.body
+  const hasBody = Boolean(body)
+  const reader = body!.getReader()
+  let lockedCloneError: string | null = null
+  let lockedTextError: string | null
+  try {
+    try {
+      event.req.clone()
+    } catch (err) {
+      lockedCloneError = (err as Error).name
+    }
+    lockedTextError = await withTimeout(event.req.text(), 'locked req.text').then(() => null, (err: Error) => err.name)
+  } finally {
+    reader.releaseLock()
+  }
+  const web = await event.req.json()
+  const h3 = await withTimeout(readBody(event), 'readBody')
+  return { hasBody, lockedCloneError, lockedTextError, web, h3 }
 }))
 
 app.post('/read-once', defineEventHandler(async event => ({ body: await readBody(event) })))
@@ -190,16 +250,48 @@ describe('reading a request body more than once', () => {
     expect(result.firstChunk).toBeLessThan(64 * 64 * 1024)
   })
 
-  it('serves a web read after the body was streamed', async () => {
+  it('treats a raw body stream as one-shot', async () => {
     await expect(postJSON('/stream-then-web', { hello: 'world' })).resolves.toEqual({
       stream: '{"hello":"world"}',
-      web: '{"hello":"world"}',
+      bodyUsed: true,
+      webError: 'TypeError',
+      h3Error: 'TypeError',
+      cloneError: 'TypeError',
     })
   })
 
-  it('serves a full web read after the body stream was cancelled', async () => {
+  it('rejects a web read after the body stream was cancelled', async () => {
     const body = 'a'.repeat(1024 * 1024)
-    await expect(post('/partial-stream-then-web', body)).resolves.toEqual({ web: body.length })
+    await expect(post('/partial-stream-then-web', body, { connection: 'close' })).resolves.toEqual({
+      bodyUsed: true,
+      webError: 'TypeError',
+    })
+  })
+
+  it('rejects a web read while the raw body stream is locked without breaking the active reader', async () => {
+    await expect(postJSON('/locked-stream-then-web', { hello: 'world' })).resolves.toEqual({
+      webError: 'TypeError',
+      streamed: '{"hello":"world"}',
+    })
+  })
+
+  it('allows cloning before streaming so both branches can be read', async () => {
+    await expect(postJSON('/clone-stream-then-web', { hello: 'world' })).resolves.toEqual({
+      stream: '{"hello":"world"}',
+      secondCloneError: 'TypeError',
+      web: '{"hello":"world"}',
+      h3: { hello: 'world' },
+    })
+  })
+
+  it('still buffers whole-body reads after locking and releasing event.req.body without reading it', async () => {
+    await expect(postJSON('/body-check-then-web', { hello: 'world' })).resolves.toEqual({
+      hasBody: true,
+      lockedCloneError: 'TypeError',
+      lockedTextError: 'TypeError',
+      web: { hello: 'world' },
+      h3: { hello: 'world' },
+    })
   })
 
   it('reads the body of a handler that reads it once', async () => {
@@ -263,5 +355,50 @@ describe('buffering a request without a body', () => {
 
     await expect(event.req.text()).resolves.toBe('')
     expect(event.req.body).toBeNull()
+  })
+})
+
+describe('streaming without buffering', () => {
+  it('passes the raw body stream through without retaining consumed chunks', async () => {
+    const refs: WeakRef<Uint8Array>[] = []
+    let emitted = 0
+    const source = new ReadableStream<Uint8Array>({
+      pull (controller) {
+        if (emitted >= 16) {
+          controller.close()
+          return
+        }
+        const chunk = new Uint8Array(64 * 1024).fill(emitted++)
+        refs.push(new WeakRef(chunk))
+        controller.enqueue(chunk)
+      },
+    })
+
+    const rawRequest = new Request('http://127.0.0.1/', {
+      method: 'POST',
+      body: source,
+      duplex: 'half',
+    } as RequestInit)
+    const event = { req: rawRequest } as H3Event
+    bufferRequestBody(event)
+
+    expect(event.req.body).toBe(rawRequest.body)
+
+    const reader = event.req.body!.getReader()
+    for (let i = 0; i < 10; i++) {
+      const { done, value } = await reader.read()
+      expect(done).toBe(false)
+      expect(value?.byteLength).toBe(64 * 1024)
+    }
+
+    await new Promise(resolve => setImmediate(resolve))
+    runGC()
+    await new Promise(resolve => setImmediate(resolve))
+    runGC()
+
+    const retained = refs.slice(0, 8).filter(ref => ref.deref() !== undefined)
+    expect(retained).toHaveLength(0)
+
+    await reader.cancel()
   })
 })
