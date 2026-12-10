@@ -569,7 +569,7 @@ export function _createUseAsyncData<
         const isWithinClientOnly = inComponentSetup && (instance?._nuxtClientOnly || inject(clientOnlySymbol, false))
 
         const hasServerData = Object.hasOwn(nuxtApp.payload.data, key.value)
-        const hasHydratedData = asyncData._initialCachedData !== undefined || (hasServerData && (opts.getCachedData === getDefaultCachedData || asyncData.status.value === 'success'))
+        const hasHydratedData = asyncData._initialCachedData !== undefined || (hasServerData && opts.getCachedData === getDefaultCachedData)
 
         if (fetchOnServer && isHydrating() && (asyncData.error.value || (asyncData.data.value !== undefined && hasHydratedData))) {
           // 1. Hydration (server: true): no fetch

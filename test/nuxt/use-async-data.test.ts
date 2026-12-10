@@ -1546,6 +1546,45 @@ describe('useAsyncData', () => {
       expect(result.data.value).toBeUndefined()
       expect(promiseFn).not.toHaveBeenCalled()
     })
+
+    it('should consult custom `getCachedData` for a late-hydrating subscriber on a settled shared key', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload.data[uniqueKey] = 'server'
+      let count = 0
+      const promiseFn = vi.fn(() => Promise.resolve(`client-${++count}`))
+      const getCachedData = vi.fn(() => undefined)
+
+      const firstContainer = document.createElement('div')
+      firstContainer.innerHTML = '<div>server</div>'
+      const firstApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => firstApp.mount(firstContainer))
+      onTestFinished(() => firstApp.unmount())
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      const callsAfterFirst = getCachedData.mock.calls.length
+
+      const secondContainer = document.createElement('div')
+      secondContainer.innerHTML = '<div>server</div>'
+      const secondApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => secondApp.mount(secondContainer))
+      onTestFinished(() => secondApp.unmount())
+      await flushPromises()
+
+      expect(getCachedData.mock.calls.length).toBeGreaterThan(callsAfterFirst)
+      expect(promiseFn).toHaveBeenCalledTimes(2)
+      expect(useNuxtData(uniqueKey).data.value).toBe('client-2')
+    })
   })
 
   it('should retain the old data when a computed key changes', async () => {
