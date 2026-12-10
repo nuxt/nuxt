@@ -11,7 +11,6 @@ import { toArray } from '../utils/index.ts'
 export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   let entryFileName: string | undefined
   let entryChunkFileName: string | undefined
-  const entryStaticImports = new Set<string>()
 
   setBuildOutput('entryChunkName', async () => {
     await waitForClientBuild(nuxt)
@@ -25,30 +24,6 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   return {
     name: 'nuxt:stable-entry',
     apply: () => !nuxt.options.dev && nuxt.options.experimental.entryImportMap,
-    configEnvironment (name, config) {
-      if (name !== 'client' || config.build?.modulePreload === false) {
-        return
-      }
-      const modulePreload = typeof config.build?.modulePreload === 'object' ? config.build.modulePreload : {}
-      const resolveDependencies = modulePreload.resolveDependencies
-      return {
-        build: {
-          modulePreload: {
-            ...modulePreload,
-            // the entry and everything it statically imports are already loaded by the time
-            // any chunk could preload them, and a chunk that reaches them only through
-            // `#entry` does not have their filenames in its hash. Leaving them in the list
-            // would let the same [hash] filename be emitted with different content across
-            // builds. An html host is the build document preloading the entry's own imports,
-            // which it loads immediately, so those are kept
-            resolveDependencies: (filename, deps, context) => {
-              const resolved = resolveDependencies ? resolveDependencies(filename, deps, context) : deps
-              return context.hostType === 'js' ? resolved.filter(dep => !entryStaticImports.has(dep)) : resolved
-            },
-          },
-        },
-      }
-    },
     applyToEnvironment (environment) {
       if (environment.name !== 'client') {
         return false
@@ -79,15 +54,18 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
       order: 'pre',
       handler (_options, bundle) {
         entryChunkFileName = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
-        entryStaticImports.clear()
-        const stack = entryChunkFileName ? [entryChunkFileName] : []
-        while (stack.length) {
-          const fileName = stack.pop()!
-          if (entryStaticImports.has(fileName)) { continue }
-          entryStaticImports.add(fileName)
-          const chunk = bundle[fileName]
-          if (chunk?.type === 'chunk') {
-            stack.push(...chunk.imports)
+        if (!entryChunkFileName) {
+          return
+        }
+        // Vite fills the preload lists after hashing, by walking `chunk.imports` and adding
+        // every chunk and stylesheet it meets. A chunk that imports `#entry` has neither the
+        // entry's filename nor those of its imports and stylesheets in its hash, so the walk
+        // must not enter the entry, or the same [hash] filename could be emitted with
+        // different content across builds. The entry and its imports are loaded before any
+        // other chunk runs, so they never need preloading
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type === 'chunk' && chunk.fileName !== entryChunkFileName && chunk.imports.includes(entryChunkFileName)) {
+            chunk.imports = chunk.imports.filter(fileName => fileName !== entryChunkFileName)
           }
         }
       },
