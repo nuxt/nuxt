@@ -329,6 +329,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
 
   const isInlineOnlyModule = (path: string) => islandPaths.has(path) || serverPagePaths.has(path) || noScriptsPagePaths.has(path)
 
+  // with inlining disabled, only modules reachable from an inline-only render have styles to extract
+  const extractsStyles = options.shouldInline !== false || islandPaths.size > 0 || serverPagePaths.size > 0 || noScriptsPagePaths.size > 0
+
   /**
    * Extract the styles of modules passed over before their reachability was known, and
    * propagate to their imports. This runs per parse because reachability needs the importer
@@ -502,7 +505,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         enforce: 'pre',
         buildStart () {
           if (this.environment.name === 'ssr') {
-            pendingExtractions = nuxt._clientBuild ? [] : undefined
+            pendingExtractions = nuxt._clientBuild && extractsStyles ? [] : undefined
           }
           if (!envApi && this.environment.name === 'ssr') {
             const stylesPath = resolve(this.environment.config.build.outDir, 'styles.mjs')
@@ -771,6 +774,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               }
               return
             }
+
+            if (!extractsStyles) { return }
 
             if (pendingExtractions) {
               pendingExtractions.push([id, code])
