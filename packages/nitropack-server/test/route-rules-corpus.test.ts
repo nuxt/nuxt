@@ -31,14 +31,14 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
   const runtime = () => {
     const key = JSON.stringify([state.routeRules, state.fold])
     if (!compiled.has(key)) {
-      compiled.set(key, new Function(`${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)())
+      compiled.set(key, new Function(`${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, routePathReadings, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)())
     }
     return compiled.get(key)
   }
   return {
     normalizeRouteRulePath: (path: string) => runtime().normalizePath(path),
     normalizeRouteRuleHandlerPath: (path: string) => runtime().normalizeHandlerPath(path),
-    matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
+    routePathReadings: (path: string) => runtime().routePathReadings(path),
     matchRouteRuleKeys: (path: string) => runtime().matchRouteRuleKeys(path),
     matchPayloadRouteRuleKeys: (path: string) => runtime().matchPayloadRouteRuleKeys(path),
     get serverHandlerRoutes () { return state.serverHandlerRoutes },

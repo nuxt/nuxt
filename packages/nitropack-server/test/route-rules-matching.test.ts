@@ -108,7 +108,9 @@ describe('nitropack route rule matching', () => {
       '/u/:id/_payload.json': { isr: 60 },
     }, handlers: [] }, scannedHandlers: [] } as unknown as Nitro
     const code = getRouteRulesModule(nuxt, nitro).replace(/^export .*$/gm, '')
-    const { matchRouteRuleKeys, matchPayloadRouteRuleKeys } = new Function(`${code}\nreturn { matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)()
+    const runtime = new Function(`${code}\nreturn { matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)()
+    const keysOf = (match: (path: string) => Array<{ data: string }>) => (path: string) => match(path).map(r => r.data)
+    const [matchRouteRuleKeys, matchPayloadRouteRuleKeys] = [keysOf(runtime.matchRouteRuleKeys), keysOf(runtime.matchPayloadRouteRuleKeys)]
     expect(matchRouteRuleKeys('/s/me/x')).toEqual(['/s/:a/x'])
     expect(matchRouteRuleKeys('/s/me')).toEqual(['/s/:a'])
     expect(matchRouteRuleKeys('/t/me')).toEqual(['/t/:_2'])

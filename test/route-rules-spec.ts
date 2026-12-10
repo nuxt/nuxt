@@ -11,6 +11,8 @@ export interface SpecOptions {
    * characters. In that reading, a `*` can only end a key, and matches any number of segments.
    */
   star?: 'segment' | 'any'
+  /** Whether a param of a key matches an empty path segment, as rou3 before 1.0 reads it. */
+  emptyParam?: boolean
 }
 
 function parseKey (key: string, { star = 'segment' }: SpecOptions): Segment[] {
@@ -29,11 +31,12 @@ function pathSegments (path: string): string[] {
   return segments
 }
 
-function keyMatches (key: Segment[], path: string[]): boolean {
+function keyMatches (key: Segment[], path: string[], { emptyParam = false }: SpecOptions): boolean {
   for (const [i, segment] of key.entries()) {
     if (segment.kind === 'wildcard' || segment.kind === 'star') { return true }
     if (i >= path.length) { return false }
     if (segment.kind === 'static' && segment.text !== path[i]) { return false }
+    if (segment.kind === 'param' && !emptyParam && !path[i]) { return false }
   }
   return key.length === path.length
 }
@@ -42,10 +45,19 @@ const RANK = { wildcard: 0, star: 1, param: 2, static: 3 }
 
 const rank = (segment: Segment | undefined) => segment ? RANK[segment.kind] : 4
 
+const text = (segment: Segment | undefined) => segment?.kind === 'static' ? segment.text : ''
+
+/**
+ * Order keys by the kind of their first segment of a different kind, then by the text of their
+ * first different static segment. Keys a single path matches never differ in a static segment.
+ */
 function compareKeys (a: Segment[], b: Segment[]): number {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const order = rank(a[i]) - rank(b[i])
     if (order) { return order }
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (text(a[i]) !== text(b[i])) { return text(a[i]) < text(b[i]) ? -1 : 1 }
   }
   return 0
 }
@@ -64,19 +76,43 @@ function contains (a: Segment[], b: Segment[]): boolean {
 /** For each key, the number of other keys matching a strict superset of the paths it matches. */
 const containmentRanks = (keys: Segment[][]) => keys.map(b => keys.filter(a => contains(a, b) && !contains(b, a)).length)
 
-function resolveSpec (routeRules: RouteRules, keys: Array<[string, Segment[]]>, path: string): Record<string, any> {
-  const segments = pathSegments(path)
+function resolveSpec (routeRules: RouteRules, keys: Array<[string, Segment[]]>, paths: string[], options: SpecOptions): Record<string, any> {
+  const readings = paths.map(pathSegments)
   const ranks = containmentRanks(keys.map(([, key]) => key))
   const matches = keys
     .map((entry, i) => [...entry, ranks[i]!] as const)
-    .filter(([, key]) => keyMatches(key, segments))
+    .filter(([, key]) => readings.some(segments => keyMatches(key, segments, options)))
     .sort(([, a, rankA], [, b, rankB]) => rankA - rankB || compareKeys(a, b))
   return defu({}, ...matches.reverse().map(([key]) => routeRules[key]!))
 }
 
 /** Rules for a lowercase path without dot segments, encoded characters or repeated slashes. */
 export function specRouteRules (routeRules: RouteRules, path: string, options: SpecOptions = {}) {
-  return resolveSpec(routeRules, Object.keys(routeRules).map(key => [key, parseKey(key, options)]), path)
+  return resolveSpec(routeRules, Object.keys(routeRules).map(key => [key, parseKey(key, options)]), [path], options)
+}
+
+/**
+ * The readings of a path whose segments may be separated by `%2f` or a run of slashes: the path,
+ * the path with each `%2f` as a separator, and both with each run of slashes collapsed to one.
+ */
+export function specPathReadings (path: string): string[] {
+  const split = path.replaceAll('%2f', '/')
+  const collapse = (reading: string) => reading.replace(/\/{2,}/g, '/')
+  return [...new Set([path, collapse(path), split, collapse(split)])]
+}
+
+/**
+ * Rules for a lowercase path without dot segments or other encoded characters, whose segments may
+ * be separated by `%2f` or a run of slashes: the rules of every key matching any of its
+ * {@link specPathReadings}, ordered as {@link specRouteRules} orders the keys a path matches.
+ */
+export function specReadingsRouteRules (routeRules: RouteRules, path: string, options: SpecOptions = {}) {
+  return resolveSpec(routeRules, Object.keys(routeRules).map(key => [key, parseKey(key, options)]), specPathReadings(path), options)
+}
+
+/** The keys each of the {@link specPathReadings} of a path matches. */
+export function specReadingKeys (routeRules: RouteRules, path: string, options: SpecOptions = {}): string[][] {
+  return specPathReadings(path).map(reading => Object.keys(routeRules).filter(key => keyMatches(parseKey(key, options), pathSegments(reading), options)))
 }
 
 const PAYLOAD_TEXT = '_payload.json'
@@ -108,7 +144,7 @@ export function specRequestRouteRules (routeRules: RouteRules, path: string, opt
   if (!isSpecPayloadRequest(routeRules, path, options)) { return specRouteRules(routeRules, path, options) }
   const keys = Object.keys(routeRules).map(key => [key, parseKey(key, options)] as [string, Segment[]])
   const lift = ([key, segments]: [string, Segment[]]): [string, Segment[]] => [key, isCatchAll(segments) ? segments : [...segments, PAYLOAD_SEGMENT]]
-  return resolveSpec(routeRules, [...keys.filter(([, s]) => !isPayloadKey(s)).map(lift), ...keys.filter(([, s]) => isPayloadKey(s))], path)
+  return resolveSpec(routeRules, [...keys.filter(([, s]) => !isPayloadKey(s)).map(lift), ...keys.filter(([, s]) => isPayloadKey(s))], [path], options)
 }
 
 const CLIENT_KEYS = ['ssr', 'appLayout']
@@ -232,6 +268,14 @@ export function weakenedRules (path: Record<string, any>, spelling: Record<strin
   }
   return weakened
 }
+
+/**
+ * Lowercase paths of two to four segments without `_payload.json`, with each segment after the
+ * first separated by `/`, `//` or `%2f`, and at least one separated otherwise than by `/`.
+ */
+export const separatedPathArbitrary = fc.array(fc.tuple(fc.constantFrom('a', 'b', 'c'), fc.constantFrom('/', '//', '%2f')), { minLength: 2, maxLength: 4 })
+  .filter(segments => segments.slice(1).some(([, separator]) => separator !== '/'))
+  .map(segments => segments.map(([segment, separator], i) => (i ? separator : '/') + segment).join(''))
 
 /**
  * Lowercase paths of up to four segments, some with reserved or percent-encoded characters, with or

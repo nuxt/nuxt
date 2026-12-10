@@ -173,7 +173,7 @@
     "/a/a/_payload.json": {"build":{"headers":{"x-rule":"/:p0/:p1/*","cache-control":"private, no-store"},"ssr":true,"isr":60,"appLayout":"/:p0/:p1/*"},"client":{"ssr":true,"payload":true,"appLayout":"/:p0/:p1/*"},"server":{"headers":{"x-rule":"/:p0/:p1/*","cache-control":"private, no-store"},"ssr":true,"isr":60,"appLayout":"/:p0/:p1/*"}},
     "/1/:x/_payload.json": {"build":{"headers":{"x-rule":"/:p0/:p1/*","cache-control":"private, no-store"},"ssr":true,"isr":60,"appLayout":"/:p0/:p1/*"},"client":{"ssr":true,"payload":true,"appLayout":"/:p0/:p1/*"},"server":{"headers":{"x-rule":"/:p0/:p1/*","cache-control":"private, no-store"},"ssr":true,"isr":60,"appLayout":"/:p0/:p1/*"}},
     "/1/1/1/_payload.json": {"build":{"headers":{"x-rule":"/**"}},"client":{},"server":{"headers":{"x-rule":"/:p0/:p1/*","cache-control":"private, no-store"},"ssr":true,"isr":60,"appLayout":"/:p0/:p1/*"}},
-    "/a/%2E/a": {"build":{"headers":{"x-rule":"/**"},"appLayout":"/a/a"},"client":{"appLayout":"/a/a"},"server":{"headers":{"x-rule":"/:p0/:p1/*","cache-control":"private, no-store"},"appLayout":"/:p0/:p1/*","ssr":true}}
+    "/a/%2E/a": {"build":{"headers":{"x-rule":"/**"},"appLayout":"/a/a"},"client":{"appLayout":"/a/a"},"server":{"headers":{"x-rule":"/:p0/:p1/*","cache-control":"private, no-store"},"ssr":true,"appLayout":"/a/a"}}
   } },
   { "case": 11, "input": {"fold":true,"routeRules":{"/**":{"ssr":true},"/_payload.json/A":{"isr":true,"appLayout":"/_payload.json/A"},"/_payload.json/**":{"appLayout":"/_payload.json/**"},"/*":{"ssr":true,"isr":true},"/":{"ssr":true,"headers":{}}},"handlers":[{"route":"/:id/_payload.json","method":"get"}]}, "results": {
     "/": {"build":{"ssr":true,"headers":{}},"client":{"ssr":true},"server":{"ssr":true,"headers":{}}},
@@ -888,7 +888,7 @@
     "/api/a%2Fb": {"build":{"ssr":true,"isr":60,"headers":{"access-control-allow-origin":"https://b.example","x-rule":"api-child"}},"client":{"ssr":true,"payload":true},"server":{"ssr":true,"headers":{"x-rule":"api-child"}}}
   } },
   { "case": 52, "input": {"routeRules":{"/a/**":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"/:p/:q/a/**":{"headers":{"access-control-allow-origin":"*","x-frame-options":"SAMEORIGIN"}}},"handlers":[],"fold":true}, "results": {
-    "/a/../a/c/b/a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"x-frame-options":"SAMEORIGIN"}}},
+    "/a/../a/c/b/a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}}},
     "/a/c/b/a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}}},
     "/a/c/b//a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}}},
     "/a/c%2Fb/a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}}},
@@ -897,7 +897,7 @@
     "/x/y/./a/b": {"build":{"headers":{"access-control-allow-origin":"*","x-frame-options":"SAMEORIGIN"}},"client":{},"server":{"headers":{"x-frame-options":"SAMEORIGIN"}}}
   } },
   { "case": 53, "input": {"routeRules":{"/a/**":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"/:p/:q/a/**":{"headers":{"access-control-allow-origin":"*","x-frame-options":"SAMEORIGIN"}}},"handlers":[],"fold":false}, "results": {
-    "/a/../a/c/b/a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"x-frame-options":"SAMEORIGIN"}}},
+    "/a/../a/c/b/a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}}},
     "/a/c/b/a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}}},
     "/a/c/b//a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}}},
     "/a/c%2Fb/a": {"build":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}},"client":{},"server":{"headers":{"access-control-allow-origin":"https://a.example","x-frame-options":"DENY"}}},

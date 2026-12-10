@@ -17,6 +17,7 @@ import {
   resolveWildcardRedirect,
 } from './route-rules.ts'
 import type { RouteRulesRoute, RouteRulesRouter } from './route-rules.ts'
+import { matchAllRouteRules } from './route-path.ts'
 
 /**
  * Route-rule matching in the pattern syntax of the server a Nuxt instance builds with. A server
@@ -71,7 +72,7 @@ const defaultRouteRulesMatching: RouteRulesMatching = {
   createRouter: (routes, fold, onDuplicate) => createNormalizedRouteRulesRouter(routes, '', fold, onDuplicate),
   createRawRouter: routes => createRouteRulesRouter(routes, ''),
   resolveRouteRules: <T extends Record<string, any>> (router: RouteRulesRouter, path: string, fold: boolean): T =>
-    defu({} as T, ...router.matchAll('', normalizeRouteRuleLookupPath(path, fold)).reverse()),
+    defu({} as T, ...matchAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, fold)), path).map(r => r.data).reverse()),
   createPatternMatcher (patterns, fold) {
     const router = createRouter<true>()
     for (const pattern of patterns) {

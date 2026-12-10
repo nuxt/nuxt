@@ -2,8 +2,8 @@ import { defu } from 'defu'
 import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { tryUseNitro } from '@nuxt/kit'
-import { decodeRoutePath, foldRouteCase, matchAllRouteRules, normalizeAppMiddlewareRules } from '@nuxt/kit/internal'
-import type { RouteRulesRoute, RouteRulesRouter } from '@nuxt/kit/internal'
+import { decodeRoutePath, foldRouteCase, matchAllRouteRules, normalizeAppMiddlewareRules, rankRouteRulePatterns } from '@nuxt/kit/internal'
+import type { RankedRouteRules, RouteRulesRoute, RouteRulesRouter } from '@nuxt/kit/internal'
 import type { Nuxt, RouteRuleConfig } from '@nuxt/schema'
 
 /**
@@ -219,43 +219,18 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): RouteRulesRoute[] {
  * {@link normalizeRouteRuleKey} under the same `fold`, so that lookups match them.
  */
 export function resolveRouteRules<T extends Record<string, any>> (router: RouteRulesRouter, path: string, fold: boolean): T {
-  return defu({} as T, ...matchAllRouteRules(path => router.matchAll('', normalizeRouteRulePath(path, fold)), path).reverse())
+  return defu({} as T, ...matchAllRouteRules(path => router.matchAllRanked('', normalizeRouteRulePath(path, fold)), path).map(r => r.data).reverse())
 }
 
-interface RankedRouteRules {
-  rank: number
-  data: Record<string, any>
-}
-
-/** The number of other patterns in `patterns` that match every path a pattern matches and more. */
-function routeRuleContainmentRanks (patterns: string[]): Map<string, number> {
-  const ranks = new Map(patterns.map(pattern => [pattern, 0]))
-  for (let i = 0; i < patterns.length; i++) {
-    for (let j = i + 1; j < patterns.length; j++) {
-      const [a, b] = [patterns[i]!, patterns[j]!]
-      let relation: ReturnType<typeof compareRoutes>
-      try {
-        relation = compareRoutes(a, b)
-      } catch {
-        continue
-      }
-      if (relation === 'superset') { ranks.set(b, ranks.get(b)! + 1) }
-      if (relation === 'subset') { ranks.set(a, ranks.get(a)! + 1) }
-    }
-  }
-  return ranks
-}
-
-const RANKED_MATCHER_CODE = `(m => (method, path) => [...m(method, path)].sort((a, b) => a.data.rank - b.data.rank).map(({ data, params }) => ({ data: data.data, params })))`
+const RANKED_MATCHER_CODE = `(m => (method, path) => m(method, path).map(r => r.data).sort((a, b) => a.rank - b.rank))`
 
 /**
  * Build a route-rules router: patterns are registered under `baseURL`, and a lookup resolves
- * every pattern it matches, least specific first. A pattern is less specific than the patterns
- * it contains, and otherwise ordered as rou3 orders the patterns a path matches.
+ * every pattern it matches, least specific first, as ranked by `rankRouteRulePatterns`.
  */
 export function createRouteRulesRouter (routes: RouteRulesRoute[], baseURL: string): RouteRulesRouter {
   const base = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
-  const ranks = routeRuleContainmentRanks([...new Set(routes.map(route => base + route.route))])
+  const ranks = rankRouteRulePatterns([...new Set(routes.map(route => base + route.route))], compareRoutes, 'segment')
   const createRankedRouter = (routes: RouteRulesRoute[]) => {
     const router = createRouter<RankedRouteRules>()
     for (const route of routes) {
@@ -264,30 +239,25 @@ export function createRouteRulesRouter (routes: RouteRulesRoute[], baseURL: stri
     return router
   }
   const router = createRankedRouter(routes)
+  const matchAllRanked = (method: string, path: string) => findAllRoutes(router, method, path).map(route => route.data).sort((a, b) => a.rank - b.rank)
 
   return {
     routes,
-    matchAll: (method, path) => findAllRoutes(router, method, path).sort((a, b) => a.data.rank - b.data.rank).map(route => route.data.data),
+    matchAll: (method, path) => matchAllRanked(method, path).map(route => route.data),
+    matchAllRanked,
     compileToString ({ filter, ...options } = {}) {
       const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
       const serialize = options.serialize || JSON.stringify
-      if (compiledRoutes.some(route => ranks.get(base + route.route))) {
-        const compiled = compileRouterToString(createRankedRouter(compiledRoutes), undefined, { ...options, matchAll: true, serialize: ({ rank, data }: RankedRouteRules) => `{rank:${rank},data:${serialize(data)}}` })
-        const matcher = `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
-        return options.matchAll ? matcher : `/* @__PURE__ */ (m => (method, path) => m(method, path).at(-1))(${matcher})`
-      }
-      // a lone catch-all under no base matches every path, so it compiles to its data rather
+      const serializeRanked = ({ rank, data }: RankedRouteRules) => `{rank:${rank},data:${serialize(data)}}`
+      // a lone catch-all under no base matches every path, so it compiles to its rules rather
       // than a lookup; under a base the router compiles the prefix check itself
-      if (base || compiledRoutes.length !== 1 || compiledRoutes[0]!.route !== '/**' || !!compiledRoutes[0]!.method) {
-        const router = createRouter<Record<string, any>>()
-        for (const route of compiledRoutes) {
-          addRoute(router, route.method || '', base + route.route, route.data)
-        }
-        return compileRouterToString(router, undefined, options)
+      if (!base && compiledRoutes.length === 1 && compiledRoutes[0]!.route === '/**' && !compiledRoutes[0]!.method) {
+        const ranked = serializeRanked({ rank: ranks.get('/**')!, data: compiledRoutes[0]!.data })
+        return `/* @__PURE__ */ (() => {const r=${ranked};return () => ${options.matchAll ? '[r]' : 'r'};})()`
       }
-      const data = serialize(compiledRoutes[0]!.data)
-      const match = `{data,params:{"_":p.slice(1)}}`
-      return `/* @__PURE__ */ (() => {const data=${data};return ((_m, p)=>(${options.matchAll ? `[${match}]` : match}));})()`
+      const compiled = compileRouterToString(createRankedRouter(compiledRoutes), undefined, { ...options, matchAll: true, serialize: serializeRanked })
+      const matcher = `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
+      return options.matchAll ? matcher : `/* @__PURE__ */ (m => (method, path) => m(method, path).at(-1))(${matcher})`
     },
   }
 }

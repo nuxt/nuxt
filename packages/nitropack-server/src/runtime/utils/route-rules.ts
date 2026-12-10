@@ -7,7 +7,7 @@ import { withoutBase } from 'ufo'
 import { NUXT_NO_SSR } from 'nuxt/internal/renderer-config'
 import { resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
 
-import { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath, serverHandlerRoutes } from '#internal/nuxt/route-rules.mjs'
+import { matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath, routePathReadings, serverHandlerRoutes } from '#internal/nuxt/route-rules.mjs'
 import { getServedBaseURL } from './base-url'
 
 const CACHE_RULE_NAMES = ['cache', 'swr', 'isr'] as const
@@ -21,21 +21,24 @@ interface RouteRulesReadings {
   ambiguous: boolean
 }
 
-function readRouteRules (path: string, match: (path: string) => string[]): RouteRulesReadings {
+type RankedKey = ReturnType<typeof matchRouteRuleKeys>[number]
+
+function readRouteRules (path: string, match: (path: string) => RankedKey[]): RouteRulesReadings {
   const routeRules = (useRuntimeConfig().nitro?.routeRules || {}) as Record<string, NitroRouteRules | undefined>
-  const merge = (keys: string[]) => defu({}, ...[...keys].reverse().map(key => routeRules[key] || {})) as NitroRouteRules
-  const resolved = matchAllRouteRules(path => [match(normalizeRouteRulePath(path))], path)
-  const asWritten = matchAllRouteRules(path => [match(normalizeRouteRuleHandlerPath(path))], path)
+  const merge = (keys: RankedKey[]) => defu({}, ...keys.map(key => routeRules[key.data] || {}).reverse()) as NitroRouteRules
+  const paths = routePathReadings(path)
+  const resolved = paths.map(reading => match(normalizeRouteRulePath(reading)))
+  const asWritten = paths.map(reading => match(normalizeRouteRuleHandlerPath(reading)))
   const readings = [...resolved, ...asWritten]
   const routed = asWritten[0]!
   return {
-    rules: merge([...new Set(readings.flat())]),
+    rules: merge([...new Set(readings.flat())].sort((a, b) => a.rank - b.rank)),
     readings: readings.map(merge),
     ambiguous: readings.some(keys => keys.length !== routed.length || keys.some(key => !routed.includes(key))),
   }
 }
 
-function matchWith (path: string, match: (path: string) => string[]): NitroRouteRules {
+function matchWith (path: string, match: (path: string) => RankedKey[]): NitroRouteRules {
   const { rules, readings, ambiguous } = readRouteRules(path, match)
   return ambiguous ? withoutSharedCaching(rules, readings) : rules
 }

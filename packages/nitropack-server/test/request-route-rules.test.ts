@@ -30,14 +30,14 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
     const key = JSON.stringify([state.routeRules, state.fold, state.generatedPayloadKeys])
     if (!compiled.has(key)) {
       const code = genServerRouteRulesCode(state.routeRules, state.fold, state.generatedPayloadKeys)
-      compiled.set(key, new Function(`${code}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)())
+      compiled.set(key, new Function(`${code}\nreturn { normalizePath, normalizeHandlerPath, routePathReadings, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)())
     }
     return compiled.get(key)
   }
   return {
     normalizeRouteRulePath: (path: string) => runtime().normalizePath(path),
     normalizeRouteRuleHandlerPath: (path: string) => runtime().normalizeHandlerPath(path),
-    matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
+    routePathReadings: (path: string) => runtime().routePathReadings(path),
     matchRouteRuleKeys: (path: string) => runtime().matchRouteRuleKeys(path),
     matchPayloadRouteRuleKeys: (path: string) => runtime().matchPayloadRouteRuleKeys(path),
     get serverHandlerRoutes () { return state.serverHandlerRoutes },
@@ -183,10 +183,13 @@ describe('request route rules', () => {
       routeRules: {
         '/a/**': { headers: { 'access-control-allow-origin': 'https://a.example' } },
         '/:p/:q/a/**': { headers: { 'access-control-allow-origin': '*' } },
+        '/b/**': { headers: { 'access-control-allow-origin': 'https://a.example' } },
+        '/b/:q/b/**': { headers: { 'access-control-allow-origin': '*' } },
       },
     })
     expect(matchRouteRules('/a/c/b/a')).toEqual({ headers: { 'access-control-allow-origin': 'https://a.example' } })
-    expect(matchRouteRules('/a/../a/c/b/a')).toEqual({})
+    expect(matchRouteRules('/a/../a/c/b/a')).toEqual({ headers: { 'access-control-allow-origin': 'https://a.example' } })
+    expect(matchRouteRules('/b/../b/c')).toEqual({})
   })
 
   it('compares the last spelling of a cors header across readings', async () => {

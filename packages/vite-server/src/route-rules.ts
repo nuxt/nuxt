@@ -22,7 +22,7 @@ const warnedRules = new WeakMap<Nuxt, Set<string>>()
 export function createRouteRulesMatcher (nuxt: Nuxt): (path: string) => Record<string, any> {
   const fold = !nuxt.options.router.options.sensitive
   const router = createNormalizedRouteRulesRouter(resolveRouteRulesRoutes(nuxt).routes, '', fold)
-  return path => defu({}, ...matchAllRouteRules(path => router.matchAll('', normalizeRouteRuleLookupPath(path, fold)), path).reverse()) as Record<string, any>
+  return path => defu({}, ...matchAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, fold)), path).map(r => r.data).reverse()) as Record<string, any>
 }
 
 /**
@@ -65,7 +65,7 @@ export function addRouteRulesTemplate (): string {
         genNormalizePathCode(fold),
         `export default (path, method = 'GET') => {`,
         `  const matcher = matchers.get(method.toUpperCase()) || matchers.get('')`,
-        `  return defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)).map(r => r.data), path).reverse())`,
+        `  return defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)), path).map(r => r.data).reverse())`,
         `}`,
       ].join('\n')
     },

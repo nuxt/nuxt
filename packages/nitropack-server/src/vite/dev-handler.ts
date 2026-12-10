@@ -181,8 +181,8 @@ function createForwardingRuleMatcher (nitro: Nitro, fold: boolean): (path: strin
     (path: string) => normalizeRouteRulePath(path, fold),
     (path: string) => fold ? foldRouteCase(decodeRoutePath(path)) : decodeRoutePath(path),
   ]
-  return path => readings.some(read => matchAllRouteRules(reading => router.matchAll('', read(reading)), path)
-    .some(rules => rules.proxy || rules.redirect))
+  return path => readings.some(read => matchAllRouteRules(reading => router.matchAllRanked('', read(reading)), path)
+    .some(({ data }) => data.proxy || data.redirect))
 }
 
 async function routesToNitro (app: App, method: string, url: string): Promise<boolean> {

@@ -8,7 +8,7 @@ import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
 import { routeRulesMatching } from '../src/route-rules-matching.ts'
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../src/route-rules-utils.ts'
-import { equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 
 const CACHE_RULE_NAMES = ['cache', 'swr', 'isr']
 
@@ -31,7 +31,7 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
   let compiled: { routeRules: unknown, fold: boolean, runtime: any } | undefined
   const runtime = () => {
     if (compiled?.routeRules !== state.routeRules || compiled.fold !== state.fold) {
-      const code = `${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`
+      const code = `${genServerRouteRulesCode(state.routeRules, state.fold)}\nreturn { normalizePath, normalizeHandlerPath, routePathReadings, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`
       compiled = { routeRules: state.routeRules, fold: state.fold, runtime: new Function(code)() }
     }
     return compiled.runtime
@@ -39,7 +39,7 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
   return {
     normalizeRouteRulePath: (path: string) => runtime().normalizePath(path),
     normalizeRouteRuleHandlerPath: (path: string) => runtime().normalizeHandlerPath(path),
-    matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
+    routePathReadings: (path: string) => runtime().routePathReadings(path),
     matchRouteRuleKeys: (path: string) => runtime().matchRouteRuleKeys(path),
     matchPayloadRouteRuleKeys: (path: string) => runtime().matchPayloadRouteRuleKeys(path),
   }
@@ -85,6 +85,35 @@ describe('route rule matching engines', () => {
         }
         expect(buildRouteRules(routeRules, spelling), `build ${spelling}`).toEqual(expected)
         expect(pickClientKeys(client(spelling)), `client ${spelling}`).toEqual(pickClientKeys(expected))
+      }
+    }), { numRuns: 300, examples })
+  })
+
+  it('resolve the rules of the specification for every reading of a path with separated segments', async () => {
+    const server = await import('../src/runtime/utils/route-rules.ts')
+    const options = { emptyParam: true }
+    const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
+      [{ '/a/**': { appLayout: '/a/**' }, '/:p/b': { appLayout: '/:p/b' } }, ['/a//b', '/a%2fb']],
+    ]
+    await fc.assert(fc.asyncProperty(routeRulesArbitrary, fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
+      const runtimeRouteRules = { ...routeRules }
+      unifyDynamicRouteRuleSegments(runtimeRouteRules)
+      Object.assign(state, { fold: true, routeRules, runtimeRouteRules })
+      const client = await compileClientRouteRules(routeRules)
+      for (const path of paths) {
+        const expected = specReadingsRouteRules(routeRules, path, options)
+        expect(buildRouteRules(routeRules, path), `build ${path}`).toEqual(expected)
+        expect(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))
+        const readingKeys = specReadingKeys(routeRules, path, options)
+        const ambiguous = readingKeys.some(keys => keys.join() !== readingKeys[0]!.join())
+        const expectedServer: Record<string, any> = { ...expected }
+        if (ambiguous) {
+          for (const name of CACHE_RULE_NAMES) {
+            if (expectedServer[name]) { delete expectedServer[name] }
+          }
+          if (specPathReadings(path).some(reading => specRouteRules(routeRules, reading, options).ssr === false)) { expectedServer.ssr = false }
+        }
+        expect(server.matchRouteRules(path), `server ${path}`).toEqual(expectedServer)
       }
     }), { numRuns: 300, examples })
   })

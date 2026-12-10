@@ -7,7 +7,7 @@ import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRo
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
-import { equivalentPathSpellingArbitrary, isSpecPayloadRequest, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, specRequestRouteRules, specRouteRules } from '../../../test/route-rules-spec.ts'
+import { equivalentPathSpellingArbitrary, isSpecPayloadRequest, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specReadingsRouteRules, specRequestRouteRules, specRouteRules } from '../../../test/route-rules-spec.ts'
 import { loadRouting } from './routing-module.ts'
 import type { RoutingModule } from './routing-module.ts'
 
@@ -97,6 +97,20 @@ describe('route rule matching engines', () => {
         for (const variant of isSpecPayloadRequest(routeRules, path, SPEC_OPTIONS) ? payloadPathVariants(path) : []) {
           expect(request(variant), `server request ${variant}`).toEqual(expectedRequest)
         }
+      }
+    }), { numRuns: 300, examples })
+  }, 60_000)
+
+  it('resolve the rules of the specification for every reading of a path with separated segments at build time and on the client', async () => {
+    const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
+      [{ '/a/**': { appLayout: '/a/**' }, '/:p/b': { appLayout: '/:p/b' } }, ['/a//b', '/a%2fb']],
+    ]
+    await fc.assert(fc.asyncProperty(routeRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey)), fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
+      const { build, client } = await load(routeRules)
+      for (const path of paths) {
+        const expected = specReadingsRouteRules(routeRules, path, SPEC_OPTIONS)
+        expect(build(path), `build ${path}`).toEqual(expected)
+        expect(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))
       }
     }), { numRuns: 300, examples })
   }, 60_000)

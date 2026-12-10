@@ -2,7 +2,7 @@ import { addRoute, createRouter, findRoute } from 'rou3'
 import { normalize } from 'pathe'
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
-import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, matchAllRouteRules, pageDiagnostics, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
+import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, matchAllRouteRules, pageDiagnostics, routePathReadings, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
 import type { RouteRulesMatching, RouteRulesRoute } from '@nuxt/kit/internal'
 
 import {
@@ -38,6 +38,7 @@ function genNormalizePathCode (fold: boolean): string {
     `const decodeRoutePath = ${decodeRoutePath.toString()}`,
     `const resolveRoutePathDotSegments = ${resolveRoutePathDotSegments.toString()}`,
     fold ? `const foldRouteCase = ${foldRouteCase.toString()}` : ``,
+    `const routePathReadings = ${routePathReadings.toString()}`,
     `const matchAllRouteRules = ${matchAllRouteRules.toString()}`,
     `const normalizePath = (path) => {`,
     `  if (typeof path !== 'string') { return path }`,
@@ -79,8 +80,8 @@ export function genServerRouteRulesCode (routeRules: Record<string, Record<strin
     genServerNormalizePathCode(fold),
     `const routeRuleKeysMatcher = ${compileRouteRuleKeysMatcher(routes, fold)}`,
     `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher([...lifted, ...kept], fold)}`,
-    `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path).map(r => r.data)`,
-    `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path).map(r => r.data)`,
+    `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path)`,
+    `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path)`,
   ].join('\n')
 }
 
@@ -117,7 +118,7 @@ export function getRouteRulesModule (nuxt: Nuxt, nitro: Nitro): string {
     genServerRouteRulesCode(nitro.options.routeRules as Record<string, Record<string, any>>, !nuxt.options.router.options.sensitive, nuxt.options._payloadRouteRuleKeys),
     `export const normalizeRouteRulePath = normalizePath`,
     `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
-    `export { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys }`,
+    `export { matchPayloadRouteRuleKeys, matchRouteRuleKeys, routePathReadings }`,
   ].join('\n')
 }
 
