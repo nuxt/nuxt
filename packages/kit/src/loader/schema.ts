@@ -1,5 +1,5 @@
 import type { Nuxt } from '@nuxt/schema'
-import { getNuxtVersion } from '../compatibility.ts'
+import { readNuxtVersion } from '../compatibility.ts'
 import { useNuxt } from '../context.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 
@@ -14,15 +14,12 @@ interface SchemaExtendHost {
 }
 
 /**
- * Whether the host reads `nuxt.schema` files. A host whose version cannot be read is treated as one
- * that does, because only Nuxt 5 and later dropped them.
+ * Whether the host reads `nuxt.schema` files, which only Nuxt 5 and later dropped. A host whose
+ * version cannot be read may be one of them, so it is treated as one that still does.
  */
 function readsSchemaFiles (nuxt: Nuxt): boolean {
-  try {
-    return Number.parseInt(getNuxtVersion(nuxt), 10) < 5
-  } catch {
-    return true
-  }
+  const major = Number.parseInt(readNuxtVersion(nuxt) ?? '', 10)
+  return Number.isNaN(major) || major < 5
 }
 
 /**

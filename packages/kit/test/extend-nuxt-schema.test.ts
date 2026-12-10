@@ -50,9 +50,22 @@ describe('extendNuxtSchema', () => {
   it('registers the hook when the version of the host cannot be read', () => {
     const hook = vi.fn<Hook>()
     const schemas: unknown[] = []
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     captureWarnings()
 
     runWithNuxtContext({ hook } as unknown as Nuxt, () => extendNuxtSchema(definition))
+
+    hook.mock.calls[0]![1](schemas)
+    expect(schemas).toEqual([definition])
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('registers the hook when the version of the host is not a number', () => {
+    const hook = vi.fn<Hook>()
+    const schemas: unknown[] = []
+    captureWarnings()
+
+    runWithNuxtContext(host('unknown', hook), () => extendNuxtSchema(definition))
 
     hook.mock.calls[0]![1](schemas)
     expect(schemas).toEqual([definition])
