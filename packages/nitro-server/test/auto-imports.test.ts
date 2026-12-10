@@ -980,6 +980,71 @@ describe('watchServerAutoImports', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('retains pending updates across a failed trailing rescan or output update', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-retry-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+
+    const nuxtHooks = createHooks<NuxtHooks>()
+    const nuxt = {
+      options: {
+        rootDir,
+        srcDir: rootDir,
+        dev: true,
+        _prepare: false,
+      },
+      hook: nuxtHooks.hook.bind(nuxtHooks),
+      callHook: nuxtHooks.callHook.bind(nuxtHooks),
+    } as unknown as Nuxt
+
+    let resolveFirst!: (result: { runtimeChanged: boolean, typesChanged: boolean }) => void
+    const first = new Promise<{ runtimeChanged: boolean, typesChanged: boolean }>((resolve) => {
+      resolveFirst = resolve
+    })
+    let refreshCalls = 0
+    const refresh = vi.fn(() => {
+      refreshCalls++
+      if (refreshCalls === 1) {
+        return first
+      }
+      if (refreshCalls === 2) {
+        return Promise.reject(new Error('transient scan failure'))
+      }
+      return Promise.resolve({ runtimeChanged: false, typesChanged: false })
+    })
+    const writeTypes = vi.fn(async () => {})
+    const generateApp = vi.fn()
+      .mockRejectedValueOnce(new Error('transient template failure'))
+      .mockResolvedValue(undefined)
+    nuxt.hook('builder:generateApp', generateApp)
+
+    const nitroHooks = createHooks<{ 'build:reload': () => void }>()
+    const reload = vi.fn()
+    nitroHooks.hook('build:reload', reload)
+
+    watchServerAutoImports(nuxt, { hooks: nitroHooks as any }, { refresh, writeTypes }, [join(rootDir, 'server/utils')])
+
+    const p1 = nuxt.callHook('builder:watch', 'change', 'server/utils/a.ts')
+    const p2 = nuxt.callHook('builder:watch', 'change', 'server/utils/b.ts')
+    resolveFirst({ runtimeChanged: true, typesChanged: true })
+    await expect(Promise.all([p1, p2])).rejects.toThrow('transient scan failure')
+
+    expect(writeTypes).not.toHaveBeenCalled()
+    expect(generateApp).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+
+    await expect(nuxt.callHook('builder:watch', 'change', 'server/utils/a.ts')).rejects.toThrow('transient template failure')
+
+    expect(writeTypes).toHaveBeenCalledTimes(1)
+    expect(generateApp).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+
+    await nuxt.callHook('builder:watch', 'change', 'server/utils/a.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(1)
+    expect(generateApp).toHaveBeenCalledTimes(2)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
   it('does not watch outside dev mode or during prepare', async () => {
     for (const opts of [{ dev: false, _prepare: false }, { dev: true, _prepare: true }]) {
       const { writeTypes, generateApp, reload, emit, write } = await createWatcherFixture({

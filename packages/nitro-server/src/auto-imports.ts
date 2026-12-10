@@ -372,6 +372,9 @@ export function watchServerAutoImports (
 
   let pendingRefresh: Promise<void> | undefined
   let dirty = false
+  let pendingWriteTypes = false
+  let pendingUpdateTemplates = false
+  let pendingReload = false
 
   function scheduleRefresh () {
     dirty = true
@@ -381,15 +384,20 @@ export function watchServerAutoImports (
     pendingRefresh = (async () => {
       try {
         while (dirty) {
-          let runtimeChanged = false
-          let typesChanged = false
           let error: unknown
           while (dirty) {
             dirty = false
             try {
-              const result = await autoImports.refresh()
-              runtimeChanged ||= result.runtimeChanged
-              typesChanged ||= result.typesChanged
+              const { runtimeChanged, typesChanged } = await autoImports.refresh()
+              if (runtimeChanged || typesChanged) {
+                pendingWriteTypes = true
+              }
+              if (typesChanged) {
+                pendingUpdateTemplates = true
+              }
+              if (runtimeChanged) {
+                pendingReload = true
+              }
               error = undefined
             } catch (err) {
               error = err
@@ -398,16 +406,19 @@ export function watchServerAutoImports (
           if (error) {
             throw error
           }
-          if (runtimeChanged || typesChanged) {
+          if (pendingWriteTypes) {
             await autoImports.writeTypes()
+            pendingWriteTypes = false
           }
-          if (typesChanged) {
+          if (pendingUpdateTemplates) {
             await nuxt.callHook('builder:generateApp', {
               filter: template => SERVER_IMPORTS_TEMPLATES.has(template.filename),
             })
+            pendingUpdateTemplates = false
           }
-          if (runtimeChanged) {
+          if (pendingReload) {
             await nitro.hooks.callHook('build:reload')
+            pendingReload = false
           }
         }
       } finally {
