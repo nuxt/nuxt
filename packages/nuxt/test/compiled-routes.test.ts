@@ -85,7 +85,7 @@ describe('compiled routes', () => {
     expect(resolve('/ABOUT')).toMatchObject({ name: 'about' })
 
     // the ranking of vue-router's file-based routes: the alias of `about` is a record of its own
-    expect(records.map(record => record.name)).toEqual(['parent-child', 'users-id', 'opt', 'about', 'about', 'parent-index', 'parent', 'old', 'index', 'files', 'user-id', 'slug'])
+    expect(records.map(record => record.name)).toEqual(['parent-child', 'about', 'about', 'parent-index', 'parent', 'old', 'index', 'users-id', 'opt', 'files', 'user-id', 'slug'])
   })
 
   it('matches pages emitted from files with the matchers of their files', async () => {
@@ -282,7 +282,7 @@ describe('compiled routes', () => {
 
   it('lists the path patterns of the pages without catch-all routes', async () => {
     const { pagePaths } = await load(pages)
-    expect(pagePaths).toEqual(['/parent/child', '/users/:id()', '/opt/:x?', '/about', '/a-propos', '/parent', '/old', '/', '/user-:id()'])
+    expect(pagePaths).toEqual(['/parent/child', '/about', '/a-propos', '/parent', '/old', '/', '/users/:id()', '/opt/:x?', '/user-:id()'])
   })
 
   it('reports page paths that are only known at runtime', async () => {
