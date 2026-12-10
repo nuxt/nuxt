@@ -16,7 +16,7 @@ import type {
 import { computed, createBlock, createElementBlock, createVNode, defineComponent, h, inject, normalizeClass, normalizeStyle, onBeforeUnmount, onMounted, openBlock, provide, ref, resolveComponent, shallowRef, unref } from 'vue'
 import { camelize, escapeHtml } from '@vue/shared'
 import type { ComponentSlots } from 'vue-component-type-helpers'
-import type { RouteLocation, RouteLocationGeneric, RouteLocationRaw, RouteLocationResolved, RouteParamsGeneric, RouteRecordNormalized, Router, RouterLink, RouterLinkProps, useLink } from 'vue-router'
+import type { RouteLocation, RouteLocationGeneric, RouteLocationRaw, RouteLocationResolved, RouteParamsGeneric, RouteRecordNormalized, Router, RouterHistory, RouterLink, RouterLinkProps, useLink } from 'vue-router'
 import { joinURL } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
@@ -288,7 +288,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     let isExactActive = false
     // the router used without pages has no `history`
     if (typeof rawTo === 'string' && router.options.history && isPlainAbsolutePath(rawTo) && !hashMode && !mayMatchCurrentRoute(currentRoute, rawTo, router.getRoutes())) {
-      href = router.options.history.base + rawTo
+      href = router.options.history.createHref(rawTo)
     } else {
       route = router.resolve(rawTo)
       href = route.href
@@ -784,7 +784,8 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
   const routerLink = nuxtApp.vueApp.component('RouterLink')
   if (!routerLink || !('useLink' in routerLink)) { return false }
   const router = nuxtApp.$router as unknown as Router
-  const base = router.options.history.base
+  // the experimental history type has no `base`, but the history Nuxt creates has one
+  const base = (router.options.history as RouterHistory).base
   const pathOf = (el: Element) => {
     const href = el.getAttribute('href') || ''
     return (href.startsWith(base) ? href.slice(base.length) : href) || '/'
