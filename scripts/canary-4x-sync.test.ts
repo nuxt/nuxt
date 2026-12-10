@@ -76,7 +76,7 @@ describe('resolveSource', () => {
   })
 
   it('leaves an absolute path and a repository URL alone', () => {
-    for (const source of ['/tmp/nuxt', 'https://github.com/nuxt/nuxt.git', 'file:///tmp/nuxt', 'git@github.com:nuxt/nuxt.git']) {
+    for (const source of ['/tmp/nuxt', 'https://github.com/nuxt/nuxt.git', 'file:///tmp/nuxt', 'git@github.com:nuxt/nuxt.git', 'github.com:nuxt/nuxt.git']) {
       expect(resolveSource(source)).toBe(source)
     }
   })
