@@ -33,9 +33,9 @@ import { LOOPBACK_HOSTS, isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer
 import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 // TODO: figure out a good way to share this
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
-import { normalizeAppMiddlewareRules, normalizePathCode } from '../../nuxt/src/core/utils/route-rules.ts'
+import { normalizeAppMiddlewareRules } from '../../nuxt/src/core/utils/route-rules.ts'
 import { foldRouteCase } from '../../nuxt/src/core/utils/index.ts'
-import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
+import { genServerNormalizePathCode, unifyDynamicRouteRuleSegments } from './route-rules.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 import { APP_CONFIG_SCHEMA_ID, RUNTIME_CONFIG_SCHEMA_ID, getAppConfigSchemaModule, getRuntimeConfigSchemaModule, runtimeConfigPlugin, usesRuntimeConfigSchema } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
@@ -398,8 +398,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         `export const NUXT_SHARED_DATA = ${!!nuxt.options.experimental.sharedPrerenderData}`,
       ].join('\n'),
       '#internal/nuxt/route-rules.mjs': () => [
-        normalizePathCode,
+        genServerNormalizePathCode(!nuxt.options.router.options.sensitive),
         `export const normalizeRouteRulePath = path => normalizePath(path, ${!nuxt.options.router.options.sensitive})`,
+        `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
         `export { matchAllRouteRules }`,
       ].join('\n'),
     },

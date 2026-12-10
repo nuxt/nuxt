@@ -1,5 +1,7 @@
 import { defu } from 'defu'
 
+import { normalizePathCode } from '../../nuxt/src/core/utils/route-rules.ts'
+
 // bare placeholders only: renaming `:id(\d+)` or `:slug?` would change what they match
 const DYNAMIC_SEGMENT_RE = /^(?::[$\w]+|\*)$/
 
@@ -69,4 +71,17 @@ export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record
   for (const [route, rules] of unified) {
     routeRules[route] = route in routeRules ? defu(rules, routeRules[route]) : rules
   }
+}
+
+/**
+ * The code of `normalizePathCode`, plus `normalizeHandlerPath`, which normalises a path the same
+ * way but keeps its dot segments, as h3 does when it routes a request to a handler.
+ *
+ * @internal
+ */
+export function genServerNormalizePathCode (fold: boolean): string {
+  return [
+    normalizePathCode,
+    `const normalizeHandlerPath = (path) => typeof path === 'string' ? ${fold ? 'foldRouteCase(decodeRoutePath(path))' : 'decodeRoutePath(path)'} : path`,
+  ].join('\n')
 }
