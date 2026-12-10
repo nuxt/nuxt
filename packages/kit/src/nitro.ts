@@ -10,7 +10,7 @@ import { kitDiagnostics } from './diagnostics/kit-api.ts'
 const SERVER_APIS = new Set<ServerApi>(['nitro2', 'nitro3', 'nuxt'])
 // `nuxt/server` has no plugin surface, so a startup plugin is written against a nitro major
 const NITRO_APIS = new Set<ServerApi>(['nitro2', 'nitro3'])
-const NITRO_SERVER_BUILDER_RE = /(?:^|[\\/])(?:@nuxt\/)?nitro-server(?:$|[\\/.])/
+const NITRO_SERVER_BUILDER_RE = /(?:^|[\\/])(?:@nuxt\/)?nitro(?:pack)?-server(?:$|[\\/.])/
 
 /**
  * The server APIs the configured `server.builder` runs, most preferred first, or

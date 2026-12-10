@@ -9,8 +9,9 @@ import type { Nuxt, NuxtConfig } from 'nuxt/schema'
 import { getBrowser, setup, url, useTestContext } from '@nuxt/test-utils/e2e'
 import type { TestOptions } from '@nuxt/test-utils/e2e'
 import { isCI, isWindows } from 'std-env'
+import { defu } from 'defu'
 
-import { isDev } from './matrix'
+import { isDev, serverBuilderConfig } from './matrix'
 
 /** Absolute path of `test/fixtures/<name>`. */
 export function fixturePath (name: string) {
@@ -37,11 +38,11 @@ export async function setupFixture (fixture: string | URL, runs: boolean, option
 }
 
 /**
- * Build `rootDir` in-process with `overrides`, and return the Nuxt instance once it has closed.
- * `beforeBuild` is called with the loaded instance before it builds.
+ * Build `rootDir` in-process with `overrides` on the server builder of the current run, and return
+ * the Nuxt instance once it has closed. `beforeBuild` is called with the loaded instance before it builds.
  */
 export async function buildInProcess (rootDir: string, overrides: NuxtConfig = {}, beforeBuild?: (nuxt: Nuxt) => void) {
-  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides })
+  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: defu(overrides, serverBuilderConfig) })
   try {
     beforeBuild?.(nuxt)
     await buildNuxt(nuxt)

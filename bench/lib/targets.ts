@@ -58,10 +58,15 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
     overrides = Object.fromEntries(['@nuxt/kit', '@nuxt/schema'].flatMap(name => nuxtManifest.dependencies?.[name] ? [[name, nuxtManifest.dependencies[name]]] : []))
   }
 
-  // the fixtures use pages, and npm does not install an optional peer
-  const router = nuxtManifest.peerDependencies?.['vue-router']
-  if (router) {
-    dependencies['vue-router'] = router
+  // the fixtures use pages, and the server builder needs a Nitro runtime: npm does not install an
+  // optional peer, so the project has to ask for the ones this version requires
+  const optionalPeers = {
+    'nitro': nuxtManifest.peerDependencies?.nitro,
+    'vue-router': nuxtManifest.peerDependencies?.['vue-router'],
+  }
+  const requestedPeers = Object.entries(optionalPeers).filter((entry): entry is [string, string] => Boolean(entry[1]))
+  if (requestedPeers.length) {
+    Object.assign(dependencies, Object.fromEntries(requestedPeers))
     await npmInstall(dir, { ...manifest, dependencies, overrides })
   }
 

@@ -1,13 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { inspect } from 'node:util'
-import { bundlerDiagnostics, collectDevCss } from '@nuxt/kit/internal'
-import type { Nuxt, NuxtRequestContext } from '@nuxt/schema'
+import { IS_CSS_RE, bundlerDiagnostics, collectDevCss } from '@nuxt/kit/internal'
+import type { Nuxt } from '@nuxt/schema'
 import { NodeRequest, sendNodeResponse } from 'srvx/node'
 import { staticMiddleware as createStaticMiddleware } from 'srvx/static'
 import { joinURL } from 'ufo'
-import type { Connect, ViteDevServer } from 'vite'
+import type { Connect, DevEnvironment, Plugin, ViteDevServer } from 'vite'
 
 import { errorChannelAccess, listenForRemoteDevErrors, reportFileAccess, serveErrorChannel, withDevBadge } from './dev-errors.ts'
+import { DEV_CLIENT_CSS_EVENT, DEV_CLIENT_CSS_SEED } from './runtime/dev-css.ts'
+import type { DevClientCssGetter } from './runtime/dev-css.ts'
 import type { DevErrorContext } from './runtime/dev-error.ts'
 import { withoutBaseURL } from './runtime/base.ts'
 import { resolveDocument } from './document.ts'
@@ -64,8 +66,9 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
   // loaded from the dev module graph, so an edit is picked up by the next render
   const render = async (request: Request) => {
     const module = await viteServer!.ssrLoadModule(serverEntry!) as {
-      fetch: (request: Request, context?: { nuxt: NuxtRequestContext }) => Promise<Response>
+      fetch: (request: Request) => Promise<Response>
       setDevErrorContext?: (context: DevErrorContext) => void
+      setDevClientCss?: (getter: DevClientCssGetter) => void
     }
     // set per render, since the module holding it is re-evaluated with the graph
     module.setDevErrorContext?.({
@@ -75,7 +78,8 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
       canRead: reportFileAccess(viteServer!),
       access: errorChannelAccess(nuxt, viteServer!),
     })
-    return module.fetch(request, { nuxt: { '~getDevClientCss': () => collectDevCss(nuxt, viteServer!.environments.ssr.moduleGraph) } })
+    module.setDevClientCss?.(() => collectDevCss(nuxt, viteServer!.environments.ssr.moduleGraph))
+    return module.fetch(request)
   }
 
   let reportedFallthrough = false
@@ -153,6 +157,10 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
     },
   })
 
+  if (serverEntry) {
+    nuxt.options.vite.plugins.push(DevClientCssPlugin(nuxt))
+  }
+
   nuxt.server = {
     handler: async (req: IncomingMessage, res: ServerResponse) => {
       try {
@@ -171,6 +179,36 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
           res.end('Internal Server Error')
         }
       }
+    },
+  }
+}
+
+function DevClientCssPlugin (nuxt: Nuxt): Plugin {
+  const push = (environment: DevEnvironment) => {
+    environment.hot.send(DEV_CLIENT_CSS_EVENT, collectDevCss(nuxt, environment.moduleGraph))
+  }
+
+  return {
+    name: 'nuxt:vite-server:dev-client-css',
+    apply: 'serve',
+    configureServer (server) {
+      for (const environment of Object.values(server.environments)) {
+        if (environment.config.consumer !== 'server') { continue }
+        environment.hot.on(DEV_CLIENT_CSS_SEED, () => push(environment))
+      }
+    },
+    transform: {
+      handler (_code, id) {
+        if (this.environment.mode === 'dev' && this.environment.config.consumer === 'server' && IS_CSS_RE.test(id)) {
+          push(this.environment)
+        }
+      },
+    },
+    // Re-transform edited modules so added or removed `<style>` blocks update the graph's importers before pushing.
+    async hotUpdate ({ modules }) {
+      if (this.environment.config.consumer !== 'server' || !modules.length) { return }
+      await Promise.all(modules.map(mod => mod.url && this.environment.transformRequest(mod.url).catch(() => {})))
+      push(this.environment)
     },
   }
 }

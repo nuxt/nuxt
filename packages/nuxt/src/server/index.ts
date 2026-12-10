@@ -334,8 +334,10 @@ export function getQuery<T extends Record<string, unknown> = Record<string, stri
  * Read and parse the request body, once per request.
  *
  * A URL-encoded body is parsed into an object of its fields, with a repeated
- * field collected into an array. Anything else is parsed as JSON, and a body
- * that is not valid JSON is a `400`. An empty body reads as `undefined`.
+ * field collected into an array. A `multipart/form-data` body is rejected with
+ * a `415`, and is left unread for `await event.req.formData()`. Anything else
+ * is parsed as JSON, and a body that is not valid JSON is a `400`. An empty
+ * body reads as `undefined`.
  *
  * The type parameter is an assertion: validate the result with a schema when
  * it comes from a client.
@@ -344,14 +346,23 @@ export function getQuery<T extends Record<string, unknown> = Record<string, stri
  */
 export async function readBody<T = unknown> (event: EventWithRequest): Promise<T> {
   const request = event.req
-  const contentType = request.headers.get('content-type') || ''
+  const mediaType = (request.headers.get('content-type') || '').split(';', 1)[0]!.trim().toLowerCase()
+
+  if (mediaType === 'multipart/form-data') {
+    throw createError({
+      status: 415,
+      statusText: 'Unsupported Media Type',
+      message: 'Multipart bodies are not supported',
+    })
+  }
+
   const text = await request.text()
 
   if (!text) {
     return undefined as T
   }
 
-  if (contentType.startsWith('application/x-www-form-urlencoded')) {
+  if (mediaType === 'application/x-www-form-urlencoded') {
     return collectEntries(new URLSearchParams(text).entries()) as T
   }
 

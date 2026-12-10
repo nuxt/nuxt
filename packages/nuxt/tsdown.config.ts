@@ -52,9 +52,7 @@ export default defineConfig([
     entry: 'src/index.ts',
     plugins: [failOnInvalidAnnotation()],
     deps: {
-      // `untyped` is inlined because its package pulls in `jiti` for a loader entry point Nuxt
-      // never imports.
-      onlyBundle: ['untyped'],
+      onlyBundle: [],
       neverBundle: [
         /^nuxt(\/|$)/,
         '@nuxt/schema',

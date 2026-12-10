@@ -3,13 +3,15 @@ import { getAddDependencyCommand } from '@nuxt/kit'
 import { buildDiagnostics } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
 import { withTrailingSlash } from 'ufo'
-import { satisfies } from 'verkit'
+import { isValidRange, satisfies } from 'verkit'
 import type { Nuxt } from 'nuxt/schema'
 
 import pkg from '../../package.json' with { type: 'json' }
 
-export async function checkPeerVersion (nuxt: Nuxt, name: 'vue' | 'vue-router') {
+export async function checkPeerVersion (nuxt: Nuxt, name: 'vue' | 'vue-router' | 'nitro' | 'nitropack') {
   const range = pkg.peerDependencies[name]
+  // a workspace keeps the catalog specifier the release replaces with a range
+  if (!isValidRange(range)) { return }
   const path = resolveModulePath(`${name}/package.json`, { from: withTrailingSlash(nuxt.options.appDir), try: true })
   const version: string | undefined = path && JSON.parse(readFileSync(path, 'utf8')).version
   if (!version || satisfies(version, range, { includePrerelease: true })) { return }

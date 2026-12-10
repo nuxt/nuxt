@@ -322,6 +322,17 @@ export function normalizeRouteRuleLookupPath (path: string, fold: boolean): stri
 }
 
 /**
+ * Whether the server builder derived a payload rule for `route`, which the app leaves out of its
+ * own matcher. The builders record only the keys they create, so a rule the app authors for a
+ * payload URL stays the app's.
+ *
+ * @internal
+ */
+export function isGeneratedPayloadRouteRule (route: RouteRulesRoute, generatedKeys: Array<string> | undefined): boolean {
+  return !!generatedKeys?.includes(route.route)
+}
+
+/**
  * Expand the rule shorthands a server runtime would expand: `redirect` as a string, and
  * `swr`/`cache` as the single `cache` rule everything downstream reads.
  *

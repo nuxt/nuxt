@@ -1,9 +1,13 @@
 import type { Router } from 'vue-router'
+import { isNitropack } from '../matrix'
 import { collectConsoleLogs, expect, test } from './test-utils'
 import { useTempFixture } from './temp-fixture'
 
 const fixture = useTempFixture('hmr')
 const siblingLayer = useTempFixture('hmr-sibling-layer')
+
+// read by the fixture config, both when the worker loads it and in the dev server
+process.env.TEST_HMR_SIBLING_LAYER = siblingLayer.fixtureDir
 
 test.use({
   nuxt: {
@@ -117,15 +121,17 @@ test('SSR fetches pick up an edited server route', async ({ fetch }) => {
   await poll(value, 20_000).toBe('v2')
 })
 
-test.fail('removing and adding a server plugin', async ({ fetch }) => {
+test('removing and adding a server plugin', async ({ fetch }) => {
+  test.fail(!isNitropack, 'the nitro v3 dev server keeps applying a removed server plugin')
   const response = () => fetch('/api/hmr-value').then(r => `${r.status} ${r.headers.get('x-hmr-plugin')}`)
   await poll(response).toBe('200 v1')
 
-  const plugin = fixture.read('server/plugins/hmr-header.ts')
-  fixture.remove('server/plugins/hmr-header.ts')
+  const pluginFile = isNitropack ? 'server/plugins/hmr-header-nitro2.ts' : 'server/plugins/hmr-header.ts'
+  const plugin = fixture.read(pluginFile)
+  fixture.remove(pluginFile)
   await poll(response, 20_000).toBe('200 null')
 
-  fixture.write('server/plugins/hmr-header.ts', plugin.replace(`'v1'`, `'v2'`))
+  fixture.write(pluginFile, plugin.replace(`'v1'`, `'v2'`))
   await poll(response, 20_000).toBe('200 v2')
 })
 

@@ -1,9 +1,11 @@
-import { addBuildPlugin, addComponent } from 'nuxt/kit'
+import { addBuildPlugin, addComponent, createResolver } from 'nuxt/kit'
 import type { NuxtPage } from 'nuxt/schema'
 import { defu } from 'defu'
 import { createUnplugin } from 'unplugin'
 import { withoutLeadingSlash } from 'ufo'
-import { isNuxtPrepare, projectSuffix, withMatrix } from '../../matrix.ts'
+import { isNitropack, isNuxtPrepare, projectSuffix, withMatrix } from '../../matrix.ts'
+
+const { resolve } = createResolver(import.meta.url)
 
 export default withMatrix({
   ...(isNuxtPrepare ? {} : { buildDir: `.nuxt-${projectSuffix}` }),
@@ -180,6 +182,18 @@ export default withMatrix({
     prefetchPreloadTags: true,
   },
   nitro: {
+    ...isNitropack
+      ? {
+          // Nitro v3 only
+          ignore: ['api/native-fetch.ts'],
+          esbuild: { options: { target: 'es2022', jsx: 'automatic', jsxImportSource: 'vue' } },
+          plugins: [resolve('./nitro2/render-event.ts')],
+          handlers: [
+            { route: '/api/nitro2/platform-render', handler: resolve('./nitro2/platform-render.ts') },
+            { route: '/api/native-fetch', handler: resolve('./nitro2/native-fetch.ts') },
+          ],
+        }
+      : {},
     typescript: {
       tsConfig: { compilerOptions: { jsxImportSource: 'vue' } },
     },
@@ -199,6 +213,9 @@ export default withMatrix({
       '/redirect/catchall': { ssr: false },
       '/catchall/route-rules/**': { appLayout: 'custom', headers: { 'x-catchall-route-rules': 'applied' } },
       '/catchall/client-only/**': { ssr: false },
+      '/catchall/cached-client-only/**': { ssr: false, swr: 60 },
+      '/catchall/cached-client-only/page': { ssr: true },
+      '/catchall/client-only/prerendered': { ssr: true },
       '/route-rules/middleware': { appMiddleware: 'route-rules-middleware' },
       // Decoded key must still apply to the percent-encoded path generated for the page.
       '/route-rules/测试': { appMiddleware: 'route-rules-middleware' },
@@ -237,6 +254,7 @@ export default withMatrix({
         '/prefetch/hints/5',
         '/prefetch/hints/6',
         '/prerender/catchall/a/b',
+        '/catchall/client-only/prerendered',
         '/404.html',
       ],
     },

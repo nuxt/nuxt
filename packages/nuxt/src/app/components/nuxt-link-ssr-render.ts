@@ -1,5 +1,5 @@
 import type { Component, ComponentInternalInstance, Slots, VNode } from 'vue'
-import { getCurrentInstance, h } from 'vue'
+import { h } from 'vue'
 import { ssrRenderAttrs, ssrRenderComponent, ssrRenderVNode } from 'vue/server-renderer'
 import type { NuxtLinkSsrState } from './nuxt-link'
 
@@ -18,7 +18,7 @@ export function ssrRenderNuxtLink (comp: Component & { __ssrLink?: (props: Recor
     return ssrRenderComponent(comp, props, slots, parent, slotScopeId)
   }
 
-  let html = (state.openTag ?? `<a${ssrRenderAttrs(state.attrs())}`) + ssrScopeIds(slotScopeId) + '>'
+  let html = (state.openTag ?? `<a${ssrRenderAttrs(state.attrs())}`) + ssrScopeIds(parent, slotScopeId) + '>'
   let buffer: SSRBuffer | undefined
   const push = (item: SSRBufferItem) => {
     if (buffer) {
@@ -31,7 +31,8 @@ export function ssrRenderNuxtLink (comp: Component & { __ssrLink?: (props: Recor
     }
   }
 
-  const ret = (slots.default as SSRSlot | undefined)?.(state.link, push, parent, slotScopeId ? ' ' + slotScopeId : '')
+  const normalizedSlotScopeId = slotScopeId?.trim()
+  const ret = (slots.default as SSRSlot | undefined)?.(state.link, push, parent, normalizedSlotScopeId ? ' ' + normalizedSlotScopeId : '')
   if (ret !== undefined) {
     html = ''
     buffer = undefined
@@ -46,8 +47,11 @@ export function ssrRenderNuxtLink (comp: Component & { __ssrLink?: (props: Recor
   return html + '</a>'
 }
 
-function ssrScopeIds (slotScopeId?: string): string {
-  const scopeId = (getCurrentInstance()?.type as { __scopeId?: string } | undefined)?.__scopeId
+function ssrScopeIds (parent: ComponentInternalInstance, slotScopeId?: string): string {
+  // In a slot, `parent` is the outlet; `h('a').scopeId` reads the slot owner's `currentScopeId`.
+  const scopeId = slotScopeId !== undefined
+    ? h('a').scopeId
+    : (parent.type as { __scopeId?: string }).__scopeId
   let ids = scopeId ? ' ' + scopeId : ''
   if (slotScopeId) {
     for (const id of slotScopeId.trim().split(' ')) {

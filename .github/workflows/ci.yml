@@ -548,11 +548,14 @@ jobs:
         os: [windows-latest]
         projects:
           - '--project "fixtures:vite-dev-default-manifest-on" --project "fixtures:vite-built-default-manifest-on"'
+          - '--project "fixtures:nitro2-vite-dev-default-manifest-on" --project "fixtures:nitro2-vite-built-default-manifest-on"'
         include:
           - os: ubuntu-26.04-arm
             projects: '--project "fixtures:vite-*"'
           - os: ubuntu-26.04-arm
             projects: '--project "fixtures:webpack-*" --project "fixtures:rspack-*" --project "fixtures:rsbuild-*"'
+          - os: ubuntu-26.04-arm
+            projects: '--project "fixtures:nitro2-*"'
         exclude:
           - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
@@ -718,7 +721,7 @@ jobs:
         run: vp run test:prepare
 
       - name: Test (vapor e2e)
-        run: vp run test:e2e vapor.test.ts --project 'e2e-*vite-*'
+        run: vp run test:e2e vapor.test.ts --project 'e2e-vite-*'
 
   ci-ok:
     # This job is the single required check for merge queues and branch protection.
@@ -826,4 +829,4 @@ jobs:
           node-version: lts
           cache: true
 
-      - run: vp exec pkg-pr-new publish --compact --pnpm --packageManager=pnpm,npm,yarn './packages/kit' './packages/nitro-compat' './packages/nitro-server' './packages/nuxt' './packages/rsbuild' './packages/rspack' './packages/schema' './packages/vite' './packages/vite-server' './packages/webpack' # zizmor: ignore[use-trusted-publishing] pkg-pr-new uses GitHub OIDC trusted publishing internally; no npm token is required in this step
+      - run: vp exec pkg-pr-new publish --compact --pnpm --packageManager=pnpm,npm,yarn './packages/kit' './packages/nitro-compat' './packages/nitro-server' './packages/nitropack-server' './packages/nuxt' './packages/rsbuild' './packages/rspack' './packages/schema' './packages/vite' './packages/vite-server' './packages/webpack' # zizmor: ignore[use-trusted-publishing] pkg-pr-new uses GitHub OIDC trusted publishing internally; no npm token is required in this step

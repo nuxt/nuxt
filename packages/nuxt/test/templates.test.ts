@@ -8,7 +8,7 @@ import ts from 'typescript'
 // it does in production; otherwise the test would see partially-initialised
 // exports and crash before any assertions run.
 import '../src/core/app.ts'
-import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchTemplate, inlineAppConfigTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
+import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchTemplate, inlineAppConfigTemplate, nuxtConfigTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
 
 import type { Nuxt, NuxtApp, NuxtPlugin } from 'nuxt/schema'
 import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
@@ -263,7 +263,7 @@ describe('dollarFetchTemplate', () => {
 
     expect(contents).toMatch(/import \{ fetch \} from "\/runtime\/fetch\.mjs"/)
     expect(contents).toMatch(/import \{ createFetch \} from "\/[^"]*ofetch[^"]*"/)
-    expect(contents).toMatch(/createFetch\(\{\s*fetch,/)
+    expect(contents).toMatch(/createFetch\(\{\s*fetch\s*\}/)
   })
 
   it('falls back to `ofetch` when the server runtime declares no `fetch` module', async () => {
@@ -276,7 +276,158 @@ describe('dollarFetchTemplate', () => {
     expect(contents).not.toMatch(/import \{ fetch \}/)
     expect(contents).not.toMatch(/createFetch/)
     expect(contents).toMatch(/import \{ \$fetch as _\$fetch \} from "\/[^"]*ofetch[^"]*"/)
-    expect(contents).toMatch(/globalThis\.\$fetch = _\$fetch\.create\(\{\s*baseURL: baseURL\(\)/)
+    expect(contents).toMatch(/globalThis\.\$fetch = _\$fetch\.create\(/)
+  })
+
+  it.each([
+    ['build-time baseURL', { app: { baseURL: '/prefix/', buildAssetsDir: '/_nuxt/', cdnURL: '' } }],
+    ['runtime baseURL', { experimental: { runtimeBaseURL: true } }],
+  ])('leaves absolute URLs unprefixed and prefixes near-miss paths with %s', async (_label, overrides) => {
+    const { createFetch } = await import('ofetch')
+    const contents = await dollarFetchTemplate.getContents!({
+      nuxt: makeNuxt(overrides, { runtime: { fetch: '/runtime/fetch.mjs', runtimeConfig: '/runtime/config.mjs' } }),
+      app: makeApp(),
+      options: {},
+    })
+    const source = contents
+      .replace(/^import .*$/gm, '')
+      .replace(/\bexport /g, '')
+
+    const requests: Array<{ input: unknown, context?: unknown }> = []
+    const fetch = (input: unknown, _init?: unknown, context?: unknown) => {
+      requests.push({ input, context })
+      return Promise.resolve(Response.json({}))
+    }
+    const previous = Object.getOwnPropertyDescriptor(globalThis, '$fetch')
+    delete (globalThis as { $fetch?: unknown }).$fetch
+    onTestFinished(() => {
+      delete (globalThis as { $fetch?: unknown }).$fetch
+      if (previous) {
+        Object.defineProperty(globalThis, '$fetch', previous)
+      }
+    })
+
+    const $fetch = new Function('createFetch', 'baseURL', 'fetch', `${source}\nreturn $fetch`)(createFetch, () => '/prefix/', fetch) as typeof globalThis.$fetch
+
+    await $fetch('https://example.com/x')
+    await $fetch('//example.com/x')
+    await $fetch('/\\example.com/x')
+    await $fetch('/prefixed/x')
+    await $fetch('/prefix/x')
+    await $fetch('/prefix#hash')
+    await $fetch('/api/x')
+    await $fetch('/api/x', { baseURL: '/other/' })
+    await $fetch('/api/x', { baseURL: '' })
+
+    expect(requests.map(r => r.input)).toEqual([
+      'https://example.com/x',
+      '//example.com/x',
+      '/\\example.com/x',
+      '/prefix/prefixed/x',
+      '/prefix/x',
+      '/prefix#hash',
+      '/prefix/api/x',
+      '/other/api/x',
+      '/api/x',
+    ])
+
+    requests.length = 0
+    const base = $fetch as unknown as { create: (defaults: object, options: object) => typeof globalThis.$fetch, native: (...args: unknown[]) => Promise<Response> }
+    const requestFetch = base.create({}, { fetch: (request: unknown, options: unknown) => base.native(request, options, { marker: 'forwarded' }) })
+    await requestFetch('https://example.com/x')
+    await requestFetch('/prefixed/x')
+
+    expect(requests).toEqual([
+      { input: 'https://example.com/x', context: { marker: 'forwarded' } },
+      { input: '/prefix/prefixed/x', context: { marker: 'forwarded' } },
+    ])
+  })
+
+  it('leaves absolute URLs unprefixed and prefixes near-miss paths in the fallback branch', async () => {
+    const { createFetch } = await import('ofetch')
+    const contents = await dollarFetchTemplate.getContents!({
+      nuxt: makeNuxt({ app: { baseURL: '/prefix/', buildAssetsDir: '/_nuxt/', cdnURL: '' } }, { runtime: { runtimeConfig: 'nitropack/runtime' } }),
+      app: makeApp(),
+      options: {},
+    })
+    const source = contents
+      .replace(/^import .*$/gm, '')
+      .replace(/\bexport /g, '')
+
+    const requests: unknown[] = []
+    const _$fetch = createFetch({
+      fetch: ((input: unknown) => {
+        requests.push(input)
+        return Promise.resolve(Response.json({}))
+      }) as typeof globalThis.fetch,
+    })
+    const previous = Object.getOwnPropertyDescriptor(globalThis, '$fetch')
+    delete (globalThis as { $fetch?: unknown }).$fetch
+    onTestFinished(() => {
+      delete (globalThis as { $fetch?: unknown }).$fetch
+      if (previous) {
+        Object.defineProperty(globalThis, '$fetch', previous)
+      }
+    })
+
+    const $fetch = new Function('_$fetch', 'baseURL', `${source}\nreturn $fetch`)(_$fetch, () => '/prefix/') as typeof globalThis.$fetch
+
+    await $fetch('https://example.com/x')
+    await $fetch('//example.com/x')
+    await $fetch('/prefixed/x')
+    await $fetch('/prefix/x')
+    await $fetch('/prefix#hash')
+    await $fetch('/api/x', { baseURL: '' })
+
+    expect(requests).toEqual([
+      'https://example.com/x',
+      '//example.com/x',
+      '/prefix/prefixed/x',
+      '/prefix/x',
+      '/prefix#hash',
+      '/api/x',
+    ])
+  })
+})
+
+describe('dollarFetchClientTemplate', () => {
+  it('leaves absolute URLs unprefixed and prefixes near-miss paths when `baseURL` is set', async () => {
+    const { createFetch } = await import('ofetch')
+    const contents = await dollarFetchClientTemplate.getContents!({
+      nuxt: makeNuxt({ app: { baseURL: '/prefix/', buildAssetsDir: '/_nuxt/', cdnURL: '' } }),
+      app: makeApp(),
+      options: {},
+    })
+    const source = contents
+      .replace(/^import .*$/gm, '')
+      .replace(/\bexport /g, '')
+      .replace(/import\.meta\.test/g, 'false')
+
+    const requests: unknown[] = []
+    const _$fetch = createFetch({
+      fetch: ((input: unknown) => {
+        requests.push(input)
+        return Promise.resolve(Response.json({}))
+      }) as typeof globalThis.fetch,
+    })
+
+    const $fetch = new Function('_$fetch', 'baseURL', `${source}\nreturn $fetch`)(_$fetch, () => '/prefix/') as typeof globalThis.$fetch
+
+    await $fetch('https://example.com/x')
+    await $fetch('//example.com/x')
+    await $fetch('/prefixed/x')
+    await $fetch('/prefix/x')
+    await $fetch('/prefix#hash')
+    await $fetch('/api/x', { baseURL: '' })
+
+    expect(requests).toEqual([
+      'https://example.com/x',
+      '//example.com/x',
+      '/prefix/prefixed/x',
+      '/prefix/x',
+      '/prefix#hash',
+      '/api/x',
+    ])
   })
 })
 
@@ -433,5 +584,63 @@ describe('pluginsDeclaration', () => {
     expect(contents).toContain('import("../../app/plugins/user")')
     expect(contents).toContain(`'user'`)
     expect(contents).not.toContain('dev-overlay')
+  })
+})
+
+describe('nuxtConfigTemplate', () => {
+  const makeConfigNuxt = (overrides: Record<string, any> = {}) => makeNuxt({
+    app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', rootAttrs: { id: '__nuxt' }, rootTag: 'div' },
+    dir: { pages: 'pages' },
+    experimental: {
+      componentIslands: 'auto',
+      defaults: { nuxtLink: {}, useAsyncData: {}, useState: {}, navigateTo: {}, useFetch: {} },
+    },
+    future: {},
+    nitro: {},
+    prerender: { routes: [] },
+    vue: {},
+    ...overrides,
+  })
+
+  it('enables component islands under `auto` when only a nested server page exists', async () => {
+    const nuxt = makeConfigNuxt()
+    const nestedApp = {
+      plugins: [],
+      components: [],
+      pages: [{
+        name: 'parent',
+        file: '/app/pages/parent.vue',
+        path: '/parent',
+        children: [{
+          name: 'parent-child',
+          mode: 'server',
+          file: '/app/pages/parent/child.server.vue',
+          path: 'child',
+        }],
+      }],
+    } as unknown as NuxtApp
+
+    const nestedContents = await nuxtConfigTemplate.getContents!({ nuxt, app: nestedApp, options: {} })
+    expect(nestedContents).toContain('export const componentIslands = true')
+    expect(nestedContents).toContain('export const componentIslandsActive = true')
+
+    const plainApp = {
+      plugins: [],
+      components: [],
+      pages: [{
+        name: 'parent',
+        file: '/app/pages/parent.vue',
+        path: '/parent',
+        children: [{
+          name: 'parent-child',
+          file: '/app/pages/parent/child.vue',
+          path: 'child',
+        }],
+      }],
+    } as unknown as NuxtApp
+
+    const plainContents = await nuxtConfigTemplate.getContents!({ nuxt, app: plainApp, options: {} })
+    expect(plainContents).toContain('export const componentIslands = false')
+    expect(plainContents).toContain('export const componentIslandsActive = false')
   })
 })

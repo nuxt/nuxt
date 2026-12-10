@@ -227,6 +227,14 @@ describe('getHostServerApis', () => {
     }
   })
 
+  it('recognises the nitropack builder given as a name or a file path on a host that has not loaded its meta', () => {
+    for (const builder of ['@nuxt/nitropack-server', '/repo/node_modules/@nuxt/nitropack-server/dist/index.mjs', '/repo/packages/nitropack-server/src/index.ts']) {
+      const nuxt = createMockNuxt('2.11.0')
+      ;(nuxt.options as any).server = { builder }
+      expect(getHostServerApis(nuxt)).toEqual(['nitro2', 'nuxt'])
+    }
+  })
+
   it('reads the server APIs from the meta of the loaded server builder', () => {
     const nuxt = withServerBuilder(createMockNuxt('3.0.1'), '/project/custom-builder.ts', { contract: 1, serverApis: ['nitro2', 'nuxt'], engine: { name: 'nitro', major: 2 }, serverBuild: 'separate' })
     expect(getHostServerApis(nuxt)).toEqual(['nitro2', 'nuxt'])

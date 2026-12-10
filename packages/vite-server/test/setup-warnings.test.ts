@@ -1,0 +1,82 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { Nuxt } from '@nuxt/schema'
+import { logger, runWithNuxtContext } from '@nuxt/kit'
+import { bundlerDiagnostics, createServerBuild } from '@nuxt/kit/internal'
+
+import { bundle } from '../src/index.ts'
+
+function createNuxt (options: { _prepare?: boolean, test?: boolean, misconfiguredClientBuild?: boolean } = {}): Nuxt {
+  return {
+    options: {
+      _prepare: false,
+      dev: false,
+      test: false,
+      _layers: [],
+      rootDir: '/app',
+      srcDir: '/app/app',
+      buildDir: '/app/.nuxt',
+      appDir: '/app/node_modules/nuxt/dist/app',
+      alias: {},
+      dir: {},
+      app: { baseURL: '/', buildAssetsDir: '/_nuxt/' },
+      vite: {
+        build: {},
+        $client: options.misconfiguredClientBuild
+          ? { build: { outDir: '/app/dist', rolldownOptions: { input: '/app/app.vue' } } }
+          : undefined,
+        plugins: [],
+      },
+      nitro: {},
+      features: {},
+      experimental: { appManifest: false },
+      runtimeConfig: { app: {} },
+      ssr: true,
+      serverHandlers: [],
+      devServerHandlers: [],
+      routeRules: {},
+      prerender: {},
+      build: { templates: [] },
+      ...options,
+    },
+    vfs: {},
+    buildOutputs: {},
+    _rendererPlugins: [],
+    hook: () => {},
+    callHook: () => Promise.resolve(),
+  } as unknown as Nuxt
+}
+
+async function warningsFrom (options: Parameters<typeof createNuxt>[0] = {}) {
+  const nuxt = createNuxt(options)
+  nuxt.serverBuild = createServerBuild(nuxt.options)
+  const loggerWarnings = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+  const clientOutDir = vi.spyOn(bundlerDiagnostics, 'NUXT_B7024').mockImplementation(() => ({}) as any)
+  const clientInput = vi.spyOn(bundlerDiagnostics, 'NUXT_B7025').mockImplementation(() => ({}) as any)
+  try {
+    await runWithNuxtContext(nuxt, () => bundle(nuxt))
+    const diagnostics = [...clientOutDir.mock.calls, ...clientInput.mock.calls].map(([params]) => JSON.stringify(params))
+    return [...loggerWarnings.mock.calls.flat(), ...diagnostics].join('\n')
+  } finally {
+    loggerWarnings.mockRestore()
+    clientOutDir.mockRestore()
+    clientInput.mockRestore()
+  }
+}
+
+describe('warnings about the build', () => {
+  it('reports the build a project gets', async () => {
+    const warnings = await warningsFrom({ misconfiguredClientBuild: true })
+
+    expect(warnings).toContain('`@nuxt/vite-server` is experimental.')
+    expect(warnings).toContain('"publicDir":"/app/.output/public"')
+    expect(warnings).toContain('"input":"\\"/app/app.vue\\""')
+  })
+
+  it('stays quiet during `nuxt prepare`', async () => {
+    expect(await warningsFrom({ _prepare: true, misconfiguredClientBuild: true })).toBe('')
+  })
+
+  it('stays quiet while `@nuxt/test-utils` reads the Vite config', async () => {
+    expect(await warningsFrom({ test: true, misconfiguredClientBuild: true })).toBe('')
+  })
+})

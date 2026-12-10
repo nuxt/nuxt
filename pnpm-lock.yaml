@@ -430,9 +430,6 @@ catalogs:
     unrouting:
       specifier: ^0.3.3
       version: 0.3.3
-    untyped:
-      specifier: ^2.0.0
-      version: 2.0.0
     verkit:
       specifier: ^0.5.0
       version: 0.5.0
@@ -702,6 +699,22 @@ catalogs:
     unstorage:
       specifier: ^2.0.0-beta.0
       version: 2.0.0-beta.0
+  nitropack:
+    h3:
+      specifier: ^1.15.11
+      version: 1.15.11
+    nitropack:
+      specifier: ^2.14.0
+      version: 2.14.0
+    radix3:
+      specifier: ^1.1.2
+      version: 1.1.2
+    rou3:
+      specifier: ^0.9.2
+      version: 0.9.2
+    unstorage:
+      specifier: ^1.17.6
+      version: 1.17.6
   vite:
     magic-string:
       specifier: ^1.4.5
@@ -839,6 +852,9 @@ importers:
       '@nuxt/kit':
         specifier: workspace:*
         version: link:packages/kit
+      '@nuxt/nitropack-server':
+        specifier: workspace:*
+        version: link:packages/nitropack-server
       '@nuxt/rsbuild-builder':
         specifier: workspace:*
         version: link:packages/rsbuild
@@ -1115,9 +1131,6 @@ importers:
       '@nuxt/schema':
         specifier: workspace:*
         version: link:../schema
-      '@nuxt/schema-v4':
-        specifier: npm:@nuxt/schema@4.7.1
-        version: '@nuxt/schema@4.7.1'
       c12:
         specifier: catalog:build
         version: 4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)
@@ -1157,9 +1170,6 @@ importers:
       tsdown:
         specifier: catalog:dev
         version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
-      untyped:
-        specifier: catalog:build
-        version: 2.0.0
       vite:
         specifier: 8.4.0
         version: 8.4.0(@types/node@24.19.4)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
@@ -1278,9 +1288,6 @@ importers:
       my-bad:
         specifier: catalog:nitro-runtime
         version: 1.3.1(vite@8.4.0)
-      nitro:
-        specifier: catalog:nitro-runtime
-        version: 3.0.261103-rc
       nostics:
         specifier: catalog:app-runtime
         version: 1.4.0
@@ -1345,6 +1352,9 @@ importers:
       hookable:
         specifier: catalog:app-runtime
         version: 6.1.2
+      nitro:
+        specifier: catalog:nitro-runtime
+        version: 3.0.261103-rc
       nuxt:
         specifier: workspace:*
         version: link:../nuxt
@@ -1354,6 +1364,130 @@ importers:
       typescript:
         specifier: catalog:dev
         version: 6.0.3
+      vitest:
+        specifier: catalog:dev
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+      vue:
+        specifier: 3.5.47
+        version: 3.5.47(typescript@6.0.3)
+
+  packages/nitropack-server:
+    dependencies:
+      '@nuxt/kit':
+        specifier: workspace:*
+        version: link:../kit
+      '@unhead/vue':
+        specifier: catalog:app-runtime
+        version: 3.5.5(@oxc-project/types@0.159.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@0.159.0)(rolldown@1.3.3)(rollup@4.70.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
+      consola:
+        specifier: catalog:app-runtime
+        version: 3.4.2
+      defu:
+        specifier: catalog:app-runtime
+        version: 6.1.7
+      destr:
+        specifier: catalog:nitro-runtime
+        version: 2.0.5
+      devalue:
+        specifier: catalog:app-runtime
+        version: 6.0.4
+      errx:
+        specifier: catalog:app-runtime
+        version: 0.2.2
+      escape-string-regexp:
+        specifier: catalog:build
+        version: 5.0.0
+      exsolve:
+        specifier: catalog:build
+        version: 1.2.0
+      flru:
+        specifier: catalog:nitro-runtime
+        version: 1.0.2
+      h3:
+        specifier: catalog:nitropack
+        version: 1.15.11
+      impound:
+        specifier: catalog:build
+        version: 1.2.1(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.70.0)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
+      js-tokens:
+        specifier: catalog:build
+        version: 10.0.2
+      klona:
+        specifier: catalog:app-runtime
+        version: 2.0.6
+      mocked-exports:
+        specifier: catalog:build
+        version: 0.1.1
+      my-bad:
+        specifier: catalog:nitro-runtime
+        version: 1.3.1(vite@8.4.0)
+      nostics:
+        specifier: catalog:app-runtime
+        version: 1.4.0
+      ofetch:
+        specifier: catalog:app-runtime
+        version: 2.0.0-alpha.3
+      ohash:
+        specifier: catalog:app-runtime
+        version: 2.0.12
+      pathe:
+        specifier: catalog:app-runtime
+        version: 2.0.3
+      radix3:
+        specifier: catalog:nitropack
+        version: 1.1.2
+      rou3:
+        specifier: catalog:nitropack
+        version: 0.9.2
+      std-env:
+        specifier: catalog:build
+        version: 4.3.0
+      ufo:
+        specifier: catalog:app-runtime
+        version: 1.6.4
+      unctx:
+        specifier: catalog:app-runtime
+        version: 3.0.1(magic-string@1.4.5)(oxc-parser@0.159.0)(rolldown@1.3.3)(unplugin@3.7.0(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.70.0)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0)))
+      unimport:
+        specifier: catalog:build
+        version: 7.0.3(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(acorn@8.19.0)(esbuild@0.28.2)(oxc-parser@0.159.0)(rolldown@1.3.3)(rollup@4.70.0)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
+      unstorage:
+        specifier: catalog:nitropack
+        version: 1.17.6(@netlify/blobs@11.1.9(supports-color@10.2.2))(db0@0.3.4(@electric-sql/pglite@0.3.16))
+      vue-bundle-renderer:
+        specifier: catalog:app-runtime
+        version: 2.5.0
+      vue-devtools-stub:
+        specifier: catalog:vue
+        version: 0.1.0
+    devDependencies:
+      '@babel/plugin-proposal-decorators':
+        specifier: catalog:dev
+        version: 8.1.5(@babel/core@8.1.5)
+      '@babel/plugin-syntax-typescript':
+        specifier: catalog:dev
+        version: 8.1.5(@babel/core@8.1.5)
+      '@nuxt/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@rollup/plugin-babel':
+        specifier: catalog:dev
+        version: 7.2.0(@babel/core@8.1.5)(@types/babel__core@7.20.5)(rollup@4.70.0)(supports-color@10.2.2)
+      nitropack:
+        specifier: catalog:nitropack
+        version: 2.14.0(@electric-sql/pglite@0.3.16)(@netlify/blobs@11.1.9(supports-color@10.2.2))(@parcel/watcher@2.6.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(acorn@8.19.0)(bare-buffer@3.7.3)(oxc-parser@0.159.0)(rolldown@1.3.3)(srvx@1.0.8)(supports-color@10.2.2)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
+      nuxt:
+        specifier: workspace:*
+        version: link:../nuxt
+      rollup:
+        specifier: catalog:dev
+        version: 4.70.0
+      tsdown:
+        specifier: catalog:dev
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+      vite:
+        specifier: 8.4.0
+        version: 8.4.0(@types/node@24.19.4)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
       vitest:
         specifier: catalog:dev
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
@@ -1465,6 +1599,9 @@ importers:
       my-bad:
         specifier: catalog:nitro-runtime
         version: 1.3.1(vite@8.4.0)
+      nitropack:
+        specifier: catalog:nitropack
+        version: 2.14.0(@electric-sql/pglite@0.3.16)(@netlify/blobs@11.1.9(supports-color@10.2.2))(@parcel/watcher@2.6.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(acorn@8.19.0)(bare-buffer@3.7.3)(oxc-parser@0.159.0)(rolldown@1.3.3)(srvx@1.0.8)(supports-color@10.2.2)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
       nostics:
         specifier: catalog:app-runtime
         version: 1.4.0
@@ -1565,6 +1702,9 @@ importers:
       jiti:
         specifier: catalog:build
         version: 2.7.0
+      nitro:
+        specifier: catalog:nitro-runtime
+        version: 3.0.261103-rc
       pug:
         specifier: catalog:dev
         version: 3.0.4
@@ -1583,9 +1723,6 @@ importers:
       undici:
         specifier: catalog:build
         version: 8.14.1
-      untyped:
-        specifier: catalog:build
-        version: 2.0.0
       vite:
         specifier: 8.4.0
         version: 8.4.0(@types/node@24.19.4)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
@@ -1895,9 +2032,6 @@ importers:
       unimport:
         specifier: catalog:build
         version: 7.0.3(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(acorn@8.19.0)(esbuild@0.28.2)(oxc-parser@0.159.0)(rolldown@1.3.3)(rollup@4.70.0)(vite@8.4.0)(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
-      untyped:
-        specifier: catalog:build
-        version: 2.0.0
       vite:
         specifier: 8.4.0
         version: 8.4.0(@types/node@24.19.4)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
@@ -4799,10 +4933,6 @@ packages:
     resolution: {integrity: sha512-h/fn4K09tA5tvdLj9Zlu5mb3TOVO2zLAetCsfJ1/LLVm2XWtgDVhfSB+Sm93cF1rCGxahmHZd4RJz2nAsWTDvg==}
     peerDependencies:
       eslint: ^9.0.0 || ^10.0.0
-
-  '@nuxt/schema@4.7.1':
-    resolution: {integrity: sha512-WFJfprRwdnZElobCQPR9W2cqNZIkgMB3sWg1OeIqVmPwR5AFrHKt6kk+7BAEfhOV4Jz2WiLZSutEJo0Z5sjdZA==}
-    engines: {node: ^14.18.0 || >=16.10.0}
 
   '@nuxt/scripts@1.3.15':
     resolution: {integrity: sha512-y4LWKoYZxdP07bbTKR64S+ok4eUUJCYBZQXczlXhiTVXzESGhR+zyJfcAj+Sdt978OfXh0haZdv2bZb3+dXILw==}
@@ -8701,6 +8831,7 @@ packages:
   glob@13.0.7:
     resolution: {integrity: sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@14.0.6:
     resolution: {integrity: sha512-OwXjVP2svY5EyLY75Vek96C8qK43gqrt4xsZ+qSILdnaEiJPXkd62mcfUSNx/TQErQRdu5uM5kF67sfONragKw==}
@@ -11157,6 +11288,9 @@ packages:
 
   rou3@0.8.1:
     resolution: {integrity: sha512-ePa+XGk00/3HuCqrEnK3LxJW7I0SdNg6EFzKUJG73hMAdDcOUC/i/aSz7LSDwLrGr33kal/rqOGydzwl6U7zBA==}
+
+  rou3@0.9.2:
+    resolution: {integrity: sha512-3SOzvaAg8rkHrXtRjpCvCvbyO5to9oOO27Z/XqHEYXfMRVSw/qMIVdmaOk9W2lcRLtR6dlqTjo9hDeJk70QBYQ==}
 
   rou3@1.0.0:
     resolution: {integrity: sha512-ySeaQkSrua+ut9g+65I7FHqOFBaY8tV0FmccXItoq0q21se32Q3u4YiW7/RqXSosWgYJaaKwRHXy3BST9PeCNQ==}
@@ -14806,15 +14940,6 @@ snapshots:
       - '@typescript/native'
       - supports-color
       - typescript
-
-  '@nuxt/schema@4.7.1':
-    dependencies:
-      '@vue/shared': 3.5.47
-      defu: 6.1.7
-      nostics: 1.4.0
-      pathe: 2.0.3
-      pkg-types: 2.4.0
-      std-env: 4.3.0
 
   '@nuxt/scripts@1.3.15(@netlify/blobs@11.1.9(supports-color@10.2.2))(@oxc-project/types@0.159.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(@unhead/vue@3.5.5(@oxc-project/types@0.159.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@0.159.0)(rolldown@1.3.3)(rollup@4.70.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0)))(db0@0.3.4(@electric-sql/pglite@0.3.16))(esbuild@0.28.2)(nuxt@packages+nuxt)(rolldown@1.3.3)(rollup@4.70.0)(typescript@6.0.3)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))':
     dependencies:
@@ -21844,6 +21969,8 @@ snapshots:
       fsevents: 2.3.3
 
   rou3@0.8.1: {}
+
+  rou3@0.9.2: {}
 
   rou3@1.0.0: {}
 
