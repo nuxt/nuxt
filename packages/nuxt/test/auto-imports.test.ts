@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
@@ -376,6 +376,131 @@ describe('imports:rescan', () => {
     await rm(join(rootDir, 'composables/index.ts'))
     await nuxt.callHook('builder:watch', 'unlink', 'composables/index.ts')
     expect(await names()).not.toContain('useFoo')
+  })
+
+  it('dedupes simultaneous builder:watch and hotUpdate rescans for the same edit', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-dedupe-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await mkdir(join(rootDir, 'composables'))
+    const file = join(rootDir, 'composables/useCounter.ts')
+    await writeFile(file, 'export const useCounter = () => 1\n')
+
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: true, srcDir: rootDir, logLevel: 'silent' } })
+    onTestFinished(() => nuxt.close())
+
+    let extendCalls = 0
+    let initialScanDoneAt = 0
+    nuxt.hook('imports:extend', () => {
+      initialScanDoneAt ||= Date.now()
+      extendCalls++
+    })
+    await nuxt.ready()
+
+    const config: { plugins: unknown[] } = { plugins: [] }
+    await nuxt.callHook('vite:extend', { nuxt, config: config as any })
+    const transformPlugin = config.plugins.find((p: any) => p?.name === 'nuxt:imports-transform') as any
+    const hotUpdateHandler: ((this: unknown, ctx: unknown) => Promise<void>) | undefined = transformPlugin?.hotUpdate?.handler
+    expect(hotUpdateHandler).toBeTypeOf('function')
+
+    const mockEnv = { moduleGraph: { invalidateModule: () => {} } }
+    await writeFile(file, 'export const useCounter = () => 2\n')
+    const editedAt = new Date(initialScanDoneAt + 1000)
+    await utimes(file, editedAt, editedAt)
+
+    extendCalls = 0
+    await Promise.all([
+      nuxt.callHook('builder:watch', 'change', 'composables/useCounter.ts'),
+      hotUpdateHandler!.call({ environment: mockEnv }, { file, modules: [] }),
+    ])
+    expect(extendCalls).toBe(1)
+  })
+
+  it('queues a follow-up scan when a change with an older mtime or add/unlink arrives during an in-flight scan', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-recreate-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await mkdir(join(rootDir, 'composables'))
+    const file = join(rootDir, 'composables/useCounter.ts')
+    await writeFile(file, 'export const useOld = () => 1\n')
+    const olderTime = new Date(Date.now() - 10_000)
+    await utimes(file, olderTime, olderTime)
+
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: true, srcDir: rootDir, logLevel: 'silent' } })
+    onTestFinished(() => nuxt.close())
+
+    let ctx: Unimport | undefined
+    nuxt.hook('imports:context', (c) => { ctx = c })
+
+    let releaseScan: (() => void) | undefined
+    let blockNextScan = false
+    let scanPaused: (() => void) | undefined
+    const pause = () => new Promise<void>((resolve) => {
+      blockNextScan = true
+      scanPaused = resolve
+    })
+    nuxt.hook('imports:extend', async () => {
+      if (blockNextScan) {
+        blockNextScan = false
+        scanPaused?.()
+        await new Promise<void>((resolve) => { releaseScan = resolve })
+      }
+    })
+    await nuxt.ready()
+
+    // 1. Change restoring an older mtime during an in-flight scan must still rescan
+    const newerTime = new Date(Date.now() + 2000)
+    await writeFile(file, 'export const useMid = () => 2\n')
+    await utimes(file, newerTime, newerTime)
+    let paused = pause()
+    const firstChange = nuxt.callHook('builder:watch', 'change', 'composables/useCounter.ts')
+    await paused
+
+    await writeFile(file, 'export const useRestored = () => 3\n')
+    await utimes(file, olderTime, olderTime)
+    const restoredChange = nuxt.callHook('builder:watch', 'change', 'composables/useCounter.ts')
+    releaseScan?.()
+    await Promise.all([firstChange, restoredChange])
+    expect((await ctx!.getImports()).map(i => i.as || i.name)).toContain('useRestored')
+
+    // 2. Unlink + add recreating a file with unchanged mtime during an in-flight scan must rescan
+    paused = pause()
+    const addTrigger = nuxt.callHook('builder:watch', 'add', 'composables/useCounter.ts')
+    await paused
+
+    await rm(file)
+    await writeFile(file, 'export const useNew = () => 4\n')
+    await utimes(file, olderTime, olderTime)
+    const unlinkScan = nuxt.callHook('builder:watch', 'unlink', 'composables/useCounter.ts')
+    const addScan = nuxt.callHook('builder:watch', 'add', 'composables/useCounter.ts')
+    releaseScan?.()
+    await Promise.all([addTrigger, unlinkScan, addScan])
+
+    const names = (await ctx!.getImports()).map(i => i.as || i.name)
+    expect(names).toContain('useNew')
+    expect(names).not.toContain('useRestored')
+
+    // 3. Same-length, same-mtime, same-inode rewrite delivered via hotUpdate during an in-flight scan must rescan
+    const config: { plugins: unknown[] } = { plugins: [] }
+    await nuxt.callHook('vite:extend', { nuxt, config: config as any })
+    const transformPlugin = config.plugins.find((p: any) => p?.name === 'nuxt:imports-transform') as any
+    const hotUpdateHandler: ((this: unknown, ctx: unknown) => Promise<void>) | undefined = transformPlugin?.hotUpdate?.handler
+    const mockEnv = { moduleGraph: { invalidateModule: () => {} } }
+
+    const sameTime = new Date(Date.now() + 4000)
+    await writeFile(file, 'export const useAlpha = () => 1\n')
+    await utimes(file, sameTime, sameTime)
+    paused = pause()
+    const watchScan = nuxt.callHook('builder:watch', 'change', 'composables/useCounter.ts')
+    await paused
+
+    await writeFile(file, 'export const useBravo = () => 2\n')
+    await utimes(file, sameTime, sameTime)
+    const hmrScan = hotUpdateHandler!.call({ environment: mockEnv }, { file, modules: [] })
+    releaseScan?.()
+    await Promise.all([watchScan, hmrScan])
+
+    const finalNames = (await ctx!.getImports()).map(i => i.as || i.name)
+    expect(finalNames).toContain('useBravo')
+    expect(finalNames).not.toContain('useAlpha')
   })
 })
 
