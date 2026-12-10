@@ -40,10 +40,10 @@ export async function buildClient (nuxt: Nuxt, ctx: ViteBuildContext) {
     base: nuxt.options.dev
       ? joinURL(nuxt.options.app.baseURL.replace(/^\.\//, '/') || '/', nuxt.options.app.buildAssetsDir)
       : './',
-    css: {
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      devSourcemap: !!nuxt.options.sourcemap.client,
-    },
+    // Vite leaves dev CSS sourcemaps off; `compatibilityVersion: 4` keeps Nuxt enabling them from `sourcemap.client`
+    ...nuxt.options.future.compatibilityVersion < 5
+      ? { dev: { sourcemap: { css: !!nuxt.options.sourcemap.client } } }
+      : {},
     cacheDir: resolve(nuxt.options.rootDir, ctx.config.cacheDir ?? 'node_modules/.cache/vite', 'client'),
     plugins: [
       DevStyleSSRPlugin({

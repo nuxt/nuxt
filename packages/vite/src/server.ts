@@ -38,10 +38,7 @@ export async function buildServer (nuxt: Nuxt, ctx: ViteBuildContext) {
     base: nuxt.options.dev
       ? joinURL(nuxt.options.app.baseURL.replace(/^\.\//, '/') || '/', nuxt.options.app.buildAssetsDir)
       : undefined,
-    css: {
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      devSourcemap: !!nuxt.options.sourcemap.server,
-    },
+    // Nuxt never enables CSS sourcemaps for the SSR build, which serves no styles to a browser
     plugins: [
       // tell rollup's nitro build about the original sources of the generated vite server build
       SourcemapPreserverPlugin(nuxt),
