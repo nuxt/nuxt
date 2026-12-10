@@ -1,6 +1,5 @@
 import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
-import type { CompileRouterToStringOptions } from 'rou3/compiler'
 import { defu } from 'defu'
 import { tryUseNitro } from '../nitro.ts'
 import { pageDiagnostics } from '../diagnostics/pages.ts'
@@ -25,7 +24,7 @@ export interface RouteRulesRouter {
    * {@link RouteRulesRouter.matchAllRanked} does. `filter` leaves out the routes whose rules it
    * rejects, ranking the others as in the whole router.
    */
-  compileToString (options?: CompileRouterToStringOptions & { filter?: (data: Record<string, any>) => boolean }): string
+  compileToString (options?: { serialize?: (data: Record<string, any>) => string, filter?: (data: Record<string, any>) => boolean }): string
 }
 
 /** The rules of one route-rule pattern, with its position in the order of every pattern of the router. */
@@ -420,7 +419,7 @@ export function normalizeRouteRules (config: Record<string, RouteRuleConfig> | u
     } else if (swr === false && cache === undefined) {
       rules.cache = false
     } else if (cache !== undefined) {
-      rules.cache = cache === false ? false : cache
+      rules.cache = cache
     }
 
     normalized[key] = rules
@@ -568,19 +567,17 @@ export function createRouteRulesRouter (allRoutes: RouteRulesRoute[], baseURL: s
     routes,
     matchAll: (method, path) => matchAllRanked(method, path).map(route => route.data),
     matchAllRanked,
-    compileToString ({ filter, ...options } = {}) {
+    compileToString ({ filter, serialize = JSON.stringify } = {}) {
       const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
-      const serialize = options.serialize || JSON.stringify
       const serializeRanked = ({ rank, data }: RankedRouteRules) => `{rank:${rank},data:${serialize(data)}}`
       // a lone catch-all under no base matches every path, so it compiles to its rules rather
       // than a lookup; under a base the router compiles the prefix check itself
       if (!base && compiledRoutes.length === 1 && compiledRoutes[0]!.route === '/**') {
         const ranked = serializeRanked({ rank: ranks.get('/**')!, data: compiledRoutes[0]!.data })
-        return `/* @__PURE__ */ (() => {const r=${ranked};return () => ${options.matchAll ? '[r]' : 'r'};})()`
+        return `/* @__PURE__ */ (() => {const r=${ranked};return () => [r];})()`
       }
-      const compiled = compileRouterToString(createRankedRouter(compiledRoutes), { ...options, matchAll: true, serialize: serializeRanked })
-      const matcher = `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
-      return options.matchAll ? matcher : `/* @__PURE__ */ (m => (method, path) => m(method, path).at(-1))(${matcher})`
+      const compiled = compileRouterToString(createRankedRouter(compiledRoutes), { matchAll: true, serialize: serializeRanked })
+      return `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
     },
   }
 }

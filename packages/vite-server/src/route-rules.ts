@@ -48,7 +48,6 @@ export function addRouteRulesTemplate (): string {
       }
       const matchers = ['', ...methods].map((method) => {
         const matcher = createNormalizedRouteRulesRouter(routes, baseURL, fold, undefined, method).compileToString({
-          matchAll: true,
           serialize: rules => `{${Object.entries(rules)
             .flatMap(([name, value]) => {
               if (name === '__proto__' || SERVER_ONLY_RULES.has(name)) { return [] }

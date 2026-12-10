@@ -43,7 +43,7 @@ const rules = {
 
 function compileMatcher (baseURL: string) {
   const router = createRouteRulesRouter([{ route: '/**', method: '', data: { ssr: false } }], baseURL)
-  return new Function(`return ${router.compileToString({ matchAll: true })}`)() as (method: string, path: string) => Array<{ data: unknown }>
+  return new Function(`return ${router.compileToString()}`)() as (method: string, path: string) => Array<{ data: unknown }>
 }
 
 const paths = [

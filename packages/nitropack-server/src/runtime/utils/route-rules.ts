@@ -5,7 +5,7 @@ import type { NitroRouteRules } from 'nitropack/types'
 import { createRouter, toRouteMatcher } from 'radix3'
 import { withoutBase } from 'ufo'
 import { NUXT_NO_SSR } from 'nuxt/internal/renderer-config'
-import { resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
+import { PAYLOAD_REQUESTS, resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
 
 import { matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath, routePathReadings, serverHandlerRoutes } from '#internal/nuxt/route-rules.mjs'
 import { getServedBaseURL } from './base-url'
@@ -120,7 +120,7 @@ function isRendererRequest (method: string, path: string): boolean | undefined {
  */
 export function matchRouteRules (url: string, method?: string): NitroRouteRules {
   const path = url.split('?')[0]!
-  const payloadRequest = resolvePayloadRequest(path, matchPageRouteRules, NUXT_NO_SSR)
+  const payloadRequest = PAYLOAD_REQUESTS ? resolvePayloadRequest(path, matchPageRouteRules, NUXT_NO_SSR) : undefined
   const renderer = payloadRequest && method ? isRendererRequest(method.toLowerCase(), path) : true
   if (!payloadRequest || renderer === false) { return matchPageRouteRules(path) }
   const payloadRules = matchWith(payloadRequest.path, matchPayloadRouteRuleKeys)

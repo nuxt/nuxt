@@ -144,6 +144,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nuxt.options.nitro.plugins ||= []
   nuxt.options.nitro.plugins = nuxt.options.nitro.plugins.map(plugin => plugin ? resolveAlias(plugin, nuxt.options.alias) : plugin)
   nuxt.options.nitro.plugins.unshift(resolve(distDir, 'runtime/plugins/runtime-config'), resolve(distDir, 'runtime/plugins/payload-route-rules'))
+  const runtimePayloadExtraction = () => !!nuxt.options.experimental.payloadExtraction && nitro.routing.routeRules.routes.some(r => r.data.isr || r.data.cache)
   nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/error-cache-control'))
   if (nuxt4Host && !nuxt.options.experimental.inlineErrorRendering) {
     nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/arrival-request'))
@@ -277,7 +278,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         NUXT_EARLY_404: String(early404Patterns.length > 0),
         NUXT_PAGE_MATCHER: compilePageMatcher(early404Patterns),
         NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.sensitive),
-        NUXT_RUNTIME_PAYLOAD_EXTRACTION: String(!!nuxt.options.experimental.payloadExtraction && nitro.routing.routeRules.routes.some(r => r.data.isr || r.data.cache)),
+        NUXT_RUNTIME_PAYLOAD_EXTRACTION: String(runtimePayloadExtraction()),
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
         componentIslandsActive: '_componentIslandsActive',
@@ -639,6 +640,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     fold: !nuxt.options.router.options.sensitive,
     generatedPayloadKeys: () => nuxt.options._payloadRouteRuleKeys,
     payloadFilename: nuxt4Host && (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? '_payload.js' : '_payload.json',
+    payloadRequests: () => nuxt.options.dev ? 'always' : nuxt.options.ssr === false ? 'never' : runtimePayloadExtraction() ? 'always' : nuxt.options.experimental.payloadExtraction !== false ? 'prerender' : 'never',
   }))
 
   compat.beforeNitroConfig(nitroConfig)

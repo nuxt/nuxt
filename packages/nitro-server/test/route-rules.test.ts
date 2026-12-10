@@ -323,4 +323,25 @@ describe('payload route rules routing', () => {
     expect(match('/p/me/_payload.js')).toEqual(match('/p/me'))
     expect(match('/p/me/_payload.json').cache).toMatchObject({ swr: true, maxAge: 600 })
   })
+
+  it('matches the payload url of a page as a page of its own when no request can be a payload request', async () => {
+    for (const fold of [true, false]) {
+      const match = await loadPayloadMatcher(routeRules, { fold, payloadRequests: () => 'never', payloadPages: ['/p/me'] })
+      expect(match('/p/me/_payload.json').cache).toMatchObject({ swr: true, maxAge: 600 })
+    }
+  })
+
+  it('matches the payload of a page against the rules of the page only when prerendering', async () => {
+    for (const fold of [true, false]) {
+      const serve = await loadPayloadMatcher(routeRules, { fold, payloadRequests: () => 'prerender', payloadPages: ['/p/me'] })
+      expect(serve('/p/me/_payload.json').cache).toMatchObject({ swr: true, maxAge: 600 })
+      vi.stubGlobal('__TEST_PRERENDER__', true)
+      try {
+        const prerender = await loadPayloadMatcher(routeRules, { fold, payloadRequests: () => 'prerender', payloadPages: ['/p/me'] })
+        expect(prerender('/p/me/_payload.json')).toEqual(prerender('/p/me'))
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  })
 })

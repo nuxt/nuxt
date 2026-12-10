@@ -103,6 +103,20 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     expect(client).not.toContain('NUXT_E7003')
   })
 
+  it('does not ship payload route rule matching when no route extracts a payload at runtime', async () => {
+    const server = await fsp.readFile(join(rootDir, '.output/server/index.mjs'), 'utf8')
+
+    expect(server).toContain('/__nuxt_error')
+    expect(server).not.toContain('/__nuxt_error/_payload.json')
+  })
+
+  it('does not ship payload request resolution in the renderer when no route extracts a payload at runtime', async () => {
+    const renderer = await fsp.readFile(join(rootDir, '.output/server/_chunks/ssr.mjs'), 'utf8')
+
+    expect(renderer).toContain('_payload\\.json')
+    expect(renderer).not.toContain('.replace(/\\?.*$/')
+  })
+
   it('default server bundle size', async () => {
     const serverDir = join(rootDir, '.output/server')
 

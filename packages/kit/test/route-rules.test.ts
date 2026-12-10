@@ -393,12 +393,12 @@ describe('createNormalizedRouteRulesRouter', () => {
   it('orders a pattern after the patterns that contain it', () => {
     const router = createNormalizedRouteRulesRouter(routes, '', true)
     expect(router.matchAll('', '/b/a')).toEqual([{}, { layout: 'catch-all' }, { layout: 'nested' }])
-    expect(compile(router.compileToString({ matchAll: true }))('', '/b/a').map(route => route.data)).toEqual([{}, { layout: 'catch-all' }, { layout: 'nested' }])
+    expect(compile(router.compileToString())('', '/b/a').map(route => route.data)).toEqual([{}, { layout: 'catch-all' }, { layout: 'nested' }])
   })
 
   it('ranks the patterns a filter leaves out of a compiled router', () => {
     const router = createNormalizedRouteRulesRouter(routes, '', true)
-    const matcher = compile(router.compileToString({ matchAll: true, filter: data => !!data.layout }))
+    const matcher = compile(router.compileToString({ filter: data => !!data.layout }))
     expect(matcher('', '/b/a').map(route => route.data)).toEqual([{ layout: 'catch-all' }, { layout: 'nested' }])
   })
 
@@ -411,7 +411,7 @@ describe('createNormalizedRouteRulesRouter', () => {
       for (const key of keys) { addRoute(reference, '', key, key) }
       const contained = (key: string) => keys.filter(other => other !== key && compareRoutes(other, key) === 'superset').length
       const router = createNormalizedRouteRulesRouter(routes, '', true)
-      const matcher = compile(router.compileToString({ matchAll: true }))
+      const matcher = compile(router.compileToString())
       for (const path of paths) {
         const expected = findAllRoutes(reference, '', path).map(route => route.data).sort((a, b) => contained(a) - contained(b))
         expect(router.matchAll('', path).map(data => data.route), path).toEqual(expected)

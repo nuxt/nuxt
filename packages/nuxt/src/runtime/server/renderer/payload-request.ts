@@ -1,8 +1,11 @@
-import { NUXT_PAYLOAD_EXTRACTION, NUXT_RUNTIME_PAYLOAD_EXTRACTION } from 'nuxt/internal/renderer-config'
+import { NUXT_NO_SSR, NUXT_PAYLOAD_EXTRACTION, NUXT_RUNTIME_PAYLOAD_EXTRACTION } from 'nuxt/internal/renderer-config'
 import type { RendererRouteRules } from './runtime'
 import { payloadRequestToRoute, routeToPayloadURL } from './url'
 
 export const PAYLOAD_URL_RE = /^[^?]*\/_payload\.json(?:\?.*)?$/
+
+/** Whether a `_payload.json` request can render the payload of a page route in this build. */
+export const PAYLOAD_REQUESTS = !!(import.meta.dev || (!NUXT_NO_SSR && (NUXT_RUNTIME_PAYLOAD_EXTRACTION || (import.meta.prerender && NUXT_PAYLOAD_EXTRACTION))))
 
 /** Whether a server-rendered route with these rules has its payload extracted into a `_payload.json`. */
 export function extractsPayload (rules: Pick<RendererRouteRules, 'isr' | 'cache'>): boolean {

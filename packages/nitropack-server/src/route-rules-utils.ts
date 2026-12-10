@@ -186,7 +186,7 @@ export function normalizeRouteRules (config: Record<string, RouteRuleConfig> | u
     } else if (swr === false && cache === undefined) {
       rules.cache = false
     } else if (cache !== undefined) {
-      rules.cache = cache === false ? false : cache
+      rules.cache = cache
     }
 
     normalized[key] = rules
@@ -245,19 +245,17 @@ export function createRouteRulesRouter (routes: RouteRulesRoute[], baseURL: stri
     routes,
     matchAll: (method, path) => matchAllRanked(method, path).map(route => route.data),
     matchAllRanked,
-    compileToString ({ filter, ...options } = {}) {
+    compileToString ({ filter, serialize = JSON.stringify } = {}) {
       const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
-      const serialize = options.serialize || JSON.stringify
       const serializeRanked = ({ rank, data }: RankedRouteRules) => `{rank:${rank},data:${serialize(data)}}`
       // a lone catch-all under no base matches every path, so it compiles to its rules rather
       // than a lookup; under a base the router compiles the prefix check itself
       if (!base && compiledRoutes.length === 1 && compiledRoutes[0]!.route === '/**' && !compiledRoutes[0]!.method) {
         const ranked = serializeRanked({ rank: ranks.get('/**')!, data: compiledRoutes[0]!.data })
-        return `/* @__PURE__ */ (() => {const r=${ranked};return () => ${options.matchAll ? '[r]' : 'r'};})()`
+        return `/* @__PURE__ */ (() => {const r=${ranked};return () => [r];})()`
       }
-      const compiled = compileRouterToString(createRankedRouter(compiledRoutes), undefined, { ...options, matchAll: true, serialize: serializeRanked })
-      const matcher = `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
-      return options.matchAll ? matcher : `/* @__PURE__ */ (m => (method, path) => m(method, path).at(-1))(${matcher})`
+      const compiled = compileRouterToString(createRankedRouter(compiledRoutes), undefined, { matchAll: true, serialize: serializeRanked })
+      return `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
     },
   }
 }

@@ -973,7 +973,7 @@ export const routeRulesTemplate: NuxtTemplate = {
     return [
       hasRedirects,
       `import { defu } from ${JSON.stringify(defuPath)}`,
-      `const matcher = ${router.compileToString({ matchAll: true, serialize, filter: hasClientRules })}`,
+      `const matcher = ${router.compileToString({ serialize, filter: hasClientRules })}`,
       matching.genNormalizePathCode(fold),
       resolverCode,
       wildcardRedirects

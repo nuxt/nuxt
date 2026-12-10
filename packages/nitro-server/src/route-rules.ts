@@ -141,6 +141,8 @@ export interface RouteRulesRoutingOptions {
   generatedPayloadKeys: () => string[] | undefined
   /** The file name of a page payload, `_payload.js` when JSON payloads are disabled. Defaults to `_payload.json`. */
   payloadFilename?: string
+  /** When a payload URL can match the rules of its page: on every request, only when prerendering, or never. Defaults to every request. */
+  payloadRequests?: () => 'always' | 'prerender' | 'never'
 }
 
 /**
@@ -167,7 +169,8 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
         const generated = dynamicGeneratedPayloadKeys(options.generatedPayloadKeys())
         const rules = Object.fromEntries(Object.entries(nitro.options.routeRules || {}).filter(([key]) => !generated.has(key))) as RouteRules
         const payloadFilename = options.payloadFilename ?? '_payload.json'
-        const payloadRules = toPayloadRouteRules(rules, options.fold, payloadFilename)
+        const payloadRequests = options.payloadRequests?.() ?? 'always'
+        const payloadRules = payloadRequests === 'never' ? undefined : toPayloadRouteRules(rules, options.fold, payloadFilename)
         const compileOptions = {
           runtimeRules: { cache: '#nitro/runtime/route-rule-handlers' },
           baseURL: nitro.options.baseURL || '',
@@ -183,10 +186,8 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
           const foldedRules = foldRouteRules(rules)
           lines.push(
             `const findPageRouteRules = ${compileFindRouteRules(withFoldedRules(rules), compileOptions)}`,
-            `const findPayloadRouteRules = ${compileFindRouteRules(withFoldedRules(payloadRules), compileOptions)}`,
             compileHandlersImport(foldedRules, foldedOptions),
             `const findFoldedPageRouteRules = ${compileFindRouteRules(foldedRules, foldedOptions)}`,
-            `const findFoldedPayloadRouteRules = ${compileFindRouteRules(foldRouteRules(payloadRules), foldedOptions)}`,
             `const foldRouteCase = ${foldRouteCase.toString()}`,
             `const foldRouteRulePath = ${foldRouteRulePath.toString()}`,
             `const isObject = ${isObject.toString()}`,
@@ -197,28 +198,42 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
             `  return folded.length > sensitive.length ? withRequestBases(folded, path) : sensitive`,
             `}`,
             `const findRequestRouteRules = withFolded(findPageRouteRules, findFoldedPageRouteRules)`,
-            `const findPayloadRequestRouteRules = withFolded(findPayloadRouteRules, findFoldedPayloadRouteRules)`,
+          )
+          if (payloadRules) {
+            lines.push(
+              `const findPayloadRouteRules = ${compileFindRouteRules(withFoldedRules(payloadRules), compileOptions)}`,
+              `const findFoldedPayloadRouteRules = ${compileFindRouteRules(foldRouteRules(payloadRules), foldedOptions)}`,
+              `const findPayloadRequestRouteRules = /* @__PURE__ */ withFolded(findPayloadRouteRules, findFoldedPayloadRouteRules)`,
+            )
+          }
+        } else {
+          lines.push(`const findRequestRouteRules = ${compileFindRouteRules(rules, compileOptions)}`)
+          if (payloadRules) {
+            lines.push(`const findPayloadRequestRouteRules = ${compileFindRouteRules(payloadRules, compileOptions)}`)
+          }
+        }
+        if (!payloadRules) {
+          lines.push(
+            `export const setPayloadPathResolver = () => {}`,
+            `export const findRouteRules = findRequestRouteRules`,
           )
         } else {
           lines.push(
-            `const findRequestRouteRules = ${compileFindRouteRules(rules, compileOptions)}`,
-            `const findPayloadRequestRouteRules = ${compileFindRouteRules(payloadRules, compileOptions)}`,
+            `const RENDERER_ROUTES = ${JSON.stringify(rendererRoutes(nitro))}`,
+            FIND_ROUTE_EXPORT_RE.test(code)
+              ? `const findHandlerRoute = (method, path) => { const route = findRoute(method, path); return method === 'HEAD' && !route?.data.method ? findRoute('GET', path) : route }`
+              : `const findHandlerRoute = () => undefined`,
+            `const handlerRouteKey = ${handlerRouteKey.toString()}`,
+            `const isRendererRequest = (method, path) => { const route = findHandlerRoute(method, path); return !!route && RENDERER_ROUTES.includes(handlerRouteKey(route.data)) }`,
+            `let resolvePayloadPath = () => undefined`,
+            `export const setPayloadPathResolver = (resolver) => { resolvePayloadPath = resolver }`,
+            `const findPayloadAwareRouteRules = (method, path) => {`,
+            `  const payloadPath = path.endsWith(${JSON.stringify(`/${payloadFilename}`)}) && isRendererRequest(method, path) ? resolvePayloadPath(method, path) : undefined`,
+            `  return payloadPath ? findPayloadRequestRouteRules(method, payloadPath) : findRequestRouteRules(method, path)`,
+            `}`,
+            `export const findRouteRules = ${payloadRequests === 'prerender' ? 'import.meta.prerender ? findPayloadAwareRouteRules : findRequestRouteRules' : 'findPayloadAwareRouteRules'}`,
           )
         }
-        lines.push(
-          `const RENDERER_ROUTES = ${JSON.stringify(rendererRoutes(nitro))}`,
-          FIND_ROUTE_EXPORT_RE.test(code)
-            ? `const findHandlerRoute = (method, path) => { const route = findRoute(method, path); return method === 'HEAD' && !route?.data.method ? findRoute('GET', path) : route }`
-            : `const findHandlerRoute = () => undefined`,
-          `const handlerRouteKey = ${handlerRouteKey.toString()}`,
-          `const isRendererRequest = (method, path) => { const route = findHandlerRoute(method, path); return !!route && RENDERER_ROUTES.includes(handlerRouteKey(route.data)) }`,
-          `let resolvePayloadPath = () => undefined`,
-          `export const setPayloadPathResolver = (resolver) => { resolvePayloadPath = resolver }`,
-          `export const findRouteRules = (method, path) => {`,
-          `  const payloadPath = path.endsWith(${JSON.stringify(`/${payloadFilename}`)}) && isRendererRequest(method, path) ? resolvePayloadPath(method, path) : undefined`,
-          `  return payloadPath ? findPayloadRequestRouteRules(method, payloadPath) : findRequestRouteRules(method, path)`,
-          `}`,
-        )
         // the module is generated, so there is no source for a sourcemap to point at
         return { code: lines.join('\n'), map: { mappings: '' } }
       },

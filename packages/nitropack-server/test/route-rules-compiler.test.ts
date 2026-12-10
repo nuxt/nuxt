@@ -67,7 +67,7 @@ const rules = {
 
 function compileMatcher (baseURL: string) {
   const router = createRouteRulesRouter([{ route: '/**', method: '', data: { ssr: false } }], baseURL)
-  return new Function(`return ${router.compileToString({ matchAll: true })}`)() as (method: string, path: string) => Array<{ data: unknown }>
+  return new Function(`return ${router.compileToString()}`)() as (method: string, path: string) => Array<{ data: unknown }>
 }
 
 const paths = [
@@ -133,7 +133,7 @@ describe('route rule compiler', () => {
         }
       }).length
       const router = createRouteRulesRouter(keys.map(route => ({ route, method: '', data: { route } })), '')
-      const matcher = new Function(`return ${router.compileToString({ matchAll: true })}`)() as (method: string, path: string) => Array<{ data: { route: string } }>
+      const matcher = new Function(`return ${router.compileToString()}`)() as (method: string, path: string) => Array<{ data: { route: string } }>
       for (const path of paths) {
         const expected = findAllRoutes(reference, '', path).map(route => route.data).sort((a, b) => contained(a) - contained(b))
         expect(router.matchAll('', path).map(data => data.route), path).toEqual(expected)

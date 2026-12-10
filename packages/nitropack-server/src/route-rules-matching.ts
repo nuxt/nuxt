@@ -87,7 +87,7 @@ export function genServerRouteRulesCode (routeRules: Record<string, Record<strin
 
 function compileRouteRuleKeysMatcher (routes: RouteRulesRoute[], fold: boolean): string {
   return routes.length
-    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ matchAll: true, serialize: data => JSON.stringify(data.key) })
+    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ serialize: data => JSON.stringify(data.key) })
     : '() => []'
 }
 
