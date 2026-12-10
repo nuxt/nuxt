@@ -61,7 +61,7 @@ export const rendererOptions: NuxtRendererOptions = {
   createDocumentResponse,
   createError: init => new HTTPError(init),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints),
-  renderIsland: event => import('#internal/nuxt/island-renderer.mjs').then(r => r.default.fetch(event.req)),
+  renderIsland: event => import('#internal/nuxt/island-renderer.mjs').then(r => typeof r.default === 'function' ? r.default(event as H3Event) : r.default.fetch(event.req)),
   onRenderSuccess: import.meta.dev
     ? (event) => {
         import('#internal/nuxt/error-channel').then(({ clearErrorReport }) => clearErrorReport(appEvent(event).url)).catch(() => {})
