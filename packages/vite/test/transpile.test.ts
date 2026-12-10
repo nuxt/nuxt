@@ -20,16 +20,70 @@ describe('transpile patterns', () => {
     })
   })
 
-  it('should not match dependencies installed beneath an absolute directory', () => {
-    const nuxt = { options: { build: { transpile: ['/project/modules/local'] } } } as unknown as Nuxt
+  it.each(['/project/modules/local', '/project/modules/local/'])('should not match dependencies installed beneath an absolute directory (%s)', (dir) => {
+    const nuxt = { options: { build: { transpile: [dir] } } } as unknown as Nuxt
 
     runWithNuxtContext(nuxt, () => {
       const [pattern] = getTranspilePatterns({ isDev: true, isServer: true })
       expect(pattern!.test('/project/modules/local')).toBe(true)
       expect(pattern!.test('/project/modules/local/runtime/plugin.ts')).toBe(true)
+      expect(pattern!.test('/project/modules/local/src/node_modules_helper.ts')).toBe(true)
+      expect(pattern!.test('/project/modules/local/Comp.vue?vue&type=script')).toBe(true)
+      expect(pattern!.test('file:///project/modules/local/runtime/plugin.ts')).toBe(true)
       expect(pattern!.test('/project/modules/local/node_modules/dep/index.mjs')).toBe(false)
+      expect(pattern!.test('/project/modules/local/playground/node_modules/dep/index.mjs')).toBe(false)
+      expect(pattern!.test('file:///project/modules/local/node_modules/dep/index.mjs')).toBe(false)
       expect(pattern!.test('/project/modules/local-other/index.ts')).toBe(false)
       expect(pattern!.test('/other/project/modules/local/index.ts')).toBe(false)
+      expect(pattern!.test('file:///other/project/modules/local/index.ts')).toBe(false)
+    })
+  })
+
+  it.each(['C:/project/modules/local/', 'C:\\project\\modules\\local'])('should match Windows paths and file URLs for an absolute directory (%s)', (dir) => {
+    const nuxt = { options: { build: { transpile: [dir] } } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => {
+      const [pattern] = getTranspilePatterns({ isDev: true, isServer: true })
+      for (const separator of ['/', '\\']) {
+        const id = (path: string) => path.replaceAll('/', separator)
+        expect(pattern!.test(id('C:/project/modules/local'))).toBe(true)
+        expect(pattern!.test(id('C:/project/modules/local/runtime/plugin.ts'))).toBe(true)
+        expect(pattern!.test(id('C:/project/modules/local/node_modules/dep/index.mjs'))).toBe(false)
+        expect(pattern!.test(id('C:/project/modules/local-other/index.ts'))).toBe(false)
+        expect(pattern!.test(id('C:/other/project/modules/local/index.ts'))).toBe(false)
+      }
+      expect(pattern!.test('file:///C:/project/modules/local/runtime/plugin.ts')).toBe(true)
+      expect(pattern!.test('file:///C:/project/modules/local/node_modules/dep/index.mjs')).toBe(false)
+      expect(pattern!.test('file:///C:/project/modules/local-other/index.ts')).toBe(false)
+      expect(pattern!.test('file:///C:/other/project/modules/local/index.ts')).toBe(false)
+    })
+  })
+
+  it('should match files of an absolute directory that itself lives inside node_modules', () => {
+    const nuxt = { options: { build: { transpile: ['/project/node_modules/pkg/components', 'C:\\project\\node_modules\\pkg\\components'] } } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => {
+      const [posix, win] = getTranspilePatterns({ isDev: true, isServer: true })
+      expect(posix!.test('/project/node_modules/pkg/components/Button.mjs')).toBe(true)
+      expect(posix!.test('file:///project/node_modules/pkg/components/Button.mjs')).toBe(true)
+      expect(posix!.test('/project/node_modules/pkg/components/node_modules/dep/index.mjs')).toBe(false)
+
+      expect(win!.test('C:/project/node_modules/pkg/components/Button.mjs')).toBe(true)
+      expect(win!.test('C:\\project\\node_modules\\pkg\\components\\Button.mjs')).toBe(true)
+      expect(win!.test('file:///C:/project/node_modules/pkg/components/Button.mjs')).toBe(true)
+      expect(win!.test('file:///C:/project/node_modules/pkg/components/node_modules/dep/index.mjs')).toBe(false)
+    })
+  })
+
+  it('should match an absolute file entry with or without a query or hash', () => {
+    const nuxt = { options: { build: { transpile: ['/project/modules/local/module.ts'] } } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => {
+      const [pattern] = getTranspilePatterns({ isDev: true, isServer: true })
+      expect(pattern!.test('/project/modules/local/module.ts')).toBe(true)
+      expect(pattern!.test('/project/modules/local/module.ts?v=123')).toBe(true)
+      expect(pattern!.test('/project/modules/local/module.ts#hash')).toBe(true)
+      expect(pattern!.test('/project/modules/local/module.tsx')).toBe(false)
     })
   })
 })

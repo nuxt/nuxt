@@ -34,8 +34,9 @@ function toTranspilePattern (pattern: string): RegExp {
   if (!isAbsolute(pattern)) {
     return new RegExp(escapeRegExp(pattern))
   }
+  const filePrefix = pattern.startsWith('/') ? '(?:file:\\/\\/)?' : '(?:file:\\/\\/\\/)?'
   const dir = escapeRegExp(withoutTrailingSlash(pattern)).replace(/\//g, '[\\\\/]')
-  return new RegExp(`^${dir}(?=[\\\\/]|$)(?!.*[\\\\/]node_modules[\\\\/])`)
+  return new RegExp(`^${filePrefix}${dir}(?=[\\\\/?#]|$)(?![^?#]*[\\\\/]node_modules[\\\\/])`)
 }
 
 /** The string patterns of `build.transpile`, for `optimizeDeps.exclude`. */
