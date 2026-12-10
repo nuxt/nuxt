@@ -801,6 +801,18 @@ describe('nitro config from nuxt options', () => {
     expect(resolveNitroRuntimeConfig(runtimeConfig)).toMatchObject({ nitro: { envPrefix: 'NUXT_' } })
   })
 
+  it('drops ignore patterns outside `serverDir`', async () => {
+    await withNitro({ ignore: ['/vendor', '!/vendor', '/server/ignored.ts', '!/server/kept.ts', '/**/secret.ts'] }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.ignore).not.toContain('../vendor')
+      expect(nitroConfig.ignore).not.toContain('!../vendor')
+      expect(nitroConfig.ignore).not.toContain('../.nuxt')
+      expect(nitroConfig.ignore).toContain('ignored.ts')
+      expect(nitroConfig.ignore).toContain('!kept.ts')
+      expect(nitroConfig.ignore).toContain('**/secret.ts')
+      expect(nitroConfig.ignore).toContain('**/*.spec.ts')
+    })
+  })
+
   it('activates the island renderer under `auto` for nested server pages', async () => {
     await withNitro({ dev: false, experimental: { componentIslands: 'auto' } }, (nitro, _nitroConfig, nuxt) => {
       const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as () => string
