@@ -515,7 +515,12 @@ export function _createUseAsyncData<
         lastEntry = nuxtApp._asyncData[key.value]
         // otherwise let execute() perform a fresh getCachedData lookup so subscribers that mount
         // after the initial fetch has settled still go through getCachedData (#35116)
-        return () => nuxtApp._asyncData[key.value]!.execute(initialFetchOptions)
+        return () => {
+          const execOptions = import.meta.client && !('cachedData' in initialFetchOptions) && !nuxtApp.isHydrating && isHydratingComponent(nuxtApp, setupInstance)
+            ? { ...initialFetchOptions, cachedData: getInitialCachedData(key.value) }
+            : initialFetchOptions
+          return nuxtApp._asyncData[key.value]!.execute(execOptions)
+        }
       }
 
       const initialFetch = createInitialFetch()

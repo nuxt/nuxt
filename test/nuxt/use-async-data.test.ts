@@ -1630,6 +1630,47 @@ describe('useAsyncData', () => {
       expect(first.pending.value).toBe(false)
       expect(first.data.value).toBe('refreshed')
     })
+
+    it('should expose `nuxtApp.isHydrating` to custom `getCachedData` for a late-hydrating subscriber on a settled shared key', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+      const seenHydrating: Array<boolean | undefined> = []
+      const getCachedData = vi.fn((key: string, app: NuxtApp) => {
+        seenHydrating.push(app.isHydrating)
+        return app.isHydrating ? app.payload.data[key] : undefined
+      })
+
+      const clientSubscriber = await mountSuspended(defineComponent({
+        setup () {
+          useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div')
+        },
+      }))
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      expect(seenHydrating).toEqual([false])
+
+      const container = document.createElement('div')
+      container.innerHTML = '<div>client</div>'
+      const hydratingApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => hydratingApp.mount(container))
+      onTestFinished(() => {
+        hydratingApp.unmount()
+        clientSubscriber.unmount()
+      })
+      await flushPromises()
+
+      expect(seenHydrating).toEqual([false, true])
+      expect(nuxtApp.isHydrating).toBe(false)
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtData(uniqueKey).data.value).toBe('client')
+    })
   })
 
   it('should retain the old data when a computed key changes', async () => {
