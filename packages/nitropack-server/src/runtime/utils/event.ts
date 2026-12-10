@@ -264,11 +264,15 @@ function toBufferedStream (event: H3Event): ReadableStream<Uint8Array<ArrayBuffe
 
 function toOneShotStream (event: H3Event, req: H3Event['node']['req'] & Record<PropertyKey, unknown>, state: RequestBodyState): ReadableStream<Uint8Array<ArrayBuffer>> {
   let iterator: AsyncIterator<Buffer> | undefined
+  let cancelled = false
   return new ReadableStream<Uint8Array<ArrayBuffer>>({
     async pull (controller) {
       if (!iterator) {
         if (state.preferBuffered || isBufferedByH3(event, req, state)) {
           const body = await readRawBody(event, false)
+          if (cancelled) {
+            return
+          }
           if (body && body.byteLength) {
             controller.enqueue(new Uint8Array(body))
           }
@@ -279,17 +283,22 @@ function toOneShotStream (event: H3Event, req: H3Event['node']['req'] & Record<P
         iterator = req[Symbol.asyncIterator]()
       }
       const result = await iterator.next()
+      if (cancelled) {
+        return
+      }
       if (result.done) {
         controller.close()
       } else {
         controller.enqueue(new Uint8Array(result.value))
       }
     },
-    async cancel () {
+    cancel () {
+      cancelled = true
       if (!state.preferBuffered && !isBufferedByH3(event, req, state)) {
         markStreamed(req, state)
       }
-      await iterator?.return?.()
+      req.pause?.()
+      void iterator?.return?.().catch(() => {})
     },
   }, { highWaterMark: 0 })
 }

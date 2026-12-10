@@ -356,4 +356,26 @@ describe('portable event body', () => {
 
     await reader.cancel()
   })
+
+  it('settles cancel() while a read is pending on a stalled stream', async () => {
+    const stalled = new Readable({ read () {} })
+    const nodeReq = Object.assign(stalled, {
+      method: 'POST',
+      url: '/stalled',
+      headers: { 'host': '127.0.0.1', 'transfer-encoding': 'chunked' },
+      socket: {},
+    }) as unknown as IncomingMessage
+    const nodeRes = { once () {}, writableFinished: false } as unknown as ServerResponse
+    const event = createEvent(nodeReq, nodeRes)
+
+    const reader = toPortableEvent(event).req.body!.getReader()
+    const pendingRead = reader.read()
+    await new Promise(resolve => setImmediate(resolve))
+
+    await withTimeout(reader.cancel(), 'cancel stalled stream')
+    await expect(withTimeout(pendingRead, 'pending read')).resolves.toEqual({ done: true, value: undefined })
+
+    stalled.push(Buffer.from('late'))
+    stalled.push(null)
+  })
 })
