@@ -86,6 +86,29 @@ describe('transpile patterns', () => {
       expect(pattern!.test('/project/modules/local/module.tsx')).toBe(false)
     })
   })
+
+  it('should match child files beneath a filesystem root while excluding node_modules', () => {
+    const nuxt = { options: { build: { transpile: ['/', 'C:\\'] } } } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => {
+      const [posixRoot, winRoot] = getTranspilePatterns({ isDev: true, isServer: true })
+      expect(posixRoot!.test('/')).toBe(true)
+      expect(posixRoot!.test('/runtime/plugin.ts')).toBe(true)
+      expect(posixRoot!.test('file:///runtime/plugin.ts')).toBe(true)
+      expect(posixRoot!.test('/node_modules/dep/index.mjs')).toBe(false)
+      expect(posixRoot!.test('/app/node_modules/dep/index.mjs')).toBe(false)
+      expect(posixRoot!.test('file:///node_modules/dep/index.mjs')).toBe(false)
+      expect(posixRoot!.test('relative/plugin.ts')).toBe(false)
+      expect(posixRoot!.test('')).toBe(false)
+
+      expect(winRoot!.test('C:/runtime/plugin.ts')).toBe(true)
+      expect(winRoot!.test('C:\\runtime\\plugin.ts')).toBe(true)
+      expect(winRoot!.test('file:///C:/runtime/plugin.ts')).toBe(true)
+      expect(winRoot!.test('C:/node_modules/dep/index.mjs')).toBe(false)
+      expect(winRoot!.test('C:\\app\\node_modules\\dep\\index.mjs')).toBe(false)
+      expect(winRoot!.test('file:///C:/node_modules/dep/index.mjs')).toBe(false)
+    })
+  })
 })
 
 // https://github.com/nuxt/nuxt/issues/33828

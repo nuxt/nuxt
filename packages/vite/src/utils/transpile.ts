@@ -35,6 +35,9 @@ function toTranspilePattern (pattern: string): RegExp {
     return new RegExp(escapeRegExp(pattern))
   }
   const filePrefix = pattern.startsWith('/') ? '(?:file:\\/\\/)?' : '(?:file:\\/\\/\\/)?'
+  if (pattern === '/') {
+    return new RegExp(`^${filePrefix}(?=[\\\\/])(?![^?#]*[\\\\/]node_modules[\\\\/])`)
+  }
   const dir = escapeRegExp(withoutTrailingSlash(pattern)).replace(/\//g, '[\\\\/]')
   return new RegExp(`^${filePrefix}${dir}(?=[\\\\/?#]|$)(?![^?#]*[\\\\/]node_modules[\\\\/])`)
 }
