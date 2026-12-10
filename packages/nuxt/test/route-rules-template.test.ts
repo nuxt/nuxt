@@ -253,7 +253,6 @@ describe('route rules template on Nitro v3', () => {
   const patternRules = {
     '/star/*': { appMiddleware: 'star' },
     '/file/name.*': { appMiddleware: 'file' },
-    '/before/*/end': { appMiddleware: 'before' },
     '/any/:id(.*)': { appMiddleware: 'any' },
     '/suffix/**/end': { appMiddleware: 'suffix' },
     '/user/:user-id': { appMiddleware: 'user' },
@@ -264,7 +263,6 @@ describe('route rules template on Nitro v3', () => {
     const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, patternRules, undefined, 3))
     expect(matcher('/star/a/b').appMiddleware).toEqual({ star: true })
     expect(matcher('/file/name.tar/gz').appMiddleware).toEqual({ file: true })
-    expect(matcher('/before/a/b/end').appMiddleware).toEqual({ before: true })
     expect(matcher('/any/a/b').appMiddleware).toEqual({ any: true })
     expect(matcher('/suffix/a/end').appMiddleware).toEqual({ suffix: true })
     expect(matcher('/suffix/a/b').appMiddleware).toBeUndefined()
@@ -276,15 +274,20 @@ describe('route rules template on Nitro v3', () => {
 
   it('keeps matching route rule patterns the way nitropack does', async () => {
     for (const nitroMajor of [undefined, 2] as const) {
-      const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, patternRules, undefined, nitroMajor))
+      const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, { ...patternRules, '/before/*/end': { appMiddleware: 'before' } }, undefined, nitroMajor))
       expect(matcher('/star/a').appMiddleware).toEqual({ star: true })
       expect(matcher('/star/a/b').appMiddleware).toBeUndefined()
       expect(matcher('/file/name.tar/gz').appMiddleware).toBeUndefined()
+      expect(matcher('/before/a/end').appMiddleware).toEqual({ before: true })
       expect(matcher('/before/a/b/end').appMiddleware).toBeUndefined()
       expect(matcher('/any/a/b').appMiddleware).toBeUndefined()
       expect(matcher('/suffix/a/b').appMiddleware).toEqual({ suffix: true })
       expect(matcher('/user/a').appMiddleware).toEqual({ user: true })
     }
+  })
+
+  it('rejects a route rule key with a `*` that does not end it on Nitro v3', async () => {
+    await expect(getRouteRulesTemplate(false, { '/before/*/end': { appMiddleware: 'before' } }, undefined, 3)).rejects.toThrow('has a `*` before the end of the pattern')
   })
 
   it('merges client rules in containment order among every page rule on Nitro v3', async () => {

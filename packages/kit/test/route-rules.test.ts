@@ -5,7 +5,7 @@ import type { Nuxt } from '@nuxt/schema'
 import { addRoute, createRouter } from 'rou3'
 import { runWithNuxtContext } from '../src/context.ts'
 import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules } from '../src/internal/route-path.ts'
-import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadRouteRuleKey } from '../src/internal/route-rules.ts'
+import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadRouteRuleKey } from '../src/internal/route-rules.ts'
 
 const RESERVED_RE = /[%;/?:@&=+$,#]/g
 
@@ -306,6 +306,20 @@ describe('assertSingleCatchAllRouteRuleKey', () => {
       } else {
         expect(() => assertSingleCatchAllRouteRuleKey(key), key).not.toThrow()
       }
+    }
+  })
+})
+
+describe('assertTrailingStarRouteRuleKey', () => {
+  it('rejects a `*` before the end of a key', () => {
+    for (const key of ['/*/comments', '/a/*/b', '/a/x*/b', 'GET /*/a', '/*/comments/**']) {
+      expect(() => assertTrailingStarRouteRuleKey(key), key).toThrow(`The route rule \`${key}\` in \`routeRules\` has a \`*\` before the end of the pattern`)
+    }
+  })
+
+  it('accepts a `*` at the end of a key, catch-alls and constraints', () => {
+    for (const key of ['/*', '/a/*', '/a/*/', '/a/x*', '/**', '/a/**/b', '/a/**:rest', '/a/:p*/b', '/a/:p+/b', '/a/:p(.*)/b', '/a/:p([a-z]*)/b', 'GET /a/*']) {
+      expect(() => assertTrailingStarRouteRuleKey(key), key).not.toThrow()
     }
   })
 })
