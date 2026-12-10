@@ -203,6 +203,7 @@
         "@nuxt/devtools-onboard",
         "@nuxt/telemetry",
         "@nuxt/nitro-v3-server",
+        "@nuxt/nitropack-server",
         "@nuxt/vite-builder",
         "@nuxt/vite-server",
         "pug"
