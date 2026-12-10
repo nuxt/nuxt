@@ -64,7 +64,9 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
         // different content across builds. The entry and its imports are loaded before any
         // other chunk runs, so they never need preloading
         for (const chunk of Object.values(bundle)) {
-          if (chunk.type === 'chunk' && chunk.fileName !== entryChunkFileName && chunk.imports.includes(entryChunkFileName)) {
+          // other entries are kept as they are: an html document's chunk only imports the
+          // entry, and Vite writes its script tags from those imports
+          if (chunk.type === 'chunk' && !chunk.isEntry && chunk.imports.includes(entryChunkFileName)) {
             chunk.imports = chunk.imports.filter(fileName => fileName !== entryChunkFileName)
           }
         }
