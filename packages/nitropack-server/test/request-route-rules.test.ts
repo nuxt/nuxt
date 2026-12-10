@@ -142,6 +142,74 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/api/_payload.json', {}, 'PUT'))).toEqual({ ssr: true, isr: 60, headers: { 'x-page': 'api' } })
   })
 
+  it('resolves cors headers for a payload url that h3 may dispatch to a server handler or the renderer only when both agree', async () => {
+    const partner = { 'access-control-allow-origin': 'https://partner.example', 'access-control-allow-credentials': 'true' }
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/api': { isr: 60, headers: { 'x-page': 'api' } },
+        '/api/:id': { headers: { ...partner, 'x-rule': 'child' } },
+        '/shared/**': { isr: 60, headers: partner },
+      },
+      serverHandlerRoutes: [['/api/:id', 'put', false], ['/api/**', 'get', false], ['/shared/:id', 'put', false], ['/shared/**', 'get', false], ['/**', 'all', true]],
+    })
+    expect(resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, headers: { 'x-page': 'api', 'x-rule': 'child', 'cache-control': 'private, no-store' } })
+    expect(resolveRequestRouteRules(event('/shared/_payload.json'))).toEqual({ ssr: true, headers: { ...partner, 'cache-control': 'private, no-store' } })
+  })
+
+  it('resolves cors headers for a path whose readings match different rules only when every reading agrees', async () => {
+    const { matchRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/a/**': { headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'x-rule': 'a' } },
+        '/api/**': { headers: { 'access-control-allow-headers': '*' } },
+      },
+    })
+    expect(matchRouteRules('/a/../api/x')).toEqual({ ssr: true, headers: { 'access-control-allow-headers': '*', 'x-rule': 'a' } })
+  })
+
+  it('resolves a cors header for a path whose readings match different rules only when every reading has the value of all of them', async () => {
+    const { matchRouteRules } = await load({
+      routeRules: {
+        '/a/**': { headers: { 'access-control-allow-origin': 'https://a.example' } },
+        '/:p/:q/a/**': { headers: { 'access-control-allow-origin': '*' } },
+      },
+    })
+    expect(matchRouteRules('/a/c/b/a')).toEqual({ headers: { 'access-control-allow-origin': 'https://a.example' } })
+    expect(matchRouteRules('/a/../a/c/b/a')).toEqual({})
+  })
+
+  it('compares the last spelling of a cors header across readings', async () => {
+    const { matchRouteRules } = await load({
+      routeRules: {
+        '/**': { headers: { 'access-control-allow-origin': '*' } },
+        '/a/**': { headers: { 'Access-Control-Allow-Origin': 'https://a.example' } },
+        '/a/x': { headers: { 'Access-Control-Allow-Origin': 'https://b.example' } },
+      },
+    })
+    expect(matchRouteRules('/a/x')).toEqual({ headers: { 'access-control-allow-origin': '*', 'Access-Control-Allow-Origin': 'https://b.example' } })
+    expect(matchRouteRules('/a//x')).toEqual({})
+  })
+
+  it('resolves a private cache-control header for a path whose readings match different cache-control headers', async () => {
+    const { matchRouteRules } = await load({
+      routeRules: {
+        '/:p/:q/:r/**': { headers: { 'cache-control': 'public, max-age=60' } },
+        '/a/**': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'a' } },
+      },
+    })
+    expect(matchRouteRules('/b/b')).toEqual({})
+    expect(matchRouteRules('/b/b/.')).toEqual({ headers: { 'cache-control': 'private, no-store' } })
+    expect(matchRouteRules('/a/./b')).toEqual({ headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'a' } })
+  })
+
+  it('resolves rules for a path without its query', async () => {
+    const { matchRouteRules } = await load({ routeRules: { '/:p/:q': { headers: { 'x-frame-options': 'DENY' } } } })
+    expect(matchRouteRules('/a/b?x=1')).toEqual({ headers: { 'x-frame-options': 'DENY' } })
+    expect(matchRouteRules('/a/b/?x=1')).toEqual({ headers: { 'x-frame-options': 'DENY' } })
+    expect(matchRouteRules('/_payload.json?x=1')).toEqual(matchRouteRules('/_payload.json'))
+  })
+
   it('resolves rules for a payload request with dot segments or repeated slashes without caching or the rules of deeper keys', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
