@@ -45,23 +45,54 @@ describe('typed pages', () => {
   })
 
   it('types the params of the pages like their file names', async () => {
-    // inside the package so `nuxt` resolves
-    const rootDir = mkdtempSync(join(fileURLToPath(new URL('.', import.meta.url)), '.typed-params-'))
-    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
-    for (const file of ['users/[id=int].vue', 'docs/[...slug].vue', 'blog/[[...slug]].vue']) {
-      mkdirSync(join(rootDir, 'app/pages', file, '..'), { recursive: true })
-      writeFileSync(join(rootDir, 'app/pages', file), '<template><div /></template>')
-    }
-    writeFileSync(join(rootDir, 'nuxt.config.ts'), 'export default defineNuxtConfig({})')
+    const dts = await generateTypes({ 'users/[id=int].vue': '', 'docs/[...slug].vue': '', 'blog/[[...slug]].vue': '' })
+    expect(routeInfo(dts, 'users-id')?.params).toBe(`{ 'id': number }`)
+    expect(routeInfo(dts, 'docs-slug')?.params).toBe(`{ 'slug': string }`)
+    expect(routeInfo(dts, 'blog-slug')?.params).toBe(`{ 'slug': string | null }`)
+  })
 
-    const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true, experimental: { typedPages: true } } })
-    onTestFinished(() => nuxt.close())
-    await buildNuxt(nuxt)
+  it('types a path set by definePageMeta like a path set by definePage', async () => {
+    const dts = await generateTypes({
+      'users/[id=int].vue': `<script setup lang="ts">definePageMeta({ path: '/u/:uid' })</script>`,
+      'parent.vue': '',
+      'parent/[a].vue': '',
+      'parent/[a]/[b].vue': `<script setup lang="ts">definePageMeta({ path: '/abs/:c' })</script>`,
+      'parent/[a]/rel.vue': `<script setup lang="ts">definePageMeta({ path: 'rel/:d' })</script>`,
+    })
+    expect(routeInfo(dts, 'users-id')).toEqual({ path: '/u/:uid', params: `{ 'uid': string }` })
+    expect(routeInfo(dts, 'parent-a-b')).toEqual({ path: '/abs/:c', params: `{ 'c': string }` })
+    expect(routeInfo(dts, 'parent-a-rel')).toEqual({ path: '/parent/:a/rel/:d', params: `{ 'a': string, 'd': string }` })
+  })
 
-    const dts = readFileSync(join(nuxt.options.buildDir, 'types/typed-router.d.ts'), 'utf8')
-    const params = (name: string) => dts.match(new RegExp(`'${name}': RouteRecordInfo<\\s*'${name}',\\s*'[^']*',\\s*(\\{[^}]*\\})`))?.[1]
-    expect(params('users-id')).toBe(`{ 'id': number }`)
-    expect(params('docs-slug')).toBe(`{ 'slug': string }`)
-    expect(params('blog-slug')).toBe(`{ 'slug': string | null }`)
+  it('types named views and dotted file names like the pages folder', async () => {
+    const dts = await generateTypes({ 'index.vue': '', 'index@aside.vue': '', 'a.b.vue': '' })
+    expect(routeInfo(dts, 'a.b')?.path).toBe('/a.b')
+    expect(fileInfo(dts, 'app/pages/index@aside.vue')).toContain(`'index'`)
   })
 })
+
+/** Generates `typed-router.d.ts` for a project with the given pages, relative to `app/pages`. */
+async function generateTypes (pages: Record<string, string>) {
+  // inside the package so `nuxt` resolves
+  const rootDir = mkdtempSync(join(fileURLToPath(new URL('.', import.meta.url)), '.typed-params-'))
+  onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+  for (const [file, script] of Object.entries(pages)) {
+    mkdirSync(join(rootDir, 'app/pages', file, '..'), { recursive: true })
+    writeFileSync(join(rootDir, 'app/pages', file), `${script}<template><div /></template>`)
+  }
+  writeFileSync(join(rootDir, 'nuxt.config.ts'), 'export default defineNuxtConfig({})')
+
+  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true, experimental: { typedPages: true } } })
+  onTestFinished(() => nuxt.close())
+  await buildNuxt(nuxt)
+  return readFileSync(join(nuxt.options.buildDir, 'types/typed-router.d.ts'), 'utf8')
+}
+
+function routeInfo (dts: string, name: string) {
+  const match = dts.match(new RegExp(`'${name}': RouteRecordInfo<\\s*'${name}',\\s*'([^']*)',\\s*(\\{[^}]*\\}|Record<never, never>)`))
+  return match && { path: match[1], params: match[2] }
+}
+
+function fileInfo (dts: string, file: string) {
+  return dts.match(new RegExp(`'${file}': \\{[^}]*\\}`))?.[0]
+}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import fs from 'node:fs'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
-import { augmentAndResolve, augmentPages, createPagesContext, getPageComponentNames, invalidatePageSymlink, relativizeToParent, resolveRoutePaths } from '../src/pages/utils.ts'
+import { augmentAndResolve, augmentPages, createPagesContext, getPageComponentNames, invalidatePageSymlink, resolveRoutePaths } from '../src/pages/utils.ts'
 import { normalizeRoutes } from './utils.ts'
 import { dynamicPageMetaCache, getDynamicPageMeta } from '../src/pages/page-meta-extraction.ts'
 import type { ScanReporter } from '../src/core/scan-problems.ts'
@@ -13,7 +13,6 @@ import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
 import fc from 'fast-check'
-import { joinURL, withoutTrailingSlash } from 'ufo'
 
 const mockNuxt = vi.hoisted(() => ({
   options: {
@@ -490,60 +489,11 @@ describe('pages:createPagesContext tree', () => {
   })
 })
 
-describe('pages:relativizeToParent', () => {
-  const tests: Array<[parentFullPath: string, childPath: string, expected: string | undefined]> = [
-    ['/parent', '/parent/child', 'child'],
-    ['/parent/:id()', '/parent/:id/child', 'child'],
-    ['/parent/:id', '/parent/:id()/child', 'child'],
-    ['/parent/:id()+', '/parent/:id+/child', 'child'],
-    ['/parent/:id(\\d+)', '/parent/:id(\\d+)/child', 'child'],
-    ['/parent/:id()', '/parent/:id()/:childId?/child', ':childId?/child'],
-    ['/parent', 'relative/child', 'relative/child'],
-    ['/', '/child', 'child'],
-    ['/parent/:id()', '/parent/:id(\\d+)/child', undefined],
-    ['/parent', '/detached', undefined],
-    ['/parent', '/parent-sibling/child', undefined],
-    ['/parent/:id()', '/parent', undefined],
-  ]
-  it.each(tests)('should relativize %s + %s to %s', (parentFullPath, childPath, expected) => {
-    expect(relativizeToParent(parentFullPath, childPath)).toBe(expected)
-  })
-
+describe('pages:resolveRoutePaths', () => {
   const segment = fc.constantFrom(
     'a', 'b', 'foo', 'foo-bar', 'foobar', '测试', '%E6%B5%8B', 'a.b', '(group)',
     ':id', ':id()', ':id?', ':id+', ':id*', ':id(\\d+)', ':slug()', ':slug?', ':pathMatch(.*)*',
   )
-  const routePath = fc.array(segment, { maxLength: 4 }).map(segments => '/' + segments.join('/'))
-  const parentPath = fc.oneof(routePath, routePath.map(path => path === '/' ? path : path + '/'))
-  const canonicalize = (path: string) => withoutTrailingSlash(path.replace(/:(\w+)\(\)([+*?]?)/g, ':$1$2')) || '/'
-  const splitSegments = (path: string) => {
-    const segments = canonicalize(path).split('/')
-    return segments.at(-1) === '' ? segments.slice(0, -1) : segments
-  }
-
-  it('should return a remainder that rejoins with the parent to give the child path', () => {
-    fc.assert(fc.property(parentPath, routePath, (parentFullPath, childPath) => {
-      const remainder = relativizeToParent(parentFullPath, childPath)
-      fc.pre(remainder !== undefined)
-      expect(canonicalize(joinURL(parentFullPath, remainder!))).toBe(canonicalize(childPath))
-    }), { numRuns: 1000 })
-  })
-
-  it('should always relativize a child path that extends the parent path', () => {
-    fc.assert(fc.property(parentPath, fc.array(segment, { minLength: 1, maxLength: 3 }), (parentFullPath, extraSegments) => {
-      const childPath = joinURL(parentFullPath, extraSegments.join('/'))
-      expect(relativizeToParent(parentFullPath, childPath)).toBe(extraSegments.join('/'))
-    }), { numRuns: 1000 })
-  })
-
-  it('should only return undefined for a child path detached from the parent', () => {
-    fc.assert(fc.property(parentPath, routePath, (parentFullPath, childPath) => {
-      const parentSegments = splitSegments(parentFullPath)
-      const childSegments = splitSegments(childPath)
-      const extendsParent = parentSegments.every((segment, index) => segment === childSegments[index])
-      expect(relativizeToParent(parentFullPath, childPath) !== undefined).toBe(extendsParent)
-    }), { numRuns: 1000 })
-  })
 
   it('should resolve every route path in a page tree to a normalized absolute path', () => {
     const page: fc.Arbitrary<NuxtPage> = fc.letrec<{ page: NuxtPage }>(tie => ({

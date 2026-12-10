@@ -58,6 +58,16 @@ const TRAILING_SLASHES_RE = /\/+$/
  */
 export const pageTreeNodes = new WeakMap<NuxtPage, TreeNode>()
 
+/** How a page was emitted from its files, to add the files again in another route tree. */
+export interface PageFiles {
+  /** Path of the page when it was emitted. */
+  path: string
+  /** Route path of each file of the page, relative to its pages directory and without the extension. */
+  routePaths: Record<string, string>
+}
+
+export const pageFiles = new WeakMap<NuxtPage, PageFiles>()
+
 /** Nuxt route names: `users/[id]/index.vue` becomes `users-id`. Groups are left out. */
 function getRouteName (node: TreeNode): string {
   const parts: string[] = []
@@ -179,6 +189,7 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
       const file = components.default ?? Object.values(components)[0]!
       const page: NuxtPage = { path: isNested ? path : `/${path}`, file, children: [] }
       pageTreeNodes.set(page, child)
+      pageFiles.set(page, { path: page.path, routePaths: Object.fromEntries(Object.values(components).map(file => [file, routePaths.get(file)!])) })
 
       const groups: string[] = []
       for (let current: TreeNode | undefined = child; current?.parent; current = current.parent) {
@@ -254,6 +265,7 @@ function clonePages (pages: NuxtPage[]): NuxtPage[] {
     if (page.meta) { clone.meta = { ...page.meta, groups: [...page.meta.groups as string[]] } }
     if (page.components) { clone.components = { ...page.components } }
     pageTreeNodes.set(clone, pageTreeNodes.get(page)!)
+    pageFiles.set(clone, pageFiles.get(page)!)
     return clone
   })
 }
@@ -789,33 +801,4 @@ export function resolveRoutePaths (page: NuxtPage, parent = '/'): string[] {
     joinURL(parent, page.path),
     ...page.children?.flatMap(child => resolveRoutePaths(child, joinURL(parent, page.path))) || [],
   ]
-}
-
-// `:id()` matches identically to `:id` in vue-router (an empty regex falls back to the
-// default matcher), so collapse an empty param regex before comparing segments.
-const EMPTY_PARAM_REGEXP_RE = /:(\w+)\(\)([+*?]?)/g
-function canonicalizeParams (path: string): string {
-  return path.replace(EMPTY_PARAM_REGEXP_RE, ':$1$2')
-}
-/**
- * Strip the leading segments an absolute child path shares with its parent's `fullPath`.
- * Inserting only the remainder avoids re-declaring the parent's params on the child node.
- * The remainder only determines the node's own params, as the absolute child path is
- * re-applied as a path override afterwards and becomes the route's `fullPath`.
- *
- * Returns `undefined` when the child path does not extend the parent's full path, as there
- * is then no remainder that declares the child's own params and nothing else.
- */
-export function relativizeToParent (parentFullPath: string, childPath: string): string | undefined {
-  if (!childPath.startsWith('/')) {
-    return childPath
-  }
-  const parentSegments = canonicalizeParams(parentFullPath).replace(/\/$/, '').split('/')
-  const childSegments = childPath.split('/')
-  for (let index = 0; index < parentSegments.length; index++) {
-    if (canonicalizeParams(childSegments[index] ?? '') !== parentSegments[index]) {
-      return
-    }
-  }
-  return childSegments.slice(parentSegments.length).join('/')
 }

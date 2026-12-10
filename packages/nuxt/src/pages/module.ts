@@ -306,7 +306,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
 
   const useExperimentalTypedPages = nuxt.options.experimental.typedPages
   if (useExperimentalTypedPages) {
-    await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes, originalPagePaths })
+    await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes })
   }
 
   // Add $router types and vue-router volar plugins
