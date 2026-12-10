@@ -1,6 +1,7 @@
 /// <reference path="./config-types.ts" />
 
-import { addTypeTemplate, installModule } from 'nuxt/kit'
+import { addTypeTemplate, installModule, updateAppConfig } from 'nuxt/kit'
+import { z } from 'zod'
 import { typescriptBundlerResolution, withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
@@ -26,6 +27,11 @@ export default withMatrix({
       }
     },
     './modules/test',
+    function () {
+      updateAppConfig({
+        schemaThing: z.object({ value: z.union([z.string(), z.literal(false)]).default('default') }),
+      })
+    },
     [
       '~~/modules/example',
       {
@@ -66,6 +72,8 @@ export default withMatrix({
   },
   appConfig: {
     fromNuxtConfig: true,
+    schemaConfig: z.union([z.literal(123), z.literal(456)]).default(123).meta({ description: 'This is an example app config defined in a schema' }),
+    theme: { primary: 'blue' },
     themed: {
       colors: { primary: 'blue', neutral: 'gray' },
       slots: { root: '', body: '' },

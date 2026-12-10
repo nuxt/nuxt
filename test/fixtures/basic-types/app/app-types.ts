@@ -1122,6 +1122,14 @@ describe('app config', () => {
       someThing?: {
         value?: string | false
       }
+      schemaConfig: 123 | 456
+      schemaThing: {
+        value: string | false
+      }
+      theme: {
+        primary: string
+        dark: boolean
+      }
       hookAugmentingModule?: { enabled: boolean }
       themed: {
         colors: { primary: string, neutral: string }
@@ -1144,6 +1152,15 @@ describe('app config', () => {
       variants?: string[]
       format?: (value: string) => string
     } | undefined>()
+  })
+  it('types `app.config` values declared with a schema', () => {
+    expectTypeOf<AppConfigInput['schemaConfig']>().toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf<AppConfigInput['theme']>().toEqualTypeOf<{ primary?: string, dark?: boolean } | undefined>()
+    defineAppConfig({ theme: { dark: true } })
+    // @ts-expect-error not allowed by the schema
+    defineAppConfig({ schemaConfig: 789 })
+    // @ts-expect-error not allowed by the schema
+    defineAppConfig({ theme: { dark: 'yes' } })
   })
   it('resolves the same input type through `nuxt/schema` and `@nuxt/schema`', () => {
     expectTypeOf<AppConfigInputFromNuxt['themed']>().toEqualTypeOf<AppConfigInput['themed']>()

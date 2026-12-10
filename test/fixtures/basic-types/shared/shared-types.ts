@@ -29,6 +29,7 @@ describe('shared folder', () => {
     const config = useAppConfig()
     expectTypeOf(config.fromNuxtConfig).toEqualTypeOf<boolean>()
     expectTypeOf(config.userConfig).toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf(config.schemaConfig).toEqualTypeOf<123 | 456>()
     expectTypeOf(config.fromLayer).toEqualTypeOf<unknown>()
   })
 

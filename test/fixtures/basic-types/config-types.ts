@@ -124,6 +124,9 @@ describe('app config', () => {
   it('types inline and schema shared app config but not app-context `app.config` files', () => {
     expectTypeOf<SharedAppConfig['fromNuxtConfig']>().toEqualTypeOf<boolean>()
     expectTypeOf<SharedAppConfig['userConfig']>().toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf<SharedAppConfig['schemaConfig']>().toEqualTypeOf<123 | 456>()
+    expectTypeOf<SharedAppConfig['theme']>().toEqualTypeOf<{ primary: string, dark: boolean }>()
+    expectTypeOf<SharedAppConfig['schemaThing']>().toEqualTypeOf<{ value: string | false }>()
     expectTypeOf<SharedAppConfig['fromLayer']>().toEqualTypeOf<unknown>()
   })
 
@@ -135,6 +138,8 @@ describe('app config', () => {
     defineNuxtConfig({ appConfig: { optionalTheme: { primary: z.string() } } })
     // @ts-expect-error the schema describes a different type
     defineNuxtConfig({ appConfig: { optionalTheme: z.string() } })
+    // @ts-expect-error the schema describes a different type
+    defineNuxtConfig({ appConfig: { theme: z.string() } })
   })
 
   it('types `nuxt.options.appConfig` with the shared app config', () => {
