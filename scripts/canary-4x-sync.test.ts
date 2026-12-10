@@ -35,6 +35,11 @@ describe('the canary arguments', () => {
     expect(() => parseArgs(['/tmp/4x', '--main-ref'])).toThrow(/needs a value/)
     expect(() => parseArgs(['/tmp/4x', '--checks', 'sync,lint'])).toThrow(/Unknown check/)
   })
+
+  it('rejects an empty checks selection', () => {
+    expect(() => parseArgs(['/tmp/4x', '--checks', ''])).toThrow(/at least one/)
+    expect(() => parseArgs(['/tmp/4x', '--checks=,'])).toThrow(/at least one/)
+  })
 })
 
 describe('parseChecks', () => {

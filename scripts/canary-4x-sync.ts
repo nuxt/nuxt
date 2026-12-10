@@ -57,6 +57,9 @@ export function parseChecks (value: string): Check[] {
   if (unknown.length) {
     throw new Error(`Unknown check(s) ${unknown.join(', ')}; \`--checks\` takes a comma-separated list of ${ALL_CHECKS.join(', ')}.`)
   }
+  if (!requested.length) {
+    throw new Error(`\`--checks\` needs at least one of ${ALL_CHECKS.join(', ')}.`)
+  }
   return ALL_CHECKS.filter(check => requested.includes(check))
 }
 
