@@ -178,7 +178,9 @@ const NITRO_VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(NITRO_VIRTUAL_PREFIX)}`)
  *
  * `entryChunkName` is deferred because `StableEntryPlugin` finalises it in the
  * client env's `writeBundle` and its provider waits for the client build, so
- * resolving it in `load()` would hold the ssr module graph until then.
+ * resolving it in `load()` would hold the ssr module graph until then. It is
+ * listed in `DEFERRED_WHILE_PENDING`, so a synchronous value is inlined instead
+ * and an unused import map can be tree-shaken.
  *
  * `ssrStyles` is deferred because the ssr environment cannot import its own
  * emitted `styles.mjs`; `SSRStylesPlugin` exposes the styles map as a code
@@ -186,6 +188,13 @@ const NITRO_VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(NITRO_VIRTUAL_PREFIX)}`)
  * which we inline into the ssr entry where those paths resolve.
  */
 const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryChunkName', 'entryIds', 'ssrStyles'])
+
+/**
+ * Deferred build outputs whose provider returns its final value synchronously
+ * once nothing is left to wait for. Such a value is inlined in `load()`, and only
+ * a pending one is deferred.
+ */
+const DEFERRED_WHILE_PENDING = new Set<keyof NuxtBuildOutputs>(['entryChunkName'])
 
 /**
  * Named exports a deferred build output provides. Each one gets its own
@@ -288,6 +297,13 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
         // ssr env has bundled. They emit a sentinel here, substituted in
         // `generateBundle`.
         if (!nuxt.options.dev && DEFERRED_KEYS.has(key)) {
+          if (DEFERRED_WHILE_PENDING.has(key)) {
+            const code = nuxt.buildOutputs[key]()
+            if (typeof code === 'string') {
+              return { code, map: null }
+            }
+            code.catch(() => {})
+          }
           const statements = [`export default ${JSON.stringify(sentinel(specifier))}`]
           for (const name of DEFERRED_NAMED_EXPORTS[key] ?? []) {
             statements.push(`export const ${name} = ${JSON.stringify(sentinel(specifier, name))}`)

@@ -12,10 +12,13 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   let entryFileName: string | undefined
   let entryChunkFileName: string | undefined
   const entryStaticImports = new Set<string>()
+  let appliesToClient = false
 
-  setBuildOutput('entryChunkName', async () => {
-    await waitForClientBuild(nuxt)
-    return `export const entryFileName = ${JSON.stringify(entryFileName)}`
+  // synchronous when the client build cannot produce an entry file name, so the value can be
+  // inlined before the server build has bundled
+  setBuildOutput('entryChunkName', () => {
+    const body = () => `export const entryFileName = ${JSON.stringify(entryFileName)}`
+    return appliesToClient ? waitForClientBuild(nuxt).then(body) : body()
   }, nuxt)
   addClientBuildState<string | undefined>('stable-entry', {
     save: () => entryFileName,
@@ -60,8 +63,10 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
         }
       }
       // only apply plugin if the entry file name is hashed
-      return toArray(environment.config.build.rolldownOptions?.output)
+      const hashed = toArray(environment.config.build.rolldownOptions?.output)
         .some(output => typeof output?.entryFileNames === 'string' && output?.entryFileNames.includes('[hash]'))
+      appliesToClient ||= hashed
+      return hashed
     },
     renderChunk (code, chunk, _options, meta) {
       const entry = Object.values(meta.chunks).find(chunk => chunk.isEntry && chunk.name === 'entry')?.fileName
