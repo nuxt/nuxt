@@ -128,6 +128,16 @@ describe('request route rules', () => {
     expect(rendered.resolveRequestRouteRules(event('/api/_payload.json', {}, 'POST'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
   })
 
+  it.fails('resolves rules for a payload url as a page when no handler matches it and there is no renderer', async () => {
+    const routeRules = {
+      '/**': { ssr: true },
+      '/api/**': { isr: 60, headers: { 'x-rule': 'parent' } },
+      '/api/:id': { headers: { 'x-rule': 'child' } },
+    }
+    const { resolveRequestRouteRules } = await load({ routeRules, serverHandlerRoutes: [['/api/:id/x', 'all', false]] })
+    expect(resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
+  })
+
   it('resolves rules for a payload url that h3 may dispatch to a server handler or the renderer without caching', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
@@ -399,6 +409,26 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/base/OLD/a'))).toEqual({
       redirect: { to: '/new/**', statusCode: 307, _redirectStripBase: '/base/OLD' },
       proxy: { to: 'https://example.com/**', _proxyStripBase: '/base' },
+    })
+  })
+
+  it('takes the strip base of a wildcard rule from a request path with an encoded slash inside it', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: { '/old/sub/**': { redirect: { to: '/new/**', statusCode: 307, _redirectStripBase: '/old/sub' } } },
+    })
+    expect(resolveRequestRouteRules(event('/OLD%2FSub/a')).redirect).toEqual({ to: '/new/**', statusCode: 307, _redirectStripBase: '/OLD%2FSub' })
+  })
+
+  it('takes the strip base of a wildcard proxy rule from the request path alongside a redirect rule without one', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/api/**': { proxy: { to: 'https://example.com/**', _proxyStripBase: '/api' } },
+        '/api/old': { redirect: { to: '/new', statusCode: 307 } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/Api/old'))).toEqual({
+      redirect: { to: '/new', statusCode: 307 },
+      proxy: { to: 'https://example.com/**', _proxyStripBase: '/Api' },
     })
   })
 

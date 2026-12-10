@@ -137,49 +137,75 @@ export const routeRulesExamples: Array<[RouteRules, string[]]> = [
   [{ '/:p': { ssr: true, isr: true }, '/:p/:q/:r': { appLayout: '/:p/:q/:r' } }, ['/a/_payload.json/_payload.json', '/a/b/_payload.json']],
 ]
 
-const SECURITY_HEADERS = fc.record({
+const HEADERS = fc.record({
   'cache-control': fc.constantFrom('public, max-age=60', 'private, no-store'),
   'access-control-allow-origin': fc.constantFrom('*', 'https://a.example'),
   'x-frame-options': fc.constant('DENY'),
 }, { requiredKeys: [] })
-const securityRule = fc.record({ ssr: fc.boolean(), isr: fc.boolean(), headers: SECURITY_HEADERS }, { requiredKeys: [] })
+const headerRule = fc.record({ ssr: fc.boolean(), isr: fc.boolean(), headers: HEADERS }, { requiredKeys: [] })
 
 /** Rule sets of up to six keys with optional `ssr`, `isr`, caching, cors and framing headers. */
-export const securityRouteRulesArbitrary = fc.uniqueArray(key, { minLength: 1, maxLength: 6 })
-  .chain(keys => fc.tuple(...keys.map(key => securityRule.map(data => [key, data] as const))))
+export const headerRouteRulesArbitrary = fc.uniqueArray(key, { minLength: 1, maxLength: 6 })
+  .chain(keys => fc.tuple(...keys.map(key => headerRule.map(data => [key, data] as const))))
   .map(entries => Object.fromEntries(entries) as RouteRules)
 
 const segmentSpelling = fc.record({
-  before: fc.constantFrom('', '', '', '/', '/.', '/%2e', '/%2E', '/a/..', '/zz/%2e%2e', '/_payload.json/..'),
+  before: fc.constantFrom('', '', '', '/', '/.', '/%2e', '/%2E', '/a/..', '/zz/%2e%2e', '/_payload.json/..', '/zz/.%2E', '/./.'),
+  separator: fc.constantFrom('/', '/', '/', '/', '//', '%2F', '%2f', '/zz/..%2F', '/zz/%2e%2E%2f'),
   upper: fc.boolean(),
   encode: fc.option(fc.nat(), { freq: 2 }),
   lowerHex: fc.boolean(),
 })
 
 function spellSegment (segment: string, { upper, encode, lowerHex }: { upper: boolean, encode: number | null, lowerHex: boolean }) {
-  const text = upper ? segment.toUpperCase() : segment
-  if (encode === null || !text) { return text }
-  const i = encode % text.length
-  const hex = text.charCodeAt(i).toString(16).padStart(2, '0')
-  return text.slice(0, i) + '%' + (lowerHex ? hex : hex.toUpperCase()) + text.slice(i + 1)
+  const tokens = (upper ? segment.toUpperCase() : segment).match(/%[\da-f]{2}|[\s\S]/gi) || []
+  const unreserved = [...tokens.keys()].filter(i => UNRESERVED_RE.test(tokens[i]!))
+  if (encode === null || !unreserved.length) { return tokens.join('') }
+  const i = unreserved[encode % unreserved.length]!
+  const hex = tokens[i]!.charCodeAt(0).toString(16).padStart(2, '0')
+  tokens[i] = '%' + (lowerHex ? hex : hex.toUpperCase())
+  return tokens.join('')
 }
+
+const UNRESERVED_RE = /^[\w.~-]$/
+
+const QUERIES = ['?x=1', '?x=/a/../b%2F']
 
 /**
  * Spellings of a lowercase path that a case-insensitive app may render as the same page: segments
- * in upper case or with a percent-encoded character, and empty, `.` or `..` segments. The
- * `_payload.json` segments are kept as written, and a payload URL has no extra segments.
+ * in upper case or with a percent-encoded character, empty, `.` or `..` segments (plain or
+ * percent-encoded), and separators spelled as `//`, `%2F` or a `..%2F` segment. The
+ * `_payload.json` segments are kept as written, and a payload URL has no extra segments and only
+ * plain separators.
  */
 export const pathSpellingArbitrary = (path: string) => {
   const segments = pathSegments(path)
   const payload = path.endsWith(`/${PAYLOAD_TEXT}`)
-  const ends = payload ? ['', '?x=1'] : path.endsWith('/') && segments.length ? ['/', '/?x=1'] : ['', '/', '/.', '?x=1']
+  const ends = payload ? ['', ...QUERIES] : path.endsWith('/') && segments.length ? ['/', '/?x=1'] : ['', '/', '/.', '/%2E', ...QUERIES]
   const spelling = (i: number) => segmentSpelling.map(spelling => ({
     ...spelling,
     ...segments[i] === PAYLOAD_TEXT && { upper: false, encode: null },
     ...payload && { before: '' },
+    ...(payload || (i === 0 && !spelling.separator.startsWith('/'))) && { separator: '/' },
   }))
   return fc.tuple(fc.tuple(...segments.map((_, i) => spelling(i))), fc.constantFrom(...ends))
-    .map(([spellings, end]) => (segments.map((segment, i) => spellings[i]!.before + '/' + spellSegment(segment, spellings[i]!)).join('') || '') + (segments.length ? end : end === '?x=1' ? '/?x=1' : '/'))
+    .map(([spellings, end]) => (segments.map((segment, i) => spellings[i]!.before + spellings[i]!.separator + spellSegment(segment, spellings[i]!)).join('') || '') + (segments.length ? end : end.startsWith('?') ? '/' + end : '/'))
+}
+
+/**
+ * Spellings of a lowercase path that every engine resolves the rules of the path for when
+ * matching case-insensitively: segments in upper case or, with `encode` set, with a percent-encoded
+ * character, a trailing slash, and with `query` set, a query. The `_payload.json` segments are
+ * kept as written.
+ */
+export const equivalentPathSpellingArbitrary = (path: string, { query = false, encode = true } = {}) => {
+  const segments = pathSegments(path)
+  const queries = query ? QUERIES : []
+  const slash = path.endsWith('/') && segments.length ? '/' : ''
+  const ends = segments.at(-1) === PAYLOAD_TEXT || !segments.length ? [slash, ...queries.map(query => slash + query)] : ['', '/', ...queries, ...queries.map(query => '/' + query)]
+  const spelling = (i: number) => segmentSpelling.map(spelling => segments[i] === PAYLOAD_TEXT ? { ...spelling, upper: false, encode: null } : encode ? spelling : { ...spelling, encode: null })
+  return fc.tuple(fc.tuple(...segments.map((_, i) => spelling(i))), fc.constantFrom(...ends))
+    .map(([spellings, end]) => (segments.map((segment, i) => '/' + spellSegment(segment, spellings[i]!)).join('') || '/') + end)
 }
 
 const CACHE_RULE_NAMES = ['cache', 'swr', 'isr']
@@ -207,6 +233,9 @@ export function weakenedRules (path: Record<string, any>, spelling: Record<strin
   return weakened
 }
 
-/** Lowercase paths of up to four segments, with or without a trailing slash. */
-export const pathArbitrary = fc.tuple(fc.array(fc.constantFrom('a', 'b', 'c', '_payload.json'), { maxLength: 4 }), fc.boolean())
+/**
+ * Lowercase paths of up to four segments, some with reserved or percent-encoded characters, with or
+ * without a trailing slash.
+ */
+export const pathArbitrary = fc.tuple(fc.array(fc.constantFrom('a', 'b', 'c', '_payload.json', 'a-b.c', 'a%3bb', 'a;b', 'a@b', '%2561'), { maxLength: 4 }), fc.boolean())
   .map(([segments, slash]) => '/' + segments.join('/') + (slash && segments.length ? '/' : ''))

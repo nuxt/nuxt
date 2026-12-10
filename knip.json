@@ -35,6 +35,7 @@
         "test/*.ts",
         "test/bench/*.ts",
         "test/e2e/*.ts",
+        "test/fixtures/route-rules/**/*.{ts,vue}",
         "test/renderer/*.ts",
         "test/no-jiti/*.mjs",
         "test/runtime/app/**/*.ts",

@@ -7,7 +7,7 @@ import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRo
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
-import { isSpecPayloadRequest, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, specRequestRouteRules, specRouteRules } from '../../../test/route-rules-spec.ts'
+import { equivalentPathSpellingArbitrary, isSpecPayloadRequest, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, specRequestRouteRules, specRouteRules } from '../../../test/route-rules-spec.ts'
 import { loadRouting } from './routing-module.ts'
 import type { RoutingModule } from './routing-module.ts'
 
@@ -79,22 +79,25 @@ describe('route rule matching engines', () => {
     }
   }
 
-  const paths = fc.array(pathArbitrary, { minLength: 1, maxLength: 5 })
+  // h3 also reads a path decoded more than once, which the specification leaves out, and matches
+  // the static segments of a key against a path as written, as vue-router does
+  const paths = fc.array(pathArbitrary.filter(path => !path.includes('%25')).chain(path => fc.tuple(fc.constant(path), equivalentPathSpellingArbitrary(path), equivalentPathSpellingArbitrary(path, { encode: false }))), { minLength: 1, maxLength: 5 })
+  const examples = routeRulesExamples.map(([routeRules, paths]) => [routeRules, paths.map(path => [path, path, path] as [string, string, string])] as [typeof routeRules, Array<[string, string, string]>])
 
   it('resolve the rules of the specification on the nitro server, at build time and on the client', async () => {
     await fc.assert(fc.asyncProperty(routeRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey)), paths, async (routeRules, paths) => {
       const { build, client, server, request } = await load(routeRules)
-      for (const path of paths) {
+      for (const [path, spelling, serverSpelling] of paths) {
         const expected = specRouteRules(routeRules, path, SPEC_OPTIONS)
-        expect(build(path), `build ${path}`).toEqual(expected)
-        expect(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))
+        expect(build(spelling), `build ${spelling}`).toEqual(expected)
+        expect(pickClientKeys(client(spelling)), `client ${spelling}`).toEqual(pickClientKeys(expected))
         const expectedRequest = withoutDisabledRules(specRequestRouteRules(routeRules, path, SPEC_OPTIONS))
-        expect(server(path), `server ${path}`).toEqual(expectedRequest)
-        expect(request(path), `server request ${path}`).toEqual(expectedRequest)
+        expect(server(serverSpelling), `server ${serverSpelling}`).toEqual(expectedRequest)
+        expect(request(serverSpelling), `server request ${serverSpelling}`).toEqual(expectedRequest)
         for (const variant of isSpecPayloadRequest(routeRules, path, SPEC_OPTIONS) ? payloadPathVariants(path) : []) {
           expect(request(variant), `server request ${variant}`).toEqual(expectedRequest)
         }
       }
-    }), { numRuns: 300, examples: routeRulesExamples })
+    }), { numRuns: 300, examples })
   }, 60_000)
 })
