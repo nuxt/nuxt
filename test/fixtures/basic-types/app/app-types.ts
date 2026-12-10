@@ -28,6 +28,10 @@ declare module '@nuxt/schema' {
       [Endpoint]: { GET: { response: { augmented: true } }, POST: { response: { created: true } } }
       [DynamicParam]: { [Endpoint]: Record<HTTPMethod, { response: number }> }
     }
+    '/api/augmented-unlisted': {
+      [Endpoint]: { GET: { response: { unlisted: true } } }
+      [DynamicParam]: { [Endpoint]: Record<HTTPMethod, { response: number }> }
+    }
     '/api/augmented-mixed': {
       [Endpoint]: {
         GET: { response: { augmented: true } }
@@ -47,11 +51,15 @@ declare module '@nuxt/schema' {
   }
   interface ServerPaths {
     '/api/augmented': true
-    '/api/augmented-mixed': true
-    '/api/augmented-request': true
     [path: `/api/augmented/${string}`]: true
 
     '/api/not-in-server-routes': true
+  }
+}
+
+declare module 'nuxt/schema' {
+  interface ServerPaths {
+    '/api/augmented-nuxt-schema': true
   }
 }
 
@@ -100,11 +108,11 @@ describe('API routes', () => {
     expectTypeOf($fetch('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
     expectTypeOf($fetch('/api/augmented', { method: 'GET' })).toEqualTypeOf<Promise<{ augmented: true }>>()
     expectTypeOf($fetch('/api/augmented', { method: 'post' })).toEqualTypeOf<Promise<{ created: true }>>()
-    // a concrete segment resolves through the augmented parameter
     expectTypeOf($fetch('/api/augmented/anything')).toEqualTypeOf<Promise<number>>()
-    // A segment known only at runtime retains its response type when the route pattern
-    // is declared in ServerPaths and its endpoint is defined in ServerRoutes.
     expectTypeOf($fetch(`/api/augmented/${String(Math.random())}`)).toEqualTypeOf<Promise<number>>()
+    expectTypeOf($fetch('/api/augmented-unlisted')).toEqualTypeOf<Promise<{ unlisted: true }>>()
+    expectTypeOf($fetch('/api/augmented-unlisted/anything')).toEqualTypeOf<Promise<number>>()
+    expectTypeOf($fetch(`/api/augmented-unlisted/${String(Math.random())}`)).toEqualTypeOf<Promise<unknown>>()
   })
 
   it('registers scanned routes, including those from layers and modules', () => {
@@ -130,15 +138,19 @@ describe('API routes', () => {
     expectTypeOf(useFetch('/api/augmented').data).toEqualTypeOf<Ref<{ augmented: true } | DefaultAsyncDataValue>>()
     expectTypeOf(useFetch('/api/augmented', { method: 'post' }).data).toEqualTypeOf<Ref<{ created: true } | DefaultAsyncDataValue>>()
     expectTypeOf(useFetch('/api/augmented', { pick: ['augmented'] }).data).toEqualTypeOf<Ref<{ augmented: true } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch(`/api/augmented/${String(Math.random())}`).data).toEqualTypeOf<Ref<number | DefaultAsyncDataValue>>()
     expectTypeOf(useRequestFetch()('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
   })
 
   it('includes augmented paths in typed fetch requests', () => {
     expectTypeOf($fetch('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
     expectTypeOf<'/api/augmented'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/augmented-nuxt-schema'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/augmented-unlisted'>().not.toExtend<TypedFetchRequest>()
   })
 
   it('rejects unregistered routes in strict mode', () => {
+    expectTypeOf<'/api/not-in-server-routes'>().toExtend<TypedFetchRequest>()
     // @ts-expect-error this test is not defined in server routes so it should error
     $fetch('/api/not-in-server-routes')
   })

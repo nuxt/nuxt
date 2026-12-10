@@ -1,7 +1,7 @@
 import type { FetchRequest, FetchResponse, FetchOptions as OFetchOptions } from 'ofetch'
 import type { AnyHTTPMethod, LooseTypedHeaders, TypedFetchErrorBody, TypedFetchPath, TypedFetchRequestBody, TypedFetchRequestHeaders, TypedFetchRequestQuery, TypedFetchRequires, TypedFetchResponseBody, ValidFetchInput } from 'fetchdts'
 import type { ErrorBody, Methods, Path, RequestBody, RequestHeaders, RequestQuery, Requires, Response, StrictFetchPaths, ValidInput } from '#build/server-routes'
-import type { ServerPaths } from '@nuxt/schema'
+import type { ServerPaths } from 'nuxt/schema'
 
 /** A lowercased HTTP method a server route can be registered for. */
 export type ServerRouteMethod = 'get' | 'head' | 'patch' | 'post' | 'put' | 'delete' | 'connect' | 'options' | 'trace'

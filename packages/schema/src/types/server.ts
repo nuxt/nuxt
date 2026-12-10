@@ -48,7 +48,7 @@ export type ServerEventHandler = ResolveServerEventHandler<ServerTypes>
 export interface ServerRoutes {}
 
 /**
- * Additional paths suggested by `$fetch` and `useFetch`.
+ * Additional paths suggested by `$fetch`, `useFetch` and `serverFetch`.
  *
  * Paths reported by the configured `server.builder` are included automatically through the
  * generated `.nuxt` types. Paths declared through `ServerRoutes` augmentation can be added
