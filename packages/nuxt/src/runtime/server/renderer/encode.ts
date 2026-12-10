@@ -4,6 +4,10 @@ const textEncoder = new TextEncoder()
 const MIN_SCRATCH_SIZE = 64 * 1024
 const MAX_SCRATCH_SIZE = 4 * 1024 * 1024
 const MIN_TRANSCODE_LENGTH = 2048
+// coalesce only tiny chunks (e.g. Vue SSR markup tokens) into small batches so non-Latin1
+// characters do not widen larger ASCII chunks into Node <26.8's slow two-byte UTF-8 write path
+const MAX_BATCH_CHUNK = 32
+const BATCH_SIZE = 256
 const NON_LATIN1_RE = /[^\0-\xFF]/
 
 let scratch: Uint8Array | undefined
@@ -56,8 +60,9 @@ function writeUtf8 (target: Buffer, chunk: string, offset: number): number {
 }
 
 /**
- * Encode a rendered document, given as chunks, into one UTF-8 buffer. Each chunk is written
- * separately, so a non-Latin1 character only affects the encoding speed of its own chunk.
+ * Encode a rendered document, given as chunks, into one UTF-8 buffer. Tiny chunks are
+ * coalesced into small batches to reduce per-chunk write overhead while keeping any
+ * non-Latin1 slowdown localized and passing larger chunks through directly.
  *
  * Documents are encoded through a reused buffer of at most 4MiB; larger documents get a
  * buffer of their own, which is not retained.
@@ -77,11 +82,13 @@ export function encodeDocument (chunks: string[]): Uint8Array<ArrayBuffer> {
   return encodeVia(chunks, scratch)
 }
 
-/** Write each chunk in turn, rewriting a high surrogate that ends a chunk with the chunk after it. */
+/** Coalesce small chunks and write each piece, carrying a trailing high surrogate to the next write. */
 function writeChunks (chunks: string[], write: (chunk: string, offset: number) => number): number {
   let offset = 0
+  let batch = ''
   let carry = ''
-  for (let chunk of chunks) {
+
+  function flush (chunk: string): void {
     if (carry) {
       chunk = carry + chunk
       carry = ''
@@ -94,8 +101,25 @@ function writeChunks (chunks: string[], write: (chunk: string, offset: number) =
       carry = chunk.slice(-1)
     }
   }
-  if (carry) {
-    offset += write(carry, offset)
+
+  for (const chunk of chunks) {
+    if (!chunk.length) { continue }
+    if (chunk.length >= MAX_BATCH_CHUNK) {
+      if (batch) {
+        flush(batch)
+        batch = ''
+      }
+      flush(chunk)
+    } else if (batch.length + chunk.length >= BATCH_SIZE) {
+      flush(batch + chunk)
+      batch = ''
+    } else {
+      batch += chunk
+    }
+  }
+
+  if (carry || batch) {
+    offset += write(carry + batch, offset)
   }
   return offset
 }
