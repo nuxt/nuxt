@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   routeRules: {} as Record<string, Record<string, any>>,
   runtimeRouteRules: {} as Record<string, Record<string, any>>,
   generatedPayloadKeys: [] as string[],
+  serverHandlerRoutes: [] as Array<[string, string, boolean]>,
 }))
 
 vi.mock('nitropack/runtime', () => ({
@@ -39,18 +40,19 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
     matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
     matchRouteRuleKeys: (path: string) => runtime().matchRouteRuleKeys(path),
     matchPayloadRouteRuleKeys: (path: string) => runtime().matchPayloadRouteRuleKeys(path),
+    get serverHandlerRoutes () { return state.serverHandlerRoutes },
   }
 })
 
 function load (options: Partial<Omit<typeof state, 'runtimeRouteRules'>>) {
-  Object.assign(state, { fold: true, baseURL: '/', buildTimeValues: {}, routeRules: {}, generatedPayloadKeys: [] }, options)
+  Object.assign(state, { fold: true, baseURL: '/', buildTimeValues: {}, routeRules: {}, generatedPayloadKeys: [], serverHandlerRoutes: [['/**', 'all', true]] }, options)
   state.runtimeRouteRules = { ...state.routeRules }
   unifyDynamicRouteRuleSegments(state.runtimeRouteRules)
   return import('../src/runtime/utils/route-rules.ts')
 }
 
-function event (path: string, context: Record<string, any> = {}) {
-  return { path, context } as unknown as H3Event
+function event (path: string, context: Record<string, any> = {}, method = 'GET') {
+  return { path, context, method } as unknown as H3Event
 }
 
 describe('request route rules', () => {
@@ -110,6 +112,36 @@ describe('request route rules', () => {
     }
   })
 
+  it('resolves rules for a payload url that h3 dispatches to a server handler as a page', async () => {
+    const routeRules = {
+      '/**': { ssr: true },
+      '/api/**': { isr: 60, headers: { 'x-rule': 'parent' } },
+      '/api/:id': { headers: { 'x-rule': 'child' } },
+    }
+    const served = await load({ routeRules, serverHandlerRoutes: [['/api/:id', 'all', false], ['/**', 'all', true]] })
+    expect(served.resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
+    expect(served.resolveRequestRouteRules(event('/api/_payload.json?x=1'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
+
+    vi.resetModules()
+    const rendered = await load({ routeRules, serverHandlerRoutes: [['/api/:id', 'post', false], ['/**', 'all', true]] })
+    expect(rendered.resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'parent' } })
+    expect(rendered.resolveRequestRouteRules(event('/api/_payload.json', {}, 'POST'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
+  })
+
+  it('resolves rules for a payload url that h3 may dispatch to a server handler or the renderer without caching', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/api': { headers: { 'x-page': 'api' } },
+        '/api/**': { isr: 60 },
+        '/api/:id': { headers: { 'x-rule': 'child' } },
+      },
+      serverHandlerRoutes: [['/api/:id', 'post', false], ['/api/**', 'get', false], ['/**', 'all', true]],
+    })
+    expect(resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, headers: { 'x-page': 'api', 'x-rule': 'child', 'cache-control': 'private, no-store' } })
+    expect(resolveRequestRouteRules(event('/api/_payload.json', {}, 'PUT'))).toEqual({ ssr: true, isr: 60, headers: { 'x-page': 'api' } })
+  })
+
   it('resolves rules for a payload request with dot segments or repeated slashes without caching or the rules of deeper keys', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
@@ -123,6 +155,16 @@ describe('request route rules', () => {
     for (const path of ['/s/me/%2e/_payload.json', '/s/me/./_payload.json', '/s/me//_payload.json', '/s/x/../me/_payload.json']) {
       expect(resolveRequestRouteRules(event(path)), path).toEqual({ ssr: true, headers: { 'cache-control': 'private, no-store' } })
     }
+  })
+
+  it('resolves rules for a payload request from a payload key with a trailing slash', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true, isr: 60 },
+        '/s/_payload.json/': { headers: { 'x-payload': '1' } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/s/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-payload': '1' } })
   })
 
   it('resolves rules for a request without the rules of deeper dynamic keys', async () => {
@@ -153,6 +195,20 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/s/me/_payload.json'))).toEqual(matchRouteRules('/s/me'))
     expect(resolveRequestRouteRules(event('/s/other/_payload.json'))).toEqual(matchRouteRules('/s/other'))
     expect(resolveRequestRouteRules(event('/s/spa/_payload.json'))).toEqual({ ssr: true })
+  })
+
+  it('resolves the generated payload rules of a page with an escaped `*` for its payload file', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/s/\\*': { prerender: true, headers: { 'x-rule': 'star' } },
+        '/s/\\*/_payload.json': { headers: { 'x-rule': 'star' } },
+      },
+      generatedPayloadKeys: ['/s/\\*/_payload.json'],
+    })
+    expect(resolveRequestRouteRules(event('/s/*'))).toEqual({ ssr: true, prerender: true, headers: { 'x-rule': 'star' } })
+    expect(resolveRequestRouteRules(event('/s/*/_payload.json'))).toEqual({ ssr: true, headers: { 'x-rule': 'star' } })
+    expect(resolveRequestRouteRules(event('/s/x/_payload.json'))).toEqual({ ssr: true })
   })
 
   it('resolves rules for a payload request from payload keys that differ only in placeholder names', async () => {

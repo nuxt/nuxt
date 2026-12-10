@@ -298,6 +298,15 @@ describe('payload route rules routing', () => {
     expect(match('/p/me/_payload.json')).toEqual({ ...match('/p/me'), headers: { 'cache-control': 'private, no-store', 'x-rule': 'payload', 'x-payload': '1' } })
   })
 
+  it('matches the payload of a page with the rules authored for its payload URL over page keys that differ only in case', async () => {
+    const match = await loadPayloadMatcher({
+      '/a': { headers: { 'x-rule': 'lower' } },
+      '/A': { headers: { 'x-rule': 'upper' } },
+      '/a/_payload.json': { headers: { 'x-rule': 'payload' } },
+    }, { payloadPages: ['/a'] })
+    expect(match('/a/_payload.json').headers).toEqual({ 'x-rule': 'payload' })
+  })
+
   it('leaves out the payload rules derived from page rules', async () => {
     const match = await loadPayloadMatcher({
       '/s/:id': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },

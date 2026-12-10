@@ -135,7 +135,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   }
 
   // Whether we are prerendering route or using ISR/SWR caching
-  const payloadExtraction = !ssrContext.noSSR && !ssrError && extractsPayload(routeOptions)
+  const payloadExtraction = !ssrContext.noSSR && !ssrError && extractsPayload(routeOptions) && (!!payloadRequest || !PAYLOAD_URL_RE.test(ssrContext.url))
 
   // `payloadExtraction: 'client'` inlines the full payload as well
   const payloadInline = !payloadExtraction || NUXT_PAYLOAD_INLINE

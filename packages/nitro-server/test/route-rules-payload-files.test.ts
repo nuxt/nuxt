@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createMatcherFromFind } from 'h3/rules'
 
 import { loadRouting } from './routing-module.ts'
-import type { RoutingModule } from './routing-module.ts'
+import type { HandlerRoute, RoutingModule } from './routing-module.ts'
 
 const state = vi.hoisted(() => ({ routing: undefined as RoutingModule | undefined }))
 
@@ -25,8 +25,8 @@ vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
 }))
 
 /** The rules nitro applies to a request, with the payload rules the build derived from page rules left to the app. */
-async function loadRequest (routeRules: Record<string, Record<string, any>>, generatedPayloadKeys: string[] = []) {
-  state.routing = await loadRouting(routeRules, '/', { generatedPayloadKeys: () => generatedPayloadKeys })
+async function loadRequest (routeRules: Record<string, Record<string, any>>, generatedPayloadKeys: string[] = [], handlers: HandlerRoute[] = []) {
+  state.routing = await loadRouting(routeRules, '/', { generatedPayloadKeys: () => generatedPayloadKeys, handlers })
   const { default: payloadRouteRulesPlugin } = await import('../src/runtime/plugins/payload-route-rules.ts')
   ;(payloadRouteRulesPlugin as unknown as () => void)()
   const nitro = createMatcherFromFind(state.routing.findRouteRules)
@@ -44,6 +44,25 @@ describe('route rules of a payload file served without the renderer', () => {
     expect(request('/pre/_payload.json')).toMatchObject({ headers: { 'x-rule': 'pre', 'cache-control': 'public, max-age=600' } })
   })
 
+  it('applies the headers of a prerendered page with an escaped `*` to its payload file', async () => {
+    const request = await loadRequest({
+      '/**': { ssr: true },
+      '/s/\\*': { prerender: true, headers: { 'x-rule': 'star' } },
+      '/s/\\*/_payload.json': { headers: { 'x-rule': 'star' } },
+    }, ['/s/\\*/_payload.json'])
+    expect(request('/s/*')).toMatchObject({ headers: { 'x-rule': 'star' } })
+    expect(request('/s/*/_payload.json')).toMatchObject({ headers: { 'x-rule': 'star' } })
+    expect(request('/s/x/_payload.json')).not.toHaveProperty('headers')
+  })
+
+  it('applies the rules of a payload url key with an escaped character to the payload url', async () => {
+    const request = await loadRequest({
+      '/s': { ssr: true, isr: 60 },
+      '/s/_payload\\.json': { headers: { 'x-rule': 'payload' } },
+    })
+    expect(request('/s/_payload.json')).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'payload' } })
+  })
+
   it('applies the rules of a page to its `_payload.js` url', async () => {
     const request = await loadRequest({
       '/**': { ssr: true },
@@ -53,5 +72,30 @@ describe('route rules of a payload file served without the renderer', () => {
     }, ['/admin/cached/_payload.json', '/admin/cached/_payload.js'])
     expect(request('/admin/cached/_payload.json')).toMatchObject({ headers: { 'x-cached': '1' } })
     expect(request('/admin/cached/_payload.js')).toMatchObject({ headers: { 'x-cached': '1' } })
+  })
+
+  it('applies the rules of the server route a payload url is dispatched to', async () => {
+    const routeRules = {
+      '/**': { ssr: true },
+      '/api/**': { isr: 60, headers: { 'x-rule': 'parent' } },
+      '/api/:id': { headers: { 'x-rule': 'child' } },
+    }
+    const served = await loadRequest(routeRules, [], [{ route: '/api/:id' }])
+    expect(served('/api/_payload.json')).toMatchObject({ headers: { 'x-rule': 'child' } })
+
+    const rendered = await loadRequest(routeRules, [], [{ route: '/api/:id', method: 'POST' }])
+    expect(rendered('/api/_payload.json')).toMatchObject({ headers: { 'x-rule': 'parent' } })
+  })
+
+  it('applies the rules of a server route that shares the renderer route for one method', async () => {
+    const routeRules = {
+      '/**': { ssr: true, isr: 60 },
+      '/api/:id': { headers: { 'x-rule': 'child' } },
+    }
+    const served = await loadRequest(routeRules, [], [{ route: '/**', method: 'GET' }])
+    expect(served('/api/_payload.json')).toMatchObject({ headers: { 'x-rule': 'child' } })
+
+    const rendered = await loadRequest(routeRules, [], [{ route: '/**', method: 'POST' }])
+    expect(rendered('/api/_payload.json')).not.toHaveProperty('headers')
   })
 })

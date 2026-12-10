@@ -4,7 +4,7 @@ import type { RouteRulesMatching } from '@nuxt/kit/internal'
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
 
-import { getRouteRulesModule, routeRulesMatching } from '../src/route-rules-matching.ts'
+import { getRouteRulesModule, resolveServerHandlerRoutes, routeRulesMatching } from '../src/route-rules-matching.ts'
 
 const nitroV3Matching = getRouteRulesMatching(undefined)
 
@@ -106,7 +106,7 @@ describe('nitropack route rule matching', () => {
       '/t/*': { ssr: false },
       '/t/_payload.json': { isr: 60 },
       '/u/:id/_payload.json': { isr: 60 },
-    } } } as unknown as Nitro
+    }, handlers: [] }, scannedHandlers: [] } as unknown as Nitro
     const code = getRouteRulesModule(nuxt, nitro).replace(/^export .*$/gm, '')
     const { matchRouteRuleKeys, matchPayloadRouteRuleKeys } = new Function(`${code}\nreturn { matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)()
     expect(matchRouteRuleKeys('/s/me/x')).toEqual(['/s/:a/x'])
@@ -118,5 +118,30 @@ describe('nitropack route rule matching', () => {
     expect(matchPayloadRouteRuleKeys('/s/me/_payload.json')).toEqual(['/s/:a', '/s/:a/_payload.json'])
     expect(matchPayloadRouteRuleKeys('/s/me/x/_payload.json')).toEqual(['/s/:a/x'])
     expect(matchPayloadRouteRuleKeys('/t/_payload.json')).toEqual(['/t/_payload.json'])
+  })
+
+  it('lists the handlers h3 dispatches requests to, marking the app renderer', () => {
+    const nitro = {
+      options: {
+        dev: false,
+        preset: 'node-server',
+        renderer: '/nuxt/dist/runtime/handlers/renderer',
+        handlers: [
+          { route: '/__nuxt_error', handler: '/nuxt/dist/runtime/handlers/renderer' },
+          { route: '/dev-only', handler: '/server/dev.ts', env: 'dev' },
+          { middleware: true, handler: '/server/middleware.ts' },
+        ],
+      },
+      scannedHandlers: [
+        { route: '/api/:id', method: 'POST', handler: '/server/api/[id].post.ts' },
+        { route: '/api/me', handler: '/server/api/me.ts', env: ['prod', 'dev'] },
+      ],
+    } as unknown as Nitro
+    expect(resolveServerHandlerRoutes(nitro)).toEqual([
+      ['/api/:id', 'post', false],
+      ['/api/me', 'all', false],
+      ['/__nuxt_error', 'all', true],
+      ['/**', 'all', true],
+    ])
   })
 })

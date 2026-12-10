@@ -180,8 +180,10 @@ describe('renderer without a server builder', () => {
     expect(matchRouteRules).toHaveBeenCalledWith('/about', expect.anything())
 
     for (const pageRules of [{ ssr: true }, { ssr: false, isr: 60 }]) {
-      const { response } = await render('/about/_payload.json', { getRouteRules: () => ({ ssr: true, isr: 60 }), matchRouteRules: () => pageRules })
+      const { response, html } = await render('/about/_payload.json', { getRouteRules: () => ({ ssr: true, isr: 60 }), matchRouteRules: () => pageRules })
       expect(response.headers.get('content-type')).toContain('text/html')
+      expect(html).not.toContain('_payload.json/_payload.json')
+      expect(html).toContain('id="__NUXT_DATA__"')
     }
   })
 

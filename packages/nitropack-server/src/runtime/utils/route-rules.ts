@@ -2,11 +2,12 @@ import { defu } from 'defu'
 import type { H3Event } from 'h3'
 import { useRuntimeConfig } from 'nitropack/runtime'
 import type { NitroRouteRules } from 'nitropack/types'
+import { createRouter, toRouteMatcher } from 'radix3'
 import { withoutBase } from 'ufo'
 import { NUXT_NO_SSR } from 'nuxt/internal/renderer-config'
 import { resolvePayloadRequest } from 'nuxt/internal/renderer/payload-request'
 
-import { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath } from '#internal/nuxt/route-rules.mjs'
+import { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath, serverHandlerRoutes } from '#internal/nuxt/route-rules.mjs'
 import { getServedBaseURL } from './base-url'
 
 const CACHE_RULE_NAMES = ['cache', 'swr', 'isr'] as const
@@ -65,6 +66,39 @@ function matchPageRouteRules (path: string): NitroRouteRules {
   return matchWith(path, matchRouteRuleKeys)
 }
 
+interface HandlerRoute {
+  /** Whether each method, or `all`, is handled by the app renderer. */
+  handlers: Record<string, boolean>
+}
+
+let handlerRouter: { router: ReturnType<typeof createRouter<HandlerRoute>>, matcher: ReturnType<typeof toRouteMatcher> } | undefined
+
+/**
+ * Whether the h3 router of nitropack dispatches a request for a path without the base URL to the
+ * app renderer, or `undefined` when that depends on the requests it has already routed.
+ */
+function isRendererRequest (method: string, path: string): boolean | undefined {
+  if (!handlerRouter) {
+    const router = createRouter<HandlerRoute>()
+    const routes: Record<string, HandlerRoute> = {}
+    for (const [route, routeMethod, renderer] of serverHandlerRoutes) {
+      if (!routes[route]) { router.insert(route, routes[route] = { handlers: {} }) }
+      routes[route].handlers[routeMethod] = renderer
+    }
+    handlerRouter = { router, matcher: toRouteMatcher(router) }
+  }
+  const matched = handlerRouter.router.lookup(path)
+  if (!matched) { return false }
+  const handledBy = (route: HandlerRoute) => route.handlers[method] ?? route.handlers.all
+  const handled = handledBy(matched)
+  if (handled !== undefined) { return handled }
+  const fallbacks = (handlerRouter.matcher.matchAll(path) as HandlerRoute[]).reverse()
+  const renderer = fallbacks.map(handledBy).find(renderer => renderer !== undefined)
+  // h3 stores the first `all` fallback on the matched route, so requests of any method may take it once one method has
+  const cached = fallbacks.map(route => route.handlers.all).find(renderer => renderer !== undefined)
+  return cached === undefined || cached === renderer ? renderer === true : undefined
+}
+
 /**
  * Resolve the route rules for a path without the base URL. Keys and path are decoded,
  * and case-folded unless routing is `sensitive`. A path with dot segments matches the rules
@@ -72,13 +106,16 @@ function matchPageRouteRules (path: string): NitroRouteRules {
  * The payload of a page route matches at the `_payload.json` path of that route: the rules
  * matching the route, and those of `_payload.json` rules. A payload URL spelled otherwise also
  * matches the rules for it as a page, without caching and with a `private, no-store`
- * `cache-control` header.
+ * `cache-control` header. With a `method`, a payload URL that h3 dispatches to a handler other than
+ * the app renderer matches as a page, and one that h3 may dispatch to either matches both, without
+ * caching.
  */
-export function matchRouteRules (path: string): NitroRouteRules {
+export function matchRouteRules (path: string, method?: string): NitroRouteRules {
   const payloadRequest = resolvePayloadRequest(path, matchPageRouteRules, NUXT_NO_SSR)
-  if (!payloadRequest) { return matchPageRouteRules(path) }
+  const renderer = payloadRequest && method ? isRendererRequest(method.toLowerCase(), path.split('?')[0]!) : true
+  if (!payloadRequest || renderer === false) { return matchPageRouteRules(path) }
   const payloadRules = matchWith(payloadRequest.path, matchPayloadRouteRuleKeys)
-  if (normalizeRouteRuleHandlerPath(path.split('?')[0]!) === normalizeRouteRuleHandlerPath(payloadRequest.path)) { return payloadRules }
+  if (renderer && normalizeRouteRuleHandlerPath(path.split('?')[0]!) === normalizeRouteRuleHandlerPath(payloadRequest.path)) { return payloadRules }
   const page = readRouteRules(path, matchRouteRuleKeys)
   return withoutSharedCaching(defu({}, page.rules, payloadRules) as NitroRouteRules, UNCACHED_RULES, [...page.readings, payloadRules])
 }
@@ -107,7 +144,7 @@ function withRequestStripBases (rules: NitroRouteRules, path: string, baseURL: s
 export function resolveRequestRouteRules (event: H3Event): NitroRouteRules {
   const path = event.path.split('?')[0]!
   const baseURL = getServedBaseURL(useRuntimeConfig())
-  return withRequestStripBases(matchRouteRules(withoutBase(path, baseURL)), path, baseURL)
+  return withRequestStripBases(matchRouteRules(withoutBase(path, baseURL), event.method), path, baseURL)
 }
 
 /** The route rules for a request, reusing those already resolved for it. */

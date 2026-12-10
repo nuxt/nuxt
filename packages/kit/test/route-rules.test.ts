@@ -346,10 +346,16 @@ describe('toPayloadRouteRuleKey', () => {
   })
 
   it('keeps catch-all keys and keys for payload URLs', () => {
-    for (const key of ['/**', '/s/**', '/s/**:rest', '/s/*', '/*', '/s/_payload.json', '/s/_PAYLOAD.json', '/s/_payload%2Ejson']) {
+    for (const key of ['/**', '/s/**', '/s/**:rest', '/s/*', '/*', '/s/_payload.json', '/s/_payload.json/', '/s/_PAYLOAD.json', '/s/_payload%2Ejson']) {
       expect(toPayloadRouteRuleKey(key, true), key).toBe(key)
     }
     expect(toPayloadRouteRuleKey('/s/_PAYLOAD.json', false)).toBe('/s/_PAYLOAD.json/_payload.json')
+  })
+
+  it('keeps a key for a payload URL with an escaped character, except in the nitropack syntax', () => {
+    expect(toPayloadRouteRuleKey('/s/_payload\\.json', true)).toBe('/s/_payload\\.json')
+    expect(toPayloadRouteRuleKey('/s/\\_payload.json', true)).toBe('/s/\\_payload.json')
+    expect(toPayloadRouteRuleKey('/s/_payload\\.json', true, 'segment')).toBe('/s/_payload\\.json/_payload.json')
   })
 
   it('appends the payload file name it is given', () => {

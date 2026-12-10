@@ -362,7 +362,7 @@ export function isGeneratedPayloadRouteRule (route: RouteRulesRoute, generatedKe
  * @internal
  */
 export function dynamicGeneratedPayloadKeys (generatedKeys: Array<string> | undefined): Set<string> {
-  return new Set(generatedKeys?.filter(key => /[:*]/.test(key)))
+  return new Set(generatedKeys?.filter(key => /[:*]/.test(key.replace(ESCAPED_CHAR_RE, ''))))
 }
 
 const CATCH_ALL_KEY_RE = /\/\*\*(?::[\w$]+)?$/
@@ -372,15 +372,17 @@ const TRAILING_KEY_SLASHES_RE = /\/+$/
 /**
  * The key of a route rule in the table the `_payload.json` URL of a page is matched against, in
  * which a rule matches the payload URL of each path its own key matches. A catch-all key and a
- * key for a payload URL are kept as they are. With `star` set to `'segment'`, a trailing `*`
- * matches one segment rather than any number of them. `filename` is the payload file name,
+ * key for a payload URL are kept as they are. With `star` set to `'segment'`, as nitropack reads
+ * keys, a trailing `*` matches one segment rather than any number of them. Otherwise an escaped
+ * character in the key matches itself. `filename` is the payload file name,
  * `_payload.js` when JSON payloads are disabled.
  *
  * @internal
  */
 export function toPayloadRouteRuleKey (key: string, fold: boolean, star: 'segment' | 'any' = 'any', filename = '_payload.json'): string {
   const suffix = `/${filename}`
-  if ((star === 'any' ? STAR_CATCH_ALL_KEY_RE : CATCH_ALL_KEY_RE).test(key) || normalizeRouteRuleKey(key, fold).endsWith(suffix)) { return key }
+  const path = normalizeRouteRuleKey(key, fold).replace(TRAILING_KEY_SLASHES_RE, '')
+  if ((star === 'any' ? STAR_CATCH_ALL_KEY_RE : CATCH_ALL_KEY_RE).test(key) || (star === 'any' ? path.replace(ESCAPED_CHAR_RE, escaped => escaped[1]!) : path).endsWith(suffix)) { return key }
   return key.replace(TRAILING_KEY_SLASHES_RE, '') + suffix
 }
 

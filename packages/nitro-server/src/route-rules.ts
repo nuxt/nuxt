@@ -85,6 +85,20 @@ function withRequestBases (layers: RouteRuleLayer[], path: string): RouteRuleLay
 
 const ROUTING_ID = '#nitro/virtual/routing'
 const FIND_ROUTE_RULES_EXPORT = 'export const findRouteRules = '
+const FIND_ROUTE_EXPORT_RE = /^export const findRoute = /m
+
+/** The routes nitro dispatches to the app renderer. */
+function rendererRoutes (nitro: Nitro): string[] {
+  const renderer = nitro.options.renderer?.handler?.replace(/\\/g, '/')
+  if (!renderer) { return [] }
+  const routes = nitro.routing.routes.routes.filter(route => [route.data].flat().some(handler => handler.handler === renderer))
+  return [...new Set(routes.map(route => handlerRouteKey([route.data].flat()[0]!)))]
+}
+
+/** The route and method of the handler data `findRoute` returns, as one string. */
+function handlerRouteKey (data: { route?: string, method?: string }): string {
+  return `${data.method || ''} ${data.route}`
+}
 
 /**
  * The route rules a payload URL is matched against when it is the payload of a page,
@@ -103,7 +117,10 @@ function toPayloadRouteRules (routeRules: RouteRules, fold: boolean, payloadFile
     }
   }
   for (const [key, rules] of kept) {
-    lifted[key] = mergeRules(lifted[key], rules)
+    const merged = mergeRules(lifted[key], rules)
+    // folding merges equivalent keys in order, so an authored payload rule goes last to take precedence
+    delete lifted[key]
+    lifted[key] = merged
   }
   return lifted as RouteRules
 }
@@ -129,7 +146,8 @@ export interface RouteRulesRoutingOptions {
 /**
  * Rewrite nitro's route rule lookup. Payload rules derived from page rules with a dynamic segment are left out, and the
  * payload URL of a page whose rules extract a payload matches the rules in
- * {@link toPayloadRouteRules} at the payload path `setPayloadPathResolver` resolves it to. With `fold`, a request also matches
+ * {@link toPayloadRouteRules} at the payload path `setPayloadPathResolver` resolves it to, unless nitro
+ * dispatches it to a handler other than the app renderer. With `fold`, a request also matches
  * rules whose pattern differs from its path only in casing: rules are resolved from the table of
  * patterns as written unless a table of folded patterns matches more of them.
  */
@@ -188,10 +206,16 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
           )
         }
         lines.push(
+          `const RENDERER_ROUTES = ${JSON.stringify(rendererRoutes(nitro))}`,
+          FIND_ROUTE_EXPORT_RE.test(code)
+            ? `const findHandlerRoute = (method, path) => { const route = findRoute(method, path); return method === 'HEAD' && !route?.data.method ? findRoute('GET', path) : route }`
+            : `const findHandlerRoute = () => undefined`,
+          `const handlerRouteKey = ${handlerRouteKey.toString()}`,
+          `const isRendererRequest = (method, path) => { const route = findHandlerRoute(method, path); return !!route && RENDERER_ROUTES.includes(handlerRouteKey(route.data)) }`,
           `let resolvePayloadPath = () => undefined`,
           `export const setPayloadPathResolver = (resolver) => { resolvePayloadPath = resolver }`,
           `export const findRouteRules = (method, path) => {`,
-          `  const payloadPath = path.endsWith(${JSON.stringify(`/${payloadFilename}`)}) ? resolvePayloadPath(method, path) : undefined`,
+          `  const payloadPath = path.endsWith(${JSON.stringify(`/${payloadFilename}`)}) && isRendererRequest(method, path) ? resolvePayloadPath(method, path) : undefined`,
           `  return payloadPath ? findPayloadRequestRouteRules(method, payloadPath) : findRequestRouteRules(method, path)`,
           `}`,
         )

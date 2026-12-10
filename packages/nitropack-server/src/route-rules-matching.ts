@@ -1,4 +1,5 @@
 import { addRoute, createRouter, findRoute } from 'rou3'
+import { normalize } from 'pathe'
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
 import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, matchAllRouteRules, pageDiagnostics, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
@@ -91,9 +92,28 @@ function compileRouteRuleKeysMatcher (routes: RouteRulesRoute[], fold: boolean):
 
 export const ROUTE_RULES_ID = '#internal/nuxt/route-rules.mjs'
 
+/**
+ * The route, lower-case method (`all` for any) and whether it is the app renderer of each handler
+ * that the h3 router of nitropack dispatches requests to, in the order it registers them.
+ */
+export function resolveServerHandlerRoutes (nitro: Nitro): Array<[route: string, method: string, renderer: boolean]> {
+  const envs = new Set([nitro.options.dev ? 'dev' : 'prod', nitro.options.preset, nitro.options.preset === 'nitro-prerender' ? 'prerender' : undefined])
+  const renderer = nitro.options.renderer && normalize(nitro.options.renderer)
+  const matchesEnv = (env: string | string[] | undefined) => {
+    const names = [env].flat().filter(Boolean)
+    return names.length === 0 || names.some(name => envs.has(name))
+  }
+  const handlers = [...nitro.scannedHandlers, ...nitro.options.handlers]
+    .filter(h => h.route && !h.middleware && matchesEnv(h.env))
+    .map(h => [h.route!, h.method?.toLowerCase() || 'all', !!renderer && normalize(h.handler) === renderer] as [string, string, boolean])
+  if (renderer) { handlers.push(['/**', 'all', true]) }
+  return handlers
+}
+
 /** The module the server runtime matches the route rules in the runtime config of `nitro` with. */
 export function getRouteRulesModule (nuxt: Nuxt, nitro: Nitro): string {
   return [
+    `export const serverHandlerRoutes = ${JSON.stringify(resolveServerHandlerRoutes(nitro))}`,
     genServerRouteRulesCode(nitro.options.routeRules as Record<string, Record<string, any>>, !nuxt.options.router.options.sensitive, nuxt.options._payloadRouteRuleKeys),
     `export const normalizeRouteRulePath = normalizePath`,
     `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
