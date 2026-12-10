@@ -167,7 +167,9 @@ const NITRO_VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(NITRO_VIRTUAL_PREFIX)}`)
  * is substituted with the final provider value in the ssr env's
  * `generateBundle`. The sentinel is a string literal so neither Vite's
  * minifier nor Nitro's subsequent inline-and-minify pass can rename or
- * tree-shake it before the substitution runs. Because the sentinel sits in
+ * tree-shake it before the substitution runs. A check on its truthiness is
+ * still folded as though the value were a non-empty string, so a deferred value
+ * that can be falsy must not be checked that way. Because the sentinel sits in
  * expression position, deferred providers must produce a module body of
  * exactly the form `export default <expression>`; the
  * substitution inlines the expression, parenthesised, in its place. A provider
@@ -179,8 +181,9 @@ const NITRO_VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(NITRO_VIRTUAL_PREFIX)}`)
  * `entryChunkName` is deferred because `StableEntryPlugin` finalises it in the
  * client env's `writeBundle` and its provider waits for the client build, so
  * resolving it in `load()` would hold the ssr module graph until then. It is
- * listed in `DEFERRED_WHILE_PENDING`, so a synchronous value is inlined instead
- * and an unused import map can be tree-shaken.
+ * listed in `DEFERRED_WHILE_PENDING`, so the synchronous `undefined` returned
+ * when no import map is in use is inlined, and the renderer's `entryFileName`
+ * check is kept.
  *
  * `ssrStyles` is deferred because the ssr environment cannot import its own
  * emitted `styles.mjs`; `SSRStylesPlugin` exposes the styles map as a code
