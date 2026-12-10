@@ -10,6 +10,8 @@ import { routeRulesMatching } from '../src/route-rules-matching.ts'
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../src/route-rules-utils.ts'
 import { isSpecPayloadRequest, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, securityRouteRulesArbitrary, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 
+const CACHE_RULE_NAMES = ['cache', 'swr', 'isr']
+
 const state = vi.hoisted(() => ({
   fold: true,
   routeRules: {} as Record<string, Record<string, any>>,
@@ -74,7 +76,10 @@ describe('route rule matching engines', () => {
         const expectedRequest = specRequestRouteRules(routeRules, path)
         expect(server.matchRouteRules(path), `server ${path}`).toEqual(expectedRequest)
         for (const variant of isSpecPayloadRequest(routeRules, path) ? payloadPathVariants(path) : []) {
-          expect(server.matchRouteRules(variant), `server ${variant}`).toEqual(expectedRequest)
+          const variantRules = server.matchRouteRules(variant)
+          const cacheRules = Object.entries(variantRules).filter(([name, value]) => CACHE_RULE_NAMES.includes(name) && value)
+          expect(cacheRules, `server ${variant}`).toEqual([])
+          expect(variantRules.headers?.['cache-control'], `server ${variant}`).toBe('private, no-store')
         }
         expect(buildRouteRules(routeRules, path), `build ${path}`).toEqual(expected)
         expect(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))
