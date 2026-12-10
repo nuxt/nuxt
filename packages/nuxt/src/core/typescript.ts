@@ -116,6 +116,9 @@ export function setupTypes (nuxt: Nuxt) {
    * Builders without that export are referenced by package name.
    */
   const getServerBuilderReference = () => {
+    if (!nuxt._serverBuilder) {
+      return
+    }
     const builder = nuxt.options.server.builder
     // only a package can have an `augments` subpath or be referenced by name
     if (serverBuilderReference || typeof builder !== 'string' || isAbsolute(builder) || builder.startsWith('.')) {

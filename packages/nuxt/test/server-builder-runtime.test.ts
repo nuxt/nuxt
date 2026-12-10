@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join, normalize } from 'pathe'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { findWorkspaceDir } from 'pkg-types'
+import { resolveServerVariant, writeTypes } from '@nuxt/kit'
 import { buildDiagnostics } from '@nuxt/kit/internal'
 import { resolveNuxtOptions } from '../src/config/index.ts'
 import { resolveDefaultServerBuilder, resolveInstalledNitroRuntime } from '../src/config/resolve/server-builder.ts'
@@ -267,5 +268,124 @@ describe('a project that installs `nitropack` without its server builder', () =>
       name: 'NUXT_B1036',
       fix: 'Run `npm i nitropack` to install it, or change `server.builder` in your `nuxt.config`.',
     })
+  })
+})
+
+describe('preparing without the Nitro runtime installed', () => {
+  it('warns with the install command instead of failing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const report = vi.spyOn(buildDiagnostics, 'NUXT_B1036')
+    onTestFinished(() => {
+      warn.mockRestore()
+      error.mockRestore()
+      report.mockRestore()
+    })
+
+    const nuxt = await loadNuxt({ cwd: createProject().rootDir, ready: true, overrides: { _prepare: true } })
+    onTestFinished(() => nuxt.close())
+    await writeTypes(nuxt)
+
+    expect(report).toHaveBeenCalledWith({
+      builder: '@nuxt/nitro-server',
+      runtime: 'nitro',
+      installCommand: 'npm i nitro',
+      alternative: 'npm i nitropack',
+    }, { method: 'warn' })
+    expect(warn.mock.calls.flat().join('\n')).toContain('[NUXT_B1036]')
+    expect(error).not.toHaveBeenCalled()
+    expect(nuxt._serverBuilder).toBeUndefined()
+    expect(readFileSync(join(nuxt.options.buildDir, 'nuxt.d.ts'), 'utf8')).not.toContain('nitro-server')
+    expect(readFileSync(join(nuxt.options.buildDir, 'nuxt.node.d.ts'), 'utf8')).not.toContain('nitro-server')
+    expect(readFileSync(join(nuxt.options.buildDir, 'nuxt.shared.d.ts'), 'utf8')).not.toContain('nitro-server')
+    expect(requestedPackages()).toHaveLength(0)
+  })
+
+  it('warns with the builder install command when `nitropack` selects a builder that is missing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const report = vi.spyOn(buildDiagnostics, 'NUXT_B1037')
+    onTestFinished(() => {
+      warn.mockRestore()
+      error.mockRestore()
+      report.mockRestore()
+    })
+
+    let variant: string | undefined
+    const nuxt = await loadNuxt({
+      cwd: createProject({ declared: ['nitropack'] }).rootDir,
+      ready: true,
+      overrides: {
+        _prepare: true,
+        modules: [() => {
+          variant = resolveServerVariant({ nitro2: 'v2', nitro3: 'v3' })
+        }],
+      },
+    })
+    onTestFinished(() => nuxt.close())
+    await writeTypes(nuxt)
+
+    expect(report).toHaveBeenCalledWith({
+      builder: '@nuxt/nitropack-server',
+      runtime: 'nitropack',
+      installCommand: 'npm i @nuxt/nitropack-server',
+    }, { method: 'warn' })
+    const warnings = warn.mock.calls.flat().join('\n')
+    expect(warnings).toContain('[NUXT_B1037]')
+    expect(warnings).not.toContain('[NUXT_B8024]')
+    expect(error).not.toHaveBeenCalled()
+    expect(variant).toBe('v2')
+    expect(nuxt._serverBuilder).toBeUndefined()
+    expect(readFileSync(join(nuxt.options.buildDir, 'nuxt.d.ts'), 'utf8')).not.toContain('@nuxt/nitropack-server')
+    expect(readFileSync(join(nuxt.options.buildDir, 'nuxt.node.d.ts'), 'utf8')).not.toContain('@nuxt/nitropack-server')
+    expect(requestedPackages()).toHaveLength(0)
+  })
+
+  it('still fails when the command that needs the server loads the same project', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const report = vi.spyOn(buildDiagnostics, 'NUXT_B1036')
+    onTestFinished(() => {
+      warn.mockRestore()
+      error.mockRestore()
+      report.mockRestore()
+    })
+    const { rootDir } = createProject()
+    nitroResolution.uninstallable.add('nitro')
+
+    const prepared = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true } })
+    onTestFinished(() => prepared.close())
+    await writeTypes(prepared)
+    await prepared.close()
+    expect(warn.mock.calls.flat().join('\n')).toContain('[NUXT_B1036]')
+    expect(requestedPackages()).toHaveLength(0)
+
+    await expect(loadNuxt({ cwd: rootDir, ready: false, overrides: { _prepare: false } })).rejects.toMatchObject({ name: 'NUXT_B1036' })
+    expect(report).toHaveBeenLastCalledWith(expect.anything(), { method: 'error' })
+  })
+})
+
+describe('preparing with the Nitro runtime installed', () => {
+  it('loads the server builder as a build does', async () => {
+    const b1036 = vi.spyOn(buildDiagnostics, 'NUXT_B1036')
+    const b1037 = vi.spyOn(buildDiagnostics, 'NUXT_B1037')
+    onTestFinished(() => {
+      b1036.mockRestore()
+      b1037.mockRestore()
+    })
+    const buildDir = mkdtempSync(join(tmpdir(), 'nuxt-nitro-runtime-prepare-'))
+    onTestFinished(() => rmSync(buildDir, { recursive: true, force: true }))
+
+    const nuxt = await loadNuxt({ cwd: repoRoot, ready: true, overrides: { _prepare: true, buildDir, typesDir: buildDir } })
+    onTestFinished(() => nuxt.close())
+    await writeTypes(nuxt)
+
+    expect(nuxt._serverBuilder?.name).toBe('@nuxt/nitro-server')
+    for (const file of ['nuxt.d.ts', 'nuxt.node.d.ts', 'nuxt.shared.d.ts']) {
+      expect(readFileSync(join(buildDir, file), 'utf8')).toContain('nitro-server')
+    }
+    expect(b1036).not.toHaveBeenCalled()
+    expect(b1037).not.toHaveBeenCalled()
+    expect(requestedPackages()).toHaveLength(0)
   })
 })
