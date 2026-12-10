@@ -573,10 +573,12 @@ export function _createUseAsyncData<
 
         if (fetchOnServer && isHydrating() && (asyncData.error.value || (asyncData.data.value !== undefined && hasHydratedData))) {
           // 1. Hydration (server: true): no fetch
-          if (pendingWhenIdle) {
-            asyncData.pending.value = false
+          if (!nuxtApp._asyncDataPromises[key.value]) {
+            if (pendingWhenIdle) {
+              asyncData.pending.value = false
+            }
+            asyncData.status.value = asyncData.error.value ? 'error' : 'success'
           }
-          asyncData.status.value = asyncData.error.value ? 'error' : 'success'
         } else if (inComponentSetup && ((!isWithinClientOnly && nuxtApp.payload.serverRendered && isHydrating() && (!fetchOnServer || hasServerData)) || opts.lazy) && opts.immediate) {
           // 2. Initial load (server: false): fetch on mounted
           // 3. Initial load or navigation (lazy: true): fetch on mounted

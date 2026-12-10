@@ -1585,6 +1585,51 @@ describe('useAsyncData', () => {
       expect(promiseFn).toHaveBeenCalledTimes(2)
       expect(useNuxtData(uniqueKey).data.value).toBe('client-2')
     })
+
+    it('should not overwrite pending status of an active shared request when a subscriber hydrates late', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload.data[uniqueKey] = 'server'
+      let resolveRefresh!: (value: string) => void
+      const promiseFn = vi.fn(() => new Promise<string>((resolve) => { resolveRefresh = resolve }))
+
+      let first!: ReturnType<typeof useAsyncData<string | undefined>>
+      const firstContainer = document.createElement('div')
+      firstContainer.innerHTML = '<div>server</div>'
+      const firstApp = createSSRApp(defineComponent({
+        setup () {
+          first = useAsyncData(uniqueKey, promiseFn)
+          return () => h('div', first.data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => firstApp.mount(firstContainer))
+      onTestFinished(() => firstApp.unmount())
+
+      const refreshPromise = first.refresh()
+      expect(first.status.value).toBe('pending')
+      expect(first.pending.value).toBe(true)
+
+      const secondContainer = document.createElement('div')
+      secondContainer.innerHTML = '<div>server</div>'
+      const secondApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn)
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => secondApp.mount(secondContainer))
+      onTestFinished(() => secondApp.unmount())
+
+      expect(first.status.value).toBe('pending')
+      expect(first.pending.value).toBe(true)
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+
+      resolveRefresh('refreshed')
+      await refreshPromise
+      expect(first.status.value).toBe('success')
+      expect(first.pending.value).toBe(false)
+      expect(first.data.value).toBe('refreshed')
+    })
   })
 
   it('should retain the old data when a computed key changes', async () => {
