@@ -11,7 +11,7 @@
 import { parse, serialize } from 'cookie-es'
 import type { CookieSerializeOptions } from '../app/types/cookie'
 import { parseQuery } from 'ufo'
-import type { AppRouteRules, RequestEvent, RuntimeConfig, SharedAppConfig } from 'nuxt/schema'
+import type { AppRouteRules, NuxtRequestEvent, RequestEvent, RuntimeConfig, SharedAppConfig } from 'nuxt/schema'
 import { useRuntimeConfig as _useRuntimeConfig } from 'nuxt/internal/server-runtime-config'
 import _appConfig from 'nuxt/internal/server-app-config'
 import { klona } from 'klona'
@@ -217,8 +217,9 @@ function applyForwardedHost (url: URL, host: string): void {
  *
  * @since 4.6.0
  */
-export function getRequestHeader (event: EventWithRequest, name: string): string | undefined {
-  return event.req.headers.get(name) ?? undefined
+export function getRequestHeader (event: EventWithRequest | NuxtRequestEvent, name: string): string | undefined {
+  // The Nitro v2 builder supplies its own implementation for the native event.
+  return (event as EventWithRequest).req.headers.get(name) ?? undefined
 }
 
 /**

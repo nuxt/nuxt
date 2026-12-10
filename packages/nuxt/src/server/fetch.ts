@@ -1,4 +1,4 @@
-import type { RequestEvent } from 'nuxt/schema'
+import type { NuxtRequestEvent, RequestEvent } from 'nuxt/schema'
 
 import { createError } from '../app/error'
 import type { AcceptedMethod, AnyFetchPath, AnyServerRouteMethod, TypedFetchRequest, TypedServerResponse, UnmatchedRouteArgs, ValidTypedFetchPath } from '../app/types/fetch'
@@ -58,6 +58,8 @@ type ResponseOf<Body> = [0] extends [1 & Body]
     ? Response
     : [Body] extends [never] ? Response : ServerFetchResponse<Body>
 
+type ServerFetchEvent = Pick<RequestEvent, 'req' | 'context'> | NuxtRequestEvent
+
 const DEFAULT_FORWARDED_HEADERS = ['cookie', 'authorization']
 
 /** @internal */
@@ -89,7 +91,7 @@ export function resolveServerFetchInit (event: Pick<RequestEvent, 'req'>, init: 
  * @throws a `500` when the server builder provides no in-process fetch.
  * @since 4.6.0
  */
-export function serverFetch<P extends Extract<TypedFetchRequest, string>, M extends string = 'get'> (event: Pick<RequestEvent, 'req' | 'context'>, path: P, init?: ServerFetchOptions<P, M>, ...unmatched: ServerFetchUnmatched<P, M>): Promise<ServerFetchResult<P, M>>
+export function serverFetch<P extends Extract<TypedFetchRequest, string>, M extends string = 'get'> (event: ServerFetchEvent, path: P, init?: ServerFetchOptions<P, M>, ...unmatched: ServerFetchUnmatched<P, M>): Promise<ServerFetchResult<P, M>>
 /**
  * Fetch a route of this app in-process. The path is relative to the app base URL.
  *
@@ -99,8 +101,8 @@ export function serverFetch<P extends Extract<TypedFetchRequest, string>, M exte
  * @throws a `500` when the server builder provides no in-process fetch.
  * @since 4.6.0
  */
-export function serverFetch<P extends AnyFetchPath, M extends string = 'get'> (event: Pick<RequestEvent, 'req' | 'context'>, path: P & ServerFetchPath<P, M>, init?: ServerFetchOptions<P, M>): Promise<ServerFetchResult<P, M>>
-export function serverFetch (_event: Pick<RequestEvent, 'req' | 'context'>, path: string, _init?: ServerFetchInit): Promise<Response> {
+export function serverFetch<P extends AnyFetchPath, M extends string = 'get'> (event: ServerFetchEvent, path: P & ServerFetchPath<P, M>, init?: ServerFetchOptions<P, M>): Promise<ServerFetchResult<P, M>>
+export function serverFetch (_event: ServerFetchEvent, path: string, _init?: ServerFetchInit): Promise<Response> {
   return Promise.reject(createError({
     status: 500,
     message: `\`serverFetch('${path}')\` is not supported by the configured server builder.`,
