@@ -287,6 +287,24 @@ describe('route rules template on Nitro v3', () => {
     }
   })
 
+  it('merges client rules in containment order among every page rule on Nitro v3', async () => {
+    const routeRules = { '/a/**': { ssr: false }, '/:p/b': { ssr: true } }
+    const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, { ...routeRules, '/:p/:q': { headers: { 'x-page': '1' } } }, undefined, 3))
+    expect(matcher('/a/b').ssr).toBe(true)
+    const withoutServerRules = await evaluateMatcher(await getRouteRulesTemplate(false, routeRules, undefined, 3))
+    expect(withoutServerRules('/a/b').ssr).toBe(false)
+  })
+
+  it('keeps merging client rules in the order nitropack matches them', async () => {
+    const routeRules = { '/a/**': { ssr: false }, '/:p/b': { ssr: true } }
+    for (const nitroMajor of [undefined, 2] as const) {
+      for (const container of [{ headers: { 'x-page': '1' } }, { appLayout: 'default' }, undefined]) {
+        const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, container ? { ...routeRules, '/:p/:q': container } : routeRules, undefined, nitroMajor))
+        expect(matcher('/a/b').ssr).toBe(false)
+      }
+    }
+  })
+
   it('folds the case of a lookup on Nitro v3 unless routing is `sensitive`', async () => {
     const folded = await evaluateMatcher(await getRouteRulesTemplate(false, { '/Admin/*': { appMiddleware: 'auth' } }, undefined, 3))
     expect(folded('/ADMIN/a/b').appMiddleware).toEqual({ auth: true })

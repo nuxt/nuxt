@@ -340,6 +340,27 @@ describe('toPayloadRouteRuleKey', () => {
   })
 })
 
+describe('createNormalizedRouteRulesRouter', () => {
+  const routes = [
+    { route: '/b/**', data: { layout: 'catch-all' } },
+    { route: '/:p/a', data: { layout: 'nested' } },
+    { route: '/:p/:q', data: {} },
+  ]
+  const compile = (code: string) => new Function(`return ${code}`)() as (method: string, path: string) => Array<{ data: Record<string, any> }>
+
+  it('orders a pattern after the patterns that contain it', () => {
+    const router = createNormalizedRouteRulesRouter(routes, '', true)
+    expect(router.matchAll('', '/b/a')).toEqual([{}, { layout: 'catch-all' }, { layout: 'nested' }])
+    expect(compile(router.compileToString({ matchAll: true }))('', '/b/a').map(route => route.data)).toEqual([{}, { layout: 'catch-all' }, { layout: 'nested' }])
+  })
+
+  it('ranks the patterns a filter leaves out of a compiled router', () => {
+    const router = createNormalizedRouteRulesRouter(routes, '', true)
+    const matcher = compile(router.compileToString({ matchAll: true, filter: data => !!data.layout }))
+    expect(matcher('', '/b/a').map(route => route.data)).toEqual([{ layout: 'catch-all' }, { layout: 'nested' }])
+  })
+})
+
 describe('resolveRouteRulesRoutes', () => {
   function host (nitro?: Record<string, unknown>): Nuxt {
     return {

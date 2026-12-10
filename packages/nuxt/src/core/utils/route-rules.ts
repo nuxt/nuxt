@@ -41,7 +41,8 @@ export interface RouteRulesRoute {
 export interface RouteRulesRouter {
   routes: RouteRulesRoute[]
   matchAll (method: string, path: string): Record<string, any>[]
-  compileToString (options?: RouterCompilerOptions): string
+  /** `filter` leaves out the routes whose rules it rejects, ordering the others as in the whole router. */
+  compileToString (options?: RouterCompilerOptions & { filter?: (data: Record<string, any>) => boolean }): string
 }
 
 /**
@@ -273,23 +274,28 @@ export function resolveRouteRules<T extends Record<string, any>> (router: RouteR
  */
 export function createRouteRulesRouter (routes: RouteRulesRoute[], baseURL: string): RouteRulesRouter {
   const base = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
-  const router = createRouter<Record<string, any>>()
-  for (const route of routes) {
-    addRoute(router, route.method || '', base + route.route, route.data)
+  const createBaseRouter = (routes: RouteRulesRoute[]) => {
+    const router = createRouter<Record<string, any>>()
+    for (const route of routes) {
+      addRoute(router, route.method || '', base + route.route, route.data)
+    }
+    return router
   }
+  const router = createBaseRouter(routes)
 
   return {
     routes,
     matchAll: (method, path) => findAllRoutes(router, method, path).map(route => route.data),
-    compileToString (options) {
+    compileToString ({ filter, ...options } = {}) {
+      const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
       // a lone catch-all under no base matches every path, so it compiles to its data rather
       // than a lookup; under a base the router compiles the prefix check itself
-      if (base || routes.length !== 1 || routes[0]!.route !== '/**' || !!routes[0]!.method) {
-        return compileRouterToString(router, undefined, options)
+      if (base || compiledRoutes.length !== 1 || compiledRoutes[0]!.route !== '/**' || !!compiledRoutes[0]!.method) {
+        return compileRouterToString(filter ? createBaseRouter(compiledRoutes) : router, undefined, options)
       }
-      const data = (options?.serialize || JSON.stringify)(routes[0]!.data)
+      const data = (options.serialize || JSON.stringify)(compiledRoutes[0]!.data)
       const match = `{data,params:{"_":p.slice(1)}}`
-      return `/* @__PURE__ */ (() => {const data=${data};return ((_m, p)=>(${options?.matchAll ? `[${match}]` : match}));})()`
+      return `/* @__PURE__ */ (() => {const data=${data};return ((_m, p)=>(${options.matchAll ? `[${match}]` : match}));})()`
     },
   }
 }

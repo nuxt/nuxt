@@ -882,8 +882,10 @@ export const routeRulesTemplate: NuxtTemplate = {
     const matching = getRouteRulesMatching(nuxt)
     const allRoutes = matching.resolveRoutes(nuxt)
     reportChangedRouteRuleKeys(nuxt, allRoutes)
-    const routes = matching.resolvePageRoutes(allRoutes)
-      .filter(({ route, data }) => route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule({ route, data }, nuxt.options._payloadRouteRuleKeys) && VALID_MANIFEST_KEYS.some(key => data[key] !== undefined))
+    const pageRoutes = matching.resolvePageRoutes(allRoutes)
+      .filter(route => route.route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys))
+    const hasClientRules = (data: Record<string, any>) => VALID_MANIFEST_KEYS.some(key => data[key] !== undefined)
+    const routes = pageRoutes.filter(route => hasClientRules(route.data))
     const caseSensitiveRouteRules = !!nuxt.options.router.options.sensitive
     const caseDependent = routes
       .map(({ route }) => ({ route, part: matching.findCaseDependentRouteRuleKeyPart(route) }))
@@ -901,7 +903,7 @@ export const routeRulesTemplate: NuxtTemplate = {
       return [hasRedirects, `export default () => (${serialize(routes[0]!.data)})`].join('\n')
     }
     const cache = cachedMatchers.get(nuxt) ?? cachedMatchers.set(nuxt, {}).get(nuxt)!
-    const cacheKey = hash({ routes, mayBeCaseSensitive, nitroMajor: matching.nitroMajor })
+    const cacheKey = hash({ routes, pageKeys: pageRoutes.map(route => route.route), mayBeCaseSensitive, nitroMajor: matching.nitroMajor })
     if (cache[cacheKey]) {
       return cache[cacheKey]
     }
@@ -912,15 +914,17 @@ export const routeRulesTemplate: NuxtTemplate = {
     // matcher and pick at runtime.
     const warned = warnedKeyCollisions.get(nuxt) ?? warnedKeyCollisions.set(nuxt, new Set()).get(nuxt)!
     // rule keys are matched against router paths, which carry no base URL
-    const getNormalizedRouter = (fold: boolean) => matching.createRouter(routes, fold, (existing, route, key) => {
+    const clientKeys = new Set(routes.map(route => route.method ? `${route.method} ${route.route}` : route.route))
+    const getNormalizedRouter = (fold: boolean) => matching.createRouter(pageRoutes, fold, (existing, route, key) => {
       // Only the matcher that will actually be used at runtime should report collisions.
-      if (fold === caseSensitiveRouteRules || warned.has(key)) { return }
+      if (fold === caseSensitiveRouteRules || warned.has(key) || !(clientKeys.has(existing) || clientKeys.has(route))) { return }
       warned.add(key)
       bundlerDiagnostics.NUXT_B7022({ existing, route, canFold: fold })
     })
     const compileOptions: NonNullable<Parameters<RouteRulesRouter['compileToString']>[0]> = {
       matchAll: true,
       serialize,
+      filter: hasClientRules,
     }
     const sensitiveMatcher = getNormalizedRouter(false).compileToString(compileOptions)
     const foldedMatcher = getNormalizedRouter(true).compileToString(compileOptions)
