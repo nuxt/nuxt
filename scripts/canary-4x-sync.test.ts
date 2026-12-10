@@ -80,6 +80,11 @@ describe('resolveSource', () => {
       expect(resolveSource(source)).toBe(source)
     }
   })
+
+  it('resolves a relative origin against the checkout that holds it', () => {
+    expect(resolveSource('../remote.git', '/tmp/checkout')).toBe('/tmp/remote.git')
+    expect(resolveSource('https://github.com/nuxt/nuxt.git', '/tmp/checkout')).toBe('https://github.com/nuxt/nuxt.git')
+  })
 })
 
 describe('the typecheck check', () => {

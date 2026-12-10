@@ -190,11 +190,12 @@ export function runTypecheckLegs (options: { dir: string, log?: (message: string
 }
 
 /**
- * A `--from` that is a path is resolved against the invocation directory: the fetch happens inside
- * the 4.x tree, where a relative path names something else.
+ * A `--from` that is a path is resolved against the invocation directory, because the fetch happens
+ * inside the 4.x tree, where a relative path names something else. A default `--from` comes from the
+ * checkout's own `origin`, so that one is relative to `base`.
  */
-export function resolveSource (from: string): string {
-  return isRemoteSource(from) ? from : resolve(from)
+export function resolveSource (from: string, base = process.cwd()): string {
+  return isRemoteSource(from) ? from : resolve(base, from)
 }
 
 /** Whether `from` names a remote rather than a path: a URL, `user@host:path`, or `host:path`. */
@@ -290,7 +291,9 @@ export function canary (options: CanaryOptions): void {
 
   const mainRef = options.mainRef ?? 'origin/main'
   const main = resolveCommit(mainRef)
-  const from = resolveSource(options.from ?? git(REPO_ROOT, 'remote', 'get-url', 'origin').trim())
+  const from = options.from === undefined
+    ? resolveSource(git(REPO_ROOT, 'remote', 'get-url', 'origin').trim(), REPO_ROOT)
+    : resolveSource(options.from)
   prepareRepository(dir, from, main, log)
 
   if (checks.includes('sync')) {
