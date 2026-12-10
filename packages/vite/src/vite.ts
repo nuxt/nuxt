@@ -170,6 +170,9 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
                 keepProcessEnv: false,
                 dev: {
                   warmup: warmupEntries(nuxt, entry),
+                  ...nuxt.options.future.compatibilityVersion < 5
+                    ? { sourcemap: { css: !!nuxt.options.sourcemap.client } }
+                    : {},
                 },
                 ...clientEnvironment(nuxt, entry),
               },
@@ -197,7 +200,6 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           'vue',
         ],
       },
-      // TODO: devSourcemap
       css: await resolveCSSOptions(nuxt),
       define: {
         __NUXT_VERSION__: JSON.stringify(nuxt._version),
