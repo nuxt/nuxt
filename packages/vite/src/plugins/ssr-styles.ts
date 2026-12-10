@@ -313,6 +313,18 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   // module graph is loading.
   let pendingExtractions: Array<[id: string, code: string]> | undefined
 
+  // a CSS source is resolved again for each component and page whose styles include it
+  const resolveCache = new Map<string, ReturnType<Rollup.PluginContext['resolve']>>()
+  const resolveCached = (ctx: Rollup.PluginContext, source: string, importer?: string) => {
+    const key = importer === undefined ? source : `${source}\n${importer}`
+    let resolved = resolveCache.get(key)
+    if (!resolved) {
+      resolved = ctx.resolve(source, importer)
+      resolveCache.set(key, resolved)
+    }
+    return resolved
+  }
+
   // Server pages (.server.vue) are not in the components list but still need
   // their CSS extracted for inline delivery via the island handler.
   const flattenPages = (pages?: NuxtPage[]): NuxtPage[] =>
@@ -417,8 +429,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
       if (isEntryModule && typeof options.shouldInline === 'function' && !options.shouldInline(file)) { continue }
       if (emittedIds.has(file)) { continue }
       const fileInline = withInlineQuery(file)
-      const resolved = await ctx.resolve(file) ?? await ctx.resolve(file, id)
-      const res = await ctx.resolve(fileInline) ?? await ctx.resolve(fileInline, id)
+      const resolved = await resolveCached(ctx, file) ?? await resolveCached(ctx, file, id)
+      const res = await resolveCached(ctx, fileInline) ?? await resolveCached(ctx, fileInline, id)
       if (!resolved || !res) {
         if (!warnCache.has(file)) {
           warnCache.add(file)
@@ -451,10 +463,10 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     for (const specifier of getStaticImportSpecifiers(ctx, code)) {
       if (!IS_CSS_RE.test(specifier) && !STYLE_QUERY_RE.test(specifier)) { continue }
 
-      const resolved = await ctx.resolve(specifier, id)
-      if (!resolved) { continue }
+      const resolved = await resolveCached(ctx, specifier, id)
+      if (!resolved || emittedIds.has(resolved.id)) { continue }
       const resolvedIdInline = withInlineQuery(resolved.id)
-      const res = await ctx.resolve(resolvedIdInline)
+      const res = await resolveCached(ctx, resolvedIdInline)
       if (!res) {
         if (!warnCache.has(resolved.id)) {
           warnCache.add(resolved.id)
@@ -463,7 +475,6 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         continue
       }
 
-      if (emittedIds.has(resolved.id)) { continue }
       idCssIds.add(stripQuery(resolved.id))
 
       // Reuse ref from a previous emission of the same file
@@ -506,6 +517,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         buildStart () {
           if (this.environment.name === 'ssr') {
             pendingExtractions = nuxt._clientBuild && extractsStyles ? [] : undefined
+            resolveCache.clear()
           }
           if (!envApi && this.environment.name === 'ssr') {
             const stylesPath = resolve(this.environment.config.build.outDir, 'styles.mjs')
