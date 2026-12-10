@@ -235,6 +235,22 @@ export function assertSingleCatchAllRouteRuleKey (key: string): void {
   }
 }
 
+const NAMED_OR_DOUBLE_STAR_RE = /:\w+[*+?]?|\*\*/g
+const INNER_STAR_RE = /\*(?!\/*$)/
+const ESCAPED_CHAR_RE = /\\./g
+
+/**
+ * Throw if a route-rule key has a `*` before its end, which Nitro v3 route rules do not support.
+ *
+ * @internal
+ */
+export function assertTrailingStarRouteRuleKey (key: string): void {
+  const pattern = splitRouteConstraints(key).map(({ text, constraint }) => constraint ? '()' : text).join('')
+  if (INNER_STAR_RE.test(pattern.replace(ESCAPED_CHAR_RE, '-').replace(NAMED_OR_DOUBLE_STAR_RE, '_'))) {
+    throw pageDiagnostics.NUXT_B4030({ route: key }, { method: 'error' })
+  }
+}
+
 let casePairs: Array<[char: string, folded: string]> | undefined
 
 function getCasePairs (): Array<[char: string, folded: string]> {
