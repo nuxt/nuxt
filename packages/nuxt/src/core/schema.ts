@@ -1,11 +1,14 @@
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { join, relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import { debounce } from 'perfect-debounce'
-import { createIsIgnored, createResolver, defineNuxtModule, directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, importModule } from '@nuxt/kit'
-import { configDiagnostics, describeMissingPackage, describeNativeImportFailure, describeUnsupportedNode, getMissingCjsGlobal, getMissingPackage, isLoaderError, isMissingExportError, loadJiti, shouldReportJitiFallbackOnce } from '@nuxt/kit/internal'
+import { addTypeTemplate, createIsIgnored, createResolver, defineNuxtModule, directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, importModule } from '@nuxt/kit'
+import { configDiagnostics, describeMissingPackage, describeNativeImportFailure, describeUnsupportedNode, getMissingCjsGlobal, getMissingPackage, getRuntimeConfigSchema, isLoaderError, isMissingExportError, loadJiti, runtimeConfigSchemaToType, shouldReportJitiFallbackOnce } from '@nuxt/kit/internal'
+import type { Nuxt } from 'nuxt/schema'
+import type { AppConfigSchemaEntry, RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
 import type { Jiti } from 'jiti'
 import { generateTypes, resolveSchema as resolveUntypedSchema } from 'untyped'
 import type { Schema, SchemaDefinition } from 'untyped'
@@ -96,6 +99,12 @@ export default defineNuxtModule({
       return loaded
     }
 
+    addTypeTemplate({
+      filename: 'types/app-config-schema.d.ts',
+      dependsOn: [],
+      getContents: ({ nuxt }) => renderAppConfigSchemaTypes(nuxt),
+    }, { nuxt: true, node: true, shared: true, nitro: true })
+
     // Register module types
     nuxt.hook('prepare:types', async (ctx) => {
       ctx.references.push({ path: 'schema/nuxt.schema.d.ts' })
@@ -120,6 +129,7 @@ export default defineNuxtModule({
 
     // Resolve schema after all modules initialized
     let schema: Schema
+    let declaredAppConfigKeys = new Set<string>()
     nuxt.hook('modules:done', async () => {
       schema = await resolveSchema()
     })
@@ -222,6 +232,7 @@ export default defineNuxtModule({
 
       // Merge after normalization
       const schema = defu(...schemas as [Schema, Schema])
+      declaredAppConfigKeys = mergeAppConfigJSONSchema(schema, createAppConfigJSONSchema(nuxt.options._appConfigSchemas ?? []))
 
       // Allow hooking to extend resolved schema
       await nuxt.hooks.callHook('schema:resolved', schema)
@@ -238,7 +249,7 @@ export default defineNuxtModule({
         JSON.stringify(schema, null, 2),
         'utf8',
       )
-      const _types = generateTypes(schema, {
+      const _types = generateTypes(withoutAppConfigKeys(schema, declaredAppConfigKeys), {
         addExport: true,
         interfaceName: 'NuxtCustomSchema',
         partial: true,
@@ -268,3 +279,270 @@ declare module 'nuxt/schema' {
     }
   },
 })
+
+function renderAppConfigSchemaTypes (nuxt: Nuxt) {
+  const node = getRuntimeConfigSchema(nuxt.options.appConfig, nuxt.options._appConfigSchemas, { infer: false })
+  const output = runtimeConfigSchemaToType(node, nuxt.options.appConfig)
+  const input = runtimeConfigSchemaToType(withoutRequired(node), undefined)
+  const augmentation = `{
+  interface CustomAppConfig extends SchemaAppConfig {}
+  interface AppConfigInput extends SchemaAppConfigInput {}
+}`
+  return `type SchemaAppConfig = ${output}
+type SchemaAppConfigInput = ${input}
+
+declare module 'nuxt/schema' ${augmentation}
+declare module '@nuxt/schema' ${augmentation}
+
+export {}
+`
+}
+
+function withoutRequired (node: RuntimeConfigSchemaNode): RuntimeConfigSchemaNode {
+  if (typeof node !== 'object' || 'e' in node) {
+    return node
+  }
+  if ('o' in node) {
+    return { o: node.o.map(withoutRequired) }
+  }
+  if ('a' in node) {
+    return { a: withoutRequired(node.a) }
+  }
+  return { p: Object.fromEntries(Object.entries(node.p).map(([key, child]) => [key, withoutRequired(child)])) }
+}
+
+/**
+ * Merge the JSON Schemas of the app config values declared with a schema. A schema from
+ * `nuxt.config` takes precedence over one from a module, and a schema for a nested value over
+ * the schema of the object containing it.
+ */
+export function createAppConfigJSONSchema (entries: AppConfigSchemaEntry[]): AppConfigJSONSchema {
+  const schema: AppConfigJSONSchema = { type: 'object', properties: { appConfig: { type: 'object', properties: {} } } }
+  const sorted = [...entries].sort((a, b) => Number(!a.module) - Number(!b.module) || a.path.length - b.path.length)
+  for (const entry of sorted) {
+    const path = ['appConfig', ...entry.path]
+    const json = hoistDefinitions(schema, `#${path.map(key => `/properties/${escapePointer(key)}`).join('')}`, structuredClone(entry.json))
+    let parent = schema as unknown as Record<string, unknown>
+    for (const key of path.slice(0, -1)) {
+      parent = childSchema(parent, key) ?? setProperty(parent, key, { type: 'object', properties: {} })
+    }
+    const key = path.at(-1)!
+    const existing = childSchema(parent, key)
+    setProperty(parent, key, existing ? mergeJSONSchema(json, existing) : json)
+    const required = new Set(Array.isArray(parent.required) ? parent.required : [])
+    if (entry.required) {
+      required.add(key)
+    } else {
+      required.delete(key)
+    }
+    if (required.size) {
+      parent.required = [...required]
+    } else {
+      delete parent.required
+    }
+  }
+  return schema
+}
+
+function escapePointer (key: string) {
+  return key.replace(/~/g, '~0').replace(/\//g, '~1')
+}
+
+function unescapePointer (segment: string) {
+  return segment.replace(/~1/g, '/').replace(/~0/g, '~')
+}
+
+function childSchema (parent: Record<string, unknown>, key: string) {
+  const properties = isObject(parent.properties) ? parent.properties : undefined
+  const child = properties && Object.hasOwn(properties, key) ? properties[key] : undefined
+  return isObject(child) ? child : undefined
+}
+
+function setProperty (parent: Record<string, unknown>, key: string, value: Record<string, unknown>) {
+  const properties = isObject(parent.properties) ? parent.properties : parent.properties = {}
+  if (!Object.hasOwn(properties, key)) {
+    for (const keyword of STRICT_KEYWORDS) {
+      if (parent[keyword] === false) {
+        delete parent[keyword]
+      }
+    }
+  }
+  setOwn(properties, key, value)
+  return value
+}
+
+const STRICT_KEYWORDS = ['additionalProperties', 'unevaluatedProperties']
+
+function mergeJSONSchema (first: Record<string, unknown>, second: Record<string, unknown>): Record<string, unknown> {
+  if (!isObject(first.properties) || !isObject(second.properties)) {
+    return first
+  }
+  const merged = withMissingKeys(first, second)
+  const properties = withMissingKeys(first.properties, second.properties)
+  for (const key of Object.keys(first.properties)) {
+    const a = first.properties[key]
+    const b = Object.hasOwn(second.properties, key) ? second.properties[key] : undefined
+    if (isObject(a) && isObject(b)) {
+      setOwn(properties, key, mergeJSONSchema(a, b))
+    }
+  }
+  merged.properties = properties
+  const firstProperties = first.properties
+  const required = new Set([
+    ...Array.isArray(first.required) ? first.required : [],
+    ...Array.isArray(second.required) ? second.required.filter(key => !Object.hasOwn(firstProperties, key)) : [],
+  ])
+  if (required.size) {
+    merged.required = [...required]
+  } else {
+    delete merged.required
+  }
+  for (const keyword of STRICT_KEYWORDS) {
+    if (!isDeepStrictEqual(first[keyword], second[keyword])) {
+      delete merged[keyword]
+    }
+  }
+  return merged
+}
+
+const LOCAL_DEFINITION_RE = /^#\/\$defs\/([^/]+)(\/.*)?$/
+const VALUE_KEYWORDS = new Set(['const', 'default', 'enum', 'examples'])
+const SCHEMA_MAP_KEYWORDS = new Set(['$defs', 'dependentSchemas', 'patternProperties', 'properties'])
+
+/**
+ * Move the `$defs` of `json`, a JSON Schema placed at `location` within `root`, to the root,
+ * reusing identical definitions and renaming conflicting ones.
+ */
+function hoistDefinitions (root: AppConfigJSONSchema, location: string, json: Record<string, unknown>) {
+  const { $defs, ...rest } = json
+  const definitions = isObject($defs) ? $defs : {}
+  const target = root.$defs ||= {}
+  const rewrite = (value: unknown, renames: Map<string, string>): unknown => {
+    if (Array.isArray(value)) {
+      value.forEach(item => rewrite(item, renames))
+    } else if (isObject(value)) {
+      for (const [keyword, child] of Object.entries(value)) {
+        if (keyword === '$ref' && typeof child === 'string' && child.startsWith('#')) {
+          const [, segment, path] = child.match(LOCAL_DEFINITION_RE) ?? []
+          const renamed = segment ? renames.get(unescapePointer(segment)) : undefined
+          value.$ref = renamed ? `#/$defs/${escapePointer(renamed)}${path ?? ''}` : segment ? child : location + child.slice(1)
+        } else if (SCHEMA_MAP_KEYWORDS.has(keyword) && isObject(child)) {
+          Object.values(child).forEach(item => rewrite(item, renames))
+        } else if (!VALUE_KEYWORDS.has(keyword)) {
+          rewrite(child, renames)
+        }
+      }
+    }
+    return value
+  }
+
+  const names = Object.keys(definitions)
+  const reused = new Set(names.filter(name => Object.hasOwn(target, name)))
+  let renames: Map<string, string>
+  let resolved: Record<string, Record<string, unknown>>
+  for (;;) {
+    renames = new Map()
+    const taken = new Set(Object.keys(target))
+    for (const name of names) {
+      if (reused.has(name) || !taken.has(name)) {
+        renames.set(name, name)
+        taken.add(name)
+      }
+    }
+    for (const name of names) {
+      let id = renames.get(name)
+      for (let index = 1; !id; index++) {
+        id = taken.has(`${name}_${index}`) ? undefined : `${name}_${index}`
+      }
+      renames.set(name, id)
+      taken.add(id)
+    }
+    resolved = Object.fromEntries(names.map(name => [name, rewrite(structuredClone(definitions[name]), renames)])) as typeof resolved
+    const conflicting = [...reused].filter(name => !isDeepStrictEqual(target[name], resolved[name]))
+    if (!conflicting.length) {
+      break
+    }
+    for (const name of conflicting) {
+      reused.delete(name)
+    }
+  }
+  rewrite(rest, renames)
+  for (const name of names) {
+    if (!reused.has(name)) {
+      setOwn(target, renames.get(name)!, resolved[name])
+    }
+  }
+  if (!Object.keys(target).length) {
+    delete root.$defs
+  }
+  return rest
+}
+
+function withMissingKeys (first: Record<string, unknown>, second: Record<string, unknown>) {
+  const result = { ...first }
+  for (const key of Object.keys(second)) {
+    if (!Object.hasOwn(result, key)) {
+      setOwn(result, key, second[key])
+    }
+  }
+  return result
+}
+
+function setOwn (target: Record<string, unknown>, key: string, value: unknown) {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}
+
+function isObject (value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+interface AppConfigJSONSchema {
+  type: 'object'
+  properties: { appConfig: Record<string, unknown> }
+  $defs?: Record<string, Record<string, unknown>>
+}
+
+/**
+ * Merge the JSON Schemas of the app config values declared with a schema into `properties.appConfig`
+ * of `schema`, replacing the existing schema of each top-level key they declare. Returns those keys.
+ */
+export function mergeAppConfigJSONSchema (schema: Schema, json: AppConfigJSONSchema): Set<string> {
+  const declared = json.properties.appConfig
+  const properties = isObject(declared.properties) ? declared.properties : {}
+  const keys = new Set(Object.keys(properties))
+  if (!keys.size) {
+    return keys
+  }
+  const root = schema as Record<string, unknown>
+  root.type = 'object'
+  const appConfig = childSchema(root, 'appConfig') ?? setProperty(root, 'appConfig', {})
+  appConfig.type = 'object'
+  for (const key of keys) {
+    setProperty(appConfig, key, properties[key] as Record<string, unknown>)
+  }
+  const required = new Set([
+    ...Array.isArray(appConfig.required) ? appConfig.required.filter(key => !keys.has(key)) : [],
+    ...Array.isArray(declared.required) ? declared.required : [],
+  ])
+  if (required.size) {
+    appConfig.required = [...required]
+  } else {
+    delete appConfig.required
+  }
+  if (json.$defs) {
+    root.$defs = { ...isObject(root.$defs) ? root.$defs : {}, ...json.$defs }
+  }
+  return keys
+}
+
+function withoutAppConfigKeys (schema: Schema, keys: Set<string>): Schema {
+  const appConfig = schema.properties?.appConfig
+  if (!keys.size || !appConfig?.properties) {
+    return schema
+  }
+  const filtered: Schema = { ...appConfig, properties: Object.fromEntries(Object.entries(appConfig.properties).filter(([key]) => !keys.has(key))) }
+  if (Array.isArray(appConfig.required)) {
+    filtered.required = appConfig.required.filter(key => !keys.has(key))
+  }
+  return { ...schema, properties: { ...schema.properties, appConfig: filtered } }
+}

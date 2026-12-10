@@ -5,6 +5,8 @@ export interface RuntimeConfigEnvOptions {
   prefix: string
   altPrefix: string
   envExpansion?: boolean
+  /** Copies a value before it is checked against each member of a union, `structuredClone` by default. */
+  clone?: <T>(value: T) => T
 }
 
 export interface RuntimeConfigIssue {
@@ -85,7 +87,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         let nested = start
         let nestedIssues: RuntimeConfigIssue[] = []
         for (const member of order) {
-          const candidate = members.length > 1 ? structuredClone(start) : nested
+          const candidate = members.length > 1 ? (options.clone ?? structuredClone)(start) : nested
           if (fill && member.d) {
             for (const name in member.d) {
               candidate[name] ??= structuredClone(member.d[name])
@@ -210,8 +212,11 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
       return true
   }
   if ('e' in node) {
-    const serialized = JSON.stringify(value)
-    return node.e.some(member => JSON.stringify(member) === serialized)
+    if (value === null || typeof value !== 'object') {
+      return node.e.includes(value)
+    }
+    const serialized = serialize(value)
+    return serialized !== undefined && node.e.some(member => JSON.stringify(member) === serialized)
   }
   if ('o' in node) {
     return node.o.some(member => check(value, member))
@@ -311,6 +316,14 @@ function parseJSON (raw: string): unknown {
     return JSON.parse(raw)
   } catch {
     return INVALID
+  }
+}
+
+function serialize (value: unknown): string | undefined {
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return undefined
   }
 }
 

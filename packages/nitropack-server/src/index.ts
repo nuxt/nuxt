@@ -37,7 +37,7 @@ import { normalizeAppMiddlewareRules, normalizePathCode } from '../../nuxt/src/c
 import { foldRouteCase } from '../../nuxt/src/core/utils/index.ts'
 import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
-import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin, usesRuntimeConfigSchema } from './runtime-config.ts'
+import { APP_CONFIG_SCHEMA_ID, RUNTIME_CONFIG_SCHEMA_ID, getAppConfigSchemaModule, getRuntimeConfigSchemaModule, runtimeConfigPlugin, usesRuntimeConfigSchema } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
 import { nitroInternalApiTemplate, nitroSchemaTemplate } from './templates.ts'
 import { setupVuePackage } from './vue-package.ts'
@@ -199,6 +199,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       inline: [/#internal\/dev-server-logs-options/],
     })
     addPlugin({ src: resolve(nuxt.options.appDir, 'plugins/dev-error-overlay.client'), _skipTypes: true })
+    if (nuxt.options._appConfigSchemas?.length) {
+      nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/dev-app-config'))
+      nuxt.options.nitro.virtual = defu(nuxt.options.nitro.virtual, {
+        [APP_CONFIG_SCHEMA_ID]: () => getAppConfigSchemaModule(nuxt),
+      })
+    }
   }
   if (nuxt.options.dev && nuxt.options.features.devLogs) {
     addPlugin({ src: resolve(nuxt.options.appDir, 'plugins/dev-server-logs'), _skipTypes: true })

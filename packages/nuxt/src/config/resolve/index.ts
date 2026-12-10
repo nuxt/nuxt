@@ -21,7 +21,7 @@ type InternalKeys =
 type UnresolvedKeys = 'extends' | 'theme' | 'telemetry' | 'pages' | 'compatibilityDate' | 'hooks' | 'ignoreOptions'
 
 /** Options set by `loadNuxtConfig` or by the internal modules. */
-type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas'
+type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas' | '_appConfigSchemas'
 
 /** Options 4.x resolves to `undefined`, and which `nuxt.options` therefore always carries. */
 const UNSET_KEYS = ['extends', 'theme', 'telemetry', 'pages', 'compatibilityDate', 'hooks', 'ignoreOptions', '_loadOptions', '_nuxtConfigFile'] as const

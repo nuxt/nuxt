@@ -3,6 +3,7 @@ import { describe, expectTypeOf, it } from 'vitest'
 import type { NuxtOptions, RuntimeConfigSchema, RuntimeValue, SharedAppConfig, StandardSchemaWithJSONSchema, UpperSnakeCase } from 'nuxt/schema'
 import { defineNuxtModule } from 'nuxt/kit'
 import { defineNuxtConfig } from 'nuxt/config'
+import { z } from 'zod'
 
 describe('modules', () => {
   it('augments schema automatically', () => {
@@ -124,6 +125,16 @@ describe('app config', () => {
     expectTypeOf<SharedAppConfig['fromNuxtConfig']>().toEqualTypeOf<boolean>()
     expectTypeOf<SharedAppConfig['userConfig']>().toEqualTypeOf<123 | 456 | undefined>()
     expectTypeOf<SharedAppConfig['fromLayer']>().toEqualTypeOf<unknown>()
+  })
+
+  it('accepts schemas in `appConfig`', () => {
+    defineNuxtConfig({ appConfig: { theme: { primary: 'red' } } })
+    defineNuxtConfig({ appConfig: { theme: z.object({ primary: z.string(), dark: z.boolean() }) } })
+    defineNuxtConfig({ appConfig: z.object({ extra: z.string() }) })
+    defineNuxtConfig({ appConfig: { optionalTheme: { primary: 'blue' } } })
+    defineNuxtConfig({ appConfig: { optionalTheme: { primary: z.string() } } })
+    // @ts-expect-error the schema describes a different type
+    defineNuxtConfig({ appConfig: { optionalTheme: z.string() } })
   })
 
   it('types `nuxt.options.appConfig` with the shared app config', () => {

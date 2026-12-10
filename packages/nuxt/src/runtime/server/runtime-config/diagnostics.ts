@@ -27,5 +27,10 @@ export const runtimeConfigDiagnostics = /* #__PURE__ */ defineDiagnostics({
       why: (p: { issues: string }) => `The runtime config does not match its schema:\n  - ${p.issues}`,
       fix: 'Set the listed environment variables to valid values, or update the schema or default value in `runtimeConfig` in `nuxt.config`.',
     },
+    NUXT_E8024: {
+      why: (p: { issues: string }) => `The app config does not match its schema:\n  - ${p.issues}`,
+      fix: 'Set the listed values in an `app.config` file, or update the schema they are declared with in `nuxt.config`.',
+      docs: false,
+    },
   },
 })

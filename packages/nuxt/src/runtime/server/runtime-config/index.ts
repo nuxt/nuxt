@@ -4,6 +4,8 @@ import type { RuntimeConfigIssue } from './schema'
 import { runtimeConfigDiagnostics } from './diagnostics'
 import { guardMissingRuntimeConfig } from './prerender'
 
+export { checkAppConfig } from './app-config'
+
 /**
  * Create a `useRuntimeConfig` for a server builder from its serialised runtime config. The
  * first call applies environment variables to `config` in place, according to `schema`.

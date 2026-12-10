@@ -521,7 +521,8 @@ export interface NuxtHooks {
    */
   'schema:extend': (schemas: SchemaDefinition[]) => void
   /**
-   * Allows extending resolved schema.
+   * Allows extending resolved schema. The JSON Schema of each app config value declared with a
+   * schema in `nuxt.config` or with `updateAppConfig()` is included in `properties.appConfig`.
    * @param schema Schema object
    * @returns void
    */

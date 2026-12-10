@@ -95,7 +95,7 @@ if (import.meta.dev) {
   // webpack
   if (import.meta.webpackHot) {
     import.meta.webpackHot.accept('#build/app.config.mjs', () => {
-      _replaceAppConfig(__appConfig)
+      _replaceAppConfig(__appConfig as AppConfig)
     })
   }
 }

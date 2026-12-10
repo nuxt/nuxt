@@ -96,13 +96,20 @@ export interface RuntimeConfig extends RuntimeConfigNamespace {
 /**
  * User configuration in `nuxt.config` file
  */
-export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'webpack' | 'nitro'>> {
+export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro'>> {
   components?: ConfigSchema['components']
   vue?: Omit<DeepPartial<ConfigSchema['vue']>, 'config'> & { config?: Partial<Filter<VueAppConfig, string | boolean>> }
   vite?: ConfigSchema['vite']
   nitro?: ConfigSchema['nitro']
   rsbuild?: ConfigSchema['rsbuild']
   runtimeConfig?: Overrideable<RuntimeConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
+  /**
+   * Additional app configuration, merged with `app.config` files as default values.
+   *
+   * Any value, or the whole app config, can be a {@link StandardSchemaWithJSONSchema}, which sets
+   * the type of the value and its default.
+   */
+  appConfig?: AppConfigWithSchemas<SharedAppConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
   webpack?: DeepPartial<ConfigSchema['webpack']> & {
     $client?: DeepPartial<ConfigSchema['webpack']>
     $server?: DeepPartial<ConfigSchema['webpack']>
@@ -114,6 +121,12 @@ export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' 
    */
   $schema?: SchemaDefinition
 }
+
+type AppConfigWithSchemas<T> = {
+  [K in keyof T]?: AppConfigValueWithSchemas<T[K]> | RuntimeConfigSchema<T[K]>
+}
+
+type AppConfigValueWithSchemas<T> = T extends ((...args: any[]) => any) | readonly any[] ? T : T extends Record<string, any> ? AppConfigWithSchemas<T> : T
 
 /**
  * Environment- and metadata-aware wrapper around a user configuration object, allowing

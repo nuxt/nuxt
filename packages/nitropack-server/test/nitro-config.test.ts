@@ -181,6 +181,23 @@ describe('nitro config', () => {
     })
   })
 
+  it.for([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+  ] as const)('checks the app config (dev: %s, schemas: %s): %s', async ([dev, schemas, expected]) => {
+    const modules = [(_options: unknown, nuxt: Nuxt) => {
+      if (schemas) {
+        nuxt.options._appConfigSchemas = [{ path: ['theme'], node: { p: { dark: 'b' } }, required: false, json: {} }]
+      }
+    }]
+    await withNitro({ dev, modules }, (_nitro, nitroConfig) => {
+      expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]dev-app-config$/.test(plugin))).toBe(expected)
+      const schemaModule = nitroConfig.virtual?.['#internal/nuxt/app-config-schema'] as (() => string) | undefined
+      expect(schemaModule?.()).toBe(expected ? 'export default {"p":{"theme":{"p":{"dark":"b"}}}}\nexport const reported = {}' : undefined)
+    })
+  })
+
   it('passes the server replacements to nitro as `replace`', async () => {
     await withNitro({}, (_nitro, nitroConfig) => {
       expect(nitroConfig.replace).toMatchObject(serverReplacements)

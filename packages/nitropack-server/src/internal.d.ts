@@ -6,6 +6,11 @@ declare module '#internal/nuxt/route-rules.mjs' {
 }
 declare module '#internal/nuxt/entry-ids.mjs'
 declare module '#internal/nuxt/app-config'
+declare module '#internal/nuxt/app-config-schema' {
+  const schema: import('@nuxt/schema/internal').RuntimeConfigSchemaObject
+  export default schema
+  export const reported: Record<string, unknown>
+}
 declare module '#internal/entry-chunk.mjs'
 declare module '#internal/nuxt/error-channel' {
   const errorChannel: typeof import('./runtime/utils/error-channel')
