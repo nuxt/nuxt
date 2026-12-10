@@ -240,10 +240,6 @@ const getDefaultCachedData = (key, nuxtApp, ctx) => nuxtApp.isHydrating
 This only caches data when `experimental.payloadExtraction` in `nuxt.config` is enabled.
 
 ::note
-A [lazily hydrated component](/docs/directory-structure/app/components#delayed-or-lazy-hydration) can hydrate after `nuxtApp.isHydrating` has turned `false`. While it hydrates, the default implementation still returns `nuxtApp.payload.data[key]`. A custom `getCachedData` that checks `nuxtApp.isHydrating` returns nothing there, so the component hydrates with the `default` value, which causes a hydration mismatch, and fetches the data again.
-::
-
-::note
 Under the hood, `lazy: false` uses `<Suspense>` to block the loading of the route before the data has been fetched. Consider using `lazy: true` and implementing a loading state instead for a snappier user experience.
 ::
 

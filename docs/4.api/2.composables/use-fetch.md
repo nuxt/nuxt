@@ -253,10 +253,6 @@ const getDefaultCachedData = (key, nuxtApp, ctx) => nuxtApp.isHydrating
 ```
 This only caches data when `experimental.payloadExtraction` in `nuxt.config` is enabled.
 
-::note
-A [lazily hydrated component](/docs/directory-structure/app/components#delayed-or-lazy-hydration) can hydrate after `nuxtApp.isHydrating` has turned `false`. While it hydrates, the default implementation still returns `nuxtApp.payload.data[key]`. A custom `getCachedData` that checks `nuxtApp.isHydrating` returns nothing there, so the component hydrates with the `default` value, which causes a hydration mismatch, and fetches the data again.
-::
-
 ## Return Values
 
 This composable returns a `Promise` that can be awaited, which makes it possible to use `data` directly within the `<script setup>` (i.e. a value will be present, instead of being undefined). You can also directly pull the values without awaiting the return value, in which case `data` can be undefined within `<script setup>` until the fetch completes.
