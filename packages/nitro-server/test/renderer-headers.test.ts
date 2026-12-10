@@ -13,6 +13,7 @@ vi.mock('nuxt/internal/renderer', () => ({
   createNuxtRenderer: () => ({ fetch: (event: RendererEvent) => Promise.resolve().then(() => renderMock(event)) }),
 }))
 vi.mock('../src/runtime/utils/renderer/options', () => ({
+  isNullBodyStatus: (status: number | undefined) => status === 204 || status === 205 || status === 304,
   rendererInstance: {},
   rendererOptions: { createResponse: (body: BodyInit | null, init?: ResponseInit) => new Response(body, init) },
 }))

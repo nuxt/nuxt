@@ -25,7 +25,7 @@ import { createEvent } from '../utils/base'
 import { applyIslandPrerenderHints } from '../utils/prerender'
 import { recordDevClientCss } from '../utils/renderer/dev-client-css'
 
-import { rendererInstance } from '../utils/renderer/options'
+import { isNullBodyStatus, rendererInstance } from '../utils/renderer/options'
 import { prerenderRenderingURLs } from '../utils/cache'
 import { useKV } from 'nitro/kv'
 import type { Storage } from 'unstorage'
@@ -99,7 +99,7 @@ function toResponse (event: H3Event, result: IslandRenderResult): Response {
   }
   return 'raw' in result
     ? returnRenderResponse(rendererInstance.options, event, result.raw)
-    : new FastResponse(JSON.stringify(result), event.res)
+    : new FastResponse(isNullBodyStatus(event.res.status) ? null : JSON.stringify(result), event.res)
 }
 
 function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRenderResult> {

@@ -91,6 +91,29 @@ describe('renderer options', () => {
     expect(stubFetch).toHaveBeenCalledWith(event.req)
     vi.doUnmock('#internal/nuxt/island-renderer.mjs')
   })
+
+  it.each([204, 205, 304])('omits the body for null-body status %i in createResponse and createDocumentResponse', async (status) => {
+    const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
+
+    const docRes = rendererOptions.createDocumentResponse!(['<html></html>'], { status })
+    expect(docRes.status).toBe(status)
+    expect(docRes.body).toBeNull()
+
+    const strRes = rendererOptions.createResponse('<html></html>', { status })
+    expect(strRes.status).toBe(status)
+    expect(strRes.body).toBeNull()
+
+    let cancelled = false
+    const stream = new ReadableStream({ cancel () { cancelled = true } })
+    const streamRes = rendererOptions.createResponse(stream, { status })
+    expect(streamRes.status).toBe(status)
+    expect(streamRes.body).toBeNull()
+    expect(cancelled).toBe(true)
+
+    const okRes = rendererOptions.createDocumentResponse!(['<html></html>'], { status: 201 })
+    expect(okRes.status).toBe(201)
+    expect(await okRes.text()).toBe('<html></html>')
+  })
 })
 
 describe('renderer options while prerendering', () => {
