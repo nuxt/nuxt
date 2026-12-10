@@ -4,12 +4,12 @@ import { normalize, relative } from 'pathe'
 import { joinURL } from 'ufo'
 import { getLayerDirectories, resolveFiles, resolvePath, tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
-import { genArrayFromRaw, genDynamicImport, genImport, genSafeVariableName } from 'knitwork'
+import { genDynamicImport, genImport, genSafeVariableName } from 'knitwork'
 import { filename } from 'pathe/utils'
 import { hash } from 'ohash'
 import { defu } from 'defu'
-import { addFile, buildTree, compileParsePath, removeFile, toVueRouter4 } from 'unrouting'
-import type { BuildTreeOptions, InputFile, RouteNode, RouteTree, VueRouterEmitOptions } from 'unrouting'
+import { createRouteTree } from 'vue-router/unplugin'
+import type { RouteTree, TreeNode } from 'vue-router/unplugin'
 
 import { linkToAlias, toArray } from '../utils.ts'
 import { reportScanProblem } from '../core/scan-problems.ts'
@@ -18,6 +18,11 @@ import type { ScanReporter } from '../core/scan-problems.ts'
 import { defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, getRouteMeta, locatePageMetaKey, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 
+/** A page file. Its priority is the index of its pages directory. */
+export interface InputFile {
+  path: string
+}
+
 /** A persistent route tree, updated incrementally as page files are added and removed in development. */
 export interface PagesContext {
   /**
@@ -25,8 +30,8 @@ export interface PagesContext {
    * and with no `report` they are logged only when the tree changed.
    */
   emit: (report?: ScanReporter) => NuxtPage[]
-  /** Add a file to the tree (incremental). */
-  addFile: (filePath: string, priority?: number) => void
+  /** Add a file to the tree (incremental). Its priority is the index of its pages directory. */
+  addFile: (filePath: string) => void
   /** Remove a file from the tree, restoring any file it overrode. Returns `true` if the file was found and removed. */
   removeFile: (filePath: string) => boolean
   /** Replace the tree contents from a fresh file list. */
@@ -36,50 +41,181 @@ export interface PagesContext {
 }
 
 export interface PagesContextOptions {
+  /** The pages directories, from the highest priority to the lowest. */
   roots?: string[]
   shouldUseServerComponents?: boolean
+  extensions?: string[]
+  caseSensitive?: boolean
+  trailingSlash?: 'always' | 'never' | 'ignore'
+}
+
+const DEFAULT_PAGE_EXTENSIONS = ['.js', '.jsx', '.mjs', '.ts', '.tsx', '.vue']
+const TRAILING_SLASHES_RE = /\/+$/
+
+/**
+ * The tree node of each emitted page with the full path it was emitted with,
+ * so its file matcher can be used while the path is unchanged.
+ */
+export const pageTreeNodes = new WeakMap<NuxtPage, TreeNode>()
+
+/** How a page was emitted from its files, to add the files again in another route tree. */
+export interface PageFiles {
+  /** Path of the page when it was emitted. */
+  path: string
+  /** Route path of each file of the page, relative to its pages directory and without the extension. */
+  routePaths: Record<string, string>
+}
+
+export const pageFiles = new WeakMap<NuxtPage, PageFiles>()
+
+/** Nuxt route names: `users/[id]/index.vue` becomes `users-id`. Groups are left out. */
+function getRouteName (node: TreeNode): string {
+  const parts: string[] = []
+  for (let current: TreeNode | undefined = node; current?.parent; current = current.parent) {
+    const value = current.value
+    if (value.isGroup()) { continue }
+    parts.unshift(value.isIndex
+      ? 'index'
+      : value.subSegments.map(part => typeof part === 'string' ? safeDecode(part) : part.paramName).join(''))
+  }
+  return parts.join('/').replace(INDEX_RE, '').replace(SLASH_RE, '-') || 'index'
+}
+
+const INDEX_RE = /\/index$/
+const SLASH_RE = /\//g
+
+function safeDecode (text: string): string {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
+function joinSegments (a: string, b: string): string {
+  return a && b ? `${a}/${b}` : a || b
+}
+
+/** A page file that can render a route view, see `createPagesContext`. */
+interface PageCandidate {
+  filePath: string
+  /** Index of its pages directory, lower wins. */
+  priority: number
+  mode: NuxtPage['mode']
+  /** Insertion order, the first one wins inside a layer. */
+  order: number
 }
 
 export function createPagesContext (options: PagesContextOptions = {}): PagesContext {
   // an unchanged tree is emitted from cache, which reports no collisions, so they are kept
   let changed = true
   let collisions: Array<{ file: string, existingFile: string }> = []
-  const modes = options.shouldUseServerComponents ? ['server', 'client'] : ['client']
-  const treeOptions: BuildTreeOptions = {
-    roots: options.roots,
-    modes,
-    warn: message => pageDiagnostics.NUXT_B4011({ message }),
-  }
-  const emitOptions: VueRouterEmitOptions = {
-    onDuplicateRouteName: (_name, file, existingFile) => {
-      collisions.push({ file, existingFile })
-    },
-    attrs: { mode: modes },
-  }
-
-  const compiledParse = compileParsePath(treeOptions)
-
-  let tree: RouteTree = buildTree([], treeOptions)
+  let cached: NuxtPage[] | undefined
+  const tree: RouteTree = createRouteTree({
+    // Nuxt page names never nest with dots
+    pathParser: { dotNesting: false },
+    getRouteName,
+    caseSensitive: options.caseSensitive,
+    trailingSlash: options.trailingSlash,
+  })
+  // the most specific root wins
+  const roots = (options.roots ?? [])
+    .map((dir, priority) => ({ dir: dir.replace(TRAILING_SLASHES_RE, ''), priority }))
+    .sort((a, b) => b.dir.length - a.dir.length)
+  const extensions = (options.extensions ?? DEFAULT_PAGE_EXTENSIONS).toSorted((a, b) => b.length - a.length)
+  const modes = (options.shouldUseServerComponents ? ['server', 'client'] : ['client']) as Array<NonNullable<NuxtPage['mode']>>
   const trackedFiles = new Set<string>()
-  const priorities = new Map<string, number>()
+  /** Files of each route view by route path (e.g. `users/[id]`, `index@aside`), the winner first. */
+  const candidates = new Map<string, PageCandidate[]>()
+  const routePaths = new Map<string, string>()
+  let order = 0
 
-  /** Re-add tracked files that a higher-priority file for the same route kept out of the tree. */
-  function restoreShadowedFiles () {
-    const inTree = new Set<string>()
-    const collect = (node: RouteNode) => {
-      for (const file of node.files) {
-        inTree.add(file.path)
-      }
-      for (const child of node.children.values()) {
-        collect(child)
-      }
+  function addFile (filePath: string) {
+    removeFile(filePath)
+    trackedFiles.add(filePath)
+    const root = roots.find(root => filePath.startsWith(root.dir + '/'))
+    if (!root) { return }
+
+    let routePath = filePath.slice(root.dir.length + 1)
+    const extension = extensions.find(ext => routePath.endsWith(ext))
+    if (extension) { routePath = routePath.slice(0, -extension.length) }
+    const mode = modes.find(mode => routePath.endsWith(`.${mode}`))
+    if (mode) { routePath = routePath.slice(0, -mode.length - 1) }
+
+    const file: PageCandidate = { filePath, priority: root.priority, mode, order: order++ }
+    const files = candidates.get(routePath) ?? []
+    const previous = files[0]
+    files.push(file)
+    files.sort((a, b) => a.priority - b.priority || a.order - b.order)
+    candidates.set(routePath, files)
+    routePaths.set(filePath, routePath)
+    if (files[0] === file) {
+      if (previous) { tree.removeChild(previous.filePath) }
+      tree.insert(routePath, filePath)
     }
-    collect(tree.root)
-    for (const [path, priority] of priorities) {
-      if (!inTree.has(path)) {
-        addFile(tree, { path, priority }, compiledParse)
-      }
+  }
+
+  function removeFile (filePath: string): boolean {
+    if (!trackedFiles.delete(filePath)) { return false }
+    const routePath = routePaths.get(filePath)
+    if (routePath === undefined) { return true }
+    routePaths.delete(filePath)
+    const files = candidates.get(routePath)!
+    const index = files.findIndex(file => file.filePath === filePath)
+    files.splice(index, 1)
+    if (index === 0) {
+      tree.removeChild(filePath)
+      if (files[0]) { tree.insert(routePath, files[0].filePath) }
     }
+    if (!files.length) { candidates.delete(routePath) }
+    return true
+  }
+
+  /** The mode of a view when all its files, of every layer, have the same one. */
+  function getMode (filePath: string): NuxtPage['mode'] {
+    const files = candidates.get(routePaths.get(filePath)!)!
+    const found = new Set(files.map(file => file.mode))
+    return found.size === 1 ? files[0]!.mode : undefined
+  }
+
+  function toPages (node: Pick<TreeNode, 'getChildrenSorted'>, prefix: string, isNested: boolean, pages: NuxtPage[], names: Map<string, string>): NuxtPage[] {
+    for (const child of node.getChildrenSorted()) {
+      const path = joinSegments(prefix, child.value.pathSegment)
+      if (!child.hasComponents) {
+        toPages(child, path, isNested, pages, names)
+        continue
+      }
+      const components = child.components
+      const file = components.default ?? Object.values(components)[0]!
+      const page: NuxtPage = { path: isNested ? path : `/${path}`, file, children: [] }
+      pageTreeNodes.set(page, child)
+      pageFiles.set(page, { path: page.path, routePaths: Object.fromEntries(Object.values(components).map(file => [file, routePaths.get(file)!])) })
+
+      const groups: string[] = []
+      for (let current: TreeNode | undefined = child; current?.parent; current = current.parent) {
+        if (current.value.isGroup()) { groups.unshift(current.value.groupName) }
+      }
+      if (groups.length) { page.meta = { groups } }
+
+      if (Object.keys(components).some(view => view !== 'default')) {
+        page.components = { default: file, ...components }
+      }
+
+      const mode = components.default && getMode(components.default)
+      if (mode) { page.mode = mode }
+
+      toPages(child, '', true, page.children!, names)
+      // the index child owns the name
+      const name = page.children!.some(c => c.path === '') ? undefined : child.name || undefined
+      if (name) {
+        const existingFile = names.get(name)
+        if (existingFile) { collisions.push({ file, existingFile }) }
+        names.set(name, file)
+        page.name = name
+      }
+      pages.push(page)
+    }
+    return pages
   }
 
   return {
@@ -87,44 +223,51 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
       const recomputed = changed
       if (recomputed) {
         collisions = []
+        cached = toPages(tree, '', false, [], new Map())
       }
-      const pages = toVueRouter4(tree, emitOptions)
       changed = false
       if (report || recomputed) {
         for (const { file, existingFile } of collisions) {
           (report ?? reportScanProblem)(`NUXT_B4004\0${file}\0${existingFile}`, [file, existingFile], () => pageDiagnostics.NUXT_B4004({ file: linkToAlias(file), existingFile: linkToAlias(existingFile) }))
         }
       }
-      return pages
+      return clonePages(cached!)
     },
-    addFile (filePath: string, priority = 0) {
+    addFile (filePath: string) {
       changed = true
-      addFile(tree, { path: filePath, priority }, compiledParse)
-      trackedFiles.add(filePath)
-      priorities.set(filePath, priority)
+      addFile(filePath)
     },
     removeFile (filePath: string) {
-      trackedFiles.delete(filePath)
-      priorities.delete(filePath)
-      const removed = removeFile(tree, filePath)
+      const removed = removeFile(filePath)
       if (removed) {
         changed = true
-        restoreShadowedFiles()
       }
       return removed
     },
     rebuild (files: InputFile[]) {
       changed = true
-      tree = buildTree(files, treeOptions)
+      tree.clear()
       trackedFiles.clear()
-      priorities.clear()
+      candidates.clear()
+      routePaths.clear()
       for (const f of files) {
-        trackedFiles.add(f.path)
-        priorities.set(f.path, f.priority ?? 0)
+        addFile(f.path)
       }
     },
     trackedFiles,
   }
+}
+
+/** Copy emitted pages so hooks can mutate them without changing the cache. */
+function clonePages (pages: NuxtPage[]): NuxtPage[] {
+  return pages.map((page) => {
+    const clone: NuxtPage = { ...page, children: clonePages(page.children!) }
+    if (page.meta) { clone.meta = { ...page.meta, groups: [...page.meta.groups as string[]] } }
+    if (page.components) { clone.components = { ...page.components } }
+    pageTreeNodes.set(clone, pageTreeNodes.get(page)!)
+    pageFiles.set(clone, pageFiles.get(page)!)
+    return clone
+  })
 }
 
 /** Scan the pages directories of every layer and resolve the full route tree. */
@@ -132,18 +275,28 @@ export async function resolvePagesRoutes (pattern: string | string[], nuxt = use
   const pagesDirs = getLayerDirectories(nuxt).map(d => d.appPages)
 
   const inputFiles: InputFile[] = []
-  for (let priority = 0; priority < pagesDirs.length; priority++) {
-    const dir = pagesDirs[priority]!
+  for (const dir of pagesDirs) {
     const files = await resolveFiles(dir, pattern)
     for (const file of files) {
-      inputFiles.push({ path: file, priority })
+      inputFiles.push({ path: file })
     }
   }
 
-  const pagesCtx = ctx ?? createPagesContext({ roots: pagesDirs, shouldUseServerComponents: !!nuxt.options.experimental.componentIslands })
+  const pagesCtx = ctx ?? createPagesContext(getPagesContextOptions(nuxt, pagesDirs))
   pagesCtx.rebuild(inputFiles)
 
   return augmentAndResolve(pagesCtx.emit(report), pagesCtx.trackedFiles, nuxt, originalPagePaths, report)
+}
+
+/** The options of the pages context of a Nuxt app. */
+export function getPagesContextOptions (nuxt: Nuxt, roots: string[]): PagesContextOptions {
+  return {
+    roots,
+    shouldUseServerComponents: !!nuxt.options.experimental.componentIslands,
+    extensions: nuxt.options.extensions,
+    caseSensitive: !!nuxt.options.router.options.caseSensitive,
+    trailingSlash: nuxt.options.router.options.trailingSlash,
+  }
 }
 
 /** Augment pages with their extracted page metadata and run the `pages:extend` and `pages:resolved` hooks. */
@@ -378,16 +531,22 @@ function serializeRouteValue (value: any, skipSerialisation = false) {
   return JSON.stringify(value)
 }
 
-type NormalizedRoute = Partial<Record<Exclude<keyof NuxtPage, 'file'>, string>> & { component?: string }
+/** A route record with every field serialized to a JavaScript expression. */
+export type NormalizedRoute = Partial<Record<Exclude<keyof NuxtPage, 'file' | 'children'>, string>> & { component?: string }
 type NormalizedRouteKeys = (keyof NormalizedRoute)[]
-interface NormalizeRoutesOptions {
+export interface NormalizedRouteEntry {
+  page: NuxtPage
+  route: NormalizedRoute
+  children?: NormalizedRouteEntry[]
+  /** The `definePageMeta` keys whose value is only known at runtime. */
+  dynamic: ReadonlySet<string>
+}
+export interface NormalizeRoutesOptions {
   overrideMeta?: boolean
   /** Pages whose component can only render in one environment, keyed by the stub to use elsewhere. */
   restrictedPages?: ReadonlyMap<NuxtPage, keyof typeof PAGE_STUBS>
   serverComponentRuntime: string
   clientComponentRuntime: string
-  /** Module exporting `memoizeRouteComponent`, used to share lazy page imports between server requests. */
-  routeComponentRuntime?: string
   /** Page files with a build-time `__name`, threaded through nested routes. */
   pageComponentNames?: Map<string, string | undefined>
 }
@@ -436,188 +595,205 @@ function normalizeComponent (page: NuxtPage, pageImport: string, routeName: stri
   return assignName ? `${pageImport}.then((m) => ${withName('m.default')})` : pageImport
 }
 
-export function normalizeRoutes (routes: NuxtPage[], metaImports: Set<string> = new Set(), options: NormalizeRoutesOptions): { imports: Set<string>, routes: string } {
+/** The route records of `routes` with every field serialized, adding the imports they need to `metaImports`. */
+export function normalizeRouteEntries (routes: NuxtPage[], metaImports: Set<string>, options: NormalizeRoutesOptions): NormalizedRouteEntry[] {
   const nuxt = useNuxt()
   const dynamicPageMeta = dynamicPageMetaCache(nuxt)
   const pageNames = options.pageComponentNames ?? getPageComponentNames(routes, nuxt)
-  return {
-    imports: metaImports,
-    routes: genArrayFromRaw(routes.map((page) => {
-      const markedDynamic = getDynamicPageMeta(page, dynamicPageMeta)
-      const metaFiltered: Record<string, any> = {}
-      let skipMeta = true
-      for (const key in page.meta || {}) {
-        if (page.meta![key] !== undefined) {
-          skipMeta = false
-          metaFiltered[key] = page.meta![key]
-        }
+  return routes.map((page): NormalizedRouteEntry => {
+    const markedDynamic = getDynamicPageMeta(page, dynamicPageMeta)
+    const metaFiltered: Record<string, any> = {}
+    let skipMeta = true
+    for (const key in page.meta || {}) {
+      if (page.meta![key] !== undefined) {
+        skipMeta = false
+        metaFiltered[key] = page.meta![key]
       }
+    }
 
-      const skipAlias = toArray(page.alias).every(val => !val)
+    const skipAlias = toArray(page.alias).every(val => !val)
 
-      const route: NormalizedRoute = {
-        path: serializeRouteValue(page.path),
-        props: serializeRouteValue(page.props),
-        name: serializeRouteValue(page.name),
-        meta: serializeRouteValue(metaFiltered, skipMeta),
-        alias: serializeRouteValue(toArray(page.alias), skipAlias),
-        redirect: serializeRouteValue(page.redirect),
+    const route: NormalizedRoute = {
+      path: serializeRouteValue(page.path),
+      props: serializeRouteValue(page.props),
+      name: serializeRouteValue(page.name),
+      meta: serializeRouteValue(metaFiltered, skipMeta),
+      alias: serializeRouteValue(toArray(page.alias), skipAlias),
+      redirect: serializeRouteValue(page.redirect),
+    }
+
+    for (const key of [...defaultExtractionKeys, 'meta'] satisfies NormalizedRouteKeys) {
+      if (route[key] === undefined) {
+        delete route[key]
       }
+    }
 
-      for (const key of [...defaultExtractionKeys, 'meta'] satisfies NormalizedRouteKeys) {
-        if (route[key] === undefined) {
-          delete route[key]
-        }
+    const children = page.children?.length
+      ? normalizeRouteEntries(page.children, metaImports, { ...options, pageComponentNames: pageNames })
+      : undefined
+
+    // Without a file, we can't use `definePageMeta` to extract route-level meta from the file
+    if (!page.file) {
+      return { page, route, children, dynamic: markedDynamic }
+    }
+
+    const file = normalize(page.file)
+    const relativeFile = relative(nuxt.options.rootDir, file)
+    const pageImportName = genSafeVariableName(filename(file) + hash(relativeFile).replace(/-/g, '_'))
+    const metaImportName = pageImportName + 'Meta'
+    const metaImport = genImport(`${file}?macro=true`, [{ name: 'default', as: metaImportName }])
+
+    const restriction = options.restrictedPages?.get(page)
+    const stub = restriction ? PAGE_STUBS[restriction] : undefined
+    if (stub) {
+      metaImports.add(stub.declaration)
+    }
+    const restrictToEnvironment = (loader: string) => stub
+      ? `import.meta.${stub.env} ? ${loader} : () => Promise.resolve(${stub.name})`
+      : loader
+
+    // A statically imported page would be linked into the bundle it is being
+    // dropped from even when its component is never referenced there, so
+    // environment-restricted pages fall back to a droppable dynamic import
+    if (page._sync && !stub) {
+      metaImports.add(genImport(file, [{ name: 'default', as: pageImportName }]))
+    }
+
+    const isSyncImport = page._sync && page.mode !== 'client' && !stub
+    const pageImport = isSyncImport ? pageImportName : genDynamicImport(file)
+    // Mirror whatever the route's own `name` resolves to below, so that a name extracted at
+    // build time does not pull in the macro module purely to set `__name`. That import is the
+    // only static import in the route table, so keeping it costs one browser request per page
+    // before the router can be created.
+    const metaRouteName = options?.overrideMeta && !markedDynamic.has('name')
+      ? route.name ?? `${metaImportName}?.name`
+      : `${metaImportName}?.name ?? ${route.name}`
+
+    // we use this to validate that a server page is rendering the correct url
+    const islandKey = page.mode === 'server'
+      ? JSON.stringify(hash(relativeFile))
+      : undefined
+
+    // A page whose name is known at build time already carries it in its own chunk, so the
+    // route table can import it without mutating it here.
+    const assignName = nuxt.options.experimental.normalizePageNames && pageNames.get(file) === undefined
+      ? { name: metaRouteName, syncImport: isSyncImport ? pageImportName : undefined }
+      : undefined
+    const component = restrictToEnvironment(normalizeComponent(page, pageImport, route.name, islandKey, assignName))
+
+    // Named views from the `name@view.vue` filename convention. The scanner
+    // emits `components: { default: <file>, <view>: <file> }`.
+    // https://router.vuejs.org/guide/essentials/named-views.html
+    let componentsObject: string | undefined
+    if (page.components) {
+      const viewEntries: string[] = []
+      for (const viewName in page.components) {
+        if (viewName === 'default') { continue }
+        const viewFile = normalize(page.components[viewName]!)
+        viewEntries.push(`${JSON.stringify(viewName)}: ${restrictToEnvironment(genDynamicImport(viewFile))}`)
       }
-
-      if (page.children?.length) {
-        route.children = normalizeRoutes(page.children, metaImports, { ...options, pageComponentNames: pageNames }).routes
+      if (viewEntries.length > 0) {
+        componentsObject = `{ default: ${component}, ${viewEntries.join(', ')} }`
       }
+    }
 
-      // Without a file, we can't use `definePageMeta` to extract route-level meta from the file
-      if (!page.file) {
-        return route
-      }
+    const metaRoute: NormalizedRoute = {
+      name: metaRouteName,
+      path: `${metaImportName}?.path ?? ${route.path}`,
+      props: `${metaImportName}?.props ?? ${route.props ?? false}`,
+      meta: `${metaImportName} || {}`,
+      alias: `${metaImportName}?.alias || []`,
+      redirect: `${metaImportName}?.redirect`,
+      component,
+    }
+    if (componentsObject) {
+      metaRoute.components = componentsObject
+    }
 
-      const file = normalize(page.file)
-      const relativeFile = relative(nuxt.options.rootDir, file)
-      const pageImportName = genSafeVariableName(filename(file) + hash(relativeFile).replace(/-/g, '_'))
-      const metaImportName = pageImportName + 'Meta'
-      const metaImport = genImport(`${file}?macro=true`, [{ name: 'default', as: metaImportName }])
-
-      const restriction = options.restrictedPages?.get(page)
-      const stub = restriction ? PAGE_STUBS[restriction] : undefined
-      if (stub) {
-        metaImports.add(stub.declaration)
-      }
-      const restrictToEnvironment = (loader: string) => stub
-        ? `import.meta.${stub.env} ? ${loader} : () => Promise.resolve(${stub.name})`
-        : loader
-
-      // A statically imported page would be linked into the bundle it is being
-      // dropped from even when its component is never referenced there, so
-      // environment-restricted pages fall back to a droppable dynamic import
-      if (page._sync && !stub) {
-        metaImports.add(genImport(file, [{ name: 'default', as: pageImportName }]))
-      }
-
-      const isSyncImport = page._sync && page.mode !== 'client' && !stub
-      const pageImport = isSyncImport ? pageImportName : genDynamicImport(file)
-      // Mirror whatever the route's own `name` resolves to below, so that a name extracted at
-      // build time does not pull in the macro module purely to set `__name`. That import is the
-      // only static import in the route table, so keeping it costs one browser request per page
-      // before the router can be created.
-      const metaRouteName = options?.overrideMeta && !markedDynamic.has('name')
-        ? route.name ?? `${metaImportName}?.name`
-        : `${metaImportName}?.name ?? ${route.name}`
-
-      // we use this to validate that a server page is rendering the correct url
-      const islandKey = page.mode === 'server'
-        ? JSON.stringify(hash(relativeFile))
-        : undefined
-
-      // A page whose name is known at build time already carries it in its own chunk, so the
-      // route table can import it without mutating it here.
-      const assignName = nuxt.options.experimental.normalizePageNames && pageNames.get(file) === undefined
-        ? { name: metaRouteName, syncImport: isSyncImport ? pageImportName : undefined }
-        : undefined
-      let component = restrictToEnvironment(normalizeComponent(page, pageImport, route.name, islandKey, assignName))
-      if (options.routeComponentRuntime && !isSyncImport) {
-        metaImports.add(genImport(options.routeComponentRuntime, [{ name: 'memoizeRouteComponent', as: '_memoizeRouteComponent' }]))
-        component = `import.meta.server ? _memoizeRouteComponent(${component}) : ${component}`
-      }
-
-      // Named views from the `name@view.vue` filename convention. The scanner
-      // emits `components: { default: <file>, <view>: <file> }`.
-      // https://router.vuejs.org/guide/essentials/named-views.html
-      let componentsObject: string | undefined
-      if (page.components) {
-        const viewEntries: string[] = []
-        for (const viewName in page.components) {
-          if (viewName === 'default') { continue }
-          const viewFile = normalize(page.components[viewName]!)
-          viewEntries.push(`${JSON.stringify(viewName)}: ${restrictToEnvironment(genDynamicImport(viewFile))}`)
-        }
-        if (viewEntries.length > 0) {
-          componentsObject = `{ default: ${component}, ${viewEntries.join(', ')} }`
-        }
-      }
-
-      const metaRoute: NormalizedRoute = {
-        name: metaRouteName,
-        path: `${metaImportName}?.path ?? ${route.path}`,
-        props: `${metaImportName}?.props ?? ${route.props ?? false}`,
-        meta: `${metaImportName} || {}`,
-        alias: `${metaImportName}?.alias || []`,
-        redirect: `${metaImportName}?.redirect`,
-        component,
-      }
-      if (componentsObject) {
-        metaRoute.components = componentsObject
-      }
-
-      if (page.mode === 'server') {
-        metaImports.add(`
+    if (page.mode === 'server') {
+      metaImports.add(`
 let _createIslandPage
 async function createIslandPage (name, islandKey) {
   _createIslandPage ||= await import(${JSON.stringify(options?.serverComponentRuntime)}).then(r => r.createIslandPage)
   return _createIslandPage(name, islandKey)
 };`)
-      } else if (page.mode === 'client') {
-        metaImports.add(`
+    } else if (page.mode === 'client') {
+      metaImports.add(`
 let _createClientPage
 async function createClientPage(loader) {
   _createClientPage ||= await import(${JSON.stringify(options?.clientComponentRuntime)}).then(r => r.createClientPage)
   return _createClientPage(loader);
 }`)
+    }
+
+    if (route.meta) {
+      metaRoute.meta = `{ ...(${metaImportName} || {}), ...${route.meta} }`
+    }
+
+    if (options?.overrideMeta) {
+      // skip and retain fallback if marked dynamic
+      // set to extracted value or fallback if none extracted
+      for (const key of ['name', 'path'] satisfies NormalizedRouteKeys) {
+        if (markedDynamic.has(key)) { continue }
+        metaRoute[key] = route[key] ?? `${metaImportName}?.${key}`
       }
 
-      if (route.children) {
-        metaRoute.children = route.children
-      }
+      // set to extracted value or delete if none extracted
+      for (const key of ['meta', 'alias', 'redirect', 'props'] satisfies NormalizedRouteKeys) {
+        if (markedDynamic.has(key)) { continue }
 
-      if (route.meta) {
-        metaRoute.meta = `{ ...(${metaImportName} || {}), ...${route.meta} }`
-      }
-
-      if (options?.overrideMeta) {
-        // skip and retain fallback if marked dynamic
-        // set to extracted value or fallback if none extracted
-        for (const key of ['name', 'path'] satisfies NormalizedRouteKeys) {
-          if (markedDynamic.has(key)) { continue }
-          metaRoute[key] = route[key] ?? `${metaImportName}?.${key}`
+        if (route[key] == null) {
+          delete metaRoute[key]
+          continue
         }
 
-        // set to extracted value or delete if none extracted
-        for (const key of ['meta', 'alias', 'redirect', 'props'] satisfies NormalizedRouteKeys) {
-          if (markedDynamic.has(key)) { continue }
-
-          if (route[key] == null) {
-            delete metaRoute[key]
-            continue
-          }
-
-          metaRoute[key] = route[key]
-        }
-      } else {
-        if (route.alias != null) {
-          metaRoute.alias = `${route.alias}.concat(${metaImportName}?.alias || [])`
-        }
-
-        if (route.redirect != null) {
-          metaRoute.redirect = route.redirect
-        }
+        metaRoute[key] = route[key]
+      }
+    } else {
+      if (route.alias != null) {
+        metaRoute.alias = `${route.alias}.concat(${metaImportName}?.alias || [])`
       }
 
-      // Nested routes reference their own macro modules, so they are excluded here.
-      const { children, ...ownFields } = metaRoute
-      if (Object.values(ownFields).some(field => field?.includes(metaImportName))) {
-        metaImports.add(metaImport)
+      if (route.redirect != null) {
+        metaRoute.redirect = route.redirect
       }
+    }
 
-      return metaRoute
-    })),
+    // Nested routes reference their own macro modules, so they are excluded here.
+    if (Object.values(metaRoute).some(field => field?.includes(metaImportName))) {
+      metaImports.add(metaImport)
+    }
+
+    return { page, route: metaRoute, children, dynamic: markedDynamic }
+  })
+}
+
+const OPTIONAL_PARAM_RE = /^\/?:.*(?:\?|\(\.\*\)\*)$/
+// a required catch-all matches an empty value at the root: `/` for `/:slug(.*)`
+const ROOT_CATCH_ALL_RE = /^\/:\w+\(\.\*\)$/
+
+/** The paths of the pages without params, which can be prerendered without knowing any param. */
+export function collectStaticPagePaths (pages: NuxtPage[], currentPath = '/', paths = new Set<string>()): Set<string> {
+  for (const page of pages) {
+    // Skip internal stub routes (redirects, test routes) from prerendering
+    if (page._sync) { continue }
+
+    // Add root of optional dynamic paths and catchalls
+    if ((OPTIONAL_PARAM_RE.test(page.path) || (currentPath === '/' && ROOT_CATCH_ALL_RE.test(page.path))) && !page.children?.length) {
+      paths.add(currentPath)
+    }
+
+    // Skip dynamic paths
+    if (page.path.includes(':')) { continue }
+
+    const route = joinURL(currentPath, page.path)
+    paths.add(route)
+
+    if (page.children) {
+      collectStaticPagePaths(page.children, route, paths)
+    }
   }
+  return paths
 }
 
 export function resolveRoutePaths (page: NuxtPage, parent = '/'): string[] {
@@ -625,33 +801,4 @@ export function resolveRoutePaths (page: NuxtPage, parent = '/'): string[] {
     joinURL(parent, page.path),
     ...page.children?.flatMap(child => resolveRoutePaths(child, joinURL(parent, page.path))) || [],
   ]
-}
-
-// `:id()` matches identically to `:id` in vue-router (an empty regex falls back to the
-// default matcher), so collapse an empty param regex before comparing segments.
-const EMPTY_PARAM_REGEXP_RE = /:(\w+)\(\)([+*?]?)/g
-function canonicalizeParams (path: string): string {
-  return path.replace(EMPTY_PARAM_REGEXP_RE, ':$1$2')
-}
-/**
- * Strip the leading segments an absolute child path shares with its parent's `fullPath`.
- * Inserting only the remainder avoids re-declaring the parent's params on the child node.
- * The remainder only determines the node's own params, as the absolute child path is
- * re-applied as a path override afterwards and becomes the route's `fullPath`.
- *
- * Returns `undefined` when the child path does not extend the parent's full path, as there
- * is then no remainder that declares the child's own params and nothing else.
- */
-export function relativizeToParent (parentFullPath: string, childPath: string): string | undefined {
-  if (!childPath.startsWith('/')) {
-    return childPath
-  }
-  const parentSegments = canonicalizeParams(parentFullPath).replace(/\/$/, '').split('/')
-  const childSegments = childPath.split('/')
-  for (let index = 0; index < parentSegments.length; index++) {
-    if (canonicalizeParams(childSegments[index] ?? '') !== parentSegments[index]) {
-      return
-    }
-  }
-  return childSegments.slice(parentSegments.length).join('/')
 }

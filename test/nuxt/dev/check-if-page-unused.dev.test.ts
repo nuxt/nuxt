@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { NuxtPage } from '#components'
 import { useNuxtApp } from '#app/nuxt'
-import { navigateTo, useRouter } from '#app/composables/router'
+import { navigateTo } from '#app/composables/router'
 
 import plugin, { NESTED_PAGE_CONFIRMATION_DELAY, findUnrenderedNestedPage } from '../../../packages/nuxt/src/pages/runtime/plugins/check-if-page-unused'
+import { addRoute, removeRoute } from '../utils/routes'
 
 describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', () => {
-  let router: ReturnType<typeof useRouter>
   let nuxtApp: ReturnType<typeof useNuxtApp>
   let warn: ReturnType<typeof vi.spyOn<Console, 'warn'>>
   let pluginInstalled = false
@@ -48,7 +48,6 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
   }
 
   beforeEach(() => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -60,7 +59,7 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
   })
 
   it('warns when a matched nested page is not rendered by its parent', async () => {
-    router.addRoute({
+    addRoute({
       name: 'warn-parent',
       path: '/warn-parent',
       component: parentComponent(false),
@@ -77,11 +76,11 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
     expect(messages[0]).toContain('`/warn-parent`')
 
     el.unmount()
-    router.removeRoute('warn-parent')
+    removeRoute('warn-parent')
   })
 
   it('warns only once for the same unrendered page', async () => {
-    router.addRoute({
+    addRoute({
       name: 'dedup-parent',
       path: '/dedup-parent',
       component: parentComponent(false),
@@ -97,11 +96,11 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
     expect(messages).toHaveLength(1)
 
     el.unmount()
-    router.removeRoute('dedup-parent')
+    removeRoute('dedup-parent')
   })
 
   it('does not warn when the parent renders `<NuxtPage />`', async () => {
-    router.addRoute({
+    addRoute({
       name: 'ok-parent',
       path: '/ok-parent',
       component: parentComponent(true),
@@ -115,11 +114,11 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
     expect(messages).toHaveLength(0)
 
     el.unmount()
-    router.removeRoute('ok-parent')
+    removeRoute('ok-parent')
   })
 
   it('does not warn when navigating between sibling child routes (#35945)', async () => {
-    router.addRoute({
+    addRoute({
       name: 'sibling-parent',
       path: '/sibling-parent',
       component: parentComponent(true),
@@ -134,11 +133,11 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
     expect(messages).toHaveLength(0)
 
     el.unmount()
-    router.removeRoute('sibling-parent')
+    removeRoute('sibling-parent')
   })
 
   it('does not warn on sibling navigation when the parent wraps the page in a slot', async () => {
-    router.addRoute({
+    addRoute({
       name: 'slot-parent',
       path: '/slot-parent',
       component: defineComponent({
@@ -158,11 +157,11 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
     expect(messages).toHaveLength(0)
 
     el.unmount()
-    router.removeRoute('slot-parent')
+    removeRoute('slot-parent')
   })
 
   it('does not warn for parent routes without a component', async () => {
-    router.addRoute({
+    addRoute({
       name: 'transparent-parent',
       path: '/transparent-parent',
       children: [
@@ -179,7 +178,7 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
     expect(messages).toHaveLength(0)
 
     el.unmount()
-    router.removeRoute('transparent-parent')
+    removeRoute('transparent-parent')
   })
 
   it('findUnrenderedNestedPage identifies the first unrendered matched record', () => {

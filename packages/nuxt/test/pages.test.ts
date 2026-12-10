@@ -1,19 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import fs from 'node:fs'
-import type { RouteLocationNormalizedLoaded, RouteRecordRaw } from 'vue-router'
-import { createMemoryHistory, createRouter } from 'vue-router'
-import { augmentAndResolve, augmentPages, createPagesContext, getPageComponentNames, invalidatePageSymlink, normalizeRoutes, relativizeToParent, resolveRoutePaths } from '../src/pages/utils.ts'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import { augmentAndResolve, augmentPages, createPagesContext, getPageComponentNames, invalidatePageSymlink, resolveRoutePaths } from '../src/pages/utils.ts'
+import { normalizeRoutes } from './utils.ts'
 import { dynamicPageMetaCache, getDynamicPageMeta } from '../src/pages/page-meta-extraction.ts'
 import type { ScanReporter } from '../src/core/scan-problems.ts'
 import { PageComponentNamePlugin } from '../src/pages/plugins/component-name.ts'
 import { invalidateAppStructure } from '../src/core/app.ts'
 import type { RouterViewSlotProps } from '../src/pages/runtime/utils.ts'
-import { generateRouteKey, memoizeRouteComponent } from '../src/pages/runtime/utils.ts'
+import { generateRouteKey } from '../src/pages/runtime/utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
 import fc from 'fast-check'
-import { joinURL, withoutTrailingSlash } from 'ufo'
 
 const mockNuxt = vi.hoisted(() => ({
   options: {
@@ -340,71 +339,6 @@ describe('pages:generateRouteKey', () => {
   ])('should %s', (_, override, output) => {
     expect(generateRouteKey(getRouteProps(), override)).toEqual(output)
   })
-
-  it.each([
-    ['an unkeyed dynamic route by its param value', '/test/:id', '/test/foo'],
-    ['an unkeyed dynamic route with a custom matcher by its param value', '/test/:id(\\d+)', '/test/foo'],
-    ['an optional param by its value', '/test/:optional?', '/test/bar'],
-    ['an optional param with a custom matcher by its value', '/test/:optional(\\d+)?', '/test/bar'],
-    ['an unmatched optional param as an empty segment', '/test/:undefined(\\d+)?', '/test/'],
-    ['the joined values of a one-or-more repeatable param', '/:array+', '/a,b'],
-    ['the joined values of a zero-or-more repeatable param', '/test/:array*', '/test/a,b'],
-    ['an unmatched zero-or-more repeatable param as an empty segment', '/test/:other*', '/test/'],
-  ])('should key %s', (_, path, output) => {
-    expect(generateRouteKey(getRouteProps({ path, meta: {} }))).toEqual(output)
-  })
-})
-
-describe('pages:memoizeRouteComponent', () => {
-  const Parent = { name: 'Parent', render: () => null }
-  const Child = { name: 'Child', render: () => null }
-
-  async function resolveWithNewRouter (routes: RouteRecordRaw[], path: string) {
-    const router = createRouter({ history: createMemoryHistory(), routes })
-    router.onError(() => {})
-    await router.push(path)
-    return router.currentRoute.value.matched.map(m => m.components?.default)
-  }
-
-  it('should wrap lazy page components when given a runtime', () => {
-    const { routes, imports } = normalizeRoutes([
-      { name: 'lazy', path: '/lazy', file: '/pages/lazy.vue' },
-      { name: 'sync', path: '/sync', file: '/pages/sync.vue', _sync: true },
-    ], new Set(), {
-      clientComponentRuntime: '<client>',
-      serverComponentRuntime: '<server>',
-      routeComponentRuntime: '<route-component>',
-    })
-
-    expect((routes as unknown as Array<{ component: string }>).map(r => r.component)).toEqual([
-      'import.meta.server ? _memoizeRouteComponent(() => import("/pages/lazy.vue")) : () => import("/pages/lazy.vue")',
-      'mock',
-    ])
-    expect(imports).toContain('import { memoizeRouteComponent as _memoizeRouteComponent } from "<route-component>";')
-  })
-
-  it('should share lazy component imports between routers', async () => {
-    const loadParent = vi.fn(() => Promise.resolve({ default: Parent }))
-    const loadChild = vi.fn(() => Promise.resolve({ default: Child }))
-    const routes: RouteRecordRaw[] = [{ path: '/parent', component: memoizeRouteComponent(loadParent), children: [{ path: 'child', component: memoizeRouteComponent(loadChild) }] }]
-
-    expect(await resolveWithNewRouter(routes, '/parent/child')).toEqual([Parent, Child])
-    expect(await resolveWithNewRouter(routes, '/parent/child')).toEqual([Parent, Child])
-    expect(loadParent).toHaveBeenCalledTimes(1)
-    expect(loadChild).toHaveBeenCalledTimes(1)
-  })
-
-  it('should retry a lazy component import after it rejects', async () => {
-    const load = vi.fn()
-      .mockRejectedValueOnce(new Error('failed to load'))
-      .mockResolvedValue({ default: Child })
-    const routes: RouteRecordRaw[] = [{ path: '/', component: memoizeRouteComponent(load) }]
-
-    await expect(resolveWithNewRouter(routes, '/')).rejects.toThrow('failed to load')
-    expect(await resolveWithNewRouter(routes, '/')).toEqual([Child])
-    expect(await resolveWithNewRouter(routes, '/')).toEqual([Child])
-    expect(load).toHaveBeenCalledTimes(2)
-  })
 })
 
 describe('pages:createPagesContext', () => {
@@ -429,60 +363,137 @@ describe('pages:createPagesContext', () => {
   })
 })
 
-describe('pages:relativizeToParent', () => {
-  const tests: Array<[parentFullPath: string, childPath: string, expected: string | undefined]> = [
-    ['/parent', '/parent/child', 'child'],
-    ['/parent/:id()', '/parent/:id/child', 'child'],
-    ['/parent/:id', '/parent/:id()/child', 'child'],
-    ['/parent/:id()+', '/parent/:id+/child', 'child'],
-    ['/parent/:id(\\d+)', '/parent/:id(\\d+)/child', 'child'],
-    ['/parent/:id()', '/parent/:id()/:childId?/child', ':childId?/child'],
-    ['/parent', 'relative/child', 'relative/child'],
-    ['/', '/child', 'child'],
-    ['/parent/:id()', '/parent/:id(\\d+)/child', undefined],
-    ['/parent', '/detached', undefined],
-    ['/parent', '/parent-sibling/child', undefined],
-    ['/parent/:id()', '/parent', undefined],
-  ]
-  it.each(tests)('should relativize %s + %s to %s', (parentFullPath, childPath, expected) => {
-    expect(relativizeToParent(parentFullPath, childPath)).toBe(expected)
+describe('pages:createPagesContext tree', () => {
+  const summary = (pages: NuxtPage[]): unknown[] => pages.map(({ name, path, file, mode, children }) => ({
+    name,
+    path,
+    file,
+    ...mode ? { mode } : {},
+    ...children?.length ? { children: summary(children) } : {},
+  }))
+
+  it('lets a page of a higher priority layer shadow the same route until it is removed', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages', '/layer/pages'] })
+    ctx.addFile('/layer/pages/about.vue')
+    ctx.addFile('/app/pages/about.vue')
+    ctx.addFile('/layer/pages/about/team.vue')
+    expect(summary(ctx.emit())).toEqual([
+      { name: 'about', path: '/about', file: '/app/pages/about.vue', children: [{ name: 'about-team', path: 'team', file: '/layer/pages/about/team.vue' }] },
+    ])
+
+    expect(ctx.removeFile('/app/pages/about.vue')).toBe(true)
+    expect(summary(ctx.emit())[0]).toMatchObject({ file: '/layer/pages/about.vue' })
+    expect(ctx.removeFile('/app/pages/about.vue')).toBe(false)
   })
 
+  it('restores the next layer page when the shadowing page is removed', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages', '/mid/pages', '/base/pages'] })
+    ctx.addFile('/app/pages/about.vue')
+    ctx.addFile('/base/pages/about.vue')
+    ctx.addFile('/mid/pages/about.vue')
+    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/app/pages/about.vue' }])
+
+    ctx.removeFile('/app/pages/about.vue')
+    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/mid/pages/about.vue' }])
+    ctx.removeFile('/mid/pages/about.vue')
+    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/base/pages/about.vue' }])
+    ctx.removeFile('/base/pages/about.vue')
+    expect(ctx.emit()).toEqual([])
+  })
+
+  it('does not restore a shadowed page that was removed', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages', '/layer/pages'] })
+    ctx.rebuild([{ path: '/layer/pages/about.vue' }, { path: '/app/pages/about.vue' }])
+    expect(ctx.removeFile('/layer/pages/about.vue')).toBe(true)
+    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/app/pages/about.vue' }])
+    ctx.removeFile('/app/pages/about.vue')
+    expect(ctx.emit()).toEqual([])
+  })
+
+  it('shadows each named view on its own', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages', '/layer/pages'] })
+    ctx.rebuild(['/layer/pages/index.vue', '/layer/pages/index@aside.vue', '/app/pages/index@aside.vue'].map(path => ({ path })))
+    expect(ctx.emit()[0]!.components).toEqual({ default: '/layer/pages/index.vue', aside: '/app/pages/index@aside.vue' })
+    ctx.removeFile('/app/pages/index@aside.vue')
+    expect(ctx.emit()[0]!.components).toEqual({ default: '/layer/pages/index.vue', aside: '/layer/pages/index@aside.vue' })
+  })
+
+  it('uses the most specific pages directory of a file', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages', '/app/pages/nested/pages'] })
+    ctx.rebuild([{ path: '/app/pages/nested/pages/about.vue' }, { path: '/app/pages/about.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/app/pages/about.vue' }])
+    ctx.removeFile('/app/pages/about.vue')
+    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/app/pages/nested/pages/about.vue' }])
+  })
+
+  it('updates the mode when a file of another mode is added or removed', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'], shouldUseServerComponents: true })
+    ctx.addFile('/app/pages/c.server.vue')
+    expect(summary(ctx.emit())).toEqual([{ name: 'c', path: '/c', file: '/app/pages/c.server.vue', mode: 'server' }])
+    ctx.addFile('/app/pages/c.client.vue')
+    expect(summary(ctx.emit())).toEqual([{ name: 'c', path: '/c', file: '/app/pages/c.server.vue' }])
+    ctx.removeFile('/app/pages/c.server.vue')
+    expect(summary(ctx.emit())).toEqual([{ name: 'c', path: '/c', file: '/app/pages/c.client.vue', mode: 'client' }])
+  })
+
+  it('reads the mode of a page from its files of every layer', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages', '/layer/pages'], shouldUseServerComponents: true })
+    ctx.rebuild(['/layer/pages/a.client.vue', '/app/pages/a.client.vue', '/layer/pages/b.vue', '/app/pages/b.server.vue'].map(path => ({ path })))
+    expect(summary(ctx.emit())).toEqual([
+      { name: 'a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
+      { name: 'b', path: '/b', file: '/app/pages/b.server.vue' },
+    ])
+  })
+
+  it('reads only the `.client` mode without component islands', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'] })
+    ctx.rebuild([{ path: '/app/pages/a.client.vue' }, { path: '/app/pages/b.vue' }])
+    expect(summary(ctx.emit())).toEqual([
+      { name: 'a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
+      { name: 'b', path: '/b', file: '/app/pages/b.vue' },
+    ])
+  })
+
+  it('reads the mode of a page from its file name', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'], shouldUseServerComponents: true })
+    ctx.rebuild(['a.client.vue', 'b.server.vue', 'c.client.vue', 'c.server.vue'].map(file => ({ path: `/app/pages/${file}` })))
+    expect(summary(ctx.emit())).toEqual([
+      { name: 'a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
+      { name: 'b', path: '/b', file: '/app/pages/b.server.vue', mode: 'server' },
+      // a route with files of several modes has no single mode
+      { name: 'c', path: '/c', file: '/app/pages/c.client.vue' },
+    ])
+  })
+
+  it('keeps the `.server` suffix in the path without component islands', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'] })
+    ctx.addFile('/app/pages/b.server.vue')
+    expect(summary(ctx.emit())).toEqual([{ name: 'b.server', path: '/b.server', file: '/app/pages/b.server.vue' }])
+  })
+
+  it('nests the children of a `_parent` page under an unnamed route', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'] })
+    ctx.rebuild(['users/_parent.vue', 'users/[id].vue'].map(file => ({ path: `/app/pages/${file}` })))
+    expect(summary(ctx.emit())).toEqual([
+      { name: undefined, path: '/users', file: '/app/pages/users/_parent.vue', children: [{ name: 'users-id', path: ':id', file: '/app/pages/users/[id].vue' }] },
+    ])
+  })
+
+  it('emits pages that hooks can change without changing the next emit', () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'] })
+    ctx.addFile('/app/pages/(marketing)/about.vue')
+    const [page] = ctx.emit()
+    page!.path = '/changed'
+    ;(page!.meta!.groups as string[]).push('other')
+    expect(ctx.emit()).toEqual([{ name: 'about', path: '/about', file: '/app/pages/(marketing)/about.vue', meta: { groups: ['marketing'] }, children: [] }])
+  })
+})
+
+describe('pages:resolveRoutePaths', () => {
   const segment = fc.constantFrom(
     'a', 'b', 'foo', 'foo-bar', 'foobar', '测试', '%E6%B5%8B', 'a.b', '(group)',
     ':id', ':id()', ':id?', ':id+', ':id*', ':id(\\d+)', ':slug()', ':slug?', ':pathMatch(.*)*',
   )
-  const routePath = fc.array(segment, { maxLength: 4 }).map(segments => '/' + segments.join('/'))
-  const parentPath = fc.oneof(routePath, routePath.map(path => path === '/' ? path : path + '/'))
-  const canonicalize = (path: string) => withoutTrailingSlash(path.replace(/:(\w+)\(\)([+*?]?)/g, ':$1$2')) || '/'
-  const splitSegments = (path: string) => {
-    const segments = canonicalize(path).split('/')
-    return segments.at(-1) === '' ? segments.slice(0, -1) : segments
-  }
-
-  it('should return a remainder that rejoins with the parent to give the child path', () => {
-    fc.assert(fc.property(parentPath, routePath, (parentFullPath, childPath) => {
-      const remainder = relativizeToParent(parentFullPath, childPath)
-      fc.pre(remainder !== undefined)
-      expect(canonicalize(joinURL(parentFullPath, remainder!))).toBe(canonicalize(childPath))
-    }), { numRuns: 1000 })
-  })
-
-  it('should always relativize a child path that extends the parent path', () => {
-    fc.assert(fc.property(parentPath, fc.array(segment, { minLength: 1, maxLength: 3 }), (parentFullPath, extraSegments) => {
-      const childPath = joinURL(parentFullPath, extraSegments.join('/'))
-      expect(relativizeToParent(parentFullPath, childPath)).toBe(extraSegments.join('/'))
-    }), { numRuns: 1000 })
-  })
-
-  it('should only return undefined for a child path detached from the parent', () => {
-    fc.assert(fc.property(parentPath, routePath, (parentFullPath, childPath) => {
-      const parentSegments = splitSegments(parentFullPath)
-      const childSegments = splitSegments(childPath)
-      const extendsParent = parentSegments.every((segment, index) => segment === childSegments[index])
-      expect(relativizeToParent(parentFullPath, childPath) !== undefined).toBe(extendsParent)
-    }), { numRuns: 1000 })
-  })
 
   it('should resolve every route path in a page tree to a normalized absolute path', () => {
     const page: fc.Arbitrary<NuxtPage> = fc.letrec<{ page: NuxtPage }>(tie => ({
@@ -722,8 +733,8 @@ const pageTests: PageTest[] = [
       { path: `${pagesDir}/parent-[child].vue` },
     ],
     output: [
-      { name: 'parent-child', path: '/parent/:child()', file: `${pagesDir}/parent/[child].vue` },
-      { name: 'parent-child', path: '/parent-:child()', file: `${pagesDir}/parent-[child].vue` },
+      { name: 'parent-child', path: '/parent/:child', file: `${pagesDir}/parent/[child].vue` },
+      { name: 'parent-child', path: '/parent-:child', file: `${pagesDir}/parent-[child].vue` },
     ],
   },
   {
@@ -733,8 +744,8 @@ const pageTests: PageTest[] = [
       { path: `${pagesDir}/stories/[id].vue` },
     ],
     output: [
-      { name: 'stories', path: '/:stories(.*)*', file: `${pagesDir}/[...stories].vue` },
-      { name: 'stories-id', path: '/stories/:id()', file: `${pagesDir}/stories/[id].vue` },
+      { name: 'stories', path: '/:stories(.*)', file: `${pagesDir}/[...stories].vue` },
+      { name: 'stories-id', path: '/stories/:id', file: `${pagesDir}/stories/[id].vue` },
     ],
   },
   {
@@ -744,8 +755,8 @@ const pageTests: PageTest[] = [
       { path: `${pagesDir}/[...stories].vue` },
     ],
     output: [
-      { name: 'stories-id', path: '/stories/:id()', file: `${pagesDir}/stories/[id].vue` },
-      { name: 'stories', path: '/:stories(.*)*', file: `${pagesDir}/[...stories].vue` },
+      { name: 'stories-id', path: '/stories/:id', file: `${pagesDir}/stories/[id].vue` },
+      { name: 'stories', path: '/:stories(.*)', file: `${pagesDir}/[...stories].vue` },
     ],
   },
   {
@@ -782,12 +793,12 @@ const pageTests: PageTest[] = [
         children: [{ name: 'foo', path: '', file: `${pagesDir}/[[foo]]/index.vue` }],
       },
       { name: 'index', path: '/', file: `${pagesDir}/index.vue` },
-      { name: 'slug', path: '/:slug()', file: `${pagesDir}/[slug].vue` },
-      { name: 'bar', path: '/:bar()', file: `${pagesDir}/[bar]/index.vue` },
+      { name: 'slug', path: '/:slug', file: `${pagesDir}/[slug].vue` },
+      { name: 'bar', path: '/:bar', file: `${pagesDir}/[bar]/index.vue` },
       { name: 'opt-slug', path: '/opt/:slug?', file: `${pagesDir}/opt/[[slug]].vue` },
-      { name: 'nonopt-slug', path: '/nonopt/:slug()', file: `${pagesDir}/nonopt/[slug].vue` },
+      { name: 'nonopt-slug', path: '/nonopt/:slug', file: `${pagesDir}/nonopt/[slug].vue` },
       { name: 'optional-opt', path: '/optional/:opt?', file: `${pagesDir}/optional/[[opt]].vue` },
-      { name: 'sub-route-slug', path: '/:sub?/route-:slug()', file: `${pagesDir}/[[sub]]/route-[slug].vue` },
+      { name: 'sub-route-slug', path: '/:sub?/route-:slug', file: `${pagesDir}/[[sub]]/route-[slug].vue` },
       { name: 'optional-prefix-opt', path: '/optional/prefix-:opt?', file: `${pagesDir}/optional/prefix-[[opt]].vue` },
       { name: 'optional-opt-postfix', path: '/optional/:opt?-postfix', file: `${pagesDir}/optional/[[opt]]-postfix.vue` },
       { name: 'optional-prefix-opt-postfix', path: '/optional/prefix-:opt?-postfix', file: `${pagesDir}/optional/prefix-[[opt]]-postfix.vue` },
@@ -800,36 +811,34 @@ const pageTests: PageTest[] = [
       { name: 'index', path: '/', file: `${pagesDir}/index.vue` },
       {
         name: 'slug',
-        path: '/:slug(.*)*',
+        path: '/:slug(.*)',
         file: `${pagesDir}/[...slug].vue`,
-        children: [{ name: 'slug-id', path: ':id()', file: `${pagesDir}/[...slug]/[id].vue` }],
+        children: [{ name: 'slug-id', path: ':id', file: `${pagesDir}/[...slug]/[id].vue` }],
       },
     ],
   },
   {
     description: 'should throw unfinished param error for dynamic route',
     files: [{ path: `${pagesDir}/[slug.vue` }],
-    error: 'Unfinished param "slug"',
+    error: 'Invalid segment: "[slug"',
   },
   {
     description: 'should throw empty param error for dynamic route',
     files: [{ path: `${pagesDir}/[].vue` }],
-    error: 'Empty param',
+    error: 'Invalid segment: "[]"',
   },
   {
-    description: 'should only allow "_" & "." as special character for dynamic route',
+    description: 'should only allow "_" as special character for dynamic route',
     files: [
       { path: `${pagesDir}/[a1_1a].vue` },
       { path: `${pagesDir}/[b2.2b].vue` },
       { path: `${pagesDir}/[b2]_[2b].vue` },
-      { path: `${pagesDir}/[[c3@3c]].vue` },
       { path: `${pagesDir}/[[d4-4d]].vue` },
     ],
     output: [
-      { name: 'a1_1a', path: '/:a1_1a()', file: `${pagesDir}/[a1_1a].vue` },
-      { name: 'b2.2b', path: '/:b2.2b()', file: `${pagesDir}/[b2.2b].vue` },
-      { name: 'b2_2b', path: '/:b2()_:2b()', file: `${pagesDir}/[b2]_[2b].vue` },
-      { name: 'c33c', path: '/:c33c?', file: `${pagesDir}/[[c3@3c]].vue` },
+      { name: 'a1_1a', path: '/:a1_1a', file: `${pagesDir}/[a1_1a].vue` },
+      { name: 'b22b', path: '/:b22b', file: `${pagesDir}/[b2.2b].vue` },
+      { name: 'b2_2b', path: '/:b2()_:2b', file: `${pagesDir}/[b2]_[2b].vue` },
       { name: 'd44d', path: '/:d44d?', file: `${pagesDir}/[[d4-4d]].vue` },
     ],
   },
@@ -877,7 +886,7 @@ const pageTests: PageTest[] = [
       { path: `${pagesDir}/[foo].vue` },
     ],
     output: [
-      { name: 'foo', path: '/:foo()', file: `${pagesDir}/[foo].vue` },
+      { name: 'foo', path: '/:foo', file: `${pagesDir}/[foo].vue` },
       { name: 'foo', path: '/:foo?', file: `${pagesDir}/[[foo]].vue` },
     ],
   },
@@ -946,7 +955,7 @@ const pageTests: PageTest[] = [
         path: '/page1',
         file: `${pagesDir}/page1.vue`,
         children: [
-          { name: 'page1-id', path: ':id()', file: `${pagesDir}/page1/[id].vue` },
+          { name: 'page1-id', path: ':id', file: `${pagesDir}/page1/[id].vue` },
           { name: 'page1', path: '', file: `${pagesDir}/page1/index.vue` },
         ],
       },
@@ -1007,14 +1016,14 @@ const pageTests: PageTest[] = [
     output: [{ name: 'page-with-meta', path: '/page-with-meta', file: `${pagesDir}/page-with-meta.vue`, meta: { test: 1 } }],
   },
   {
-    description: 'should use more performant regexp when catchall is used in middle of path',
+    description: 'should keep a catchall in the middle of a path',
     files: [
       { path: `${pagesDir}/[...id]/suffix.vue` },
       { path: `${pagesDir}/[...id]/index.vue` },
     ],
     output: [
-      { name: 'id', path: '/:id(.*)*', file: `${pagesDir}/[...id]/index.vue` },
-      { name: 'id-suffix', path: '/:id([^/]*)*/suffix', file: `${pagesDir}/[...id]/suffix.vue` },
+      { name: 'id', path: '/:id(.*)', file: `${pagesDir}/[...id]/index.vue` },
+      { name: 'id-suffix', path: '/:id(.*)/suffix', file: `${pagesDir}/[...id]/suffix.vue` },
     ],
   },
   {
@@ -1046,23 +1055,22 @@ const pageTests: PageTest[] = [
     files: [
       { path: `${pagesDir}/(foo)/index.vue` },
       { path: `${pagesDir}/(foo)/about.vue` },
-      { path: `${pagesDir}/(bar)/about/index.vue` },
-      { path: `${pagesDir}/(bar)/about/(foo)/index.vue` },
+      { path: `${pagesDir}/(bar)/contact/index.vue` },
+      { path: `${pagesDir}/(bar)/contact/(baz)/info.vue` },
+      { path: `${pagesDir}/account/(settings).vue` },
+      { path: `${pagesDir}/account/(settings)/profile.vue` },
     ],
     output: [
       { name: 'index', path: '/', file: `${pagesDir}/(foo)/index.vue`, meta: { groups: ['foo'] } },
+      { name: 'about', path: '/about', file: `${pagesDir}/(foo)/about.vue`, meta: { groups: ['foo'] } },
+      { name: 'contact', path: '/contact', file: `${pagesDir}/(bar)/contact/index.vue`, meta: { groups: ['bar'] } },
+      { name: 'contact-info', path: '/contact/info', file: `${pagesDir}/(bar)/contact/(baz)/info.vue`, meta: { groups: ['bar', 'baz'] } },
       {
-        path: '/about',
-        file: `${pagesDir}/(foo)/about.vue`,
-        meta: { groups: ['foo'] },
-        children: [
-          {
-            path: '',
-            file: `${pagesDir}/(bar)/about/index.vue`,
-            meta: { groups: ['bar'] },
-            children: [{ name: 'about', path: '', file: `${pagesDir}/(bar)/about/(foo)/index.vue`, meta: { groups: ['bar', 'foo'] } }],
-          },
-        ],
+        name: 'account',
+        path: '/account',
+        file: `${pagesDir}/account/(settings).vue`,
+        meta: { groups: ['settings'] },
+        children: [{ name: 'account-profile', path: 'profile', file: `${pagesDir}/account/(settings)/profile.vue`, meta: { groups: ['settings'] } }],
       },
     ],
   },

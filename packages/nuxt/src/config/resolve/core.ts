@@ -339,11 +339,13 @@ function resolveRouter (value: unknown): NuxtOptions['router'] {
   const router = withDefaults('router', value, {
     options: { hashMode: false, scrollBehaviorType: 'auto' },
   })
+  const trailingSlash = router.options.trailingSlash
   return {
     ...router,
     options: {
       ...router.options,
-      sensitive: bool('router.options.sensitive', router.options.sensitive, true),
+      caseSensitive: bool('router.options.caseSensitive', router.options.caseSensitive, true),
+      trailingSlash: trailingSlash === 'always' || trailingSlash === 'ignore' ? trailingSlash : 'never',
     },
   }
 }

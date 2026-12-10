@@ -42,7 +42,7 @@ export function footprintSuite ({ targets, log }: SuiteContext): Promise<SuiteRe
     [label, a === undefined ? 'n/a' : format(a), b === undefined ? 'n/a' : format(b), a === undefined || b === undefined ? 'n/a' : formatDelta(a, b)]
 
   const markdown = [
-    'Fresh `npm install` of `nuxt` into an empty project. Tarball size is the sum of the packed workspace packages.',
+    'Fresh `pnpm install` of `nuxt` into an empty project. Tarball size is the sum of the packed workspace packages.',
     '',
     markdownTable(['Metric', 'baseline', 'head', 'delta'], [
       row('installed packages', baseline.packages, head.packages),

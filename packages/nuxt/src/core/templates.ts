@@ -828,7 +828,6 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const multiApp = ${!!ctx.nuxt.options.future.multiApp}`,
       `export const chunkErrorEvent = ${ctx.nuxt.options.experimental.emitRouteChunkError ? ctx.nuxt.options.builder === '@nuxt/vite-builder' ? '"vite:preloadError"' : '"nuxt:preloadError"' : 'false'}`,
       `export const crawlLinks = ${!!nitro?.options.prerender.crawlLinks}`,
-      `export const staticRoutes = ${!!ctx.nuxt.options.experimental.staticRoutes}`,
       `export const spaLoadingTemplateOutside = ${ctx.nuxt.options.experimental.spaLoadingTemplateLocation === 'body'}`,
       `export const purgeCachedData = ${!!ctx.nuxt.options.experimental.purgeCachedData}`,
       `export const granularCachedData = ${!!ctx.nuxt.options.experimental.granularCachedData}`,
@@ -954,7 +953,7 @@ export const routeRulesTemplate: NuxtTemplate = {
         wildcardRedirects ? `export default path => resolveWildcardRedirect(${rules}, path)` : `export default () => (${rules})`,
       ].filter(Boolean).join('\n')
     }
-    const fold = !nuxt.options.router.options.sensitive
+    const fold = !nuxt.options.router.options.caseSensitive
     if (fold) {
       for (const { route } of routes) { matching.assertCaseIndependentRouteRuleKey(route) }
     }

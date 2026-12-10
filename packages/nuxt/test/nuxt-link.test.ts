@@ -26,7 +26,7 @@ vi.mock('../src/app/composables/router', () => ({
     return withQuery(to.path || '', to.query || {}) + (to.hash || '')
   },
   navigateTo: (...args: unknown[]) => navigateToMock(...args),
-  useRouter: () => ({
+  useClassicRouter: () => ({
     resolve: (route: string | RouteLocation): Partial<RouteLocation> & { href: string } => {
       if (typeof route === 'string') {
         return { path: route, href: route }
@@ -142,11 +142,6 @@ describe('nuxt-link:propsOrAttributes', () => {
         expect(nuxtLink({ to: { name: 'to' }, external: true }).props.href).toBe('/to')
       })
 
-      it('applies trailing slash behaviour', () => {
-        expect(nuxtLink({ to: { path: '/to' }, external: true }, { trailingSlash: 'append' }).props.href).toBe('/to/')
-        expect(nuxtLink({ to: '/to', external: true }, { trailingSlash: 'append' }).props.href).toBe('/to/')
-      })
-
       it('strips script-capable protocols from auto-detected external links', () => {
         const cases = [
           'javascript:alert(1)',
@@ -229,9 +224,6 @@ describe('nuxt-link:propsOrAttributes', () => {
           expect(nuxtLink({ to: '//base/to', target: '_blank' }).props.href).toBe('//base/to')
           expect(nuxtLink({ to: '//to.com/thing', target: '_blank' }).props.href).toBe('//to.com/thing')
           expect(nuxtLink({ to: 'https://test.com/to', target: '_blank' }).props.href).toBe('https://test.com/to')
-
-          expect(nuxtLink({ to: '/', target: '_blank' }, { trailingSlash: 'append' }).props.href).toBe('/base/')
-          expect(nuxtLink({ to: '/base/', target: '_blank' }, { trailingSlash: 'remove' }).props.href).toBe('/base/base')
         } finally {
           appBaseURL.mockReturnValue('/')
         }
@@ -334,93 +326,6 @@ describe('nuxt-link:propsOrAttributes', () => {
       it('forwards `ariaCurrentValue` prop', () => {
         expect(nuxtLink({ to: '/to', ariaCurrentValue: 'page' }).props.ariaCurrentValue).toBe('page')
         expect(nuxtLink({ to: '/to', ariaCurrentValue: 'step' }).props.ariaCurrentValue).toBe('step')
-      })
-    })
-
-    describe('trailingSlashBehavior', () => {
-      it('append slash using options', () => {
-        const appendSlashOptions: NuxtLinkOptions = { trailingSlash: 'append' }
-
-        expect(nuxtLink({ to: '/to' }, appendSlashOptions).props.to).toEqual('/to/')
-        expect(nuxtLink({ to: '/to/' }, appendSlashOptions).props.to).toEqual('/to/')
-        expect(nuxtLink({ to: '/to#abc' }, appendSlashOptions).props.to).toEqual('/to/#abc')
-        expect(nuxtLink({ to: { name: 'to' } }, appendSlashOptions).props.to).toHaveProperty('path', '/to/')
-        expect(nuxtLink({ to: { path: '/to' } }, appendSlashOptions).props.to).toHaveProperty('path', '/to/')
-        expect(nuxtLink({ to: { path: '/to#abc' } }, appendSlashOptions).props.to).toHaveProperty('path', '/to/#abc')
-        expect(nuxtLink({ href: '/to' }, appendSlashOptions).props.to).toEqual('/to/')
-        expect(nuxtLink({ href: '/to#abc' }, appendSlashOptions).props.to).toEqual('/to/#abc')
-        expect(nuxtLink({ to: '/to?param=1' }, appendSlashOptions).props.to).toEqual('/to/?param=1')
-        expect(nuxtLink({ to: '/to?param=1#abc' }, appendSlashOptions).props.to).toEqual('/to/?param=1#abc')
-        expect(nuxtLink({ href: 'mailto:test@example.com' }, appendSlashOptions).props.href).toEqual('mailto:test@example.com')
-      })
-
-      it('remove slash using options', () => {
-        const removeSlashOptions: NuxtLinkOptions = { trailingSlash: 'remove' }
-
-        expect(nuxtLink({ to: '/to' }, removeSlashOptions).props.to).toEqual('/to')
-        expect(nuxtLink({ to: '/to/' }, removeSlashOptions).props.to).toEqual('/to')
-        expect(nuxtLink({ to: '/to/#abc' }, removeSlashOptions).props.to).toEqual('/to#abc')
-        expect(nuxtLink({ to: { name: 'to' } }, removeSlashOptions).props.to).toHaveProperty('path', '/to')
-        expect(nuxtLink({ to: { path: '/to/' } }, removeSlashOptions).props.to).toHaveProperty('path', '/to')
-        expect(nuxtLink({ to: { path: '/to/#abc' } }, removeSlashOptions).props.to).toHaveProperty('path', '/to#abc')
-        expect(nuxtLink({ href: '/to/' }, removeSlashOptions).props.to).toEqual('/to')
-        expect(nuxtLink({ to: '/to/?param=1' }, removeSlashOptions).props.to).toEqual('/to?param=1')
-        expect(nuxtLink({ to: '/to/?param=1#abc' }, removeSlashOptions).props.to).toEqual('/to?param=1#abc')
-        expect(nuxtLink({ href: 'mailto:test@example.com' }, removeSlashOptions).props.href).toEqual('mailto:test@example.com')
-      })
-
-      it('prop overrides option: append', () => {
-        const removeSlashOptions: NuxtLinkOptions = { trailingSlash: 'remove' }
-        // Prop takes priority
-        expect(nuxtLink({ to: '/to', trailingSlash: 'append' }, removeSlashOptions).props.to).toEqual('/to/')
-        expect(nuxtLink({ to: '/to/', trailingSlash: 'append' }, removeSlashOptions).props.to).toEqual('/to/')
-        expect(nuxtLink({ to: { path: '/to' }, trailingSlash: 'append' }, removeSlashOptions).props.to).toHaveProperty('path', '/to/')
-        // External links
-        expect(nuxtLink({ to: '/to', external: true, trailingSlash: 'append' }, removeSlashOptions).props.href).toBe('/to/')
-      })
-
-      it('prop overrides option: remove', () => {
-        const appendSlashOptions: NuxtLinkOptions = { trailingSlash: 'append' }
-        // Prop takes priority
-        expect(nuxtLink({ to: '/to/', trailingSlash: 'remove' }, appendSlashOptions).props.to).toEqual('/to')
-        expect(nuxtLink({ to: '/to', trailingSlash: 'remove' }, appendSlashOptions).props.to).toEqual('/to')
-        expect(nuxtLink({ to: { path: '/to/' }, trailingSlash: 'remove' }, appendSlashOptions).props.to).toHaveProperty('path', '/to')
-        // External links
-        expect(nuxtLink({ to: '/to/', external: true, trailingSlash: 'remove' }, appendSlashOptions).props.href).toBe('/to')
-      })
-
-      it('uses option when prop is not provided', () => {
-        const appendSlashOptions: NuxtLinkOptions = { trailingSlash: 'append' }
-        const removeSlashOptions: NuxtLinkOptions = { trailingSlash: 'remove' }
-
-        // Use append option
-        expect(nuxtLink({ to: '/to' }, appendSlashOptions).props.to).toEqual('/to/')
-        // Use remove option
-        expect(nuxtLink({ to: '/to/' }, removeSlashOptions).props.to).toEqual('/to')
-        // External links with options
-        expect(nuxtLink({ to: '/to', external: true }, appendSlashOptions).props.href).toBe('/to/')
-        expect(nuxtLink({ to: '/to/', external: true }, removeSlashOptions).props.href).toBe('/to')
-      })
-
-      it('leaves the URL untouched when trailingSlash is unset', () => {
-        // When neither the option nor the prop is set, the trailing slash must be
-        // preserved on every render path — the value should be ignored (see #35500).
-
-        // Internal links expose the resolved `to` (via resolveTrailingSlashBehavior)
-        expect(nuxtLink({ to: '/to/' }).props.to).toEqual('/to/')
-        expect(nuxtLink({ to: '/to' }).props.to).toEqual('/to')
-        expect(nuxtLink({ href: '/to/' }).props.to).toEqual('/to/')
-
-        // External links surface the resolved `href` (via applyTrailingSlashBehavior)
-        expect(nuxtLink({ to: '/to/', external: true }).props.href).toBe('/to/')
-        expect(nuxtLink({ to: '/to', external: true }).props.href).toBe('/to')
-
-        // `target="_blank"` internal links also go through the `href` path
-        expect(nuxtLink({ to: '/to/', target: '_blank' }).props.href).toBe('/to/')
-        expect(nuxtLink({ to: '/to', target: '_blank' }).props.href).toBe('/to')
-
-        // An invalid `trailingSlash` value is treated as unset and ignored
-        expect(nuxtLink({ to: '/to/', external: true, trailingSlash: 'invalid' as NuxtLinkProps['trailingSlash'] }).props.href).toBe('/to/')
       })
     })
   })
@@ -541,19 +446,5 @@ describe('nuxt-link:useLink', () => {
     const link = component.useLink({ to: 'javascript:alert(1)' })
     await link.navigate()
     expect(navigateToMock).not.toHaveBeenCalled()
-  })
-
-  it('applies trailingSlash with Ref `to`', () => {
-    const component = defineNuxtLink({ componentName: 'NuxtLink', trailingSlash: 'append' })
-    const to = ref('/about')
-    const link = component.useLink({ to })
-    expect(link.href.value).toBe('/about/')
-  })
-
-  it('applies Ref `trailingSlash` prop', () => {
-    const component = defineNuxtLink({ componentName: 'NuxtLink' })
-    const trailingSlash = ref<'append' | 'remove'>('append')
-    const link = component.useLink({ to: '/about', trailingSlash })
-    expect(link.to.value).toBe('/about/')
   })
 })

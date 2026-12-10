@@ -31,6 +31,7 @@ import routerOptions from '#build/router.options.mjs'
 import { navigateToDefaults } from '#build/nuxt.config.mjs'
 
 import { isTestingAppManifest } from '../matrix'
+import { addRoute, baseRoutes, clearRoutes, removeRoute } from './utils/routes'
 
 registerEndpoint('/api/test', defineEventHandler(event => ({
   method: event.req.method,
@@ -1043,9 +1044,9 @@ describe('routing utilities: `navigateTo`', () => {
   }
 
   it('matches routes case-sensitively', () => {
-    router.addRoute({ name: 'case-sensitive-test', path: '/case-sensitive-test', component: defineComponent({}) })
+    addRoute({ name: 'case-sensitive-test', path: '/case-sensitive-test', component: defineComponent({}) })
     expect(router.resolve('/Case-Sensitive-Test').name).not.toBe('case-sensitive-test')
-    router.removeRoute('case-sensitive-test')
+    removeRoute('case-sensitive-test')
   })
 
   it('navigateTo should disallow navigation to external URLs by default', () => {
@@ -1185,19 +1186,9 @@ describe('routing utilities: `navigateTo`', () => {
     nuxtApp._processingMiddleware = false
     expect(location.query).toEqual(router.resolve('/?flag&empty=').query)
   })
-  it('navigateTo should use `parseQuery` from the router options when replacing within middleware', () => {
-    routerOptions.parseQuery = search => ({ search })
-
-    onTestFinished(() => { delete routerOptions.parseQuery })
-    const nuxtApp = useNuxtApp()
-    nuxtApp._processingMiddleware = true
-    const location = navigateTo('/?a=1', { replace: true }) as { query: unknown }
-    nuxtApp._processingMiddleware = false
-    expect(location.query).toEqual({ search: 'a=1' })
-  })
 
   it('#28425', async () => {
-    router.addRoute({
+    addRoute({
       name: 'slug',
       path: '/28425/:slug',
       component: defineComponent({
@@ -1217,7 +1208,7 @@ describe('routing utilities: `navigateTo`', () => {
     expect(el.html()).toContain('<div> slug page </div>')
     expect(route.fullPath).toMatchInlineSnapshot(`"/28425/p3"`)
     el.unmount()
-    router.removeRoute('slug')
+    removeRoute('slug')
   })
 
   it('should navigate when called outside middleware while a navigation is pending', async () => {
@@ -1227,7 +1218,7 @@ describe('routing utilities: `navigateTo`', () => {
     let enter!: () => void
     const entered = new Promise<void>((resolve) => { enter = resolve })
     const removeGuard = router.beforeResolve(async (to) => {
-      if (to.query.section === 'roles') {
+      if (to.query.section?.[0] === 'roles') {
         enter()
         await blocked
       }
@@ -1243,7 +1234,7 @@ describe('routing utilities: `navigateTo`', () => {
       removeGuard()
     }
 
-    expect(router.currentRoute.value.query.section).toBe('employment')
+    expect(router.currentRoute.value.query.section).toEqual(['employment'])
   })
 
   it('should redirect from middleware while an earlier navigation is being cancelled', async () => {
@@ -1255,10 +1246,10 @@ describe('routing utilities: `navigateTo`', () => {
     let enterSecond!: () => void
     const secondEntered = new Promise<void>((resolve) => { enterSecond = resolve })
     const middleware = defineNuxtRouteMiddleware(async (to) => {
-      if (to.query.race === 'first') {
+      if (to.query.race?.[0] === 'first') {
         await firstBlocked
       }
-      if (to.query.race === 'second') {
+      if (to.query.race?.[0] === 'second') {
         enterSecond()
         await secondBlocked
         return navigateTo({ path: '/', query: { race: 'redirected' } })
@@ -1278,8 +1269,8 @@ describe('routing utilities: `navigateTo`', () => {
       unregister()
     }
 
-    expect(router.currentRoute.value.query.race).toBe('redirected')
-    expect(router.currentRoute.value.redirectedFrom?.query.race).toBe('second')
+    expect(router.currentRoute.value.query.race).toEqual(['redirected'])
+    expect(router.currentRoute.value.redirectedFrom?.query.race).toEqual(['second'])
   })
 })
 
@@ -1294,8 +1285,8 @@ describe('routing utilities: `addRouteMiddleware`', () => {
     await router.push({ path: '/', query: { unregister: 'before' } })
     unregister()
     await router.push({ path: '/', query: { unregister: 'after' } })
-    expect(router.currentRoute.value.query.unregister).toBe('after')
-    expect(visits).toEqual(['before'])
+    expect(router.currentRoute.value.query.unregister).toEqual(['after'])
+    expect(visits).toEqual([['before']])
   })
 
   it('removes a global middleware only once when unregister is called twice', () => {
@@ -1380,15 +1371,6 @@ describe('routing utilities: `resolveRouteObject`', () => {
     onTestFinished(() => { delete routerOptions.stringifyQuery })
     expect(resolveRouteObject({ path: 'https://example.com/test', query: { a: '1', b: '2' } })).toBe('https://example.com/test?a,b')
   })
-  it('resolveRouteObject should only call `parseQuery` from the router options when the path has a query', () => {
-    const parseQuery = vi.fn(() => ({}))
-
-    routerOptions.parseQuery = parseQuery
-
-    onTestFinished(() => { delete routerOptions.parseQuery })
-    expect(resolveRouteObject({ path: '/test', query: { a: '1' } })).toBe('/test?a=1')
-    expect(parseQuery).not.toHaveBeenCalled()
-  })
 })
 
 describe('routing utilities: `encodeURL`', () => {
@@ -1403,7 +1385,7 @@ describe('routing utilities: `encodeURL`', () => {
     const encoded = encode('/cœur?redirected=' + encodeURIComponent('https://google.com'))
     expect(new URL('/cœur', 'http://localhost').pathname).toMatchInlineSnapshot(`"/c%C5%93ur"`)
     expect(encoded).toMatchInlineSnapshot(`"/c%C5%93ur?redirected=https%3A%2F%2Fgoogle.com"`)
-    expect(useRouter().resolve(encoded).query.redirected).toMatchInlineSnapshot(`"https://google.com"`)
+    expect(useRouter().resolve(encoded).query.redirected).toEqual(['https://google.com'])
   })
 
   it.each([
@@ -1479,11 +1461,9 @@ describe('routing utilities: `navigateTo` path encoding', () => {
 
 describe('routing utilities: `useRoute`', () => {
   let nuxtApp: ReturnType<typeof useNuxtApp>
-  let router: ReturnType<typeof useRouter>
 
   beforeEach(() => {
     nuxtApp = useNuxtApp()
-    router = useRouter()
   })
 
   function waitForPageChange () {
@@ -1491,7 +1471,7 @@ describe('routing utilities: `useRoute`', () => {
   }
 
   afterEach(() => {
-    router.clearRoutes()
+    clearRoutes()
   })
 
   it('should provide a route', async () => {
@@ -1510,7 +1490,7 @@ describe('routing utilities: `useRoute`', () => {
   })
 
   it('should sync route after child suspense resolves', async () => {
-    router.addRoute({
+    addRoute({
       name: 'parent-test',
       path: '/parent',
       component: defineComponent({
@@ -1555,7 +1535,7 @@ describe('routing utilities: `useRoute`', () => {
     expect(route.name).toBe('parent-suspense')
 
     el.unmount()
-    router.removeRoute('parent-test')
+    removeRoute('parent-test')
   })
 
   it('should update a route created in a detached scope across navigation', async () => {
@@ -1566,7 +1546,7 @@ describe('routing utilities: `useRoute`', () => {
     let injectedRoute: ReturnType<typeof useRoute>
     let childScopeRoute: ReturnType<typeof useRoute>
 
-    router.addRoute({
+    addRoute({
       name: 'shared-a',
       path: '/shared-a',
       component: defineComponent({
@@ -1578,7 +1558,7 @@ describe('routing utilities: `useRoute`', () => {
         },
       }),
     })
-    router.addRoute({
+    addRoute({
       name: 'shared-b',
       path: '/shared-b',
       component: defineComponent({ template: '<div />' }),
@@ -1594,14 +1574,14 @@ describe('routing utilities: `useRoute`', () => {
     await waitForPageChange()
     // the detached scope outlives the page, so it follows the current route
     expect(sharedRoute!.name).toBe('shared-b')
-    expect(sharedRoute!.query).toMatchObject({ q: 'test' })
+    expect(sharedRoute!.query).toMatchObject({ q: ['test'] })
     // routes obtained within the page's own scope stay frozen at that page's route
     expect(injectedRoute!.name).toBe('shared-a')
     expect(childScopeRoute!.name).toBe('shared-a')
 
     el.unmount()
-    router.removeRoute('shared-a')
-    router.removeRoute('shared-b')
+    removeRoute('shared-a')
+    removeRoute('shared-b')
   })
 })
 
@@ -1633,16 +1613,16 @@ describe('routing utilities: `abortNavigation`', () => {
     let unregisterAbort = () => {}
 
     beforeEach(() => {
-      const router = useRouter()
-      const catchall = router.getRoutes().find(route => route.name === 'catchall')
-      if (catchall) {
-        router.removeRoute('catchall')
+      const catchall = baseRoutes.find(route => route.name === 'catchall')!
+      const hadCatchall = useRouter().hasRoute('catchall')
+      if (hadCatchall) {
+        removeRoute('catchall')
       }
-      router.addRoute({ name: 'abort-matched', path: '/abort-matched', component: defineComponent({ template: '<div />' }) })
+      addRoute({ name: 'abort-matched', path: '/abort-matched', component: defineComponent({ template: '<div />' }) })
       restoreRoutes = () => {
-        router.removeRoute('abort-matched')
-        if (catchall) {
-          router.addRoute(catchall)
+        removeRoute('abort-matched')
+        if (hadCatchall) {
+          addRoute(catchall)
         }
       }
       unregisterAbort = addRouteMiddleware(abortMiddleware, { global: true })
@@ -1692,7 +1672,7 @@ describe('routing utilities: `setPageLayout`', () => {
 
   it('should set layout on the target route if run within a router guard', async () => {
     const router = useRouter()
-    router.addRoute({
+    addRoute({
       name: 'layout-guard-test',
       path: '/layout-guard-test',
       component: defineComponent({ template: '<div />' }),
@@ -1707,7 +1687,7 @@ describe('routing utilities: `setPageLayout`', () => {
       await router.push('/layout-guard-test')
     } finally {
       removeGuard()
-      router.removeRoute('layout-guard-test')
+      removeRoute('layout-guard-test')
     }
     expect(from.meta.layout).toBeUndefined()
     expect(router.currentRoute.value.meta.layout).toBe('custom')
@@ -1721,10 +1701,10 @@ describe('routing utilities: `setPageLayout`', () => {
     const route = useRoute()
     await router.push('/')
     const middleware = defineNuxtRouteMiddleware((to) => {
-      if (to.query.layoutRedirect === 'hop') {
+      if (to.query.layoutRedirect?.[0] === 'hop') {
         return navigateTo('/?layoutRedirect=current')
       }
-      if (to.query.layoutRedirect === 'current') {
+      if (to.query.layoutRedirect?.[0] === 'current') {
         return navigateTo('/')
       }
     })
@@ -1742,7 +1722,7 @@ describe('routing utilities: `setPageLayout`', () => {
 
   it('should preserve layout and props on same-path (query-only) navigation', async () => {
     const router = useRouter()
-    router.addRoute({
+    addRoute({
       name: 'layout-props-test',
       path: '/layout-props-test',
       component: defineComponent({ template: '<div />' }),
@@ -1755,7 +1735,7 @@ describe('routing utilities: `setPageLayout`', () => {
     await router.push({ query: { tab: 'b' } })
     expect(route.meta.layout).toEqual('with-props')
     expect(route.meta.layoutProps).toEqual({ someProp: 'hello' })
-    router.removeRoute('layout-props-test')
+    removeRoute('layout-props-test')
   })
 })
 

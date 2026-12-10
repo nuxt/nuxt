@@ -10,7 +10,7 @@ pnpm bench --baseline npm:nuxt-nightly@5x    # or an npm alias
 pnpm bench --suite dev --suite hmr --fixture large --reps 10
 ```
 
-Both the working tree and `ref:` baselines are packed with `pnpm pack` and installed with `npm` into an empty project, so every run exercises the published `dist` output rather than source. Uncommitted changes are included in the head build. Installs, fixtures and the report live in `~/.cache/nuxt-bench` (change it with `--workdir`); `ref:` checkouts are cached there by commit. The fixtures target Nuxt 5, so baselines must be Nuxt 5 too.
+Both the working tree and `ref:` baselines are packed with `pnpm pack` and installed with `pnpm` (hoisted `node_modules`, the release age policy of the workspace) into an empty project, so every run exercises the published `dist` output rather than source. Uncommitted changes are included in the head build. Installs, fixtures and the report live in `~/.cache/nuxt-bench` (change it with `--workdir`); `ref:` checkouts are cached there by commit. The fixtures target Nuxt 5, so baselines must be Nuxt 5 too.
 
 Runs alternate between baseline and head so that drift on a shared or busy machine affects both equally. Compare the deltas rather than the absolute timings, and treat changes within the min/max range as noise.
 
@@ -33,7 +33,8 @@ Every suite runs by default except `browser`, which needs `pnpm exec playwright-
 ## Fixtures
 
 - `minimal`: a single `app.vue`.
-- `large`: a generated app with ~170 pages, ~370 components, plugins, middleware, server routes and a layer (see `test/bench/large-app.ts`). Its `/table` and `/table/plain` routes render a 1000-row listing from `useAsyncData`, with a `<NuxtLink>` or a plain anchor per row, so the `render` suite also covers pages whose cost is proportional to their content (payload serialisation, link rendering, response encoding) rather than per-request overhead.
+- `medium`: a generated site with ~40 pages, shaped like a real app (see `test/bench/medium-app.ts`): nested routes (`/products/[id]`, `/blog/[slug]`, `/account`), dynamic, optional and catch-all params, a default layout with a header and a footer nav of 20 `<NuxtLink>`s (paths and named routes), route middleware, plugins and server routes fetched with `useAsyncData`.
+- `large`: a generated app with ~170 pages, ~370 components, plugins, middleware, server routes and a layer (see `test/bench/large-app.ts`). Its `/table`, `/table/named`, `/table/router-link`, `/table/router-link-named` and `/table/plain` routes render a 1000-row listing from `useAsyncData`, with a `<NuxtLink>` to a path, a `<NuxtLink>` to a named route, a vue-router `<RouterLink>` to a path or a named route, or a plain anchor per row, so the `render` suite also covers pages whose cost is proportional to their content (payload serialisation, link rendering, response encoding) rather than per-request overhead.
 - `ui`: a [Nuxt UI](https://ui.nuxt.com) landing page and blog index with a shared layout, ~690 component instances in all (see `fixtures/ui`). The dependencies in its `package.json` are installed alongside `nuxt` in a project of its own, so it is only used by the `client` and `browser` suites unless you pass `--fixture ui`.
 
 ## CI

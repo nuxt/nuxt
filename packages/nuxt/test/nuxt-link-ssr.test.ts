@@ -3,8 +3,10 @@ import * as vue from 'vue'
 import { createApp, defineComponent, h, withCtx } from 'vue'
 import type { ComponentInternalInstance, VNode } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory } from 'vue-router'
 import type { Router } from 'vue-router'
+import { RouterLink, experimental_createRouter } from 'vue-router/experimental'
+import { createTestResolver } from '../../../test/compile-routes'
 
 const nuxtApp = {
   hooks: { callHook: () => Promise.resolve() },
@@ -62,7 +64,7 @@ interface Case {
 async function renderLink (testCase: Case, server: boolean, buffer = false) {
   vi.stubGlobal('__TEST_SERVER__', server)
 
-  const router = createRouter({ history: createMemoryHistory(), routes, ...testCase.routerOptions })
+  const router = experimental_createRouter({ history: createMemoryHistory(), resolver: createTestResolver(routes), ...testCase.routerOptions }) as unknown as Router
   nuxtApp.$router = router
   await router.push(testCase.at ?? '/')
   await router.isReady()
@@ -82,6 +84,8 @@ async function renderLink (testCase: Case, server: boolean, buffer = false) {
         setup: () => () => h('div', [h(Link as any, props, slot)]),
       }))
   app.use(router)
+  // the Nuxt router plugin registers the `<RouterLink>` of the experimental router
+  app.component('RouterLink', RouterLink)
   ;(app as unknown as { $nuxt: typeof nuxtApp }).$nuxt = nuxtApp
 
   return renderToString(app)
@@ -112,8 +116,6 @@ const cases: Case[] = [
   { name: 'applies equal active classes to an exact active link', props: { to: '/parent', activeClass: 'on', exactActiveClass: 'on' }, at: '/parent' },
   { name: 'applies kebab-case props', props: { 'to': '/parent', 'active-class': 'on', 'exact-active-class': 'exact-on', 'aria-current-value': 'step' }, at: '/parent' },
   { name: 'merges a fallthrough `class` and `style`', props: { to: '/parent' }, attrs: { class: 'user', style: { color: 'red' } }, at: '/parent' },
-  { name: 'appends a trailing slash', options: { trailingSlash: 'append' }, props: { to: '/parent' } },
-  { name: 'removes a trailing slash', props: { to: '/parent/', trailingSlash: 'remove' } },
   { name: 'passes slot props', props: { to: '/parent' }, at: '/parent', slot: (p: any) => h('span', { 'class': [p.isActive && 'a', p.isExactActive && 'ea'], 'data-href': p.href, 'data-path': p.route.path }, 'x') },
   { name: 'renders a multi-node slot', props: { to: '/parent' }, slot: () => [h('span', 'a'), h('span', 'b')] },
   { name: 'renders an empty slot', props: { to: '/parent' }, slot: () => [] },
@@ -146,8 +148,6 @@ const customCases: Case[] = [
   { name: 'resolves a route object with query and hash', props: { to: { path: '/query', query: { a: 'b c' }, hash: '#h' } }, at: '/query?a=b%20c#h' },
   { name: 'resolves a relative path', props: { to: 'child/1' }, at: '/parent/' },
   { name: 'encodes an unencoded path', props: { to: '/parent/child/a b' } },
-  { name: 'appends a trailing slash', options: { trailingSlash: 'append' }, props: { to: '/parent' }, at: '/parent' },
-  { name: 'removes a trailing slash', props: { to: '/parent/', trailingSlash: 'remove' }, at: '/parent' },
   { name: 'passes `rel`', props: { to: '/parent', rel: 'nofollow' } },
   { name: 'passes `noRel`', options: { externalRelAttribute: 'opt-rel' }, props: { to: '/parent', noRel: true } },
   { name: 'passes `externalRelAttribute` from options', options: { externalRelAttribute: 'opt-rel' }, props: { to: '/parent' } },
@@ -331,19 +331,6 @@ describe('nuxt-link ssr', () => {
       expect(html).not.toContain('#/report.pdf')
     } finally {
       nuxtApp.$config.app.baseURL = '/'
-    }
-  })
-
-  it.each([
-    { trailingSlash: 'append', to: { name: 'named', params: { id: '2' } }, href: '/named/2/' },
-    { trailingSlash: 'append', to: { path: '/query', query: { a: 'b' }, hash: '#h' }, href: '/query/?a=b#h' },
-    { trailingSlash: 'append', to: { query: { a: 'b' } }, at: '/parent', href: '/parent/?a=b' },
-    { trailingSlash: 'remove', to: { query: { a: 'b' } }, at: '/parent/', href: '/parent?a=b' },
-    { trailingSlash: undefined, to: '/parent/', href: '/parent/' },
-  ])('applies `trailingSlash: $trailingSlash` to $to', async ({ trailingSlash, to, at, href }) => {
-    const testCase = { name: 'trailing slash', options: { trailingSlash }, props: { to }, at }
-    for (const html of [await renderLink(testCase, false), await renderLink(testCase, true), await renderLink(testCase, true, true)]) {
-      expect(html).toContain(`href="${href}"`)
     }
   })
 

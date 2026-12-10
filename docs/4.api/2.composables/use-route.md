@@ -38,13 +38,15 @@ const { data: mountain } = await useFetch(`/api/mountains/${route.params.slug}`)
 
 If you need to access the route query parameters (for example `example` in the path `/test?example=true`), then you can use `useRoute().query` instead of `useRoute().params`.
 
+Query values are always arrays. For `/test?example=true`, `useRoute().query.example` is `['true']`. Read the first value with `useRoute().query.example?.[0]`.
+
 ## API
 
 Apart from dynamic parameters and query parameters, `useRoute()` also provides the following computed references related to the current route:
 
 - `fullPath`: encoded URL associated with the current route that contains path, query and hash
-- `hash`: decoded hash section of the URL that starts with a #
-- `query`: access route query parameters
+- `hash`: hash section of the URL that starts with a #. It stays percent-encoded, as in the URL: `/#%C3%A9` gives `'#%C3%A9'`
+- `query`: access route query parameters. Each value is an array
 - `matched`: array of normalized matched routes with current route location
 - `meta`: custom data attached to the record
 - `name`: unique name for the route record

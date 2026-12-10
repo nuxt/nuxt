@@ -5,13 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { NuxtAnnouncer, NuxtPage, NuxtRouteAnnouncer } from '#components'
+import { addRoute, removeRoute } from './utils/routes'
 
 describe('NuxtRouteAnnouncer', () => {
-  let router: ReturnType<typeof useRouter>
-
   beforeEach(() => {
-    router = useRouter()
-    router.addRoute({
+    addRoute({
       name: 'announcer-first',
       path: '/announcer-first',
       component: defineComponent({
@@ -25,7 +23,7 @@ describe('NuxtRouteAnnouncer', () => {
         },
       }),
     })
-    router.addRoute({
+    addRoute({
       name: 'announcer-second',
       path: '/announcer-second',
       component: defineComponent({
@@ -38,8 +36,8 @@ describe('NuxtRouteAnnouncer', () => {
   })
 
   afterEach(() => {
-    router.removeRoute('announcer-first')
-    router.removeRoute('announcer-second')
+    removeRoute('announcer-first')
+    removeRoute('announcer-second')
   })
 
   async function waitForTitle (title: string) {

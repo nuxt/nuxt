@@ -91,7 +91,7 @@ export function applyDevServerCors (nuxt: Nuxt, nitro: Nitro, server: ViteDevSer
   nitro.hooks.hook('compiled', () => { nitroApps = undefined })
   const isPreflightToNitroRoute = async (req: IncomingMessage, url: string) => {
     if (withoutBase(url, server.config.base).startsWith('/@')) { return false }
-    const apps = nitroApps ||= createNitroDevApps(nitro, isOwnHandler, !nuxt.options.router.options.sensitive)
+    const apps = nitroApps ||= createNitroDevApps(nitro, isOwnHandler, !nuxt.options.router.options.caseSensitive)
     const requestMethod = req.headers['access-control-request-method']
     for (const method of ['OPTIONS', ...typeof requestMethod === 'string' ? [requestMethod] : []]) {
       for (const app of apps) {

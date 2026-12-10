@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import type { ComputedRef, Ref, SlotsType } from 'vue'
-import type { NavigationFailure, RouteLocationNormalized, RouteLocationRaw, Router, useRouter as vueUseRouter } from 'vue-router'
+import type { NavigationFailure, RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router'
+import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
 
 import type { AsyncData, AsyncDataWithExtensions, AugmentedAsyncData, DeclaredUseFetch, DynamicParam, Endpoint, HTTPMethod, KeysOf, MergedAddonsExtensions, PickFrom, TypedFetch, TypedFetchRequest, UseAsyncData, UseFetch } from 'nuxt/app'
 import type { H3Event, HTTPError } from 'nitro/h3'
@@ -397,7 +398,8 @@ describe('nitro compatible APIs', () => {
 
 describe('aliases', () => {
   it('allows importing from path aliases', () => {
-    expectTypeOf(useRouter).toEqualTypeOf<typeof vueUseRouter>()
+    // the experimental router is enabled with `compatibilityVersion: 5`
+    expectTypeOf(useRouter).toEqualTypeOf<() => EXPERIMENTAL_Router>()
     expectTypeOf(isVue3).toEqualTypeOf<boolean>()
   })
 })
@@ -624,7 +626,7 @@ describe('nuxtApp', () => {
   it('types injections provided by plugins', () => {
     expectTypeOf(useNuxtApp().$pluginInjection).toEqualTypeOf<() => ''>()
     expectTypeOf(useNuxtApp().$foo).toEqualTypeOf<() => 'String generated from foo plugin!'>()
-    expectTypeOf(useNuxtApp().$router).toEqualTypeOf<Router>()
+    expectTypeOf(useNuxtApp().$router).toEqualTypeOf<EXPERIMENTAL_Router>()
   })
   it('marks unknown injections as unknown', () => {
     expectTypeOf(useNuxtApp().doesNotExist).toEqualTypeOf<unknown>()

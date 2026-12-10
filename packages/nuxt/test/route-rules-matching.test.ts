@@ -46,7 +46,7 @@ async function loadWithMatching (matching: RouteRulesMatching | undefined, overr
     ready: true,
     overrides: {
       server: { builder: matching ? { bundle: builder.bundle, meta: builder.meta, routeRulesMatching: matching } as any : undefined },
-      router: { options: { sensitive: false } },
+      router: { options: { caseSensitive: false } },
       experimental: { early404: true, templateDiagnostics: true },
       routeRules: {
         '/admin/**': { ssr: false },

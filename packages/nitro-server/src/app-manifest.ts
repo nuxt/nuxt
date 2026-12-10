@@ -77,7 +77,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
       const prerenderedRoutes = new Set<string>()
       if (nitro._prerenderedRoutes?.length) {
         const payloadSuffix = '/_payload.json'
-        const caseSensitiveRouteRules = !!nuxt.options.router.options.sensitive
+        const caseSensitiveRouteRules = !!nuxt.options.router.options.caseSensitive
         const routeRulesMatcher = createNormalizedRouteRulesRouter(nitro.routing.routeRules.routes, nitro.options.baseURL, !caseSensitiveRouteRules)
         for (const route of nitro._prerenderedRoutes) {
           if (!route.error && route.route.endsWith(payloadSuffix)) {
@@ -146,7 +146,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
       const generatedKeys: string[] = []
       const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
       const payloadSuffixes = (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? ['/_payload.json', '/_payload.js'] : ['/_payload.json']
-      const fold = !nuxt.options.router.options.sensitive
+      const fold = !nuxt.options.router.options.caseSensitive
       const routes = mergeMethodRouteRulesRoutes(nitro.routing.routeRules.routes)
       const matcher = createNormalizedRouteRulesRouter(routes, '', fold)
       const resolveRules = (path: string) => defu({}, ...matcher.matchAll('', normalizeRouteRuleLookupPath(path, fold)).reverse()) as Record<string, any>

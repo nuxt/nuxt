@@ -303,7 +303,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         NUXT_PAGE_PATTERNS: JSON.stringify(pagePatterns),
         NUXT_EARLY_404: String(early404Patterns.length > 0),
         NUXT_PAGE_MATCHER: compilePageMatcher(early404Patterns),
-        NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.sensitive),
+        NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.caseSensitive),
         NUXT_RUNTIME_PAYLOAD_EXTRACTION: String(runtimePayloadExtraction),
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
@@ -402,7 +402,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         `export const NUXT_LEGACY_H3 = ${!!forwardNodeResponse}`,
       ].join('\n'),
       '#internal/nuxt/route-rules.mjs': () => [
-        genServerNormalizePathCode(!nuxt.options.router.options.sensitive),
+        genServerNormalizePathCode(!nuxt.options.router.options.caseSensitive),
         `export const normalizeRouteRulePath = normalizePath`,
         `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
         `export { matchAllRouteRules }`,

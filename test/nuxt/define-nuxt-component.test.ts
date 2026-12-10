@@ -6,6 +6,7 @@ import { refreshNuxtData } from '#app/composables/asyncData'
 import { NuxtPage } from '#components'
 import { flushPromises } from '@vue/test-utils'
 import type { NuxtApp } from '#app/nuxt'
+import { addRoute, removeRoute } from './utils/routes'
 
 registerEndpoint('/api/hello', defineEventHandler(() => 'Hello API'))
 
@@ -227,8 +228,6 @@ describe('defineNuxtComponent', () => {
   })
 
   it('should correctly update route information during navigation', async () => {
-    const router = useRouter()
-
     const Route1Component = defineNuxtComponent({
       name: 'Route1Component',
       setup () {
@@ -261,13 +260,13 @@ describe('defineNuxtComponent', () => {
       `,
     })
 
-    router.addRoute({
+    addRoute({
       name: 'route1',
       path: '/define-nuxt-component/route-1',
       component: Route1Component,
     })
 
-    router.addRoute({
+    addRoute({
       name: 'route2',
       path: '/define-nuxt-component/route-2',
       component: Route2Component,
@@ -294,8 +293,8 @@ describe('defineNuxtComponent', () => {
     expect(wrapper.find('h1').text()).toBe('route-1')
 
     // Cleanup routes
-    router.removeRoute('route1')
-    router.removeRoute('route2')
+    removeRoute('route1')
+    removeRoute('route2')
 
     wrapper.unmount()
   })

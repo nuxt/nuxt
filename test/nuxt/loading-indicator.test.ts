@@ -7,9 +7,9 @@ import type { RouteLocationRaw } from 'vue-router'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { NuxtLoadingIndicator, NuxtPage } from '#components'
+import { addRoute, removeRoute } from './utils/routes'
 
 describe('page loading indicator', () => {
-  let router: ReturnType<typeof useRouter>
   let resolve: undefined | (() => void)
   let nuxtApp: ReturnType<typeof useNuxtApp>
   let isLoading: { value: boolean }
@@ -17,12 +17,11 @@ describe('page loading indicator', () => {
   const customProp = ref(false)
 
   beforeEach(() => {
-    router = useRouter()
     nuxtApp = useNuxtApp()
     isLoading = (useLoadingIndicator({ duration: 1, throttle: 0, resetDelay: 0, hideDelay: 0 }) as any).isLoading
     resolve = undefined
 
-    router.addRoute({
+    addRoute({
       name: 'page-load-hook',
       path: '/page-load-hook',
       component: defineComponent({
@@ -76,7 +75,7 @@ describe('page loading indicator', () => {
   })
 
   afterEach(() => {
-    router.removeRoute('page-load-hook')
+    removeRoute('page-load-hook')
   })
 
   it('should hide nuxt page load indicator after navigating from nested page to other nested page', async () => {
