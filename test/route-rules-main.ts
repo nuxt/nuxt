@@ -174,7 +174,7 @@ interface MergeOrderOptions {
 /**
  * Whether `branch` resolves `actual` for `path` by merging the rules of the keys `main` matches
  * in another order ({@link MAIN_EXCEPTIONS.mergeOrder}): `branch` matches the same keys of
- * `routeRules`, and each leaf of `actual` has a value `branch` resolves from one of those keys
+ * `routeRules`, and each leaf of `actual` has a value `main` resolves from one of those keys
  * alone for a reading of the path.
  */
 async function isMergeOrder (main: Resolver, branch: Resolver, routeRules: RouteRules, path: string, actual: Record<string, any>, { mainPaths = [path], expected, leaf = () => true }: MergeOrderOptions = {}) {
@@ -190,7 +190,7 @@ async function isMergeOrder (main: Resolver, branch: Resolver, routeRules: Route
   }
   const values = new Set<string>()
   for (const key of keys) {
-    const resolveKey = await branch({ [key]: routeRules[key]! })
+    const resolveKey = await main({ [key]: routeRules[key]! })
     for (const reading of routePathReadings(path)) {
       for (const [name, value] of leaves(resolveKey(reading))) {
         values.add(`${name}=${value}`)
