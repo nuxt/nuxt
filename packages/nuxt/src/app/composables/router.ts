@@ -19,6 +19,13 @@ import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
 import { parseQuery, stringifyQuery } from '#build/pages'
 
+declare module 'vue-router' {
+  interface TypesConfig {
+    // switches route location types, like `query`, to the experimental ones
+    Router: EXPERIMENTAL_Router
+  }
+}
+
 /** @since 3.0.0 */
 export const useRouter = (): EXPERIMENTAL_Router => {
   return useNuxtApp()?.$router as unknown as EXPERIMENTAL_Router

@@ -506,6 +506,14 @@ describe('typed router integration', () => {
     const _valid = route.params.id
   })
 
+  it('types query values as arrays', () => {
+    expectTypeOf(useRoute().query.a).toEqualTypeOf<Array<string | null> | undefined>()
+    expectTypeOf(useRouter().currentRoute.value.query.a).toEqualTypeOf<Array<string | null> | undefined>()
+    defineNuxtRouteMiddleware((to) => {
+      expectTypeOf(to.query.a).toEqualTypeOf<Array<string | null> | undefined>()
+    })
+  })
+
   it('allows typing navigateTo', () => {
     // @ts-expect-error this named route does not exist
     navigateTo({ name: 'some-thing' })

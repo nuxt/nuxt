@@ -99,7 +99,7 @@ export function setupNuxtRouter (createNuxtRouter: NuxtRouterFactory): (nuxtApp:
 
     // the route table is compiled at build time
     for (const method of ROUTE_TABLE_METHODS) {
-      router[method] = () => { throw navigationDiagnostics.NUXT_E2014({ method }) }
+      (router as unknown as Record<typeof method, () => never>)[method] = () => { throw navigationDiagnostics.NUXT_E2014({ method }) }
     }
 
     if (import.meta.client && 'scrollRestoration' in window.history) {
