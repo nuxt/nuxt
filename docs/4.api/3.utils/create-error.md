@@ -60,7 +60,9 @@ Use `createError` to trigger error handling in server API routes.
 ### Example
 
 ```ts [server/api/error.ts]
-export default eventHandler(() => {
+import { createError, defineEventHandler } from 'nuxt/server'
+
+export default defineEventHandler(() => {
   throw createError({
     status: 404,
     statusText: 'Page Not Found',
