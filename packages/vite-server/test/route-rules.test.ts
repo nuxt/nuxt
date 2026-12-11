@@ -95,6 +95,21 @@ describe('vite server route rules matcher', () => {
     expect(match('/same/a%2Fb').headers).toEqual({ 'cache-control': 'public, max-age=60', 'Cache-Control': 'public, max-age=60', 'x-rule': 'same-detail' })
   })
 
+  it('keeps `appMiddleware` that any reading of a path enables', () => {
+    const match = compileMatcher({
+      '/en/:page': { appMiddleware: { auth: false } },
+      '/:locale/admin/**': { appMiddleware: 'auth' },
+      '/admin/**': { appMiddleware: ['auth'] },
+      '/admin/login': { appMiddleware: { auth: false } },
+    }, { sensitive: false })
+    for (const path of ['/en/admin%2Fusers', '/en/admin/users', '/admin/users']) {
+      expect(match(path).appMiddleware, path).toEqual({ auth: true })
+    }
+    for (const path of ['/en/admin', '/admin/login', '/admin%2Flogin']) {
+      expect(match(path).appMiddleware, path).toEqual({ auth: false })
+    }
+  })
+
   it('leaves out a rule value it cannot write into the matcher, and reports each key once', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
 
