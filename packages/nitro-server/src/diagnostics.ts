@@ -44,5 +44,10 @@ export const nitroBuildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Keep the existing rules when replacing `nitro.options.routeRules`, for example `nitro.options.routeRules = { ...nitro.options.routeRules, ...rules }`, or add the rules to the existing object. If your code does not replace `nitro.options.routeRules`, a module does: report it to the module author.',
       docs: false,
     },
+    NUXT_B9018: {
+      why: (p: { count: number, files: string }) => `Nuxt does not load files in \`server/modules/\` as Nitro modules, so ${p.count === 1 ? 'this file was' : `these ${p.count} files were`} skipped:\n  - ${p.files}`,
+      fix: 'Move the logic into a Nuxt module in `modules/`, which can reach Nitro with `useNitro()` or the `nitro:config` hook. To keep loading a file as a Nitro module, list it in `nitro.modules` in your `nuxt.config`, for example `nitro: { modules: [\'./server/modules/my-module\'] }`.',
+      docs: false,
+    },
   },
 })
