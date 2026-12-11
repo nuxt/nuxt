@@ -30,8 +30,11 @@ declare module '#nitro/virtual/routing' {
   export const setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => void
   /** The rules a request path matches as written, without the alternate readings h3 merges in. */
   export const getServedRouteRules: (method: string, path: string) => import('h3/rules').ResolvedRouteRules
-  /** The rules each reading of a request path resolves to on its own, the path as written first. */
-  export const getServedReadingRouteRules: (method: string, path: string) => import('h3/rules').ResolvedRouteRules[]
+  /**
+   * The rules each reading of a request path resolves to on its own, the path as written first.
+   * With `serve`, each other reading resolves to the rules `serve` returns for a request to it.
+   */
+  export const getServedReadingRouteRules: (method: string, path: string, serve?: (method: string, reading: string) => import('h3/rules').ResolvedRouteRules) => import('h3/rules').ResolvedRouteRules[]
 }
 declare module '#nitro/virtual/runtime-config' {
   export const runtimeConfig: import('nitro/types').NitroRuntimeConfig

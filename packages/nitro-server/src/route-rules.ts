@@ -168,7 +168,7 @@ export interface RouteRulesRoutingOptions {
  * and `getServedReadingRouteRules` the rules of each reading of a request path: those the path
  * resolves to as written, then those h3 applies to a request for each reading it matches
  * (`alternatePathReadings`) and for each other {@link routePathReadings}, which the app's route
- * rules matcher reads.
+ * rules matcher reads, or those its `serve` argument returns for a request for each of them.
  */
 export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRulesRoutingOptions) {
   return {
@@ -277,11 +277,12 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
           `}`,
           `export const getServedRouteRules = (method, path) => toServedRouteRules(findRouteRules(method, path))`,
           `let matchRouteRules`,
-          `export const getServedReadingRouteRules = (method, path) => {`,
+          `export const getServedReadingRouteRules = (method, path, serve) => {`,
           `  const readings = [path, ...(__nuxtAlternatePathReadings__(path) ?? [])]`,
           `  for (const reading of __nuxtRoutePathReadings__(path)) { if (!readings.includes(reading)) { readings.push(reading) } }`,
           `  matchRouteRules ??= __nuxtCreateMatcherFromFind__(findRouteRules)`,
-          `  return [getServedRouteRules(method, path), ...readings.slice(1).map(reading => matchRouteRules(method, reading).routeRules), ...readings.flatMap(reading => findSharedPayloadRouteRules(method, reading))]`,
+          `  serve ??= (method, reading) => matchRouteRules(method, reading).routeRules`,
+          `  return [getServedRouteRules(method, path), ...readings.slice(1).map(reading => serve(method, reading)), ...readings.flatMap(reading => findSharedPayloadRouteRules(method, reading))]`,
           `}`,
         )
         // the module is generated, so there is no source for a sourcemap to point at

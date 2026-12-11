@@ -17,7 +17,7 @@ vi.mock('nitro/app', async () => {
 })
 vi.mock('#nitro/virtual/routing', () => ({
   getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
-  getServedReadingRouteRules: (method: string, path: string) => state.routing!.getServedReadingRouteRules(method, path),
+  getServedReadingRouteRules: (...args: Parameters<RoutingModule['getServedReadingRouteRules']>) => state.routing!.getServedReadingRouteRules(...args),
 }))
 
 const { default: plugin } = await import('../src/runtime/plugins/route-rule-readings.ts')

@@ -20,7 +20,7 @@ export interface RoutingModule {
   findRouteRules: Parameters<typeof createMatcherFromFind>[0]
   setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => void
   getServedRouteRules: (method: string, path: string) => Record<string, any>
-  getServedReadingRouteRules: (method: string, path: string) => Record<string, any>[]
+  getServedReadingRouteRules: (method: string, path: string, serve?: (method: string, reading: string) => Record<string, any>) => Record<string, any>[]
 }
 
 /** A server handler route, as nitro registers it. */

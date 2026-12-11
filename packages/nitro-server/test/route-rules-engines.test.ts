@@ -29,7 +29,7 @@ vi.mock('nitro/app', async () => {
 vi.mock('#nitro/virtual/routing', () => ({
   setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPathResolver(resolver),
   getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
-  getServedReadingRouteRules: (method: string, path: string) => state.routing!.getServedReadingRouteRules(method, path),
+  getServedReadingRouteRules: (...args: Parameters<RoutingModule['getServedReadingRouteRules']>) => state.routing!.getServedReadingRouteRules(...args),
 }))
 vi.mock('#internal/nuxt/host', async () => {
   const { readFileSync } = await import('node:fs')
@@ -148,6 +148,7 @@ describe('route rule matching engines', () => {
     }
     const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
       [{ '/a/**': { headers: { 'cache-control': 'private, no-store', 'access-control-allow-origin': 'https://a.example' } }, '/a/:p': { isr: true, headers: { 'cache-control': 'public, max-age=60', 'access-control-allow-origin': '*' } } }, ['/a/b%2fc']],
+      [{ '/:q/:p/**': { headers: { 'access-control-allow-origin': 'https://a.example' } }, '/:p/*': { headers: { 'access-control-allow-origin': '*' } }, '/:q/:p/A/**': { headers: { 'access-control-allow-origin': '*' } } }, ['/a%2fa//a/a']],
     ]
     await fc.assert(fc.asyncProperty(headerRouteRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey)), fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
       const { request } = await load(routeRules)

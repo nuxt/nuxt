@@ -19,7 +19,7 @@ vi.mock('nitro/app', async () => {
 vi.mock('#nitro/virtual/routing', () => ({
   setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPathResolver(resolver),
   getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
-  getServedReadingRouteRules: (method: string, path: string) => state.routing!.getServedReadingRouteRules(method, path),
+  getServedReadingRouteRules: (...args: Parameters<RoutingModule['getServedReadingRouteRules']>) => state.routing!.getServedReadingRouteRules(...args),
 }))
 vi.mock('#internal/nuxt/host', async () => {
   const { readFileSync } = await import('node:fs')
