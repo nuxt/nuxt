@@ -39,7 +39,7 @@ This is suitable for files that have to keep their names (e.g. `robots.txt`) _or
 The [`server/`](/docs/directory-structure/server) directory contains the server code of the Nuxt application. It contains the following subdirectories:
 - [`api/`](/docs/directory-structure/server/api): contains the API routes of the application, prefixed with `/api`.
 - [`routes/`](/docs/directory-structure/server/routes): contains the server routes of the application without a prefix (e.g. a generated `/sitemap.xml`).
-- [`middleware/`](/docs/directory-structure/server/middleware): runs code on every request, before the server route or page.
+- [`middleware/`](/docs/directory-structure/server/middleware): runs code on each request that reaches your server routes or pages, before they handle it.
 - [`plugins/`](/docs/directory-structure/server/plugins): registers Nitro plugins, which run once when the server starts.
 - [`utils/`](/docs/directory-structure/server/utils): adds functions that are auto-imported in your server code.
 - [`types/`](/docs/directory-structure/server/types): adds types that are auto-imported in your server code.
