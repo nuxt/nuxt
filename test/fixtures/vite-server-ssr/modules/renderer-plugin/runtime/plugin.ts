@@ -1,5 +1,7 @@
 import type { RendererPlugin } from 'nuxt/server'
 import { getRouteRules } from 'nuxt/server'
+// @ts-expect-error virtual module provided by the module
+import { mark } from '#renderer-plugin/template'
 
 export default (({ hooks }) => {
   hooks.hook('render:document', (document) => {
@@ -12,6 +14,7 @@ export default (({ hooks }) => {
     html.head.push('<meta name="renderer-plugin">')
     html.head.push(`<meta name="route-rule-scope" content="${rules.rendererPlugin?.scope || ''}">`)
     html.head.push(`<meta name="route-rule-label" content="${rules.rendererPlugin?.label || ''}">`)
+    html.head.push(`<meta name="server-template" content="${mark}">`)
     event.res.headers.set('x-renderer-plugin', 'true')
   })
 }) satisfies RendererPlugin
