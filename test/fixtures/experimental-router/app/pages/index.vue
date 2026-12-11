@@ -9,7 +9,7 @@
     </NuxtLink>
     <NuxtLink
       id="named"
-      :to="{ name: 'users-id', params: { id: 'a b' }, query: { tab: ['info'] } }"
+      :to="{ name: '/users/[id]', params: { id: 'a b' }, query: { tab: ['info'] } }"
     >
       named
     </NuxtLink>

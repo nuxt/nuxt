@@ -45,9 +45,9 @@ describe('typed pages', () => {
 
   it('types the params of the pages like their file names', async () => {
     const dts = await generateTypes({ 'users/[id=int].vue': '', 'docs/[...slug].vue': '', 'blog/[[...slug]].vue': '' })
-    expect(routeInfo(dts, 'users-id')?.params).toBe(`{ 'id': number }`)
-    expect(routeInfo(dts, 'docs-slug')?.params).toBe(`{ 'slug': string }`)
-    expect(routeInfo(dts, 'blog-slug')?.params).toBe(`{ 'slug': string | null }`)
+    expect(routeInfo(dts, '/users/[id=int]')?.params).toBe(`{ 'id': number }`)
+    expect(routeInfo(dts, '/docs/[...slug]')?.params).toBe(`{ 'slug': string }`)
+    expect(routeInfo(dts, '/blog/[[...slug]]')?.params).toBe(`{ 'slug': string | null }`)
   })
 
   it('types a path set by definePageMeta like a path set by definePage', async () => {
@@ -58,20 +58,26 @@ describe('typed pages', () => {
       'parent/[a]/[b].vue': `<script setup lang="ts">definePageMeta({ path: '/abs/:c' })</script>`,
       'parent/[a]/rel.vue': `<script setup lang="ts">definePageMeta({ path: 'rel/:d' })</script>`,
     })
-    expect(routeInfo(dts, 'users-id')).toEqual({ path: '/u/:uid', params: `{ 'uid': string }` })
-    expect(routeInfo(dts, 'parent-a-b')).toEqual({ path: '/abs/:c', params: `{ 'c': string }` })
-    expect(routeInfo(dts, 'parent-a-rel')).toEqual({ path: '/parent/:a/rel/:d', params: `{ 'a': string, 'd': string }` })
+    expect(routeInfo(dts, '/users/[id=int]')).toEqual({ path: '/u/:uid', params: `{ 'uid': string }` })
+    expect(routeInfo(dts, '/parent/[a]/[b]')).toEqual({ path: '/abs/:c', params: `{ 'c': string }` })
+    expect(routeInfo(dts, '/parent/[a]/rel')).toEqual({ path: '/parent/:a/rel/:d', params: `{ 'a': string, 'd': string }` })
   })
 
   it('types named views and dotted file names like the pages folder', async () => {
     const dts = await generateTypes({ 'index.vue': '', 'index@aside.vue': '', 'a.b.vue': '' })
-    expect(routeInfo(dts, 'a.b')?.path).toBe('/a.b')
-    expect(fileInfo(dts, 'app/pages/index@aside.vue')).toContain(`'index'`)
+    expect(routeInfo(dts, '/a.b')?.path).toBe('/a.b')
+    expect(fileInfo(dts, 'app/pages/index@aside.vue')).toContain(`'/'`)
+  })
+
+  it('types the legacy route names with `router.options.legacyRouteNames`', async () => {
+    const dts = await generateTypes({ 'users/[id=int].vue': '' }, '{ router: { options: { legacyRouteNames: true } } }')
+    expect(routeInfo(dts, 'users-id')).toEqual({ path: '/users/:id', params: `{ 'id': number }` })
+    expect(routeInfo(dts, '/users/[id=int]')).toBeNull()
   })
 })
 
 /** Generates `typed-router.d.ts` for a project with the given pages, relative to `app/pages`. */
-async function generateTypes (pages: Record<string, string>) {
+async function generateTypes (pages: Record<string, string>, config = '{}') {
   // inside the package so `nuxt` resolves
   const rootDir = mkdtempSync(join(fileURLToPath(new URL('.', import.meta.url)), '.typed-params-'))
   onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
@@ -79,7 +85,7 @@ async function generateTypes (pages: Record<string, string>) {
     mkdirSync(join(rootDir, 'app/pages', file, '..'), { recursive: true })
     writeFileSync(join(rootDir, 'app/pages', file), `${script}<template><div /></template>`)
   }
-  writeFileSync(join(rootDir, 'nuxt.config.ts'), 'export default defineNuxtConfig({})')
+  writeFileSync(join(rootDir, 'nuxt.config.ts'), `export default defineNuxtConfig(${config})`)
 
   const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true } })
   onTestFinished(() => nuxt.close())
@@ -87,7 +93,8 @@ async function generateTypes (pages: Record<string, string>) {
   return readFileSync(join(nuxt.options.buildDir, 'types/typed-router.d.ts'), 'utf8')
 }
 
-function routeInfo (dts: string, name: string) {
+function routeInfo (dts: string, routeName: string) {
+  const name = routeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const match = dts.match(new RegExp(`'${name}': RouteRecordInfo<\\s*'${name}',\\s*'([^']*)',\\s*(\\{[^}]*\\}|Record<never, never>)`))
   return match && { path: match[1], params: match[2] }
 }

@@ -66,7 +66,7 @@ async function resolvePageTest (test: PageTest): Promise<NuxtPage[]> {
   if (!test.files) {
     return structuredClone(test.output!)
   }
-  const ctx = createPagesContext({ roots: ['pages/', 'layer/pages/'] })
+  const ctx = createPagesContext({ roots: ['pages/', 'layer/pages/'], legacyRouteNames: true })
   ctx.rebuild(test.files.map(file => ({ path: file.path })))
   const pages = ctx.emit().map((route, index) => ({ ...route, meta: test.files![index]!.meta ?? route.meta }))
   await augmentForNuxt(pages, Object.fromEntries(test.files.map(file => [file.path, file.template ?? ''])), { extraExtractionKeys: new Set(['extracted']) })
@@ -345,7 +345,7 @@ describe('pages:createPagesContext', () => {
   it('should report the route name collisions of every emit, and log them only when the tree changed', () => {
     const log = vi.spyOn(pageDiagnostics, 'NUXT_B4004').mockReturnValue(undefined as never)
     onTestFinished(() => log.mockRestore())
-    const ctx = createPagesContext({ roots: ['/app/pages'] })
+    const ctx = createPagesContext({ roots: ['/app/pages'], legacyRouteNames: true })
     const emitTo = () => {
       const found: Array<[string, string[]]> = []
       ctx.emit((key, files) => found.push([key, files]))
@@ -378,7 +378,7 @@ describe('pages:createPagesContext tree', () => {
     ctx.addFile('/app/pages/about.vue')
     ctx.addFile('/layer/pages/about/team.vue')
     expect(summary(ctx.emit())).toEqual([
-      { name: 'about', path: '/about', file: '/app/pages/about.vue', children: [{ name: 'about-team', path: 'team', file: '/layer/pages/about/team.vue' }] },
+      { name: '/about', path: '/about', file: '/app/pages/about.vue', children: [{ name: '/about/team', path: 'team', file: '/layer/pages/about/team.vue' }] },
     ])
 
     expect(ctx.removeFile('/app/pages/about.vue')).toBe(true)
@@ -391,12 +391,12 @@ describe('pages:createPagesContext tree', () => {
     ctx.addFile('/app/pages/about.vue')
     ctx.addFile('/base/pages/about.vue')
     ctx.addFile('/mid/pages/about.vue')
-    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/app/pages/about.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/about', path: '/about', file: '/app/pages/about.vue' }])
 
     ctx.removeFile('/app/pages/about.vue')
-    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/mid/pages/about.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/about', path: '/about', file: '/mid/pages/about.vue' }])
     ctx.removeFile('/mid/pages/about.vue')
-    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/base/pages/about.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/about', path: '/about', file: '/base/pages/about.vue' }])
     ctx.removeFile('/base/pages/about.vue')
     expect(ctx.emit()).toEqual([])
   })
@@ -405,7 +405,7 @@ describe('pages:createPagesContext tree', () => {
     const ctx = createPagesContext({ roots: ['/app/pages', '/layer/pages'] })
     ctx.rebuild([{ path: '/layer/pages/about.vue' }, { path: '/app/pages/about.vue' }])
     expect(ctx.removeFile('/layer/pages/about.vue')).toBe(true)
-    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/app/pages/about.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/about', path: '/about', file: '/app/pages/about.vue' }])
     ctx.removeFile('/app/pages/about.vue')
     expect(ctx.emit()).toEqual([])
   })
@@ -421,27 +421,27 @@ describe('pages:createPagesContext tree', () => {
   it('uses the most specific pages directory of a file', () => {
     const ctx = createPagesContext({ roots: ['/app/pages', '/app/pages/nested/pages'] })
     ctx.rebuild([{ path: '/app/pages/nested/pages/about.vue' }, { path: '/app/pages/about.vue' }])
-    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/app/pages/about.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/about', path: '/about', file: '/app/pages/about.vue' }])
     ctx.removeFile('/app/pages/about.vue')
-    expect(summary(ctx.emit())).toEqual([{ name: 'about', path: '/about', file: '/app/pages/nested/pages/about.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/about', path: '/about', file: '/app/pages/nested/pages/about.vue' }])
   })
 
   it('updates the mode when a file of another mode is added or removed', () => {
     const ctx = createPagesContext({ roots: ['/app/pages'], shouldUseServerComponents: true })
     ctx.addFile('/app/pages/c.server.vue')
-    expect(summary(ctx.emit())).toEqual([{ name: 'c', path: '/c', file: '/app/pages/c.server.vue', mode: 'server' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/c', path: '/c', file: '/app/pages/c.server.vue', mode: 'server' }])
     ctx.addFile('/app/pages/c.client.vue')
-    expect(summary(ctx.emit())).toEqual([{ name: 'c', path: '/c', file: '/app/pages/c.server.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/c', path: '/c', file: '/app/pages/c.server.vue' }])
     ctx.removeFile('/app/pages/c.server.vue')
-    expect(summary(ctx.emit())).toEqual([{ name: 'c', path: '/c', file: '/app/pages/c.client.vue', mode: 'client' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/c', path: '/c', file: '/app/pages/c.client.vue', mode: 'client' }])
   })
 
   it('reads the mode of a page from its files of every layer', () => {
     const ctx = createPagesContext({ roots: ['/app/pages', '/layer/pages'], shouldUseServerComponents: true })
     ctx.rebuild(['/layer/pages/a.client.vue', '/app/pages/a.client.vue', '/layer/pages/b.vue', '/app/pages/b.server.vue'].map(path => ({ path })))
     expect(summary(ctx.emit())).toEqual([
-      { name: 'a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
-      { name: 'b', path: '/b', file: '/app/pages/b.server.vue' },
+      { name: '/a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
+      { name: '/b', path: '/b', file: '/app/pages/b.server.vue' },
     ])
   })
 
@@ -449,8 +449,8 @@ describe('pages:createPagesContext tree', () => {
     const ctx = createPagesContext({ roots: ['/app/pages'] })
     ctx.rebuild([{ path: '/app/pages/a.client.vue' }, { path: '/app/pages/b.vue' }])
     expect(summary(ctx.emit())).toEqual([
-      { name: 'a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
-      { name: 'b', path: '/b', file: '/app/pages/b.vue' },
+      { name: '/a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
+      { name: '/b', path: '/b', file: '/app/pages/b.vue' },
     ])
   })
 
@@ -458,24 +458,24 @@ describe('pages:createPagesContext tree', () => {
     const ctx = createPagesContext({ roots: ['/app/pages'], shouldUseServerComponents: true })
     ctx.rebuild(['a.client.vue', 'b.server.vue', 'c.client.vue', 'c.server.vue'].map(file => ({ path: `/app/pages/${file}` })))
     expect(summary(ctx.emit())).toEqual([
-      { name: 'a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
-      { name: 'b', path: '/b', file: '/app/pages/b.server.vue', mode: 'server' },
+      { name: '/a', path: '/a', file: '/app/pages/a.client.vue', mode: 'client' },
+      { name: '/b', path: '/b', file: '/app/pages/b.server.vue', mode: 'server' },
       // a route with files of several modes has no single mode
-      { name: 'c', path: '/c', file: '/app/pages/c.client.vue' },
+      { name: '/c', path: '/c', file: '/app/pages/c.client.vue' },
     ])
   })
 
   it('keeps the `.server` suffix in the path without component islands', () => {
     const ctx = createPagesContext({ roots: ['/app/pages'] })
     ctx.addFile('/app/pages/b.server.vue')
-    expect(summary(ctx.emit())).toEqual([{ name: 'b.server', path: '/b.server', file: '/app/pages/b.server.vue' }])
+    expect(summary(ctx.emit())).toEqual([{ name: '/b.server', path: '/b.server', file: '/app/pages/b.server.vue' }])
   })
 
   it('nests the children of a `_parent` page under an unnamed route', () => {
     const ctx = createPagesContext({ roots: ['/app/pages'] })
     ctx.rebuild(['users/_parent.vue', 'users/[id].vue'].map(file => ({ path: `/app/pages/${file}` })))
     expect(summary(ctx.emit())).toEqual([
-      { name: undefined, path: '/users', file: '/app/pages/users/_parent.vue', children: [{ name: 'users-id', path: ':id', file: '/app/pages/users/[id].vue' }] },
+      { name: undefined, path: '/users', file: '/app/pages/users/_parent.vue', children: [{ name: '/users/[id]', path: ':id', file: '/app/pages/users/[id].vue' }] },
     ])
   })
 
@@ -485,7 +485,43 @@ describe('pages:createPagesContext tree', () => {
     const [page] = ctx.emit()
     page!.path = '/changed'
     ;(page!.meta!.groups as string[]).push('other')
-    expect(ctx.emit()).toEqual([{ name: 'about', path: '/about', file: '/app/pages/(marketing)/about.vue', meta: { groups: ['marketing'] }, children: [] }])
+    expect(ctx.emit()).toEqual([{ name: '/(marketing)/about', path: '/about', file: '/app/pages/(marketing)/about.vue', meta: { groups: ['marketing'] }, children: [] }])
+  })
+})
+
+describe('pages:route names', () => {
+  const files = ['index.vue', 'users.vue', 'users/index.vue', 'users/[id].vue', '[...slug].vue', '(admin)/dashboard.vue', 'blog/[[page]].vue', 'foo-bar.vue']
+  const names = (pages: NuxtPage[]): Record<string, string | undefined> => Object.fromEntries(pages.flatMap(page => [[page.file, page.name], ...Object.entries(names(page.children!))]))
+  const emit = (legacyRouteNames?: boolean) => {
+    const ctx = createPagesContext({ roots: ['/app/pages'], legacyRouteNames })
+    ctx.rebuild(files.map(file => ({ path: `/app/pages/${file}` })))
+    return names(ctx.emit())
+  }
+
+  it('names routes with their file path like vue-router', () => {
+    expect(emit()).toEqual({
+      '/app/pages/index.vue': '/',
+      '/app/pages/users.vue': undefined,
+      '/app/pages/users/index.vue': '/users/',
+      '/app/pages/users/[id].vue': '/users/[id]',
+      '/app/pages/[...slug].vue': '/[...slug]',
+      '/app/pages/(admin)/dashboard.vue': '/(admin)/dashboard',
+      '/app/pages/blog/[[page]].vue': '/blog/[[page]]',
+      '/app/pages/foo-bar.vue': '/foo-bar',
+    })
+  })
+
+  it('names routes like Nuxt 4 with `legacyRouteNames`', () => {
+    expect(emit(true)).toEqual({
+      '/app/pages/index.vue': 'index',
+      '/app/pages/users.vue': undefined,
+      '/app/pages/users/index.vue': 'users',
+      '/app/pages/users/[id].vue': 'users-id',
+      '/app/pages/[...slug].vue': 'slug',
+      '/app/pages/(admin)/dashboard.vue': 'dashboard',
+      '/app/pages/blog/[[page]].vue': 'blog-page',
+      '/app/pages/foo-bar.vue': 'foo-bar',
+    })
   })
 })
 
@@ -555,8 +591,8 @@ describe('pages:duplicateRouteNames', () => {
     vi.restoreAllMocks()
   })
 
-  function resolve (vfs: Record<string, string>, hooks: Record<string, Hook> = {}, report?: ScanReporter) {
-    const ctx = createPagesContext({ roots: ['pages/'] })
+  function resolve (vfs: Record<string, string>, hooks: Record<string, Hook> = {}, report?: ScanReporter, legacyRouteNames?: boolean) {
+    const ctx = createPagesContext({ roots: ['pages/'], legacyRouteNames })
     ctx.rebuild(Object.keys(vfs).filter(file => file.startsWith('pages/')).map(path => ({ path })))
     const nuxt = {
       options: { experimental: { scanPageMeta: true } },
@@ -586,11 +622,11 @@ describe('pages:duplicateRouteNames', () => {
 
   it('warns when an explicit name collides with a generated one', async () => {
     await resolve({
-      'pages/first.vue': named('report'),
+      'pages/first.vue': named('/report'),
       'pages/report.vue': plain,
     })
     expect(warn).toHaveBeenCalledExactlyOnceWith({
-      name: 'report',
+      name: '/report',
       path: '/report',
       file: 'pages/report.vue',
       existingPath: '/first',
@@ -615,10 +651,10 @@ describe('pages:duplicateRouteNames', () => {
 
   it('warns when a route added in `pages:extend` reuses a name', async () => {
     await resolve({ 'pages/report.vue': plain, 'module/page.vue': plain }, {
-      'pages:extend': pages => pages.push({ name: 'report', path: '/module', file: 'module/page.vue' }),
+      'pages:extend': pages => pages.push({ name: '/report', path: '/module', file: 'module/page.vue' }),
     })
     expect(warn).toHaveBeenCalledExactlyOnceWith({
-      name: 'report',
+      name: '/report',
       path: '/module',
       file: 'module/page.vue',
       existingPath: '/report',
@@ -628,10 +664,10 @@ describe('pages:duplicateRouteNames', () => {
 
   it('warns when routes sharing a file reuse a name', async () => {
     await resolve({ 'pages/report.vue': plain }, {
-      'pages:extend': pages => pages.push({ name: 'report', path: '/alias', file: 'pages/report.vue' }),
+      'pages:extend': pages => pages.push({ name: '/report', path: '/alias', file: 'pages/report.vue' }),
     })
     expect(warn).toHaveBeenCalledExactlyOnceWith({
-      name: 'report',
+      name: '/report',
       path: '/alias',
       file: 'pages/report.vue',
       existingPath: '/report',
@@ -643,7 +679,7 @@ describe('pages:duplicateRouteNames', () => {
     const pages = await resolve({
       'pages/parent/[child].vue': plain,
       'pages/parent-[child].vue': plain,
-    })
+    }, {}, undefined, true)
     expect(pages.map(page => page.name)).toEqual(['parent-child', 'parent-child'])
     expect(warn).not.toHaveBeenCalled()
   })
@@ -669,7 +705,7 @@ describe('pages:duplicateRouteNames', () => {
   it('locates a reused route name only in the page that names it', async () => {
     const report = vi.fn<ScanReporter>()
     await resolve({
-      'pages/first.vue': `<script setup lang="ts">\ndefinePageMeta({\n  layout: 'default',\n  name: 'report',\n})\n</script>`,
+      'pages/first.vue': `<script setup lang="ts">\ndefinePageMeta({\n  layout: 'default',\n  name: '/report',\n})\n</script>`,
       'pages/report.vue': plain,
     }, {}, report)
     expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('NUXT_B4028'), ['pages/report.vue', 'pages/first.vue:4:3'], expect.any(Function))

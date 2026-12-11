@@ -2205,7 +2205,7 @@ export interface ConfigSchema {
    * @note Only JSON serializable options should be passed by Nuxt config.
    * For more control, you can use `app/router.options.ts` file.
    *
-   * @note `caseSensitive`, `trailingSlash` and `resolver` can only be set here, not in `app/router.options.ts`.
+   * @note `caseSensitive`, `trailingSlash`, `resolver` and `legacyRouteNames` can only be set here, not in `app/router.options.ts`.
    *
    * @see [Vue Router documentation](https://router.vuejs.org/api/interfaces/routeroptions)
    */
