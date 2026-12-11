@@ -644,7 +644,7 @@ export interface ConfigSchema {
   srcDir: string
 
   /**
-   * Define the server directory of your Nuxt application, where Nitro routes, middleware and plugins are kept.
+   * Define the server directory of your Nuxt application, where server routes, middleware and plugins are kept.
    *
    * If a relative path is specified, it will be relative to your `rootDir`.
    *
@@ -1133,7 +1133,7 @@ export interface ConfigSchema {
      * Nuxt types `$fetch` and `useFetch` from the routes your server builder will serve, so a
      * request is typed by the handler that answers it. By default an unrecognised path is still
      * accepted and resolves to `unknown`, because Nuxt cannot see every way a request may be
-     * answered: nitro middleware, a `routeRules` proxy or a catch-all handler can answer anything.
+     * answered: server middleware, a `routeRules` proxy or a catch-all handler can answer anything.
      *
      * - `false` - a path Nuxt does not recognise is accepted and resolves to `unknown`.
      * - `true` - only routes the server builder reports are accepted. A typo is an error naming the
@@ -1637,7 +1637,7 @@ export interface ConfigSchema {
     /**
      * Cache Nuxt/Nitro build artifacts based on a hash of the configuration and source files.
      *
-     * This only works for source files within `srcDir` and `serverDir` for the Vue/Nitro parts of your app.
+     * This only covers the Vue app's client and server builds. Their hash is computed from source files within `srcDir` and `shared/`, excluding `serverDir` and `public/`.
      * @default false
      */
     buildCache: boolean
@@ -2098,7 +2098,8 @@ export interface ConfigSchema {
    * Configuration for Nuxt's server builder.
    *
    * `'nitro'` and `'vite'` are shorthands for `'@nuxt/nitro-server'` (a full server
-   * runtime) and `'@nuxt/vite-server'` (a static, client-only SPA).
+   * runtime) and `'@nuxt/vite-server'` (experimental, without a server runtime: it renders
+   * with the Nuxt SSR renderer, or produces a static SPA with `ssr: false`).
    */
   server: {
     builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | NuxtServerBuilder
@@ -2107,6 +2108,7 @@ export interface ConfigSchema {
   /**
    * Configuration of the configured `server.builder`, whose shape that builder declares.
    *
+   * @see [Nitro guide](https://nuxt.com/docs/5.x/guide/nitro)
    * @see [Nitro configuration docs](https://nitro.build/config)
    */
   nitro: ResolveNuxtNitroConfig<NitroConfig>
@@ -2114,9 +2116,7 @@ export interface ConfigSchema {
   /**
    * Global route options applied to matching server routes.
    *
-   * @experimental This is an experimental feature and API may change in the future.
-   *
-   * @see [Nitro route rules documentation](https://nitro.build/config#routerules)
+   * @see [Route rules documentation](https://nuxt.com/docs/5.x/guide/concepts/rendering#route-rules)
    */
   routeRules: Record<string, RouteRuleConfig> | undefined
 
@@ -2133,7 +2133,11 @@ export interface ConfigSchema {
    * Server handlers registered with the configured `server.builder`.
    *
    * Each handler accepts the following options:
-   * - handler: The path to the file defining the handler. - route: The route under which the handler is available. This follows the conventions of [rou3](https://github.com/h3js/rou3). - method: The HTTP method of requests that should be handled. - middleware: Specifies whether it is a middleware handler. - lazy: Specifies whether to use lazy loading to import the handler.
+   * - `handler`: The path to the file defining the handler.
+   * - `route`: The route under which the handler is available. A segment written as `:name` matches one path segment and makes it available as the `name` param, `**` matches the rest of the path, and `**:name` matches the rest of the path and makes it available as the `name` param.
+   * - `method`: The HTTP method of requests that should be handled.
+   * - `middleware`: Specifies whether it is a middleware handler.
+   * - `lazy`: Specifies whether to use lazy loading to import the handler.
    *
    * @see [`server/` directory documentation](https://nuxt.com/docs/5.x/directory-structure/server)
    *
@@ -2151,7 +2155,7 @@ export interface ConfigSchema {
   /**
    * Development-only server handlers registered with the configured `server.builder`.
    *
-   * @see [Nitro server routes documentation](https://nitro.build/guide/routing)
+   * Each handler accepts the same `route`, `method` and `middleware` options as `serverHandlers`, with the handler function itself as `handler`.
    */
   devServerHandlers: DevServerHandler[]
 
