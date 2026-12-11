@@ -184,6 +184,15 @@ function isStoredCopy (previous: Response, response: Response) {
   return render !== undefined && render === readRendering(previous)?.render
 }
 
+/** Assert that `previous` and `response` were both rendered by the route of `path` on the server, and whether `response` is a stored copy of `previous`. */
+function expectStored (previous: Response, response: Response, path: string, stored: boolean) {
+  for (const rendering of [readRendering(previous), readRendering(response)]) {
+    expect(rendering?.path).toBe(path)
+    expect(rendering?.render).toBeDefined()
+  }
+  expect(isStoredCopy(previous, response)).toBe(stored)
+}
+
 const isPublic = (cacheControl: unknown) => typeof cacheControl === 'string' && /max-age|s-maxage/.test(cacheControl) && !/private|no-store|no-cache/.test(cacheControl)
 const isPrivate = (cacheControl: unknown) => typeof cacheControl === 'string' && /private|no-store/.test(cacheControl)
 const isCached = (rules: Record<string, any>) => !!(rules.isr || rules.cache)
@@ -264,8 +273,8 @@ const NITROPACK_STORED_MIDDLEWARE_PATHS = ['/m/private', '/m/private/_payload.js
 
 describe.skipIf(!runs)('route rules applied to a request for a raw path', () => {
   const name = isNitropack ? 'nitropack' : 'nitro'
-  const itFailsOnNitropack = isNitropack ? it.fails : it
-  const itFailsOnNitro = isNitropack ? it : it.fails
+  /** The title of a test that a builder stores the response for, unlike the specification. */
+  const storedOn = (title: string, stored: boolean) => stored ? `${title} (stored: known difference)` : title
 
   describeServer(name, () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : srvxStatus)
 
@@ -279,20 +288,21 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
   }
 
   for (const path of MIDDLEWARE_PATHS) {
-    (isNitropack && NITROPACK_STORED_MIDDLEWARE_PATHS.includes(path) ? it.fails : it)(`${name}: keeps the cache-control server middleware sets for ${path} and does not store the response`, async () => {
+    const stored = isNitropack && NITROPACK_STORED_MIDDLEWARE_PATHS.includes(path)
+    it(storedOn(`${name}: keeps the cache-control server middleware sets for ${path} and does not store the response`, stored), async () => {
       const previous = await requestRaw(url('/'), path)
       const response = await requestRaw(url('/'), path)
-      expect(response.headers['cache-control']).toBe('private, no-store')
-      expect(readRendering(response)).toBeDefined()
-      expect(isStoredCopy(previous, response)).toBe(false)
+      expectStored(previous, response, path.replace(/\/_payload\.json$/, ''), stored)
+      if (!stored) {
+        expect(response.headers['cache-control']).toBe('private, no-store')
+      }
     })
   }
 
-  itFailsOnNitropack(`${name}: does not store a response server middleware marks private, no-store under a cache rule with a public cache-control header rule`, async () => {
+  it(storedOn(`${name}: does not store a response server middleware marks private, no-store under a cache rule with a public cache-control header rule`, isNitropack), async () => {
     const previous = await requestRaw(url('/'), '/count/private')
     const response = await requestRaw(url('/'), '/count/private')
-    expect(readRendering(response)).toBeDefined()
-    expect(isStoredCopy(previous, response)).toBe(false)
+    expectStored(previous, response, '/count/private', isNitropack)
   })
 
   it(`${name}: sends the headers of a cors rule every reading of a path matches`, async () => {
@@ -309,8 +319,7 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
   it(`${name}: does not store a server route response for a path a reading matches uncached rules for`, async () => {
     const previous = await requestRaw(url('/'), '/count/a%2Fb')
     const response = await requestRaw(url('/'), '/count/a%2Fb')
-    expect(readRendering(response)?.path).toBe('/count/a%2Fb')
-    expect(isStoredCopy(previous, response)).toBe(false)
+    expectStored(previous, response, '/count/a%2Fb', false)
     expect(response.headers['cache-control']).toBe('private, no-store')
   })
 
@@ -323,8 +332,7 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
   it(`${name}: does not store a server route Response with its own public cache-control for a path whose readings match different rules`, async () => {
     const previous = await requestRaw(url('/'), '/own/a%2Fb')
     const response = await requestRaw(url('/'), '/own/a%2Fb')
-    expect(readRendering(response)?.path).toBe('/own/a%2Fb')
-    expect(isStoredCopy(previous, response)).toBe(false)
+    expectStored(previous, response, '/own/a%2Fb', false)
   })
 
   it.skipIf(isNitropack)(`${name}: sends private, no-store for a server route Response with its own public cache-control for a path whose readings match different rules`, async () => {
@@ -332,11 +340,10 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
     expect(response.headers['cache-control']).toBe('private, no-store')
   })
 
-  itFailsOnNitro(`${name}: does not store a server route response whose handler sets a public cache-control for a path whose readings match different rules`, async () => {
+  it(storedOn(`${name}: does not store a server route response whose handler sets a public cache-control for a path whose readings match different rules`, !isNitropack), async () => {
     const previous = await requestRaw(url('/'), '/set/a%2Fb')
     const response = await requestRaw(url('/'), '/set/a%2Fb')
-    expect(readRendering(response)?.path).toBe('/set/a%2Fb')
-    expect(isStoredCopy(previous, response)).toBe(false)
+    expectStored(previous, response, '/set/a%2Fb', !isNitropack)
   })
 })
 
