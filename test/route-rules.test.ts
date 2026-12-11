@@ -404,8 +404,8 @@ describe.skipIf(!runs)('route rules of a payload url a root catch-all server rou
   it.skipIf(isNitropack)(`${name}: does not store the payload of a payload url whose request path and payload path match different cache rules`, async () => {
     const previous = await requestRaw(origin, '/x/s/me/_payload.json')
     const response = await requestRaw(origin, '/x/s/me/_payload.json')
-    expect(readRendering(previous)?.payload).toBe(true)
-    expect(isStoredCopy(previous, response)).toBe(false)
+    expect([readRendering(previous)?.payload, readRendering(response)?.payload]).toEqual([true, true])
+    expectStored(previous, response, '/x/s/me', false)
   })
 
   it.runIf(isNitropack)(`${name}: renders the payload of the page for a payload url the catch-all route is registered for`, async () => {
