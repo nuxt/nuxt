@@ -93,7 +93,7 @@ describe('setupServerModules', () => {
 
     setupServerModules(createNuxt(rootDir), nitroConfig)
 
-    expect(nitroConfig.ignore).toEqual(['**/drafts/**', 'modules/**'])
+    expect(nitroConfig.ignore).toEqual(['**/drafts/**', 'modules/*.{js,mjs,cjs,ts,mts,cts,tsx,jsx}', 'modules/*/index.{js,mjs,cjs,ts,mts,cts,tsx,jsx}'])
     expect(report).toHaveBeenCalledTimes(1)
     expect(report).toHaveBeenCalledWith({ count: 2, files: '`server/modules/analytics.ts`\n  - `server/modules/auth/index.ts`' })
   })
@@ -146,6 +146,7 @@ describe('server modules in a nuxt build', () => {
   it('installs modules listed in `nitro.modules` and not the files in `server/modules/`', async () => {
     const rootDir = createProject({
       'server/modules/scanned.ts': moduleSource('scanned'),
+      'server/modules/nested/index.ts': moduleSource('nested'),
       'server/modules/listed.ts': moduleSource('listed'),
     })
     const report = spyReport()
@@ -155,7 +156,16 @@ describe('server modules in a nuxt build', () => {
     await withNitro(join(rootDir, 'server'), { modules: [join(rootDir, 'server/modules/listed.ts')] }, (nitro) => {
       expect(nitro.options.modules).toEqual([join(rootDir, 'server/modules/listed.ts')])
       expect(installed).toEqual(['listed'])
-      expect(report).toHaveBeenCalledWith({ count: 1, files: `\`${join(rootDir, 'server/modules/scanned.ts')}\`` })
+      expect(report).toHaveBeenCalledWith({ count: 2, files: [`\`${join(rootDir, 'server/modules/nested/index.ts')}\``, `\`${join(rootDir, 'server/modules/scanned.ts')}\``].join('\n  - ') })
+    })
+  })
+
+  it('keeps scanning other files under `modules/`, such as a routes directory', async () => {
+    const rootDir = createProject(['server/modules/routes/health.get.ts'])
+    spyReport()
+
+    await withNitro(join(rootDir, 'server'), { routesDir: 'modules/routes' }, (nitro) => {
+      expect(nitro.scannedHandlers).toContainEqual(expect.objectContaining({ route: '/health', method: 'get', handler: join(rootDir, 'server/modules/routes/health.get.ts') }))
     })
   })
 })

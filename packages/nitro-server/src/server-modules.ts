@@ -9,8 +9,9 @@ import type { NitroConfig } from 'nitro/types'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 import { SCANNED_FILE_RE, SCAN_IGNORE_RE, isNitroIgnored } from './scan-suffixes.ts'
 
+const MODULE_GLOB_EXTENSIONS = '{js,mjs,cjs,ts,mts,cts,tsx,jsx}'
 /** Keeps Nitro from loading the files in the `modules/` directory of each scan dir as Nitro modules. */
-const SERVER_MODULES_IGNORE = 'modules/**'
+const SERVER_MODULES_IGNORE = [`modules/*.${MODULE_GLOB_EXTENSIONS}`, `modules/*/index.${MODULE_GLOB_EXTENSIONS}`]
 
 const MODULE_ENTRY_RE = /^[^/]+(?:\/index\.[^/]+)?$/
 const MODULE_EXTENSIONS = ['.mjs', '.cjs', '.js', '.mts', '.cts', '.ts']
@@ -86,7 +87,7 @@ export function setupServerModules (nuxt: Nuxt, nitroConfig: NitroConfig): void 
     }
   }
 
-  nitroConfig.ignore = [...options.ignore, SERVER_MODULES_IGNORE]
+  nitroConfig.ignore = [...options.ignore, ...SERVER_MODULES_IGNORE]
 
   const found = findServerModules(nuxt, options)
   if (found.length > 0) {
