@@ -137,7 +137,7 @@ Nitro scans the directory set by the Nuxt [`serverDir`](/docs/api/nuxt-config#se
 Nuxt also registers:
 
 - **The page renderer** as Nitro's renderer, so a request that no server route handles is rendered by the Vue app.
-- **An error handler** that returns JSON error responses for server routes. Setting `nitro.errorHandler` replaces it. See [Error Handler](/docs/guide/nitro/error-handler).
+- **An error handler** that returns JSON error responses for server routes, or picks the format from the request headers with `experimental.inlineErrorRendering` disabled. Setting `nitro.errorHandler` replaces it. See [Error Handler](/docs/guide/nitro/error-handler).
 - **Server plugins** that apply environment variables to the runtime config and validate it when the server starts, and that set `cache-control` on error responses. In development, further plugins forward server logs and errors to the browser.
 - **Public assets**: the `public/` directory of every layer, and the client build under `app.buildAssetsDir`, which is served with a one-year `max-age` in production.
 - **KV mounts**: `root` and `src`, read-only mounts of your project root and server directory, in development and while prerendering. While prerendering, Nuxt also mounts `internal:nuxt:prerender` to cache data between prerendered pages. See [KV Storage](/docs/guide/nitro/storage#mounts-nuxt-uses).
