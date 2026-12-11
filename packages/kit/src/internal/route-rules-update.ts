@@ -81,8 +81,6 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
     return
   }
 
-  // TODO: merge onto `nitro.options._config?.routeRules` instead, without pre-normalising,
-  // once `nitro.updateConfig()` re-applies the route rules derived from `publicAssets`
   const routeRulesToApply: Record<string, NitroRouteConfig> = { ...applied }
   normalizeAppMiddlewareRules(routeRulesToApply)
   for (const route of removals) {
