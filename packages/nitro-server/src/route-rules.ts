@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url'
 import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, dynamicGeneratedPayloadKeys, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules, routePathReadings, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
+import { routeNodeKeys } from 'rou3'
 import type { Nitro, NitroConfig } from 'nitro/types'
 import type { RouteRuleLayer } from 'h3/rules'
 
@@ -87,12 +88,21 @@ const ROUTING_ID = '#nitro/virtual/routing'
 const FIND_ROUTE_RULES_EXPORT = 'export const findRouteRules = '
 const FIND_ROUTE_EXPORT_RE = /^export const findRoute = /m
 
-/** The routes nitro dispatches to the app renderer. */
-function rendererRoutes (nitro: Nitro): string[] {
+type HandlerRoutes = Nitro['routing']['routes']['routes']
+
+/**
+ * The routes nitro dispatches only to the app renderer, and those whose handlers are the app
+ * renderer and other handlers, which nitro merges into one chain on the method-less root catch-all route.
+ */
+function rendererRoutes (nitro: Nitro, normalizeRoute: (route: string) => string): { renderer: string[], shared: string[] } {
   const renderer = nitro.options.renderer?.handler?.replace(/\\/g, '/')
-  if (!renderer) { return [] }
-  const routes = nitro.routing.routes.routes.filter(route => [route.data].flat().some(handler => handler.handler === renderer))
-  return [...new Set(routes.map(route => handlerRouteKey([route.data].flat()[0]!)))]
+  if (!renderer) { return { renderer: [], shared: [] } }
+  const routes = nitro.routing.routes.routes
+  const isRenderer = (route: HandlerRoutes[number]) => [route.data].flat().some(handler => handler.handler === renderer)
+  const chain = routes.filter(route => !route.method && routeNodeKeys(normalizeRoute(route.route)).includes('/**'))
+  const shared = chain.flatMap(route => [route.data].flat()).length > 1 && chain.some(isRenderer) ? chain : []
+  const keys = (routes: HandlerRoutes) => [...new Set(routes.map(route => handlerRouteKey([route.data].flat()[0]!)))]
+  return { renderer: keys(routes.filter(route => isRenderer(route) && !shared.includes(route))), shared: keys(shared) }
 }
 
 /** The route and method of the handler data `findRoute` returns, as one string. */
@@ -149,7 +159,9 @@ export interface RouteRulesRoutingOptions {
  * Rewrite nitro's route rule lookup. Payload rules derived from page rules with a dynamic segment are left out, and the
  * payload URL of a page whose rules extract a payload matches the rules in
  * {@link toPayloadRouteRules} at the payload path `setPayloadPathResolver` resolves it to, unless nitro
- * dispatches it to a handler other than the app renderer. With `fold`, a request also matches
+ * dispatches it to a handler other than the app renderer. A payload URL nitro dispatches to a chain of
+ * the app renderer and other handlers matches the rules of the request path, and the rules at its
+ * payload path are one more of its readings. With `fold`, a request also matches
  * rules whose pattern differs from its path only in casing: rules are resolved from the table of
  * patterns as written unless a table of folded patterns matches more of them. `getServedRouteRules`
  * resolves the rules a request path matches as written, without the alternate readings h3 merges in,
@@ -170,7 +182,7 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
         }
 
         const nitro = getNitro()
-        const { compileFindRouteRules, compileHandlersImport } = await importRouteRulesCompiler()
+        const { compileFindRouteRules, compileHandlersImport } = await importNitroH3<typeof import('h3/rules/compiler')>('h3/rules/compiler')
         const generated = dynamicGeneratedPayloadKeys(options.generatedPayloadKeys())
         const rules = Object.fromEntries(Object.entries(nitro.options.routeRules || {}).filter(([key]) => !generated.has(key))) as RouteRules
         const payloadFilename = options.payloadFilename ?? '_payload.json'
@@ -221,22 +233,37 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
           lines.push(
             `export const setPayloadPathResolver = () => {}`,
             `export const findRouteRules = findRequestRouteRules`,
+            `const findSharedPayloadRouteRules = () => []`,
           )
         } else {
+          const { normalizeRoute } = await importNitroH3<typeof import('h3')>('h3')
+          const { renderer, shared } = rendererRoutes(nitro, normalizeRoute)
           lines.push(
-            `const RENDERER_ROUTES = ${JSON.stringify(rendererRoutes(nitro))}`,
+            `const RENDERER_ROUTES = ${JSON.stringify(renderer)}`,
+            `const SHARED_RENDERER_ROUTES = ${JSON.stringify(shared)}`,
             FIND_ROUTE_EXPORT_RE.test(code)
               ? `const findHandlerRoute = (method, path) => { const route = findRoute(method, path); return method === 'HEAD' && !route?.data.method ? findRoute('GET', path) : route }`
               : `const findHandlerRoute = () => undefined`,
             `const handlerRouteKey = ${handlerRouteKey.toString()}`,
-            `const isRendererRequest = (method, path) => { const route = findHandlerRoute(method, path); return !!route && RENDERER_ROUTES.includes(handlerRouteKey(route.data)) }`,
             `let resolvePayloadPath = () => undefined`,
             `export const setPayloadPathResolver = (resolver) => { resolvePayloadPath = resolver }`,
-            `const findPayloadAwareRouteRules = (method, path) => {`,
-            `  const payloadPath = path.endsWith(${JSON.stringify(`/${payloadFilename}`)}) && isRendererRequest(method, path) ? resolvePayloadPath(method, path) : undefined`,
-            `  return payloadPath ? findPayloadRequestRouteRules(method, payloadPath) : findRequestRouteRules(method, path)`,
+            `const findPayloadRequest = (method, path) => {`,
+            `  if (${payloadRequests === 'prerender' ? '!import.meta.prerender || ' : ''}!path.endsWith(${JSON.stringify(`/${payloadFilename}`)})) { return }`,
+            `  const route = findHandlerRoute(method, path)`,
+            `  const key = route && handlerRouteKey(route.data)`,
+            `  const shared = !!key && SHARED_RENDERER_ROUTES.includes(key)`,
+            `  const payloadPath = (shared || (!!key && RENDERER_ROUTES.includes(key))) && resolvePayloadPath(method, path)`,
+            `  return payloadPath ? { path: payloadPath, shared } : undefined`,
             `}`,
-            `export const findRouteRules = ${payloadRequests === 'prerender' ? 'import.meta.prerender ? findPayloadAwareRouteRules : findRequestRouteRules' : 'findPayloadAwareRouteRules'}`,
+            `const findPayloadAwareRouteRules = (method, path) => {`,
+            `  const payload = findPayloadRequest(method, path)`,
+            `  return payload && !payload.shared ? findPayloadRequestRouteRules(method, payload.path) : findRequestRouteRules(method, path)`,
+            `}`,
+            `export const findRouteRules = findPayloadAwareRouteRules`,
+            `const findSharedPayloadRouteRules = (method, path) => {`,
+            `  const payload = findPayloadRequest(method, path)`,
+            `  return payload?.shared ? [toServedRouteRules(findPayloadRequestRouteRules(method, payload.path))] : []`,
+            `}`,
           )
         }
         lines.push(
@@ -254,7 +281,7 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
           `  const readings = [path, ...(__nuxtAlternatePathReadings__(path) ?? [])]`,
           `  for (const reading of __nuxtRoutePathReadings__(path)) { if (!readings.includes(reading)) { readings.push(reading) } }`,
           `  matchRouteRules ??= __nuxtCreateMatcherFromFind__(findRouteRules)`,
-          `  return [getServedRouteRules(method, path), ...readings.slice(1).map(reading => matchRouteRules(method, reading).routeRules)]`,
+          `  return [getServedRouteRules(method, path), ...readings.slice(1).map(reading => matchRouteRules(method, reading).routeRules), ...readings.flatMap(reading => findSharedPayloadRouteRules(method, reading))]`,
           `}`,
         )
         // the module is generated, so there is no source for a sourcemap to point at
@@ -264,8 +291,8 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
   }
 }
 
-/** The route rules compiler of the h3 that nitro bundles. */
-function importRouteRulesCompiler (): Promise<typeof import('h3/rules/compiler')> {
+/** A module of the h3 that nitro bundles. */
+function importNitroH3<T> (id: string): Promise<T> {
   const from = resolveModulePath('nitro/package.json', { from: import.meta.url })
-  return import(pathToFileURL(resolveModulePath('h3/rules/compiler', { from })).href)
+  return import(pathToFileURL(resolveModulePath(id, { from })).href)
 }

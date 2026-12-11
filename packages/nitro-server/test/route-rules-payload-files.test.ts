@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createHooks } from 'hookable'
 import { createMatcherFromFind } from 'h3/rules'
+import { mockEvent } from 'nitro/h3'
 
 import { loadRouting } from './routing-module.ts'
 import type { HandlerRoute, RoutingModule } from './routing-module.ts'
@@ -16,6 +18,8 @@ vi.mock('nitro/app', async () => {
 })
 vi.mock('#nitro/virtual/routing', () => ({
   setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPathResolver(resolver),
+  getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
+  getServedReadingRouteRules: (method: string, path: string) => state.routing!.getServedReadingRouteRules(method, path),
 }))
 vi.mock('#internal/nuxt/host', async () => {
   const { readFileSync } = await import('node:fs')
@@ -114,4 +118,36 @@ describe('route rules of a payload file served without the renderer', () => {
     const rendered = await loadRequest(routeRules, [], [{ route: '/**', method: 'POST' }])
     expect(rendered('/api/_payload.json')).not.toHaveProperty('headers')
   })
+
+  it('does not store the response to a payload url of a catch-all route the renderer shares with a server handler', async () => {
+    const routeRules = {
+      '/**': { ssr: true, swr: 60 },
+      '/api/users/:id': { cache: false },
+      '/s/:section/:id': { swr: 600 },
+    }
+    await loadRequest(routeRules)
+    expect(await isStored('/api/users/_payload.json')).toBe(true)
+    expect(await isStored('/s/me/_payload.json')).toBe(true)
+
+    for (const route of ['/**', '/**:slug']) {
+      await loadRequest(routeRules, [], [{ route }])
+      expect(await isStored('/api/users/_payload.json'), route).toBe(false)
+      expect(await isStored('/s/me/_payload.json'), route).toBe(false)
+      expect(await isStored('/s/me/x'), route).toBe(true)
+    }
+  })
 })
+
+/** Whether h3's `cache` rule stores a response with `cache-control: public, max-age=600` to a request for `path`. */
+async function isStored (path: string) {
+  const { default: readingsPlugin } = await import('../src/runtime/plugins/route-rule-readings.ts')
+  const { default: readingsMiddleware } = await import('../src/runtime/middleware/route-rule-readings.ts')
+  const hooks = createHooks<Record<string, (...args: any[]) => void>>()
+  ;(readingsPlugin as unknown as (app: object) => void)({ hooks })
+  const event = mockEvent(`http://nuxt${path}`)
+  event.context.routeRules = createMatcherFromFind(state.routing!.findRouteRules)('GET', path).routeRules
+  await hooks.callHook('request', event)
+  event.res.headers.set('cache-control', 'public, max-age=600')
+  await readingsMiddleware(event)
+  return !!event.context.routeRules.cache && !/private|no-store/.test(event.res.headers.get('cache-control')!)
+}
