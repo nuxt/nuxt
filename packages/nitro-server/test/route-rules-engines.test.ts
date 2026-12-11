@@ -2,12 +2,16 @@ import { describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
 import { defu } from 'defu'
 import { createMatcherFromFind } from 'h3/rules'
+import { createHooks } from 'hookable'
+import { mockEvent } from 'nitro/h3'
+import type { NitroApp } from 'nitro/types'
 import type { Nuxt } from '@nuxt/schema'
 import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRouteRulesMatching } from '@nuxt/kit/internal'
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
-import { droppedMiddleware, equivalentPathSpellingArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specReadingsRouteRules, specRequestRouteRules, specRouteRules } from '../../../test/route-rules-spec.ts'
+import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { getReadingRouteRules } from '../src/runtime/utils/route-rule-readings.ts'
 import { loadRouting } from './routing-module.ts'
 import type { RoutingModule } from './routing-module.ts'
 
@@ -23,6 +27,8 @@ vi.mock('nitro/app', async () => {
 })
 vi.mock('#nitro/virtual/routing', () => ({
   setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPathResolver(resolver),
+  getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
+  getServedReadingRouteRules: (method: string, path: string) => state.routing!.getServedReadingRouteRules(method, path),
 }))
 vi.mock('#internal/nuxt/host', async () => {
   const { readFileSync } = await import('node:fs')
@@ -129,5 +135,29 @@ describe('route rule matching engines', () => {
         }
       }
     }), { numRuns: 300, examples: middlewareRouteRulesExamples })
+  }, 60_000)
+
+  it('resolve rules for a request with separated segments that are no weaker than those of any of its readings', async () => {
+    const { default: readingsPlugin } = await import('../src/runtime/plugins/route-rule-readings.ts')
+    const hooks = createHooks<Record<string, (...args: any[]) => void>>()
+    ;(readingsPlugin as unknown as (app: NitroApp) => void)({ hooks } as unknown as NitroApp)
+    const pickCaching = (rules: Record<string, any>) => {
+      const headers = Object.entries(rules.headers || {}).filter(([name]) => name === 'cache-control' || name.startsWith('access-control-'))
+      return Object.fromEntries([...Object.entries(rules).filter(([name]) => name === 'isr' || name === 'cache'), ...headers.length ? [['headers', Object.fromEntries(headers)]] : []].sort(([a], [b]) => a < b ? -1 : 1))
+    }
+    const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
+      [{ '/a/**': { headers: { 'cache-control': 'private, no-store', 'access-control-allow-origin': 'https://a.example' } }, '/a/:p': { isr: true, headers: { 'cache-control': 'public, max-age=60', 'access-control-allow-origin': '*' } } }, ['/a/b%2fc']],
+    ]
+    await fc.assert(fc.asyncProperty(headerRouteRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey)), fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
+      const { request } = await load(routeRules)
+      for (const path of paths) {
+        const event = mockEvent(`http://nuxt${path}`)
+        await hooks.callHook('request', event)
+        const rules = pickCaching(getReadingRouteRules(event.context) ?? request(path))
+        for (const reading of specPathReadings(path)) {
+          expect(weakenedRules(pickCaching(specRouteRules(routeRules, reading, SPEC_OPTIONS)), rules), `${reading} as ${path}`).toEqual([])
+        }
+      }
+    }), { numRuns: 300, examples })
   }, 60_000)
 })

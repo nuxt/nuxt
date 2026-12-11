@@ -1,7 +1,7 @@
 import { definePlugin } from 'nitro'
 import { getRouteRules } from 'nitro/app'
 import type { H3Event } from 'nitro/h3'
-import { getServedRouteRules } from '#nitro/virtual/routing'
+import { getServedReadingRouteRules, getServedRouteRules } from '#nitro/virtual/routing'
 import { readRuleHeader, withoutSharedCaching } from 'nuxt/internal/renderer/route-rule-readings'
 
 import { getReadingRouteRules, setReadingRouteRules, setServedRouteRules } from '../utils/route-rule-readings'
@@ -12,8 +12,8 @@ const AGREED_HEADER_RE = /^(?:cache-control$|access-control-)/
 const readingRules = new WeakMap<RouteRules, RouteRules | null>()
 
 /**
- * h3 merges in the rules that other readings of a request path match. When they differ from the
- * rules of the path as written, the request gets the rules {@link withoutSharedCaching} resolves,
+ * h3 matches rules for several readings of a request path. When the rules of a reading differ from
+ * those h3 applies, the request gets the rules {@link withoutSharedCaching} resolves,
  * with `cache-control: private, no-store` when a `cache` rule applies, and its response is sent
  * with their `cache-control` and `access-control-*` headers.
  */
@@ -49,8 +49,8 @@ function resolveReadingRouteRules (method: string, path: string): RouteRules | u
   const applied = getRouteRules(method, path).routeRules as RouteRules
   let rules = readingRules.get(applied)
   if (rules === undefined) {
-    const served = getServedRouteRules(method, path) as RouteRules
-    rules = isSameRules(served, applied) ? null : withoutSharedCaching(applied, [served, applied], !!applied.cache)
+    const readings = getServedReadingRouteRules(method, path) as RouteRules[]
+    rules = readings.every(reading => isSameRules(reading, applied)) ? null : withoutSharedCaching(applied, [...readings, applied], !!applied.cache)
     readingRules.set(applied, rules)
   }
   return rules ?? undefined

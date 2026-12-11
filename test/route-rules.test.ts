@@ -43,7 +43,7 @@ const SPELLINGS = [
   (a: string, b: string) => `/${a}/${b}?x=/a/../b`,
 ]
 
-const PAGE_PATHS = ['h', 's', 't', 'u', 'H', 'S'].flatMap(prefix => SPELLINGS.map(spell => `/${prefix}${spell('a', 'b')}`))
+const PAGE_PATHS = ['h', 's', 't', 'u', 'c', 'H', 'S'].flatMap(prefix => SPELLINGS.map(spell => `/${prefix}${spell('a', 'b')}`))
 const PAYLOAD_PATHS = SPELLINGS.flatMap((spell) => {
   const [path, query = ''] = `/s${spell('a', 'b')}`.split('?')
   return [`${path!.replace(/\/$/, '')}/_payload.json${query && `?${query}`}`, `${path}/%2e/_payload.json`, `${path}//_payload.json`]
@@ -117,29 +117,32 @@ function readRendering (response: Response): Rendering | undefined {
 const isPublic = (cacheControl: unknown) => typeof cacheControl === 'string' && /max-age|s-maxage/.test(cacheControl) && !/private|no-store|no-cache/.test(cacheControl)
 const isPrivate = (cacheControl: unknown) => typeof cacheControl === 'string' && /private|no-store/.test(cacheControl)
 
-/** The rules applied to a response that are weaker than the specification requires of the route that rendered it. */
+/** The rules applied to a response that are weaker than the specification requires of any reading of the route that rendered it. */
 function weakerRules (response: Response): string[] {
   const rendering = readRendering(response)
   if (!rendering) { return [] }
   const page = renderedPath(rendering.rendered)
-  const expected = specRequestRouteRules(SPEC_RULES, rendering.payload ? `${page.replace(/\/$/, '')}/_payload.json` : page)
-  const weaker: string[] = []
-  const expectedCacheControl = expected.headers?.['cache-control']
+  const path = rendering.payload ? `${page.replace(/\/$/, '')}/_payload.json` : page
+  const weaker = new Set<string>()
   const cacheControl = response.headers['cache-control']
-  if (!expected.isr && (isPrivate(expectedCacheControl) ? !isPrivate(cacheControl) : isPublic(cacheControl) && !isPublic(expectedCacheControl))) {
-    weaker.push(`cache-control ${cacheControl} for ${page}`)
-  }
   const origin = response.headers['access-control-allow-origin']
-  if (origin !== undefined && origin !== expected.headers?.['access-control-allow-origin']) {
-    weaker.push(`access-control-allow-origin ${origin} for ${page}`)
-  }
-  if (!expected.isr && response.headers['x-cache'] === 'HIT') {
-    weaker.push(`server-cached ${page}`)
+  for (const reading of specPathReadings(path.replaceAll('%2F', '%2f'))) {
+    const expected = specRequestRouteRules(SPEC_RULES, reading)
+    const expectedCacheControl = expected.headers?.['cache-control']
+    if (!expected.isr && (isPrivate(expectedCacheControl) ? !isPrivate(cacheControl) : isPublic(cacheControl) && !isPublic(expectedCacheControl))) {
+      weaker.add(`cache-control ${cacheControl} for ${reading}`)
+    }
+    if (origin !== undefined && origin !== expected.headers?.['access-control-allow-origin']) {
+      weaker.add(`access-control-allow-origin ${origin} for ${reading}`)
+    }
+    if (!expected.isr && response.headers['x-cache'] === 'HIT') {
+      weaker.add(`server-cached ${reading}`)
+    }
   }
   if (!rendering.payload && specPathReadings(page.replaceAll('%2F', '%2f')).some(reading => specRouteRules(SPEC_RULES, reading).ssr === false)) {
-    weaker.push(`server-rendered ${page}`)
+    weaker.add(`server-rendered ${page}`)
   }
-  return weaker
+  return [...weaker]
 }
 
 /** Payload paths whose rules nitro v3 matches at the payload path of their page with trailing slashes removed. */

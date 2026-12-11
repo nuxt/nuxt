@@ -17,6 +17,7 @@ vi.mock('nitro/app', async () => {
 })
 vi.mock('#nitro/virtual/routing', () => ({
   getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
+  getServedReadingRouteRules: (method: string, path: string) => state.routing!.getServedReadingRouteRules(method, path),
 }))
 
 const { default: plugin } = await import('../src/runtime/plugins/route-rule-readings.ts')
@@ -32,6 +33,8 @@ const routeRules = {
   '/s/:section/:id': { swr: 600 },
   '/api/**': { headers: { 'access-control-allow-origin': 'https://a.example', 'x-rule': 'api' } },
   '/api/:id': { headers: { 'access-control-allow-origin': 'https://b.example', 'x-rule': 'api-detail' } },
+  '/c/**': { headers: { 'cache-control': 'private, no-store', 'access-control-allow-origin': 'https://a.example' } },
+  '/c/:id': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' } },
   '/same/**': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'same' } },
   '/same/:section/:id': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'same-detail' } },
 }
@@ -69,6 +72,14 @@ describe('route rule readings plugin', () => {
     const { response } = await respond('/api//a')
     expect(response.headers.get('access-control-allow-origin')).toBeNull()
     expect(response.headers.get('x-rule')).toBe('api-detail')
+  })
+
+  it('sends private, no-store and leaves out access-control headers when a wider rule matches another reading of the path', async () => {
+    expect((await respond('/c/a')).response.headers.get('cache-control')).toBe('public, max-age=600')
+    const { response, context } = await respond('/c/a%2Fb')
+    expect(getReadingRouteRules(context)).toEqual({ headers: { 'cache-control': 'private, no-store' } })
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+    expect(response.headers.get('access-control-allow-origin')).toBeNull()
   })
 
   it('keeps an access-control header a handler sets on a response the rule did not apply to', async () => {

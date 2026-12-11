@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, dynamicGeneratedPayloadKeys, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
+import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, dynamicGeneratedPayloadKeys, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules, routePathReadings, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import type { Nitro, NitroConfig } from 'nitro/types'
@@ -152,7 +152,9 @@ export interface RouteRulesRoutingOptions {
  * dispatches it to a handler other than the app renderer. With `fold`, a request also matches
  * rules whose pattern differs from its path only in casing: rules are resolved from the table of
  * patterns as written unless a table of folded patterns matches more of them. `getServedRouteRules`
- * resolves the rules a request path matches as written, without the alternate readings h3 merges in.
+ * resolves the rules a request path matches as written, without the alternate readings h3 merges in,
+ * and `getServedReadingRouteRules` the rules each reading of a request path resolves to on its own:
+ * the path as written first, the readings h3 matches, and the {@link routePathReadings}.
  */
 export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRulesRoutingOptions) {
   return {
@@ -236,12 +238,20 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
           )
         }
         lines.push(
-          `import { mergeMatchedRouteRules as __nuxtMergeMatchedRouteRules__ } from "h3/rules"`,
-          `export const getServedRouteRules = (method, path) => {`,
-          `  const matched = __nuxtMergeMatchedRouteRules__(findRouteRules(method, path))`,
+          `import { createMatcherFromFind as __nuxtCreateMatcherFromFind__, mergeMatchedRouteRules as __nuxtMergeMatchedRouteRules__ } from "h3/rules"`,
+          `const __nuxtRoutePathReadings__ = ${routePathReadings.toString()}`,
+          `const toServedRouteRules = (layers) => {`,
+          `  const matched = __nuxtMergeMatchedRouteRules__(layers)`,
           `  const rules = {}`,
           `  for (const name in matched) { rules[name] = matched[name].options }`,
           `  return rules`,
+          `}`,
+          `export const getServedRouteRules = (method, path) => toServedRouteRules(findRouteRules(method, path))`,
+          `export const getServedReadingRouteRules = (method, path) => {`,
+          `  const readings = []`,
+          `  __nuxtCreateMatcherFromFind__((method, path) => { const layers = findRouteRules(method, path); readings.push(toServedRouteRules(layers)); return layers })(method, path)`,
+          `  for (const reading of __nuxtRoutePathReadings__(path).slice(1)) { readings.push(getServedRouteRules(method, reading)) }`,
+          `  return readings`,
           `}`,
         )
         // the module is generated, so there is no source for a sourcemap to point at
