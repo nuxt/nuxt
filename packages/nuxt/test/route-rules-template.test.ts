@@ -164,6 +164,24 @@ describe('route rules template', () => {
 
     await expect(getRouteRulesTemplate(false, { '/upper/:id([A-Z]+)': { appMiddleware: 'auth' } }, 'export default { scrollBehavior: () => ({ top: 0 }) }')).rejects.toThrow('depends on letter case (`[A-Z]`)')
   })
+
+  it.each([2, 3] as const)('keeps `appMiddleware` that any reading of a path enables on nitro %s', async (nitroMajor) => {
+    for (const enabled of [{ auth: true }, 'auth', ['auth']]) {
+      const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, {
+        '/en/:page': { appMiddleware: { auth: false } },
+        '/:locale/admin/**': { appMiddleware: enabled },
+        '/admin/**': { appMiddleware: enabled },
+        '/admin/login': { appMiddleware: { auth: false } },
+      }, undefined, nitroMajor))
+      for (const path of ['/en/admin%2Fusers', '/en/admin%2fusers', '/en/admin/users', '/admin/users']) {
+        expect(matcher(path).appMiddleware, `${JSON.stringify(enabled)} ${path}`).toEqual({ auth: true })
+      }
+      for (const path of ['/en/admin', '/admin/login', '/admin%2Flogin']) {
+        expect(matcher(path).appMiddleware, `${JSON.stringify(enabled)} ${path}`).toEqual({ auth: false })
+      }
+      expect(matcher('//admin/login').appMiddleware, `${JSON.stringify(enabled)} //admin/login`).toEqual({ auth: nitroMajor === 2 })
+    }
+  })
 })
 
 async function evaluateMatcher (contents: string, routerOptions: { sensitive?: boolean } = {}) {
@@ -298,13 +316,15 @@ describe('route rules template on Nitro v3', () => {
     expect(withoutServerRules('/a/b').ssr).toBe(false)
   })
 
-  it('keeps merging client rules in the order nitropack matches them', async () => {
+  it('merges client rules in containment order among every page rule on nitropack', async () => {
     const routeRules = { '/a/**': { ssr: false }, '/:p/b': { ssr: true } }
     for (const nitroMajor of [undefined, 2] as const) {
-      for (const container of [{ headers: { 'x-page': '1' } }, { appLayout: 'default' }, undefined]) {
-        const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, container ? { ...routeRules, '/:p/:q': container } : routeRules, undefined, nitroMajor))
-        expect(matcher('/a/b').ssr).toBe(false)
+      for (const container of [{ headers: { 'x-page': '1' } }, { appLayout: 'default' }]) {
+        const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, { ...routeRules, '/:p/:q': container }, undefined, nitroMajor))
+        expect(matcher('/a/b').ssr).toBe(true)
       }
+      const withoutContainer = await evaluateMatcher(await getRouteRulesTemplate(false, routeRules, undefined, nitroMajor))
+      expect(withoutContainer('/a/b').ssr).toBe(false)
     }
   })
 

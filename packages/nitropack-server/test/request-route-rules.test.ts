@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   routeRules: {} as Record<string, Record<string, any>>,
   runtimeRouteRules: {} as Record<string, Record<string, any>>,
   generatedPayloadKeys: [] as string[],
+  serverHandlerRoutes: [] as Array<[string, string, boolean]>,
 }))
 
 vi.mock('nitropack/runtime', () => ({
@@ -22,21 +23,22 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
     const key = JSON.stringify([state.routeRules, state.fold, state.json, state.generatedPayloadKeys])
     if (!compiled.has(key)) {
       const code = genServerRouteRulesCode(state.routeRules, state.fold, state.generatedPayloadKeys, state.json ? '_payload.json' : '_payload.js')
-      compiled.set(key, new Function(`${code}\nreturn { normalizePath, normalizeHandlerPath, matchAllRouteRules, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)())
+      compiled.set(key, new Function(`${code}\nreturn { normalizePath, normalizeHandlerPath, routePathReadings, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)())
     }
     return compiled.get(key)
   }
   return {
     normalizeRouteRulePath: (path: string) => runtime().normalizePath(path, state.fold),
     normalizeRouteRuleHandlerPath: (path: string) => runtime().normalizeHandlerPath(path),
-    matchAllRouteRules: (match: (path: string) => unknown[], path: string) => runtime().matchAllRouteRules(match, path),
+    routePathReadings: (path: string) => runtime().routePathReadings(path),
     matchRouteRuleKeys: (path: string) => runtime().matchRouteRuleKeys(path),
     matchPayloadRouteRuleKeys: (path: string) => runtime().matchPayloadRouteRuleKeys(path),
+    get serverHandlerRoutes () { return state.serverHandlerRoutes },
   }
 })
 
 function load (options: Partial<Omit<typeof state, 'runtimeRouteRules'>>) {
-  Object.assign(state, { fold: true, json: true, baseURL: '/', routeRules: {}, generatedPayloadKeys: [] }, options)
+  Object.assign(state, { fold: true, json: true, baseURL: '/', routeRules: {}, generatedPayloadKeys: [], serverHandlerRoutes: [['/**', 'all', true]] }, options)
   state.runtimeRouteRules = { ...state.routeRules }
   unifyDynamicRouteRuleSegments(state.runtimeRouteRules)
   vi.doMock('nuxt/internal/renderer-config', async importOriginal => ({
@@ -47,8 +49,8 @@ function load (options: Partial<Omit<typeof state, 'runtimeRouteRules'>>) {
   return import('../src/runtime/utils/route-rules.ts')
 }
 
-function event (path: string, context: Record<string, any> = {}) {
-  return { path, context } as unknown as H3Event
+function event (path: string, context: Record<string, any> = {}, method = 'GET') {
+  return { path, context, method } as unknown as H3Event
 }
 
 describe('request route rules', () => {
@@ -126,6 +128,129 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/s/me/_payload.json'))).toEqual(matchRouteRules('/s/me/_payload.json'))
   })
 
+  it('resolves rules for a payload url that h3 dispatches to a server handler as a page', async () => {
+    const routeRules = {
+      '/**': { ssr: true },
+      '/api/**': { isr: 60, headers: { 'x-rule': 'parent' } },
+      '/api/:id': { headers: { 'x-rule': 'child' } },
+    }
+    const served = await load({ routeRules, serverHandlerRoutes: [['/api/:id', 'all', false], ['/**', 'all', true]] })
+    expect(served.resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
+    expect(served.resolveRequestRouteRules(event('/api/_payload.json?x=1'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
+
+    vi.resetModules()
+    const rendered = await load({ routeRules, serverHandlerRoutes: [['/api/:id', 'post', false], ['/**', 'all', true]] })
+    expect(rendered.resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'parent' } })
+    expect(rendered.resolveRequestRouteRules(event('/api/_payload.json', {}, 'POST'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
+  })
+
+  it('resolves rules for a payload url as a page when no handler matches it and there is no renderer', async () => {
+    const routeRules = {
+      '/**': { ssr: true },
+      '/api/**': { isr: 60, headers: { 'x-rule': 'parent' } },
+      '/api/:id': { headers: { 'x-rule': 'child' } },
+    }
+    const { resolveRequestRouteRules } = await load({ routeRules, serverHandlerRoutes: [['/api/:id/x', 'all', false]] })
+    expect(resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
+  })
+
+  it('resolves rules for a payload url that h3 may dispatch to a server handler or the renderer without caching', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/api': { headers: { 'x-page': 'api' } },
+        '/api/**': { isr: 60 },
+        '/api/:id': { headers: { 'x-rule': 'child' } },
+      },
+      serverHandlerRoutes: [['/api/:id', 'post', false], ['/api/**', 'get', false], ['/**', 'all', true]],
+    })
+    expect(resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, headers: { 'x-page': 'api', 'x-rule': 'child', 'cache-control': 'private, no-store' } })
+    expect(resolveRequestRouteRules(event('/api/_payload.json', {}, 'PUT'))).toEqual({ ssr: true, isr: 60, headers: { 'x-page': 'api' } })
+  })
+
+  it('resolves cors headers for a payload url that h3 may dispatch to a server handler or the renderer only when both agree', async () => {
+    const partner = { 'access-control-allow-origin': 'https://partner.example', 'access-control-allow-credentials': 'true' }
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/api': { isr: 60, headers: { 'x-page': 'api' } },
+        '/api/:id': { headers: { ...partner, 'x-rule': 'child' } },
+        '/shared/**': { isr: 60, headers: partner },
+      },
+      serverHandlerRoutes: [['/api/:id', 'put', false], ['/api/**', 'get', false], ['/shared/:id', 'put', false], ['/shared/**', 'get', false], ['/**', 'all', true]],
+    })
+    expect(resolveRequestRouteRules(event('/api/_payload.json'))).toEqual({ ssr: true, headers: { 'x-page': 'api', 'x-rule': 'child', 'cache-control': 'private, no-store' } })
+    expect(resolveRequestRouteRules(event('/shared/_payload.json'))).toEqual({ ssr: true, headers: { ...partner, 'cache-control': 'private, no-store' } })
+  })
+
+  it('resolves cors headers for a payload url only when they agree with its page while h3 may dispatch it to a fallback stored for another path', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/a/:id': { headers: { 'access-control-allow-origin': 'https://partner.example', 'access-control-allow-credentials': 'true' } },
+        '/a': { isr: 60, headers: { 'x-page': 'a' } },
+      },
+      serverHandlerRoutes: [['/a/**', 'get', false], ['/:id/_payload.json', 'all', false], ['/**', 'all', true]],
+    })
+    expect(resolveRequestRouteRules(event('/a/_payload.json', {}, 'OPTIONS'))).toEqual({ ssr: true, headers: { 'x-page': 'a', 'cache-control': 'private, no-store' } })
+  })
+
+  it('resolves cors headers for a path whose readings match different rules only when every reading agrees', async () => {
+    const { matchRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/a/**': { headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'x-rule': 'a' } },
+        '/api/**': { headers: { 'access-control-allow-headers': '*' } },
+      },
+    })
+    expect(matchRouteRules('/a/../api/x')).toEqual({ ssr: true, headers: { 'access-control-allow-headers': '*', 'x-rule': 'a' } })
+  })
+
+  it('resolves a cors header for a path whose readings match different rules only when every reading has the value of all of them', async () => {
+    const { matchRouteRules } = await load({
+      routeRules: {
+        '/a/**': { headers: { 'access-control-allow-origin': 'https://a.example' } },
+        '/:p/:q/a/**': { headers: { 'access-control-allow-origin': '*' } },
+        '/b/**': { headers: { 'access-control-allow-origin': 'https://a.example' } },
+        '/b/:q/b/**': { headers: { 'access-control-allow-origin': '*' } },
+      },
+    })
+    expect(matchRouteRules('/a/c/b/a')).toEqual({ headers: { 'access-control-allow-origin': 'https://a.example' } })
+    expect(matchRouteRules('/a/../a/c/b/a')).toEqual({ headers: { 'access-control-allow-origin': 'https://a.example' } })
+    expect(matchRouteRules('/b/../b/c')).toEqual({})
+  })
+
+  it('compares the last spelling of a cors header across readings', async () => {
+    const { matchRouteRules } = await load({
+      routeRules: {
+        '/**': { headers: { 'access-control-allow-origin': '*' } },
+        '/a/**': { headers: { 'Access-Control-Allow-Origin': 'https://a.example' } },
+        '/a/x': { headers: { 'Access-Control-Allow-Origin': 'https://b.example' } },
+      },
+    })
+    expect(matchRouteRules('/a/x')).toEqual({ headers: { 'access-control-allow-origin': '*', 'Access-Control-Allow-Origin': 'https://b.example' } })
+    expect(matchRouteRules('/a//x')).toEqual({})
+  })
+
+  it('resolves a private cache-control header for a path whose readings match different cache-control headers', async () => {
+    const { matchRouteRules } = await load({
+      routeRules: {
+        '/:p/:q/:r/**': { headers: { 'cache-control': 'public, max-age=60' } },
+        '/a/**': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'a' } },
+      },
+    })
+    expect(matchRouteRules('/b/b')).toEqual({})
+    expect(matchRouteRules('/b/b/.')).toEqual({ headers: { 'cache-control': 'private, no-store' } })
+    expect(matchRouteRules('/a/./b')).toEqual({ headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'a' } })
+  })
+
+  it('resolves rules for a path without its query', async () => {
+    const { matchRouteRules } = await load({ routeRules: { '/:p/:q': { headers: { 'x-frame-options': 'DENY' } } } })
+    expect(matchRouteRules('/a/b?x=1')).toEqual({ headers: { 'x-frame-options': 'DENY' } })
+    expect(matchRouteRules('/a/b/?x=1')).toEqual({ headers: { 'x-frame-options': 'DENY' } })
+    expect(matchRouteRules('/_payload.json?x=1')).toEqual(matchRouteRules('/_payload.json'))
+  })
+
   it('resolves rules for a payload request with dot segments or repeated slashes without caching or the rules of deeper keys', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
@@ -139,6 +264,16 @@ describe('request route rules', () => {
     for (const path of ['/s/me/%2e/_payload.json', '/s/me/./_payload.json', '/s/me//_payload.json', '/s/x/../me/_payload.json']) {
       expect(resolveRequestRouteRules(event(path)), path).toEqual({ ssr: true, headers: { 'cache-control': 'private, no-store' } })
     }
+  })
+
+  it('resolves rules for a payload request from a payload key with a trailing slash', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true, isr: 60 },
+        '/s/_payload.json/': { headers: { 'x-payload': '1' } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/s/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'x-payload': '1' } })
   })
 
   it('resolves rules for a request without the rules of deeper dynamic keys', async () => {
@@ -169,6 +304,37 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/s/me/_payload.json'))).toEqual(matchRouteRules('/s/me'))
     expect(resolveRequestRouteRules(event('/s/other/_payload.json'))).toEqual(matchRouteRules('/s/other'))
     expect(resolveRequestRouteRules(event('/s/spa/_payload.json'))).toEqual({ ssr: true })
+  })
+
+  it('resolves rules for a `_payload.json` path without the payload rules generated from a key with a group', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true, isr: true },
+        '/s/(a|b)': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
+        '/s/(a|b)/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
+        '/s{/c}?': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
+        '/s{/c}?/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
+        '/s/a': { ssr: false },
+        '/s/c': { ssr: false },
+      },
+      generatedPayloadKeys: ['/s/(a|b)/_payload.json', '/s{/c}?/_payload.json'],
+    })
+    expect(resolveRequestRouteRules(event('/s/a/_payload.json'))).toEqual({ ssr: true, isr: true })
+    expect(resolveRequestRouteRules(event('/s/c/_payload.json'))).toEqual({ ssr: true, isr: true })
+  })
+
+  it('resolves the generated payload rules of a page with an escaped `*` for its payload file', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/s/\\*': { prerender: true, headers: { 'x-rule': 'star' } },
+        '/s/\\*/_payload.json': { headers: { 'x-rule': 'star' } },
+      },
+      generatedPayloadKeys: ['/s/\\*/_payload.json'],
+    })
+    expect(resolveRequestRouteRules(event('/s/*'))).toEqual({ ssr: true, prerender: true, headers: { 'x-rule': 'star' } })
+    expect(resolveRequestRouteRules(event('/s/*/_payload.json'))).toEqual({ ssr: true, headers: { 'x-rule': 'star' } })
+    expect(resolveRequestRouteRules(event('/s/x/_payload.json'))).toEqual({ ssr: true })
   })
 
   it('resolves rules for a payload request from payload keys that differ only in placeholder names', async () => {
@@ -302,6 +468,26 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/base/OLD/a'))).toEqual({
       redirect: { to: '/new/**', statusCode: 307, _redirectStripBase: '/base/OLD' },
       proxy: { to: 'https://example.com/**', _proxyStripBase: '/base' },
+    })
+  })
+
+  it('takes the strip base of a wildcard rule from a request path with an encoded slash inside it', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: { '/old/sub/**': { redirect: { to: '/new/**', statusCode: 307, _redirectStripBase: '/old/sub' } } },
+    })
+    expect(resolveRequestRouteRules(event('/OLD%2FSub/a')).redirect).toEqual({ to: '/new/**', statusCode: 307, _redirectStripBase: '/OLD%2FSub' })
+  })
+
+  it('takes the strip base of a wildcard proxy rule from the request path alongside a redirect rule without one', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/api/**': { proxy: { to: 'https://example.com/**', _proxyStripBase: '/api' } },
+        '/api/old': { redirect: { to: '/new', statusCode: 307 } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/Api/old'))).toEqual({
+      redirect: { to: '/new', statusCode: 307 },
+      proxy: { to: 'https://example.com/**', _proxyStripBase: '/Api' },
     })
   })
 

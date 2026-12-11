@@ -14,7 +14,7 @@ import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
 import { replaceIslandTeleports } from './islands'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { routeToPayloadURL, withRequestPath } from './url'
-import { PAYLOAD_FILENAME, PAYLOAD_URL_RE, extractsPayload, resolvePayloadRequest } from './payload-request'
+import { PAYLOAD_FILENAME, PAYLOAD_REQUESTS, PAYLOAD_URL_RE, extractsPayload, resolvePayloadRequest } from './payload-request'
 import { addPrerenderRoutes, appEvent, getRequestState } from './runtime'
 import { createRendererInstance } from './instance'
 import type { NuxtRendererInstance } from './instance'
@@ -124,7 +124,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     setSSRError(ssrContext, ssrError)
   }
 
-  const payloadRequest = resolvePayloadRequest(ssrContext.url, route => runtime.matchRouteRules(route, event), ssrContext.noSSR || !!ssrError)
+  const payloadRequest = PAYLOAD_REQUESTS ? resolvePayloadRequest(ssrContext.url, route => runtime.matchRouteRules(route, event), ssrContext.noSSR || !!ssrError) : undefined
   const routeOptions = payloadRequest?.rules ?? runtime.getRouteRules(event)
   const NO_SCRIPTS = NUXT_NO_SCRIPTS || !!routeOptions.noScripts
   const DEFER_PREFETCH = NUXT_DEFER_PREFETCH_HINTS && !NO_SCRIPTS
@@ -149,7 +149,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   }
 
   // Whether we are prerendering route or using ISR/SWR caching
-  const payloadExtraction = !ssrContext.noSSR && !ssrError && extractsPayload(routeOptions)
+  const payloadExtraction = PAYLOAD_REQUESTS && !ssrContext.noSSR && !ssrError && extractsPayload(routeOptions) && (!!payloadRequest || !PAYLOAD_URL_RE.test(ssrContext.url))
 
   // `payloadExtraction: 'client'` inlines the full payload as well
   const payloadInline = !payloadExtraction || NUXT_PAYLOAD_INLINE

@@ -922,7 +922,6 @@ export const routeRulesTemplate: NuxtTemplate = {
       bundlerDiagnostics.NUXT_B7022({ existing, route, canFold: fold })
     })
     const compileOptions: NonNullable<Parameters<RouteRulesRouter['compileToString']>[0]> = {
-      matchAll: true,
       serialize,
       filter: hasClientRules,
     }
@@ -931,6 +930,7 @@ export const routeRulesTemplate: NuxtTemplate = {
     const needsRouterOptions = foldedMatcher !== sensitiveMatcher || mayBeCaseSensitive
     const wildcardRedirects = routes.some(({ data }) => matching.isWildcardRedirect(data.redirect))
     const withWildcardRedirect = (rules: string) => wildcardRedirects ? `resolveWildcardRedirect(${rules}, path)` : rules
+    const mergeWith = (matcher: string, fold: boolean) => withWildcardRedirect(`mergeAllRouteRules(path => ${matcher}('', normalizePath(path, ${fold})), path, rules => defu({}, ...rules.map(r => r.data).reverse()))`)
     return cache[cacheKey] = [
       hasRedirects,
       `import { defu } from 'defu'`,
@@ -945,10 +945,10 @@ export const routeRulesTemplate: NuxtTemplate = {
       needsRouterOptions
         ? [
             `export default (path) => routerOptions.sensitive`,
-            `  ? ${withWildcardRedirect(`defu({}, ...matchAllRouteRules(path => sensitiveMatcher('', normalizePath(path, false)).map(r => r.data), path).reverse())`)}`,
-            `  : ${withWildcardRedirect(`defu({}, ...matchAllRouteRules(path => foldedMatcher('', normalizePath(path, true)).map(r => r.data), path).reverse())`)}`,
+            `  ? ${mergeWith('sensitiveMatcher', false)}`,
+            `  : ${mergeWith('foldedMatcher', true)}`,
           ].join('\n')
-        : `export default path => ${withWildcardRedirect(`defu({}, ...matchAllRouteRules(path => foldedMatcher('', normalizePath(path, true)).map(r => r.data), path).reverse())`)}`,
+        : `export default path => ${mergeWith('foldedMatcher', true)}`,
     ].filter(Boolean).join('\n')
   },
 }

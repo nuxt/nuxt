@@ -1,7 +1,8 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
+import { matchAllRouteRules } from '@nuxt/kit/internal'
 
-import { decodeRoutePath, foldRouteCase, matchAllRouteRules, resolveRoutePathDotSegments } from '../src/core/utils/index.ts'
+import { decodeRoutePath, foldRouteCase, resolveRoutePathDotSegments } from '../src/core/utils/index.ts'
 import { createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, normalizeRouteRuleKey, normalizeRouteRulePath, resolveRouteRules } from '../src/core/utils/route-rules.ts'
 
 const RESERVED_RE = /[%;/?:@&=+$,#]/g
@@ -137,20 +138,21 @@ describe('matchAllRouteRules', () => {
     { route: '/docs/internal/**', data: { internal: true, layout: 'internal' } },
   ], '', true)
   const match = (path: string) => router.matchAll('', normalizeRouteRulePath(path, true))
+  const matchAll = (path: string) => matchAllRouteRules(path => router.matchAllRanked('', normalizeRouteRulePath(path, true)), path).map(r => r.data)
 
   it('should match the path and the path with encoded slashes as separators, without duplicates', () => {
-    expect(matchAllRouteRules(match, '/docs/internal%2Fx')).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { page: true }, { internal: true, layout: 'internal' }])
-    expect(matchAllRouteRules(match, '/docs/internal/x')).toEqual(match('/docs/internal/x'))
-    expect(matchAllRouteRules(match, '/docs/internal%252Fx')).toEqual(match('/docs/internal%252Fx'))
-    expect(matchAllRouteRules(match, '/docs/a?next=%2Fdocs%2Finternal')).toEqual(match('/docs/a'))
+    expect(matchAll('/docs/internal%2Fx')).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { page: true }, { internal: true, layout: 'internal' }])
+    expect(matchAll('/docs/internal/x')).toEqual(match('/docs/internal/x'))
+    expect(matchAll('/docs/internal%252Fx')).toEqual(match('/docs/internal%252Fx'))
+    expect(matchAll('/docs/a?next=%2Fdocs%2Finternal')).toEqual(match('/docs/a'))
   })
 
   it('should match the path with each run of slashes collapsed', () => {
     for (const path of ['//docs/internal/x', '///docs/internal/x', '/docs//internal/x', '/%2Fdocs/internal/x', '/%2fdocs%2F%2Finternal/x']) {
-      expect(matchAllRouteRules(match, path), path).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { internal: true, layout: 'internal' }])
+      expect(matchAll(path), path).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { internal: true, layout: 'internal' }])
     }
-    expect(matchAllRouteRules(match, '/docs/a?next=//docs/internal')).toEqual(match('/docs/a?next=//docs/internal'))
-    expect(matchAllRouteRules(match, '//docs/a%2Fb')).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { page: true }])
+    expect(matchAll('/docs/a?next=//docs/internal')).toEqual(match('/docs/a?next=//docs/internal'))
+    expect(matchAll('//docs/a%2Fb')).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { page: true }])
   })
 
   it('should give rules matched only through encoded slashes precedence', () => {

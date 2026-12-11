@@ -1,4 +1,5 @@
 import { defu } from 'defu'
+import { normalize } from 'pathe'
 import type { Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
 import { dynamicGeneratedPayloadKeys, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
@@ -116,18 +117,38 @@ export function genServerRouteRulesCode (routeRules: Record<string, Record<strin
     genServerNormalizePathCode(fold),
     `const routeRuleKeysMatcher = ${compileRouteRuleKeysMatcher(routes, fold)}`,
     `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher([...lifted, ...kept], fold)}`,
-    `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path).map(r => r.data)`,
-    `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path).map(r => r.data)`,
+    `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path)`,
+    `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path)`,
   ].join('\n')
 }
 
 function compileRouteRuleKeysMatcher (routes: Array<{ route: string, method: string, data: { key: string } }>, fold: boolean): string {
   return routes.length
-    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ matchAll: true, serialize: data => JSON.stringify(data.key) })
+    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ serialize: data => JSON.stringify(data.key) })
     : '() => []'
 }
 
 export const ROUTE_RULES_ID = '#internal/nuxt/route-rules.mjs'
+
+/**
+ * The route, lower-case method (`all` for any) and whether it is the app renderer of each handler
+ * that the h3 router of nitropack dispatches requests to, in the order it registers them.
+ *
+ * @internal
+ */
+export function resolveServerHandlerRoutes (nitro: Nitro): Array<[route: string, method: string, renderer: boolean]> {
+  const envs = new Set([nitro.options.dev ? 'dev' : 'prod', nitro.options.preset, nitro.options.preset === 'nitro-prerender' ? 'prerender' : undefined])
+  const renderer = nitro.options.renderer && normalize(nitro.options.renderer)
+  const matchesEnv = (env: string | string[] | undefined) => {
+    const names = [env].flat().filter(Boolean)
+    return names.length === 0 || names.some(name => envs.has(name))
+  }
+  const handlers = [...nitro.scannedHandlers, ...nitro.options.handlers]
+    .filter(h => h.route && !h.middleware && matchesEnv(h.env))
+    .map(h => [h.route!, h.method?.toLowerCase() || 'all', !!renderer && normalize(h.handler) === renderer] as [string, string, boolean])
+  if (renderer) { handlers.push(['/**', 'all', true]) }
+  return handlers
+}
 
 /**
  * The module the server runtime matches the route rules in the runtime config of `nitro` with.
@@ -137,9 +158,10 @@ export const ROUTE_RULES_ID = '#internal/nuxt/route-rules.mjs'
 export function getRouteRulesModule (nuxt: Nuxt, nitro: Nitro): string {
   const payloadFilename = nuxt.options.experimental.renderJsonPayloads ? '_payload.json' : '_payload.js'
   return [
+    `export const serverHandlerRoutes = ${JSON.stringify(resolveServerHandlerRoutes(nitro))}`,
     genServerRouteRulesCode(nitro.options.routeRules as Record<string, Record<string, any>>, !nuxt.options.router.options.sensitive, nuxt.options._payloadRouteRuleKeys, payloadFilename),
     `export const normalizeRouteRulePath = path => normalizePath(path, ${!nuxt.options.router.options.sensitive})`,
     `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
-    `export { matchAllRouteRules, matchPayloadRouteRuleKeys, matchRouteRuleKeys }`,
+    `export { matchPayloadRouteRuleKeys, matchRouteRuleKeys, routePathReadings }`,
   ].join('\n')
 }

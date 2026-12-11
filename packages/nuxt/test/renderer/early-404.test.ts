@@ -24,6 +24,9 @@ let matcher: (method: string, path: string) => unknown = knownMatcher
 const payloads = vi.hoisted(() => ({ json: true }))
 
 vi.mock('nuxt/internal/renderer-config', () => ({
+  NUXT_NO_SSR: false,
+  NUXT_PAYLOAD_EXTRACTION: false,
+  NUXT_RUNTIME_PAYLOAD_EXTRACTION: false,
   get NUXT_PAGE_MATCHER () {
     return matcher
   },

@@ -1,7 +1,6 @@
 import { defu } from 'defu'
-import { addRoute, createRouter, findAllRoutes, findRoute } from 'rou3'
+import { addRoute, compareRoutes, createRouter, findAllRoutes, findRoute } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
-import type { RouterCompilerOptions } from 'rou3/compiler'
 import { tryUseNitro } from '@nuxt/kit'
 import {
   createNormalizedRouteRulesRouter as createNitroV3NormalizedRouteRulesRouter,
@@ -10,7 +9,7 @@ import {
   findCaseDependentRouteRuleKeyPart as findNitroV3CaseDependentRouteRuleKeyPart,
   foldRouteCase as foldNitroV3RouteCase,
   isWildcardRedirect as isNitroV3WildcardRedirectTarget,
-  matchAllRouteRules as matchAllNitroV3RouteRules,
+  mergeAllRouteRules,
   mergeMethodRouteRulesRoutes,
   normalizeAppMiddlewareRules as normalizeNitroV3AppMiddlewareRules,
   normalizeRouteRulePath as normalizeNitroV3RouteRulePath,
@@ -18,10 +17,13 @@ import {
   normalizeRouteRuleLookupPath,
   pageDiagnostics,
   parseRouteRulesRoute,
+  rankRouteRulePatterns,
   resolveWildcardRedirect as resolveNitroV3WildcardRedirect,
+  routePathReadings,
 } from '@nuxt/kit/internal'
+import type { RankedRouteRules, RouteRulesRoute, RouteRulesRouter } from '@nuxt/kit/internal'
 import type { Nuxt, RouteRuleConfig } from '@nuxt/schema'
-import { decodeRoutePath, foldRouteCase, matchAllRouteRules, resolveRoutePathDotSegments } from './index.ts'
+import { decodeRoutePath, foldRouteCase, resolveRoutePathDotSegments } from './index.ts'
 
 /**
  * Route-rule keys the client-side matcher is compiled from; anything else is server-only.
@@ -30,20 +32,7 @@ import { decodeRoutePath, foldRouteCase, matchAllRouteRules, resolveRoutePathDot
  */
 export const VALID_MANIFEST_KEYS = ['prerender', 'redirect', 'appMiddleware', 'appLayout', 'cache', 'isr', 'swr', 'ssr', 'noScripts']
 
-/** One entry of a route-rules router: the pattern it matches and the rules it resolves to. */
-export interface RouteRulesRoute {
-  route: string
-  method?: string
-  data: Record<string, any>
-}
-
-/** A router over route rules, matching every pattern a path matches rather than the closest one. */
-export interface RouteRulesRouter {
-  routes: RouteRulesRoute[]
-  matchAll (method: string, path: string): Record<string, any>[]
-  /** `filter` leaves out the routes whose rules it rejects, ordering the others as in the whole router. */
-  compileToString (options?: RouterCompilerOptions & { filter?: (data: Record<string, any>) => boolean }): string
-}
+export type { RouteRulesRoute, RouteRulesRouter }
 
 /**
  * Normalise a route-rule key or lookup path: resolve `.` and `..` segments, decode
@@ -263,48 +252,56 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): { routes: RouteRulesRoute[
  * @internal
  */
 export function resolveRouteRules<T extends Record<string, any>> (router: RouteRulesRouter, path: string, fold: boolean): T {
-  return defu({} as T, ...matchAllRouteRules(path => router.matchAll('', normalizeRouteRulePath(path, fold)), path).reverse())
+  return mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRulePath(path, fold)), path, rules => defu({} as T, ...rules.map(r => r.data).reverse()))
 }
+
+const RANKED_MATCHER_CODE = `(m => (method, path) => m(method, path).map(r => r.data).sort((a, b) => a.rank - b.rank))`
 
 /**
  * Build a route-rules router: patterns are registered under `baseURL`, and a lookup resolves
- * every pattern it matches, least specific first.
+ * every pattern it matches, least specific first, as ranked by `rankRouteRulePatterns`.
  *
  * @internal
  */
 export function createRouteRulesRouter (routes: RouteRulesRoute[], baseURL: string): RouteRulesRouter {
   const base = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
-  const createBaseRouter = (routes: RouteRulesRoute[]) => {
-    const router = createRouter<Record<string, any>>()
+  const ranks = rankRouteRulePatterns([...new Set(routes.map(route => base + route.route))], compareRoutes, 'segment')
+  const positions = new Map(routes.map((route, i) => [route, i]))
+  const createRankedRouter = (routes: RouteRulesRoute[]) => {
+    const router = createRouter<RankedRouteRules & { route: number }>()
     for (const route of routes) {
-      addRoute(router, route.method || '', base + route.route, route.data)
+      addRoute(router, route.method || '', base + route.route, { rank: ranks.get(base + route.route)!, route: positions.get(route)!, data: route.data })
     }
     return router
   }
-  const router = createBaseRouter(routes)
+  const router = createRankedRouter(routes)
+  const matchAllRanked = (method: string, path: string) => findAllRoutes(router, method, path).map(route => route.data).sort((a, b) => a.rank - b.rank)
 
   return {
     routes,
-    matchAll: (method, path) => findAllRoutes(router, method, path).map(route => route.data),
-    compileToString ({ filter, ...options } = {}) {
+    matchAll: (method, path) => matchAllRanked(method, path).map(route => route.data),
+    matchAllRanked,
+    compileToString ({ filter, serialize = JSON.stringify } = {}) {
       const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
-      // a lone catch-all under no base matches every path, so it compiles to its data rather
+      // rou3 0.9 compiles routes with equal serialized data to one shared object, so each keeps its position
+      const serializeRanked = ({ rank, route, data }: RankedRouteRules & { route?: number }) => `{rank:${rank},route:${route},data:${serialize(data)}}`
+      // a lone catch-all under no base matches every path, so it compiles to its rules rather
       // than a lookup; under a base the router compiles the prefix check itself
-      if (base || compiledRoutes.length !== 1 || compiledRoutes[0]!.route !== '/**' || !!compiledRoutes[0]!.method) {
-        return compileRouterToString(filter ? createBaseRouter(compiledRoutes) : router, undefined, options)
+      if (!base && compiledRoutes.length === 1 && compiledRoutes[0]!.route === '/**' && !compiledRoutes[0]!.method) {
+        const ranked = serializeRanked({ rank: ranks.get('/**')!, route: 0, data: compiledRoutes[0]!.data })
+        return `/* @__PURE__ */ (() => {const r=${ranked};return () => [r];})()`
       }
-      const data = (options.serialize || JSON.stringify)(compiledRoutes[0]!.data)
-      const match = `{data,params:{"_":p.slice(1)}}`
-      return `/* @__PURE__ */ (() => {const data=${data};return ((_m, p)=>(${options.matchAll ? `[${match}]` : match}));})()`
+      const compiled = compileRouterToString(createRankedRouter(compiledRoutes), undefined, { matchAll: true, serialize: serializeRanked })
+      return `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
     },
   }
 }
 
 /**
- * Source of the `normalizePath` and `matchAllRouteRules` helpers a compiled matcher looks rules
- * up through: `decodeRoutePath`, `resolveRoutePathDotSegments`, `foldRouteCase` and
- * `matchAllRouteRules` are inlined by source so that the runtime lookup and the build-time key
- * normalisation cannot drift apart.
+ * Source of the `normalizePath` and `mergeAllRouteRules` helpers a compiled matcher looks rules
+ * up through: `decodeRoutePath`, `resolveRoutePathDotSegments`, `foldRouteCase`,
+ * `routePathReadings` and `mergeAllRouteRules` are inlined by source so that the runtime lookup
+ * and the build-time key normalisation cannot drift apart.
  *
  * @internal
  */
@@ -312,7 +309,8 @@ export const normalizePathCode: string = [
   `const decodeRoutePath = ${decodeRoutePath.toString()}`,
   `const resolveRoutePathDotSegments = ${resolveRoutePathDotSegments.toString()}`,
   `const foldRouteCase = ${foldRouteCase.toString()}`,
-  `const matchAllRouteRules = ${matchAllRouteRules.toString()}`,
+  `const routePathReadings = ${routePathReadings.toString()}`,
+  `const mergeAllRouteRules = ${mergeAllRouteRules.toString()}`,
   `const normalizePath = (path, fold) => {`,
   `  if (typeof path !== 'string') { return path }`,
   `  const decoded = decodeRoutePath(resolveRoutePathDotSegments(path))`,
@@ -402,7 +400,7 @@ export interface RouteRulesMatching {
   normalizeRouteRulePath (path: string, fold: boolean): string
   findCaseDependentRouteRuleKeyPart (key: string): string | undefined
   isWildcardRedirect (redirect: unknown): boolean
-  /** Source of `normalizePath(path, fold)` and `matchAllRouteRules` for a compiled matcher. */
+  /** Source of `normalizePath(path, fold)` and `mergeAllRouteRules(match, path, merge)` for a compiled matcher. */
   normalizePathCode: string
   /** Source of `resolveWildcardRedirect(rules, path)` for a compiled matcher. */
   resolveWildcardRedirectCode: string
@@ -454,7 +452,7 @@ const nitroV3Matching: RouteRulesMatching = {
     return path => router.matchAll('', normalizeRouteRuleLookupPath(path, fold)).length > 0
   },
   resolveRouteRules: <T extends Record<string, any>> (router: RouteRulesRouter, path: string, fold: boolean): T =>
-    defu({} as T, ...matchAllNitroV3RouteRules(path => router.matchAll('', normalizeRouteRuleLookupPath(path, fold)), path).reverse()),
+    mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, fold)), path, rules => defu({} as T, ...rules.map(r => r.data).reverse())),
   normalizeRouteRulePath: normalizeNitroV3RouteRulePath,
   findCaseDependentRouteRuleKeyPart: findNitroV3CaseDependentRouteRuleKeyPart,
   // a target interpolates the matched tail when it ends with `/**`, or when the key ends with a
@@ -464,7 +462,8 @@ const nitroV3Matching: RouteRulesMatching = {
     `const decodeRoutePath = ${decodeNitroV3RoutePath.toString()}`,
     `const encodeRoutePath = ${encodeRoutePath.toString()}`,
     `const foldRouteCase = ${foldNitroV3RouteCase.toString()}`,
-    `const matchAllRouteRules = ${matchAllNitroV3RouteRules.toString()}`,
+    `const routePathReadings = ${routePathReadings.toString()}`,
+    `const mergeAllRouteRules = ${mergeAllRouteRules.toString()}`,
     `const normalizePath = (path, fold) => {`,
     `  if (typeof path !== 'string') { return path }`,
     `  const decoded = decodeRoutePath(path)`,

@@ -550,19 +550,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   )
 
   // only the runtime matchers need unified names; presets and modules read the keys as written
-  nuxt.hook('nitro:init', (nitro) => {
-    nitro.hooks.hook('rollup:before', (nitro, rollupConfig) => {
-      const plugins = rollupConfig.plugins as Plugin[]
-      plugins.push({
-        name: 'nuxt:unify-route-rules',
-        buildStart () {
-          const routeRules = { ...nitro.options.routeRules }
-          unifyDynamicRouteRuleSegments(routeRules)
-          nitro.options.runtimeConfig.nitro.routeRules = routeRules
-        },
-      })
-    })
-  })
+  nuxt.hook('nitro:init', unifyRuntimeRouteRules)
 
   if (nuxt.options.experimental.payloadExtraction) {
     setupPayloadRouteRules(nuxt)
@@ -864,6 +852,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitro.hooks.hook('prerender:init', (prerenderer) => {
     prerenderer.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, prerenderer)
     prerenderer.options.virtual[ROUTE_RULES_ID] = () => getRouteRulesModule(nuxt, prerenderer)
+    unifyRuntimeRouteRules(prerenderer)
   })
 
   // Expose nitro to modules and kit
@@ -1288,6 +1277,21 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     } finally {
       nuxt._perf?.endPhase('nitro:build')
     }
+  })
+}
+
+/** Give the route rules in the runtime config of `nitro` the unified keys its runtime matcher returns. */
+function unifyRuntimeRouteRules (nitro: Nitro) {
+  nitro.hooks.hook('rollup:before', (nitro, rollupConfig) => {
+    const plugins = rollupConfig.plugins as Plugin[]
+    plugins.push({
+      name: 'nuxt:unify-route-rules',
+      buildStart () {
+        const routeRules = { ...nitro.options.routeRules }
+        unifyDynamicRouteRuleSegments(routeRules)
+        nitro.options.runtimeConfig.nitro.routeRules = routeRules
+      },
+    })
   })
 }
 
