@@ -99,7 +99,7 @@ function $fetch<T> (request: string | Request, options?: FetchOptions): Promise<
 | `onResponse`        | `(context) => void \| Promise<void>`                         | -                                                | Called after every response, once its body has been parsed.                                                                                                                              |
 | `onResponseError`   | `(context) => void \| Promise<void>`                         | -                                                | Called after `onResponse` when the response status is `4xx` or `5xx`, unless `ignoreResponseError` is set.                                                                                                                 |
 
-The `params` option is not accepted. Use `query` instead.
+The `params` option is not part of the types. Use `query` instead.
 
 ### Request Body
 
