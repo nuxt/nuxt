@@ -78,8 +78,6 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   const devAssets404Token = randomBytes(16).toString('hex')
 
   if (nuxt.options.dev) {
-    nuxt.options.vite.plugins.push(DevRequestUrlPlugin())
-
     // Registered as middleware so `nitro/vite` does not match `buildAssetsDir` as a
     // server route before Vite handles the request.
     if (nuxt.options.app.buildAssetsDir !== '/') {
@@ -362,35 +360,6 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
           }
         }
       },
-    },
-  }
-}
-
-/**
- * Restores the `req.url` Vite's base middleware rewrote before `nitro/vite`'s dev middleware
- * runs, so it must be registered ahead of that plugin.
- * TODO: remove once nitro's dev middleware sees the original URL for dev handler middleware
- */
-function DevRequestUrlPlugin (): VitePlugin {
-  const originalUrls = new WeakMap<IncomingMessage, string>()
-  return {
-    name: 'nuxt:nitro-dev-request-url',
-    configureServer (server) {
-      server.middlewares.use((req, _res, next) => {
-        if (req.url) {
-          originalUrls.set(req, req.url)
-        }
-        next()
-      })
-      return () => {
-        server.middlewares.use((req, _res, next) => {
-          const url = originalUrls.get(req)
-          if (url !== undefined && url !== req.url) {
-            req.url = url
-          }
-          next()
-        })
-      }
     },
   }
 }
