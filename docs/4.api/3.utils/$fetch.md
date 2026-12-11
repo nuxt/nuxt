@@ -103,7 +103,7 @@ The `params` option is not part of the types. Use `query` instead.
 
 ### Request Body
 
-For `POST`, `PUT`, `PATCH` and `DELETE` requests, a plain object, an array or an object with a `toJSON()` method is serialized with `JSON.stringify`. `$fetch` then sets the `content-type` and `accept` headers to `application/json`, unless you have set them yourself. If you set `content-type` to `application/x-www-form-urlencoded`, an object is encoded as form fields instead.
+For `POST`, `PUT`, `PATCH` and `DELETE` requests, a plain object, an array or an object with a `toJSON()` method is serialized with `JSON.stringify`. `$fetch` then sets the `content-type` and `accept` headers to `application/json`, unless you have set them yourself. If you set `content-type` to `application/x-www-form-urlencoded`, an object is encoded as form fields instead. The method is read from the `method` option, so when you pass a `Request` object, also pass `method` for the body to be serialized.
 
 Anything else, such as `FormData`, `URLSearchParams`, a `Blob`, an `ArrayBuffer` or a string, is sent unchanged. A string body still gets the JSON `content-type` and `accept` headers unless you set them, so pass `headers: { 'content-type': 'text/plain' }` to send plain text.
 
