@@ -12,7 +12,8 @@ declare module '#build/routes' {
   /** Keeps the router to replace its resolver on HMR. */
   export const handleHotUpdate: (router: EXPERIMENTAL_Router) => void
 
-  export const resolver: EXPERIMENTAL_RouterOptions['resolver']
+  /** Returns the shared resolver, or a new one when `router.options.resolver` is `'dynamic'`. */
+  export const createResolver: () => EXPERIMENTAL_RouterOptions['resolver']
   /** The paths of the pages without params. */
   export const prerenderPaths: string[]
   /** The path patterns of the pages, without catch-all routes. */

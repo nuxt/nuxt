@@ -693,6 +693,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "options": {
         "caseSensitive": true,
         "hashMode": false,
+        "resolver": "fixed",
         "scrollBehaviorType": "auto",
         "trailingSlash": "never",
       },

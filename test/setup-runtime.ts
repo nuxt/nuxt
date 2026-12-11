@@ -14,5 +14,5 @@ vi.mock('#build/routes', async (importOriginal) => {
     import('./compile-routes'),
   ])
   const resolver = createTestResolver(baseRoutes)
-  return { ...mod, records: resolver.getRoutes(), resolver }
+  return { ...mod, records: resolver.getRoutes(), createResolver: () => resolver }
 })

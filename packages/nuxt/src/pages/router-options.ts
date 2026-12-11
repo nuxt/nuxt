@@ -10,7 +10,7 @@ import { unwrapStaticExpression } from '../core/utils/parse-utils.ts'
 import type { Nuxt } from 'nuxt/schema'
 
 /** Router options that are compiled into the routes, so a `router.options` file cannot set them. */
-const BUILD_TIME_ROUTER_OPTIONS = ['caseSensitive', 'trailingSlash']
+const BUILD_TIME_ROUTER_OPTIONS = ['caseSensitive', 'trailingSlash', 'resolver']
 
 /** Contents of `#build/router.options.mjs`, merging `router.options` config with every `router.options` file. */
 export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string) {
@@ -25,7 +25,9 @@ export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string
     }
   }
 
+  // the router takes the resolver itself in its `resolver` option
   const configRouterOptions = genObjectFromRawEntries(Object.entries(nuxt.options.router.options)
+    .filter(([key]) => key !== 'resolver')
     .map(([key, value]) => [key, genString(value as string)]))
 
   const hashModes: string[] = []

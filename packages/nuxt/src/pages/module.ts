@@ -65,7 +65,7 @@ function genRouteRuleExtensions (appMiddlewareType: string) {
 
 /**
  * File-based routing on the experimental router of vue-router: the page routes are compiled at
- * build time into a fixed resolver, so the route table cannot change at runtime.
+ * build time into a fixed resolver, or into a dynamic one with `router.options.resolver`.
  */
 export default defineNuxtModule<NuxtOptions['pages']>({
   meta: {
@@ -468,7 +468,8 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
   // The rou3 patterns the renderer compiles into an early-404 matcher for
   // paths that cannot match any page, before loading the app.
   nuxt.hook('nitro:build:before', (nitro) => {
-    if (!nuxt.options.experimental.early404 || nuxt.options.dev || nuxt.options.router.options.hashMode) { return }
+    // a dynamic resolver can get routes at runtime that the server does not know
+    if (!nuxt.options.experimental.early404 || nuxt.options.dev || nuxt.options.router.options.hashMode || nuxt.options.router.options.resolver === 'dynamic') { return }
 
     const blockedRoutes = new Set<string>()
     const patterns = collectRou3PagePatterns(nuxt.apps.default?.pages || [], ['/'], route => blockedRoutes.add(route))
@@ -673,6 +674,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
         overrideMeta: !!nuxt.options.experimental.scanPageMeta,
         caseSensitive: !!nuxt.options.router.options.caseSensitive,
         trailingSlash: nuxt.options.router.options.trailingSlash!,
+        resolver: nuxt.options.router.options.resolver,
         onRuntimePath (page, keys) {
           const file = linkToAlias(page.file!, nuxt)
           const id = `${file}:${keys}`

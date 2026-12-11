@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { NuxtPage } from 'nuxt/schema'
-import type { EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
+import type { EXPERIMENTAL_ResolverDynamic, EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
 import { genRoutes } from '../src/pages/routes.ts'
 import { createPagesContext } from '../src/pages/utils.ts'
 import type { RoutesOptions } from '../src/pages/routes.ts'
@@ -39,14 +39,15 @@ const dir = mkdtempSync(join(tmpdir(), 'nuxt-experimental-routes-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 type Resolver = EXPERIMENTAL_RouterOptions['resolver']
-type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], resolver: Resolver, prerenderPaths: string[], pagePaths: string[] }
+type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], createResolver: () => Resolver, prerenderPaths: string[], pagePaths: string[] }
 
-type MatchOptions = Partial<Pick<RoutesOptions, 'caseSensitive' | 'trailingSlash'>>
+type MatchOptions = Partial<Pick<RoutesOptions, 'caseSensitive' | 'trailingSlash' | 'resolver'>>
 
-function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = 'ignore' }: MatchOptions = {}, onRuntimePath?: (page: NuxtPage, keys: string[]) => void): string {
+function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = 'ignore', resolver }: MatchOptions = {}, onRuntimePath?: (page: NuxtPage, keys: string[]) => void): string {
   return genRoutes(pages, new Set(), {
     caseSensitive,
     trailingSlash,
+    resolver,
     clientComponentRuntime: '/client',
     serverComponentRuntime: '/server',
     overrideMeta: true,
@@ -54,12 +55,12 @@ function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = '
   })
 }
 
-async function load (pages: NuxtPage[], options?: MatchOptions): Promise<{ code: string } & RoutesModule> {
+async function load (pages: NuxtPage[], options?: MatchOptions): Promise<{ code: string, resolver: Resolver } & RoutesModule> {
   const code = generate(pages, options)
   const file = join(dir, `routes-${Math.random().toString(36).slice(2)}.mjs`)
   writeFileSync(file, code)
   const mod = await import(/* @vite-ignore */ pathToFileURL(file).href) as RoutesModule
-  return { code, ...mod }
+  return { code, ...mod, resolver: mod.createResolver() }
 }
 
 describe('compiled routes', () => {
@@ -283,6 +284,33 @@ describe('compiled routes', () => {
   it('lists the path patterns of the pages without catch-all routes', async () => {
     const { pagePaths } = await load(pages)
     expect(pagePaths).toEqual(['/parent/child', '/about', '/a-propos', '/parent', '/old', '/', '/users/:id()', '/opt/:x?', '/user-:id()'])
+  })
+
+  it('shares one fixed resolver by default', async () => {
+    const { createResolver } = await load(pages)
+    expect(createResolver()).toBe(createResolver())
+    expect('addRoute' in createResolver()).toBe(false)
+  })
+
+  it('creates a dynamic resolver for each app with resolver: dynamic', async () => {
+    const { createResolver } = await load(pages, { resolver: 'dynamic', caseSensitive: true, trailingSlash: 'never' })
+    const first = createResolver() as unknown as EXPERIMENTAL_ResolverDynamic
+    const second = createResolver() as unknown as EXPERIMENTAL_ResolverDynamic
+    expect(first.resolve('/users/42')).toMatchObject({ name: 'users-id', params: { id: '42' } })
+
+    first.addRoute({ name: 'runtime', path: '/runtime/:id', components: { default: {} } })
+    expect(first.resolve('/runtime/1')).toMatchObject({ name: 'runtime', params: { id: '1' } })
+    // the options of the app apply to the routes added at runtime
+    expect(first.resolve('/Runtime/1').name).toBe('slug')
+    expect(first.resolve('/runtime/1/').name).toBe('slug')
+    // the page routes keep their rank
+    expect(first.resolve('/about').name).toBe('about')
+    // routes added to one app do not leak into another
+    expect(second.resolve('/runtime/1').name).toBe('slug')
+
+    first.removeRoute('about')
+    expect(first.resolve('/about').name).toBe('slug')
+    expect(second.resolve('/about').name).toBe('about')
   })
 
   it('reports page paths that are only known at runtime', async () => {

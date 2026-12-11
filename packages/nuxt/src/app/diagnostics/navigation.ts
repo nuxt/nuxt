@@ -62,7 +62,7 @@ export const navigationDiagnostics = !import.meta.dev
         },
         NUXT_E2014: {
           why: (p: { method: string }) => `\`router.${p.method}()\` was called, but the route table is compiled at build time.`,
-          fix: 'Define the route as a page, or add it with the `pages:extend` hook, so it is part of the build.',
+          fix: 'Define the route as a page, or add it with the `pages:extend` hook, so it is part of the build. To add routes at runtime, set `router.options.resolver` to `\'dynamic\'` and use `useRouter().options.resolver.addRoute()`.',
           docs: false,
         },
         NUXT_E2013: {
