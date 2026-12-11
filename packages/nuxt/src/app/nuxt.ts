@@ -180,6 +180,8 @@ interface _NuxtApp {
   '~transitionPromise'?: Promise<void>
   /** @internal */
   '~transitionFinish'?: () => void
+  /** @internal */
+  '~transitionDelaysEnter'?: boolean
 
   /** @internal */
   '_announcer'?: NuxtAnnouncer
