@@ -8,7 +8,7 @@ navigation.title: 'Overview'
 
 ## Nitro-Only Features
 
-The utilities in [`nuxt/server`](/docs/guide/going-further/server-imports) are not tied to Nitro, and server routes and server middleware work the same way on both Nitro server builders. Some features exist only on Nitro:
+The utilities in [`nuxt/server`](/docs/guide/going-further/server-imports) are not tied to Nitro, and server routes and server middleware run on both Nitro server builders. Some features exist only on Nitro:
 
 - [KV storage](/docs/guide/nitro/storage)
 - [Cached handlers and functions](/docs/guide/nitro/cache), and the caching route rules they share a cache with
