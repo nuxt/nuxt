@@ -1,6 +1,6 @@
 import { isReadonly, reactive, shallowReactive, shallowRef } from 'vue'
 import type { Ref, VNode } from 'vue'
-import type { NavigationGuardReturn, RouteLocationNormalized, RouteLocationNormalizedLoadedGeneric, RouteRecordRaw, Router, RouterMatcher, RouterScrollBehavior } from 'vue-router'
+import type { NavigationGuardReturn, RouteLocationNormalized, RouteLocationNormalizedLoadedGeneric, RouteRecordNameGeneric, RouteRecordRaw, Router, RouterMatcher, RouterScrollBehavior } from 'vue-router'
 import { NavigationFailureType, START_LOCATION, createMemoryHistory, createRouter, createRouterMatcher, createWebHashHistory, createWebHistory, isNavigationFailure } from 'vue-router'
 import { isSamePath, withBase, withoutBase } from 'ufo'
 
@@ -26,13 +26,74 @@ import { toArray } from '#app/utils'
 import { documentURL } from '#app/internal/location'
 
 const sharedMatchers = new WeakMap<readonly RouteRecordRaw[], RouterMatcher>()
+const noopEnterCallbacks = { get: () => ({}), set () {} }
 function getSharedMatcher (routes: readonly RouteRecordRaw[]): RouterMatcher {
   let matcher = sharedMatchers.get(routes)
   if (!matcher) {
     matcher = createRouterMatcher(routes, routerOptions)
+    // SSR never flushes post-mount `beforeRouteEnter` callbacks, so drop them instead of retaining per-request closures
+    for (const m of matcher.getRoutes()) {
+      Object.defineProperty(m.record, 'enterCallbacks', noopEnterCallbacks)
+    }
     sharedMatchers.set(routes, matcher)
   }
   return matcher
+}
+
+type RouteRecordMatcher = ReturnType<RouterMatcher['getRoutes']>[number]
+
+function createCowMatcher (routes: readonly RouteRecordRaw[]): RouterMatcher {
+  const shared = getSharedMatcher(routes)
+  let own: RouterMatcher | undefined
+
+  function materialize (): RouterMatcher {
+    if (!own) {
+      own = createRouterMatcher(routes, routerOptions)
+      const sharedMatchers = shared.getRoutes()
+      const ownMatchers = own.getRoutes()
+      // keep unchanged record identities so the forced `app:created` replace does not re-enter
+      for (let i = 0; i < ownMatchers.length; i++) {
+        let s: RouteRecordMatcher | undefined = sharedMatchers[i]
+        let o: RouteRecordMatcher | undefined = ownMatchers[i]
+        while (o && s && o.record !== s.record) {
+          o.record = s.record
+          o = o.parent
+          s = s.parent
+        }
+      }
+    }
+    return own
+  }
+
+  // vue-router looks up parents and targets via `getRecordMatcher` before mutating, so first-write refs belong to `shared`
+  const remap = (target: RouterMatcher, ref: RouteRecordMatcher) => target.getRecordMatcher(ref.record.name!)!
+
+  return {
+    resolve: (location, currentLocation) => (own || shared).resolve(location, currentLocation),
+    getRoutes: () => (own || shared).getRoutes(),
+    getRecordMatcher: name => (own || shared).getRecordMatcher(name),
+    addRoute (record, parent) {
+      const wasShared = !own
+      const target = materialize()
+      return target.addRoute(record, wasShared && parent ? remap(target, parent) : parent)
+    },
+    removeRoute (matcherRef: RouteRecordMatcher | NonNullable<RouteRecordNameGeneric>) {
+      const wasShared = !own
+      const target = materialize()
+      if (typeof matcherRef === 'object') {
+        target.removeRoute(wasShared ? remap(target, matcherRef) : matcherRef)
+      } else {
+        target.removeRoute(matcherRef)
+      }
+    },
+    clearRoutes () {
+      if (own) {
+        own.clearRoutes()
+      } else {
+        own = createRouterMatcher([], routerOptions)
+      }
+    },
+  }
 }
 
 const ROUTE_TABLE_METHODS = ['addRoute', 'removeRoute', 'clearRoutes'] as const
@@ -108,7 +169,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       history,
       routes,
       // eslint-disable-next-line @typescript-eslint/no-deprecated
-      matcher: import.meta.server && staticRoutes ? getSharedMatcher(routes) : undefined,
+      matcher: import.meta.server ? (staticRoutes ? getSharedMatcher(routes) : !routerOptions.routes ? createCowMatcher(routes) : undefined) : undefined,
     })
 
     if (import.meta.hot) {
