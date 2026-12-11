@@ -20,7 +20,7 @@ The utilities in [`nuxt/server`](/docs/guide/going-further/server-imports) are n
 - [Server assets](/docs/directory-structure/server/assets)
 - [Server plugins](/docs/directory-structure/server/plugins) and Nitro runtime hooks
 - [Deployment presets](/docs/getting-started/deployment)
-- The [Nitro prerender options](#prerendering) in `nitro.prerender`, such as `concurrency` and `failOnError`
+- The [Nitro-only prerender options](#prerendering) in `nitro.prerender`, such as `ignoreStatusCodes`
 
 Prefer `nuxt/server` when it covers what you need. Imports from `nitro` and `nitro/*`, and options under the `nitro` key, tie your code to Nitro, and in some cases to one Nitro major:
 
@@ -112,7 +112,7 @@ Nuxt prepares the route rules before Nitro reads them, including any that module
 
 ### Prerendering
 
-The top-level [`prerender`](/docs/getting-started/prerendering) option holds the options every server builder reads: `routes`, `ignore` and `crawlLinks`. Options that only Nitro reads, such as `concurrency`, `interval`, `failOnError` and `ignoreStatusCodes`, go in `nitro.prerender`.
+The top-level [`prerender`](/docs/getting-started/prerendering) option holds the options every server builder reads: `routes`, `ignore` and `crawlLinks`. Options that control how the prerenderer runs go in `nitro.prerender`. `@nuxt/vite-server` reads `concurrency`, `interval`, `failOnError` and `autoSubfolderIndex` from there too, while options such as `ignoreStatusCodes` and `ignoreUnprefixedPublicAssets` only apply on Nitro.
 
 `nitro.prerender.routes`, `nitro.prerender.ignore` and `nitro.prerender.crawlLinks` are deprecated. If you set `routes` or `ignore` in both places, Nuxt combines the two lists and warns.
 
