@@ -108,7 +108,6 @@ export function fetchWithRequestHeaders (event: NuxtRequestEvent, request: strin
   return ($fetch as unknown as OFetch).native(request, forwardRequestHeaders(event, request))
 }
 
-// the builder's `fetch` takes the request context as an internal third argument
 // the builder's `fetch` takes the parent request as an internal third argument, so the request it
 // dispatches inherits its `runtime`, `waitUntil` and `ip` as well as the context it is given
 type InProcessFetch = (request: unknown, options: unknown, parent: { req: Request, context: Record<string, unknown> }) => Promise<Response>

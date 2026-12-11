@@ -166,7 +166,8 @@ export function getRequestURL (event: EventWithURL, options: ForwardedOptions = 
 }
 
 /**
- * The `Host` of the request, or an empty string.
+ * The `Host` of the request: the `Host` header, the host of the request URL when there is
+ * none, or an empty string.
  *
  * @since 4.6.0
  */
