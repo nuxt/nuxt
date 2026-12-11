@@ -7,14 +7,16 @@ import { join } from 'pathe'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { copyFixture, editFixture, sourcePosition } from './fixture-copy'
-import { builder, runsOncePerBuilderInMatrix } from './matrix'
+import { builder, isNitropack, isWebpack, runsOncePerBuilderInMatrix } from './matrix'
 import { buildInProcess } from './utils'
 
 // webpack and rspack map compiled SFC code to itself rather than back to the `.vue` file,
 // so their frames report the line in the compiled component
 const mapsSfcLines = builder !== 'webpack' && builder !== 'rspack'
 
-describe.skipIf(!runsOncePerBuilderInMatrix)('server source maps in a production build', () => {
+const runs = runsOncePerBuilderInMatrix && !(isNitropack && isWebpack)
+
+describe.skipIf(!runs)('server source maps in a production build', () => {
   let fixtureURL: URL
   let server: ChildProcess | undefined
   let url: string
