@@ -1,5 +1,5 @@
-import type { RouteLocationGeneric, RouteRecordNormalized } from 'vue-router'
-import type { MatcherPatternPath } from 'vue-router/experimental'
+import type { RouteLocationGeneric } from 'vue-router'
+import type { EXPERIMENTAL_RouteRecordNormalized, MatcherPatternPath } from 'vue-router/experimental'
 
 // the characters the router never percent-encodes in a path
 const PLAIN_PATH_RE = /^\/[\w\-.~!$&'()*+,;=:@/]*$/
@@ -9,13 +9,13 @@ export function isPlainAbsolutePath (to: string): boolean {
   return PLAIN_PATH_RE.test(to)
 }
 
-const aliasedRoutes = new WeakMap<readonly RouteRecordNormalized[], boolean>()
+const aliasedRoutes = new WeakMap<readonly EXPERIMENTAL_RouteRecordNormalized[], boolean>()
 
 /**
  * Whether `path` might resolve to a record in `currentRoute.matched`, the precondition for a
  * link being active. The router stores a matcher as `path`, shared by the records of the same path.
  */
-export function mayMatchCurrentRoute (currentRoute: RouteLocationGeneric, path: string, routes: readonly RouteRecordNormalized[]): boolean {
+export function mayMatchCurrentRoute (currentRoute: RouteLocationGeneric, path: string, routes: readonly EXPERIMENTAL_RouteRecordNormalized[]): boolean {
   // an alias is a record of its own, which the records it is an alias of do not list
   let hasAliases = aliasedRoutes.get(routes)
   if (hasAliases === undefined) {
