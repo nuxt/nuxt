@@ -34,11 +34,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       # check unversioned docs links against the docs for this branch's major version
       - name: Resolve docs version
         id: docs
         run: echo "version=$(jq -r '.version | split(".")[0]' packages/nuxt/package.json).x" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare PR lychee config
+        if: github.event_name == 'pull_request'
+        env:
+          DOCS_VERSION: ${{ steps.docs.outputs.version }}
+          LYCHEE_PR_CONFIG: ${{ runner.temp }}/lychee-pr.toml
+        run: node scripts/prepare-lychee-pr-config.mjs
 
       # on pull requests, only check internal docs links to avoid
       # failures caused by flaky external sites
@@ -49,9 +57,9 @@ jobs:
           # arguments with file types to check
           args: >-
             '-c=lychee.toml'
+            '-c=${{ runner.temp }}/lychee-pr.toml'
             --exclude '^https?://'
             --include 'https://nuxt\.com/docs'
-            --remap '^https://nuxt\.com/docs/([^0-9].*)$ https://nuxt.com/docs/${{ steps.docs.outputs.version }}/$1'
             './docs/**/*.md'
             './docs/**/*.html'
           # fail the action on broken links
