@@ -170,14 +170,15 @@ export function getRequestURL (event: EventWithURL, options: ForwardedOptions = 
  *
  * @since 4.6.0
  */
-export function getRequestHost (event: EventWithRequest, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
+export function getRequestHost (event: EventWithURL, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
   if (options.xForwardedHost) {
     const forwarded = event.req.headers.get('x-forwarded-host')?.split(',')[0]!.trim()
     if (forwarded) {
       return forwarded
     }
   }
-  return event.req.headers.get('host') || (URL.canParse(event.req.url) ? new URL(event.req.url).host : '')
+  const url = event.url ?? (URL.canParse(event.req.url) ? new URL(event.req.url) : undefined)
+  return event.req.headers.get('host') || url?.host || ''
 }
 
 /**
