@@ -49,7 +49,7 @@ interface HandlerRoute {
   handlers: Record<string, boolean>
 }
 
-let handlerRouter: { router: ReturnType<typeof createRouter<HandlerRoute>>, matcher: ReturnType<typeof toRouteMatcher> } | undefined
+let handlerRouter: { router: ReturnType<typeof createRouter<HandlerRoute>>, matcher: ReturnType<typeof toRouteMatcher>, fallbacks: Set<boolean> } | undefined
 
 /**
  * Whether the h3 router of nitropack dispatches a request for a path without the base URL to the
@@ -63,7 +63,8 @@ function isRendererRequest (method: string, path: string): boolean | undefined {
       if (!routes[route]) { router.insert(route, routes[route] = { handlers: {} }) }
       routes[route].handlers[routeMethod] = renderer
     }
-    handlerRouter = { router, matcher: toRouteMatcher(router) }
+    const fallbacks = new Set(Object.values(routes).map(route => route.handlers.all).filter(renderer => renderer !== undefined))
+    handlerRouter = { router, matcher: toRouteMatcher(router), fallbacks }
   }
   const matched = handlerRouter.router.lookup(path)
   if (!matched) { return false }
@@ -72,9 +73,9 @@ function isRendererRequest (method: string, path: string): boolean | undefined {
   if (handled !== undefined) { return handled }
   const fallbacks = (handlerRouter.matcher.matchAll(path) as HandlerRoute[]).reverse()
   const renderer = fallbacks.map(handledBy).find(renderer => renderer !== undefined)
-  // h3 stores the first `all` fallback on the matched route, so requests of any method may take it once one method has
-  const cached = fallbacks.map(route => route.handlers.all).find(renderer => renderer !== undefined)
-  return cached === undefined || cached === renderer ? renderer === true : undefined
+  // h3 stores the first `all` fallback it finds for any path on the route that path looks up, so
+  // a request may take the fallback of an earlier request for another path
+  return [...handlerRouter.fallbacks].every(cached => cached === renderer) ? renderer === true : undefined
 }
 
 /**

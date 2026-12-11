@@ -167,6 +167,18 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/shared/_payload.json'))).toEqual({ ssr: true, headers: { ...partner, 'cache-control': 'private, no-store' } })
   })
 
+  it('resolves cors headers for a payload url only when they agree with its page while h3 may dispatch it to a fallback stored for another path', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/a/:id': { headers: { 'access-control-allow-origin': 'https://partner.example', 'access-control-allow-credentials': 'true' } },
+        '/a': { isr: 60, headers: { 'x-page': 'a' } },
+      },
+      serverHandlerRoutes: [['/a/**', 'get', false], ['/:id/_payload.json', 'all', false], ['/**', 'all', true]],
+    })
+    expect(resolveRequestRouteRules(event('/a/_payload.json', {}, 'OPTIONS'))).toEqual({ ssr: true, headers: { 'x-page': 'a', 'cache-control': 'private, no-store' } })
+  })
+
   it('resolves cors headers for a path whose readings match different rules only when every reading agrees', async () => {
     const { matchRouteRules } = await load({
       routeRules: {

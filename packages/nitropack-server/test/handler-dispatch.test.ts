@@ -105,7 +105,7 @@ describe('nitropack handler dispatch', () => {
     ), { numRuns: 300 })
   }, 60_000)
 
-  it.fails('leaves open a fallback h3 v1 stores on a route while dispatching another path', async () => {
+  it('leaves open a fallback h3 v1 stores on a route while dispatching another path', async () => {
     const { dispatch, mirrored } = await load([['/a/**', 'get', false], ['/:id/_payload.json', 'all', false]])
     await dispatch('POST', '/a/b/_payload.json')
     const renderer = await dispatch('OPTIONS', '/a/_payload.json')
