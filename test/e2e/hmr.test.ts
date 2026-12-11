@@ -122,7 +122,6 @@ test('SSR fetches pick up an edited server route', async ({ fetch }) => {
 })
 
 test('removing and adding a server plugin', async ({ fetch }) => {
-  test.fail(!isNitropack, 'the nitro v3 dev server keeps applying a removed server plugin')
   const response = () => fetch('/api/hmr-value').then(r => `${r.status} ${r.headers.get('x-hmr-plugin')}`)
   await poll(response).toBe('200 v1')
 

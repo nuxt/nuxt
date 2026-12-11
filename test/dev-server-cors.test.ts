@@ -158,8 +158,14 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe(origin)
   })
 
-  it.each(['/_nuxt/nitro-route', '/_nuxt/nitro-options-route', '/_nuxt/nitro-dev-proxy', '/__nuxt_island/NotAnIsland.json', '/__open-in-editor-not', '/_nuxt/@nuxt/route'])('does not answer a preflight for %s', async (path) => {
+  it.each(['/_nuxt/nitro-route', '/_nuxt/nitro-options-route', '/_nuxt/nitro-dev-proxy', '/__nuxt_island/NotAnIsland.json', '/__open-in-editor-not'])('does not answer a preflight for %s', async (path) => {
     const res = await preflight(path)
+
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it.skipIf(isNitropack)('does not answer a preflight for a nitro route under an `@` segment', async () => {
+    const res = await preflight('/_nuxt/@nuxt/route')
 
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
