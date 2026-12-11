@@ -1,7 +1,7 @@
 ---
 title: 'Nuxt API Reference'
 titleTemplate: '%s'
-description: 'Explore all Nuxt Internals: Components, Composables, Utils, Commands and more.'
+description: 'Explore all Nuxt Internals: Components, Composables, Utils, Server, Commands and more.'
 navigation: false
 surround: false
 ---
@@ -13,8 +13,11 @@ surround: false
   ::card{icon="i-lucide-arrow-left-right" title="Composables" to="/docs/api/composables/use-app-config"}
   Discover Nuxt composable functions for data-fetching, head management and more.
   ::
-  ::card{icon="i-lucide-square-function" title="Utils" to="/docs/api/utils/$fetch"}
+  ::card{icon="i-lucide-square-function" title="App Utils" to="/docs/api/utils/$fetch"}
   Learn about Nuxt utility functions for navigation, error handling and more.
+  ::
+  ::card{icon="i-lucide-server" title="Server" to="/docs/api/server/handlers"}
+  Look up the `nuxt/server` utilities for handlers, requests, responses and more.
   ::
   ::card{icon="i-lucide-square-terminal" title="Commands" to="/docs/api/commands/add"}
   List of Nuxt CLI commands to init, analyze, build, and preview your application.
