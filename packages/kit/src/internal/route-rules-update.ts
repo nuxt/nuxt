@@ -1,7 +1,6 @@
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import { defu } from 'defu'
 import type { NitroRouteConfig } from '../nitro-types.ts'
-import { tryUseNitro } from '../nitro.ts'
 import { normalizeAppMiddlewareRules } from './route-rules.ts'
 
 /**
@@ -45,7 +44,7 @@ function getComposition (nuxt: Nuxt): RouteRulesComposition {
  */
 export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules: Record<string, NitroRouteConfig>): void | Promise<void> {
   const composition = getComposition(nuxt)
-  const nitro = tryUseNitro()
+  const nitro = (nuxt as any)._nitro as NitroInstance | undefined
   let applied: Record<string, NitroRouteConfig>
   if (nitro) {
     applied = (nitro.options as { routeRules?: Record<string, NitroRouteConfig> }).routeRules ?? {}
