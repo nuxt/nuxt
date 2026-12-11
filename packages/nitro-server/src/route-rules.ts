@@ -242,7 +242,7 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
             `const RENDERER_ROUTES = ${JSON.stringify(renderer)}`,
             `const SHARED_RENDERER_ROUTES = ${JSON.stringify(shared)}`,
             FIND_ROUTE_EXPORT_RE.test(code)
-              ? `const findHandlerRoute = (method, path) => { const route = findRoute(method, path); return method === 'HEAD' && !route?.data.method ? findRoute('GET', path) : route }`
+              ? `const findHandlerRoute = findRoute`
               : `const findHandlerRoute = () => undefined`,
             `const handlerRouteKey = ${handlerRouteKey.toString()}`,
             `let resolvePayloadPath = () => undefined`,

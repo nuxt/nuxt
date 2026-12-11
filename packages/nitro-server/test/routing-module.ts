@@ -27,16 +27,27 @@ export interface RoutingModule {
 export interface HandlerRoute {
   route: string
   method?: string
+  /** With `false`, a `GET` route does not answer `HEAD`. */
+  head?: boolean
 }
 
 const RENDERER = '/nuxt/runtime/handlers/renderer'
 
-/** Compile `findRoute` as nitro does for `handlers` and the app renderer at `/**`. */
+/** Compile `findRoute` as nitro does for `handlers` and the app renderer at `/**`, with a `HEAD` route for each `GET` route. */
 function compileFindRoute (handlers: HandlerRoute[], baseURL: string) {
-  const routes = [...handlers.map(h => ({ ...h, handler: `/server/${h.route}` })), { route: '/**', handler: RENDERER }]
+  const routes: Array<HandlerRoute & { handler: string }> = [...handlers.map(h => ({ ...h, handler: `/server/${h.route}` })), { route: '/**', handler: RENDERER }]
   const router = createRouter<HandlerRoute>()
+  const base = baseURL.replace(/\/$/, '')
   for (const { route, method } of routes) {
-    addRoute(router, method || '', baseURL.replace(/\/$/, '') + route, { route, method })
+    addRoute(router, method || '', base + route, { route, method })
+  }
+  const headRoutes = new Set(routes.filter(({ method }) => method?.toUpperCase() === 'HEAD').map(({ route }) => route))
+  for (const { route, method, head } of routes) {
+    if (method?.toUpperCase() !== 'GET' || headRoutes.has(route)) { continue }
+    headRoutes.add(route)
+    if (head !== false) {
+      addRoute(router, 'HEAD', base + route, { route, method })
+    }
   }
   return {
     routes: routes.map(({ route, method, handler }) => ({ route, method: method || '', data: { route, method, handler } })),

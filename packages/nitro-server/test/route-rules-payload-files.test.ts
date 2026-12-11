@@ -37,7 +37,7 @@ async function loadRequest (routeRules: Record<string, Record<string, any>>, gen
   const { default: payloadRouteRulesPlugin } = await import('../src/runtime/plugins/payload-route-rules.ts')
   ;(payloadRouteRulesPlugin as unknown as () => void)()
   const nitro = createMatcherFromFind(state.routing.findRouteRules)
-  return (path: string) => (nitro('GET', path).routeRules ?? {}) as Record<string, any>
+  return (path: string, method = 'GET') => (nitro(method, path).routeRules ?? {}) as Record<string, any>
 }
 
 describe('route rules of a payload file served without the renderer', () => {
@@ -117,6 +117,19 @@ describe('route rules of a payload file served without the renderer', () => {
 
     const rendered = await loadRequest(routeRules, [], [{ route: '/**', method: 'POST' }])
     expect(rendered('/api/_payload.json')).not.toHaveProperty('headers')
+  })
+
+  it('applies the rules of the route nitro dispatches a HEAD request for a payload url to', async () => {
+    const routeRules = {
+      '/**': { ssr: true, isr: 60 },
+      '/api/:id': { headers: { 'x-rule': 'child' } },
+    }
+    const served = await loadRequest(routeRules, [], [{ route: '/api/**', method: 'GET' }])
+    expect(served('/api/_payload.json', 'HEAD')).toMatchObject({ headers: { 'x-rule': 'child' } })
+
+    const rendered = await loadRequest(routeRules, [], [{ route: '/api/**', method: 'GET', head: false }])
+    expect(rendered('/api/_payload.json', 'GET')).toMatchObject({ headers: { 'x-rule': 'child' } })
+    expect(rendered('/api/_payload.json', 'HEAD')).not.toHaveProperty('headers')
   })
 
   it('does not store the response to a payload url of a catch-all route the renderer shares with a server handler', async () => {
