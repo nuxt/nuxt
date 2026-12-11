@@ -247,14 +247,13 @@ export async function listTodos () {
 
 `$fetch.create(defaults)` returns a new `$fetch` with default options. Headers and query parameters from a call are merged over the defaults, key by key. Any other option set on a call, including an interceptor, replaces the default.
 
-An instance created from `$fetch` keeps the typing of your server routes, resolved against its `baseURL`.
+An instance created from `$fetch` keeps the typing of your server routes, resolved against its `baseURL`. A `baseURL` set here also turns off the [`app.baseURL` prefix](#base-url) for every call, so include your app's base path in it if the app is served from a sub-path.
 
 ```ts [app/plugins/api.ts]
 export default defineNuxtPlugin(() => {
   return {
     provide: {
       api: $fetch.create({
-        baseURL: '/api',
         headers: { 'x-client': 'app' },
         retry: 2,
       }),
@@ -263,7 +262,7 @@ export default defineNuxtPlugin(() => {
 })
 ```
 
-Then call `useNuxtApp().$api('/todos')` wherever you need it.
+Then call `useNuxtApp().$api('/api/todos')` wherever you need it.
 
 ::read-more{to="/docs/guide/recipes/custom-usefetch"}
 Read more about creating a custom fetcher for an external API.
