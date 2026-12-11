@@ -45,7 +45,7 @@ router.resolve({ name: 'home' })
 ```
 
 ::note
-Nuxt compiles the page routes at build time, so the router has no `addRoute()`, `removeRoute()` or `clearRoutes()` methods. Add routes with the [`pages:extend`](/docs/guide/recipes/custom-routing#pages-hook) hook instead.
+Nuxt compiles the page routes at build time, so the router has no `addRoute()`, `removeRoute()` or `clearRoutes()` methods. Add routes with the [`pages:extend`](/docs/guide/recipes/custom-routing#pages-hook) hook instead. If you only know the routes at runtime, [add them to a dynamic resolver](/docs/guide/recipes/custom-routing#adding-routes-at-runtime).
 ::
 
 `resolve()`, `push()` and `replace()` normalize a string location like a URL: characters that need it are percent-encoded, and existing percent-encoded sequences are kept. For example, `router.resolve('/a"b').fullPath` is `/a%22b`.
