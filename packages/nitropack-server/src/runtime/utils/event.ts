@@ -126,21 +126,51 @@ const BODY_READ_METHODS = new Set(['arrayBuffer', 'blob', 'bytes', 'formData', '
 
 const RAW_BODY = Symbol.for('h3RawBody')
 
-interface RequestBody {
-  read (): Promise<Uint8Array<ArrayBuffer>>
-  stream (): ReadableStream<Uint8Array<ArrayBuffer>>
+interface RequestBodyState {
+  streamed: boolean
+  preferBuffered: boolean
+  rawStream?: ReadableStream<Uint8Array<ArrayBuffer>>
 }
 
-const requestBodies = new WeakMap<object, RequestBody>()
+const requestBodies = new WeakMap<object, RequestBodyState>()
+
+function bodyUnusableError (): TypeError {
+  return new TypeError('Body is unusable: Body has already been read')
+}
+
+function getRequestBodyState (req: H3Event['node']['req']): RequestBodyState {
+  let state = requestBodies.get(req)
+  if (!state) {
+    state = { streamed: false, preferBuffered: false }
+    requestBodies.set(req, state)
+  }
+  return state
+}
+
+function isBufferedByH3 (event: H3Event, req: H3Event['node']['req'] & Record<PropertyKey, unknown>, state: RequestBodyState): boolean {
+  return !state.streamed && Boolean(event._requestBody || req[RAW_BODY] || req.rawBody || req.body)
+}
+
+function hasIncomingBody (req: H3Event['node']['req']): boolean {
+  return Boolean(
+    Number.parseInt(req.headers['content-length'] || '')
+    || /\bchunked\b/i.test(String(req.headers['transfer-encoding'] ?? '')),
+  )
+}
+
+function markStreamed (req: H3Event['node']['req'], state: RequestBodyState): void {
+  if (!state.streamed) {
+    state.streamed = true
+    Object.defineProperty(req, RAW_BODY, {
+      configurable: true,
+      get: () => Promise.reject(bodyUnusableError()),
+    })
+  }
+}
 
 /**
- * The request in the web-standard shape, with every read of its body served from the bytes
- * h3 v1 caches on the node request.
- *
- * A body read here and a `readBody(event)` elsewhere in the same request therefore resolve
- * to the same bytes whichever happens first, and reading the request twice - directly, from
- * a clone, or as a stream - resolves the same bytes each time rather than the second read
- * finding a stream the first has drained.
+ * The request in the web-standard shape, with whole-body reads served from the bytes h3 v1
+ * caches on the node request and raw `body` streams passed through unbuffered when read first.
  */
 function toWebRequest (event: H3Event): Request {
   const existing = (event as { web?: { request?: Request } }).web?.request
@@ -154,27 +184,50 @@ function toWebRequest (event: H3Event): Request {
     return new Request(url, { method, headers: event.headers, signal: toRequestSignal(event) })
   }
 
+  const req = event.node.req as H3Event['node']['req'] & Record<PropertyKey, unknown>
+  const state = getRequestBodyState(req)
   const request = new Request(url, {
     method,
     headers: event.headers,
-    body: getRequestBody(event).stream(),
     signal: toRequestSignal(event),
-    // @ts-expect-error undici option, required to send a stream body
-    duplex: 'half',
   })
 
-  const copy = () => getRequestBody(event).read().then(body => new Response(body, { headers: request.headers }))
+  const copy = () => {
+    if (state.streamed || state.rawStream?.locked) {
+      return Promise.reject(bodyUnusableError())
+    }
+    return readRawBody(event, false).then(body => new Response(body ? new Uint8Array(body) : null, { headers: request.headers }))
+  }
 
   const buffered: Request = new Proxy(request, {
     get (target, property) {
       if (property === 'bodyUsed') {
-        return false
+        return state.streamed
       }
       if (property === 'body') {
-        return getRequestBody(event).stream()
+        if (state.streamed) {
+          return state.rawStream!
+        }
+        if (state.preferBuffered || isBufferedByH3(event, req, state) || !hasIncomingBody(req)) {
+          return toBufferedStream(event)
+        }
+        return (state.rawStream ??= toOneShotStream(event, req, state))
       }
       if (property === 'clone') {
-        return () => buffered
+        return () => {
+          if (state.streamed || state.rawStream?.locked) {
+            throw bodyUnusableError()
+          }
+          state.preferBuffered = true
+          return new Request(url, {
+            method,
+            headers: target.headers,
+            body: toBufferedStream(event),
+            signal: target.signal,
+            // @ts-expect-error undici option, required to send a stream body
+            duplex: 'half',
+          })
+        }
       }
       if (typeof property === 'string' && BODY_READ_METHODS.has(property)) {
         return () => copy().then(response => response[property as 'text']())
@@ -204,84 +257,59 @@ function toRequestSignal (event: H3Event): AbortSignal {
   return controller.signal
 }
 
-/**
- * The body of the request, shared by every view of it and by h3's own body helpers.
- *
- * An unread node request is read incrementally, only as far as a read of the body has
- * requested, and the chunks are kept so that later reads resolve the same bytes. A body h3
- * has already read, or one the request carries in memory, is served from h3.
- */
-function getRequestBody (event: H3Event): RequestBody {
-  const req = event.node.req as H3Event['node']['req'] & Record<PropertyKey, unknown>
-  let body = requestBodies.get(req)
-  if (!body) {
-    const hasBody = Number.parseInt(req.headers['content-length'] || '') || /\bchunked\b/i.test(String(req.headers['transfer-encoding'] ?? ''))
-    const readByH3 = event._requestBody || req[RAW_BODY] || req.rawBody || req.body
-    body = hasBody && !readByH3 ? toIncrementalBody(req) : toRawBody(event)
-    requestBodies.set(req, body)
-  }
-  return body
-}
-
-function toRawBody (event: H3Event): RequestBody {
-  const read = () => readRawBody(event, false).then(body => body ? new Uint8Array(body) : new Uint8Array())
-  return {
-    read,
-    stream: () => new ReadableStream({
-      async pull (controller) {
-        const body = await read()
-        if (body.byteLength) {
-          controller.enqueue(body)
-        }
-        controller.close()
-      },
-    }, { highWaterMark: 0 }),
-  }
-}
-
-function toIncrementalBody (req: H3Event['node']['req']): RequestBody {
-  const chunks: Buffer[] = []
-  let source: AsyncIterator<Buffer> | undefined
-  let done = false
-  let pending: Promise<void> | undefined
-
-  const readChunk = () => (pending ??= (source ??= req[Symbol.asyncIterator]()).next().then((result) => {
-    if (result.done) {
-      done = true
-    } else {
-      chunks.push(result.value)
-    }
-  }).finally(() => {
-    pending = undefined
-  }))
-
-  const readAll = async () => {
-    while (!done) {
-      await readChunk()
-    }
-    return Buffer.concat(chunks)
-  }
-
-  Object.defineProperty(req, RAW_BODY, { configurable: true, get: readAll })
-
-  return {
-    read: () => readAll().then(body => new Uint8Array(body)),
-    stream: () => {
-      let index = 0
-      return new ReadableStream({
-        async pull (controller) {
-          while (index >= chunks.length && !done) {
-            await readChunk()
-          }
-          if (index < chunks.length) {
-            controller.enqueue(new Uint8Array(chunks[index++]!))
-          } else {
-            controller.close()
-          }
-        },
-      }, { highWaterMark: 0 })
+function toBufferedStream (event: H3Event): ReadableStream<Uint8Array<ArrayBuffer>> {
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull (controller) {
+      const body = await readRawBody(event, false)
+      if (body && body.byteLength) {
+        controller.enqueue(new Uint8Array(body))
+      }
+      controller.close()
     },
-  }
+  }, { highWaterMark: 0 })
+}
+
+function toOneShotStream (event: H3Event, req: H3Event['node']['req'] & Record<PropertyKey, unknown>, state: RequestBodyState): ReadableStream<Uint8Array<ArrayBuffer>> {
+  let iterator: AsyncIterator<Buffer> | undefined
+  let cancelled = false
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull (controller) {
+      if (!iterator) {
+        if (state.preferBuffered || isBufferedByH3(event, req, state)) {
+          const body = await readRawBody(event, false)
+          if (cancelled) {
+            return
+          }
+          if (body && body.byteLength) {
+            controller.enqueue(new Uint8Array(body))
+          }
+          controller.close()
+          return
+        }
+        markStreamed(req, state)
+        iterator = req[Symbol.asyncIterator]()
+      }
+      const result = await iterator.next()
+      if (cancelled) {
+        return
+      }
+      if (result.done) {
+        controller.close()
+      } else {
+        controller.enqueue(new Uint8Array(result.value))
+      }
+    },
+    cancel () {
+      cancelled = true
+      if (!state.preferBuffered && !isBufferedByH3(event, req, state)) {
+        markStreamed(req, state)
+      }
+      if (iterator) {
+        req.pause?.()
+        void iterator.return?.().catch(() => {})
+      }
+    },
+  }, { highWaterMark: 0 })
 }
 
 export const PORTABLE_EVENT = '~portable'

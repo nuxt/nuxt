@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'pathe'
-import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, getLayerDirectories, logger } from '@nuxt/kit'
+import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, logger } from '@nuxt/kit'
 import { bundlerDiagnostics, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
@@ -12,6 +12,7 @@ import { setupSSR } from './ssr.ts'
 import { SERVER_ONLY_RULES } from './route-rules.ts'
 import { setupDevServer } from './dev.ts'
 import { BuildEnvironmentsPlugin, DocumentPlugin, EntryImportMapPlugin, documentPath } from './document.ts'
+import { unservedServerHandlers } from './handlers.ts'
 import { finishStaticOutput, writeStaticOutput } from './output.ts'
 import { RUNTIME_CONFIG_ID, RuntimeConfigPlugin } from './runtime-config.ts'
 import { SpaDocumentPlugins, rendersSpaDocument } from './spa-document.ts'
@@ -35,9 +36,13 @@ export const meta: NuxtServerBuilderMeta = {
  * `nuxt generate` crawls that server at the end of the build, leaving the public directory
  * as the whole deployable.
  *
- * Features that need a server runtime are unsupported: server routes and middleware,
- * route rules an HTTP layer answers (caching, proxying, CORS), and composables that need more of a request than the
- * platform provides. Modules work to the extent that they do not require one:
+ * With SSR enabled, server handlers registered for the `nuxt` server API are served in front
+ * of the renderer: in development, from the built server, and while prerendering.
+ *
+ * Features that need a server runtime are unsupported: server middleware, server handlers
+ * without a `nuxt` variant, the `server/` directory, server plugins, route rules an HTTP
+ * layer answers (caching, proxying, CORS), and composables that need more of a request than
+ * the platform provides. Modules work to the extent that they do not require one:
  * `useNitro()` throws and the `nitro:config` / `nitro:init` hooks never fire.
  */
 export function bundle (nuxt: Nuxt): Promise<void> {
@@ -234,9 +239,7 @@ function warnExperimental (nuxt: Nuxt, build: { ssr: boolean, unsupported: strin
 
   const unsupported = [...build.unsupported]
 
-  if (nuxt.options.serverHandlers.length || getLayerDirectories(nuxt).some(dirs => existsSync(dirs.server))) {
-    unsupported.push('server routes and server middleware')
-  }
+  unsupported.push(...unservedServerHandlers(nuxt, build.ssr))
   const routeRules = Object.values(nuxt.options.routeRules || {})
   const ignoredRules = [...new Set(routeRules.flatMap(rules => Object.keys(rules || {}).filter(key => SERVER_ONLY_RULES.has(key))))]
   if (ignoredRules.length) {

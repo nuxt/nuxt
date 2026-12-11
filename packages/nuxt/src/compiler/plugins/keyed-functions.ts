@@ -241,11 +241,10 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
         const LOCAL_FUNCTION_NAMES_RE = new RegExp(`\\b(${[...possibleLocalFunctionNames].map(f => escapeRE(f)).join('|')})\\b`)
 
         function processKeyedFunction (
-          walkContext: ThisParameterType<NonNullable<Parameters<typeof walk>[1]['enter']>>, // TODO: export type from `oxc-walker`
           node: ESTree.Node,
           handler: (ctx: { parsedCall: FunctionCallMetadata, fnMeta: KeyedFunction }) => void,
         ) {
-          if (node.type !== 'CallExpression' && node.type !== 'ChainExpression') { return }
+          if (node.type !== 'CallExpression') { return }
           const parsedCall = parseStaticFunctionCall(node, LOCAL_FUNCTION_NAMES_RE)
           if (!parsedCall) { return }
 
@@ -266,14 +265,12 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           }
 
           if (!importSourceResolved) {
-            walkContext.skip()
             return
           }
 
           const fnMeta = getFunctionMetaByLocalName(parsedCall.name, importSourceResolved)
 
           if (!fnMeta) {
-            walkContext.skip()
             return
           }
 
@@ -286,7 +283,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               // do not skip when there is a spread element (we don't know how many arguments there are)
               && !parsedCall.callExpression.arguments.some(a => a.type === 'SpreadElement')
             ) {
-              walkContext.skip()
               return
             }
 
@@ -319,7 +315,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               handler({ parsedCall, fnMeta })
             }
 
-            walkContext.skip()
             return
           }
 
@@ -337,8 +332,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               handler({ parsedCall, fnMeta })
             }
 
-            // prevent descending into CallExpression of a ChainExpression
-            walkContext.skip()
             return
           }
         }
@@ -346,7 +339,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
         walk(program, {
           scopeTracker,
           enter (node) {
-            processKeyedFunction(this, node, ({ parsedCall, fnMeta }) => {
+            processKeyedFunction(node, ({ parsedCall, fnMeta }) => {
               // (workaround for webpack calling the build plugin multiple times on the same file in some cases)
               // skip key injection if we already injected one
               const lastArgument = parsedCall.callExpression.arguments[parsedCall.callExpression.arguments.length - 1]

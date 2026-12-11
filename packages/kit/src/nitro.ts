@@ -11,6 +11,7 @@ const SERVER_APIS = new Set<ServerApi>(['nitro2', 'nitro3', 'nuxt'])
 // `nuxt/server` has no plugin surface, so a startup plugin is written against a nitro major
 const NITRO_APIS = new Set<ServerApi>(['nitro2', 'nitro3'])
 const NITRO_SERVER_BUILDER_RE = /(?:^|[\\/])(?:@nuxt\/)?nitro(?:pack)?-server(?:$|[\\/.])/
+const NITROPACK_SERVER_BUILDER_RE = /(?:^|[\\/])(?:@nuxt\/)?nitropack-server(?:$|[\\/.])/
 
 /**
  * The server APIs the configured `server.builder` runs, most preferred first, or
@@ -24,6 +25,9 @@ export function getHostServerApis (nuxt: Nuxt = useNuxt()): ServerApi[] | undefi
     return [...meta.serverApis]
   }
   const builder = (nuxt.options as { server?: { builder?: unknown } }).server?.builder
+  if (typeof builder === 'string' && NITROPACK_SERVER_BUILDER_RE.test(builder)) {
+    return ['nitro2', 'nuxt']
+  }
   if (builder !== undefined && !(typeof builder === 'string' && NITRO_SERVER_BUILDER_RE.test(builder))) {
     return ['nuxt']
   }

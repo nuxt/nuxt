@@ -68,6 +68,52 @@ describe('renderer options', () => {
     expect(loop).toHaveBeenCalledOnce()
     expect(loop).toHaveBeenCalledWith({ url: '/page', chain: '`/page` -> `/other` -> `/page`' })
   })
+
+  it('passes the render event to a callable island handler and falls back to fetch for stubs', async () => {
+    const callable = vi.fn(() => Promise.resolve(new Response('callable')))
+    vi.doMock('#internal/nuxt/island-renderer.mjs', () => ({ default: callable }))
+    vi.resetModules()
+    const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
+    const event = { req: new Request('http://localhost/__nuxt_island/Test_1.json'), url: new URL('http://localhost/__nuxt_island/Test_1.json'), res: { headers: new Headers({ 'set-cookie': 'a=1' }) } } as unknown as RendererEvent
+
+    const res = await rendererOptions.renderIsland!(event)
+
+    expect(callable).toHaveBeenCalledWith(event)
+    expect(await res?.text()).toBe('callable')
+
+    const stubFetch = vi.fn(() => undefined)
+    vi.doMock('#internal/nuxt/island-renderer.mjs', () => ({ default: { fetch: stubFetch } }))
+    vi.resetModules()
+    const { rendererOptions: stubOptions } = await import('../src/runtime/utils/renderer/options.ts')
+
+    await stubOptions.renderIsland!(event)
+
+    expect(stubFetch).toHaveBeenCalledWith(event.req)
+    vi.doUnmock('#internal/nuxt/island-renderer.mjs')
+  })
+
+  it.each([204, 205, 304])('omits the body for null-body status %i in createResponse and createDocumentResponse', async (status) => {
+    const { rendererOptions } = await import('../src/runtime/utils/renderer/options.ts')
+
+    const docRes = rendererOptions.createDocumentResponse!(['<html></html>'], { status })
+    expect(docRes.status).toBe(status)
+    expect(docRes.body).toBeNull()
+
+    const strRes = rendererOptions.createResponse('<html></html>', { status })
+    expect(strRes.status).toBe(status)
+    expect(strRes.body).toBeNull()
+
+    let cancelled = false
+    const stream = new ReadableStream({ cancel () { cancelled = true } })
+    const streamRes = rendererOptions.createResponse(stream, { status })
+    expect(streamRes.status).toBe(status)
+    expect(streamRes.body).toBeNull()
+    expect(cancelled).toBe(true)
+
+    const okRes = rendererOptions.createDocumentResponse!(['<html></html>'], { status: 201 })
+    expect(okRes.status).toBe(201)
+    expect(await okRes.text()).toBe('<html></html>')
+  })
 })
 
 describe('renderer options while prerendering', () => {

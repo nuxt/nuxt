@@ -10,6 +10,8 @@ import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 
 import { withBaseURL, withoutBaseURL } from './base.ts'
 import { createRequestEvent } from './event.ts'
+import { callServerHandler } from './handlers.ts'
+import type { FindServerHandler } from './handlers.ts'
 
 /** The renderer, as `createNuxtRenderer()` returns it. */
 export interface NuxtRenderer {
@@ -80,13 +82,14 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
 const PRERENDER_HINTS_HEADER = 'x-nuxt-prerender'
 
 /**
- * A web-standard handler over the renderer: it renders the request, and renders the app's
- * error page for a request the render refused. In development it also serves the live
- * error channel and publishes what it failed on to it. `context` seeds the context of the
- * request event, whose URL the renderer reads relative to `baseURL`. A request outside
- * `baseURL` is redirected under it.
+ * A web-standard handler over the renderer: it responds with the server handler a request
+ * matches in `findServerHandler`, renders any other request, and renders the app's error page
+ * for a request either one refused. In development it also serves the live error channel and
+ * publishes what it failed on to it. `context` seeds the context of the request event, whose
+ * URL the renderer reads relative to `baseURL`. A request outside `baseURL` is redirected
+ * under it.
  */
-export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules, baseURL = '/'): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
+export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules, baseURL = '/', findServerHandler?: FindServerHandler): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
   const devCss = import.meta.dev
     ? import('./dev-css.ts').then((module) => {
         module.connectDevClientCss()
@@ -121,8 +124,13 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
     if (rules.redirect) {
       return redirectResponse(event, rules.redirect, rules.headers)
     }
-    event.url = url
     try {
+      const handled = findServerHandler && await callServerHandler(findServerHandler, event, url.pathname, rules)
+      if (handled) {
+        return handled
+      }
+      request.signal.throwIfAborted()
+      event.url = url
       const response = await renderer.fetch(event)
       applyHeaders(response, rules.headers)
       if (import.meta.prerender) {

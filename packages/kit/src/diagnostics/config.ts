@@ -28,6 +28,11 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       why: (p: { files: string }) => `External configuration files are not supported: ${p.files}.`,
       fix: 'Move these configurations into `nuxt.config.ts` and delete the external config files.',
     },
+    NUXT_B5005: {
+      why: (p: { filePath: string }) => `Nuxt schema could not be loaded from \`${p.filePath}\`.`,
+      fix: 'Ensure the file exports a valid object with `defineNuxtSchema()` or as a plain object.',
+      docs: false,
+    },
     NUXT_B5006: {
       why: (p: { option: string }) => `\`${p.option}\` is used in dev mode, which causes a memory leak.`,
       fix: 'Remove the hash option from your webpack config.',
@@ -36,6 +41,11 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5007: {
       why: 'The webpack server config `target` is not set to "node".',
       fix: 'Set `target: "node"` in your webpack server configuration.',
+      docs: false,
+    },
+    NUXT_B5009: {
+      why: '`@parcel/watcher` cannot be resolved in your project, so `chokidar` is being used instead.',
+      fix: (p: { installCommand: string }) => `Install \`@parcel/watcher\` for better file watching: \`${p.installCommand}\`.`,
       docs: false,
     },
     NUXT_B5010: {
@@ -56,6 +66,11 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5018: {
       why: (p: { source: string }) => `Extending from \`${p.source}\` downloads the layer at build time, which needs the \`giget\` package.`,
       fix: (p: { source: string, installCommand: string }) => `Add the layer to \`package.json\` instead, so it is pinned and in your lockfile (for example \`"my-layer": "${p.source.replace(/^gh:/, 'github:')}#<commit>"\`), then extend from its package name. Otherwise run \`${p.installCommand}\` to keep downloading it.`,
+      docs: false,
+    },
+    NUXT_B5019: {
+      why: (p: { filePath: string }) => `The Nuxt schema in \`${p.filePath}\` was skipped because \`jiti\` is not installed. A schema file's JSDoc annotations are read by an import-time transform, which is the one part of loading it the runtime cannot do on its own.`,
+      fix: (p: { installCommand: string, hint?: string }) => `${p.hint ? `${p.hint} Alternatively, run` : 'Run'} \`${p.installCommand}\` to load it, or remove the \`nuxt.schema\` file.`,
       docs: false,
     },
     NUXT_B5021: {
@@ -121,6 +136,16 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Replace `<NuxtClientFallback>` with `<NuxtErrorBoundary retry-on-client>`, moving fallback content into the `#error` slot (and dropping `retry-on-client` where you used `keep-fallback`). Make sure `experimental.ssrErrorBoundary` is enabled, then remove `experimental.clientFallback` from your `nuxt.config`.',
       docs: false,
     },
+    NUXT_B5036: {
+      why: (p: { filePath: string, error: string }) => `The Nuxt schema in \`${p.filePath}\` was skipped because the runtime could not load it: ${p.error}`,
+      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Alternatively, run \`${p.installCommand}\` and Nuxt will load it through jiti instead.` : p.hint,
+      docs: false,
+    },
+    NUXT_B5037: {
+      why: (p: { filePath: string, error: string }) => `The Nuxt schema in \`${p.filePath}\` was loaded through jiti because the runtime could not load it: ${p.error}`,
+      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Your project does not depend on jiti, so run \`${p.installCommand}\` if you want to keep loading it through jiti.` : p.hint,
+      docs: false,
+    },
     NUXT_B5038: {
       why: (p: { variable: string, version: string }) => `\`${p.variable}\` is set, but Node.js ${p.version} does not route build-time requests through it unless its built-in proxy support is turned on.`,
       fix: 'Set `NODE_USE_ENV_PROXY=1` to send `fetch`, `node:http` and `node:https` requests through the proxy, or upgrade to Node.js 24. Set `NODE_USE_ENV_PROXY=0` to keep requests direct and silence this warning.',
@@ -148,6 +173,11 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5048: {
       why: (p: { issues: string }) => `The app config set in \`nuxt.config\` or by a module does not match its schema:\n  - ${p.issues}`,
       fix: 'Update the listed values in `appConfig` in `nuxt.config`, or the schema they are declared with.',
+      docs: false,
+    },
+    NUXT_B5049: {
+      why: '`extendNuxtSchema()` does nothing on Nuxt 5, where `nuxt.schema` files are no longer read.',
+      fix: 'Declare the schema in the `appConfig` option of `nuxt.config`, or pass it to `updateAppConfig()`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#nuxtschema-files-are-removed`.',
       docs: false,
     },
   },

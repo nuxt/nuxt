@@ -8,6 +8,7 @@ import { defu } from 'defu'
 import type { Plugin, ViteDevServer } from 'vite'
 
 import { distDir } from './dirs.ts'
+import { addServerHandlersTemplate } from './handlers.ts'
 import { isPrerendering } from './prerender.ts'
 import { addRouteRulesTemplate } from './route-rules.ts'
 
@@ -51,7 +52,7 @@ export function setupSSR (nuxt: Nuxt, outputDir: string): { entry: string, handl
   const unsupported = disableUnsupported(nuxt)
 
   const serverDir = resolve(outputDir, 'server')
-  const { entry, handler } = addServerEntry(nuxt, serverRuntime, prerender, addRouteRulesTemplate())
+  const { entry, handler } = addServerEntry(nuxt, serverRuntime, prerender, addRouteRulesTemplate(), addServerHandlersTemplate())
 
   nuxt.options.vite.plugins.push(
     AppServerEnvironmentsPlugin(nuxt),
@@ -90,12 +91,13 @@ function AppServerEnvironmentsPlugin (nuxt: Nuxt): Plugin {
  * The modules the render is reached through. Everything they import is imported by absolute
  * path, so neither needs an alias of its own to resolve.
  *
- * The handler is the render and nothing else, importing no node built-in, so an environment
- * a deploy target owns can build it for whatever it runs on. The entry is what this
- * builder's own environment builds: the handler behind a node server that serves the static
- * output in front of it and listens when it is run as the main module.
+ * The handler is the render and the server handlers in front of it, importing no node
+ * built-in of its own, so an environment a deploy target owns can build it for whatever it
+ * runs on. The entry is what this builder's own environment builds: the handler behind a
+ * node server that serves the static output in front of it and listens when it is run as
+ * the main module.
  */
-function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender: boolean, routeRules: string): { entry: string, handler: string } {
+function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender: boolean, routeRules: string, serverHandlers: string): { entry: string, handler: string } {
   const baseURL = () => JSON.stringify(nuxt.options.app.baseURL || '/')
 
   const { dst: handler } = addTemplate({
@@ -106,11 +108,12 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
       `import { useRuntimeConfig } from ${JSON.stringify(useServerBuild(nuxt).runtime.runtimeConfig)}`,
       `import { createFetchHandler, createRendererOptions } from ${JSON.stringify(resolve(distDir, 'runtime/renderer'))}`,
       `import matchRouteRules from ${JSON.stringify(routeRules)}`,
+      `import findServerHandler from ${JSON.stringify(serverHandlers)}`,
       ...prerender ? [`import { createPrerenderOptions } from ${JSON.stringify(resolve(distDir, 'runtime/prerender'))}`] : [],
       '',
       `useRuntimeConfig()`,
       `const renderer = createNuxtRenderer(createRendererOptions(useRuntimeConfig, matchRouteRules, ${baseURL()}${prerender ? `, createPrerenderOptions({ sharedData: ${!!nuxt.options.experimental.sharedPrerenderData} })` : ''}))`,
-      `export const fetch = createFetchHandler(renderer, matchRouteRules, ${baseURL()})`,
+      `export const fetch = createFetchHandler(renderer, matchRouteRules, ${baseURL()}, findServerHandler)`,
       `export default { fetch }`,
     ].join('\n'),
   })
