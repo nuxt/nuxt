@@ -40,10 +40,11 @@ const routeRules = {
   '/same/:section/:id': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'same-detail' } },
 }
 
-async function runMiddleware (path: string) {
+async function runMiddleware (path: string, cacheControl = 'public, max-age=600') {
   const event = mockEvent(`http://nuxt${path}`)
+  event.context.routeRules = createMatcherFromFind(state.routing!.findRouteRules)('GET', path).routeRules
   await hooks.callHook('request', event)
-  event.res.headers.set('cache-control', 'public, max-age=600')
+  event.res.headers.set('cache-control', cacheControl)
   await middleware(event)
   return event.res.headers.get('cache-control')
 }
@@ -110,6 +111,11 @@ describe('route rule readings plugin', () => {
   it('sets the recorded cache-control on the response of a request before its handler runs', async () => {
     expect(await runMiddleware('/c/a%2Fb')).toBe('private, no-store')
     expect(await runMiddleware('/s/a%2Fb')).toBe('private, no-store')
+  })
+
+  it('keeps the cache-control a middleware sets on a request whose readings agree on the cache-control rule', async () => {
+    expect(getReadingRouteRules((await respond('/same/a%2Fb')).context)).toBeDefined()
+    expect(await runMiddleware('/same/a%2Fb', 'private, no-store')).toBe('private, no-store')
   })
 
   it('leaves the cache-control of a request whose readings match the same rules', async () => {

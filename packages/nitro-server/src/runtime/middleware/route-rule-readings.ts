@@ -7,7 +7,7 @@ import { getReadingRouteRules } from '../utils/route-rule-readings'
 const handler: ReturnType<typeof defineEventHandler> = defineEventHandler((event) => {
   const rules = getReadingRouteRules(event.context)
   const cacheControl = rules && readRuleHeader(rules, 'cache-control')
-  if (cacheControl) {
+  if (cacheControl && cacheControl !== readRuleHeader({ headers: event.context.routeRules?.headers }, 'cache-control')) {
     event.res.headers.set('cache-control', cacheControl)
   }
 })
