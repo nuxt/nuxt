@@ -74,7 +74,7 @@ The Nitro builder bundles your server. This section applies to Nitro v3. On `@nu
 
 With the Vite app builder, Nitro v3 is built as a Vite environment, in the same Vite build as your app, and `nitro.builder` is ignored with a warning.
 
-With another app builder, Nitro bundles the server with [Rolldown](https://rolldown.rs) by default. Select another Nitro builder with `nitro.builder` (or the `NITRO_BUILDER` environment variable): `rolldown`, `rollup`, `rspack` or `bun`. For example, to build your app with [Rsbuild](https://rsbuild.rs) and your server with [Rspack](https://rspack.rs):
+With another app builder, Nitro bundles the server with [Rolldown](https://rolldown.rs) by default. Select another Nitro builder with `nitro.builder` (or the `NITRO_BUILDER` environment variable): `rolldown`, `rollup`, `rspack` or `bun`. For example, to build your app with [Rsbuild](https://rsbuild.rs) (with `@nuxt/rsbuild-builder` installed) and your server with [Rspack](https://rspack.rs):
 
 ```ts [nuxt.config.ts]
 export default defineNuxtConfig({
