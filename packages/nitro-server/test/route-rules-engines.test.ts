@@ -180,7 +180,7 @@ describe('readings of a request path', () => {
     }), { numRuns: 5000, examples: corpusPaths.map(path => [path]) })
   })
 
-  it('resolve served rules for each reading h3 merges, then for each other reading of the path', async () => {
+  it('resolve served rules for the path as written, then the rules h3 applies to each reading it merges and to each other reading of the path', async () => {
     const layoutRouteRules = routeRulesArbitrary
       .filter(routeRules => Object.keys(routeRules).every(isValidKey))
       .map(routeRules => Object.fromEntries(Object.entries(routeRules).map(([key, rules]) => [key, { ...rules, appLayout: key }])) as Record<string, Record<string, any>>)
@@ -194,7 +194,8 @@ describe('readings of a request path', () => {
         })('GET', path)
         expect(merged, path).toEqual([path, ...alternatePathReadings(path) ?? []])
         const readings = [...merged, ...routePathReadings(path).filter(reading => !merged.includes(reading))]
-        expect(routing.getServedReadingRouteRules('GET', path), path).toEqual(readings.map(reading => routing.getServedRouteRules('GET', reading)))
+        const match = createMatcherFromFind(routing.findRouteRules)
+        expect(routing.getServedReadingRouteRules('GET', path), path).toEqual([routing.getServedRouteRules('GET', path), ...readings.slice(1).map(reading => match('GET', reading).routeRules)])
       }
     }), { numRuns: 300 })
   }, 60_000)

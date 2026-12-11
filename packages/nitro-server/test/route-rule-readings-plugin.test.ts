@@ -40,6 +40,9 @@ const routeRules: Record<string, Record<string, any>> = {
   '/same/:section/:id': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'same-detail' } },
   '/m/**': { swr: 600 },
   '/m/:id': { appMiddleware: { auth: true } },
+  '/e/**': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'e' } },
+  '/e/é': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'e-accent' } },
+  '/e/a b': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'e-space' } },
 }
 
 async function runMiddleware (path: string, cacheControl = 'public, max-age=600') {
@@ -136,7 +139,7 @@ describe('route rule readings plugin', () => {
   })
 
   it('records nothing for a path whose readings match the same rules', async () => {
-    for (const path of ['/h/a/b', '/h/a', '/h/a%2F', '/api/a', '/other//a']) {
+    for (const path of ['/h/a/b', '/h/a', '/h/a%2F', '/api/a', '/other//a', '/e/%C3%A9', '/e/a%20b']) {
       expect(getReadingRouteRules((await respond(path)).context), path).toBeUndefined()
     }
   })
