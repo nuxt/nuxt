@@ -203,14 +203,19 @@ async function isMergeOrder (main: Resolver, branch: Resolver, routeRules: Route
 /**
  * Whether `branch` leaves out the app middleware `name` for `path` only through
  * {@link MAIN_EXCEPTIONS.mergeOrder}: for each reading of the path that `mainReading` (main
- * resolving a single reading) enables `name` for, `branch` leaves it out when given only the
- * rules `mainReading` matches for that reading.
+ * resolving a single reading) enables `name` for, one of the keys `mainReading` matches for that
+ * reading enables `name` and another disables it, and `branch` leaves it out when given only
+ * those keys.
  */
 async function isMiddlewareMergeOrder (name: string, mainReading: Resolver, branch: Resolver, routeRules: RouteRules, path: string) {
   const resolveReading = await mainReading(routeRules)
   for (const reading of routePathReadings(path)) {
     if (enabledMiddleware(resolveReading(reading).appMiddleware).includes(name)) {
       const keys = await matchedKeys(mainReading, routeRules, [reading])
+      const middleware = await Promise.all(keys.map(async key => (await mainReading({ [key]: routeRules[key]! }))(reading).appMiddleware))
+      if (!middleware.some(value => enabledMiddleware(value).includes(name)) || !middleware.some(value => !!value && typeof value === 'object' && (value as Record<string, unknown>)[name] === false)) {
+        return false
+      }
       const resolveBranch = await branch(Object.fromEntries(keys.map(key => [key, routeRules[key]!])))
       if (enabledMiddleware(resolveBranch(reading).appMiddleware).includes(name)) {
         return false
