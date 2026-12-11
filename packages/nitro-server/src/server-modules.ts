@@ -1,5 +1,5 @@
-import { readdirSync, statSync } from 'node:fs'
-import { join, relative, resolve } from 'pathe'
+import { readdirSync, realpathSync, statSync } from 'node:fs'
+import { join, normalize, relative, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 import { isIgnored } from '@nuxt/kit'
 import { isWithinDir } from '@nuxt/kit/internal'
@@ -23,7 +23,7 @@ interface ServerModulesOptions {
 }
 
 function isServerModule (nuxt: Nuxt, options: ServerModulesOptions, path: string): boolean {
-  if (options.listed.has(path)) {
+  if (options.listed.has(path) || options.listed.has(realPath(path))) {
     return false
   }
   for (const scanDir of options.scanDirs) {
@@ -42,6 +42,14 @@ function readDir (dir: string): string[] {
     return readdirSync(dir)
   } catch {
     return []
+  }
+}
+
+function realPath (path: string): string {
+  try {
+    return normalize(realpathSync(path))
+  } catch {
+    return path
   }
 }
 

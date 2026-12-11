@@ -102,6 +102,17 @@ describe('setupServerModules', () => {
     expect(report).toHaveBeenCalledWith({ count: 2, files: '`server/modules/analytics.ts`\n  - `server/modules/auth/index.ts`' })
   })
 
+  it('does not report a symbolic link listed in `nitro.modules`', () => {
+    const rootDir = createProject(['shared/analytics.ts'])
+    mkdirSync(join(rootDir, 'server/modules'), { recursive: true })
+    symlinkSync(join(rootDir, 'shared/analytics.ts'), join(rootDir, 'server/modules/analytics.ts'))
+    const report = spyReport()
+
+    setupServerModules(createNuxt(rootDir), { rootDir, serverDir: join(rootDir, 'server'), modules: ['./server/modules/analytics'] })
+
+    expect(report).not.toHaveBeenCalled()
+  })
+
   it('does not report when `server/modules/` is empty', () => {
     const rootDir = createProject(['server/plugins/sentry.ts'])
     const report = spyReport()
