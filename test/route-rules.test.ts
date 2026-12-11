@@ -231,12 +231,23 @@ const DOT_SEGMENT_RE = /\/(?:\.|%2e){1,2}(?:\/|$)/i
 /** On nitropack, a request for a path with a dot segment renders a 404 page. */
 const nitropackStatus = (path: string) => DOT_SEGMENT_RE.test(path.split('?')[0]!) ? 404 : 200
 
+/** A request target with a backslash or a dot segment before its query, as srvx reads it. */
+const AMBIGUOUS_PATH_RE = /^[^?]*(?:\\|\/(?:\.|%2e){1,2}(?:[/?#]|$))/i
+
+/** On Nitro v3 and the vite server builder, srvx responds with a 400 to a request for an ambiguous path. */
+const srvxStatus = (path: string) => AMBIGUOUS_PATH_RE.test(path) ? 400 : 200
+
+const isRuleHeader = (header: string) => header === 'x-rule' || header === 'cache-control' || header.startsWith('access-control-')
+
 function describeServer (name: string, origin: () => string, differences: string[] = [], status: (path: string) => number = () => 200) {
   for (const path of [...PAGE_PATHS, ...PAYLOAD_PATHS, ...ENCODED_PATHS, ...API_PATHS, ...SERVER_ROUTE_PATHS]) {
     (differences.includes(path) ? it.fails : it)(`${name}: applies rules no weaker than those of the route that rendered ${path}`, async () => {
       const previous = await requestRaw(origin(), path)
       const response = await requestRaw(origin(), path)
       expect(response.status, JSON.stringify({ body: response.body.slice(0, 200), headers: response.headers })).toBe(status(path))
+      if (response.status === 400) {
+        expect(Object.keys(response.headers).filter(isRuleHeader)).toEqual([])
+      }
       expect(weakerRules(previous, response), JSON.stringify({ status: response.status, rendering: readRendering(response), headers: response.headers })).toEqual([])
     })
   }
@@ -244,12 +255,6 @@ function describeServer (name: string, origin: () => string, differences: string
 
 /** Paths each rule storing responses on the server matches with every reading. */
 const STORED_PATHS = ['/s/a/b', '/s/a/b/_payload.json', '/c/a', '/m/a', '/m/a/_payload.json', '/e/%C3%A9', '/e/a%20b', '/count/a', '/set/a']
-
-/**
- * Of {@link STORED_PATHS}, those of a key with an encoded character, which nitro v3 does not store:
- * h3 also reads the path with its escapes decoded or recased, and that reading matches only the wider key.
- */
-const NITRO_UNSTORED_ENCODED_PATHS = ['/e/%C3%A9', '/e/a%20b']
 
 /** Paths with a segment the fixture's server middleware marks `private, no-store`, under a rule storing responses. */
 const MIDDLEWARE_PATHS = ['/m/private', '/m/private/_payload.json', '/m/private%2Fx', '/count/private%2Fx']
@@ -262,10 +267,10 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
   const itFailsOnNitropack = isNitropack ? it.fails : it
   const itFailsOnNitro = isNitropack ? it : it.fails
 
-  describeServer(name, () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : undefined)
+  describeServer(name, () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : srvxStatus)
 
   for (const path of STORED_PATHS) {
-    (!isNitropack && NITRO_UNSTORED_ENCODED_PATHS.includes(path) ? it.fails : it)(`${name}: stores the response for ${path}`, async () => {
+    it(`${name}: stores the response for ${path}`, async () => {
       const previous = await requestRaw(url('/'), path)
       const response = await requestRaw(url('/'), path)
       expect(readRendering(response)).toBeDefined()
@@ -357,7 +362,7 @@ describe.skipIf(!runsViteServer)('route rules applied by the vite server builder
     server?.kill()
   })
 
-  describeServer('vite server', () => origin, DOUBLE_ENCODED_PATHS)
+  describeServer('vite server', () => origin, DOUBLE_ENCODED_PATHS, srvxStatus)
 })
 
 function getFreePort (): Promise<number> {
