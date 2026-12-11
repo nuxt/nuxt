@@ -202,6 +202,8 @@ When an interceptor throws, the request rejects with that error.
 
 `$fetch` rejects with a `FetchError` when the request fails without a response, or when the response status is `4xx` or `5xx` (unless `ignoreResponseError` is set). The error is thrown after any retries have run.
 
+If the response body cannot be parsed, such as invalid JSON with a JSON `content-type`, `$fetch` rejects with the parsing error (for example a `SyntaxError`) instead. That error is not retried, and `onResponse` and `onResponseError` are not called.
+
 | Property                      | Description                                                                         |
 | ----------------------------- | ----------------------------------------------------------------------------------- |
 | `message`                     | Method, URL and status, such as `[GET] "/api/todos/1": 404 Not Found`.               |
