@@ -20,6 +20,7 @@ await setupFixture('basic', runs, {
       { route: '/_nuxt/nitro-get-route', method: 'GET', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/nitro-options-route', method: 'OPTIONS', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/@vite/**', handler: '~~/server/api/hello.ts' },
+      { route: '/_nuxt/@nuxt/route', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/files/:name.json', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/digits/:id(\\d+)', handler: '~~/server/api/hello.ts' },
       { route: '/_nuxt/marked', handler: '#dev-server-cors/marked' },
@@ -159,6 +160,12 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
 
   it.each(['/_nuxt/nitro-route', '/_nuxt/nitro-options-route', '/_nuxt/nitro-dev-proxy', '/__nuxt_island/NotAnIsland.json', '/__open-in-editor-not'])('does not answer a preflight for %s', async (path) => {
     const res = await preflight(path)
+
+    expect(res.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it.skipIf(isNitropack)('does not answer a preflight for a nitro route under an `@` segment', async () => {
+    const res = await preflight('/_nuxt/@nuxt/route')
 
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })

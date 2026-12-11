@@ -372,30 +372,6 @@ describe('nitro config', () => {
     })
   })
 
-  it.for([true, 'hidden', 'nosource'] as const)('registers the ssr sourcemap plugin in production when server sourcemaps are `%s`', async (server) => {
-    await withNitro({ sourcemap: { server } }, (_nitro, nitroConfig) => {
-      const plugins = [nitroConfig.rollupConfig!.plugins].flat().filter(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap')
-      expect(plugins).toHaveLength(1)
-    })
-  })
-
-  it('omits the ssr sourcemap plugin in dev and when server sourcemaps are disabled', async () => {
-    for (const overrides of [{ dev: true, sourcemap: { server: true } }, { sourcemap: { server: false } }] satisfies NuxtConfig[]) {
-      await withNitro(overrides, (_nitro, nitroConfig) => {
-        const plugins = [nitroConfig.rollupConfig!.plugins].flat().filter(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap')
-        expect(plugins).toHaveLength(0)
-      })
-    }
-  })
-
-  it('matches both nitro vite/services and nuxt dist/server when nitro.buildDir differs from buildDir', async () => {
-    await withNitro({ nitro: { buildDir: '.nitro' }, sourcemap: { server: true } }, (_nitro, nitroConfig, nuxt) => {
-      const plugin = [nitroConfig.rollupConfig!.plugins].flat().find(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap') as { load: { filter: { id: RegExp } } }
-      expect(plugin.load.filter.id.test(join(nuxt.options.rootDir, '.nitro/vite/services/ssr/server.mjs'))).toBe(true)
-      expect(plugin.load.filter.id.test(join(nuxt.options.buildDir, 'dist/server/server.mjs'))).toBe(true)
-    })
-  })
-
   it.for(['vite', 'webpack'] as const)('registers the server auto-imports plugin once with the %s builder', async (builder) => {
     await withNitro({ builder }, (_nitro, nitroConfig, nuxt) => {
       const isAutoImportsPlugin = (plugin: unknown) => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports'

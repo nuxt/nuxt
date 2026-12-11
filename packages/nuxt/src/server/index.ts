@@ -165,18 +165,24 @@ export function getRequestURL (event: EventWithURL, options: ForwardedOptions = 
 }
 
 /**
- * The `Host` of the request, or an empty string.
+ * The `Host` of the request: the `Host` header, the host of the request URL when there is
+ * none, or an empty string.
  *
  * @since 4.6.0
  */
-export function getRequestHost (event: EventWithRequest, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
+export function getRequestHost (event: EventWithURL, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
   if (options.xForwardedHost) {
     const forwarded = event.req.headers.get('x-forwarded-host')?.split(',')[0]!.trim()
     if (forwarded) {
       return forwarded
     }
   }
-  return event.req.headers.get('host') || ''
+  const host = event.req.headers.get('host')
+  if (host) {
+    return host
+  }
+  const url = event.url ?? (URL.canParse(event.req.url) ? new URL(event.req.url) : undefined)
+  return url?.host || ''
 }
 
 /**
