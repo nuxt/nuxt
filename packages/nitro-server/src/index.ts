@@ -44,6 +44,7 @@ import { serverImportsBase } from './imports.ts'
 import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options.ts'
 import { addDevServerHandlers, collectServerRegistrations, migratedPlugins } from './registrations.ts'
 import { setupScanSuffixes } from './scan-suffixes.ts'
+import { setupServerModules } from './server-modules.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 // Re-export a type from the augment module rather than a bare `import './augments.ts'`
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
@@ -726,6 +727,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.rollupConfig.plugins.unshift(createNitroVirtualImporterResolvePlugin(nitroResolutions))
   nitroConfig.rollupConfig.plugins.push(createNitroFallbackResolvePlugin(nitroResolutions, () => nuxt._nitro?.options.exportConditions))
   const watchScanSuffixes = await setupScanSuffixes(nuxt, nitroConfig, compat.keepScanSuffixes)
+  setupServerModules(nuxt, nitroConfig)
   nitroConfig.alias = sortAliasesByPrecedence(nitroConfig.alias!)
 
   const autoImports = createServerAutoImports(nuxt, nitroConfig.imports || { autoImport: false }, typesDir, {

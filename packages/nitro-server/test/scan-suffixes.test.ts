@@ -67,8 +67,6 @@ describe('findRejectedScanSuffixes', () => {
       'server/api/users.recent.ts',
       'server/plugins/sentry.server.ts',
       'server/tasks/db.migrate.ts',
-      'server/modules/feature.flags.ts',
-      'server/modules/nested/deep.module.ts',
       'server/middleware/auth.get.ts',
     ])
     const parse = (await loadParseScanPath())!
@@ -79,7 +77,6 @@ describe('findRejectedScanSuffixes', () => {
       ['server/api/users.recent.ts', 'recent'],
       ['server/middleware/auth.get.ts', 'get'],
       ['server/middleware/canonical-redirects.global.ts', 'global'],
-      ['server/modules/feature.flags.ts', 'flags'],
       ['server/plugins/sentry.server.ts', 'server'],
       ['server/routes/.well-known/site.standard.publication.get.ts', 'publication'],
     ])
@@ -97,6 +94,7 @@ describe('findRejectedScanSuffixes', () => {
       'server/routes/types.d.ts',
       'server/routes/notes.global.md',
       'server/utils/format.date.ts',
+      'server/modules/feature.flags.ts',
     ])
 
     expect(findRejectedScanSuffixes(createNuxt(rootDir), { scanDirs: [join(rootDir, 'server')] }, (await loadParseScanPath())!)).toEqual([])
