@@ -171,7 +171,7 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B4033: {
-      why: (p: { route: string }) => `The route rule \`${p.route}\` in \`routeRules\` has \`**\`, \`:name+\`, \`:name*\` or \`:name(.*)\` before its last segment. A catch-all can only end a route rule pattern.`,
+      why: (p: { route: string }) => `The route rule \`${p.route}\` in \`routeRules\` has \`**\`, \`:name+\` or \`:name*\` before its last segment. A catch-all can only end a route rule pattern.`,
       fix: 'Use a named parameter such as `/blog/:slug/comments` to match one segment, or end the pattern with the catch-all, such as `/blog/**`, to match any number of segments. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
       docs: false,
     },
@@ -183,6 +183,11 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B4035: {
       why: (p: { route: string, escape: string }) => `The route rule \`${p.route}\` in \`routeRules\` has a percent-encoded reserved or pattern character (\`${p.escape}\`), and route rule patterns do not support them.`,
       fix: 'Write the character itself, escaped with `\\` if it is pattern syntax (such as `\\:` or `\\{`). Characters outside ASCII can stay percent-encoded. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
+      docs: false,
+    },
+    NUXT_B4036: {
+      why: (p: { route: string }) => `The route rule \`${p.route}\` in \`routeRules\` has a parameter with the constraint \`(.*)\`. With Nitro v3, \`(.*)\` matches any number of segments, the same paths as \`**\`, and route rule patterns support only the \`**\` form.`,
+      fix: 'Write `**` instead, such as `/docs/**` instead of `/docs/:path(.*)`, which matches the same paths, including `/docs`. A `**:path` does not match `/docs`. To match one segment, use a named parameter such as `/docs/:path`. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
       docs: false,
     },
   },

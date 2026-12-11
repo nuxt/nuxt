@@ -246,31 +246,36 @@ function assertTrailingStarRouteRuleKey (key: string): void {
   }
 }
 
-function routeRuleKeySegments (pattern: string, star: 'segment' | 'any'): string[] {
+function routeRuleKeySegments (pattern: string): string[] {
   return splitRouteConstraints(pattern)
-    .map(({ text, constraint }) => constraint ? (star === 'any' && text === '(.*)' ? '(*)' : '()') : text.replace(ESCAPED_CHAR_RE, '-'))
+    .map(({ text, constraint }) => constraint ? '()' : text.replace(ESCAPED_CHAR_RE, '-'))
     .join('')
     .split('/')
     .filter(Boolean)
 }
 
 const ENCODED_SYNTAX_RE = /%(?:25)*(?:2[4689A-C]|3[ABD]|40|5C|7[BD])/i
-const NAMED_CONSTRAINT_RE = /:\w+\(\*?\)/g
+const NAMED_CONSTRAINT_RE = /:\w+\(\)/g
 const CATCH_ALL_SEGMENT_RE = /^(?:\*\*(?::\w+)?|:\w+(?:\(\))?[*+])$/
-const STAR_SEGMENT_RE = /^(?:\*|:\w+\(\*\))$/
 const OPTIONAL_SEGMENT_RE = /^:\w+(?:\(\))?\?$/
 
 /**
  * Throw if a route-rule key has a shape the route-rule matchers do not support: a percent-encoded
  * reserved or pattern character, a group, an optional param other than a last segment of its own,
  * or a catch-all before its last segment. When `star` is `any`, as Nitro v3 reads keys, a `*` must also be the last segment of
- * the key, and the key can have only one catch-all.
+ * the key, the key can have only one catch-all, and a param cannot have the constraint `(.*)`.
  *
  * @internal
  */
 export function assertSupportedRouteRuleKey (key: string, star: 'segment' | 'any'): void {
   for (const { text, constraint } of splitRouteConstraints(key)) {
-    const escape = constraint ? undefined : text.match(ENCODED_SYNTAX_RE)?.[0]
+    if (constraint) {
+      if (star === 'any' && text === '(.*)') {
+        throw pageDiagnostics.NUXT_B4036({ route: key }, { method: 'error' })
+      }
+      continue
+    }
+    const escape = text.match(ENCODED_SYNTAX_RE)?.[0]
     if (escape) {
       throw pageDiagnostics.NUXT_B4035({ route: key, escape }, { method: 'error' })
     }
@@ -279,7 +284,7 @@ export function assertSupportedRouteRuleKey (key: string, star: 'segment' | 'any
     assertSingleCatchAllRouteRuleKey(key)
     assertTrailingStarRouteRuleKey(key)
   }
-  const segments = routeRuleKeySegments(parseRouteRuleKey(key).path, star)
+  const segments = routeRuleKeySegments(parseRouteRuleKey(key).path)
   if (segments.some(segment => /[{}]/.test(segment) || segment.replace(NAMED_CONSTRAINT_RE, '').includes('('))) {
     throw pageDiagnostics.NUXT_B4031({ route: key }, { method: 'error' })
   }
@@ -287,11 +292,11 @@ export function assertSupportedRouteRuleKey (key: string, star: 'segment' | 'any
   if (segments.some((segment, i) => segment.includes('?') && (i < inner.length || !OPTIONAL_SEGMENT_RE.test(segment)))) {
     throw pageDiagnostics.NUXT_B4032({ route: key }, { method: 'error' })
   }
-  if (inner.some(segment => CATCH_ALL_SEGMENT_RE.test(segment) || segment.includes('**') || segment.includes('(*)'))) {
+  if (inner.some(segment => CATCH_ALL_SEGMENT_RE.test(segment) || segment.includes('**'))) {
     throw pageDiagnostics.NUXT_B4033({ route: key }, { method: 'error' })
   }
   const last = segments.at(-1)
-  if (star === 'any' && last?.includes('*') && !CATCH_ALL_SEGMENT_RE.test(last) && !STAR_SEGMENT_RE.test(last)) {
+  if (star === 'any' && last?.includes('*') && !CATCH_ALL_SEGMENT_RE.test(last) && last !== '*') {
     throw pageDiagnostics.NUXT_B4034({ route: key }, { method: 'error' })
   }
 }
@@ -411,7 +416,7 @@ export function dynamicGeneratedPayloadKeys (generatedKeys: Array<string> | unde
 }
 
 const CATCH_ALL_KEY_RE = /(?:\/\*\*(?::[\w$]+)?|:[\w$]+[*+])$/
-const STAR_CATCH_ALL_KEY_RE = /(?:\/\*{1,2}(?::[\w$]+)?|:[\w$]+(?:[*+]|\(\.\*\)))$/
+const STAR_CATCH_ALL_KEY_RE = /(?:\/\*{1,2}(?::[\w$]+)?|:[\w$]+[*+])$/
 const OPTIONAL_KEY_SEGMENT_RE = /\/:[\w$]+(?:\([^/]*\))?\?$/
 const TRAILING_KEY_SLASHES_RE = /\/+$/
 
@@ -544,9 +549,9 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): { routes: RouteRulesRoute[
 const DYNAMIC_SEGMENT_RE = /[:*(]/
 
 function patternSegmentKinds (pattern: string, star: 'segment' | 'any'): Array<[kind: number, text: string]> {
-  return routeRuleKeySegments(pattern, star).map((segment) => {
+  return routeRuleKeySegments(pattern).map((segment) => {
     if (CATCH_ALL_SEGMENT_RE.test(segment)) { return [0, ''] }
-    if (star === 'any' && STAR_SEGMENT_RE.test(segment)) { return [1, ''] }
+    if (star === 'any' && segment === '*') { return [1, ''] }
     return DYNAMIC_SEGMENT_RE.test(segment) ? [2, ''] : [3, segment]
   })
 }

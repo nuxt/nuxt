@@ -411,7 +411,7 @@ describe('assertSupportedRouteRuleKey', () => {
   })
 
   it('rejects a catch-all before the last segment', () => {
-    for (const key of ['/a/**/b', '/**/b', '/a/**:rest/b', '/a/:p+/b', '/a/:p*/b', '/a/:p(.*)/b']) {
+    for (const key of ['/a/**/b', '/**/b', '/a/**:rest/b', '/a/:p+/b', '/a/:p*/b']) {
       expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4033', key))
     }
     for (const key of ['/a/**/b', '/**/b', '/a/:p+/b']) {
@@ -420,10 +420,20 @@ describe('assertSupportedRouteRuleKey', () => {
   })
 
   it('rejects a `*` in a last segment with other characters in a key read by Nitro v3', () => {
-    for (const key of ['/a/x*', '/a/x**', '/a/**x', '/a/:p(.*)x']) {
+    for (const key of ['/a/x*', '/a/x**', '/a/**x']) {
       expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4034', key))
     }
     expect(() => assertSupportedRouteRuleKey('/a/x*', 'segment')).not.toThrow()
+  })
+
+  it('rejects a `(.*)` constraint in a key read by Nitro v3', () => {
+    for (const key of ['/a/:p(.*)', '/:p(.*)', 'GET /a/:p(.*)', '/a/:p(.*)/b', '/a/:p(.*)x', '/a/:p(.*)?', '/a/:p(.*)+', '/a/:p(.*)/**']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4036', key))
+      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
+    }
+    for (const key of ['/a/:p(.+)', '/a/:p(.*x)', '/a/:p(x.*)', '/a/:p(\\.*)']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).not.toThrow()
+    }
   })
 
   it('rejects a percent-encoded reserved or pattern character', () => {
@@ -452,7 +462,7 @@ describe('assertSupportedRouteRuleKey', () => {
       '/a/**:rest',
       '/a/:p+',
       '/a/:p*',
-      '/a/:p(.*)',
+      '/a/:p(.+)',
       '/a/\\{b\\}',
       '/a/\\(x\\)/b',
       '/a/\\:id/b',
@@ -491,7 +501,7 @@ describe('toPayloadRouteRuleKeys', () => {
   })
 
   it('keeps catch-all keys and keys for payload URLs', () => {
-    for (const key of ['/**', '/s/**', '/s/**:rest', '/s/*', '/*', '/s/:path+', '/s/:path*', '/s/:path(.*)', '/s/_payload.json', '/s/_payload.json/', '/s/_PAYLOAD.json', '/s/_payload%2Ejson']) {
+    for (const key of ['/**', '/s/**', '/s/**:rest', '/s/*', '/*', '/s/:path+', '/s/:path*', '/s/_payload.json', '/s/_payload.json/', '/s/_PAYLOAD.json', '/s/_payload%2Ejson']) {
       expect(toPayloadRouteRuleKeys(key, true), key).toEqual([key])
     }
     expect(toPayloadRouteRuleKeys('/s/_PAYLOAD.json', false)).toEqual(['/s/_PAYLOAD.json/_payload.json'])
