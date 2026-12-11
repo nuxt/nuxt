@@ -1005,9 +1005,6 @@ importers:
       rollup:
         specifier: catalog:dev
         version: 4.70.0
-      rou3:
-        specifier: catalog:build
-        version: 1.0.0
       sherif:
         specifier: catalog:dev
         version: 1.13.0
