@@ -346,6 +346,7 @@ function resolveRouter (value: unknown): NuxtOptions['router'] {
       caseSensitive: bool('router.options.caseSensitive', router.options.caseSensitive, true),
       trailingSlash: trailingSlash === 'always' || trailingSlash === 'ignore' ? trailingSlash : 'never',
       resolver: router.options.resolver === 'dynamic' ? 'dynamic' : 'fixed',
+      legacyRouteNames: bool('router.options.legacyRouteNames', router.options.legacyRouteNames, false),
     },
   }
 }

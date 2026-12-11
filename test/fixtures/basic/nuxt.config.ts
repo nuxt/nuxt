@@ -136,8 +136,8 @@ export default withMatrix({
     },
   },
   router: {
-    // the tests reach some pages with a trailing slash
-    options: { trailingSlash: 'ignore' },
+    // the tests reach some pages with a trailing slash and use the legacy route names
+    options: { trailingSlash: 'ignore', legacyRouteNames: true },
   },
   appConfig: {
     fromNuxtConfig: true,

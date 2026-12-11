@@ -1,6 +1,6 @@
 import type { RouterHistory, RouterOptions as _RouterOptions } from 'vue-router'
 
-// the routes are compiled at build time, with `caseSensitive`, `trailingSlash` and `resolver`
+// the routes are compiled at build time, with `caseSensitive`, `trailingSlash`, `resolver` and `legacyRouteNames`
 export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'sensitive' | 'strict' | 'end' | 'parseQuery'>> & {
   history?: (baseURL?: string) => RouterHistory | null | undefined
   hashMode?: boolean
@@ -31,6 +31,13 @@ export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 
    * @default 'fixed'
    */
   resolver?: 'fixed' | 'dynamic'
+  /**
+   * Use the Nuxt 4 route names (`users-id`) instead of the vue-router names (`/users/[id]`) for
+   * page files. Only read from `router.options` in `nuxt.config`.
+   *
+   * @default false
+   */
+  legacyRouteNames?: boolean
 }
 
 export type RouterConfig = RouterOptions
@@ -38,7 +45,7 @@ export type RouterConfig = RouterOptions
 /**
  * Only JSON serializable router options are configurable from nuxt config
  */
-export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'caseSensitive' | 'trailingSlash' | 'resolver' | 'hashMode' | 'scrollBehaviorType'>
+export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'caseSensitive' | 'trailingSlash' | 'resolver' | 'legacyRouteNames' | 'hashMode' | 'scrollBehaviorType'>
 
 /**
  * Create a NuxtLink component with given options as defaults.
