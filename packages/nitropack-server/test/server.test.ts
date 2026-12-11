@@ -245,6 +245,17 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     expect(delegate.getRequestHost(e)).toBe('localhost')
   })
 
+  it('reads a `Host` header that is not a valid url host', () => {
+    const web = webEvent('http://localhost/api?a=1', { host: 'a b' })
+    const e = event('/api?a=1', { headers: { host: 'a b' } })
+
+    expect(delegate.getRequestHost(e)).toBe(shipped.getRequestHost(web))
+    expect(delegate.getRequestHost(e)).toBe('a b')
+
+    const forwarded = event('/api?a=1', { headers: { 'host': 'a b', 'x-forwarded-host': 'nuxt.com' } })
+    expect(delegate.getRequestHost(forwarded, { xForwardedHost: true })).toBe('nuxt.com')
+  })
+
   it('reads the host, protocol and URL off the event it hands a handler', () => {
     const e = event('/api?a=1', { headers: { 'x-forwarded-host': 'nuxt.com', 'x-forwarded-proto': 'https' } })
     const portable = toPortableEvent(e)

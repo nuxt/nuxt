@@ -177,8 +177,12 @@ export function getRequestHost (event: EventWithURL, options: Pick<ForwardedOpti
       return forwarded
     }
   }
+  const host = event.req.headers.get('host')
+  if (host) {
+    return host
+  }
   const url = event.url ?? (URL.canParse(event.req.url) ? new URL(event.req.url) : undefined)
-  return event.req.headers.get('host') || url?.host || ''
+  return url?.host || ''
 }
 
 /**
