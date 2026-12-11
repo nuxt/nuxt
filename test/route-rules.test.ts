@@ -45,10 +45,10 @@ const SPELLINGS = [
 ]
 
 const PAGE_PATHS = ['h', 's', 't', 'u', 'c', 'H', 'S'].flatMap(prefix => SPELLINGS.map(spell => `/${prefix}${spell('a', 'b')}`))
-const PAYLOAD_PATHS = SPELLINGS.flatMap((spell) => {
+const PAYLOAD_PATHS = [...new Set(SPELLINGS.flatMap((spell) => {
   const [path, query = ''] = `/s${spell('a', 'b')}`.split('?')
   return [`${path!.replace(/\/$/, '')}/_payload.json${query && `?${query}`}`, `${path}/%2e/_payload.json`, `${path}//_payload.json`]
-})
+}))]
 const API_PATHS = ['/api/a', '/api/a/', '/api//a', '/api/a%2Fb', '/api/a/b', '/api/%61', '/api/a/./', '/api/x/../a', '/API/a', '/api/a/%2e', '/api/%2e%2e/api/a']
 
 interface Rendered {
