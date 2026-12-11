@@ -80,6 +80,23 @@ describe('updateRouteRules', () => {
     expect(nuxt.options.routeRules).toEqual({ '/blog/**': { swr: true, isr: 30 } })
   })
 
+  it('writes to the server of the nuxt it is given, not the ambient one', async () => {
+    const ambientNitro = createMockNitro({})
+    const ambient = createMockNuxt(ambientNitro)
+    const nitro = createMockNitro({})
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(ambient, () => writeRouteRules(nuxt, 'module', { '/blog/**': { swr: 60 } }))
+    expect(nitro.updateConfig).toHaveBeenCalledTimes(1)
+    expect(ambientNitro.updateConfig).not.toHaveBeenCalled()
+    expect(ambient.options.routeRules).toEqual({})
+
+    const plain = createMockNuxt()
+    await runWithNuxtContext(ambient, () => writeRouteRules(plain, 'module', { '/docs/**': { isr: 30 } }))
+    expect(ambientNitro.updateConfig).not.toHaveBeenCalled()
+    expect(plain.options.routeRules).toEqual({ '/docs/**': { isr: 30 } })
+  })
+
   it('keeps a module rule when the app stops supplying its own for the pattern', async () => {
     const nitro = createMockNitro({ '/moved': { redirect: { to: '/old', status: 301 } } })
     const nuxt = createMockNuxt(nitro)
