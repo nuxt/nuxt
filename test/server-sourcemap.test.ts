@@ -7,7 +7,7 @@ import { join } from 'pathe'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { copyFixture, editFixture, sourcePosition } from './fixture-copy'
-import { builder, isNitropack, isWebpack, runsOncePerBuilderInMatrix } from './matrix'
+import { builder, isNitropack, isWebpack, projectSuffix, runsOncePerBuilderInMatrix } from './matrix'
 import { buildInProcess } from './utils'
 
 // webpack and rspack map compiled SFC code to itself rather than back to the `.vue` file,
@@ -23,7 +23,7 @@ describe.skipIf(!runs)('server source maps in a production build', () => {
   const output = { text: '' }
 
   beforeAll(async () => {
-    fixtureURL = copyFixture('server-page-css', 'server-sourcemap')
+    fixtureURL = copyFixture('server-page-css', `server-sourcemap-${projectSuffix}`)
     const rootDir = fileURLToPath(fixtureURL)
     editFixture(rootDir).write('app/boom.ts', `export function boom () {
   throw new Error('boom from a built page')
