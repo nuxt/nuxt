@@ -47,6 +47,8 @@ export interface PagesContextOptions {
   extensions?: string[]
   caseSensitive?: boolean
   trailingSlash?: 'always' | 'never' | 'ignore'
+  /** Name `users/[id].vue` `users-id` instead of the vue-router name `/users/[id]`. */
+  legacyRouteNames?: boolean
 }
 
 const DEFAULT_PAGE_EXTENSIONS = ['.js', '.jsx', '.mjs', '.ts', '.tsx', '.vue']
@@ -68,8 +70,8 @@ export interface PageFiles {
 
 export const pageFiles = new WeakMap<NuxtPage, PageFiles>()
 
-/** Nuxt route names: `users/[id]/index.vue` becomes `users-id`. Groups are left out. */
-function getRouteName (node: TreeNode): string {
+/** Legacy Nuxt route names: `users/[id]/index.vue` becomes `users-id`. Groups are left out. */
+function getLegacyRouteName (node: TreeNode): string {
   const parts: string[] = []
   for (let current: TreeNode | undefined = node; current?.parent; current = current.parent) {
     const value = current.value
@@ -114,7 +116,7 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
   const tree: RouteTree = createRouteTree({
     // Nuxt page names never nest with dots
     pathParser: { dotNesting: false },
-    getRouteName,
+    ...options.legacyRouteNames ? { getRouteName: getLegacyRouteName } : {},
     caseSensitive: options.caseSensitive,
     trailingSlash: options.trailingSlash,
   })
@@ -296,6 +298,7 @@ export function getPagesContextOptions (nuxt: Nuxt, roots: string[]): PagesConte
     extensions: nuxt.options.extensions,
     caseSensitive: !!nuxt.options.router.options.caseSensitive,
     trailingSlash: nuxt.options.router.options.trailingSlash,
+    legacyRouteNames: nuxt.options.router.options.legacyRouteNames,
   }
 }
 

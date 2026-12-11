@@ -94,34 +94,34 @@ describe('compiled routes', () => {
     ctx.rebuild(['users/[id=int].vue', 'docs/[...slug].vue', 'blog/[[...slug]].vue', 'moved/[id=int].vue'].map(file => ({ path: `/app/pages/${file}` })))
     const pages = ctx.emit()
     // a path changed after the scan, e.g. by `definePageMeta`, is compiled from the string
-    pages.find(page => page.name === 'moved-id')!.path = '/elsewhere/:id'
+    pages.find(page => page.name === '/moved/[id=int]')!.path = '/elsewhere/:id'
     const { resolver } = await load(pages)
     const resolve = (path: `/${string}`) => {
       const { name, params } = resolver.resolve(path)
       return { name, params }
     }
 
-    expect(resolve('/users/12')).toEqual({ name: 'users-id', params: { id: 12 } })
+    expect(resolve('/users/12')).toEqual({ name: '/users/[id=int]', params: { id: 12 } })
     expect(resolver.resolve('/users/twelve').matched).toEqual([])
-    expect(resolve('/docs/a/b')).toEqual({ name: 'docs-slug', params: { slug: 'a/b' } })
+    expect(resolve('/docs/a/b')).toEqual({ name: '/docs/[...slug]', params: { slug: 'a/b' } })
     expect(resolver.resolve('/docs').matched).toEqual([])
-    expect(resolve('/blog')).toEqual({ name: 'blog-slug', params: { slug: null } })
-    expect(resolve('/blog/a/b')).toEqual({ name: 'blog-slug', params: { slug: 'a/b' } })
-    expect(resolve('/elsewhere/twelve')).toEqual({ name: 'moved-id', params: { id: 'twelve' } })
+    expect(resolve('/blog')).toEqual({ name: '/blog/[[...slug]]', params: { slug: null } })
+    expect(resolve('/blog/a/b')).toEqual({ name: '/blog/[[...slug]]', params: { slug: 'a/b' } })
+    expect(resolve('/elsewhere/twelve')).toEqual({ name: '/moved/[id=int]', params: { id: 'twelve' } })
   })
 
   it('compiles the path string of a page scanned with other matching options', async () => {
     const ctx = createPagesContext({ roots: ['/app/pages'], caseSensitive: true })
     ctx.rebuild([{ path: '/app/pages/users/[id=int].vue' }])
     const { resolver } = await load(ctx.emit(), { caseSensitive: false })
-    expect(resolver.resolve('/USERS/12')).toMatchObject({ name: 'users-id', params: { id: '12' } })
+    expect(resolver.resolve('/USERS/12')).toMatchObject({ name: '/users/[id=int]', params: { id: '12' } })
   })
 
   it('prerenders the root path of a root catch-all page', async () => {
     const ctx = createPagesContext({ roots: ['/app/pages'] })
     ctx.rebuild([{ path: '/app/pages/[...slug].vue' }, { path: '/app/pages/docs/[...path].vue' }])
     const { resolver, prerenderPaths } = await load(ctx.emit())
-    expect(resolver.resolve('/')).toMatchObject({ name: 'slug', params: { slug: '' } })
+    expect(resolver.resolve('/')).toMatchObject({ name: '/[...slug]', params: { slug: '' } })
     expect(prerenderPaths).toEqual(['/'])
   })
 
