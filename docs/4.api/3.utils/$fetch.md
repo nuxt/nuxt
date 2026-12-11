@@ -255,7 +255,7 @@ export default defineNuxtPlugin(() => {
     provide: {
       api: $fetch.create({
         headers: { 'x-client': 'app' },
-        retry: 2,
+        timeout: 10_000,
       }),
     },
   }
