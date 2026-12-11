@@ -122,7 +122,7 @@ Nuxt changes some Nitro defaults: `failOnError` is `true`, so a route that fails
 
 ### Server Auto-Imports
 
-In Nuxt 5, the utilities Nitro and h3 provide are not auto-imported in server code. Import them from `nuxt/server`, or from `nitro/*` for Nitro-only features. To auto-import them while you migrate, enable `experimental.nitroAutoImports`.
+In Nuxt 5, the utilities Nitro and h3 provide are not auto-imported in server code. Import them from `nuxt/server`, or for Nitro-only features from `nitro/*` on Nitro v3 and `nitropack/runtime` on Nitro v2. To auto-import them while you migrate, enable `experimental.nitroAutoImports`.
 
 Your own exports from files directly in `server/utils/` and `shared/utils/`, and types in `server/types/` and `shared/types/`, are still auto-imported in server code. Set `nitro.imports` to `false` to turn this off.
 
