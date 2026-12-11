@@ -1635,7 +1635,7 @@ export interface ConfigSchema {
     navigateToEarlyReturn: boolean
 
     /**
-     * Cache Nuxt/Nitro build artifacts based on a hash of the configuration and source files.
+     * Cache Nuxt build artifacts based on a hash of the configuration and source files.
      *
      * This only covers the Vue app's client and server builds. Their hash is computed from source files within `srcDir` and `shared/`, excluding `serverDir` and `public/`.
      * @default false
@@ -2097,9 +2097,13 @@ export interface ConfigSchema {
   /**
    * Configuration for Nuxt's server builder.
    *
-   * `'nitro'` and `'vite'` are shorthands for `'@nuxt/nitro-server'` (a full server
-   * runtime) and `'@nuxt/vite-server'` (experimental, without a server runtime: it renders
-   * with the Nuxt SSR renderer, or produces a static SPA with `ssr: false`).
+   * By default, Nuxt uses `'@nuxt/nitro-server'` (Nitro v3), or `'@nuxt/nitropack-server'`
+   * (Nitro v2) when `nitropack` is installed without `nitro`.
+   *
+   * `'nitro'` and `'vite'` are shorthands for `'@nuxt/nitro-server'` and `'@nuxt/vite-server'`.
+   * `'@nuxt/vite-server'` is experimental and ships no server runtime: with SSR enabled it
+   * renders with the Nuxt SSR renderer and serves the server handlers modules register for
+   * the `nuxt` server API, and with `ssr: false` it produces a static SPA.
    */
   server: {
     builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | NuxtServerBuilder
