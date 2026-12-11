@@ -96,7 +96,7 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
     // reuse the Nitro instance we have created
     _nitro: nitro,
     services: {
-      ssr: {
+      ssr: nuxt.options.vite.nitro?.services?.ssr ?? {
         entry: resolveModulePath(resolve(distDir, 'runtime/handlers/renderer'), {
           extensions: ['.ts', '.mjs', '.js'],
         }),
