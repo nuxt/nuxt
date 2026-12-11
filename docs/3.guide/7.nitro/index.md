@@ -64,7 +64,7 @@ Nuxt builds with Nitro v3 by default. The runtime your project installs selects 
 | `nitropack` | `@nuxt/nitropack-server`, which you install | Nitro v2 |
 | neither | `@nuxt/nitro-server` | Nitro v3 |
 
-When both are installed, `nitro` wins. Set [`server.builder`](/docs/api/nuxt-config#builder-1) to choose explicitly.
+A runtime counts as installed when your project, the package that holds it or the workspace root declares it in `package.json`. A copy that is only a dependency of another package doesn't count. When both are installed, `nitro` wins. Set [`server.builder`](/docs/api/nuxt-config#builder-1) to choose explicitly.
 
 :read-more{to="/docs/getting-started/upgrade#choosing-the-nitro-major" title="Choosing the Nitro Major"}
 
