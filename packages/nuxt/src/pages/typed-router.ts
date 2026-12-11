@@ -68,6 +68,8 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     dts: declarationFile,
     // Nuxt page names never nest with dots
     pathParser: { dotNesting: false },
+    // types `resolver` of `vue-router/auto-resolver` as a dynamic resolver
+    resolver: nuxt.options.router.options.resolver,
     logs: nuxt.options.debug && nuxt.options.debug.router,
     // params are typed like the experimental resolver parses them, with the native param parsers
     experimental: { paramParsers: { dir: [] } },
