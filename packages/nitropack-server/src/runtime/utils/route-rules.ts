@@ -67,7 +67,7 @@ function isRendererRequest (method: string, path: string): boolean | undefined {
     handlerRouter = { router, matcher: toRouteMatcher(router), fallbacks }
   }
   const matched = handlerRouter.router.lookup(path)
-  if (!matched) { return false }
+  if (!matched?.handlers) { return false }
   const handledBy = (route: HandlerRoute) => route.handlers[method] ?? route.handlers.all
   const handled = handledBy(matched)
   if (handled !== undefined) { return handled }

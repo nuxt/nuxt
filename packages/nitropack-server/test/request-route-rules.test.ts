@@ -128,7 +128,7 @@ describe('request route rules', () => {
     expect(rendered.resolveRequestRouteRules(event('/api/_payload.json', {}, 'POST'))).toEqual({ ssr: true, isr: 60, headers: { 'x-rule': 'child' } })
   })
 
-  it.fails('resolves rules for a payload url as a page when no handler matches it and there is no renderer', async () => {
+  it('resolves rules for a payload url as a page when no handler matches it and there is no renderer', async () => {
     const routeRules = {
       '/**': { ssr: true },
       '/api/**': { isr: 60, headers: { 'x-rule': 'parent' } },
