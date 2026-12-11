@@ -242,12 +242,15 @@ interface PropertyOptions {
   examples?: Array<[RouteRules, string[]]>
 }
 
+const REJECTED_KEY_RE = /^NUXT_B40(?:22|26|27|30):/
+
 async function load (main: Resolver, branch: Resolver, routeRules: RouteRules) {
   let resolveBranch: Resolve
   try {
     resolveBranch = await branch(routeRules)
-  } catch {
-    return
+  } catch (error) {
+    if (error instanceof Error && REJECTED_KEY_RE.test(error.message)) { return }
+    throw error
   }
   return { main: await main(routeRules), branch: resolveBranch }
 }
