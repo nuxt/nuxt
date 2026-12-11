@@ -129,9 +129,9 @@ describe('payload route rules', () => {
       ready: true,
       overrides: {
         routeRules: {
-          '/spa': { ssr: false },
           '/cached': { cache: { maxAge: 60 } },
-          '/cached/_payload.json': { redirect: '/target' },
+          '/authored': { cache: { maxAge: 60 } },
+          '/authored/_payload.json': { redirect: '/target' },
         },
       },
     })
@@ -139,8 +139,8 @@ describe('payload route rules', () => {
     const nitro = (nuxt as any)._nitro
     await nitro.hooks.callHook('build:before', nitro)
 
-    expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/spa/_payload.json'])
-    expect(nitro.options.routeRules['/cached/_payload.json']).toHaveProperty('redirect')
+    expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/cached/_payload.json'])
+    expect(nitro.options.routeRules['/authored/_payload.json']).toHaveProperty('redirect')
 
     await nuxt.close()
   })
