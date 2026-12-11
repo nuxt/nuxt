@@ -638,13 +638,13 @@ describe('nitro config', () => {
   })
 
   it.each<[name: string, overrides: NuxtConfig, routes: string[], indexRoutes: string[]]>([
-    ['root enabled', { nitro: { prerender: { ignore: ['/about'] } } }, ['/'], ['/']],
+    ['root enabled', { prerender: { ignore: ['/about'] } }, ['/'], ['/']],
     ['both index routes configured', {}, ['/', '/index.html'], ['/']],
     ['root not scheduled', {}, ['/about'], ['/index.html']],
-    ['root ignored', { nitro: { prerender: { ignore: [/^\/$/] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by prefix', { nitro: { prerender: { ignore: ['/'] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by function', { nitro: { prerender: { ignore: [(path: string) => path === '/'] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by route pattern', { nitro: { prerender: { ignore: ['/:page(\\d+)?'] } } }, ['/'], ['/', '/index.html']],
+    ['root ignored', { prerender: { ignore: [/^\/$/] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by prefix', { prerender: { ignore: ['/'] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by function', { prerender: { ignore: [(path: string) => path === '/'] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by route pattern', { prerender: { ignore: ['/:page(\\d+)?'] } }, ['/'], ['/', '/index.html']],
     ['root disabled by route rule', { routeRules: { '/': { prerender: false } } }, ['/'], ['/', '/index.html']],
     ['root re-enabled by a more specific route rule', { routeRules: { '/**': { prerender: false }, '/': { prerender: true } } }, ['/'], ['/']],
   ])('schedules the index.html fallback of a client-only app when %s', async (_name, overrides, routes, indexRoutes) => {

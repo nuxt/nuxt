@@ -21,10 +21,10 @@ describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment pre
         buildDir: join(rootDir, 'node_modules/.cache/nuxt/.nuxt-prerender'),
         nitro: {
           output: { dir: outputDir },
-          prerender: { routes: ['/'] },
           // inlining vue-router is what makes the prerenderer read `__VUE_PROD_DEVTOOLS__`
           noExternals: ['vue-router'],
         },
+        prerender: { routes: ['/'] },
       },
     })
     const nodeEnv = process.env.NODE_ENV
