@@ -251,7 +251,7 @@ const srvxStatus = (path: string) => AMBIGUOUS_PATH_RE.test(path) ? 400 : 200
 const isRuleHeader = (header: string) => header === 'x-rule' || header === 'cache-control' || header.startsWith('access-control-')
 
 function describeServer (name: string, origin: () => string, differences: string[] = [], status: (path: string) => number = () => 200) {
-  for (const path of [...PAGE_PATHS, ...PAYLOAD_PATHS, ...ENCODED_PATHS, ...API_PATHS, ...SERVER_ROUTE_PATHS]) {
+  for (const path of new Set([...PAGE_PATHS, ...PAYLOAD_PATHS, ...ENCODED_PATHS, ...API_PATHS, ...SERVER_ROUTE_PATHS])) {
     (differences.includes(path) ? it.fails : it)(`${name}: applies rules no weaker than those of the route that rendered ${path}`, async () => {
       const previous = await requestRaw(origin(), path)
       const response = await requestRaw(origin(), path)
