@@ -276,6 +276,7 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
       outputs[specifier] = module.output
     }
   }
+  const inlinedSpecifiers = new Set<string>()
 
   return {
     name: 'nuxt:build-outputs',
@@ -303,6 +304,7 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
           if (DEFERRED_WHILE_PENDING.has(key)) {
             const code = nuxt.buildOutputs[key]()
             if (typeof code === 'string') {
+              inlinedSpecifiers.add(specifier)
               return { code, map: null }
             }
             code.catch(() => {})
@@ -329,7 +331,7 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
 
         const replacements = new Map<string, string>()
         for (const [specifier, key] of Object.entries(outputs)) {
-          if (!DEFERRED_KEYS.has(key)) { continue }
+          if (!DEFERRED_KEYS.has(key) || inlinedSpecifiers.has(specifier)) { continue }
           const expressions = await getDeferredExpressions(nuxt, key)
           replacements.set(sentinel(specifier), `(${expressions.get(undefined)})`)
           for (const name of DEFERRED_NAMED_EXPORTS[key] ?? []) {
