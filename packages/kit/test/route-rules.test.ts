@@ -6,7 +6,7 @@ import type { Nuxt } from '@nuxt/schema'
 import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { runWithNuxtContext } from '../src/context.ts'
 import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, mergeAllRouteRules } from '../src/internal/route-path.ts'
-import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadRouteRuleKey } from '../src/internal/route-rules.ts'
+import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSupportedRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadRouteRuleEntries, toPayloadRouteRuleKeys } from '../src/internal/route-rules.ts'
 
 const RESERVED_RE = /[%;/?:@&=+$,#]/g
 
@@ -358,8 +358,10 @@ describe('findCaseDependentConstraint', () => {
   })
 })
 
-describe('assertSingleCatchAllRouteRuleKey', () => {
-  it('rejects the keys the route-rule router rejects', () => {
+describe('assertSupportedRouteRuleKey', () => {
+  const message = (code: string, key: string) => expect.objectContaining({ name: `NUXT_${code}`, message: expect.stringContaining(`The route rule \`${key}\` in \`routeRules\``) })
+
+  it('rejects the keys with more than one catch-all the route-rule router rejects', () => {
     const keys = [
       '/api/content/pull/*/*/blob/**',
       '/*/comments/**',
@@ -380,61 +382,159 @@ describe('assertSingleCatchAllRouteRuleKey', () => {
         routerError = error
       }
       if (routerError) {
-        expect(() => assertSingleCatchAllRouteRuleKey(key), key).toThrow(`The route rule \`${key}\` in \`routeRules\` has more than one`)
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4027', key))
       } else {
-        expect(() => assertSingleCatchAllRouteRuleKey(key), key).not.toThrow()
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).not.toThrow(expect.objectContaining({ name: 'NUXT_B4027' }))
       }
     }
   })
-})
 
-describe('assertTrailingStarRouteRuleKey', () => {
-  it('rejects a `*` before the end of a key', () => {
-    for (const key of ['/*/comments', '/a/*/b', '/a/x*/b', 'GET /*/a', '/*/comments/**', '/a/:p\\x*/b', '/a/\\x*/b']) {
-      expect(() => assertTrailingStarRouteRuleKey(key), key).toThrow(`The route rule \`${key}\` in \`routeRules\` has a \`*\` before the end of the pattern`)
+  it('rejects a `*` before the end of a key read by Nitro v3', () => {
+    for (const key of ['/*/comments', '/a/*/b', '/a/x*/b', 'GET /*/a', '/a/:p\\x*/b', '/a/\\x*/b']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4030', key))
+      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
     }
   })
 
-  it('accepts a `*` at the end of a key, catch-alls, constraints and escaped stars', () => {
-    for (const key of ['/*', '/a/*', '/a/*/', '/a/x*', '/**', '/a/**/b', '/a/**:rest', '/a/:p*/b', '/a/:p+/b', '/a/:p(.*)/b', '/a/:p([a-z]*)/b', 'GET /a/*', '/a/\\*/b', '/a/x\\*y/b']) {
-      expect(() => assertTrailingStarRouteRuleKey(key), key).not.toThrow()
+  it('rejects a group', () => {
+    for (const key of ['/book{s}?', '/users{/:id}?/posts', '/a/{b}', '/a/(\\d+)', '/a/x(\\d+)', 'GET /a/{b}']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4031', key))
+      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4031', key))
+    }
+  })
+
+  it('rejects an optional param that is not a last segment of its own', () => {
+    for (const key of ['/a/:id?/b', '/:id?/b/', '/a/:id(\\d+)?/b', '/files/report-:id?', '/a/:id?x']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4032', key))
+      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4032', key))
+    }
+  })
+
+  it('rejects a catch-all before the last segment', () => {
+    for (const key of ['/a/**/b', '/**/b', '/a/**:rest/b', '/a/:p+/b', '/a/:p*/b', '/a/:p(.*)/b']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4033', key))
+    }
+    for (const key of ['/a/**/b', '/**/b', '/a/:p+/b']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4033', key))
+    }
+  })
+
+  it('rejects a `*` in a last segment with other characters in a key read by Nitro v3', () => {
+    for (const key of ['/a/x*', '/a/x**', '/a/**x', '/a/:p(.*)x']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4034', key))
+    }
+    expect(() => assertSupportedRouteRuleKey('/a/x*', 'segment')).not.toThrow()
+  })
+
+  it('rejects a percent-encoded reserved or pattern character', () => {
+    for (const key of ['/a/%3Aid', '/a/%3aid', '/a/%7Bb%7D', '/a/%28x%29', '/a/%2A', '/a/%5Cb', '/a/%253A', '/a/%2B', '/a/%40']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4035', key))
+      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4035', key))
+    }
+  })
+
+  it('accepts the key shapes the route-rule matchers support', () => {
+    const keys = [
+      '/',
+      '/a',
+      '/a/',
+      'GET /a/:id',
+      '/a/:id?',
+      '/a/:id?/',
+      '/a/:id(\\d+)?',
+      '/a/:id(\\d+)/b',
+      '/a/:id([a-z]*)/b',
+      '/a/:id([{}()]+)/b',
+      '/a/:x.:y',
+      '/a/*',
+      '/*',
+      '/a/**',
+      '/a/**:rest',
+      '/a/:p+',
+      '/a/:p*',
+      '/a/:p(.*)',
+      '/a/\\{b\\}',
+      '/a/\\(x\\)/b',
+      '/a/\\:id/b',
+      '/a/\\*/b',
+      '/a/x\\*y/b',
+      '/a/\\?/b',
+      '/a/%C3%A9',
+      '/a/a%20b',
+      '/a/100%25',
+      '/a/b%2Fc',
+      '/a/b%3Fc',
+    ]
+    for (const key of keys) {
+      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).not.toThrow()
+      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
     }
   })
 })
 
-describe('toPayloadRouteRuleKey', () => {
+describe('toPayloadRouteRuleKeys', () => {
   it('appends the payload segment to a key for a page', () => {
-    expect(toPayloadRouteRuleKey('/', true)).toBe('/_payload.json')
-    expect(toPayloadRouteRuleKey('/s/:id', true)).toBe('/s/:id/_payload.json')
-    expect(toPayloadRouteRuleKey('/s/:id/', true)).toBe('/s/:id/_payload.json')
-    expect(toPayloadRouteRuleKey('/s/:id?', true)).toBe('/s/:id?/_payload.json')
-    expect(toPayloadRouteRuleKey('/s/:path+', true)).toBe('/s/:path+/_payload.json')
-    expect(toPayloadRouteRuleKey('/s/*/x', true)).toBe('/s/*/x/_payload.json')
-    expect(toPayloadRouteRuleKey('GET /s', true)).toBe('GET /s/_payload.json')
+    expect(toPayloadRouteRuleKeys('/', true)).toEqual(['/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:id', true)).toEqual(['/s/:id/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:id/', true)).toEqual(['/s/:id/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:id(\\d+)', true)).toEqual(['/s/:id(\\d+)/_payload.json'])
+    expect(toPayloadRouteRuleKeys('GET /s', true)).toEqual(['GET /s/_payload.json'])
+  })
+
+  it('expands a trailing optional param into a payload key with the param and one without', () => {
+    expect(toPayloadRouteRuleKeys('/s/:id?', true)).toEqual(['/s/:id/_payload.json', '/s/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:id?/', true)).toEqual(['/s/:id/_payload.json', '/s/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:id(\\d+)?', true)).toEqual(['/s/:id(\\d+)/_payload.json', '/s/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/:id?', true)).toEqual(['/:id/_payload.json', '/_payload.json'])
+    expect(toPayloadRouteRuleKeys('GET /s/:id?', true)).toEqual(['GET /s/:id/_payload.json', 'GET /s/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:id?', true, 'segment')).toEqual(['/s/:id/_payload.json', '/s/_payload.json'])
   })
 
   it('keeps catch-all keys and keys for payload URLs', () => {
-    for (const key of ['/**', '/s/**', '/s/**:rest', '/s/*', '/*', '/s/_payload.json', '/s/_payload.json/', '/s/_PAYLOAD.json', '/s/_payload%2Ejson']) {
-      expect(toPayloadRouteRuleKey(key, true), key).toBe(key)
+    for (const key of ['/**', '/s/**', '/s/**:rest', '/s/*', '/*', '/s/:path+', '/s/:path*', '/s/:path(.*)', '/s/_payload.json', '/s/_payload.json/', '/s/_PAYLOAD.json', '/s/_payload%2Ejson']) {
+      expect(toPayloadRouteRuleKeys(key, true), key).toEqual([key])
     }
-    expect(toPayloadRouteRuleKey('/s/_PAYLOAD.json', false)).toBe('/s/_PAYLOAD.json/_payload.json')
+    expect(toPayloadRouteRuleKeys('/s/_PAYLOAD.json', false)).toEqual(['/s/_PAYLOAD.json/_payload.json'])
   })
 
   it('keeps a key for a payload URL with an escaped character, except in the nitropack syntax', () => {
-    expect(toPayloadRouteRuleKey('/s/_payload\\.json', true)).toBe('/s/_payload\\.json')
-    expect(toPayloadRouteRuleKey('/s/\\_payload.json', true)).toBe('/s/\\_payload.json')
-    expect(toPayloadRouteRuleKey('/s/_payload\\.json', true, 'segment')).toBe('/s/_payload\\.json/_payload.json')
+    expect(toPayloadRouteRuleKeys('/s/_payload\\.json', true)).toEqual(['/s/_payload\\.json'])
+    expect(toPayloadRouteRuleKeys('/s/\\_payload.json', true)).toEqual(['/s/\\_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/_payload\\.json', true, 'segment')).toEqual(['/s/_payload\\.json/_payload.json'])
   })
 
   it('appends the payload file name it is given', () => {
-    expect(toPayloadRouteRuleKey('/s/:id', true, 'any', '_payload.js')).toBe('/s/:id/_payload.js')
-    expect(toPayloadRouteRuleKey('/s/_payload.js', true, 'any', '_payload.js')).toBe('/s/_payload.js')
-    expect(toPayloadRouteRuleKey('/s/_payload.json', true, 'any', '_payload.js')).toBe('/s/_payload.json/_payload.js')
+    expect(toPayloadRouteRuleKeys('/s/:id', true, 'any', '_payload.js')).toEqual(['/s/:id/_payload.js'])
+    expect(toPayloadRouteRuleKeys('/s/_payload.js', true, 'any', '_payload.js')).toEqual(['/s/_payload.js'])
+    expect(toPayloadRouteRuleKeys('/s/_payload.json', true, 'any', '_payload.js')).toEqual(['/s/_payload.json/_payload.js'])
   })
 
   it('appends the payload segment to a trailing `*` that matches one segment', () => {
-    expect(toPayloadRouteRuleKey('/s/*', true, 'segment')).toBe('/s/*/_payload.json')
-    expect(toPayloadRouteRuleKey('/s/**', true, 'segment')).toBe('/s/**')
+    expect(toPayloadRouteRuleKeys('/s/*', true, 'segment')).toEqual(['/s/*/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:path(.*)', true, 'segment')).toEqual(['/s/:path(.*)/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/**', true, 'segment')).toEqual(['/s/**'])
+  })
+
+  it('gives the payload keys of an optional param the rules of the page key', () => {
+    const keys = ['/blog/:slug?', '/blog', '/blog/:slug', '/:p', '/**']
+    const pages = createNormalizedRouteRulesRouter(keys.map(route => ({ route, data: { route } })), '', true)
+    const payloads = createNormalizedRouteRulesRouter(toPayloadRouteRuleEntries(keys, true).map(([route, key]) => ({ route, data: { route: key } })), '', true)
+    for (const path of ['/blog', '/blog/x']) {
+      expect(payloads.matchAll('', `${path}/_payload.json`).map(data => data.route), path).toEqual(pages.matchAll('', path).map(data => data.route))
+    }
+  })
+})
+
+describe('toPayloadRouteRuleEntries', () => {
+  it('lifts the keys from the least specific to the most specific, before the keys it keeps', () => {
+    expect(toPayloadRouteRuleEntries(['/a/**', '/a/:q/:n(\\d+)?', '/a/b', '/a/:q/:v?'], true)).toEqual([
+      ['/a/:q/:v/_payload.json', '/a/:q/:v?'],
+      ['/a/:q/_payload.json', '/a/:q/:v?'],
+      ['/a/:q/:n(\\d+)/_payload.json', '/a/:q/:n(\\d+)?'],
+      ['/a/:q/_payload.json', '/a/:q/:n(\\d+)?'],
+      ['/a/b/_payload.json', '/a/b'],
+      ['/a/**', '/a/**'],
+    ])
   })
 })
 
@@ -458,16 +558,8 @@ describe('createNormalizedRouteRulesRouter', () => {
     expect(matcher('', '/b/a').map(route => route.data)).toEqual([{ layout: 'catch-all' }, { layout: 'nested' }])
   })
 
-  it('orders a pattern with an optional group or inner optional param after a param pattern that matches the same path', () => {
-    for (const optional of ['/a{/:id}?/z', '/a/:id?/z']) {
-      const router = createNormalizedRouteRulesRouter([{ route: '/a/:x', data: { route: '/a/:x' } }, { route: optional, data: { route: optional } }], '', true)
-      expect(router.matchAll('', '/a/z'), optional).toEqual([{ route: '/a/:x' }, { route: optional }])
-      expect(compile(router.compileToString())('', '/a/z').map(route => route.data), optional).toEqual([{ route: '/a/:x' }, { route: optional }])
-    }
-  })
-
   it('orders the patterns a path matches as rou3 does, after the patterns that contain them', () => {
-    const patterns = ['/**', '/**:rest', '/a/**', '/a/*', '/:p', '/a', '/a/b', '/a/:p', '/a/:p/b', '/a/:id(\\d+)', '/a/*.json', '/a/:x.:y', '/a/:id?', '/a/:p+', '/a/:p*', '/:p/b', '/:p/:q', '/a/:p/**', '/:p/**', '/a/b/**', '/a/x.json', '/a/1', '/a/b/c', '/*/b', '/a/**/b', '/**/b', '/**/x.json', '/a/**:rest/b', '/a{/:id}?/b', '/a/:id?/b']
+    const patterns = ['/**', '/**:rest', '/a/**', '/a/*', '/:p', '/a', '/a/b', '/a/:p', '/a/:p/b', '/a/:id(\\d+)', '/a/:x.:y', '/a/:id?', '/a/:p+', '/a/:p*', '/:p/b', '/:p/:q', '/a/:p/**', '/:p/**', '/a/b/**', '/a/x.json', '/a/1', '/a/b/c', '/a/:id(\\d+)?']
     const paths = ['/', '/a', '/a/b', '/a/1', '/a/x.json', '/a/b/c', '/a/b/b', '/x/b', '/a/1/b', '/a/x.y', '/a/x.y/b', '/b', '/a/b/c/b', '/a/x/b', '/a/b/x.json']
     fc.assert(fc.property(fc.uniqueArray(fc.constantFrom(...patterns), { minLength: 1 }), (keys) => {
       const routes = keys.map(route => ({ route, data: { route } }))

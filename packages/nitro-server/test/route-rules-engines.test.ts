@@ -6,7 +6,7 @@ import { createHooks } from 'hookable'
 import { mockEvent } from 'nitro/h3'
 import type { NitroApp } from 'nitro/types'
 import type { Nuxt } from '@nuxt/schema'
-import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRouteRulesMatching, routePathReadings } from '@nuxt/kit/internal'
+import { assertSupportedRouteRuleKey, getRouteRulesMatching, routePathReadings } from '@nuxt/kit/internal'
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
@@ -48,8 +48,7 @@ const PARAM_RE = /:\w+/g
 /** Whether the Nitro v3 server builder accepts a key, and rou3 1.0, which rejects repeated param names. */
 function isValidKey (key: string) {
   try {
-    assertSingleCatchAllRouteRuleKey(key)
-    assertTrailingStarRouteRuleKey(key)
+    assertSupportedRouteRuleKey(key, 'any')
   } catch {
     return false
   }

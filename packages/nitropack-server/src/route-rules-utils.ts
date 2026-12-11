@@ -300,13 +300,7 @@ export function resolveWildcardRedirect<T extends { redirect?: unknown }> (rules
   const redirect = rules.redirect as { to: string, base?: string } | string | undefined
   if (!redirect || typeof redirect !== 'object') { return rules }
   const pathname = path.replace(/[?#].*$/, '')
-  const base = redirect.base
-  let tail = pathname
-  if (base) {
-    tail = /\*\*|:\w+[?*+]/.test(base)
-      ? (pathname.startsWith(base) ? pathname.slice(base.length) : pathname)
-      : base.split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), pathname)
-  }
+  let tail = (redirect.base || '').split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), pathname)
   tail = tail.replace(/^(?:[/\\]|%(?:25)*(?:2f|5c))+/i, '/')
   if (tail === '/') { tail = '' }
   rules.redirect = redirect.to.slice(0, -3) + tail || '/'

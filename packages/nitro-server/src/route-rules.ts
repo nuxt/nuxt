@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, dynamicGeneratedPayloadKeys, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules, routePathReadings, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
+import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, dynamicGeneratedPayloadKeys, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules, routePathReadings, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import { routeNodeKeys } from 'rou3'
@@ -112,18 +112,18 @@ function handlerRouteKey (data: { route?: string, method?: string }): string {
 
 /**
  * The route rules a payload URL is matched against when it is the payload of a page,
- * keyed by {@link toPayloadRouteRuleKey}. A rule authored for a payload URL is merged over the
+ * keyed by {@link toPayloadRouteRuleEntries}. A rule authored for a payload URL is merged over the
  * page rule whose key lifts onto it.
  */
 function toPayloadRouteRules (routeRules: RouteRules, fold: boolean, payloadFilename: string): RouteRules {
   const lifted: Record<string, Record<string, unknown>> = {}
   const kept: Array<[string, Record<string, unknown>]> = []
-  for (const [key, rules] of Object.entries(routeRules)) {
-    const payloadKey = toPayloadRouteRuleKey(key, fold, 'any', payloadFilename)
+  for (const [payloadKey, key] of toPayloadRouteRuleEntries(Object.keys(routeRules), fold, 'any', payloadFilename)) {
+    const rules = routeRules[key] as Record<string, unknown>
     if (payloadKey === key) {
-      kept.push([key, rules as Record<string, unknown>])
+      kept.push([key, rules])
     } else {
-      lifted[payloadKey] = mergeRules(lifted[payloadKey], rules as Record<string, unknown>)
+      lifted[payloadKey] = mergeRules(lifted[payloadKey], rules)
     }
   }
   for (const [key, rules] of kept) {

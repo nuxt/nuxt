@@ -290,21 +290,18 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/s/spa/_payload.json'))).toEqual({ ssr: true })
   })
 
-  it('resolves rules for a `_payload.json` path without the payload rules generated from a key with a group', async () => {
-    const { resolveRequestRouteRules } = await load({
+  it('resolves rules for the payload requests of a trailing optional param as for its pages', async () => {
+    const { matchRouteRules, resolveRequestRouteRules } = await load({
       routeRules: {
-        '/**': { ssr: true, isr: true },
-        '/s/(a|b)': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
-        '/s/(a|b)/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
-        '/s{/c}?': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
-        '/s{/c}?/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
-        '/s/a': { ssr: false },
-        '/s/c': { ssr: false },
+        '/**': { ssr: true },
+        '/blog/:slug?': { isr: 60, headers: { 'x-winner': 'optional', 'x-optional': '1' } },
+        '/blog': { headers: { 'x-winner': 'index', 'x-index': '1' } },
+        '/blog/:slug': { headers: { 'x-winner': 'slug', 'x-slug': '1' } },
       },
-      generatedPayloadKeys: ['/s/(a|b)/_payload.json', '/s{/c}?/_payload.json'],
     })
-    expect(resolveRequestRouteRules(event('/s/a/_payload.json'))).toEqual({ ssr: true, isr: true })
-    expect(resolveRequestRouteRules(event('/s/c/_payload.json'))).toEqual({ ssr: true, isr: true })
+    expect(resolveRequestRouteRules(event('/blog/_payload.json'))).toEqual(matchRouteRules('/blog'))
+    expect(resolveRequestRouteRules(event('/blog/hello/_payload.json'))).toEqual(matchRouteRules('/blog/hello'))
+    expect(matchRouteRules('/blog').headers).toEqual({ 'x-winner': 'index', 'x-index': '1', 'x-optional': '1' })
   })
 
   it('resolves the generated payload rules of a page with an escaped `*` for its payload file', async () => {

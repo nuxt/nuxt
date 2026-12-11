@@ -6,7 +6,7 @@ import type { Nitro, NitroConfig } from 'nitro/types'
 import { addTemplate } from '@nuxt/kit'
 import { defu } from 'defu'
 
-import { createNormalizedRouteRulesRouter, mergeMethodRouteRulesRoutes, normalizeRouteRuleLookupPath } from '@nuxt/kit/internal'
+import { createNormalizedRouteRulesRouter, mergeMethodRouteRulesRoutes, normalizeRouteRuleLookupPath, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import { relativeWithDot, usesNitroViteEnvironment } from './utils.ts'
 
 /**
@@ -118,8 +118,6 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   })
 }
 
-const CATCH_ALL_RE = /(?:\/\*\*(?::[^/]+)?|:\w+[*+])$/
-const TRAILING_SLASHES_RE = /\/+$/
 const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'redirect', 'proxy', 'headers', 'cors']
 
 /**
@@ -151,23 +149,25 @@ export function setupPayloadRouteRules (nuxt: Nuxt, options: { nuxt4Host?: boole
       const routes = mergeMethodRouteRulesRoutes(nitro.routing.routeRules.routes)
       const matcher = createNormalizedRouteRulesRouter(routes, '', fold)
       const resolveRules = (path: string) => defu({}, ...matcher.matchAll('', normalizeRouteRuleLookupPath(path, fold)).reverse()) as Record<string, any>
-      for (const { route, data: value } of routes) {
-        if (route === '/__nuxt_error' || CATCH_ALL_RE.test(route) || payloadSuffixes.some(suffix => route.endsWith(suffix))) { continue }
-        const ssr = defu(value, resolveRules(route)).ssr !== false
-        const keys = [...PAYLOAD_RULE_KEYS, ...nuxt.options.dev && ssr ? ['prerender'] : []].filter(key => key in value)
-        const defaults: Record<string, any> = options.nuxt4Host ? { ssr } : {}
-        for (const key of keys) {
-          defaults[key] = value[key]
-        }
-        for (const suffix of payloadSuffixes) {
-          const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + suffix
+      const values = new Map(routes.map(route => [route.route, route.data]))
+      for (const suffix of payloadSuffixes) {
+        // the most specific key goes first, so its rules take precedence for a payload key several keys lift onto
+        for (const [payloadKey, route] of toPayloadRouteRuleEntries([...values.keys()], fold, 'any', suffix.slice(1)).reverse()) {
+          if (route === '/__nuxt_error' || payloadKey === route || payloadSuffixes.some(other => route.endsWith(other))) { continue }
+          const value = values.get(route)!
+          const ssr = defu(value, resolveRules(route)).ssr !== false
+          const keys = [...PAYLOAD_RULE_KEYS, ...nuxt.options.dev && ssr ? ['prerender'] : []].filter(key => key in value)
           if (!keys.length && (!options.nuxt4Host || ssr === (resolveRules(payloadKey).ssr !== false))) { continue }
+          const defaults: Record<string, any> = options.nuxt4Host ? { ssr } : {}
+          for (const key of keys) {
+            defaults[key] = value[key]
+          }
           const authored = !previouslyGenerated.has(payloadKey) && (nitro.options.routeRules[payloadKey] !== undefined || updatedRules[payloadKey] !== undefined)
           updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], updatedRules[payloadKey], defaults)
           if (!authored) { generatedKeys.push(payloadKey) }
         }
       }
-      nuxt.options._payloadRouteRuleKeys = generatedKeys
+      nuxt.options._payloadRouteRuleKeys = [...new Set(generatedKeys)]
       if (Object.keys(updatedRules).length === 0) { return }
       nitro.options.routeRules = { ...nitro.options.routeRules, ...updatedRules }
       nitro.routing.sync()

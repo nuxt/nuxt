@@ -297,6 +297,17 @@ describe('payload route rules routing', () => {
     }
   })
 
+  it('matches the payloads of a trailing optional param against the rules of its pages', async () => {
+    const match = await loadPayloadMatcher({
+      '/blog/:slug?': { isr: 60, headers: { 'x-winner': 'optional', 'x-optional': '1' } },
+      '/blog': { headers: { 'x-winner': 'index', 'x-index': '1' } },
+      '/blog/:slug': { headers: { 'x-winner': 'slug', 'x-slug': '1' } },
+    }, { payloadPages: ['/blog', '/blog/hello'] })
+    expect(match('/blog/_payload.json')).toEqual(match('/blog'))
+    expect(match('/blog/hello/_payload.json')).toEqual(match('/blog/hello'))
+    expect(match('/blog/_payload.json').headers).toEqual({ 'x-winner': 'index', 'x-index': '1', 'x-optional': '1' })
+  })
+
   it('matches the payload of a page under the base URL', async () => {
     const match = await loadPayloadMatcher(routeRules, { baseURL: '/base/', payloadPages: ['/base/p/me'] })
     expect(match('/base/p/me/_payload.json')).toEqual(match('/base/p/me'))

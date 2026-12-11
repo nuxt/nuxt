@@ -1,8 +1,8 @@
-import { addRoute, createRouter, findRoute } from 'rou3'
+import { addRoute, compareRoutes, createRouter, findRoute } from 'rou3'
 import { normalize } from 'pathe'
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
-import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, mergeAllRouteRules, pageDiagnostics, routePathReadings, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
+import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, mergeAllRouteRules, pageDiagnostics, routePathReadings, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import type { RouteRulesMatching, RouteRulesRoute } from '@nuxt/kit/internal'
 
 import {
@@ -62,7 +62,7 @@ function genServerNormalizePathCode (fold: boolean): string {
  * The code of {@link genServerNormalizePathCode}, plus `matchRouteRuleKeys` and
  * `matchPayloadRouteRuleKeys`. Each returns the keys of the route rules in the runtime config that
  * match a normalised path, least specific first: the first through the patterns of `routeRules`,
- * the second, for the `_payload.json` URL of a page, through {@link toPayloadRouteRuleKey}. The
+ * the second, for the `_payload.json` URL of a page, through {@link toPayloadRouteRuleEntries}. The
  * runtime config holds `routeRules` with their dynamic segments unified by
  * {@link unifyDynamicRouteRuleSegments}. Neither matches the `generatedPayloadKeys` with a dynamic segment.
  */
@@ -72,14 +72,13 @@ export function genServerRouteRulesCode (routeRules: Record<string, Record<strin
   const routes = Object.keys(routeRules)
     .filter(route => !generated.has(route))
     .map(route => ({ route, method: '', data: { key: runtimeKeys.get(route) ?? route } }))
-  const payloadRoutes = routes.map(route => ({ ...route, route: toPayloadRouteRuleKey(route.route, fold, 'segment') }))
-  // a rule authored for a payload URL takes precedence over the page rule of the same key
-  const kept = payloadRoutes.filter((route, i) => route.route === routes[i]!.route)
-  const lifted = payloadRoutes.filter((route, i) => route.route !== routes[i]!.route)
+  const byRoute = new Map(routes.map(route => [route.route, route]))
+  const payloadRoutes = toPayloadRouteRuleEntries(routes.map(route => route.route), fold, 'segment', undefined, compareRoutes)
+    .map(([payloadKey, key]) => ({ ...byRoute.get(key)!, route: payloadKey }))
   return [
     genServerNormalizePathCode(fold),
     `const routeRuleKeysMatcher = ${compileRouteRuleKeysMatcher(routes, fold)}`,
-    `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher([...lifted, ...kept], fold)}`,
+    `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher(payloadRoutes, fold)}`,
     `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path)`,
     `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path)`,
   ].join('\n')

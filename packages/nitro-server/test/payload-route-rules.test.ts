@@ -116,6 +116,17 @@ describe('payload route rules', () => {
     })
   })
 
+  it('copies the rules of a trailing optional param to both its payload urls, under the rules of a more specific key', () => {
+    const nitro = applyPayloadRules({
+      '/blog/:slug?': { isr: 60, headers: { 'x-winner': 'optional', 'x-optional': '1' } },
+      '/blog': { headers: { 'x-winner': 'index', 'x-index': '1' } },
+      '/blog/:slug': { headers: { 'x-winner': 'slug', 'x-slug': '1' } },
+    }, { nuxt4Host: false })
+    expect(nitro.options.routeRules['/blog/_payload.json']).toEqual({ isr: 60, headers: { 'x-winner': 'index', 'x-index': '1', 'x-optional': '1' } })
+    expect(nitro.options.routeRules['/blog/:slug/_payload.json']).toEqual({ isr: 60, headers: { 'x-winner': 'slug', 'x-slug': '1', 'x-optional': '1' } })
+    expect(payloadKeys(nitro).sort()).toEqual(['/blog/:slug/_payload.json', '/blog/_payload.json'])
+  })
+
   it('copies no ssr setting to the payload url on a Nuxt 5 host', () => {
     const nitro = applyPayloadRules({
       '/admin/**': { ssr: false },

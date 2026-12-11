@@ -19,8 +19,6 @@ const changedKeys = [
   '/foo/a*',
   '/foo/*/end',
   '/foo/:id(.*)',
-  '/foo/**/end',
-  '/foo/**:name/end',
   '/foo/:user-id',
   '/foo/:a-:b',
 ]
@@ -39,14 +37,11 @@ const unchangedKeys = [
   '/foo/:id(\\d+)?',
   '/foo/:id([a-z*]+)',
   '/foo/:id/end',
-  '/foo/:id?/end',
   '/foo/file.:ext',
   '/foo/\\*',
-  '/book{s}?',
-  '/users{/:id}?/posts',
 ]
 
-const probePaths = ['/', '/foo', '/foo/', '/foo/a', '/foo/a/', '/foo/a/b', '/foo/a/b/c', '/foo/end', '/foo/a/end', '/foo/a/b/end', '/foo/a-id', '/foo/a-b', '/foo/abc', '/foo/12', '/foo/file.txt', '/foo/file.txt/a', '/foo/*', '/book', '/books', '/users/posts', '/users/1/posts', '/a', '/a/b']
+const probePaths = ['/', '/foo', '/foo/', '/foo/a', '/foo/a/', '/foo/a/b', '/foo/a/b/c', '/foo/end', '/foo/a/end', '/foo/a/b/end', '/foo/a-id', '/foo/a-b', '/foo/abc', '/foo/12', '/foo/file.txt', '/foo/file.txt/a', '/foo/*', '/a', '/a/b']
 
 function matchedPaths (matching: RouteRulesMatching, key: string) {
   const router = matching.createRouter([{ route: key, data: { matched: true } }], true)
