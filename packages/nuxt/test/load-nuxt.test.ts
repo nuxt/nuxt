@@ -405,11 +405,11 @@ describe('loadNuxt', () => {
           alias: {
             '#probe/base-url': './probe-target',
           },
-          typescript: {
-            tsConfig: {
-              compilerOptions: {
-                baseUrl: 'legacy-base',
-              },
+        },
+        typescript: {
+          serverTsConfig: {
+            compilerOptions: {
+              baseUrl: 'legacy-base',
             },
           },
         },
