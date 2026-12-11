@@ -13,6 +13,11 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
 
     let timeout: ReturnType<typeof setTimeout>
 
+    function scheduleNextCheck () {
+      if (timeout) { clearTimeout(timeout) }
+      timeout = setTimeout(getLatestManifest, outdatedBuildInterval)
+    }
+
     async function getLatestManifest () {
       let currentManifest: NuxtAppManifestMeta | undefined
       try {
@@ -21,11 +26,14 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
         const err = e as { status?: number } & Error
         // The build is already outdated but the manifest was not cached
         if (!('status' in err && (err.status === 404 || err.status === 403))) {
-          throw err
+          // A transient failure (for example WebKit rejecting the manifest
+          // request when a backgrounded page resumes) should not surface as
+          // an unhandled rejection or stop the periodic check.
+          scheduleNextCheck()
+          return
         }
       }
-      if (timeout) { clearTimeout(timeout) }
-      timeout = setTimeout(getLatestManifest, outdatedBuildInterval)
+      scheduleNextCheck()
       try {
         const res = await fetch(buildAssetsURL('builds/latest.json') + `?${Date.now()}`, { priority: 'low' })
         if (!res.ok) { return }
@@ -40,7 +48,7 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
       }
     }
 
-    onNuxtReady(() => { timeout = setTimeout(getLatestManifest, outdatedBuildInterval) })
+    onNuxtReady(scheduleNextCheck)
   },
 })
 
