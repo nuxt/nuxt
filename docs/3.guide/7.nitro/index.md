@@ -97,7 +97,7 @@ Nuxt creates the Nitro instance from your Nuxt configuration. The options below 
 
 ### Runtime Config
 
-Nitro reads the top-level [`runtimeConfig`](/docs/guide/going-further/runtime-config), so `useRuntimeConfig()` returns the same values in server routes and in the Vue app. `nitro.runtimeConfig` is deprecated: Nuxt merges it into `runtimeConfig`, and its values win.
+Nitro reads the top-level [`runtimeConfig`](/docs/guide/going-further/runtime-config), so `useRuntimeConfig()` in server routes returns the same config as in the Vue app during server rendering. In the browser, the Vue app only receives `public` and `app`. `nitro.runtimeConfig` is deprecated: Nuxt merges it into `runtimeConfig`, and its values win.
 
 At runtime, environment variables prefixed with `NUXT_` override runtime config values. Variables prefixed with `NITRO_` are applied too.
 
