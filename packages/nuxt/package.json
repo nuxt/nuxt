@@ -173,7 +173,7 @@
     "nitropack": "catalog:nitropack",
     "rolldown": "^1.1.5",
     "vue": "^3.5.46",
-    "vue-router": "^5.6.1"
+    "vue-router": "^5.7.1"
   },
   "peerDependenciesMeta": {
     "@parcel/watcher": {
