@@ -94,7 +94,7 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): { ex
   const defaults = objectOrEmpty(experimental.defaults)
 
   const namespace = assign(withDefaults(value, {
-    runtimeBaseURL: false,
+    runtimeBaseURL: true,
     decorators: false,
     externalVue: true,
     serverAppConfig: true,

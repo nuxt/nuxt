@@ -1,30 +1,16 @@
 import { joinRelativeURL } from 'ufo'
 import { useRuntimeConfig } from 'nitropack/runtime'
 
+import { buildTimeValues } from '#internal/nuxt/runtime-config-constants'
+
 export function baseURL (): string {
   // TODO: support passing event to `useRuntimeConfig`
   return useRuntimeConfig().app.baseURL
 }
 
-/**
- * The build assets directory and the build id are fixed when the app is built, so they are read
- * once rather than per request, and the generated `paths.mjs` the v3 builder uses exports them
- * the same way.
- *
- * Reading them needs a runtime config, which a unit test that imports this module directly does
- * not set up, so a missing config leaves them empty rather than failing the import.
- */
-function buildConstants (): { buildAssetsDir?: string, buildId?: string } {
-  try {
-    return useRuntimeConfig()?.app ?? {}
-  } catch {
-    return {}
-  }
-}
-
-const constants = /* @__PURE__ */ buildConstants()
-export const buildAssetsDir: string = constants.buildAssetsDir ?? ''
-export const buildId: string = constants.buildId ?? ''
+/** The build assets directory and the build id, as the app was built. */
+export const buildAssetsDir: string = buildTimeValues['app.buildAssetsDir'] ?? ''
+export const buildId: string = buildTimeValues['app.buildId'] ?? ''
 
 export function buildAssetsURL (...path: string[]): string {
   return joinRelativeURL(publicAssetsURL(), buildAssetsDir, ...path)

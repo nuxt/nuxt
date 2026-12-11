@@ -2,7 +2,7 @@ import { rollup } from 'rollup'
 import type { Plugin } from 'rollup'
 import { describe, expect, it, vi } from 'vitest'
 
-import { getRuntimeConfigSchemaModule, runtimeConfigPlugin } from '../src/runtime-config.ts'
+import { getRuntimeConfigConstantsModule, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from '../src/runtime-config.ts'
 import { createRuntimeConfigResolver } from '../src/runtime/utils/runtime-config.ts'
 
 const RUNTIME_CONFIG = '/nuxt/nitropack-server/dist/runtime/runtime-config'
@@ -58,23 +58,35 @@ describe('runtimeConfigPlugin', () => {
 })
 
 describe('getRuntimeConfigSchemaModule', () => {
-  const runtimeConfig = { token: '', moduleToken: '', public: {} }
+  const app = { baseURL: '/', buildAssetsDir: '/_nuxt/', buildId: 'build-id', cdnURL: '' }
+  const runtimeConfig = { app, token: '', moduleToken: '', public: {} }
   const _runtimeConfigSchemas = [
     { path: ['token'], node: 's' as const, required: true },
     { path: ['moduleToken'], node: 's' as const, required: true, module: true },
   ]
   const nitro = { options: { runtimeConfig } } as any
+  const base = { app, buildId: 'build-id', experimental: {}, runtimeConfig }
 
   it('should only list the schemas from `nuxt.config` as strict before compatibility version 5', () => {
-    const nuxt = { options: { _runtimeConfigSchemas, future: {} } } as any
+    const nuxt = { options: { ...base, _runtimeConfigSchemas, future: {} } } as any
 
     expect(getRuntimeConfigSchemaModule(nuxt, nitro)).toContain('export const strictPaths = ["token"]')
   })
 
   it('should treat every schema as strict with compatibility version 5', () => {
-    const nuxt = { options: { _runtimeConfigSchemas, future: { compatibilityVersion: 5 } } } as any
+    const nuxt = { options: { ...base, _runtimeConfigSchemas, future: { compatibilityVersion: 5 } } } as any
 
     expect(getRuntimeConfigSchemaModule(nuxt, nitro)).toContain('export const strictPaths = undefined')
+  })
+
+  it('should reach the values the build sets through the constants module', () => {
+    const nuxt = { options: { ...base, _runtimeConfigSchemas, future: {} } } as any
+
+    expect(getRuntimeConfigSchemaModule(nuxt, nitro)).toContain("export * from '#internal/nuxt/runtime-config-constants'")
+    expect(getRuntimeConfigConstantsModule(nuxt)).toBe([
+      'export const skipEnvPaths = ["app.buildAssetsDir","app.buildId","app.baseURL"]',
+      'export const buildTimeValues = {"app.buildAssetsDir":"/_nuxt/","app.buildId":"build-id","app.baseURL":"/"}',
+    ].join('\n'))
   })
 })
 
@@ -170,6 +182,57 @@ describe('createRuntimeConfigResolver', () => {
 
     expect(resolve).toThrow(/`public\.mode`/)
     expect(resolve).not.toThrow(/`port`/)
+    warn.mockRestore()
+  })
+
+  it('should ignore the environment variables of the values the build sets', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const resolve = createRuntimeConfigResolver(
+      { app: { baseURL: '/', buildAssetsDir: '/_nuxt/', buildId: 'build-id' }, nitro: { envPrefix: 'NUXT_' } },
+      { p: { app: { p: { baseURL: 's', buildAssetsDir: 's', buildId: 's' } } } },
+      { NUXT_APP_BASE_URL: '/base/', NUXT_APP_BUILD_ASSETS_DIR: '/assets/', NUXT_APP_BUILD_ID: 'other' },
+      undefined,
+      ['app.buildAssetsDir', 'app.buildId'],
+      { 'app.buildAssetsDir': '/_nuxt/', 'app.buildId': 'build-id' },
+    )
+
+    expect(resolve().app).toEqual({ baseURL: '/base/', buildAssetsDir: '/_nuxt/', buildId: 'build-id' })
+    const logged = warn.mock.calls.flat().join(' ')
+    expect(logged).toContain('NUXT_E8021')
+    expect(logged).toContain('NUXT_APP_BUILD_ASSETS_DIR')
+    expect(logged).toContain('NUXT_APP_BUILD_ID')
+    warn.mockRestore()
+  })
+
+  it('should ignore the environment variables of the values the build sets for an app with no schema', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const resolve = createRuntimeConfigResolver(
+      { app: { baseURL: '/', buildAssetsDir: '/_nuxt/', buildId: 'build-id' }, nitro: { envPrefix: 'NUXT_' } },
+      { p: {} },
+      { NUXT_APP_BUILD_ASSETS_DIR: '/assets/', NUXT_APP_BUILD_ID: 'other' },
+      undefined,
+      ['app.buildAssetsDir', 'app.buildId'],
+      { 'app.buildAssetsDir': '/_nuxt/', 'app.buildId': 'build-id' },
+    )
+
+    expect(resolve().app).toEqual({ baseURL: '/', buildAssetsDir: '/_nuxt/', buildId: 'build-id' })
+    expect(warn.mock.calls.flat().join(' ')).toContain('NUXT_E8021')
+    warn.mockRestore()
+  })
+
+  it('should report a value that does not match the one the build gave it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const resolve = createRuntimeConfigResolver(
+      { app: { buildId: 'other' }, nitro: { envPrefix: 'NUXT_' } },
+      { p: { app: { p: { buildId: 's' } } } },
+      {},
+      undefined,
+      ['app.buildId'],
+      { 'app.buildId': 'build-id' },
+    )
+
+    expect(resolve().app.buildId).toBe('other')
+    expect(warn.mock.calls.flat().join(' ')).toContain('NUXT_E8022')
     warn.mockRestore()
   })
 

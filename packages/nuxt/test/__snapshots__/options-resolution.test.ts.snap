@@ -687,7 +687,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "renderJsonPayloads": true,
       "restoreState": false,
       "routeTypedFetch": false,
-      "runtimeBaseURL": false,
+      "runtimeBaseURL": true,
       "scanPageMeta": "after-resolve",
       "serverAppConfig": true,
       "serverPathFallback": true,

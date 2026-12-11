@@ -31,4 +31,17 @@ declare module '#internal/nuxt/runtime-config-schema' {
   const schema: import('@nuxt/schema/internal').RuntimeConfigSchemaObject
   export default schema
   export const strictPaths: string[] | undefined
+  export const skipEnvPaths: string[]
+  export const buildTimeValues: Record<string, string>
+}
+declare module '#internal/nuxt/runtime-config-constants' {
+  export const skipEnvPaths: string[]
+  export const buildTimeValues: Record<string, string>
+}
+declare module '#internal/nuxt/nitropack-config' {
+  import type { NitroRuntimeConfig } from 'nitropack/types'
+  export function useRuntimeConfig (event?: unknown): NitroRuntimeConfig
+  export function useAppConfig (event?: unknown): Record<string, unknown>
+  const _default: Record<string, unknown>
+  export default _default
 }

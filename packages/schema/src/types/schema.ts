@@ -1974,7 +1974,7 @@ export interface ConfigSchema {
      * Whether to add a middleware to handle changes of base URL at runtime (has a performance overhead)
      *
      * This option only has effect when using Nitro v3+.
-     * @default false
+     * @default true
      */
     runtimeBaseURL: boolean
 

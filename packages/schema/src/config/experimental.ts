@@ -75,7 +75,7 @@ export default defineResolvers({
         return val === 'isomorphic' || typeof val === 'boolean' ? val : false
       },
     },
-    runtimeBaseURL: false,
+    runtimeBaseURL: true,
     decorators: false,
     asyncEntry: booleanOr(false),
 

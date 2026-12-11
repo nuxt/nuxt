@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs'
 import type { Nuxt } from '@nuxt/schema'
-import { getRuntimeConfigSchema } from '@nuxt/kit/internal'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema } from '@nuxt/kit/internal'
 import type { Nitro } from 'nitropack/types'
 
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 
 export const RUNTIME_CONFIG_SCHEMA_ID = '#internal/nuxt/runtime-config-schema'
+export const RUNTIME_CONFIG_CONSTANTS_ID = '#internal/nuxt/runtime-config-constants'
+export const NITROPACK_CONFIG_IMPORT = '#internal/nuxt/nitropack-config'
 export const APP_CONFIG_SCHEMA_ID = '#internal/nuxt/app-config-schema'
 
 const NITRO_CONFIG_MODULE_RE = /[\\/]nitropack(?:-nightly)?[\\/]dist[\\/]runtime[\\/]internal[\\/]config\.mjs$/
@@ -32,7 +35,11 @@ export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string 
   const infer = inferRuntimeConfigSchema(nuxt)
   const schema = getRuntimeConfigSchema(nitro.options.runtimeConfig as Record<string, unknown>, nuxt.options._runtimeConfigSchemas, { infer })
   const strictPaths = infer ? undefined : (nuxt.options._runtimeConfigSchemas ?? []).filter(entry => !entry.module).map(entry => entry.path.join('.'))
-  return `export default ${JSON.stringify(schema)}\nexport const strictPaths = ${JSON.stringify(strictPaths) ?? 'undefined'}`
+  return [
+    `export default ${JSON.stringify(schema)}`,
+    `export const strictPaths = ${JSON.stringify(strictPaths) ?? 'undefined'}`,
+    `export * from '${RUNTIME_CONFIG_CONSTANTS_ID}'`,
+  ].join('\n')
 }
 
 /**
@@ -50,6 +57,53 @@ export function getAppConfigSchemaModule (nuxt: Nuxt): string {
     }
   }
   return `export default ${JSON.stringify(schema)}\nexport const reported = ${JSON.stringify(reported)}`
+}
+
+/**
+ * The values the build fixed, and the paths whose environment variables cannot replace them.
+ * Every app carries this: `paths.ts` reads the build assets directory and the build id from it,
+ * and an app without a schema pins them with the thin wrapper below.
+ */
+export function getRuntimeConfigConstantsModule (nuxt: Nuxt): string {
+  return [
+    `export const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}`,
+    `export const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`,
+  ].join('\n')
+}
+
+/**
+ * Replace nitro's runtime config module with a wrapper that keeps the values the build fixed,
+ * for an app that declares no schema. The wrapper imports nitro's own module through
+ * `#internal/nuxt/nitropack-config`, which resolves to the same file under a query so the
+ * transform below does not match it again.
+ */
+export function thinRuntimeConfigPlugin (wrapperPath: string) {
+  let configId: string | undefined
+  const marker = '?nuxt-original'
+  return {
+    name: 'nuxt:runtime-config-thin',
+    resolveId (id: string) {
+      if (id === NITROPACK_CONFIG_IMPORT && configId) {
+        return configId + marker
+      }
+    },
+    load (id: string) {
+      if (id.endsWith(marker)) {
+        return readFileSync(id.slice(0, -marker.length), 'utf8')
+      }
+    },
+    transform: {
+      filter: { id: NITRO_CONFIG_MODULE_RE },
+      handler (code: string, id: string) {
+        if (!USE_RUNTIME_CONFIG_EXPORT_RE.test(code)) {
+          return
+        }
+        configId = id
+        const specifier = JSON.stringify(wrapperPath)
+        return { code: `export * from ${specifier}`, map: null }
+      },
+    },
+  }
 }
 
 function isSerialisable (value: unknown): boolean {

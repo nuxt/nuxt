@@ -7,6 +7,11 @@ import type { RuntimeConfigValueMismatch } from './messages'
 import { guardMissingRuntimeConfig } from './prerender'
 
 export { checkAppConfig } from './app-config'
+export { canonicalValue } from './schema'
+export type { IgnoredRuntimeConfigEnv } from './schema'
+export { runtimeConfigDiagnostics } from './diagnostics'
+export { describeIgnoredEnv, describeMismatch, ignoredEnvFix, mismatchFix } from './messages'
+export type { RuntimeConfigValueMismatch } from './messages'
 
 /**
  * The diagnostics library is only bundled when a warning can be reported in development or while

@@ -10,7 +10,7 @@ import type { NuxtConfig } from 'nuxt/schema'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { copyFixture, editFixture } from './fixture-copy'
-import { runsOnceInMatrix } from './matrix'
+import { nitroMajor, runsOnceInMatrix } from './matrix'
 import { buildInProcess } from './utils'
 
 async function buildProbeApp (dest: string, overrides: NuxtConfig = {}) {
@@ -32,7 +32,7 @@ import { useRuntimeConfig } from 'nuxt/server'
 export default defineEventHandler(() => useRuntimeConfig().app)
 `)
 
-  const nuxt = await buildInProcess(rootDir, overrides)
+  const nuxt = await buildInProcess(rootDir, { ...nitroMajor ? { _nitroMajor: nitroMajor } : {}, ...overrides })
   return {
     rootDir,
     buildId: nuxt.options.runtimeConfig.app.buildId!,

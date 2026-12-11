@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { $fetch, fetch, startServer } from '@nuxt/test-utils/e2e'
 
 import { copyFixture } from './fixture-copy'
-import { isWebpack, projectSuffix, runsOncePerBuilderInMatrix } from './matrix'
+import { isWebpack, nitroMajor, projectSuffix, runsOncePerBuilderInMatrix } from './matrix'
 import { buildInProcess, setupFixture } from './utils'
 
 await setupFixture('dynamic-paths', runsOncePerBuilderInMatrix)
@@ -140,8 +140,7 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
     const { headers } = await fetch('/foo/navigate-to/', { redirect: 'manual' })
 
     expect(headers.get('location')).toEqual('/foo/')
-    // TODO: document as breaking change
-    expect(await $fetch<string>('/foo/url')).toContain('path: /url')
+    expect(await $fetch<string>('/foo/url')).toContain('path: /foo/url')
   })
 
   it('should fetch routes of the app relative to the base URL with `serverFetch`', async () => {
@@ -181,7 +180,7 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths with a custom build 
 
   beforeAll(async () => {
     const rootDir = fileURLToPath(copyFixture('dynamic-paths', `dynamic-paths-custom-assets-${projectSuffix}`))
-    await buildInProcess(rootDir, { app: { buildAssetsDir: '/_other/' } })
+    await buildInProcess(rootDir, { ...nitroMajor ? { _nitroMajor: nitroMajor } : {}, app: { buildAssetsDir: '/_other/' } })
 
     const port = await getRandomPort('127.0.0.1')
     url = `http://127.0.0.1:${port}`

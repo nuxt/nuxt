@@ -48,7 +48,11 @@
         "test/runtime/app/**/*.ts",
         "test/mocks/app-config.ts",
         "test/mocks/app-manifest.ts",
-        "test/mocks/fetch.ts"
+        "test/mocks/fetch.ts",
+        "test/mocks/nitropack-config.ts",
+        "test/mocks/paths.ts",
+        "test/mocks/runtime-config-constants.ts",
+        "test/mocks/runtime-config-schema.ts"
       ]
     },
     "test/fixtures/*": {

@@ -36,7 +36,7 @@ import { createNormalizedRouteRulesRouter, normalizeAppMiddlewareRules, resolveR
 import { foldRouteCase } from '../../nuxt/src/core/utils/index.ts'
 import { ROUTE_RULES_ID, getRouteRulesModule, unifyDynamicRouteRuleSegments } from './route-rules.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
-import { APP_CONFIG_SCHEMA_ID, RUNTIME_CONFIG_SCHEMA_ID, getAppConfigSchemaModule, getRuntimeConfigSchemaModule, runtimeConfigPlugin, usesRuntimeConfigSchema } from './runtime-config.ts'
+import { APP_CONFIG_SCHEMA_ID, RUNTIME_CONFIG_CONSTANTS_ID, RUNTIME_CONFIG_SCHEMA_ID, getAppConfigSchemaModule, getRuntimeConfigConstantsModule, getRuntimeConfigSchemaModule, runtimeConfigPlugin, thinRuntimeConfigPlugin, usesRuntimeConfigSchema } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
 import { nitroInternalApiTemplate, nitroSchemaTemplate } from './templates.ts'
 import { setupVuePackage } from './vue-package.ts'
@@ -500,6 +500,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
       // Paths
       '#internal/nuxt/paths': resolve(distDir, 'runtime/utils/paths'),
+
+
     },
     replace: {
       '__VUE_OPTIONS_API__': String(!!nuxt.options.vue.optionsApi),
@@ -659,10 +661,13 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     ],
   }))
 
+  nitroConfig.virtual![RUNTIME_CONFIG_CONSTANTS_ID] = () => getRuntimeConfigConstantsModule(nuxt)
   if (usesRuntimeConfigSchema(nuxt)) {
     nitroConfig.plugins!.unshift(resolve(distDir, 'runtime/plugins/runtime-config'))
     nitroConfig.rollupConfig!.plugins!.push(runtimeConfigPlugin(resolve(distDir, 'runtime/runtime-config'), { strict: !nuxt.options.dev }))
     nitroConfig.virtual![RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, nitro)
+  } else {
+    nitroConfig.rollupConfig!.plugins!.push(thinRuntimeConfigPlugin(resolve(distDir, 'runtime/runtime-config-thin')))
   }
   nitroConfig.virtual![ROUTE_RULES_ID] = () => getRouteRulesModule(nuxt, nitro)
 
