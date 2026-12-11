@@ -18,9 +18,16 @@ const runsViteServer = runs && !isNitropack
 
 await setupFixture('route-rules', runs)
 
+/** The headers a `cors: true` rule sends, as far as the specification compares them. */
+const CORS_HEADERS = { 'access-control-allow-origin': '*' }
+
 const SPEC_RULES = {
   '/**': { ssr: true },
-  ...Object.fromEntries(Object.entries(routeRules as Record<string, Record<string, any>>).map(([key, rules]) => [key, rules.swr ? { ...rules, isr: rules.swr } : rules])),
+  ...Object.fromEntries(Object.entries(routeRules as Record<string, Record<string, any>>).map(([key, rules]) => [key, {
+    ...rules,
+    ...rules.swr && { isr: rules.swr },
+    ...rules.cors && { headers: { ...CORS_HEADERS, ...rules.headers } },
+  }])),
 }
 
 const SPELLINGS = [
@@ -28,15 +35,24 @@ const SPELLINGS = [
   (a: string, b: string) => `/${a}//${b}`,
   (a: string, b: string) => `//${a}/${b}`,
   (a: string, b: string) => `/${a}%2F${b}`,
+  (a: string, b: string) => `/${a}%2f${b}`,
   (a: string, b: string) => `/${a}%2f${b}/c`,
+  (a: string, b: string) => `/${a}%252F${b}`,
+  (a: string, b: string) => `/${a}%5C${b}`,
+  (a: string, b: string) => `/${a}\\${b}`,
   (a: string, b: string) => `/${a}/./${b}`,
   (a: string, b: string) => `/${a}/%2e/${b}`,
+  (a: string, b: string) => `/${a}/%2E/${b}`,
   (a: string, b: string) => `/${a}/x/../${b}`,
   (a: string, b: string) => `/${a}/x/%2e%2E/${b}`,
+  (a: string, b: string) => `/${a}/x/%2E%2e/${b}`,
+  (a: string, b: string) => `/${a}/x/%252e%252e/${b}`,
   (a: string, b: string) => `/${a}/x/..%2F${b}`,
+  (a: string, b: string) => `/${a}/x/..%2f${b}`,
   (a: string, b: string) => `/${a}/${b}/`,
   (a: string, b: string) => `/${a.toUpperCase()}/${b.toUpperCase()}`,
   (a: string, b: string) => `/%${a.charCodeAt(0).toString(16)}/${b}`,
+  (a: string, b: string) => `/${a}/%${b.charCodeAt(0).toString(16)}`,
   (a: string, b: string) => `/${a}/${b}/c`,
   (a: string, b: string) => `/${a}/${b}%2Fc`,
   (a: string) => `/${a}`,
@@ -44,12 +60,52 @@ const SPELLINGS = [
   (a: string, b: string) => `/${a}/${b}?x=/a/../b`,
 ]
 
-const PAGE_PATHS = ['h', 's', 't', 'u', 'c', 'H', 'S'].flatMap(prefix => SPELLINGS.map(spell => `/${prefix}${spell('a', 'b')}`))
-const PAYLOAD_PATHS = [...new Set(SPELLINGS.flatMap((spell) => {
-  const [path, query = ''] = `/s${spell('a', 'b')}`.split('?')
+const hex = (char: string) => char.charCodeAt(0).toString(16)
+
+const PAGE_PATHS = ['h', 's', 'i', 'm', 'p', 't', 'u', 'c', 'H', 'S'].flatMap(prefix => SPELLINGS.map(spell => `/${prefix}${spell('a', 'b')}`))
+const PAYLOAD_PATHS = [...new Set(['s', 'i', 'm'].flatMap(prefix => SPELLINGS.flatMap((spell) => {
+  const [path, query = ''] = `/${prefix}${spell('a', 'b')}`.split('?')
   return [`${path!.replace(/\/$/, '')}/_payload.json${query && `?${query}`}`, `${path}/%2e/_payload.json`, `${path}//_payload.json`]
-}))]
+})))]
+const ENCODED_PATHS = [
+  ...['m', 'c'].flatMap(prefix => [`/%${hex(prefix)}/a`, `/%${hex(prefix).toUpperCase()}/a`, `/%${hex(prefix)}/a/b`, `/%${hex(prefix)}/a%2Fb`, `/%${hex(prefix)}%2Fa`]),
+  '/%6D/a/_payload.json',
+  '/%6d/a/_payload.json',
+  '/e/%C3%A9',
+  '/e/%c3%a9',
+  '/e/%C3%a9',
+  '/e/%25C3%25A9',
+  '/e/%C3%A9/',
+  '/e//%C3%A9',
+  '/e/./%C3%A9',
+  '/e/x/../%C3%A9',
+  '/e/x/%2E%2e/%c3%a9',
+  '/E/%C3%A9',
+  '/%65/%C3%A9',
+  '/e%2F%C3%A9',
+  '/e/a%20b',
+  '/e/a%2520b',
+  '/e/%61%20b',
+  '/e/%61%20%62',
+  '/e/A%20B',
+  '/e/a%20b/c',
+]
 const API_PATHS = ['/api/a', '/api/a/', '/api//a', '/api/a%2Fb', '/api/a/b', '/api/%61', '/api/a/./', '/api/x/../a', '/API/a', '/api/a/%2e', '/api/%2e%2e/api/a']
+const SERVER_ROUTE_PATHS = ['count', 'k'].flatMap(route => [
+  `/${route}/a`,
+  `/${route}/a/`,
+  `/${route}//a`,
+  `/${route}/a%2Fb`,
+  `/${route}/a%2fb`,
+  `/${route}/a%252Fb`,
+  `/${route}/a/b`,
+  `/${route}/%61`,
+  `/${route}/./a`,
+  `/${route}/x/../a`,
+  `/${route}/x/%2E%2e/a`,
+  `/${route.toUpperCase()}/a`,
+  `/%${hex(route)}${route.slice(1)}/a`,
+])
 
 interface Rendered {
   name: string
@@ -86,20 +142,25 @@ const PAGE_PATTERNS: Record<string, (params: Record<string, any>) => string> = {
   'u-id': ({ id }) => `/u/${id}`,
   'u-id-tab': ({ id, tab }) => `/u/${id}/${tab}`,
   'slug': ({ slug }) => `/${[slug].flat().join('/')}`,
-  'api': ({ id }) => `/api/${id}`,
 }
 
-/** The path of the page route or server route that rendered, as the specification reads paths. */
+/** The path of the page route that rendered, as the specification reads paths. */
 function renderedPath ({ name, params }: Rendered) {
   const encoded = Object.fromEntries(Object.entries(params).map(([key, value]) => [key, Array.isArray(value) ? value.map(encodePathSegment) : encodePathSegment(value)]))
   return PAGE_PATTERNS[name]!(encoded)
 }
 
-const encodePathSegment = (value: string) => encodeURIComponent(value)
+const encodePathSegment = (value: string) => value.replaceAll('%', '%25').replaceAll('/', '%2F')
+
+/** The server routes of the fixture, which respond with the route, its `id` param as matched, and a count of their responses. */
+const SERVER_ROUTES = new Set(['api', 'count', 'k', 'own', 'set'])
 
 interface Rendering {
   rendered: Rendered
+  path: string
   payload: boolean
+  /** Differs on each render of the route. */
+  render: unknown
 }
 
 /** Which route rendered a response, and whether as a payload, or `undefined` when no route rendered on the server. */
@@ -108,35 +169,48 @@ function readRendering (response: Response): Rendering | undefined {
   const type = String(response.headers['content-type'] || '')
   if (type.includes('json')) {
     const body = JSON.parse(response.body)
-    if (body.route === 'api') { return { rendered: { name: 'api', params: { id: body.id } }, payload: false } }
-    return { rendered: parsePayload(response.body).data.rendered, payload: true }
+    if (SERVER_ROUTES.has(body.route)) {
+      return { rendered: { name: body.route, params: { id: body.id } }, path: `/${body.route}/${body.id}`, payload: false, render: body.count }
+    }
+    const { data } = parsePayload(response.body)
+    return { rendered: data.rendered, path: renderedPath(data.rendered), payload: true, render: data.render }
   }
-  const rendered = parseData(response.body).script?.data?.rendered
-  return rendered && { rendered, payload: false }
+  const data = parseData(response.body).script?.data
+  return data?.rendered && { rendered: data.rendered, path: renderedPath(data.rendered), payload: false, render: data.render }
+}
+
+function isStoredCopy (previous: Response, response: Response) {
+  const render = readRendering(response)?.render
+  return render !== undefined && render === readRendering(previous)?.render
 }
 
 const isPublic = (cacheControl: unknown) => typeof cacheControl === 'string' && /max-age|s-maxage/.test(cacheControl) && !/private|no-store|no-cache/.test(cacheControl)
 const isPrivate = (cacheControl: unknown) => typeof cacheControl === 'string' && /private|no-store/.test(cacheControl)
+const isCached = (rules: Record<string, any>) => !!(rules.isr || rules.cache)
 
-/** The rules applied to a response that are weaker than the specification requires of any reading of the route that rendered it. */
-function weakerRules (response: Response): string[] {
+/**
+ * The rules applied to `response` that are weaker than the specification requires of any reading
+ * of the route that rendered it, with `previous` the response to the same request just before.
+ */
+function weakerRules (previous: Response, response: Response): string[] {
   const rendering = readRendering(response)
   if (!rendering) { return [] }
-  const page = renderedPath(rendering.rendered)
+  const page = rendering.path
   const path = rendering.payload ? `${page.replace(/\/$/, '')}/_payload.json` : page
   const weaker = new Set<string>()
   const cacheControl = response.headers['cache-control']
   const origin = response.headers['access-control-allow-origin']
+  const stored = isStoredCopy(previous, response)
   for (const reading of specPathReadings(path.replaceAll('%2F', '%2f'))) {
     const expected = specRequestRouteRules(SPEC_RULES, reading)
     const expectedCacheControl = expected.headers?.['cache-control']
-    if (!expected.isr && (isPrivate(expectedCacheControl) ? !isPrivate(cacheControl) : isPublic(cacheControl) && !isPublic(expectedCacheControl))) {
+    if (!isCached(expected) && (isPrivate(expectedCacheControl) ? !isPrivate(cacheControl) : isPublic(cacheControl) && !isPublic(expectedCacheControl))) {
       weaker.add(`cache-control ${cacheControl} for ${reading}`)
     }
     if (origin !== undefined && origin !== expected.headers?.['access-control-allow-origin']) {
       weaker.add(`access-control-allow-origin ${origin} for ${reading}`)
     }
-    if (!expected.isr && response.headers['x-cache'] === 'HIT') {
+    if (!isCached(expected) && (stored || response.headers['x-cache'] === 'HIT')) {
       weaker.add(`server-cached ${reading}`)
     }
   }
@@ -147,7 +221,10 @@ function weakerRules (response: Response): string[] {
 }
 
 /** Payload paths whose rules nitro v3 matches at the payload path of their page with trailing slashes removed. */
-const TRAILING_SLASH_PAYLOADS = ['/s/a/b///_payload.json']
+const TRAILING_SLASH_PAYLOADS = ['/s/a/b///_payload.json', '/m/a///_payload.json']
+
+/** Paths whose page rules the vite server builder matches at the path with each `%25` decoded, as the page router does not. */
+const DOUBLE_ENCODED_PATHS = ['/e/%25C3%25A9', '/e/a%2520b']
 
 const DOT_SEGMENT_RE = /\/(?:\.|%2e){1,2}(?:\/|$)/i
 
@@ -155,32 +232,106 @@ const DOT_SEGMENT_RE = /\/(?:\.|%2e){1,2}(?:\/|$)/i
 const nitropackStatus = (path: string) => DOT_SEGMENT_RE.test(path.split('?')[0]!) ? 404 : 200
 
 function describeServer (name: string, origin: () => string, differences: string[] = [], status: (path: string) => number = () => 200) {
-  for (const path of [...PAGE_PATHS, ...PAYLOAD_PATHS, ...API_PATHS]) {
+  for (const path of [...PAGE_PATHS, ...PAYLOAD_PATHS, ...ENCODED_PATHS, ...API_PATHS, ...SERVER_ROUTE_PATHS]) {
     (differences.includes(path) ? it.fails : it)(`${name}: applies rules no weaker than those of the route that rendered ${path}`, async () => {
-      await requestRaw(origin(), path)
+      const previous = await requestRaw(origin(), path)
       const response = await requestRaw(origin(), path)
       expect(response.status, JSON.stringify({ body: response.body.slice(0, 200), headers: response.headers })).toBe(status(path))
-      expect(weakerRules(response), JSON.stringify({ status: response.status, rendering: readRendering(response), headers: response.headers })).toEqual([])
+      expect(weakerRules(previous, response), JSON.stringify({ status: response.status, rendering: readRendering(response), headers: response.headers })).toEqual([])
     })
   }
 }
 
-describe.skipIf(!runs)('route rules applied to a request for a raw path', () => {
-  describeServer(isNitropack ? 'nitropack' : 'nitro', () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : undefined)
+/** Paths each rule storing responses on the server matches with every reading. */
+const STORED_PATHS = ['/s/a/b', '/s/a/b/_payload.json', '/c/a', '/m/a', '/m/a/_payload.json', '/e/%C3%A9', '/e/a%20b', '/count/a', '/set/a']
 
-  it('does not cache a server route response for a path a reading matches uncached rules for', async () => {
-    const first = await requestRaw(url('/'), '/count/a%2Fb')
-    const second = await requestRaw(url('/'), '/count/a%2Fb')
-    expect(JSON.parse(second.body)).toEqual({ count: expect.any(Number) })
-    expect(second.body).not.toBe(first.body)
-    expect(second.headers['cache-control']).toBe('private, no-store')
+/**
+ * Of {@link STORED_PATHS}, those of a key with an encoded character, which nitro v3 does not store:
+ * h3 also reads the path with its escapes decoded or recased, and that reading matches only the wider key.
+ */
+const NITRO_UNSTORED_ENCODED_PATHS = ['/e/%C3%A9', '/e/a%20b']
+
+/** Paths with a segment the fixture's server middleware marks `private, no-store`, under a rule storing responses. */
+const MIDDLEWARE_PATHS = ['/m/private', '/m/private/_payload.json', '/m/private%2Fx', '/count/private%2Fx']
+
+/** Of {@link MIDDLEWARE_PATHS}, those nitropack stores a response for, as its cached handler renders without the headers server middleware set. */
+const NITROPACK_STORED_MIDDLEWARE_PATHS = ['/m/private', '/m/private/_payload.json']
+
+describe.skipIf(!runs)('route rules applied to a request for a raw path', () => {
+  const name = isNitropack ? 'nitropack' : 'nitro'
+  const itFailsOnNitropack = isNitropack ? it.fails : it
+  const itFailsOnNitro = isNitropack ? it : it.fails
+
+  describeServer(name, () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : undefined)
+
+  for (const path of STORED_PATHS) {
+    (!isNitropack && NITRO_UNSTORED_ENCODED_PATHS.includes(path) ? it.fails : it)(`${name}: stores the response for ${path}`, async () => {
+      const previous = await requestRaw(url('/'), path)
+      const response = await requestRaw(url('/'), path)
+      expect(readRendering(response)).toBeDefined()
+      expect(isStoredCopy(previous, response)).toBe(true)
+    })
+  }
+
+  for (const path of MIDDLEWARE_PATHS) {
+    (isNitropack && NITROPACK_STORED_MIDDLEWARE_PATHS.includes(path) ? it.fails : it)(`${name}: keeps the cache-control server middleware sets for ${path} and does not store the response`, async () => {
+      const previous = await requestRaw(url('/'), path)
+      const response = await requestRaw(url('/'), path)
+      expect(response.headers['cache-control']).toBe('private, no-store')
+      expect(readRendering(response)).toBeDefined()
+      expect(isStoredCopy(previous, response)).toBe(false)
+    })
+  }
+
+  itFailsOnNitropack(`${name}: does not store a response server middleware marks private, no-store under a cache rule with a public cache-control header rule`, async () => {
+    const previous = await requestRaw(url('/'), '/count/private')
+    const response = await requestRaw(url('/'), '/count/private')
+    expect(readRendering(response)).toBeDefined()
+    expect(isStoredCopy(previous, response)).toBe(false)
   })
 
-  it('caches a server route response for a path whose readings match the same rules', async () => {
-    const first = await requestRaw(url('/'), '/count/a')
-    const second = await requestRaw(url('/'), '/count/a')
-    expect(JSON.parse(second.body)).toEqual({ count: expect.any(Number) })
-    expect(second.body).toBe(first.body)
+  it(`${name}: sends the headers of a cors rule every reading of a path matches`, async () => {
+    const response = await requestRaw(url('/'), '/k/a')
+    expect(response.headers['access-control-allow-origin']).toBe('*')
+  })
+
+  it(`${name}: sends no cors headers of a cors rule only some readings of a path match`, async () => {
+    const response = await requestRaw(url('/'), '/k/a%2Fb')
+    expect(readRendering(response)?.path).toBe('/k/a%2Fb')
+    expect(Object.keys(response.headers).filter(header => header.startsWith('access-control-'))).toEqual([])
+  })
+
+  it(`${name}: does not store a server route response for a path a reading matches uncached rules for`, async () => {
+    const previous = await requestRaw(url('/'), '/count/a%2Fb')
+    const response = await requestRaw(url('/'), '/count/a%2Fb')
+    expect(readRendering(response)?.path).toBe('/count/a%2Fb')
+    expect(isStoredCopy(previous, response)).toBe(false)
+    expect(response.headers['cache-control']).toBe('private, no-store')
+  })
+
+  it.skipIf(isNitropack)(`${name}: stores a server route Response with its own cache-control`, async () => {
+    const previous = await requestRaw(url('/'), '/own/a')
+    const response = await requestRaw(url('/'), '/own/a')
+    expect(isStoredCopy(previous, response)).toBe(true)
+  })
+
+  it(`${name}: does not store a server route Response with its own public cache-control for a path whose readings match different rules`, async () => {
+    const previous = await requestRaw(url('/'), '/own/a%2Fb')
+    const response = await requestRaw(url('/'), '/own/a%2Fb')
+    expect(readRendering(response)?.path).toBe('/own/a%2Fb')
+    expect(isStoredCopy(previous, response)).toBe(false)
+  })
+
+  it.skipIf(isNitropack)(`${name}: sends private, no-store for a server route Response with its own public cache-control for a path whose readings match different rules`, async () => {
+    const response = await requestRaw(url('/'), '/own/a%2Fb')
+    expect(response.headers['cache-control']).toBe('private, no-store')
+  })
+
+  itFailsOnNitro(`${name}: does not store a server route response whose handler sets a public cache-control for a path whose readings match different rules`, async () => {
+    const previous = await requestRaw(url('/'), '/set/a%2Fb')
+    const response = await requestRaw(url('/'), '/set/a%2Fb')
+    expect(readRendering(response)?.path).toBe('/set/a%2Fb')
+    expect(isStoredCopy(previous, response)).toBe(false)
   })
 })
 
@@ -206,7 +357,7 @@ describe.skipIf(!runsViteServer)('route rules applied by the vite server builder
     server?.kill()
   })
 
-  describeServer('vite server', () => origin)
+  describeServer('vite server', () => origin, DOUBLE_ENCODED_PATHS)
 })
 
 function getFreePort (): Promise<number> {
