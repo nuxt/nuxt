@@ -173,7 +173,7 @@ The `onRequest`, `onRequestError`, `onResponse` and `onResponseError` options ea
 | Property   | Description                                                                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `request`  | The request passed to `$fetch`.                                                                                                                                               |
-| `options`  | The resolved options. `options.headers` is always a `Headers` object. Changes made in `onRequest`, including to `query` and `baseURL`, apply to the request being sent.         |
+| `options`  | The resolved options. `options.headers` is always a `Headers` object. Changes made in `onRequest` apply to the request being sent. Changes to `query` and `baseURL` only apply when the request is a string, not a `Request` object.         |
 | `response` | The `Response`, with the parsed body on `response._data`. Set in `onResponse` and `onResponseError`.                                                                          |
 | `error`    | The error the request failed with. Set in `onRequestError`.                                                                                                                  |
 
