@@ -37,8 +37,11 @@ export function withoutBaseURL (url: URL, base: string): URL {
  * Nitro matches routes with the base URL still attached, whereas the app router, the page matcher
  * and payload URLs all work with paths relative to the base.
  */
-export function createEvent (request: ServerRequest): H3Event {
-  const event = new H3Event(request)
+export function createEvent (request: ServerRequest, incoming?: H3Event): H3Event {
+  const event = new H3Event(request, incoming?.context, incoming?.app)
+  if (incoming) {
+    moveResponse(incoming, event)
+  }
   if (!BASE_URL || (event.url.pathname !== BASE_URL && !event.url.pathname.startsWith(BASE_URL_PREFIX))) {
     return event
   }
@@ -46,6 +49,26 @@ export function createEvent (request: ServerRequest): H3Event {
   event.url = withoutBaseURL(event.url, BASE_URL)
 
   return event
+}
+
+function moveResponse (from: H3Event, to: H3Event): void {
+  const headers = from.res.headers
+  const names: string[] = []
+  for (const [name, value] of headers) {
+    to.res.headers.append(name, value)
+    names.push(name)
+  }
+  for (const name of names) {
+    headers.delete(name)
+  }
+  if (from.res.status !== undefined) {
+    to.res.status = from.res.status
+    from.res.status = undefined
+  }
+  if (from.res.statusText !== undefined) {
+    to.res.statusText = from.res.statusText
+    from.res.statusText = undefined
+  }
 }
 
 /** Prefix a base-relative path so it addresses the route nitro registered for it. */

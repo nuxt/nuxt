@@ -376,11 +376,7 @@ export async function loadBuilder (nuxt: Nuxt, builder: string): Promise<NuxtBui
   // importModule below resolves with these extensions, so the probe has to as well
   const installed = !!resolveModulePath(builder, { from: [new URL(import.meta.url), directoryToURL(nuxt.options.rootDir)], extensions: DEFAULT_JS_FILE_EXTENSIONS, try: true })
   try {
-    // prefer our own dependency tree before walking up from rootDir
-    if (builder === '@nuxt/vite-builder') {
-      return await import(builder)
-    }
-    return await importModule(builder, { url: [new URL(import.meta.url), directoryToURL(nuxt.options.rootDir)] })
+    return await importBuilder(nuxt, builder)
   } catch (err) {
     throw buildDiagnostics.NUXT_B1017({
       builder,
@@ -390,6 +386,14 @@ export async function loadBuilder (nuxt: Nuxt, builder: string): Promise<NuxtBui
       cause: err,
     }, { method: 'error' })
   }
+}
+
+export function importBuilder (nuxt: Nuxt, builder: string): Promise<NuxtBuilder> {
+  // prefer our own dependency tree before walking up from rootDir
+  if (builder === '@nuxt/vite-builder') {
+    return import(builder)
+  }
+  return importModule(builder, { url: [new URL(import.meta.url), directoryToURL(nuxt.options.rootDir)] })
 }
 
 const hooksToClear: Array<keyof NuxtHooks> = [

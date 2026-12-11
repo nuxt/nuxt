@@ -65,7 +65,8 @@ describe('dev server logs plugin', () => {
     expect(html).toContain('logged during streamed render')
   })
 
-  async function collectLogs (stack: string[], type = 'log') {
+  async function collectLogs (stack: string[], options: { type?: string, host?: 'nuxt4' | 'nuxt5' } = {}) {
+    const { type = 'log', host = 'nuxt5' } = options
     const reporters: Array<{ log: (entry: any) => void }> = []
     vi.spyOn(consola, 'addReporter').mockImplementation((reporter) => {
       reporters.push(reporter as any)
@@ -73,12 +74,18 @@ describe('dev server logs plugin', () => {
     })
     vi.spyOn(consola, 'wrapConsole').mockImplementation(() => {})
     vi.resetModules()
+    vi.doMock('#internal/nuxt/host', () => vi.importActual(`../src/runtime/host/${host}.ts`))
     vi.doMock('errx', async importOriginal => ({
       ...await importOriginal<typeof import('errx')>(),
       captureRawStackTrace: () => ['Error', ...stack.map(frame => `    at ${frame}`)].join('\n'),
     }))
-    const { default: plugin } = await import('../src/runtime/plugins/dev-server-logs.ts')
-    vi.doUnmock('errx')
+    let plugin: unknown
+    try {
+      ({ default: plugin } = await import('../src/runtime/plugins/dev-server-logs.ts'))
+    } finally {
+      vi.doUnmock('errx')
+      vi.doUnmock('#internal/nuxt/host')
+    }
 
     const collected: any[] = []
     hooks.hook('dev:ssr-logs', ({ logs }) => { collected.push(...logs) })
@@ -109,8 +116,52 @@ describe('dev server logs plugin', () => {
     const [log] = await collectLogs([
       'warn (file:///app/node_modules/consola/dist/core.mjs:1:1)',
       'setup (file:///app/app/pages/index.vue:2:9)',
-    ], 'warn')
+    ], { type: 'warn' })
     expect(log.filename).toBe('app/pages/index.vue')
     expect(log.stack.map((entry: { source: string }) => entry.source)).toEqual(['/app/app/pages/index.vue'])
+  })
+
+  it('drops vite-node entry success logs on a nuxt 4 host', async () => {
+    const logs = await collectLogs([
+      'success (file:///app/node_modules/consola/dist/core.mjs:1:1)',
+      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:20:5)',
+    ], { type: 'success', host: 'nuxt4' })
+    expect(logs).toEqual([])
+  })
+
+  it('keeps vite-node entry success logs on a nuxt 5 host', async () => {
+    const logs = await collectLogs([
+      'success (file:///app/node_modules/consola/dist/core.mjs:1:1)',
+      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:20:5)',
+    ], { type: 'success', host: 'nuxt5' })
+    expect(logs).toHaveLength(1)
+  })
+
+  it('keeps throttled logs re-reported from the vite-node entry stack on a nuxt 4 host', async () => {
+    const logs = await collectLogs([
+      'warn (file:///app/node_modules/consola/dist/core.mjs:1:1)',
+      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
+    ], { type: 'warn', host: 'nuxt4' })
+    expect(logs).toHaveLength(1)
+  })
+
+  it('keeps framework logs rendered through the vite-node entry on a nuxt 4 host', async () => {
+    const logs = await collectLogs([
+      'warn (file:///app/node_modules/@vue/runtime-core/dist/runtime-core.cjs.js:1:1)',
+      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
+    ], { type: 'success', host: 'nuxt4' })
+    expect(logs).toHaveLength(1)
+  })
+
+  it('keeps application logs rendered through the vite-node entry on a nuxt 4 host', async () => {
+    const [log] = await collectLogs([
+      'setup (file:///app/app/pages/index.vue:2:9)',
+      'default (file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs:30:5)',
+    ], { type: 'success', host: 'nuxt4' })
+    expect(log.filename).toBe('app/pages/index.vue')
+    expect(log.stack.map((entry: { source: string }) => entry.source)).toEqual([
+      '/app/app/pages/index.vue',
+      '/app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs',
+    ])
   })
 })

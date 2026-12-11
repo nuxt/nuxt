@@ -1,18 +1,28 @@
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { glob } from 'tinyglobby'
 import { parse } from 'acorn'
 import { join } from 'pathe'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
-import { isDev, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { isDev, projectSuffix, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { copyFixture, editFixture } from './fixture-copy'
 import { buildInProcess, fixturePath, parseData, setupFixture } from './utils'
 
 const rootDir = fixturePath('vite-server-ssr')
 
 const runsDev = runsOncePerEnvInMatrix && isDev
 
-await setupFixture('vite-server-ssr', runsDev)
+const devFixtureURL = runsDev
+  ? copyFixture('vite-server-ssr', `vite-server-ssr-${projectSuffix}`)
+  : new URL('./fixtures/vite-server-ssr/', import.meta.url)
+
+await setupFixture(devFixtureURL, runsDev)
+
+function stylesheets (html: string): string[] {
+  return Array.from(html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g), match => match[1]!)
+}
 
 describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
   it('renders the app on the server', async () => {
@@ -77,10 +87,38 @@ describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
     expect(response.headers.get('content-type')).toBe('text/html;charset=utf-8')
   })
 
+  it('serves the server handlers a module registers for the `nuxt` server API', async () => {
+    expect(await $fetch('/api/greeting?name=nuxt')).toEqual({ greeting: 'hello from runtime config', name: 'nuxt', path: '/api/greeting', rule: 'for a server handler' })
+    expect(await $fetch('/api/echo', { method: 'POST', body: { ping: true } })).toEqual({ echoed: { ping: true } })
+    expect(await $fetch('/api/files/a/b')).toEqual({ path: 'a/b' })
+    expect((await fetch('/api/echo')).status).toBe(404)
+  })
+
   it('reloads a module registered with `addServerTemplate()` when its contents change', async () => {
     expect(await $fetch<string>('/')).toContain('<meta name="server-template"')
     expect(await $fetch<string>('/__renderer-plugin/update-template')).toBe('updated')
     expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from an updated server template">')
+  })
+
+  it('links the styles of the page and the global css once each', async () => {
+    for (let render = 0; render < 2; render++) {
+      const links = stylesheets(await $fetch<string>('/styled'))
+
+      expect(links.filter(href => href.endsWith('/app/assets/global.css'))).toHaveLength(1)
+      expect(links.filter(href => href.endsWith('/app/pages/styled.vue?vue&type=style&index=0&lang.css'))).toHaveLength(1)
+    }
+  })
+
+  it('links a style added to a page while the server runs', async () => {
+    const fixture = editFixture(fileURLToPath(devFixtureURL))
+    const added = '/app/pages/styled.vue?vue&type=style&index=1&lang.css'
+
+    try {
+      fixture.write('app/pages/styled.vue', fixture.read('app/pages/styled.vue') + '\n<style>\n#styled { font-weight: bold; }\n</style>\n')
+      await expect.poll(async () => stylesheets(await $fetch<string>('/styled')).filter(href => href.endsWith(added)), { timeout: 10_000 }).toHaveLength(1)
+    } finally {
+      fixture.restore()
+    }
   })
 })
 
@@ -88,7 +126,7 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
   const buildDir = join(rootDir, 'node_modules/.cache/nuxt/.nuxt-build')
   const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-build')
   let html: string
-  let render: (path: string) => Promise<Response>
+  let render: (path: string, init?: RequestInit) => Promise<Response>
   const targets: Array<string | undefined> = []
 
   beforeAll(async () => {
@@ -100,7 +138,7 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
     const server = await import(join(outputDir, 'server/index.mjs')) as {
       default: { fetch: (request: Request) => Promise<Response> }
     }
-    render = path => server.default.fetch(new Request(new URL(path, 'http://localhost')))
+    render = (path, init) => server.default.fetch(new Request(new URL(path, 'http://localhost'), init))
     html = await (await render('/')).text()
   }, 240 * 1000)
 
@@ -163,6 +201,13 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
     expect(response.status).toBe(404)
     expect(response.headers.get('content-type')).toBe('text/html;charset=utf-8')
     expect(await response.text()).toContain('id="__nuxt"')
+  })
+
+  it('serves the server handlers a module registers for the `nuxt` server API', async () => {
+    expect(await (await render('/api/greeting?name=nuxt')).json()).toEqual({ greeting: 'hello from runtime config', name: 'nuxt', path: '/api/greeting', rule: 'for a server handler' })
+    expect(await (await render('/api/echo', { method: 'POST', body: '{"ping":true}' })).json()).toEqual({ echoed: { ping: true } })
+    expect(await (await render('/api/files/a/b')).json()).toEqual({ path: 'a/b' })
+    expect((await render('/api/echo')).status).toBe(404)
   })
 
   it('renders a route ruled `ssr: false` as an empty shell', async () => {

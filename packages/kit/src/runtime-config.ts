@@ -1,9 +1,8 @@
 import type { NitroConfig } from '@nuxt/schema'
-import type { RuntimeConfigSchemaEntry } from '@nuxt/schema/internal'
 
 import { defu } from 'defu'
 import { useNuxt } from './context.ts'
-import { extractModuleRuntimeConfigSchemas, findRuntimeConfigSchema, resolveRuntimeConfig, restoreRuntimeConfigSchemaNulls, stripRuntimeConfigSchemas, supportsRuntimeConfigSchemas } from './internal/runtime-config.ts'
+import { assignRuntimeConfigSchemaValues, extractModuleRuntimeConfigSchemas, findRuntimeConfigSchemaPaths, resolveRuntimeConfig, stripRuntimeConfigSchemas, supportsRuntimeConfigSchemas } from './internal/runtime-config.ts'
 import { tryUseNitro } from './nitro.ts'
 
 /**
@@ -37,20 +36,18 @@ export function useRuntimeConfig (): Record<string, any> {
 export function updateRuntimeConfig (runtimeConfig: Record<string, unknown>): void | Promise<void> {
   const nuxt = useNuxt()
   const nitroConfig: NitroConfig = nuxt.options.nitro
-  let entries: RuntimeConfigSchemaEntry[] = []
-  if (findRuntimeConfigSchema(runtimeConfig)) {
+  const paths = findRuntimeConfigSchemaPaths(runtimeConfig)
+  if (paths.length) {
     const current = nitroConfig.runtimeConfig as Record<string, unknown>
     if (supportsRuntimeConfigSchemas(nuxt)) {
-      const previous = new Set(nuxt.options._runtimeConfigSchemas)
       runtimeConfig = extractModuleRuntimeConfigSchemas(runtimeConfig, current, nuxt.options._runtimeConfigSchemas)
-      entries = nuxt.options._runtimeConfigSchemas.filter(entry => !previous.has(entry))
     } else {
       runtimeConfig = stripRuntimeConfigSchemas(runtimeConfig, current)
     }
   }
   const merge = (target: Record<string, unknown>) => {
     const merged = defu(runtimeConfig, target)
-    restoreRuntimeConfigSchemaNulls(merged, runtimeConfig, entries)
+    assignRuntimeConfigSchemaValues(merged, runtimeConfig, paths)
     return merged
   }
   Object.assign(nitroConfig.runtimeConfig as Record<string, unknown>, merge(nitroConfig.runtimeConfig as Record<string, unknown>))

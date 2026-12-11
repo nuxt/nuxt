@@ -34,7 +34,7 @@ import type { ModuleMeta, NuxtModule } from './module.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { Nuxt, NuxtPlugin, NuxtTemplate } from './nuxt.ts'
 import type { SerializableHtmlAttributes } from './head.ts'
-import type { NuxtAppConfig, NuxtConfig, NuxtOptions, RsbuildOptions, RuntimeConfig, Serializable, SharedAppConfig, ViewTransitionOptions, ViteOptions } from './config.ts'
+import type { NuxtAppConfig, NuxtBuilder, NuxtConfig, NuxtOptions, NuxtServerBuilder, RsbuildOptions, RuntimeConfig, Serializable, SharedAppConfig, ViewTransitionOptions, ViteOptions } from './config.ts'
 import type { NuxtIgnoreOptions } from './ignore.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { ComponentsOptions } from './components.ts'
@@ -173,12 +173,8 @@ export interface ConfigSchema {
    * })
    * ```
    *
-   * This can also be set at runtime by setting the NUXT_APP_BASE_URL environment variable.
-   *
-   * @example
-   * ```bash
-   * NUXT_APP_BASE_URL=/prefix/ NODE_ENV=production node .output/server/index.mjs
-   * ```
+   * This is applied when the app is built. To set it on a running server instead, enable
+   * `experimental.runtimeBaseURL` and set the NUXT_APP_BASE_URL environment variable.
    */
     baseURL: string
 
@@ -460,7 +456,7 @@ export interface ConfigSchema {
    * The builder to use for bundling the Vue part of your application.
    *
    */
-  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | { bundle: (nuxt: Nuxt) => Promise<void> }
+  builder: 'vite' | 'webpack' | 'rsbuild' | 'rspack' | (string & {}) | NuxtBuilder
 
   /**
    * Configures whether and how sourcemaps are generated for server and/or client bundles.
@@ -996,6 +992,8 @@ export interface ConfigSchema {
    * Additional app configuration
    *
    * For programmatic usage and type support, you can directly provide app config with this option. It will be merged with `app.config` file as default value.
+   *
+   * Any value, or the whole app config, can be a [schema](https://nuxt.com/docs/5.x/directory-structure/app/app-config#declaring-a-schema) that sets its type and default value.
    *
    * This holds only the inline app config: values from user `app.config` files are resolved at build
    * time and are not present here, so it is typed as `SharedAppConfig` rather than `AppConfig`.
@@ -1913,8 +1911,9 @@ export interface ConfigSchema {
     /**
      * Whether to add a middleware to handle changes of base URL at runtime (has a performance overhead)
      *
-     * A base URL set in `app.baseURL` is applied when the app is built, at no runtime cost; this
-     * option is only needed to serve the app under a base URL set at runtime.
+     * A base URL set in `app.baseURL` is applied when the app is built, at no runtime cost, and an
+     * environment variable cannot change it on a running server; this option is what allows serving
+     * the app under a base URL set at runtime.
      *
      * This option only has effect when using Nitro v3+.
      * @default false
@@ -1964,10 +1963,10 @@ export interface ConfigSchema {
     /**
      * Whether Nitro runs as a Vite environment using the `nitro/vite` plugin.
      *
-     * No longer configurable. Resolves to `true` with `@nuxt/vite-builder` and `false` with
-     * other builders.
+     * No longer configurable. Resolves to `true` when the server builds as an environment of
+     * the app builder's build, and `false` when it builds separately.
      *
-     * @deprecated Will be removed. Read `builder` instead.
+     * @deprecated Will be removed.
      * @default true
      */
     nitroViteEnvironment: boolean
@@ -2032,11 +2031,11 @@ export interface ConfigSchema {
   }
 
   /**
-   * The nitro major version the host Nuxt builds against, set before any module
-   * runs so `@nuxt/kit` version detection is reliable during module setup.
+   * The Nitro major version the configured server builder runs on, read from its `meta`
+   * before any module runs. `undefined` for a server builder without Nitro.
    * @private
    */
-  _nitroMajor: number
+  readonly _nitroMajor: number | undefined
 
   /**
    *
@@ -2094,6 +2093,14 @@ export interface ConfigSchema {
   _noScriptsPageSources: Array<string>
 
   /**
+   * Route-rule keys the server builder created payload rules for, which the app leaves out of its
+   * own route-rule matcher. A key drops out of the list once the app authors a rule for it.
+   *
+   * @private
+   */
+  _payloadRouteRuleKeys: Array<string>
+
+  /**
    * Sources of the pages that are only rendered on the client (`ssr: false` route rules), relative to `srcDir`.
    *
    * @private
@@ -2107,7 +2114,7 @@ export interface ConfigSchema {
    * runtime) and `'@nuxt/vite-server'` (a static, client-only SPA).
    */
   server: {
-    builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | { bundle: (nuxt: Nuxt) => Promise<void> }
+    builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | NuxtServerBuilder
   }
 
   /**

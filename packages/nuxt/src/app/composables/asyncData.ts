@@ -1,5 +1,5 @@
 import { computed, getCurrentInstance, getCurrentScope, inject, isRef, isShallow, nextTick, onBeforeMount, onScopeDispose, onServerPrefetch, onUnmounted, queuePostFlushCb, ref, shallowRef, toRef, toValue, unref, watch } from 'vue'
-import type { ComputedRef, MaybeRefOrGetter, MultiWatchSources, Ref } from 'vue'
+import type { ComponentInternalInstance, ComputedRef, MaybeRefOrGetter, MultiWatchSources, Ref } from 'vue'
 import { hashFunction, hashKey } from '../utils/hash'
 import { debounceTick } from '../utils/debounce-tick'
 import type { NuxtApp } from '../nuxt'
@@ -438,6 +438,9 @@ export function _createUseAsyncData<
         opts = { ...opts, serialize: false }
       }
 
+      const setupInstance = import.meta.client ? getCurrentInstance() : null
+      const isHydrating = () => import.meta.client && (nuxtApp.isHydrating === true || isHydratingComponent(nuxtApp, setupInstance))
+
       opts.server ??= true
       opts.default ??= getDefault as () => DefaultT
       opts.getCachedData ??= getDefaultCachedData
@@ -484,12 +487,25 @@ export function _createUseAsyncData<
       let lastEntry: NuxtApp['_asyncData'][string] | undefined
       const getEntry = () => nuxtApp._asyncData[key.value] ?? lastEntry
 
+      function getInitialCachedData (key: string) {
+        if (import.meta.client && !nuxtApp.isHydrating && isHydratingComponent(nuxtApp, setupInstance)) {
+          const prev = nuxtApp.isHydrating
+          nuxtApp.isHydrating = true
+          try {
+            return opts.getCachedData!(key, nuxtApp, { cause: 'initial' })
+          } finally {
+            nuxtApp.isHydrating = prev
+          }
+        }
+        return opts.getCachedData!(key, nuxtApp, { cause: 'initial' })
+      }
+
       // Create or use a shared asyncData entity
       function createInitialFetch () {
         const initialFetchOptions: AsyncDataExecuteOptions = { cause: 'initial', dedupe: opts.dedupe }
         const existing = nuxtApp._asyncData[key.value]
         if (!existing?._init) {
-          initialFetchOptions.cachedData = opts.getCachedData!(key.value, nuxtApp, { cause: 'initial' })
+          initialFetchOptions.cachedData = getInitialCachedData(key.value)
           nuxtApp._asyncData[key.value] = buildAsyncData(nuxtApp, key.value, _handler, opts, initialFetchOptions.cachedData)
           nuxtApp._asyncData[key.value]!._initialCachedData = initialFetchOptions.cachedData
         } else if (nuxtApp._asyncDataPromises[key.value]) {
@@ -499,7 +515,12 @@ export function _createUseAsyncData<
         lastEntry = nuxtApp._asyncData[key.value]
         // otherwise let execute() perform a fresh getCachedData lookup so subscribers that mount
         // after the initial fetch has settled still go through getCachedData (#35116)
-        return () => nuxtApp._asyncData[key.value]!.execute(initialFetchOptions)
+        return () => {
+          const execOptions = import.meta.client && !('cachedData' in initialFetchOptions) && !nuxtApp.isHydrating && isHydratingComponent(nuxtApp, setupInstance)
+            ? { ...initialFetchOptions, cachedData: getInitialCachedData(key.value) }
+            : initialFetchOptions
+          return nuxtApp._asyncData[key.value]!.execute(execOptions)
+        }
       }
 
       const initialFetch = createInitialFetch()
@@ -531,7 +552,7 @@ export function _createUseAsyncData<
       // Client side
       if (import.meta.client) {
         // Setup hook callbacks once per instance
-        const instance = getCurrentInstance()
+        const instance = setupInstance
         const inComponentSetup = !!instance || isWithinVaporComponent()
 
         if (fetchOnServer && opts.immediate) {
@@ -553,14 +574,17 @@ export function _createUseAsyncData<
         const isWithinClientOnly = inComponentSetup && (instance?._nuxtClientOnly || inject(clientOnlySymbol, false))
 
         const hasServerData = Object.hasOwn(nuxtApp.payload.data, key.value)
+        const hasHydratedData = asyncData._initialCachedData !== undefined || (hasServerData && opts.getCachedData === getDefaultCachedData)
 
-        if (fetchOnServer && nuxtApp.isHydrating && (asyncData.error.value || (asyncData.data.value !== undefined && (hasServerData || asyncData._initialCachedData !== undefined)))) {
+        if (fetchOnServer && isHydrating() && (asyncData.error.value || (asyncData.data.value !== undefined && hasHydratedData))) {
           // 1. Hydration (server: true): no fetch
-          if (pendingWhenIdle) {
-            asyncData.pending.value = false
+          if (!nuxtApp._asyncDataPromises[key.value]) {
+            if (pendingWhenIdle) {
+              asyncData.pending.value = false
+            }
+            asyncData.status.value = asyncData.error.value ? 'error' : 'success'
           }
-          asyncData.status.value = asyncData.error.value ? 'error' : 'success'
-        } else if (inComponentSetup && ((!isWithinClientOnly && nuxtApp.payload.serverRendered && nuxtApp.isHydrating && (!fetchOnServer || hasServerData)) || opts.lazy) && opts.immediate) {
+        } else if (inComponentSetup && ((!isWithinClientOnly && nuxtApp.payload.serverRendered && isHydrating() && (!fetchOnServer || hasServerData)) || opts.lazy) && opts.immediate) {
           // 2. Initial load (server: false): fetch on mounted
           // 3. Initial load or navigation (lazy: true): fetch on mounted
           if (instance) {
@@ -603,7 +627,7 @@ export function _createUseAsyncData<
                 if (!nuxtApp._asyncData[newKey]?._init) {
                   // Resolve the new key's cached data before seeding the container, so getCachedData
                   // cannot see the previous key's display-only data as a cache hit for the new key.
-                  const cachedData = opts.getCachedData!(newKey, nuxtApp, { cause: 'initial' })
+                  const cachedData = getInitialCachedData(newKey)
                   initialFetchOptions.cachedData = cachedData
                   const initialValue = (oldKey && hadData && cachedData === undefined)
                     ? nuxtApp._asyncData[oldKey]!.data.value as NoInfer<DataT>
@@ -1119,6 +1143,11 @@ const getDefault = () => undefined
 function hasStatus (error: unknown): boolean {
   const { status, statusCode } = (error ?? {}) as { status?: unknown, statusCode?: unknown }
   return typeof status === 'number' || typeof statusCode === 'number'
+}
+
+// Vue assigns `vnode.el` before setup when hydrating from SSR HTML, including after app hydration (lazy hydration, async components).
+function isHydratingComponent (nuxtApp: NuxtApp, instance: ComponentInternalInstance | null) {
+  return !!nuxtApp.payload.serverRendered && !!instance && !instance.isMounted && !instance.isUnmounted && !!instance.vnode.el
 }
 
 const getDefaultCachedData: AsyncDataOptions<any>['getCachedData'] = (key, nuxtApp, ctx) => {

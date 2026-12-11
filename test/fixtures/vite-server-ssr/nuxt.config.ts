@@ -5,6 +5,7 @@ export default defineNuxtConfig({
       title: 'Pure Vite SSR',
     },
   },
+  css: ['~/assets/global.css'],
   runtimeConfig: {
     public: {
       greeting: 'hello from runtime config',
@@ -19,6 +20,7 @@ export default defineNuxtConfig({
     '/themed': { appLayout: 'themed' },
     '/**': { rendererPlugin: { scope: 'every route' } },
     '/rules': { rendererPlugin: { label: 'from a route rule' } },
+    '/api/greeting': { rendererPlugin: { label: 'for a server handler' } },
   },
   sourcemap: false,
   compatibilityDate: 'latest',

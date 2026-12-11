@@ -46,7 +46,7 @@ const explicitKeyArguments: Record<string, { index: number, source: string }> = 
  * It does NOT include local import renames — the transform handler builds per-file local
  * name mappings separately. The `source`s have resolved aliases and are without extensions.
  */
-function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[]) {
+function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[], dev?: boolean) {
   const namesToSourcesToFunctionMeta = new Map<string, Map<string, KeyedFunction>>()
   // filenames (without extension) of files that have a `default` keyed function export
   const defaultExportSources = new Set<string>()
@@ -61,7 +61,7 @@ function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[]) {
       functionName = camelCase(parsedSource.name)
     }
 
-    if (import.meta.dev) {
+    if (dev) {
       const sourcesToFunctionMeta = namesToSourcesToFunctionMeta.get(functionName)
       const existingEntry = sourcesToFunctionMeta?.get(fnSource)
       if (existingEntry?.source && existingEntry.source === fnSource) {
@@ -101,7 +101,7 @@ function getImportedFunctionName (directImport: { originalName: string, source: 
 
 export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUnplugin(() => {
   // Build initial state from the static keyedFunctions list
-  let state = buildKeyedFunctionsState(options.keyedFunctions)
+  let state = buildKeyedFunctionsState(options.keyedFunctions, options.dev)
   let keyedFunctionsKey = JSON.stringify(options.keyedFunctions)
 
   // In dev mode with a reactive getter, rebuild state when data changes
@@ -110,7 +110,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
       const current = options.getKeyedFunctions()
       const currentKey = JSON.stringify(current)
       if (currentKey !== keyedFunctionsKey) {
-        state = buildKeyedFunctionsState(current)
+        state = buildKeyedFunctionsState(current, options.dev)
         keyedFunctionsKey = currentKey
       }
     }
@@ -241,11 +241,10 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
         const LOCAL_FUNCTION_NAMES_RE = new RegExp(`\\b(${[...possibleLocalFunctionNames].map(f => escapeRE(f)).join('|')})\\b`)
 
         function processKeyedFunction (
-          walkContext: ThisParameterType<NonNullable<Parameters<typeof walk>[1]['enter']>>, // TODO: export type from `oxc-walker`
           node: ESTree.Node,
           handler: (ctx: { parsedCall: FunctionCallMetadata, fnMeta: KeyedFunction }) => void,
         ) {
-          if (node.type !== 'CallExpression' && node.type !== 'ChainExpression') { return }
+          if (node.type !== 'CallExpression') { return }
           const parsedCall = parseStaticFunctionCall(node, LOCAL_FUNCTION_NAMES_RE)
           if (!parsedCall) { return }
 
@@ -266,14 +265,12 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           }
 
           if (!importSourceResolved) {
-            walkContext.skip()
             return
           }
 
           const fnMeta = getFunctionMetaByLocalName(parsedCall.name, importSourceResolved)
 
           if (!fnMeta) {
-            walkContext.skip()
             return
           }
 
@@ -286,7 +283,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               // do not skip when there is a spread element (we don't know how many arguments there are)
               && !parsedCall.callExpression.arguments.some(a => a.type === 'SpreadElement')
             ) {
-              walkContext.skip()
               return
             }
 
@@ -319,7 +315,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               handler({ parsedCall, fnMeta })
             }
 
-            walkContext.skip()
             return
           }
 
@@ -337,8 +332,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               handler({ parsedCall, fnMeta })
             }
 
-            // prevent descending into CallExpression of a ChainExpression
-            walkContext.skip()
             return
           }
         }
@@ -346,7 +339,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
         walk(program, {
           scopeTracker,
           enter (node) {
-            processKeyedFunction(this, node, ({ parsedCall, fnMeta }) => {
+            processKeyedFunction(node, ({ parsedCall, fnMeta }) => {
               // (workaround for webpack calling the build plugin multiple times on the same file in some cases)
               // skip key injection if we already injected one
               const lastArgument = parsedCall.callExpression.arguments[parsedCall.callExpression.arguments.length - 1]

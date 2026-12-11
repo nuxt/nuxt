@@ -248,6 +248,15 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     expect(html).toContain('Child body')
   })
 
+  it('/server-page-with-nuxtpage/server-child renders a nested .server.vue child under a .server.vue parent', async () => {
+    const res = await fetch('/server-page-with-nuxtpage/server-child')
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('id="server-page-with-nuxtpage"')
+    expect(html).toContain('id="server-page-with-nuxtpage-server-child"')
+    expect(html).toContain('Nested server child body')
+  })
+
   it('/server-page-with-nuxtpage renders the parent without recursing into itself', async () => {
     const html = await $fetch<string>('/server-page-with-nuxtpage')
     expect(html).toContain('id="server-page-with-nuxtpage"')
@@ -369,6 +378,15 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     } finally {
       await page.close()
     }
+  })
+
+  it('/nested-server-page/child renders a nested .server.vue child page', async () => {
+    const res = await fetch('/nested-server-page/child')
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('id="nested-server-page-parent"')
+    expect(html).toContain('id="nested-server-page-child"')
+    expect(html).toContain('Nested server child')
   })
 
   // https://github.com/nuxt/nuxt/issues/31510
@@ -683,7 +701,7 @@ describe('component islands', () => {
         {
           "link": [
             {
-              "crossorigin": "",
+              "crossorigin": true,
               "href": "/_nuxt/components/islands/PureComponent.vue?vue&type=style&index=0&scoped=xxxxx&lang.css",
               "rel": "stylesheet",
             },
@@ -810,6 +828,7 @@ describe('component islands', () => {
     expect(await res.json()).toMatchObject({
       status: 404,
       statusText: 'Island not found',
+      message: 'Island not found',
     })
   })
 
@@ -1134,6 +1153,19 @@ describe.skipIf(!once)('island head', () => {
     ])
     expect(result.head.bodyAttrs).toEqual({ class: 'island-safe-body' })
     expect(JSON.stringify(result.head)).not.toContain('__islandUnsafe')
+  })
+
+  it('keeps island head tags when other entries resolve to no input', async () => {
+    const result = await $fetch<NuxtIslandResponse>(islandURL('EmptyHead'))
+    expect(result.head.link).toEqual([{ rel: 'preconnect', href: 'https://example.com' }])
+  })
+
+  it('resolves useSeoMeta input in the island response', async () => {
+    const result = await $fetch<NuxtIslandResponse>(islandURL('SeoMetaHead'))
+    expect(result.head.meta).toEqual([
+      { name: 'description', content: 'island description' },
+      { property: 'og:image', content: '/island.png' },
+    ])
   })
 
   it('applies useHeadSafe rules to island head when server rendering the page', async () => {

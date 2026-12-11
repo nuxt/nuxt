@@ -48,6 +48,7 @@
   },
   "devDependencies": {
     "@nuxt/schema": "workspace:*",
+    "h3": "catalog:dev",
     "nitro": "catalog:nitro-runtime",
     "tsdown": "catalog:dev",
     "vitest": "catalog:dev"

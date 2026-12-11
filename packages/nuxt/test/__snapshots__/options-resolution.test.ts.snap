@@ -271,9 +271,9 @@ exports[`options resolution > resolves defaults 1`] = `
   "options": {
     "_installedModules": [],
     "_modules": [],
-    "_nitroMajor": 3,
     "_noScriptsPageSources": [],
     "_nuxtConfigFiles": [],
+    "_payloadRouteRuleKeys": [],
     "_prepare": false,
     "_rendererPlugins": [],
     "_requiredModules": {},

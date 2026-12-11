@@ -6,10 +6,9 @@ import type { ViteDevServer } from 'vite'
 import type { Unimport } from 'unimport'
 import type { Compiler, Configuration, Stats } from 'webpack'
 import type { RsbuildConfig, Rspack } from '@rsbuild/core'
-import type { Schema, SchemaDefinition } from 'untyped'
 import type { RouteLocationRaw, RouteRecordRaw } from 'vue-router'
 import type { RawVueCompilerOptions } from '@vue/language-core'
-import type { ViteConfig } from './config.ts'
+import type { NuxtJSONSchema, ViteConfig } from './config.ts'
 import type { NuxtCompatibility, NuxtCompatibilityIssues } from './compatibility.ts'
 import type { Component, ComponentsOptions } from './components.ts'
 import type { NuxtImport, NuxtImportPreset, NuxtImportPresetSource } from './imports.ts'
@@ -515,28 +514,12 @@ export interface NuxtHooks {
 
   // Schema
   /**
-   * Allows extending default schemas.
-   * @param schemas Schemas to be extend
+   * Called after modules are set up with the JSON Schema of the app config values declared with a
+   * schema, before it is written to `.nuxt/schema/nuxt.schema.json`.
+   * @param schema JSON Schema object
    * @returns void
    */
-  'schema:extend': (schemas: SchemaDefinition[]) => void
-  /**
-   * Allows extending resolved schema.
-   * @param schema Schema object
-   * @returns void
-   */
-  'schema:resolved': (schema: Schema) => void
-  /**
-   * Called before writing the given schema.
-   * @param schema Schema object
-   * @returns void
-   */
-  'schema:beforeWrite': (schema: Schema) => void
-  /**
-   * Called after the schema is written.
-   * @returns void
-   */
-  'schema:written': () => void
+  'schema:resolved': (schema: NuxtJSONSchema) => void
 
   // Vite
   /**

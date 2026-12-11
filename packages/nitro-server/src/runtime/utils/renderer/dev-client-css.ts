@@ -14,9 +14,10 @@ import '../../context'
  * dev.
  */
 export async function recordDevClientCss (event: H3Event): Promise<void> {
+  event.context.nuxt ||= {}
+  event.context.nuxt['~getDevClientCss'] = getDevClientCss
   const css = await getDevClientCss()
   if (css?.length) {
-    event.context.nuxt ||= {}
     event.context.nuxt['~devClientCss'] = css
   }
 }

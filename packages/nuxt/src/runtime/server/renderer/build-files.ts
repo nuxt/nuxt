@@ -3,7 +3,7 @@ import { createRenderer } from 'vue-bundle-renderer/runtime'
 import type { Manifest, PrecomputedData } from 'vue-bundle-renderer'
 import type { renderToString as _renderToString } from 'vue/server-renderer'
 import { renderToSimpleStream } from 'vue/server-renderer'
-import { propsToString } from '@unhead/vue/server'
+import { propsToString } from 'unhead/server'
 import type { App } from 'vue'
 
 import type { NuxtSSRContext } from '#app/types'

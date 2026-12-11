@@ -174,5 +174,39 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Check that the path set in `experimental.webmcp.schema` is writable.',
       docs: false,
     },
+    NUXT_B1032: {
+      why: (p: { builder: string, contract: string, supported: number }) => `The \`${p.builder}\` server builder was written for version ${p.contract} of the server builder contract, but this version of Nuxt supports version ${p.supported}.`,
+      fix: (p: { upgrade: string, upgradeCommand?: string }) => p.upgradeCommand
+        ? `Upgrade ${p.upgrade} with \`${p.upgradeCommand}\`.`
+        : `Upgrade ${p.upgrade}.`,
+      docs: false,
+    },
+    NUXT_B1033: {
+      why: (p: { builder: string, appBuilder: string }) => `The \`${p.builder}\` server builder can only build the server as an environment of the app builder, and \`${p.appBuilder}\` cannot host one.`,
+      fix: 'Set `builder: \'vite\'` in your `nuxt.config`, or choose another `server.builder`.',
+      docs: false,
+    },
+    NUXT_B1034: {
+      why: (p: { builder: string, configured: string }) => `\`server.builder\` was changed to \`${p.configured}\` after Nuxt loaded the \`${p.builder}\` server builder. The server builder is loaded before modules run.`,
+      fix: 'Set `server.builder` in your `nuxt.config` instead of changing it from a module.',
+      docs: false,
+    },
+    NUXT_B1035: {
+      why: (p: { builder: string, appBuilder: string, configured: string }) => `\`builder\` was changed to \`${p.configured}\` after Nuxt resolved how the \`${p.builder}\` server builder builds with \`${p.appBuilder}\`. This is resolved before modules run.`,
+      fix: 'Set `builder` in your `nuxt.config` instead of changing it from a module.',
+      docs: false,
+    },
+    NUXT_B1036: {
+      why: (p: { builder: string, runtime: string }) => `The \`${p.builder}\` server builder needs \`${p.runtime}\`, which is not installed.`,
+      fix: (p: { installCommand: string, alternative?: string }) => p.alternative
+        ? `Run \`${p.installCommand}\` to install it, or \`${p.alternative}\` to build with the other Nitro major.`
+        : `Run \`${p.installCommand}\` to install it, or change \`server.builder\` in your \`nuxt.config\`.`,
+      docs: false,
+    },
+    NUXT_B1037: {
+      why: (p: { builder: string, runtime: string }) => `The \`${p.builder}\` server builder is not installed, and \`${p.runtime}\` selects it.`,
+      fix: (p: { installCommand: string, runtime: string }) => `Run \`${p.installCommand}\` to install it, or remove \`${p.runtime}\` to build with Nitro v3.`,
+      docs: false,
+    },
   },
 })

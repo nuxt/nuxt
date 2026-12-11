@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import {
   createError,
@@ -17,6 +17,7 @@ import {
   isNuxtError,
   parseCookies,
   readBody,
+  readValidatedBody,
   sendRedirect,
   setCookie,
   setResponseStatus,
@@ -167,6 +168,8 @@ describe('`readBody`', () => {
     // h3 parses an unrecognised type as JSON rather than sniffing it
     ['text/plain'],
     ['application/jsonp'],
+    ['application/x-www-form-urlencoded+json'],
+    ['multipart/form-data+json'],
     [undefined],
   ] as const)('parses a JSON body sent as %s', async ([contentType]) => {
     await expect(readBody(post(JSON.stringify({ name: 'nuxt' }), contentType))).resolves.toEqual({ name: 'nuxt' })
@@ -176,6 +179,7 @@ describe('`readBody`', () => {
     const body = 'name=nuxt&tag=a&tag=b'
     await expect(readBody(post(body, 'application/x-www-form-urlencoded'))).resolves.toEqual({ name: 'nuxt', tag: ['a', 'b'] })
     await expect(readBody(post(body, 'application/x-www-form-urlencoded; charset=utf-8'))).resolves.toEqual({ name: 'nuxt', tag: ['a', 'b'] })
+    await expect(readBody(post(body, ' Application/X-WWW-Form-Urlencoded ; charset=utf-8'))).resolves.toEqual({ name: 'nuxt', tag: ['a', 'b'] })
   })
 
   it('reads an empty body as undefined', async () => {
@@ -184,6 +188,34 @@ describe('`readBody`', () => {
 
   it('rejects a body that is not valid JSON with a 400', async () => {
     await expect(readBody(post('not json', 'text/plain'))).rejects.toMatchObject({ status: 400, statusText: 'Bad Request' })
+  })
+
+  it('rejects a multipart body with a 415 and leaves it unread for `event.req.formData()`', async () => {
+    const form = new FormData()
+    form.append('name', 'nuxt')
+    const e = post(form)
+
+    await expect(readBody(e)).rejects.toMatchObject({ status: 415, statusText: 'Unsupported Media Type', message: 'Multipart bodies are not supported' })
+    expect((await e.req.formData()).get('name')).toBe('nuxt')
+  })
+
+  it('matches `multipart/form-data` case-insensitively and ignores surrounding whitespace', async () => {
+    await expect(readBody(post('body', ' Multipart/Form-Data ; boundary=abc'))).rejects.toMatchObject({
+      status: 415,
+      statusText: 'Unsupported Media Type',
+      message: 'Multipart bodies are not supported',
+    })
+  })
+
+  it('rejects a multipart body with a 415 in `readValidatedBody` without invoking the validator', async () => {
+    const form = new FormData()
+    form.append('name', 'nuxt')
+    const e = post(form)
+    const validate = vi.fn(() => true)
+
+    await expect(readValidatedBody(e, validate)).rejects.toMatchObject({ status: 415, statusText: 'Unsupported Media Type', message: 'Multipart bodies are not supported' })
+    expect(validate).not.toHaveBeenCalled()
+    expect((await e.req.formData()).get('name')).toBe('nuxt')
   })
 })
 

@@ -130,6 +130,35 @@ describe('ssr styles', () => {
     expect(html).not.toMatch(/<link[^>]+rel="stylesheet"/)
   }, 240 * 1000)
 
+  it('loads the server module graph without waiting for the client build when styles are not inlined', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+    await writeApp()
+
+    let ssrLoaded!: () => void
+    const ssrLoadedPromise = new Promise<void>((resolve) => { ssrLoaded = resolve })
+    let clientBuilt = false
+    let ssrLoadedBeforeClient = false
+    await build({ features: { inlineStyles: false } }, [{
+      name: 'test:client-waits-for-ssr-graph',
+      async generateBundle () {
+        if (this.environment.name === 'client') {
+          await Promise.race([ssrLoadedPromise, sleep(30_000)])
+          clientBuilt = true
+        }
+      },
+      buildEnd () {
+        if (this.environment.name === 'ssr') {
+          ssrLoadedBeforeClient = !clientBuilt
+          ssrLoaded()
+        }
+      },
+    }])
+    expect(ssrLoadedBeforeClient).toBe(true)
+
+    const html = await render()
+    expect(html).toMatch(/<script type="importmap">\{"imports":\{"#entry":"[^"]+\.js"\}\}<\/script>/)
+  }, 240 * 1000)
+
   it('fails when the client build waits for the client build', async () => {
     await rm(tmpDir, { recursive: true, force: true })
     await writeApp()

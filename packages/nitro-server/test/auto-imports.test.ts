@@ -4,8 +4,9 @@ import ts from 'typescript'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { dirname, isAbsolute, join, resolve } from 'pathe'
 import { rolldown } from 'rolldown'
-import type { Nuxt } from '@nuxt/schema'
-import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs } from '../src/auto-imports.ts'
+import { createHooks } from 'hookable'
+import type { GenerateAppOptions, Nuxt, NuxtHooks, ResolvedNuxtTemplate, WatchEvent } from '@nuxt/schema'
+import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs, watchServerAutoImports } from '../src/auto-imports.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from '../src/auto-imports-plugin.ts'
 import { ALL_NITRO_LEGACY_OPTIONS } from '../../nitro-compat/src/scope.ts'
 import { getServerImportsPresets } from '../../nitro-compat/src/imports.ts'
@@ -750,5 +751,325 @@ describe('ServerAutoImportsPlugin', () => {
     expect(plugin.transformInclude('/app/node_modules/.pnpm/layer@1.0.0/node_modules/layer/server/api/hello.get.ts')).toBe(true)
     expect(plugin.transformInclude('/app/node_modules/.pnpm/layer@1.0.0/node_modules/layer/server/utils/hello.ts')).toBe(true)
     expect(plugin.transformInclude('/app/node_modules/.pnpm/pkg@1.0.0/node_modules/pkg/index.mjs')).toBe(false)
+  })
+})
+
+describe('watchServerAutoImports', () => {
+  async function createWatcherFixture (files: Record<string, string>, options: { dev?: boolean, _prepare?: boolean } = {}) {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-watch-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+
+    for (const [path, contents] of Object.entries(files)) {
+      mkdirSync(dirname(join(rootDir, path)), { recursive: true })
+      writeFileSync(join(rootDir, path), contents + '\n')
+    }
+
+    const nuxtHooks = createHooks<NuxtHooks>()
+    const nuxt = {
+      options: {
+        rootDir,
+        srcDir: rootDir,
+        dev: options.dev ?? true,
+        _prepare: options._prepare ?? false,
+        ignore: [],
+        imports: {},
+        _layers: [{ cwd: rootDir, config: { rootDir } }],
+      },
+      hook: nuxtHooks.hook.bind(nuxtHooks),
+      callHook: nuxtHooks.callHook.bind(nuxtHooks),
+    } as unknown as Nuxt
+
+    const dirs = resolveServerImportDirs(nuxt)
+    const typesDir = join(rootDir, '.nuxt')
+    const autoImports = createServerAutoImports(nuxt, { autoImport: true, dirs }, typesDir)
+    await autoImports.writeTypes()
+
+    const writeTypes = vi.spyOn(autoImports, 'writeTypes')
+    const generateApp = vi.fn<(opts?: GenerateAppOptions) => void>()
+    nuxt.hook('builder:generateApp', generateApp)
+
+    const nitroHooks = createHooks<{ 'build:reload': () => void }>()
+    const reload = vi.fn()
+    nitroHooks.hook('build:reload', reload)
+
+    watchServerAutoImports(nuxt, { hooks: nitroHooks as any }, autoImports, dirs)
+
+    const emit = (event: WatchEvent, file: string) => nuxt.callHook('builder:watch', event, file)
+    const write = (file: string, contents: string) => {
+      mkdirSync(dirname(join(rootDir, file)), { recursive: true })
+      writeFileSync(join(rootDir, file), contents + '\n')
+    }
+    const remove = (file: string) => rmSync(join(rootDir, file), { force: true })
+
+    return { rootDir, autoImports, writeTypes, generateApp, reload, emit, write, remove }
+  }
+
+  it('updates declarations, templates, and reloads Nitro when runtime exports change in `server/utils` and `shared/utils`', async () => {
+    const { autoImports, writeTypes, generateApp, reload, emit, write } = await createWatcherFixture({
+      'server/utils/greeting.ts': 'export const useGreeting = () => \'hello\'',
+      'shared/utils/shared.ts': 'export const useShared = () => \'shared\'',
+    })
+
+    write('server/utils/greeting.ts', 'export const useGreeting = () => \'hello\'\nexport const useFarewell = () => \'bye\'')
+    await emit('change', 'server/utils/greeting.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(1)
+    expect(generateApp).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).toContain('useFarewell')
+    expect(readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')).toContain('useFarewell')
+    expect(readFileSync(autoImports.importsModulePath + '.mjs', 'utf8')).toContain('useFarewell')
+
+    const filter = generateApp.mock.calls[0]![0]!.filter!
+    expect(filter({ filename: 'types/shared-imports.d.ts' } as ResolvedNuxtTemplate)).toBe(true)
+    expect(filter({ filename: 'types/app-server-imports.d.ts' } as ResolvedNuxtTemplate)).toBe(true)
+    expect(filter({ filename: 'types/imports.d.ts' } as ResolvedNuxtTemplate)).toBe(false)
+    expect(filter({ filename: 'imports.mjs' } as ResolvedNuxtTemplate)).toBe(false)
+
+    write('server/utils/greeting.ts', 'export const useRenamed = () => \'hello\'')
+    await emit('change', 'server/utils/greeting.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(2)
+    expect(generateApp).toHaveBeenCalledTimes(2)
+    expect(reload).toHaveBeenCalledTimes(2)
+    const globalsAfterRename = readFileSync(autoImports.globalsPath, 'utf8')
+    expect(globalsAfterRename).toContain('useRenamed')
+    expect(globalsAfterRename).not.toContain('useGreeting')
+    expect(globalsAfterRename).not.toContain('useFarewell')
+
+    write('shared/utils/shared.ts', 'export const useShared = () => \'shared\'\nexport const useSharedExtra = () => \'extra\'')
+    await emit('change', 'shared/utils/shared.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(3)
+    expect(generateApp).toHaveBeenCalledTimes(3)
+    expect(reload).toHaveBeenCalledTimes(3)
+    expect(readFileSync(autoImports.importsModulePath + '.mjs', 'utf8')).toContain('useSharedExtra')
+
+    write('shared/utils/shared.ts', '')
+    await emit('change', 'shared/utils/shared.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(4)
+    expect(generateApp).toHaveBeenCalledTimes(4)
+    expect(reload).toHaveBeenCalledTimes(4)
+    expect(readFileSync(autoImports.importsModulePath + '.mjs', 'utf8')).not.toContain('useShared')
+  })
+
+  it('skips type writes, template updates, and reloads on body-only edits', async () => {
+    const { writeTypes, generateApp, reload, emit, write } = await createWatcherFixture({
+      'server/utils/greeting.ts': 'export const useGreeting = () => \'v1\'',
+      'shared/utils/shared.ts': 'export const useShared = () => \'v1\'',
+    })
+
+    write('server/utils/greeting.ts', 'export const useGreeting = () => \'v2\'')
+    await emit('change', 'server/utils/greeting.ts')
+
+    write('shared/utils/shared.ts', 'export const useShared = () => \'v2\'')
+    await emit('change', 'shared/utils/shared.ts')
+
+    expect(writeTypes).not.toHaveBeenCalled()
+    expect(generateApp).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('updates declarations and templates without reloading Nitro on type-only edits', async () => {
+    const { autoImports, writeTypes, generateApp, reload, emit, write } = await createWatcherFixture({
+      'server/types/info.ts': 'export interface ServerInfo { id: string }',
+      'shared/types/shared.ts': 'export interface SharedInfo { name: string }',
+      'server/utils/greeting.ts': 'export const useGreeting = () => \'hello\'',
+    })
+
+    write('server/types/info.ts', 'export interface ServerInfo { id: string }\nexport type ExtraServerInfo = { ok: boolean }')
+    await emit('change', 'server/types/info.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(1)
+    expect(generateApp).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).toContain('ExtraServerInfo')
+    expect(readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')).toContain('ExtraServerInfo')
+
+    write('shared/types/shared.ts', 'export interface SharedInfo { name: string }\nexport interface ExtraSharedInfo { count: number }')
+    await emit('change', 'shared/types/shared.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(2)
+    expect(generateApp).toHaveBeenCalledTimes(2)
+    expect(reload).not.toHaveBeenCalled()
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).toContain('ExtraSharedInfo')
+
+    write('server/utils/greeting.ts', 'export const useGreeting = () => \'hello\'\nexport interface GreetingOptions { loud?: boolean }')
+    await emit('change', 'server/utils/greeting.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(3)
+    expect(generateApp).toHaveBeenCalledTimes(3)
+    expect(reload).not.toHaveBeenCalled()
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).toContain('GreetingOptions')
+  })
+
+  it('reloads Nitro and drops removed symbols on `add` and `unlink`', async () => {
+    const { autoImports, writeTypes, generateApp, reload, emit, write, remove } = await createWatcherFixture({
+      'server/utils/keep.ts': 'export const useKeep = () => \'keep\'',
+    })
+
+    write('server/utils/temp.ts', 'export const useTemp = () => \'temp\'')
+    await emit('add', 'server/utils/temp.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(1)
+    expect(generateApp).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(readFileSync(autoImports.importsModulePath + '.mjs', 'utf8')).toContain('useTemp')
+
+    remove('server/utils/temp.ts')
+    await emit('unlink', 'server/utils/temp.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(2)
+    expect(generateApp).toHaveBeenCalledTimes(2)
+    expect(reload).toHaveBeenCalledTimes(2)
+    expect(readFileSync(autoImports.importsModulePath + '.mjs', 'utf8')).not.toContain('useTemp')
+    expect(readFileSync(autoImports.globalsPath, 'utf8')).not.toContain('useTemp')
+    expect(readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')).not.toContain('useTemp')
+  })
+
+  it('coalesces overlapping watch events with a trailing rescan', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-coalesce-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+
+    const nuxtHooks = createHooks<NuxtHooks>()
+    const nuxt = {
+      options: {
+        rootDir,
+        srcDir: rootDir,
+        dev: true,
+        _prepare: false,
+      },
+      hook: nuxtHooks.hook.bind(nuxtHooks),
+      callHook: nuxtHooks.callHook.bind(nuxtHooks),
+    } as unknown as Nuxt
+
+    let resolveFirst!: (result: { runtimeChanged: boolean, typesChanged: boolean }) => void
+    const first = new Promise<{ runtimeChanged: boolean, typesChanged: boolean }>((resolve) => {
+      resolveFirst = resolve
+    })
+    let refreshCalls = 0
+    const refresh = vi.fn(() => {
+      refreshCalls++
+      if (refreshCalls === 1) {
+        return first
+      }
+      return Promise.resolve({ runtimeChanged: false, typesChanged: false })
+    })
+    const writeTypes = vi.fn(async () => {})
+    const generateApp = vi.fn()
+    nuxt.hook('builder:generateApp', generateApp)
+
+    const nitroHooks = createHooks<{ 'build:reload': () => void }>()
+    const reload = vi.fn()
+    nitroHooks.hook('build:reload', reload)
+
+    watchServerAutoImports(nuxt, { hooks: nitroHooks as any }, { refresh, writeTypes }, [join(rootDir, 'server/utils')])
+
+    const p1 = nuxt.callHook('builder:watch', 'change', 'server/utils/a.ts')
+    const p2 = nuxt.callHook('builder:watch', 'change', 'server/utils/b.ts')
+    const p3 = nuxt.callHook('builder:watch', 'change', 'server/utils/c.ts')
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+    resolveFirst({ runtimeChanged: true, typesChanged: true })
+    await Promise.all([p1, p2, p3])
+
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(writeTypes).toHaveBeenCalledTimes(1)
+    expect(generateApp).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('retains pending updates across a failed trailing rescan or output update', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-retry-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+
+    const nuxtHooks = createHooks<NuxtHooks>()
+    const nuxt = {
+      options: {
+        rootDir,
+        srcDir: rootDir,
+        dev: true,
+        _prepare: false,
+      },
+      hook: nuxtHooks.hook.bind(nuxtHooks),
+      callHook: nuxtHooks.callHook.bind(nuxtHooks),
+    } as unknown as Nuxt
+
+    let resolveFirst!: (result: { runtimeChanged: boolean, typesChanged: boolean }) => void
+    const first = new Promise<{ runtimeChanged: boolean, typesChanged: boolean }>((resolve) => {
+      resolveFirst = resolve
+    })
+    let refreshCalls = 0
+    const refresh = vi.fn(() => {
+      refreshCalls++
+      if (refreshCalls === 1) {
+        return first
+      }
+      if (refreshCalls === 2) {
+        return Promise.reject(new Error('transient scan failure'))
+      }
+      return Promise.resolve({ runtimeChanged: false, typesChanged: false })
+    })
+    const writeTypes = vi.fn(async () => {})
+    const generateApp = vi.fn()
+      .mockRejectedValueOnce(new Error('transient template failure'))
+      .mockResolvedValue(undefined)
+    nuxt.hook('builder:generateApp', generateApp)
+
+    const nitroHooks = createHooks<{ 'build:reload': () => void }>()
+    const reload = vi.fn()
+    nitroHooks.hook('build:reload', reload)
+
+    watchServerAutoImports(nuxt, { hooks: nitroHooks as any }, { refresh, writeTypes }, [join(rootDir, 'server/utils')])
+
+    const p1 = nuxt.callHook('builder:watch', 'change', 'server/utils/a.ts')
+    const p2 = nuxt.callHook('builder:watch', 'change', 'server/utils/b.ts')
+    resolveFirst({ runtimeChanged: true, typesChanged: true })
+    await expect(Promise.all([p1, p2])).rejects.toThrow('transient scan failure')
+
+    expect(writeTypes).not.toHaveBeenCalled()
+    expect(generateApp).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+
+    await expect(nuxt.callHook('builder:watch', 'change', 'server/utils/a.ts')).rejects.toThrow('transient template failure')
+
+    expect(writeTypes).toHaveBeenCalledTimes(1)
+    expect(generateApp).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+
+    await nuxt.callHook('builder:watch', 'change', 'server/utils/a.ts')
+
+    expect(writeTypes).toHaveBeenCalledTimes(1)
+    expect(generateApp).toHaveBeenCalledTimes(2)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not watch outside dev mode or during prepare', async () => {
+    for (const opts of [{ dev: false, _prepare: false }, { dev: true, _prepare: true }]) {
+      const { writeTypes, generateApp, reload, emit, write } = await createWatcherFixture({
+        'server/utils/greeting.ts': 'export const useGreeting = () => \'hello\'',
+      }, opts)
+
+      write('server/utils/greeting.ts', 'export const useGreeting = () => \'hello\'\nexport const useAdded = () => \'added\'')
+      await emit('change', 'server/utils/greeting.ts')
+
+      expect(writeTypes).not.toHaveBeenCalled()
+      expect(generateApp).not.toHaveBeenCalled()
+      expect(reload).not.toHaveBeenCalled()
+    }
+  })
+
+  it('ignores changes outside scanned directories', async () => {
+    const { writeTypes, generateApp, reload, emit, write } = await createWatcherFixture({
+      'server/utils/greeting.ts': 'export const useGreeting = () => \'hello\'',
+    })
+
+    write('server/api/hello.ts', 'export default () => \'hi\'')
+    await emit('change', 'server/api/hello.ts')
+
+    expect(writeTypes).not.toHaveBeenCalled()
+    expect(generateApp).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
   })
 })

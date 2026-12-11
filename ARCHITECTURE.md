@@ -13,6 +13,7 @@ This is a map of the `nuxt/nuxt` monorepo for contributors: what each package do
 | `packages/webpack`, `packages/rsbuild`, `packages/rspack` | `@nuxt/webpack-builder`, `@nuxt/rsbuild-builder`, `@nuxt/rspack-builder` | Alternative bundlers (`builder: 'webpack' \| 'rsbuild' \| 'rspack'`); rspack is deprecated in favour of rsbuild |
 | `packages/nitro-server` | `@nuxt/nitro-server` | Default server builder: builds the server with Nitro and adapts Nitro to the renderer |
 | `packages/nitro-compat` | `@nuxt/nitro-compat` | Nitro v2 compatibility layer behind the `nitroLegacy` option, installed by `@nuxt/nitro-server` |
+| `packages/nitropack-server` | `@nuxt/nitropack-server` | Opt-in server builder on Nitro v2 (`nitropack`, h3 v1), selected with `server.builder: '@nuxt/nitropack-server'` |
 | `packages/vite-server` | `@nuxt/vite-server` | Experimental server builder that builds the server with Vite alone (`server.builder: 'vite'`) |
 | `packages/ui-templates` | private | Source of the HTML templates (error pages, loading screen, welcome page); the build writes them into `nuxt` and `kit`, where they are committed |
 
@@ -56,6 +57,7 @@ Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatche
 
 - **`@nuxt/vite-builder`:**
   - `src/vite.ts` builds one Vite config with `client` and `ssr` environments (`src/shared/client.ts`, `src/shared/server.ts`).
+  - `src/vue.ts` supplies the Vue part of that config: the plugins that resolve and compile Vue files, the Vue packages in `resolve.dedupe`, `ssr.noExternal` and the client `optimizeDeps.exclude`, and the dev plugin that reports Vue compiler warnings.
   - It registers the Nuxt plugins from `src/plugins/`, one feature per file: client manifest, SSR styles, public dirs, dev server, optimize-deps hints, type checking, and so on.
   - It then runs `createBuilder().buildApp()` for a build, or `createServer()` plus warmup in dev.
 - **`@nuxt/webpack-builder`:**

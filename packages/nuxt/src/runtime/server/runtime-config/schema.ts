@@ -5,6 +5,27 @@ export interface RuntimeConfigEnvOptions {
   prefix: string
   altPrefix: string
   envExpansion?: boolean
+  /** Treat an empty string as a value for a required string, rather than as an unset placeholder. */
+  emptyIsValue?: boolean
+  /** Values whose environment variables are ignored at runtime because the build sets them. */
+  skip?: readonly string[]
+  /** The values the build gave the paths in `skip`, which `onSkip` reports against. */
+  buildTimeValues?: Record<string, string>
+  /** Called with each environment variable that `skip` makes the server ignore. */
+  onSkip?: (ignored: IgnoredRuntimeConfigEnv) => void
+  /** Copies a value before it is checked against each member of a union, `structuredClone` by default. */
+  clone?: <T>(value: T) => T
+}
+
+export interface IgnoredRuntimeConfigEnv {
+  /** Dot-separated path of the value within the runtime config. */
+  path: string
+  /** The environment variable that was ignored. */
+  env: string
+  /** The value the ignored environment variable holds. */
+  value: string
+  /** The value the app was built with. */
+  buildValue: string
 }
 
 export interface RuntimeConfigIssue {
@@ -35,7 +56,8 @@ export function applyRuntimeConfigSchema (config: Record<string, unknown>, schem
   return issues
 }
 
-function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>) {
+function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchemaObject, envPath: string, path: string, options: RuntimeConfigEnvOptions, issues: RuntimeConfigIssue[], isPublic = false, defaults?: Record<string, unknown>, envProvided?: unknown, fillDefaults = true): boolean {
+  let overridden = false
   const reject = (key: string, issue: RuntimeConfigIssue) => {
     issues.push(issue)
     if (defaults && Object.hasOwn(defaults, key)) {
@@ -50,26 +72,36 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     const envKey = toEnvKey(subKey)
     const prefixed = options.env[options.prefix + envKey]
     const envValue = prefixed ?? options.env[options.altPrefix + envKey]
-    const expandEnv = options.envExpansion && envValue !== undefined && (isScalar(child) || parseJSON(envValue) === INVALID)
-    const raw = expandEnv ? expand(envValue, options.env) : envValue
     const issue: RuntimeConfigIssue = {
       path: path ? `${path}.${key}` : key,
       env: (prefixed === undefined ? options.altPrefix : options.prefix) + envKey,
       expected: describe(child),
       ...(isPublic || (!path && key === 'public')) && { public: true },
     }
+    const fixed = envValue !== undefined && !!options.skip?.includes(issue.path)
+    if (fixed) {
+      reportSkipped(issue.path, issue.env, envValue, target[key], options)
+    }
+    const expandEnv = options.envExpansion && envValue !== undefined && (isScalar(child) || parseJSON(envValue) === INVALID)
+    const raw = fixed ? undefined : expandEnv ? expand(envValue, options.env) : envValue
     const required = !!node.r?.includes(key)
 
     let value = target[key]
+    let envChild: unknown = isObject(envProvided) && Object.hasOwn(envProvided, key) ? envProvided[key] : undefined
     if (raw !== undefined) {
       const parsed = coerce(raw, child)
       if (parsed === INVALID) {
         if (raw !== '') {
+          overridden ||= typeof value === 'string' ? raw !== value : value === undefined || serialize(parseJSON(raw)) !== serialize(value)
           reject(key, { ...issue, received: raw })
           continue
         }
       } else {
-        value = isObject(parsed) && isObject(value) ? merge(value, parsed) : parsed
+        const previous = serialize(value)
+        const objectValue = isObject(parsed) ? withoutSkipped(parsed, issue.path, issue.env, value, options) : parsed
+        value = isObject(objectValue) && isObject(value) ? merge(value, objectValue) : objectValue
+        overridden ||= serialize(value) !== previous
+        envChild = isObject(objectValue) && isObject(envChild) ? merge(envChild, objectValue) : objectValue
       }
     }
 
@@ -80,50 +112,67 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         continue
       }
       const members = typeof child === 'object' && 'o' in child ? child.o.filter(isObjectNode) : []
+      const nonObjectMatch = isObject(value) && typeof child === 'object' && 'o' in child && !check(value, objectNode) && child.o.some(member => !isObjectNode(member) && check(value, member))
       const order = [objectNode, ...members.filter(member => member !== objectNode)]
+      const overriddenMembers = new Set<RuntimeConfigSchemaObject>()
       const resolve = (start: Record<string, unknown>, fill: boolean) => {
         let nested = start
         let nestedIssues: RuntimeConfigIssue[] = []
+        let matched: RuntimeConfigSchemaObject | undefined
         for (const member of order) {
-          const candidate = members.length > 1 ? structuredClone(start) : nested
+          const candidate = members.length > 1 || nonObjectMatch ? (options.clone ?? structuredClone)(start) : nested
           if (fill && member.d) {
             for (const name in member.d) {
-              candidate[name] ??= structuredClone(member.d[name])
+              if (candidate[name] === undefined) {
+                candidate[name] = structuredClone(member.d[name])
+              }
             }
           }
           const candidateIssues: RuntimeConfigIssue[] = []
-          applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined)
+          if (applyObject(candidate, member, subKey, issue.path, options, candidateIssues, !!issue.public, isObject(target[key]) ? target[key] : undefined, envChild, fillDefaults && (!nonObjectMatch || fill))) {
+            overriddenMembers.add(member)
+          }
           if (member === objectNode || !candidateIssues.length) {
             nested = candidate
             nestedIssues = candidateIssues
           }
           if (!candidateIssues.length) {
+            matched = member
             break
           }
         }
-        return { nested, nestedIssues }
+        return { nested, nestedIssues, overridden: matched ? overriddenMembers.has(matched) : overriddenMembers.size > 0 }
       }
-      let { nested, nestedIssues } = resolve((value ?? {}) as Record<string, unknown>, value !== undefined)
-      if (value === undefined && Object.keys(nested).length && order.some(member => member.d)) {
-        ({ nested, nestedIssues } = resolve({}, true))
+      let resolved = resolve((value ?? {}) as Record<string, unknown>, fillDefaults && value !== undefined && !nonObjectMatch)
+      if (fillDefaults && (value === undefined ? Object.keys(resolved.nested).length && order.some(member => member.d) : nonObjectMatch && overriddenMembers.size > 0)) {
+        resolved = resolve((value ?? {}) as Record<string, unknown>, true)
       }
-      if (value === undefined && !required && !Object.keys(nested).length) {
-        issues.push(...nestedIssues.filter(nestedIssue => 'received' in nestedIssue))
+      const nestedOverridden = fillDefaults ? resolved.overridden : overriddenMembers.size > 0
+      if (nonObjectMatch && !nestedOverridden) {
+        target[key] = value
         continue
       }
-      issues.push(...nestedIssues)
-      target[key] = nested
+      overridden ||= nestedOverridden
+      if (value === undefined && !required && !Object.keys(resolved.nested).length) {
+        issues.push(...resolved.nestedIssues.filter(nestedIssue => 'received' in nestedIssue))
+        continue
+      }
+      issues.push(...resolved.nestedIssues)
+      target[key] = resolved.nested
       continue
     }
 
-    if (value === undefined) {
+    const emptyFallback = !options.emptyIsValue && required && child === 's' && value === '' && envChild === undefined && node.d?.[key] !== value
+    if (value === undefined || emptyFallback) {
       if (required) {
         issues.push(issue)
       }
       continue
     }
-    if (options.envExpansion && !expandEnv && typeof value === 'string') {
-      value = expand(value, options.env)
+    if (options.envExpansion && (fixed || !expandEnv) && typeof value === 'string') {
+      const expanded = expand(value, options.env)
+      overridden ||= expanded !== value
+      value = expanded
     }
     if (!check(value, child)) {
       reject(key, { ...issue, received: value })
@@ -131,10 +180,52 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     }
     target[key] = value
   }
+  return overridden
 }
 
 function expand (value: string, env: Record<string, string | undefined>): string {
   return value.replace(ENV_EXPANSION_RE, (match, name) => env[name] || match)
+}
+
+/** Drop the values `skip` lists from an object an environment variable supplies. */
+function withoutSkipped (value: Record<string, unknown>, path: string, env: string, current: unknown, options: RuntimeConfigEnvOptions): Record<string, unknown> {
+  const skip = options.skip
+  if (!skip?.length) {
+    return value
+  }
+  const copy: Record<string, unknown> = {}
+  for (const key in value) {
+    // assigning `__proto__` would set the prototype of `copy` and hand its members to the merge
+    if (key === '__proto__') {
+      continue
+    }
+    const childPath = path ? `${path}.${key}` : key
+    const child = value[key]
+    const childCurrent = isObject(current) ? current[key] : undefined
+    if (skip.includes(childPath)) {
+      reportSkipped(childPath, env, child, childCurrent, options)
+      continue
+    }
+    copy[key] = isObject(child) ? withoutSkipped(child, childPath, env, childCurrent, options) : child
+  }
+  return copy
+}
+
+/**
+ * Path-valued settings, where a relative value such as `./` names the root once the app runs, so
+ * `./` and `/` are the same value and setting it again is not an override.
+ */
+export function canonicalValue (path: string, value: string): string {
+  return path === 'app.baseURL' || path === 'app.buildAssetsDir' ? value.replace(/^\.(?=\/|$)/, '') : value
+}
+
+/** Report a value an environment variable would have replaced, unless it holds the built value. */
+function reportSkipped (path: string, env: string, value: unknown, buildValue: unknown, options: RuntimeConfigEnvOptions): void {
+  const current = options.buildTimeValues?.[path] ?? (buildValue == null ? '' : String(buildValue))
+  const received = typeof value === 'string' ? value : JSON.stringify(value)
+  if (canonicalValue(path, current) !== canonicalValue(path, received)) {
+    options.onSkip?.({ path, env, value: received, buildValue: current })
+  }
 }
 
 function isScalar (node: RuntimeConfigSchemaNode): boolean {
@@ -210,8 +301,11 @@ function check (value: unknown, node: RuntimeConfigSchemaNode): boolean {
       return true
   }
   if ('e' in node) {
-    const serialized = JSON.stringify(value)
-    return node.e.some(member => JSON.stringify(member) === serialized)
+    if (value === null || typeof value !== 'object') {
+      return node.e.includes(value)
+    }
+    const serialized = serialize(value)
+    return serialized !== undefined && node.e.some(member => typeof member === 'object' && member !== null && serialize(member) === serialized)
   }
   if ('o' in node) {
     return node.o.some(member => check(value, member))
@@ -312,6 +406,32 @@ function parseJSON (raw: string): unknown {
   } catch {
     return INVALID
   }
+}
+
+/**
+ * Serialise a value with the keys of its objects sorted, so that two objects with the same
+ * entries compare equal.
+ */
+function serialize (value: unknown): string | undefined {
+  try {
+    return JSON.stringify(sortKeys(value))
+  } catch {
+    return undefined
+  }
+}
+
+function sortKeys (value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortKeys)
+  }
+  if (!isObject(value)) {
+    return value
+  }
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) {
+    return value
+  }
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, sortKeys(value[key])]))
 }
 
 export function isObject (value: unknown): value is Record<string, unknown> {

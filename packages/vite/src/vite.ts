@@ -1,19 +1,17 @@
 import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { performance } from 'node:perf_hooks'
-import { pathToFileURL } from 'node:url'
 import { createBuilder, createServer, mergeConfig, resolveConfig } from 'vite'
 import type * as vite from 'vite'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import type { Nuxt, NuxtBuilder, ViteConfig } from '@nuxt/schema'
 import { createIsIgnored, getLayerDirectories, logger, recoverThrottledChanges, resolvePath, tryUseNitro } from '@nuxt/kit'
 import type { PreRenderedAsset } from 'rolldown'
-import vuePlugin from '@vitejs/plugin-vue'
 import { joinURL, withTrailingSlash, withoutLeadingSlash, withoutTrailingSlash } from 'ufo'
 import { filename } from 'pathe/utils'
 import { resolveModulePath } from 'exsolve'
 import type { Plugin as PostcssPlugin } from 'postcss'
-import { resolvePostcssPlugins, resolveVuePackages, useServerBuild } from '@nuxt/kit/internal'
+import { resolvePostcssPlugins, useServerBuild } from '@nuxt/kit/internal'
 
 import { ssr, ssrEnvironment } from './shared/server.ts'
 import { clientEnvironment } from './shared/client.ts'
@@ -22,8 +20,8 @@ import { DevErrorsDevToolsPlugin, DevErrorsPlugin, DevRequestErrorsPlugin, creat
 import { createSourcemapIgnoreList, getAncestorModulesDirs, removeNestedDirs, sanitizeFilePath } from './utils/index.ts'
 import { resolveViteOptions } from './utils/options.ts'
 import { OptimizeDepsHintPlugin, optimizerCallbacks, userOptimizeDepsInclude } from './plugins/optimize-deps-hint.ts'
+import { resolveVueIntegration } from './vue.ts'
 
-import { VueJsxPlugin } from './plugins/vue-jsx.ts'
 import { SSRStylesPlugin } from './plugins/ssr-styles.ts'
 import { ParallelBuildPlugin } from './plugins/parallel-build.ts'
 import { PublicDirsPlugin } from './plugins/public-dirs.ts'
@@ -43,11 +41,11 @@ import { DevListenerPlugin, DevServerPlugin } from './plugins/dev-server.ts'
 import { TemplateHMRPlugin } from './plugins/template-hmr.ts'
 import { EnvironmentsPlugin } from './plugins/environments.ts'
 import { ServerEntryPlugin } from './plugins/server-entry.ts'
-import { IslandsV2Plugins, withIslandsV2NodeTransform } from './plugins/islands-v2/index.ts'
+import { IslandsV2Plugins } from './plugins/islands-v2/index.ts'
 import { ClientManifestPlugin } from './plugins/client-manifest.ts'
 import { ResolveDeepImportsPlugin } from './plugins/resolve-deep-imports.ts'
 import { ResolveExternalsPlugin } from './plugins/resolved-externals.ts'
-import { InlinedVuePlugin } from './plugins/inlined-vue.ts'
+import { SSRExternalResolvePlugin } from './plugins/ssr-external-resolve.ts'
 import { PerfPlugin } from './plugins/perf.ts'
 import { BuildReportPlugin } from './plugins/build-report.ts'
 import { isNavigationRequest, warmupViteServer } from './utils/warmup.ts'
@@ -88,11 +86,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
 
   const mockEmpty = resolveModulePath('mocked-exports/empty', { from: import.meta.url })
 
-  const vueDir = resolveVuePackages(nuxt).dirs.vue
-  const compilerSfc = !viteConfig.vue?.compiler && vueDir
-    ? resolveModulePath('vue/compiler-sfc', { from: vueDir + '/', try: true })
-    : undefined
-  const vueOptions = compilerSfc ? { ...viteConfig.vue, compiler: await import(pathToFileURL(compilerSfc).href) } : viteConfig.vue
+  const vue = await resolveVueIntegration(nuxt, viteConfig)
 
   const helper = nuxt.options.nitro.imports !== false ? '' : 'globalThis.'
 
@@ -109,7 +103,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
   const reportsBuild = !nuxt.options.dev && nuxt.options.logLevel !== 'silent' && !viteConfig.logLevel
 
   const config: vite.InlineConfig = mergeConfig(
-    {
+    mergeConfig({
       base: nuxt.options.dev
         ? joinURL(nuxt.options.app.baseURL.replace(/^\.\//, '/') || '/', nuxt.options.app.buildAssetsDir)
         : undefined,
@@ -186,11 +180,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           // Cannot destructure property 'AbortController' of ..
           'abort-controller': mockEmpty,
         },
-        dedupe: [
-          'vue',
-        ],
       },
-      // TODO: devSourcemap
       css: {
         postcss: {
           plugins: await resolvePostcssPlugins<PostcssPlugin>(nuxt),
@@ -203,6 +193,10 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
       build: {
         copyPublicDir: false,
         reportCompressedSize: reportsBuild ? false : undefined,
+        // TODO: drop once https://github.com/vitejs/vite-plugin-vue/pull/906 is released
+        ...(!nuxt.options.dev && !useServerBuild(nuxt).buildsSeparately && nuxt.options.sourcemap.server
+          ? { sourcemap: nuxt.options.sourcemap.server === 'nosource' ? true : nuxt.options.sourcemap.server }
+          : {}),
         rolldownOptions: {
           output: {
             sourcemapIgnoreList: createSourcemapIgnoreList(nuxt.options.buildDir),
@@ -230,9 +224,8 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         // add resolver for modules used in virtual files
         ResolveDeepImportsPlugin(nuxt),
         ResolveExternalsPlugin(nuxt),
-        InlinedVuePlugin(nuxt),
-        vuePlugin(withIslandsV2NodeTransform(nuxt, vueOptions)),
-        ...VueJsxPlugin(nuxt, viteConfig.vueJsx),
+        SSRExternalResolvePlugin(nuxt),
+        ...vue.plugins,
         ...IslandsV2Plugins(nuxt),
         ClientManifestPlugin(nuxt),
         ServerEntryPlugin(nuxt, serverEntry),
@@ -277,7 +270,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           deny: fsDeny,
         },
       },
-    } satisfies ViteConfig,
+    } satisfies ViteConfig, vue.config),
     mergeConfig(viteConfig, {
       environments: {
         ssr: $server,
@@ -321,11 +314,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
   if (devErrors) {
     const { CheckerBridgePlugin } = await import('./checker-bridge.ts')
     config.plugins!.push(DevErrorsPlugin(devErrors), DevRequestErrorsPlugin(devErrors), await DevErrorsDevToolsPlugin(nuxt, devErrors), CheckerBridgePlugin(devErrors))
-    const vue = (config.plugins as unknown[]).flat(Infinity).find((plugin): plugin is vite.Plugin => !!plugin && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'vite:vue')
-    if (vue) {
-      const { VueCompilerWarningsPlugin } = await import('./vue-compiler-warnings.ts')
-      config.plugins!.push(VueCompilerWarningsPlugin(nuxt, vue, devErrors))
-    }
+    config.plugins!.push(...await vue.problemPlugins(config.plugins!, devErrors))
   }
 
   for (const environment of ['client', 'ssr']) {

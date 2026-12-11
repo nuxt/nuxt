@@ -19,7 +19,6 @@ export function ssr (nuxt: Nuxt) {
         ],
     noExternal: [
       ...getTranspilePatterns({ isServer: true, isDev: nuxt.options.dev }),
-      '/__vue-jsx',
       '#app',
       /^nuxt(\/|$)/,
       /(nuxt|nuxt-nightly)\/(dist|src|app)/,

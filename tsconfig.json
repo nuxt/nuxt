@@ -54,6 +54,7 @@
     "bench/fixtures/**",
     "**/.nuxt/**",
     "packages/nuxt/src/app/types/**",
+    "packages/nitropack-server/**",
     "packages/kit/test/types-fixture/**",
     "packages/nuxt/meta.d.ts",
     "**/nuxt.d.ts",

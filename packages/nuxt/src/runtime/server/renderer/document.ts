@@ -1,5 +1,5 @@
-import { propsToString } from '@unhead/vue/server'
-import type { SSRHeadPayload } from '@unhead/vue/server'
+import { propsToString } from 'unhead/server'
+import type { SSRHeadPayload } from 'unhead/server'
 import type { NuxtRenderHTMLContext, NuxtSSRContext } from '#app/types'
 import { appTeleportAttrs, appTeleportTag } from 'nuxt/internal/renderer-config'
 import type { NuxtRendererOptions, RendererEvent } from './runtime'

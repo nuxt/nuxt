@@ -4,7 +4,7 @@ import type { NuxtIgnoreMatcher } from './ignore.ts'
 import type { NuxtModule } from './module.ts'
 import type { NuxtHooks, NuxtLayout, NuxtMiddleware, NuxtPage, WatchEvent } from './hooks.ts'
 import type { Component } from './components.ts'
-import type { NuxtOptions } from './config.ts'
+import type { NuxtOptions, NuxtServerBuilder } from './config.ts'
 import type { NuxtDebugContext } from './debug.ts'
 import type { Import } from 'unimport'
 import type { BuildEnvironment } from 'vite'
@@ -300,6 +300,9 @@ export interface NuxtServerBuild {
    * an environment of the app builder's build. A builder that builds separately also hosts
    * the dev server, and reads the client manifest from disk rather than from the app
    * builder's own build.
+   *
+   * Resolved by Nuxt before modules run: `false` when the app builder can host a server
+   * environment and the server builder can build as one, otherwise `true`.
    */
   buildsSeparately: boolean
   /**
@@ -384,6 +387,14 @@ export interface Nuxt {
    * @internal
    */
   '_clientBuild'?: Promise<void>
+
+  /**
+   * The configured server builder, loaded before modules are installed. `name` is the
+   * configured specifier, or `custom` for a builder given as an object. `routeRulesMatching` is
+   * the route-rule matching the builder exports, if any.
+   * @internal
+   */
+  '_serverBuilder'?: NuxtServerBuilder & { name: string, routeRulesMatching?: unknown }
 
   /** The resolved Nuxt configuration. */
   'options': NuxtOptions

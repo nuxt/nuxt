@@ -3,7 +3,7 @@ import { withoutBase } from 'ufo'
 import { useRuntimeConfig } from '../nuxt'
 import { manifestDiagnostics } from '../diagnostics/manifest'
 import { appManifest as isAppManifestEnabled } from '#build/nuxt.config.mjs'
-import { buildAssetsURL } from '#internal/nuxt/paths'
+import { baseURL, buildAssetsURL } from '#internal/nuxt/paths'
 import _routeRulesMatcher from '#build/route-rules.mjs'
 
 // hoisted so a circular import cannot hit the TDZ of the `#build/route-rules.mjs` default export
@@ -77,7 +77,7 @@ export function getRouteRules (options: { path: string }): Record<string, any>
 /** @deprecated use `getRouteRules({ path })` instead */
 export function getRouteRules (url: string): Record<string, any>
 export function getRouteRules (arg: string | NuxtRequestEvent | { path: string }) {
-  const path = typeof arg === 'string' ? arg : 'url' in arg ? withoutBase(arg.url.pathname, useRuntimeConfig().app.baseURL) : arg.path
+  const path = typeof arg === 'string' ? arg : 'url' in arg ? withoutBase(arg.url.pathname, baseURL()) : arg.path
   try {
     return routeRulesMatcher(path)
   } catch (e) {

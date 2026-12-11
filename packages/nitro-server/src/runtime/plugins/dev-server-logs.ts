@@ -15,6 +15,7 @@ import { isVNode } from 'vue'
 import { serverDiagnostics } from '../diagnostics'
 import { rootDir } from '#internal/dev-server-logs-options'
 import { appId } from '#internal/nuxt.config.mjs'
+import { shouldIgnoreDevLog } from '#internal/nuxt/host'
 
 const devReducers: Record<string, (data: any) => any> = {
   VNode: data => isVNode(data) ? { type: data.type, props: data.props } : undefined,
@@ -56,14 +57,18 @@ const plugin: ReturnType<typeof definePlugin> = definePlugin((nitroApp) => {
 
     const trace: ParsedTrace[] = []
     let filename = ''
+    let caller: string | undefined
     for (const entry of parseRawStackTrace(rawStack)) {
       if (entry.source === import.meta.url || CONSOLA_RE.test(entry.source)) { continue }
+      caller ??= entry.source
       if (EXCLUDE_TRACE_RE.test(entry.source)) { continue }
 
       const source = entry.source.startsWith('file://') ? entry.source.replace('file://', '') : entry.source
       filename ||= source.replace(withTrailingSlash(rootDir), '')
       trace.push({ ...entry, source })
     }
+
+    if (shouldIgnoreDevLog(caller, _log)) { return }
 
     const log = {
       ..._log,

@@ -26,7 +26,16 @@ globalThis.__buildAssetsURL = buildAssetsURL
 // @ts-expect-error private property consumed by vite-generated url helpers
 globalThis.__publicAssetsURL = publicAssetsURL
 
+const NULL_BODY_STATUSES = new Set([204, 205, 304])
+
+export function isNullBodyStatus (status: number | undefined): boolean {
+  return status !== undefined && NULL_BODY_STATUSES.has(status)
+}
+
 function createDocumentResponse (document: string | string[], init?: ResponseInit): Response {
+  if (isNullBodyStatus(init?.status)) {
+    return new FastResponse(null, init)
+  }
   const rendered = toRenderBody(document)
   const response = new FastResponse(rendered.bytes, init)
   if (legacyCompat) {
@@ -49,6 +58,12 @@ export const rendererOptions: NuxtRendererOptions = {
   getRouteRules: event => withRouteRuleDefaults(getRouteRules(event)) satisfies RendererRouteRules,
   hooks: useNitroHooks as () => RendererHooks,
   createResponse: (body, init) => {
+    if (isNullBodyStatus(init?.status)) {
+      if (body instanceof ReadableStream) {
+        body.cancel().catch(() => {})
+      }
+      return new FastResponse(null, init)
+    }
     if (typeof body === 'string') {
       return createDocumentResponse(body, init)
     }
@@ -61,7 +76,7 @@ export const rendererOptions: NuxtRendererOptions = {
   createDocumentResponse,
   createError: init => new HTTPError(init),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints),
-  renderIsland: event => import('#internal/nuxt/island-renderer.mjs').then(r => r.default.fetch(event.req)),
+  renderIsland: event => import('#internal/nuxt/island-renderer.mjs').then(r => typeof r.default === 'function' ? r.default(event as H3Event) : r.default.fetch(event.req)),
   onRenderSuccess: import.meta.dev
     ? (event) => {
         import('#internal/nuxt/error-channel').then(({ clearErrorReport }) => clearErrorReport(appEvent(event).url)).catch(() => {})

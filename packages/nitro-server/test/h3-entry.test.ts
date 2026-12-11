@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { resolve } from 'pathe'
 import { loadNuxt } from '@nuxt/kit'
+import { useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
 
@@ -20,7 +21,10 @@ describe('h3 v1 app shim', () => {
       overrides: {
         _nitroMajor: 3,
         nitroLegacy: { h3: false },
-        modules: [(_options: unknown, nuxt: Nuxt) => { nuxt._version = '4.0.0' }],
+        modules: [(_options: unknown, nuxt: Nuxt) => {
+          nuxt._version = '4.0.0'
+          useServerBuild(nuxt).buildsSeparately = true
+        }],
         hooks: {
           'nitro:config' (config) {
             nitroConfig = config

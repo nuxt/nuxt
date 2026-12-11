@@ -9,7 +9,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, nuxtCtx, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, installModules, isIslandsV2, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isIslandsV2, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -31,7 +31,7 @@ import compilerModule from '../compiler/module.ts'
 import webmcpModule from '../webmcp/module.ts'
 
 import { resolveDevAppSecret } from './app-secret.ts'
-import { assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
+import { assertAppConfigWithoutSchemas, assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
 import { restoreCachedBuildId } from './cache.ts'
 import { distDir, pkgDir } from '../dirs.ts'
 import { runtimeDependencies } from '../../meta.js'
@@ -41,13 +41,14 @@ import { linkToAlias, logger } from '../utils.ts'
 import { setupProxyFromEnv } from './utils/proxy.ts'
 import { NavigateToEarlyReturnPlugin } from './plugins/navigate-to.ts'
 import { addModuleTranspiles, resolveModules } from './modules.ts'
-import { bundleServer } from './server.ts'
+import { bundleServer, ensureServerBuilderRuntime, loadServerBuilder } from './server.ts'
 import { NuxtPerfProfiler, claimCliStartTime } from './perf.ts'
 import schemaModule from './schema.ts'
 import { setupTemplateDiagnostics } from './template-diagnostics.ts'
 import { setupTypes } from './typescript.ts'
 import { addCoreBuildPlugins } from './build-plugins.ts'
 import { checkPeerVersion } from './peer-version.ts'
+import { getNitroRuntime } from '../config/resolve/server-builder.ts'
 import { checkVueVersion } from './vue-version.ts'
 import { addAppPlugin, addBuiltinsAfterModules, addBuiltinsAfterServer, addBuiltinsBeforeModules } from './builtins.ts'
 import { stripDebugProxies, trackModuleMutations } from './debug-module-mutation.ts'
@@ -90,6 +91,15 @@ export function createNuxt (options: NuxtOptions): Nuxt {
     options,
   }
 
+  Object.defineProperty(options, '_nitroMajor', {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      const meta = getServerBuilderMeta(nuxt)
+      return meta && getNitroMajor(meta)
+    },
+  })
+
   if (options.experimental.debugModuleMutation) {
     trackModuleMutations(nuxt, options)
   }
@@ -130,6 +140,8 @@ async function initNuxt (nuxt: Nuxt) {
       nuxt.hooks.addHooks(config.hooks)
     }
   }
+
+  await loadServerBuilder(nuxt)
 
   if (nuxt.options.dev) {
     nuxt.hook('listen', (server) => {
@@ -260,6 +272,7 @@ async function initNuxt (nuxt: Nuxt) {
 
   await nuxt.callHook('modules:done')
   assertRuntimeConfigWithoutSchemas(nuxt)
+  assertAppConfigWithoutSchemas(nuxt)
   nuxt._perf?.endPhase('modules')
   nuxt._perf?.collectModuleTimings(nuxt.options._installedModules)
 
@@ -273,6 +286,10 @@ async function initNuxt (nuxt: Nuxt) {
     checkRuntimeConfig(nuxt)
     await checkPeerVersion(nuxt, 'vue')
     checkVueVersion(nuxt)
+    const runtime = getNitroRuntime(nuxt.options.server.builder)
+    if (runtime) {
+      await checkPeerVersion(nuxt, runtime.name)
+    }
   }
 
   await addBuiltinsAfterModules(nuxt)
@@ -353,7 +370,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   options.alias['nuxt/app'] ||= options.appDir
   // islands v2 depends on Vite-only plugins (`#islands-v2-manifest`, `v-load-client`)
   if (isIslandsV2(options.experimental.componentIslands) && options.builder !== '@nuxt/vite-builder') {
-    throw configDiagnostics.NUXT_B5045({ builder: typeof options.builder === 'string' ? options.builder : 'a custom builder' }, { method: 'error' })
+    throw configDiagnostics.NUXT_B5047({ builder: typeof options.builder === 'string' ? options.builder : 'a custom builder' }, { method: 'error' })
   }
 
   // De-duplicate key arrays
@@ -373,6 +390,8 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
 
   await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })
+
+  await ensureServerBuilderRuntime(options)
 
   // Nuxt Webpack Builder is currently opt-in
   if (options.builder === '@nuxt/webpack-builder') {

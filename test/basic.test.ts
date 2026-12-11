@@ -7,7 +7,7 @@ import { join } from 'pathe'
 import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
-import { asyncContext, builder, isBuilt, isDev, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
+import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
 const legacyVariant = legacyErrorRendering || legacyComponentResolution
@@ -156,6 +156,29 @@ describe.skipIf(!once)('server api', () => {
 
     expect(response.status).toBe(418)
     expect(await response.json()).toMatchObject({ status: 418, statusText: 'Teapot', data: { fail: 'yes' } })
+  })
+})
+
+describe.skipIf(!isNitropack || !once)('nitropack render hooks', () => {
+  it('passes `render:html` an event that h3 v1 helpers accept', async () => {
+    const res = await fetch('/', { headers: { 'x-render-event': 'yes', 'cookie': 'render-event=from-cookie' } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-node-alias')).toBeNull()
+    expect(JSON.parse(res.headers.get('x-render-event')!)).toEqual({
+      marker: 'yes',
+      cookie: 'from-cookie',
+      nodeURL: '/',
+      webHeader: 'yes',
+      nodeAliasThrows: true,
+    })
+  })
+
+  it('forwards the platform context to `useFetch` during SSR', async () => {
+    const html = await $fetch<string>('/api/nitro2/platform-render')
+
+    expect(html).toContain('<pre id="outer">forwarded</pre>')
+    expect(html).toContain('<pre id="inner">forwarded</pre>')
   })
 })
 
@@ -1057,7 +1080,7 @@ describe.skipIf(!oncePerBuild)('onPrehydrate', () => {
   it.skipIf(isWebpack)('replaces browser globals in server code without affecting onPrehydrate callbacks', async () => {
     const html = await $fetch<string>('/composables/server-globals')
     expect(html).toContain('<div id="server-globals">undefined,undefined,undefined,undefined,undefined,undefined</div>')
-    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof window})()</script>')
+    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof document})()</script>')
 
     const { page, pageErrors } = await renderPage('/composables/server-globals')
     expect(pageErrors).toEqual([])
@@ -1404,7 +1427,7 @@ describe.skipIf(!errorProjects)('errors', () => {
   it.skipIf(isDev)('should not let a missing build asset be cached', async () => {
     const res = await fetch('/_nuxt/missing-chunk.js')
     expect(res.status).toBe(404)
-    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('cache-control')).toBe(isNitropack ? 'no-cache' : 'no-store')
   })
 
   it('should not let an error from a cached route be cached', async () => {
@@ -1456,7 +1479,9 @@ describe.skipIf(!errorProjects)('errors', () => {
       status: 422,
       statusText: 'This is a custom error',
     })
-    expect(error).not.toHaveProperty('url')
+    if (!isNitropack) {
+      expect(error).not.toHaveProperty('url')
+    }
   })
 
   it('should map a createError status thrown in a page to the HTTP status', async () => {
@@ -1468,11 +1493,7 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.status).toBe(404)
     expect(res.statusText).toBe('This page does not exist')
     if (legacyErrorRendering) {
-      expect(await res.json()).toMatchObject({
-        status: 404,
-        statusText: 'This page does not exist',
-        data: { reason: 'missing' },
-      })
+      expect(await res.json()).toMatchObject({ status: 404, statusText: 'This page does not exist', data: { reason: 'missing' } })
     }
 
     const html = await fetch('/error/not-found').then(r => r.text())
@@ -1627,7 +1648,9 @@ describe.skipIf(!errorProjects)('errors', () => {
       status: 404,
       statusText: 'Page Not Found: /__nuxt_error',
     })
-    expect(error).not.toHaveProperty('url')
+    if (!isNitropack) {
+      expect(error).not.toHaveProperty('url')
+    }
   })
 
   it('should render the app error page when accessing error route directly', async () => {
@@ -2606,6 +2629,16 @@ describe.skipIf(isWindows)('payload rendering', () => {
     const data = parsePayload(payload)
     expect(data.data).toBeDefined()
     expect(data.data['swr-in-spa-data']).toEqual({ ok: true })
+  })
+
+  it.skipIf(!once)('should render payload for SSR routes that opt out of a cached catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/cached-client-only/page/_payload.json', { responseType: 'text' })
+    expect(parsePayload(payload).data).toBeDefined()
+  })
+
+  it.skipIf(!once)('should prerender payload for SSR routes that opt out of a catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/client-only/prerendered/_payload.json', { responseType: 'text' })
+    expect(typeof parsePayload(payload).prerenderedAt).toEqual('number')
   })
 
   it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {

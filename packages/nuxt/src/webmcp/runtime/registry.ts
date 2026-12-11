@@ -1,24 +1,7 @@
+import type { StandardJSONSchema, StandardSchema, StandardSchemaIssue, StandardSchemaWithJSONSchema } from 'nuxt/schema'
 import type { AgentToolAnnotations, AgentToolSummary, JSONSchema } from './types'
 
 export type { AgentToolAnnotations, AgentToolSummary, JSONSchema } from './types'
-
-interface StandardIssue {
-  message: string
-  path?: ReadonlyArray<PropertyKey | { key: PropertyKey }>
-}
-
-type StandardResult<Output> = { value: Output, issues?: undefined } | { issues: ReadonlyArray<StandardIssue> }
-
-/** The subset of Standard Schema (and Standard JSON Schema) used for tool input. */
-export interface StandardSchemaV1<Output = unknown> {
-  readonly '~standard': {
-    readonly version: 1
-    readonly vendor: string
-    readonly validate: (value: unknown) => StandardResult<Output> | Promise<StandardResult<Output>>
-    readonly types?: { readonly output: Output }
-    readonly jsonSchema?: { readonly input: (options: { target: string }) => JSONSchema }
-  }
-}
 
 export interface AgentToolResult {
   content: { type: 'text', text: string }[]
@@ -43,8 +26,12 @@ export interface AgentToolDefinition<I = any> {
   name: string
   /** What the tool does and when to use it, in terms of the user's goals. */
   description: string
-  /** Standard Schema used to validate input, and to derive `inputSchema` when the schema supports Standard JSON Schema. */
-  input?: StandardSchemaV1<I>
+  /**
+   * Standard Schema used to validate input, and to derive `inputSchema` when the schema also
+   * implements Standard JSON Schema. The second member only widens what a schema literal may
+   * declare, since an excess property check against a union allows `jsonSchema`.
+   */
+  input?: StandardSchema<unknown, I> | StandardSchemaWithJSONSchema<unknown, I>
   inputSchema?: JSONSchema
   annotations?: AgentToolAnnotations
   /**
@@ -182,20 +169,28 @@ function errorMessage (error: unknown) {
   return String(error)
 }
 
-export function formatIssues (issues: ReadonlyArray<StandardIssue>) {
+export function formatIssues (issues: ReadonlyArray<StandardSchemaIssue>) {
   return issues.map((issue) => {
     const path = issue.path?.map(p => typeof p === 'object' ? String(p.key) : String(p)).join('.')
     return path ? `${path}: ${issue.message}` : issue.message
   }).join('; ')
 }
 
-export function isStandardSchema (value: unknown): value is StandardSchemaV1 {
+export function isStandardSchema (value: unknown): value is StandardSchema {
   return !!value && (typeof value === 'object' || typeof value === 'function') && '~standard' in value
 }
 
-/** The input JSON Schema of a Standard Schema that implements Standard JSON Schema. */
-export function toJsonSchema (schema: StandardSchemaV1 | undefined): JSONSchema | undefined {
-  const json = schema?.['~standard'].jsonSchema?.input({ target: 'draft-2020-12' })
+/** A schema may implement Standard JSON Schema, which {@link StandardSchema} does not describe. */
+function hasJSONSchema (schema: StandardSchema): schema is StandardSchema & StandardJSONSchema {
+  return !!(schema['~standard'] as { readonly jsonSchema?: unknown }).jsonSchema
+}
+
+/** The input JSON Schema of a Standard Schema that also implements Standard JSON Schema. */
+export function toJsonSchema (schema: StandardSchema | undefined): JSONSchema | undefined {
+  if (!schema || !hasJSONSchema(schema)) {
+    return
+  }
+  const json = schema['~standard'].jsonSchema.input({ target: 'draft-2020-12' })
   if (json) {
     const { $schema: _, ...rest } = json
     return rest

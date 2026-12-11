@@ -10,6 +10,8 @@ import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 
 import { withBaseURL, withoutBaseURL } from './base.ts'
 import { createRequestEvent } from './event.ts'
+import { callServerHandler } from './handlers.ts'
+import type { FindServerHandler } from './handlers.ts'
 
 /** The renderer, as `createNuxtRenderer()` returns it. */
 export interface NuxtRenderer {
@@ -80,13 +82,21 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
 const PRERENDER_HINTS_HEADER = 'x-nuxt-prerender'
 
 /**
- * A web-standard handler over the renderer: it renders the request, and renders the app's
- * error page for a request the render refused. In development it also serves the live
- * error channel and publishes what it failed on to it. `context` seeds the context of the
- * request event, whose URL the renderer reads relative to `baseURL`. A request outside
- * `baseURL` is redirected under it.
+ * A web-standard handler over the renderer: it responds with the server handler a request
+ * matches in `findServerHandler`, renders any other request, and renders the app's error page
+ * for a request either one refused. In development it also serves the live error channel and
+ * publishes what it failed on to it. `context` seeds the context of the request event, whose
+ * URL the renderer reads relative to `baseURL`. A request outside `baseURL` is redirected
+ * under it.
  */
-export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules, baseURL = '/'): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
+export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules, baseURL = '/', findServerHandler?: FindServerHandler): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
+  const devCss = import.meta.dev
+    ? import('./dev-css.ts').then((module) => {
+        module.connectDevClientCss()
+        return module
+      })
+    : undefined
+
   return async function fetch (request: Request, context?: Record<string, unknown>): Promise<Response> {
     if (import.meta.dev) {
       const devErrors = await import('./dev-error.ts')
@@ -97,6 +107,15 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
     }
     request.signal.throwIfAborted()
     const event = createRequestEvent(request, context)
+    if (devCss) {
+      const existing = (event.context as { nuxt?: Record<string, unknown> }).nuxt
+      if (!existing?.['~getDevClientCss']) {
+        ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = {
+          ...existing,
+          '~getDevClientCss': (await devCss).getDevClientCss,
+        }
+      }
+    }
     const url = withoutBaseURL(event.url, baseURL)
     if (!url) {
       return new Response(null, { status: 302, headers: { location: withBaseURL(event.url.pathname, baseURL) + event.url.search } })
@@ -105,8 +124,13 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
     if (rules.redirect) {
       return redirectResponse(event, rules.redirect, rules.headers)
     }
-    event.url = url
     try {
+      const handled = findServerHandler && await callServerHandler(findServerHandler, event, url.pathname, rules)
+      if (handled) {
+        return handled
+      }
+      request.signal.throwIfAborted()
+      event.url = url
       const response = await renderer.fetch(event)
       applyHeaders(response, rules.headers)
       if (import.meta.prerender) {
@@ -240,6 +264,11 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
   // for are reported alongside those the failed render collected before it threw
   const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
   state['~rendering-error'] = true
+  const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
+    ?? (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
+  if (getDevClientCss) {
+    state['~getDevClientCss'] = getDevClientCss
+  }
   if (devErrors) {
     const cause = devErrors.errorCause(error)
     if (cause !== undefined) {

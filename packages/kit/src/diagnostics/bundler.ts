@@ -61,6 +61,16 @@ export const bundlerDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it, or report this issue at https://github.com/nuxt/nuxt/issues.`,
       docs: false,
     },
+    NUXT_B7012: {
+      why: (p: { requiredSize: number, maxSize: number }) => `A ViteNode socket payload of ${p.requiredSize} bytes exceeds the internal buffer limit of ${p.maxSize} bytes.`,
+      fix: 'Reduce the payload size sent through the ViteNode socket.',
+      docs: false,
+    },
+    NUXT_B7013: {
+      why: 'The ViteNode socket server was started without a configured socket path.',
+      fix: 'This is likely an internal Nuxt bug. Please report it at https://github.com/nuxt/nuxt/issues.',
+      docs: false,
+    },
     NUXT_B7014: {
       why: (p: { name: string }) => `The webpack \`${p.name}\` build failed with errors.`,
       fix: 'Fix the build errors listed above. If the errors are unclear, try running `nuxt cleanup` and rebuilding.',
@@ -79,6 +89,11 @@ export const bundlerDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B7017: {
       why: 'Could not find the Nuxt dev server to attach Rspack HMR to; hot module replacement will be disabled.',
       fix: 'This is likely an internal Nuxt bug. Please report it with a reproduction.',
+      docs: false,
+    },
+    NUXT_B7018: {
+      why: 'Failed to restrict vite-node socket permissions; closing the socket.',
+      fix: 'Check that the temporary directory used for the vite-node socket is writable and supports `chmod`.',
       docs: false,
     },
     NUXT_B7019: {
@@ -205,7 +220,7 @@ export const bundlerDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B7043: {
       why: (p: { builder: string }) => `The \`${p.builder}\` server builder builds the server separately, but \`@nuxt/vite-builder\` does not build a server entry in development, so server rendering will fail.`,
-      fix: 'Set `buildsSeparately: false` in the server builder, so the server renders through the Vite `ssr` environment in development.',
+      fix: 'Declare `serverBuild: \'either\'` or `serverBuild: \'environment\'` in the `meta` the server builder exports, so the server renders through the Vite `ssr` environment in development.',
       docs: false,
     },
     NUXT_B7044: {

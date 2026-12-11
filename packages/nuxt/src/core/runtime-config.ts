@@ -10,6 +10,13 @@ export function assertRuntimeConfigWithoutSchemas (nuxt: Nuxt): void {
   }
 }
 
+export function assertAppConfigWithoutSchemas (nuxt: Nuxt): void {
+  const path = findRuntimeConfigSchema(nuxt.options.appConfig)
+  if (path) {
+    throw configDiagnostics.NUXT_B5046({ path: ['appConfig', ...path].join('.') }, { method: 'error' })
+  }
+}
+
 export function checkRuntimeConfig (nuxt: Nuxt): void {
   const { issues } = resolveRuntimeConfig(nuxt)
   if (issues.length) {

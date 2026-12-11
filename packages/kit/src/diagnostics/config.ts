@@ -162,8 +162,27 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B5045: {
+      why: (p: { filePath: string }) => `\`${p.filePath}\` was skipped, because \`nuxt.schema\` files are no longer supported.`,
+      fix: 'Declare app config schemas in `appConfig` in `nuxt.config`, and augment `NuxtConfig` to type custom `nuxt.config` keys. See `https://nuxt.com/docs/5.x/getting-started/upgrade#nuxtschema-files-are-removed`.',
+      docs: false,
+    },
+    NUXT_B5046: {
+      why: (p: { path: string }) => `\`${p.path}\` is a schema, but schemas can only be declared in \`nuxt.config\` or with \`updateAppConfig()\`.`,
+      fix: 'In a module, pass the schema to `updateAppConfig()` from `@nuxt/kit` instead of assigning it to `nuxt.options.appConfig`. Report it to the module author if the module is not your own.',
+    },
+    NUXT_B5047: {
       why: (p: { builder: string }) => `\`experimental.componentIslands: 'v2'\` requires the Vite builder, but \`${p.builder}\` is configured.`,
       fix: 'Set `builder: \'vite\'` in your `nuxt.config`, or use a different `experimental.componentIslands` mode.',
+      docs: false,
+    },
+    NUXT_B5048: {
+      why: (p: { issues: string }) => `The app config set in \`nuxt.config\` or by a module does not match its schema:\n  - ${p.issues}`,
+      fix: 'Update the listed values in `appConfig` in `nuxt.config`, or the schema they are declared with.',
+      docs: false,
+    },
+    NUXT_B5049: {
+      why: '`extendNuxtSchema()` does nothing on Nuxt 5, where `nuxt.schema` files are no longer read.',
+      fix: 'Declare the schema in the `appConfig` option of `nuxt.config`, or pass it to `updateAppConfig()`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#nuxtschema-files-are-removed`.',
       docs: false,
     },
   },
