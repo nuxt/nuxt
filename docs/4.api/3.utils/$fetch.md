@@ -150,7 +150,7 @@ When you don't pass `baseURL`, `$fetch` prefixes a relative path with your app's
 
 A request is retried when the response status is in `retryStatusCodes`. A request that fails without a response (a network error or a `timeout`) counts as status `500`, so it is only retried while `500` is in `retryStatusCodes`. A request aborted through `signal` is not retried, as long as no `timeout` is set.
 
-By default, `GET` and other methods without a payload are retried once. `POST`, `PUT`, `PATCH` and `DELETE` are not retried, so a request with side effects is not sent twice. Set `retry` to opt in or out:
+By default, `GET` and other methods without a payload are retried once. `POST`, `PUT`, `PATCH` and `DELETE` are not retried, so a request with side effects is not sent twice. The default is based on the `method` option only, so when you pass a `Request` object, also pass `method` or `retry`. Set `retry` to opt in or out:
 
 ```ts [app/utils/checkout.ts]
 export async function checkout (cartId: string) {
