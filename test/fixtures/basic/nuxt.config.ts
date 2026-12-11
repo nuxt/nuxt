@@ -174,7 +174,6 @@ export default withMatrix({
     nitroAutoImports: true,
     runtimeBaseURL: true,
     decorators: true,
-    typedPages: true,
     clientFallback: true,
     prerenderErrorPages: true,
     restoreState: true,

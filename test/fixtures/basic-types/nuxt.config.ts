@@ -107,7 +107,6 @@ export default withMatrix({
     // this fixture asserts the fully typed surface, including that an unregistered path is rejected
     strictRouteTypes: true,
     nitroAutoImports: true,
-    typedPages: true,
     appManifest: true,
   },
   nitro: {

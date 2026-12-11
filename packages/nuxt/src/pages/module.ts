@@ -304,28 +304,21 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     return
   }
 
-  const useExperimentalTypedPages = nuxt.options.experimental.typedPages
-  if (useExperimentalTypedPages) {
-    await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes })
-  }
+  await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes })
 
   // Add $router types and vue-router volar plugins
   nuxt.hook('prepare:types', ({ references, tsConfig }) => {
-    references.push({ types: useExperimentalTypedPages ? 'vue-router/auto-routes' : 'vue-router' })
+    references.push({ types: 'vue-router' })
 
     tsConfig.vueCompilerOptions ||= {}
     tsConfig.vueCompilerOptions.plugins ||= []
 
-    // Always add <route> block support
+    // Add <route> block support and typed useRoute()
     tsConfig.vueCompilerOptions.plugins.push('vue-router/volar/sfc-route-blocks')
-
-    // Add typed useRoute() when typedPages is enabled
-    if (useExperimentalTypedPages) {
-      tsConfig.vueCompilerOptions.plugins.push({
-        name: 'vue-router/volar/sfc-typed-router',
-        options: { rootDir: nuxt.options.rootDir },
-      })
-    }
+    tsConfig.vueCompilerOptions.plugins.push({
+      name: 'vue-router/volar/sfc-typed-router',
+      options: { rootDir: nuxt.options.rootDir },
+    })
   })
 
   // Add vue-router route guard imports

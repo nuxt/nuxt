@@ -61,7 +61,6 @@ describe('future.compatibilityVersion', () => {
   it('does not revert other defaults when set to 4', () => {
     const { result } = withWarnings(() => resolveConfig({ future: { compatibilityVersion: 4 } }))
     expect(result.router.options.caseSensitive).toBe(true)
-    expect(result.experimental.typedPages).toBe(true)
     expect(result.experimental.asyncCallHook).toBe(false)
     expect(result.vue.optionsApi).toBe(false)
   })

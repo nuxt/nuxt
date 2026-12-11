@@ -1374,13 +1374,6 @@ export interface ConfigSchema {
     localLayerAliases: boolean
 
     /**
-     * Enable the new experimental typed router using vue-router.
-     *
-     * @default true
-     */
-    typedPages: boolean
-
-    /**
      * Load a client-side navigation that matches no page route as a full document, so the
      * server can respond with a public asset, a server route or its 404 page.
      *

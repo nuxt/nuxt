@@ -76,7 +76,6 @@ describe('resolved options', () => {
 
   it('keep the properties that resolve to the same type', () => {
     expectTypeOf<NuxtOptions['rootDir']>().toEqualTypeOf<string>()
-    expectTypeOf<NuxtOptions['experimental']['typedPages']>().toEqualTypeOf<boolean>()
     expectTypeOf<NuxtOptions['app']['baseURL']>().toEqualTypeOf<string>()
   })
 

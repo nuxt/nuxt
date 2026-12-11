@@ -146,7 +146,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     componentIslands: experimental.componentIslands === 'local+remote'
       ? { remoteIsland: true }
       : experimental.componentIslands === 'local' ? true : experimental.componentIslands ?? 'auto',
-    typedPages: bool('experimental.typedPages', experimental.typedPages, true),
     serverPathFallback: bool('experimental.serverPathFallback', experimental.serverPathFallback, true),
     watcher: oneOf('experimental.watcher', experimental.watcher, ['chokidar', 'parcel', 'chokidar-granular', 'builder'], 'builder'),
     scanPageMeta: typeof experimental.scanPageMeta === 'boolean' || experimental.scanPageMeta === 'after-resolve' ? experimental.scanPageMeta : 'after-resolve',

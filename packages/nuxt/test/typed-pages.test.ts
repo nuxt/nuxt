@@ -21,7 +21,6 @@ describe('typed pages', () => {
       overrides: {
         _prepare: true,
         buildDir,
-        experimental: { typedPages: true },
         modules: [
           (_options, nuxt) => {
             nuxt.hook('pages:extend', (pages) => {
@@ -82,7 +81,7 @@ async function generateTypes (pages: Record<string, string>) {
   }
   writeFileSync(join(rootDir, 'nuxt.config.ts'), 'export default defineNuxtConfig({})')
 
-  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true, experimental: { typedPages: true } } })
+  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true } })
   onTestFinished(() => nuxt.close())
   await buildNuxt(nuxt)
   return readFileSync(join(nuxt.options.buildDir, 'types/typed-router.d.ts'), 'utf8')

@@ -282,7 +282,6 @@ const HOISTED_TYPES = [
   '@vue/runtime-core',
   '@vue/compiler-sfc',
   'vue-router',
-  'vue-router/auto-routes',
   '@nuxt/schema',
   'nuxt',
 ]

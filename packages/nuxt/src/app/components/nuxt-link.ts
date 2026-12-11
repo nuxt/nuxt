@@ -53,7 +53,7 @@ export interface NuxtLinkProps<CustomProp extends boolean = false> extends Omit<
   /**
    * Route Location the link should navigate to when clicked on.
    */
-  to?: RouteLocationRaw // need to manually type to avoid breaking typedPages
+  to?: RouteLocationRaw // kept deliberately loose so apps without generated route types can still build links
   /**
    * An alias for `to`. If used with `to`, `href` will be ignored
    */

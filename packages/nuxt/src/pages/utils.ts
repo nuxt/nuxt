@@ -301,7 +301,7 @@ export function getPagesContextOptions (nuxt: Nuxt, roots: string[]): PagesConte
 
 /** Augment pages with their extracted page metadata and run the `pages:extend` and `pages:resolved` hooks. */
 export async function augmentAndResolve (pages: NuxtPage[], trackedFiles: Set<string>, nuxt = useNuxt(), originalPagePaths?: WeakMap<NuxtPage, string>, report: ScanReporter = reportScanProblem): Promise<NuxtPage[]> {
-  const shouldAugment = nuxt.options.experimental.scanPageMeta || nuxt.options.experimental.typedPages
+  const shouldAugment = nuxt.options.experimental.scanPageMeta
 
   if (shouldAugment === false) {
     await nuxt.callHook('pages:extend', pages)
