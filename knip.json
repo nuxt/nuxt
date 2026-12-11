@@ -86,7 +86,8 @@
         "@babel/plugin-syntax-jsx",
         "@rsbuild/plugin-pug",
         "nested-dep"
-      ]
+      ],
+      "ignoreUnresolved": ["#auto-registered/template"]
     },
     "test/fixtures/lazy-hydration": {
       "entry": [

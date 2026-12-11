@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { $fetch } from '@nuxt/test-utils/e2e'
 
-import { isNitropack, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
+import { isNitroV3, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
 import { setupFixture } from './utils'
 
 interface ChildMetadata {
@@ -14,11 +14,11 @@ interface ChildMetadata {
   hasParentRequest: boolean
 }
 
-const runs = runsOnceInMatrix || (runsOncePerEnvInMatrix && !isNitropack)
+const runs = runsOnceInMatrix || (runsOncePerEnvInMatrix && isNitroV3)
 
 await setupFixture('basic', runs)
 
-describe.skipIf(!runs || isNitropack)('metadata of the request a sub-request comes from', () => {
+describe.skipIf(!runs || !isNitroV3)('metadata of the request a sub-request comes from', () => {
   it('is inherited by `serverFetch`, whose context stays the internal marker', async () => {
     const child = await $fetch<ChildMetadata>('/api/sub-request-metadata/server-fetch')
 

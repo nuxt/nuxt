@@ -72,6 +72,7 @@ export default defineResolvers({
   devServerHandlers: [],
   _serverPlugins: [],
   _rendererPlugins: [],
+  _serverTemplates: {},
   tracingChannel: {
     $resolve: (val: unknown) => {
       if (val === true) {

@@ -15,7 +15,7 @@ import type { LayerDirOptions } from './paths.ts'
 
 type InternalKeys =
   | '_majorVersion' | '_nitroMajor' | '_prepare' | '_requiredModules' | '_nuxtConfigFiles' | 'appDir'
-  | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_payloadRouteRuleKeys' | '_spaOnlyPageSources'
+  | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_payloadRouteRuleKeys' | '_serverTemplates' | '_spaOnlyPageSources'
 
 /** Options that keep the value they were configured with. */
 type UnresolvedKeys = 'extends' | 'theme' | 'telemetry' | 'pages' | 'compatibilityDate' | 'hooks' | 'ignoreOptions'
@@ -89,6 +89,7 @@ function resolveInternal (input: RawConfig, resolved: Pick<NuxtOptions, 'rootDir
       _modules: [],
       _noScriptsPageSources: [],
       _payloadRouteRuleKeys: [],
+      _serverTemplates: {},
       _spaOnlyPageSources: [],
       generate: {
         routes: [],
