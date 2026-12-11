@@ -169,7 +169,7 @@ export function getRequestURL (event: H3Event, options: ForwardedOptions = {}): 
 
 /** @see {@link import('nuxt/server').getRequestHost} */
 export function getRequestHost (event: H3Event, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
-  return getPortableRequestHost({ req: { headers: event.headers } as Request }, options)
+  return getPortableRequestHost(toForwardedEvent(event), options)
 }
 
 /** @see {@link import('nuxt/server').getRequestProtocol} */

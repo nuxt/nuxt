@@ -1,6 +1,5 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { Readable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { join, resolve } from 'pathe'
 import { rollup } from 'rollup'
@@ -13,15 +12,13 @@ import type { H3Event } from 'h3'
 import * as shipped from '../../nuxt/src/server/index.ts'
 import type { RequestEvent } from '../../nuxt/src/server/index.ts'
 
-const { flags, hooks, localFetch } = vi.hoisted(() => ({
-  flags: { legacyH3: false },
+const { hooks, localFetch } = vi.hoisted(() => ({
   hooks: {},
   localFetch: vi.fn((_path: string, _init: RequestInit) => Promise.resolve(new Response('ok'))),
 }))
 
-// the delegate reads nitro's `useRuntimeConfig` and virtual modules, which only
+// the delegate reads nitro's `useRuntimeConfig` and a virtual route rules module, which only
 // resolve inside a built server bundle
-vi.mock('#internal/nuxt/runtime-config-schema', () => ({ buildTimeValues: {} }))
 vi.mock('nitropack/runtime', () => ({
   useRuntimeConfig: () => ({ app: { baseURL: '/base/' } }),
   useNitroApp: () => ({ hooks, localFetch }),
@@ -29,8 +26,6 @@ vi.mock('nitropack/runtime', () => ({
 vi.mock('#internal/nuxt/route-rules.mjs', () => ({
   normalizeRouteRulePath: (path: string) => path,
 }))
-vi.mock('#internal/nuxt/paths', () => ({ baseURL: () => '/base/' }))
-vi.mock('#internal/nuxt/nitro-config.mjs', () => ({ get NUXT_LEGACY_H3 () { return flags.legacyH3 } }))
 
 const delegate = await import('../src/runtime/server.ts')
 const { toPortableEvent } = await import('../src/runtime/utils/event.ts')
@@ -95,7 +90,7 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     }
   }
 
-  function event (path: string, options: { method?: string, headers?: Record<string, string | undefined>, ip?: string } = {}): H3Event {
+  function event (path: string, options: { method?: string, headers?: Record<string, string>, ip?: string } = {}): H3Event {
     const headers: Record<string, string | string[] | undefined> = {}
     const req = { method: options.method || 'GET', url: path, headers: { host: 'nuxt.com', ...options.headers }, socket: { remoteAddress: options.ip } }
     const res = {
@@ -239,7 +234,7 @@ describe('the shape of what it reads off an h3 v1 event', () => {
 
   it('reads the host from the url of the request when there is no `Host` header', () => {
     const web = webEvent('http://localhost/api?a=1')
-    const e = event('/api?a=1', { headers: { host: undefined } })
+    const e = event('/api?a=1', { headers: { host: undefined as unknown as string } })
 
     expect(delegate.getRequestHost(e)).toBe(shipped.getRequestHost(web))
     expect(delegate.getRequestHost(e)).toBe('localhost')
@@ -252,7 +247,7 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     expect(delegate.getRequestHost(e)).toBe(shipped.getRequestHost(web))
     expect(delegate.getRequestHost(e)).toBe('a b')
 
-    const forwarded = event('/api?a=1', { headers: { 'host': 'a b', 'x-forwarded-host': 'nuxt.com' } })
+    const forwarded = event('/api?a=1', { headers: { host: 'a b', 'x-forwarded-host': 'nuxt.com' } })
     expect(delegate.getRequestHost(forwarded, { xForwardedHost: true })).toBe('nuxt.com')
   })
 
@@ -319,15 +314,6 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     expect(delegate.isNuxtError(error)).toBe(true)
   })
 
-  it('constructs an error carrying what a `NuxtError` carries', () => {
-    const fromError = delegate.createError(new Error('Inventory lookup failed'))
-    expect(fromError).toMatchObject({ message: 'Inventory lookup failed', status: 500 })
-
-    const withHeaders = delegate.createError({ status: 429, headers: { 'retry-after': '60' }, data: { retry: true } }) as ReturnType<typeof delegate.createError> & { headers: Headers }
-    expect(withHeaders).toMatchObject({ name: 'HTTPError', status: 429, statusCode: 429, data: { retry: true } })
-    expect(withHeaders.headers.get('retry-after')).toBe('60')
-  })
-
   it('recognises an error h3 v1 threw for itself, and exposes its status portably', () => {
     class H3Error extends Error {
       static __h3_error__ = true
@@ -372,20 +358,6 @@ describe('the shape of what it reads off an h3 v1 event', () => {
       portable.res.headers.set('x-from-portable', 'yes')
       expect(e.node.res.statusCode).toBe(418)
       expect(e.node.res.getHeader('x-from-portable')).toBe('yes')
-    })
-
-    it('reads node response members off `res` only with `nitroLegacy.h3`', () => {
-      const handler = delegate.defineEventHandler(portable => portable.res as unknown as Record<string, any>)
-      expect('setHeader' in handler(event('/'))).toBe(false)
-
-      flags.legacyH3 = true
-      try {
-        const e = event('/')
-        handler(e).setHeader('x-node', 'yes')
-        expect(e.node.res.getHeader('x-node')).toBe('yes')
-      } finally {
-        flags.legacyH3 = false
-      }
     })
 
     it('writes response headers the way a standard `Headers` object does', () => {
@@ -447,50 +419,5 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     }
     expect(() => delegate.defineHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
     expect(() => delegate.defineEventHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
-  })
-
-  it('rejects a multipart body with a 415 and leaves it unread for `event.req.formData()`', async () => {
-    const form = new FormData()
-    form.append('name', 'nuxt')
-    const request = new Request('http://nuxt.com/api', { method: 'POST', body: form })
-    const raw = Buffer.from(await request.arrayBuffer())
-    const e = event('/api', {
-      method: 'POST',
-      headers: {
-        'content-type': request.headers.get('content-type')!,
-        'content-length': String(raw.byteLength),
-      },
-    })
-    let bytesRead = 0
-    const source = Readable.from((async function* () {
-      bytesRead += raw.byteLength
-      yield raw
-    })(), { highWaterMark: 0 })
-    e.node.req = Object.assign(source, e.node.req) as never
-    const portable = toPortableEvent(e)
-
-    const error = await delegate.readBody(portable as never).catch(err => err)
-    expect(error).toMatchObject({
-      status: 415,
-      statusCode: 415,
-      statusText: 'Unsupported Media Type',
-      statusMessage: 'Unsupported Media Type',
-      message: 'Multipart bodies are not supported',
-    })
-    expect(delegate.isNuxtError(error)).toBe(true)
-    expect(bytesRead).toBe(0)
-    expect((await portable.req.formData()).get('name')).toBe('nuxt')
-    expect(bytesRead).toBe(raw.byteLength)
-  })
-
-  it('does not treat a suffixed multipart media type as `multipart/form-data`', async () => {
-    const body = JSON.stringify({ name: 'nuxt' })
-    const e = event('/api', {
-      method: 'POST',
-      headers: { 'content-type': 'multipart/form-data+json', 'content-length': String(body.length) },
-    })
-    e._requestBody = body
-
-    await expect(delegate.readBody(e)).resolves.toEqual({ name: 'nuxt' })
   })
 })

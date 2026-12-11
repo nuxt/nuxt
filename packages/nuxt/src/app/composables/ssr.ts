@@ -109,7 +109,9 @@ export function fetchWithRequestHeaders (event: NuxtRequestEvent, request: strin
 }
 
 // the builder's `fetch` takes the request context as an internal third argument
-type InProcessFetch = (request: unknown, options: unknown, context: Record<string, unknown>) => Promise<Response>
+// the builder's `fetch` takes the parent request as an internal third argument, so the request it
+// dispatches inherits its `runtime`, `waitUntil` and `ip` as well as the context it is given
+type InProcessFetch = (request: unknown, options: unknown, parent: { req: Request, context: Record<string, unknown> }) => Promise<Response>
 
 const requestFetchers = new WeakMap<NuxtRequestEvent, TypedFetch>()
 
@@ -119,7 +121,7 @@ function createRequestFetch (event: NuxtRequestEvent): TypedFetch {
     fetch: (request, options) => {
       const init = forwardRequestHeaders(event, request, options)
       const context = (init as { context?: Record<string, unknown> }).context
-      return (base.native as unknown as InProcessFetch)(request, init, { ...context, nuxt: undefined })
+      return (base.native as unknown as InProcessFetch)(request, init, { req: (event as unknown as { req: Request }).req, context: { ...context, nuxt: undefined } })
     },
   }) as unknown as TypedFetch
 }

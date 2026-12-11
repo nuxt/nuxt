@@ -3,8 +3,8 @@
  * web-standard part of the event every server runtime provides. Code written
  * against them runs on any Nuxt server builder.
  *
- * Anything not exported here comes from the server runtime itself (`nitro`,
- * `nitro/h3`), and pins the code to it.
+ * Anything not exported here comes from the server runtime itself (`h3`,
+ * `nitropack`), and pins the code to it.
  *
  * @module nuxt/server
  */
@@ -16,15 +16,15 @@ import { useRuntimeConfig as _useRuntimeConfig } from 'nuxt/internal/server-runt
 import _appConfig from 'nuxt/internal/server-app-config'
 import { klona } from 'klona'
 
-import { NUXT_ERROR_SIGNATURE, NuxtError, createError } from '../app/error'
-import type { NuxtError as NuxtErrorContract } from '../app/types'
+import { NUXT_ERROR_SIGNATURE, createError } from '../app/error'
+import type { NuxtError } from '../app/error'
 
 export { clearSession, getSession, updateSession, useSession } from './session'
 export { deriveSecret } from './secret'
 export { serverFetch } from './fetch'
+export type { ServerFetchInit, ServerFetchResponse } from './fetch'
 export { useServerHooks } from './hooks'
 export type { NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, ServerHookable, ServerHookResult } from './hooks'
-export type { ServerFetchInit, ServerFetchResponse } from './fetch'
 export { handleCors } from './cors'
 export type { CorsOptions } from './cors'
 export { getValidatedQuery, readValidatedBody } from './validate'
@@ -36,7 +36,7 @@ export type { NuxtErrorDetails } from '../app/error'
 export type { NuxtErrorJSON } from '../app/types'
 
 /**
- * The request event in the shape the configured `server.builder` provides: h3's
+ * The request event in the shape the configured `server.builder` provides: an `h3` v1
  * `H3Event` under `@nuxt/nitro-server`.
  *
  * @since 4.6.0
@@ -81,7 +81,8 @@ export function defineHandler<Result> (handler: EventHandler<Result>): EventHand
  */
 export const defineEventHandler: typeof defineHandler = defineHandler
 
-export { createError, NuxtError }
+export { createError }
+export type { NuxtError }
 
 type EventWithRequest = Pick<RequestEvent, 'req'>
 
@@ -98,15 +99,15 @@ type EventWithResponse = Pick<RequestEvent, 'res'>
  * @since 4.6.0
  */
 export type NuxtErrorLike<DataT = unknown> = Error
-  & Pick<NuxtErrorContract<DataT>, 'status'>
-  & Partial<Pick<NuxtErrorContract<DataT>, 'statusText' | 'headers' | 'data' | 'unhandled'>>
+  & { status: number }
+  & Partial<Pick<NuxtError<DataT>, 'statusText' | 'data' | 'unhandled'>>
 
 /**
  * Whether a caught value is an HTTP error carrying a status.
  *
- * The check is structural, because the error may come from the server runtime
- * rather than from {@link createError}. h3 v2 names its errors `HTTPError`; h3
- * v1 marks the constructor instead.
+ * The check is structural, because the error may have been constructed by the
+ * server runtime rather than by {@link createError}: h3 v1 marks its own errors on their
+ * constructor, and h3 v2 names them `HTTPError`.
  *
  * @example
  * ```ts
@@ -127,7 +128,7 @@ export function isNuxtError<DataT = unknown> (error: unknown): error is NuxtErro
   if (!(error instanceof Error) || typeof candidate?.status !== 'number') {
     return false
   }
-  return candidate[NUXT_ERROR_SIGNATURE] === true || error.name === 'HTTPError' || candidate.constructor?.__h3_error__ === true
+  return candidate[NUXT_ERROR_SIGNATURE] === true || candidate.constructor?.__h3_error__ === true || error.name === 'HTTPError'
 }
 
 /**
@@ -165,8 +166,7 @@ export function getRequestURL (event: EventWithURL, options: ForwardedOptions = 
 }
 
 /**
- * The `Host` of the request: the `Host` header, the host of the request URL when there is
- * none, or an empty string.
+ * The `Host` of the request, or an empty string.
  *
  * @since 4.6.0
  */
@@ -340,10 +340,8 @@ export function getQuery<T extends Record<string, unknown> = Record<string, stri
  * Read and parse the request body, once per request.
  *
  * A URL-encoded body is parsed into an object of its fields, with a repeated
- * field collected into an array. A `multipart/form-data` body is rejected with
- * a `415`, and is left unread for `await event.req.formData()`. Anything else
- * is parsed as JSON, and a body that is not valid JSON is a `400`. An empty
- * body reads as `undefined`.
+ * field collected into an array. Anything else is parsed as JSON, and a body
+ * that is not valid JSON is a `400`. An empty body reads as `undefined`.
  *
  * The type parameter is an assertion: validate the result with a schema when
  * it comes from a client.
@@ -352,23 +350,14 @@ export function getQuery<T extends Record<string, unknown> = Record<string, stri
  */
 export async function readBody<T = unknown> (event: EventWithRequest): Promise<T> {
   const request = event.req
-  const mediaType = (request.headers.get('content-type') || '').split(';', 1)[0]!.trim().toLowerCase()
-
-  if (mediaType === 'multipart/form-data') {
-    throw createError({
-      status: 415,
-      statusText: 'Unsupported Media Type',
-      message: 'Multipart bodies are not supported',
-    })
-  }
-
+  const contentType = request.headers.get('content-type') || ''
   const text = await request.text()
 
   if (!text) {
     return undefined as T
   }
 
-  if (mediaType === 'application/x-www-form-urlencoded') {
+  if (contentType.startsWith('application/x-www-form-urlencoded')) {
     return collectEntries(new URLSearchParams(text).entries()) as T
   }
 
