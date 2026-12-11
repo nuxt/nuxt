@@ -44,10 +44,10 @@ describe('checkAppConfig', () => {
     expect(report).toHaveBeenCalledWith({ issues: '`other.kind` must be "a", but received "b".' })
   })
 
-  it('accepts an empty string for a required string', () => {
+  it('reports a required string the app left empty', () => {
     const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8024').mockImplementation(() => ({}) as any)
     checkAppConfig({ title: '' }, { p: { title: 's', name: 's' }, r: ['title', 'name'] }, {})
-    expect(report).toHaveBeenCalledWith({ issues: '`name` is required.' })
+    expect(report).toHaveBeenCalledWith({ issues: '`title` is required.\n  - `name` is required.' })
   })
 
   it('describes functions and bigints that do not match their schema', () => {

@@ -1,5 +1,5 @@
 import type { Nuxt } from '@nuxt/schema'
-import { getRuntimeConfigSchema } from '@nuxt/kit/internal'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema } from '@nuxt/kit/internal'
 import type { Plugin } from 'vite'
 
 export const RUNTIME_CONFIG_ID = 'virtual:nuxt-vite-server/runtime-config'
@@ -24,12 +24,10 @@ export function RuntimeConfigPlugin (nuxt: Nuxt): Plugin {
       }
       const { runtimeConfig } = nuxt.options
       if (this.environment.config.consumer === 'server') {
-        const infer = (nuxt.options.future?.compatibilityVersion ?? 4) >= 5
-        const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas, { infer })
-        const strictPaths = infer ? '' : `, ${JSON.stringify(getStrictPaths(nuxt))}`
+        const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas)
         return [
           `import { createRuntimeConfig } from 'nuxt/internal/runtime-config'`,
-          `export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig(${JSON.stringify(runtimeConfig)}, ${JSON.stringify(schema)}${strictPaths})`,
+          `export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig(${JSON.stringify(runtimeConfig)}, ${JSON.stringify(schema)}, undefined, ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}, ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))})`,
         ].join('\n')
       }
       return [
@@ -38,9 +36,4 @@ export function RuntimeConfigPlugin (nuxt: Nuxt): Plugin {
       ].join('\n')
     },
   }
-}
-
-/** The paths of the schemas declared in `nuxt.config`, rather than by a module. */
-function getStrictPaths (nuxt: Nuxt): string[] {
-  return (nuxt.options._runtimeConfigSchemas ?? []).filter(entry => !entry.module).map(entry => entry.path.join('.'))
 }

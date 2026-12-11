@@ -4,6 +4,7 @@ import { isReactive, isShallow, reactive, shallowReactive, toRaw } from 'vue'
 import type { Script } from '@unhead/vue'
 
 import type { NuxtPayload, NuxtSSRContext } from '#app/types'
+import { buildId } from '#internal/nuxt/paths'
 import { rendererDiagnostics } from './diagnostics'
 import type { CachedResponse, RendererEvent, RendererRouteRules } from './runtime'
 
@@ -184,7 +185,7 @@ interface SplitPayload {
 
 export function splitPayload (ssrContext: NuxtSSRContext): SplitPayload {
   const { data, prerenderedAt, prefetchLinks, ...initial } = ssrContext.payload
-  const payload: SplitPayload['payload'] = { data, prerenderedAt, buildId: ssrContext.runtimeConfig.app.buildId }
+  const payload: SplitPayload['payload'] = { data, prerenderedAt, buildId }
   if (prefetchLinks?.length) {
     payload.prefetchLinks = prefetchLinks
   }

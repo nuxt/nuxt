@@ -1,10 +1,11 @@
 import fc from 'fast-check'
 import { snakeCase } from 'scule'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
 
 import { applyRuntimeConfigSchema, formatRuntimeConfigIssues, toEnvKey } from '../src/runtime/server/runtime-config/schema'
 import { createRuntimeConfig } from '../src/runtime/server/runtime-config'
+import { runtimeConfigDiagnostics } from '../src/runtime/server/runtime-config/diagnostics'
 import { guardMissingRuntimeConfig } from '../src/runtime/server/runtime-config/prerender'
 
 function apply (config: Record<string, unknown>, schema: RuntimeConfigSchemaObject, env: Record<string, string> = {}, envExpansion = false) {
@@ -359,8 +360,15 @@ describe('guardMissingRuntimeConfig', () => {
 })
 
 describe('createRuntimeConfig', () => {
+  beforeEach(() => {
+    // the diagnostics library is only bundled when a warning can be reported in development
+    vi.stubGlobal('__TEST_DEV__', true)
+  })
+
   afterEach(() => {
     vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('should apply the environment to the runtime config once', () => {
@@ -410,6 +418,139 @@ describe('createRuntimeConfig', () => {
     const resolved = useRuntimeConfig()
     expect(resolved.secret).toBe('')
     expect(JSON.stringify(resolved.public)).toBe('{"token":""}')
+  })
+
+  it('should ignore an environment variable for a value the build sets', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ID', 'other')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+    const config = { app: { buildId: 'build-id' } }
+
+    const useRuntimeConfig = createRuntimeConfig(config, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'])
+
+    expect(useRuntimeConfig().app.buildId).toBe('build-id')
+    expect(report).toHaveBeenCalledWith({ path: 'app.buildId', env: 'NUXT_APP_BUILD_ID', value: 'other', buildValue: 'build-id' })
+  })
+
+  it('should not report an ignored environment variable that matches the built value', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ID', 'build-id')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+
+    createRuntimeConfig({ app: { buildId: 'build-id' } }, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'])()
+
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  it('should keep and report the built value when it arrives in an object environment variable', () => {
+    vi.stubEnv('NUXT_APP', '{"buildId":"other","buildAssetsDir":"/assets/","cdnURL":"https://cdn.example.com/"}')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+    const config = { app: { buildId: 'build-id', buildAssetsDir: '/_nuxt/', cdnURL: '' } }
+
+    const useRuntimeConfig = createRuntimeConfig(config, { p: { app: { p: { buildId: 's', buildAssetsDir: 's', cdnURL: 's' } } } }, undefined, ['app.buildId', 'app.buildAssetsDir'])
+
+    expect(useRuntimeConfig().app).toEqual({ buildId: 'build-id', buildAssetsDir: '/_nuxt/', cdnURL: 'https://cdn.example.com/' })
+    expect(report).toHaveBeenCalledWith({ path: 'app.buildId', env: 'NUXT_APP', value: 'other', buildValue: 'build-id' })
+    expect(report).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', env: 'NUXT_APP', value: '/assets/', buildValue: '/_nuxt/' })
+    expect(report).toHaveBeenCalledTimes(2)
+  })
+
+  it('should not report an object member that holds the built value', () => {
+    vi.stubEnv('NUXT_APP', '{"buildId":"build-id","cdnURL":"https://cdn.example.com/"}')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+
+    createRuntimeConfig({ app: { buildId: 'build-id', cdnURL: '' } }, { p: { app: { p: { buildId: 's', cdnURL: 's' } } } }, undefined, ['app.buildId'])()
+
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  it('should ignore a prototype in an object environment variable', () => {
+    vi.stubEnv('NUXT_APP', '{"__proto__":{"buildId":"other"},"cdnURL":"https://cdn.example.com/"}')
+    const config = { app: { buildId: 'build-id', cdnURL: '' } }
+
+    const useRuntimeConfig = createRuntimeConfig(config, { p: { app: { p: { buildId: 's', cdnURL: 's' } } } }, undefined, ['app.buildId'])
+
+    expect(useRuntimeConfig().app).toEqual({ buildId: 'build-id', cdnURL: 'https://cdn.example.com/' })
+  })
+
+  it('should report a build-time value that the runtime config does not hold', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8022').mockImplementation(() => ({}) as any)
+    const config = { app: { buildId: 'build-id', buildAssetsDir: '/assets/' } }
+
+    const useRuntimeConfig = createRuntimeConfig(config, { p: { app: { p: { buildId: 's', buildAssetsDir: 's' } } } }, undefined, undefined, { 'app.buildId': 'build-id', 'app.buildAssetsDir': '/_nuxt/' })
+
+    useRuntimeConfig()
+
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(report).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', value: '/assets/', buildValue: '/_nuxt/' })
+  })
+
+  it('should not report a runtime config that holds the build-time values', () => {
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8022').mockImplementation(() => ({}) as any)
+
+    createRuntimeConfig({ app: { buildId: 'build-id' } }, { p: { app: { p: { buildId: 's' } } } }, undefined, undefined, { 'app.buildId': 'build-id' })()
+
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  it('should report an ignored value against the built value rather than the runtime config', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ASSETS_DIR', '/assets/')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+
+    createRuntimeConfig({ app: { buildAssetsDir: '/assets/' } }, { p: { app: { p: { buildAssetsDir: 's' } } } }, undefined, ['app.buildAssetsDir'], { 'app.buildAssetsDir': '/_nuxt/' })()
+
+    expect(report).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', env: 'NUXT_APP_BUILD_ASSETS_DIR', value: '/assets/', buildValue: '/_nuxt/' })
+  })
+
+  it('should compare a build id exactly rather than as a path', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ID', '/release')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+
+    createRuntimeConfig({ app: { buildId: './release' } }, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'], { 'app.buildId': './release' })()
+
+    expect(report).toHaveBeenCalledWith({ path: 'app.buildId', env: 'NUXT_APP_BUILD_ID', value: '/release', buildValue: './release' })
+  })
+
+  it('should expand a default whose override is skipped', () => {
+    vi.stubEnv('NITRO_ENV_EXPANSION', 'true')
+    vi.stubEnv('NUXT_APP_BUILD_ID', 'other')
+    vi.stubEnv('TOKEN', 'build-id')
+    const config = { app: { buildId: '{{TOKEN}}' } }
+
+    const useRuntimeConfig = createRuntimeConfig(config, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'])
+
+    expect(useRuntimeConfig().app.buildId).toBe('build-id')
+  })
+
+  it('should treat a relative path setting as the root it resolves to', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ASSETS_DIR', '/assets/')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+
+    createRuntimeConfig({ app: { buildAssetsDir: '/assets/' } }, { p: { app: { p: { buildAssetsDir: 's' } } } }, undefined, ['app.buildAssetsDir'], { 'app.buildAssetsDir': './assets/' })()
+
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  it('should print a warning where the diagnostics are not bundled', () => {
+    vi.stubGlobal('__TEST_DEV__', false)
+    vi.stubEnv('NUXT_APP_BUILD_ID', 'other')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    createRuntimeConfig({ app: { buildId: 'build-id' } }, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'])()
+
+    expect(report).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith('[NUXT_E8021] `NUXT_APP_BUILD_ID` is set to `other`, but `app.buildId` is set when the app is built (`build-id`), so the variable is ignored.\n  fix: Set the value when you build the app instead.')
+  })
+
+  it('should report an ignored value once across reads', () => {
+    vi.stubEnv('NUXT_APP_BUILD_ID', 'other')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+    const useRuntimeConfig = createRuntimeConfig({ app: { buildId: 'build-id' } }, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'])
+
+    useRuntimeConfig()
+    useRuntimeConfig()
+    useRuntimeConfig()
+
+    expect(report).toHaveBeenCalledTimes(1)
   })
 })
 

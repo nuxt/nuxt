@@ -5,6 +5,7 @@ import type { Link } from '@unhead/vue/types'
 import destr from 'destr'
 import type { NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtSSRContext, SerializedErrorCause } from '#app/types'
 import { traceAsync } from '../../../app/internal/tracing.ts'
+import { buildId } from '#internal/nuxt/paths'
 
 import { renderPayloadResponse } from './payload'
 import { createSSRContext, returnRenderResponse, setSSRError } from './app'
@@ -437,7 +438,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
 function buildPayloadURL (ssrContext: NuxtSSRContext, cached: boolean): string {
   const baseURL = ssrContext.runtimeConfig.app.cdnURL || ssrContext.runtimeConfig.app.baseURL
-  return routeToPayloadURL(baseURL, ssrContext.url, cached ? undefined : ssrContext.runtimeConfig.app.buildId, PAYLOAD_FILENAME)
+  return routeToPayloadURL(baseURL, ssrContext.url, cached ? undefined : buildId, PAYLOAD_FILENAME)
 }
 
 // `unstorage`'s `normalizeKey` drops everything from `?` onwards, so using a raw

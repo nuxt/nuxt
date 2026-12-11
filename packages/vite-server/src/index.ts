@@ -207,7 +207,8 @@ function setupAppManifest (nuxt: Nuxt, prerender: boolean): void {
     return
   }
 
-  const buildId = nuxt.options.runtimeConfig.app.buildId ||= nuxt.options.buildId
+  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
 
   // the bundle inlines an empty list: the crawl that discovers the routes runs afterwards
   const { dst } = addTemplate({

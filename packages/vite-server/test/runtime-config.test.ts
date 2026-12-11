@@ -3,15 +3,13 @@ import type { Nuxt } from '@nuxt/schema'
 
 import { RUNTIME_CONFIG_ID, RuntimeConfigPlugin } from '../src/runtime-config.ts'
 
-function load (consumer: 'client' | 'server', compatibilityVersion = 4) {
+function load (consumer: 'client' | 'server') {
   const nuxt = {
     options: {
-      future: { compatibilityVersion },
+      app: { baseURL: '/', buildAssetsDir: '/_nuxt/' },
+      buildId: 'build-id',
       runtimeConfig: { secret: 'hunter2', port: 3000, app: { baseURL: '/' }, public: { site: 'a' } },
-      _runtimeConfigSchemas: [
-        { path: ['token'], node: 's', required: true },
-        { path: ['moduleToken'], node: 's', required: true, module: true },
-      ],
+      _runtimeConfigSchemas: [{ path: ['token'], node: 's', required: true }],
     },
   } as unknown as Nuxt
   const plugin = RuntimeConfigPlugin(nuxt)
@@ -20,17 +18,10 @@ function load (consumer: 'client' | 'server', compatibilityVersion = 4) {
 }
 
 describe('RuntimeConfigPlugin', () => {
-  it('should apply the environment to the values with a schema on the server', () => {
+  it('should apply the environment to the whole runtime config on the server', () => {
     expect(load('server')).toMatchInlineSnapshot(`
       "import { createRuntimeConfig } from 'nuxt/internal/runtime-config'
-      export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig({"secret":"hunter2","port":3000,"app":{"baseURL":"/"},"public":{"site":"a"}}, {"p":{"moduleToken":"s","token":"s"},"r":["moduleToken","token"]}, ["token"])"
-    `)
-  })
-
-  it('should apply the environment to the whole runtime config on the server with `compatibilityVersion: 5`', () => {
-    expect(load('server', 5)).toMatchInlineSnapshot(`
-      "import { createRuntimeConfig } from 'nuxt/internal/runtime-config'
-      export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig({"secret":"hunter2","port":3000,"app":{"baseURL":"/"},"public":{"site":"a"}}, {"p":{"secret":"s","port":"n","app":{"p":{"baseURL":"s"}},"public":{"p":{"site":"s"}},"moduleToken":"s","token":"s"},"r":["moduleToken","token"]})"
+      export const useRuntimeConfig = /* @__PURE__ */ createRuntimeConfig({"secret":"hunter2","port":3000,"app":{"baseURL":"/"},"public":{"site":"a"}}, {"p":{"secret":"s","port":"n","app":{"p":{"baseURL":"s"}},"public":{"p":{"site":"s"}},"token":"s"},"r":["token"]}, undefined, ["app.buildAssetsDir","app.buildId","app.baseURL"], {"app.buildAssetsDir":"/_nuxt/","app.buildId":"build-id","app.baseURL":"/"})"
     `)
   })
 

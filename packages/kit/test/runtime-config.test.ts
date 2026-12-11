@@ -4,7 +4,7 @@ import { snakeCase } from 'scule'
 import { z } from 'zod'
 import * as context from '../src/context.ts'
 import { updateRuntimeConfig, useRuntimeConfig } from '../src/runtime-config.ts'
-import { resolveRuntimeConfig } from '../src/internal/runtime-config.ts'
+import { getBuildTimeRuntimeConfigPaths, resolveRuntimeConfig } from '../src/internal/runtime-config.ts'
 
 const { mockKlona } = vi.hoisted(() => ({
   mockKlona: vi.fn(),
@@ -150,6 +150,22 @@ describe('useRuntimeConfig', () => {
     vi.stubEnv('NUXT_SESSION_MAX_AGE', '')
     vi.stubEnv('NUXT_SESSION', '{"secure":true,"maxAge":5}')
     expect(useRuntimeConfig().session).toEqual({ secure: false, maxAge: 5 })
+  })
+})
+
+describe('values the build sets', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  // `useRuntimeConfig()` here resolves through `@nuxt/kit`'s own `resolveRuntimeConfig`, whose
+  // `skip` list is built from `getBuildTimeRuntimeConfigPaths` alone: the values are not carried
+  // through this path the way a server builder's `createRuntimeConfig` carries them, so what this
+  // asserts is the list itself
+  it('should list the values the build sets', () => {
+    expect(getBuildTimeRuntimeConfigPaths({ options: { experimental: {} } } as never)).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
+    expect(getBuildTimeRuntimeConfigPaths({ options: { experimental: { runtimeBaseURL: true } } } as never)).toEqual(['app.buildAssetsDir', 'app.buildId'])
   })
 })
 
