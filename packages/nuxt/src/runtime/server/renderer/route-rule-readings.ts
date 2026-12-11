@@ -11,8 +11,8 @@ export function matchesOtherRules<T> (served: T[], readings: T[][]): boolean {
 
 /**
  * The rules for a path whose readings match different rules: never cached, `ssr` off when any
- * reading turns it off, and `cache-control` and `access-control-*` headers only where every
- * reading agrees, with `cache-control: private, no-store` otherwise or when `uncached` is set.
+ * reading turns it off, a `cors` rule and `cache-control` and `access-control-*` headers only
+ * where every reading agrees, with `cache-control: private, no-store` otherwise or when `uncached` is set.
  * Of several spellings of a header, the last is the value a response gets.
  */
 export function withoutSharedCaching<T extends RouteRules> (rules: T, readings: RouteRules[], uncached = false): T {
@@ -21,6 +21,7 @@ export function withoutSharedCaching<T extends RouteRules> (rules: T, readings: 
     if (result[name]) { delete result[name] }
   }
   if (readings.some(reading => reading.ssr === false)) { result.ssr = false }
+  if (result.cors && readings.some(reading => JSON.stringify(reading.cors) !== JSON.stringify(result.cors))) { delete result.cors }
   const agreed = (name: string) => readings.every(reading => readRuleHeader(reading, name) === readRuleHeader(result, name))
   const headers = Object.entries((result.headers || {}) as Record<string, string>).filter(([name]) => {
     const header = name.toLowerCase()

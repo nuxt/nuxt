@@ -15,7 +15,8 @@ const readingRules = new WeakMap<RouteRules, RouteRules | null>()
  * h3 matches rules for several readings of a request path. When the rules of a reading differ from
  * those h3 applies, the request gets the rules {@link withoutSharedCaching} resolves,
  * with `cache-control: private, no-store` when a `cache` rule applies, and its response is sent
- * with their `cache-control` and `access-control-*` headers.
+ * with their `cache-control` and `access-control-*` headers, and without the `access-control-*`
+ * headers of a `cors` rule they leave out.
  */
 export default definePlugin((nitroApp) => {
   setServedRouteRules(nitroApp, getServedRouteRules)
@@ -40,6 +41,13 @@ export default definePlugin((nitroApp) => {
         response.headers.set(name, value)
       } else if (response.headers.get(name) === appliedValue) {
         response.headers.delete(name)
+      }
+    }
+    if (context.routeRules?.cors && !rules.cors) {
+      for (const name of [...response.headers.keys()]) {
+        if (name.startsWith('access-control-') && readRuleHeader(rules, name) === undefined) {
+          response.headers.delete(name)
+        }
       }
     }
   })
