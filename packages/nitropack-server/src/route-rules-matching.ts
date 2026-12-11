@@ -2,7 +2,7 @@ import { addRoute, createRouter, findRoute } from 'rou3'
 import { normalize } from 'pathe'
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
-import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, matchAllRouteRules, pageDiagnostics, routePathReadings, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
+import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, mergeAllRouteRules, pageDiagnostics, routePathReadings, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
 import type { RouteRulesMatching, RouteRulesRoute } from '@nuxt/kit/internal'
 
 import {
@@ -39,7 +39,7 @@ function genNormalizePathCode (fold: boolean): string {
     `const resolveRoutePathDotSegments = ${resolveRoutePathDotSegments.toString()}`,
     fold ? `const foldRouteCase = ${foldRouteCase.toString()}` : ``,
     `const routePathReadings = ${routePathReadings.toString()}`,
-    `const matchAllRouteRules = ${matchAllRouteRules.toString()}`,
+    `const mergeAllRouteRules = ${mergeAllRouteRules.toString()}`,
     `const normalizePath = (path) => {`,
     `  if (typeof path !== 'string') { return path }`,
     `  return ${fold ? 'foldRouteCase(decodeRoutePath(resolveRoutePathDotSegments(path)))' : 'decodeRoutePath(resolveRoutePathDotSegments(path))'}`,

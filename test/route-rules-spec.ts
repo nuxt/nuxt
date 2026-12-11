@@ -104,10 +104,19 @@ export function specPathReadings (path: string): string[] {
 /**
  * Rules for a lowercase path without dot segments or other encoded characters, whose segments may
  * be separated by `%2f` or a run of slashes: the rules of every key matching any of its
- * {@link specPathReadings}, ordered as {@link specRouteRules} orders the keys a path matches.
+ * {@link specPathReadings}, ordered as {@link specRouteRules} orders the keys a path matches, with
+ * every named `appMiddleware` that the rules of any one reading enable kept enabled.
  */
 export function specReadingsRouteRules (routeRules: RouteRules, path: string, options: SpecOptions = {}) {
-  return resolveSpec(routeRules, Object.keys(routeRules).map(key => [key, parseKey(key, options)]), specPathReadings(path), options)
+  const rules = resolveSpec(routeRules, Object.keys(routeRules).map(key => [key, parseKey(key, options)]), specPathReadings(path), options)
+  const enabled = droppedMiddleware(routeRules, path, rules, options)
+  return enabled.length ? { ...rules, appMiddleware: { ...rules.appMiddleware, ...Object.fromEntries(enabled.map(name => [name, true])) } } : rules
+}
+
+/** The named `appMiddleware` that the rules of one of the {@link specPathReadings} of a path enable and `rules` do not. */
+export function droppedMiddleware (routeRules: RouteRules, path: string, rules: Record<string, any>, options: SpecOptions = {}): string[] {
+  const enabled = specPathReadings(path).flatMap(reading => Object.entries(specRouteRules(routeRules, reading, options).appMiddleware || {}).filter(([, value]) => value).map(([name]) => name))
+  return [...new Set(enabled)].filter(name => !rules.appMiddleware?.[name])
 }
 
 /** The keys each of the {@link specPathReadings} of a path matches. */
@@ -147,7 +156,7 @@ export function specRequestRouteRules (routeRules: RouteRules, path: string, opt
   return resolveSpec(routeRules, [...keys.filter(([, s]) => !isPayloadKey(s)).map(lift), ...keys.filter(([, s]) => isPayloadKey(s))], [path], options)
 }
 
-const CLIENT_KEYS = ['ssr', 'appLayout']
+const CLIENT_KEYS = ['ssr', 'appLayout', 'appMiddleware']
 
 export const pickClientKeys = (rules: Record<string, any>) => Object.fromEntries(Object.entries(rules).filter(([key]) => CLIENT_KEYS.includes(key)))
 
@@ -162,6 +171,22 @@ const rule = (key: string) => fc.record({ ssr: fc.boolean(), isr: fc.boolean(), 
 export const routeRulesArbitrary = fc.uniqueArray(key, { minLength: 1, maxLength: 6 })
   .chain(keys => fc.tuple(...keys.map(key => rule(key).map(data => [key, data] as const))))
   .map(entries => Object.fromEntries(entries) as RouteRules)
+
+const middlewareRule = (key: string) => fc.record({
+  appLayout: fc.constant(key),
+  appMiddleware: fc.record({ auth: fc.boolean(), log: fc.boolean() }, { requiredKeys: [] }),
+}, { requiredKeys: [] })
+
+/** Rule sets of up to six keys with optional `appLayout` and `appMiddleware` rules. */
+export const middlewareRouteRulesArbitrary = fc.uniqueArray(key, { minLength: 1, maxLength: 6 })
+  .chain(keys => fc.tuple(...keys.map(key => middlewareRule(key).map(data => [key, data] as const))))
+  .map(entries => Object.fromEntries(entries) as RouteRules)
+
+/** Rule sets with `appMiddleware` and paths to check before the generated ones. */
+export const middlewareRouteRulesExamples: Array<[RouteRules, string[]]> = [
+  [{ '/a/:p': { appMiddleware: { auth: false } }, '/:p/b/**': { appMiddleware: { auth: true } } }, ['/a/b%2fc', '/a/b//c']],
+  [{ '/a/**': { appMiddleware: { auth: true } }, '/a/b': { appMiddleware: { auth: false } } }, ['/a%2fb', '//a/b', '/a//b']],
+]
 
 /** Rule sets and paths to check before the generated ones. */
 export const routeRulesExamples: Array<[RouteRules, string[]]> = [

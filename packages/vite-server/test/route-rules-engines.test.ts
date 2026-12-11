@@ -3,7 +3,7 @@ import fc from 'fast-check'
 import type { Nuxt } from '@nuxt/schema'
 
 import { SERVER_ONLY_RULES, addRouteRulesTemplate, createRouteRulesMatcher } from '../src/route-rules'
-import { headerRouteRulesArbitrary, routeRulesArbitrary, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { droppedMiddleware, headerRouteRulesArbitrary, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pickClientKeys, routeRulesArbitrary, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 import { evaluateRouteRulesMatcher } from './route-rules-matcher.ts'
 
 const { templates } = vi.hoisted(() => ({ templates: [] as Array<{ getContents: (ctx: { nuxt: Nuxt }) => string }> }))
@@ -59,6 +59,17 @@ describe('route rule matching engines', () => {
         expect(server(path), `server ${path}`).toEqual(expectedServer)
       }
     }), { numRuns: 300, examples })
+  })
+
+  it('keep every named app middleware that the rules of any one reading of a path enable at build time', () => {
+    const routeRules = middlewareRouteRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey))
+    fc.assert(fc.property(routeRules, fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), (routeRules, paths) => {
+      const { build } = load(routeRules)
+      for (const path of paths) {
+        expect(droppedMiddleware(routeRules, path, build(path), SPEC_OPTIONS), path).toEqual([])
+        expect(pickClientKeys(build(path)), path).toEqual(pickClientKeys(specReadingsRouteRules(routeRules, path, SPEC_OPTIONS)))
+      }
+    }), { numRuns: 300, examples: middlewareRouteRulesExamples })
   })
 
   it('resolve rules for a path with separated segments in the server bundle that are no weaker than those of any of its readings', () => {

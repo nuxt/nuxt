@@ -977,8 +977,8 @@ export const routeRulesTemplate: NuxtTemplate = {
       matching.genNormalizePathCode(fold),
       resolverCode,
       wildcardRedirects
-        ? `export default path => resolveWildcardRedirect(defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)), path).map(r => r.data).reverse()), path)`
-        : `export default path => defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)), path).map(r => r.data).reverse())`,
+        ? `export default path => resolveWildcardRedirect(mergeAllRouteRules(path => matcher('', normalizePath(path)), path, rules => defu({}, ...rules.map(r => r.data).reverse())), path)`
+        : `export default path => mergeAllRouteRules(path => matcher('', normalizePath(path)), path, rules => defu({}, ...rules.map(r => r.data).reverse()))`,
     ].filter(Boolean).join('\n')
   },
 }

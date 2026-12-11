@@ -1,10 +1,11 @@
 import fc from 'fast-check'
+import { defu } from 'defu'
 import { describe, expect, it } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 
 import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { runWithNuxtContext } from '../src/context.ts'
-import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules } from '../src/internal/route-path.ts'
+import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, mergeAllRouteRules } from '../src/internal/route-path.ts'
 import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadRouteRuleKey } from '../src/internal/route-rules.ts'
 
 const RESERVED_RE = /[%;/?:@&=+$,#]/g
@@ -99,6 +100,61 @@ describe('matchAllRouteRules', () => {
     for (const path of ['/a/b', '/a//b', '/a%2Fb']) {
       expect(match(path), path).toEqual([{ layout: 'p' }, { layout: 'a' }])
     }
+  })
+})
+
+describe('mergeAllRouteRules', () => {
+  function createMerge (routeRules: Record<string, Record<string, any>>) {
+    const router = createNormalizedRouteRulesRouter(Object.entries(routeRules).map(([route, data]) => ({ route, data })), '', true)
+    const merged: unknown[][] = []
+    const merge = (path: string) => mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, true)), path, (rules) => {
+      merged.push(rules.map(r => r.data))
+      return defu({}, ...rules.map(r => r.data).reverse()) as Record<string, any>
+    })
+    return { merge, merged }
+  }
+
+  it('keeps a middleware the rules of any one reading of the path enable', () => {
+    const routeRules = {
+      '/en/:page': { appMiddleware: { auth: false } },
+      '/:locale/admin/**': { appMiddleware: { auth: true } },
+    }
+    const { merge } = createMerge(routeRules)
+    for (const path of ['/en/admin%2Fusers', '/en/admin%2fusers', '/en/admin/users', '/en//admin/users']) {
+      expect(merge(path).appMiddleware, path).toEqual({ auth: true })
+    }
+    expect(merge('/en/admin').appMiddleware).toEqual({ auth: false })
+    expect(routeRules).toEqual({ '/en/:page': { appMiddleware: { auth: false } }, '/:locale/admin/**': { appMiddleware: { auth: true } } })
+  })
+
+  it('keeps a middleware disabled when the rules of every reading disable it', () => {
+    const { merge } = createMerge({
+      '/admin/**': { appMiddleware: { auth: true, log: true } },
+      '/admin/login': { appMiddleware: { auth: false } },
+    })
+    for (const path of ['/admin/login', '/admin%2Flogin', '//admin/login']) {
+      expect(merge(path).appMiddleware, path).toEqual({ auth: false, log: true })
+    }
+    for (const path of ['/admin/users', '/admin//login']) {
+      expect(merge(path).appMiddleware, path).toEqual({ auth: true, log: true })
+    }
+  })
+
+  it('merges the rules of a path with a single reading once', () => {
+    const { merge, merged } = createMerge({
+      '/**': { appMiddleware: { auth: true } },
+      '/:page': { appMiddleware: { auth: false } },
+    })
+    expect(merge('/login')).toEqual({ appMiddleware: { auth: false } })
+    expect(merged).toEqual([[{ appMiddleware: { auth: true } }, { appMiddleware: { auth: false } }]])
+  })
+
+  it('merges every other rule in rank order across the readings', () => {
+    const { merge } = createMerge({
+      '/en/:page': { appLayout: 'page', appMiddleware: { auth: false, log: true } },
+      '/:locale/admin/**': { appLayout: 'admin', ssr: false, appMiddleware: { auth: true, log: false } },
+    })
+    expect(merge('/en/admin%2Fusers')).toEqual({ appLayout: 'page', ssr: false, appMiddleware: { auth: true, log: true } })
   })
 })
 

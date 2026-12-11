@@ -2,7 +2,7 @@ import { defu } from 'defu'
 import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { tryUseNitro } from '@nuxt/kit'
-import { decodeRoutePath, foldRouteCase, matchAllRouteRules, normalizeAppMiddlewareRules, rankRouteRulePatterns } from '@nuxt/kit/internal'
+import { decodeRoutePath, foldRouteCase, mergeAllRouteRules, normalizeAppMiddlewareRules, rankRouteRulePatterns } from '@nuxt/kit/internal'
 import type { RankedRouteRules, RouteRulesRoute, RouteRulesRouter } from '@nuxt/kit/internal'
 import type { Nuxt, RouteRuleConfig } from '@nuxt/schema'
 
@@ -219,7 +219,7 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): RouteRulesRoute[] {
  * {@link normalizeRouteRuleKey} under the same `fold`, so that lookups match them.
  */
 export function resolveRouteRules<T extends Record<string, any>> (router: RouteRulesRouter, path: string, fold: boolean): T {
-  return defu({} as T, ...matchAllRouteRules(path => router.matchAllRanked('', normalizeRouteRulePath(path, fold)), path).map(r => r.data).reverse())
+  return mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRulePath(path, fold)), path, rules => defu({} as T, ...rules.map(r => r.data).reverse()))
 }
 
 const RANKED_MATCHER_CODE = `(m => (method, path) => m(method, path).map(r => r.data).sort((a, b) => a.rank - b.rank))`

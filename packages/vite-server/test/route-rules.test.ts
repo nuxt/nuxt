@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { logger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 
-import { addRouteRulesTemplate } from '../src/route-rules'
+import { addRouteRulesTemplate, createRouteRulesMatcher } from '../src/route-rules'
 import { createFetchHandler } from '../src/runtime/renderer.ts'
 import { evaluateRouteRulesMatcher } from './route-rules-matcher.ts'
 
@@ -144,6 +144,24 @@ describe('vite server route rules matcher', () => {
     expect(match('/loop')).toEqual({})
     expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringContaining('`fonts`')])
     warn.mockRestore()
+  })
+})
+
+describe('vite server build-time route rules matcher', () => {
+  it('keeps `appMiddleware` that any reading of a path enables', () => {
+    const nuxt = { options: { routeRules: {
+      '/en/:page': { appMiddleware: { auth: false } },
+      '/:locale/admin/**': { appMiddleware: 'auth' },
+      '/admin/**': { appMiddleware: ['auth'] },
+      '/admin/login': { appMiddleware: { auth: false } },
+    }, app: { baseURL: '/' }, router: { options: { sensitive: false } } } } as unknown as Nuxt
+    const match = createRouteRulesMatcher(nuxt)
+    for (const path of ['/en/admin%2Fusers', '/en/admin/users', '/admin/users']) {
+      expect(match(path).appMiddleware, path).toEqual({ auth: true })
+    }
+    for (const path of ['/en/admin', '/admin/login', '/admin%2Flogin']) {
+      expect(match(path).appMiddleware, path).toEqual({ auth: false })
+    }
   })
 })
 

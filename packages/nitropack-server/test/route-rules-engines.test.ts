@@ -8,7 +8,7 @@ import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
 import { routeRulesMatching } from '../src/route-rules-matching.ts'
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../src/route-rules-utils.ts'
-import { equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 
 const CACHE_RULE_NAMES = ['cache', 'swr', 'isr']
 
@@ -116,6 +116,19 @@ describe('route rule matching engines', () => {
         expect(server.matchRouteRules(path), `server ${path}`).toEqual(expectedServer)
       }
     }), { numRuns: 300, examples })
+  })
+
+  it('keep every named app middleware that the rules of any one reading of a path enable, at build time and on the client', async () => {
+    await fc.assert(fc.asyncProperty(middlewareRouteRulesArbitrary, fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
+      const client = await compileClientRouteRules(routeRules)
+      for (const path of paths) {
+        const expected = specReadingsRouteRules(routeRules, path, { emptyParam: true })
+        for (const [name, rules] of [['build', buildRouteRules(routeRules, path)], ['client', client(path)]] as const) {
+          expect(droppedMiddleware(routeRules, path, rules, { emptyParam: true }), `${name} ${path}`).toEqual([])
+          expect(pickClientKeys(rules), `${name} ${path}`).toEqual(pickClientKeys(expected))
+        }
+      }
+    }), { numRuns: 300, examples: middlewareRouteRulesExamples })
   })
 
   it('resolve rules for every spelling of a path that are no weaker than those of the path', async () => {

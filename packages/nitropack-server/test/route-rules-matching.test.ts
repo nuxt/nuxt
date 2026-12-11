@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { defu } from 'defu'
 import { getRouteRulesMatching } from '@nuxt/kit/internal'
 import type { RouteRulesMatching } from '@nuxt/kit/internal'
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
 
+import '../../nuxt/src/core/app.ts'
+import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
 import { getRouteRulesModule, resolveServerHandlerRoutes, routeRulesMatching } from '../src/route-rules-matching.ts'
 
 const nitroV3Matching = getRouteRulesMatching(undefined)
@@ -120,6 +123,31 @@ describe('nitropack route rule matching', () => {
     expect(matchPayloadRouteRuleKeys('/s/me/_payload.json')).toEqual(['/s/:a', '/s/:a/_payload.json'])
     expect(matchPayloadRouteRuleKeys('/s/me/x/_payload.json')).toEqual(['/s/:a/x'])
     expect(matchPayloadRouteRuleKeys('/t/_payload.json')).toEqual(['/t/_payload.json'])
+  })
+
+  it('keeps `appMiddleware` that any reading of a path enables, at build time and in the app matcher', async () => {
+    const routeRules = {
+      '/en/:page': { appMiddleware: { auth: false } },
+      '/:locale/admin/**': { appMiddleware: 'auth' },
+      '/admin/**': { appMiddleware: ['auth'] },
+      '/admin/login': { appMiddleware: { auth: false } },
+    }
+    const nuxt = {
+      options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
+      _serverBuilder: { routeRulesMatching },
+    } as unknown as Nuxt
+    const contents = await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
+    const client = new Function('defu', contents.replace(/^import \{ defu \} from .*$/m, '').replace(/^export const hasRedirects = .*$/m, '').replace('export default', 'return'))(defu) as (path: string) => Record<string, any>
+    const router = routeRulesMatching.createRouter(routeRulesMatching.resolveRoutes(nuxt), true)
+    const build = (path: string) => routeRulesMatching.resolveRouteRules(router, path, true)
+    for (const path of ['/en/admin%2Fusers', '/en/admin/users', '/admin/users']) {
+      expect(client(path).appMiddleware, `client ${path}`).toEqual({ auth: true })
+      expect(build(path).appMiddleware, `build ${path}`).toEqual({ auth: true })
+    }
+    for (const path of ['/en/admin', '/admin/login', '/admin%2Flogin']) {
+      expect(client(path).appMiddleware, `client ${path}`).toEqual({ auth: false })
+      expect(build(path).appMiddleware, `build ${path}`).toEqual({ auth: false })
+    }
   })
 
   it('lists the handlers h3 dispatches requests to, marking the app renderer', () => {

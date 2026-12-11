@@ -37,13 +37,34 @@ export function routePathReadings (path: string): string[] {
  * Collect the route rules `match` returns for each of the {@link routePathReadings} of a route
  * path, once each, ordered by rank.
  *
+ * @internal
+ */
+export function matchAllRouteRules<T extends { rank: number }> (match: (path: string) => T[], path: string): T[] {
+  return [...new Set(routePathReadings(path).flatMap(reading => match(reading)))].sort((a, b) => a.rank - b.rank)
+}
+
+/**
+ * Merge the route rules {@link matchAllRouteRules} collects for a route path with `merge`,
+ * keeping every named `appMiddleware` that the rules `merge` resolves for any one of the
+ * {@link routePathReadings} of the path enable.
+ *
  * Inlined by source into compiled matchers next to `routePathReadings`, so it must not
  * reference anything else outside itself.
  *
  * @internal
  */
-export function matchAllRouteRules<T extends { rank: number }> (match: (path: string) => T[], path: string): T[] {
-  return [...new Set(routePathReadings(path).flatMap(reading => match(reading)))].sort((a, b) => a.rank - b.rank)
+export function mergeAllRouteRules<T extends { rank: number }, R extends Record<string, any>> (match: (path: string) => T[], path: string, merge: (rules: T[]) => R): R {
+  const readings = routePathReadings(path).map(reading => match(reading))
+  const rules = merge([...new Set(readings.flat())].sort((a, b) => a.rank - b.rank))
+  for (const reading of readings.length > 1 ? readings : []) {
+    const appMiddleware = merge(reading).appMiddleware
+    for (const name in appMiddleware) {
+      if (appMiddleware[name] && !rules.appMiddleware?.[name]) {
+        (rules as Record<string, any>).appMiddleware = { ...rules.appMiddleware, [name]: appMiddleware[name] }
+      }
+    }
+  }
+  return rules
 }
 
 /**

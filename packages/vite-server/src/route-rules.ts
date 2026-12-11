@@ -3,7 +3,7 @@ import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import type { Nuxt } from '@nuxt/schema'
 
-import { createNormalizedRouteRulesRouter, genNormalizePathCode, matchAllRouteRules, normalizeRouteRuleLookupPath, parseRouteRulesRoute, resolveRouteRulesRoutes } from '@nuxt/kit/internal'
+import { createNormalizedRouteRulesRouter, genNormalizePathCode, mergeAllRouteRules, normalizeRouteRuleLookupPath, parseRouteRulesRoute, resolveRouteRulesRoutes } from '@nuxt/kit/internal'
 
 /**
  * Rules an HTTP layer handles, which this builder reports as unsupported. The matcher leaves
@@ -23,7 +23,7 @@ const warnedRules = new WeakMap<Nuxt, Set<string>>()
 export function createRouteRulesMatcher (nuxt: Nuxt): (path: string) => Record<string, any> {
   const fold = !nuxt.options.router.options.sensitive
   const router = createNormalizedRouteRulesRouter(resolveRouteRulesRoutes(nuxt).routes, '', fold)
-  return path => defu({}, ...matchAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, fold)), path).map(r => r.data).reverse()) as Record<string, any>
+  return path => mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, fold)), path, rules => defu({}, ...rules.map(r => r.data).reverse()) as Record<string, any>)
 }
 
 /**

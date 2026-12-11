@@ -7,7 +7,7 @@ import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRo
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
-import { equivalentPathSpellingArbitrary, isSpecPayloadRequest, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specReadingsRouteRules, specRequestRouteRules, specRouteRules } from '../../../test/route-rules-spec.ts'
+import { droppedMiddleware, equivalentPathSpellingArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specReadingsRouteRules, specRequestRouteRules, specRouteRules } from '../../../test/route-rules-spec.ts'
 import { loadRouting } from './routing-module.ts'
 import type { RoutingModule } from './routing-module.ts'
 
@@ -116,5 +116,18 @@ describe('route rule matching engines', () => {
         expect(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))
       }
     }), { numRuns: 300, examples })
+  }, 60_000)
+
+  it('keep every named app middleware that the rules of any one reading of a path enable, at build time and on the client', async () => {
+    await fc.assert(fc.asyncProperty(middlewareRouteRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey)), fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
+      const client = await compileClientRouteRules(routeRules)
+      for (const path of paths) {
+        const expected = specReadingsRouteRules(routeRules, path, SPEC_OPTIONS)
+        for (const [name, rules] of [['build', buildRouteRules(routeRules, path)], ['client', client(path)]] as const) {
+          expect(droppedMiddleware(routeRules, path, rules, SPEC_OPTIONS), `${name} ${path}`).toEqual([])
+          expect(pickClientKeys(rules), `${name} ${path}`).toEqual(pickClientKeys(expected))
+        }
+      }
+    }), { numRuns: 300, examples: middlewareRouteRulesExamples })
   }, 60_000)
 })

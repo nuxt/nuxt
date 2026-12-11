@@ -4,7 +4,7 @@ import { defu } from 'defu'
 import { tryUseNitro } from '../nitro.ts'
 import { pageDiagnostics } from '../diagnostics/pages.ts'
 import type { Nuxt, RouteRuleConfig } from '@nuxt/schema'
-import { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, routePathReadings } from './route-path.ts'
+import { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, mergeAllRouteRules, routePathReadings } from './route-path.ts'
 
 /** One entry of a route-rules router: the pattern it matches and the rules it resolves to. */
 export interface RouteRulesRoute {
@@ -583,9 +583,9 @@ export function createRouteRulesRouter (allRoutes: RouteRulesRoute[], baseURL: s
 }
 
 /**
- * Source of the `normalizePath` and `matchAllRouteRules` helpers a compiled matcher looks rules
+ * Source of the `normalizePath` and `mergeAllRouteRules` helpers a compiled matcher looks rules
  * up through, case-folding when `fold` is set: `decodeRoutePath`, `foldRouteCase`,
- * `routePathReadings` and `matchAllRouteRules` are inlined by source so that the runtime lookup and the build-time key
+ * `routePathReadings` and `mergeAllRouteRules` are inlined by source so that the runtime lookup and the build-time key
  * normalisation cannot drift apart.
  *
  * @internal
@@ -596,7 +596,7 @@ export function genNormalizePathCode (fold: boolean): string {
     `const encodeRoutePath = ${encodeRoutePath.toString()}`,
     fold ? `const foldRouteCase = ${foldRouteCase.toString()}` : ``,
     `const routePathReadings = ${routePathReadings.toString()}`,
-    `const matchAllRouteRules = ${matchAllRouteRules.toString()}`,
+    `const mergeAllRouteRules = ${mergeAllRouteRules.toString()}`,
     `const normalizePath = (path) => {`,
     `  if (typeof path !== 'string') { return path }`,
     `  return encodeRoutePath(${fold ? 'foldRouteCase(decodeRoutePath(path))' : 'decodeRoutePath(path)'})`,
