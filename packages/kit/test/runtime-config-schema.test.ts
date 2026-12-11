@@ -6,6 +6,7 @@ import { type } from 'arktype'
 import type { StandardSchemaWithJSONSchema } from '@nuxt/schema'
 import type { RuntimeConfigSchemaEntry } from '@nuxt/schema/internal'
 
+import { createRuntimeConfig } from '../../nuxt/src/runtime/server/runtime-config/index.ts'
 import { configDiagnostics } from '../src/diagnostics/config.ts'
 import {
   compileRuntimeConfigSchema,
@@ -194,6 +195,172 @@ describe('extractRuntimeConfigSchemas', () => {
 
     const merged = mergeRuntimeConfigSchemas({ secret: '' }, z.object({ secret: z.string() }))
     expect(extractRuntimeConfigSchemas({ session: merged }).entries).toEqual([{ path: ['session'], node: { p: { secret: 's' } }, required: false }])
+  })
+})
+
+describe('extractModuleRuntimeConfigSchemas', () => {
+  it('should use configured values as the default of a schema', () => {
+    const entries: RuntimeConfigSchemaEntry[] = []
+    const update = extractModuleRuntimeConfigSchemas(
+      { myModule: z.object({ apiKey: z.string(), retries: z.number().default(3) }), public: { enabled: z.boolean().default(true) } },
+      { myModule: { apiKey: 'user' }, public: {} },
+      entries,
+    )
+    expect(update).toEqual({ myModule: { apiKey: 'user', retries: 3 }, public: { enabled: true } })
+    expect(entries).toEqual([
+      { path: ['myModule'], node: { p: { apiKey: 's', retries: 'n' } }, required: false, module: true },
+      { path: ['public', 'enabled'], node: 'b', required: false, module: true },
+    ])
+  })
+
+  it('should keep a schema declared in `nuxt.config`', () => {
+    const entries: RuntimeConfigSchemaEntry[] = [{ path: ['token'], node: 's', required: true }]
+    expect(extractModuleRuntimeConfigSchemas({ token: z.number() }, {}, entries)).toEqual({})
+    expect(entries).toEqual([{ path: ['token'], node: 's', required: true }])
+  })
+
+  it('should replace a schema set by another module, with a warning', () => {
+    const warn = vi.spyOn(configDiagnostics, 'NUXT_B5034').mockImplementation(() => undefined as any)
+    const entries: RuntimeConfigSchemaEntry[] = [{ path: ['token'], node: 's', required: true, module: true }]
+    extractModuleRuntimeConfigSchemas({ token: z.number().default(1) }, {}, entries)
+    expect(entries).toEqual([{ path: ['token'], node: 'n', required: false, module: true }])
+    expect(warn).toHaveBeenCalledWith({ path: 'runtimeConfig.token' })
+    warn.mockRestore()
+  })
+})
+
+describe('findRuntimeConfigSchema', () => {
+  it('should find the path of a schema', () => {
+    expect(findRuntimeConfigSchema({ a: 1, b: { c: z.string() } })).toEqual(['b', 'c'])
+    expect(findRuntimeConfigSchema({ a: 1, b: { c: '' } })).toBeUndefined()
+  })
+})
+
+describe('getRuntimeConfigSchema', () => {
+  it('should describe values by their defaults, apart from declared schemas', () => {
+    const { config, entries } = extractRuntimeConfigSchemas({
+      apiSecret: z.string(),
+      port: 3000,
+      db: { url: z.url(), pool: 5 },
+      public: { url: '' },
+    })
+    const schema = getRuntimeConfigSchema({ ...config as object, nitro: { envPrefix: 'NUXT_' } }, entries)
+    expect(schema).toEqual({
+      p: {
+        port: 'n',
+        db: { p: { pool: 'n', url: 's' }, r: ['url'] },
+        public: { p: { url: 's' } },
+        apiSecret: 's',
+      },
+      r: ['apiSecret'],
+    })
+    expect(runtimeConfigSchemaToType(schema, config)).toMatchInlineSnapshot(`
+      "{
+        port: number,
+        db: {
+          pool: number,
+          url: string,
+        },
+        public: {
+          url: string,
+        },
+        apiSecret: string,
+      }"
+    `)
+  })
+
+  it('should prefer schemas declared in `nuxt.config` over module schemas at overlapping paths', () => {
+    const entries: RuntimeConfigSchemaEntry[] = [
+      { path: ['myModule'], node: { p: { token: 's' }, r: ['token'] }, required: false },
+      { path: ['myModule', 'token'], node: 'n', required: false, module: true },
+      { path: ['myModule', 'debug'], node: 'b', required: false, module: true },
+    ]
+    expect(getRuntimeConfigSchema({}, entries)).toEqual({
+      p: { myModule: { p: { token: 's', debug: 'b' }, r: ['token'] } },
+    })
+  })
+
+  it('should let an optional schema in `nuxt.config` override a required module property', () => {
+    const entries: RuntimeConfigSchemaEntry[] = [
+      { path: ['myModule'], node: { p: { token: 's', debug: 'b' }, r: ['token', 'debug'] }, required: false, module: true },
+      { path: ['myModule', 'token'], node: 's', required: false },
+    ]
+    expect(getRuntimeConfigSchema({}, entries)).toEqual({
+      p: { myModule: { p: { token: 's', debug: 'b' }, r: ['debug'] } },
+    })
+    expect(getRuntimeConfigSchema({}, [
+      { path: ['myModule', 'token'], node: 's', required: true, module: true },
+      { path: ['myModule', 'debug'], node: 'b', required: true, module: true },
+      { path: ['myModule'], node: { p: { token: 's' } }, required: false },
+    ])).toEqual({
+      p: { myModule: { p: { token: 's', debug: 'b' }, r: ['debug'] } },
+    })
+  })
+
+  it('should keep module defaults for properties a schema in `nuxt.config` does not declare', () => {
+    expect(getRuntimeConfigSchema({}, [
+      { path: ['db'], node: { p: { host: 's', port: 'n', ssl: 'b' }, r: ['host', 'port', 'ssl'], d: { port: 5432, ssl: false } }, required: false, module: true },
+      { path: ['db'], node: { p: { ssl: 'b' }, r: ['ssl'], d: { ssl: true } }, required: false },
+    ])).toEqual({
+      p: { db: { p: { host: 's', port: 'n', ssl: 'b' }, r: ['host', 'port', 'ssl'], d: { port: 5432, ssl: true } } },
+    })
+  })
+
+  it('should only describe declared schemas without inference', () => {
+    const { config, entries } = extractRuntimeConfigSchemas({ port: 3000, db: { url: z.url(), pool: 5 } })
+    expect(getRuntimeConfigSchema(config as Record<string, unknown>, entries, { infer: false })).toEqual({
+      p: { db: { p: { url: 's' }, r: ['url'] } },
+    })
+  })
+
+  it('should overlay a schema for the whole runtime config', () => {
+    const { config, entries } = extractRuntimeConfigSchemas(z.object({
+      token: z.string().optional(),
+      public: z.object({ mode: z.literal('a').default('a') }),
+    }))
+    const runtimeConfig = { ...config as object, app: { baseURL: '/' } }
+    expect(runtimeConfigSchemaToType(getRuntimeConfigSchema(runtimeConfig, entries), runtimeConfig)).toMatchInlineSnapshot(`
+      "{
+        public: {
+          mode: "a",
+        },
+        app: {
+          baseURL: string,
+        },
+        token?: string,
+      }"
+    `)
+  })
+})
+
+describe('defaults of optional objects', () => {
+  const libraries: Array<[string, StandardSchemaWithJSONSchema]> = [
+    ['zod', z.object({ auth: z.object({ nested: z.object({ secret: z.string().default('') }), name: z.string(), token: z.string() }).optional() })],
+    ['arktype', type({ 'auth?': { nested: { 'secret': 'string = ""' }, name: 'string', token: 'string' } })],
+    ['valibot', toStandardJsonSchema(v.object({ auth: v.optional(v.object({ nested: v.object({ secret: v.optional(v.string(), '') }), name: v.string(), token: v.string() })) }))],
+  ]
+
+  it.each(libraries)('should carry a nested default through an optional object (%s)', (_library, schema) => {
+    const { config, entries } = extractRuntimeConfigSchemas(schema)
+    const runtimeConfig = getRuntimeConfigSchema(config as Record<string, unknown>, entries)
+    const load = () => createRuntimeConfig(structuredClone(config as Record<string, unknown>), runtimeConfig)()
+
+    vi.stubEnv('NUXT_AUTH_NAME', 'user')
+    vi.stubEnv('NUXT_AUTH_TOKEN', 't')
+    try {
+      expect(load()).toEqual({ auth: { nested: { secret: '' }, name: 'user', token: 't' } })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    vi.stubEnv('NUXT_AUTH_NAME', 'user')
+    try {
+      const error = (() => { try { load() } catch (error) { return error as Error } })()
+      expect(error?.message).toContain('`auth.token` is required')
+      expect(error?.message).not.toContain('nested.secret')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 
