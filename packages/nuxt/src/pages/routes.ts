@@ -14,6 +14,8 @@ export interface RoutesOptions extends NormalizeRoutesOptions {
   caseSensitive: boolean
   /** How paths match a trailing slash. Catch-all routes always ignore it. */
   trailingSlash: TrailingSlash
+  /** `'dynamic'` creates a resolver for each app that accepts routes at runtime. */
+  resolver?: 'fixed' | 'dynamic'
   /** Called for a page whose `definePageMeta` sets `path` or `alias` with a value unknown at build time. */
   onRuntimePath?: (page: NuxtPage, keys: string[]) => void
 }
@@ -28,8 +30,8 @@ interface FlatRecord {
 }
 
 /**
- * Compiles the page routes for `createFixedResolver()` from `vue-router/experimental`, with the
- * path matchers and ranking of `vue-router/unplugin`.
+ * Compiles the page routes for `createFixedResolver()` or `createDynamicResolver()` from
+ * `vue-router/experimental`, with the path matchers and ranking of `vue-router/unplugin`.
  */
 export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: RoutesOptions): string {
   const entries = normalizeRouteEntries(pages, imports, options)
@@ -94,12 +96,16 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
   const rankedIds = ranked.map(recordId)
 
   const prerenderPaths = [...collectStaticPagePaths(pages)]
+  const dynamic = options.resolver === 'dynamic'
   return [
-    genImport('vue-router/experimental', ['createFixedResolver', 'normalizeRouteRecord', ...matcherImports]),
+    genImport('vue-router/experimental', [dynamic ? 'createDynamicResolver' : 'createFixedResolver', 'normalizeRouteRecord', ...matcherImports]),
     ...imports,
     ...code,
     `export const records = [${rankedIds.join(', ')}]`,
-    'export const resolver = createFixedResolver(records)',
+    ...dynamic
+      // routes added at runtime must not leak into other requests
+      ? [`export const createResolver = () => createDynamicResolver(records, ${JSON.stringify({ caseSensitive: options.caseSensitive, trailingSlash: options.trailingSlash })})`]
+      : ['const resolver = createFixedResolver(records)', 'export const createResolver = () => resolver'],
     `export const prerenderPaths = ${JSON.stringify(options.trailingSlash === 'always' ? prerenderPaths.map(path => withTrailingSlash(path)) : prerenderPaths)}`,
     `export const pagePaths = ${JSON.stringify([...new Set(ranked.map(record => record.path).filter(path => !path.includes('(.*)')))])}`,
     ROUTES_HMR_CODE,
@@ -159,7 +165,7 @@ if (import.meta.hot) {
       import.meta.hot.invalidate('[nuxt] Cannot replace routes because there is no active router. Reloading.')
       return
     }
-    router._hmrReplaceResolver(mod.resolver)
+    router._hmrReplaceResolver(mod.createResolver())
     // Resolve the current path against the new routes to get updated meta
     const route = router.currentRoute.value
     const newRoute = router.resolve(route.fullPath)
