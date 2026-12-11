@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'pathe'
+import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import { genImport, genString } from 'knitwork'
 import { resolveModulePath } from 'exsolve'
 import { addTemplate, addTypeTemplate, directoryToURL, getLayerDirectories, resolveTypePaths } from '@nuxt/kit'
 import { resolvePackageDeclaration } from '@nuxt/kit/internal'
 import type { ResolveTypePathsOptions } from '@nuxt/kit'
+import { VUE_PACKAGE_SPECIFIER_RE, resolveVuePackageImporter, resolveVuePackages } from '@nuxt/kit/internal'
 import type { Nuxt } from 'nuxt/schema'
 
 import { pkgDir } from '../dirs.ts'
@@ -265,6 +266,18 @@ async function resolveTypescriptPaths (nuxt: Nuxt, options?: ResolveTypePathsOpt
       nightlyResolved.add(original)
     } else if (!nightlyResolved.has(pkg)) {
       paths[pkg] = [path]
+    }
+  }
+
+  // In an isolated store Vue's runtime dependencies may only be visible to their declared parent.
+  // AI-assisted change; pending human review.
+  for (const pkg of packagesToResolve) {
+    if (paths[pkg] || !VUE_PACKAGE_SPECIFIER_RE.test(pkg)) { continue }
+    const importer = resolveVuePackageImporter(resolveVuePackages(nuxt), pkg)
+    if (importer) {
+      for (const [, path] of await resolveTypePaths([pkg], [dirname(importer)], options)) {
+        paths[pkg] = [path]
+      }
     }
   }
 
