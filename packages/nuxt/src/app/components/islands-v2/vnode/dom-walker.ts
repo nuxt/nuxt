@@ -492,11 +492,22 @@ function renderUnbalancedPlaceholder (open: Comment, marker: Extract<DecodedMark
   const start = open.nextSibling!
   const end = closing.previousSibling!
   for (const stray of unmatchedAnchors(start, end).starts) { stray.data = '' }
+  const plain = plainContextOf(context)
+  const run: Node[] = []
+  for (const node of siblingsAfter(start, end)) {
+    if (run.length > 0 || (!plain.serialize && isStaticNode(node))) {
+      run.push(node)
+    } else if (fragmentToken(node)) {
+      (node as Comment).data = ''
+    }
+  }
+  const content = walkSiblings(start.nextSibling, run[0] ?? end, plain)
+  if (run.length > 0) { pushAll(content, createStaticRun(run, plain)) }
   return {
     next: closing.nextSibling,
     vnodes: [
       createCommentVNode(open.data),
-      createElementVNode(Fragment, null, walkSiblings(start.nextSibling, end, plainContextOf(context))),
+      createElementVNode(Fragment, null, content),
       createCommentVNode(marker.markers.slotEnd),
     ],
   }
