@@ -9,7 +9,7 @@ import type { NitroConfig, Nuxt } from 'nuxt/schema'
 
 import { pkgDir } from '../dirs.ts'
 import { findVitePlusConfig } from './external-config-files.ts'
-import { resolveServerBuilderPackage } from './server.ts'
+import { loadedServerBuilder, resolveServerBuilderPackage } from './server.ts'
 import { buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRoutes } from './utils/server-routes.ts'
 
 const builderEnvTypes: Record<string, string> = {
@@ -136,6 +136,9 @@ export function setupTypes (nuxt: Nuxt) {
    * that export are referenced by package name.
    */
   const getServerBuilderReference = () => {
+    if (!loadedServerBuilder(nuxt)) {
+      return
+    }
     const configured = nuxt.options.server.builder
     // only a package can have an `augments` subpath or be referenced by name
     if (serverBuilderReference || typeof configured !== 'string' || isAbsolute(configured) || configured.startsWith('.')) {
