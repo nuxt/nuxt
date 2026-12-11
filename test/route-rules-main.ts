@@ -228,9 +228,9 @@ async function isMiddlewareMergeOrder (name: string, mainReading: Resolver, bran
 /** Whether `rules` has the value `reading` resolves for the guard rule `name` other than `appMiddleware`. */
 function isFromReading (name: string, rules: Record<string, any>, reading: Record<string, any>) {
   if (name === 'ssr' || CACHE_RULE_NAMES.includes(name)) {
-    return isDeepStrictEqual(rules[name], reading[name])
+    return reading[name] !== undefined && isDeepStrictEqual(rules[name], reading[name])
   }
-  return !name.startsWith('appMiddleware.') && rules.headers?.[name] === reading.headers?.[name]
+  return !name.startsWith('appMiddleware.') && reading.headers?.[name] !== undefined && rules.headers?.[name] === reading.headers[name]
 }
 
 const singleReadingPathArbitrary = pathArbitrary.chain(pathSpellingArbitrary).filter(path => routePathReadings(path).length === 1)
