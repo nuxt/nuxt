@@ -164,7 +164,7 @@ export async function checkout (cartId: string) {
 }
 ```
 
-Each retry runs the full request again, including the interceptors.
+Each retry runs the full request again, including the interceptors. Retries reuse the `signal` of the first attempt, so once a request has timed out or been aborted, the remaining retries fail immediately.
 
 ### Interceptors
 
