@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'pathe'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -65,12 +65,16 @@ describe('findServerModules', () => {
       'server/plugins/sentry.ts',
       'layer/server/modules/layer.ts',
     ])
+    mkdirSync(join(rootDir, 'server/modules/directory.ts'))
+    mkdirSync(join(rootDir, 'server/modules/empty/index.ts'), { recursive: true })
+    symlinkSync(join(rootDir, 'server/plugins/sentry.ts'), join(rootDir, 'server/modules/linked.ts'))
     const found = findServerModules(createNuxt(rootDir), { scanDirs: [join(rootDir, 'server'), join(rootDir, 'layer/server')], ignore: [], listed: new Set() })
     expect(relativeTo(rootDir, found)).toEqual([
       'layer/server/modules/layer.ts',
       'server/modules/analytics.ts',
       'server/modules/auth/index.ts',
       'server/modules/feature.flags.mjs',
+      'server/modules/linked.ts',
     ])
   })
 

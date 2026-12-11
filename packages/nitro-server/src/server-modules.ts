@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs'
+import { readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 import { isIgnored } from '@nuxt/kit'
@@ -45,6 +45,14 @@ function readDir (dir: string): string[] {
   }
 }
 
+function isFile (path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
 /** The files Nitro would load as Nitro modules from the `modules/` directory of the scan dirs. */
 export function findServerModules (nuxt: Nuxt, options: ServerModulesOptions): string[] {
   const found = new Set<string>()
@@ -53,7 +61,7 @@ export function findServerModules (nuxt: Nuxt, options: ServerModulesOptions): s
     for (const entry of readDir(root)) {
       const path = join(root, entry)
       for (const candidate of [path, ...readDir(path).map(child => join(path, child))]) {
-        if (isServerModule(nuxt, options, candidate)) {
+        if (isServerModule(nuxt, options, candidate) && isFile(candidate)) {
           found.add(candidate)
         }
       }
