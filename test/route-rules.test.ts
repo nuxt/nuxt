@@ -148,18 +148,24 @@ function weakerRules (response: Response): string[] {
 /** Payload paths whose rules nitro v3 matches at the payload path of their page with trailing slashes removed. */
 const TRAILING_SLASH_PAYLOADS = ['/s/a/b///_payload.json']
 
-function describeServer (name: string, origin: () => string, differences: string[] = []) {
+const DOT_SEGMENT_RE = /\/(?:\.|%2e){1,2}(?:\/|$)/i
+
+/** On nitropack, a request for a path with a dot segment renders a 404 page. */
+const nitropackStatus = (path: string) => DOT_SEGMENT_RE.test(path.split('?')[0]!) ? 404 : 200
+
+function describeServer (name: string, origin: () => string, differences: string[] = [], status: (path: string) => number = () => 200) {
   for (const path of [...PAGE_PATHS, ...PAYLOAD_PATHS, ...API_PATHS]) {
     (differences.includes(path) ? it.fails : it)(`${name}: applies rules no weaker than those of the route that rendered ${path}`, async () => {
       await requestRaw(origin(), path)
       const response = await requestRaw(origin(), path)
+      expect(response.status, JSON.stringify({ body: response.body.slice(0, 200), headers: response.headers })).toBe(status(path))
       expect(weakerRules(response), JSON.stringify({ status: response.status, rendering: readRendering(response), headers: response.headers })).toEqual([])
     })
   }
 }
 
 describe.skipIf(!runs)('route rules applied to a request for a raw path', () => {
-  describeServer(isNitropack ? 'nitropack' : 'nitro', () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS)
+  describeServer(isNitropack ? 'nitropack' : 'nitro', () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : undefined)
 })
 
 describe.skipIf(!runsViteServer)('route rules applied by the vite server builder to a request for a raw path', () => {
