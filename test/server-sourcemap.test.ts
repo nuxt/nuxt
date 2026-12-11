@@ -7,10 +7,14 @@ import { join } from 'pathe'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { copyFixture, editFixture, sourcePosition } from './fixture-copy'
-import { runsOnceInMatrix } from './matrix'
+import { builder, runsOncePerBuilderInMatrix } from './matrix'
 import { buildInProcess } from './utils'
 
-describe.skipIf(!runsOnceInMatrix)('server source maps in a production build', () => {
+// webpack and rspack map compiled SFC code to itself rather than back to the `.vue` file,
+// so their frames report the line in the compiled component
+const mapsSfcLines = builder !== 'webpack' && builder !== 'rspack'
+
+describe.skipIf(!runsOncePerBuilderInMatrix)('server source maps in a production build', () => {
   let fixtureURL: URL
   let server: ChildProcess | undefined
   let url: string
@@ -19,14 +23,18 @@ describe.skipIf(!runsOnceInMatrix)('server source maps in a production build', (
   beforeAll(async () => {
     fixtureURL = copyFixture('server-page-css', 'server-sourcemap')
     const rootDir = fileURLToPath(fixtureURL)
+    editFixture(rootDir).write('app/boom.ts', `export function boom () {
+  throw new Error('boom from a built page')
+}
+`)
     editFixture(rootDir).write('app/pages/boom.vue', `<script setup lang="ts">
-const value = 1
+import { boom } from '~/boom'
 
-throw new Error('boom from a built page')
+boom()
 </script>
 
 <template>
-  <div>{{ value }}</div>
+  <div>boom</div>
 </template>
 `)
     const nodeEnv = process.env.NODE_ENV
@@ -56,8 +64,16 @@ throw new Error('boom from a built page')
     server?.kill()
   })
 
-  it('maps an error thrown in a page to its line in the page source', async () => {
-    const { line } = sourcePosition(fixtureURL, 'app/pages/boom.vue', 'throw new Error')
+  it('maps an error thrown by the page to its line in the module that throws', async () => {
+    const { line } = sourcePosition(fixtureURL, 'app/boom.ts', 'throw new Error')
+
+    expect((await fetch(`${url}/boom`)).status).toBe(500)
+    await vi.waitFor(() => expect(output.text).toContain('boom from a built page'), { timeout: 10_000 })
+    expect(output.text).toContain(`boom.ts:${line}:`)
+  })
+
+  it.skipIf(!mapsSfcLines)('maps an error thrown in the page to its line in the page source', async () => {
+    const { line } = sourcePosition(fixtureURL, 'app/pages/boom.vue', 'boom()')
 
     expect((await fetch(`${url}/boom`)).status).toBe(500)
     await vi.waitFor(() => expect(output.text).toContain('boom from a built page'), { timeout: 10_000 })
