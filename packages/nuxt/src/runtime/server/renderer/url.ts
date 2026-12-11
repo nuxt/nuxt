@@ -23,6 +23,21 @@ export function payloadRequestToRoute (path: string): string {
   return url + payloadURL.search
 }
 
+/**
+ * A `./` or `../` path to the absolute path `to`, resolved against the directory of the
+ * request path `from`.
+ */
+export function relativeRequestPath (from: string, to: string): string {
+  const fromDirs = from.split('/').slice(1, -1)
+  const toSegments = to.split('/').slice(1)
+  let common = 0
+  while (common < fromDirs.length && common < toSegments.length - 1 && fromDirs[common] === toSegments[common]) {
+    common++
+  }
+  const ups = fromDirs.length - common
+  return (ups ? '../'.repeat(ups) : './') + toSegments.slice(common).join('/')
+}
+
 const LEADING_SLASHES_RE = /^\/+/
 
 /** Strip every trailing `/` from a path. */

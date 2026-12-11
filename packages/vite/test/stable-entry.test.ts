@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { join } from 'pathe'
 import type { NuxtConfig } from '@nuxt/schema'
+import { setBuildOutput } from '@nuxt/kit'
 
 import { buildFixture } from './utils.ts'
 
@@ -139,5 +140,21 @@ describe('stable entry', () => {
 
     const collisions = shared.filter(file => before.chunks[file] !== after.chunks[file])
     expect(collisions).toEqual([])
+  }, 240 * 1000)
+
+  it('builds a synchronous entry chunk name body that is not an expression export', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+
+    await writeApp(0)
+    await buildFixture(tmpDir, { ssr: true }, (nuxt) => {
+      nuxt.hook('vite:configResolved', () => {
+        setBuildOutput('entryChunkName', () => 'const file = "custom-entry.js"\nexport { file as entryFileName }', nuxt)
+      })
+    })
+
+    const serverDir = join(tmpDir, '.output/server')
+    const files = await readdir(serverDir, { recursive: true })
+    const server = await Promise.all(files.filter(file => file.endsWith('.mjs')).map(file => readFile(join(serverDir, file), 'utf8')))
+    expect(server.join('\n')).toContain('custom-entry.js')
   }, 240 * 1000)
 })
