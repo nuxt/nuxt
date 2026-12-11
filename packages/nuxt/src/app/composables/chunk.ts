@@ -29,9 +29,17 @@ export interface ReloadNuxtAppOptions {
   path?: string
 }
 
+let isLeaving = false
+
+if (import.meta.client) {
+  window.addEventListener('beforeunload', () => { isLeaving = true })
+  window.addEventListener('pageshow', () => { isLeaving = false })
+}
+
 /** @since 3.3.0 */
 export function reloadNuxtApp (options: ReloadNuxtAppOptions = {}): void {
   if (import.meta.server) { return }
+  if (isLeaving) { return }
   const path = options.path || window.location.pathname
 
   const documentLocation = documentURL()
