@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseRequestPath, payloadRequestToRoute, routeToPayloadURL, withRequestPath } from '../../src/runtime/server/renderer/url.ts'
+import { parseRequestPath, payloadRequestToRoute, relativeRequestPath, routeToPayloadURL, withRequestPath } from '../../src/runtime/server/renderer/url.ts'
 
 describe('payload request paths', () => {
   it.each([
@@ -53,5 +53,22 @@ describe('request path rewrites', () => {
     ['/foo', 'https://nuxt.com/foo'],
   ])('keeps the origin when rewriting to %s', (path, expected) => {
     expect(withRequestPath(new URL('https://nuxt.com/foo/_payload.json?_b=id'), path).href).toBe(expected)
+  })
+})
+
+describe('relative request paths', () => {
+  it.each([
+    ['/', '/assets/entry.js', './assets/entry.js'],
+    ['/about', '/assets/entry.js', './assets/entry.js'],
+    ['/foo/', '/assets/entry.js', '../assets/entry.js'],
+    ['/foo/bar', '/assets/entry.js', '../assets/entry.js'],
+    ['/foo/bar/baz', '/assets/entry.js', '../../assets/entry.js'],
+    ['/assets/page', '/assets/entry.js', './entry.js'],
+    ['/assets/nested/page', '/assets/entry.js', '../entry.js'],
+    ['/foo//bar', '/assets/entry.js', '../../assets/entry.js'],
+  ])('resolves %s + %s to %s', (from, to, expected) => {
+    const relative = relativeRequestPath(from, to)
+    expect(relative).toBe(expected)
+    expect(new URL(relative, `http://localhost${from}`).pathname).toBe(to)
   })
 })

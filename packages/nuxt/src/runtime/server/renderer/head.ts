@@ -1,5 +1,4 @@
 import { getQuery as getURLQuery, joinURL } from 'ufo'
-import { relative } from 'pathe'
 import { propsToString } from '@unhead/vue/server'
 import type { RendererContext } from 'vue-bundle-renderer/runtime'
 import type { Link, Script } from '@unhead/vue/types'
@@ -8,6 +7,7 @@ import { NUXT_HAS_NO_SCRIPTS_ROUTES, NUXT_INLINE_STYLES, NUXT_JSON_PAYLOADS, NUX
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
 import { renderPayloadJsonScript, renderPayloadScript, splitPayload } from './payload'
+import { relativeRequestPath } from './url'
 import type { NuxtRendererInstance } from './instance'
 import type { RendererEvent, RendererRouteRules } from './runtime'
 
@@ -131,10 +131,7 @@ export function pushEntryImportMap (instance: NuxtRendererInstance, event: Rende
       entryPaths.set(instance, path)
     } else {
       // TODO: provide support for relative paths in assets as well
-      path = relative(event.url.pathname.replace(/\/[^/]+$/, '/'), joinURL('/', path))
-      if (!/^(?:\/|\.+\/)/.test(path)) {
-        path = `./${path}`
-      }
+      path = relativeRequestPath(event.url.pathname, joinURL('/', path))
     }
   }
   ssrContext.head.push({
