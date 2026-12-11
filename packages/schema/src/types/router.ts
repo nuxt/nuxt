@@ -1,6 +1,6 @@
 import type { RouterHistory, RouterOptions as _RouterOptions } from 'vue-router'
 
-// the routes are compiled at build time, with `caseSensitive` and `trailingSlash`
+// the routes are compiled at build time, with `caseSensitive`, `trailingSlash` and `resolver`
 export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'sensitive' | 'strict' | 'end' | 'parseQuery'>> & {
   history?: (baseURL?: string) => RouterHistory | null | undefined
   hashMode?: boolean
@@ -21,6 +21,16 @@ export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 
    * @default 'never'
    */
   trailingSlash?: 'always' | 'never' | 'ignore'
+  /**
+   * The route resolver. `'fixed'` shares one resolver, compiled at build time, between all
+   * requests. `'dynamic'` creates a resolver for each app, so that you can add and remove routes
+   * at runtime with `useRouter().options.resolver`. It makes the client bundle larger, adds work to
+   * each request and disables `experimental.early404`. Only read from `router.options` in
+   * `nuxt.config`.
+   *
+   * @default 'fixed'
+   */
+  resolver?: 'fixed' | 'dynamic'
 }
 
 export type RouterConfig = RouterOptions
@@ -28,7 +38,7 @@ export type RouterConfig = RouterOptions
 /**
  * Only JSON serializable router options are configurable from nuxt config
  */
-export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'caseSensitive' | 'trailingSlash' | 'hashMode' | 'scrollBehaviorType'>
+export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'caseSensitive' | 'trailingSlash' | 'resolver' | 'hashMode' | 'scrollBehaviorType'>
 
 /**
  * Create a NuxtLink component with given options as defaults.

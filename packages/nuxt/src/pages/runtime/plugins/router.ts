@@ -7,20 +7,19 @@ import { defineNuxtPlugin } from '#app/nuxt'
 import type { NuxtApp } from '#app/nuxt'
 import { setupNuxtRouter } from '../router-plugin'
 
-import { handleHotUpdate, resolver } from '#build/routes'
+import { createResolver, handleHotUpdate } from '#build/routes'
 import routerOptions from '#build/router.options.mjs'
 
 export default defineNuxtPlugin({
   name: 'nuxt:router',
   enforce: 'pre',
   setup: setupNuxtRouter(({ history, scrollBehavior, nuxtApp }) => {
-    // the route table is compiled at build time, so the resolver is shared between requests and apps
     const router = experimental_createRouter({
       ...routerOptions,
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       scrollBehavior,
       history,
-      resolver,
+      resolver: createResolver(),
     })
 
     // the experimental router leaves the registration of its components to the app. `<NuxtLink>` renders `RouterLink`.
