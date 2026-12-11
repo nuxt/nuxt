@@ -2,13 +2,8 @@
 # a Nuxt 5 type break rather than a 4.8 feature: a 4.x module may still pass an untyped `schema`
 b445440ad6b7a4d81b09a754070b2ef7224e635e feat(kit,schema)!: reject untyped module schemas in types
 
-# breaking Nuxt 5 change: stops scanning `server/modules` by default
-c613d80ab11c2b0cb42559ffc1d3ffb1cc71ffae [fuzz] feat(nitro)!: stop scanning server/modules by default (#37514)
-
 # breaking Nuxt 5 change: removes deprecated server-only head composables
 58cb0d46c3eca2cac36693692b56852b4ac727ce fix(nuxt)!: remove deprecated server-only head composables (#37559)
-
-# breaking Nuxt 5 change: drops global nuxtCtx fallback in createNuxt
 
 # breaking Nuxt 5 change: removes deprecated `experimentalNoScripts` route rule
 2f71e4ba2273a86e4c6c6dd994cfbfe3d35afd30 fix(nitro,nitropack)!: remove deprecated `experimentalNoScripts` route rule (#37578)
