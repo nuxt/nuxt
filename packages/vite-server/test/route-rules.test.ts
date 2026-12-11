@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { logger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 
-import { addRouteRulesTemplate, createRouteRulesMatcher } from '../src/route-rules'
+import { addRouteRulesTemplate, createRouteRulesMatcher, needsRouteRuleReadings } from '../src/route-rules'
 import { createFetchHandler } from '../src/runtime/renderer.ts'
 import { evaluateRouteRulesMatcher } from './route-rules-matcher.ts'
 
@@ -159,6 +159,46 @@ describe('vite server route rules matcher', () => {
     expect(match('/loop')).toEqual({})
     expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringContaining('`fonts`')])
     warn.mockRestore()
+  })
+})
+
+describe('needsRouteRuleReadings', () => {
+  it.each([
+    ['cache', { cache: { maxAge: 60 } }],
+    ['swr', { swr: 60 }],
+    ['isr', { isr: true }],
+    ['cors', { cors: true }],
+    ['ssr: false', { ssr: false }],
+    ['a cache-control header', { headers: { 'Cache-Control': 'public, max-age=60' } }],
+    ['an access-control-* header', { headers: { 'access-control-allow-origin': '*' } }],
+  ])('holds for %s', (_, rule) => {
+    expect(needsRouteRuleReadings([{ redirect: '/elsewhere' }, rule])).toBe(true)
+  })
+
+  it('does not hold for rules the readings of a path leave as they are', () => {
+    expect(needsRouteRuleReadings([
+      { redirect: '/elsewhere' },
+      { proxy: '/elsewhere' },
+      { appLayout: 'themed' },
+      { appMiddleware: { auth: true } },
+      { noScripts: true },
+      { prerender: true },
+      { ssr: true, cache: false, swr: false, isr: false, cors: false },
+      { headers: { 'x-rule': 'a', 'x-cache-control': 'b' } },
+      undefined,
+    ])).toBe(false)
+  })
+
+  it.each([
+    [false, { '/h/**': { headers: { 'x-rule': 'h' } } }, false],
+    [false, { '/h/**': { ssr: false } }, true],
+    [true, { '/h/**': { headers: { 'x-rule': 'h' } } }, true],
+  ])('emits the readings adjustment in a matcher (dev: %s, rules: %o)', (dev, routeRules, emitted) => {
+    templates.length = 0
+    addRouteRulesTemplate()
+    const nuxt = { options: { dev, routeRules, app: { baseURL: '/' }, router: { options: { sensitive: true } } } } as unknown as Nuxt
+
+    expect(templates[0]!.getContents({ nuxt }).includes('withoutSharedCaching')).toBe(emitted)
   })
 })
 
