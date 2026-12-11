@@ -14,6 +14,7 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     await Promise.all([
       exec('pnpm', ['nuxt', 'build', rootDir], { nodeOptions: { env: { EXTERNAL_VUE: 'false' } } }),
       exec('pnpm', ['nuxt', 'build', rootDir], { nodeOptions: { env: { EXTERNAL_VUE: 'true' } } }),
+      exec('pnpm', ['nuxt', 'build', rootDir, '--envName', 'vite-server']),
       exec('pnpm', ['nuxt', 'build', pagesRootDir]),
       exec('pnpm', ['nuxt', 'build', spaRootDir]),
     ])
@@ -104,6 +105,28 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     const client = await readClientBundle(join(pagesRootDir, '.output/public'))
 
     expect(client).not.toContain('NUXT_E7003')
+  })
+
+  it('does not ship payload route rule matching when no route extracts a payload at runtime', async () => {
+    const server = await readServerBundle(join(rootDir, '.output/server'))
+
+    expect(server).toContain('/__nuxt_error')
+    expect(server).not.toContain('/__nuxt_error/_payload.json')
+  })
+
+  it('does not ship payload request resolution in the renderer when no route extracts a payload at runtime', async () => {
+    const renderer = await fsp.readFile(join(rootDir, '.output/server/chunks/routes/renderer.mjs'), 'utf8')
+
+    expect(renderer).toContain('__NUXT_DATA__')
+    expect(renderer).not.toContain('.replace(/\\?.*$/')
+  })
+
+  it('does not ship route rule readings in a vite-server build without rules they adjust', async () => {
+    const server = await readServerBundle(join(rootDir, '.output-vite-server/server'))
+
+    expect(server).toContain('routePathReadings')
+    expect(server).not.toContain('withoutSharedCaching')
+    expect(server).not.toContain('private, no-store')
   })
 
   it('default server bundle size', async () => {
@@ -433,6 +456,12 @@ function roundToKilobytes (bytes: number) {
 
 async function readClientBundle (dir: string) {
   const files = await glob(['**/*.js'], { cwd: dir })
+  const contents = await Promise.all(files.map(file => fsp.readFile(join(dir, file), 'utf8')))
+  return contents.join('\n')
+}
+
+async function readServerBundle (dir: string) {
+  const files = await glob(['**/*.mjs', '!node_modules'], { cwd: dir })
   const contents = await Promise.all(files.map(file => fsp.readFile(join(dir, file), 'utf8')))
   return contents.join('\n')
 }
