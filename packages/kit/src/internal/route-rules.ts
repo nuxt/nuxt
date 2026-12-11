@@ -478,6 +478,8 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): { routes: RouteRulesRoute[
 const CATCH_ALL_SEGMENT_RE = /^(?:\*\*(?::\w+)?|:\w+[*+])$/
 const DYNAMIC_SEGMENT_RE = /(?:^|[^\\])[:*(]/
 const STAR_RE = /(?:^|[^\\])\*/
+const GROUP_RE = /(?:^|[^\\])\{/
+const OPTIONAL_SEGMENT_RE = /^:\w+(?:\(.*\))?\?$/
 
 function patternSegmentKinds (pattern: string, star: 'segment' | 'any'): Array<[kind: number, text: string]> {
   const segments = pattern.split('/').filter(Boolean)
@@ -493,10 +495,11 @@ function patternSegmentKinds (pattern: string, star: 'segment' | 'any'): Array<[
  * specific first. A pattern ranks below the patterns it contains (by `compare`, which throws for
  * patterns it cannot relate), and otherwise below a pattern whose first segment of a different
  * kind is more specific, or failing that, whose first different static segment sorts after its
- * own. Patterns that differ only in their params share a rank. When any pattern has a catch-all
- * before its last segment, or when `star` is `any`, a `*` other than a trailing `*` segment, the
- * patterns rank by containment alone, as a lookup then orders the patterns it matches from the
- * end of the path. `star` is `any` when a `*` matches any number of segments, and `segment`
+ * own. Patterns that differ only in their params share a rank. When any pattern has a group, a
+ * catch-all or optional param before its last segment, or when `star` is `any`, a `*` other than a
+ * trailing `*` segment, the patterns rank by containment alone, as a lookup then orders the
+ * patterns it matches from the end of the path, or by the shape a group or optional param takes
+ * for the path. `star` is `any` when a `*` matches any number of segments, and `segment`
  * when it matches within one.
  *
  * @internal
@@ -517,7 +520,8 @@ export function rankRouteRulePatterns (patterns: string[], compare: (a: string, 
     }
   }
   const kinds = new Map(patterns.map(pattern => [pattern, patternSegmentKinds(pattern, star)]))
-  const fromEnd = [...kinds.values()].some(segments => segments.some(([kind, text], i) => kind < 2 && (i < segments.length - 1 || (kind === 1 && text !== '*'))))
+  const fromEnd = patterns.some(pattern => GROUP_RE.test(pattern) || pattern.split('/').slice(0, -1).some(segment => OPTIONAL_SEGMENT_RE.test(segment)))
+    || [...kinds.values()].some(segments => segments.some(([kind, text], i) => kind < 2 && (i < segments.length - 1 || (kind === 1 && text !== '*'))))
   const compareRanks = (a: string, b: string) => {
     if (fromEnd) { return 0 }
     const [ka, kb] = [kinds.get(a)!, kinds.get(b)!]

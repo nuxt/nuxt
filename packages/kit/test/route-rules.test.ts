@@ -458,8 +458,16 @@ describe('createNormalizedRouteRulesRouter', () => {
     expect(matcher('', '/b/a').map(route => route.data)).toEqual([{ layout: 'catch-all' }, { layout: 'nested' }])
   })
 
+  it('orders a pattern with an optional group or inner optional param after a param pattern that matches the same path', () => {
+    for (const optional of ['/a{/:id}?/z', '/a/:id?/z']) {
+      const router = createNormalizedRouteRulesRouter([{ route: '/a/:x', data: { route: '/a/:x' } }, { route: optional, data: { route: optional } }], '', true)
+      expect(router.matchAll('', '/a/z'), optional).toEqual([{ route: '/a/:x' }, { route: optional }])
+      expect(compile(router.compileToString())('', '/a/z').map(route => route.data), optional).toEqual([{ route: '/a/:x' }, { route: optional }])
+    }
+  })
+
   it('orders the patterns a path matches as rou3 does, after the patterns that contain them', () => {
-    const patterns = ['/**', '/**:rest', '/a/**', '/a/*', '/:p', '/a', '/a/b', '/a/:p', '/a/:p/b', '/a/:id(\\d+)', '/a/*.json', '/a/:x.:y', '/a/:id?', '/a/:p+', '/a/:p*', '/:p/b', '/:p/:q', '/a/:p/**', '/:p/**', '/a/b/**', '/a/x.json', '/a/1', '/a/b/c', '/*/b', '/a/**/b', '/**/b', '/**/x.json', '/a/**:rest/b']
+    const patterns = ['/**', '/**:rest', '/a/**', '/a/*', '/:p', '/a', '/a/b', '/a/:p', '/a/:p/b', '/a/:id(\\d+)', '/a/*.json', '/a/:x.:y', '/a/:id?', '/a/:p+', '/a/:p*', '/:p/b', '/:p/:q', '/a/:p/**', '/:p/**', '/a/b/**', '/a/x.json', '/a/1', '/a/b/c', '/*/b', '/a/**/b', '/**/b', '/**/x.json', '/a/**:rest/b', '/a{/:id}?/b', '/a/:id?/b']
     const paths = ['/', '/a', '/a/b', '/a/1', '/a/x.json', '/a/b/c', '/a/b/b', '/x/b', '/a/1/b', '/a/x.y', '/a/x.y/b', '/b', '/a/b/c/b', '/a/x/b', '/a/b/x.json']
     fc.assert(fc.property(fc.uniqueArray(fc.constantFrom(...patterns), { minLength: 1 }), (keys) => {
       const routes = keys.map(route => ({ route, data: { route } }))
