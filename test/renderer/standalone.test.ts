@@ -163,12 +163,27 @@ describe('renderer without a server builder', () => {
 
   it('renders a payload only for a `_payload.json` url', async () => {
     const getRouteRules = () => ({ ssr: true, isr: 60 })
-    const payload = await render('/about/_payload.json', { getRouteRules })
+    const payload = await render('/about/_payload.json', { getRouteRules, matchRouteRules: getRouteRules })
     expect(payload.response.headers.get('content-type')).toContain('application/json')
 
     for (const path of ['/about/_payload-json', '/about/_payload/json', '/about/_payloadxjson?page=2']) {
-      const { response } = await render(path, { getRouteRules })
+      const { response } = await render(path, { getRouteRules, matchRouteRules: getRouteRules })
       expect(response.headers.get('content-type')).toContain('text/html')
+    }
+  })
+
+  it('renders a payload only when the route rules of its page route extract one', async () => {
+    const matchRouteRules = vi.fn((path: string) => path === '/about' ? { ssr: true, isr: 60 } : { ssr: true })
+
+    const payload = await render('/about/_payload.json?_b=1', { getRouteRules: () => ({ ssr: true }), matchRouteRules })
+    expect(payload.response.headers.get('content-type')).toContain('application/json')
+    expect(matchRouteRules).toHaveBeenCalledWith('/about', expect.anything())
+
+    for (const pageRules of [{ ssr: true }, { ssr: false, isr: 60 }]) {
+      const { response, html } = await render('/about/_payload.json', { getRouteRules: () => ({ ssr: true, isr: 60 }), matchRouteRules: () => pageRules })
+      expect(response.headers.get('content-type')).toContain('text/html')
+      expect(html).not.toContain('_payload.json/_payload.json')
+      expect(html).toContain('id="__NUXT_DATA__"')
     }
   })
 

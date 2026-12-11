@@ -1,6 +1,8 @@
 import { addRoute, createRouter, findRoute } from 'rou3'
-import type { NitroInstance } from '@nuxt/schema'
-import { decodeRoutePath, foldRouteCase, matchAllRouteRules, pageDiagnostics } from '@nuxt/kit/internal'
+import { normalize } from 'pathe'
+import type { NitroInstance, Nuxt } from '@nuxt/schema'
+import type { Nitro } from 'nitropack/types'
+import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, mergeAllRouteRules, pageDiagnostics, routePathReadings, toPayloadRouteRuleKey } from '@nuxt/kit/internal'
 import type { RouteRulesMatching, RouteRulesRoute } from '@nuxt/kit/internal'
 
 import {
@@ -15,6 +17,7 @@ import {
   resolveRouteRulesRoutes,
   resolveWildcardRedirect,
 } from './route-rules-utils.ts'
+import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
 
 const NITROPACK_PARAM_RE = /^:[\w-]+/
 
@@ -35,7 +38,8 @@ function genNormalizePathCode (fold: boolean): string {
     `const decodeRoutePath = ${decodeRoutePath.toString()}`,
     `const resolveRoutePathDotSegments = ${resolveRoutePathDotSegments.toString()}`,
     fold ? `const foldRouteCase = ${foldRouteCase.toString()}` : ``,
-    `const matchAllRouteRules = ${matchAllRouteRules.toString()}`,
+    `const routePathReadings = ${routePathReadings.toString()}`,
+    `const mergeAllRouteRules = ${mergeAllRouteRules.toString()}`,
     `const normalizePath = (path) => {`,
     `  if (typeof path !== 'string') { return path }`,
     `  return ${fold ? 'foldRouteCase(decodeRoutePath(resolveRoutePathDotSegments(path)))' : 'decodeRoutePath(resolveRoutePathDotSegments(path))'}`,
@@ -47,10 +51,74 @@ function genNormalizePathCode (fold: boolean): string {
  * The code of {@link genNormalizePathCode}, plus `normalizeHandlerPath`, which normalises a path
  * the same way but keeps its dot segments, as h3 does when it routes a request to a handler.
  */
-export function genServerNormalizePathCode (fold: boolean): string {
+function genServerNormalizePathCode (fold: boolean): string {
   return [
     genNormalizePathCode(fold),
     `const normalizeHandlerPath = (path) => typeof path === 'string' ? ${fold ? 'foldRouteCase(decodeRoutePath(path))' : 'decodeRoutePath(path)'} : path`,
+  ].join('\n')
+}
+
+/**
+ * The code of {@link genServerNormalizePathCode}, plus `matchRouteRuleKeys` and
+ * `matchPayloadRouteRuleKeys`. Each returns the keys of the route rules in the runtime config that
+ * match a normalised path, least specific first: the first through the patterns of `routeRules`,
+ * the second, for the `_payload.json` URL of a page, through {@link toPayloadRouteRuleKey}. The
+ * runtime config holds `routeRules` with their dynamic segments unified by
+ * {@link unifyDynamicRouteRuleSegments}. Neither matches the `generatedPayloadKeys` with a dynamic segment.
+ */
+export function genServerRouteRulesCode (routeRules: Record<string, Record<string, any>>, fold: boolean, generatedPayloadKeys: string[] = []): string {
+  const runtimeKeys = unifyDynamicRouteRuleSegments({ ...routeRules })
+  const generated = dynamicGeneratedPayloadKeys(generatedPayloadKeys)
+  const routes = Object.keys(routeRules)
+    .filter(route => !generated.has(route))
+    .map(route => ({ route, method: '', data: { key: runtimeKeys.get(route) ?? route } }))
+  const payloadRoutes = routes.map(route => ({ ...route, route: toPayloadRouteRuleKey(route.route, fold, 'segment') }))
+  // a rule authored for a payload URL takes precedence over the page rule of the same key
+  const kept = payloadRoutes.filter((route, i) => route.route === routes[i]!.route)
+  const lifted = payloadRoutes.filter((route, i) => route.route !== routes[i]!.route)
+  return [
+    genServerNormalizePathCode(fold),
+    `const routeRuleKeysMatcher = ${compileRouteRuleKeysMatcher(routes, fold)}`,
+    `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher([...lifted, ...kept], fold)}`,
+    `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path)`,
+    `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path)`,
+  ].join('\n')
+}
+
+function compileRouteRuleKeysMatcher (routes: RouteRulesRoute[], fold: boolean): string {
+  return routes.length
+    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ serialize: data => JSON.stringify(data.key) })
+    : '() => []'
+}
+
+export const ROUTE_RULES_ID = '#internal/nuxt/route-rules.mjs'
+
+/**
+ * The route, lower-case method (`all` for any) and whether it is the app renderer of each handler
+ * that the h3 router of nitropack dispatches requests to, in the order it registers them.
+ */
+export function resolveServerHandlerRoutes (nitro: Nitro): Array<[route: string, method: string, renderer: boolean]> {
+  const envs = new Set([nitro.options.dev ? 'dev' : 'prod', nitro.options.preset, nitro.options.preset === 'nitro-prerender' ? 'prerender' : undefined])
+  const renderer = nitro.options.renderer && normalize(nitro.options.renderer)
+  const matchesEnv = (env: string | string[] | undefined) => {
+    const names = [env].flat().filter(Boolean)
+    return names.length === 0 || names.some(name => envs.has(name))
+  }
+  const handlers = [...nitro.scannedHandlers, ...nitro.options.handlers]
+    .filter(h => h.route && !h.middleware && matchesEnv(h.env))
+    .map(h => [h.route!, h.method?.toLowerCase() || 'all', !!renderer && normalize(h.handler) === renderer] as [string, string, boolean])
+  if (renderer) { handlers.push(['/**', 'all', true]) }
+  return handlers
+}
+
+/** The module the server runtime matches the route rules in the runtime config of `nitro` with. */
+export function getRouteRulesModule (nuxt: Nuxt, nitro: Nitro): string {
+  return [
+    `export const serverHandlerRoutes = ${JSON.stringify(resolveServerHandlerRoutes(nitro))}`,
+    genServerRouteRulesCode(nitro.options.routeRules as Record<string, Record<string, any>>, !nuxt.options.router.options.sensitive, nuxt.options._payloadRouteRuleKeys),
+    `export const normalizeRouteRulePath = normalizePath`,
+    `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
+    `export { matchPayloadRouteRuleKeys, matchRouteRuleKeys, routePathReadings }`,
   ].join('\n')
 }
 

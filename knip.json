@@ -35,6 +35,7 @@
         "test/*.ts",
         "test/bench/*.ts",
         "test/e2e/*.ts",
+        "test/fixtures/route-rules/**/*.{ts,vue}",
         "test/renderer/*.ts",
         "test/no-jiti/*.mjs",
         "test/runtime/app/**/*.ts",
@@ -159,7 +160,8 @@
     },
     "packages/nitro-server": {
       "entry": [
-        "src/runtime/**/*.{js,ts,mjs}!"
+        "src/runtime/**/*.{js,ts,mjs}!",
+        "test/routing-module.ts"
       ],
       "ignoreDependencies": [
         "mocked-exports",
@@ -168,7 +170,7 @@
         "@babel/plugin-proposal-decorators",
         "@babel/plugin-syntax-typescript"
       ],
-      "ignoreUnresolved": ["#nitro/virtual/runtime-config"]
+      "ignoreUnresolved": ["#nitro/virtual/runtime-config", "#nitro/virtual/routing"]
     },
     "packages/nitropack-server": {
       "entry": [
@@ -184,6 +186,9 @@
       "ignoreUnresolved": ["#nitro-internal-virtual/app-config"]
     },
     "packages/vite-server": {
+      "entry": [
+        "test/route-rules-matcher.ts"
+      ],
       "ignoreDependencies": [
         "mocked-exports"
       ]

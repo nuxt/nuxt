@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { defu } from 'defu'
 import { loadOptions } from 'nitropack/core'
-import { addRoute, createRouter, findAllRoutes } from 'rou3'
+import fc from 'fast-check'
+import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 
 import { createRouteRulesRouter, normalizeRouteRules } from '../src/route-rules-utils.ts'
 
@@ -66,7 +67,7 @@ const rules = {
 
 function compileMatcher (baseURL: string) {
   const router = createRouteRulesRouter([{ route: '/**', method: '', data: { ssr: false } }], baseURL)
-  return new Function(`return ${router.compileToString({ matchAll: true })}`)() as (method: string, path: string) => Array<{ data: unknown }>
+  return new Function(`return ${router.compileToString()}`)() as (method: string, path: string) => Array<{ data: unknown }>
 }
 
 const paths = [
@@ -116,5 +117,28 @@ describe('route rule compiler', () => {
 
     expect(match('', '/base/any/path')[0]!.data).toEqual({ ssr: false })
     expect(match('', '/elsewhere')).toEqual([])
+  })
+
+  it('orders the patterns a path matches as rou3 does, after the patterns that contain them', () => {
+    const patterns = ['/**', '/**:rest', '/a/**', '/a/*', '/:p', '/a', '/a/b', '/a/:p', '/a/:p/b', '/a/:id(\\d+)', '/a/*.json', '/a/:x.:y', '/a/:id?', '/a/:p+', '/a/:p*', '/:p/b', '/:p/:q', '/a/:p/**', '/:p/**', '/a/b/**', '/a/x.json', '/a/1', '/a/b/c', '/*/b', '/a/**/b', '/**/b', '/**/x.json']
+    const paths = ['/', '/a', '/a/b', '/a/1', '/a/x.json', '/a/b/c', '/a/b/b', '/x/b', '/a/1/b', '/a/x.y', '/a/x.y/b', '/b', '/a/b/c/b', '/a/x/b', '/a/b/x.json']
+    fc.assert(fc.property(fc.uniqueArray(fc.constantFrom(...patterns), { minLength: 1 }), (keys) => {
+      const reference = createRouter<string>()
+      for (const key of keys) { addRoute(reference, '', key, key) }
+      const contained = (key: string) => keys.filter((other) => {
+        try {
+          return other !== key && compareRoutes(other, key) === 'superset'
+        } catch {
+          return false
+        }
+      }).length
+      const router = createRouteRulesRouter(keys.map(route => ({ route, method: '', data: { route } })), '')
+      const matcher = new Function(`return ${router.compileToString()}`)() as (method: string, path: string) => Array<{ data: { route: string } }>
+      for (const path of paths) {
+        const expected = findAllRoutes(reference, '', path).map(route => route.data).sort((a, b) => contained(a) - contained(b))
+        expect(router.matchAll('', path).map(data => data.route), path).toEqual(expected)
+        expect(matcher('', path).map(route => route.data.route), path).toEqual(expected)
+      }
+    }), { numRuns: 500 })
   })
 })

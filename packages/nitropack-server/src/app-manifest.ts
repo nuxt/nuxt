@@ -111,9 +111,9 @@ const TRAILING_SLASHES_RE = /\/+$/
 const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'swr', 'redirect', 'proxy', 'headers', 'cors']
 
 /**
- * Add a `_payload.json` route rule for every route that sets its own caching,
- * redirect, proxy, headers or cors, is rendered only on the client, or in development is
- * prerendered, so its payload URL resolves to the same server rules as the route.
+ * Add a `_payload.json` route rule for every route that sets its own caching, redirect, proxy,
+ * headers or cors, or in development is prerendered, so its payload URL carries the same rules
+ * for build output and the prerenderer.
  */
 export function setupPayloadRouteRules (nuxt: Nuxt): void {
   if (nuxt.options.dev) {
@@ -138,19 +138,15 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
         if (route !== '/__nuxt_error' && !CATCH_ALL_RE.test(route) && !route.endsWith(payloadSuffix)) {
           const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + payloadSuffix
           const ssr = defu(value, resolveRouteRules(routeRulesMatcher, route, fold)).ssr !== false
-          const setsRules = PAYLOAD_RULE_KEYS.some(key => key in value)
-          if (!ssr && !setsRules && resolveRouteRules(routeRulesMatcher, payloadKey, fold).ssr === false) { continue }
-          if (!ssr || setsRules || (value.prerender && nuxt.options.dev)) {
-            const defaults = { ssr } as Record<string, any>
-            for (const key of [...PAYLOAD_RULE_KEYS, ...nuxt.options.dev && ssr ? ['prerender'] : []]) {
-              if (key in value) {
-                defaults[key] = value[key as keyof typeof value]
-              }
-            }
-            const authored = !previouslyGenerated.has(payloadKey) && nitro.options.routeRules[payloadKey] !== undefined
-            nitro.options.routeRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
-            if (!authored) { generatedKeys.push(payloadKey) }
+          const keys = [...PAYLOAD_RULE_KEYS, ...nuxt.options.dev && ssr ? ['prerender'] : []].filter(key => value[key as keyof typeof value] !== undefined)
+          if (!keys.length) { continue }
+          const defaults: Record<string, any> = {}
+          for (const key of keys) {
+            defaults[key] = value[key as keyof typeof value]
           }
+          const authored = !previouslyGenerated.has(payloadKey) && nitro.options.routeRules[payloadKey] !== undefined
+          nitro.options.routeRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
+          if (!authored) { generatedKeys.push(payloadKey) }
         }
       }
       nuxt.options._payloadRouteRuleKeys = generatedKeys

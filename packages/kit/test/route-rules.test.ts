@@ -1,11 +1,12 @@
 import fc from 'fast-check'
+import { defu } from 'defu'
 import { describe, expect, it } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 
-import { addRoute, createRouter } from 'rou3'
+import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { runWithNuxtContext } from '../src/context.ts'
-import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules } from '../src/internal/route-path.ts'
-import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes } from '../src/internal/route-rules.ts'
+import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, mergeAllRouteRules } from '../src/internal/route-path.ts'
+import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadRouteRuleKey } from '../src/internal/route-rules.ts'
 
 const RESERVED_RE = /[%;/?:@&=+$,#]/g
 
@@ -70,10 +71,11 @@ describe('matchAllRouteRules', () => {
     { route: '/docs/*', data: { page: true } },
     { route: '/docs/internal/**', data: { internal: true, layout: 'internal' } },
   ], '', true)
-  const match = (path: string) => router.matchAll('', normalizeRouteRuleLookupPath(path, true))
+  const match = (path: string) => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, true))
+  const rules = (path: string) => matchAllRouteRules(match, path).map(r => r.data)
 
   it('should match the path and the path with encoded slashes as separators, without duplicates', () => {
-    expect(matchAllRouteRules(match, '/Docs/Internal%2FX')).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { page: true }, { internal: true, layout: 'internal' }])
+    expect(rules('/Docs/Internal%2FX')).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { page: true }, { internal: true, layout: 'internal' }])
     expect(matchAllRouteRules(match, '/docs/internal/x')).toEqual(match('/docs/internal/x'))
     expect(matchAllRouteRules(match, '/docs/internal%252Fx')).toEqual(match('/docs/internal%252Fx'))
     expect(matchAllRouteRules(match, '/docs/a?next=%2Fdocs%2Finternal')).toEqual(match('/docs/a'))
@@ -81,12 +83,78 @@ describe('matchAllRouteRules', () => {
 
   it('should match the path with each run of slashes collapsed', () => {
     for (const path of ['//docs/internal/x', '///docs/internal/x', '/docs//internal/x', '/%2Fdocs/internal/x', '/%2fdocs%2F%2Finternal/x']) {
-      expect(matchAllRouteRules(match, path), path).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { page: true }, { internal: true, layout: 'internal' }])
+      expect(rules(path), path).toEqual([{ all: true }, { docs: true, layout: 'docs' }, { page: true }, { internal: true, layout: 'internal' }])
     }
     expect(matchAllRouteRules(match, '/docs/a?next=//docs/internal')).toEqual(match('/docs/a'))
 
     const slug = createNormalizedRouteRulesRouter([{ route: '/docs/:slug', data: { slug: true } }], '', true)
-    expect(matchAllRouteRules(path => slug.matchAll('', normalizeRouteRuleLookupPath(path, true)), '//docs/a%2Fb')).toEqual([{ slug: true }])
+    expect(matchAllRouteRules(path => slug.matchAllRanked('', normalizeRouteRuleLookupPath(path, true)), '//docs/a%2Fb').map(r => r.data)).toEqual([{ slug: true }])
+  })
+
+  it('orders the rules matched through each reading by the rank of their pattern', () => {
+    const ranked = createNormalizedRouteRulesRouter([
+      { route: '/a/**', data: { layout: 'a' } },
+      { route: '/:p/b', data: { layout: 'p' } },
+    ], '', true)
+    const match = (path: string) => matchAllRouteRules(path => ranked.matchAllRanked('', normalizeRouteRuleLookupPath(path, true)), path).map(r => r.data)
+    for (const path of ['/a/b', '/a//b', '/a%2Fb']) {
+      expect(match(path), path).toEqual([{ layout: 'p' }, { layout: 'a' }])
+    }
+  })
+})
+
+describe('mergeAllRouteRules', () => {
+  function createMerge (routeRules: Record<string, Record<string, any>>) {
+    const router = createNormalizedRouteRulesRouter(Object.entries(routeRules).map(([route, data]) => ({ route, data })), '', true)
+    const merged: unknown[][] = []
+    const merge = (path: string) => mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, true)), path, (rules) => {
+      merged.push(rules.map(r => r.data))
+      return defu({}, ...rules.map(r => r.data).reverse()) as Record<string, any>
+    })
+    return { merge, merged }
+  }
+
+  it('keeps a middleware the rules of any one reading of the path enable', () => {
+    const routeRules = {
+      '/en/:page': { appMiddleware: { auth: false } },
+      '/:locale/admin/**': { appMiddleware: { auth: true } },
+    }
+    const { merge } = createMerge(routeRules)
+    for (const path of ['/en/admin%2Fusers', '/en/admin%2fusers', '/en/admin/users', '/en//admin/users']) {
+      expect(merge(path).appMiddleware, path).toEqual({ auth: true })
+    }
+    expect(merge('/en/admin').appMiddleware).toEqual({ auth: false })
+    expect(routeRules).toEqual({ '/en/:page': { appMiddleware: { auth: false } }, '/:locale/admin/**': { appMiddleware: { auth: true } } })
+  })
+
+  it('keeps a middleware disabled when the rules of every reading disable it', () => {
+    const { merge } = createMerge({
+      '/admin/**': { appMiddleware: { auth: true, log: true } },
+      '/admin/login': { appMiddleware: { auth: false } },
+    })
+    for (const path of ['/admin/login', '/admin%2Flogin', '//admin/login']) {
+      expect(merge(path).appMiddleware, path).toEqual({ auth: false, log: true })
+    }
+    for (const path of ['/admin/users', '/admin//login']) {
+      expect(merge(path).appMiddleware, path).toEqual({ auth: true, log: true })
+    }
+  })
+
+  it('merges the rules of a path with a single reading once', () => {
+    const { merge, merged } = createMerge({
+      '/**': { appMiddleware: { auth: true } },
+      '/:page': { appMiddleware: { auth: false } },
+    })
+    expect(merge('/login')).toEqual({ appMiddleware: { auth: false } })
+    expect(merged).toEqual([[{ appMiddleware: { auth: true } }, { appMiddleware: { auth: false } }]])
+  })
+
+  it('merges every other rule in rank order across the readings', () => {
+    const { merge } = createMerge({
+      '/en/:page': { appLayout: 'page', appMiddleware: { auth: false, log: true } },
+      '/:locale/admin/**': { appLayout: 'admin', ssr: false, appMiddleware: { auth: true, log: false } },
+    })
+    expect(merge('/en/admin%2Fusers')).toEqual({ appLayout: 'page', ssr: false, appMiddleware: { auth: true, log: true } })
   })
 })
 
@@ -317,6 +385,103 @@ describe('assertSingleCatchAllRouteRuleKey', () => {
         expect(() => assertSingleCatchAllRouteRuleKey(key), key).not.toThrow()
       }
     }
+  })
+})
+
+describe('assertTrailingStarRouteRuleKey', () => {
+  it('rejects a `*` before the end of a key', () => {
+    for (const key of ['/*/comments', '/a/*/b', '/a/x*/b', 'GET /*/a', '/*/comments/**', '/a/:p\\x*/b', '/a/\\x*/b']) {
+      expect(() => assertTrailingStarRouteRuleKey(key), key).toThrow(`The route rule \`${key}\` in \`routeRules\` has a \`*\` before the end of the pattern`)
+    }
+  })
+
+  it('accepts a `*` at the end of a key, catch-alls, constraints and escaped stars', () => {
+    for (const key of ['/*', '/a/*', '/a/*/', '/a/x*', '/**', '/a/**/b', '/a/**:rest', '/a/:p*/b', '/a/:p+/b', '/a/:p(.*)/b', '/a/:p([a-z]*)/b', 'GET /a/*', '/a/\\*/b', '/a/x\\*y/b']) {
+      expect(() => assertTrailingStarRouteRuleKey(key), key).not.toThrow()
+    }
+  })
+})
+
+describe('toPayloadRouteRuleKey', () => {
+  it('appends the payload segment to a key for a page', () => {
+    expect(toPayloadRouteRuleKey('/', true)).toBe('/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/:id', true)).toBe('/s/:id/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/:id/', true)).toBe('/s/:id/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/:id?', true)).toBe('/s/:id?/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/:path+', true)).toBe('/s/:path+/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/*/x', true)).toBe('/s/*/x/_payload.json')
+    expect(toPayloadRouteRuleKey('GET /s', true)).toBe('GET /s/_payload.json')
+  })
+
+  it('keeps catch-all keys and keys for payload URLs', () => {
+    for (const key of ['/**', '/s/**', '/s/**:rest', '/s/*', '/*', '/s/_payload.json', '/s/_payload.json/', '/s/_PAYLOAD.json', '/s/_payload%2Ejson']) {
+      expect(toPayloadRouteRuleKey(key, true), key).toBe(key)
+    }
+    expect(toPayloadRouteRuleKey('/s/_PAYLOAD.json', false)).toBe('/s/_PAYLOAD.json/_payload.json')
+  })
+
+  it('keeps a key for a payload URL with an escaped character, except in the nitropack syntax', () => {
+    expect(toPayloadRouteRuleKey('/s/_payload\\.json', true)).toBe('/s/_payload\\.json')
+    expect(toPayloadRouteRuleKey('/s/\\_payload.json', true)).toBe('/s/\\_payload.json')
+    expect(toPayloadRouteRuleKey('/s/_payload\\.json', true, 'segment')).toBe('/s/_payload\\.json/_payload.json')
+  })
+
+  it('appends the payload file name it is given', () => {
+    expect(toPayloadRouteRuleKey('/s/:id', true, 'any', '_payload.js')).toBe('/s/:id/_payload.js')
+    expect(toPayloadRouteRuleKey('/s/_payload.js', true, 'any', '_payload.js')).toBe('/s/_payload.js')
+    expect(toPayloadRouteRuleKey('/s/_payload.json', true, 'any', '_payload.js')).toBe('/s/_payload.json/_payload.js')
+  })
+
+  it('appends the payload segment to a trailing `*` that matches one segment', () => {
+    expect(toPayloadRouteRuleKey('/s/*', true, 'segment')).toBe('/s/*/_payload.json')
+    expect(toPayloadRouteRuleKey('/s/**', true, 'segment')).toBe('/s/**')
+  })
+})
+
+describe('createNormalizedRouteRulesRouter', () => {
+  const routes = [
+    { route: '/b/**', data: { layout: 'catch-all' } },
+    { route: '/:p/a', data: { layout: 'nested' } },
+    { route: '/:p/:q', data: {} },
+  ]
+  const compile = (code: string) => new Function(`return ${code}`)() as (method: string, path: string) => Array<{ data: Record<string, any> }>
+
+  it('orders a pattern after the patterns that contain it', () => {
+    const router = createNormalizedRouteRulesRouter(routes, '', true)
+    expect(router.matchAll('', '/b/a')).toEqual([{}, { layout: 'catch-all' }, { layout: 'nested' }])
+    expect(compile(router.compileToString())('', '/b/a').map(route => route.data)).toEqual([{}, { layout: 'catch-all' }, { layout: 'nested' }])
+  })
+
+  it('ranks the patterns a filter leaves out of a compiled router', () => {
+    const router = createNormalizedRouteRulesRouter(routes, '', true)
+    const matcher = compile(router.compileToString({ filter: data => !!data.layout }))
+    expect(matcher('', '/b/a').map(route => route.data)).toEqual([{ layout: 'catch-all' }, { layout: 'nested' }])
+  })
+
+  it('orders a pattern with an optional group or inner optional param after a param pattern that matches the same path', () => {
+    for (const optional of ['/a{/:id}?/z', '/a/:id?/z']) {
+      const router = createNormalizedRouteRulesRouter([{ route: '/a/:x', data: { route: '/a/:x' } }, { route: optional, data: { route: optional } }], '', true)
+      expect(router.matchAll('', '/a/z'), optional).toEqual([{ route: '/a/:x' }, { route: optional }])
+      expect(compile(router.compileToString())('', '/a/z').map(route => route.data), optional).toEqual([{ route: '/a/:x' }, { route: optional }])
+    }
+  })
+
+  it('orders the patterns a path matches as rou3 does, after the patterns that contain them', () => {
+    const patterns = ['/**', '/**:rest', '/a/**', '/a/*', '/:p', '/a', '/a/b', '/a/:p', '/a/:p/b', '/a/:id(\\d+)', '/a/*.json', '/a/:x.:y', '/a/:id?', '/a/:p+', '/a/:p*', '/:p/b', '/:p/:q', '/a/:p/**', '/:p/**', '/a/b/**', '/a/x.json', '/a/1', '/a/b/c', '/*/b', '/a/**/b', '/**/b', '/**/x.json', '/a/**:rest/b', '/a{/:id}?/b', '/a/:id?/b']
+    const paths = ['/', '/a', '/a/b', '/a/1', '/a/x.json', '/a/b/c', '/a/b/b', '/x/b', '/a/1/b', '/a/x.y', '/a/x.y/b', '/b', '/a/b/c/b', '/a/x/b', '/a/b/x.json']
+    fc.assert(fc.property(fc.uniqueArray(fc.constantFrom(...patterns), { minLength: 1 }), (keys) => {
+      const routes = keys.map(route => ({ route, data: { route } }))
+      const reference = createRouter<string>()
+      for (const key of keys) { addRoute(reference, '', key, key) }
+      const contained = (key: string) => keys.filter(other => other !== key && compareRoutes(other, key) === 'superset').length
+      const router = createNormalizedRouteRulesRouter(routes, '', true)
+      const matcher = compile(router.compileToString())
+      for (const path of paths) {
+        const expected = findAllRoutes(reference, '', path).map(route => route.data).sort((a, b) => contained(a) - contained(b))
+        expect(router.matchAll('', path).map(data => data.route), path).toEqual(expected)
+        expect(matcher('', path).map(route => route.data.route), path).toEqual(expected)
+      }
+    }), { numRuns: 500 })
   })
 })
 

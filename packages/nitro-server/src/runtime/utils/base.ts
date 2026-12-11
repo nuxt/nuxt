@@ -71,6 +71,12 @@ function moveResponse (from: H3Event, to: H3Event): void {
   }
 }
 
+/** A path nitro routes with the base URL removed, or `undefined` for a path outside the base URL. */
+export function withoutBaseURLPath (path: string, base = BASE_URL): string | undefined {
+  if (!base || path.startsWith(base + '/')) { return path.slice(base.length) }
+  return path === base ? '/' : undefined
+}
+
 /** Prefix a base-relative path so it addresses the route nitro registered for it. */
 export function withBaseURL (path: string): string {
   return BASE_URL + path

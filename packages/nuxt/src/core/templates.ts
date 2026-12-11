@@ -935,8 +935,10 @@ export const routeRulesTemplate: NuxtTemplate = {
     const matching = getRouteRulesMatching(nuxt)
     const allRoutes = matching.resolveRoutes(nuxt)
     for (const { route } of allRoutes) { matching.assertEncodingIndependentRouteRuleKey(route) }
-    const routes = allRoutes
-      .filter(route => route.route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys) && VALID_MANIFEST_KEYS.some(key => route.data[key] !== undefined))
+    const pageRoutes = allRoutes
+      .filter(route => route.route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys))
+    const hasClientRules = (data: Record<string, any>) => VALID_MANIFEST_KEYS.some(key => data[key] !== undefined)
+    const routes = pageRoutes.filter(route => hasClientRules(route.data))
     const hasRedirects = `export const hasRedirects = ${routes.some(({ data }) => !!data.redirect)}`
     if (!routes.length) {
       return [hasRedirects, `export default () => ({})`].join('\n')
@@ -959,20 +961,24 @@ export const routeRulesTemplate: NuxtTemplate = {
       for (const { route } of routes) { matching.assertCaseIndependentRouteRuleKey(route) }
     }
     const warned = warnedKeyCollisions.get(nuxt) ?? warnedKeyCollisions.set(nuxt, new Set()).get(nuxt)!
-    const router = matching.createRouter(routes, fold, (existing, route, key) => {
-      if (warned.has(key)) { return }
+    const clientKeys = new Set(routes.map((route) => {
+      const { method, path } = matching.parseRoute(route)
+      return method ? `${method} ${path}` : path
+    }))
+    const router = matching.createRouter(pageRoutes, fold, (existing, route, key) => {
+      if (warned.has(key) || !(clientKeys.has(existing) || clientKeys.has(route))) { return }
       warned.add(key)
       bundlerDiagnostics.NUXT_B7022({ existing, route, canFold: fold })
     })
     return [
       hasRedirects,
       `import { defu } from ${JSON.stringify(defuPath)}`,
-      `const matcher = ${router.compileToString({ matchAll: true, serialize })}`,
+      `const matcher = ${router.compileToString({ serialize, filter: hasClientRules })}`,
       matching.genNormalizePathCode(fold),
       resolverCode,
       wildcardRedirects
-        ? `export default path => resolveWildcardRedirect(defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)).map(r => r.data), path).reverse()), path)`
-        : `export default path => defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)).map(r => r.data), path).reverse())`,
+        ? `export default path => resolveWildcardRedirect(mergeAllRouteRules(path => matcher('', normalizePath(path)), path, rules => defu({}, ...rules.map(r => r.data).reverse())), path)`
+        : `export default path => mergeAllRouteRules(path => matcher('', normalizePath(path)), path, rules => defu({}, ...rules.map(r => r.data).reverse()))`,
     ].filter(Boolean).join('\n')
   },
 }

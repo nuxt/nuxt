@@ -17,6 +17,7 @@ import {
   resolveWildcardRedirect,
 } from './route-rules.ts'
 import type { RouteRulesRoute, RouteRulesRouter } from './route-rules.ts'
+import { mergeAllRouteRules } from './route-path.ts'
 
 /**
  * Route-rule matching in the pattern syntax of the server a Nuxt instance builds with. A server
@@ -57,7 +58,7 @@ export interface RouteRulesMatching {
   assertCaseIndependentRouteRuleKey (key: string): void
   /** Whether a `redirect` rule moves the tail of the path it matches onto its target. */
   isWildcardRedirect (redirect: unknown): boolean
-  /** Source of `normalizePath(path)` and `matchAllRouteRules(match, path)` for a compiled matcher. */
+  /** Source of `normalizePath(path)` and `mergeAllRouteRules(match, path, merge)` for a compiled matcher. */
   genNormalizePathCode (fold: boolean): string
   /** Source of `resolveWildcardRedirect(rules, path)` for a compiled matcher. */
   genResolveWildcardRedirectCode (): string
@@ -71,7 +72,7 @@ const defaultRouteRulesMatching: RouteRulesMatching = {
   createRouter: (routes, fold, onDuplicate) => createNormalizedRouteRulesRouter(routes, '', fold, onDuplicate),
   createRawRouter: routes => createRouteRulesRouter(routes, ''),
   resolveRouteRules: <T extends Record<string, any>> (router: RouteRulesRouter, path: string, fold: boolean): T =>
-    defu({} as T, ...router.matchAll('', normalizeRouteRuleLookupPath(path, fold)).reverse()),
+    mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, fold)), path, rules => defu({} as T, ...rules.map(r => r.data).reverse())),
   createPatternMatcher (patterns, fold) {
     const router = createRouter<true>()
     for (const pattern of patterns) {

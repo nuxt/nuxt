@@ -34,7 +34,7 @@ const serverRules: NuxtConfig['routeRules'] = {
 }
 
 describe('payload route rules', () => {
-  it('generates payload route rules only for routes that can be server-rendered', async () => {
+  it('generates payload route rules without the ssr setting of the route', async () => {
     const nuxt = await loadNuxt({
       cwd: pagesFixtureDir,
       ready: true,
@@ -54,13 +54,13 @@ describe('payload route rules', () => {
       isr: 60,
       ssr: false,
     })
-    expect(resolvePathRules(nitro, '/route-rules/isr-spa/_payload.json')).toMatchObject({ ssr: false })
+    expect(nitro.options.routeRules['/route-rules/isr-spa/_payload.json']).toEqual({ isr: 60 })
 
     // https://github.com/nuxt/nuxt/issues/34856
     expect(nitro.options.routeRules['/route-rules/swr-in-spa/_payload.json']).toMatchObject({
-      ssr: true,
       cache: { swr: true },
     })
+    expect(nitro.options.routeRules['/route-rules/swr-in-spa/_payload.json']).not.toHaveProperty('ssr')
 
     await nuxt.close()
   })
@@ -85,12 +85,11 @@ describe('payload route rules', () => {
     await nitro.hooks.callHook('build:before', nitro)
 
     expect(nitro.options.routeRules['/route-rules/get-swr/_payload.json']).toMatchObject({
-      ssr: true,
       cache: { swr: true },
     })
     expect(Object.keys(nitro.options.routeRules).filter(key => key.includes('post-swr'))).toEqual(['POST /route-rules/post-swr'])
     expect(resolvePathRules(nitro, '/route-rules/get-opt-out/_payload.json')).toMatchObject({ cache: false })
-    expect(resolvePathRules(nitro, '/route-rules/get-spa/_payload.json')).toMatchObject({ ssr: false })
+    expect(nitro.options.routeRules['/route-rules/get-spa/_payload.json']).not.toHaveProperty('ssr')
 
     await nuxt.close()
   })
@@ -116,12 +115,11 @@ describe('payload route rules', () => {
     expect(resolvePathRules(nitro, '/account/_payload.json')).toMatchObject({ cache: false })
     expect(resolvePathRules(nitro, '/orders/_payload.json')).toMatchObject({ isr: false })
     expect(resolvePathRules(nitro, '/team/a/_payload.json')).toMatchObject({ cache: false })
-    expect(resolvePathRules(nitro, '/spa/_payload.json')).toMatchObject({ ssr: false })
-    expect(resolvePathRules(nitro, '/client/stats/_payload.json')).toMatchObject({ ssr: false })
     expect(resolvePathRules(nitro, '/old/kept/_payload.json').redirect).toBe(false)
     expect(resolvePathRules(nitro, '/other/_payload.json')).toMatchObject({ cache: { swr: true, maxAge: 60 } })
 
     expect(nitro.options.routeRules['/plain/_payload.json']).toBeUndefined()
+    expect(nitro.options.routeRules['/spa/_payload.json']).toBeUndefined()
     expect(nitro.options.routeRules['/__nuxt_error/_payload.json']).toBeUndefined()
     expect(nitro.options.routeRules['/client/**/_payload.json']).toBeUndefined()
     expect(nitro.options.routeRules['/docs/**:slug/_payload.json']).toBeUndefined()
