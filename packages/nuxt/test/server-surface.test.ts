@@ -97,6 +97,11 @@ describe('forwarded headers', () => {
     expect(getRequestProtocol(e, { xForwardedProto: true })).toBe('https')
   })
 
+  it('falls back to the host of the request URL when there is no `Host` header', () => {
+    const e = event(new Request('http://internal:3000/api?a=1'))
+    expect(getRequestHost(e)).toBe('internal:3000')
+  })
+
   it('ignores a forwarded protocol other than http or https', () => {
     const e = event(new Request('http://nuxt.com/', { headers: { 'x-forwarded-proto': 'javascript' } }))
     expect(getRequestProtocol(e, { xForwardedProto: true })).toBe('http')

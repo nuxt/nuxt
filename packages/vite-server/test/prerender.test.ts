@@ -14,7 +14,7 @@ const event = (url: string) => ({ url: new URL(url, 'http://localhost') }) as Re
 
 const pages: Record<string, string> = {
   '/base': '<a href="/base/about">about</a><a href="/base/blog">blog</a>',
-  '/base/blog': '<a href="/base/blog/one">one</a><a href="/base/blog/two">two</a><a href="/base/missing">missing</a><a href="/base/offer%2520code">offer</a>',
+  '/base/blog': '<a href="/base/blog/one">one</a><a href="/base/blog/two">two</a><a href="/base/missing">missing</a><a href="/base/offer%2520code">offer</a><a href="/base/price/100%">malformed</a>',
 }
 
 describe('createPrerenderOptions', () => {
@@ -94,6 +94,13 @@ describe('vite server prerender', () => {
     expect(routes.find(route => route.route === '/missing')).toMatchObject({ error: { status: 404 }, linkedFrom: ['/blog'] })
     expect(routes.find(route => route.route === '/offer%20code')).toMatchObject({ error: { status: 404 }, linkedFrom: ['/blog'] })
     expect(routes.filter(route => !route.error).every(route => !('linkedFrom' in route))).toBe(true)
+  })
+
+  it('ignores a link it cannot percent-decode', async () => {
+    const { routes, done } = await prerender(['/'])
+
+    expect(routes.map(route => route.route)).not.toContain('/price/100%')
+    expect(done[0]!.failed.map(failure => failure.route)).toEqual(['/missing', '/offer%20code'])
   })
 
   it('reports a total of every route queued so far, including routes waiting for a worker', async () => {

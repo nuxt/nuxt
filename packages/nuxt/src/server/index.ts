@@ -165,7 +165,8 @@ export function getRequestURL (event: EventWithURL, options: ForwardedOptions = 
 }
 
 /**
- * The `Host` of the request, or an empty string.
+ * The `Host` of the request: the `Host` header, the host of the request URL when there is
+ * none, or an empty string.
  *
  * @since 4.6.0
  */
@@ -176,7 +177,7 @@ export function getRequestHost (event: EventWithRequest, options: Pick<Forwarded
       return forwarded
     }
   }
-  return event.req.headers.get('host') || ''
+  return event.req.headers.get('host') || (URL.canParse(event.req.url) ? new URL(event.req.url).host : '')
 }
 
 /**
