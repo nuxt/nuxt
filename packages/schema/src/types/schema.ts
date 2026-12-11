@@ -2144,6 +2144,9 @@ export interface ConfigSchema {
    * - `middleware`: Specifies whether it is a middleware handler.
    * - `lazy`: Specifies whether to use lazy loading to import the handler.
    *
+   * `@nuxt/vite-server` only serves route handlers that modules register with `addServerHandler()`
+   * for the `nuxt` server API. It does not serve entries set here, or middleware handlers.
+   *
    * @see [`server/` directory documentation](https://nuxt.com/docs/5.x/directory-structure/server)
    *
    * @note Files from `server/api`, `server/middleware` and `server/routes` will be automatically registered by Nuxt.
