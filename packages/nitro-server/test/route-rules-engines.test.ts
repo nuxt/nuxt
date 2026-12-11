@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
 import { defu } from 'defu'
-import { createMatcherFromFind } from 'h3/rules'
+import { alternatePathReadings, createMatcherFromFind } from 'h3/rules'
 import { createHooks } from 'hookable'
 import { mockEvent } from 'nitro/h3'
 import type { NitroApp } from 'nitro/types'
 import type { Nuxt } from '@nuxt/schema'
-import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRouteRulesMatching } from '@nuxt/kit/internal'
+import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRouteRulesMatching, routePathReadings } from '@nuxt/kit/internal'
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
-import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { generateRouteRulesCorpus } from '../../../test/route-rules-corpus.ts'
 import { getReadingRouteRules } from '../src/runtime/utils/route-rule-readings.ts'
 import { loadRouting } from './routing-module.ts'
 import type { RoutingModule } from './routing-module.ts'
@@ -159,5 +160,42 @@ describe('route rule matching engines', () => {
         }
       }
     }), { numRuns: 300, examples })
+  }, 60_000)
+})
+
+describe('readings of a request path', () => {
+  const rawPathArbitrary = fc.oneof(separatedPathArbitrary, pathArbitrary.chain(path => pathSpellingArbitrary(path)))
+    .map(path => path.replace(/\?.*$/, ''))
+  const corpusPaths = [...new Set(generateRouteRulesCorpus().flatMap(({ paths }) => paths.map(path => path.replace(/\?.*$/, ''))))]
+  const DOT_SEGMENT_RE = /(?:^|\/)(?:\.|%2e){1,2}(?=\/|$)/i
+  const ENCODED_SLASH_RE = /%2f/i
+
+  it('are those h3 merges, besides a reading with a dot segment, an encoded slash or a leading `//`', () => {
+    fc.assert(fc.property(rawPathArbitrary, (path) => {
+      const merged = [path, ...alternatePathReadings(path) ?? []]
+      for (const reading of routePathReadings(path).slice(1)) {
+        const kept = DOT_SEGMENT_RE.test(reading) || ENCODED_SLASH_RE.test(reading) || reading.startsWith('//')
+        expect(merged.includes(reading), `${reading} of ${path}`).toBe(!kept)
+      }
+    }), { numRuns: 5000, examples: corpusPaths.map(path => [path]) })
+  })
+
+  it('resolve served rules for each reading h3 merges, then for each other reading of the path', async () => {
+    const layoutRouteRules = routeRulesArbitrary
+      .filter(routeRules => Object.keys(routeRules).every(isValidKey))
+      .map(routeRules => Object.fromEntries(Object.entries(routeRules).map(([key, rules]) => [key, { ...rules, appLayout: key }])) as Record<string, Record<string, any>>)
+    await fc.assert(fc.asyncProperty(layoutRouteRules, fc.array(rawPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
+      const routing = await loadRouting(routeRules)
+      for (const path of paths) {
+        const merged: string[] = []
+        createMatcherFromFind((method, reading) => {
+          merged.push(reading)
+          return routing.findRouteRules(method, reading)
+        })('GET', path)
+        expect(merged, path).toEqual([path, ...alternatePathReadings(path) ?? []])
+        const readings = [...merged, ...routePathReadings(path).filter(reading => !merged.includes(reading))]
+        expect(routing.getServedReadingRouteRules('GET', path), path).toEqual(readings.map(reading => routing.getServedRouteRules('GET', reading)))
+      }
+    }), { numRuns: 300 })
   }, 60_000)
 })

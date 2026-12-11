@@ -27,7 +27,7 @@ const hooks = createHooks<Record<string, (...args: any[]) => void>>()
 const nitroApp = { hooks } as unknown as NitroApp
 ;(plugin as (app: NitroApp) => void)(nitroApp)
 
-const routeRules = {
+const routeRules: Record<string, Record<string, any>> = {
   '/h/**': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'h' } },
   '/h/:section/:id': { headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'h-detail' } },
   '/s/**': { headers: { 'Cache-Control': 'public, max-age=60', 'x-rule': 's' } },
@@ -38,6 +38,8 @@ const routeRules = {
   '/c/:id': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' } },
   '/same/**': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'same' } },
   '/same/:section/:id': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'same-detail' } },
+  '/m/**': { swr: 600 },
+  '/m/:id': { appMiddleware: { auth: true } },
 }
 
 async function runMiddleware (path: string, cacheControl = 'public, max-age=600') {
@@ -122,6 +124,15 @@ describe('route rule readings plugin', () => {
     for (const path of ['/c/a', '/s/a/b', '/h/a']) {
       expect(await runMiddleware(path), path).toBe('public, max-age=600')
     }
+  })
+
+  it('records private, no-store when the path with its slashes collapsed and encoded slashes kept matches other rules', async () => {
+    expect(getReadingRouteRules((await respond('/m//a/b')).context)).toBeUndefined()
+    const { response, context } = await respond('/m//a%2Fb')
+    expect(context.routeRules).toMatchObject({ cache: { swr: true, maxAge: 600 } })
+    expect(context.routeRules).not.toHaveProperty('appMiddleware')
+    expect(getReadingRouteRules(context)).toEqual({ headers: { 'cache-control': 'private, no-store' } })
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
   })
 
   it('records nothing for a path whose readings match the same rules', async () => {
