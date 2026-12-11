@@ -22,7 +22,7 @@ The utilities in [`nuxt/server`](/docs/guide/going-further/server-imports) are n
 - [Deployment presets](/docs/getting-started/deployment)
 - The [Nitro-only prerender options](#prerendering) in `nitro.prerender`, such as `ignoreStatusCodes`
 
-Prefer `nuxt/server` when it covers what you need. Imports from `nitro` and `nitro/*`, and options under the `nitro` key, tie your code to Nitro, and in some cases to one Nitro major:
+Prefer `nuxt/server` when it covers what you need. Imports from `nitro` and `nitro/*`, and most options under the `nitro` key, tie your code to Nitro, and in some cases to one Nitro major:
 
 | Server builder | Nitro | Nitro-only features |
 | --- | --- | --- |
