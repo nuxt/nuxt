@@ -11,6 +11,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 const COMPONENT_QUERY_RE = /[?&]nuxt_component=/
 const IDENTIFIER_RE = /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u
+const WEBPACK_LIKE_FRAMEWORKS = new Set<string | undefined>(['webpack', 'rspack', 'rsbuild'])
 
 interface TransformPluginOptions {
   getComponents: getComponentsT
@@ -71,7 +72,7 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
     return id.startsWith('virtual:') || id.startsWith('\0virtual:') || isWithinDir(id, nuxt.options.buildDir) || !isIgnored(id, undefined, nuxt)
   }
 
-  return createUnplugin(() => [
+  return createUnplugin((_options, meta) => [
     {
       name: 'nuxt:components:imports-wrapper',
       enforce: 'post',
@@ -92,43 +93,38 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
             throw buildDiagnostics.NUXT_B1021({ export: componentExport }, { method: 'error' })
           }
           const exportWording = componentExport === 'default' ? 'export default' : `export const ${componentExport} =`
+          let code: string[]
           if (mode === 'async') {
-            return {
-              code: [
-                'import { defineAsyncComponent } from "vue"',
-                `${exportWording} defineAsyncComponent(() => import(${JSON.stringify(bare)}).then(r => r[${JSON.stringify(componentExport)}] || r.default || r))`,
-              ].join('\n'),
-              map: null,
-            }
+            code = [
+              'import { defineAsyncComponent } from "vue"',
+              `${exportWording} defineAsyncComponent(() => import(${JSON.stringify(bare)}).then(r => r[${JSON.stringify(componentExport)}] || r.default || r))`,
+            ]
           } else if (mode === 'client') {
-            return {
-              code: [
-                genImport(bare, [{ name: componentExport, as: '__component' }]),
-                'import { createClientOnly } from "#app/components/client-only"',
-                `${exportWording} createClientOnly(__component)`,
-              ].join('\n'),
-              map: null,
-            }
+            code = [
+              genImport(bare, [{ name: componentExport, as: '__component' }]),
+              'import { createClientOnly } from "#app/components/client-only"',
+              `${exportWording} createClientOnly(__component)`,
+            ]
           } else if (mode === 'client,async') {
-            return {
-              code: [
-                'import { defineAsyncComponent } from "vue"',
-                'import { createClientOnly } from "#app/components/client-only"',
-                `${exportWording} defineAsyncComponent(() => import(${JSON.stringify(bare)}).then(r => createClientOnly(r[${JSON.stringify(componentExport)}] || r.default || r)))`,
-              ].join('\n'),
-              map: null,
-            }
+            code = [
+              'import { defineAsyncComponent } from "vue"',
+              'import { createClientOnly } from "#app/components/client-only"',
+              `${exportWording} defineAsyncComponent(() => import(${JSON.stringify(bare)}).then(r => createClientOnly(r[${JSON.stringify(componentExport)}] || r.default || r)))`,
+            ]
           } else if (mode === 'server' || mode === 'server,async') {
             const name = params.get('nuxt_component_name')
-            return {
-              code: [
-                `import { createServerComponent } from ${JSON.stringify(options.serverComponentRuntime)}`,
-                `${exportWording} createServerComponent(${JSON.stringify(name)})`,
-              ].join('\n'),
-              map: null,
-            }
+            code = [
+              `import { createServerComponent } from ${JSON.stringify(options.serverComponentRuntime)}`,
+              `${exportWording} createServerComponent(${JSON.stringify(name)})`,
+            ]
           } else {
             throw buildDiagnostics.NUXT_B1019({ mode: String(mode) }, { method: 'error' })
+          }
+          // A `null` map would keep the original file in `sourcesContent`. Vite drops it only for
+          // empty `mappings`, but unplugin's webpack and rspack loaders then keep the input map.
+          return {
+            code: code.join('\n'),
+            map: { version: 3, sources: [], names: [], mappings: WEBPACK_LIKE_FRAMEWORKS.has(meta.framework) ? ';' : '' },
           }
         },
       },

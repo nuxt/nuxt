@@ -7,6 +7,7 @@ import type { UseHeadInput, VueHeadClient } from '@unhead/vue/types'
 import type { SSRHeadPayload } from '@unhead/vue/server'
 import type { SSRContext, createRenderer } from 'vue-bundle-renderer/runtime'
 import type { NuxtHookRegistry, NuxtRequestEvent, RuntimeConfig } from '@nuxt/schema'
+import type { IslandRenderState } from './components/islands-v2/ssr/render-state'
 
 export type { NuxtLinkOptions } from '@nuxt/schema'
 export type { Serialize } from './types/serialize.js'
@@ -146,6 +147,13 @@ export interface NuxtPayload {
    * @internal
    */
   buildId?: string
+  /**
+   * Marker nonces of each islands v2 island in the HTML, by island key. Hydration trusts no other
+   * nonces, as this stays in the inline payload, the only part always from the render of the HTML.
+   *
+   * @internal
+   */
+  islandNonces?: Record<string, { nonce: string, nonces?: string[] }>
   [key: string]: unknown
 }
 
@@ -184,6 +192,12 @@ export interface NuxtSSRContext extends SSRContext {
   ['~lazyHydratedModules']?: Set<string>
   /** @internal */
   ['~neverHydratedModules']?: Set<string>
+  /**
+   * State of the islands v2 render in progress, set by the island handler.
+   *
+   * @internal
+   */
+  islands?: IslandRenderState
 }
 
 export interface NuxtIslandSlotResponse {
@@ -212,6 +226,19 @@ export interface NuxtIslandContext {
 export interface NuxtIslandResponse {
   id?: string
   html: string
+  /**
+   * Nonce of the islands v2 markers in `html`.
+   */
+  nonce?: string
+  /**
+   * Nonces of nested islands whose markers `html` includes, besides `nonce`.
+   */
+  nonces?: string[]
+  /**
+   * Client path of each chunk the islands v2 `v-load-client` components load, by chunk ref, relative
+   * to the app base URL. Only an app with `remoteIsland` enabled sends it.
+   */
+  chunks?: Record<string, string>
   head: SerializableHead
   props?: Record<string, Record<string, any>>
   components?: Record<string, NuxtIslandClientResponse>

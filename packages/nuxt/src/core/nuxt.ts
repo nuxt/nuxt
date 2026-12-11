@@ -9,7 +9,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, nuxtCtx, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isIslandsV2, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -368,6 +368,10 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   // Temporary until finding better placement for each
   options.appDir = options.alias['#app'] = withTrailingSlash(resolve(distDir, 'app'))
   options.alias['nuxt/app'] ||= options.appDir
+  // islands v2 depends on Vite-only plugins (`#islands-v2-manifest`, `v-load-client`)
+  if (isIslandsV2(options.experimental.componentIslands) && options.builder !== '@nuxt/vite-builder') {
+    throw configDiagnostics.NUXT_B5047({ builder: typeof options.builder === 'string' ? options.builder : 'a custom builder' }, { method: 'error' })
+  }
 
   // De-duplicate key arrays
   for (const key in options.app.head || {}) {

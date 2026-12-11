@@ -6,13 +6,14 @@ import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { FastResponse } from 'srvx'
 import type { ServerRequest } from 'srvx'
-import { filterIslandProps, getIslandHash } from '#app/island-hash'
+import { ISLAND_NAME_RE, filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
 import { mergeIslandHead } from '../utils/island-head'
 import type { NuxtIslandContext, NuxtIslandResponse } from '#app/types'
 import { traceAsync } from '#app/internal/tracing'
-import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
+import { islandsV2Enabled, runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
+import { createMarkerNonce, createMarkerSet } from '#app/components/islands-v2/utils/markers'
 import { serverDiagnostics } from '../diagnostics'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 import { createSSRContext } from 'nuxt/internal/renderer/app'
@@ -143,6 +144,9 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   // Render app
   const renderer = await rendererInstance.getSSRRenderer()
 
+  const islands = islandsV2Enabled ? { markers: createMarkerSet(createMarkerNonce()), nested: new Set<string>(), chunks: {} } : undefined
+  ssrContext.islands = islands
+
   const renderResult = await (tracingChannelNuxt
     ? traceAsync('nuxt.island', { event, ssrContext, islandContext }, () => renderer.renderToString(ssrContext))
     : renderer.renderToString(ssrContext)
@@ -198,20 +202,23 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     }
   }
 
+  // Undefined fields, such as empty `components`, `slots` or `chunks`, or nonces without islands v2,
+  // are dropped from the JSON.
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
     head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),
+    nonce: islands?.markers.nonce,
+    nonces: islands?.nested.size ? [...islands.nested] : undefined,
+    chunks: islands && Object.keys(islands.chunks).length ? islands.chunks : undefined,
   }
 
   await rendererInstance.hooks.callHook('render:island', islandResponse, { event, islandContext })
 
   return islandResponse
 }
-
-const VALID_COMPONENT_NAME_RE = /^[a-z][\w.-]*$/i
 
 async function drainBody (event: H3Event) {
   if (!event.req.body) { return }
@@ -296,7 +303,7 @@ async function getIslandContext (event: H3Event): Promise<NuxtIslandContext> {
   const hashId = componentParts.length > 1 ? componentParts.pop() : undefined
   const componentName = componentParts.join('_')
 
-  if (!componentName || !VALID_COMPONENT_NAME_RE.test(componentName)) {
+  if (!componentName || !ISLAND_NAME_RE.test(componentName)) {
     throw new HTTPError({ status: 400, statusText: 'Invalid island component name' })
   }
 

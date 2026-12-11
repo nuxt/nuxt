@@ -1,9 +1,17 @@
+import { camelize } from 'vue'
 import type { Component } from 'vue'
 
 export type UnsafeIslandPropKey = 'template'
 export type ReservedRootIslandPropKey = 'as' | 'hasOwnProperty'
 
 const RESERVED_ROOT_ISLAND_PROP_KEYS: ReservedRootIslandPropKey[] = ['as', 'hasOwnProperty']
+
+interface PropsOptions {
+  props?: string[] | Record<string, unknown>
+  extends?: PropsOptions
+  mixins?: PropsOptions[]
+  __vccOpts?: PropsOptions
+}
 
 /**
  * Find a `template` key anywhere in island props. With the Vue runtime compiler bundled, a
@@ -63,6 +71,43 @@ export function findReservedRootIslandPropKey (value: unknown, component: Compon
     }
     return attr
   }
+}
+
+/**
+ * Keep only the request props an island declares, so that the caller of an islands v2 request
+ * cannot add attributes (`id`, `onclick`, `innerHTML`, ...) to the island's root element.
+ *
+ * @internal
+ */
+export function pickDeclaredIslandProps (props: Record<string, any> | undefined, component: Component): Record<string, any> {
+  if (!props) {
+    return {}
+  }
+  const names = collectDeclaredPropNames(component as PropsOptions, new Set())
+  const out: Record<string, any> = {}
+  for (const key of Object.keys(props)) {
+    if (names.has(camelize(key))) {
+      out[key] = props[key]
+    }
+  }
+  return out
+}
+
+// Vue merges the props declared through `extends` and `mixins`,
+// and class components keep theirs on `__vccOpts`.
+function collectDeclaredPropNames (component: PropsOptions | undefined, names: Set<string>): Set<string> {
+  const options = component?.__vccOpts ?? component
+  if (!options) {
+    return names
+  }
+  for (const name of Array.isArray(options.props) ? options.props : Object.keys(options.props ?? {})) {
+    names.add(camelize(name))
+  }
+  collectDeclaredPropNames(options.extends, names)
+  for (const mixin of options.mixins ?? []) {
+    collectDeclaredPropNames(mixin, names)
+  }
+  return names
 }
 
 function declaresProp (props: string[] | Record<string, unknown> | undefined, name: string): boolean {

@@ -1,6 +1,6 @@
 import { resolve } from 'pathe'
 import { addComponent, addPlugin, addPluginTemplate, addRouteMiddleware, directoryToURL } from '@nuxt/kit'
-import { configDiagnostics } from '@nuxt/kit/internal'
+import { configDiagnostics, isIslandsV2 } from '@nuxt/kit/internal'
 import { readPackageJSON } from 'pkg-types'
 import type { PackageJson } from 'pkg-types'
 import { resolveModulePath } from 'exsolve'
@@ -10,6 +10,7 @@ import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
+import { resolveNuxtIslandPath } from './utils/index.ts'
 
 type BuiltinComponent = [name: string, file: string, options?: Partial<AddComponentOptions>]
 
@@ -54,7 +55,7 @@ function isPagesEnabled (nuxt: Nuxt) {
 export function addBuiltinsBeforeModules (nuxt: Nuxt) {
   // TODO: revert when deep server component config is properly bundle-split: https://github.com/nuxt/nuxt/pull/29956
   const islandsConfig = nuxt.options.experimental.componentIslands
-  if (nuxt.options.dev || !(typeof islandsConfig === 'object' && islandsConfig.selectiveClient === 'deep')) {
+  if (nuxt.options.dev || !(typeof islandsConfig === 'object' && !isIslandsV2(islandsConfig) && islandsConfig.selectiveClient === 'deep')) {
     addBuiltinComponent(nuxt, ['NuxtWelcome', 'welcome'])
   }
 
@@ -100,7 +101,7 @@ export async function addBuiltinsAfterModules (nuxt: Nuxt) {
   const { experimental } = nuxt.options
 
   if (experimental.componentIslands) {
-    addBuiltinComponent(nuxt, ['NuxtIsland', 'nuxt-island'])
+    addBuiltinComponent(nuxt, ['NuxtIsland', 'nuxt-island', { filePath: resolveNuxtIslandPath(nuxt) }])
   }
 
   if (experimental.deferPrefetchHints) {

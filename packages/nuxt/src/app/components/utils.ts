@@ -10,6 +10,28 @@ import { toArray } from '../utils'
 import type { NuxtApp } from '../nuxt'
 import { START_LOCATION } from '#build/pages'
 import { rawVaporSlotKey } from '#build/nuxt.config.mjs'
+import { VUE_SCOPE_ID_RE } from './islands-v2/utils/markers'
+
+/**
+ * Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.
+ */
+const ISLAND_SCOPE_ID_RE = /^<[^> ]*/
+
+/**
+ * Add the parent's scope id to an island's root tag, reporting an invalid one in dev.
+ * A root comment (fragment or marker) is left untouched as it has no tag.
+ */
+export function withIslandScopeId (html: string, scopeId: string | null | undefined): string {
+  if (!scopeId) { return html }
+  if (!VUE_SCOPE_ID_RE.test(scopeId)) {
+    if (import.meta.dev) {
+      renderDiagnostics.NUXT_E4019({ scopeId })
+    }
+    return html
+  }
+  if (html.startsWith('<!--')) { return html }
+  return html.replace(ISLAND_SCOPE_ID_RE, full => full + ' ' + scopeId)
+}
 
 /**
  * Internal utility

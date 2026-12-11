@@ -80,6 +80,7 @@ interface FixtureMatrixEntry {
   context: 'async' | 'default'
   manifest: 'manifest-on' | 'manifest-off'
   legacyErrors?: boolean
+  islands?: 'v2'
   legacyComponentResolution?: boolean
   nitro?: 2
 }
@@ -103,6 +104,12 @@ const fixtureMatrix: FixtureMatrixEntry[] = [
 const legacyErrorMatrix: FixtureMatrixEntry[] = [
   { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
+]
+
+// The same islands suite against the islands v2 fixture, on the builders that implementation supports.
+const islandsV2Matrix: FixtureMatrixEntry[] = [
+  { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', islands: 'v2' },
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', islands: 'v2' },
 ]
 
 const legacyErrorInclude = ['test/basic.test.ts', 'test/server-components.test.ts', 'test/vite-server-dev-error.test.ts', 'test/dev-error-*.test.ts']
@@ -129,11 +136,12 @@ const nitroV3OnlySuites = ['test/vite-server-*.test.ts', 'test/nitro-vite-enviro
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
   if (entry.legacyErrors) { return legacyErrorInclude }
   if (entry.legacyComponentResolution) { return ['test/basic.test.ts'] }
+  if (entry.islands) { return ['test/server-components.test.ts'] }
   return ['test/*.test.ts']
 }
 
 function fixtureProjectName (entry: FixtureMatrixEntry) {
-  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}${entry.legacyErrors ? '-legacy-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}`
+  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}${entry.legacyErrors ? '-legacy-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}${entry.islands ? `-${entry.islands}` : ''}`
 }
 
 function fixtureProjectEnv (entry: FixtureMatrixEntry) {
@@ -143,6 +151,7 @@ function fixtureProjectEnv (entry: FixtureMatrixEntry) {
     TEST_CONTEXT: entry.context,
     TEST_MANIFEST: entry.manifest,
     ...entry.legacyErrors ? { TEST_ERROR_RENDERING: 'legacy-errors' } : {},
+    ...entry.islands ? { TEST_ISLANDS: entry.islands } : {},
     ...entry.legacyComponentResolution ? { TEST_COMPONENT_RESOLUTION: 'legacy' } : {},
     ...entry.nitro ? { TEST_NITRO_MAJOR: String(entry.nitro) } : {},
   }
@@ -236,7 +245,7 @@ export default defineConfig({
           benchmark: { include: ['test/bench/renderer.bench.ts'] },
         },
       },
-      ...[...fixtureMatrix, ...legacyErrorMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix].map(entry => ({
+      ...[...fixtureMatrix, ...legacyErrorMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix, ...islandsV2Matrix].map(entry => ({
         plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)' })],
         test: {
           name: fixtureProjectName(entry),
@@ -287,6 +296,7 @@ export default defineConfig({
         resolve: {
           alias: {
             '#build/nuxt.config.mjs': resolve('./test/mocks/nuxt-config'),
+            '#build/fetch': resolve('./test/mocks/fetch'),
             '#build/router.options.mjs': resolve('./test/mocks/router-options'),
             '#build/route-rules.mjs': resolve('./test/mocks/route-rules'),
             '#build/unhead-client.mjs': resolve('./test/mocks/unhead-client'),
@@ -295,6 +305,7 @@ export default defineConfig({
             '#build/routes': resolve('./test/mocks/routes'),
             '#internal/nuxt.config.mjs': resolve('./test/mocks/nitro-nuxt-config'),
             '#internal/nuxt/paths': resolve('./test/mocks/paths'),
+            '#islands-v2-manifest': resolve('./test/mocks/islands-v2-manifest'),
             '#internal/nuxt/error-channel': resolve('./packages/nitro-server/src/runtime/utils/error-channel'),
             '#internal/nuxt/host': resolve('./packages/nitro-server/src/runtime/host/nuxt5'),
             '#nuxt-compat/import-meta': resolve('./test/mocks/nitro-compat-import-meta'),

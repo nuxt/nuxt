@@ -170,6 +170,11 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       why: (p: { path: string }) => `\`${p.path}\` is a schema, but schemas can only be declared in \`nuxt.config\` or with \`updateAppConfig()\`.`,
       fix: 'In a module, pass the schema to `updateAppConfig()` from `@nuxt/kit` instead of assigning it to `nuxt.options.appConfig`. Report it to the module author if the module is not your own.',
     },
+    NUXT_B5047: {
+      why: (p: { builder: string }) => `\`experimental.componentIslands: 'v2'\` requires the Vite builder, but \`${p.builder}\` is configured.`,
+      fix: 'Set `builder: \'vite\'` in your `nuxt.config`, or use a different `experimental.componentIslands` mode.',
+      docs: false,
+    },
     NUXT_B5048: {
       why: (p: { issues: string }) => `The app config set in \`nuxt.config\` or by a module does not match its schema:\n  - ${p.issues}`,
       fix: 'Update the listed values in `appConfig` in `nuxt.config`, or the schema they are declared with.',

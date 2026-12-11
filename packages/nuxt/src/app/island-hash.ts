@@ -1,5 +1,9 @@
 import { digest } from 'ohash'
 
+// The names the island handler serves. Hosts refuse any other name, which could change
+// the path or query of the island request (`/`, `?`, `#`, `%`, whitespace).
+export const ISLAND_NAME_RE = /^[a-z][\w.-]*$/i
+
 /**
  * Strip Vue scoped-style attributes (`data-v-*`) from island props before hashing
  * or rendering. Scoped-id markers leak in from parent components and are not part

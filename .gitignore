@@ -30,6 +30,7 @@ dist
 # written by `@netlify/dev` into the project it emulates
 test/fixtures/vite-server-netlify/.gitignore
 test/fixtures/vite-server-universal-deploy-netlify/.gitignore
+test/fixtures/server-components/app-islands-v2-*
 .wrangler
 .cloudflare
 .output
@@ -96,3 +97,4 @@ temp
 
 packages/ui-templates/node-compile-cache/
 flakiness-report/
+.vite-hooks/

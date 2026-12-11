@@ -9,6 +9,7 @@ import type { ProblemSink } from './dev-errors.ts'
 import type { resolveViteOptions } from './utils/options.ts'
 import { InlinedVuePlugin } from './plugins/inlined-vue.ts'
 import { VueJsxPlugin } from './plugins/vue-jsx.ts'
+import { withIslandsV2NodeTransform } from './plugins/islands-v2/index.ts'
 
 export interface VueIntegration {
   /** Plugins that resolve and compile Vue files. */
@@ -27,7 +28,7 @@ export async function resolveVueIntegration (nuxt: Nuxt, options: VuePluginOptio
   return {
     plugins: [
       InlinedVuePlugin(nuxt),
-      vuePlugin(await resolveVuePluginOptions(nuxt, options.vue)),
+      vuePlugin(withIslandsV2NodeTransform(nuxt, await resolveVuePluginOptions(nuxt, options.vue))),
       ...VueJsxPlugin(nuxt, options.vueJsx),
     ],
     config: {

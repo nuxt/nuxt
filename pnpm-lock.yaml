@@ -265,6 +265,9 @@ catalogs:
     '@nuxt/telemetry':
       specifier: ^2.9.2
       version: 2.9.2
+    '@vue/shared':
+      specifier: ^3.5.47
+      version: 3.5.47
     autoprefixer:
       specifier: ^10.7.1
       version: 10.7.1
@@ -735,6 +738,9 @@ catalogs:
     '@vitejs/plugin-vue':
       specifier: ^6.1.1
       version: 6.1.1
+    '@vue/compiler-dom':
+      specifier: 3.5.47
+      version: 3.5.47
     rspack-vue-loader:
       specifier: ^17.7.2
       version: 17.7.2
@@ -2107,6 +2113,15 @@ importers:
       '@vitejs/plugin-vue':
         specifier: catalog:vue
         version: 6.1.1(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))
+      '@vue/compiler-dom':
+        specifier: catalog:vue
+        version: 3.5.47
+      '@vue/compiler-sfc':
+        specifier: 3.5.47
+        version: 3.5.47
+      '@vue/shared':
+        specifier: catalog:build
+        version: 3.5.47
       clickable-path:
         specifier: catalog:build
         version: 0.1.1
@@ -8140,6 +8155,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:

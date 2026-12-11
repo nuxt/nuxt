@@ -34,6 +34,8 @@ export { resolvePackageDeclaration } from './package-declaration.ts'
 
 export { hasOwnSubpathImport } from './subpath-imports.ts'
 
+export { isIslandsV2 } from './islands.ts'
+
 export { isInsideNodeModules, isWithinDir } from './paths.ts'
 export { resolveTypeImportSpecifier } from './type-specifier.ts'
 
