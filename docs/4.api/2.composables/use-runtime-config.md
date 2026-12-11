@@ -17,6 +17,8 @@ const config = useRuntimeConfig()
 ```
 
 ```ts [server/api/foo.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig()
 })
@@ -55,6 +57,8 @@ Variables that need to be accessible on the server are added directly inside `ru
 To access runtime config, we can use `useRuntimeConfig()` composable:
 
 ```ts [server/api/test.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
 
@@ -135,6 +139,8 @@ You can use a custom CDN for serving static assets inside `.output/public` using
 And then access the new CDN url using `config.app.cdnURL`.
 
 ```ts [server/api/foo.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig()
 

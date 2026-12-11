@@ -43,6 +43,8 @@ const { data: notForwarded } = await useAsyncData((_nuxtApp, { signal }) => $fet
 ```
 
 ```ts [server/api/cookies.ts]
+import { defineEventHandler, parseCookies } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const cookies = parseCookies(event)
 
