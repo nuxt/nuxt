@@ -167,6 +167,21 @@ function describeServer (name: string, origin: () => string, differences: string
 
 describe.skipIf(!runs)('route rules applied to a request for a raw path', () => {
   describeServer(isNitropack ? 'nitropack' : 'nitro', () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : undefined)
+
+  it('does not cache a server route response for a path a reading matches uncached rules for', async () => {
+    const first = await requestRaw(url('/'), '/count/a%2Fb')
+    const second = await requestRaw(url('/'), '/count/a%2Fb')
+    expect(JSON.parse(second.body)).toEqual({ count: expect.any(Number) })
+    expect(second.body).not.toBe(first.body)
+    expect(second.headers['cache-control']).toBe('private, no-store')
+  })
+
+  it('caches a server route response for a path whose readings match the same rules', async () => {
+    const first = await requestRaw(url('/'), '/count/a')
+    const second = await requestRaw(url('/'), '/count/a')
+    expect(JSON.parse(second.body)).toEqual({ count: expect.any(Number) })
+    expect(second.body).toBe(first.body)
+  })
 })
 
 describe.skipIf(!runsViteServer)('route rules applied by the vite server builder to a request for a raw path', () => {

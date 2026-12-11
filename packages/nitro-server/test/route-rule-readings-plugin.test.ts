@@ -21,6 +21,7 @@ vi.mock('#nitro/virtual/routing', () => ({
 }))
 
 const { default: plugin } = await import('../src/runtime/plugins/route-rule-readings.ts')
+const { default: middleware } = await import('../src/runtime/middleware/route-rule-readings.ts')
 
 const hooks = createHooks<Record<string, (...args: any[]) => void>>()
 const nitroApp = { hooks } as unknown as NitroApp
@@ -37,6 +38,14 @@ const routeRules = {
   '/c/:id': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' } },
   '/same/**': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'same' } },
   '/same/:section/:id': { headers: { 'cache-control': 'public, max-age=60', 'x-rule': 'same-detail' } },
+}
+
+async function runMiddleware (path: string) {
+  const event = mockEvent(`http://nuxt${path}`)
+  await hooks.callHook('request', event)
+  event.res.headers.set('cache-control', 'public, max-age=600')
+  await middleware(event)
+  return event.res.headers.get('cache-control')
 }
 
 async function respond (path: string, headers?: Record<string, string>) {
@@ -96,6 +105,17 @@ describe('route rule readings plugin', () => {
     const { response, context } = await respond('/s/a%2Fb')
     expect(getReadingRouteRules(context)).toEqual({ headers: { 'x-rule': 's', 'cache-control': 'private, no-store' } })
     expect(response.headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it('sets the recorded cache-control on the response of a request before its handler runs', async () => {
+    expect(await runMiddleware('/c/a%2Fb')).toBe('private, no-store')
+    expect(await runMiddleware('/s/a%2Fb')).toBe('private, no-store')
+  })
+
+  it('leaves the cache-control of a request whose readings match the same rules', async () => {
+    for (const path of ['/c/a', '/s/a/b', '/h/a']) {
+      expect(await runMiddleware(path), path).toBe('public, max-age=600')
+    }
   })
 
   it('records nothing for a path whose readings match the same rules', async () => {

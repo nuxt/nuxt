@@ -10,4 +10,6 @@ export const routeRules = {
   '/u/:id/:tab': { ssr: true },
   '/api/**': { headers: { 'access-control-allow-origin': 'https://a.example', 'x-rule': 'api' } },
   '/api/:id': { headers: { 'access-control-allow-origin': 'https://b.example', 'x-rule': 'api-detail' } },
+  '/count/**': { headers: { 'cache-control': 'private, no-store' } },
+  '/count/:id': { cache: { maxAge: 60 }, headers: { 'cache-control': 'public, max-age=60' } },
 }
