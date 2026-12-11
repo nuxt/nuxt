@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { request } from 'node:http'
 import { createServer } from 'node:net'
+import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { url } from '@nuxt/test-utils/e2e'
@@ -173,7 +174,7 @@ describe.skipIf(!runsViteServer)('route rules applied by the vite server builder
   let origin = ''
 
   beforeAll(async () => {
-    const rootDir = copyFixture('route-rules', 'route-rules-vite-server').pathname
+    const rootDir = fileURLToPath(copyFixture('route-rules', 'route-rules-vite-server'))
     const outputDir = join(rootDir, '.output-vite-server')
     await buildInProcess(rootDir, { buildDir: join(rootDir, '.nuxt-vite-server'), server: { builder: 'vite' }, nitro: { output: { dir: outputDir } } })
     const port = await getFreePort()
