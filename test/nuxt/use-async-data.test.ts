@@ -1524,7 +1524,7 @@ describe('useAsyncData', () => {
     it('should preserve an SSR error during delayed component hydration without refetching', async () => {
       const nuxtApp = useNuxtApp()
       nuxtApp.isHydrating = false
-      nuxtApp.payload._errors[uniqueKey] = createError({ statusCode: 503, message: 'server failure' })
+      nuxtApp.payload._errors[uniqueKey] = createError({ status: 503, message: 'server failure' })
       const promiseFn = vi.fn(() => Promise.resolve('client'))
 
       const container = document.createElement('div')
@@ -1542,7 +1542,7 @@ describe('useAsyncData', () => {
       await flushPromises()
 
       expect(result.status.value).toBe('error')
-      expect(result.error.value).toMatchObject({ statusCode: 503, message: 'server failure' })
+      expect(result.error.value).toMatchObject({ status: 503, message: 'server failure' })
       expect(result.data.value).toBeUndefined()
       expect(promiseFn).not.toHaveBeenCalled()
     })
