@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
+import type { NuxtConfig } from 'nuxt/schema'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { url } from '@nuxt/test-utils/e2e'
 
@@ -119,10 +121,10 @@ interface Response {
 }
 
 /** Send a request for `path` as written, which `fetch` would normalise first. */
-function requestRaw (origin: string, path: string): Promise<Response> {
+function requestRaw (origin: string, path: string, headers: Record<string, string> = {}): Promise<Response> {
   const { hostname, port } = new URL(origin)
   return new Promise((resolve, reject) => {
-    const req = request({ host: hostname === 'localhost' ? '127.0.0.1' : hostname, port, path, method: 'GET', headers: { accept: 'text/html' } }, (res) => {
+    const req = request({ host: hostname === 'localhost' ? '127.0.0.1' : hostname, port, path, method: 'GET', headers: { accept: 'text/html', ...headers } }, (res) => {
       let body = ''
       res.setEncoding('utf8')
       res.on('data', (chunk: string) => { body += chunk })
@@ -352,17 +354,7 @@ describe.skipIf(!runsViteServer)('route rules applied by the vite server builder
   let origin = ''
 
   beforeAll(async () => {
-    const rootDir = fileURLToPath(copyFixture('route-rules', 'route-rules-vite-server'))
-    const outputDir = join(rootDir, '.output-vite-server')
-    await buildInProcess(rootDir, { buildDir: join(rootDir, '.nuxt-vite-server'), server: { builder: 'vite' }, nitro: { output: { dir: outputDir } } })
-    const port = await getFreePort()
-    origin = `http://127.0.0.1:${port}`
-    server = spawn(process.execPath, [join(outputDir, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1' }, stdio: 'ignore' })
-    for (let attempt = 0; attempt < 200; attempt++) {
-      if (await requestRaw(origin, '/').then(() => true, () => false)) { return }
-      await new Promise(resolve => setTimeout(resolve, 100))
-    }
-    throw new Error('vite server build did not start')
+    ({ server, origin } = await serveFixtureCopy('vite-server', { server: { builder: 'vite' } }))
   }, 240 * 1000)
 
   afterAll(() => {
@@ -371,6 +363,76 @@ describe.skipIf(!runsViteServer)('route rules applied by the vite server builder
 
   describeServer('vite server', () => origin, DOUBLE_ENCODED_PATHS, srvxStatus)
 })
+
+/** A root catch-all server route responding to a request with an `x-user` header, which the renderer serves otherwise. */
+const CATCH_ALL_ROUTE = `import { defineEventHandler, getRequestHeader } from 'nuxt/server'
+
+export default defineEventHandler((event) => {
+  const user = getRequestHeader(event, 'x-user')
+  if (user) {
+    return { route: 'catch-all', user }
+  }
+})
+`
+
+describe.skipIf(!runs)('route rules of a payload url a root catch-all server route shares with the renderer', () => {
+  const name = isNitropack ? 'nitropack' : 'nitro'
+  const path = '/x/users/_payload.json'
+  let server: ChildProcess | undefined
+  let origin = ''
+
+  beforeAll(async () => {
+    const routeRules = { '/x/**': { swr: 60 }, '/x/users/:id': { cache: false as const }, '/x/s/:section/:id': { swr: 600 } }
+    ;({ server, origin } = await serveFixtureCopy('catch-all', { routeRules }, (rootDir) => {
+      writeFileSync(join(rootDir, 'server/routes/[...].ts'), CATCH_ALL_ROUTE)
+    }))
+  }, 240 * 1000)
+
+  afterAll(() => {
+    server?.kill()
+  })
+
+  it.skipIf(isNitropack)(`${name}: does not store a response the renderer or the catch-all route sends for a payload url`, async () => {
+    const rendered = await requestRaw(origin, path)
+    expect(readRendering(rendered)?.payload).toBe(true)
+    for (const user of ['a', 'b']) {
+      const response = await requestRaw(origin, path, { 'x-user': user })
+      expect(JSON.parse(response.body)).toEqual({ route: 'catch-all', user })
+    }
+  })
+
+  it.skipIf(isNitropack)(`${name}: does not store the payload of a payload url whose request path and payload path match different cache rules`, async () => {
+    const previous = await requestRaw(origin, '/x/s/me/_payload.json')
+    const response = await requestRaw(origin, '/x/s/me/_payload.json')
+    expect(readRendering(previous)?.payload).toBe(true)
+    expect(isStoredCopy(previous, response)).toBe(false)
+  })
+
+  it.runIf(isNitropack)(`${name}: renders the payload of the page for a payload url the catch-all route is registered for`, async () => {
+    const response = await requestRaw(origin, path, { 'x-user': 'a' })
+    expect(readRendering(response)?.payload).toBe(true)
+  })
+})
+
+/**
+ * Build a copy of the fixture with `overrides`, after `prepare` has changed the copy, and start
+ * its server on a free port.
+ */
+async function serveFixtureCopy (name: string, overrides: NuxtConfig, prepare?: (rootDir: string) => void) {
+  const rootDir = fileURLToPath(copyFixture('route-rules', `route-rules-${name}`))
+  prepare?.(rootDir)
+  const outputDir = join(rootDir, `.output-${name}`)
+  await buildInProcess(rootDir, { ...overrides, buildDir: join(rootDir, `.nuxt-${name}`), nitro: { output: { dir: outputDir } } })
+  const port = await getFreePort()
+  const origin = `http://127.0.0.1:${port}`
+  const server = spawn(process.execPath, [join(outputDir, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1' }, stdio: 'ignore' })
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (await requestRaw(origin, '/').then(() => true, () => false)) { return { server, origin } }
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  server.kill()
+  throw new Error(`${name} build did not start`)
+}
 
 function getFreePort (): Promise<number> {
   return new Promise((resolve, reject) => {

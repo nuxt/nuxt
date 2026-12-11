@@ -40,7 +40,7 @@ const ROUTE_RULES = {
   '/:a/:b/:c': { headers: { 'x-depth': '3' } },
 }
 
-const ROUTES = ['/**', '/a/**', '/:id/**', '/_payload.json', '/a/_payload.json', '/:id/_payload.json', '/a/:id/_payload.json', '/:a/:b', '/a/*', '/a/b/**']
+const ROUTES = ['/**', '/**:slug', '/a/**', '/:id/**', '/_payload.json', '/a/_payload.json', '/:id/_payload.json', '/a/:id/_payload.json', '/:a/:b', '/a/*', '/a/b/**']
 const METHODS = ['GET', 'HEAD', 'POST', 'OPTIONS', 'PUT']
 const PATHS = ['/_payload.json', '/a/_payload.json', '/b/_payload.json', '/a/b/_payload.json', '/b/a/_payload.json', '/a/a/_payload.json']
 
