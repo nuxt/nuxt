@@ -2102,8 +2102,9 @@ export interface ConfigSchema {
    *
    * `'nitro'` and `'vite'` are shorthands for `'@nuxt/nitro-server'` and `'@nuxt/vite-server'`.
    * `'@nuxt/vite-server'` is experimental and ships no server runtime: with SSR enabled it
-   * renders with the Nuxt SSR renderer and serves the server handlers modules register for
-   * the `nuxt` server API, and with `ssr: false` it produces a static SPA.
+   * renders with the Nuxt SSR renderer and serves the route handlers modules register for
+   * the `nuxt` server API (but not server middleware), and with `ssr: false` it produces a
+   * static SPA.
    */
   server: {
     builder?: '@nuxt/nitro-server' | '@nuxt/vite-server' | 'nitro' | 'vite' | (string & {}) | NuxtServerBuilder
