@@ -368,7 +368,7 @@ export function isGeneratedPayloadRouteRule (route: RouteRulesRoute, generatedKe
  * @internal
  */
 export function dynamicGeneratedPayloadKeys (generatedKeys: Array<string> | undefined): Set<string> {
-  return new Set(generatedKeys?.filter(key => /[:*]/.test(key.replace(ESCAPED_CHAR_RE, ''))))
+  return new Set(generatedKeys?.filter(key => /[:*({]/.test(key.replace(ESCAPED_CHAR_RE, ''))))
 }
 
 const CATCH_ALL_KEY_RE = /\/\*\*(?::[\w$]+)?$/
