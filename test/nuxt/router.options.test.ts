@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import type { TransitionProps } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import { flushPromises } from '@vue/test-utils'
 import { NuxtLayout, NuxtPage } from '#components'
@@ -153,6 +154,105 @@ describe('scrollBehavior of router options with global transition', () => {
     expect(pageStartSpy).toHaveBeenCalled()
     expect(pageLoadingEnd).toHaveBeenCalled()
     await expect.poll(() => scrollTo.mock.calls.length).toBeGreaterThan(0)
+    expect(pageTransitionFinish).toHaveBeenCalledBefore(scrollTo)
+  })
+})
+
+// https://github.com/nuxt/nuxt/issues/37130
+describe('scrollBehavior with a transition that shows both pages at once', () => {
+  let wrapper: VueWrapper<unknown>
+  let scrollTo: ReturnType<typeof vi.spyOn>
+  const cleanups: Array<() => void> = []
+
+  const pageTransitionFinish = vi.fn()
+  const pageLoadingEnd = vi.fn()
+  const transition = ref<TransitionProps>()
+
+  beforeAll(async () => {
+    const router = useRouter()
+    cleanups.push(
+      router.addRoute({ path: '/overlap/a', component: SyncComponent }),
+      router.addRoute({ path: '/overlap/b', component: SyncComponent }),
+      router.addRoute({ path: '/overlap/meta-a', component: SyncComponent, meta: { pageTransition: { name: 'fade', duration: 50 } } }),
+      router.addRoute({ path: '/overlap/meta-b', component: SyncComponent, meta: { pageTransition: { name: 'fade', duration: 50 } } }),
+      useNuxtApp().hook('page:transition:finish', pageTransitionFinish),
+      useNuxtApp().hook('page:loading:end', pageLoadingEnd),
+    )
+    wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h(NuxtPage, { transition: transition.value }),
+    }), { global: { stubs: { transition: false } } })
+  })
+
+  afterAll(() => {
+    wrapper.unmount()
+    for (const cleanup of cleanups) {
+      cleanup()
+    }
+  })
+
+  // go to `path` and wait for that navigation's own scroll and transition, so their events can't leak into the next one
+  async function settleAt (path: string) {
+    const router = useRouter()
+    if (router.currentRoute.value.fullPath !== path) {
+      const scrolledAt: string[] = []
+      vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => { scrolledAt.push(router.currentRoute.value.fullPath) })
+      await navigateTo(path)
+      await flushPromises()
+      await expect.poll(() => scrolledAt).toContain(path)
+    }
+    await expect.poll(() => useNuxtApp()['~transitionPromise']).toBeUndefined()
+  }
+
+  async function navigateFrom (from: string, to: string | (() => unknown)) {
+    await settleAt(from)
+    vi.clearAllMocks()
+    scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => { })
+
+    await (typeof to === 'string' ? navigateTo(to) : to())
+    await flushPromises()
+    await expect.poll(() => pageLoadingEnd.mock.calls.length).toBeGreaterThan(0)
+    await expect.poll(() => pageTransitionFinish.mock.calls.length).toBeGreaterThan(0)
+    await expect.poll(() => scrollTo.mock.calls.length).toBeGreaterThan(0)
+  }
+
+  it.each([
+    ['with no mode', { name: 'fade', duration: 50 }],
+    ['with `in-out` mode', { name: 'fade', mode: 'in-out', duration: 50 }],
+  ] as const)('should scroll to top before the transition ends %s', async (_, props) => {
+    transition.value = props
+    await navigateFrom('/overlap/a', '/overlap/b')
+    expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 0 })
+    expect(scrollTo).toHaveBeenCalledBefore(pageTransitionFinish)
+  })
+
+  it('should scroll to top before the transition ends with a `pageTransition` from page meta', async () => {
+    transition.value = undefined
+    await navigateFrom('/overlap/meta-a', '/overlap/meta-b')
+    expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 0 })
+    expect(scrollTo).toHaveBeenCalledBefore(pageTransitionFinish)
+  })
+
+  it('should wait for the transition to end with `out-in` mode', async () => {
+    transition.value = { name: 'fade', mode: 'out-in', duration: 50 }
+    await navigateFrom('/overlap/a', '/overlap/b')
+    expect(pageTransitionFinish).toHaveBeenCalledBefore(scrollTo)
+  })
+
+  it('should wait for the transition to end when scrolling to a hash', async () => {
+    const element = document.createElement('h2')
+    element.id = 'section'
+    document.body.appendChild(element)
+    onTestFinished(() => element.remove())
+    transition.value = { name: 'fade', duration: 50 }
+    await navigateFrom('/overlap/a', '/overlap/b#section')
+    expect(pageTransitionFinish).toHaveBeenCalledBefore(scrollTo)
+  })
+
+  it('should wait for the transition to end when restoring a saved position', async () => {
+    transition.value = { name: 'fade', duration: 50 }
+    await settleAt('/overlap/a')
+    await navigateFrom('/overlap/b', () => useRouter().back())
+    expect(useRoute().path).toBe('/overlap/a')
     expect(pageTransitionFinish).toHaveBeenCalledBefore(scrollTo)
   })
 })
