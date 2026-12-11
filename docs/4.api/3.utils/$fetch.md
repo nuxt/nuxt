@@ -125,9 +125,9 @@ Unless you set `responseType`, the body is read according to the `content-type` 
 
 | `content-type`                                                   | Resolves to                           |
 | ---------------------------------------------------------------- | ------------------------------------- |
-| `application/json`, any `+json` type, or no `content-type`       | Parsed JSON, or `undefined` if empty  |
+| `application/json`, `application/*+json`, or no `content-type`   | Parsed JSON, or `undefined` if empty  |
 | `text/event-stream`                                              | A `ReadableStream`                    |
-| `text/*` or `application/xml`                                    | A string                              |
+| `text/*`, or exactly `application/xml`, `application/xhtml`, `application/html` or `image/svg` | A string |
 | Anything else                                                    | A `Blob`                              |
 
 Responses to `HEAD` requests and responses with a `204`, `205` or `304` status have no body to read.
