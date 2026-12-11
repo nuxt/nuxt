@@ -163,7 +163,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     prerenderErrorPages: resolvePrerenderErrorPages(experimental.prerenderErrorPages),
     ssrErrorBoundary: typeof experimental.ssrErrorBoundary === 'boolean' ? experimental.ssrErrorBoundary : true,
     componentIslands: resolveComponentIslands(experimental.componentIslands),
-    typedPages: bool('experimental.typedPages', experimental.typedPages, true),
     serverPathFallback: bool('experimental.serverPathFallback', experimental.serverPathFallback, true),
     watcher: oneOf('experimental.watcher', experimental.watcher, ['chokidar', 'parcel', 'chokidar-granular', 'builder'], 'builder'),
     scanPageMeta: typeof experimental.scanPageMeta === 'boolean' || experimental.scanPageMeta === 'after-resolve' ? experimental.scanPageMeta : 'after-resolve',

@@ -204,8 +204,8 @@ describe('a server builder matching', () => {
     expect(report).toHaveBeenCalledWith({ paths: ['/parent/child'] })
   })
 
-  it.each([true, false])('skips the early 404 patterns without `scanPageMeta` when `typedPages` is %s', async (typedPages) => {
-    expect(await early404Patterns('{ ...shared }', { scanPageMeta: false, typedPages })).toBeUndefined()
+  it('skips the early 404 patterns without `scanPageMeta`', async () => {
+    expect(await early404Patterns('{ ...shared }', { scanPageMeta: false })).toBeUndefined()
   })
 
   it('uses the file path of a page in the early 404 patterns when its metadata has a spread', async () => {

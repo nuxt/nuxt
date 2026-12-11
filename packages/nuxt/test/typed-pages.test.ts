@@ -60,7 +60,6 @@ describe('typed pages', () => {
       overrides: {
         _prepare: true,
         buildDir,
-        experimental: { typedPages: true },
         modules: [
           (_options, nuxt) => {
             nuxt.hook('pages:extend', (pages) => {
@@ -96,7 +95,6 @@ describe('typed pages', () => {
         buildDir,
         typesDir: buildDir,
         typescript: { typeCheck: false },
-        experimental: { typedPages: true },
       },
     })
     onTestFinished(() => nuxt.close())
@@ -154,7 +152,7 @@ async function generateTypes (pages: Record<string, string>) {
   }
   writeFileSync(join(rootDir, 'nuxt.config.ts'), 'export default defineNuxtConfig({})')
 
-  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true, experimental: { typedPages: true } } })
+  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { _prepare: true } })
   onTestFinished(() => nuxt.close())
   await buildNuxt(nuxt)
   return readFileSync(join(nuxt.options.buildDir, 'types/typed-router.d.ts'), 'utf8')
@@ -193,7 +191,7 @@ describe('pages without a usable vue-router', () => {
     return rootDir
   }
 
-  async function prepare (rootDir: string, typedPages: boolean) {
+  async function prepare (rootDir: string) {
     const buildDir = join(rootDir, '.nuxt')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     onTestFinished(() => warn.mockRestore())
@@ -201,7 +199,7 @@ describe('pages without a usable vue-router', () => {
     const nuxt = await loadNuxt({
       cwd: rootDir,
       ready: true,
-      overrides: { _prepare: true, buildDir, experimental: { typedPages } },
+      overrides: { _prepare: true, buildDir },
     })
     onTestFinished(() => nuxt.close())
 
@@ -212,10 +210,10 @@ describe('pages without a usable vue-router', () => {
     return { nuxt, buildDir }
   }
 
-  it.each([true, false])('prepares without typed routes when the project has no vue-router (typedPages: %s)', async (typedPages) => {
+  it('prepares without typed routes when the project has no vue-router', async () => {
     missingPackages.add('vue-router')
 
-    const { buildDir } = await prepare(createProject(), typedPages)
+    const { buildDir } = await prepare(createProject())
 
     expect(ensureDependencyInstalled).toHaveBeenCalledWith('vue-router', expect.objectContaining({ dev: false }))
     expect(existsSync(join(buildDir, 'types/typed-router.d.ts'))).toBe(false)
@@ -224,26 +222,21 @@ describe('pages without a usable vue-router', () => {
     expect(readFileSync(join(buildDir, 'tsconfig.json'), 'utf8')).not.toContain('vue-router/volar')
   })
 
-  it.each([true, false])('prepares without typed routes when the project installs vue-router v4 (typedPages: %s)', async (typedPages) => {
+  it('prepares without typed routes when the project installs vue-router v4', async () => {
     const report = vi.spyOn(buildDiagnostics, 'NUXT_B1023')
     onTestFinished(() => report.mockRestore())
 
-    const { buildDir } = await prepare(createProject('4.6.4'), typedPages)
+    const { buildDir } = await prepare(createProject('4.6.4'))
 
     expect(report).toHaveBeenCalledWith(expect.objectContaining({ name: 'vue-router', version: '4.6.4' }))
     expect(existsSync(join(buildDir, 'types/typed-router.d.ts'))).toBe(false)
     expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).not.toContain('types="vue-router')
   })
 
-  it.each([
-    [true, undefined],
-    [true, '4.6.4'],
-    [false, undefined],
-    [false, '4.6.4'],
-  ])('fails with the install command outside of prepare (typedPages: %s, vue-router: %s)', async (typedPages, version) => {
+  it.each([undefined, '4.6.4'])('fails with the install command outside of prepare (vue-router: %s)', async (version) => {
     if (!version) { missingPackages.add('vue-router') }
 
-    await withDiagnosticsAsync(() => expect(loadNuxt({ cwd: createProject(version), ready: true, overrides: { experimental: { typedPages } } })).rejects.toMatchObject({
+    await withDiagnosticsAsync(() => expect(loadNuxt({ cwd: createProject(version), ready: true })).rejects.toMatchObject({
       name: 'NUXT_B1038',
       message: version
         ? `Pages need \`vue-router@${range}\`, but the project has \`vue-router@${version}\` installed.`
