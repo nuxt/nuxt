@@ -36,12 +36,15 @@ This is suitable for files that have to keep their names (e.g. `robots.txt`) _or
 
 ## Server Directory
 
-The [`server/`](/docs/directory-structure/server) directory is the directory that contains the server-side code of the Nuxt application. It contains the following subdirectories:
-- [`api/`](/docs/directory-structure/server#server-routes): contains the API routes of the application.
-- [`routes/`](/docs/directory-structure/server#server-routes): contains the server routes of the application (e.g. dynamic `/sitemap.xml`).
-- [`middleware/`](/docs/directory-structure/server#server-middleware): run code before a server route is processed
-- [`plugins/`](/docs/directory-structure/server#server-plugins): use plugins and more at the creation of the Nuxt server
-- [`utils/`](/docs/directory-structure/server#server-utilities): add functions throughout your application that can be used in your server  code.
+The [`server/`](/docs/directory-structure/server) directory contains the server code of the Nuxt application. It contains the following subdirectories:
+- [`api/`](/docs/directory-structure/server/api): contains the API routes of the application, prefixed with `/api`.
+- [`routes/`](/docs/directory-structure/server/routes): contains the server routes of the application without a prefix (e.g. a generated `/sitemap.xml`).
+- [`middleware/`](/docs/directory-structure/server/middleware): runs code on every request, before the server route or page.
+- [`plugins/`](/docs/directory-structure/server/plugins): registers Nitro plugins, which run once when the server starts.
+- [`utils/`](/docs/directory-structure/server/utils): adds functions that are auto-imported in your server code.
+- [`types/`](/docs/directory-structure/server/types): adds types that are auto-imported in your server code.
+- [`tasks/`](/docs/directory-structure/server/tasks): defines Nitro tasks, which run on demand or on a schedule.
+- [`assets/`](/docs/directory-structure/server/assets): contains files bundled with the server, which server code can read at runtime.
 
 ## Shared Directory
 
