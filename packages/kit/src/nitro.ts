@@ -1,4 +1,3 @@
-import { defu } from 'defu'
 import { normalize } from 'pathe'
 import type { DevServerHandler, DevServerHandlerInput, NitroInstance, Nuxt, NuxtImport, RendererPluginEntry, RendererPluginInput, ServerApi, ServerApiVariants, ServerHandler, ServerHandlerInput, ServerPlugin, ServerPluginInput } from '@nuxt/schema'
 import type { NitroRouteConfig } from './nitro-types.ts'
@@ -6,6 +5,7 @@ import type { NitroRouteConfig } from './nitro-types.ts'
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { getNitroVersion } from './compatibility.ts'
 import { getServerBuilderMeta } from './internal/server-builder.ts'
+import { writeRouteRules } from './internal/route-rules-update.ts'
 import { toArray } from './utils.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
@@ -420,16 +420,23 @@ export function addServerScanDir (dirs: string | string[], opts: { prepend?: boo
 }
 
 /**
- * Add route rules to the nitro router.
+ * Update the route rules the application serves, keyed by route pattern.
+ *
+ * A key a rule sets replaces the key the pattern already had, and leaves the pattern's other keys
+ * as they are, so a module sets what it means to set without discarding the rules the application
+ * or another module supplies for the same pattern. Between modules, the last write wins.
+ *
+ * Call it from a module's setup, or from a hook at any point in the build. Until the build has a
+ * server, the rules join the configuration in `nuxt.options.routeRules` and the build compiles
+ * them. Once the server is running, they are applied to it and the routes that match them are
+ * re-resolved, and the promise resolves once they have been. On a build with no server of its own,
+ * such as the static one, they join the configuration.
+ *
+ * @example
+ * ```ts
+ * await updateRouteRules({ '/blog/**': { swr: 3600 } })
+ * ```
  */
-export async function updateRouteRules (routeRules: Record<string, NitroRouteConfig> = {}, opts: { merge?: boolean } = {}): Promise<void> {
-  const nitro = useNitro()
-  await nitro.updateConfig({
-    routeRules: opts.merge
-      ? defu(routeRules, nitro.options.routeRules)
-      : {
-          ...nitro.options.routeRules,
-          ...routeRules,
-        } as any,
-  })
+export async function updateRouteRules (routeRules: Record<string, NitroRouteConfig>): Promise<void> {
+  await writeRouteRules(useNuxt(), 'module', routeRules)
 }
