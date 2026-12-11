@@ -11,7 +11,7 @@ import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRo
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
 import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
-import { generateRouteRulesCorpus } from '../../../test/route-rules-corpus.ts'
+import { generateRouteRulesCorpusPaths } from '../../../test/route-rules-corpus.ts'
 import { getReadingRouteRules } from '../src/runtime/utils/route-rule-readings.ts'
 import { loadRouting } from './routing-module.ts'
 import type { RoutingModule } from './routing-module.ts'
@@ -167,7 +167,7 @@ describe('route rule matching engines', () => {
 describe('readings of a request path', () => {
   const rawPathArbitrary = fc.oneof(separatedPathArbitrary, pathArbitrary.chain(path => pathSpellingArbitrary(path)))
     .map(path => path.replace(/\?.*$/, ''))
-  const corpusPaths = [...new Set(generateRouteRulesCorpus().flatMap(({ paths }) => paths.map(path => path.replace(/\?.*$/, ''))))]
+  const corpusPaths = [...new Set(generateRouteRulesCorpusPaths().map(path => path.replace(/\?.*$/, '')))]
   const DOT_SEGMENT_RE = /(?:^|\/)(?:\.|%2e){1,2}(?=\/|$)/i
   const ENCODED_SLASH_RE = /%2f/i
 
