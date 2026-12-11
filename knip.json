@@ -37,6 +37,7 @@
         "test/e2e/*.ts",
         "test/fixtures/route-rules/**/*.{ts,vue}",
         "test/renderer/*.ts",
+        "test/route-rules-main-oracle/**/*.ts",
         "test/no-jiti/*.mjs",
         "test/runtime/app/**/*.ts",
         "test/mocks/app-config.ts",
@@ -174,7 +175,8 @@
     },
     "packages/nitropack-server": {
       "entry": [
-        "src/runtime/**/*.{js,ts,mjs}!"
+        "src/runtime/**/*.{js,ts,mjs}!",
+        "test/route-rules-main-oracle/*.ts"
       ],
       "ignoreDependencies": [
         "mocked-exports",

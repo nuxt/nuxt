@@ -100,6 +100,7 @@
     "pkg-pr-new": "catalog:dev",
     "playwright-core": "catalog:dev",
     "rollup": "catalog:dev",
+    "rou3": "catalog:build",
     "sherif": "catalog:dev",
     "simple-git-hooks": "catalog:dev",
     "srvx": "catalog:nitro-runtime",
