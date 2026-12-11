@@ -8,8 +8,10 @@ export default (nitroApp: NitroApp): void => {
   const baseURL = getServedBaseURL(useRuntimeConfig())
   // TODO(ofetch): pass `defaults: { baseURL }` once https://github.com/unjs/ofetch/pull/676 ships
   globalThis.$fetch = createFetch({
-    fetch: (input: RequestInfo | URL, init?: RequestInit & { baseURL?: string }, context?: Record<string, unknown>) => {
+    fetch: (input: RequestInfo | URL, init?: RequestInit & { baseURL?: string }, parent?: Record<string, unknown> | { req?: Request, context?: Record<string, unknown> }) => {
       const request = typeof input === 'string' && init?.baseURL === undefined ? withBase(input, baseURL) : input
+      // an app's `fetch` passes the request it comes from along with the context to seed
+      const context = parent && 'req' in parent && parent.req instanceof Request ? parent.context : parent
       return nitroApp.localFetch(request as string, context ? { ...init, context } : init)
     },
   }) as unknown as typeof globalThis.$fetch

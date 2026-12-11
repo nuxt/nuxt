@@ -74,8 +74,9 @@ const UNFORWARDED_HEADERS = new Set([
   'upgrade',
 ])
 
-// the builder's `fetch` takes the request context as an internal third argument
-type InProcessFetch = (request: unknown, options: unknown, context: Record<string, unknown>) => Promise<Response>
+// the builder's `fetch` takes the parent request as an internal third argument, so the request it
+// dispatches inherits its `runtime`, `waitUntil` and `ip` as well as the context it is given
+type InProcessFetch = (request: unknown, options: unknown, parent: { req: Request, context: Record<string, unknown> }) => Promise<Response>
 
 const requestFetchers = new WeakMap<NuxtRequestEvent, TypedFetch>()
 
@@ -94,7 +95,7 @@ function createRequestFetch (event: NuxtRequestEvent): TypedFetch {
         }
         options = { ...options, headers }
       }
-      return (base.native as unknown as InProcessFetch)(request, options, { ...event.context, nuxt: undefined })
+      return (base.native as unknown as InProcessFetch)(request, options, { req: event.req, context: { ...event.context, nuxt: undefined } })
     },
   }) as unknown as TypedFetch
 }
