@@ -112,6 +112,21 @@ describe('ssrSourcemapPlugin', () => {
     expect(await plugin.load.handler(join(distDir, '../../../outside.mjs'))).toBeUndefined()
   })
 
+  it('strips a sourceMappingURL directive written as a block comment', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-ssr-sourcemap-block-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+
+    const distDir = join(root, '.nuxt/dist/server')
+    const distChunk = join(distDir, 'server.mjs')
+    const mapJson = JSON.stringify({ version: 3, sources: ['../../../app.ts'], names: [], mappings: 'AAAA' })
+
+    await mkdir(distDir, { recursive: true })
+    await writeFile(distChunk, 'export const b = 2\n/*# sourceMappingURL=server.mjs.map */\n')
+    await writeFile(`${distChunk}.map`, mapJson)
+
+    expect(await ssrSourcemapPlugin([distDir]).load.handler(distChunk)).toEqual({ code: 'export const b = 2', map: mapJson })
+  })
+
   it('matches chunks accessed through the realpath of a symlinked buildDir', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nuxt-ssr-sourcemap-link-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
