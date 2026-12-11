@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { decode, encode } from '@jridgewell/sourcemap-codec'
 import type { SourceMapSegment } from '@jridgewell/sourcemap-codec'
 import { buildNuxt, loadNuxt } from '@nuxt/kit'
-import { applyEdits } from '../src/sourcemap.ts'
+import { applyEdits, ssrSourcemapPlugin } from '../src/sourcemap.ts'
 
 function edit (code: string, target: string, content: string) {
   const start = code.indexOf(target)
@@ -79,6 +79,57 @@ describe('applyEdits', () => {
 
   it('edits code without a map', () => {
     expect(applyEdits('a("X")', undefined, [edit('a("X")', '"X"', '1')])).toEqual({ code: 'a(1)', mappings: undefined })
+  })
+})
+
+describe('ssrSourcemapPlugin', () => {
+  it('loads the sidecar map of a pre-built SSR chunk and strips its sourceMappingURL comment', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-ssr-sourcemap-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+
+    const distDir = join(root, '.nuxt/dist/server')
+    const distChunk = join(distDir, 'server.mjs')
+    const noMapChunk = join(distDir, 'no-map.mjs')
+    const outsideChunk = join(root, 'outside.mjs')
+    const mapJson = JSON.stringify({ version: 3, sources: ['../../../app.ts'], names: [], mappings: 'AAAA' })
+
+    await mkdir(distDir, { recursive: true })
+    await writeFile(distChunk, 'export const b = 2\n//# sourceMappingURL=server.mjs.map\n')
+    await writeFile(`${distChunk}.map`, mapJson)
+    await writeFile(noMapChunk, 'export const c = 3\n')
+    await writeFile(outsideChunk, 'export const d = 4\n')
+    await writeFile(`${outsideChunk}.map`, mapJson)
+
+    const plugin = ssrSourcemapPlugin([distDir])
+
+    expect(plugin.load.filter.id.test(distChunk)).toBe(true)
+    expect(plugin.load.filter.id.test(outsideChunk)).toBe(false)
+    expect(plugin.load.filter.id.test(`${distChunk}?raw`)).toBe(false)
+
+    expect(await plugin.load.handler(distChunk)).toEqual({ code: 'export const b = 2', map: mapJson })
+    expect(await plugin.load.handler(noMapChunk)).toBeUndefined()
+    expect(await plugin.load.handler(`${distChunk}?raw`)).toBeUndefined()
+    expect(await plugin.load.handler(join(distDir, '../../../outside.mjs'))).toBeUndefined()
+  })
+
+  it('matches chunks accessed through the realpath of a symlinked buildDir', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-ssr-sourcemap-link-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+
+    const realBuildDir = join(root, 'real/.nuxt')
+    const linkBuildDir = join(root, 'link/.nuxt')
+    await mkdir(join(realBuildDir, 'dist/server'), { recursive: true })
+    await mkdir(join(root, 'link'), { recursive: true })
+    await symlink(realBuildDir, linkBuildDir, 'junction')
+
+    const realChunk = join(realBuildDir, 'dist/server/entry.mjs')
+    const mapJson = JSON.stringify({ version: 3, sources: ['../../../app.ts'], names: [], mappings: 'AAAA' })
+    await writeFile(realChunk, 'export const x = 1\n//# sourceMappingURL=entry.mjs.map\n')
+    await writeFile(`${realChunk}.map`, mapJson)
+
+    const plugin = ssrSourcemapPlugin([join(linkBuildDir, 'dist/server')])
+    expect(plugin.load.filter.id.test(realChunk)).toBe(true)
+    expect(await plugin.load.handler(realChunk)).toEqual({ code: 'export const x = 1', map: mapJson })
   })
 })
 

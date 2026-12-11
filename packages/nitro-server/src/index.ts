@@ -46,6 +46,7 @@ import { addDevServerHandlers, collectServerRegistrations, migratedPlugins } fro
 import { setupScanSuffixes } from './scan-suffixes.ts'
 import { setupServerModules } from './server-modules.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
+import { ssrSourcemapPlugin } from './sourcemap.ts'
 // Re-export a type from the augment module rather than a bare `import './augments.ts'`
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
 export type { NuxtTracingChannelOptions } from './augments.ts'
@@ -750,6 +751,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       exclude: (nitroConfig.imports as ServerImportsOptions).exclude ?? [],
       sourcemap: !!nuxt.options.sourcemap.server,
     }))
+  }
+
+  // nitro chains the maps of the `vite/services` chunks it builds itself, not of a server build the
+  // app builder has already written to `buildDir`
+  if (!nuxt.options.dev && !viteEnvironment && nitroConfig.sourcemap) {
+    nitroConfig.rollupConfig!.plugins!.push(ssrSourcemapPlugin([join(nuxt.options.buildDir, 'dist/server')]))
   }
 
   if (nitroConfig.static && nuxt.options.dev) {
