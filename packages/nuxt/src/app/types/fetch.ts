@@ -116,17 +116,17 @@ export type AvailableServerRouteMethod<Request> = Lowercase<Methods<Request> & s
  * is enough to break that, which `useFetch`'s options always have. The requiredness of `body`
  * therefore lives in {@link RequiredRequestBody}, intersected at the call signature.
  *
- * A request the route set cannot resolve - a path built at runtime, or a `Request` object - falls
- * back to ofetch's own types rather than narrowing to nothing, which the accessors handle.
+ * Generic wrapper assignment erases an overload's request to `any`. The `[string] extends [Request]`
+ * guard keeps ofetch's options for that request before it can match a single-segment, dynamic or wildcard route.
  *
  * The parameters are declared invariant so that TypeScript does not measure their variance, which
  * it does by resolving the accessors against placeholder types at a cost that grows with the route
  * set.
  */
 export type TypedRequestShape<in out Request, in out Method extends AnyServerRouteMethod> = {
-  body?: Declared<RequestBody<Request, Uppercase<Method>, never>, OFetchOptions['body']>
-  query?: Declared<RequestQuery<Request, Uppercase<Method>, never>, OFetchOptions['query']>
-  headers?: DeclaredHeaders<RequestHeaders<Request, Uppercase<Method>, never>>
+  body?: [string] extends [Request] ? OFetchOptions['body'] : Declared<RequestBody<Request, Uppercase<Method>, never>, OFetchOptions['body']>
+  query?: [string] extends [Request] ? OFetchOptions['query'] : Declared<RequestQuery<Request, Uppercase<Method>, never>, OFetchOptions['query']>
+  headers?: [string] extends [Request] ? OFetchOptions['headers'] : DeclaredHeaders<RequestHeaders<Request, Uppercase<Method>, never>>
 }
 
 /**
@@ -160,17 +160,26 @@ export type RequiredRequestBody<Request, Method extends AnyServerRouteMethod> =
     : unknown
 
 /**
- * Whether the route declares a body a request to it cannot omit, asking the generated answer first.
+ * A body typed as `any` or left unresolved by an import can be omitted.
  *
- * A route that declares nothing declares `never`, which is not a body anyone can supply, so it does
- * not count as required however the accessor answers.
+ * @internal
+ */
+type HasDeclaredBody<Body> = [0] extends [1 & Body] ? false : [Body] extends [never] ? false : true
+
+/**
+ * Whether the route declares a body a request to it cannot omit.
+ *
+ * Skip route matching for an overload's erased request, as in {@link TypedRequestShape}.
+ * For a known path, only a concrete body can be required.
  *
  * @internal
  */
 type RequiresBody<Request, Method extends AnyServerRouteMethod> =
-  [RequestBody<Request, Uppercase<Method>, never>] extends [never]
+  [string] extends [Request]
     ? false
-    : Requires<Request, Uppercase<Method>, 'body'>
+    : HasDeclaredBody<RequestBody<Request, Uppercase<Method>, never>> extends true
+      ? Requires<Request, Uppercase<Method>, 'body'>
+      : false
 
 /**
  * Requires `body` for a request to `Request` with `Method`, without saying what it holds.
@@ -323,16 +332,18 @@ export type DeclaredServerError<Schema, Request, Method extends AnyServerRouteMe
 
 /** As {@link TypedRequestShape}, resolved against a declared route set. */
 export type DeclaredRequestShape<Schema, Request, Method extends AnyServerRouteMethod> = {
-  body?: Declared<TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>, OFetchOptions['body']>
-  query?: Declared<TypedFetchRequestQuery<Schema, Request, Uppercase<Method>, never>, OFetchOptions['query']>
-  headers?: DeclaredHeaders<TypedFetchRequestHeaders<Schema, Request, Uppercase<Method>, never>>
+  body?: [string] extends [Request] ? OFetchOptions['body'] : Declared<TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>, OFetchOptions['body']>
+  query?: [string] extends [Request] ? OFetchOptions['query'] : Declared<TypedFetchRequestQuery<Schema, Request, Uppercase<Method>, never>, OFetchOptions['query']>
+  headers?: [string] extends [Request] ? OFetchOptions['headers'] : DeclaredHeaders<TypedFetchRequestHeaders<Schema, Request, Uppercase<Method>, never>>
 }
 
 /** @internal */
 type RequiresDeclaredBody<Schema, Request, Method extends AnyServerRouteMethod> =
-  [TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>] extends [never]
+  [string] extends [Request]
     ? false
-    : TypedFetchRequires<Schema, Request, Uppercase<Method>, 'body'>
+    : HasDeclaredBody<TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>> extends true
+      ? TypedFetchRequires<Schema, Request, Uppercase<Method>, 'body'>
+      : false
 
 /** As {@link RequiredFetchBody}, resolved against a declared route set. */
 export type RequiredDeclaredBody<Schema, Request, Method extends AnyServerRouteMethod> =
