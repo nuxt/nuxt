@@ -31,7 +31,6 @@ overrides:
   unrouting: "https://pkg.pr.new/made-in-common/unrouting@4f17da1"
   vite: "8.4.5"
   vue: "3.5.48"
-  vue-router: "https://pkg.pr.new/vue-router@37b8e9e"
 
 allowBuilds:
   '@parcel/watcher': true
@@ -49,6 +48,7 @@ minimumReleaseAgeExclude:
   - fnv1a-64
   - my-bad
   - vue-bundle-renderer
+  - vue-router
   - vue-sfc-transformer
   - unrouting
   - unimport
