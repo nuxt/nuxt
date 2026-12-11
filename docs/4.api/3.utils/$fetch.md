@@ -13,7 +13,7 @@ links:
 Compared to the native `fetch`, `$fetch` serializes JSON request bodies, parses the response body, throws on `4xx` and `5xx` responses, and retries failed requests.
 
 ::tip{icon="i-lucide-rocket"}
-During server-side rendering, calling `$fetch` to fetch your internal [API routes](/docs/directory-structure/server) will directly call the relevant function (emulating the request), **saving an additional API call**.
+During server-side rendering, calling `$fetch` to fetch your internal [API routes](/docs/directory-structure/server/api) will directly call the relevant function (emulating the request), **saving an additional API call**.
 ::
 
 ::note{color="blue" icon="i-lucide-info"}
@@ -209,7 +209,7 @@ If the response body cannot be parsed, such as invalid JSON with a JSON `content
 | `message`                     | Method, URL and status, such as `[GET] "/api/todos/1": 404 Not Found`.               |
 | `status` / `statusCode`       | The response status, if there was a response.                                       |
 | `statusText` / `statusMessage` | The response status text, if there was a response.                                 |
-| `data`                        | The parsed response body, such as the JSON body of a [server error](/docs/getting-started/error-handling). |
+| `data`                        | The parsed response body, such as the JSON body of an [error thrown by a server route](/docs/api/server/errors). |
 | `request`, `options`, `response` | The request, resolved options and `Response`, as in the interceptor context.     |
 | `cause`                       | The underlying error, when the request failed without a response.                   |
 
@@ -297,9 +297,9 @@ const { data } = await useAsyncData(() => $fetch('/api/cookies'))
 ```
 
 ```ts [server/api/cookies.ts]
-import { defineEventHandler, getCookie } from 'nuxt/server'
+import { defineHandler, getCookie } from 'nuxt/server'
 
-export default defineEventHandler((event) => {
+export default defineHandler((event) => {
   const foo = getCookie(event, 'foo')
   // ... Do something with the cookie
 })
