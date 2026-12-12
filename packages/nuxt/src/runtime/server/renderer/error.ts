@@ -109,19 +109,30 @@ function jsonSafeData (data: unknown): unknown {
 const INVALID_REASON_PHRASE_RE = /[^\t\x20-\x7E\x80-\xFF]/g
 
 /**
+ * The 4xx or 5xx status a caught error names, if any.
+ *
+ * @internal
+ */
+export function errorStatus (error: unknown): number | undefined {
+  const { status, statusCode } = (error || {}) as { status?: number, statusCode?: number }
+  const named = status ?? statusCode
+  return typeof named === 'number' && named >= 400 && named <= 599 ? named : undefined
+}
+
+/**
  * Read the status, reason phrase and headers to answer a caught error with. An error naming no
  * status is the server's own, whose message is only exposed in development.
  *
  * @internal
  */
 export function describeError (error: unknown): DescribedError {
-  const { status, statusCode, statusText, message, headers, data } = (error || {}) as { status?: number, statusCode?: number, statusText?: string, message?: string, headers?: unknown, data?: unknown }
-  const named = status ?? statusCode
-  const isHTTPError = typeof named === 'number' && named >= 400 && named <= 599
+  const { statusText, message, headers, data } = (error || {}) as { statusText?: string, message?: string, headers?: unknown, data?: unknown }
+  const named = errorStatus(error)
+  const isHTTPError = named !== undefined
   const exposed = import.meta.dev || (isHTTPError && isRaisedByApp(error))
   const reason = (isHTTPError && statusText) || (exposed && message) || (isHTTPError && named !== 500 ? 'Request failed' : 'Internal Server Error')
   return {
-    status: isHTTPError ? named : 500,
+    status: named ?? 500,
     statusText: reason.replace(INVALID_REASON_PHRASE_RE, '') || 'Error',
     message: (exposed && message) || reason,
     data: exposed ? jsonSafeData(data) : undefined,
