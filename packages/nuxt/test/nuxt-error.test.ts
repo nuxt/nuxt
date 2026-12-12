@@ -59,8 +59,8 @@ describe('NuxtError / h3 interop', () => {
   })
 
   it('should fall back to a 500 status for a non-numeric status', () => {
-    expect(new HTTPError({ statusCode: 'abc' as unknown as number }).status).toBe(500)
-    expect(createError({ statusCode: 'abc' as unknown as number }).status).toBe(500)
+    expect(new HTTPError({ status: 'abc' as unknown as number }).status).toBe(500)
+    expect(createError({ status: 'abc' as unknown as number }).status).toBe(500)
   })
 
   it('should normalise headers', () => {

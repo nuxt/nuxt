@@ -76,7 +76,7 @@ describe('client chunks', () => {
     const { chunks, chunkOf } = await build(app, {
       vite: {
         build: {
-          rollupOptions: {
+          rolldownOptions: {
             output: {
               manualChunks: id => id.includes('AppHeader') ? 'header' : undefined,
             },
