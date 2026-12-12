@@ -1,10 +1,10 @@
 import process from 'node:process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { ALL_CHECKS, canary, parseArgs, parseChecks, resolveSource, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
+import { ALL_CHECKS, canary, deferredCommits, parseArgs, parseChecks, resolveSource, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
 
 describe('the canary arguments', () => {
   it('reads the tree, the refs and the checks', () => {
@@ -84,6 +84,29 @@ describe('resolveSource', () => {
   it('resolves a relative origin against the checkout that holds it', () => {
     expect(resolveSource('../remote.git', '/tmp/checkout')).toBe('/tmp/remote.git')
     expect(resolveSource('https://github.com/nuxt/nuxt.git', '/tmp/checkout')).toBe('https://github.com/nuxt/nuxt.git')
+  })
+})
+
+describe('deferredCommits', () => {
+  it('reads the commits 4.x holds back, and nothing else', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'canary-4x-deferred-'))
+    mkdirSync(join(dir, 'packages', 'nitro-v3-server'), { recursive: true })
+    writeFileSync(join(dir, 'packages', 'nitro-v3-server', '.main-deferred'), [
+      '# held back until 4.8',
+      '',
+      'b445440ad6b7a4d81b09a754070b2ef7224e635e feat(kit,schema)!: reject untyped module schemas in types',
+      'c613d80ab11c2b0cb42559ffc1d3ffb1cc71ffae [fuzz] feat(nitro)!: stop scanning server/modules by default (#37514)',
+      'deadbeef not a full sha',
+      '',
+    ].join('\n'))
+    expect(deferredCommits(dir)).toEqual([
+      'b445440ad6b7a4d81b09a754070b2ef7224e635e',
+      'c613d80ab11c2b0cb42559ffc1d3ffb1cc71ffae',
+    ])
+  })
+
+  it('reads nothing from a tree without the file', () => {
+    expect(deferredCommits(mkdtempSync(join(tmpdir(), 'canary-4x-deferred-')))).toEqual([])
   })
 })
 

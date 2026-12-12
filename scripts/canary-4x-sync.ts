@@ -9,9 +9,9 @@
  * the unit suite reads `HEAD`. Pass `--4x-ref` with a missing or empty `<dir>` and this script
  * exports it from that ref instead.
  *
- * `main`'s commits are fetched into that repository one commit deep from `--from` (default: the
- * `origin` of the checkout this script runs in), which must be able to serve any commit the sync
- * script asks it for.
+ * `main`'s commits are fetched into that repository, two commits deep, from `--from` (default: the
+ * `origin` of the checkout this script runs in): the commit to sync and the ones `4.x` holds back in
+ * `.main-deferred`.
  *
  * Usage:
  *   node scripts/canary-4x-sync.ts <dir> [--main-ref <ref>] [--4x-ref <ref>] [--from <url-or-path>]
@@ -231,10 +231,32 @@ function exportTree (ref: string, dir: string, log: (message: string) => void): 
   return commit
 }
 
+/** The commits `4.x` holds back from the sync, which the sync reverts out of the mirrored files. */
+export function deferredCommits (dir: string): string[] {
+  const file = join(dir, 'packages', 'nitro-v3-server', '.main-deferred')
+  if (!existsSync(file)) { return [] }
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .map(line => line.replace(/#.*$/, '').trim().split(/\s+/)[0] ?? '')
+    .filter(line => /^[0-9a-f]{40}$/.test(line))
+}
+
+/** Retries the transient `shallow file has changed since we read it` failure. */
+function fetchShallow (dir: string, args: string[]): void {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      git(dir, 'fetch', ...args)
+      return
+    } catch (error) {
+      const stderr = String((error as { stderr?: Buffer }).stderr ?? '')
+      if (attempt >= 3 || !/shallow file has changed/.test(stderr)) { throw error }
+    }
+  }
+}
+
 /**
- * Gives the 4.x tree the commits the sync script reads, which are on `main` and not on 4.x. One
- * commit deep is enough: the script only ever reads a commit's tree, and fetches the commits it
- * reverts itself.
+ * Gives the 4.x tree the commits the sync script reads, two deep: the one to sync and the ones
+ * `.main-deferred` reverts, so the sync finds each commit and the parent it diffs against.
  */
 function prepareRepository (dir: string, from: string, main: string, log: (message: string) => void): void {
   if (!existsSync(join(dir, '.git'))) {
@@ -252,8 +274,9 @@ function prepareRepository (dir: string, from: string, main: string, log: (messa
   } else if (configured !== from) {
     git(dir, 'remote', 'set-url', 'origin', from)
   }
-  log(`\nFetching ${main.slice(0, 10)} from ${from}`)
-  git(dir, 'fetch', '--no-tags', '--depth=1', 'origin', main)
+  const commits = [main, ...deferredCommits(dir)]
+  log(`\nFetching ${commits.map(commit => commit.slice(0, 10)).join(', ')} from ${from}`)
+  fetchShallow(dir, ['--no-tags', '--depth=2', 'origin', ...commits])
 }
 
 /** A 4.x checkout has a commit, and the unit suite reads one out of `HEAD` (`scripts/check-diagnostics-drift.test.ts`), so an exported tree needs one too. */
