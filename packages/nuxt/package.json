@@ -70,7 +70,6 @@
   "files": [
     "app.d.ts",
     "bin",
-    "types.d.ts",
     "types.d.mts",
     "dist",
     "config.*",
@@ -226,6 +225,6 @@
       "#unhead/composables": "./dist/head/runtime/composables.js",
       "#pages/composables": "./dist/pages/runtime/composables.js"
     },
-    "types": "./types.d.ts"
+    "types": "./types.d.mts"
   }
 }

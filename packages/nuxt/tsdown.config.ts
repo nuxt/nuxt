@@ -1,5 +1,4 @@
-import { copyFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
 
 import { defineConfig } from 'tsdown'
 import { vueSfcPlugin } from 'vue-sfc-transformer/rolldown'
@@ -65,13 +64,6 @@ export default defineConfig([
     clean: false,
     hooks: {
       'build:prepare': ({ options }) => cleanDist(options.outDir),
-      'build:done': async ({ options }) => {
-        // TODO: remove in Nuxt v5
-        await Promise.all([
-          copyFile(join(options.outDir, 'index.mjs'), join(options.outDir, 'index.js')),
-          copyFile(join(options.outDir, 'index.d.mts'), join(options.outDir, 'index.d.ts')),
-        ])
-      },
     },
   },
   {
@@ -114,8 +106,6 @@ export default defineConfig([
         // `./types/augments.ts` contains only `declare global` blocks and
         // would otherwise be tree-shaken out of the built JS.
         preserveSideEffectImports: [/(?:^|\/)types\/augments(?:\.[tj]s)?$/],
-        // TODO: remove in Nuxt v5
-        emitLegacyDeclarationAlias: true,
       }),
     ],
     deps: {
