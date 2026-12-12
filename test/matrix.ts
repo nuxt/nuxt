@@ -30,6 +30,9 @@ export const nitroMajor = process.env.TEST_NITRO_MAJOR ? Number(process.env.TEST
 /** Whether the fixtures are built with nitro v3 rather than the default nitropack v2. */
 export const isNitroV3 = nitroMajor === 3
 
+/** Whether the fixtures are built with the nitropack v2 builder, which is the default on 4.x. */
+export const isNitropack = !isNitroV3
+
 /** The `server.builder` the fixtures are built with, where a run pins one rather than leaving it to the nitro major. */
 export const serverBuilder = process.env.TEST_SERVER_BUILDER
 
