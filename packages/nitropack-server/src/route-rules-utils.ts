@@ -66,6 +66,8 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
       segment += pieces.length - 1
       if (part.constraint) { return decodeRouteConstraint(part.text) }
       return normalizeRouteRulePath(pieces.map((piece, i) => escapeEncodedRouteSyntax(piece, dynamic[start + i]!)).join('/'), fold)
+        .replace(PARAM_BEFORE_GROUP_RE, '$1(.+)')
+        .replace(GROUP_RE, '(?:\\x$1)')
     })
     .join('')
     .replace(STAR_SEGMENT_RE, '/:_')
@@ -75,22 +77,30 @@ const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
 const DYNAMIC_SEGMENT_RE = /[:(*]/
 const STATIC_ROUTE_SYNTAX_RE = /\\[\s\S]|^(?:%2a){1,2}$|%(?:28|29|3a|7b|7d)/gi
 const DYNAMIC_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:28|29|2a|2b|3a|7b|7d)/gi
+const GROUP_RE = /\0([\da-f]{2})/g
+const PARAM_BEFORE_GROUP_RE = /(?<!\\)(:[\w-]+)(?=\0)/g
 
 /**
  * Replace each escape of a route pattern character in the literal text of one segment of a
- * route-rule key with a pattern rou3 cannot read as syntax. In a static segment, `%28` `(`,
- * `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or `%2A%2A` `**` segment are
- * escaped with a backslash. In a segment with a param, constraint or wildcard, `%3A` becomes
- * `[:]` and the others are escaped with a backslash; there rou3 matches `\*` and `\+` literally
- * and never matches `\(`, `\)`, `\{` or `\}`.
+ * route-rule key with a pattern rou3 matches against that character literally. In a static
+ * segment, `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or
+ * `%2A%2A` `**` segment are escaped with a backslash. In a segment with a param, constraint or
+ * wildcard, `%3A` becomes `[:]`, `%28`, `%29`, `%7B` and `%7D` become a group matching the
+ * character by its code, and the others are escaped with a backslash. A group is left as a NUL
+ * placeholder until the key is decoded, and a param right before it is given an explicit
+ * constraint, which stops rou3 reading the group as the constraint of that param.
  */
 function escapeEncodedRouteSyntax (text: string, dynamic: boolean): string {
   return text.replace(dynamic ? DYNAMIC_ROUTE_SYNTAX_RE : STATIC_ROUTE_SYNTAX_RE, (token) => {
     if (token[0] === '\\') { return token }
-    if (dynamic && token.toLowerCase() === '%3a') { return '[:]' }
-    return token.replace(/%([\da-f]{2})/gi, (_, hex: string) => '\\' + String.fromCharCode(Number.parseInt(hex, 16)))
+    const hex = token.slice(1).toLowerCase()
+    if (dynamic && hex === '3a') { return '[:]' }
+    if (dynamic && GROUPED_ESCAPES.has(hex)) { return `\0${hex}` }
+    return token.replace(/%([\da-f]{2})/gi, (_, code: string) => '\\' + String.fromCharCode(Number.parseInt(code, 16)))
   })
 }
+
+const GROUPED_ESCAPES = new Set(['28', '29', '7b', '7d'])
 
 const STAR_SEGMENT_RE = /\/\*(?=\/|$)/g
 

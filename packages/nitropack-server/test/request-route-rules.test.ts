@@ -115,6 +115,9 @@ describe('request route rules', () => {
       '/k/a%3A:id': { matches: ['/k/a:1', '/k/a%3A1'], misses: ['/k/ax1', '/k/a:1/2'] },
       '/h/:id-c%2B%2Bx': { matches: ['/h/1-c++x', '/h/1-c%2B%2Bx'], misses: ['/h/1-cx', '/h/1-ccx'] },
       '/c/:id%2A': { matches: ['/c/1*', '/c/1%2A'], misses: ['/c/1', '/c/1x'] },
+      '/i/:id%28x%29/a%40b': { matches: ['/i/1(x)/a@b', '/i/1%28x%29/a%40b'], misses: ['/i/1(x)/ab', '/i/1/a@b'] },
+      '/f/:id(\\d+)%28x%29': { matches: ['/f/1(x)', '/f/1%28x%29'], misses: ['/f/a(x)', '/f/1x', '/f/1'] },
+      '/g/%28x%29:id': { matches: ['/g/(x)1', '/g/%28x%291'], misses: ['/g/x1', '/g/(x)'] },
     }
     const routeRules = Object.fromEntries(Object.keys(cases).map(key => [key, { headers: { 'x-key': key } }]))
 
@@ -132,7 +135,7 @@ describe('request route rules', () => {
     }
   })
 
-  it('does not read encoded parentheses or braces in a param segment as syntax', async () => {
+  it('matches encoded parentheses and braces in a param segment literally', async () => {
     const routeRules = {
       '/reports/**': { appMiddleware: { auth: true } },
       '/reports/:id%28draft%29': { appMiddleware: { auth: false } },
@@ -142,8 +145,11 @@ describe('request route rules', () => {
     for (const fold of [true, false]) {
       vi.resetModules()
       const { matchRouteRules } = await load({ fold, routeRules })
-      for (const path of ['/reports/draft', '/reports/x', '/reports/1', '/reports/1/x']) {
+      for (const path of ['/reports/draft', '/reports/x', '/reports/1', '/reports/1/x', '/reports/(draft)', '/reports/1draft']) {
         expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: true } })
+      }
+      for (const path of ['/reports/1(draft)', '/reports/1%28draft%29', '/reports/1{x}', '/reports/1%7Bx%7D']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: false } })
       }
     }
   })
