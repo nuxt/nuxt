@@ -52,15 +52,65 @@ export function normalizeRouteRulePath (path: string, fold: boolean): string {
 /**
  * Normalise a route-rule key as {@link normalizeRouteRulePath} does, except for its regex
  * constraints (`:id(\\D+)`), which are never folded, and in which a percent-encoded character
- * decodes to a literal match of that character rather than to regex syntax. A `*` segment
- * becomes a param, so it matches exactly one segment.
+ * decodes to a literal match of that character rather than to regex syntax. Escaped pattern
+ * characters in the rest of the key also stay literal (see {@link escapeEncodedRouteSyntax}).
+ * A `*` segment becomes a param, so it matches exactly one segment.
  */
 export function normalizeRouteRuleKey (key: string, fold: boolean): string {
+  key = key.replaceAll('\0', '%00')
+  const dynamic = key.split('/').map(segment => DYNAMIC_SEGMENT_RE.test(segment.replace(BACKSLASH_ESCAPE_RE, '')) || ENCODED_NUL_RE.test(segment) || (ENCODED_STAR_RE.test(segment) && !STAR_ESCAPE_SEGMENT_RE.test(segment)))
+  let segment = 0
   return splitRouteConstraints(key)
-    .map(part => part.constraint ? decodeRouteConstraint(part.text) : normalizeRouteRulePath(part.text, fold))
+    .map((part) => {
+      const pieces = part.text.split('/')
+      const start = segment
+      segment += pieces.length - 1
+      if (part.constraint) { return decodeRouteConstraint(part.text) }
+      return normalizeRouteRulePath(pieces.map((piece, i) => escapeEncodedRouteSyntax(piece, dynamic[start + i]!)).join('/'), fold)
+        .replace(PARAM_BEFORE_GROUP_RE, '$1([\\s\\S]+)')
+        .replace(GROUP_RE, '(?:\\x$1)')
+        .replaceAll(PARAM_END_MARKER, '')
+    })
     .join('')
     .replace(STAR_SEGMENT_RE, '/:_')
 }
+
+const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
+const DYNAMIC_SEGMENT_RE = /[:(*]|\{[^}]*\}\+/
+const ENCODED_NUL_RE = /%00/
+const ENCODED_STAR_RE = /%2a/i
+const STAR_ESCAPE_SEGMENT_RE = /^(?:%2a){1,2}$/i
+const STATIC_ROUTE_SYNTAX_RE = /\\[\s\S]|^(?:%2a){1,2}$|%(?:28|29|3a|7b|7d)/gi
+const DYNAMIC_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:00|2[489ab]|3a|5[bde]|7[b-d])|(?<=(?<!\\):(?:[\w-]|%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f))+)%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f)/gi
+const GROUP_RE = /\0([\da-f]{2})/g
+const PARAM_END_MARKER = '\0g'
+const PARAM_BEFORE_GROUP_RE = /(?<!\\)(:[\w-]+)(?=\0)/g
+
+/**
+ * Replace each escape of a route pattern character in the literal text of one segment of a
+ * route-rule key with a pattern rou3 matches against that character literally. In a static
+ * segment, `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or
+ * `%2A%2A` `**` segment are escaped with a backslash. In any other segment with a `%2A` or `%00`,
+ * or with a param, constraint, wildcard or `{...}+` group, `%3A` becomes `[:]`, `%00`, `%28`,
+ * `%29`, `%2A`, `%7B` and `%7D` become a group matching the character by its code, and `%24` `$`, `%2B` `+`, `%5B` `[`,
+ * `%5D` `]`, `%5E` `^` and `%7C` `|` are escaped with a backslash. A group is left as a
+ * placeholder until the key is decoded. A param right before a group, or before an escaped
+ * letter, digit, `_` or `-`, is given an explicit constraint, which stops rou3 reading the group
+ * as its constraint or the character as part of its name.
+ */
+function escapeEncodedRouteSyntax (text: string, dynamic: boolean): string {
+  return text.replace(dynamic ? DYNAMIC_ROUTE_SYNTAX_RE : STATIC_ROUTE_SYNTAX_RE, (token) => {
+    if (token[0] === '\\') { return token }
+    const hex = token.slice(1).toLowerCase()
+    if (dynamic && hex === '3a') { return '[:]' }
+    if (dynamic && GROUPED_ESCAPES.has(hex)) { return `\0${hex}` }
+    if (dynamic && PARAM_NAME_ESCAPE_RE.test(token)) { return PARAM_END_MARKER + token }
+    return token.replace(/%([\da-f]{2})/gi, (_, code: string) => '\\' + String.fromCharCode(Number.parseInt(code, 16)))
+  })
+}
+
+const GROUPED_ESCAPES = new Set(['00', '28', '29', '2a', '7b', '7d'])
+const PARAM_NAME_ESCAPE_RE = /^%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f)$/i
 
 const STAR_SEGMENT_RE = /\/\*(?=\/|$)/g
 

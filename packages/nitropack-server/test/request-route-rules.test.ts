@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
+import fc from 'fast-check'
 
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
+import { createNormalizedRouteRulesRouter, normalizeRouteRulePath } from '../src/route-rules-utils.ts'
 
 const state = vi.hoisted(() => ({
   fold: true,
@@ -76,6 +78,92 @@ describe('request route rules', () => {
     expect(sensitive.matchRouteRules('/ADMIN/secret')).toEqual({})
     expect(sensitive.matchRouteRules('/admin/secret')).toEqual({ redirect: { to: '/login', statusCode: 307 } })
     expect(sensitive.matchRouteRules('/Docs')).toEqual({ headers: { 'x-docs': '1' } })
+  })
+
+  it('matches reserved characters in a key however the request spells them', async () => {
+    const routeRules = {
+      '/user/@alice/**': { headers: { 'x-alice': '1' } },
+      '/user/%40bob/**': { headers: { 'x-bob': '1' } },
+      '/docs/c%2B%2B/**': { redirect: { to: '/login', statusCode: 307 } },
+    }
+
+    for (const fold of [true, false]) {
+      vi.resetModules()
+      const { matchRouteRules } = await load({ fold, routeRules })
+      for (const path of ['/user/@alice/x', '/user/%40alice/x']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ headers: { 'x-alice': '1' } })
+      }
+      for (const path of ['/user/@bob/x', '/user/%40bob/x']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ headers: { 'x-bob': '1' } })
+      }
+      for (const path of ['/docs/c++/x', '/docs/c%2B%2B/x']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ redirect: { to: '/login', statusCode: 307 } })
+      }
+    }
+  })
+
+  it('matches pattern characters decoded from a key literally', async () => {
+    const cases: Record<string, { matches: string[], misses: string[] }> = {
+      '/%3Afoo/**': { matches: ['/:foo/x', '/%3Afoo/x'], misses: ['/other/x'] },
+      '/a%3Ab': { matches: ['/a:b', '/a%3Ab'], misses: ['/afoo'] },
+      '/g%28x%29': { matches: ['/g(x)', '/g%28x%29'], misses: ['/gx'] },
+      '/b%7Bx%7D': { matches: ['/b{x}', '/b%7Bx%7D'], misses: ['/bx'] },
+      '/v/%2A': { matches: ['/v/*', '/v/%2A'], misses: ['/v/x'] },
+      '/w/%2A%2A': { matches: ['/w/**', '/w/%2A%2A'], misses: ['/w/x/y'] },
+      '/p/:id%2B': { matches: ['/p/x+', '/p/x%2B'], misses: ['/p/x', '/p/x/y'] },
+      '/q/:id(\\d+)%2B': { matches: ['/q/1+', '/q/1%2B'], misses: ['/q/1', '/q/1/2'] },
+      '/m/%3Afoo%2B': { matches: ['/m/:foo+', '/m/%3Afoo%2B'], misses: ['/m/x', '/m/x/y', '/m/:foo'] },
+      '/n/:id(\\d+)%3Az': { matches: ['/n/12:z', '/n/12%3Az'], misses: ['/n/ab:z', '/n/12z', '/n/12/z'] },
+      '/k/a%3A:id': { matches: ['/k/a:1', '/k/a%3A1'], misses: ['/k/ax1', '/k/a:1/2'] },
+      '/h/:id-c%2B%2Bx': { matches: ['/h/1-c++x', '/h/1-c%2B%2Bx'], misses: ['/h/1-cx', '/h/1-ccx'] },
+      '/c/:id%2A': { matches: ['/c/1*', '/c/1%2A'], misses: ['/c/1', '/c/1x'] },
+      '/s/a%2Ab': { matches: ['/s/a*b', '/s/a%2Ab'], misses: ['/s/axb', '/s/ab'] },
+      '/t/%2A%2B': { matches: ['/t/*+', '/t/%2A%2B'], misses: ['/t/x', '/t/x+'] },
+      '/u/%2A%2B%2B': { matches: ['/u/*++'], misses: ['/u/x', '/u/*+'] },
+      '/l/:id%61': { matches: ['/l/xa', '/l/x%E2%80%A8a', '/l/x%0Aa'], misses: ['/l/a', '/l/x/a'] },
+      '/z/%00%32%38': { matches: ['/z/%00%32%38', '/z/%0028'], misses: ['/z/(', '/z/28'] },
+      '/y/:id%00g': { matches: ['/y/1%00g'], misses: ['/y/1g', '/y/1'] },
+      '/rep/{%2B}+': { matches: ['/rep/+', '/rep/++', '/rep/%2B%2B'], misses: ['/rep/x', '/rep/'] },
+      '/rep2/{!%2B}+': { matches: ['/rep2/!+', '/rep2/!+!+', '/rep2/!%2B'], misses: ['/rep2/!', '/rep2/!!', '/rep2/+'] },
+      '/once/{%2B}': { matches: ['/once/+', '/once/%2B'], misses: ['/once/++', '/once/x'] },
+      '/opt/{!%2B}?x': { matches: ['/opt/!+x', '/opt/x'], misses: ['/opt/!x', '/opt/!+!+x'] },
+      '/i/:id%28x%29/a%40b': { matches: ['/i/1(x)/a@b', '/i/1%28x%29/a%40b'], misses: ['/i/1(x)/ab', '/i/1/a@b'] },
+      '/f/:id(\\d+)%28x%29': { matches: ['/f/1(x)', '/f/1%28x%29'], misses: ['/f/a(x)', '/f/1x', '/f/1'] },
+      '/g/%28x%29:id': { matches: ['/g/(x)1', '/g/%28x%291'], misses: ['/g/x1', '/g/(x)'] },
+    }
+    const routeRules = Object.fromEntries(Object.keys(cases).map(key => [key, { headers: { 'x-key': key } }]))
+
+    for (const fold of [true, false]) {
+      vi.resetModules()
+      const { matchRouteRules } = await load({ fold, routeRules })
+      for (const [key, { matches, misses }] of Object.entries(cases)) {
+        for (const path of matches) {
+          expect(matchRouteRules(path), `${key} at ${path} (fold: ${fold})`).toEqual({ headers: { 'x-key': key } })
+        }
+        for (const path of misses) {
+          expect(matchRouteRules(path), `${key} at ${path} (fold: ${fold})`).toEqual({})
+        }
+      }
+    }
+  })
+
+  it('matches encoded parentheses and braces in a param segment literally', async () => {
+    const routeRules = {
+      '/reports/**': { appMiddleware: { auth: true } },
+      '/reports/:id%28draft%29': { appMiddleware: { auth: false } },
+      '/reports/:id%7Bx%7D': { appMiddleware: { auth: false } },
+    }
+
+    for (const fold of [true, false]) {
+      vi.resetModules()
+      const { matchRouteRules } = await load({ fold, routeRules })
+      for (const path of ['/reports/draft', '/reports/x', '/reports/1', '/reports/1/x', '/reports/(draft)', '/reports/1draft']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: true } })
+      }
+      for (const path of ['/reports/1(draft)', '/reports/1%28draft%29', '/reports/1{x}', '/reports/1%7Bx%7D']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: false } })
+      }
+    }
   })
 
   it('merges matching rules with the most specific taking precedence', async () => {
@@ -531,5 +619,35 @@ describe('request route rules', () => {
     })
     expect(resolveRequestRouteRules(event('/b/me'))).toEqual({ headers: { 'x-rule': 'catch-all' }, swr: 60 })
     expect(resolveRequestRouteRules(event('/b/x/..%2Fme')), 'the page `/b/:section/:id`').toEqual({ headers: { 'x-rule': 'catch-all' } })
+  })
+})
+
+describe('route rule keys with percent-encoded text', () => {
+  const encodeEvery = (text: string) => [...new TextEncoder().encode(text)].map(byte => '%' + byte.toString(16).padStart(2, '0')).join('')
+  const text = fc.oneof(fc.string({ minLength: 1 }), fc.stringMatching(/^[!$&'()*+,:;=@{}[\]^|a-z0-9_.~-]+$/))
+    .filter(text => !/[/?#\\%\t\n\r\uFFFD-\uFFFF]/.test(text) && text !== '.' && text !== '..')
+  const matcher = (route: string, fold: boolean) => {
+    const router = createNormalizedRouteRulesRouter([{ route, data: { key: true } }], '', fold)
+    return (path: string) => router.matchAll('', normalizeRouteRulePath(path, fold))
+  }
+
+  it('matches a percent-encoded segment only at the path it encodes', () => {
+    fc.assert(fc.property(text, fc.boolean(), (text, fold) => {
+      const match = matcher(`/k/${encodeEvery(text)}/v`, fold)
+      expect(match(`/k/${text}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${encodeEvery(text)}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${text}z/v`)).toEqual([])
+      expect(match(`/k/z${text}/v`)).toEqual([])
+    }), { numRuns: 1000 })
+  })
+
+  it('matches percent-encoded text after a param only as that text', () => {
+    fc.assert(fc.property(text, fc.boolean(), (text, fold) => {
+      const match = matcher(`/k/:id${encodeEvery(text)}/v`, fold)
+      expect(match(`/k/x${text}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/x${encodeEvery(text)}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${text}/v`)).toEqual([])
+      expect(match('/k/x/v')).toEqual([])
+    }), { numRuns: 1000 })
   })
 })
