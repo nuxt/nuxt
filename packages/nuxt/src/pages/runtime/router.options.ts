@@ -57,7 +57,10 @@ export default <RouterConfig>{
       }
       nuxtApp.hooks.hookOnce('page:loading:end', () => {
         const transitionPromise = nuxtApp['~transitionPromise'] as Promise<void> | undefined
-        if (transitionPromise) {
+        // The new page is already on screen during a page transition that isn't `out-in`, so scroll to the
+        // top now rather than jump there when the transition ends (#37130). A saved position or a hash target
+        // can still shift until the old page is removed, so those wait, as do layout transitions.
+        if (transitionPromise && (nuxtApp['~transitionDelaysEnter'] || savedPosition || to.hash)) {
           transitionPromise.then(doScroll)
         } else {
           doScroll()

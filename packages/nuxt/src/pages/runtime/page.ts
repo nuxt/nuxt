@@ -231,8 +231,8 @@ export default defineComponent({
                   onPending: () => {
                     isSuspensePending = true
                     // until this `<NuxtPage>` has resolved, there is no page to leave and `onAfterLeave` never fires
-                    if (hasTransition && hasResolvedOnce) {
-                      _startTransition(nuxtApp)
+                    if (transitionProps && hasResolvedOnce) {
+                      _startTransition(nuxtApp, transitionProps.mode === 'out-in')
                     }
                     pageStartPromise = nuxtApp.callHook('page:start', routeProps.Component)
                   },
