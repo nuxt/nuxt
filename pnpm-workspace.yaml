@@ -220,7 +220,7 @@ catalogs:
 
   # dev/test/workspace tooling (pinned)
   dev:
-    '@arethetypeswrong/cli': 0.18.5
+    '@arethetypeswrong/core': 0.18.5
     '@babel/core': 8.1.5
     '@babel/plugin-proposal-decorators': 8.1.5
     '@babel/plugin-syntax-jsx': 8.1.5
@@ -286,6 +286,7 @@ catalogs:
     pkg-pr-new: 0.0.95
     playwright-core: 1.65.2
     prettier: 3.10.2
+    publint: 0.3.25
     pug: 3.0.4
     rollup: 4.70.0
     rollup-plugin-visualizer: 7.3.0
