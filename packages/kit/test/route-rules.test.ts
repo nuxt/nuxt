@@ -423,6 +423,20 @@ describe('normalizeRouteRuleKey', () => {
       expect(match(`/k/${encodeEvery(text)}/v/z`)).toEqual([])
     }), { numRuns: 1000 })
   })
+
+  it('matches percent-encoded text after a param only as that text', () => {
+    const encodeEvery = (text: string) => [...new TextEncoder().encode(text)].map(byte => '%' + byte.toString(16).padStart(2, '0')).join('')
+    const text = fc.oneof(fc.string({ minLength: 1 }), fc.stringMatching(/^[!$&'()*+,:;=@{}[\]^|a-z0-9_.~-]+$/))
+      .filter(text => !/[/?#\\%\t\n\r\uFFFD-\uFFFF]/.test(text))
+    fc.assert(fc.property(text, fc.boolean(), (text, fold) => {
+      const router = createNormalizedRouteRulesRouter([{ route: `/k/:id${encodeEvery(text)}/v`, data: { key: true } }], '', fold)
+      const match = (path: string) => router.matchAll('', normalizeRouteRuleLookupPath(path, fold))
+      expect(match(`/k/x${text}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/x${encodeEvery(text)}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${text}/v`)).toEqual([])
+      expect(match('/k/x/v')).toEqual([])
+    }), { numRuns: 1000 })
+  })
 })
 
 describe('findCaseDependentRouteRuleKeyPart', () => {
