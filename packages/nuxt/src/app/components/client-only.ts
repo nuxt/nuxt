@@ -126,11 +126,15 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
   clone.setup = (props, ctx) => {
     const nuxtApp = useNuxtApp()
     const mounted$ = shallowRef(nuxtApp.isHydrating === false)
-    const instance = getCurrentInstance()!
-    instance._nuxtClientOnly = true
+    // A Vapor component has no virtual-DOM instance, so
+    // getCurrentInstance() can return null here (as in <ClientOnly>).
+    const instance = getCurrentInstance()
+    if (instance) {
+      instance._nuxtClientOnly = true
+    }
     provide(clientOnlySymbol, true)
 
-    if (nuxtApp.isHydrating) {
+    if (nuxtApp.isHydrating && instance) {
       const attrs = { ...instance.attrs }
       // remove existing directives during hydration
       const directives = extractDirectives(instance)
