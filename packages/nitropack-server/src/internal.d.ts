@@ -40,6 +40,7 @@ declare module '#internal/nuxt/runtime-config-constants' {
 }
 declare module '#internal/nuxt/nitropack-config' {
   import type { NitroRuntimeConfig } from 'nitropack/types'
+
   export function useRuntimeConfig (event?: unknown): NitroRuntimeConfig
   export function useAppConfig (event?: unknown): Record<string, unknown>
   const _default: Record<string, unknown>

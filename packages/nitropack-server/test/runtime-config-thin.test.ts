@@ -1,5 +1,5 @@
 import process from 'node:process'
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const runtimeConfig = {
   nitro: { envPrefix: 'NUXT_' },
@@ -16,13 +16,13 @@ const buildTimeValues: Record<string, string> = {
 
 vi.mock('#internal/nuxt/runtime-config-constants', () => ({ skipEnvPaths, buildTimeValues }))
 
-async function load (env: Record<string, string>) {
+function load (env: Record<string, string>) {
   process.env.RUNTIME_CONFIG = JSON.stringify(runtimeConfig)
   for (const [name, value] of Object.entries(env)) {
     process.env[name] = value
   }
   vi.resetModules()
-  return await import('../src/runtime/runtime-config-thin.ts')
+  return import('../src/runtime/runtime-config-thin.ts')
 }
 
 const warnings = () => vi.mocked(console.warn).mock.calls.flat().join('\n')

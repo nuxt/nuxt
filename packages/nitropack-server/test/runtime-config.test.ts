@@ -82,7 +82,7 @@ describe('getRuntimeConfigSchemaModule', () => {
   it('should reach the values the build sets through the constants module', () => {
     const nuxt = { options: { ...base, _runtimeConfigSchemas, future: {} } } as any
 
-    expect(getRuntimeConfigSchemaModule(nuxt, nitro)).toContain("export * from '#internal/nuxt/runtime-config-constants'")
+    expect(getRuntimeConfigSchemaModule(nuxt, nitro)).toContain('export * from \'#internal/nuxt/runtime-config-constants\'')
     expect(getRuntimeConfigConstantsModule(nuxt)).toBe([
       'export const skipEnvPaths = ["app.buildAssetsDir","app.buildId","app.baseURL"]',
       'export const buildTimeValues = {"app.buildAssetsDir":"/_nuxt/","app.buildId":"build-id","app.baseURL":"/"}',

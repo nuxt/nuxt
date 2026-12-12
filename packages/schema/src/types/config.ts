@@ -123,7 +123,7 @@ export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' 
 }
 
 type AppConfigWithSchemas<T> = {
-  [K in keyof T]?: AppConfigValueWithSchemas<T[K]> | RuntimeConfigSchema<T[K]>
+  [K in keyof T]?: AppConfigValueWithSchemas<T[K]> | StandardSchemaWithJSONSchema<unknown, T[K]>
 }
 
 type AppConfigValueWithSchemas<T> = T extends ((...args: any[]) => any) | readonly any[] ? T : T extends Record<string, any> ? AppConfigWithSchemas<T> : T

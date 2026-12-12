@@ -486,7 +486,7 @@ describe('syncNitroV3Server', () => {
     writeFiles(repo, { 'packages/nitro-v3-server/.main-deferred': `${inserted} insert a line\n` })
 
     expect(() => syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: followUp, check: false, log: () => {} }))
-      .toThrow(/no longer reverts cleanly[^]*mark it \[fuzz\]/)
+      .toThrow(/no longer reverts cleanly[\s\S]*mark it \[fuzz\]/)
   })
 
   it('reverts the same commit when its entry is marked [fuzz]', () => {

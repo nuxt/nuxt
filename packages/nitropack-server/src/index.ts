@@ -500,8 +500,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
       // Paths
       '#internal/nuxt/paths': resolve(distDir, 'runtime/utils/paths'),
-
-
     },
     replace: {
       '__VUE_OPTIONS_API__': String(!!nuxt.options.vue.optionsApi),
