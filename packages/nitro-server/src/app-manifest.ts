@@ -6,7 +6,7 @@ import type { Nitro, NitroConfig } from 'nitro/types'
 import { addTemplate } from '@nuxt/kit'
 import { defu } from 'defu'
 
-import { createNormalizedRouteRulesRouter, isDynamicRouteRuleKey, mergeMethodRouteRulesRoutes, normalizeRouteRuleLookupPath, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
+import { createNormalizedRouteRulesRouter, isDynamicRouteRuleKey, mergeMethodRouteRulesRoutes, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import { relativeWithDot, usesNitroViteEnvironment } from './utils.ts'
 
 /**
@@ -167,16 +167,16 @@ export function setupPayloadRouteRules (nuxt: Nuxt, options: { nuxt4Host?: boole
           contributions.push([payloadKey, isDynamicRouteRuleKey(route), defaults])
         }
       }
-      const staticKeys = new Set(contributions.filter(([, dynamic]) => !dynamic).map(([payloadKey]) => payloadKey))
+      const staticKeys = new Set(contributions.filter(([, dynamic]) => !dynamic).map(([payloadKey]) => normalizeRouteRuleKey(payloadKey, fold)))
       for (const [payloadKey, dynamic, defaults] of contributions) {
         // the server matches a payload key a static key derives, so it takes no rules from a dynamic key
-        if (dynamic && staticKeys.has(payloadKey)) { continue }
+        if (dynamic && staticKeys.has(normalizeRouteRuleKey(payloadKey, fold))) { continue }
         const authored = !previouslyGenerated.has(payloadKey) && (nitro.options.routeRules[payloadKey] !== undefined || updatedRules[payloadKey] !== undefined)
         updatedRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], updatedRules[payloadKey], defaults)
         if (!authored) { generatedKeys.push(payloadKey) }
       }
       nuxt.options._payloadRouteRuleKeys = [...new Set(generatedKeys)]
-      nuxt.options._dynamicPayloadRouteRuleKeys = nuxt.options._payloadRouteRuleKeys.filter(key => !staticKeys.has(key))
+      nuxt.options._dynamicPayloadRouteRuleKeys = nuxt.options._payloadRouteRuleKeys.filter(key => !staticKeys.has(normalizeRouteRuleKey(key, fold)))
       if (Object.keys(updatedRules).length === 0) { return }
       nitro.options.routeRules = { ...nitro.options.routeRules, ...updatedRules }
       nitro.routing.sync()

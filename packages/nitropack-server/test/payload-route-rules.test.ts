@@ -70,6 +70,20 @@ describe('payload route rules', () => {
     })
   })
 
+  it('copies no rules of a trailing optional param to a payload url a static key of another case derives', async () => {
+    await withPayloadRules({
+      router: { options: { sensitive: false } },
+      routeRules: {
+        '/DOCS': { headers: { 'x-static': '1' } },
+        '/docs/:slug?': { headers: { 'x-dynamic': '1' } },
+      },
+    }, (nitro, nuxt) => {
+      expect(nitro.options.routeRules['/DOCS/_payload.json']).toEqual({ headers: { 'x-static': '1' } })
+      expect(nitro.options.routeRules['/docs/_payload.json']).toBeUndefined()
+      expect(nuxt.options._dynamicPayloadRouteRuleKeys).toEqual(['/docs/:slug/_payload.json'])
+    })
+  })
+
   it('adds the payload rules to the prerenderer', async () => {
     await withPayloadRules({
       routeRules: {

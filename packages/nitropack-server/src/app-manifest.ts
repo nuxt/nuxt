@@ -4,7 +4,7 @@ import { join, resolve } from 'pathe'
 import { joinURL } from 'ufo'
 import type { Nitro, NitroConfig } from 'nitropack/types'
 import { addTemplate } from '@nuxt/kit'
-import { isDynamicRouteRuleKey, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
+import { isDynamicRouteRuleKey, normalizeRouteRuleKey, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { compareRoutes } from 'rou3'
 
@@ -149,16 +149,16 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
         }
         contributions.push([payloadKey, isDynamicRouteRuleKey(route), defaults])
       }
-      const staticKeys = new Set(contributions.filter(([, dynamic]) => !dynamic).map(([payloadKey]) => payloadKey))
+      const staticKeys = new Set(contributions.filter(([, dynamic]) => !dynamic).map(([payloadKey]) => normalizeRouteRuleKey(payloadKey, fold)))
       for (const [payloadKey, dynamic, defaults] of contributions) {
         // the server matches a payload key a static key derives, so it takes no rules from a dynamic key
-        if (dynamic && staticKeys.has(payloadKey)) { continue }
+        if (dynamic && staticKeys.has(normalizeRouteRuleKey(payloadKey, fold))) { continue }
         const authored = !previouslyGenerated.has(payloadKey) && nitro.options.routeRules[payloadKey] !== undefined
         nitro.options.routeRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
         if (!authored) { generatedKeys.push(payloadKey) }
       }
       nuxt.options._payloadRouteRuleKeys = [...new Set(generatedKeys)]
-      nuxt.options._dynamicPayloadRouteRuleKeys = nuxt.options._payloadRouteRuleKeys.filter(key => !staticKeys.has(key))
+      nuxt.options._dynamicPayloadRouteRuleKeys = nuxt.options._payloadRouteRuleKeys.filter(key => !staticKeys.has(normalizeRouteRuleKey(key, fold)))
     }
     nitro.hooks.hook('build:before', addPayloadRouteRules)
     // the prerenderer is created from the nitro config, without the rules added at `build:before`

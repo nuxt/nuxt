@@ -127,6 +127,20 @@ describe('payload route rules', () => {
     expect(payloadKeys(nitro).sort()).toEqual(['/blog/:slug/_payload.json', '/blog/_payload.json'])
   })
 
+  it('copies no rules of a trailing optional param to a payload url a static key of another case derives', async () => {
+    await withPayloadRules({
+      router: { options: { sensitive: false } },
+      routeRules: {
+        '/DOCS': { headers: { 'x-static': '1' } },
+        '/docs/:slug?': { headers: { 'x-dynamic': '1' } },
+      },
+    }, (nitro, nuxt) => {
+      expect(nitro.options.routeRules['/DOCS/_payload.json']).toEqual({ headers: { 'x-static': '1' } })
+      expect(nitro.options.routeRules['/docs/_payload.json']).toBeUndefined()
+      expect(nuxt.options._dynamicPayloadRouteRuleKeys).toEqual(['/docs/:slug/_payload.json'])
+    })
+  })
+
   it('copies no ssr setting to the payload url on a Nuxt 5 host', () => {
     const nitro = applyPayloadRules({
       '/admin/**': { ssr: false },
