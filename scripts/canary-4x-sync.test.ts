@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { ALL_CHECKS, canary, deferredCommits, parseArgs, parseChecks, resolveSource, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
+import { ALL_CHECKS, canary, deferredCommits, fetchCommits, parseArgs, parseChecks, resolveSource, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
 
 describe('the canary arguments', () => {
   it('reads the tree, the refs and the checks', () => {
@@ -107,6 +107,15 @@ describe('deferredCommits', () => {
 
   it('reads nothing from a tree without the file', () => {
     expect(deferredCommits(mkdtempSync(join(tmpdir(), 'canary-4x-deferred-')))).toEqual([])
+  })
+})
+
+describe('fetchCommits', () => {
+  it('takes the deferred commits only when the sync runs', () => {
+    const main = 'c'.repeat(40)
+    const deferred = ['a'.repeat(40), 'b'.repeat(40)]
+    expect(fetchCommits(main, deferred, ['sync', 'typecheck'])).toEqual([main, ...deferred])
+    expect(fetchCommits(main, deferred, ['typecheck'])).toEqual([main])
   })
 })
 

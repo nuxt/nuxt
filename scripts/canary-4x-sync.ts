@@ -10,8 +10,8 @@
  * exports it from that ref instead.
  *
  * `main`'s commits are fetched into that repository, two commits deep, from `--from` (default: the
- * `origin` of the checkout this script runs in): the commit to sync and the ones `4.x` holds back in
- * `.main-deferred`.
+ * `origin` of the checkout this script runs in): the commit to sync and, when the sync runs, the ones
+ * `4.x` holds back in `.main-deferred`.
  *
  * Usage:
  *   node scripts/canary-4x-sync.ts <dir> [--main-ref <ref>] [--4x-ref <ref>] [--from <url-or-path>]
@@ -254,11 +254,16 @@ function fetchShallow (dir: string, args: string[]): void {
   }
 }
 
+/** The commits to fetch: everything the sync reverts, or just the one the checks read when it is not selected. */
+export function fetchCommits (main: string, deferred: readonly string[], checks: readonly Check[]): string[] {
+  return checks.includes('sync') ? [main, ...deferred] : [main]
+}
+
 /**
- * Gives the 4.x tree the commits the sync script reads, two deep: the one to sync and the ones
- * `.main-deferred` reverts, so the sync finds each commit and the parent it diffs against.
+ * Gives the 4.x tree the commits the checks read, two deep: the one to sync and, when the sync runs,
+ * the ones `.main-deferred` reverts, so it finds each commit and the parent it diffs against.
  */
-function prepareRepository (dir: string, from: string, main: string, log: (message: string) => void): void {
+function prepareRepository (dir: string, from: string, commits: string[], log: (message: string) => void): void {
   if (!existsSync(join(dir, '.git'))) {
     git(dir, 'init', '--quiet')
   }
@@ -274,7 +279,6 @@ function prepareRepository (dir: string, from: string, main: string, log: (messa
   } else if (configured !== from) {
     git(dir, 'remote', 'set-url', 'origin', from)
   }
-  const commits = [main, ...deferredCommits(dir)]
   log(`\nFetching ${commits.map(commit => commit.slice(0, 10)).join(', ')} from ${from}`)
   fetchShallow(dir, ['--no-tags', '--depth=2', 'origin', ...commits])
 }
@@ -317,7 +321,7 @@ export function canary (options: CanaryOptions): void {
   const from = options.from === undefined
     ? resolveSource(git(REPO_ROOT, 'remote', 'get-url', 'origin').trim(), REPO_ROOT)
     : resolveSource(options.from)
-  prepareRepository(dir, from, main, log)
+  prepareRepository(dir, from, fetchCommits(main, deferredCommits(dir), checks), log)
 
   if (checks.includes('sync')) {
     run(process.execPath, [join('scripts', 'sync-nitro-v3-server.ts'), main], dir, log)
