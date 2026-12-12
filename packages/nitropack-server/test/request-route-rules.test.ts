@@ -114,6 +114,7 @@ describe('request route rules', () => {
       '/n/:id(\\d+)%3Az': { matches: ['/n/12:z', '/n/12%3Az'], misses: ['/n/ab:z', '/n/12z', '/n/12/z'] },
       '/k/a%3A:id': { matches: ['/k/a:1', '/k/a%3A1'], misses: ['/k/ax1', '/k/a:1/2'] },
       '/h/:id-c%2B%2Bx': { matches: ['/h/1-c++x', '/h/1-c%2B%2Bx'], misses: ['/h/1-cx', '/h/1-ccx'] },
+      '/c/:id%2A': { matches: ['/c/1*', '/c/1%2A'], misses: ['/c/1', '/c/1x'] },
     }
     const routeRules = Object.fromEntries(Object.keys(cases).map(key => [key, { headers: { 'x-key': key } }]))
 
@@ -127,6 +128,22 @@ describe('request route rules', () => {
         for (const path of misses) {
           expect(matchRouteRules(path), `${key} at ${path} (fold: ${fold})`).toEqual({})
         }
+      }
+    }
+  })
+
+  it('does not read encoded parentheses or braces in a param segment as syntax', async () => {
+    const routeRules = {
+      '/reports/**': { appMiddleware: { auth: true } },
+      '/reports/:id%28draft%29': { appMiddleware: { auth: false } },
+      '/reports/:id%7Bx%7D': { appMiddleware: { auth: false } },
+    }
+
+    for (const fold of [true, false]) {
+      vi.resetModules()
+      const { matchRouteRules } = await load({ fold, routeRules })
+      for (const path of ['/reports/draft', '/reports/x', '/reports/1', '/reports/1/x']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: true } })
       }
     }
   })

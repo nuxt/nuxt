@@ -74,20 +74,22 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
 const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
 const DYNAMIC_SEGMENT_RE = /[:(*]/
 const STATIC_ROUTE_SYNTAX_RE = /\\[\s\S]|^(?:%2a){1,2}$|%(?:28|29|3a|7b|7d)/gi
-const DYNAMIC_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:2b|3a)/gi
+const DYNAMIC_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:28|29|2a|2b|3a|7b|7d)/gi
 
 /**
  * Replace each escape of a route pattern character in the literal text of one segment of a
- * route-rule key with a pattern rou3 matches against that character literally. In a static
- * segment, `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or
- * `%2A%2A` `**` segment are escaped with a backslash. In a segment with a param, constraint or
- * wildcard, `%3A` becomes `[:]` and `%2B` becomes `\+`.
+ * route-rule key with a pattern rou3 cannot read as syntax. In a static segment, `%28` `(`,
+ * `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or `%2A%2A` `**` segment are
+ * escaped with a backslash. In a segment with a param, constraint or wildcard, `%3A` becomes
+ * `[:]` and the others are escaped with a backslash; there rou3 matches `\*` and `\+` literally
+ * and never matches `\(`, `\)`, `\{` or `\}`.
  */
 function escapeEncodedRouteSyntax (text: string, dynamic: boolean): string {
-  if (dynamic) {
-    return text.replace(DYNAMIC_ROUTE_SYNTAX_RE, token => token[0] === '\\' ? token : token.toLowerCase() === '%3a' ? '[:]' : '\\+')
-  }
-  return text.replace(STATIC_ROUTE_SYNTAX_RE, token => token[0] === '\\' ? token : token.replace(/%([\da-f]{2})/gi, (_, hex: string) => '\\' + String.fromCharCode(Number.parseInt(hex, 16))))
+  return text.replace(dynamic ? DYNAMIC_ROUTE_SYNTAX_RE : STATIC_ROUTE_SYNTAX_RE, (token) => {
+    if (token[0] === '\\') { return token }
+    if (dynamic && token.toLowerCase() === '%3a') { return '[:]' }
+    return token.replace(/%([\da-f]{2})/gi, (_, hex: string) => '\\' + String.fromCharCode(Number.parseInt(hex, 16)))
+  })
 }
 
 const STAR_SEGMENT_RE = /\/\*(?=\/|$)/g
