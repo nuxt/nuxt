@@ -1166,6 +1166,21 @@ describe('routing utilities: `navigateTo`', () => {
   it('reloadNuxtApp should allow same-origin paths', () => {
     expect(() => reloadNuxtApp({ path: '/legit/path' })).not.toThrow()
   })
+  it('reloadNuxtApp should not reload while the page is being left', () => {
+    sessionStorage.removeItem('nuxt:reload')
+    try {
+      window.dispatchEvent(new Event('beforeunload'))
+      reloadNuxtApp({ path: '/leaving', force: true })
+      expect(sessionStorage.getItem('nuxt:reload')).toBeNull()
+
+      window.dispatchEvent(new Event('pageshow'))
+      reloadNuxtApp({ path: '/leaving', force: true })
+      expect(sessionStorage.getItem('nuxt:reload')).not.toBeNull()
+    } finally {
+      window.dispatchEvent(new Event('pageshow'))
+      sessionStorage.removeItem('nuxt:reload')
+    }
+  })
   it('navigateTo should replace current navigation state if called within middleware', () => {
     const nuxtApp = useNuxtApp()
     nuxtApp._processingMiddleware = true
