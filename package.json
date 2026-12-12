@@ -31,7 +31,6 @@
     "test:bundle": "vitest run --project bundle",
     "test:no-jiti": "vitest run --project no-jiti",
     "test:unit": "vitest run --project unit --project unit-nitropack --project 'renderer*' --project type-perf",
-    "test:attw": "pnpm --filter './packages/**' test:attw",
     "test:public-api": "pnpm --filter @nuxt/kit --filter @nuxt/schema --filter nuxt build && node ./scripts/check-public-api.ts",
     "test:e2e": "playwright test",
     "test:engines": "installed-check --no-include-workspace-root --ignore-dev --workspace-ignore='test/**' --workspace-ignore='playground' --workspace-ignore='packages/schema' -i cssnano -i my-bad -i rollup-plugin-visualizer -i unctx",
@@ -39,7 +38,7 @@
     "typecheck:docs": "DOCS_TYPECHECK=true pnpm nuxt prepare && nuxt-content-twoslash verify --content-dir docs --languages html"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "catalog:dev",
+    "@arethetypeswrong/core": "catalog:dev",
     "@babel/core": "catalog:dev",
     "@codspeed/core": "catalog:dev",
     "@codspeed/vitest-plugin": "catalog:dev",
@@ -99,6 +98,7 @@
     "pathe": "catalog:build",
     "pkg-pr-new": "catalog:dev",
     "playwright-core": "catalog:dev",
+    "publint": "catalog:dev",
     "rollup": "catalog:dev",
     "sherif": "catalog:dev",
     "simple-git-hooks": "catalog:dev",
@@ -106,6 +106,7 @@
     "std-env": "catalog:build",
     "tinyexec": "catalog:dev",
     "tinyglobby": "catalog:build",
+    "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
     "ufo": "catalog:build",
     "valibot": "catalog:dev",
