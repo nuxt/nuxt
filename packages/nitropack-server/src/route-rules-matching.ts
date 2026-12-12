@@ -62,11 +62,11 @@ function genServerNormalizePathCode (fold: boolean): string {
  * The code of {@link genServerNormalizePathCode}, plus `matchRouteRuleKeys` and
  * `matchPayloadRouteRuleKeys`. Each returns the keys of the route rules in the runtime config that
  * match a normalised path, least specific first: the first through the patterns of `routeRules`,
- * the second, for the page of a `_payload.json` URL, through the same patterns with each key for a
- * payload URL keyed by {@link toPayloadPageRouteRuleKey}, after the page key it shares a pattern
- * with. The runtime config holds `routeRules` with their dynamic segments unified by
- * {@link unifyDynamicRouteRuleSegments}. Neither matches the `generatedPayloadKeys` with a dynamic
- * segment, and the second matches none of them.
+ * the second, for the page of a `_payload.json` URL, through the same patterns and each key for a
+ * payload URL that is not in `generatedPayloadKeys` keyed by {@link toPayloadPageRouteRuleKey},
+ * after the page keys it shares a pattern with. The runtime config holds `routeRules` with their
+ * dynamic segments unified by {@link unifyDynamicRouteRuleSegments}. Neither matches the
+ * `generatedPayloadKeys` with a dynamic segment.
  */
 export function genServerRouteRulesCode (routeRules: Record<string, Record<string, any>>, fold: boolean, generatedPayloadKeys: string[] = []): string {
   const runtimeKeys = unifyDynamicRouteRuleSegments({ ...routeRules })
@@ -74,13 +74,10 @@ export function genServerRouteRulesCode (routeRules: Record<string, Record<strin
   const routes = Object.keys(routeRules)
     .filter(route => !generated.has(route))
     .map(route => ({ route, method: '', data: { key: runtimeKeys.get(route) ?? route } }))
-  const pageRoutes: RouteRulesRoute[] = []
   const payloadPageRoutes: RouteRulesRoute[] = []
   for (const route of routes) {
-    const page = toPayloadPageRouteRuleKey(route.route, fold, 'segment')
-    if (page === undefined) {
-      pageRoutes.push(route)
-    } else if (!generatedPayloadKeys.includes(route.route)) {
+    const page = generatedPayloadKeys.includes(route.route) ? undefined : toPayloadPageRouteRuleKey(route.route, fold, 'segment')
+    if (page !== undefined) {
       payloadPageRoutes.push({ ...route, route: page })
     }
   }
@@ -90,7 +87,7 @@ export function genServerRouteRulesCode (routeRules: Record<string, Record<strin
     `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path)`,
     ...payloadPageRoutes.length
       ? [
-          `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher([...pageRoutes, ...payloadPageRoutes], fold)}`,
+          `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher([...routes, ...payloadPageRoutes], fold)}`,
           `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path)`,
         ]
       : [`const matchPayloadRouteRuleKeys = matchRouteRuleKeys`],

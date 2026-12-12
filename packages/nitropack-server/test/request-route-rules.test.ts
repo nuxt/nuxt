@@ -343,6 +343,23 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/a/_payload.json')).headers).toEqual({ 'cache-control': 'private, no-store', 'x-rule': 'payload' })
   })
 
+  it('resolves rules for a payload request as for its page regardless of rules authored for other payload URLs', async () => {
+    for (const authored of [{}, { '/z/_payload.json': { headers: { 'x-z': '1' } } }] as Array<Record<string, { headers: Record<string, string> }>>) {
+      vi.resetModules()
+      const { matchRouteRules, resolveRequestRouteRules } = await load({
+        routeRules: {
+          '/**': { ssr: true, isr: 60 },
+          '/x': { headers: { 'x-parent': '1' } },
+          '/x/_payload.json': { headers: { 'x-parent': '1' } },
+          ...authored,
+        },
+        generatedPayloadKeys: ['/x/_payload.json'],
+      })
+      expect(matchRouteRules('/x/_PAYLOAD.json').headers).toEqual({ 'x-parent': '1' })
+      expect(resolveRequestRouteRules(event('/x/_PAYLOAD.json/_payload.json'))).toEqual(matchRouteRules('/x/_PAYLOAD.json'))
+    }
+  })
+
   it('resolves the generated payload rules of a page with an escaped `*` for its payload file', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
