@@ -136,4 +136,18 @@ describe('payload route rules', () => {
       expect(nitro.options.routeRules['/cached/_payload.json']).toHaveProperty('redirect')
     })
   })
+
+  it('records the payload rules it derives only from keys with a dynamic segment', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/blog/:slug?': { headers: { 'cache-control': 'public, max-age=3600' } },
+        '/blog/:id': { headers: { 'cache-control': 'private, no-store' } },
+        '/docs/:slug?': { headers: { 'x-a': '1' } },
+        '/docs': { headers: { 'x-a': '1' } },
+      },
+    }, (_nitro, nuxt) => {
+      expect(nuxt.options._payloadRouteRuleKeys).toEqual(expect.arrayContaining(['/blog/_payload.json', '/docs/_payload.json']))
+      expect(new Set(nuxt.options._dynamicPayloadRouteRuleKeys)).toEqual(new Set(nuxt.options._payloadRouteRuleKeys.filter(key => key !== '/docs/_payload.json')))
+    })
+  })
 })

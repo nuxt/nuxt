@@ -152,6 +152,8 @@ export interface RouteRulesRoutingOptions {
   fold: boolean
   /** The keys of the payload rules the server builder derived from page rules. */
   generatedPayloadKeys: () => string[] | undefined
+  /** The keys in `generatedPayloadKeys` derived only from page rules with a dynamic segment. */
+  dynamicPayloadKeys?: () => string[] | undefined
   /** The file name of a page payload, `_payload.js` when JSON payloads are disabled. Defaults to `_payload.json`. */
   payloadFilename?: string
   /** When a payload URL can match the rules of its page: on every request, only when prerendering, or never. Defaults to every request. */
@@ -186,7 +188,7 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
 
         const nitro = getNitro()
         const { compileFindRouteRules, compileHandlersImport } = await importNitroH3<typeof import('h3/rules/compiler')>('h3/rules/compiler')
-        const generated = dynamicGeneratedPayloadKeys(options.generatedPayloadKeys())
+        const generated = dynamicGeneratedPayloadKeys(options.generatedPayloadKeys(), options.dynamicPayloadKeys?.())
         const rules = Object.fromEntries(Object.entries(nitro.options.routeRules || {}).filter(([key]) => !generated.has(key))) as RouteRules
         const payloadFilename = options.payloadFilename ?? '_payload.json'
         const payloadRequests = options.payloadRequests?.() ?? 'always'

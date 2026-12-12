@@ -405,14 +405,24 @@ export function isGeneratedPayloadRouteRule (route: RouteRulesRoute, generatedKe
 }
 
 /**
- * The payload rules the server builder derived from page rules with a dynamic segment. They can
- * match the payload URL of a page other than the one they were derived from, so the server leaves
- * them out of its route rules.
+ * The keys in `dynamicKeys`, the payload rules the server builder derived only from page rules with
+ * a dynamic segment, that are still in `generatedKeys`. Such a rule can match a payload URL that a
+ * more specific authored rule also matches, so the server leaves them out of its route rules.
  *
  * @internal
  */
-export function dynamicGeneratedPayloadKeys (generatedKeys: Array<string> | undefined): Set<string> {
-  return new Set(generatedKeys?.filter(key => /[:*]/.test(key.replace(ESCAPED_CHAR_RE, ''))))
+export function dynamicGeneratedPayloadKeys (generatedKeys: Array<string> | undefined, dynamicKeys: Array<string> | undefined): Set<string> {
+  const generated = new Set(generatedKeys)
+  return new Set(dynamicKeys?.filter(key => generated.has(key)))
+}
+
+/**
+ * Whether a route rule key has a dynamic segment.
+ *
+ * @internal
+ */
+export function isDynamicRouteRuleKey (key: string): boolean {
+  return /[:*]/.test(key.replace(ESCAPED_CHAR_RE, ''))
 }
 
 const CATCH_ALL_KEY_RE = /(?:\/\*\*(?::[\w$]+)?|:[\w$]+[*+])$/

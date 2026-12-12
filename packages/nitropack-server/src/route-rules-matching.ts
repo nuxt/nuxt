@@ -66,11 +66,11 @@ function genServerNormalizePathCode (fold: boolean): string {
  * payload URL that is not in `generatedPayloadKeys` keyed by {@link toPayloadPageRouteRuleKey},
  * after the page keys it shares a pattern with. The runtime config holds `routeRules` with their
  * dynamic segments unified by {@link unifyDynamicRouteRuleSegments}. Neither matches the
- * `generatedPayloadKeys` with a dynamic segment.
+ * `dynamicPayloadKeys`, the `generatedPayloadKeys` derived only from keys with a dynamic segment.
  */
-export function genServerRouteRulesCode (routeRules: Record<string, Record<string, any>>, fold: boolean, generatedPayloadKeys: string[] = []): string {
+export function genServerRouteRulesCode (routeRules: Record<string, Record<string, any>>, fold: boolean, generatedPayloadKeys: string[] = [], dynamicPayloadKeys: string[] = []): string {
   const runtimeKeys = unifyDynamicRouteRuleSegments({ ...routeRules })
-  const generated = dynamicGeneratedPayloadKeys(generatedPayloadKeys)
+  const generated = dynamicGeneratedPayloadKeys(generatedPayloadKeys, dynamicPayloadKeys)
   const routes = Object.keys(routeRules)
     .filter(route => !generated.has(route))
     .map(route => ({ route, method: '', data: { key: runtimeKeys.get(route) ?? route } }))
@@ -124,7 +124,7 @@ export function resolveServerHandlerRoutes (nitro: Nitro): Array<[route: string,
 export function getRouteRulesModule (nuxt: Nuxt, nitro: Nitro): string {
   return [
     `export const serverHandlerRoutes = ${JSON.stringify(resolveServerHandlerRoutes(nitro))}`,
-    genServerRouteRulesCode(nitro.options.routeRules as Record<string, Record<string, any>>, !nuxt.options.router.options.sensitive, nuxt.options._payloadRouteRuleKeys),
+    genServerRouteRulesCode(nitro.options.routeRules as Record<string, Record<string, any>>, !nuxt.options.router.options.sensitive, nuxt.options._payloadRouteRuleKeys, nuxt.options._dynamicPayloadRouteRuleKeys),
     `export const normalizeRouteRulePath = normalizePath`,
     `export const normalizeRouteRuleHandlerPath = normalizeHandlerPath`,
     `export { matchPayloadRouteRuleKeys, matchRouteRuleKeys, routePathReadings }`,

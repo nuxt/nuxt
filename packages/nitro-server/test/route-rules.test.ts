@@ -399,12 +399,23 @@ describe('payload route rules routing', () => {
     }
   })
 
+  it('leaves out the payload rules derived from a trailing optional param for a request an ordinary handler serves', async () => {
+    const generated = ['/blog/:slug/_payload.json', '/blog/_payload.json']
+    const { findRouteRules } = await loadRouting({
+      '/blog/:slug?': { headers: { 'cache-control': 'public, max-age=3600' } },
+      '/blog/:slug/_payload.json': { headers: { 'cache-control': 'public, max-age=3600' } },
+      '/blog/_payload.json': { headers: { 'cache-control': 'public, max-age=3600' } },
+      '/blog/:id': { headers: { 'cache-control': 'private, no-store' } },
+    }, '/', { generatedPayloadKeys: () => generated, dynamicPayloadKeys: () => generated, handlers: [{ route: '/blog/:id' }] })
+    expect(createMatcherFromFind(findRouteRules)('GET', '/blog/_payload.json').routeRules).toEqual({ headers: { 'cache-control': 'private, no-store' } })
+  })
+
   it('leaves out the payload rules derived from page rules', async () => {
     const match = await loadPayloadMatcher({
       '/s/:id': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
       '/s/:id/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
       '/s/me/**': { headers: { 'cache-control': 'private, no-store' } },
-    }, { generatedPayloadKeys: () => ['/s/:id/_payload.json'], payloadPages: ['/s/me'] })
+    }, { generatedPayloadKeys: () => ['/s/:id/_payload.json'], dynamicPayloadKeys: () => ['/s/:id/_payload.json'], payloadPages: ['/s/me'] })
     expect(match('/s/me').headers).toEqual({ 'cache-control': 'private, no-store' })
     expect(match('/s/me/_payload.json')).toEqual(match('/s/me'))
     expect(match('/s/other/_payload.json')).toEqual({})

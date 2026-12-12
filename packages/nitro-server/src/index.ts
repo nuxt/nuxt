@@ -642,6 +642,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.rollupConfig!.plugins!.push(routeRulesRoutingPlugin(() => nitro, {
     fold: !nuxt.options.router.options.sensitive,
     generatedPayloadKeys: () => nuxt.options._payloadRouteRuleKeys,
+    dynamicPayloadKeys: () => nuxt.options._dynamicPayloadRouteRuleKeys,
     payloadFilename: nuxt4Host && (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? '_payload.js' : '_payload.json',
     payloadRequests: () => nuxt.options.dev ? 'always' : nuxt.options.ssr === false ? 'never' : runtimePayloadExtraction() ? 'always' : nuxt.options.experimental.payloadExtraction !== false ? 'prerender' : 'never',
   }))

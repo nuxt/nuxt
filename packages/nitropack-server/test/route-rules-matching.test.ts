@@ -96,7 +96,7 @@ describe('nitropack route rule matching', () => {
   })
 
   it('matches the server runtime against the keys of the runtime config', () => {
-    const nuxt = { options: { router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'] } } as unknown as Nuxt
+    const nuxt = { options: { router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'], _dynamicPayloadRouteRuleKeys: ['/u/:id/_payload.json'] } } as unknown as Nuxt
     const nitro = { options: { routeRules: {
       '/s/:a/x': { ssr: false },
       '/s/:b': { ssr: false },

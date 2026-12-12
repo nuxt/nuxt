@@ -2082,6 +2082,14 @@ export interface ConfigSchema {
   _payloadRouteRuleKeys: Array<string>
 
   /**
+   * Keys in `_payloadRouteRuleKeys` the server builder derived only from route rules with a dynamic
+   * segment, which the server leaves out of its route-rule matcher.
+   *
+   * @private
+   */
+  _dynamicPayloadRouteRuleKeys: Array<string>
+
+  /**
    * Sources of the pages that are only rendered on the client (`ssr: false` route rules), relative to `srcDir`.
    *
    * @private
