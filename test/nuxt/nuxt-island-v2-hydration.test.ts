@@ -4,16 +4,16 @@ import type { VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { $fetch } from '#build/fetch'
 
-import NuxtIsland from '../../packages/nuxt/src/app/components/nuxt-island-v2'
-import { renderIslandSlots } from '../../packages/nuxt/src/app/components/islands-v2/utils/render-slots'
-import { createMarkerSet, encodeMarker } from '../../packages/nuxt/src/app/components/islands-v2/utils/markers'
+import NuxtIsland from '../../packages/nuxt/src/islands-v2/runtime/nuxt-island'
+import { renderIslandSlots } from '../../packages/nuxt/src/islands-v2/runtime/utils/render-slots'
+import { createMarkerSet, encodeMarker } from '../../packages/nuxt/src/islands-v2/runtime/utils/markers'
 import { getIslandHash, serializeIslandProps } from '../../packages/nuxt/src/app/island-hash'
 
 const { importFn } = vi.hoisted(() => ({ importFn: vi.fn() }))
 
 // `#islands-v2-manifest` does not resolve in this project, so the loader is replaced by one that
 // hydrates the chunk's component the same way, once it has loaded.
-vi.mock('../../packages/nuxt/src/app/components/islands-v2/loader', async () => {
+vi.mock('../../packages/nuxt/src/islands-v2/runtime/loader', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({

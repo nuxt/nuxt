@@ -2,7 +2,7 @@ import type { ComponentInternalInstance } from 'vue'
 import { toRaw } from 'vue'
 import { ssrRenderSlotInner, ssrRenderSlot as vueSsrRenderSlot } from 'vue/server-renderer'
 import { type IslandSlotMarker, encodeMarker } from '../utils/markers'
-import type { SSRBuffer } from '../../ssr-buffer'
+import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { markerProps, markersOf, ssrContextOf } from './render-state'
 import { type PushFn, type SSRSlots, chain, unroll } from './buffer'
 

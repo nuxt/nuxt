@@ -4,10 +4,10 @@ import { Teleport, createSSRApp, defineComponent, h } from 'vue'
 import type { Component, ComponentInternalInstance } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
-import type { IslandRenderState } from '../src/app/components/islands-v2/ssr/render-state.ts'
-import { ssrRenderSlot as islandSsrRenderSlot } from '../src/app/components/islands-v2/ssr/slot.ts'
-import { ssrRenderClientComponent } from '../src/app/components/islands-v2/ssr/client-component.ts'
-import { renderIslandSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
+import type { IslandRenderState } from '../src/islands-v2/runtime/ssr/render-state.ts'
+import { ssrRenderSlot as islandSsrRenderSlot } from '../src/islands-v2/runtime/ssr/slot.ts'
+import { ssrRenderClientComponent } from '../src/islands-v2/runtime/ssr/client-component.ts'
+import { renderIslandSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
 import {
   FRAGMENT_END,
   FRAGMENT_START,
@@ -17,10 +17,10 @@ import {
   createMarkerSet,
   encodeMarker,
   isMarkerNonce,
-} from '../src/app/components/islands-v2/utils/markers.ts'
+} from '../src/islands-v2/runtime/utils/markers.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
-vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
+vi.mock('../src/islands-v2/runtime/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
 vi.mock('#islands-v2-manifest', () => ({ chunkPaths: { '/components/Child.vue': '/_nuxt/child.js' } }))
 
 type Push = (item: unknown) => void

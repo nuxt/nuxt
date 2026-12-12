@@ -67,7 +67,7 @@ export interface IslandsV2ManifestOptions {
 
 const MANIFEST_ID = '#islands-v2-manifest'
 const MANIFEST_RESOLVED_ID = '\0nuxt:islands-v2-manifest'
-const IMPORT_FN_ID = '#app/components/islands-v2/utils/import-fn'
+const IMPORT_FN_ID = '#islands-v2/utils/import-fn'
 
 /**
  * Provides `#islands-v2-manifest`. On the client it exports `importFn`, which loads

@@ -41,7 +41,6 @@ import { DevListenerPlugin, DevServerPlugin } from './plugins/dev-server.ts'
 import { TemplateHMRPlugin } from './plugins/template-hmr.ts'
 import { EnvironmentsPlugin } from './plugins/environments.ts'
 import { ServerEntryPlugin } from './plugins/server-entry.ts'
-import { IslandsV2Plugins } from './plugins/islands-v2/index.ts'
 import { ClientManifestPlugin } from './plugins/client-manifest.ts'
 import { ResolveDeepImportsPlugin } from './plugins/resolve-deep-imports.ts'
 import { ResolveExternalsPlugin } from './plugins/resolved-externals.ts'
@@ -226,7 +225,6 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         ResolveExternalsPlugin(nuxt),
         SSRExternalResolvePlugin(nuxt),
         ...vue.plugins,
-        ...IslandsV2Plugins(nuxt),
         ClientManifestPlugin(nuxt),
         ServerEntryPlugin(nuxt, serverEntry),
         DevListenerPlugin(nuxt),

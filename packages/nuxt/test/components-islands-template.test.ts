@@ -1,15 +1,15 @@
 import { Parser } from 'acorn'
 import { describe, expect, it } from 'vitest'
 
-import { componentsIslandsTemplate } from '../src/components/templates.ts'
+import { componentsIslandsClientTemplate, componentsIslandsCompatTemplate, componentsIslandsTemplate } from '../src/components/templates.ts'
 import type { Component } from '@nuxt/schema'
 import type { Nuxt, NuxtApp } from 'nuxt/schema'
 
-function makeNuxt (): Nuxt {
+function makeNuxt (componentIslands: true | 'v2' = true): Nuxt {
   return {
     options: {
       rootDir: '/root',
-      experimental: { componentIslands: true },
+      experimental: { componentIslands },
     },
   } as unknown as Nuxt
 }
@@ -99,4 +99,56 @@ describe('componentsIslandsTemplate', () => {
     expect(contents).toContain('import { viewDepthKey } from \'vue-router\'')
     expect(() => Parser.parse(contents, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
   })
+
+  it('lists islands and server pages on the server', async () => {
+    const contents = await componentsIslandsTemplate.getContents!({ app: makeServerApp(), nuxt: makeNuxt(), options: {} })
+
+    expect(componentsIslandsTemplate.filename).toBe('components.islands.server.mjs')
+    expect(contents).toContain('"Some": defineAsyncComponent(() => import(')
+    expect(contents).toContain('"page_home": defineAsyncComponent(() => import(')
+    expect(contents).toContain('"page_home": "')
+  })
 })
+
+describe('componentsIslandsClientTemplate', () => {
+  it('keeps the server entries on the client for legacy islands', async () => {
+    const ctx = { app: makeServerApp(), nuxt: makeNuxt(), options: {} }
+
+    const client = await componentsIslandsClientTemplate.getContents!(ctx)
+
+    expect(componentsIslandsClientTemplate.filename).toBe('components.islands.client.mjs')
+    expect(client).toBe(await componentsIslandsTemplate.getContents!(ctx))
+    expect(client).toContain('import.meta.client ? Object.create(null)')
+  })
+
+  it('exports the same names as the server template without importing any island under v2', async () => {
+    const ctx = { app: makeServerApp(), nuxt: makeNuxt('v2'), options: {} }
+
+    const client = await componentsIslandsClientTemplate.getContents!(ctx)
+    const server = await componentsIslandsTemplate.getContents!(ctx)
+
+    expect(client).not.toContain('import(')
+    expect(server).toContain('import(')
+    expect(exportedNames(client)).toEqual(exportedNames(server))
+  })
+})
+
+describe('componentsIslandsCompatTemplate', () => {
+  it('keeps the full name resolvable through the mode-specific template', async () => {
+    const contents = await componentsIslandsCompatTemplate.getContents!({ app: {} as NuxtApp, nuxt: makeNuxt(), options: {} })
+
+    expect(componentsIslandsCompatTemplate.filename).toBe('components.islands.mjs')
+    expect(contents).toContain('export * from \'#build/components.islands\'')
+  })
+})
+
+function makeServerApp (): NuxtApp {
+  return {
+    components: [makeComponent({})],
+    pages: [{ name: 'home', mode: 'server', file: '/root/pages/index.server.vue', path: '/' }],
+  } as unknown as NuxtApp
+}
+
+function exportedNames (code: string) {
+  return [...code.matchAll(/^export const (\w+)/gm)].map(m => m[1]).sort()
+}

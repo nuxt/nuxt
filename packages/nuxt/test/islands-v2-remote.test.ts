@@ -4,14 +4,14 @@ import { Comment, Fragment, Static } from 'vue'
 import type { Slots, VNode } from 'vue'
 import { isIslandsV2 } from '@nuxt/kit/internal'
 
-import { htmlToVNode } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
-import { createRemoteImportFn } from '../src/app/components/islands-v2/utils/import-fn.ts'
-import { encodeMarker, isMarkerNonce, readMarkerNonces } from '../src/app/components/islands-v2/utils/markers.ts'
-import { isChunkPath, readBoundedText, readChunkPaths, readRemoteHead } from '../src/app/components/islands-v2/utils/remote.ts'
-import { ownSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
+import { htmlToVNode } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
+import { createRemoteImportFn } from '../src/islands-v2/runtime/utils/import-fn.ts'
+import { encodeMarker, isMarkerNonce, readMarkerNonces } from '../src/islands-v2/runtime/utils/markers.ts'
+import { isChunkPath, readBoundedText, readChunkPaths, readRemoteHead } from '../src/islands-v2/runtime/utils/remote.ts'
+import { ownSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
-vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
+vi.mock('../src/islands-v2/runtime/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
 
 const NONCE = 'abcdef0123456789abcdef01'
 

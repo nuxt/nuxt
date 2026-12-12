@@ -265,9 +265,6 @@ catalogs:
     '@nuxt/telemetry':
       specifier: ^2.9.2
       version: 2.9.2
-    '@vue/shared':
-      specifier: ^3.5.47
-      version: 3.5.47
     autoprefixer:
       specifier: ^10.7.1
       version: 10.7.1
@@ -1539,6 +1536,12 @@ importers:
       '@unhead/vue':
         specifier: catalog:app-runtime
         version: 3.5.5(@oxc-project/types@0.159.0)(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@0.159.0)(rolldown@1.3.3)(rollup@4.70.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.0.1(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(svgo@4.1.0))
+      '@vue/compiler-dom':
+        specifier: catalog:vue
+        version: 3.5.47
+      '@vue/compiler-sfc':
+        specifier: 3.5.47
+        version: 3.5.47
       '@vue/shared':
         specifier: catalog:app-runtime
         version: 3.5.47
@@ -1701,9 +1704,6 @@ importers:
         version: 5.1.7(supports-color@10.2.2)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))
       '@vue/compiler-core':
         specifier: catalog:dev
-        version: 3.5.47
-      '@vue/compiler-sfc':
-        specifier: 3.5.47
         version: 3.5.47
       jiti:
         specifier: catalog:build
@@ -2113,15 +2113,6 @@ importers:
       '@vitejs/plugin-vue':
         specifier: catalog:vue
         version: 6.1.1(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))
-      '@vue/compiler-dom':
-        specifier: catalog:vue
-        version: 3.5.47
-      '@vue/compiler-sfc':
-        specifier: 3.5.47
-        version: 3.5.47
-      '@vue/shared':
-        specifier: catalog:build
-        version: 3.5.47
       clickable-path:
         specifier: catalog:build
         version: 0.1.1

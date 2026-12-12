@@ -37,7 +37,7 @@ import {
 import loader from '../loader'
 import { MAX_FALLBACK_DEPTH, MAX_SLOT_PLACEHOLDERS, type SlotPlaceholderBudget, claimPlaceholderSlots, expandsFallback } from '../utils/render-slots'
 import slotPlaceholder from '../slot-placeholder'
-import { renderDiagnostics } from '../../../diagnostics/render'
+import { renderDiagnostics } from '../../../app/diagnostics/render'
 
 export interface DomToVNodeOptions {
   /**

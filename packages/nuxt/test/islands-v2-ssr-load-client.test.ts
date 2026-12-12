@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { compileTemplate } from '@vue/compiler-sfc'
 import type { NodeTransform } from '@vue/compiler-dom'
 import type { Nuxt } from '@nuxt/schema'
-import { type ClientTargetLookup, createSsrLoadClientTransform } from '../src/plugins/islands-v2/compiler/ssr-load-client'
-import { ssrSlotFallbackTransform } from '../src/plugins/islands-v2/compiler/ssr-slot-fallback'
-import { withIslandsV2NodeTransform } from '../src/plugins/islands-v2'
+import { type ClientTargetLookup, createSsrLoadClientTransform } from '../src/islands-v2/plugins/compiler/ssr-load-client'
+import { ssrSlotFallbackTransform } from '../src/islands-v2/plugins/compiler/ssr-slot-fallback'
+import { withIslandsV2NodeTransform } from '../src/islands-v2/plugins'
 
-const SERVER_MODULE = '#app/components/islands-v2/ssr/client-component'
-const SSR_RUNTIME_MODULE = '#app/components/islands-v2/ssr/ssr-runtime'
+const SERVER_MODULE = '#islands-v2/ssr/client-component'
+const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const FILE = '/project/app/components/Test.vue'
 
 const TARGETS: Record<string, { chunk: string, exportName: string, mount?: boolean }> = {

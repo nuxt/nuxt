@@ -7,7 +7,7 @@ import { stringify } from 'devalue'
 import type { NuxtSSRContext } from 'nuxt/app'
 
 import { getIslandHash, serializeIslandProps } from '../src/app/island-hash.ts'
-import { encodeMarker } from '../src/app/components/islands-v2/utils/markers.ts'
+import { encodeMarker } from '../src/islands-v2/runtime/utils/markers.ts'
 import { splitPayload } from '../src/runtime/server/renderer/payload.ts'
 
 const { nuxtApp, raw, trees } = vi.hoisted(() => ({
@@ -21,9 +21,9 @@ vi.mock('#build/fetch', () => ({ $fetch: { raw } }))
 vi.mock('../src/app/nuxt', () => ({ useNuxtApp: () => nuxtApp }))
 vi.mock('../src/app/composables/ssr', () => ({ prerenderRoutes: vi.fn(), useRequestFetch: () => ({ raw }) }))
 vi.mock('../src/app/composables/head', () => ({ injectHead: () => ({ push: () => ({ patch: vi.fn(), dispose: vi.fn() }) }) }))
-vi.mock('../src/app/components/islands-v2/loader', () => ({ default: { name: 'NuxtIslandComponentLoader', render: () => null } }))
-vi.mock('../src/app/components/islands-v2/vnode/dom-to-vnode', async (original) => {
-  const mod = await original<typeof import('../src/app/components/islands-v2/vnode/dom-to-vnode.ts')>()
+vi.mock('../src/islands-v2/runtime/loader', () => ({ default: { name: 'NuxtIslandComponentLoader', render: () => null } }))
+vi.mock('../src/islands-v2/runtime/vnode/dom-to-vnode', async (original) => {
+  const mod = await original<typeof import('../src/islands-v2/runtime/vnode/dom-to-vnode.ts')>()
   return {
     ...mod,
     domToVNode: (start: Node, options: Parameters<typeof mod.domToVNode>[1]) => {
@@ -115,7 +115,7 @@ describe('islands v2 nonces in the payload', () => {
     delete nuxtApp._islandPromises
     const response = { html: `<div>${component(P, '/a.vue')}</div>`, nonce: P }
     raw.mockImplementation(() => Promise.resolve(Object.assign(Response.json(response), { _data: response })))
-    const { default: NuxtIsland } = await import('../src/app/components/nuxt-island-v2.ts')
+    const { default: NuxtIsland } = await import('../src/islands-v2/runtime/nuxt-island.ts')
     const html = await renderToString(createSSRApp({ render: () => h(Suspense, null, { default: () => h(NuxtIsland, { name: 'Foo' }) }) }))
 
     const nonces = nuxtApp.payload.islandNonces[KEY]
@@ -144,7 +144,7 @@ describe('islands v2 nonces in the payload', () => {
     delete nuxtApp._islandPromises
     const response = { html: html(P), nonce: P }
     raw.mockImplementation(() => Promise.resolve(Object.assign(Response.json(response), { _data: response })))
-    const { default: NuxtIsland } = await import('../src/app/components/nuxt-island-v2.ts')
+    const { default: NuxtIsland } = await import('../src/islands-v2/runtime/nuxt-island.ts')
     const page = await renderToString(createSSRApp({ render: () => h('main', [h(Suspense, null, { default: () => h(NuxtIsland, { name: 'Foo' }) }), h('footer')]) }))
 
     expect(page).toBe(`<main><!--[-->${html(nuxtApp.payload.islandNonces[KEY].nonce)}<!--]--><footer></footer></main>`)
@@ -212,7 +212,7 @@ function expectInertHydration (): void {
 // Without `import.meta.client` the island renders nothing in place of the server HTML,
 // so Vue reports a mismatch for it and nothing else.
 async function hydrate (html: string): Promise<HTMLElement> {
-  const { default: NuxtIsland } = await import('../src/app/components/nuxt-island-v2.ts')
+  const { default: NuxtIsland } = await import('../src/islands-v2/runtime/nuxt-island.ts')
   const container = document.createElement('div')
   container.innerHTML = html
   const warnings: string[] = []

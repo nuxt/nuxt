@@ -4,8 +4,8 @@ import { ssrRenderComponent, ssrRenderVNode } from 'vue/server-renderer'
 import { isPromise } from '@vue/shared'
 import { chunkPaths } from '#islands-v2-manifest'
 import { type IslandComponentMarker, encodeMarker } from '../utils/markers'
-import { renderDiagnostics } from '../../../diagnostics/render'
-import type { SSRBuffer } from '../../ssr-buffer'
+import { renderDiagnostics } from '../../../app/diagnostics/render'
+import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { markerProps, ssrContextOf } from './render-state'
 import {
   type MaybePromise,

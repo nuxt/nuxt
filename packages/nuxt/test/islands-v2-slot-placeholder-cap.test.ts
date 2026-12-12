@@ -4,14 +4,14 @@ import { Suspense, createCommentVNode, createSSRApp, defineComponent, h, render 
 import type { Slots, VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
-import { domToVNode, outerHTMLOf } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
-import { htmlToVNode, htmlToVNodes } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
-import { MAX_FALLBACK_DEPTH, MAX_SLOT_PLACEHOLDERS, renderIslandSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
-import { createMarkerSet, encodeMarker } from '../src/app/components/islands-v2/utils/markers.ts'
-import slotPlaceholder from '../src/app/components/islands-v2/slot-placeholder.ts'
+import { domToVNode, outerHTMLOf } from '../src/islands-v2/runtime/vnode/dom-to-vnode.ts'
+import { htmlToVNode, htmlToVNodes } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
+import { MAX_FALLBACK_DEPTH, MAX_SLOT_PLACEHOLDERS, renderIslandSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
+import { createMarkerSet, encodeMarker } from '../src/islands-v2/runtime/utils/markers.ts'
+import slotPlaceholder from '../src/islands-v2/runtime/slot-placeholder.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
-vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
+vi.mock('../src/islands-v2/runtime/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
 
 const NONCE = 'abcdef0123456789abcdef01'
 const MARKERS = createMarkerSet(NONCE)

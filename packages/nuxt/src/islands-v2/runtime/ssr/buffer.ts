@@ -3,7 +3,7 @@ import type { ComponentInternalInstance, VNode } from 'vue'
 import { ssrUtils } from 'vue'
 import { ssrRenderVNode } from 'vue/server-renderer'
 import { isPromise } from '@vue/shared'
-import type { SSRBuffer, SSRBufferItem } from '../../ssr-buffer'
+import type { SSRBuffer, SSRBufferItem } from '#app/components/ssr-buffer'
 
 export type PushFn = (item: SSRBufferItem) => void
 export type SSRSlot = (

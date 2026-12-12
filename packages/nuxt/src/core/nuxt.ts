@@ -9,7 +9,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, nuxtCtx, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isIslandsV2, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -26,6 +26,7 @@ import { installNuxtModule } from './features.ts'
 import pagesModule from '../pages/module.ts'
 import metaModule from '../head/module.ts'
 import componentsModule from '../components/module.ts'
+import islandsV2Module from '../islands-v2/module.ts'
 import importsModule from '../imports/module.ts'
 import compilerModule from '../compiler/module.ts'
 import webmcpModule from '../webmcp/module.ts'
@@ -368,10 +369,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   // Temporary until finding better placement for each
   options.appDir = options.alias['#app'] = withTrailingSlash(resolve(distDir, 'app'))
   options.alias['nuxt/app'] ||= options.appDir
-  // islands v2 depends on Vite-only plugins (`#islands-v2-manifest`, `v-load-client`)
-  if (isIslandsV2(options.experimental.componentIslands) && options.builder !== '@nuxt/vite-builder') {
-    throw configDiagnostics.NUXT_B5047({ builder: typeof options.builder === 'string' ? options.builder : 'a custom builder' }, { method: 'error' })
-  }
 
   // De-duplicate key arrays
   for (const key in options.app.head || {}) {
@@ -404,7 +401,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
 
   // Add core modules
-  options._modules.push(pagesModule, metaModule, componentsModule)
+  options._modules.push(pagesModule, metaModule, componentsModule, islandsV2Module)
   options._modules.push(compilerModule)
   if (options.experimental.webmcp) {
     options._modules.push(webmcpModule)

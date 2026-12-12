@@ -2,4 +2,4 @@
 export * from 'vue/server-renderer'
 export { ssrRenderSlot } from './slot'
 export { ssrRenderTeleport } from './teleport'
-export { ssrRenderList } from '../../render-list'
+export { ssrRenderList } from '#app/components/render-list'

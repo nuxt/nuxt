@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Component, type Slots, createSSRApp, h, nextTick, ref } from 'vue'
 
-import { domToVNode } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
-import { encodeMarker } from '../src/app/components/islands-v2/utils/markers.ts'
+import { domToVNode } from '../src/islands-v2/runtime/vnode/dom-to-vnode.ts'
+import { encodeMarker } from '../src/islands-v2/runtime/utils/markers.ts'
 
 const chunks = vi.hoisted(() => new Map<string, { promise: Promise<unknown>, resolve: (component: unknown) => void }>())
 

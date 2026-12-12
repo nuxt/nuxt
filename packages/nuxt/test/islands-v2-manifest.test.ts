@@ -1,7 +1,7 @@
 import { resolve } from 'pathe'
 import { describe, expect, it } from 'vitest'
-import { type IslandsV2ManifestOptions, type IslandsV2Registry, islandsV2ManifestPlugin } from '../src/plugins/islands-v2/manifest'
-import { toChunkRef } from '../src/plugins/islands-v2/compiler/paths'
+import { type IslandsV2ManifestOptions, type IslandsV2Registry, islandsV2ManifestPlugin } from '../src/islands-v2/plugins/manifest'
+import { toChunkRef } from '../src/islands-v2/plugins/compiler/paths'
 
 const root = resolve('/project/app')
 const MANIFEST_ID = '\0nuxt:islands-v2-manifest'

@@ -8,7 +8,7 @@ declare module '#build/component-chunk'
 declare module '#build/component-chunk.mjs'
 declare module '#build/component-names.mjs'
 declare module '#build/components'
-declare module '#build/components.islands.mjs'
+declare module '#build/components.islands'
 declare module '#build/components.plugin.mjs'
 declare module '#build/css'
 declare module '#build/css.mjs'
@@ -61,7 +61,7 @@ declare module '#components'
 declare module '#imports'
 declare module '#app-manifest'
 declare module '#islands-v2-manifest' {
-  export const importFn: import('./app/components/islands-v2/utils/import-fn').ImportFn
+  export const importFn: import('./islands-v2/runtime/utils/import-fn').ImportFn
   /** Server only: client path of each `v-load-client` chunk for remote hosts, by chunk ref. */
   export const chunkPaths: Record<string, string>
 }

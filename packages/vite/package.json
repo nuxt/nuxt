@@ -26,9 +26,6 @@
   "dependencies": {
     "@nuxt/kit": "workspace:*",
     "@vitejs/plugin-vue": "catalog:vue",
-    "@vue/compiler-dom": "catalog:vue",
-    "@vue/compiler-sfc": "catalog:vue",
-    "@vue/shared": "catalog:build",
     "clickable-path": "catalog:build",
     "consola": "catalog:build",
     "defu": "catalog:build",

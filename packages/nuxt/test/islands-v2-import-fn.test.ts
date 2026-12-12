@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createImportFn } from '../src/app/components/islands-v2/utils/import-fn.ts'
+import { createImportFn } from '../src/islands-v2/runtime/utils/import-fn.ts'
 
 const Foo = { name: 'Foo' }
 const Named = { name: 'Named' }

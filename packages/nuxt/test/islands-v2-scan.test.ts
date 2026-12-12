@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'pathe'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { Component } from '@nuxt/schema'
-import { type ScanSfcOptions, type ScannedImport, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from '../src/plugins/islands-v2/scan'
+import { type ScanSfcOptions, type ScannedImport, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from '../src/islands-v2/plugins/scan'
 
 const tmpDir = fileURLToPath(new URL('./.tmp/islands-v2-scan', import.meta.url))
 const root = path.resolve('/project/app')

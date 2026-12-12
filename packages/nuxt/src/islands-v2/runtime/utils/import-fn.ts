@@ -1,6 +1,6 @@
 import type { DefineComponent } from 'vue'
 import { joinURL } from 'ufo'
-import { renderDiagnostics } from '../../../diagnostics/render'
+import { renderDiagnostics } from '../../../app/diagnostics/render'
 
 export type ImportFn = (src: string, exportName?: string) => Promise<DefineComponent>
 

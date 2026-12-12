@@ -11,7 +11,7 @@ import { type ComponentIndex, collectSfcFiles, indexComponents } from './scan.ts
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
 import { type ServerOnlyFiles, islandsV2ServerOnlyPlugin } from './server-only.ts'
 
-const SSR_RUNTIME_MODULE = '#app/components/islands-v2/ssr/ssr-runtime'
+const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const REGISTRIES = new WeakMap<Nuxt, IslandsV2Registry>()
 
 export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {

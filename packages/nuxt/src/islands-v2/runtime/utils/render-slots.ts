@@ -1,7 +1,7 @@
 import { Fragment, createElementVNode, createStaticVNode, renderSlot } from 'vue'
 import type { Slots, VNode } from 'vue'
 import { type IslandSlotMarker, type MarkerSet, isSlotMarker, tryDecodeMarker } from './markers'
-import { renderDiagnostics } from '../../../diagnostics/render'
+import { renderDiagnostics } from '../../../app/diagnostics/render'
 
 export interface SlotPlaceholderBudget {
   count: number

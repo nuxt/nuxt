@@ -48,7 +48,7 @@ type TaggedDirective = DirectiveNode & { __islandSsr?: true }
 const BOUNDARY_IDENTIFIER = '_islandClientBoundary'
 const RENDER_IDENTIFIER = '_islandRenderClient'
 const RENDER_VNODE_IDENTIFIER = '_islandRenderClientVNode'
-const BOUNDARY_MODULE = '#app/components/islands-v2/ssr/client-component'
+const BOUNDARY_MODULE = '#islands-v2/ssr/client-component'
 const DIRECTIVE_NAME = 'load-client'
 const ALL_SLOTS_MODIFIER = 'slots'
 

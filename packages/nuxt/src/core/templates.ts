@@ -12,7 +12,8 @@ import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGe
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
 import { setPluginDependenciesForMode } from './plugins/plugin-metadata.ts'
-import { EXTENSION_RE, resolveNuxtIslandPath } from './utils/index.ts'
+import { EXTENSION_RE } from './utils/index.ts'
+import { resolveNuxtIslandPath } from '../islands-v2/module.ts'
 import type { Nuxt, NuxtApp, NuxtOptions, NuxtPage, NuxtTemplate } from 'nuxt/schema'
 
 const defuPath = resolveModulePath('defu', { try: true, from: import.meta.url }) ?? 'defu'
@@ -49,7 +50,7 @@ export const rootComponentTemplate: NuxtTemplate = {
   dependsOn: [],
   // TODO: fix upstream in vite - this ensures that vite generates a module graph for islands
   // but should not be necessary (and has a warmup performance cost). See https://github.com/nuxt/nuxt/pull/24584.
-  getContents: ctx => (ctx.nuxt.options.dev ? 'import \'#build/components.islands.mjs\';\n' : '') + genExport(ctx.app.rootComponent!, ['default']),
+  getContents: ctx => (ctx.nuxt.options.dev ? 'import \'#build/components.islands\';\n' : '') + genExport(ctx.app.rootComponent!, ['default']),
 }
 // TODO: Use an alias
 export const errorComponentTemplate: NuxtTemplate = {

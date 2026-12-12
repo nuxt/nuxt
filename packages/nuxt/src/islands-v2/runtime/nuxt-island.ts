@@ -1,23 +1,23 @@
 import type { DefineSetupFnComponent, PropType, SlotsType, VNode } from 'vue'
 import { defineComponent, getCurrentInstance, onMounted, shallowRef, toRaw, useId, watch } from 'vue'
-import type { NuxtAppLiterals, NuxtIslandResponse } from '../types'
-import { type NuxtApp, useNuxtApp } from '../nuxt'
-import { createError, isNuxtError } from '../composables/error'
-import { useIslandFetch } from './island-fetch'
-import { withIslandScopeId } from './utils'
-import type { RemoteIsland } from './islands-v2/vnode/dom-walker'
-import { domToVNode, outerHTMLOf } from './islands-v2/vnode/dom-to-vnode'
-import { htmlToVNode } from './islands-v2/vnode/html-to-vnode'
+import type { NuxtAppLiterals, NuxtIslandResponse } from '#app/types'
+import { type NuxtApp, useNuxtApp } from '#app/nuxt'
+import { createError, isNuxtError } from '#app/composables/error'
+import { useIslandFetch } from '#app/components/island-fetch'
+import { withIslandScopeId } from '#app/components/utils'
+import type { RemoteIsland } from './vnode/dom-walker'
+import { domToVNode, outerHTMLOf } from './vnode/dom-to-vnode'
+import { htmlToVNode } from './vnode/html-to-vnode'
 import {
   type MarkerSet,
   createMarkerNonce,
   createMarkerSet,
   readMarkerNonces,
   rebindMarkers,
-} from './islands-v2/utils/markers'
-import { readChunkPaths } from './islands-v2/utils/remote'
-import { renderIslandSlots } from './islands-v2/utils/render-slots'
-import { renderDiagnostics } from '../diagnostics/render'
+} from './utils/markers'
+import { readChunkPaths } from './utils/remote'
+import { renderIslandSlots } from './utils/render-slots'
+import { renderDiagnostics } from '../../app/diagnostics/render'
 
 import { remoteComponentIslands } from '#build/nuxt.config.mjs'
 

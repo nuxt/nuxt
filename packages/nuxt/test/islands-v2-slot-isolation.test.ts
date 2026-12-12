@@ -4,14 +4,14 @@ import { Comment, Fragment, Static, Suspense, Teleport, createStaticVNode, defin
 import type { Slots, VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
-import { domToVNode, outerHTMLOf } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
-import { htmlToVNode } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
-import { type MarkerNonces, createMarkerSet, encodeMarker, rebindMarkerNonces, rebindMarkers } from '../src/app/components/islands-v2/utils/markers.ts'
-import { renderIslandSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
-import slotPlaceholder from '../src/app/components/islands-v2/slot-placeholder.ts'
+import { domToVNode, outerHTMLOf } from '../src/islands-v2/runtime/vnode/dom-to-vnode.ts'
+import { htmlToVNode } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
+import { type MarkerNonces, createMarkerSet, encodeMarker, rebindMarkerNonces, rebindMarkers } from '../src/islands-v2/runtime/utils/markers.ts'
+import { renderIslandSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
+import slotPlaceholder from '../src/islands-v2/runtime/slot-placeholder.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
-vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
+vi.mock('../src/islands-v2/runtime/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
 
 interface Served extends MarkerNonces {
   html: string

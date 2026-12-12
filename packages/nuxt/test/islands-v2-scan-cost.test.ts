@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Static, h } from 'vue'
 import type { VNode } from 'vue'
 
-import { domToVNode, outerHTMLOf } from '../src/app/components/islands-v2/vnode/dom-to-vnode.ts'
-import { htmlToVNode } from '../src/app/components/islands-v2/vnode/html-to-vnode.ts'
-import { renderIslandSlots } from '../src/app/components/islands-v2/utils/render-slots.ts'
-import { createMarkerSet, encodeMarker } from '../src/app/components/islands-v2/utils/markers.ts'
+import { domToVNode, outerHTMLOf } from '../src/islands-v2/runtime/vnode/dom-to-vnode.ts'
+import { htmlToVNode } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
+import { renderIslandSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
+import { createMarkerSet, encodeMarker } from '../src/islands-v2/runtime/utils/markers.ts'
 
 // The real loader imports the build-generated `#islands-v2-manifest`.
-vi.mock('../src/app/components/islands-v2/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
+vi.mock('../src/islands-v2/runtime/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
 
 const NONCE = 'abcdef0123456789abcdef01'
 const MARKERS = createMarkerSet(NONCE)

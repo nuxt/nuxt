@@ -7,7 +7,7 @@ import { useRoute } from '../composables/router'
 import { renderDiagnostics } from '../diagnostics/render'
 import { findReservedRootIslandPropKey, pickDeclaredIslandProps } from '../island-props'
 
-import { islandComponents, pageIslandRoutes, providePageIslandDepth } from '#build/components.islands.mjs'
+import { islandComponents, pageIslandRoutes, providePageIslandDepth } from '#build/components.islands'
 
 interface IslandRendererProps {
   context: { name: string, props?: Record<string, any> }

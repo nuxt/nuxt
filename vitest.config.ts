@@ -306,6 +306,7 @@ export default defineConfig({
             '#internal/nuxt.config.mjs': resolve('./test/mocks/nitro-nuxt-config'),
             '#internal/nuxt/paths': resolve('./test/mocks/paths'),
             '#islands-v2-manifest': resolve('./test/mocks/islands-v2-manifest'),
+            '#islands-v2': resolve('./packages/nuxt/src/islands-v2/runtime'),
             '#internal/nuxt/error-channel': resolve('./packages/nitro-server/src/runtime/utils/error-channel'),
             '#internal/nuxt/host': resolve('./packages/nitro-server/src/runtime/host/nuxt5'),
             '#nuxt-compat/import-meta': resolve('./test/mocks/nitro-compat-import-meta'),

@@ -16,6 +16,7 @@ const RUNTIME_TREES = [
   'src/app',
   'src/head/runtime',
   'src/components/runtime',
+  'src/islands-v2/runtime',
   'src/pages/runtime',
   'src/compiler/runtime',
   'src/webmcp/runtime',

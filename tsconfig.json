@@ -38,6 +38,9 @@
       "#build/server-routes": [
         "./packages/nuxt/src/build-stub-server-routes.d.ts"
       ],
+      "#islands-v2/*": [
+        "./packages/nuxt/src/islands-v2/runtime/*"
+      ],
       "#unhead/composables": [
         "./packages/nuxt/src/head/runtime/composables"
       ],

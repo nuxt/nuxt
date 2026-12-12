@@ -237,6 +237,7 @@ describe('loadNuxt', () => {
         "nuxt:pages",
         "nuxt:meta",
         "nuxt:components",
+        "nuxt:islands-v2",
         "nuxt:compiler",
         "nuxt:imports",
         "nuxt:nuxt-config-schema",

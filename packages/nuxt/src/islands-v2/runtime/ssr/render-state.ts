@@ -2,7 +2,7 @@ import type { ComponentInternalInstance, VNode } from 'vue'
 import { ssrContextKey } from 'vue'
 import { isOn } from '@vue/shared'
 import { type MarkerSet, PROTOTYPE_KEYS, VNODE_RESERVED_PROPS } from '../utils/markers'
-import type { NuxtSSRContext } from '../../../types'
+import type { NuxtSSRContext } from '#app/types'
 
 export interface IslandRenderState {
   markers: MarkerSet

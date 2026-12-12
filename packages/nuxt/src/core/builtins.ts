@@ -10,7 +10,7 @@ import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
-import { resolveNuxtIslandPath } from './utils/index.ts'
+import { resolveNuxtIslandPath } from '../islands-v2/module.ts'
 
 type BuiltinComponent = [name: string, file: string, options?: Partial<AddComponentOptions>]
 

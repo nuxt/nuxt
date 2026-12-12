@@ -8,9 +8,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
 import { parseSync } from 'rolldown/utils'
 import type { Plugin } from 'vite'
-import { IslandsV2Plugins } from '../src/plugins/islands-v2'
-import type { IslandsV2Registry } from '../src/plugins/islands-v2/manifest'
-import { islandsV2ServerOnlyPlugin } from '../src/plugins/islands-v2/server-only'
+import { IslandsV2Plugins } from '../src/islands-v2/plugins'
+import type { IslandsV2Registry } from '../src/islands-v2/plugins/manifest'
+import { islandsV2ServerOnlyPlugin } from '../src/islands-v2/plugins/server-only'
 
 const root = join(fileURLToPath(new URL('./.tmp/islands-v2-server-only', import.meta.url)))
 const components = join(root, 'components')
