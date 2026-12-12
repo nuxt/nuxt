@@ -84,16 +84,6 @@ describe('experimental', () => {
   })
 
   it.each([
-    [undefined, false],
-    [false, true],
-  ])('forces `parseErrorData` on when set to %j, warning: %j', (parseErrorData, warns) => {
-    const { result, warnings } = withWarnings(() => resolveConfig({ experimental: { parseErrorData } }))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    expect(result.experimental.parseErrorData).toBe(true)
-    expect(warnings.includes('NUXT_B5016')).toBe(warns)
-  })
-
-  it.each([
     [undefined, 'automatic'],
     [true, 'manual'],
     [false, false],

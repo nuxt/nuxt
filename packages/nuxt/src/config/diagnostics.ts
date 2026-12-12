@@ -41,11 +41,6 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Use a known preset name, or pass a function to `postcss.order`.',
       docs: false,
     },
-    NUXT_B5016: {
-      why: '`experimental.parseErrorData` is ignored. `error.data` is no longer stringified on its way to the error page, so there is nothing to opt out of.',
-      fix: 'Remove the option, and drop any `JSON.parse(error.data)` from your error page.',
-      docs: false,
-    },
     NUXT_B5020: {
       why: (p: { status: string }) => `\`experimental.prerenderErrorPages\` was passed \`${p.status}\`, which is not a client or server error status code.`,
       fix: 'Pass whole status codes between 400 and 599, such as `[404, 500]`. `/200.html` and `/index.html` are SPA fallbacks and cannot be generated as error pages.',

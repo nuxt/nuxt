@@ -41,8 +41,6 @@ export const NUXT_PAGE_MATCHER: ((method: string, path: string) => unknown) | un
 export const NUXT_SPA_PAGE_MATCHER: ((method: string, path: string) => { data: string[] } | undefined) | undefined = undefined
 /** Whether the renderer renders the error page itself, rather than the server runtime doing it. */
 export const NUXT_INLINE_ERROR_RENDERING: boolean = false
-/** Whether `error.data` reaches the error page stringified. */
-export const PARSE_ERROR_DATA: boolean = true
 /** Whether payloads are extracted into `_payload.json` when prerendering. */
 export const NUXT_PAYLOAD_EXTRACTION: boolean = false
 /** Whether the full payload is inlined into the document. */

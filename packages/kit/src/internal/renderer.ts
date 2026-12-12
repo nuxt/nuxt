@@ -61,7 +61,6 @@ export type RendererConfigName =
   | 'NUXT_PAGE_MATCHER'
   | 'NUXT_SPA_PAGE_MATCHER'
   | 'NUXT_INLINE_ERROR_RENDERING'
-  | 'PARSE_ERROR_DATA'
   | 'NUXT_JSON_PAYLOADS'
   | 'NUXT_PAYLOAD_EXTRACTION'
   | 'NUXT_PAYLOAD_INLINE'
@@ -112,7 +111,7 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
   const streamingEnabled = typeof streaming === 'object' && !!streaming.enabled
 
   // deprecated or absent depending on the Nuxt version
-  const { parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { parseErrorData?: boolean, renderJsonPayloads?: boolean }
+  const { renderJsonPayloads } = nuxt.options.experimental as { renderJsonPayloads?: boolean }
 
   const values: Record<Exclude<RendererConfigName, 'NUXT_JSON_PAYLOADS'>, string> & { NUXT_JSON_PAYLOADS?: string } = {
     NUXT_NO_SSR: String(nuxt.options.ssr === false),
@@ -131,7 +130,6 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_PAGE_MATCHER: 'undefined',
     NUXT_SPA_PAGE_MATCHER: 'undefined',
     NUXT_INLINE_ERROR_RENDERING: String(!!nuxt.options.experimental.inlineErrorRendering),
-    PARSE_ERROR_DATA: String(!!parseErrorData),
     ...renderJsonPayloads === undefined ? {} : { NUXT_JSON_PAYLOADS: String(!!renderJsonPayloads) },
     NUXT_PAYLOAD_EXTRACTION: String(payloadExtraction !== false),
     NUXT_PAYLOAD_INLINE: String(payloadExtraction !== true),

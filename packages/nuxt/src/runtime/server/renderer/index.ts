@@ -3,7 +3,7 @@ import { joinURL } from 'ufo'
 import { renderSSRHead } from 'unhead/server'
 import type { Link } from 'unhead/types'
 
-import { SSR_ERROR_PARAM, decodeSSRError, stringifyErrorData } from './error'
+import { SSR_ERROR_PARAM, decodeSSRError } from './error'
 import type { SSRError } from './error'
 
 import type { NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtSSRContext, SerializedErrorCause } from '#app/types'
@@ -29,7 +29,7 @@ import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument
 import { extractCspNonce } from './csp-nonce'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { renderStreamedResponse } from './stream'
-import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
+import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, appComponentHead, componentIslands, componentIslandsActive, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
@@ -101,9 +101,6 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const hookEvent = appEvent(event)
 
   if (ssrError) {
-    if (!PARSE_ERROR_DATA) {
-      (ssrError as { data?: unknown }).data = stringifyErrorData(ssrError.data)
-    }
     if (import.meta.dev && getRequestState(event)?.['~error-cause'] !== undefined) {
       (ssrError as { cause?: SerializedErrorCause }).cause = getRequestState(event)!['~error-cause'] as SerializedErrorCause
     }
