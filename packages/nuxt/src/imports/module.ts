@@ -280,6 +280,14 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       })
     }
 
+    function readFileBytes (path: string): Buffer | undefined {
+      try {
+        return readFileSync(path)
+      } catch {
+        return undefined
+      }
+    }
+
     function isScanned (path: string) {
       let modified: number | undefined
       try {
@@ -290,30 +298,49 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       return modified === undefined ? !lastScannedFiles.has(path) : lastScannedFiles.has(path) && modified < lastScanStartedAt
     }
 
-    /** Rescan the files we scan for imports, deduping concurrent requests to do so. */
+    /** Rescan the files we scan for imports, deduping the simultaneous `builder:watch` and `hotUpdate` pair for one edit. */
     let pendingRegeneration: Promise<void> | undefined
+    let inFlightTrigger: { path: string, source: 'watch' | 'hmr', content: Buffer } | undefined
     let staleScan = false
     const isComposablesPath = (path: string) => composablesDirs.some(dir => isWithinDir(path, dir))
-    function refreshImports (path: string) {
+    function refreshImports (path: string, source: 'watch' | 'hmr' = 'hmr', event?: string) {
       if (!options.scan || !isComposablesPath(path)) {
         return
       }
+      const forceRescan = event === 'add' || event === 'unlink'
+      const content = forceRescan ? undefined : readFileBytes(path)
       if (pendingRegeneration) {
+        if (
+          !forceRescan
+          && inFlightTrigger
+          && inFlightTrigger.path === path
+          && inFlightTrigger.source !== source
+          && content
+          && content.equals(inFlightTrigger.content)
+        ) {
+          inFlightTrigger = undefined
+          return pendingRegeneration
+        }
+        inFlightTrigger = undefined
         // a change may land after the in-flight scan has already read the directory,
-        // so schedule a single extra pass rather than resolving with stale imports
+        // so schedule an extra pass rather than resolving with stale imports
         staleScan = true
         return pendingRegeneration
       }
-      if (isScanned(path)) {
+      if (!forceRescan && isScanned(path)) {
         return Promise.resolve()
       }
+      inFlightTrigger = !forceRescan && content ? { path, source, content } : undefined
       pendingRegeneration = (async () => {
-        staleScan = false
-        await regenerateImports()
-        if (staleScan) {
+        do {
+          staleScan = false
           await regenerateImports()
-        }
-      })().finally(() => { pendingRegeneration = undefined })
+          inFlightTrigger = undefined
+        } while (staleScan)
+      })().finally(() => {
+        pendingRegeneration = undefined
+        inFlightTrigger = undefined
+      })
       return pendingRegeneration
     }
 
@@ -326,8 +353,8 @@ export default defineNuxtModule<NuxtOptions['imports']>({
     }, options)
 
     // Watch composables/ directory
-    nuxt.hook('builder:watch', async (_, relativePath) => {
-      await refreshImports(resolve(nuxt.options.srcDir, relativePath))
+    nuxt.hook('builder:watch', async (event, relativePath) => {
+      await refreshImports(resolve(nuxt.options.srcDir, relativePath), 'watch', event)
     })
 
     // Watch for template generation
