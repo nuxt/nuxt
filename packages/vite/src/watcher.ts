@@ -39,10 +39,7 @@ export const setupWatcher: NonNullable<NuxtBuilder['setupWatcher']> = (nuxt: Nux
     }
   }
 
-  nuxt.hook('vite:serverCreated', (server, { isClient }) => {
-    // remove in nuxt v5
-    if (!isClient) { return }
-
+  nuxt.hook('vite:serverCreated', (server) => {
     const watcher = server.watcher
 
     watcher.on('all', (event, path) => {

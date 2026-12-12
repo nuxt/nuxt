@@ -608,7 +608,9 @@ describe('nitro config', () => {
     await withNitro({ dev: true, buildDir }, async (nitro, _nitroConfig, nuxt) => {
       const outputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
       const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', outputPattern], strict: true }
-      await nuxt.callHook('vite:serverCreated', { config: { server: { fs, allowedHosts: [] } } } as any, { isClient: true, isServer: false })
+      const viteServer = { config: { server: { fs, allowedHosts: [] } }, middlewares: { use: () => {} } }
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await nuxt.callHook('vite:serverCreated', viteServer as any, { isClient: true, isServer: true })
 
       const options = await (nitro.options.virtual['#internal/dev-server-logs-options'] as () => string)()
       const reportFs = JSON.parse(/^export const reportFs = (.+);$/m.exec(options)![1]!)

@@ -124,6 +124,8 @@ export function DevServerPlugin (nuxt: Nuxt): Plugin {
         next()
       })
 
+      // TODO: remove `env` in Nuxt 6
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       await nuxt.callHook('vite:serverCreated', viteServer, { isClient: true, isServer: true })
 
       return skipTransform

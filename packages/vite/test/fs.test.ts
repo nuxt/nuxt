@@ -51,10 +51,8 @@ describe('vite dev server fs restrictions', () => {
   async function fetchStatuses (vite: ViteConfig, files: (buildDir: string) => string[], overrides: NuxtConfig = {}) {
     const nuxt = await loadNuxt({ cwd: rootDir, dev: true, overrides: { ...overrides, vite } })
     const middlewares = new Promise<Parameters<typeof createServer>[1]>((resolve) => {
-      nuxt.hook('vite:serverCreated', (server, { isClient }) => {
-        if (isClient) {
-          resolve(server.middlewares)
-        }
+      nuxt.hook('vite:serverCreated', (server) => {
+        resolve(server.middlewares)
       })
     })
 

@@ -101,8 +101,7 @@ export function setupViteDev (nuxt: Nuxt, nitro: Nitro, setDevHandler: SetDevHan
     }
   })
 
-  nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
-    if (!isServer) { return }
+  nuxt.hook('vite:serverCreated', (viteServer) => {
     setDevHandler(createViteDevHandler(viteServer, devAssets404Token), { cors: () => false })
   })
 }
