@@ -373,6 +373,8 @@ describe('assertSupportedRouteRuleKey', () => {
       '/a/:x+',
       '/products/:id([a-z]+)/**',
       '/products/:id([a-z]*)',
+      '/a/\\*/**',
+      '/a/:x\\*/**',
     ]
     for (const key of keys) {
       let routerError: unknown

@@ -228,7 +228,7 @@ const CATCH_ALL_RE = /\*\*?|:\w+[*+]/g
 function assertSingleCatchAllRouteRuleKey (key: string): void {
   let count = 0
   for (const { text, constraint } of splitRouteConstraints(key)) {
-    if (!constraint) { count += text.match(CATCH_ALL_RE)?.length ?? 0 }
+    if (!constraint) { count += text.replace(ESCAPED_CHAR_RE, '-').match(CATCH_ALL_RE)?.length ?? 0 }
   }
   if (count > 1) {
     throw pageDiagnostics.NUXT_B4027({ route: key }, { method: 'error' })
