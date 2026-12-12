@@ -116,6 +116,9 @@ describe('request route rules', () => {
       '/h/:id-c%2B%2Bx': { matches: ['/h/1-c++x', '/h/1-c%2B%2Bx'], misses: ['/h/1-cx', '/h/1-ccx'] },
       '/c/:id%2A': { matches: ['/c/1*', '/c/1%2A'], misses: ['/c/1', '/c/1x'] },
       '/i/:id%28x%29/a%40b': { matches: ['/i/1(x)/a@b', '/i/1%28x%29/a%40b'], misses: ['/i/1(x)/ab', '/i/1/a@b'] },
+      '/s/a%2Ab': { matches: ['/s/a*b', '/s/a%2Ab'], misses: ['/s/axb', '/s/ab'] },
+      '/t/%2A%2B': { matches: ['/t/*+', '/t/%2A%2B'], misses: ['/t/x', '/t/x+'] },
+      '/u/%2A%2B%2B': { matches: ['/u/*++'], misses: ['/u/x', '/u/*+'] },
       '/f/:id(\\d+)%28x%29': { matches: ['/f/1(x)', '/f/1%28x%29'], misses: ['/f/a(x)', '/f/1x', '/f/1'] },
       '/g/%28x%29:id': { matches: ['/g/(x)1', '/g/%28x%291'], misses: ['/g/x1', '/g/(x)'] },
     }
