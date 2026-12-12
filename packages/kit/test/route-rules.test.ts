@@ -482,6 +482,15 @@ describe('assertSupportedRouteRuleKey', () => {
       expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
     }
   })
+
+  it('reads a hyphen as part of a param name only in a key read by nitropack', () => {
+    for (const key of ['/foo/:user-id(\\d+)', '/foo/:user-id?', '/foo/:user-id+', '/foo/**:user-id']) {
+      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
+    }
+    expect(() => assertSupportedRouteRuleKey('/foo/:user-id(\\d+)', 'any')).toThrow(message('B4031', '/foo/:user-id(\\d+)'))
+    expect(() => assertSupportedRouteRuleKey('/foo/:user-id?', 'any')).toThrow(message('B4032', '/foo/:user-id?'))
+    expect(() => assertSupportedRouteRuleKey('/foo/:user-id+/b', 'segment')).toThrow(message('B4033', '/foo/:user-id+/b'))
+  })
 })
 
 describe('toPayloadRouteRuleKeys', () => {
@@ -500,6 +509,8 @@ describe('toPayloadRouteRuleKeys', () => {
     expect(toPayloadRouteRuleKeys('/:id?', true)).toEqual(['/:id/_payload.json', '/_payload.json'])
     expect(toPayloadRouteRuleKeys('GET /s/:id?', true)).toEqual(['GET /s/:id/_payload.json', 'GET /s/_payload.json'])
     expect(toPayloadRouteRuleKeys('/s/:id?', true, 'segment')).toEqual(['/s/:id/_payload.json', '/s/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:user-id?', true, 'segment')).toEqual(['/s/:user-id/_payload.json', '/s/_payload.json'])
+    expect(toPayloadRouteRuleKeys('/s/:user-id+', true, 'segment')).toEqual(['/s/:user-id+'])
   })
 
   it('keeps catch-all keys and keys for payload URLs', () => {
