@@ -176,21 +176,6 @@ function parseVary (value: string | null): string[] {
 }
 
 /**
- * Restore the stringified `error.data` that `experimental.parseErrorData: false`
- * used to produce, back when the error reached the error page as query
- * parameters. Nothing stringifies it now, so it is reproduced here for apps
- * that still expect a string.
- *
- * Callers must guard this with the `PARSE_ERROR_DATA` constant directly, so the
- * default build folds the branch away and drops this entirely.
- *
- * @internal
- */
-export function stringifyErrorData (data: unknown): unknown {
-  return data === undefined || typeof data === 'string' ? data : JSON.stringify(data)
-}
-
-/**
  * Whether the client asked for JSON rather than a page, so an error must be answered with a
  * JSON body. An explicit request for HTML wins over every other signal.
  *

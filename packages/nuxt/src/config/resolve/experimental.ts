@@ -126,10 +126,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     compilerComponentResolution: true,
   })
 
-  if (experimental.parseErrorData === false) {
-    optionsDiagnostics.NUXT_B5016()
-  }
-
   const ssrStreaming = isObject(experimental.ssrStreaming) ? experimental.ssrStreaming as { enabled?: boolean, botRegex?: RegExp } : null
   const ssrStreamingEnabled = experimental.ssrStreaming === true || (ssrStreaming !== null && ssrStreaming.enabled !== false)
 
@@ -174,8 +170,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     prefetchPreloadTags: bool('experimental.prefetchPreloadTags', experimental.prefetchPreloadTags, false),
     granularCachedData: bool('experimental.granularCachedData', experimental.granularCachedData, true),
     alwaysRunFetchOnKeyChange: bool('experimental.alwaysRunFetchOnKeyChange', experimental.alwaysRunFetchOnKeyChange, false),
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    parseErrorData: true,
     pendingWhenIdle: bool('experimental.pendingWhenIdle', experimental.pendingWhenIdle, false),
     extractAsyncDataHandlers: bool('experimental.extractAsyncDataHandlers', experimental.extractAsyncDataHandlers, false),
     nitroAutoImports: bool('experimental.nitroAutoImports', experimental.nitroAutoImports, false),

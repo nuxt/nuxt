@@ -165,7 +165,6 @@ const cases: Record<string, NuxtConfig> = {
   'invalid css entries': { css: ['~/a.css', 1 as never, { src: 'b.css' } as never] },
   'invalid vite publicDir': { vite: { publicDir: 'static' } as never },
   'unhead legacy': { unhead: { legacy: true } as never },
-  'parse error data disabled': { experimental: { parseErrorData: false } },
   'unknown keys': { myModule: { option: true } } as NuxtConfig,
 }
 

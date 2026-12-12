@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { HTTPError } from 'h3'
 import { NUXT_ERROR_SIGNATURE, NuxtError, createError, createErrorFromThrown, isNuxtError } from '#app/composables/error'
 import { reducers } from '#app/plugins/revive-payload.server'
-import { decodeSSRError, describeError, encodeSSRError, NUXT_ERROR_SIGNATURE as rendererSignature, stringifyErrorData } from '../src/runtime/server/renderer/error'
+import { decodeSSRError, describeError, encodeSSRError, NUXT_ERROR_SIGNATURE as rendererSignature } from '../src/runtime/server/renderer/error'
 
 const reduceNuxtError = reducers.find(([name]) => name === 'NuxtError')![1]
 
@@ -203,15 +203,6 @@ describe('ssr error encoding', () => {
   it('should fall back to an empty object when nothing serialises', () => {
     const error = { status: 500, url: '/', get message (): string { throw new Error('boom') } }
     expect(encodeSSRError(error as any)).toBe('{}')
-  })
-})
-
-describe('experimental.parseErrorData compatibility', () => {
-  it('should stringify structured `data` and leave everything else alone', () => {
-    expect(stringifyErrorData({ reason: 'missing' })).toBe('{"reason":"missing"}')
-    expect(stringifyErrorData([1, 2])).toBe('[1,2]')
-    expect(stringifyErrorData('plain')).toBe('plain')
-    expect(stringifyErrorData(undefined)).toBeUndefined()
   })
 
   it('should not touch `data` when decoding', () => {
