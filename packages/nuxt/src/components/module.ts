@@ -60,10 +60,7 @@ export default defineNuxtModule<ComponentsOptions>({
         : context.components
     }
 
-    // TODO: remove in Nuxt v5
-    if (nuxt.options.experimental.normalizeComponentNames) {
-      addBuildPlugin(ComponentNamePlugin({ getComponents }))
-    }
+    addBuildPlugin(ComponentNamePlugin({ getComponents }))
 
     // Resolve dirs
     nuxt.hook('app:resolve', async () => {

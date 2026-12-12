@@ -458,7 +458,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "nitroAutoImports": false,
       "nitroViteEnvironment": true,
       "noVueServer": false,
-      "normalizeComponentNames": true,
       "normalizePageNames": true,
       "parallelBuild": true,
       "parseErrorData": true,

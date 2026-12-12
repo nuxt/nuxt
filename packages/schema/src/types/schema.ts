@@ -1643,12 +1643,6 @@ export interface ConfigSchema {
     buildCache: boolean
 
     /**
-     * Ensure that auto-generated Vue component names match the full component name you would use to auto-import the component.
-     * @default true
-     */
-    normalizeComponentNames: boolean
-
-    /**
      * Ensure that page component names match their route names.
      *
      * This is useful when using `<KeepAlive>` with `include`/`exclude` filters, as Vue's
