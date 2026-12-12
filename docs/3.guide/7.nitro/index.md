@@ -114,11 +114,11 @@ Nuxt prepares the route rules before Nitro reads them, including any that module
 
 ### Prerendering
 
-The top-level [`prerender`](/docs/getting-started/prerendering) option holds the options every server builder reads: `routes`, `ignore` and `crawlLinks`. Options that control how the prerenderer runs go in `nitro.prerender`. `@nuxt/vite-server` reads `concurrency`, `interval`, `failOnError` and `autoSubfolderIndex` from there too, while options such as `ignoreStatusCodes` and `ignoreUnprefixedPublicAssets` only apply on Nitro.
+The top-level [`prerender`](/docs/getting-started/prerendering) option holds the options every server builder reads: `routes`, `ignore` and `crawlLinks`. Options that control how the prerenderer runs go in `nitro.prerender`. `@nuxt/vite-server` reads `concurrency`, `interval`, `failOnError` and `autoSubfolderIndex` from there too, while options such as `ignoreUnprefixedPublicAssets` only apply on Nitro, and `ignoreStatusCodes` only on Nitro v3.
 
 `nitro.prerender.routes`, `nitro.prerender.ignore` and `nitro.prerender.crawlLinks` are deprecated. If you set `routes` or `ignore` in both places, Nuxt combines the two lists and warns.
 
-Nuxt changes some Nitro defaults: `failOnError` is `true`, so a route that fails to prerender fails the build unless its status is listed in `nitro.prerender.ignoreStatusCodes`, and `concurrency` is four times the number of CPU cores.
+Nuxt changes some Nitro defaults: `failOnError` is `true`, so a route that fails to prerender fails the build (on Nitro v3, unless its status is listed in `nitro.prerender.ignoreStatusCodes`), and `concurrency` is four times the number of CPU cores.
 
 ### Server Auto-Imports
 
