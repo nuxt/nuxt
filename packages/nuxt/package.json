@@ -10,7 +10,6 @@
   "description": "Nuxt is a free and open-source framework with an intuitive and extendable way to create type-safe, performant and production-grade full-stack web applications and websites with Vue.js.",
   "license": "MIT",
   "type": "module",
-  "types": "./types.dev.d.ts",
   "bin": {
     "nuxi": "bin/nuxt.mjs",
     "nuxt": "bin/nuxt.mjs"
@@ -224,7 +223,6 @@
       "#app/nuxt": "./dist/app/nuxt.js",
       "#unhead/composables": "./dist/head/runtime/composables.js",
       "#pages/composables": "./dist/pages/runtime/composables.js"
-    },
-    "types": "./types.d.mts"
+    }
   }
 }

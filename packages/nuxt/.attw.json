@@ -1,3 +1,4 @@
 {
+  "profile": "node16",
   "ignoreRules": ["cjs-resolves-to-esm", "false-esm", "internal-resolution-error"]
 }
