@@ -304,6 +304,21 @@ describe('request route rules', () => {
     expect(matchRouteRules('/blog').headers).toEqual({ 'x-winner': 'index', 'x-index': '1', 'x-optional': '1' })
   })
 
+  it('resolves rules for a payload request against page keys that differ only in case in their authored order', async () => {
+    for (const [first, second] of [['/account/:id', '/Account/:id'], ['/Account/:id', '/account/:id']]) {
+      vi.resetModules()
+      const { matchRouteRules, resolveRequestRouteRules } = await load({
+        routeRules: {
+          '/**': { ssr: true },
+          [first!]: { isr: 60, headers: { 'x-rule': 'first' } },
+          [second!]: { headers: { 'x-rule': 'second' } },
+        },
+      })
+      expect(matchRouteRules('/account/123').headers).toEqual({ 'x-rule': 'second' })
+      expect(resolveRequestRouteRules(event('/account/123/_payload.json'))).toEqual(matchRouteRules('/account/123'))
+    }
+  })
+
   it('resolves the generated payload rules of a page with an escaped `*` for its payload file', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {

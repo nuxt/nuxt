@@ -448,7 +448,7 @@ export function toPayloadRouteRuleKeys (key: string, fold: boolean, star: 'segme
  * @internal
  */
 export function toPayloadRouteRuleEntries (keys: string[], fold: boolean, star: 'segment' | 'any' = 'any', filename = '_payload.json', compare: (a: string, b: string) => string = compareRoutes): Array<[payloadKey: string, key: string]> {
-  const pathOf = (key: string) => star === 'any' ? parseRouteRuleKey(key).path : key
+  const pathOf = (key: string) => normalizeRouteRuleKey(star === 'any' ? parseRouteRuleKey(key).path : key, fold).replace(TRAILING_KEY_SLASHES_RE, '') || '/'
   const ranks = rankRouteRulePatterns([...new Set(keys.map(pathOf))], compare, star)
   const lifted: Array<[string, string, number]> = []
   const kept: Array<[string, string]> = []

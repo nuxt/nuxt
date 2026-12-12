@@ -331,6 +331,17 @@ describe('payload route rules routing', () => {
     expect(match('/a/_payload.json').headers).toEqual({ 'x-rule': 'payload' })
   })
 
+  it('matches the payload of a page against page keys that differ only in case in their authored order', async () => {
+    for (const [first, second] of [['/account/:id', '/Account/:id'], ['/Account/:id', '/account/:id']]) {
+      const match = await loadPayloadMatcher({
+        [first!]: { headers: { 'cache-control': 'public, max-age=3600' } },
+        [second!]: { headers: { 'cache-control': 'private, no-store' } },
+      }, { fold: true, payloadPages: ['/account/123'] })
+      expect(match('/account/123').headers).toEqual({ 'cache-control': 'private, no-store' })
+      expect(match('/account/123/_payload.json')).toEqual(match('/account/123'))
+    }
+  })
+
   it('leaves out the payload rules derived from page rules', async () => {
     const match = await loadPayloadMatcher({
       '/s/:id': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },

@@ -536,6 +536,12 @@ describe('toPayloadRouteRuleKeys', () => {
 })
 
 describe('toPayloadRouteRuleEntries', () => {
+  it('keeps keys that fold to the same pattern in their authored order', () => {
+    for (const keys of [['/account/:id', '/Account/:id/'], ['/Account/:id', '/account/:id/']]) {
+      expect(toPayloadRouteRuleEntries(keys, true).map(([, key]) => key)).toEqual(keys)
+    }
+  })
+
   it('lifts the keys from the least specific to the most specific, before the keys it keeps', () => {
     expect(toPayloadRouteRuleEntries(['/a/**', '/a/:q/:n(\\d+)?', '/a/b', '/a/:q/:v?'], true)).toEqual([
       ['/a/:q/:v/_payload.json', '/a/:q/:v?'],
