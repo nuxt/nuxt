@@ -31,7 +31,7 @@ export default defineResolvers({
         if (
           val === false ||
           (await get('dev')) ||
-          (await get('ssr')) === false
+          (!val && (await get('ssr')) === false)
         ) {
           return false
         }
