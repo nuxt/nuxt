@@ -76,7 +76,7 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
 }
 
 const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
-const DYNAMIC_SEGMENT_RE = /[:(*]/
+const DYNAMIC_SEGMENT_RE = /[:(*]|\{[^}]*\}\+/
 const ENCODED_NUL_RE = /%00/
 const ENCODED_STAR_RE = /%2a/i
 const STAR_ESCAPE_SEGMENT_RE = /^(?:%2a){1,2}$/i
@@ -91,8 +91,8 @@ const PARAM_BEFORE_GROUP_RE = /(?<!\\)(:[\w-]+)(?=\0)/g
  * route-rule key with a pattern rou3 matches against that character literally. In a static
  * segment, `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or
  * `%2A%2A` `**` segment are escaped with a backslash. In any other segment with a `%2A` or `%00`,
- * or with a param, constraint or wildcard, `%3A` becomes `[:]`, `%00`, `%28`, `%29`, `%2A`, `%7B`
- * and `%7D` become a group matching the character by its code, and `%24` `$`, `%2B` `+`, `%5B` `[`,
+ * or with a param, constraint, wildcard or `{...}+` group, `%3A` becomes `[:]`, `%00`, `%28`,
+ * `%29`, `%2A`, `%7B` and `%7D` become a group matching the character by its code, and `%24` `$`, `%2B` `+`, `%5B` `[`,
  * `%5D` `]`, `%5E` `^` and `%7C` `|` are escaped with a backslash. A group is left as a
  * placeholder until the key is decoded. A param right before a group, or before an escaped
  * letter, digit, `_` or `-`, is given an explicit constraint, which stops rou3 reading the group
