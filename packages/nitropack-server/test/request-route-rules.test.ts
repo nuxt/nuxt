@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
+import fc from 'fast-check'
 
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
+import { createNormalizedRouteRulesRouter, normalizeRouteRulePath } from '../src/route-rules-utils.ts'
 
 const state = vi.hoisted(() => ({
   fold: true,
@@ -115,7 +117,6 @@ describe('request route rules', () => {
       '/k/a%3A:id': { matches: ['/k/a:1', '/k/a%3A1'], misses: ['/k/ax1', '/k/a:1/2'] },
       '/h/:id-c%2B%2Bx': { matches: ['/h/1-c++x', '/h/1-c%2B%2Bx'], misses: ['/h/1-cx', '/h/1-ccx'] },
       '/c/:id%2A': { matches: ['/c/1*', '/c/1%2A'], misses: ['/c/1', '/c/1x'] },
-      '/i/:id%28x%29/a%40b': { matches: ['/i/1(x)/a@b', '/i/1%28x%29/a%40b'], misses: ['/i/1(x)/ab', '/i/1/a@b'] },
       '/s/a%2Ab': { matches: ['/s/a*b', '/s/a%2Ab'], misses: ['/s/axb', '/s/ab'] },
       '/t/%2A%2B': { matches: ['/t/*+', '/t/%2A%2B'], misses: ['/t/x', '/t/x+'] },
       '/u/%2A%2B%2B': { matches: ['/u/*++'], misses: ['/u/x', '/u/*+'] },
@@ -610,5 +611,35 @@ describe('request route rules', () => {
     })
     expect(resolveRequestRouteRules(event('/b/me'))).toEqual({ headers: { 'x-rule': 'catch-all' }, swr: 60 })
     expect(resolveRequestRouteRules(event('/b/x/..%2Fme')), 'the page `/b/:section/:id`').toEqual({ headers: { 'x-rule': 'catch-all' } })
+  })
+})
+
+describe('route rule keys with percent-encoded text', () => {
+  const encodeEvery = (text: string) => [...new TextEncoder().encode(text)].map(byte => '%' + byte.toString(16).padStart(2, '0')).join('')
+  const text = fc.oneof(fc.string({ minLength: 1 }), fc.stringMatching(/^[!$&'()*+,:;=@{}[\]^|a-z0-9_.~-]+$/))
+    .filter(text => !/[/?#\\%\t\n\r\uFFFD-\uFFFF]/.test(text) && text !== '.' && text !== '..')
+  const matcher = (route: string, fold: boolean) => {
+    const router = createNormalizedRouteRulesRouter([{ route, data: { key: true } }], '', fold)
+    return (path: string) => router.matchAll('', normalizeRouteRulePath(path, fold))
+  }
+
+  it('matches a percent-encoded segment only at the path it encodes', () => {
+    fc.assert(fc.property(text, fc.boolean(), (text, fold) => {
+      const match = matcher(`/k/${encodeEvery(text)}/v`, fold)
+      expect(match(`/k/${text}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${encodeEvery(text)}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${text}z/v`)).toEqual([])
+      expect(match(`/k/z${text}/v`)).toEqual([])
+    }), { numRuns: 1000 })
+  })
+
+  it('matches percent-encoded text after a param only as that text', () => {
+    fc.assert(fc.property(text, fc.boolean(), (text, fold) => {
+      const match = matcher(`/k/:id${encodeEvery(text)}/v`, fold)
+      expect(match(`/k/x${text}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/x${encodeEvery(text)}/v`)).toEqual([{ key: true }])
+      expect(match(`/k/${text}/v`)).toEqual([])
+      expect(match('/k/x/v')).toEqual([])
+    }), { numRuns: 1000 })
   })
 })

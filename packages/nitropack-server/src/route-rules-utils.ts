@@ -68,6 +68,7 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
       return normalizeRouteRulePath(pieces.map((piece, i) => escapeEncodedRouteSyntax(piece, dynamic[start + i]!)).join('/'), fold)
         .replace(PARAM_BEFORE_GROUP_RE, '$1(.+)')
         .replace(GROUP_RE, '(?:\\x$1)')
+        .replaceAll(PARAM_END_MARKER, '')
     })
     .join('')
     .replace(STAR_SEGMENT_RE, '/:_')
@@ -78,8 +79,9 @@ const DYNAMIC_SEGMENT_RE = /[:(*]/
 const ENCODED_STAR_RE = /%2a/i
 const STAR_ESCAPE_SEGMENT_RE = /^(?:%2a){1,2}$/i
 const STATIC_ROUTE_SYNTAX_RE = /\\[\s\S]|^(?:%2a){1,2}$|%(?:28|29|3a|7b|7d)/gi
-const DYNAMIC_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:28|29|2a|2b|3a|7b|7d)/gi
+const DYNAMIC_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:2[489ab]|3a|5[bde]|7[b-d])|(?<=(?<!\\):(?:[\w-]|%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f))+)%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f)/gi
 const GROUP_RE = /\0([\da-f]{2})/g
+const PARAM_END_MARKER = '\0g'
 const PARAM_BEFORE_GROUP_RE = /(?<!\\)(:[\w-]+)(?=\0)/g
 
 /**
@@ -88,9 +90,11 @@ const PARAM_BEFORE_GROUP_RE = /(?<!\\)(:[\w-]+)(?=\0)/g
  * segment, `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or
  * `%2A%2A` `**` segment are escaped with a backslash. In any other segment with a `%2A`, or with
  * a param, constraint or wildcard, `%3A` becomes `[:]`, `%28`, `%29`, `%2A`, `%7B` and `%7D`
- * become a group matching the character by its code, and `%2B` is escaped with a backslash.
- * A group is left as a NUL placeholder until the key is decoded, and a param right before it is
- * given an explicit constraint, which stops rou3 reading the group as the constraint of that param.
+ * become a group matching the character by its code, and `%24` `$`, `%2B` `+`, `%5B` `[`,
+ * `%5D` `]`, `%5E` `^` and `%7C` `|` are escaped with a backslash. A group is left as a
+ * placeholder until the key is decoded. A param right before a group, or before an escaped
+ * letter, digit, `_` or `-`, is given an explicit constraint, which stops rou3 reading the group
+ * as its constraint or the character as part of its name.
  */
 function escapeEncodedRouteSyntax (text: string, dynamic: boolean): string {
   return text.replace(dynamic ? DYNAMIC_ROUTE_SYNTAX_RE : STATIC_ROUTE_SYNTAX_RE, (token) => {
@@ -98,11 +102,13 @@ function escapeEncodedRouteSyntax (text: string, dynamic: boolean): string {
     const hex = token.slice(1).toLowerCase()
     if (dynamic && hex === '3a') { return '[:]' }
     if (dynamic && GROUPED_ESCAPES.has(hex)) { return `\0${hex}` }
+    if (dynamic && PARAM_NAME_ESCAPE_RE.test(token)) { return PARAM_END_MARKER + token }
     return token.replace(/%([\da-f]{2})/gi, (_, code: string) => '\\' + String.fromCharCode(Number.parseInt(code, 16)))
   })
 }
 
 const GROUPED_ESCAPES = new Set(['28', '29', '2a', '7b', '7d'])
+const PARAM_NAME_ESCAPE_RE = /^%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f)$/i
 
 const STAR_SEGMENT_RE = /\/\*(?=\/|$)/g
 
