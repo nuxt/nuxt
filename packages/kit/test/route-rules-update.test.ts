@@ -1,0 +1,113 @@
+import type { Nuxt } from '@nuxt/schema'
+import { describe, expect, it, vi } from 'vitest'
+
+import { runWithNuxtContext } from '../src/context.ts'
+import { writeRouteRules } from '../src/internal/route-rules-update.ts'
+import { updateRouteRules } from '../src/nitro.ts'
+
+function createMockNuxt (nitro?: Record<string, any>) {
+  return {
+    options: { routeRules: {}, app: { baseURL: '/' } },
+    hook: vi.fn(),
+    callHook: vi.fn(),
+    _nitro: nitro,
+  } as unknown as Nuxt
+}
+
+function createMockNitro (routeRules: Record<string, Record<string, any>>) {
+  const nitro: Record<string, any> = {
+    options: { routeRules },
+    routing: { routeRules: { routes: [] }, sync: vi.fn() },
+    updateConfig: vi.fn((config: Record<string, any>) => {
+      nitro.options.routeRules = config.routeRules
+    }),
+  }
+  return nitro
+}
+
+describe('updateRouteRules', () => {
+  it('merges into the configured rules before there is a server', async () => {
+    const nuxt = createMockNuxt()
+    nuxt.options.routeRules = { '/blog/**': { swr: 60, headers: { 'x-blog': 'yes' } } }
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/blog/**': { isr: 30 } }))
+
+    expect(nuxt.options.routeRules).toEqual({
+      '/blog/**': { swr: 60, headers: { 'x-blog': 'yes' }, isr: 30 },
+    })
+  })
+
+  it('resolves without a server', async () => {
+    const nuxt = createMockNuxt()
+    await expect(runWithNuxtContext(nuxt, () => updateRouteRules({ '/**': { swr: 10 } }))).resolves.toBeUndefined()
+    expect(nuxt.options.routeRules).toEqual({ '/**': { swr: 10 } })
+  })
+
+  it('applies the rules to a running server and re-resolves its routes', async () => {
+    const nitro = createMockNitro({ '/_nuxt/**': { headers: { 'cache-control': 'immutable' } } })
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/blog/**': { swr: 3600, appMiddleware: ['auth'] } }))
+
+    expect(nitro.updateConfig).toHaveBeenCalledTimes(1)
+    expect(nitro.options.routeRules).toEqual({
+      '/_nuxt/**': { headers: { 'cache-control': 'immutable' } },
+      '/blog/**': { swr: 3600, cache: { swr: true, maxAge: 3600 }, appMiddleware: { auth: true } },
+    })
+    expect(nitro.routing.sync).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the rules of the patterns it does not write', async () => {
+    const nitro = createMockNitro({ '/_nuxt/**': { headers: { 'cache-control': 'immutable' } } })
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/blog/**': { swr: 60 } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/docs/**': { isr: 30 } }))
+
+    expect(nitro.options.routeRules).toMatchObject({
+      '/_nuxt/**': { headers: { 'cache-control': 'immutable' } },
+      '/blog/**': { cache: { swr: true, maxAge: 60 } },
+      '/docs/**': { isr: 30 },
+    })
+  })
+
+  it('lets a later write win over an earlier one for the same key', async () => {
+    const nuxt = createMockNuxt()
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/blog/**': { swr: 60, isr: 30 } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/blog/**': { swr: true } }))
+
+    expect(nuxt.options.routeRules).toEqual({ '/blog/**': { swr: true, isr: 30 } })
+  })
+
+  it('writes to the server of the nuxt it is given, not the ambient one', async () => {
+    const ambientNitro = createMockNitro({})
+    const ambient = createMockNuxt(ambientNitro)
+    const nitro = createMockNitro({})
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(ambient, () => writeRouteRules(nuxt, 'module', { '/blog/**': { swr: 60 } }))
+    expect(nitro.updateConfig).toHaveBeenCalledTimes(1)
+    expect(ambientNitro.updateConfig).not.toHaveBeenCalled()
+    expect(ambient.options.routeRules).toEqual({})
+
+    const plain = createMockNuxt()
+    await runWithNuxtContext(ambient, () => writeRouteRules(plain, 'module', { '/docs/**': { isr: 30 } }))
+    expect(ambientNitro.updateConfig).not.toHaveBeenCalled()
+    expect(plain.options.routeRules).toEqual({ '/docs/**': { isr: 30 } })
+  })
+
+  it('keeps a module rule when the app stops supplying its own for the pattern', async () => {
+    const nitro = createMockNitro({ '/moved': { redirect: { to: '/old', status: 301 } } })
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(nuxt, () => writeRouteRules(nuxt, 'app', { '/moved': { headers: { 'x-page': 'moved' } } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/moved': { prerender: true } }))
+    await runWithNuxtContext(nuxt, () => writeRouteRules(nuxt, 'app', {}))
+
+    expect(nitro.options.routeRules['/moved']).toEqual({
+      redirect: { to: '/old', status: 301 },
+      prerender: true,
+    })
+  })
+})

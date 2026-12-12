@@ -47,6 +47,8 @@ export { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKe
 export type { RankedRouteRules, RouteRulesRoute, RouteRulesRouter } from './route-rules.ts'
 export { getRouteRulesMatching } from './route-rules-matching.ts'
 export type { RouteRulesMatching } from './route-rules-matching.ts'
+export { writeRouteRules } from './route-rules-update.ts'
+export type { RouteRuleWriter } from './route-rules-update.ts'
 
 export { routeToHrefMatches } from './url-pattern.ts'
 
