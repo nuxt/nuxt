@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-import { docsFileToUrlPath, generatePrLycheeConfig, urlPathToRemapRule } from './prepare-lychee-pr-config.mjs'
+import { docsFileToUrlPath, generatePrLycheeConfig, getDocsFiles, urlPathToRemapRule } from './prepare-lychee-pr-config.mjs'
 
 describe('docsFileToUrlPath', () => {
   it('maps numbered and unnumbered markdown pages to nuxt.com docs paths', () => {
@@ -37,7 +37,7 @@ describe('docsFileToUrlPath', () => {
 describe('urlPathToRemapRule', () => {
   it('matches unversioned and matching-version URLs with optional slash, query or fragment', () => {
     const [pattern, target] = urlPathToRemapRule('api/utils/$fetch', '5.x').split(' ')
-    expect(target).toBe('https://pr-added.invalid/')
+    expect(target).toBe('https://local-docs.invalid/')
     const re = new RegExp(pattern!)
 
     expect(re.test('https://nuxt.com/docs/api/utils/$fetch')).toBe(true)
@@ -58,7 +58,7 @@ describe('urlPathToRemapRule', () => {
 })
 
 describe('generatePrLycheeConfig', () => {
-  it('places PR page remaps before the version remap', () => {
+  it('places local docs page remaps before the version remap', () => {
     const config = generatePrLycheeConfig({
       files: [
         'docs/3.guide/7.nitro/.navigation.yml',
@@ -71,16 +71,16 @@ describe('generatePrLycheeConfig', () => {
 
     expect(config).toBe([
       'remap = [',
-      '  "^https://nuxt\\\\.com/docs/(?:5\\\\.x/)?api/server/fetch/?(?:[?#].*)?$ https://pr-added.invalid/",',
-      '  "^https://nuxt\\\\.com/docs/(?:5\\\\.x/)?api/utils/\\\\$fetch/?(?:[?#].*)?$ https://pr-added.invalid/",',
-      '  "^https://nuxt\\\\.com/docs/(?:5\\\\.x/)?guide/nitro/?(?:[?#].*)?$ https://pr-added.invalid/",',
+      '  "^https://nuxt\\\\.com/docs/(?:5\\\\.x/)?api/server/fetch/?(?:[?#].*)?$ https://local-docs.invalid/",',
+      '  "^https://nuxt\\\\.com/docs/(?:5\\\\.x/)?api/utils/\\\\$fetch/?(?:[?#].*)?$ https://local-docs.invalid/",',
+      '  "^https://nuxt\\\\.com/docs/(?:5\\\\.x/)?guide/nitro/?(?:[?#].*)?$ https://local-docs.invalid/",',
       '  "^https://nuxt\\\\.com/docs/([^0-9].*)$ https://nuxt.com/docs/5.x/$1",',
       ']',
       '',
     ].join('\n'))
   })
 
-  it('emits only the version remap when no docs pages are added', () => {
+  it('emits only the version remap when no docs pages are present', () => {
     const config = generatePrLycheeConfig({
       files: ['docs/README.md', 'docs/3.guide/.navigation.yml'],
       version: '4.x',
@@ -94,46 +94,41 @@ describe('generatePrLycheeConfig', () => {
     ].join('\n'))
   })
 
-  it('reads added and renamed docs from git and ignores edits, deletions and shell metacharacters', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pr-lychee-git-'))
-    const gitEnv = {
-      ...process.env,
-      GIT_AUTHOR_NAME: 'Test',
-      GIT_AUTHOR_EMAIL: 'test@example.invalid',
-      GIT_COMMITTER_NAME: 'Test',
-      GIT_COMMITTER_EMAIL: 'test@example.invalid',
-      GIT_CONFIG_GLOBAL: join(dir, 'empty.gitconfig'),
-      GIT_CONFIG_NOSYSTEM: '1',
-    }
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, env: gitEnv, encoding: 'utf8' })
+  it('walks docs/**/*.md in the working tree without git and ignores non-page files and shell metacharacters', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pr-lychee-tree-'))
     const unusual = 'docs/1.guide/new$(touch INJECTED).md'
     try {
-      writeFileSync(join(dir, 'empty.gitconfig'), '')
-      git('init', '-q', '-b', 'main')
-      mkdirSync(join(dir, 'docs/1.guide'), { recursive: true })
-      for (const name of ['old', 'modified', 'deleted']) {
-        writeFileSync(join(dir, `docs/1.guide/${name}.md`), `# ${name}\n`)
-      }
-      git('add', '.')
-      git('commit', '-m', 'base')
+      mkdirSync(join(dir, 'docs/1.guide/2.nested'), { recursive: true })
+      mkdirSync(join(dir, 'docs/4.api/4.commands'), { recursive: true })
+      mkdirSync(join(dir, 'packages/nuxt'), { recursive: true })
 
-      renameSync(join(dir, 'docs/1.guide/old.md'), join(dir, 'docs/1.guide/renamed.md'))
-      writeFileSync(join(dir, 'docs/1.guide/modified.md'), '# Changed\n')
-      unlinkSync(join(dir, 'docs/1.guide/deleted.md'))
-      writeFileSync(join(dir, unusual), '# Added\n')
-      git('add', '-A')
-      git('commit', '-m', 'pr changes')
+      writeFileSync(join(dir, 'docs/README.md'), '# Docs\n')
+      writeFileSync(join(dir, 'docs/1.guide/.navigation.yml'), 'title: Guide\n')
+      writeFileSync(join(dir, 'docs/1.guide/.hidden.md'), '# Hidden\n')
+      writeFileSync(join(dir, 'docs/1.guide/index.md'), '# Guide\n')
+      writeFileSync(join(dir, 'docs/1.guide/2.nested/1.page.md'), '# Page\n')
+      writeFileSync(join(dir, unusual), '# Unusual\n')
+      writeFileSync(join(dir, 'docs/4.api/4.commands/1.dev.md'), '# Dev\n')
+      writeFileSync(join(dir, 'packages/nuxt/README.md'), '# Nuxt\n')
+
+      expect(getDocsFiles(join(dir, 'docs'))).toEqual([
+        'docs/1.guide/.hidden.md',
+        'docs/1.guide/2.nested/1.page.md',
+        'docs/1.guide/index.md',
+        unusual,
+        'docs/4.api/4.commands/1.dev.md',
+        'docs/README.md',
+      ])
 
       const output = join(dir, 'lychee-pr.toml')
-      const { BASE_REF: _base, HEAD_REF: _head, ...restEnv } = process.env
       execFileSync(
         process.execPath,
         [fileURLToPath(new URL('./prepare-lychee-pr-config.mjs', import.meta.url))],
-        { cwd: dir, env: { ...restEnv, DOCS_VERSION: '5.x', LYCHEE_PR_CONFIG: output } },
+        { cwd: dir, env: { ...process.env, DOCS_VERSION: '5.x', LYCHEE_PR_CONFIG: output } },
       )
 
       expect(readFileSync(output, 'utf8')).toBe(generatePrLycheeConfig({
-        files: ['docs/1.guide/renamed.md', unusual],
+        files: ['docs/1.guide/index.md', 'docs/1.guide/2.nested/1.page.md', unusual],
         version: '5.x',
       }))
       expect(() => readFileSync(join(dir, 'INJECTED'))).toThrow()

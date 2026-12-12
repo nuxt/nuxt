@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
@@ -68,13 +68,13 @@ export function urlPathToRemapRule (urlPath, version) {
     ? new URL(`https://nuxt.com/docs/${urlPath}`).pathname.slice('/docs/'.length)
     : ''
   const escapedVersion = escapeRegex(version)
-  // Lychee evaluates `--include` with higher precedence than `exclude`, so PR pages
-  // are remapped before the version remap to an RFC 2606 `.invalid` host that lychee
-  // always excludes before consulting `--include`.
+  // Lychee evaluates `--include` with higher precedence than `exclude`, so local docs
+  // pages are remapped before the version remap to an RFC 2606 `.invalid` host that
+  // lychee always excludes before consulting `--include`.
   const pattern = encodedPath
     ? `^https://nuxt\\.com/docs/(?:${escapedVersion}/)?${escapeRegex(encodedPath)}/?(?:[?#].*)?$`
     : `^https://nuxt\\.com/docs(?:/${escapedVersion})?/?(?:[?#].*)?$`
-  return `${pattern} https://pr-added.invalid/`
+  return `${pattern} https://local-docs.invalid/`
 }
 
 export function generatePrLycheeConfig ({ files, version }) {
@@ -95,21 +95,30 @@ export function generatePrLycheeConfig ({ files, version }) {
   return `remap = [\n${remaps.map(entry => `  ${JSON.stringify(entry)},`).join('\n')}\n]\n`
 }
 
-export function getAddedDocsFiles (baseRef = 'HEAD^1', headRef = 'HEAD') {
-  const output = execFileSync(
-    'git',
-    ['diff', '--name-only', '--diff-filter=AR', '-z', baseRef, headRef, '--', 'docs'],
-    { encoding: 'utf8' },
-  )
-  return output.split('\0').filter(Boolean)
+function walkDocsDir (dir, prefix, files) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const relPath = `${prefix}/${entry.name}`
+    const fullPath = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      walkDocsDir(fullPath, relPath, files)
+    } else if (entry.isFile() && entry.name.endsWith('.md')) {
+      files.push(relPath)
+    }
+  }
+}
+
+export function getDocsFiles (docsDir = 'docs') {
+  const files = []
+  walkDocsDir(docsDir, 'docs', files)
+  return files.sort()
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { DOCS_VERSION, LYCHEE_PR_CONFIG, BASE_REF = 'HEAD^1', HEAD_REF = 'HEAD' } = process.env
+  const { DOCS_VERSION, LYCHEE_PR_CONFIG } = process.env
   if (!DOCS_VERSION || !LYCHEE_PR_CONFIG) {
     throw new Error('DOCS_VERSION and LYCHEE_PR_CONFIG are required')
   }
-  const files = getAddedDocsFiles(BASE_REF, HEAD_REF)
+  const files = getDocsFiles()
   const config = generatePrLycheeConfig({ files, version: DOCS_VERSION })
   writeFileSync(LYCHEE_PR_CONFIG, config, 'utf8')
 }
