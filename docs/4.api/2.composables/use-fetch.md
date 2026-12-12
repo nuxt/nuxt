@@ -44,7 +44,7 @@ naming the response type (`useFetch<Todo[]>(url)`) overrides whatever Nuxt resol
 [typed routes](/docs/getting-started/data-fetching#typed-routes).
 ::
 
-Using the `query` option, you can add search parameters to your query. This option is extended from [unjs/ofetch](https://github.com/unjs/ofetch) and is using [unjs/ufo](https://github.com/unjs/ufo) to create the URL. Objects are automatically stringified.
+Using the `query` option, you can add search parameters to your query. It works as the [`query` option of `$fetch`](/docs/api/utils/$fetch#options).
 
 ```ts [app/pages/index.vue]
 const param1 = ref('value1')
@@ -55,13 +55,12 @@ const { data, status, error, refresh } = await useFetch('/api/modules', {
 
 The above example results in `https://api.nuxt.com/modules?param1=value1&param2=value2`.
 
-You can also use [interceptors](https://github.com/unjs/ofetch#%EF%B8%8F-interceptors):
+You can also use [interceptors](/docs/api/utils/$fetch#interceptors):
 
 ```ts [app/pages/index.vue]
 const { data, status, error, refresh, clear } = await useFetch('/api/auth/login', {
   onRequest ({ request, options }) {
     // Set the request headers
-    // note that this relies on ofetch >= 1.4.0 - you may need to refresh your lockfile
     options.headers.set('Authorization', '...')
   },
   onRequestError ({ request, options, error }) {
@@ -213,7 +212,7 @@ type AsyncDataRequestStatus = 'idle' | 'pending' | 'success' | 'error'
 
 - `URL` (`string | Request | Ref<string | Request> | () => string | Request`): The URL or request to fetch. Can be a string, a Request object, a Vue ref, or a function returning a string/Request. Supports reactivity for dynamic endpoints.
 
-- `options` (object): Configuration for the fetch request. Extends [unjs/ofetch](https://github.com/unjs/ofetch) options and [`AsyncDataOptions`](/docs/api/composables/use-async-data#parameters). All options can be a static value, a `ref`, or a computed value.
+- `options` (object): Configuration for the fetch request. Accepts every [`$fetch` option](/docs/api/utils/$fetch#options), such as `retry`, `responseType` or the interceptors, as well as [`AsyncDataOptions`](/docs/api/composables/use-async-data#parameters). All options can be a static value, a `ref`, or a computed value.
 
 | Option                                                                    | Type                                                                    | Default    | Description                                                                                                                                                                                                                                                                        |
 |---------------------------------------------------------------------------|-------------------------------------------------------------------------|------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
