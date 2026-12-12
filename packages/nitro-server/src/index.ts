@@ -676,9 +676,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const cacheDriverPath = join(distDir, 'runtime/utils/cache-driver.mjs')
   const cacheDriverOption = isWindows ? pathToFileURL(cacheDriverPath).href : cacheDriverPath
 
-  // TODO: remove in v5
-  nuxt.options.typescript.hoist.push('nitropack/types', 'nitropack/runtime', 'nitropack')
-
   // Types for Nitro's auto-imported/augmented dependencies are resolved from the copies Nitro
   // uses at runtime, unless the project depends on them directly.
   const nitroTypePackages = [
