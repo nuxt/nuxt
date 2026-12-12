@@ -480,6 +480,7 @@ exports[`options resolution > resolves defaults 1`] = `
   "options": {
     "_build": false,
     "_cli": false,
+    "_dynamicPayloadRouteRuleKeys": [],
     "_generate": false,
     "_installedModules": [],
     "_legacyGenerate": false,

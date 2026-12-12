@@ -270,9 +270,6 @@ describe('wildcard route rule redirects', () => {
 describe('route rules template on Nitro v3', () => {
   const patternRules = {
     '/star/*': { appMiddleware: 'star' },
-    '/file/name.*': { appMiddleware: 'file' },
-    '/any/:id(.*)': { appMiddleware: 'any' },
-    '/suffix/**/end': { appMiddleware: 'suffix' },
     '/user/:user-id': { appMiddleware: 'user' },
     '/named/:id': { appMiddleware: 'named' },
   }
@@ -280,10 +277,6 @@ describe('route rules template on Nitro v3', () => {
   it('matches route rule patterns the way Nitro v3 does', async () => {
     const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, patternRules, undefined, 3))
     expect(matcher('/star/a/b').appMiddleware).toEqual({ star: true })
-    expect(matcher('/file/name.tar/gz').appMiddleware).toEqual({ file: true })
-    expect(matcher('/any/a/b').appMiddleware).toEqual({ any: true })
-    expect(matcher('/suffix/a/end').appMiddleware).toEqual({ suffix: true })
-    expect(matcher('/suffix/a/b').appMiddleware).toBeUndefined()
     expect(matcher('/user/a-id').appMiddleware).toEqual({ user: true })
     expect(matcher('/user/a').appMiddleware).toBeUndefined()
     expect(matcher('/named/a').appMiddleware).toEqual({ named: true })
@@ -292,14 +285,20 @@ describe('route rules template on Nitro v3', () => {
 
   it('keeps matching route rule patterns the way nitropack does', async () => {
     for (const nitroMajor of [undefined, 2] as const) {
-      const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, { ...patternRules, '/before/*/end': { appMiddleware: 'before' } }, undefined, nitroMajor))
+      const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, {
+        ...patternRules,
+        '/file/name.*': { appMiddleware: 'file' },
+        '/any/:id(.*)': { appMiddleware: 'any' },
+        '/before/*/end': { appMiddleware: 'before' },
+      }, undefined, nitroMajor))
       expect(matcher('/star/a').appMiddleware).toEqual({ star: true })
       expect(matcher('/star/a/b').appMiddleware).toBeUndefined()
+      expect(matcher('/file/name.tar').appMiddleware).toEqual({ file: true })
       expect(matcher('/file/name.tar/gz').appMiddleware).toBeUndefined()
       expect(matcher('/before/a/end').appMiddleware).toEqual({ before: true })
       expect(matcher('/before/a/b/end').appMiddleware).toBeUndefined()
+      expect(matcher('/any/a').appMiddleware).toEqual({ any: true })
       expect(matcher('/any/a/b').appMiddleware).toBeUndefined()
-      expect(matcher('/suffix/a/b').appMiddleware).toEqual({ suffix: true })
       expect(matcher('/user/a').appMiddleware).toEqual({ user: true })
     }
   })

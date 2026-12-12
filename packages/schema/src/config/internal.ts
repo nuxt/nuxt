@@ -59,5 +59,6 @@ export default defineResolvers({
   _modules: [],
   _noScriptsPageSources: [],
   _payloadRouteRuleKeys: [],
+  _dynamicPayloadRouteRuleKeys: [],
   _spaOnlyPageSources: [],
 })

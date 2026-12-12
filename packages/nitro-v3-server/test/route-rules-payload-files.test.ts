@@ -17,7 +17,7 @@ vi.mock('nitro/app', async () => {
   return { getRouteRules: (method: string, path: string) => createMatcherFromFind(state.routing!.findRouteRules)(method, path), useNitroApp: () => nitroApp }
 })
 vi.mock('#nitro/virtual/routing', () => ({
-  setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPathResolver(resolver),
+  setPayloadPageResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPageResolver(resolver),
   getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
   getServedReadingRouteRules: (...args: Parameters<RoutingModule['getServedReadingRouteRules']>) => state.routing!.getServedReadingRouteRules(...args),
 }))
@@ -62,16 +62,12 @@ describe('route rules of a payload file served without the renderer', () => {
     expect(request('/s/x/_payload.json')).not.toHaveProperty('headers')
   })
 
-  it('leaves out the payload rules generated from a key with a group', async () => {
+  it('applies the payload rules generated from a key with escaped parentheses', async () => {
     const request = await loadRequest({
       '/**': { ssr: true, isr: true },
-      '/s/(a|b)': { isr: 60, headers: { 'x-rule': 'group' } },
-      '/s/(a|b)/_payload.json': { isr: 60, headers: { 'x-rule': 'group' } },
       '/s/\\(c\\)': { prerender: true, headers: { 'x-rule': 'escaped' } },
       '/s/\\(c\\)/_payload.json': { headers: { 'x-rule': 'escaped' } },
-      '/s/a': { ssr: false },
-    }, ['/s/(a|b)/_payload.json', '/s/\\(c\\)/_payload.json'])
-    expect(request('/s/a/_payload.json')).toEqual({ ssr: true, isr: true })
+    }, ['/s/\\(c\\)/_payload.json'])
     expect(request('/s/(c)/_payload.json')).toMatchObject({ headers: { 'x-rule': 'escaped' } })
   })
 

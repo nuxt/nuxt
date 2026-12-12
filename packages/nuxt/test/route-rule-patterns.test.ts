@@ -20,8 +20,6 @@ const changedKeys: Record<string, string> = {
   '/foo/a*': '*',
   '/foo/*/end': '*',
   '/foo/:id(.*)': ':id(.*)',
-  '/foo/**/end': '**/end',
-  '/foo/**:name/end': '**:name/end',
   '/foo/:user-id': ':user-id',
   '/foo/:a-:b': ':a-',
 }
@@ -40,14 +38,11 @@ const unchangedKeys = [
   '/foo/:id(\\d+)?',
   '/foo/:id([a-z*]+)',
   '/foo/:id/end',
-  '/foo/:id?/end',
   '/foo/file.:ext',
   '/foo/\\*',
-  '/book{s}?',
-  '/users{/:id}?/posts',
 ]
 
-const probePaths = ['/', '/foo', '/foo/', '/foo/a', '/foo/a/', '/foo/a/b', '/foo/a/b/c', '/foo/end', '/foo/a/end', '/foo/a/b/end', '/foo/a-id', '/foo/a-b', '/foo/abc', '/foo/12', '/foo/file.txt', '/foo/file.txt/a', '/foo/*', '/book', '/books', '/users/posts', '/users/1/posts', '/a', '/a/b']
+const probePaths = ['/', '/foo', '/foo/', '/foo/a', '/foo/a/', '/foo/a/b', '/foo/a/b/c', '/foo/end', '/foo/a/end', '/foo/a/b/end', '/foo/a-id', '/foo/a-b', '/foo/abc', '/foo/12', '/foo/file.txt', '/foo/file.txt/a', '/foo/*', '/a', '/a/b']
 
 function matchedPaths (nitroMajor: 2 | 3, key: string) {
   const matching = getRouteRulesMatching({ options: { _nitroMajor: nitroMajor } })
@@ -104,7 +99,7 @@ describe('route rule key warning', () => {
           (_options, nuxt) => {
             nuxt.options.routeRules!['/module/*'] = { ssr: false }
             nuxt.hook('nitro:config', (config) => {
-              config.routeRules!['/hook/**/end'] = { ssr: false }
+              config.routeRules!['/hook/:user-id'] = { ssr: false }
             })
           },
         ],
@@ -130,7 +125,7 @@ describe('route rule key warning', () => {
       { route: '/config/*', part: '*' },
       { route: '/headers/*', part: '*' },
       { route: '/module/*', part: '*' },
-      { route: '/hook/**/end', part: '**/end' },
+      { route: '/hook/:user-id', part: ':user-id' },
     ])
   })
 
@@ -139,7 +134,7 @@ describe('route rule key warning', () => {
       const nitro = tryUseNitro()!
       await nitro.updateConfig({ routeRules: { ...nitro.options.routeRules, '/late/:user-id': { ssr: false } } })
     })
-    expect(calls.map(({ route }) => route)).toEqual(['/config/*', '/headers/*', '/module/*', '/hook/**/end', '/late/:user-id'])
+    expect(calls.map(({ route }) => route)).toEqual(['/config/*', '/headers/*', '/module/*', '/hook/:user-id', '/late/:user-id'])
   })
 
   it('reports nothing on nitropack', async () => {

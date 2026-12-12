@@ -77,7 +77,7 @@ describe('unifyDynamicRouteRuleSegments', () => {
 
 describe('getRouteRulesModule', () => {
   it('matches the server runtime against the keys of the runtime config', () => {
-    const nuxt = { options: { experimental: { renderJsonPayloads: true }, router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'] } } as unknown as Nuxt
+    const nuxt = { options: { experimental: { renderJsonPayloads: true }, router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'], _dynamicPayloadRouteRuleKeys: ['/u/:id/_payload.json'] } } as unknown as Nuxt
     const nitro = { options: { routeRules: {
       '/s/:a/x': { ssr: false },
       '/s/:b': { ssr: false },
@@ -96,23 +96,25 @@ describe('getRouteRulesModule', () => {
     expect(matchRouteRuleKeys('/t')).toEqual([])
     expect(matchRouteRuleKeys('/t/_payload.json')).toEqual(['/t/:_2', '/t/_payload.json'])
     expect(matchRouteRuleKeys('/u/me/_payload.json')).toEqual([])
-    expect(matchPayloadRouteRuleKeys('/s/me/_payload.json')).toEqual(['/s/:a', '/s/:a/_payload.json'])
-    expect(matchPayloadRouteRuleKeys('/s/me/x/_payload.json')).toEqual(['/s/:a/x'])
-    expect(matchPayloadRouteRuleKeys('/t/_payload.json')).toEqual(['/t/_payload.json'])
+    expect(matchPayloadRouteRuleKeys('/s/me')).toEqual(['/s/:a', '/s/:a/_payload.json'])
+    expect(matchPayloadRouteRuleKeys('/s/me/x')).toEqual(['/s/:a/x'])
+    expect(matchPayloadRouteRuleKeys('/t')).toEqual([])
+    expect(matchPayloadRouteRuleKeys('/t/me')).toEqual(['/t/:_2'])
   })
 
-  it('matches the payload rules at the `_payload.js` URL of a page without JSON payloads', () => {
-    const nuxt = { options: { experimental: { renderJsonPayloads: false }, router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/s/:b/_payload.js'] } } as unknown as Nuxt
+  it('matches the rules authored for the `_payload.js` URL of a page without JSON payloads', () => {
+    const nuxt = { options: { experimental: { renderJsonPayloads: false }, router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/s/:b/_payload.js'], _dynamicPayloadRouteRuleKeys: ['/s/:b/_payload.js'] } } as unknown as Nuxt
     const nitro = { options: { routeRules: {
       '/s/:b': { isr: 60 },
       '/s/:b/_payload.js': { isr: 60 },
       '/s/me/_payload.js': { headers: { 'x-payload': '1' } },
+      '/s/you/_payload.json': { headers: { 'x-payload': '1' } },
     }, handlers: [] }, scannedHandlers: [] } as unknown as Nitro
     const code = getRouteRulesModule(nuxt, nitro).replace(/^export .*$/gm, '')
     const { matchPayloadRouteRuleKeys } = new Function(`${code}\nreturn { matchPayloadRouteRuleKeys }`)()
     const keys = (path: string) => matchPayloadRouteRuleKeys(path).map((r: { data: string }) => r.data)
-    expect(keys('/s/me/_payload.js')).toEqual(['/s/:b', '/s/me/_payload.js'])
-    expect(keys('/s/me/_payload.json')).toEqual([])
+    expect(keys('/s/me')).toEqual(['/s/:b', '/s/me/_payload.js'])
+    expect(keys('/s/you')).toEqual(['/s/:b'])
   })
 
   it('lists the handlers h3 dispatches requests to, marking the app renderer', () => {

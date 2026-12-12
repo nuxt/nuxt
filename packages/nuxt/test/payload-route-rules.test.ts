@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { normalize } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it } from 'vitest'
-import type { NuxtConfig } from '@nuxt/schema'
+import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { loadNuxt } from '../src/index.ts'
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../src/core/utils/route-rules.ts'
 
@@ -11,6 +11,17 @@ const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./
 function resolvePathRules (nitro: any, path: string): Record<string, any> {
   const matcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data: data as Record<string, any> })), '', true)
   return resolveRouteRules(matcher, path, true)
+}
+
+async function withPayloadRules (overrides: NuxtConfig, fn: (nitro: any, nuxt: Nuxt) => void) {
+  const nuxt = await loadNuxt({ cwd: pagesFixtureDir, ready: true, overrides })
+  try {
+    const nitro = (nuxt as any)._nitro
+    await nitro.hooks.callHook('build:before', nitro)
+    fn(nitro, nuxt)
+  } finally {
+    await nuxt.close()
+  }
 }
 
 const cacheExclusionRules: NuxtConfig['routeRules'] = {
@@ -47,7 +58,7 @@ describe('payload route rules', () => {
           '/swr-dynamic/:slug/about': { swr: 60 },
           '/swr-dynamic/:slug/about/_payload.json': { cache: false },
           '/swr-dynamic/:locale/:slug/about': { swr: 60 },
-          '/swr-optional/:slug?/about': { swr: 60 },
+          '/swr-optional/:slug?': { swr: 60 },
           '/swr-constrained/:id(\\d+)/about': { swr: 60 },
         },
       },
@@ -76,7 +87,10 @@ describe('payload route rules', () => {
       cache: { swr: true },
     })
 
-    expect(nitro.options.routeRules['/swr-optional/:slug?/about/_payload.json']).toMatchObject({
+    expect(nitro.options.routeRules['/swr-optional/:slug/_payload.json']).toMatchObject({
+      cache: { swr: true },
+    })
+    expect(nitro.options.routeRules['/swr-optional/_payload.json']).toMatchObject({
       cache: { swr: true },
     })
     expect(nitro.options.routeRules['/swr-constrained/:id(\\d+)/about/_payload.json']).toMatchObject({
@@ -143,5 +157,48 @@ describe('payload route rules', () => {
     expect(nitro.options.routeRules['/authored/_payload.json']).toHaveProperty('redirect')
 
     await nuxt.close()
+  })
+
+  it('copies the rules of a trailing optional param to its payload urls under the rules of a more specific key, except to one a static key derives', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/blog/:slug?': { isr: 60, headers: { 'x-winner': 'optional', 'x-optional': '1' } },
+        '/blog': { headers: { 'x-winner': 'index', 'x-index': '1' } },
+        '/blog/:slug': { headers: { 'x-winner': 'slug', 'x-slug': '1' } },
+      },
+    }, (nitro) => {
+      expect(nitro.options.routeRules['/blog/_payload.json']).toEqual({ headers: { 'x-winner': 'index', 'x-index': '1' } })
+      expect(nitro.options.routeRules['/blog/:slug/_payload.json']).toEqual({ isr: 60, headers: { 'x-winner': 'slug', 'x-slug': '1', 'x-optional': '1' } })
+    })
+  })
+
+  it('copies no rules of a trailing optional param to a payload url a static key of another case derives', async () => {
+    await withPayloadRules({
+      router: { options: { sensitive: false } },
+      routeRules: {
+        '/DOCS': { headers: { 'x-static': '1' } },
+        '/docs/:slug?': { headers: { 'x-dynamic': '1' } },
+      },
+    }, (nitro, nuxt) => {
+      expect(nitro.options.routeRules['/DOCS/_payload.json']!.headers).toEqual({ 'x-static': '1' })
+      expect(nitro.options.routeRules['/docs/_payload.json']).toBeUndefined()
+      expect(nuxt.options._dynamicPayloadRouteRuleKeys).toEqual(['/docs/:slug/_payload.json'])
+    })
+  })
+
+  it('records the payload rules it derives only from keys with a dynamic segment', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/blog/:slug?': { headers: { 'cache-control': 'public, max-age=3600' } },
+        '/blog/:id': { headers: { 'cache-control': 'private, no-store' } },
+        '/docs': { headers: { 'x-static': '1' } },
+        '/docs/:slug?': { headers: { 'cache-control': 'public' } },
+        '/docs/:id': { headers: { 'cache-control': 'private' } },
+      },
+    }, (nitro, nuxt) => {
+      expect(nuxt.options._payloadRouteRuleKeys).toEqual(expect.arrayContaining(['/blog/_payload.json', '/docs/_payload.json']))
+      expect(new Set(nuxt.options._dynamicPayloadRouteRuleKeys)).toEqual(new Set(nuxt.options._payloadRouteRuleKeys.filter(key => key !== '/docs/_payload.json')))
+      expect(nitro.options.routeRules['/docs/_payload.json']!.headers).toEqual({ 'x-static': '1' })
+    })
   })
 })

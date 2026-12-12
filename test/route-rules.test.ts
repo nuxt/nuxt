@@ -232,9 +232,6 @@ function weakerRules (previous: Response, response: Response): string[] {
   return [...weaker]
 }
 
-/** Payload paths whose rules nitro v3 matches at the payload path of their page with trailing slashes removed. */
-const TRAILING_SLASH_PAYLOADS = ['/s/a/b///_payload.json', '/m/a///_payload.json']
-
 const DOT_SEGMENT_RE = /\/(?:\.|%2e){1,2}(?:\/|$)/i
 
 /** On nitropack, a request for a path with a dot segment renders a 404 page. */
@@ -276,7 +273,7 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
   /** The title of a test that a builder stores the response for, unlike the specification. */
   const storedOn = (title: string, stored: boolean) => stored ? `${title} (stored: known difference)` : title
 
-  describeServer(name, () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : srvxStatus)
+  describeServer(name, () => url('/'), [], isNitropack ? nitropackStatus : srvxStatus)
 
   for (const path of STORED_PATHS) {
     it(`${name}: stores the response for ${path}`, async () => {
