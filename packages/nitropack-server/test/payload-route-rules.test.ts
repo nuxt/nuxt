@@ -57,7 +57,7 @@ describe('payload route rules', () => {
     })
   })
 
-  it('copies the rules of a trailing optional param to both its payload urls, under the rules of a more specific key', async () => {
+  it('copies the rules of a trailing optional param to its payload urls under the rules of a more specific key, except to one a static key derives', async () => {
     await withPayloadRules({
       routeRules: {
         '/blog/:slug?': { isr: 60, headers: { 'x-winner': 'optional', 'x-optional': '1' } },
@@ -65,7 +65,7 @@ describe('payload route rules', () => {
         '/blog/:slug': { headers: { 'x-winner': 'slug', 'x-slug': '1' } },
       },
     }, (nitro) => {
-      expect(nitro.options.routeRules['/blog/_payload.json']).toEqual({ isr: 60, headers: { 'x-winner': 'index', 'x-index': '1', 'x-optional': '1' } })
+      expect(nitro.options.routeRules['/blog/_payload.json']).toEqual({ headers: { 'x-winner': 'index', 'x-index': '1' } })
       expect(nitro.options.routeRules['/blog/:slug/_payload.json']).toEqual({ isr: 60, headers: { 'x-winner': 'slug', 'x-slug': '1', 'x-optional': '1' } })
     })
   })
@@ -142,12 +142,14 @@ describe('payload route rules', () => {
       routeRules: {
         '/blog/:slug?': { headers: { 'cache-control': 'public, max-age=3600' } },
         '/blog/:id': { headers: { 'cache-control': 'private, no-store' } },
-        '/docs/:slug?': { headers: { 'x-a': '1' } },
-        '/docs': { headers: { 'x-a': '1' } },
+        '/docs': { headers: { 'x-static': '1' } },
+        '/docs/:slug?': { headers: { 'cache-control': 'public' } },
+        '/docs/:id': { headers: { 'cache-control': 'private' } },
       },
-    }, (_nitro, nuxt) => {
+    }, (nitro, nuxt) => {
       expect(nuxt.options._payloadRouteRuleKeys).toEqual(expect.arrayContaining(['/blog/_payload.json', '/docs/_payload.json']))
       expect(new Set(nuxt.options._dynamicPayloadRouteRuleKeys)).toEqual(new Set(nuxt.options._payloadRouteRuleKeys.filter(key => key !== '/docs/_payload.json')))
+      expect(nitro.options.routeRules['/docs/_payload.json']!.headers).toEqual({ 'x-static': '1' })
     })
   })
 })

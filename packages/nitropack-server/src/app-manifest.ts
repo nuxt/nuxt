@@ -113,7 +113,8 @@ const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'swr', 'redirect', 'proxy', 'headers'
 /**
  * Add a `_payload.json` route rule for every route that sets its own caching, redirect, proxy,
  * headers or cors, or in development is prerendered, so its payload URL carries the same rules
- * for build output and the prerenderer.
+ * for build output and the prerenderer. A payload rule a key without a dynamic segment derives
+ * takes no rules from a key with one.
  */
 export function setupPayloadRouteRules (nuxt: Nuxt): void {
   if (nuxt.options.dev) {
@@ -130,7 +131,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
   nuxt.hook('nitro:init', (nitro) => {
     const addPayloadRouteRules = (nitro: Nitro) => {
       const generatedKeys: string[] = []
-      const staticKeys = new Set<string>()
+      const contributions: Array<[payloadKey: string, dynamic: boolean, defaults: Record<string, any>]> = []
       const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
       const fold = !nuxt.options.router.options.sensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
@@ -146,10 +147,15 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
         for (const key of keys) {
           defaults[key] = value[key as keyof typeof value]
         }
+        contributions.push([payloadKey, isDynamicRouteRuleKey(route), defaults])
+      }
+      const staticKeys = new Set(contributions.filter(([, dynamic]) => !dynamic).map(([payloadKey]) => payloadKey))
+      for (const [payloadKey, dynamic, defaults] of contributions) {
+        // the server matches a payload key a static key derives, so it takes no rules from a dynamic key
+        if (dynamic && staticKeys.has(payloadKey)) { continue }
         const authored = !previouslyGenerated.has(payloadKey) && nitro.options.routeRules[payloadKey] !== undefined
         nitro.options.routeRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
         if (!authored) { generatedKeys.push(payloadKey) }
-        if (!isDynamicRouteRuleKey(route)) { staticKeys.add(payloadKey) }
       }
       nuxt.options._payloadRouteRuleKeys = [...new Set(generatedKeys)]
       nuxt.options._dynamicPayloadRouteRuleKeys = nuxt.options._payloadRouteRuleKeys.filter(key => !staticKeys.has(key))
