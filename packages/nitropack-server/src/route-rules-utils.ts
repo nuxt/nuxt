@@ -57,24 +57,37 @@ export function normalizeRouteRulePath (path: string, fold: boolean): string {
  * A `*` segment becomes a param, so it matches exactly one segment.
  */
 export function normalizeRouteRuleKey (key: string, fold: boolean): string {
+  const dynamic = key.split('/').map(segment => DYNAMIC_SEGMENT_RE.test(segment.replace(BACKSLASH_ESCAPE_RE, '')))
+  let segment = 0
   return splitRouteConstraints(key)
-    .map((part, i, parts) => part.constraint ? decodeRouteConstraint(part.text) : normalizeRouteRulePath(escapeEncodedRouteSyntax(part.text, !!parts[i - 1]?.constraint), fold))
+    .map((part) => {
+      const pieces = part.text.split('/')
+      const start = segment
+      segment += pieces.length - 1
+      if (part.constraint) { return decodeRouteConstraint(part.text) }
+      return normalizeRouteRulePath(pieces.map((piece, i) => escapeEncodedRouteSyntax(piece, dynamic[start + i]!)).join('/'), fold)
+    })
     .join('')
     .replace(STAR_SEGMENT_RE, '/:_')
 }
 
-const ENCODED_ROUTE_SYNTAX_RE = /\\[\s\S]|(?<=^|\/)%2a(?:%2a)?(?=\/|$)|(?<=(?:(?<!\\):|%3a)[\w-]+|(?<!\\)\))%2b|%(?:28|29|3a|7b|7d)/gi
+const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
+const DYNAMIC_SEGMENT_RE = /[:(*]/
+const STATIC_ROUTE_SYNTAX_RE = /\\[\s\S]|^(?:%2a){1,2}$|%(?:28|29|3a|7b|7d)/gi
+const DYNAMIC_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:2b|3a)/gi
 
 /**
- * Replace each escape of a route pattern character in the literal text of a route-rule key with
- * the escape rou3 reads as that character, so that decoding the key matches the character
- * literally rather than as pattern syntax: `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{` and `%7D`
- * `}` anywhere, `%2A` `*` and `%2A%2A` `**` as a whole segment, and `%2B` `+` after a param
- * name or, when the text follows a constraint, at its start.
+ * Replace each escape of a route pattern character in the literal text of one segment of a
+ * route-rule key with a pattern rou3 matches against that character literally. In a static
+ * segment, `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or
+ * `%2A%2A` `**` segment are escaped with a backslash. In a segment with a param, constraint or
+ * wildcard, `%3A` becomes `[:]` and `%2B` becomes `\+`.
  */
-function escapeEncodedRouteSyntax (text: string, afterConstraint: boolean): string {
-  const escaped = (afterConstraint ? ')' + text : text).replace(ENCODED_ROUTE_SYNTAX_RE, token => token[0] === '\\' ? token : token.replace(/%([\da-f]{2})/gi, (_, hex: string) => '\\' + String.fromCharCode(Number.parseInt(hex, 16))))
-  return afterConstraint ? escaped.slice(1) : escaped
+function escapeEncodedRouteSyntax (text: string, dynamic: boolean): string {
+  if (dynamic) {
+    return text.replace(DYNAMIC_ROUTE_SYNTAX_RE, token => token[0] === '\\' ? token : token.toLowerCase() === '%3a' ? '[:]' : '\\+')
+  }
+  return text.replace(STATIC_ROUTE_SYNTAX_RE, token => token[0] === '\\' ? token : token.replace(/%([\da-f]{2})/gi, (_, hex: string) => '\\' + String.fromCharCode(Number.parseInt(hex, 16))))
 }
 
 const STAR_SEGMENT_RE = /\/\*(?=\/|$)/g

@@ -103,13 +103,17 @@ describe('request route rules', () => {
   it('matches pattern characters decoded from a key literally', async () => {
     const cases: Record<string, { matches: string[], misses: string[] }> = {
       '/%3Afoo/**': { matches: ['/:foo/x', '/%3Afoo/x'], misses: ['/other/x'] },
-      '/a%3Ab': { matches: ['/a:b'], misses: ['/afoo'] },
-      '/g%28x%29': { matches: ['/g(x)'], misses: ['/gx'] },
-      '/b%7Bx%7D': { matches: ['/b{x}'], misses: ['/bx'] },
-      '/v/%2A': { matches: ['/v/*'], misses: ['/v/x'] },
-      '/w/%2A%2A': { matches: ['/w/**'], misses: ['/w/x/y'] },
-      '/p/:id%2B': { matches: ['/p/x+'], misses: ['/p/x', '/p/x/y'] },
-      '/q/:id(\\d+)%2B': { matches: ['/q/1+'], misses: ['/q/1', '/q/1/2'] },
+      '/a%3Ab': { matches: ['/a:b', '/a%3Ab'], misses: ['/afoo'] },
+      '/g%28x%29': { matches: ['/g(x)', '/g%28x%29'], misses: ['/gx'] },
+      '/b%7Bx%7D': { matches: ['/b{x}', '/b%7Bx%7D'], misses: ['/bx'] },
+      '/v/%2A': { matches: ['/v/*', '/v/%2A'], misses: ['/v/x'] },
+      '/w/%2A%2A': { matches: ['/w/**', '/w/%2A%2A'], misses: ['/w/x/y'] },
+      '/p/:id%2B': { matches: ['/p/x+', '/p/x%2B'], misses: ['/p/x', '/p/x/y'] },
+      '/q/:id(\\d+)%2B': { matches: ['/q/1+', '/q/1%2B'], misses: ['/q/1', '/q/1/2'] },
+      '/m/%3Afoo%2B': { matches: ['/m/:foo+', '/m/%3Afoo%2B'], misses: ['/m/x', '/m/x/y', '/m/:foo'] },
+      '/n/:id(\\d+)%3Az': { matches: ['/n/12:z', '/n/12%3Az'], misses: ['/n/ab:z', '/n/12z', '/n/12/z'] },
+      '/k/a%3A:id': { matches: ['/k/a:1', '/k/a%3A1'], misses: ['/k/ax1', '/k/a:1/2'] },
+      '/h/:id-c%2B%2Bx': { matches: ['/h/1-c++x', '/h/1-c%2B%2Bx'], misses: ['/h/1-cx', '/h/1-ccx'] },
     }
     const routeRules = Object.fromEntries(Object.keys(cases).map(key => [key, { headers: { 'x-key': key } }]))
 
@@ -123,21 +127,6 @@ describe('request route rules', () => {
         for (const path of misses) {
           expect(matchRouteRules(path), `${key} at ${path} (fold: ${fold})`).toEqual({})
         }
-      }
-    }
-  })
-
-  it('matches no path for a key with a decoded pattern character rou3 cannot escape in its segment', async () => {
-    const routeRules = {
-      '/m/%3Afoo%2B': { headers: { 'x-key': 'm' } },
-      '/n/:id(\\d+)%3Az': { headers: { 'x-key': 'n' } },
-    }
-
-    for (const fold of [true, false]) {
-      vi.resetModules()
-      const { matchRouteRules } = await load({ fold, routeRules })
-      for (const path of ['/m/:foo+', '/m/x', '/m/x/y', '/n/12:z', '/n/12z', '/n/12/z']) {
-        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({})
       }
     }
   })
