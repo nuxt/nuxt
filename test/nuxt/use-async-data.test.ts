@@ -1951,6 +1951,54 @@ describe('useAsyncData', () => {
     expect(optsRef.deref()).toBeUndefined()
   })
 
+  it('should not keep a settled call reachable from an external signal when AbortSignal.any is unavailable', async () => {
+    // the polyfill must not leave its listener on a long-lived external signal; Node <24.22 keeps `signal`-option listeners reachable
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc') as () => void
+    const externalController = new AbortController()
+    let handlerSignalRef: WeakRef<AbortSignal> | undefined
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      handlerSignalRef = new WeakRef(ctx.signal)
+      return Promise.resolve('done')
+    }, { immediate: false })
+
+    await execute({ signal: externalController.signal })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    gc()
+
+    expect(externalController.signal.aborted).toBe(false)
+    expect(handlerSignalRef?.deref()).toBeUndefined()
+  })
+
+  it('should not abort a completed handler signal on subsequent refresh when AbortSignal.any is unavailable', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    const signals: AbortSignal[] = []
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      signals.push(ctx.signal)
+      return Promise.resolve(signals.length)
+    }, { immediate: false })
+
+    await execute()
+    await execute()
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]!.aborted).toBe(false)
+    expect(signals[1]!.aborted).toBe(false)
+  })
+
   it('should accept timeout', async () => {
     vi.useFakeTimers()
     const promiseFn = vi.fn(() => new Promise(resolve => setTimeout(() => resolve('index'), 1000)))
