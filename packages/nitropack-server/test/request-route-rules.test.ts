@@ -331,6 +331,18 @@ describe('request route rules', () => {
     }
   })
 
+  it('resolves rules for a payload request with the rules authored for it over page keys that differ only in case', async () => {
+    const { matchRouteRules, resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/a': { ssr: true, isr: 60, headers: { 'cache-control': 'public, max-age=3600', 'x-rule': 'lower' } },
+        '/A': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'upper' } },
+        '/a/_payload.json': { headers: { 'x-rule': 'payload' } },
+      },
+    })
+    expect(matchRouteRules('/a').headers).toEqual({ 'cache-control': 'private, no-store', 'x-rule': 'upper' })
+    expect(resolveRequestRouteRules(event('/a/_payload.json')).headers).toEqual({ 'cache-control': 'private, no-store', 'x-rule': 'payload' })
+  })
+
   it('resolves the generated payload rules of a page with an escaped `*` for its payload file', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {

@@ -128,13 +128,14 @@ function toPayloadPageRouteRules (routeRules: RouteRules, generated: Set<string>
     }
   }
   if (!authored.length) { return }
+  const merged = (fold ? withFoldedRules(pages as RouteRules) : pages) as Record<string, Record<string, unknown>>
   for (const [key, rules] of authored) {
-    const merged = mergeRules(pages[key], rules)
+    const rule = mergeRules(merged[key], rules)
     // folding merges equivalent keys in order, so an authored payload rule goes last to take precedence
-    delete pages[key]
-    pages[key] = merged
+    delete merged[key]
+    merged[key] = rule
   }
-  return pages as RouteRules
+  return merged as RouteRules
 }
 
 function mergeRules (existing: Record<string, unknown> | undefined, incoming: Record<string, unknown>): Record<string, unknown> {
