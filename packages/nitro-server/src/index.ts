@@ -55,6 +55,7 @@ export type { NuxtTracingChannelOptions } from './augments.ts'
 const REQUEST_TYPES_MODULE = `${nitroBuilder.name}/request-types`
 
 const RELATIVE_BASE_URL_RE = /^\.(?:$|\/)/
+const PARENT_DIR_RE = /^!?\.\.(?:$|\/)/
 
 const errorChannelHandler = resolve(distDir, 'runtime/handlers/error-channel')
 
@@ -509,7 +510,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // Resolve user-provided paths
   nitroConfig.serverDir = resolve(nuxt.options.rootDir, nuxt.options.srcDir, nitroConfig.serverDir as string)
   nitroConfig.ignore ||= []
-  nitroConfig.ignore.push(...resolveIgnorePatterns(nitroConfig.serverDir))
+  nitroConfig.ignore.push(...resolveIgnorePatterns(nitroConfig.serverDir).filter(p => !PARENT_DIR_RE.test(p)))
 
   if (nuxt.options.experimental.payloadExtraction) {
     setupPayloadRouteRules(nuxt, { nuxt4Host })
