@@ -10,7 +10,7 @@ import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
 import { APP_ROOT_CLOSE_TAG, APP_ROOT_OPEN_TAG } from './build-files'
-import { captureError } from './error-page'
+import { captureError, toPayloadError } from './error-page'
 import type { SSRError } from './error-page'
 import { applyRenderOptions, joinTags, normalizeChunks, renderAppTeleports, renderDevBadge, renderDocumentOpen, stampDevBadgeNonce } from './document'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
@@ -100,6 +100,14 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   }
 
   const writeCookies = () => ssrContext.nuxt?._cookieWriters?.forEach(write => write())
+
+  let payloadErrorMasked = false
+  const maskPayloadError = async (error: unknown) => {
+    if (payloadErrorMasked) { return }
+    ssrContext.payload ||= {} as NuxtPayload
+    ssrContext.payload.error = await toPayloadError(error, event)
+    payloadErrorMasked = true
+  }
 
   // a response the app chose over the render needs none of the hints sent for the stream
   // TODO: remove _renderResponse in nuxt v5
@@ -324,6 +332,10 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         // error page during hydration.
         if (ssrContext.payload?.error && !ssrError) {
           await ssrContext.nuxt?.hooks.callHook('app:error', ssrContext.payload.error)
+          // the listener can clear the error, which leaves the app to render as usual
+          if (ssrContext.payload.error) {
+            await maskPayloadError(ssrContext.payload.error)
+          }
         }
 
         if (!NO_SCRIPTS) {
@@ -388,9 +400,8 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
           await captureError(runtime, event, error, ['streaming'])
         }
         await Promise.resolve(ssrContext.nuxt?.hooks.callHook('app:error', error)).catch(() => {})
-        ssrContext.payload ||= {} as NuxtPayload
-        ssrContext.payload.error ||= error as any
         try {
+          await maskPayloadError(ssrContext.payload?.error ?? error)
           if (!NO_SCRIPTS) {
             ssrContext.head.push({
               script: NUXT_JSON_PAYLOADS

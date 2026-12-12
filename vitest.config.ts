@@ -181,10 +181,13 @@ function rendererProject (name: string, include: string[], rendererConfig: strin
 
 const rendererProjects = [
   {
-    ...rendererProject('renderer', ['test/renderer/*.test.ts', '!test/renderer/inline-errors.test.ts'], './test/fixtures/standalone-renderer/.nuxt/renderer/renderer-config.mjs'),
+    ...rendererProject('renderer', ['test/renderer/*.test.ts', '!test/renderer/inline-errors.test.ts', '!test/renderer/stream-errors.test.ts'], './test/fixtures/standalone-renderer/.nuxt/renderer/renderer-config.mjs'),
     plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)', prerender: '(globalThis.__TEST_PRERENDER__ ?? false)' })],
   },
-  rendererProject('renderer-inline-errors', ['test/renderer/inline-errors.test.ts'], './test/fixtures/standalone-renderer/renderer-config-inline-errors.mjs'),
+  {
+    ...rendererProject('renderer-inline-errors', ['test/renderer/inline-errors.test.ts', 'test/renderer/stream-errors.test.ts'], './test/fixtures/standalone-renderer/renderer-config-inline-errors.mjs'),
+    plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)', prerender: '(globalThis.__TEST_PRERENDER__ ?? false)' })],
+  },
 ]
 
 const benchmarkRendererProject = rendererProject('benchmark-renderer', [], './test/fixtures/bench-renderer/.nuxt/renderer/renderer-config.mjs', './test/fixtures/bench-renderer')
