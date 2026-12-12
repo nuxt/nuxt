@@ -164,7 +164,7 @@ export async function setQuantity (itemId: string, quantity: number) {
 }
 ```
 
-Each retry runs the full request again, including the interceptors. Retries reuse the `signal` of the first attempt, so once a request has timed out or been aborted, the remaining retries fail immediately.
+Each retry runs the full request again, including the interceptors, starting from the URL of the previous attempt. An array that `onRequest` adds to `query` therefore gets its entries added again on each retry, so set single values there. Retries reuse the `signal` of the first attempt, so once a request has timed out or been aborted, the remaining retries fail immediately.
 
 ### Interceptors
 
