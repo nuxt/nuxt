@@ -1,6 +1,6 @@
 import { expectTypeOf } from 'vitest'
 import type { RequestEvent, ServerFetchResponse } from 'nuxt/server'
-import { serverFetch } from 'nuxt/server'
+import { getRequestHeader, serverFetch } from 'nuxt/server'
 
 declare const event: RequestEvent
 
@@ -30,3 +30,11 @@ export async function serverFetchProbe () {
 
   await serverFetch(event, '/api/hey', { forwardHeaders: ['x-custom'], headers: { accept: 'application/json' } })
 }
+
+export const nativeEventProbe = defineEventHandler(async (event) => {
+  expectTypeOf(getRequestHeader(event, 'host')).toEqualTypeOf<string | undefined>()
+  expectTypeOf(await (await serverFetch(event, '/api/hey')).json()).toEqualTypeOf<{ foo: string, baz: string }>()
+
+  const path = '/api/hey' as string
+  expectTypeOf(await serverFetch(event, path)).toEqualTypeOf<Response>()
+})
