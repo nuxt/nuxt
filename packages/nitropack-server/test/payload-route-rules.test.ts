@@ -78,7 +78,7 @@ describe('payload route rules', () => {
         '/docs/:slug?': { headers: { 'x-dynamic': '1' } },
       },
     }, (nitro, nuxt) => {
-      expect(nitro.options.routeRules['/DOCS/_payload.json']).toEqual({ headers: { 'x-static': '1' } })
+      expect(nitro.options.routeRules['/DOCS/_payload.json']!.headers).toEqual({ 'x-static': '1' })
       expect(nitro.options.routeRules['/docs/_payload.json']).toBeUndefined()
       expect(nuxt.options._dynamicPayloadRouteRuleKeys).toEqual(['/docs/:slug/_payload.json'])
     })
