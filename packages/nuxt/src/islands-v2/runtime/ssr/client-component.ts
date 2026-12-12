@@ -257,15 +257,11 @@ function captureSlots (
   const wrapped: SSRSlots = {}
   for (const name of names) {
     const slot = slots[name]!
-    // Rest args keep `length` at 0: in dev, `renderSlot` replaces a slot taking several parameters
-    // with an empty one.
     wrapped[name] = (...args: Parameters<SSRSlot>) => {
       const [slotProps, push, parent = boundary, scopeId = null] = args
-      // Render functions call slots without `push` and get vnodes back,
-      // rendered again for the marker.
+      // Render functions call slots without `push` and get vnodes back, rendered again for the marker.
       if (!push) {
         const result = slot(slotProps, undefined, parent, scopeId)
-        // Recorded even without vnodes, so the slot is not rendered again for the marker.
         if (!(name in captured)) {
           captured[name] = Array.isArray(result) ? renderVNodesToBuffer(result, parent, scopeId) : []
         }
@@ -283,6 +279,8 @@ function captureSlots (
       for (const item of buffer) { push(item) }
     }
   }
-  // Compiled slot objects carry `_: 1` so Vue hands them to the child untouched.
-  return Object.assign(wrapped, { _: 1 })
+  return Object.assign(wrapped, { 
+    // compiled slot objects carry `_: 1` so Vue hands them to the child untouched.
+    _: 1
+  })
 }

@@ -20,7 +20,7 @@ export function renderVNodesToBuffer (
   parent: ComponentInternalInstance,
   scopeId: string | null,
 ): SSRBuffer {
-  // Reading `ssrUtils` at module level would keep this module in client bundles.
+  // /!\ Don't put this at the top module level or it will be included in client bundles
   const { normalizeVNode }: { normalizeVNode: (child: unknown) => VNode } = ssrUtils
   const buffer: SSRBuffer = []
   const push: PushFn = (item) => {

@@ -17,10 +17,8 @@ export function readChunkPaths (chunks: unknown): Record<string, string> | undef
   return Object.fromEntries(Object.entries(chunks).filter(([ref, path]) => !PROTOTYPE_KEYS.has(ref) && isChunkPath(path)))
 }
 
-/**
- * Keep only the head entries of a remote island response that cannot run script or rewrite
- * the page: styles, and links that load a stylesheet or preload a style, font or image,
- * without event handlers.
+/*
+ * Return a safe subset of the remote head containing only non-executable entries: styles and links that load a stylesheet or preload a style, font, or image.
  */
 export function readRemoteHead (head: unknown): SerializableHead {
   const { link, style } = (head && typeof head === 'object' ? head : {}) as Record<string, unknown>
@@ -35,8 +33,7 @@ export function readRemoteHead (head: unknown): SerializableHead {
 }
 
 /**
- * Read a response body as text, or `undefined` as soon as it grows past `maxBytes`,
- * in which case the rest of the body is not read.
+ * Read a response body as text, or `undefined` as soon as it grows past `maxBytes`, in which case the rest of the body is not read.
  */
 export async function readBoundedText (body: ReadableStream<Uint8Array> | null | undefined, maxBytes: number): Promise<string | undefined> {
   if (!body) { return '' }
@@ -55,11 +52,6 @@ export async function readBoundedText (body: ReadableStream<Uint8Array> | null |
   return text + decoder.decode()
 }
 
-/**
- * Whether a chunk path from a remote island response is root-relative, with no `//` prefix,
- * `.` or `..` segment, or encoded `.`, `/` or `\`. Otherwise a remote server could make
- * the host page import a script from outside the island's source URL.
- */
 export function isChunkPath (value: unknown): value is string {
   return (
     typeof value === 'string' &&

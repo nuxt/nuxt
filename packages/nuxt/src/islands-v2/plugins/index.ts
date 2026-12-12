@@ -78,7 +78,6 @@ export function withIslandsV2NodeTransform (nuxt: Nuxt, options: VuePluginOption
       compilerOptions: {
         ...compilerOptions,
         nodeTransforms: [...compilerOptions?.nodeTransforms ?? [], transform, ssrSlotFallbackTransform],
-        // Replaces Vue's `ssrRenderTeleport` and `ssrRenderSlot` with ones that write markers.
         ssrRuntimeModuleName: SSR_RUNTIME_MODULE,
       },
     },
@@ -100,7 +99,6 @@ function collectServerOnlyFiles (components: Component[], pages: Array<NuxtPage[
   const clientFiles = new Set<string>()
   for (const component of components) {
     if (!component.filePath || component._raw) { continue }
-    // Nuxt imports a component with `island: true` but no server mode on the client like any other.
     const set = component.mode === 'server' ? files : clientFiles
     set.add(component.filePath)
   }

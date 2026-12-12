@@ -111,8 +111,6 @@ function renderParts (html: string, markers: MarkerSet, slots: Slots | undefined
 
 function renderPlaceholder ([name, props, slotScopeId, fallback]: IslandSlotMarker, markers: MarkerSet, slots: Slots | undefined, budget: SlotPlaceholderBudget, depth: number): VNode {
   const placeholderSlots = claimPlaceholderSlots(slots, name, budget)
-  // Like the client, which claims the placeholders of a fallback
-  // only where its own placeholder took no slot.
   const fallbackSlots = placeholderSlots ? undefined : slots
   const renderFallback = () => expandsFallback(fallback, depth + 1, markers, budget)
     ? renderParts(fallback, markers, fallbackSlots, budget, depth + 1)
