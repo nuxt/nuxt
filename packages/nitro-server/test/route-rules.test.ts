@@ -274,10 +274,13 @@ describe('routeRulesRoutingPlugin', () => {
 
 describe('payload route rules routing', () => {
   async function loadPayloadMatcher (routeRules: NonNullable<NitroConfig['routeRules']>, options: Partial<RouteRulesRoutingOptions> & { baseURL?: string, payloadPages?: string[] } = {}) {
-    const { findRouteRules, setPayloadPathResolver } = await loadRouting(routeRules, options.baseURL, options)
+    const { findRouteRules, setPayloadPageResolver } = await loadRouting(routeRules, options.baseURL, options)
     const payloadPages = new Set(options.payloadPages)
     const suffix = `/${options.payloadFilename ?? '_payload.json'}`
-    setPayloadPathResolver((_method, path) => path.endsWith(suffix) && payloadPages.has(path.slice(0, -suffix.length)) ? path : undefined)
+    setPayloadPageResolver((_method, path) => {
+      const page = path.slice(0, -suffix.length) || '/'
+      return path.endsWith(suffix) && payloadPages.has(page) ? page : undefined
+    })
     const match = createMatcherFromFind(findRouteRules)
     return (path: string) => match('GET', path).routeRules as Record<string, any>
   }
@@ -295,6 +298,17 @@ describe('payload route rules routing', () => {
       expect(match('/p/other/_payload.json').cache).toMatchObject({ swr: true, maxAge: 600 })
       expect(match('/p/me/x').cache).toMatchObject({ swr: true, maxAge: 600 })
     }
+  })
+
+  it('matches the payloads of a trailing optional param against the rules of its pages', async () => {
+    const match = await loadPayloadMatcher({
+      '/blog/:slug?': { isr: 60, headers: { 'x-winner': 'optional', 'x-optional': '1' } },
+      '/blog': { headers: { 'x-winner': 'index', 'x-index': '1' } },
+      '/blog/:slug': { headers: { 'x-winner': 'slug', 'x-slug': '1' } },
+    }, { payloadPages: ['/blog', '/blog/hello'] })
+    expect(match('/blog/_payload.json')).toEqual(match('/blog'))
+    expect(match('/blog/hello/_payload.json')).toEqual(match('/blog/hello'))
+    expect(match('/blog/_payload.json').headers).toEqual({ 'x-winner': 'index', 'x-index': '1', 'x-optional': '1' })
   })
 
   it('matches the payload of a page under the base URL', async () => {
@@ -320,12 +334,88 @@ describe('payload route rules routing', () => {
     expect(match('/a/_payload.json').headers).toEqual({ 'x-rule': 'payload' })
   })
 
+  it('matches the payload of a trailing optional param in the order of its page keys', async () => {
+    const match = await loadPayloadMatcher({
+      '/:o?': { isr: 60, headers: { 'x-winner': 'optional' } },
+      '/a/**': { headers: { 'x-winner': 'a' } },
+      '/:p/:q/**': { headers: { 'x-extra': '1' } },
+    }, { payloadPages: ['/a'] })
+    expect(match('/a').headers).toEqual({ 'x-winner': 'a' })
+    expect(match('/a/_payload.json')).toEqual(match('/a'))
+  })
+
+  it('matches the payload of a page against the catch-alls that match at least one segment below it', async () => {
+    const match = await loadPayloadMatcher({
+      '/s': { headers: { 'x-page': '1' } },
+      '/s/:path+': { headers: { 'x-path': '1' } },
+      '/s/**:rest': { headers: { 'x-rest': '1' } },
+    }, { payloadPages: ['/s', '/s/a'] })
+    expect(match('/s/_payload.json')).toEqual(match('/s'))
+    expect(match('/s/a/_payload.json')).toEqual(match('/s/a'))
+  })
+
+  it('matches the payload of a page against page keys that differ only in case in their authored order', async () => {
+    for (const [first, second] of [['/account/:id', '/Account/:id'], ['/Account/:id', '/account/:id']]) {
+      const match = await loadPayloadMatcher({
+        [first!]: { headers: { 'cache-control': 'public, max-age=3600' } },
+        [second!]: { headers: { 'cache-control': 'private, no-store' } },
+      }, { fold: true, payloadPages: ['/account/123'] })
+      expect(match('/account/123').headers).toEqual({ 'cache-control': 'private, no-store' })
+      expect(match('/account/123/_payload.json')).toEqual(match('/account/123'))
+    }
+  })
+
+  it('merges the rules authored for a payload URL over page keys that differ only in case in their authored order', async () => {
+    const match = await loadPayloadMatcher({
+      '/a': { headers: { 'cache-control': 'public, max-age=3600', 'x-rule': 'lower' } },
+      '/A': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'upper' } },
+      '/a/_payload.json': { headers: { 'x-rule': 'payload' } },
+    }, { fold: true, payloadPages: ['/a'] })
+    expect(match('/a').headers).toEqual({ 'cache-control': 'private, no-store', 'x-rule': 'upper' })
+    expect(match('/a/_payload.json').headers).toEqual({ 'cache-control': 'private, no-store', 'x-rule': 'payload' })
+  })
+
+  it('matches the payload of a page as its page regardless of rules authored for other payload URLs', async () => {
+    for (const authored of [{}, { '/z/_payload.json': { headers: { 'x-z': '1' } } }] as Array<Record<string, { headers: Record<string, string> }>>) {
+      const match = await loadPayloadMatcher({
+        '/x': { headers: { 'x-parent': '1' } },
+        '/x/_payload.json': { headers: { 'x-parent': '1' } },
+        ...authored,
+      }, { fold: true, generatedPayloadKeys: () => ['/x/_payload.json'], payloadPages: ['/x/_PAYLOAD.json'] })
+      expect(match('/x/_PAYLOAD.json').headers).toEqual({ 'x-parent': '1' })
+      expect(match('/x/_PAYLOAD.json/_payload.json')).toEqual(match('/x/_PAYLOAD.json'))
+    }
+  })
+
+  it('merges the rules authored for the payload URLs of page keys that differ only in case over the rules of those keys', async () => {
+    const match = await loadPayloadMatcher({
+      '/a': { headers: { 'x-one': 'page' } },
+      '/A': { headers: { 'x-page': '1' } },
+      '/a/_payload.json': { headers: { 'x-one': 'payload' } },
+      '/A/_payload.json': { headers: { 'x-two': 'payload' } },
+    }, { fold: true, payloadPages: ['/a', '/A'] })
+    for (const path of ['/a/_payload.json', '/A/_payload.json']) {
+      expect(match(path).headers, path).toEqual({ 'x-one': 'payload', 'x-page': '1', 'x-two': 'payload' })
+    }
+  })
+
+  it('leaves out the payload rules derived from a trailing optional param for a request an ordinary handler serves', async () => {
+    const generated = ['/blog/:slug/_payload.json', '/blog/_payload.json']
+    const { findRouteRules } = await loadRouting({
+      '/blog/:slug?': { headers: { 'cache-control': 'public, max-age=3600' } },
+      '/blog/:slug/_payload.json': { headers: { 'cache-control': 'public, max-age=3600' } },
+      '/blog/_payload.json': { headers: { 'cache-control': 'public, max-age=3600' } },
+      '/blog/:id': { headers: { 'cache-control': 'private, no-store' } },
+    }, '/', { generatedPayloadKeys: () => generated, dynamicPayloadKeys: () => generated, handlers: [{ route: '/blog/:id' }] })
+    expect(createMatcherFromFind(findRouteRules)('GET', '/blog/_payload.json').routeRules).toEqual({ headers: { 'cache-control': 'private, no-store' } })
+  })
+
   it('leaves out the payload rules derived from page rules', async () => {
     const match = await loadPayloadMatcher({
       '/s/:id': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
       '/s/:id/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
       '/s/me/**': { headers: { 'cache-control': 'private, no-store' } },
-    }, { generatedPayloadKeys: () => ['/s/:id/_payload.json'], payloadPages: ['/s/me'] })
+    }, { generatedPayloadKeys: () => ['/s/:id/_payload.json'], dynamicPayloadKeys: () => ['/s/:id/_payload.json'], payloadPages: ['/s/me'] })
     expect(match('/s/me').headers).toEqual({ 'cache-control': 'private, no-store' })
     expect(match('/s/me/_payload.json')).toEqual(match('/s/me'))
     expect(match('/s/other/_payload.json')).toEqual({})

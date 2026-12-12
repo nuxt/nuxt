@@ -6,7 +6,7 @@ import { createHooks } from 'hookable'
 import { mockEvent } from 'nitro/h3'
 import type { NitroApp } from 'nitro/types'
 import type { Nuxt } from '@nuxt/schema'
-import { assertSingleCatchAllRouteRuleKey, assertTrailingStarRouteRuleKey, getRouteRulesMatching, routePathReadings } from '@nuxt/kit/internal'
+import { assertSupportedRouteRuleKey, getRouteRulesMatching, routePathReadings } from '@nuxt/kit/internal'
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
@@ -27,7 +27,7 @@ vi.mock('nitro/app', async () => {
   return { getRouteRules: (method: string, path: string) => createMatcherFromFind(state.routing!.findRouteRules)(method, path), useNitroApp: () => nitroApp }
 })
 vi.mock('#nitro/virtual/routing', () => ({
-  setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPathResolver(resolver),
+  setPayloadPageResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPageResolver(resolver),
   getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
   getServedReadingRouteRules: (...args: Parameters<RoutingModule['getServedReadingRouteRules']>) => state.routing!.getServedReadingRouteRules(...args),
 }))
@@ -48,8 +48,7 @@ const PARAM_RE = /:\w+/g
 /** Whether the Nitro v3 server builder accepts a key, and rou3 1.0, which rejects repeated param names. */
 function isValidKey (key: string) {
   try {
-    assertSingleCatchAllRouteRuleKey(key)
-    assertTrailingStarRouteRuleKey(key)
+    assertSupportedRouteRuleKey(key, 'any')
   } catch {
     return false
   }

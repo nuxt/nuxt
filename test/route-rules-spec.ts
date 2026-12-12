@@ -126,18 +126,8 @@ export function specReadingKeys (routeRules: RouteRules, path: string, options: 
 
 const PAYLOAD_TEXT = '_payload.json'
 
-const PAYLOAD_SEGMENT: Segment = { kind: 'static', text: PAYLOAD_TEXT }
-
-const isCatchAll = (segments: Segment[]) => segments.at(-1)?.kind === 'wildcard' || segments.at(-1)?.kind === 'star'
-
 const isPayloadKey = (segments: Segment[]) => segments.at(-1)?.kind === 'static' && (segments.at(-1) as { text: string }).text === PAYLOAD_TEXT
 
-/**
- * Rules for a request as {@link specRouteRules}, except that the `_payload.json` URL of a page
- * whose rules extract a payload, and whose path is not itself a `_payload.json` URL, matches each
- * rule for a page path against that page path, and each catch-all and rule for a payload URL
- * against the URL. Of keys with the same segments, a key for a payload URL takes precedence.
- */
 /** Whether `path` requests the payload of a page whose rules extract one. */
 export function isSpecPayloadRequest (routeRules: RouteRules, path: string, options: SpecOptions = {}): boolean {
   const pagePath = '/' + pathSegments(path).slice(0, -1).join('/')
@@ -149,11 +139,17 @@ export function isSpecPayloadRequest (routeRules: RouteRules, path: string, opti
 /** Spellings of the `_payload.json` path `path` with an empty, `.` or `..` segment before the payload segment. */
 export const payloadPathVariants = (path: string) => ['/', '/.', '/%2e', '/x/..'].map(segment => path.slice(0, -PAYLOAD_TEXT.length - 1) + segment + `/${PAYLOAD_TEXT}`)
 
+/**
+ * Rules for a request as {@link specRouteRules}, except that the `_payload.json` URL of a page
+ * whose rules extract a payload, and whose path is not itself a `_payload.json` URL, matches the
+ * rules of that page, with each rule for a payload URL matched as a rule for its page. Of keys with
+ * the same segments, a key for a payload URL takes precedence.
+ */
 export function specRequestRouteRules (routeRules: RouteRules, path: string, options: SpecOptions = {}) {
   if (!isSpecPayloadRequest(routeRules, path, options)) { return specRouteRules(routeRules, path, options) }
   const keys = Object.keys(routeRules).map(key => [key, parseKey(key, options)] as [string, Segment[]])
-  const lift = ([key, segments]: [string, Segment[]]): [string, Segment[]] => [key, isCatchAll(segments) ? segments : [...segments, PAYLOAD_SEGMENT]]
-  return resolveSpec(routeRules, [...keys.filter(([, s]) => !isPayloadKey(s)).map(lift), ...keys.filter(([, s]) => isPayloadKey(s))], [path], options)
+  const pagePath = '/' + pathSegments(path).slice(0, -1).join('/')
+  return resolveSpec(routeRules, [...keys.filter(([, s]) => !isPayloadKey(s)), ...keys.filter(([, s]) => isPayloadKey(s)).map(([key, s]) => [key, s.slice(0, -1)] as [string, Segment[]])], [pagePath], options)
 }
 
 const CLIENT_KEYS = ['ssr', 'appLayout', 'appMiddleware']

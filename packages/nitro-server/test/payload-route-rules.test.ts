@@ -116,6 +116,31 @@ describe('payload route rules', () => {
     })
   })
 
+  it('copies the rules of a trailing optional param to its payload urls under the rules of a more specific key, except to one a static key derives', () => {
+    const nitro = applyPayloadRules({
+      '/blog/:slug?': { isr: 60, headers: { 'x-winner': 'optional', 'x-optional': '1' } },
+      '/blog': { headers: { 'x-winner': 'index', 'x-index': '1' } },
+      '/blog/:slug': { headers: { 'x-winner': 'slug', 'x-slug': '1' } },
+    }, { nuxt4Host: false })
+    expect(nitro.options.routeRules['/blog/_payload.json']).toEqual({ headers: { 'x-winner': 'index', 'x-index': '1' } })
+    expect(nitro.options.routeRules['/blog/:slug/_payload.json']).toEqual({ isr: 60, headers: { 'x-winner': 'slug', 'x-slug': '1', 'x-optional': '1' } })
+    expect(payloadKeys(nitro).sort()).toEqual(['/blog/:slug/_payload.json', '/blog/_payload.json'])
+  })
+
+  it('copies no rules of a trailing optional param to a payload url a static key of another case derives', async () => {
+    await withPayloadRules({
+      router: { options: { sensitive: false } },
+      routeRules: {
+        '/DOCS': { headers: { 'x-static': '1' } },
+        '/docs/:slug?': { headers: { 'x-dynamic': '1' } },
+      },
+    }, (nitro, nuxt) => {
+      expect(nitro.options.routeRules['/DOCS/_payload.json']).toEqual({ headers: { 'x-static': '1' } })
+      expect(nitro.options.routeRules['/docs/_payload.json']).toBeUndefined()
+      expect(nuxt.options._dynamicPayloadRouteRuleKeys).toEqual(['/docs/:slug/_payload.json'])
+    })
+  })
+
   it('copies no ssr setting to the payload url on a Nuxt 5 host', () => {
     const nitro = applyPayloadRules({
       '/admin/**': { ssr: false },
@@ -177,6 +202,22 @@ describe('payload route rules', () => {
     }, (nitro, nuxt) => {
       expect(nuxt.options._payloadRouteRuleKeys).toEqual(['/headers/_payload.json'])
       expect(nitro.options.routeRules['/cached/_payload.json']).toHaveProperty('redirect')
+    })
+  })
+
+  it('records the payload rules it derives only from keys with a dynamic segment', async () => {
+    await withPayloadRules({
+      routeRules: {
+        '/blog/:slug?': { headers: { 'cache-control': 'public, max-age=3600' } },
+        '/blog/:id': { headers: { 'cache-control': 'private, no-store' } },
+        '/docs': { headers: { 'x-static': '1' } },
+        '/docs/:slug?': { headers: { 'cache-control': 'public' } },
+        '/docs/:id': { headers: { 'cache-control': 'private' } },
+      },
+    }, (nitro, nuxt) => {
+      expect(nuxt.options._payloadRouteRuleKeys).toEqual(expect.arrayContaining(['/blog/_payload.json', '/docs/_payload.json']))
+      expect(new Set(nuxt.options._dynamicPayloadRouteRuleKeys)).toEqual(new Set(nuxt.options._payloadRouteRuleKeys.filter(key => key !== '/docs/_payload.json')))
+      expect(nitro.options.routeRules['/docs/_payload.json']!.headers).toEqual({ 'x-static': '1' })
     })
   })
 })
