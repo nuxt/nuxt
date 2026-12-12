@@ -1,0 +1,4 @@
+title: server
+titleTemplate: '%s · Nuxt Directory Structure'
+head.title: "server/"
+icon: i-vscode-icons-folder-type-server
