@@ -193,3 +193,43 @@ export async function createdFetchProbe () {
   // @ts-expect-error no GET route matches '/api/helo'
   await api('/api/helo')
 }
+
+/** Checking the type a route resolves to against the contextual type */
+export async function contextualResponseProbe () {
+  const box = {} as { value: number }
+  // @ts-expect-error `/api/hello` resolves to `string`, not number
+  box.value = await $fetch('/api/hello')
+
+  // @ts-expect-error `/api/hello` resolves to `string`, not number
+  const declared: number = await $fetch('/api/hello')
+
+  async function returnedWrong (): Promise<number> {
+    // @ts-expect-error `/api/hello` resolves to `string`, not number
+    return await $fetch('/api/hello')
+  }
+  async function returnedRawWrong (): Promise<{ _data?: number }> {
+    // @ts-expect-error `/api/hello` resolves to `string`
+    return await $fetch.raw('/api/hello')
+  }
+  async function returnedMatching (): Promise<string> {
+    return await $fetch('/api/hello')
+  }
+
+  function wrapped (): Promise<number> {
+    const wrapper = <R>(fn: () => Promise<R>): Promise<R> => fn()
+    // @ts-expect-error `/api/hello` resolves to `string`, not number
+    return wrapper(() => $fetch('/api/hello'))
+  }
+
+  async function namedTypeStillOverrides (): Promise<number> {
+    return await $fetch<number>('/api/hello')
+  }
+  expectTypeOf(await $fetch<number>('/api/hello')).toEqualTypeOf<number>()
+
+  // a URL no route matches resolves to `unknown`
+  // @ts-expect-error `unknown` is not assignable to `SearchResponse`
+  const external: SearchResponse = await $fetch('https://api.github.com/graphql')
+  const externalNamed: SearchResponse = await $fetch<SearchResponse>('https://api.github.com/graphql')
+
+  return { declared, returnedWrong, returnedRawWrong, returnedMatching, wrapped, namedTypeStillOverrides, external, externalNamed }
+}
