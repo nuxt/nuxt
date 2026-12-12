@@ -421,11 +421,11 @@ const OPTIONAL_KEY_SEGMENT_RE = /\/:[\w$]+(?:\([^/]*\))?\?$/
 const TRAILING_KEY_SLASHES_RE = /\/+$/
 
 /**
- * The keys of a route rule in the table the `_payload.json` URL of a page is matched against, in
- * which a rule matches the payload URL of each path its own key matches. A catch-all key and a
- * key for a payload URL are kept as they are. A key ending in an optional param has two payload
- * keys, the first with the param and the second without. With `star` set to `'segment'`, as
- * nitropack reads keys, a trailing `*` matches one segment rather than any number of them.
+ * The keys of the `_payload.json` rules derived from a route rule, which match the payload URL of
+ * each path its own key matches. A catch-all key and a key for a payload URL are kept as they are.
+ * A key ending in an optional param has two payload keys, the first with the param and the second
+ * without. With `star` set to `'segment'`, as nitropack reads keys, a trailing `*` matches one
+ * segment rather than any number of them.
  * Otherwise an escaped character in the key matches itself. `filename` is the payload file name,
  * `_payload.js` when JSON payloads are disabled.
  *
@@ -438,6 +438,23 @@ export function toPayloadRouteRuleKeys (key: string, fold: boolean, star: 'segme
   const trimmed = key.replace(TRAILING_KEY_SLASHES_RE, '')
   const optional = trimmed.match(OPTIONAL_KEY_SEGMENT_RE)
   return optional ? [trimmed.slice(0, -1) + suffix, trimmed.slice(0, optional.index) + suffix] : [trimmed + suffix]
+}
+
+/**
+ * The key of the pages whose payload URLs a key for a payload URL matches: the key without its
+ * last segment, or `undefined` when the last segment of `key` is not `filename`. With `star` set
+ * to `'segment'`, as nitropack reads keys, an escaped character does not match itself.
+ *
+ * @internal
+ */
+export function toPayloadPageRouteRuleKey (key: string, fold: boolean, star: 'segment' | 'any' = 'any', filename = '_payload.json'): string | undefined {
+  const { method, path } = star === 'any' ? parseRouteRuleKey(key) : { method: '', path: key }
+  const trimmed = path.replace(TRAILING_KEY_SLASHES_RE, '')
+  const index = trimmed.lastIndexOf('/')
+  const last = normalizeRouteRuleKey(trimmed.slice(index + 1), fold)
+  if ((star === 'any' ? last.replace(ESCAPED_CHAR_RE, escaped => escaped[1]!) : last) !== normalizeRouteRulePath(filename, fold)) { return }
+  const page = trimmed.slice(0, index) || '/'
+  return method ? `${method} ${page}` : page
 }
 
 /**

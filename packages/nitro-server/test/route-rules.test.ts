@@ -274,10 +274,13 @@ describe('routeRulesRoutingPlugin', () => {
 
 describe('payload route rules routing', () => {
   async function loadPayloadMatcher (routeRules: NonNullable<NitroConfig['routeRules']>, options: Partial<RouteRulesRoutingOptions> & { baseURL?: string, payloadPages?: string[] } = {}) {
-    const { findRouteRules, setPayloadPathResolver } = await loadRouting(routeRules, options.baseURL, options)
+    const { findRouteRules, setPayloadPageResolver } = await loadRouting(routeRules, options.baseURL, options)
     const payloadPages = new Set(options.payloadPages)
     const suffix = `/${options.payloadFilename ?? '_payload.json'}`
-    setPayloadPathResolver((_method, path) => path.endsWith(suffix) && payloadPages.has(path.slice(0, -suffix.length)) ? path : undefined)
+    setPayloadPageResolver((_method, path) => {
+      const page = path.slice(0, -suffix.length) || '/'
+      return path.endsWith(suffix) && payloadPages.has(page) ? page : undefined
+    })
     const match = createMatcherFromFind(findRouteRules)
     return (path: string) => match('GET', path).routeRules as Record<string, any>
   }
@@ -329,6 +332,26 @@ describe('payload route rules routing', () => {
       '/a/_payload.json': { headers: { 'x-rule': 'payload' } },
     }, { payloadPages: ['/a'] })
     expect(match('/a/_payload.json').headers).toEqual({ 'x-rule': 'payload' })
+  })
+
+  it('matches the payload of a trailing optional param in the order of its page keys', async () => {
+    const match = await loadPayloadMatcher({
+      '/:o?': { isr: 60, headers: { 'x-winner': 'optional' } },
+      '/a/**': { headers: { 'x-winner': 'a' } },
+      '/:p/:q/**': { headers: { 'x-extra': '1' } },
+    }, { payloadPages: ['/a'] })
+    expect(match('/a').headers).toEqual({ 'x-winner': 'a' })
+    expect(match('/a/_payload.json')).toEqual(match('/a'))
+  })
+
+  it('matches the payload of a page against the catch-alls that match at least one segment below it', async () => {
+    const match = await loadPayloadMatcher({
+      '/s': { headers: { 'x-page': '1' } },
+      '/s/:path+': { headers: { 'x-path': '1' } },
+      '/s/**:rest': { headers: { 'x-rest': '1' } },
+    }, { payloadPages: ['/s', '/s/a'] })
+    expect(match('/s/_payload.json')).toEqual(match('/s'))
+    expect(match('/s/a/_payload.json')).toEqual(match('/s/a'))
   })
 
   it('matches the payload of a page against page keys that differ only in case in their authored order', async () => {

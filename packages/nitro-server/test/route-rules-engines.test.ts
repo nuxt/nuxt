@@ -27,7 +27,7 @@ vi.mock('nitro/app', async () => {
   return { getRouteRules: (method: string, path: string) => createMatcherFromFind(state.routing!.findRouteRules)(method, path), useNitroApp: () => nitroApp }
 })
 vi.mock('#nitro/virtual/routing', () => ({
-  setPayloadPathResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPathResolver(resolver),
+  setPayloadPageResolver: (resolver: (method: string, path: string) => string | undefined) => state.routing!.setPayloadPageResolver(resolver),
   getServedRouteRules: (method: string, path: string) => state.routing!.getServedRouteRules(method, path),
   getServedReadingRouteRules: (...args: Parameters<RoutingModule['getServedReadingRouteRules']>) => state.routing!.getServedReadingRouteRules(...args),
 }))

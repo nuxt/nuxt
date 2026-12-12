@@ -304,6 +304,18 @@ describe('request route rules', () => {
     expect(matchRouteRules('/blog').headers).toEqual({ 'x-winner': 'index', 'x-index': '1', 'x-optional': '1' })
   })
 
+  it('resolves rules for the payload request of a trailing optional param in the order of its page keys', async () => {
+    const { matchRouteRules, resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/:o?': { ssr: true, isr: 60, headers: { 'x-winner': 'optional' } },
+        '/a/**': { headers: { 'x-winner': 'a' } },
+        '/:p/:q/**': { headers: { 'x-extra': '1' } },
+      },
+    })
+    expect(matchRouteRules('/a').headers).toEqual({ 'x-winner': 'a' })
+    expect(resolveRequestRouteRules(event('/a/_payload.json'))).toEqual(matchRouteRules('/a'))
+  })
+
   it('resolves rules for a payload request against page keys that differ only in case in their authored order', async () => {
     for (const [first, second] of [['/account/:id', '/Account/:id'], ['/Account/:id', '/account/:id']]) {
       vi.resetModules()

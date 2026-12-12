@@ -82,8 +82,8 @@ function isRendererRequest (method: string, path: string): boolean | undefined {
  * Resolve the route rules for a path without the base URL, ignoring any query. Keys and path are decoded,
  * and case-folded unless routing is `sensitive`. A path with dot segments matches the rules
  * for it both with them resolved and as written, which is how h3 routes it to a handler.
- * The payload of a page route matches at the `_payload.json` path of that route: the rules
- * matching the route, and those of `_payload.json` rules. A payload URL spelled otherwise also
+ * The payload of a page route matches the rules of that route, with those of `_payload.json` rules
+ * for it merged over the rules of the same pattern. A payload URL spelled otherwise also
  * matches the rules for it as a page, without caching and with a `private, no-store`
  * `cache-control` header. With a `method`, a payload URL that h3 dispatches to a handler other than
  * the app renderer matches as a page, and one that h3 may dispatch to either matches both, without
@@ -94,7 +94,7 @@ export function matchRouteRules (url: string, method?: string): NitroRouteRules 
   const payloadRequest = PAYLOAD_REQUESTS ? resolvePayloadRequest(path, matchPageRouteRules, NUXT_NO_SSR) : undefined
   const renderer = payloadRequest && method ? isRendererRequest(method.toLowerCase(), path) : true
   if (!payloadRequest || renderer === false) { return matchPageRouteRules(path) }
-  const payloadRules = matchWith(payloadRequest.path, matchPayloadRouteRuleKeys)
+  const payloadRules = matchWith(payloadRequest.route.split('?')[0]!, matchPayloadRouteRuleKeys)
   if (renderer && normalizeRouteRuleHandlerPath(path) === normalizeRouteRuleHandlerPath(payloadRequest.path)) { return payloadRules }
   const page = readRouteRules(path, matchRouteRuleKeys)
   return withoutSharedCaching(defu({}, page.rules, payloadRules) as NitroRouteRules, [...page.readings, payloadRules], true)

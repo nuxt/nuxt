@@ -115,9 +115,10 @@ describe('nitropack route rule matching', () => {
     expect(matchRouteRuleKeys('/t')).toEqual([])
     expect(matchRouteRuleKeys('/t/_payload.json')).toEqual(['/t/:_2', '/t/_payload.json'])
     expect(matchRouteRuleKeys('/u/me/_payload.json')).toEqual([])
-    expect(matchPayloadRouteRuleKeys('/s/me/_payload.json')).toEqual(['/s/:a', '/s/:a/_payload.json'])
-    expect(matchPayloadRouteRuleKeys('/s/me/x/_payload.json')).toEqual(['/s/:a/x'])
-    expect(matchPayloadRouteRuleKeys('/t/_payload.json')).toEqual(['/t/_payload.json'])
+    expect(matchPayloadRouteRuleKeys('/s/me')).toEqual(['/s/:a', '/s/:a/_payload.json'])
+    expect(matchPayloadRouteRuleKeys('/s/me/x')).toEqual(['/s/:a/x'])
+    expect(matchPayloadRouteRuleKeys('/t')).toEqual([])
+    expect(matchPayloadRouteRuleKeys('/t/me')).toEqual(['/t/:_2'])
   })
 
   it('keeps `appMiddleware` that any reading of a path enables, at build time and in the app matcher', async () => {

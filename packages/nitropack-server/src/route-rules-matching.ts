@@ -1,8 +1,8 @@
-import { addRoute, compareRoutes, createRouter, findRoute } from 'rou3'
+import { addRoute, createRouter, findRoute } from 'rou3'
 import { normalize } from 'pathe'
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import type { Nitro } from 'nitropack/types'
-import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, mergeAllRouteRules, pageDiagnostics, routePathReadings, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
+import { decodeRoutePath, dynamicGeneratedPayloadKeys, foldRouteCase, mergeAllRouteRules, pageDiagnostics, routePathReadings, toPayloadPageRouteRuleKey } from '@nuxt/kit/internal'
 import type { RouteRulesMatching, RouteRulesRoute } from '@nuxt/kit/internal'
 
 import {
@@ -62,9 +62,11 @@ function genServerNormalizePathCode (fold: boolean): string {
  * The code of {@link genServerNormalizePathCode}, plus `matchRouteRuleKeys` and
  * `matchPayloadRouteRuleKeys`. Each returns the keys of the route rules in the runtime config that
  * match a normalised path, least specific first: the first through the patterns of `routeRules`,
- * the second, for the `_payload.json` URL of a page, through {@link toPayloadRouteRuleEntries}. The
- * runtime config holds `routeRules` with their dynamic segments unified by
- * {@link unifyDynamicRouteRuleSegments}. Neither matches the `generatedPayloadKeys` with a dynamic segment.
+ * the second, for the page of a `_payload.json` URL, through the same patterns with each key for a
+ * payload URL keyed by {@link toPayloadPageRouteRuleKey}, after the page key it shares a pattern
+ * with. The runtime config holds `routeRules` with their dynamic segments unified by
+ * {@link unifyDynamicRouteRuleSegments}. Neither matches the `generatedPayloadKeys` with a dynamic
+ * segment, and the second matches none of them.
  */
 export function genServerRouteRulesCode (routeRules: Record<string, Record<string, any>>, fold: boolean, generatedPayloadKeys: string[] = []): string {
   const runtimeKeys = unifyDynamicRouteRuleSegments({ ...routeRules })
@@ -72,15 +74,26 @@ export function genServerRouteRulesCode (routeRules: Record<string, Record<strin
   const routes = Object.keys(routeRules)
     .filter(route => !generated.has(route))
     .map(route => ({ route, method: '', data: { key: runtimeKeys.get(route) ?? route } }))
-  const byRoute = new Map(routes.map(route => [route.route, route]))
-  const payloadRoutes = toPayloadRouteRuleEntries(routes.map(route => route.route), fold, 'segment', undefined, compareRoutes)
-    .map(([payloadKey, key]) => ({ ...byRoute.get(key)!, route: payloadKey }))
+  const pageRoutes: RouteRulesRoute[] = []
+  const payloadPageRoutes: RouteRulesRoute[] = []
+  for (const route of routes) {
+    const page = toPayloadPageRouteRuleKey(route.route, fold, 'segment')
+    if (page === undefined) {
+      pageRoutes.push(route)
+    } else if (!generatedPayloadKeys.includes(route.route)) {
+      payloadPageRoutes.push({ ...route, route: page })
+    }
+  }
   return [
     genServerNormalizePathCode(fold),
     `const routeRuleKeysMatcher = ${compileRouteRuleKeysMatcher(routes, fold)}`,
-    `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher(payloadRoutes, fold)}`,
     `const matchRouteRuleKeys = path => routeRuleKeysMatcher('', path)`,
-    `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path)`,
+    ...payloadPageRoutes.length
+      ? [
+          `const payloadRouteRuleKeysMatcher = ${compileRouteRuleKeysMatcher([...pageRoutes, ...payloadPageRoutes], fold)}`,
+          `const matchPayloadRouteRuleKeys = path => payloadRouteRuleKeysMatcher('', path)`,
+        ]
+      : [`const matchPayloadRouteRuleKeys = matchRouteRuleKeys`],
   ].join('\n')
 }
 

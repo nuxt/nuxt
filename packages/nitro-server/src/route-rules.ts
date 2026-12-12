@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, dynamicGeneratedPayloadKeys, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules, routePathReadings, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
+import { assertCaseIndependentRouteRuleKey, bundlerDiagnostics, createNormalizedRouteRulesRouter, dynamicGeneratedPayloadKeys, foldRouteCase, foldRouteRulePath, foldRouteRulePattern, normalizeRouteRuleLookupPath, normalizeRouteRules, routePathReadings, toPayloadPageRouteRuleKey } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import { routeNodeKeys } from 'rou3'
@@ -111,28 +111,30 @@ function handlerRouteKey (data: { route?: string, method?: string }): string {
 }
 
 /**
- * The route rules a payload URL is matched against when it is the payload of a page,
- * keyed by {@link toPayloadRouteRuleEntries}. A rule authored for a payload URL is merged over the
- * page rule whose key lifts onto it.
+ * The route rules the page of a payload URL is matched against: the page rules, with each rule
+ * authored for a payload URL keyed by {@link toPayloadPageRouteRuleKey} and merged over the page
+ * rule with the same key. Rules in `generated`, derived from page rules, are left out. Returns
+ * `undefined` when no rule is authored for a payload URL, so the page rules apply as they are.
  */
-function toPayloadRouteRules (routeRules: RouteRules, fold: boolean, payloadFilename: string): RouteRules {
-  const lifted: Record<string, Record<string, unknown>> = {}
-  const kept: Array<[string, Record<string, unknown>]> = []
-  for (const [payloadKey, key] of toPayloadRouteRuleEntries(Object.keys(routeRules), fold, 'any', payloadFilename)) {
-    const rules = routeRules[key] as Record<string, unknown>
-    if (payloadKey === key) {
-      kept.push([key, rules])
-    } else {
-      lifted[payloadKey] = mergeRules(lifted[payloadKey], rules)
+function toPayloadPageRouteRules (routeRules: RouteRules, generated: Set<string>, fold: boolean, payloadFilename: string): RouteRules | undefined {
+  const pages: Record<string, Record<string, unknown>> = {}
+  const authored: Array<[string, Record<string, unknown>]> = []
+  for (const key in routeRules) {
+    const page = toPayloadPageRouteRuleKey(key, fold, 'any', payloadFilename)
+    if (page === undefined) {
+      pages[key] = routeRules[key] as Record<string, unknown>
+    } else if (!generated.has(key)) {
+      authored.push([page, routeRules[key] as Record<string, unknown>])
     }
   }
-  for (const [key, rules] of kept) {
-    const merged = mergeRules(lifted[key], rules)
+  if (!authored.length) { return }
+  for (const [key, rules] of authored) {
+    const merged = mergeRules(pages[key], rules)
     // folding merges equivalent keys in order, so an authored payload rule goes last to take precedence
-    delete lifted[key]
-    lifted[key] = merged
+    delete pages[key]
+    pages[key] = merged
   }
-  return lifted as RouteRules
+  return pages as RouteRules
 }
 
 function mergeRules (existing: Record<string, unknown> | undefined, incoming: Record<string, unknown>): Record<string, unknown> {
@@ -158,10 +160,10 @@ export interface RouteRulesRoutingOptions {
 /**
  * Rewrite nitro's route rule lookup. Payload rules derived from page rules with a dynamic segment are left out, and the
  * payload URL of a page whose rules extract a payload matches the rules in
- * {@link toPayloadRouteRules} at the payload path `setPayloadPathResolver` resolves it to, unless nitro
+ * {@link toPayloadPageRouteRules} at the page path `setPayloadPageResolver` resolves it to, unless nitro
  * dispatches it to a handler other than the app renderer. A payload URL nitro dispatches to a chain of
  * the app renderer and other handlers matches the rules of the request path, and the rules at its
- * payload path are one more of its readings. With `fold`, a request also matches
+ * page path are one more of its readings. With `fold`, a request also matches
  * rules whose pattern differs from its path only in casing: rules are resolved from the table of
  * patterns as written unless a table of folded patterns matches more of them. `getServedRouteRules`
  * resolves the rules a request path matches as written, without the alternate readings h3 merges in,
@@ -187,7 +189,7 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
         const rules = Object.fromEntries(Object.entries(nitro.options.routeRules || {}).filter(([key]) => !generated.has(key))) as RouteRules
         const payloadFilename = options.payloadFilename ?? '_payload.json'
         const payloadRequests = options.payloadRequests?.() ?? 'always'
-        const payloadRules = payloadRequests === 'never' ? undefined : toPayloadRouteRules(rules, options.fold, payloadFilename)
+        const payloadPageRules = payloadRequests === 'never' ? undefined : toPayloadPageRouteRules(rules, new Set(options.generatedPayloadKeys()), options.fold, payloadFilename)
         const compileOptions = {
           runtimeRules: { cache: '#nitro/runtime/route-rule-handlers' },
           baseURL: nitro.options.baseURL || '',
@@ -216,22 +218,25 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
             `}`,
             `const findRequestRouteRules = withFolded(findPageRouteRules, findFoldedPageRouteRules)`,
           )
-          if (payloadRules) {
+          if (payloadPageRules) {
             lines.push(
-              `const findPayloadRouteRules = ${compileFindRouteRules(withFoldedRules(payloadRules), compileOptions)}`,
-              `const findFoldedPayloadRouteRules = ${compileFindRouteRules(foldRouteRules(payloadRules), foldedOptions)}`,
-              `const findPayloadRequestRouteRules = /* @__PURE__ */ withFolded(findPayloadRouteRules, findFoldedPayloadRouteRules)`,
+              `const findPayloadPageRouteRules = ${compileFindRouteRules(withFoldedRules(payloadPageRules), compileOptions)}`,
+              `const findFoldedPayloadPageRouteRules = ${compileFindRouteRules(foldRouteRules(payloadPageRules), foldedOptions)}`,
+              `const findPayloadRequestRouteRules = /* @__PURE__ */ withFolded(findPayloadPageRouteRules, findFoldedPayloadPageRouteRules)`,
             )
           }
         } else {
           lines.push(`const findRequestRouteRules = ${compileFindRouteRules(rules, compileOptions)}`)
-          if (payloadRules) {
-            lines.push(`const findPayloadRequestRouteRules = ${compileFindRouteRules(payloadRules, compileOptions)}`)
+          if (payloadPageRules) {
+            lines.push(`const findPayloadRequestRouteRules = ${compileFindRouteRules(payloadPageRules, compileOptions)}`)
           }
         }
-        if (!payloadRules) {
+        if (payloadRequests !== 'never' && !payloadPageRules) {
+          lines.push(`const findPayloadRequestRouteRules = findRequestRouteRules`)
+        }
+        if (payloadRequests === 'never') {
           lines.push(
-            `export const setPayloadPathResolver = () => {}`,
+            `export const setPayloadPageResolver = () => {}`,
             `export const findRouteRules = findRequestRouteRules`,
             `const findSharedPayloadRouteRules = () => []`,
           )
@@ -245,24 +250,24 @@ export function routeRulesRoutingPlugin (getNitro: () => Nitro, options: RouteRu
               ? `const findHandlerRoute = findRoute`
               : `const findHandlerRoute = () => undefined`,
             `const handlerRouteKey = ${handlerRouteKey.toString()}`,
-            `let resolvePayloadPath = () => undefined`,
-            `export const setPayloadPathResolver = (resolver) => { resolvePayloadPath = resolver }`,
+            `let resolvePayloadPage = () => undefined`,
+            `export const setPayloadPageResolver = (resolver) => { resolvePayloadPage = resolver }`,
             `const findPayloadRequest = (method, path) => {`,
             `  if (${payloadRequests === 'prerender' ? '!import.meta.prerender || ' : ''}!path.endsWith(${JSON.stringify(`/${payloadFilename}`)})) { return }`,
             `  const route = findHandlerRoute(method, path)`,
             `  const key = route && handlerRouteKey(route.data)`,
             `  const shared = !!key && SHARED_RENDERER_ROUTES.includes(key)`,
-            `  const payloadPath = (shared || (!!key && RENDERER_ROUTES.includes(key))) && resolvePayloadPath(method, path)`,
-            `  return payloadPath ? { path: payloadPath, shared } : undefined`,
+            `  const page = (shared || (!!key && RENDERER_ROUTES.includes(key))) && resolvePayloadPage(method, path)`,
+            `  return page ? { page, shared } : undefined`,
             `}`,
             `const findPayloadAwareRouteRules = (method, path) => {`,
             `  const payload = findPayloadRequest(method, path)`,
-            `  return payload && !payload.shared ? findPayloadRequestRouteRules(method, payload.path) : findRequestRouteRules(method, path)`,
+            `  return payload && !payload.shared ? findPayloadRequestRouteRules(method, payload.page) : findRequestRouteRules(method, path)`,
             `}`,
             `export const findRouteRules = findPayloadAwareRouteRules`,
             `const findSharedPayloadRouteRules = (method, path) => {`,
             `  const payload = findPayloadRequest(method, path)`,
-            `  return payload?.shared ? [toServedRouteRules(findPayloadRequestRouteRules(method, payload.path))] : []`,
+            `  return payload?.shared ? [toServedRouteRules(findPayloadRequestRouteRules(method, payload.page))] : []`,
             `}`,
           )
         }
