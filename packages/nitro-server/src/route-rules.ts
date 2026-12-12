@@ -112,28 +112,28 @@ function handlerRouteKey (data: { route?: string, method?: string }): string {
 
 /**
  * The route rules the page of a payload URL is matched against: the page rules, with each rule
- * authored for a payload URL keyed by {@link toPayloadPageRouteRuleKey} and merged over the page
- * rule with the same key. Rules in `generated`, derived from page rules, are left out. Returns
- * `undefined` when no rule is authored for a payload URL, so the page rules apply as they are.
+ * authored for a payload URL also keyed by {@link toPayloadPageRouteRuleKey}. The rules authored for
+ * the payload URLs of a page pattern are merged in order over the page rules of that pattern. Rules
+ * in `generated`, derived from page rules, stay page rules. Returns `undefined` when no rule is
+ * authored for a payload URL, so the page rules apply as they are.
  */
 function toPayloadPageRouteRules (routeRules: RouteRules, generated: Set<string>, fold: boolean, payloadFilename: string): RouteRules | undefined {
-  const pages: Record<string, Record<string, unknown>> = {}
-  const authored: Array<[string, Record<string, unknown>]> = []
+  const patternOf = (key: string) => fold ? foldRouteRulePattern(key) : key
+  const authored: Record<string, Record<string, unknown>> = {}
+  const pages: string[] = []
   for (const key in routeRules) {
-    const page = toPayloadPageRouteRuleKey(key, fold, 'any', payloadFilename)
-    if (page === undefined) {
-      pages[key] = routeRules[key] as Record<string, unknown>
-    } else if (!generated.has(key)) {
-      authored.push([page, routeRules[key] as Record<string, unknown>])
-    }
+    const page = generated.has(key) ? undefined : toPayloadPageRouteRuleKey(key, fold, 'any', payloadFilename)
+    if (page === undefined) { continue }
+    authored[patternOf(page)] = mergeRules(authored[patternOf(page)], routeRules[key] as Record<string, unknown>)
+    pages.push(page)
   }
-  if (!authored.length) { return }
-  const merged = (fold ? withFoldedRules(pages as RouteRules) : pages) as Record<string, Record<string, unknown>>
-  for (const [key, rules] of authored) {
-    const rule = mergeRules(merged[key], rules)
-    // folding merges equivalent keys in order, so an authored payload rule goes last to take precedence
-    delete merged[key]
-    merged[key] = rule
+  if (!pages.length) { return }
+  const merged = { ...fold ? withFoldedRules(routeRules) : routeRules } as Record<string, Record<string, unknown>>
+  for (const page of pages) {
+    const rule = mergeRules(merged[page], authored[patternOf(page)]!)
+    // folding merges equivalent keys in order, so a page key with authored payload rules goes last to take precedence
+    delete merged[page]
+    merged[page] = rule
   }
   return merged as RouteRules
 }

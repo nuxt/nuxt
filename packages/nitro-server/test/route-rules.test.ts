@@ -375,6 +375,30 @@ describe('payload route rules routing', () => {
     expect(match('/a/_payload.json').headers).toEqual({ 'cache-control': 'private, no-store', 'x-rule': 'payload' })
   })
 
+  it('matches the payload of a page as its page regardless of rules authored for other payload URLs', async () => {
+    for (const authored of [{}, { '/z/_payload.json': { headers: { 'x-z': '1' } } }] as Array<Record<string, { headers: Record<string, string> }>>) {
+      const match = await loadPayloadMatcher({
+        '/x': { headers: { 'x-parent': '1' } },
+        '/x/_payload.json': { headers: { 'x-parent': '1' } },
+        ...authored,
+      }, { fold: true, generatedPayloadKeys: () => ['/x/_payload.json'], payloadPages: ['/x/_PAYLOAD.json'] })
+      expect(match('/x/_PAYLOAD.json').headers).toEqual({ 'x-parent': '1' })
+      expect(match('/x/_PAYLOAD.json/_payload.json')).toEqual(match('/x/_PAYLOAD.json'))
+    }
+  })
+
+  it('merges the rules authored for the payload URLs of page keys that differ only in case over the rules of those keys', async () => {
+    const match = await loadPayloadMatcher({
+      '/a': { headers: { 'x-one': 'page' } },
+      '/A': { headers: { 'x-page': '1' } },
+      '/a/_payload.json': { headers: { 'x-one': 'payload' } },
+      '/A/_payload.json': { headers: { 'x-two': 'payload' } },
+    }, { fold: true, payloadPages: ['/a', '/A'] })
+    for (const path of ['/a/_payload.json', '/A/_payload.json']) {
+      expect(match(path).headers, path).toEqual({ 'x-one': 'payload', 'x-page': '1', 'x-two': 'payload' })
+    }
+  })
+
   it('leaves out the payload rules derived from page rules', async () => {
     const match = await loadPayloadMatcher({
       '/s/:id': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
