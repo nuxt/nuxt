@@ -17,7 +17,7 @@ Make sure to always use `await` or `return` on result of `navigateTo` when calli
 ::
 
 ::note
-`navigateTo` cannot be used within Nitro routes. To perform a server-side redirect in Nitro routes, use [`sendRedirect`](https://h3.dev/utils/response#redirectlocation-status-statustext) instead.
+`navigateTo` cannot be used in server routes. To redirect from a server route, return the result of [`sendRedirect`](/docs/api/server/response#sendredirect) from `nuxt/server`, which sets the redirect status and returns the body to send.
 ::
 
 ### Within a Vue Component
