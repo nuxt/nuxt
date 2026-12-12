@@ -337,7 +337,10 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         // error page during hydration.
         if (ssrContext.payload?.error && !ssrError) {
           await ssrContext.nuxt?.hooks.callHook('app:error', ssrContext.payload.error)
-          await maskPayloadError(ssrContext.payload.error)
+          // the listener can clear the error, which leaves the app to render as usual
+          if (ssrContext.payload.error) {
+            await maskPayloadError(ssrContext.payload.error)
+          }
         }
 
         if (!NO_SCRIPTS) {

@@ -87,7 +87,12 @@ const { data } = await useAsyncData('greeting', () => Promise.resolve('rendered 
 
 const DeferredPanel = defineAsyncComponent(() => import('./components/DeferredPanel.vue'))
 
-const lateFailure = path.startsWith('/late-failure-') ? path.slice('/late-failure-'.length) as 'unhandled' | 'unhandled-data' | 'upstream' | 'created' | 'exposed' : undefined
+const lateFailure = path.startsWith('/late-failure-') ? path.slice('/late-failure-'.length).split('?')[0] as 'unhandled' | 'unhandled-data' | 'upstream' | 'created' | 'exposed' : undefined
+
+if (path.includes('clear-error')) {
+  const nuxtApp = useNuxtApp()
+  nuxtApp.hook('app:error', () => nuxtApp.runWithContext(() => clearError()))
+}
 </script>
 
 <template>

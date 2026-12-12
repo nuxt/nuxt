@@ -91,6 +91,15 @@ describe('an error thrown after the shell has streamed', () => {
     expect(maskingShape(payloadError(streamed.html)!)).toEqual(maskingShape(payloadError(buffered.html)!))
   })
 
+  it('leaves an error an `app:error` hook cleared out of the payload', async () => {
+    const path = '/late-failure-unhandled?clear-error'
+    const { response, html } = await render(path, { getRouteRules: () => ({ ssr: true, streaming: true }) }, createEvent(path, { headers: { 'user-agent': 'Mozilla/5.0' } }))
+
+    expect(response.status).toBe(200)
+    expect(html).toContain('window.__unhead__')
+    expect(payloadError(html)).toBeUndefined()
+  })
+
   it('carries a masked error when the render fails outside the component tree', async () => {
     const path = '/'
     const { response, html, captureError } = await render(path, {
