@@ -626,6 +626,9 @@ catalogs:
     prettier:
       specifier: 3.10.2
       version: 3.10.2
+    publint:
+      specifier: 0.3.25
+      version: 0.3.25
     pug:
       specifier: 3.0.4
       version: 3.0.4
@@ -998,6 +1001,9 @@ importers:
       playwright-core:
         specifier: catalog:dev
         version: 1.65.2
+      publint:
+        specifier: catalog:dev
+        version: 0.3.25
       rollup:
         specifier: catalog:dev
         version: 4.70.0
@@ -1165,7 +1171,7 @@ importers:
         version: 1.3.4
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       untyped:
         specifier: catalog:build
         version: 2.0.0
@@ -1229,7 +1235,7 @@ importers:
         version: 3.0.261211-rc
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       vitest:
         specifier: catalog:dev
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
@@ -1248,7 +1254,7 @@ importers:
         version: 1.3.4
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       vitest:
         specifier: catalog:dev
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
@@ -1381,7 +1387,7 @@ importers:
         version: link:../nuxt
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       typescript:
         specifier: catalog:dev
         version: 6.0.3
@@ -1505,7 +1511,7 @@ importers:
         version: 4.70.0
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       vitest:
         specifier: catalog:dev
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.4)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
@@ -1746,7 +1752,7 @@ importers:
         version: 1.3.4
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       typescript:
         specifier: catalog:dev
         version: 6.0.3
@@ -1831,7 +1837,7 @@ importers:
         version: h3@2.1.1(crossws@0.4.17(srvx@1.0.10))(ocache@0.3.2)
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       vue:
         specifier: 3.5.47
         version: 3.5.47(typescript@6.0.3)
@@ -1970,7 +1976,7 @@ importers:
         version: 4.70.0
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       vue:
         specifier: 3.5.47
         version: 3.5.47(typescript@6.0.3)
@@ -2067,7 +2073,7 @@ importers:
         version: 7.3.0(rolldown@1.3.4)(rollup@4.70.0)
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       unctx:
         specifier: catalog:build
         version: 3.0.1(magic-string@1.4.5)(oxc-parser@0.160.0)(rolldown@1.3.4)(unplugin@3.7.0(@rsbuild/core@2.3.8)(@rspack/core@2.3.6(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.3.4)(rollup@4.70.0)(vite@8.4.0)(webpack@5.113.0(cssnano@9.9.0(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.6(@types/node@24.19.4))(svgo@4.1.0)))
@@ -2263,7 +2269,7 @@ importers:
         version: 7.3.0(rolldown@1.3.4)(rollup@4.70.0)
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       vue:
         specifier: 3.5.47
         version: 3.5.47(typescript@6.0.3)
@@ -2309,7 +2315,7 @@ importers:
         version: link:../nuxt
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       vite:
         specifier: 8.4.0
         version: 8.4.0(@types/node@24.19.4)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
@@ -2466,7 +2472,7 @@ importers:
         version: 4.70.0
       tsdown:
         specifier: catalog:dev
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
       vue:
         specifier: 3.5.47
         version: 3.5.47(typescript@6.0.3)
@@ -5684,6 +5690,10 @@ packages:
 
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
+
+  '@publint/pack@0.1.7':
+    resolution: {integrity: sha512-4EDEmvxWtgsCnnVeBvtFIFZtUhPPt1+bA9JrSwU4Sa//6oKtzCSlGGXYJr44OD9aGISymbieJ4mCKHUygUDU+g==}
+    engines: {node: '>=18'}
 
   '@quansync/fs@1.1.0':
     resolution: {integrity: sha512-qAPG/t3HqML1TlN7sY/pTbEjzFVAKsMjNNMGheyDosro+kT4iw2KCUoHcVdmliwWjorm4elZbgNQyU2eD97eDg==}
@@ -10256,6 +10266,10 @@ packages:
   module-details-from-path@1.0.4:
     resolution: {integrity: sha512-EGWKgxALGMgzvxYF1UyGTy0HXX/2vHLkw6+NvDKW2jypWbHpjQuj4UMcqQWXHERJhVGKikolT06G3bcKe4fi7w==}
 
+  mri@1.2.0:
+    resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
+    engines: {node: '>=4'}
+
   mrmime@2.0.1:
     resolution: {integrity: sha512-Y3wQdFg2Va6etvQ5I82yUhGdsKrcYox6p7FfL1LbK2J4V01F9TGlepTIhnK24t7koZibmg82KGglhA1XK5IsLQ==}
     engines: {node: '>=10'}
@@ -11071,6 +11085,11 @@ packages:
   prr@1.0.1:
     resolution: {integrity: sha512-yPw4Sng1gWghHQWj0B3ZggWUm4qVbPwPFcRG8KyxiU7J2OHFSoEHKS+EZ3fv5l1t9CyCiop6l/ZYeWbrgoQejw==}
 
+  publint@0.3.25:
+    resolution: {integrity: sha512-WMMbn/d7JqRlfXQL/JUI4n5skC8cJ5WVr8/wT5mmiYWkUdENkZr1I5rgs2+dQPVRgoJd+JRYtB46MTsuDylw9g==}
+    engines: {node: '>=18'}
+    hasBin: true
+
   pug-attrs@3.0.0:
     resolution: {integrity: sha512-azINV9dUtzPMFQktvTXciNAfAuVh/L/JCl0vtPCwvOA21uZrC08K/UnmrL+SXGEVc1FwzjW62+xw5S/uaLj6cA==}
 
@@ -11434,6 +11453,10 @@ packages:
 
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
+
+  sade@1.8.1:
+    resolution: {integrity: sha512-xal3CZX1Xlo/k4ApwCFrHVACi9fBqJ7V+mwhBsuf/1IOKbBy098Fex+Wa/5QMubw09pSZ/u8EY8PWgevJsXp1A==}
+    engines: {node: '>=6'}
 
   safe-array-concat@1.1.4:
     resolution: {integrity: sha512-wtZlHyOje6OZTGqAoaDKxFkgRtkF9CnHAVnCHKfuj200wAgL+bSJhdsCD2l0Qx/2ekEXjPWcyKkfGb5CPboslg==}
@@ -15610,6 +15633,10 @@ snapshots:
       supports-color: 10.2.2
 
   '@poppinss/exception@1.2.3': {}
+
+  '@publint/pack@0.1.7':
+    dependencies:
+      tinyexec: 1.5.1
 
   '@quansync/fs@1.1.0':
     dependencies:
@@ -20697,6 +20724,8 @@ snapshots:
 
   module-details-from-path@1.0.4: {}
 
+  mri@1.2.0: {}
+
   mrmime@2.0.1: {}
 
   ms@2.1.3: {}
@@ -21623,6 +21652,13 @@ snapshots:
 
   prr@1.0.1: {}
 
+  publint@0.3.25:
+    dependencies:
+      '@publint/pack': 0.1.7
+      package-manager-detector: 1.10.0
+      picocolors: 1.1.1
+      sade: 1.8.1
+
   pug-attrs@3.0.0:
     dependencies:
       constantinople: 4.0.1
@@ -22125,6 +22161,10 @@ snapshots:
   run-parallel@1.2.0:
     dependencies:
       queue-microtask: 1.2.3
+
+  sade@1.8.1:
+    dependencies:
+      mri: 1.2.0
 
   safe-array-concat@1.1.4:
     dependencies:
@@ -22786,7 +22826,7 @@ snapshots:
     optionalDependencies:
       '@rspack/core': 2.3.6(@swc/helpers@0.5.24)
 
-  tsdown@0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3)):
+  tsdown@0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3)):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -22805,6 +22845,7 @@ snapshots:
     optionalDependencies:
       '@arethetypeswrong/core': 0.18.5
       '@vitejs/devtools': 0.8.3(crossws@0.4.17(srvx@1.0.10))(ocache@0.3.2)(srvx@1.0.10)(vite@8.4.0)
+      publint: 0.3.25
       typescript: 6.0.3
     transitivePeerDependencies:
       - '@volar/typescript'

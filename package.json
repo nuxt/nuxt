@@ -98,6 +98,7 @@
     "pathe": "catalog:build",
     "pkg-pr-new": "catalog:dev",
     "playwright-core": "catalog:dev",
+    "publint": "catalog:dev",
     "rollup": "catalog:dev",
     "sherif": "catalog:dev",
     "simple-git-hooks": "catalog:dev",

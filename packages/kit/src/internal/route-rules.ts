@@ -323,10 +323,24 @@ export function assertCaseIndependentRouteRuleKey (key: string): void {
   }
 }
 
+const ENCODED_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:2[489ab]|3a|7[bd])|(?<=(?<!\\):(?:[\w$]|%(?:3\d|[46][1-9a-f]|[57][\da]|5f))+)%(?:3\d|[46][1-9a-f]|[57][\da]|5f)/gi
+
+/**
+ * Replace each escape of a route pattern character (`%24` `$`, `%28` `(`, `%29` `)`, `%2A` `*`,
+ * `%2B` `+`, `%3A` `:`, `%7B` `{` or `%7D` `}`) in the literal text of a route-rule key, and of
+ * a letter, digit or `_` right after a param name, with that character escaped by a backslash,
+ * so that decoding the key matches the character literally rather than as pattern syntax or as
+ * part of the param name.
+ */
+function escapeEncodedRouteSyntax (text: string): string {
+  return text.replace(ENCODED_ROUTE_SYNTAX_RE, token => token[0] === '\\' ? token : '\\' + String.fromCharCode(Number.parseInt(token.slice(1), 16)))
+}
+
 /**
  * Normalise a route-rule key like {@link normalizeRouteRulePath}, except for its regex
- * constraints, which are kept as written. rou3 tests a constraint against the encoded path
- * segment, so a constraint must not match an encoded character (see
+ * constraints, which are kept as written, and for escaped pattern characters, which stay
+ * literal (see {@link escapeEncodedRouteSyntax}). rou3 tests a constraint against the encoded
+ * path segment, so a constraint must not match an encoded character (see
  * {@link assertEncodingIndependentRouteRuleKey}).
  *
  * @internal
@@ -334,7 +348,7 @@ export function assertCaseIndependentRouteRuleKey (key: string): void {
 export function normalizeRouteRuleKey (key: string, fold: boolean): string {
   return splitRouteConstraints(key)
     .map((part) => {
-      return part.constraint ? part.text : normalizeRouteRulePath(part.text, fold)
+      return part.constraint ? part.text : normalizeRouteRulePath(escapeEncodedRouteSyntax(part.text), fold)
     })
     .join('')
 }
@@ -676,5 +690,5 @@ export function createNormalizedRouteRulesRouter (routes: RouteRulesRoute[], bas
     normalizedKeys.set(key, original)
     return { ...route, route: path }
   })
-  return createRouteRulesRouter(normalizedRoutes, normalizeRouteRulePath(String(baseURL || ''), fold), method)
+  return createRouteRulesRouter(normalizedRoutes, normalizeRouteRulePath(escapeEncodedRouteSyntax(String(baseURL || '')), fold), method)
 }

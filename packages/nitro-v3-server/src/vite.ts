@@ -95,22 +95,18 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   const nitroPlugins = nitroPlugin({
     // reuse the Nitro instance we have created
     _nitro: nitro,
-    vite: {
-      services: {
-        ssr: {
-          entry: resolveModulePath(resolve(distDir, 'runtime/handlers/renderer'), {
-            extensions: ['.ts', '.mjs', '.js'],
-          }),
-        },
+    services: {
+      ssr: nuxt.options.vite.nitro?.services?.ssr ?? {
+        entry: resolveModulePath(resolve(distDir, 'runtime/handlers/renderer'), {
+          extensions: ['.ts', '.mjs', '.js'],
+        }),
       },
     },
   }).map(plugin => applyForNuxtCommand(nuxt, plugin))
   nuxt.options.vite.plugins.push(devServerCors ? ViteCorsPlugin(nuxt, nitro, nitroPlugins, devAssets404Token) : nitroPlugins)
 
   if (nuxt.options.dev) {
-    nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
-      if (!isServer) { return }
-
+    nuxt.hook('vite:serverCreated', (viteServer) => {
       // `@vite/client`, `@vite/env` and `@react-refresh` are served from the
       // root of the dev server rather than from under Vite's base, so they
       // need the prefix dropped before Vite's own middlewares run.
