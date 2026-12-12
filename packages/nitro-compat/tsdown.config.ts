@@ -33,7 +33,7 @@ export default defineConfig([
   {
     // declarations for the files server auto-imports and the server tsconfig name by path,
     // named so that an extensionless path resolves them
-    dts: { emitDtsOnly: true },
+    dts: { dtsOnly: true },
     outDir: 'dist/runtime/',
     entry: [
       'src/runtime/cache.ts',

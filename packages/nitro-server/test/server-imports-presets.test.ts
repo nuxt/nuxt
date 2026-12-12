@@ -50,7 +50,7 @@ describe('getServerImportsPresets', () => {
   it('builds declarations for every compat file an auto-import is typed from', async () => {
     const { default: configs } = await import('../../nitro-compat/tsdown.config.ts')
     const declared = (configs as Array<{ dts?: unknown, entry?: unknown }>)
-      .flatMap(config => config.dts && typeof config.dts === 'object' && 'emitDtsOnly' in config.dts ? config.entry as string[] : [])
+      .flatMap(config => config.dts && typeof config.dts === 'object' && 'dtsOnly' in config.dts ? config.entry as string[] : [])
 
     const compatDir = resolve(import.meta.dirname, '../../nitro-compat/src/runtime')
     const sources = new Set((await getServerImportsPresets(legacyOptions(true), serverImportsBase))
