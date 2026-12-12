@@ -19,8 +19,6 @@ const changedKeys = [
   '/foo/a*',
   '/foo/*/end',
   '/foo/:id(.*)',
-  '/foo/**/end',
-  '/foo/**:name/end',
   '/foo/:user-id',
   '/foo/:a-:b',
 ]
@@ -39,14 +37,11 @@ const unchangedKeys = [
   '/foo/:id(\\d+)?',
   '/foo/:id([a-z*]+)',
   '/foo/:id/end',
-  '/foo/:id?/end',
   '/foo/file.:ext',
   '/foo/\\*',
-  '/book{s}?',
-  '/users{/:id}?/posts',
 ]
 
-const probePaths = ['/', '/foo', '/foo/', '/foo/a', '/foo/a/', '/foo/a/b', '/foo/a/b/c', '/foo/end', '/foo/a/end', '/foo/a/b/end', '/foo/a-id', '/foo/a-b', '/foo/abc', '/foo/12', '/foo/file.txt', '/foo/file.txt/a', '/foo/*', '/book', '/books', '/users/posts', '/users/1/posts', '/a', '/a/b']
+const probePaths = ['/', '/foo', '/foo/', '/foo/a', '/foo/a/', '/foo/a/b', '/foo/a/b/c', '/foo/end', '/foo/a/end', '/foo/a/b/end', '/foo/a-id', '/foo/a-b', '/foo/abc', '/foo/12', '/foo/file.txt', '/foo/file.txt/a', '/foo/*', '/a', '/a/b']
 
 function matchedPaths (matching: RouteRulesMatching, key: string) {
   const router = matching.createRouter([{ route: key, data: { matched: true } }], true)
@@ -101,7 +96,7 @@ describe('nitropack route rule matching', () => {
   })
 
   it('matches the server runtime against the keys of the runtime config', () => {
-    const nuxt = { options: { router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'] } } as unknown as Nuxt
+    const nuxt = { options: { router: { options: { sensitive: false } }, _payloadRouteRuleKeys: ['/t/_payload.json', '/u/:id/_payload.json'], _dynamicPayloadRouteRuleKeys: ['/u/:id/_payload.json'] } } as unknown as Nuxt
     const nitro = { options: { routeRules: {
       '/s/:a/x': { ssr: false },
       '/s/:b': { ssr: false },
@@ -120,9 +115,10 @@ describe('nitropack route rule matching', () => {
     expect(matchRouteRuleKeys('/t')).toEqual([])
     expect(matchRouteRuleKeys('/t/_payload.json')).toEqual(['/t/:_2', '/t/_payload.json'])
     expect(matchRouteRuleKeys('/u/me/_payload.json')).toEqual([])
-    expect(matchPayloadRouteRuleKeys('/s/me/_payload.json')).toEqual(['/s/:a', '/s/:a/_payload.json'])
-    expect(matchPayloadRouteRuleKeys('/s/me/x/_payload.json')).toEqual(['/s/:a/x'])
-    expect(matchPayloadRouteRuleKeys('/t/_payload.json')).toEqual(['/t/_payload.json'])
+    expect(matchPayloadRouteRuleKeys('/s/me')).toEqual(['/s/:a', '/s/:a/_payload.json'])
+    expect(matchPayloadRouteRuleKeys('/s/me/x')).toEqual(['/s/:a/x'])
+    expect(matchPayloadRouteRuleKeys('/t')).toEqual([])
+    expect(matchPayloadRouteRuleKeys('/t/me')).toEqual(['/t/:_2'])
   })
 
   it('keeps `appMiddleware` that any reading of a path enables, at build time and in the app matcher', async () => {

@@ -14,7 +14,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, logger, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, bundlerDiagnostics, foldRouteCase, getServerRuntime, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, toDevAllowedHosts } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, foldRouteCase, getServerRuntime, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, toDevAllowedHosts } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader, setResponseStatus } from 'h3'
@@ -748,6 +748,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
 
   // after the hook, so rules and registrations contributed by modules are covered too
+  for (const key in nitroConfig.routeRules) {
+    assertSupportedRouteRuleKey(key, 'segment')
+  }
   normalizeAppMiddlewareRules(nitroConfig.routeRules)
   collectServerRegistrations(nuxt, nitroConfig)
   normalizeNitroHandlerPaths(nitroConfig.handlers)

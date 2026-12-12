@@ -14,7 +14,7 @@ import type { LayerDirOptions } from './paths.ts'
 
 type InternalKeys =
   | '_prepare' | '_requiredModules' | '_nuxtConfigFiles' | 'appDir'
-  | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_payloadRouteRuleKeys' | '_spaOnlyPageSources'
+  | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_payloadRouteRuleKeys' | '_dynamicPayloadRouteRuleKeys' | '_spaOnlyPageSources'
 
 /** Options that keep the value they were configured with. */
 type UnresolvedKeys = 'hooks' | 'ignoreOptions'
@@ -32,6 +32,7 @@ function resolveInternal (input: RawConfig): RawConfig & Pick<NuxtOptions, Inter
     _modules: [],
     _noScriptsPageSources: [],
     _payloadRouteRuleKeys: [],
+    _dynamicPayloadRouteRuleKeys: [],
     _spaOnlyPageSources: [],
   }) as RawConfig & Pick<NuxtOptions, InternalKeys>
 }

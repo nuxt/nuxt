@@ -231,9 +231,6 @@ function weakerRules (previous: Response, response: Response): string[] {
   return [...weaker]
 }
 
-/** Payload paths whose rules nitro v3 matches at the payload path of their page with trailing slashes removed. */
-const TRAILING_SLASH_PAYLOADS = ['/s/a/b///_payload.json', '/m/a///_payload.json']
-
 /** Paths whose page rules the vite server builder matches at the path with each `%25` decoded, as the page router does not. */
 const DOUBLE_ENCODED_PATHS = ['/e/%25C3%25A9', '/e/a%2520b']
 
@@ -278,7 +275,7 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
   /** The title of a test that a builder stores the response for, unlike the specification. */
   const storedOn = (title: string, stored: boolean) => stored ? `${title} (stored: known difference)` : title
 
-  describeServer(name, () => url('/'), isNitropack ? [] : TRAILING_SLASH_PAYLOADS, isNitropack ? nitropackStatus : srvxStatus)
+  describeServer(name, () => url('/'), [], isNitropack ? nitropackStatus : srvxStatus)
 
   for (const path of STORED_PATHS) {
     it(`${name}: stores the response for ${path}`, async () => {

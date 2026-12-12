@@ -269,6 +269,7 @@ exports[`options resolution > resolves defaults 1`] = `
 {
   "diagnostics": [],
   "options": {
+    "_dynamicPayloadRouteRuleKeys": [],
     "_installedModules": [],
     "_modules": [],
     "_noScriptsPageSources": [],

@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   routeRules: {} as Record<string, Record<string, any>>,
   runtimeRouteRules: {} as Record<string, Record<string, any>>,
   generatedPayloadKeys: [] as string[],
+  dynamicPayloadKeys: [] as string[],
   serverHandlerRoutes: [] as Array<[string, string, boolean]>,
 }))
 
@@ -29,9 +30,9 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
   const { genServerRouteRulesCode } = await import('../src/route-rules-matching.ts')
   const compiled = new Map<unknown, any>()
   const runtime = () => {
-    const key = JSON.stringify([state.routeRules, state.fold, state.generatedPayloadKeys])
+    const key = JSON.stringify([state.routeRules, state.fold, state.generatedPayloadKeys, state.dynamicPayloadKeys])
     if (!compiled.has(key)) {
-      const code = genServerRouteRulesCode(state.routeRules, state.fold, state.generatedPayloadKeys)
+      const code = genServerRouteRulesCode(state.routeRules, state.fold, state.generatedPayloadKeys, state.dynamicPayloadKeys)
       compiled.set(key, new Function(`${code}\nreturn { normalizePath, normalizeHandlerPath, routePathReadings, matchRouteRuleKeys, matchPayloadRouteRuleKeys }`)())
     }
     return compiled.get(key)
@@ -47,7 +48,7 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
 })
 
 function load (options: Partial<Omit<typeof state, 'runtimeRouteRules'>>) {
-  Object.assign(state, { fold: true, baseURL: '/', buildTimeValues: {}, routeRules: {}, generatedPayloadKeys: [], serverHandlerRoutes: [['/**', 'all', true]] }, options)
+  Object.assign(state, { fold: true, baseURL: '/', buildTimeValues: {}, routeRules: {}, generatedPayloadKeys: [], dynamicPayloadKeys: [], serverHandlerRoutes: [['/**', 'all', true]] }, options)
   state.runtimeRouteRules = { ...state.routeRules }
   unifyDynamicRouteRuleSegments(state.runtimeRouteRules)
   return import('../src/runtime/utils/route-rules.ts')
@@ -371,6 +372,7 @@ describe('request route rules', () => {
         '/s/spa': { ssr: false },
       },
       generatedPayloadKeys: ['/s/:id/_payload.json'],
+      dynamicPayloadKeys: ['/s/:id/_payload.json'],
     })
     expect(matchRouteRules('/s/me').headers).toEqual({ 'cache-control': 'private, no-store' })
     expect(resolveRequestRouteRules(event('/s/me/_payload.json'))).toEqual(matchRouteRules('/s/me'))
@@ -378,21 +380,89 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/s/spa/_payload.json'))).toEqual({ ssr: true })
   })
 
-  it('resolves rules for a `_payload.json` path without the payload rules generated from a key with a group', async () => {
+  it('resolves rules for the payload requests of a trailing optional param as for its pages', async () => {
+    const { matchRouteRules, resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/**': { ssr: true },
+        '/blog/:slug?': { isr: 60, headers: { 'x-winner': 'optional', 'x-optional': '1' } },
+        '/blog': { headers: { 'x-winner': 'index', 'x-index': '1' } },
+        '/blog/:slug': { headers: { 'x-winner': 'slug', 'x-slug': '1' } },
+      },
+    })
+    expect(resolveRequestRouteRules(event('/blog/_payload.json'))).toEqual(matchRouteRules('/blog'))
+    expect(resolveRequestRouteRules(event('/blog/hello/_payload.json'))).toEqual(matchRouteRules('/blog/hello'))
+    expect(matchRouteRules('/blog').headers).toEqual({ 'x-winner': 'index', 'x-index': '1', 'x-optional': '1' })
+  })
+
+  it('resolves rules for the payload request of a trailing optional param in the order of its page keys', async () => {
+    const { matchRouteRules, resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/:o?': { ssr: true, isr: 60, headers: { 'x-winner': 'optional' } },
+        '/a/**': { headers: { 'x-winner': 'a' } },
+        '/:p/:q/**': { headers: { 'x-extra': '1' } },
+      },
+    })
+    expect(matchRouteRules('/a').headers).toEqual({ 'x-winner': 'a' })
+    expect(resolveRequestRouteRules(event('/a/_payload.json'))).toEqual(matchRouteRules('/a'))
+  })
+
+  it('resolves rules for a payload request against page keys that differ only in case in their authored order', async () => {
+    for (const [first, second] of [['/account/:id', '/Account/:id'], ['/Account/:id', '/account/:id']]) {
+      vi.resetModules()
+      const { matchRouteRules, resolveRequestRouteRules } = await load({
+        routeRules: {
+          '/**': { ssr: true },
+          [first!]: { isr: 60, headers: { 'x-rule': 'first' } },
+          [second!]: { headers: { 'x-rule': 'second' } },
+        },
+      })
+      expect(matchRouteRules('/account/123').headers).toEqual({ 'x-rule': 'second' })
+      expect(resolveRequestRouteRules(event('/account/123/_payload.json'))).toEqual(matchRouteRules('/account/123'))
+    }
+  })
+
+  it('resolves rules for a payload request with the rules authored for it over page keys that differ only in case', async () => {
+    const { matchRouteRules, resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/a': { ssr: true, isr: 60, headers: { 'cache-control': 'public, max-age=3600', 'x-rule': 'lower' } },
+        '/A': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'upper' } },
+        '/a/_payload.json': { headers: { 'x-rule': 'payload' } },
+      },
+    })
+    expect(matchRouteRules('/a').headers).toEqual({ 'cache-control': 'private, no-store', 'x-rule': 'upper' })
+    expect(resolveRequestRouteRules(event('/a/_payload.json')).headers).toEqual({ 'cache-control': 'private, no-store', 'x-rule': 'payload' })
+  })
+
+  it('resolves rules for a payload request as for its page regardless of rules authored for other payload URLs', async () => {
+    for (const authored of [{}, { '/z/_payload.json': { headers: { 'x-z': '1' } } }] as Array<Record<string, { headers: Record<string, string> }>>) {
+      vi.resetModules()
+      const { matchRouteRules, resolveRequestRouteRules } = await load({
+        routeRules: {
+          '/**': { ssr: true, isr: 60 },
+          '/x': { headers: { 'x-parent': '1' } },
+          '/x/_payload.json': { headers: { 'x-parent': '1' } },
+          ...authored,
+        },
+        generatedPayloadKeys: ['/x/_payload.json'],
+      })
+      expect(matchRouteRules('/x/_PAYLOAD.json').headers).toEqual({ 'x-parent': '1' })
+      expect(resolveRequestRouteRules(event('/x/_PAYLOAD.json/_payload.json'))).toEqual(matchRouteRules('/x/_PAYLOAD.json'))
+    }
+  })
+
+  it('leaves out the payload rules derived from a trailing optional param for a request an ordinary handler serves', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
-        '/**': { ssr: true, isr: true },
-        '/s/(a|b)': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
-        '/s/(a|b)/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
-        '/s{/c}?': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
-        '/s{/c}?/_payload.json': { isr: 60, headers: { 'cache-control': 'public, max-age=3600' } },
-        '/s/a': { ssr: false },
-        '/s/c': { ssr: false },
+        '/blog/:slug?': { headers: { 'cache-control': 'public, max-age=3600' } },
+        '/blog/:slug/_payload.json': { headers: { 'cache-control': 'public, max-age=3600' } },
+        '/blog/_payload.json': { headers: { 'cache-control': 'public, max-age=3600' } },
+        '/blog/:id': { headers: { 'cache-control': 'private, no-store' } },
       },
-      generatedPayloadKeys: ['/s/(a|b)/_payload.json', '/s{/c}?/_payload.json'],
+      generatedPayloadKeys: ['/blog/:slug/_payload.json', '/blog/_payload.json'],
+      dynamicPayloadKeys: ['/blog/:slug/_payload.json', '/blog/_payload.json'],
+      serverHandlerRoutes: [['/blog/:id', 'all', false], ['/**', 'all', true]],
     })
-    expect(resolveRequestRouteRules(event('/s/a/_payload.json'))).toEqual({ ssr: true, isr: true })
-    expect(resolveRequestRouteRules(event('/s/c/_payload.json'))).toEqual({ ssr: true, isr: true })
+    expect(resolveRequestRouteRules(event('/blog/_payload.json'))).toEqual({ headers: { 'cache-control': 'private, no-store' } })
   })
 
   it('resolves the generated payload rules of a page with an escaped `*` for its payload file', async () => {
