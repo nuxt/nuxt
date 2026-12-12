@@ -66,7 +66,7 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
       segment += pieces.length - 1
       if (part.constraint) { return decodeRouteConstraint(part.text) }
       return normalizeRouteRulePath(pieces.map((piece, i) => escapeEncodedRouteSyntax(piece, dynamic[start + i]!)).join('/'), fold)
-        .replace(PARAM_BEFORE_GROUP_RE, '$1(.+)')
+        .replace(PARAM_BEFORE_GROUP_RE, '$1([\\s\\S]+)')
         .replace(GROUP_RE, '(?:\\x$1)')
         .replaceAll(PARAM_END_MARKER, '')
     })

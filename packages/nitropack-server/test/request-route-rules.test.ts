@@ -120,6 +120,7 @@ describe('request route rules', () => {
       '/s/a%2Ab': { matches: ['/s/a*b', '/s/a%2Ab'], misses: ['/s/axb', '/s/ab'] },
       '/t/%2A%2B': { matches: ['/t/*+', '/t/%2A%2B'], misses: ['/t/x', '/t/x+'] },
       '/u/%2A%2B%2B': { matches: ['/u/*++'], misses: ['/u/x', '/u/*+'] },
+      '/l/:id%61': { matches: ['/l/xa', '/l/x%E2%80%A8a', '/l/x%0Aa'], misses: ['/l/a', '/l/x/a'] },
       '/i/:id%28x%29/a%40b': { matches: ['/i/1(x)/a@b', '/i/1%28x%29/a%40b'], misses: ['/i/1(x)/ab', '/i/1/a@b'] },
       '/f/:id(\\d+)%28x%29': { matches: ['/f/1(x)', '/f/1%28x%29'], misses: ['/f/a(x)', '/f/1x', '/f/1'] },
       '/g/%28x%29:id': { matches: ['/g/(x)1', '/g/%28x%291'], misses: ['/g/x1', '/g/(x)'] },
