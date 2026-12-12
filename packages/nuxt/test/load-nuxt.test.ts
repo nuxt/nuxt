@@ -171,12 +171,12 @@ describe('loadNuxt', () => {
     const reportExperimental = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { generate: { routes: ['/'] }, experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
+      overrides: { generate: { routes: ['/'] }, experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, normalizeComponentNames: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
     expect(report).toHaveBeenCalledWith({ options: '`generate`' })
     expect(reportExperimental).toHaveBeenCalledOnce()
-    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
+    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.normalizeComponentNames`, `experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
     report.mockRestore()
     reportExperimental.mockRestore()
   })
