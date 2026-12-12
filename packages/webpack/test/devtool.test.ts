@@ -58,4 +58,14 @@ describe('webpack devtool', () => {
     serverPreset(server)
     expect(server.config.devtool).toBe(devtool)
   })
+
+  it('names server sources by absolute path only', () => {
+    const client = createContext({ client: true, server: true }, false)
+    clientDevtool(client)
+    expect(client.config.output!.devtoolModuleFilenameTemplate).toBeUndefined()
+
+    const server = createContext({ client: true, server: true }, false)
+    serverPreset(server)
+    expect(server.config.output!.devtoolModuleFilenameTemplate).toBe('[absolute-resource-path]')
+  })
 })
