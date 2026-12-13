@@ -3,7 +3,7 @@ import { resolve as resolvePlatformPath } from 'node:path'
 import type { Nuxt } from '@nuxt/schema'
 import type { EnvironmentConfig, PostCSSPlugin, RsbuildConfig, RsbuildPlugins } from '@rsbuild/core'
 import { mergeRsbuildConfig } from '@rsbuild/core'
-import { resolvePostcssPlugins } from '@nuxt/kit/internal'
+import { resolveAppEntry, resolvePostcssPlugins } from '@nuxt/kit/internal'
 import { basename, resolve } from 'pathe'
 import { joinURL, withoutLeadingSlash } from 'ufo'
 import { defineEnv } from 'unenv'
@@ -28,7 +28,7 @@ export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> 
   const { vue: vueOptions, ...userConfig } = nuxt.options.rsbuild
   const vue = resolveVueIntegration(nuxt, vueOptions)
 
-  const entry = resolve(nuxt.options.appDir, nuxt.options.experimental.asyncEntry ? 'entry.async' : 'entry')
+  const entry = resolveAppEntry(nuxt)
   const assetPrefix = joinURL(nuxt.options.app.baseURL, nuxt.options.app.buildAssetsDir)
   const [postcssPlugins, preprocessorPlugins, typeCheck, rsdoctorPlugin] = await Promise.all([
     resolvePostcssPlugins<PostCSSPlugin>(nuxt),
