@@ -37,6 +37,8 @@ export { hasOwnSubpathImport } from './subpath-imports.ts'
 export { isInsideNodeModules, isWithinDir } from './paths.ts'
 export { resolveTypeImportSpecifier } from './type-specifier.ts'
 
+export { resolveAppEntry } from './app-entry.ts'
+
 export { VUE_PACKAGE_NAMES, VUE_PACKAGE_SPECIFIER_RE, isInVuePackages, resolveVuePackageImporter, resolveVuePackages } from './vue-packages.ts'
 export type { VuePackageName, VuePackages } from './vue-packages.ts'
 

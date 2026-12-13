@@ -53,7 +53,7 @@ Shared build-time helpers live in `core/utils/` (`parse-utils.ts` for static AST
 
 ### Bundlers
 
-Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatcher` for vite).
+Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatcher` for vite). The app entry they bundle comes from `resolveAppEntry` in `@nuxt/kit/internal`: `entry.async` in dev and with `experimental.asyncEntry`, and `entry` otherwise.
 
 - **`@nuxt/vite-builder`:**
   - `src/vite.ts` builds one Vite config with `client` and `ssr` environments (`src/shared/client.ts`, `src/shared/server.ts`).

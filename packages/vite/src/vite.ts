@@ -11,7 +11,7 @@ import { joinURL, withTrailingSlash, withoutLeadingSlash, withoutTrailingSlash }
 import { filename } from 'pathe/utils'
 import { resolveModulePath } from 'exsolve'
 import type { Plugin as PostcssPlugin } from 'postcss'
-import { resolvePostcssPlugins, useServerBuild } from '@nuxt/kit/internal'
+import { resolveAppEntry, resolvePostcssPlugins, useServerBuild } from '@nuxt/kit/internal'
 
 import { ssr, ssrEnvironment } from './shared/server.ts'
 import { clientEnvironment } from './shared/client.ts'
@@ -50,8 +50,7 @@ import { BuildReportPlugin } from './plugins/build-report.ts'
 import { isNavigationRequest, warmupViteServer } from './utils/warmup.ts'
 
 export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
-  const useAsyncEntry = nuxt.options.experimental.asyncEntry || nuxt.options.dev
-  const entry = await resolvePath(resolve(nuxt.options.appDir, useAsyncEntry ? 'entry.async' : 'entry'))
+  const entry = await resolvePath(resolveAppEntry(nuxt))
 
   nuxt.options.modulesDir.push(distDir)
 
