@@ -63,22 +63,42 @@ export interface MarkerSet {
   slotEnd: string
 }
 
+/**
+ * Marker read from a comment by `decodeMarkerComment`, with the marker set of its nonce.
+ */
+export type DecodedMarker =
+  | { kind: 'component', tuple: IslandComponentMarker, markers: MarkerSet }
+  | { kind: 'teleport', tuple: IslandTeleportMarker, markers: MarkerSet }
+  | { kind: 'slot', tuple: IslandSlotMarker, markers: MarkerSet }
+
+interface FoundSlotMarker {
+  marker: IslandSlotMarker
+  /**
+   * Index right after the opening comment, where the placeholder's content goes.
+   */
+  end: number
+}
+
 // Comment content of the anchors Vue renders around fragments and teleports.
 export const FRAGMENT_START = '['
 export const FRAGMENT_END = ']'
 export const TELEPORT_START = 'teleport start'
 export const TELEPORT_END = 'teleport end'
-
-export const MARKER_COMPONENT = 'i:c'
-export const MARKER_COMPONENT_END = '/i:c'
-export const MARKER_TELEPORT = 'i:t'
-export const MARKER_SLOT = 'i:s'
-export const MARKER_SLOT_END = '/i:s'
+// Keys that should not appear in marker data or component props.
 export const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
 export const VNODE_RESERVED_PROPS: ReadonlySet<string> = new Set(['key', 'ref', 'ref_for', 'ref_key'])
+// Slot names a component marker never carries. The client passes its slots to `h()`,
+// where Vue reads `_` as the compiled-slots flag.
+export const RESERVED_SLOT_NAMES: ReadonlySet<string> = new Set([...PROTOTYPE_KEYS, '_', '_ctx', '$stable'])
 // An island's `scopeId` prop and a slot marker's scope id must match it, as both become attributes.
 export const VUE_SCOPE_ID_RE = /^data-v-[\w-]+$/
 
+const MARKER_COMPONENT = 'i:c'
+const MARKER_COMPONENT_END = '/i:c'
+const MARKER_TELEPORT = 'i:t'
+const MARKER_SLOT = 'i:s'
+const MARKER_SLOT_END = '/i:s'
+const COMMENT_END = '-->'
 const MARKER_NONCE_MIN_LENGTH = 16
 const MARKER_NONCE_RE = /^[A-Z0-9]+$/i
 // A marker prefix and its nonce, in a comment or inside the HTML that marker data carries.
@@ -101,22 +121,6 @@ export function findRegionEnd<T> (items: Iterable<T>, tokenOf: (item: T) => Regi
   return undefined
 }
 
-/**
- * Whether decoded slot marker data has the shape the island render writes: a name that is not
- * a prototype key, plain props without reserved keys, a Vue scope id or `null`, and fallback HTML.
- */
-export function isSlotMarker (value: unknown): value is IslandSlotMarker {
-  if (!Array.isArray(value) || value.length !== 4) { return false }
-  const [name, props, slotScopeId, fallback] = value as unknown[]
-  return (
-    typeof name === 'string' &&
-    !PROTOTYPE_KEYS.has(name) &&
-    isMarkerProps(props) &&
-    (slotScopeId === null || (typeof slotScopeId === 'string' && VUE_SCOPE_ID_RE.test(slotScopeId))) &&
-    typeof fallback === 'string'
-  )
-}
-
 export function isComponentMarker (value: unknown): value is IslandComponentMarker {
   if (!Array.isArray(value)) { return false }
   const [props, chunk, exportName, slots, mount] = value as unknown[]
@@ -124,37 +128,88 @@ export function isComponentMarker (value: unknown): value is IslandComponentMark
     typeof chunk === 'string' &&
     isMarkerProps(props) &&
     (exportName === undefined || typeof exportName === 'string') &&
-    (slots === undefined || (isPlainObject(slots) && !hasKeyIn(slots, PROTOTYPE_KEYS) && Object.values(slots).every(isString))) &&
+    (slots === undefined || (isPlainObject(slots) && !hasKeyIn(slots, RESERVED_SLOT_NAMES) && Object.values(slots).every(isString))) &&
     (mount === undefined || mount === 1)
   )
 }
 
-export function isTeleportMarker (value: unknown): value is IslandTeleportMarker {
-  if (!Array.isArray(value)) { return false }
-  const [to, disabled, html] = value as unknown[]
-  return (
-    typeof to === 'string' &&
-    typeof disabled === 'boolean' &&
-    (html === undefined || typeof html === 'string')
-  )
+/**
+ * Write the comment that opens a component marker, such as
+ * `<!--i:c:NONCE[props,"/components/Counter.vue","default"]-->`, or a teleport marker, such as
+ * `<!--i:t:NONCE["#modal",false,"<p>Hi</p>"]-->`, which goes right before Vue's teleport anchors.
+ */
+export function writeMarker (markers: MarkerSet, kind: 'component', data: IslandComponentMarker): string
+export function writeMarker (markers: MarkerSet, kind: 'teleport', data: IslandTeleportMarker): string
+export function writeMarker (markers: MarkerSet, kind: 'component' | 'teleport', data: IslandComponentMarker | IslandTeleportMarker): string {
+  return `<!--${markers[kind]}${encodeMarker(data)}${COMMENT_END}`
 }
 
 /**
- * Whether comment data starts with a marker prefix directly followed by its JSON data.
+ * Write the comment that closes a component marker, such as `<!--/i:c:NONCE-->`.
  */
-export function hasMarkerPrefix (data: string, marker: string): boolean {
-  return data.startsWith(`${marker}[`)
+export function writeComponentMarkerEnd (markers: MarkerSet): string {
+  return `<!--${markers.componentEnd}${COMMENT_END}`
 }
 
 /**
- * Parse a marker's JSON data, `undefined` when malformed.
+ * Write an empty slot placeholder, both of its comments,
+ * such as `<!--i:s:NONCE["default",null,null,""]--><!--/i:s:NONCE-->`.
  */
-export function tryDecodeMarker (json: string): unknown {
-  try {
-    return JSON.parse(json)
-  } catch {
-    return
+export function writeSlotMarker (markers: MarkerSet, data: IslandSlotMarker): string {
+  return `<!--${markers.slot}${encodeMarker(data)}${COMMENT_END}<!--${markers.slotEnd}${COMMENT_END}`
+}
+
+/**
+ * Find the empty slot placeholders of `markers` in HTML, such as
+ * `<!--i:s:NONCE["default",null,null,""]--><!--/i:s:NONCE-->`, with their decoded data.
+ * Placeholders nested in a fallback are skipped, as marker data never holds `<`.
+ */
+export function* findSlotMarkers (html: string, markers: MarkerSet): Generator<FoundSlotMarker> {
+  const open = `<!--${markers.slot}[`
+  let start = html.indexOf(open)
+  if (start === -1) { return }
+  const close = `<!--${markers.slotEnd}${COMMENT_END}`
+  const lastClose = html.lastIndexOf(close)
+  // Openers sharing one comment end reuse it instead of searching for it again each.
+  let commentEnd = -1
+  for (; start !== -1 && start < lastClose; start = html.indexOf(open, start + open.length)) {
+    if (commentEnd < start + open.length) { commentEnd = html.indexOf(COMMENT_END, start + open.length) }
+    if (commentEnd === -1) { return }
+    const end = commentEnd + COMMENT_END.length
+    const marker = html.startsWith(close, end) ? decodeSlotMarkerIn(html, start + open.length - 1, commentEnd) : undefined
+    if (marker) { yield { marker, end } }
   }
+}
+
+/**
+ * Read the marker in a comment's data, such as `i:c:NONCE[null,"/c.vue"]`, `null` for a plain comment.
+ * Only the first marker set's slot markers count, and a remote island's markers are restricted.
+ */
+export function decodeMarkerComment (data: string, markerSets: MarkerSet[], remote: { chunks?: Record<string, string> } | undefined): DecodedMarker | null {
+  // Only the island's own slot placeholders are filled.
+  // A nested island's slot markers stay plain comments.
+  const own = markerSets[0]!
+  if (hasMarkerPrefix(data, own.slot)) {
+    const tuple = tryDecodeMarker(data.slice(own.slot.length))
+    return isSlotMarker(tuple) ? { kind: 'slot', tuple, markers: own } : null
+  }
+  for (const markers of markerSets) {
+    if (hasMarkerPrefix(data, markers.component)) {
+      const tuple = tryDecodeMarker(data.slice(markers.component.length))
+      if (!isComponentMarker(tuple)) { return null }
+      // A remote island's component markers only count when the host may import their chunk.
+      if (remote && !(remote.chunks && Object.hasOwn(remote.chunks, tuple[1]))) { return null }
+      return { kind: 'component', tuple, markers }
+    }
+    // A remote island's teleport markers are ignored,
+    // or its server could place content anywhere in the host page.
+    if (remote) { continue }
+    if (hasMarkerPrefix(data, markers.teleport)) {
+      const tuple = tryDecodeMarker(data.slice(markers.teleport.length))
+      return isTeleportMarker(tuple) ? { kind: 'teleport', tuple, markers } : null
+    }
+  }
+  return null
 }
 
 /**
@@ -251,4 +306,50 @@ function isMarkerProps (props: unknown): boolean {
 
 function hasKeyIn (record: object, keys: ReadonlySet<string>): boolean {
   return Object.keys(record).some(key => keys.has(key))
+}
+
+// The shape the island render writes: a name that is not a prototype key, plain props
+// without reserved keys, a Vue scope id or `null`, and fallback HTML.
+function isSlotMarker (value: unknown): value is IslandSlotMarker {
+  if (!Array.isArray(value) || value.length !== 4) { return false }
+  const [name, props, slotScopeId, fallback] = value as unknown[]
+  return (
+    typeof name === 'string' &&
+    !PROTOTYPE_KEYS.has(name) &&
+    isMarkerProps(props) &&
+    (slotScopeId === null || (typeof slotScopeId === 'string' && VUE_SCOPE_ID_RE.test(slotScopeId))) &&
+    typeof fallback === 'string'
+  )
+}
+
+function isTeleportMarker (value: unknown): value is IslandTeleportMarker {
+  if (!Array.isArray(value)) { return false }
+  const [to, disabled, html] = value as unknown[]
+  return (
+    typeof to === 'string' &&
+    typeof disabled === 'boolean' &&
+    (html === undefined || typeof html === 'string')
+  )
+}
+
+function hasMarkerPrefix (data: string, marker: string): boolean {
+  return data.startsWith(`${marker}[`)
+}
+
+function tryDecodeMarker (json: string): unknown {
+  try {
+    return JSON.parse(json)
+  } catch {
+    return
+  }
+}
+
+// Marker JSON never contains `-->` or `<`,
+// so this also skips the placeholders nested in a fallback.
+function decodeSlotMarkerIn (html: string, dataStart: number, dataEnd: number): IslandSlotMarker | undefined {
+  if (html[dataEnd - 1] !== ']') { return }
+  const tag = html.indexOf('<', dataStart)
+  if (tag !== -1 && tag < dataEnd) { return }
+  const tuple = tryDecodeMarker(html.slice(dataStart, dataEnd))
+  return isSlotMarker(tuple) ? tuple : undefined
 }

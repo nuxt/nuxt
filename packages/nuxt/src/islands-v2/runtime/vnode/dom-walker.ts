@@ -16,26 +16,21 @@ import {
 } from 'vue'
 import { escapeHtml } from '@vue/shared'
 import {
+  type DecodedMarker,
   FRAGMENT_END,
   FRAGMENT_START,
   type IslandComponentMarker,
-  type IslandSlotMarker,
-  type IslandTeleportMarker,
   type MarkerSet,
   type RegionToken,
   TELEPORT_END,
   TELEPORT_START,
   VNODE_RESERVED_PROPS,
   createMarkerSet,
+  decodeMarkerComment,
   findRegionEnd,
-  hasMarkerPrefix,
-  isComponentMarker,
-  isSlotMarker,
-  isTeleportMarker,
-  tryDecodeMarker,
 } from '../utils/markers'
 import loader from '../loader'
-import { MAX_FALLBACK_DEPTH, MAX_SLOT_PLACEHOLDERS, type SlotPlaceholderBudget, claimPlaceholderSlots, expandsFallback } from '../utils/render-slots'
+import { MAX_FALLBACK_DEPTH, MAX_SLOT_PLACEHOLDERS, type SlotPlaceholderBudget, claimPlaceholderSlots, expandsFallback, hasOwnSlot } from '../utils/render-slots'
 import slotPlaceholder from '../slot-placeholder'
 import { renderDiagnostics } from '../../../app/diagnostics/render'
 
@@ -158,14 +153,22 @@ export interface WalkContext {
   serialize?: boolean
 }
 
-type DecodedMarker =
-  | { kind: 'component', tuple: IslandComponentMarker, markers: MarkerSet }
-  | { kind: 'teleport', tuple: IslandTeleportMarker, markers: MarkerSet }
-  | { kind: 'slot', tuple: IslandSlotMarker, markers: MarkerSet }
-
 interface WalkResult {
   next: ChildNode | null
   vnodes: VNode[]
+}
+
+interface PlaceholderEnd {
+  closing: Comment
+  /**
+   * Fragment starts in a filled placeholder's content that no fragment end in it closes.
+   */
+  starts?: Comment[]
+  /**
+   * Whether the filled content has fragment anchors that do not pair up, which the page's slot
+   * rendered. Vue would pair them with other anchors, so the placeholder cannot be hydrated.
+   */
+  unbalanced: boolean
 }
 
 type InternalVNode = VNode & { ssContent?: VNode | null, ssFallback?: VNode | null, memo?: unknown[] }
@@ -306,32 +309,6 @@ export function walkSiblings (first: ChildNode | null, stop: Node | null, contex
   return vnodes
 }
 
-// A remote island's teleport markers are ignored, or its server could place content anywhere
-// in the host page. Its component markers only count when the host may import their chunk.
-export function decodeMarkerComment (data: string, markerSets: MarkerSet[], remote: RemoteIsland | undefined): DecodedMarker | null {
-  // Only the island's own slot placeholders are filled.
-  // A nested island's slot markers stay plain comments.
-  const own = markerSets[0]!
-  if (hasMarkerPrefix(data, own.slot)) {
-    const tuple = tryDecodeMarker(data.slice(own.slot.length))
-    return isSlotMarker(tuple) ? { kind: 'slot', tuple, markers: own } : null
-  }
-  for (const markers of markerSets) {
-    if (hasMarkerPrefix(data, markers.component)) {
-      const tuple = tryDecodeMarker(data.slice(markers.component.length))
-      if (!isComponentMarker(tuple)) { return null }
-      if (remote && !(remote.chunks && Object.hasOwn(remote.chunks, tuple[1]))) { return null }
-      return { kind: 'component', tuple, markers }
-    }
-    if (remote) { continue }
-    if (hasMarkerPrefix(data, markers.teleport)) {
-      const tuple = tryDecodeMarker(data.slice(markers.teleport.length))
-      return isTeleportMarker(tuple) ? { kind: 'teleport', tuple, markers } : null
-    }
-  }
-  return null
-}
-
 export function fragmentToken (node: Node): RegionToken {
   return anchorToken(node, FRAGMENT_START, FRAGMENT_END)
 }
@@ -384,6 +361,33 @@ export function createPlaceholderBudgets (): IslandPlaceholderBudgets {
 }
 
 /**
+ * Read the marker of a comment with the walk's accepted nonces, `null` for a plain comment.
+ * The result is cached per comment.
+ */
+export function readMarker (comment: Comment, context: WalkContext): DecodedMarker | null {
+  if (context.plain) { return null }
+  let marker = context.decoded.get(comment)
+  if (marker === undefined) {
+    marker = decodeMarkerComment(comment.data, context.markerSets, context.options.remote)
+    context.decoded.set(comment, marker)
+  }
+  return marker
+}
+
+/**
+ * Find the closing comment of a slot placeholder. The server fills only a placeholder whose closing
+ * comment directly follows its opening one, putting one fragment in between.
+ */
+export function findPlaceholderEnd (open: Comment, marker: DecodedMarker, context: WalkContext, stop: Node | null): PlaceholderEnd | undefined {
+  const next = open.nextSibling
+  if (next && next !== stop && isCommentWith(next, marker.markers.slotEnd)) { return { closing: next as Comment, unbalanced: false } }
+  const closing = filledPlaceholderEnd(open, context, stop)
+  if (!closing) { return }
+  const { starts, ends } = unmatchedAnchors(open.nextSibling!, closing.previousSibling!)
+  return { closing, starts, unbalanced: starts.length > 0 || ends > 0 }
+}
+
+/**
  * Each instance owns its `Static` VNode, so copies of one walk result can mount side by side.
  * One node per component, as Vue hydrates a component root as a single DOM node.
  */
@@ -419,16 +423,17 @@ function handleMarkerComment (
   if (marker.kind === 'component') {
     const closing = findClosingMarker(comment, marker, context, stop)
     if (!closing) { return }
+    const fallback = mountFallback(comment, closing, marker.tuple, context)
+    const reserved = claimPlaceholdersIn(comment.nextSibling, closing, context)
+    const placeholders = { ...context.placeholders, inline: { count: MAX_SLOT_PLACEHOLDERS - reserved, next: context.placeholders.inline } }
+    const { nonce, nonces, slots, remote } = context.options
     return {
       next: closing.nextSibling,
       vnodes: [
         createCommentVNode(comment.data),
-        renderClientComponent(
-          marker.tuple,
-          context.options,
-          mountFallback(comment, closing, marker.tuple, context),
-          reservePlaceholders(comment.nextSibling, closing, context),
-        ),
+        h(Suspense, null, {
+          default: () => h(loader, { data: marker.tuple, nonce, nonces, islandSlots: slots, remote, fallback, placeholders }),
+        }),
         createCommentVNode(marker.markers.componentEnd),
       ],
     }
@@ -456,10 +461,10 @@ function handleSlotMarker (
   context: WalkContext,
   stop: Node | null,
 ): WalkResult | undefined {
-  const unbalanced = findUnbalancedPlaceholderEnd(comment, context, stop)
-  if (unbalanced) { return renderUnbalancedPlaceholder(comment, marker, unbalanced, context) }
-  const closing = findPlaceholderEnd(comment, marker, context, stop)
-  if (!closing) { return }
+  const end = findPlaceholderEnd(comment, marker, context, stop)
+  if (!end) { return }
+  const { closing, starts } = end
+  if (end.unbalanced) { return renderUnbalancedPlaceholder(comment, marker, closing, starts!, context) }
   const [name, props, slotScopeId, fallback] = marker.tuple
   const islandSlots = claimPlaceholderSlots(context.options.slots, name, context.placeholders.inline)
   const fallbackOptions = islandSlots ? { ...context.options, slots: undefined } : context.options
@@ -487,11 +492,11 @@ function handleSlotMarker (
 
 // The placeholder's content stays static, its stray fragment starts turned into plain comments,
 // as Vue removes every node after a `<!--[-->` it cannot pair when hydrating it.
-function renderUnbalancedPlaceholder (open: Comment, marker: Extract<DecodedMarker, { kind: 'slot' }>, closing: Comment, context: WalkContext): WalkResult {
+function renderUnbalancedPlaceholder (open: Comment, marker: Extract<DecodedMarker, { kind: 'slot' }>, closing: Comment, starts: Comment[], context: WalkContext): WalkResult {
   claimUnbalancedPlaceholder(marker, context)
   const start = open.nextSibling!
   const end = closing.previousSibling!
-  for (const stray of unmatchedAnchors(start, end).starts) { stray.data = '' }
+  for (const stray of starts) { stray.data = '' }
   const plain = plainContextOf(context)
   const run: Node[] = []
   for (const node of siblingsAfter(start, end)) {
@@ -526,16 +531,6 @@ function plainContextOf (context: WalkContext): WalkContext {
   return { ...context, markerAncestors: new Set(), plain: true, previousRuns: undefined }
 }
 
-function readMarker (comment: Comment, context: WalkContext): DecodedMarker | null {
-  if (context.plain) { return null }
-  let marker = context.decoded.get(comment)
-  if (marker === undefined) {
-    marker = decodeMarkerComment(comment.data, context.markerSets, context.options.remote)
-    context.decoded.set(comment, marker)
-  }
-  return marker
-}
-
 function findClosingMarker (start: Comment, open: DecodedMarker, context: WalkContext, stop: Node | null): Comment | undefined {
   const end = open.kind === 'slot' ? open.markers.slotEnd : open.markers.componentEnd
   return findCachedRegionEnd(start, (node) => {
@@ -544,23 +539,6 @@ function findClosingMarker (start: Comment, open: DecodedMarker, context: WalkCo
     const marker = readMarker(node as Comment, context)
     return marker?.kind === open.kind && marker.markers === open.markers ? 'open' : undefined
   }, context, stop)
-}
-
-// The server fills only a placeholder whose closing comment directly follows its opening one,
-// putting one fragment in between.
-function findPlaceholderEnd (open: Comment, marker: DecodedMarker, context: WalkContext, stop: Node | null): Comment | undefined {
-  const next = open.nextSibling
-  if (next && next !== stop && isCommentWith(next, marker.markers.slotEnd)) { return next as Comment }
-  return filledPlaceholderEnd(open, context, stop)
-}
-
-// A filled placeholder whose fragment holds unbalanced anchors the page's slot rendered.
-// Vue would pair them with other anchors, so it cannot be hydrated.
-function findUnbalancedPlaceholderEnd (open: Comment, context: WalkContext, stop: Node | null): Comment | undefined {
-  const closing = filledPlaceholderEnd(open, context, stop)
-  if (!closing) { return }
-  const { starts, ends } = unmatchedAnchors(open.nextSibling!, closing.previousSibling!)
-  return starts.length > 0 || ends > 0 ? closing : undefined
 }
 
 function filledPlaceholderEnd (open: Node, context: WalkContext, stop: Node | null): Comment | undefined {
@@ -661,7 +639,7 @@ function createStaticRun (nodes: Node[], context: WalkContext): VNode[] {
     // A unique key makes Vue replace a different node instead of patching it.
     return nodes.map(node => createVNode(StaticNode, { key: ++STATIC_RUN_ID, html: serializeNode(node) }))
   }
-  const previous = context.previousRuns ? findPreviousRun(nodes, context.previousRuns) : undefined
+  const previous = context.previousRuns?.get(staticRunKey(nodes)!)?.pop()
   // Dev Vue replaces a static run whose HTML changed, so the old run gets the same HTML.
   if (previous && !previous.children) { previous.children = nodes.map(serializeNode).join('') }
   const vnode: InternalVNode = createStaticVNode((previous?.children as string | undefined) ?? '', nodes.length)
@@ -683,10 +661,6 @@ function createStaticRun (nodes: Node[], context: WalkContext): VNode[] {
     vnode.memo = []
   }
   return [vnode]
-}
-
-function findPreviousRun (nodes: Node[], runs: Map<string, VNode[]>): VNode | undefined {
-  return runs.get(staticRunKey(nodes)!)?.pop()
 }
 
 function siblingsFrom (first: Node, count: number): Node[] | undefined {
@@ -762,17 +736,6 @@ function cloneVNodeTree (vnode: InternalVNode): VNode {
   return clone
 }
 
-function renderClientComponent (data: IslandComponentMarker, options: DomToVNodeOptions, fallback: VNode | undefined, placeholders: IslandPlaceholderBudgets): VNode {
-  return h(Suspense, null, {
-    default: () => h(loader, { data, nonce: options.nonce, nonces: options.nonces, islandSlots: options.slots, remote: options.remote, fallback, placeholders }),
-  })
-}
-
-function reservePlaceholders (first: ChildNode | null, closing: Comment, context: WalkContext): IslandPlaceholderBudgets {
-  const reserved = claimPlaceholdersIn(first, closing, context)
-  return { ...context.placeholders, inline: { count: MAX_SLOT_PLACEHOLDERS - reserved, next: context.placeholders.inline } }
-}
-
 function fallbackPlaceholdersOf (placeholders: IslandPlaceholderBudgets): IslandPlaceholderBudgets & { fallbackDepth: number } {
   return { ...placeholders, fallbackDepth: (placeholders.fallbackDepth ?? 0) + 1 }
 }
@@ -780,7 +743,8 @@ function fallbackPlaceholdersOf (placeholders: IslandPlaceholderBudgets): Island
 // Claim the placeholders from `first` up to `stop` as `handleSlotMarker` would,
 // returning how many took a page slot.
 function claimPlaceholdersIn (first: ChildNode | null, stop: Node | null, context: WalkContext): number {
-  if (!context.options.slots) { return 0 }
+  // Slots are live, so this is checked again on each call.
+  if (!hasOwnSlot(context.options.slots)) { return 0 }
   let claimed = 0
   for (let node = first; node && node !== stop; node = node.nextSibling) {
     if (node.nodeType === Node.ELEMENT_NODE && context.markerAncestors.has(node)) {
@@ -789,14 +753,13 @@ function claimPlaceholdersIn (first: ChildNode | null, stop: Node | null, contex
     }
     const marker = node.nodeType === Node.COMMENT_NODE ? readMarker(node as Comment, context) : null
     if (marker?.kind !== 'slot') { continue }
-    const unbalanced = findUnbalancedPlaceholderEnd(node as Comment, context, stop)
-    if (unbalanced) {
+    const end = findPlaceholderEnd(node as Comment, marker, context, stop)
+    if (!end) { continue }
+    if (end.unbalanced) {
       if (claimUnbalancedPlaceholder(marker, context)) { claimed++ }
-      node = unbalanced
+      node = end.closing
       continue
     }
-    const closing = findPlaceholderEnd(node as Comment, marker, context, stop)
-    if (!closing) { continue }
     const { tuple: [name, , , fallback], markers } = marker
     const fallbackPlaceholders = fallbackPlaceholdersOf(context.placeholders)
     if (claimPlaceholderSlots(context.options.slots, name, context.placeholders.inline)) {
@@ -807,7 +770,7 @@ function claimPlaceholdersIn (first: ChildNode | null, stop: Node | null, contex
       scope.placeholders = fallbackPlaceholders
       claimed += claimPlaceholdersIn(content.firstChild, null, scope)
     }
-    node = closing
+    node = end.closing
   }
   return claimed
 }

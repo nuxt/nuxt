@@ -62,9 +62,9 @@ describe('createSsrLoadClientTransform', () => {
     expect(code.split(SERVER_MODULE)).toHaveLength(2)
   })
 
-  it('renders dynamic components through the vnode statement helper without a chunk', () => {
+  it('pushes the render of dynamic components without a chunk', () => {
     const code = compile('<component :is="X" v-load-client />', true)
-    expect(code).toContain('_islandRenderClientVNode(_push, _resolveDynamicComponent(_ctx.X), _attrs, null, _parent, {})')
+    expect(code).toContain('_push(_islandRenderClient(_resolveDynamicComponent(_ctx.X), _attrs, null, _parent, {}))')
   })
 
   it('imports SSR helpers from `ssrRuntimeModuleName`', () => {

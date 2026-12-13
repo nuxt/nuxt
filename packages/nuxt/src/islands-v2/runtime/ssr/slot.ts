@@ -1,9 +1,9 @@
 import type { ComponentInternalInstance } from 'vue'
 import { toRaw } from 'vue'
 import { ssrRenderSlotInner, ssrRenderSlot as vueSsrRenderSlot } from 'vue/server-renderer'
-import { type IslandSlotMarker, encodeMarker } from '../utils/markers'
+import { type IslandSlotMarker, writeSlotMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
-import { markerProps, markersOf, ssrContextOf } from './render-state'
+import { markerProps, ssrContextOf } from './render-state'
 import { type PushFn, type SSRSlots, chain, unroll } from './buffer'
 
 /**
@@ -27,10 +27,10 @@ export function ssrRenderSlot (
   slotScopeId?: string,
 ): void {
   const vueSlots = slots as Parameters<typeof vueSsrRenderSlot>[0]
-  const markers = markersOf(parentComponent)
+  const islands = ssrContextOf(parentComponent)?.islands
   // A root `<slot>` placed in a child's slot content has the child as parent,
   // so compare against the root's slots object instead.
-  if (!markers || toRaw(slots) !== ssrContextOf(parentComponent)?.islands?.root?.component?.slots) {
+  if (!islands || toRaw(slots) !== islands.root?.component?.slots) {
     vueSsrRenderSlot(vueSlots, slotName, slotProps, fallbackRenderFn && (() => fallbackRenderFn(push)), push, parentComponent, slotScopeId)
     return
   }
@@ -41,12 +41,10 @@ export function ssrRenderSlot (
   marker.hasAsync = true
   push(marker)
   const fallback: SSRBuffer = []
-  const fallbackPush: PushFn = (item) => {
-    fallback.push(item)
-  }
+  const fallbackPush: PushFn = item => fallback.push(item)
   ssrRenderSlotInner(vueSlots, slotName, slotProps, fallbackRenderFn && (() => fallbackRenderFn(fallbackPush)), fallbackPush, parentComponent, slotScopeId)
   marker.push(chain(unroll(fallback), (html): SSRBuffer => {
     const tuple: IslandSlotMarker = [slotName, markerProps(slotProps), slotScopeId || null, html]
-    return [`<!--${markers.slot}${encodeMarker(tuple)}--><!--${markers.slotEnd}-->`]
+    return [writeSlotMarker(islands.markers, tuple)]
   }))
 }

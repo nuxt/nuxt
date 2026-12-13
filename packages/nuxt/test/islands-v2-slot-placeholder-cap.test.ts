@@ -62,6 +62,14 @@ describe('slot placeholders per island render', () => {
   })
 
   it.each([
+    ['server', serverHtml],
+    ['client', clientHtml],
+  ])('renders the fallback at a placeholder named after an inherited method on the %s', async (_, renderHtml) => {
+    const html = await renderHtml(['toString', 'valueOf', 'hasOwnProperty'].map(name => placeholders(1, name)).join(''), SLOTS)
+    expect(count(html, '<i>none</i>')).toBe(3)
+  })
+
+  it.each([
     ['placeholders past the cap', 'server', serverHtml, placeholders(MAX_SLOT_PLACEHOLDERS + 5, 'default'), 'NUXT_E4028'],
     ['placeholders past the cap', 'client', clientHtml, placeholders(MAX_SLOT_PLACEHOLDERS + 5, 'default'), 'NUXT_E4028'],
     ['fallbacks past the depth limit', 'server', serverHtml, nested(MAX_FALLBACK_DEPTH + 2, 'missing', '<i>none</i>').repeat(2), 'NUXT_E4029'],

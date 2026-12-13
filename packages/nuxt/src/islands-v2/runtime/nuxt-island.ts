@@ -9,6 +9,7 @@ import type { RemoteIsland } from './vnode/dom-walker'
 import { domToVNode, outerHTMLOf } from './vnode/dom-to-vnode'
 import { htmlToVNode } from './vnode/html-to-vnode'
 import {
+  type MarkerNonces,
   type MarkerSet,
   createMarkerNonce,
   createMarkerSet,
@@ -48,6 +49,7 @@ const ERROR_PAYLOAD_PREFIX = 'nuxt-island-error:'
  */
 const REBOUND_NONCES = new WeakMap<NuxtApp, Map<string, Map<string, string>>>()
 const MISSING_NONCES_WARNED = new Set<string>()
+const MAX_CHECKED_NONCES = 2
 
 const NuxtIsland = defineComponent({
   name: 'NuxtIsland',
@@ -58,26 +60,14 @@ const NuxtIsland = defineComponent({
       required: true,
     },
     lazy: Boolean,
-    props: {
-      type: Object,
-      default: () => undefined,
-    },
+    props: Object,
     context: {
       type: Object,
       default: () => ({}),
     },
-    scopeId: {
-      type: String as PropType<string | undefined | null>,
-      default: () => undefined,
-    },
-    source: {
-      type: String,
-      default: () => undefined,
-    },
-    dangerouslyLoadClientComponents: {
-      type: Boolean,
-      default: false,
-    },
+    scopeId: String as PropType<string | undefined | null>,
+    source: String,
+    dangerouslyLoadClientComponents: Boolean,
   },
   emits: ['error'],
   async setup (props, { expose, emit, slots }) {
@@ -122,7 +112,7 @@ const NuxtIsland = defineComponent({
           serverIsland.value = { html: boundHtml, markers: createMarkerSet(bound.nonce) }
           // The only nonces the client hydrates this HTML with (see `islandNonces`).
           nuxtApp.payload.islandNonces ||= {}
-          nuxtApp.payload.islandNonces[islandKey.value] = bound
+          nuxtApp.payload.islandNonces[islandKey.value] = holdsNonces(boundHtml, markerNonces, bound) ? bound : 0
         } else {
           tree.value = htmlToVNode(html, { ...markerNonces, previous: tree.value, slots, remote })
           inert = false
@@ -149,7 +139,9 @@ const NuxtIsland = defineComponent({
         return
       }
       // Only the inline payload always comes from the render of this HTML.
-      const markerNonces = readMarkerNonces(toRaw(nuxtApp.payload.islandNonces)?.[islandKey.value], false)
+      const stored = toRaw(nuxtApp.payload.islandNonces)?.[islandKey.value]
+      // HTML without markers hydrates with a nonce no comment carries.
+      const markerNonces = stored === 0 ? { nonce: createMarkerNonce() } : readMarkerNonces(stored, false)
       const entry = toRaw(nuxtApp.payload.data[islandKey.value])
       if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, islandKey.value) }
       const el = instance.vnode.el as Node
@@ -192,6 +184,12 @@ function warnMissingNonces (name: string, islandKey: string): void {
   if (MISSING_NONCES_WARNED.has(islandKey)) { return }
   MISSING_NONCES_WARNED.add(islandKey)
   renderDiagnostics.NUXT_E4032({ name, islandKey })
+}
+
+// HTML without any nonce of its response, as sent or rebound, can hold no marker.
+// Past a few nonces, the check costs more than the payload it saves.
+function holdsNonces (html: string, ...sets: MarkerNonces[]): boolean {
+  return sets.some(({ nonce, nonces = [] }) => 1 + nonces.length > MAX_CHECKED_NONCES || html.includes(nonce) || nonces.some(n => html.includes(n)))
 }
 
 function reboundNoncesOf (nuxtApp: NuxtApp, islandKey: string): Map<string, string> {

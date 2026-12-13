@@ -12,6 +12,7 @@ import {
   type TemplateChildNode,
   type TransformContext,
   type VNodeCall,
+  createCallExpression,
   createObjectExpression,
   createObjectProperty,
   createSimpleExpression,
@@ -47,7 +48,6 @@ type TaggedDirective = DirectiveNode & { __islandSsr?: true }
 
 const BOUNDARY_IDENTIFIER = '_islandClientBoundary'
 const RENDER_IDENTIFIER = '_islandRenderClient'
-const RENDER_VNODE_IDENTIFIER = '_islandRenderClientVNode'
 const BOUNDARY_MODULE = '#islands-v2/ssr/client-component'
 const DIRECTIVE_NAME = 'load-client'
 const ALL_SLOTS_MODIFIER = 'slots'
@@ -111,8 +111,7 @@ function finishRoot (pending: PendingBoundary[], context: TransformContext): voi
   if (used && !context.imports.some(item => item.path === BOUNDARY_MODULE)) {
     context.imports.push({
       exp: createSimpleExpression(
-        `{ IslandClientBoundary as ${BOUNDARY_IDENTIFIER}, ssrRenderClientComponent as ${RENDER_IDENTIFIER}, ` +
-          `ssrRenderClientVNode as ${RENDER_VNODE_IDENTIFIER} }`,
+        `{ IslandClientBoundary as ${BOUNDARY_IDENTIFIER}, ssrRenderClientComponent as ${RENDER_IDENTIFIER} }`,
         false,
       ),
       path: BOUNDARY_MODULE,
@@ -132,12 +131,12 @@ function wrapSsrCall (entry: PendingBoundary): boolean {
     return true
   }
   // `_ssrRenderVNode(_push, _createVNode(comp, props, slots), _parent)` becomes
-  // `_islandRenderClientVNode(_push, comp, props, slots, _parent, options)`.
+  // `_push(_islandRenderClient(comp, props, slots, _parent, options))`.
   if (callee === 'ssrRenderVNode') {
     const [push, vnode] = call.arguments as [string, CallExpression]
     const [component, props = 'null', slots = 'null'] = vnode.arguments
-    call.callee = RENDER_VNODE_IDENTIFIER
-    call.arguments = [push, component!, props, slots, '_parent', options]
+    call.callee = push
+    call.arguments = [createCallExpression(RENDER_IDENTIFIER, [component!, props, slots, '_parent', options])]
     return true
   }
   return false

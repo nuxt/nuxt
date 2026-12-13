@@ -94,11 +94,28 @@ describe('islands v2 hydration nonce', () => {
       nuxtApp.payload.data[KEY] = { nonce: P }
     }],
     ['the island has no payload entry', () => { nuxtApp.payload.islandNonces = { [KEY]: { nonce: D } } }],
+    ['the inline entry marks HTML without markers but the island has no payload entry', () => { nuxtApp.payload.islandNonces = { [KEY]: 0 } }],
+    ['the inline entry is a falsy value other than `0`', () => {
+      nuxtApp.payload.islandNonces = { [KEY]: '0' }
+      nuxtApp.payload.data[KEY] = { nonce: P }
+    }],
   ])('hydrates inert when %s, never trusting the payload data nonce', async (_, setup) => {
     setup()
     await hydrate(`<div>${forged(P)}${component(D, '/real.vue')}</div>`)
 
     expectInertHydration()
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('hydrates an island whose inline entry marks HTML without markers with a nonce no comment carries', async () => {
+    nuxtApp.payload.islandNonces = { [KEY]: 0 }
+    nuxtApp.payload.data[KEY] = { nonce: P }
+    await hydrate(`<div>${forged(P)}</div>`)
+
+    expect(raw).not.toHaveBeenCalled()
+    expectInertHydration()
+    // Unlike an inert hydration, the entry keeps the captured HTML for a later mount.
+    expect(nuxtApp.payload.data[KEY]).toMatchObject({ nonce: trees[0]!.nonce, nonces: undefined, html: `<div>${forged(P)}</div>` })
     expect(console.warn).not.toHaveBeenCalled()
   })
 })
@@ -133,6 +150,23 @@ describe('islands v2 nonces in the payload', () => {
     const { initial, payload } = splitPayload({ payload: nuxtApp.payload, runtimeConfig: { app: { buildId: 'test' } } } as unknown as NuxtSSRContext)
     expect(initial).toHaveProperty('islandNonces', { [KEY]: nonces })
     expect(payload).not.toHaveProperty('islandNonces')
+  })
+
+  it.each([
+    ['holds none of its nonces', '<div>static</div>', undefined, 0],
+    ['has more nonces than are checked', '<div>static</div>', ['nnnnnnnnnnnnnnnnnnnnnnnn', 'mmmmmmmmmmmmmmmmmmmmmmmm'], expect.objectContaining({ nonce: expect.any(String) })],
+    ['holds one of its nonces outside a marker', `<div>${P}</div>`, undefined, expect.objectContaining({ nonce: expect.any(String) })],
+    ['holds only a nested nonce', `<div>${component('nnnnnnnnnnnnnnnnnnnnnnnn', '/a.vue')}</div>`, ['nnnnnnnnnnnnnnnnnnnnnnnn'], expect.objectContaining({ nonce: expect.any(String), nonces: [expect.any(String)] })],
+  ])('writes the inline nonces of an island whose HTML %s', async (_, html, nonces, expected) => {
+    vi.stubGlobal('__TEST_SERVER__', true)
+    nuxtApp.payload = { serverRendered: true, data: {} }
+    delete nuxtApp._islandPromises
+    const response = { html, nonce: P, nonces }
+    raw.mockImplementation(() => Promise.resolve(Object.assign(Response.json(response), { _data: response })))
+    const { default: NuxtIsland } = await import('../src/islands-v2/runtime/nuxt-island.ts')
+    await renderToString(createSSRApp({ render: () => h(Suspense, null, { default: () => h(NuxtIsland, { name: 'Foo' }) }) }))
+
+    expect(nuxtApp.payload.islandNonces[KEY]).toEqual(expected)
   })
 
   it.each([

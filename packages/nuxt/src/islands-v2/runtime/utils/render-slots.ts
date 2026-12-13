@@ -1,6 +1,6 @@
 import { Fragment, createElementVNode, createStaticVNode, renderSlot } from 'vue'
 import type { Slots, VNode } from 'vue'
-import { type IslandSlotMarker, type MarkerSet, isSlotMarker, tryDecodeMarker } from './markers'
+import { type IslandSlotMarker, type MarkerSet, findSlotMarkers } from './markers'
 import { renderDiagnostics } from '../../../app/diagnostics/render'
 
 export interface SlotPlaceholderBudget {
@@ -16,14 +16,6 @@ export interface SlotPlaceholderBudget {
   next?: SlotPlaceholderBudget
 }
 
-interface FoundPlaceholder {
-  marker: IslandSlotMarker
-  /**
-   * Index right after the opening comment, where the placeholder's content goes.
-   */
-  end: number
-}
-
 type SlottedVNode = VNode & { slotScopeIds?: string[] }
 
 // Each placeholder renders the page's slot again, so island HTML from another app could repeat
@@ -34,7 +26,8 @@ export const MAX_SLOT_PLACEHOLDERS = 1024
 // Nesting placeholders in fallbacks would multiply the output, so deeper fallbacks stay plain HTML.
 export const MAX_FALLBACK_DEPTH = 2
 
-const COMMENT_END = '-->'
+// Null prototype, so a slot named after an inherited method such as `toString` finds nothing.
+const NO_SLOTS: Slots = Object.freeze(Object.create(null))
 
 /**
  * Server render of island HTML with the page's slots rendered into the island's slot placeholders,
@@ -51,7 +44,7 @@ export function renderIslandSlots (html: string, markers: MarkerSet, slots: Slot
  * builds the same root for a fetched island as for a hydrated one. Server and client share it.
  */
 export function anchorsIslandRoot (html: string, markers: MarkerSet): boolean {
-  return startsWithLoneComment(html) || !findPlaceholders(html, markers).next().done
+  return startsWithLoneComment(html) || !findSlotMarkers(html, markers).next().done
 }
 
 /**
@@ -84,12 +77,34 @@ export function expandsFallback (fallback: string, depth: number, markers: Marke
 
 /**
  * The page's slots if `name` is one of their own slot functions other than `fallback`,
- * else an empty object. A slot marker's name comes from HTML, so it may be an inherited key
+ * else no slots. A slot marker's name comes from HTML, so it may be an inherited key
  * or Vue's internal `_` flag, which `renderSlot` would otherwise call.
  */
 export function ownSlots (slots: Slots | undefined, name: string): Slots {
+  return slots && isOwnSlot(slots, name) ? slots : NO_SLOTS
+}
+
+/**
+ * Whether some slot name makes `ownSlots` return the page's slots,
+ * so that a slot placeholder can claim them.
+ */
+export function hasOwnSlot (slots: Slots | undefined): boolean {
+  return !!slots && Object.getOwnPropertyNames(slots).some(name => isOwnSlot(slots, name))
+}
+
+/**
+ * Vue's `renderSlot` for a slot placeholder, with the placeholder's slot scope id on the result.
+ * Server and client share it.
+ */
+export function renderScopedSlot (slots: Slots, name: string, props: Record<string, any>, fallback: (() => VNode[]) | undefined, slotScopeId: string | null | undefined): VNode {
+  const vnode = renderSlot(slots, name, props, fallback, true)
+  if (slotScopeId) { (vnode as SlottedVNode).slotScopeIds = [slotScopeId] }
+  return vnode
+}
+
+function isOwnSlot (slots: Slots, name: string): boolean {
   // `<NuxtIsland>` renders its `fallback` slot itself while loading or on error.
-  return slots && name !== '_' && name !== 'fallback' && Object.hasOwn(slots, name) && typeof slots[name] === 'function' ? slots : {}
+  return name !== '_' && name !== 'fallback' && Object.hasOwn(slots, name) && typeof slots[name] === 'function'
 }
 
 // Vue hydrates a component root as one node unless it starts with `<!--[-->`, so a root of several
@@ -101,7 +116,7 @@ function startsWithLoneComment (html: string): boolean {
 function renderParts (html: string, markers: MarkerSet, slots: Slots | undefined, budget: SlotPlaceholderBudget, depth: number): VNode[] {
   const vnodes: VNode[] = []
   let from = 0
-  for (const { marker, end } of findPlaceholders(html, markers)) {
+  for (const { marker, end } of findSlotMarkers(html, markers)) {
     vnodes.push(createStaticVNode(html.slice(from, end), 1), renderPlaceholder(marker, markers, slots, budget, depth))
     from = end
   }
@@ -115,44 +130,5 @@ function renderPlaceholder ([name, props, slotScopeId, fallback]: IslandSlotMark
   const renderFallback = () => expandsFallback(fallback, depth + 1, markers, budget)
     ? renderParts(fallback, markers, fallbackSlots, budget, depth + 1)
     : [createStaticVNode(fallback, 1)]
-  const slot = renderSlot(placeholderSlots ?? {}, name, props ?? {}, renderFallback, true)
-  if (slotScopeId) { (slot as SlottedVNode).slotScopeIds = [slotScopeId] }
-  return slot
-}
-
-function* findPlaceholders (html: string, markers: MarkerSet): Generator<FoundPlaceholder> {
-  const open = `<!--${markers.slot}[`
-  const close = `<!--${markers.slotEnd}${COMMENT_END}`
-  const lastClose = html.lastIndexOf(close)
-  const commentEndFrom = createForwardSearch(html, COMMENT_END)
-  for (let start = html.indexOf(open); start !== -1 && start < lastClose; start = html.indexOf(open, start + open.length)) {
-    const commentEnd = commentEndFrom(start + open.length)
-    if (commentEnd === -1) { return }
-    const end = commentEnd + COMMENT_END.length
-    const marker = html.startsWith(close, end) ? decodePlaceholderMarker(html, start + open.length - 1, commentEnd) : undefined
-    if (marker) { yield { marker, end } }
-  }
-}
-
-// Marker JSON never contains `-->` or `<`,
-// so this also skips the placeholders nested in a fallback.
-function decodePlaceholderMarker (html: string, dataStart: number, dataEnd: number): IslandSlotMarker | undefined {
-  if (html[dataEnd - 1] !== ']' || !isTagFree(html, dataStart, dataEnd)) { return }
-  const tuple = tryDecodeMarker(html.slice(dataStart, dataEnd))
-  return isSlotMarker(tuple) ? tuple : undefined
-}
-
-function isTagFree (html: string, from: number, to: number): boolean {
-  const tag = html.indexOf('<', from)
-  return tag === -1 || tag >= to
-}
-
-// Index of `search` at or after `from`, for `from` values that only grow. A match still ahead
-// is reused, so a run of openers sharing one comment end is not searched once per opener.
-function createForwardSearch (html: string, search: string): (from: number) => number {
-  let found = -1
-  return (from) => {
-    if (found < from) { found = html.indexOf(search, from) }
-    return found
-  }
+  return renderScopedSlot(placeholderSlots ?? NO_SLOTS, name, props ?? {}, renderFallback, slotScopeId)
 }

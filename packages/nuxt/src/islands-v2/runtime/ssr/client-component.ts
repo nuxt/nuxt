@@ -3,7 +3,7 @@ import { createVNode, defineComponent, popScopeId, pushScopeId } from 'vue'
 import { ssrRenderComponent, ssrRenderVNode } from 'vue/server-renderer'
 import { isPromise } from '@vue/shared'
 import { chunkPaths } from '#islands-v2-manifest'
-import { type IslandComponentMarker, encodeMarker } from '../utils/markers'
+import { type IslandComponentMarker, RESERVED_SLOT_NAMES, writeComponentMarkerEnd, writeMarker } from '../utils/markers'
 import { renderDiagnostics } from '../../../app/diagnostics/render'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { markerProps, ssrContextOf } from './render-state'
@@ -102,7 +102,8 @@ export function ssrRenderClientComponent (
   if (Object.hasOwn(chunkPaths, chunk)) { islands.chunks[chunk] = chunkPaths[chunk]! }
   const markers = islands.markers
 
-  const captured: Record<string, SSRBuffer> = {}
+  // No prototype, so a slot named like an `Object.prototype` key is still captured.
+  const captured: Record<string, SSRBuffer> = Object.create(null)
   // Built by hand, unlike in `ssrRenderComponent`, so the vnode can be recorded in `CLIENT_VNODES`.
   const vnode = createVNode(is, props, captureSlots(slots, captured, parent))
   CLIENT_VNODES.add(vnode)
@@ -118,30 +119,14 @@ export function ssrRenderClientComponent (
         if (slotHtml || mount) { tuple.push(slotHtml ?? {}) }
         if (mount) { tuple.push(1) }
         return [
-          `<!--${markers.component}${encodeMarker(tuple)}-->`,
+          writeMarker(markers, 'component', tuple),
           // Fragment anchors let the client hydrate this HTML as one fragment and later replace it.
           mount ? `<!--[-->${html}<!--]-->` : html,
-          `<!--${markers.componentEnd}-->`,
+          writeComponentMarkerEnd(markers),
         ]
       }),
     ),
   )
-}
-
-/**
- * Statement form of `ssrRenderClientComponent`, replacing Vue's `ssrRenderVNode` call
- * for dynamic components: `_push` comes first, then the same arguments.
- */
-export function ssrRenderClientVNode (
-  push: PushFn,
-  is: Component | string,
-  props: Record<string, any> | null | undefined,
-  slots: SSRSlots | null | undefined,
-  parent: ComponentInternalInstance,
-  options?: ClientRenderOptions,
-  slotScopeId?: string,
-): void {
-  push(ssrRenderClientComponent(is, props, slots, parent, options, slotScopeId))
 }
 
 export const IslandClientBoundary = /* @__PURE__ */ defineComponent({
@@ -157,11 +142,7 @@ export const IslandClientBoundary = /* @__PURE__ */ defineComponent({
     // Every real prop is declared, so `attrs` only holds scope ids: this vnode's own, which belongs
     // on the child's root, and slot scope ids, which Vue applies to the whole subtree.
     const rootScopeId = instance.vnode.scopeId
-    const slotScopeIds = attrs
-      ? Object.keys(attrs)
-          .filter(id => id !== rootScopeId)
-          .join(' ')
-      : ''
+    const slotScopeIds = Object.keys(attrs ?? {}).filter(id => id !== rootScopeId).join(' ')
     if (rootScopeId) { pushScopeId(rootScopeId) }
     try {
       push(
@@ -208,7 +189,7 @@ function captureUnrenderedSlots (
   let pending: Promise<void>[] | undefined
   for (const name of Object.keys(slots)) {
     const slot = slots[name]
-    if (name === '_' || name in rendered || typeof slot !== 'function') { continue }
+    if (RESERVED_SLOT_NAMES.has(name) || name in rendered || typeof slot !== 'function') { continue }
     let failure: unknown
     const skip = (error: unknown): void => {
       if (import.meta.dev) {
@@ -229,12 +210,16 @@ function captureUnrenderedSlots (
 }
 
 function renderSlotHtml (slot: SSRSlot, parent: ComponentInternalInstance): MaybePromise<string> {
+  return unroll(renderSlotToBuffer(slot, {}, parent, null))
+}
+
+function renderSlotToBuffer (slot: SSRSlot, props: Record<string, unknown>, parent: ComponentInternalInstance, scopeId: string | null): SSRBuffer {
   const buffer: SSRBuffer = []
-  const result = slot({}, (item) => { buffer.push(item) }, parent, null)
+  const result = slot(props, item => buffer.push(item), parent, scopeId)
   if (Array.isArray(result)) {
-    for (const item of renderVNodesToBuffer(result, parent, null)) { buffer.push(item) }
+    for (const item of renderVNodesToBuffer(result, parent, scopeId)) { buffer.push(item) }
   }
-  return unroll(buffer)
+  return buffer
 }
 
 function errorTrap (parent: ComponentInternalInstance, onError: (error: unknown) => void): ComponentInternalInstance {
@@ -257,6 +242,11 @@ function captureSlots (
   const wrapped: SSRSlots = {}
   for (const name of names) {
     const slot = slots[name]!
+    // The client would reject the whole marker over such a name, so the slot renders uncaptured.
+    if (RESERVED_SLOT_NAMES.has(name)) {
+      wrapped[name] = slot
+      continue
+    }
     wrapped[name] = (...args: Parameters<SSRSlot>) => {
       const [slotProps, push, parent = boundary, scopeId = null] = args
       // Render functions call slots without `push` and get vnodes back, rendered again for the marker.
@@ -267,20 +257,13 @@ function captureSlots (
         }
         return result
       }
-      const buffer: SSRBuffer = []
-      const bufferedPush: PushFn = (item) => {
-        buffer.push(item)
-      }
-      const result = slot(slotProps, bufferedPush, parent, scopeId)
-      if (Array.isArray(result)) {
-        for (const item of renderVNodesToBuffer(result, parent, scopeId)) { buffer.push(item) }
-      }
+      const buffer = renderSlotToBuffer(slot, slotProps, parent, scopeId)
       if (!(name in captured)) { captured[name] = buffer }
       for (const item of buffer) { push(item) }
     }
   }
-  return Object.assign(wrapped, { 
+  return Object.assign(wrapped, {
     // compiled slot objects carry `_: 1` so Vue hands them to the child untouched.
-    _: 1
+    _: 1,
   })
 }

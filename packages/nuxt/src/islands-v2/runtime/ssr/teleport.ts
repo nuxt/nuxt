@@ -1,9 +1,9 @@
 import type { ComponentInternalInstance } from 'vue'
 import { getCurrentInstance } from 'vue'
 import { ssrRenderTeleport as vueSsrRenderTeleport } from 'vue/server-renderer'
-import { type IslandTeleportMarker, encodeMarker } from '../utils/markers'
+import { type IslandTeleportMarker, writeMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
-import { markersOf } from './render-state'
+import { ssrContextOf } from './render-state'
 import { type PushFn, chain, unroll } from './buffer'
 import { insideClientComponent } from './client-component'
 
@@ -18,7 +18,7 @@ export function ssrRenderTeleport (
   disabled: boolean,
   parentComponent: ComponentInternalInstance,
 ): void {
-  const markers = markersOf(parentComponent)
+  const markers = ssrContextOf(parentComponent)?.islands?.markers
   // `getCurrentInstance()` is the component whose template holds the teleport,
   // even in slot content.
   if (!markers || insideClientComponent(getCurrentInstance())) {
@@ -28,7 +28,7 @@ export function ssrRenderTeleport (
   const open = (html?: string): string => {
     const tuple: IslandTeleportMarker = [target, !!disabled]
     if (html !== undefined) { tuple.push(html) }
-    return `<!--${markers.teleport}${encodeMarker(tuple)}-->`
+    return writeMarker(markers, 'teleport', tuple)
   }
   // Disabled content renders inline, so the client reads it from the DOM, not from the marker.
   if (disabled) {

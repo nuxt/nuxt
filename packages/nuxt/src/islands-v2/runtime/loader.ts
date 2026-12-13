@@ -6,6 +6,8 @@ import { type IslandPlaceholderBudgets, type RemoteIsland, cloneVNodes } from '.
 import { htmlToVNodes } from './vnode/html-to-vnode'
 import { createRemoteImportFn } from './utils/import-fn'
 
+import { remoteComponentIslands } from '#build/nuxt.config.mjs'
+
 const LOAD_FAILED: FunctionalComponent = () => null
 
 export default /* @__PURE__ */ defineComponent({
@@ -19,31 +21,11 @@ export default /* @__PURE__ */ defineComponent({
       type: String,
       required: true,
     },
-    nonces: {
-      type: Array as PropType<readonly string[]>,
-      required: false,
-      default: undefined,
-    },
-    islandSlots: {
-      type: Object as PropType<Slots>,
-      required: false,
-      default: undefined,
-    },
-    remote: {
-      type: Object as PropType<RemoteIsland>,
-      required: false,
-      default: undefined,
-    },
-    fallback: {
-      type: Object as PropType<VNode>,
-      required: false,
-      default: undefined,
-    },
-    placeholders: {
-      type: Object as PropType<IslandPlaceholderBudgets>,
-      required: false,
-      default: undefined,
-    },
+    nonces: Array as PropType<readonly string[]>,
+    islandSlots: Object as PropType<Slots>,
+    remote: Object as PropType<RemoteIsland>,
+    fallback: Object as PropType<VNode>,
+    placeholders: Object as PropType<IslandPlaceholderBudgets>,
   },
   setup (props) {
     const instance = getCurrentInstance()
@@ -51,7 +33,7 @@ export default /* @__PURE__ */ defineComponent({
     const loadComponent = async (chunk: string, exportName: string) => {
       try {
         // Read per load: a refetched remote island can list different chunk paths.
-        const importFn = props.remote ? createRemoteImportFn(props.remote.source, props.remote.chunks ?? {}) : localImportFn
+        const importFn = remoteComponentIslands && props.remote ? createRemoteImportFn(props.remote.source, props.remote.chunks ?? {}) : localImportFn
         return await importFn(chunk, exportName)
       } catch (error) {
         handleError(error, instance, ErrorCodes.ASYNC_COMPONENT_LOADER, false)

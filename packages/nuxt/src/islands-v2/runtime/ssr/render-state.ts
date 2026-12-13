@@ -25,10 +25,6 @@ export function ssrContextOf (parent: ComponentInternalInstance): NuxtSSRContext
   return parent.appContext.provides[ssrContextKey]
 }
 
-export function markersOf (parent: ComponentInternalInstance): MarkerSet | undefined {
-  return ssrContextOf(parent)?.islands?.markers
-}
-
 export function markerProps (
   props: Record<string, any> | null | undefined,
 ): Record<string, any> | null {

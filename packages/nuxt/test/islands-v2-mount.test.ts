@@ -49,6 +49,17 @@ describe('component marker mount flag', () => {
   })
 })
 
+describe('component marker slots', () => {
+  it.each(['_', '_ctx', '$stable', 'constructor', '__proto__'])('rejects a slot named %j', (name) => {
+    const tuple = JSON.parse(`[null,"/c.vue","default",{"default":"","${name}":""}]`)
+    expect(isComponentMarker(tuple)).toBe(false)
+  })
+
+  it('accepts slots named like other prototype keys', () => {
+    expect(isComponentMarker([null, '/c.vue', 'default', { default: '', toString: '' }])).toBe(true)
+  })
+})
+
 describe('paired client half', () => {
   it('keeps the server half until the chunk loads, then mounts the client half without hydrating it', async () => {
     const container = island(`${pair()}<!--[-->${SERVER}<!--]-->${CLOSE}<span>after</span>`)

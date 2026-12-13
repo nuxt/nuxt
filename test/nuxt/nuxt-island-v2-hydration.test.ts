@@ -136,6 +136,20 @@ describe('islands v2 hydration', () => {
     })
   })
 
+  it('hydrates HTML the inline payload marks as holding no marker statically, without a refetch', async () => {
+    nuxtApp.payload.islandNonces = { [KEY]: 0 }
+    nuxtApp.payload.data[KEY] = {}
+    const fetchRaw = vi.spyOn($fetch, 'raw')
+    const island = `<div class="a"><p>static</p>${forged(P)}</div>`
+    const page = await hydrate(island)
+
+    expect(fetchRaw).not.toHaveBeenCalled()
+    expect(importFn).not.toHaveBeenCalled()
+    expect(page.innerHTML).toBe(`<main>${island}<footer>after</footer></main>`)
+    expect(document.body.innerHTML).not.toContain('<img')
+    expectNoHydrationIssue()
+  })
+
   describe('without inline nonces', () => {
     const fresh = `<section class="b"><p>fresh</p>${component(F, '/b.vue')}</section>`
 

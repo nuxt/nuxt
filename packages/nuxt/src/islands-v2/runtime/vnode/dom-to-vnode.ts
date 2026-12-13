@@ -10,17 +10,15 @@ import { anchorsIslandRoot } from '../utils/render-slots'
 import {
   type DomToVNodeOptions,
   type WalkContext,
-  closesFragment,
   collectMarkerAncestors,
   createEmptyWalkContext,
-  decodeMarkerComment,
   findFragmentEnd,
+  findPlaceholderEnd,
   fragmentToken,
-  isCommentWith,
   isFragmentStart,
   islandSiblingsAfter,
+  readMarker,
   serializeNode,
-  siblingsAfter,
   walkNode,
   wrapRoot,
 } from './dom-walker'
@@ -36,7 +34,11 @@ export function domToVNode (start: Node, options: DomToVNodeOptions): VNode | un
   const context = createEmptyWalkContext(options)
   // Vue's hydration gives a component root one node, or a whole fragment when it starts with `<!--[-->`, so the walk stops there too and no marker can claim the nodes after it.
   const end = hydratedRootEnd(start, context) ?? start
-  scopeWalkContext(context, start, end)
+  context.bounds = { first: start, last: end }
+  for (let current: Node | null = start; current; current = current.nextSibling) {
+    collectMarkerAncestors(current, start.parentNode, context)
+    if (current === end) { break }
+  }
   return wrapRoot(walkNode(start as ChildNode, context, end.nextSibling).vnodes)
 }
 
@@ -57,47 +59,28 @@ export function outerHTMLOf (start: Node, nonce: string): string {
     copy.append(current.cloneNode(true))
     if (current === end) { break }
   }
-  if (emptySlotRegions(copy, markers)) { return '' }
+  if (emptySlotRegions(copy, nonce)) { return '' }
   let html = ''
   for (const node of copy.childNodes) { html += serializeNode(node) }
   return isFragmentStart(start) ? unwrapRootAnchors(html, markers) : html
 }
 
-function scopeWalkContext (context: WalkContext, start: Node, end: Node): void {
-  context.bounds = { first: start, last: end }
-  for (let current: Node | null = start; current; current = current.nextSibling) {
-    collectMarkerAncestors(current, start.parentNode, context)
-    if (current === end) { break }
-  }
-}
-
 // Returns `true` when a placeholder has no closing comment.
-function emptySlotRegions (root: Node, markers: MarkerSet): boolean {
+function emptySlotRegions (root: Node, nonce: string): boolean {
+  // The copy's own context, as the live DOM's one caches the nodes of the live DOM.
+  const context = createEmptyWalkContext({ nonce })
   const walker = (root.ownerDocument ?? document).createTreeWalker(root, NodeFilter.SHOW_COMMENT)
   for (let current = walker.nextNode(); current; current = walker.nextNode()) {
-    if (decodeMarkerComment((current as Comment).data, [markers], undefined)?.kind !== 'slot') { continue }
-    const next = current.nextSibling
-    if (next && isCommentWith(next, markers.slotEnd)) {
-      walker.currentNode = next
-      continue
-    }
-    const closing = next && isFragmentStart(next) ? findFilledPlaceholderEnd(current, next, markers) : undefined
+    const marker = readMarker(current as Comment, context)
+    if (marker?.kind !== 'slot') { continue }
+    // Unbalanced content is stripped too.
+    const closing = findPlaceholderEnd(current as Comment, marker, context, null)?.closing
     if (!closing) { return true }
     while (current.nextSibling !== closing) { current.nextSibling!.remove() }
     // The walk resumes after the closer, so it never enters the removed content.
     walker.currentNode = closing
   }
   return false
-}
-
-// `findPlaceholderEnd` for a detached copy, which has no walk context.
-function findFilledPlaceholderEnd (open: Node, first: Node, markers: MarkerSet): ChildNode | undefined {
-  const anchored = findRegionEnd(siblingsAfter(open, null), (node) => {
-    if (node.nodeType !== Node.COMMENT_NODE) { return }
-    if ((node as Comment).data === markers.slotEnd) { return 'close' }
-    return decodeMarkerComment((node as Comment).data, [markers], undefined)?.kind === 'slot' ? 'open' : undefined
-  })
-  return anchored && closesFragment(first, anchored) ? anchored : undefined
 }
 
 function rootEnd (start: Node, context: WalkContext, stop: Node | null): Node | undefined {

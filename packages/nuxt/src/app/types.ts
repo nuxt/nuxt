@@ -151,9 +151,10 @@ export interface NuxtPayload {
    * Marker nonces of each islands v2 island in the HTML, by island key. Hydration trusts no other
    * nonces, as this stays in the inline payload, the only part always from the render of the HTML.
    *
+   * @remarks `0` marks an island whose HTML holds no marker
    * @internal
    */
-  islandNonces?: Record<string, { nonce: string, nonces?: string[] }>
+  islandNonces?: Record<string, { nonce: string, nonces?: string[] } | 0>
   [key: string]: unknown
 }
 

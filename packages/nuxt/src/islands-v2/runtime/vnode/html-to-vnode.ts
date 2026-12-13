@@ -7,7 +7,6 @@ import {
   createWalkContextForScope,
   parseHtml,
   parseVNodes,
-  walkNode,
   walkSiblings,
   wrapRoot,
 } from './dom-walker'
@@ -20,12 +19,10 @@ export function htmlToVNode (html: string, options: DomToVNodeOptions): VNode | 
   if (!content.firstChild) { return }
   const context = createWalkContextForScope(content, content, { ...options, adopt: false })
 
-  if (anchorsIslandRoot(html, context.markerSets[0]!)) {
-    return createElementVNode(Fragment, null, walkSiblings(content.firstChild, null, context))
-  }
-  if (content.childNodes.length === 1) { return wrapRoot(walkNode(content.firstChild, context, null).vnodes) }
   const children = walkSiblings(content.firstChild, null, context)
-  if (children.length === 1 && children[0]?.type === Fragment) { return children[0] }
+  if (!anchorsIslandRoot(html, context.markerSets[0]!) && (content.childNodes.length === 1 || (children.length === 1 && children[0]?.type === Fragment))) {
+    return wrapRoot(children)
+  }
   return createElementVNode(Fragment, null, children)
 }
 

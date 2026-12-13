@@ -16,6 +16,7 @@ import {
   createMarkerNonce,
   createMarkerSet,
   encodeMarker,
+  isComponentMarker,
   isMarkerNonce,
 } from '../src/islands-v2/runtime/utils/markers.ts'
 
@@ -160,6 +161,30 @@ describe('ssrRenderClientComponent', () => {
     const [marker] = html.match(new RegExp(`<!--i:c:${nonce}.*?-->`))!
     expect(marker.slice(4, -3)).not.toMatch(/--|</)
     expect((readMarker(html, nonce) as unknown[])[0]).toEqual({ msg: '--><img>' })
+  })
+
+  it('captures slots named like prototype keys, except reserved names', async () => {
+    const names = ['default', 'toString', 'constructor']
+    const Target = defineComponent({
+      name: 'Target',
+      ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+        for (const name of names) { ssrRenderSlot(ctx.$slots, name, {}, null, push as any, parent) }
+      },
+    })
+    const context = islandContext()
+    const nonce = context.islands.markers.nonce
+    const Root = defineComponent({
+      ssrRender (_ctx: unknown, push: Push, parent: ComponentInternalInstance) {
+        const slots = Object.fromEntries(names.map(name => [name, (_: unknown, slotPush: Push) => { slotPush(`<b>${name}</b>`) }]))
+        push(ssrRenderClientComponent(Target, null, { ...slots, _: 1 } as any, parent, { chunk: CHUNK }))
+      },
+    })
+    const html = await renderToString(createSSRApp(Root), context)
+    const marker = readMarker(html, nonce)
+
+    expect(html).toContain('<b>constructor</b>')
+    expect(marker).toEqual([null, CHUNK, 'default', { default: '<b>default</b>', toString: '<b>toString</b>' }])
+    expect(isComponentMarker(marker)).toBe(true)
   })
 })
 

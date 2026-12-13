@@ -144,10 +144,11 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
         props: props.props ? serializedProps.value : undefined,
       },
       // A guarded body is read as a stream, so that reading it can stop at the size cap.
-      ...guarded ? { redirect: 'manual', timeout: REMOTE_TIMEOUT_MS, retry: 0, responseType: 'stream' } as const : { responseType: 'json' } as const,
+      ...remoteComponentIslands && guarded ? { redirect: 'manual', timeout: REMOTE_TIMEOUT_MS, retry: 0, responseType: 'stream' } as const : { responseType: 'json' } as const,
       ignoreResponseError: true,
     })
-    if (guarded) {
+    // The build constant itself gates the guarded code, so builds without remote islands drop it.
+    if (remoteComponentIslands && guarded) {
       r._data = await readRemoteResponse(r, props.name, !!props.dangerouslyLoadClientComponents)
     } else if (import.meta.server && import.meta.prerender) {
       // the island render is a separate request, so its hints only reach the page that
