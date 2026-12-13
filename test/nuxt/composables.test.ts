@@ -154,7 +154,6 @@ describe('composables', () => {
       'reloadNuxtApp',
       'refreshCookie',
       'onPrehydrate',
-      'useId',
       'useFetch',
       'useHead',
       'useHeadSafe',
