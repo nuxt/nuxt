@@ -11,7 +11,7 @@ export function createRequestEvent (request: Request, context?: Record<string, u
     url: new URL(request.url),
     res: { headers: new Headers() },
     context: { ...context },
-  } as unknown as NuxtRequestEvent
+  } as NuxtRequestEvent
 }
 
 const eventRouteRules = new WeakMap<object, Record<string, unknown>>()

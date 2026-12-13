@@ -29,7 +29,7 @@ export function createNodeServer (options: {
       const files = await publicFiles
       if (!files || mayBeStaticFile(files, url)) {
         const staticRequest = url.href === request.url ? request : new Request(url, { method: request.method, headers: request.headers, signal: request.signal })
-        return serveStatic(staticRequest as never, () => options.fetch(request))
+        return serveStatic(staticRequest, () => options.fetch(request))
       }
       return options.fetch(request)
     },
@@ -67,5 +67,5 @@ function mayBeStaticFile (files: Set<string>, url: URL): boolean {
 
 /** Listen for requests, using the port and host the platform environment configures. */
 export function listen (server: { fetch: (request: Request) => Response | Promise<Response> }): void {
-  serve({ fetch: server.fetch as never })
+  serve({ fetch: server.fetch })
 }
