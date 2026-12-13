@@ -1291,7 +1291,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 
   nitroConfig.rollupConfig ||= {}
   nitroConfig.rollupConfig.plugins = toArray(nitroConfig.rollupConfig.plugins || [])
-  nitroConfig.rollupConfig.plugins.unshift(plugin as any)
+  nitroConfig.rollupConfig.plugins.unshift(plugin)
 
   return { registerLateScope, isActive: () => active }
 }

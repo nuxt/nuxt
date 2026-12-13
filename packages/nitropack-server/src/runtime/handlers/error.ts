@@ -92,11 +92,11 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   errorObject.url = url.href
   errorObject.status = defaultRes.status
   // add default server message (keep sanitized for unhandled errors)
-  errorObject.message = (error as any).unhandled
+  errorObject.message = error.unhandled
     ? (errorObject.message || 'Server Error')
     : (error.message || errorObject.message || 'Server Error')
   // we will be rendering this error internally so we can pass along the error.data safely
-  if (!(error as any).unhandled) {
+  if (!error.unhandled) {
     errorObject.data ||= error.data
   }
   errorObject.statusText ||= (error as any).statusText || error.statusMessage
