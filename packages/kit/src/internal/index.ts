@@ -40,6 +40,9 @@ export { resolveTypeImportSpecifier } from './type-specifier.ts'
 export { VUE_PACKAGE_NAMES, VUE_PACKAGE_SPECIFIER_RE, isInVuePackages, resolveVuePackageImporter, resolveVuePackages } from './vue-packages.ts'
 export type { VuePackageName, VuePackages } from './vue-packages.ts'
 
+export { getVueFeatureFlags } from './vue-feature-flags.ts'
+export type { VueFeatureFlag } from './vue-feature-flags.ts'
+
 export { MAY_CONTAIN_DECORATOR_RE, hasDecoratorSyntax } from './decorators.ts'
 
 export { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, mergeAllRouteRules, routePathReadings } from './route-path.ts'
