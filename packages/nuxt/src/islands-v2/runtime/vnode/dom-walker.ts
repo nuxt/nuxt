@@ -143,9 +143,10 @@ export interface WalkContext {
    */
   vuePairedParent?: Node | null
   /**
-   * Static runs of the previous tree by `staticRunKey`, the last one in document order first.
+   * Static runs of the previous tree by node count and HTML, the last one in document order first.
+   * A run with the same key is only reused once its nodes are equal by `isEqualNode`.
    */
-  previousRuns?: Map<string, VNode[]>
+  previousRuns?: Map<string, PreviousRun[]>
   /**
    * Makes each static node a `StaticNode` component carrying its HTML, instead of a static run
    * pointing at parsed nodes, so copies made with `cloneVNodes` can mount anywhere.
@@ -169,6 +170,11 @@ interface PlaceholderEnd {
    * rendered. Vue would pair them with other anchors, so the placeholder cannot be hydrated.
    */
   unbalanced: boolean
+}
+
+interface PreviousRun {
+  vnode: VNode
+  nodes: Node[]
 }
 
 type InternalVNode = VNode & { ssContent?: VNode | null, ssFallback?: VNode | null, memo?: unknown[] }
@@ -610,15 +616,16 @@ function anchorToken (node: Node, open: string, close: string): RegionToken {
   return data === open ? 'open' : data === close ? 'close' : undefined
 }
 
-function collectStaticRuns (previous: VNode): Map<string, VNode[]> {
-  const runs = new Map<string, VNode[]>()
+function collectStaticRuns (previous: VNode): Map<string, PreviousRun[]> {
+  const runs = new Map<string, PreviousRun[]>()
   const visit = (vnode: VNode): void => {
     if (vnode.type === Static) {
       if (!vnode.el) { return }
-      const key = staticRunKey(siblingsFrom(vnode.el as Node, (vnode as VNode & { staticCount: number }).staticCount))
-      if (key === undefined) { return }
+      const nodes = siblingsFrom(vnode.el as Node, (vnode as VNode & { staticCount: number }).staticCount)
+      if (!nodes) { return }
+      const key = `${nodes.length}\0${nodes.map(serializeNode).join('')}`
       const matches = runs.get(key)
-      if (matches) { matches.push(vnode) } else { runs.set(key, [vnode]) }
+      if (matches) { matches.push({ vnode, nodes }) } else { runs.set(key, [{ vnode, nodes }]) }
     } else if (
       (vnode.type === Fragment || typeof vnode.type === 'string') &&
       Array.isArray(vnode.children)
@@ -639,9 +646,10 @@ function createStaticRun (nodes: Node[], context: WalkContext): VNode[] {
     // A unique key makes Vue replace a different node instead of patching it.
     return nodes.map(node => createVNode(StaticNode, { key: ++STATIC_RUN_ID, html: serializeNode(node) }))
   }
-  const previous = context.previousRuns?.get(staticRunKey(nodes)!)?.pop()
+  const html = context.previousRuns?.size ? nodes.map(serializeNode).join('') : undefined
+  const previous = html === undefined ? undefined : takePreviousRun(context.previousRuns!, nodes, html)
   // Dev Vue replaces a static run whose HTML changed, so the old run gets the same HTML.
-  if (previous && !previous.children) { previous.children = nodes.map(serializeNode).join('') }
+  if (previous && !previous.children) { previous.children = html! }
   const vnode: InternalVNode = createStaticVNode((previous?.children as string | undefined) ?? '', nodes.length)
   // A unique key makes Vue replace a different run instead of patching it:
   // production Vue never moves DOM from one Static vnode to another.
@@ -669,31 +677,14 @@ function siblingsFrom (first: Node, count: number): Node[] | undefined {
   return nodes.length === count ? nodes : undefined
 }
 
-// Two runs share a key exactly when their nodes are pairwise equal by `isEqualNode`,
-// so finding a run is one lookup instead of a comparison with every run of the same length.
-function staticRunKey (nodes: Node[] | undefined): string | undefined {
-  if (!nodes) { return }
-  let key = ''
-  // A stack instead of recursion, as the DOM can nest deeper than the call stack allows.
-  const stack: Array<Node | null> = [...nodes].reverse()
-  while (stack.length > 0) {
-    const node = stack.pop()
-    if (!node) {
-      key += ')'
-      continue
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) {
-      key += JSON.stringify([node.nodeType, node.nodeValue])
-      continue
-    }
-    const element = node as Element
-    // `isEqualNode` ignores attribute order.
-    const attributes = Array.from(element.attributes, attribute => JSON.stringify([attribute.namespaceURI, attribute.localName, attribute.value])).sort()
-    key += `${JSON.stringify([element.namespaceURI, element.prefix, element.localName, attributes])}(`
-    stack.push(null)
-    for (let child = element.lastChild; child; child = child.previousSibling) { stack.push(child) }
+// Equal HTML does not mean equal DOM, such as one text node against two adjacent ones,
+// so a run with the same key is only reused once its nodes are equal.
+function takePreviousRun (runs: Map<string, PreviousRun[]>, nodes: Node[], html: string): VNode | undefined {
+  const matches = runs.get(`${nodes.length}\0${html}`)
+  // A candidate that fails is dropped, so each previous run is compared at most once.
+  for (let candidate = matches?.pop(); candidate; candidate = matches!.pop()) {
+    if (candidate.nodes.every((node, i) => node.isEqualNode(nodes[i]!))) { return candidate.vnode }
   }
-  return key
 }
 
 function readAttributes (element: Element): Record<string, string> | undefined {

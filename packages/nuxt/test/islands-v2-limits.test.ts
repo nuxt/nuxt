@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Suspense, createCommentVNode, createSSRApp, defineComponent, h, render } from 'vue'
+import { Static, Suspense, createCommentVNode, createSSRApp, defineComponent, h, render } from 'vue'
 import type { Slots, VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
@@ -43,7 +43,7 @@ const SIZE = 1024 * 1024
 // DOM reads the walk makes on twice the input, relative to the input. A linear walk stays near 2, a quadratic one near 4.
 const MAX_GROWTH = 3
 // DOM accessors and methods counted as reads, on the prototype that defines them.
-const DOM_READS = ['nextSibling', 'previousSibling', 'firstChild', 'lastChild', 'parentNode', 'childNodes', 'nodeType', 'nodeName', 'nodeValue', 'localName', 'namespaceURI', 'attributes', 'data', 'isEqualNode']
+const DOM_READS = ['nextSibling', 'previousSibling', 'firstChild', 'lastChild', 'parentNode', 'childNodes', 'nodeType', 'nodeName', 'nodeValue', 'localName', 'namespaceURI', 'attributes', 'data', 'isEqualNode', 'outerHTML']
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -226,9 +226,52 @@ describe('linear work on hostile island HTML', () => {
     expect(domReadsOf(setup(2 * n)) / base).toBeLessThan(MAX_GROWTH)
   })
 
+  it('compares each previous static run at most once on refetch', () => {
+    const html = '<i>ab</i><!---->'.repeat(500)
+    const previous = htmlToVNode(html, { nonce: NONCE })!
+    splitStaticText(previous)
+    const owner = ownerOf(document.createElement('i'), 'isEqualNode') as Node
+    const isEqualNode = owner.isEqualNode
+    let compared = 0
+    // Only run roots are counted, as an implementation may compare children through the same method.
+    vi.spyOn(owner, 'isEqualNode').mockImplementation(function (this: Node, other: Node | null) {
+      if (this.parentNode?.nodeType === Node.DOCUMENT_FRAGMENT_NODE) { compared++ }
+      return isEqualNode.call(this, other)
+    })
+    const next = htmlToVNode(html, { nonce: NONCE, previous })!
+    expect(compared).toBeGreaterThan(0)
+    expect(compared).toBeLessThanOrEqual(500)
+    expect(staticEls(next).some(el => staticEls(previous).includes(el))).toBe(false)
+  })
+
   it('renders server output within a constant factor of deeply nested fallback HTML', async () => {
     const island = nested(8, 'missing', 'a'.repeat(100_000))
     expect((await serverHtml(island, {})).length).toBeLessThan(5 * island.length)
+  })
+})
+
+describe('static runs reused on refetch', () => {
+  it.each<[string, string, string, boolean, ((previous: VNode) => void)?]>([
+    ['an identical run', '<i>a</i><!----><b>c</b>', '<i>a</i><!----><b>c</b>', true],
+    // The parser never splits text, so the previous tree's live DOM is split by hand.
+    ['a run with the same HTML but split text nodes', '<i>ab</i>', '<i>ab</i>', false, splitStaticText],
+    ['a run whose attributes come in another order', '<i a="1" b="2">x</i>', '<i b="2" a="1">x</i>', false],
+  ])('%s', (_, before, after, reused, mutate) => {
+    const previous = htmlToVNode(before, { nonce: NONCE })!
+    mutate?.(previous)
+    const next = htmlToVNode(after, { nonce: NONCE, previous })!
+    const previousEls = staticEls(previous)
+    expect(staticEls(next).length).toBeGreaterThan(0)
+    expect(staticEls(next).every(el => previousEls.includes(el))).toBe(reused)
+  })
+
+  it.each([0, 5])('reuses identical runs in document order with the first %i previous runs changed', (changed) => {
+    const html = '<i>ab</i><!---->'.repeat(50)
+    const previous = htmlToVNode(html, { nonce: NONCE })!
+    splitStaticText(previous, changed)
+    const next = htmlToVNode(html, { nonce: NONCE, previous })!
+    // Each new run first drops the changed runs, then takes the next equal one in order.
+    expect(staticEls(next).slice(0, 50 - changed)).toEqual(staticEls(previous).slice(changed))
   })
 })
 
@@ -403,6 +446,20 @@ function domReadsOf (fn: () => unknown): number {
     for (const undo of restore) { undo() }
   }
   return reads
+}
+
+function staticVNodes (vnode: VNode): VNode[] {
+  if (vnode.type === Static) { return [vnode] }
+  return Array.isArray(vnode.children) ? (vnode.children as VNode[]).flatMap(staticVNodes) : []
+}
+
+function staticEls (vnode: VNode): unknown[] {
+  return staticVNodes(vnode).map(run => run.el)
+}
+
+// Splits the text of the first `count` static `<i>` in two adjacent text nodes, keeping their HTML.
+function splitStaticText (vnode: VNode, count = Number.POSITIVE_INFINITY): void {
+  for (const run of staticVNodes(vnode).slice(0, count)) { ((run.el as Element).firstChild as Text).splitText(1) }
 }
 
 function ownerOf (node: Node, name: string): object | null {
