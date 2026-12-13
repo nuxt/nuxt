@@ -9,7 +9,7 @@ import type { NuxtConfig } from 'nuxt/schema'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { url } from '@nuxt/test-utils/e2e'
 
-import { builder, isNitroV3, runsOncePerBuilderInMatrix } from './matrix'
+import { builder, isNitroV3, projectSuffix, runsOncePerBuilderInMatrix } from './matrix'
 import { copyFixture } from './fixture-copy'
 import { buildInProcess, parseData, parsePayload, setupFixture } from './utils'
 import { specPathReadings, specRequestRouteRules, specRouteRules } from './route-rules-spec'
@@ -414,7 +414,7 @@ describe.skipIf(!runs)('route rules of a payload url a root catch-all server rou
  * its server on a free port.
  */
 async function serveFixtureCopy (name: string, overrides: NuxtConfig, prepare?: (rootDir: string) => void) {
-  const rootDir = fileURLToPath(copyFixture('route-rules', `route-rules-${name}`))
+  const rootDir = fileURLToPath(copyFixture('route-rules', `route-rules-${name}-${projectSuffix}`))
   prepare?.(rootDir)
   const outputDir = join(rootDir, `.output-${name}`)
   await buildInProcess(rootDir, { ...overrides, buildDir: join(rootDir, `.nuxt-${name}`), nitro: { output: { dir: outputDir } } })
