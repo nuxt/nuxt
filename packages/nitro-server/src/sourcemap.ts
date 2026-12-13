@@ -123,7 +123,7 @@ export function applyEdits<T extends string | undefined> (code: string, mappings
       for (const segments of lines) {
         for (const segment of segments) {
           for (let field = 1; field < segment.length; field++) {
-            (segment as number[])[field]! += carry[field - 1]!
+            segment[field]! += carry[field - 1]!
           }
         }
       }
