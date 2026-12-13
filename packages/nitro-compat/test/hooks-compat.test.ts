@@ -205,6 +205,33 @@ describe('nitro v2 runtime hook bridge', () => {
     report.mockRestore()
   })
 
+  it('does not hold a body of declared length past the time it allows for one when every chunk is ready at once', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    let pulls = 0
+    const response = new Response(new ReadableStream({
+      pull (controller) {
+        vi.setSystemTime(Date.now() + 10_000)
+        controller.enqueue(new TextEncoder().encode('x'))
+        if (++pulls === 100) {
+          controller.close()
+        }
+      },
+    }), { headers: { 'content-length': '100' } })
+    await handlers.get('response')!(response, {})
+
+    expect(seen).toEqual([undefined])
+    expect(pulls).toBeLessThan(100)
+    expect(report).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves a body of declared length that stops arriving to stream', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })

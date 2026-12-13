@@ -146,12 +146,13 @@ async function readBodyInHand (response: Response): Promise<string | undefined |
         return text + decoder.decode()
       }
       bytes += result.value.byteLength
-      if (++reads > MAX_READS || bytes > MAX_BUFFERED_BYTES) {
+      const remaining = deadline - Date.now()
+      if (++reads > MAX_READS || bytes > MAX_BUFFERED_BYTES || remaining <= 0) {
         return stop()
       }
       text += decoder.decode(result.value, { stream: true })
       if (hasLength) {
-        wait(Math.max(0, Math.min(MAX_STALL_MS, deadline - Date.now())))
+        wait(Math.min(MAX_STALL_MS, remaining))
       }
     }
   } catch {
