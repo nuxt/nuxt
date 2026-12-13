@@ -276,13 +276,13 @@ export function createDevErrorReporter (nuxt: Nuxt, options: { print: (rendered:
       // a hot update that fails to transform is only sent to the client, whose overlay is off
       for (const environment of Object.values(devServer.environments)) {
         const send = environment.hot.send.bind(environment.hot) as (...args: unknown[]) => void
-        environment.hot.send = ((...args: unknown[]) => {
+        environment.hot.send = (...args: unknown[]) => {
           const payload = args[0] as { type?: string, err?: unknown } | string
           if (typeof payload === 'object' && payload.type === 'error' && isTransformError(payload.err) && !isPublished(payload.err)) {
             reporter.report(payload.err).catch(() => {})
           }
           send(...args)
-        }) as typeof environment.hot.send
+        }
       }
       const hot = devServer.environments.client?.hot
       hot?.on?.('nuxt:dev:client-error', (data: unknown) => {

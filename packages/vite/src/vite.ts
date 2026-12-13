@@ -287,7 +287,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
     config.build!.watch = undefined
   }
 
-  userOptimizeDepsInclude.set(nuxt, [...((config.optimizeDeps?.include as string[]) || [])])
+  userOptimizeDepsInclude.set(nuxt, [...(config.optimizeDeps?.include || [])])
 
   const ctx = { nuxt, entry, config: config as ViteConfig }
   await nuxt.callHook('vite:extend', ctx)
@@ -354,7 +354,7 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
 
   let stop = false
   let inFlight = 0
-  const observer = {
+  const observer: vite.Connect.ServerStackItem = {
     route: '',
     handle: (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => {
       if (isNavigationRequest(req)) {
@@ -365,7 +365,7 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
       }
       next()
     },
-  } as (typeof server.middlewares.stack)[number]
+  }
   server.middlewares.stack.unshift(observer)
 
   nuxt.hook('close', () => { stop = true })
@@ -394,8 +394,8 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
     try {
       // the first visitor waits on the document before the browser asks for any
       // client module, so the server graph is warmed first
-      await crawl('server', server.environments.ssr as vite.DevEnvironment, [serverEntry])
-      await crawl('client', server.environments.client as vite.DevEnvironment, [entry])
+      await crawl('server', server.environments.ssr, [serverEntry])
+      await crawl('client', server.environments.client, [entry])
     } finally {
       const index = server.middlewares.stack.indexOf(observer)
       if (index !== -1) {
