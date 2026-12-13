@@ -117,17 +117,20 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
     ].join('\n'),
   })
 
+  // The handler imports the renderer, whose plugins import `nuxt/server`, which resolves to this
+  // module: a static import here closes that cycle.
+  const loadFetch = `() => import(${JSON.stringify(handler)}).then(module => module.fetch)`
+
   addTemplate({
     filename: 'vite-server/server.mjs',
     write: true,
     getContents: () => [
       `import match from ${JSON.stringify(routeRules)}`,
       `import { createServerHelpers } from ${JSON.stringify(resolve(distDir, 'runtime/server'))}`,
-      `import { fetch as appFetch } from ${JSON.stringify(handler)}`,
       '',
       `export * from 'nuxt/internal/server-default'`,
       '',
-      `const helpers = createServerHelpers(match, () => Promise.resolve(appFetch), ${baseURL()})`,
+      `const helpers = createServerHelpers(match, ${loadFetch}, ${baseURL()})`,
       `export const getRouteRules = helpers.getRouteRules`,
       `export const matchRouteRules = helpers.matchRouteRules`,
       `export const serverFetch = helpers.serverFetch`,
@@ -139,9 +142,8 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
     write: true,
     getContents: () => [
       `import { createAppFetch } from ${JSON.stringify(resolve(distDir, 'runtime/fetch'))}`,
-      `import { fetch as appFetch } from ${JSON.stringify(handler)}`,
       '',
-      `export const fetch = createAppFetch(() => Promise.resolve(appFetch))`,
+      `export const fetch = createAppFetch(${loadFetch})`,
     ].join('\n'),
   })
 
