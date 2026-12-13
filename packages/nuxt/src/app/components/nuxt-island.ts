@@ -23,12 +23,13 @@ async function loadComponents (source = appBaseURL, paths: NuxtIslandResponse['c
 
   const promises: Array<Promise<void>> = []
 
-  for (const [component, item] of Object.entries(paths)) {
-    if (!(components!.has(component))) {
+  for (const item of Object.values(paths)) {
+    // Component ids come from useId() and collide across islands, so the chunk URL is the key.
+    const chunkSource = joinURL(source, item.chunk)
+    if (!(components!.has(chunkSource))) {
       promises.push((async () => {
-        const chunkSource = joinURL(source, item.chunk)
         const c = await import(/* webpackIgnore: true */ /* @vite-ignore */ chunkSource).then(m => m.default || m)
-        components!.set(component, c)
+        components!.set(chunkSource, c)
       })())
     }
   }
@@ -272,9 +273,10 @@ const NuxtIsland = defineComponent({
                   }
                 }
               } else if (canLoadClientComponent.value && payloads.components) {
+                const source = props.source ?? appBaseURL
                 for (const [id, info] of Object.entries(payloads.components)) {
                   const { props, slots, uid: targetUID = uid.value } = info
-                  const component = components!.get(id)!
+                  const component = components!.get(joinURL(source, info.chunk))!
                   // use different selectors for even and odd teleportKey to force trigger the teleport
                   const vnode = createVNode(Teleport, { to: `${isKeyOdd ? 'div' : ''}[data-island-uid='${targetUID}'][data-island-component="${id}"]` }, {
                     default: () => {
