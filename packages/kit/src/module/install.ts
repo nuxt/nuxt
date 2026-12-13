@@ -529,7 +529,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   const res = options.meta.disabled ? false : await fn()
   const duration = Math.round((performance.now() - start) * 100) / 100
   // our measurement of the whole invocation is authoritative for `setup`; extra keys a module reports are kept
-  const timings = defu({ setup: duration }, (res || {} as Record<string, undefined>).timings)
+  const timings = defu({ setup: duration }, (res || {}).timings)
 
   if (!options.meta.disabled) {
     if (duration > 5000 && moduleInfo.name !== '@nuxt/telemetry') {
