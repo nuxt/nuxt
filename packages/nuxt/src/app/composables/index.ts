@@ -28,8 +28,6 @@ export type { ReloadNuxtAppOptions } from './chunk'
 export { reloadNuxtApp } from './chunk'
 export { useRequestURL } from './url'
 export { usePreviewMode } from './preview'
-// eslint-disable-next-line @typescript-eslint/no-deprecated
-export { useId } from './id'
 export { useLayout } from './layout'
 export { useLoadingIndicator } from './loading-indicator'
 export type { LoadingIndicator, LoadingIndicatorOpts } from './loading-indicator'
