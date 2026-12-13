@@ -22,7 +22,7 @@ const DEV_ASSETS_404_HEADER = 'x-nuxt-dev-assets-404'
  */
 export function createViteDevHandler (viteServer: ViteDevServer, devAssets404Token: string): EventHandler {
   return defineEventHandler(async (event) => {
-    const { req, res } = event.node as { req: IncomingMessage, res: ServerResponse }
+    const { req, res } = event.node
 
     // Vite's middleware rewrites `req.url`
     const originalUrl = req.url

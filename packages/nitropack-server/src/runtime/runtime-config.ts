@@ -39,7 +39,7 @@ export function useAppConfig (event?: H3Event): Record<string, unknown> {
 export default new Proxy(Object.create(null), {
   get: (_, prop: string) => {
     console.warn('Please use `useRuntimeConfig()` instead of accessing config directly.')
-    const runtimeConfig = useRuntimeConfig() as Record<string, unknown>
+    const runtimeConfig = useRuntimeConfig()
     return prop in runtimeConfig ? runtimeConfig[prop] : undefined
   },
 })

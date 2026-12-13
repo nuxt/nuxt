@@ -15,7 +15,7 @@ const RELATIVE_CONFIG_MODULE_RE = /^\.\.?\/config\.mjs$/
 
 /** The schema the server applies environment variables to the runtime config with. */
 export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string {
-  const schema = getRuntimeConfigSchema(nitro.options.runtimeConfig as Record<string, unknown>, nuxt.options._runtimeConfigSchemas)
+  const schema = getRuntimeConfigSchema(nitro.options.runtimeConfig, nuxt.options._runtimeConfigSchemas)
   return `export default ${JSON.stringify(schema)}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
 }
 

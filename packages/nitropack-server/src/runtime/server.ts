@@ -214,7 +214,7 @@ export function getRouterParam (event: H3Event, name: string, options?: { decode
 
 function getEncodedParams (event: H3Event): Record<string, string | undefined> {
   const params = event.context.params || {}
-  const route = (event.context.matchedRoute as { path?: string } | undefined)?.path
+  const route = event.context.matchedRoute?.path
   const url = event.node.req.originalUrl || event.node.req.url || ''
   const query = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   if (!route || !event.path.endsWith(query)) {
@@ -300,7 +300,7 @@ export function deleteCookie (event: H3Event, name: string, options?: Parameters
 
 /** @see {@link import('nuxt/server').getQuery} */
 export function getQuery<T extends Record<string, unknown> = Record<string, string | string[]>> (event: H3Event): T {
-  return getH3Query(event) as T
+  return getH3Query(event)
 }
 
 /**
@@ -334,10 +334,10 @@ export function serverFetch (event: H3Event, path: string, init?: ServerFetchIni
 
 /** @see {@link import('nuxt/server').useServerHooks} */
 export function useServerHooks (): ServerHookable<NuxtServerHooks & NuxtServerRendererHooks> {
-  return useNitroApp().hooks as unknown as ServerHookable<NuxtServerHooks & NuxtServerRendererHooks>
+  return useNitroApp().hooks as ServerHookable<NuxtServerHooks & NuxtServerRendererHooks>
 }
 
 /** @see {@link import('nuxt/server').useRuntimeConfig} */
 export function useRuntimeConfig (event?: H3Event): RuntimeConfig {
-  return useNitroRuntimeConfig(event) as RuntimeConfig
+  return useNitroRuntimeConfig(event)
 }

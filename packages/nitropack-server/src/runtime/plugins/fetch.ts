@@ -12,7 +12,7 @@ export default (nitroApp: NitroApp): void => {
       const request = typeof input === 'string' && init?.baseURL === undefined ? withBase(input, baseURL) : input
       // an app's `fetch` passes the request it comes from along with the context to seed
       const context = parent && 'req' in parent && parent.req instanceof Request ? parent.context : parent
-      return nitroApp.localFetch(request as string, context ? { ...init, context } : init)
+      return nitroApp.localFetch(request, context ? { ...init, context } : init)
     },
   }) as unknown as typeof globalThis.$fetch
 }

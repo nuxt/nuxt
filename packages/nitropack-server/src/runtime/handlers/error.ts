@@ -33,11 +33,11 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
     // branded rather than `instanceof`, so an error raised against another copy of h3
     // still reads as an HTTP error
     const isHTTPError = isError(error)
-    const isExpected = !(error as { unhandled?: boolean }).unhandled && isHTTPError && (error.statusCode || 500) < 500 && !(THROWN_VALUE in error)
+    const isExpected = !error.unhandled && isHTTPError && (error.statusCode || 500) < 500 && !(THROWN_VALUE in error)
     devError = await errorChannel.observeDevError(error, event, {
       expected: isExpected,
       publish: !isRenderingError && !import.meta.test,
-      print: !isRenderingError && ((error as { unhandled?: boolean }).unhandled ?? !isHTTPError),
+      print: !isRenderingError && (error.unhandled ?? !isHTTPError),
     })
     errorCause = errorChannel.serializeErrorCause(error.cause)
   }
@@ -101,7 +101,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   }
   errorObject.statusText ||= (error as any).statusText || error.statusMessage
   // `fatal` is Nuxt-only, so Nitro's error body does not carry it
-  errorObject.fatal = (error as { fatal?: boolean }).fatal ?? false
+  errorObject.fatal = error.fatal ?? false
 
   delete defaultRes.headers['content-type'] // this would be set to application/json
   delete defaultRes.headers['content-security-policy'] // this would disable JS execution in the error page
