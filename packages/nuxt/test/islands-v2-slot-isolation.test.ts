@@ -150,6 +150,52 @@ describe('forged fragment and teleport anchors', () => {
   })
 })
 
+describe('hostile marker data', () => {
+  const types = (vnode: VNode | undefined) => (vnode!.children as VNode[]).map(child => child.type)
+
+  it('treats a marker with another nonce as a plain comment', () => {
+    const html = `${component([null, '/c.vue'], NESTED_NONCE)}<i>x</i>${componentEnd(NESTED_NONCE)}`
+    expect(types(htmlToVNode(html, { nonce: NONCE }))).toEqual([Comment, Static, Comment])
+  })
+
+  it('rejects an invalid nested nonce', () => {
+    expect(() => htmlToVNode('<p>a</p>', { nonce: NONCE, nonces: ['short'] })).toThrow(/marker nonce/)
+  })
+
+  it.each([
+    ['props carry key', '[{"key":{}},"/c.vue"]'],
+    ['props carry ref', '[{"ref":{}},"/c.vue"]'],
+    ['props carry __proto__', '[{"__proto__":{}},"/c.vue"]'],
+    ['slots carry __proto__', '[null,"/c.vue","default",{"__proto__":"x"}]'],
+  ])('rejects a component marker whose %s', (_, tuple) => {
+    expect(types(htmlToVNode(`<!--i:c:${NONCE}${tuple}--><i>x</i>${componentEnd()}`, { nonce: NONCE }))).toEqual([Comment, Static, Comment])
+  })
+
+  it.each([
+    ['a prototype slot name', '["__proto__",null]'],
+    ['reserved props', '["default",{"key":1}]'],
+    ['an invalid scope id', '["default",null,"onclick"]'],
+    ['a non-array tuple', '{"name":"default"}'],
+  ])('rejects a slot marker with %s', (_, tuple) => {
+    const html = `<!--i:s:${NONCE}${tuple}--><!--[--><i>fb</i><!--]--><!--/i:s:${NONCE}-->`
+    expect(types(htmlToVNode(html, { nonce: NONCE }))).toEqual([Comment, Fragment, Comment])
+  })
+
+  it('reads a run of unclosed openers as plain comments and closes only the last one', () => {
+    const opener = component([null, '/a.vue'])
+    const container = document.createElement('div')
+    container.innerHTML = `<section>${opener}${opener}<i>x</i>${componentEnd()}</section>`
+    expect(types(domToVNode(container.firstChild!, { nonce: NONCE }))).toEqual([Comment, Comment, Suspense, Comment])
+  })
+
+  it('ignores marker text outside a comment when capturing an element root', () => {
+    const island = `<div title="<!--i:s:${NONCE}["><script>"<!--i:s:${NONCE}["</script></div>`
+    const container = document.createElement('div')
+    container.innerHTML = `${island}<p>after</p>`
+    expect(outerHTMLOf(container.firstChild!, NONCE)).toBe(island)
+  })
+})
+
 describe('rebindMarkers', () => {
   const OTHER_NONCE = 'fedcba9876543210fedcba98'
 

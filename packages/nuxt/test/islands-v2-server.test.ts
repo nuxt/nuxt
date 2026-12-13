@@ -5,6 +5,9 @@ import type { Component, ComponentInternalInstance } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
 import type { IslandRenderState } from '../src/app/types.ts'
+import type { SSRBuffer } from '../src/app/components/ssr-buffer.ts'
+import { pickDeclaredIslandProps } from '../src/app/island-props.ts'
+import { unroll } from '../src/islands-v2/runtime/ssr/buffer.ts'
 import { ssrRenderSlot as islandSsrRenderSlot } from '../src/islands-v2/runtime/ssr/slot.ts'
 import { ssrRenderClientComponent } from '../src/islands-v2/runtime/ssr/client-component.ts'
 import { renderIslandSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
@@ -69,6 +72,67 @@ describe('encodeMarker', () => {
     expect(encoded).not.toContain('--')
     expect(encoded).not.toContain('<')
     expect(JSON.parse(encoded)).toEqual(tuple)
+  })
+})
+
+describe('isComponentMarker', () => {
+  it.each([
+    [[null, '/c.vue', 'default', {}, 1], true],
+    [[null, '/c.vue', 'default', {}, true], false],
+    [[null, '/c.vue', 'default', {}, '1'], false],
+  ])('validates the mount flag of %j', (tuple, valid) => {
+    expect(isComponentMarker(tuple)).toBe(valid)
+  })
+
+  it.each(['_', '_ctx', '$stable', 'constructor', '__proto__'])('rejects a slot named %j', (name) => {
+    const tuple = JSON.parse(`[null,"/c.vue","default",{"default":"","${name}":""}]`)
+    expect(isComponentMarker(tuple)).toBe(false)
+  })
+
+  it('accepts slots named like other prototype keys', () => {
+    expect(isComponentMarker([null, '/c.vue', 'default', { default: '', toString: '' }])).toBe(true)
+  })
+})
+
+describe('pickDeclaredIslandProps', () => {
+  const Declared = defineComponent({
+    props: { msg: String },
+    setup: props => () => h('div', { class: 'root' }, props.msg),
+  })
+
+  it('keeps undeclared request props off the island root', async () => {
+    const props = { msg: 'hi', id: 'evil', onclick: 'alert(1)', innerHTML: '<img src=x onerror=alert(1)>', key: 'k', ref: 'r' }
+    const picked = pickDeclaredIslandProps(props, Declared)
+    expect(picked).toEqual({ msg: 'hi' })
+    expect(await renderToString(createSSRApp(() => h(Declared, picked)))).toBe('<div class="root">hi</div>')
+  })
+
+  it('ignores inherited keys', () => {
+    expect(pickDeclaredIslandProps({ constructor: 'x', toString: 'y' }, Declared)).toEqual({})
+  })
+})
+
+describe('unroll', () => {
+  it('never copies the rest of an async buffer per item', async () => {
+    const buffer: SSRBuffer = []
+    for (let i = 0; i < 3000; i++) { buffer.push(Promise.resolve([`<p${i}>`]), `<s${i}>`) }
+    let copied = 0
+    const count = (method: 'slice' | 'concat') => {
+      const original = Array.prototype[method] as (...args: unknown[]) => unknown[]
+      return vi.spyOn(Array.prototype, method).mockImplementation(function (this: unknown[], ...args: unknown[]) {
+        const result = original.apply(this, args)
+        copied += result.length
+        return result
+      })
+    }
+    const spies = [count('slice'), count('concat')]
+    try {
+      await unroll(buffer)
+    } finally {
+      for (const spy of spies) { spy.mockRestore() }
+    }
+    // A copy per awaited item would copy about `length² / 4` items.
+    expect(copied).toBeLessThan(buffer.length)
   })
 })
 

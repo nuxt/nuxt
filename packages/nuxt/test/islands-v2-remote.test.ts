@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { Comment, Fragment, Static } from 'vue'
+import { Comment, Fragment, Static, Suspense, Teleport, render } from 'vue'
 import type { Slots, VNode } from 'vue'
 import { isIslandsV2 } from '@nuxt/kit/internal'
 
 import { htmlToVNode } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
-import { createRemoteImportFn } from '../src/islands-v2/runtime/utils/import-fn.ts'
+import { createImportFn, createRemoteImportFn } from '../src/islands-v2/runtime/utils/import-fn.ts'
 import { encodeMarker, isMarkerNonce, readMarkerNonces } from '../src/islands-v2/runtime/utils/markers.ts'
 import { isChunkPath, readBoundedText, readChunkPaths, readRemoteHead } from '../src/islands-v2/runtime/utils/remote.ts'
 import { ownSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
@@ -176,5 +176,45 @@ describe('createRemoteImportFn', () => {
     const importFn = createRemoteImportFn('https://remote.test', { '/c.vue': '/_nuxt/c.js' })
     await expect(importFn('/other.vue')).rejects.toMatchObject({ name: 'NUXT_E4027' })
     await expect(importFn('__proto__')).rejects.toMatchObject({ name: 'NUXT_E4027' })
+  })
+})
+
+describe('createImportFn', () => {
+  const importFn = createImportFn({ '/components/Foo.vue': () => Promise.resolve({ default: {} }) })
+
+  it.each([
+    ['a chunk spelled differently from its key', 'components/Foo.vue'],
+    ['an inherited key', 'constructor'],
+  ])('refuses %s', async (_, chunk) => {
+    await expect(importFn(chunk)).rejects.toMatchObject({ name: 'NUXT_E4027' })
+  })
+})
+
+describe('markers in remote island HTML', () => {
+  const NESTED_NONCE = '0123456789abcdef01234567'
+  const remote = { source: 'https://remote.test' }
+  const open = (tuple: unknown[], nonce = NONCE) => `<!--i:c:${nonce}${encodeMarker(tuple)}-->`
+  const close = (nonce = NONCE) => `<!--/i:c:${nonce}-->`
+  const teleport = (tuple: unknown[], nonce = NONCE) => `<!--i:t:${nonce}${encodeMarker(tuple)}-->`
+  const types = (vnode: VNode | undefined) => (vnode!.children as VNode[]).map(child => child.type)
+
+  it('keeps an enabled teleport marker as a plain comment, dropping the content it carries', () => {
+    const html = `${teleport(['body', false, '<b>moved</b>'])}<!--teleport start--><!--teleport end--><p>after</p>`
+    expect(types(htmlToVNode(html, { nonce: NONCE, remote }))).toEqual([Comment, Comment, Comment, Static])
+    render(htmlToVNode(html, { nonce: NONCE, remote })!, document.createElement('div'))
+    expect(document.body.innerHTML).not.toContain('<b>moved</b>')
+  })
+
+  it('applies the same rules to the markers of nested islands', () => {
+    const html = `${teleport(['body', false, '<b>x</b>'], NESTED_NONCE)}<!--teleport start--><!--teleport end-->${open([null, '/c.vue'], NESTED_NONCE)}<i>x</i>${close(NESTED_NONCE)}`
+    const vnodes = types(htmlToVNode(html, { nonce: NONCE, nonces: [NESTED_NONCE], remote }))
+    expect(vnodes.some(type => type === Teleport || type === Suspense)).toBe(false)
+  })
+
+  it('hydrates only client components whose chunk the response lists', () => {
+    const html = `${open([null, '/c.vue'])}<i>x</i>${close()}${open([null, '/other.vue'])}<i>y</i>${close()}${open([null, 'constructor'])}<i>z</i>${close()}`
+    expect(types(htmlToVNode(html, { nonce: NONCE, remote }))).toEqual(Array.from({ length: 3 }, () => [Comment, Static, Comment]).flat())
+    const withChunks = { ...remote, chunks: { '/c.vue': '/_nuxt/c.js' } }
+    expect(types(htmlToVNode(html, { nonce: NONCE, remote: withChunks }))).toEqual([Comment, Suspense, Comment, ...Array.from({ length: 2 }, () => [Comment, Static, Comment]).flat()])
   })
 })

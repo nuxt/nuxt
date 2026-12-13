@@ -26,6 +26,34 @@ const PAGE_SLOTS: Slots = {
   e: () => [],
 }
 
+const OPEN = `<!--${MARKERS.slot}${encodeMarker(['a', null, null, ''])}-->`
+const CLOSE = `<!--${MARKERS.slotEnd}-->`
+// A filled placeholder whose content the page rendered with a fragment start it never closes.
+const STRAY_PLACEHOLDER = `${OPEN}<!--[--><!--[--><!--]-->${CLOSE}`
+const COMPONENT_OPEN = `<!--${MARKERS.component}${encodeMarker([null, '/a.vue'])}-->`
+const DISABLED_TELEPORT = `<!--${MARKERS.teleport}${encodeMarker(['body', true, ''])}-->`
+const SIZE = 1024 * 1024
+// DOM reads the walk makes on twice the input, relative to the input. A linear walk stays near 2,
+// a quadratic one near 4.
+const MAX_GROWTH = 3
+// DOM accessors and methods counted as reads, on the prototype that defines them.
+const DOM_READS = [
+  'nextSibling',
+  'previousSibling',
+  'firstChild',
+  'lastChild',
+  'parentNode',
+  'childNodes',
+  'nodeType',
+  'nodeName',
+  'nodeValue',
+  'localName',
+  'namespaceURI',
+  'attributes',
+  'data',
+  'isEqualNode',
+]
+
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -180,6 +208,145 @@ describe('slot placeholders filled on the server and the client', () => {
 })
 
 // Checks that a client render matches the server one and that hydration reports no mismatch.
+// Inputs a hostile remote island response or page slot can produce must cost linear work.
+describe('server scan of remote island HTML for slot placeholders', () => {
+  it.each([
+    ['openers without any comment end', `<!--${MARKERS.slot}[`, ''],
+    ['openers each closing their comment, without a placeholder end', `<!--${MARKERS.slot}["a",null,null,""]-->`, ''],
+    ['openers that share one comment end and placeholder end', `<!--${MARKERS.slot}["`, `--><!--${MARKERS.slotEnd}-->`],
+  ])('stays linear on %s', (_, unit, end) => {
+    const html = `${unit.repeat(SIZE / unit.length)}${end}`
+    expect(scannedCharsOf(() => renderIslandSlots(html, MARKERS, {}))).toBeLessThan(4 * html.length)
+  })
+
+  it('parses no marker data for openers that share one comment end and placeholder end', () => {
+    const html = `${`<!--${MARKERS.slot}[`.repeat(80_000)}--><!--${MARKERS.slotEnd}-->`
+    const parse = vi.spyOn(JSON, 'parse')
+    renderIslandSlots(html, MARKERS, {})
+    // Only the last opener has no other opener in its comment.
+    expect(parse.mock.calls.length).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('client walk of island DOM', () => {
+  // A closed marker at the end makes the walk enter the section instead of keeping it static.
+  const closed = `<!--${MARKERS.component}${encodeMarker([null, '/b.vue'])}--><!--${MARKERS.componentEnd}-->`
+
+  it.each([
+    ['client component openers without a closing comment', `<!--${MARKERS.component}${encodeMarker([null, '/a.vue'])}-->`],
+    ['fragment starts without an end', '<!--[-->'],
+    ['teleport anchors without an end', `<!--${MARKERS.teleport}${encodeMarker(['body', false, ''])}--><!--teleport start-->`],
+  ])('stays linear on %s', (_, unit) => {
+    expect(growthOf((n) => {
+      const container = document.createElement('div')
+      container.innerHTML = `<section>${unit.repeat(n)}${closed}</section>`
+      return domReadsOf(() => domToVNode(container.firstChild!, { nonce: NONCE }))
+    })).toBeLessThan(MAX_GROWTH)
+  })
+
+  it('stays linear on fragment-rooted islands that share one parent', () => {
+    expect(growthOf((n) => {
+      const container = document.createElement('div')
+      container.innerHTML = '<!--[--><b>x</b><!--]-->'.repeat(n)
+      const starts = Array.from(container.childNodes).filter(node => node.nodeType === 8 && node.nodeValue === '[')
+      return domReadsOf(() => {
+        for (const start of starts) { domToVNode(start, { nonce: NONCE }) }
+      })
+    }, 200)).toBeLessThan(MAX_GROWTH)
+  })
+
+  describe.each(filledPlaceholders())('on %s nested in an element', (_, unit) => {
+    it('stays linear when hydrating', () => {
+      expect(growthOf((n) => {
+        const container = document.createElement('div')
+        container.innerHTML = `<div>${unit.repeat(n)}</div>`
+        return domReadsOf(() => domToVNode(container.firstChild!, { nonce: NONCE }))
+      }, 500)).toBeLessThan(MAX_GROWTH)
+    })
+  })
+
+  // Each capture starts with no cache, so its placeholder search must not read the later islands.
+  it('stays linear capturing fragment-rooted islands that share one parent and fill a placeholder', () => {
+    const unit = `<!--[--><li></li>${OPEN}<!--[--><b></b><!--]-->${CLOSE}<!--]-->`
+    expect(growthOf((n) => {
+      const container = document.createElement('div')
+      container.innerHTML = unit.repeat(n)
+      const starts = Array.from({ length: n }, (_, i) => container.childNodes[8 * i]!)
+      return domReadsOf(() => {
+        for (const start of starts) { expect(outerHTMLOf(start, NONCE)).not.toBe('') }
+      })
+    }, 200)).toBeLessThan(MAX_GROWTH)
+  })
+
+  // Each island has its own nonce,
+  // so the later islands hold no closing comment for its placeholder.
+  it('stays linear on fragment-rooted islands that share one parent and leave a filled placeholder open', () => {
+    const islands = (n: number): { starts: Node[], nonces: string[] } => {
+      const nonces = Array.from({ length: n }, (_, i) => i.toString(16).padStart(24, '0'))
+      const container = document.createElement('div')
+      container.innerHTML = nonces.map(nonce => `<!--[--><!--${createMarkerSet(nonce).slot}${encodeMarker(['default', null, null, ''])}--><!--[-->x<!--]-->${'<!---->'.repeat(20)}<!--]-->`).join('')
+      const starts = Array.from(container.childNodes).filter((_, i) => i % 26 === 0)
+      return { starts, nonces }
+    }
+    expect(growthOf((n) => {
+      const { starts, nonces } = islands(n)
+      return domReadsOf(() => {
+        starts.forEach((start, i) => expect(outerHTMLOf(start, nonces[i]!)).toBe(''))
+      })
+    }, 200)).toBeLessThan(MAX_GROWTH)
+    expect(growthOf((n) => {
+      const { starts, nonces } = islands(n)
+      return domReadsOf(() => {
+        starts.forEach((start, i) => domToVNode(start, { nonce: nonces[i]! }))
+      })
+    }, 200)).toBeLessThan(MAX_GROWTH)
+  })
+
+  describe('on a fragment-rooted island with placeholders holding a stray fragment start', () => {
+    const island = (n: number): string => `<!--[-->${STRAY_PLACEHOLDER.repeat(n)}<!--]-->`
+
+    it('stays linear when capturing the island HTML', () => {
+      expect(growthOf((n) => {
+        const container = document.createElement('div')
+        container.innerHTML = island(n)
+        return domReadsOf(() => outerHTMLOf(container.firstChild!, NONCE))
+      }, 500)).toBeLessThan(MAX_GROWTH)
+    })
+  })
+
+  it.each([
+    ['one `v-load-client` region holding placeholders with a stray fragment start', (n: number) => `${COMPONENT_OPEN}${STRAY_PLACEHOLDER.repeat(n)}<!--${MARKERS.componentEnd}-->`],
+    ['disabled teleports holding a placeholder with a stray fragment start', (n: number) => `${DISABLED_TELEPORT}<!--teleport start-->${STRAY_PLACEHOLDER}<!--teleport end-->`.repeat(n)],
+    ['slot placeholder openers followed by a fragment start, without any end', (n: number) => `${OPEN}<!--[-->`.repeat(n)],
+  ])('stays linear on %s', (_, content) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const slots = { a: () => [h('i')] }
+    expect(growthOf((n) => {
+      const container = document.createElement('div')
+      container.innerHTML = `<section>${content(n)}</section>`
+      return domReadsOf(() => domToVNode(container.firstChild!, { nonce: NONCE, slots }))
+    }, 500)).toBeLessThan(MAX_GROWTH)
+  })
+})
+
+describe('client refetch of island HTML with the previous tree', () => {
+  it('stays linear on placeholders with fallback HTML', () => {
+    const unit = `<i>x</i><!--${MARKERS.slot}${encodeMarker(['a', null, null, '<u>f</u>'])}--><!--${MARKERS.slotEnd}-->`
+    expect(growthOf((n) => {
+      const html = unit.repeat(n)
+      const previous = htmlToVNode(html, { nonce: NONCE })
+      return domReadsOf(() => htmlToVNode(html, { nonce: NONCE, previous }))
+    })).toBeLessThan(MAX_GROWTH)
+  })
+
+  it('stays linear on static runs that all differ from the previous ones', () => {
+    expect(growthOf((n) => {
+      const previous = htmlToVNode('<i>a</i><!---->'.repeat(n), { nonce: NONCE })
+      return domReadsOf(() => htmlToVNode('<i>b</i><!---->'.repeat(n), { nonce: NONCE, previous }))
+    })).toBeLessThan(MAX_GROWTH)
+  })
+})
+
 async function expectSamePlaceholders (island: string, slots: Slots): Promise<string> {
   const server = await serverHtml(island, slots)
   expect(await clientHtml(island, slots)).toBe(stripMarkersOf(server))
@@ -282,4 +449,74 @@ function stripMarkersOf (html: string): string {
 
 function count (html: string, part: string): number {
   return html.split(part).length - 1
+}
+
+// Slot placeholders as the server fills them,
+// with the page's slot or a stray fragment start rendered in.
+function filledPlaceholders (): [string, string][] {
+  return [
+    ['filled slot placeholders', `${OPEN}<!--[--><!--]-->${CLOSE}`],
+    ['slot placeholders holding a stray fragment start', STRAY_PLACEHOLDER],
+  ]
+}
+
+// Characters `String.prototype.indexOf` scans while `fn` runs, the bulk of the server scan's work.
+function scannedCharsOf (fn: () => unknown): number {
+  const indexOf = String.prototype.indexOf
+  let scanned = 0
+  vi.spyOn(String.prototype, 'indexOf').mockImplementation(function (this: string, search: string, from = 0) {
+    const index = indexOf.call(this, search, from)
+    scanned += (index === -1 ? this.length : index) - from
+    return index
+  })
+  try {
+    fn()
+  } finally {
+    vi.restoreAllMocks()
+  }
+  return scanned
+}
+
+function domReadsOf (fn: () => unknown): number {
+  let reads = 0
+  const owners = new Map<object, Set<string>>()
+  const found = new Set<string>()
+  for (const sample of [document.createElement('i'), document.createTextNode(''), document.createComment('')]) {
+    for (const name of DOM_READS) {
+      let owner: object | null = Object.getPrototypeOf(sample)
+      while (owner && !Object.hasOwn(owner, name)) { owner = Object.getPrototypeOf(owner) }
+      if (!owner) { continue }
+      owners.set(owner, (owners.get(owner) ?? new Set()).add(name))
+      found.add(name)
+    }
+  }
+  const missing = DOM_READS.filter(name => !found.has(name))
+  if (missing.length > 0) {
+    throw new Error(`The DOM read counter found no accessor for ${missing.join(', ')} on the happy-dom node prototypes, so it would count nothing.`)
+  }
+  const restore: Array<() => void> = []
+  for (const [owner, name] of [...owners].flatMap(([owner, names]) => [...names].map(name => [owner, name] as const))) {
+    const descriptor = Object.getOwnPropertyDescriptor(owner, name)!
+    if (!descriptor.get && typeof descriptor.value !== 'function') {
+      throw new Error(`The DOM read counter found \`${name}\` on a happy-dom prototype as neither an accessor nor a method.`)
+    }
+    const wrapped: PropertyDescriptor = descriptor.get
+      ? { ...descriptor, get () { reads++; return descriptor.get!.call(this) } }
+      : { ...descriptor, value (this: Node, ...args: unknown[]) { reads++; return descriptor.value.apply(this, args) } }
+    Object.defineProperty(owner, name, wrapped)
+    restore.push(() => Object.defineProperty(owner, name, descriptor))
+  }
+  try {
+    fn()
+  } finally {
+    for (const undo of restore) { undo() }
+  }
+  return reads
+}
+
+// Work on twice the input relative to the input, so constant factors cancel out.
+function growthOf (work: (n: number) => number, n = 2000): number {
+  const base = work(n)
+  if (base === 0) { throw new Error('The DOM read counter counted no reads, so growth cannot be measured.') }
+  return work(2 * n) / base
 }
