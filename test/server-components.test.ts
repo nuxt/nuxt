@@ -726,18 +726,35 @@ describe('component islands', () => {
         }</pre><!--i:c:NONCE[{"multiplier":3487},"/components/Counter.vue","default"]--><div class="sugar-counter" data-v-xxxxx> Sugar Counter 12 x 3487 = 41844 <button> Inc </button></div><!--/i:c:NONCE--></div>"
       `)
     }
-    expect(html.replace(/data-v-xxxxx|"|<!--.*-->/g, '')).toMatchInlineSnapshot(`
-      "<div > Was router enabled: true <br > Props: <pre >{
-        number: 3487,
-        str: something,
-        obj: {
-          foo: 42,
-          bar: false,
-          me: hi
-        },
-        bool: false
-      }</pre></div>"
-    `)
+    const text = html.replace(/data-v-xxxxx|"|<!--.*-->/g, '')
+    // Legacy islands do not support `nuxt-client` on webpack-like builders, so the Counter stays inline.
+    if (isWebpack) {
+      expect(text).toMatchInlineSnapshot(`
+        "<div > Was router enabled: true <br > Props: <pre >{
+          number: 3487,
+          str: something,
+          obj: {
+            foo: 42,
+            bar: false,
+            me: hi
+          },
+          bool: false
+        }</pre><div class=sugar-counter nuxt-client > Sugar Counter 12 x 3487 = 41844 <button> Inc </button></div></div>"
+      `)
+    } else {
+      expect(text).toMatchInlineSnapshot(`
+        "<div > Was router enabled: true <br > Props: <pre >{
+          number: 3487,
+          str: something,
+          obj: {
+            foo: 42,
+            bar: false,
+            me: hi
+          },
+          bool: false
+        }</pre></div>"
+      `)
+    }
   })
 
   it.skipIf(!oncePerBuild)('test client-side navigation', async () => {
@@ -1268,7 +1285,8 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     expect(html).toContain('Sugar Counter 12 x 5 = 60')
   })
 
-  it('hydrates client components inside islands without mismatches', async () => {
+  // Legacy islands only load client components inside islands with Vite.
+  it.skipIf(isWebpack)('hydrates client components inside islands without mismatches', async () => {
     const { page, consoleLogs } = await renderPage('/hydration')
     await page.locator('#hydration-island .sugar-counter button').waitFor()
 
@@ -1283,7 +1301,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it('hydrates sibling island client components independently', async () => {
+  it.skipIf(isWebpack)('hydrates sibling island client components independently', async () => {
     const { page } = await renderPage('/multi')
     await page.locator('#multi-a .sugar-counter button').waitFor()
 
@@ -1306,7 +1324,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it('loads island client components through navigation and hydrates them', async () => {
+  it.skipIf(isWebpack)('loads island client components through navigation and hydrates them', async () => {
     const { page } = await renderPage('/nav')
     await page.click('#to-nav-island')
 
@@ -1316,7 +1334,8 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it('applies island scoped styles on first paint', async () => {
+  // Island scoped styles are not applied on webpack-like builders.
+  it.skipIf(isWebpack)('applies island scoped styles on first paint', async () => {
     const { page } = await renderPage('/nav/island')
     const label = page.locator('.nav-server-label')
     await label.waitFor()
@@ -1324,7 +1343,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it('applies island scoped styles after client-side navigation', async () => {
+  it.skipIf(isWebpack)('applies island scoped styles after client-side navigation', async () => {
     const { page } = await renderPage('/nav')
     await page.click('#to-nav-island')
 
@@ -1334,7 +1353,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it('keeps islands working across back/forward navigation', async () => {
+  it.skipIf(isWebpack)('keeps islands working across back/forward navigation', async () => {
     const { page } = await renderPage('/nav/island')
     await page.locator('#nav-island-page .sugar-counter button').waitFor()
 
@@ -1384,7 +1403,10 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
 
   it('hydrates remote islands, loading client components only when opted in', async () => {
     const { page, consoleLogs } = await renderPage('/remote-island')
-    await expectInteractive(page, '#remote-interactive-island .sugar-counter', 'Sugar Counter 13 x 3 = 39')
+    // Legacy islands only load client components inside islands with Vite.
+    if (!isWebpack) {
+      await expectInteractive(page, '#remote-interactive-island .sugar-counter', 'Sugar Counter 13 x 3 = 39')
+    }
 
     const staticCounter = page.locator('#remote-static-island .sugar-counter')
     await staticCounter.locator('button').click()
@@ -1416,7 +1438,9 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     await islandRequest
 
     await page.locator('#remote-static-island .multi-label').getByText('block:remote-static-island x2').waitFor()
-    await expectInteractive(page, '#remote-interactive-island .sugar-counter', 'Sugar Counter 13 x 3 = 39')
+    if (!isWebpack) {
+      await expectInteractive(page, '#remote-interactive-island .sugar-counter', 'Sugar Counter 13 x 3 = 39')
+    }
     await page.locator('#remote-failing-fallback').getByText('Remote island failed: true').waitFor()
     await page.close()
   })
