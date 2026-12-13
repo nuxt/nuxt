@@ -1,10 +1,10 @@
 import process from 'node:process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { ALL_CHECKS, canary, deferredCommits, fetchCommits, parseArgs, parseChecks, resolveSource, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
+import { ALL_CHECKS, canary, deferredCommits, enclosingWorkspace, fetchCommits, parseArgs, parseChecks, resolveSource, runTypecheckLegs, runtimeProjects, typecheckLegs } from './canary-4x-sync.ts'
 
 describe('the canary arguments', () => {
   it('reads the tree, the refs and the checks', () => {
@@ -165,5 +165,20 @@ describe('canary', () => {
 
   it('refuses a directory without a 4.x tree', () => {
     expect(() => canary({ dir: join(tmpdir(), 'canary-4x-test-missing'), log: () => {}, checks: ['sync'] })).toThrow(/holds no 4.x tree/)
+  })
+
+  it('refuses a tree inside another workspace', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'canary-4x-workspace-'))
+    writeFileSync(join(workspace, 'pnpm-workspace.yaml'), 'packages: []\n')
+    const dir = join(workspace, 'nested', '4x')
+    expect(enclosingWorkspace(dir)).toBe(workspace)
+    expect(() => canary({ dir, fourXRef: '4.x', log: () => {} })).toThrow(/inside the workspace/)
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('finds no workspace above a tree outside one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'canary-4x-test-'))
+    writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages: []\n')
+    expect(enclosingWorkspace(dir)).toBeUndefined()
   })
 })

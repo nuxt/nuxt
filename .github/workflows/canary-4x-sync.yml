@@ -7,6 +7,9 @@ name: canary-4x-sync
 #
 # Runs on a schedule from the default branch, where `schedule` triggers run. On pull requests it
 # runs the sync and the typecheck only, without the fixture legs, and it is not part of `ci-ok`.
+#
+# `main` is checked out into `main/` and `4.x` into a sibling directory, because the `4.x` suites
+# take the outermost `pnpm-workspace.yaml` above them as the repository root.
 
 on:
   schedule:
@@ -44,13 +47,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: main
           persist-credentials: false
 
       - name: Check out the 4.x tree
+        working-directory: main
         run: |
           git fetch --no-tags --depth=1 origin "$FOUR_X_REF"
-          mkdir -p "$CANARY_DIR"
-          git archive --format=tar FETCH_HEAD | tar -x -C "$CANARY_DIR"
+          mkdir -p "../$CANARY_DIR"
+          git archive --format=tar FETCH_HEAD | tar -x -C "../$CANARY_DIR"
         env:
           FOUR_X_REF: ${{ inputs.ref || '4.x' }}
 
@@ -62,7 +67,7 @@ jobs:
           run-install: false
 
       - name: Sync, typecheck and test
-        run: node scripts/canary-4x-sync.ts "$CANARY_DIR" --main-ref "$MAIN_REF" --checks "$CHECKS"
+        run: node main/scripts/canary-4x-sync.ts "$CANARY_DIR" --main-ref "$MAIN_REF" --checks "$CHECKS"
         env:
           MAIN_REF: ${{ github.sha }}
           CHECKS: ${{ github.event_name == 'pull_request' && 'sync,typecheck' || 'sync,typecheck,runtime' }}
