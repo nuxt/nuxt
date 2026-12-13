@@ -97,7 +97,7 @@ export function readBody<T = any> (event: H3Event, options?: ReadBodyOptions): P
   const key = type || 'auto'
   if (!cache.has(key)) {
     const parsed = type
-      ? withReplayedBody(event).then(replayed => _readBody(replayed, { type } as any))
+      ? withReplayedBody(event).then(replayed => _readBody(replayed, { type }))
       : parseBody(event, options?.strict)
     cache.set(key, parsed)
     parsed.catch(() => {
@@ -112,7 +112,7 @@ export function readBody<T = any> (event: H3Event, options?: ReadBodyOptions): P
 async function parseBody (event: H3Event, strict?: boolean): Promise<any> {
   const contentType = (event.req.headers.get('content-type') || '').toLowerCase()
   if (contentType.startsWith('application/x-www-form-urlencoded')) {
-    return _readBody(await withReplayedBody(event), { type: 'urlencoded' } as any)
+    return _readBody(await withReplayedBody(event), { type: 'urlencoded' })
   }
   const text: string | undefined = await readRawBody(event)
   if (!text || contentType.startsWith('text/')) {
@@ -155,10 +155,10 @@ export async function readValidatedBody<T> (event: H3Event, validate: (data: unk
     throw methodError
   }
   if (options?.type) {
-    return _readValidatedBody(await withReplayedBody(event), validate as any, options as any) as Promise<T>
+    return _readValidatedBody(await withReplayedBody(event), validate, options) as Promise<T>
   }
   const body = await readBody(event, { strict: true })
-  return _readValidatedBody(withJSONBody(event, body), validate as any) as Promise<T>
+  return _readValidatedBody(withJSONBody(event, body), validate) as Promise<T>
 }
 
 /** The event with a request carrying `value` as its JSON body, for an h3 helper that parses the body itself. */

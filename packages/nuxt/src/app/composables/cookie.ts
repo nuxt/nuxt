@@ -177,7 +177,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
     const decoded = rawValue === undefined ? undefined : opts.decode(rawValue)
     const delay = getDelay()
     const hasExpired = delay !== undefined && delay <= 0
-    const value = klona(hasExpired ? undefined : (decoded as any) ?? opts.default?.())
+    const value = klona(hasExpired ? undefined : decoded ?? opts.default?.())
     const shouldWrite = import.meta.client && !opts.readonly && (
       rawValue !== undefined
         ? hasExpired || decoded === undefined || decoded === null

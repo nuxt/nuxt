@@ -311,7 +311,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       await nuxtApp.callHook('page:loading:start')
       to.meta = reactive(to.meta)
       if (nuxtApp.isHydrating && initialLayout && !isReadonly(to.meta.layout)) {
-        to.meta.layout = initialLayout as any
+        to.meta.layout = initialLayout
       }
       nuxtApp._processingMiddleware = true
       nuxtApp._middlewareTo = to
