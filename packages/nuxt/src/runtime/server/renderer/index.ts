@@ -291,7 +291,16 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const link: Link[] = []
   const inlinedHrefs: string[] = []
   const isCSSInlined = inlineStyles ? await createInlinedCSSFilter(ssrContext.modules) : undefined
-  for (const resource of Object.values(styles)) {
+  // Styles arrive in render order, parent before child. Keep entry styles
+  // first and reverse the rest so links match the dependency first order
+  // the client bundle applies.
+  const entryStyleFiles = new Set(Object.values(getRequestDependencies({}, rendererContext).styles).map(resource => resource.file))
+  const resources = Object.values(styles)
+  const orderedResources = [
+    ...resources.filter(resource => entryStyleFiles.has(resource.file)),
+    ...resources.filter(resource => !entryStyleFiles.has(resource.file)).reverse(),
+  ]
+  for (const resource of orderedResources) {
     if (isDevInlineStyle(resource.file)) {
       continue
     }

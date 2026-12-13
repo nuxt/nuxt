@@ -209,6 +209,36 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
     expect(linked.join('\n')).toContain('--inline-predicate-shared-token:predicate-shared')
   })
 
+  // https://github.com/nuxt/nuxt/issues/37477
+  it('inlines shared child component styles before the page styles that use them', async () => {
+    const html = await readFile(join(outputDir, 'public', 'shared-a', 'index.html'), 'utf-8')
+    const inlinedStyles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]!).join('\n')
+    const childIndex = inlinedStyles.indexOf('--inline-shared-box-token:shared-box')
+    const parentIndex = inlinedStyles.indexOf('--inline-shared-a-token:shared-a')
+    expect(childIndex).toBeGreaterThan(-1)
+    expect(parentIndex).toBeGreaterThan(childIndex)
+  })
+
+  // https://github.com/nuxt/nuxt/issues/37477
+  it('renders stylesheet links child before parent when inline styles are off', async () => {
+    const buildDir = join(rootDir, `.nuxt-no-inline-${projectSuffix}`)
+    const noInlineOutputDir = join(rootDir, `.output-no-inline-${projectSuffix}`)
+    await buildInProcess(rootDir, {
+      features: { inlineStyles: false },
+      buildDir,
+      nitro: { output: { dir: noInlineOutputDir } },
+      prerender: { routes: ['/shared-a'] },
+    })
+
+    const html = await readFile(join(noInlineOutputDir, 'public', 'shared-a', 'index.html'), 'utf-8')
+    const cssLinks = stylesheetLinks(html)
+    const linked = await Promise.all(cssLinks.map(href => readFile(join(noInlineOutputDir, 'public', href.replace(/^\//, '')), 'utf-8')))
+    const childIndex = linked.findIndex(css => css.includes('--inline-shared-box-token:shared-box'))
+    const parentIndex = linked.findIndex(css => css.includes('--inline-shared-a-token:shared-a'))
+    expect(childIndex).toBeGreaterThan(-1)
+    expect(parentIndex).toBeGreaterThan(childIndex)
+  }, 120 * 1000)
+
   it('renders component styles after stylesheet links and entry styles before them', async () => {
     const html = await readFile(join(outputDir, 'public', 'predicate-not-inlined', 'index.html'), 'utf-8')
     const linkIndex = html.search(/<link (?![^>]*\bdisabled\b)[^>]*rel="stylesheet"/)

@@ -32,7 +32,10 @@ export async function renderSplitInlineStyles (usedModules: Set<string> | string
   }
   const results = await Promise.all(pending)
   const entryStyles = new Set(results.flatMap(([isEntry, styles]) => isEntry ? styles : []))
-  const restStyles = new Set(results.flatMap(([isEntry, styles]) => isEntry ? [] : styles.filter(style => !entryStyles.has(style))))
+  // Modules register in render order, parent before child, but the client
+  // bundle applies CSS dependency first, so a parent rule wins over a child
+  // rule at equal specificity. Reverse the component styles to match.
+  const restStyles = new Set(results.reverse().flatMap(([isEntry, styles]) => isEntry ? [] : styles.filter(style => !entryStyles.has(style))))
   return [toStyles(entryStyles), toStyles(restStyles)]
 }
 

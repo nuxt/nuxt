@@ -289,7 +289,10 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     if (import.meta.dev) {
       await refreshDevClientCss(event, rendererContext)
     }
-    for (const resource of Object.values(getRequestDependencies(ssrContext, rendererContext).styles)) {
+    // Entry styles were emitted with the shell. The rest arrive in render
+    // order, parent before child, so reverse them to match the dependency
+    // first order the client bundle applies.
+    for (const resource of Object.values(getRequestDependencies(ssrContext, rendererContext).styles).reverse()) {
       if (emittedStyles.has(resource.file) || isDevInlineStyle(resource.file)) { continue }
       emittedStyles.add(resource.file)
       tags += `<link rel="stylesheet" crossorigin href="${rendererContext.buildAssetsURL(resource.file)}">`
