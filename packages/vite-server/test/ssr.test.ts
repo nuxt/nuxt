@@ -162,6 +162,21 @@ describe('the server environment', () => {
     expect(code).toMatch(/^useRuntimeConfig\(\)\nconst renderer = createNuxtRenderer\(/m)
   })
 
+  it('imports the handler on demand in the modules `nuxt/server` resolves to', async () => {
+    const { nuxt } = setup()
+
+    const { dst } = nuxt.options.build.templates.find(template => template.filename === 'vite-server/server-handler.mjs')!
+    const code = await Promise.all(['vite-server/server.mjs', 'vite-server/fetch.mjs'].map((filename) => {
+      const template = nuxt.options.build.templates.find(template => template.filename === filename)!
+      return template.getContents!({ nuxt } as never)
+    }))
+
+    for (const contents of code) {
+      expect(contents).not.toContain(`from ${JSON.stringify(dst)}`)
+      expect(contents).toContain(`import(${JSON.stringify(dst)})`)
+    }
+  })
+
   it.each([false, true])('leaves `navigator` to the runtime of a target (dev: %s)', (dev) => {
     const { configureEnvironment } = setup({ dev })
     const define = { window: 'undefined', document: 'undefined', navigator: 'undefined', location: 'undefined', XMLHttpRequest: 'undefined' }
