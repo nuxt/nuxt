@@ -2,6 +2,7 @@ import { connect } from 'node:net'
 import { describe, expect, it } from 'vitest'
 import { withQuery } from 'ufo'
 import { normalize } from 'pathe'
+import { isWindows } from 'std-env'
 import { $fetch, fetch, startServer, url } from '@nuxt/test-utils/e2e'
 import type { NuxtIslandResponse } from 'nuxt/app'
 import { getIslandHash, serializeIslandProps } from '../packages/nuxt/src/app/island-hash'
@@ -13,6 +14,9 @@ import { fixturePath, renderPage, setupFixture } from './utils'
 
 /** Projects asserting on error responses, including the legacy error rendering variants. */
 const errorProjects = oncePerEnv || legacyErrorRendering
+
+/** Per-step cap under the fixture projects' `testTimeout` (20s, 60s on Windows), so a stalled wait names the step that stalled. */
+const STEP_TIMEOUT = isWindows ? 45_000 : 15_000
 
 function islandURL (name: string, opts: { props?: Record<string, any>, context?: Record<string, any> } = {}) {
   const serializedProps = serializeIslandProps(opts.props)
@@ -495,35 +499,35 @@ describe('component islands', () => {
 
   it.skipIf(!oncePerBuild)('test client-side navigation', async () => {
     const { page } = await renderPage('/')
-    await page.click('#islands')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/islands')
+    await page.click('#islands', { timeout: STEP_TIMEOUT })
+    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/islands', undefined, { timeout: STEP_TIMEOUT })
 
-    const islandRequest = page.waitForResponse(response => response.url().includes('/__nuxt_island/') && response.status() === 200)
-    await page.locator('#increase-pure-component').click()
+    const islandRequest = page.waitForResponse(response => response.url().includes('/__nuxt_island/') && response.status() === 200, { timeout: STEP_TIMEOUT })
+    await page.locator('#increase-pure-component').click({ timeout: STEP_TIMEOUT })
     await islandRequest
 
-    await page.locator('#slot-in-server').getByText('Slot with in .server component').waitFor()
-    await page.locator('#test-slot').getByText('Slot with name test').waitFor()
+    await page.locator('#slot-in-server').getByText('Slot with in .server component').waitFor({ timeout: STEP_TIMEOUT })
+    await page.locator('#test-slot').getByText('Slot with name test').waitFor({ timeout: STEP_TIMEOUT })
 
     // test islands update
     expect(await page.locator('.box').first().innerHTML()).toContain('"number": 101,')
     const islandRequests = [
-      page.waitForResponse(response => response.url().includes('/__nuxt_island/LongAsyncComponent') && response.status() === 200),
-      page.waitForResponse(response => response.url().includes('/__nuxt_island/AsyncServerComponent') && response.status() === 200),
+      page.waitForResponse(response => response.url().includes('/__nuxt_island/LongAsyncComponent') && response.status() === 200, { timeout: STEP_TIMEOUT }),
+      page.waitForResponse(response => response.url().includes('/__nuxt_island/AsyncServerComponent') && response.status() === 200, { timeout: STEP_TIMEOUT }),
     ]
-    await page.locator('#update-server-components').click()
+    await page.locator('#update-server-components').click({ timeout: STEP_TIMEOUT })
     await Promise.all(islandRequests)
 
-    await page.locator('#long-async-component-count').getByText('1').waitFor()
+    await page.locator('#long-async-component-count').getByText('1').waitFor({ timeout: STEP_TIMEOUT })
 
     // test islands slots interactivity
-    await page.locator('#first-sugar-counter button').click()
+    await page.locator('#first-sugar-counter button').click({ timeout: STEP_TIMEOUT })
     expect(await page.locator('#first-sugar-counter').innerHTML()).toContain('Sugar Counter 13')
 
     if (!isWebpack) {
       // test client component interactivity
       expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
-      await page.locator('.interactive-component-wrapper button').click()
+      await page.locator('.interactive-component-wrapper button').click({ timeout: STEP_TIMEOUT })
       expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 13')
     }
 
