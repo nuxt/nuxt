@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { applyDefaults } from 'untyped'
 import { NuxtConfigSchema } from '@nuxt/schema'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { isIgnored, resolveGroupSyntax, resolveIgnorePatterns } from '../src/ignore.ts'
+import { applyDefaults } from '../src/loader/apply-defaults.ts'
 import * as context from '../src/context.ts'
 
 describe('isIgnored', () => {
@@ -15,7 +15,7 @@ describe('isIgnored', () => {
   })
 
   it('should ignore the local state of deploy target tooling by default', async () => {
-    const { ignore } = await applyDefaults(NuxtConfigSchema, {})
+    const { ignore } = await applyDefaults<NuxtConfig>(NuxtConfigSchema, {})
     const mockNuxt = { options: { ignore, _layers: [] } as unknown as NuxtConfig } as unknown as Nuxt
     vi.spyOn(context, 'tryUseNuxt').mockReturnValue(mockNuxt)
 
