@@ -21,7 +21,7 @@ export function createBuffer (): { getBuffer: () => SSRBuffer, push: (item: SSRB
     push (item: SSRBufferItem) {
       const isStringItem = isString(item)
       if (appendable && isStringItem) {
-        buffer[buffer.length - 1] += item as string
+        buffer[buffer.length - 1] += item
       } else {
         buffer.push(item)
       }
@@ -59,7 +59,7 @@ export async function settleBuffer (buffer: SSRBuffer): Promise<void> {
  * @private
  */
 export function captureTeleports (vm: ComponentInternalInstance, render: () => void): { buffer: SSRBuffer, discard: () => void } {
-  const context = vm.appContext.provides[ssrContextKey as symbol] as { __teleportBuffers?: Record<string, SSRBuffer> } | undefined
+  const context = vm.appContext.provides[ssrContextKey] as { __teleportBuffers?: Record<string, SSRBuffer> } | undefined
   const lengths = new Map(Object.entries(context?.__teleportBuffers ?? {}).map(([target, items]) => [target, items.length]))
   render()
 

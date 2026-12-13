@@ -97,7 +97,7 @@ async function toSSRError (described: DescribedError, error: unknown, event: Ren
     url: event.url.href,
     ...(import.meta.dev && { stack: candidate.stack }),
     [NUXT_ERROR_SIGNATURE]: true,
-  } as unknown as SSRError
+  } as SSRError
 
   if (import.meta.dev && candidate.cause !== undefined) {
     const { serializeErrorCause } = await import('nuxt/internal/dev-error')
@@ -121,7 +121,7 @@ const STATUS_TEXT: Record<number, string> = {
 /** The status of a static error page (`404.html` etc.) the build prerenders. */
 export function isPrerenderedErrorPage (pathname: string): number | undefined {
   const status = Number(ERROR_PAGE_RE.exec(pathname)?.[1])
-  return status && (NUXT_PRERENDER_ERROR_PAGES as number[]).includes(status) ? status : undefined
+  return status && NUXT_PRERENDER_ERROR_PAGES.includes(status) ? status : undefined
 }
 
 /**
@@ -140,5 +140,5 @@ export function getPrerenderedErrorPage (event: RendererEvent): SSRError | undef
     fatal: false,
     url: event.url.href,
     [NUXT_ERROR_SIGNATURE]: true,
-  } as unknown as SSRError
+  } as SSRError
 }

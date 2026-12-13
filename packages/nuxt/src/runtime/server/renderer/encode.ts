@@ -106,7 +106,7 @@ function encodeVia (chunks: string[], target: Uint8Array): Uint8Array<ArrayBuffe
     return Buffer.from(target.subarray(0, offset)) as Uint8Array<ArrayBuffer>
   }
   const offset = writeChunks(chunks, (chunk, offset) => textEncoder.encodeInto(chunk, target.subarray(offset)).written)
-  return target.slice(0, offset) as Uint8Array<ArrayBuffer>
+  return target.slice(0, offset)
 }
 
 function encodeExact (chunks: string[]): Uint8Array<ArrayBuffer> {
