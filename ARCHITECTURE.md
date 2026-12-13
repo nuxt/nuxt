@@ -25,13 +25,15 @@ Two kinds of builder are pluggable. The **bundler** (`nuxt.options.builder`, loa
 
 `loadNuxt` calls `@nuxt/kit`'s `loadNuxtConfig`, which wraps c12. That function scans and dedupes `layers/`, resolves `extends`, imports config files natively with a jiti fallback, and resolves the merged config with `resolveNuxtOptions` from `nuxt/config`. `loadNuxt` then normalises options and pushes the internal modules onto `options._modules`: `pages`, `head`, `components`, `compiler`, `imports` and `schema`. Finally it creates the instance.
 
+What this sequence does for the UI framework of the app goes through a `NuxtFramework` (`core/framework.ts`), which `loadNuxt` and `initNuxt` call at three points: `extendOptions`, `setup` and `afterModules`. The only one is Vue (`core/vue.ts`). It ensures `vue` is installed, adds the `pages`, `head` and `components` modules and the `vue-demi` and `@vue/composition-api` aliases, registers the plugins that pin the Vue packages to one copy (`plugins/vue-packages.ts`, `plugins/bundled-vue.ts`), checks the Vue version, and adds the app plugins for `vue.vapor` and `vue.config`.
+
 `initNuxt` reads top to bottom as the boot sequence:
 
 1. User hooks and the compatibility date.
 2. `setupTypes` (`core/typescript.ts`): generated tsconfigs, references and paths.
-3. `addCoreBuildPlugins` (`core/build-plugins.ts`): the transforms core applies to app code.
+3. The framework's `setup`, then `addCoreBuildPlugins` (`core/build-plugins.ts`): the transforms core applies to app code.
 4. `resolveModules` and `installModules` (`core/modules.ts`, kit `module/install.ts`), with built-in components and plugins added before and after them (`core/builtins.ts`).
-5. `modules:done`, then `bundleServer` (`core/server.ts`), then `ready`.
+5. `modules:done` and the framework's `afterModules`, then `bundleServer` (`core/server.ts`), then `ready`.
 
 Built-ins registered before modules are installed can be seen and overridden by modules; those that depend on options modules may change are registered after them. To add a built-in plugin or component, edit the right phase in `core/builtins.ts`.
 
