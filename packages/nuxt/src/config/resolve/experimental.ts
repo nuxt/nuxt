@@ -165,7 +165,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
       },
     },
     navigateToEarlyReturn: bool('experimental.navigateToEarlyReturn', experimental.navigateToEarlyReturn, true),
-    normalizeComponentNames: bool('experimental.normalizeComponentNames', experimental.normalizeComponentNames, true),
     normalizePageNames: bool('experimental.normalizePageNames', experimental.normalizePageNames, true),
     spaLoadingTemplateLocation: oneOf('experimental.spaLoadingTemplateLocation', experimental.spaLoadingTemplateLocation, ['body', 'within'], 'body'),
     browserDevtoolsTiming: typeof experimental.browserDevtoolsTiming === 'boolean' ? experimental.browserDevtoolsTiming : resolved.dev,

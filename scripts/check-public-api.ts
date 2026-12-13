@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, extname, relative, resolve } from 'node:path'
 import process from 'node:process'
 
 interface PublicEntrypoint {
@@ -194,6 +194,12 @@ function resolveDeclaration (from: string, specifier: string) {
   const base = resolve(dirname(from), specifier.replace(/\.[mc]?js$/, ''))
   for (const candidate of ['.d.ts', '.d.mts', '.d.cts', '/index.d.ts', '/index.d.mts', '/index.d.cts']) {
     if (existsSync(base + candidate)) { return base + candidate }
+  }
+  // a file of another type, such as `./nuxt-time.vue`, is declared in `nuxt-time.d.vue.ts`
+  const extension = extname(base)
+  if (extension) {
+    const declaration = `${base.slice(0, -extension.length)}.d${extension}.ts`
+    if (existsSync(declaration)) { return declaration }
   }
 }
 

@@ -1656,12 +1656,6 @@ export interface ConfigSchema {
     buildCache: boolean
 
     /**
-     * Ensure that auto-generated Vue component names match the full component name you would use to auto-import the component.
-     * @default true
-     */
-    normalizeComponentNames: boolean
-
-    /**
      * Ensure that page component names match their route names.
      *
      * This is useful when using `<KeepAlive>` with `include`/`exclude` filters, as Vue's
@@ -2099,6 +2093,14 @@ export interface ConfigSchema {
    * @private
    */
   _payloadRouteRuleKeys: Array<string>
+
+  /**
+   * Keys in `_payloadRouteRuleKeys` the server builder derived only from route rules with a dynamic
+   * segment, which the server leaves out of its route-rule matcher.
+   *
+   * @private
+   */
+  _dynamicPayloadRouteRuleKeys: Array<string>
 
   /**
    * Sources of the pages that are only rendered on the client (`ssr: false` route rules), relative to `srcDir`.

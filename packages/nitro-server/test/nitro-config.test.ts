@@ -145,7 +145,7 @@ describe('nitro config', () => {
   })
 
   it('emits the runtime config paths whose environment variables the build sets', async () => {
-    await withNitro({}, async (nitro, _nitroConfig, nuxt) => {
+    await withNitro({ experimental: { runtimeBaseURL: false } }, async (nitro, _nitroConfig, nuxt) => {
       const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
       expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
       expect(buildTimeValues).toEqual({
@@ -369,30 +369,6 @@ describe('nitro config', () => {
   it.for([true, 'hidden'] as const)('leaves `sourcemapExcludeSources` unset for `%s`', async (server) => {
     await withNitro({ sourcemap: { server } }, (_nitro, nitroConfig) => {
       expect(nitroConfig.rollupConfig!.output).not.toHaveProperty('sourcemapExcludeSources')
-    })
-  })
-
-  it.for([true, 'hidden', 'nosource'] as const)('registers the ssr sourcemap plugin in production when server sourcemaps are `%s`', async (server) => {
-    await withNitro({ sourcemap: { server } }, (_nitro, nitroConfig) => {
-      const plugins = [nitroConfig.rollupConfig!.plugins].flat().filter(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap')
-      expect(plugins).toHaveLength(1)
-    })
-  })
-
-  it('omits the ssr sourcemap plugin in dev and when server sourcemaps are disabled', async () => {
-    for (const overrides of [{ dev: true, sourcemap: { server: true } }, { sourcemap: { server: false } }] satisfies NuxtConfig[]) {
-      await withNitro(overrides, (_nitro, nitroConfig) => {
-        const plugins = [nitroConfig.rollupConfig!.plugins].flat().filter(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap')
-        expect(plugins).toHaveLength(0)
-      })
-    }
-  })
-
-  it('matches both nitro vite/services and nuxt dist/server when nitro.buildDir differs from buildDir', async () => {
-    await withNitro({ nitro: { buildDir: '.nitro' }, sourcemap: { server: true } }, (_nitro, nitroConfig, nuxt) => {
-      const plugin = [nitroConfig.rollupConfig!.plugins].flat().find(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap') as { load: { filter: { id: RegExp } } }
-      expect(plugin.load.filter.id.test(join(nuxt.options.rootDir, '.nitro/vite/services/ssr/server.mjs'))).toBe(true)
-      expect(plugin.load.filter.id.test(join(nuxt.options.buildDir, 'dist/server/server.mjs'))).toBe(true)
     })
   })
 
@@ -632,7 +608,9 @@ describe('nitro config', () => {
     await withNitro({ dev: true, buildDir }, async (nitro, _nitroConfig, nuxt) => {
       const outputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
       const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', outputPattern], strict: true }
-      await nuxt.callHook('vite:serverCreated', { config: { server: { fs, allowedHosts: [] } } } as any, { isClient: true, isServer: false })
+      const viteServer = { config: { server: { fs, allowedHosts: [] } }, middlewares: { use: () => {} } }
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await nuxt.callHook('vite:serverCreated', viteServer as any, { isClient: true, isServer: true })
 
       const options = await (nitro.options.virtual['#internal/dev-server-logs-options'] as () => string)()
       const reportFs = JSON.parse(/^export const reportFs = (.+);$/m.exec(options)![1]!)
@@ -662,13 +640,13 @@ describe('nitro config', () => {
   })
 
   it.each<[name: string, overrides: NuxtConfig, routes: string[], indexRoutes: string[]]>([
-    ['root enabled', { nitro: { prerender: { ignore: ['/about'] } } }, ['/'], ['/']],
+    ['root enabled', { prerender: { ignore: ['/about'] } }, ['/'], ['/']],
     ['both index routes configured', {}, ['/', '/index.html'], ['/']],
     ['root not scheduled', {}, ['/about'], ['/index.html']],
-    ['root ignored', { nitro: { prerender: { ignore: [/^\/$/] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by prefix', { nitro: { prerender: { ignore: ['/'] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by function', { nitro: { prerender: { ignore: [(path: string) => path === '/'] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by route pattern', { nitro: { prerender: { ignore: ['/:page(\\d+)?'] } } }, ['/'], ['/', '/index.html']],
+    ['root ignored', { prerender: { ignore: [/^\/$/] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by prefix', { prerender: { ignore: ['/'] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by function', { prerender: { ignore: [(path: string) => path === '/'] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by route pattern', { prerender: { ignore: ['/:page(\\d+)?'] } }, ['/'], ['/', '/index.html']],
     ['root disabled by route rule', { routeRules: { '/': { prerender: false } } }, ['/'], ['/', '/index.html']],
     ['root re-enabled by a more specific route rule', { routeRules: { '/**': { prerender: false }, '/': { prerender: true } } }, ['/'], ['/']],
   ])('schedules the index.html fallback of a client-only app when %s', async (_name, overrides, routes, indexRoutes) => {

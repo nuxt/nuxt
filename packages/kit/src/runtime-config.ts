@@ -59,8 +59,6 @@ export function updateRuntimeConfig (runtimeConfig: Record<string, unknown>): vo
   return nitro.updateConfig({
     // nitro coerces `undefined` to `''`, which would shadow derived keys such as `nitro.envExpansion`
     runtimeConfig: withoutUndefined(merge(nitro.options.runtimeConfig as Record<string, unknown>)) as any,
-    // TODO: drop once `nitro.updateConfig({ runtimeConfig })` stops resetting `runtimeConfig.nitro.routeRules` from `config.routeRules`
-    routeRules: (nitro.options as Record<string, any>).routeRules,
   })
 }
 

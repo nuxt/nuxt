@@ -3,7 +3,7 @@ import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import type { Nuxt } from '@nuxt/schema'
 
-import { createNormalizedRouteRulesRouter, genNormalizePathCode, matchAllRouteRules, normalizeRouteRuleLookupPath, parseRouteRulesRoute, resolveRouteRulesRoutes } from '@nuxt/kit/internal'
+import { createNormalizedRouteRulesRouter, genNormalizePathCode, mergeAllRouteRules, normalizeRouteRuleLookupPath, parseRouteRulesRoute, resolveRouteRulesRoutes } from '@nuxt/kit/internal'
 
 /**
  * Rules an HTTP layer handles, which this builder reports as unsupported. The matcher leaves
@@ -12,8 +12,30 @@ import { createNormalizedRouteRulesRouter, genNormalizePathCode, matchAllRouteRu
 export const SERVER_ONLY_RULES = new Set(['cache', 'swr', 'isr', 'proxy', 'cors'])
 
 const defuPath = resolveModulePath('defu', { try: true, from: import.meta.url }) ?? 'defu'
+const routeRuleReadingsPath = 'nuxt/internal/renderer/route-rule-readings'
 
 const warnedRules = new WeakMap<Nuxt, Set<string>>()
+
+const READING_HEADER_RE = /^(?:cache-control$|access-control-)/i
+
+const isSetRule = (value: unknown) => value !== undefined && value !== false
+
+/**
+ * Whether any of `rules` sets a rule that the rules for a path whose readings match different
+ * rules can drop or override: `cache`, `swr`, `isr` or `cors`, an `ssr` other than `true`, or a
+ * `cache-control` or `access-control-*` header.
+ */
+export function needsRouteRuleReadings (rules: unknown[]): boolean {
+  return rules.some((rule) => {
+    if (rule === undefined || rule === null) { return false }
+    if (typeof rule !== 'object') { return true }
+    const { cache, swr, isr, cors, ssr, headers } = rule as Record<string, unknown>
+    if (isSetRule(cache) || isSetRule(swr) || isSetRule(isr) || isSetRule(cors)) { return true }
+    if (ssr !== undefined && ssr !== true) { return true }
+    if (headers === undefined || headers === null) { return false }
+    return typeof headers !== 'object' || Object.keys(headers).some(name => READING_HEADER_RE.test(name))
+  })
+}
 
 /**
  * Build-time matcher over the resolved route rules, looked up by a path without the base URL:
@@ -22,7 +44,7 @@ const warnedRules = new WeakMap<Nuxt, Set<string>>()
 export function createRouteRulesMatcher (nuxt: Nuxt): (path: string) => Record<string, any> {
   const fold = !nuxt.options.router.options.sensitive
   const router = createNormalizedRouteRulesRouter(resolveRouteRulesRoutes(nuxt).routes, '', fold)
-  return path => defu({}, ...matchAllRouteRules(path => router.matchAll('', normalizeRouteRuleLookupPath(path, fold)), path).reverse()) as Record<string, any>
+  return path => mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRuleLookupPath(path, fold)), path, rules => defu({}, ...rules.map(r => r.data).reverse()) as Record<string, any>)
 }
 
 /**
@@ -32,7 +54,8 @@ export function createRouteRulesMatcher (nuxt: Nuxt): (path: string) => Record<s
  *
  * Every JSON-serialisable rule is emitted, not only the ones this builder acts on: a module
  * declares its own keys through `RouteRuleConfigExtensions`, and a renderer plugin reads them
- * back through `getRouteRules()`.
+ * back through `getRouteRules()`. Outside development, the rules for a path whose readings match
+ * different rules are only adjusted when {@link needsRouteRuleReadings} holds for the rules.
  */
 export function addRouteRulesTemplate (): string {
   const { dst } = addTemplate({
@@ -48,7 +71,6 @@ export function addRouteRulesTemplate (): string {
       }
       const matchers = ['', ...methods].map((method) => {
         const matcher = createNormalizedRouteRulesRouter(routes, baseURL, fold, undefined, method).compileToString({
-          matchAll: true,
           serialize: rules => `{${Object.entries(rules)
             .flatMap(([name, value]) => {
               if (name === '__proto__' || SERVER_ONLY_RULES.has(name)) { return [] }
@@ -59,13 +81,27 @@ export function addRouteRulesTemplate (): string {
         })
         return `[${JSON.stringify(method)}, ${matcher}]`
       })
+      const readings = nuxt.options.dev || needsRouteRuleReadings(routes.map(route => route.data))
       return [
         `import { defu } from ${JSON.stringify(defuPath)}`,
+        ...readings ? [`import { matchesOtherRules, withoutSharedCaching } from ${JSON.stringify(routeRuleReadingsPath)}`] : [],
         `const matchers = new Map([${matchers.join(',\n')}])`,
         genNormalizePathCode(fold),
+        `const merge = matched => defu({}, ...matched.map(r => r.data).reverse())`,
         `export default (path, method = 'GET') => {`,
         `  const matcher = matchers.get(method.toUpperCase()) || matchers.get('')`,
-        `  return defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)).map(r => r.data), path).reverse())`,
+        ...readings
+          ? [
+              `  const readings = []`,
+              `  const match = (reading) => {`,
+              `    const matched = matcher('', normalizePath(reading))`,
+              `    readings.push(matched)`,
+              `    return matched`,
+              `  }`,
+              `  const rules = mergeAllRouteRules(match, path, merge)`,
+              `  return matchesOtherRules(readings[0], readings) ? withoutSharedCaching(rules, readings.map(merge)) : rules`,
+            ]
+          : [`  return mergeAllRouteRules(reading => matcher('', normalizePath(reading)), path, merge)`],
         `}`,
       ].join('\n')
     },

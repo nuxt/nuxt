@@ -1,5 +1,4 @@
 import process from 'node:process'
-import { createRequire } from 'node:module'
 import { resolve } from 'pathe'
 import { defineVitestProject as _defineVitestProject } from '@nuxt/test-utils/config'
 import { configDefaults, coverageConfigDefaults, defaultExclude, defineConfig } from 'vitest/config'
@@ -39,13 +38,7 @@ function defineVitestProject (config: Parameters<typeof _defineVitestProject>[0]
       // https://github.com/nuxt/test-utils/blob/main/src/environments/vitest.ts
       alias: {
         'vitest/environments': 'vitest/runtime',
-        // `@nuxt/test-utils` reads Nitro's major from `@nuxt/nitro-server`'s dependencies, where it is
-        // an optional peer, so it builds the environment on h3 v1. Drop once it asks the Nuxt instance
-        '#nuxt-test-utils/h3': createRequire(import.meta.url).resolve('h3/generic'),
       },
-    },
-    test: {
-      environmentOptions: { nuxt: { h3Version: 2 } },
     },
   }, config))
 }

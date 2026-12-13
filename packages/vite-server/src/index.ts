@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'pathe'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, logger } from '@nuxt/kit'
-import { bundlerDiagnostics, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
+import { assertSupportedRouteRuleKey, bundlerDiagnostics, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import { joinURL } from 'ufo'
@@ -88,6 +88,10 @@ export function bundle (nuxt: Nuxt): Promise<void> {
 
   if (server) {
     addServerEntryAlias(nuxt, server.handler)
+  }
+
+  for (const key in nuxt.options.routeRules) {
+    assertSupportedRouteRuleKey(key, 'any')
   }
 
   warnExperimental(nuxt, { ssr, unsupported: server?.unsupported ?? [] })

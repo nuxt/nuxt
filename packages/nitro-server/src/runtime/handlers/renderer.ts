@@ -3,10 +3,12 @@ import type { H3Event } from 'nitro/h3'
 import type { ServerRequest } from 'nitro/types'
 import { useNitroApp, useNitroHooks } from 'nitro/app'
 import { createNuxtRenderer } from 'nuxt/internal/renderer'
+import { readRuleHeader } from 'nuxt/internal/renderer/route-rule-readings'
 
 import { NUXT_ASYNC_CONTEXT } from '#internal/nuxt/nitro-config.mjs'
 import { createEvent } from '../utils/base'
 import { applyPrerenderHints } from '../utils/prerender'
+import { getReadingRouteRules } from '../utils/route-rule-readings'
 import { rendererInstance, rendererOptions } from '../utils/renderer/options'
 import { renderPage, rethrowWithResponseHeaders } from '#internal/nuxt/host'
 import { applyLegacyRenderBefore, applyLegacyRenderResponseTo, decorateLegacyEvent, hasLegacyHookListener, legacyCompat } from '#nuxt-compat/runtime'
@@ -43,6 +45,7 @@ async function render (event: H3Event): Promise<Response> {
     rethrowWithResponseHeaders(event, error)
   }
 
+  withReadingCacheControl(event, response.headers)
   // after the v2 hook, which rebuilds the response: hints written onto the response it
   // replaces would be lost
   if (import.meta.prerender) {
@@ -50,6 +53,15 @@ async function render (event: H3Event): Promise<Response> {
   }
 
   return response
+}
+
+/** Set before h3's `cache` rule reads `cache-control` to decide whether to store the response. */
+function withReadingCacheControl (event: H3Event, headers: Headers): void {
+  const rules = getReadingRouteRules(event.context)
+  const cacheControl = rules && readRuleHeader(rules, 'cache-control')
+  if (cacheControl) {
+    headers.set('cache-control', cacheControl)
+  }
 }
 
 function mergeMissingHeaders (target: Headers, source: Headers): void {

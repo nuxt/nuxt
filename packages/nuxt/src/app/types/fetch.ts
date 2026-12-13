@@ -369,6 +369,10 @@ type DefaultFetchMethod<T, Request, DefaultRequest> =
  * that `$fetch` validates a path it can see and passes one it cannot; `useFetch` keeps the pattern,
  * which it needs so a literal survives `ref` and `computed`.
  *
+ * `T` is wrapped in `NoInfer` where it is used, so only naming it overrides the route's type.
+ * Otherwise, the call's contextual type (eg, in `const x: Foo = await $fetch(url)`) would be taken as `T`.
+ * But in this case, we want an error if the route resolves to a different type.
+ *
  * Concrete, never generic over the route set: `$fetch` is declared as a value in generated types
  * and returned from `useRequestFetch()`, both of which need a type with no schema parameter.
  */
@@ -377,22 +381,22 @@ export interface TypedFetch<DefaultT = unknown, DefaultB extends string = ''> {
     request: R,
     opts?: TypedFetchOptions<_R, M, B>,
     ...unmatched: UnmatchedRouteArgs<_R, M>
-  ): Promise<TypedServerResponse<_R, T, M>>
+  ): Promise<TypedServerResponse<_R, NoInfer<T>, M>>
   <T = DefaultT, R extends AnyFetchRequest = AnyFetchRequest, M extends AnyServerRouteMethod = DefaultFetchMethod<T, R, AnyFetchRequest>, const B extends string = FallbackBaseURL<R, AnyFetchRequest>, _R = ResolvedFetchPath<R, EffectiveBaseURL<DefaultB, B>>>(
     request: R & ValidTypedFetchPath<_R, M>,
     opts?: TypedFetchOptions<_R, M, B>,
-  ): Promise<TypedServerResponse<_R, T, M>>
+  ): Promise<TypedServerResponse<_R, NoInfer<T>, M>>
 
   raw: {
     <T = DefaultT, R extends TypedFetchRequest = TypedFetchRequest, M extends AnyServerRouteMethod = DefaultFetchMethod<T, R, TypedFetchRequest>, const B extends string = FallbackBaseURL<R, TypedFetchRequest>, _R = ResolvedFetchPath<R, EffectiveBaseURL<DefaultB, B>>>(
       request: R,
       opts?: TypedFetchOptions<_R, M, B>,
       ...unmatched: UnmatchedRouteArgs<_R, M>
-    ): Promise<FetchResponse<TypedServerResponse<_R, T, M>>>
+    ): Promise<FetchResponse<TypedServerResponse<_R, NoInfer<T>, M>>>
     <T = DefaultT, R extends AnyFetchRequest = AnyFetchRequest, M extends AnyServerRouteMethod = DefaultFetchMethod<T, R, AnyFetchRequest>, const B extends string = FallbackBaseURL<R, AnyFetchRequest>, _R = ResolvedFetchPath<R, EffectiveBaseURL<DefaultB, B>>>(
       request: R & ValidTypedFetchPath<_R, M>,
       opts?: TypedFetchOptions<_R, M, B>,
-    ): Promise<FetchResponse<TypedServerResponse<_R, T, M>>>
+    ): Promise<FetchResponse<TypedServerResponse<_R, NoInfer<T>, M>>>
   }
 
   create: <T = DefaultT, const B extends string = unknown extends T ? DefaultB : string>(defaults: Omit<OFetchOptions, 'baseURL'> & { baseURL?: B }) => TypedFetch<T, EffectiveBaseURL<DefaultB, B>>

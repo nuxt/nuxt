@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import { basename, dirname, isAbsolute, join, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
+import { createHooks } from 'hookable'
 import { rollup } from 'rollup'
 import { parseAst } from 'rollup/parseAst'
 import type { InputPluginOption, OutputAsset, OutputChunk, Plugin } from 'rollup'
@@ -106,6 +107,7 @@ describe('nitro config', () => {
   it('infers the prerenderer\'s runtime config schema from its own runtime config', async () => {
     await withNitro({ future: { compatibilityVersion: 5 }, runtimeConfig: { assets: { dir: 'public' } } }, async (nitro) => {
       const prerenderer = {
+        hooks: createHooks(),
         options: {
           ...nitro.options,
           runtimeConfig: { ...nitro.options.runtimeConfig, assets: { dir: ['public', 'layers/shared/public'] } },

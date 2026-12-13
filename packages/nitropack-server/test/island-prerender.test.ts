@@ -3,7 +3,7 @@ import { createApp, toWebHandler } from 'h3'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 
 vi.mock('#internal/nuxt/nitro-config.mjs', () => ({ NUXT_SHARED_DATA: false }))
-vi.mock('#internal/nuxt/route-rules.mjs', () => ({ normalizeRouteRulePath: (path: string) => path, matchAllRouteRules: () => [] }))
+vi.mock('#internal/nuxt/route-rules.mjs', () => ({ normalizeRouteRulePath: (path: string) => path, routePathReadings: (path: string) => [path] }))
 vi.mock('#internal/nuxt/dev-client-css', () => ({ getDevClientCss: () => undefined }))
 vi.mock('#internal/nuxt/runtime-config-schema', () => ({ buildTimeValues: {} }))
 vi.mock('nitropack/runtime', () => ({

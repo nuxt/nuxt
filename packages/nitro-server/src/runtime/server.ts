@@ -75,5 +75,5 @@ export function defineHandler<Result> (handler: EventHandler<Result>): EventHand
 export const defineEventHandler: typeof defineHandler = defineHandler
 
 export function serverFetch (event: Pick<RequestEvent, 'req' | 'context'>, path: string, init?: ServerFetchInit): Promise<Response> {
-  return nitroServerFetch(withBaseURL(path), resolveServerFetchInit(event, init), { nuxt: { '~internal': true } })
+  return nitroServerFetch(withBaseURL(path), resolveServerFetchInit(event, init), { req: event.req, context: { nuxt: { '~internal': true } } })
 }

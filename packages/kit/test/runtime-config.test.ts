@@ -354,7 +354,6 @@ describe('updateRuntimeConfig', () => {
 
     expect(updateConfig).toHaveBeenCalledWith({
       runtimeConfig: { existing: 'nitro', example: { foo: 'bar', baz: 'qux' }, nitro: { envPrefix: 'NUXT_', routeRules } },
-      routeRules,
     })
   })
 

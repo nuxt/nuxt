@@ -7,7 +7,7 @@ import { isWithinDir } from '@nuxt/kit/internal'
 import { decode, encode } from '@jridgewell/sourcemap-codec'
 import type { SourceMapSegment } from '@jridgewell/sourcemap-codec'
 
-const SOURCEMAP_COMMENT_RE = /(?:^|\r?\n)\/\/[#@][ \t]*sourceMappingURL=[^\r\n]+(?:\r?\n)*$/
+const SOURCEMAP_COMMENT_RE = /(?:^|\r?\n)\s*(?:\/\/[#@][ \t]*sourceMappingURL=[^\r\n]*|\/\*[#@][ \t]*sourceMappingURL=[^*]*\*\/)(?:\r?\n)*$/
 
 function resolveWithRealpath (path: string): string {
   const resolved = normalize(resolve(path))

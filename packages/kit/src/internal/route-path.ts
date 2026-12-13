@@ -1,44 +1,68 @@
 /**
- * Decode a route path for route-rule matching, returning it unchanged if it is not
- * percent-encoded or cannot be decoded. Reserved characters (`%2F`, `%3F`, …) are
- * left encoded, so decoding cannot introduce additional path segments. Only the path
- * portion is decoded; a query string, if present, is left untouched to avoid
- * double-decoding it.
+ * Decode a route path for route-rule matching, as `decodeURIComponent` decodes a page route
+ * param. Each run of escapes that forms well-formed UTF-8 (RFC 3629) is decoded; other escapes,
+ * and a `%` not followed by two hex digits, are left as written. `%2F` (`/`), `%3F` (`?`),
+ * `%23` (`#`) and `%5C` (`\`) are left encoded, so decoding cannot introduce additional path
+ * segments. Only the path portion is decoded; a query string, if present, is left untouched to
+ * avoid double-decoding it.
  */
 export function decodeRoutePath (path: string) {
   if (!path.includes('%')) { return path }
   const queryIndex = path.indexOf('?')
   const pathname = queryIndex === -1 ? path : path.slice(0, queryIndex)
-  try {
-    return queryIndex === -1 ? decodeURI(pathname) : decodeURI(pathname) + path.slice(queryIndex)
-  } catch {
-    return path
-  }
+  const decoded = pathname.replace(/(?:%(?!2f|3f|23|5c)[0-7][\da-f]|%(?:c[2-9a-f]|d[\da-f])%[89ab][\da-f]|%e0%[ab][\da-f]%[89ab][\da-f]|%e[1-9a-cef](?:%[89ab][\da-f]){2}|%ed%[89][\da-f]%[89ab][\da-f]|%f0%[9ab][\da-f](?:%[89ab][\da-f]){2}|%f[1-3](?:%[89ab][\da-f]){3}|%f4%8[\da-f](?:%[89ab][\da-f]){2})+/gi, run => decodeURIComponent(run))
+  return queryIndex === -1 ? decoded : decoded + path.slice(queryIndex)
 }
 
 /**
- * Collect the route rules `match` returns for a route path and, if its path portion contains
- * an encoded slash (`%2F`) or a run of slashes, for the path with each encoded slash as a
- * separator and for both paths with each run of slashes collapsed to one, since a page route
- * param spanning several segments decodes to the same value either way. Rules keep the order
- * `match` returns them in, and rules matched only through these readings come last.
+ * The readings of a route path that route rules apply to: the path itself and, if its path
+ * portion contains an encoded slash (`%2F`) or a run of slashes, the path with each encoded
+ * slash as a separator and both paths with each run of slashes collapsed to one, since a page
+ * route param spanning several segments decodes to the same value either way.
  *
  * Inlined by source into compiled matchers, so it must not reference anything outside itself.
  *
  * @internal
  */
-export function matchAllRouteRules<T> (match: (path: string) => T[], path: string): T[] {
-  const matches = match(path)
-  if (typeof path !== 'string') { return matches }
+export function routePathReadings (path: string): string[] {
+  if (typeof path !== 'string') { return [path] }
   const collapse = (reading: string) => reading.replace(/^[^?]*/, pathname => pathname.replace(/\/{2,}/g, '/'))
   const split = path.replace(/^[^?]*/, pathname => pathname.replace(/%2f/gi, '/'))
-  for (const reading of new Set([collapse(path), split, collapse(split)])) {
-    if (reading === path) { continue }
-    for (const rules of match(reading)) {
-      if (!matches.includes(rules)) { matches.push(rules) }
+  return [...new Set([path, collapse(path), split, collapse(split)])]
+}
+
+/**
+ * Collect the route rules `match` returns for each of the {@link routePathReadings} of a route
+ * path, once each, ordered by rank.
+ *
+ * @internal
+ */
+export function matchAllRouteRules<T extends { rank: number }> (match: (path: string) => T[], path: string): T[] {
+  return [...new Set(routePathReadings(path).flatMap(reading => match(reading)))].sort((a, b) => a.rank - b.rank)
+}
+
+/**
+ * Merge the route rules {@link matchAllRouteRules} collects for a route path with `merge`,
+ * keeping every named `appMiddleware` that the rules `merge` resolves for any one of the
+ * {@link routePathReadings} of the path enable.
+ *
+ * Inlined by source into compiled matchers next to `routePathReadings`, so it must not
+ * reference anything else outside itself.
+ *
+ * @internal
+ */
+export function mergeAllRouteRules<T extends { rank: number }, R extends Record<string, any>> (match: (path: string) => T[], path: string, merge: (rules: T[]) => R): R {
+  const readings = routePathReadings(path).map(reading => match(reading))
+  const rules = merge([...new Set(readings.flat())].sort((a, b) => a.rank - b.rank))
+  for (const reading of readings.length > 1 ? readings : []) {
+    const appMiddleware = merge(reading).appMiddleware
+    for (const name in appMiddleware) {
+      if (appMiddleware[name] && !rules.appMiddleware?.[name]) {
+        (rules as Record<string, any>).appMiddleware = { ...rules.appMiddleware, [name]: appMiddleware[name] }
+      }
     }
   }
-  return matches
+  return rules
 }
 
 /**

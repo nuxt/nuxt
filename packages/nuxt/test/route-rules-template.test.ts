@@ -195,6 +195,23 @@ describe('route rules template', () => {
     const matcher = await evaluateMatcher(await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! }))
     expect(matcher('/blog/cafe').appMiddleware).toEqual({ auth: true })
   })
+
+  it.each(['nitro', 'vite'])('keeps `appMiddleware` that any reading of a path enables with the %s server builder', async (serverBuilder) => {
+    for (const enabled of [{ auth: true }, 'auth', ['auth']]) {
+      const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, undefined, {
+        '/en/:page': { appMiddleware: { auth: false } },
+        '/:locale/admin/**': { appMiddleware: enabled },
+        '/admin/**': { appMiddleware: enabled },
+        '/admin/login': { appMiddleware: { auth: false } },
+      }, serverBuilder))
+      for (const path of ['/en/admin%2Fusers', '/en/admin%2fusers', '/en/admin/users', '/admin/users']) {
+        expect(matcher(path).appMiddleware, `${JSON.stringify(enabled)} ${path}`).toEqual({ auth: true })
+      }
+      for (const path of ['/en/admin', '/admin/login', '/admin%2Flogin', '//admin/login']) {
+        expect(matcher(path).appMiddleware, `${JSON.stringify(enabled)} ${path}`).toEqual({ auth: false })
+      }
+    }
+  })
 })
 
 async function evaluateMatcher (contents: string) {

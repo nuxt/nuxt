@@ -2,13 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createApp, createEvent, createRouter, defineEventHandler, handleCors } from 'h3'
 import type { App, EventHandler, RouterMethod } from 'h3'
 import { joinURL, withoutBase, withoutTrailingSlash } from 'ufo'
-import { createRouter as createRadixRouter, toRouteMatcher } from 'radix3'
-import type { Nitro, NitroRouteRules } from 'nitropack/types'
+import type { Nitro } from 'nitropack/types'
 import type { Nuxt } from '@nuxt/schema'
 import { decodeRoutePath, foldRouteCase, matchAllRouteRules } from '@nuxt/kit/internal'
 import type { Connect, ViteDevServer } from 'vite'
 
-import { normalizeRouteRulePath } from '../route-rules-utils.ts'
+import { createNormalizedRouteRulesRouter, normalizeRouteRulePath } from '../route-rules-utils.ts'
 
 type HeaderValue = ReturnType<ServerResponse['getHeader']>
 
@@ -175,17 +174,15 @@ function createNitroDevApps (nitro: Nitro, isOwnHandler: (handler: unknown) => b
  * dot segments resolved and as written.
  */
 function createForwardingRuleMatcher (nitro: Nitro, fold: boolean): (path: string) => boolean {
-  const routes: Record<string, NitroRouteRules> = {}
-  for (const [route, rules] of Object.entries(nitro.options.runtimeConfig.nitro?.routeRules ?? nitro.options.routeRules)) {
-    routes[normalizeRouteRulePath(route, fold)] = rules
-  }
-  const matcher = toRouteMatcher(createRadixRouter({ routes }))
+  const routes = Object.entries(nitro.options.runtimeConfig.nitro?.routeRules ?? nitro.options.routeRules)
+    .map(([route, data]) => ({ route, method: '', data }))
+  const router = createNormalizedRouteRulesRouter(routes, '', fold)
   const readings = [
     (path: string) => normalizeRouteRulePath(path, fold),
     (path: string) => fold ? foldRouteCase(decodeRoutePath(path)) : decodeRoutePath(path),
   ]
-  return path => readings.some(read => matchAllRouteRules(reading => matcher.matchAll(read(reading)), path)
-    .some(rules => rules.proxy || rules.redirect))
+  return path => readings.some(read => matchAllRouteRules(reading => router.matchAllRanked('', read(reading)), path)
+    .some(({ data }) => data.proxy || data.redirect))
 }
 
 async function routesToNitro (app: App, method: string, url: string): Promise<boolean> {

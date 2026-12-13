@@ -23,8 +23,7 @@
   ],
   "scripts": {
     "prepack": "node ../../scripts/prepack.ts && tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "build": "tsdown"
   },
   "dependencies": {
     "@nuxt/kit": "workspace:*",

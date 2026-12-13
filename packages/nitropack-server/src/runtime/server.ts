@@ -145,7 +145,7 @@ export function getRequestURL (event: H3Event, options: ForwardedOptions = {}): 
 
 /** @see {@link import('nuxt/server').getRequestHost} */
 export function getRequestHost (event: H3Event, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
-  return getPortableRequestHost({ req: { headers: event.headers } as Request }, options)
+  return getPortableRequestHost(toForwardedEvent(event), options)
 }
 
 /** @see {@link import('nuxt/server').getRequestProtocol} */
@@ -153,9 +153,17 @@ export function getRequestProtocol (event: H3Event, options: Pick<ForwardedOptio
   return getPortableRequestProtocol(toForwardedEvent(event), options)
 }
 
-/** The URL h3 resolves for the request, ignoring forwarded headers, with the headers to read them from. */
+/**
+ * The headers of a request, with the URL h3 resolves for it, built only when it is read: h3 v1
+ * parses the raw `Host` header into a URL, which throws on a value that is not a valid host.
+ */
 function toForwardedEvent (event: H3Event): { req: Request, url: URL } {
-  return { req: { headers: event.headers } as Request, url: getH3RequestURL(event, { xForwardedProto: false }) }
+  return {
+    req: { headers: event.headers } as Request,
+    get url () {
+      return getH3RequestURL(event, { xForwardedProto: false })
+    },
+  }
 }
 
 /** @see {@link import('nuxt/server').getRequestHeader} */

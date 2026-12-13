@@ -1,4 +1,4 @@
-import { withBase } from 'ufo'
+import { joinURL, withBase } from 'ufo'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import { addRoute, createRouter, findAllRoutes, findRoute } from 'rou3'
@@ -28,6 +28,8 @@ interface SetupOptions {
   laterMiddleware?: (res: ServerResponse) => void
 }
 
+const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
+
 function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules = {}, publicAssets = [], devProxy = {}, nitroResponses = {}, responseHeaders = {}, laterMiddleware }: SetupOptions = {}) {
   const nitroBaseURL = runtimeBaseURL ? '/' : baseURL
   const stack: Connect.NextHandleFunction[] = [(_req, res, next) => {
@@ -55,10 +57,28 @@ function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules
   for (const [route, rule] of Object.entries(routeRules)) {
     addRoute(rulesRouter, '', withBase(route, nitroBaseURL), rule)
   }
+  // the routes `NitroDevApp` registers for itself, alongside the ones above
+  const addDevAppRoute = (method: string, route: string) => {
+    if (route !== '/**' && !route.startsWith('/**:')) {
+      addRoute(router, method.toUpperCase(), withBase(route, nitroBaseURL), { route, handler: 'dev-app.ts' })
+    }
+  }
+  for (const asset of publicAssets) {
+    if (!asset.fallthrough && asset.baseURL && asset.baseURL !== '/') {
+      addDevAppRoute('', joinURL(nitroBaseURL, asset.baseURL, ':path+'))
+    }
+  }
+  for (const route of Object.keys(devProxy)) {
+    addDevAppRoute('', route)
+  }
   const nitro = {
-    options: { baseURL: nitroBaseURL, devHandlers: [], devProxy, publicAssets },
+    options: { baseURL: nitroBaseURL },
     routing: {
-      routes: { match: (method: string, path: string) => findRoute(router, method, path)?.data },
+      hasRoute: (method: string, url: string) => {
+        const pathname = new URL(withBase(url, nitroBaseURL), 'http://localhost').pathname
+        const match = findRoute(router, method, pathname)?.data ?? (method.toUpperCase() === 'HEAD' ? findRoute(router, 'GET', pathname)?.data : undefined)
+        return [match ?? []].flat().some(handler => !CATCH_ALL_ROUTE_RE.test(handler!.route))
+      },
       routeRules: { matchAll: (method: string, path: string) => findAllRoutes(rulesRouter, method, path).map(route => route.data) },
     },
   } as unknown as Nitro

@@ -40,9 +40,8 @@ export interface RejectedScanPath {
 /** Where `parseScanPath` lives in the `nitro` package. */
 const PARSE_SCAN_PATH_CHUNK = 'dist/_chunks/utils.mjs'
 
-const SCANNED_FILE_RE = /\.(?:[cm]?[jt]s|[jt]sx)$/
-const SCAN_IGNORE_RE = /\.(?:(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)|d\.[cm]?ts)$/
-const MODULE_ENTRY_RE = /^[^/]+(?:\/index\.[^/]+)?$/
+export const SCANNED_FILE_RE = /\.(?:[cm]?[jt]s|[jt]sx)$/
+export const SCAN_IGNORE_RE = /\.(?:(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)|d\.[cm]?ts)$/
 const SEGMENT_RE = /^[a-z]+$/
 
 /**
@@ -62,14 +61,13 @@ export async function loadParseScanPath (): Promise<ParseScanPath | undefined> {
   }
 }
 
-function scanTargets (options: ScanOptions): Array<{ dir: string, opts?: ScanPathOptions, entriesOnly?: boolean }> {
+function scanTargets (options: ScanOptions): Array<{ dir: string, opts?: ScanPathOptions }> {
   const routes = { method: true, env: true }
   return [
     { dir: options.apiDir || 'api', opts: routes },
     { dir: options.routesDir || 'routes', opts: routes },
     { dir: 'middleware' },
     { dir: 'plugins' },
-    { dir: 'modules', entriesOnly: true },
     ...options.experimental?.tasks ? [{ dir: 'tasks' }] : [],
   ]
 }
@@ -83,7 +81,7 @@ function toScannedFile (nuxt: Nuxt, options: ScanOptions, path: string): Scanned
         continue
       }
       const file = relative(root, path)
-      if (!SCANNED_FILE_RE.test(file) || SCAN_IGNORE_RE.test(file) || (target.entriesOnly && !MODULE_ENTRY_RE.test(file)) || isIgnored(path, undefined, nuxt) || isNitroIgnored(options, scanDir, path)) {
+      if (!SCANNED_FILE_RE.test(file) || SCAN_IGNORE_RE.test(file) || isIgnored(path, undefined, nuxt) || isNitroIgnored(options, scanDir, path)) {
         return
       }
       return { dir: target.dir, path: file, opts: target.opts }
@@ -95,7 +93,7 @@ function toScannedFile (nuxt: Nuxt, options: ScanOptions, path: string): Scanned
  * Whether a pattern in `nitro.ignore` matches the file, relative to the scan dir. Wildcards
  * here do not match dot segments, so a pattern can miss a file Nitro ignores.
  */
-function isNitroIgnored (options: ScanOptions, scanDir: string, path: string): boolean {
+export function isNitroIgnored (options: Pick<ScanOptions, 'ignore'>, scanDir: string, path: string): boolean {
   const file = relative(scanDir, path)
   return !!options.ignore?.some(pattern => typeof pattern === 'string' && pattern[0] !== '!' && matchesGlob(file, pattern))
 }

@@ -14,7 +14,7 @@ import '../../context'
 import { NUXT_SHARED_DATA } from '#internal/nuxt/nitro-config.mjs'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 import { withRouteRuleDefaults } from '#internal/nuxt/host'
-import { getRouteRules } from '../route-rules'
+import { getRouteRules, matchRouteRules } from '../route-rules'
 import { toRenderBody } from './render-body'
 import { legacyCompat, markStreamedResponse, rememberRenderBody } from '#nuxt-compat/runtime'
 import { payloadCache, prerenderRenderingURLs, sharedPrerenderCache } from '../cache'
@@ -56,6 +56,7 @@ export const rendererOptions: NuxtRendererOptions = {
   buildAssetsURL,
   publicAssetsURL,
   getRouteRules: event => withRouteRuleDefaults(getRouteRules(event)) satisfies RendererRouteRules,
+  matchRouteRules: (path, event) => withRouteRuleDefaults(matchRouteRules(path, event.req.method)) satisfies RendererRouteRules,
   hooks: useNitroHooks as () => RendererHooks,
   createResponse: (body, init) => {
     if (isNullBodyStatus(init?.status)) {

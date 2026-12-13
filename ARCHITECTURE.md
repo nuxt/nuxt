@@ -110,7 +110,7 @@ Test at the cheapest layer that genuinely covers the behaviour. Unit, renderer a
 | E2E | `test/e2e` (Playwright) | Only what needs a browser: hydration, client navigation, HMR, the dev error overlay | `pnpm test:e2e` |
 | Types | `test/fixtures/*` with a `test:types` script (`basic-types`, `minimal-types`, `route-types-*`, ...) | Generated types, with `nuxt prepare` and `vue-tsc` per fixture | `pnpm test:types` |
 
-There are also `pnpm typecheck` (root `vue-tsc`), `pnpm test:attw` and `pnpm test:public-api` (published package shape), `pnpm lint:knip` (unused code and dependencies) and benchmarks. The `*.bench.ts` files are CodSpeed microbenchmarks. `pnpm bench` (`bench/`) compares packed builds against a baseline; see `bench/README.md`.
+There are also `pnpm typecheck` (root `vue-tsc`), `pnpm test:public-api` (published package shape), `pnpm lint:knip` (unused code and dependencies) and benchmarks. The `*.bench.ts` files are CodSpeed microbenchmarks. `pnpm bench` (`bench/`) compares packed builds against a baseline; see `bench/README.md`.
 
 ### The fixture matrix
 

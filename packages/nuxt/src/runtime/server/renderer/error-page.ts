@@ -58,6 +58,11 @@ export async function captureError (runtime: NuxtRendererOptions, event: Rendere
   }
 }
 
+/** The error a payload carries for a render that failed, as the app is allowed to see it. */
+export function toPayloadError (error: unknown, event: RendererEvent): Promise<SSRError> {
+  return toSSRError(describeError(error), error, event)
+}
+
 /** The error page of last resort, for when the app's own error page cannot render either. */
 async function staticErrorResponse (runtime: NuxtRendererOptions, event: RendererEvent, described: DescribedError, devError: DevErrorReport | undefined): Promise<Response> {
   const headers = mergeHeaders(new Headers(event.res.headers), described.headers)

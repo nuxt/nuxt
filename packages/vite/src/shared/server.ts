@@ -58,12 +58,6 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string, viteConfig: Pic
           polyfillRequire: isEnvApi, // Let the server builder resolve intermediate require() calls.
           ...nuxt.options.sourcemap.server === 'nosource' ? { sourcemapExcludeSources: true } : {},
         },
-        onwarn (warning, rollupWarn) {
-          if (warning.code && 'UNUSED_EXTERNAL_IMPORT' === warning.code) {
-            return
-          }
-          rollupWarn(warning)
-        },
       },
     },
     define: {

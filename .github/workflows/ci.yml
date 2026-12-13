@@ -139,8 +139,8 @@ jobs:
       - name: Typecheck
         run: vp run typecheck
 
-      - name: Build and check built types
-        run: vp run test:attw
+      - name: Build and check packages
+        run: vp run build
 
       - name: Check public API type surface
         run: vp run test:public-api

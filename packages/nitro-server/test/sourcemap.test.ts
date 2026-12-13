@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { join, resolve } from 'pathe'
-import { rolldown } from 'rolldown'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { decode, encode } from '@jridgewell/sourcemap-codec'
 import type { SourceMapSegment } from '@jridgewell/sourcemap-codec'
@@ -84,39 +83,48 @@ describe('applyEdits', () => {
 })
 
 describe('ssrSourcemapPlugin', () => {
-  it('loads sidecar maps for pre-built SSR chunks and strips the trailing sourceMappingURL comment', async () => {
+  it('loads the sidecar map of a pre-built SSR chunk and strips its sourceMappingURL comment', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nuxt-ssr-sourcemap-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
 
-    const buildDir = join(root, '.nuxt')
-    const ssrChunk = join(buildDir, 'vite/services/ssr/server.mjs')
-    const distChunk = join(buildDir, 'dist/server/server.mjs')
-    const noMapChunk = join(buildDir, 'vite/services/ssr/no-map.mjs')
+    const distDir = join(root, '.nuxt/dist/server')
+    const distChunk = join(distDir, 'server.mjs')
+    const noMapChunk = join(distDir, 'no-map.mjs')
     const outsideChunk = join(root, 'outside.mjs')
     const mapJson = JSON.stringify({ version: 3, sources: ['../../../app.ts'], names: [], mappings: 'AAAA' })
 
-    await mkdir(join(buildDir, 'vite/services/ssr'), { recursive: true })
-    await mkdir(join(buildDir, 'dist/server'), { recursive: true })
-    await writeFile(ssrChunk, 'export const a = 1\n//# sourceMappingURL=server.mjs.map\n')
-    await writeFile(`${ssrChunk}.map`, mapJson)
-    await writeFile(distChunk, 'export const b = 2\n')
+    await mkdir(distDir, { recursive: true })
+    await writeFile(distChunk, 'export const b = 2\n//# sourceMappingURL=server.mjs.map\n')
     await writeFile(`${distChunk}.map`, mapJson)
     await writeFile(noMapChunk, 'export const c = 3\n')
     await writeFile(outsideChunk, 'export const d = 4\n')
     await writeFile(`${outsideChunk}.map`, mapJson)
 
-    const plugin = ssrSourcemapPlugin([join(buildDir, 'vite/services'), join(buildDir, 'dist/server')])
+    const plugin = ssrSourcemapPlugin([distDir])
 
-    expect(plugin.load.filter.id.test(ssrChunk)).toBe(true)
     expect(plugin.load.filter.id.test(distChunk)).toBe(true)
     expect(plugin.load.filter.id.test(outsideChunk)).toBe(false)
-    expect(plugin.load.filter.id.test(`${ssrChunk}?raw`)).toBe(false)
+    expect(plugin.load.filter.id.test(`${distChunk}?raw`)).toBe(false)
 
-    expect(await plugin.load.handler(ssrChunk)).toEqual({ code: 'export const a = 1', map: mapJson })
-    expect(await plugin.load.handler(distChunk)).toEqual({ code: 'export const b = 2\n', map: mapJson })
+    expect(await plugin.load.handler(distChunk)).toEqual({ code: 'export const b = 2', map: mapJson })
     expect(await plugin.load.handler(noMapChunk)).toBeUndefined()
-    expect(await plugin.load.handler(`${ssrChunk}?raw`)).toBeUndefined()
-    expect(await plugin.load.handler(join(buildDir, 'vite/services/../../../outside.mjs'))).toBeUndefined()
+    expect(await plugin.load.handler(`${distChunk}?raw`)).toBeUndefined()
+    expect(await plugin.load.handler(join(distDir, '../../../outside.mjs'))).toBeUndefined()
+  })
+
+  it('strips a sourceMappingURL directive written as a block comment', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-ssr-sourcemap-block-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+
+    const distDir = join(root, '.nuxt/dist/server')
+    const distChunk = join(distDir, 'server.mjs')
+    const mapJson = JSON.stringify({ version: 3, sources: ['../../../app.ts'], names: [], mappings: 'AAAA' })
+
+    await mkdir(distDir, { recursive: true })
+    await writeFile(distChunk, 'export const b = 2\n/*# sourceMappingURL=server.mjs.map */\n')
+    await writeFile(`${distChunk}.map`, mapJson)
+
+    expect(await ssrSourcemapPlugin([distDir]).load.handler(distChunk)).toEqual({ code: 'export const b = 2', map: mapJson })
   })
 
   it('matches chunks accessed through the realpath of a symlinked buildDir', async () => {
@@ -125,49 +133,22 @@ describe('ssrSourcemapPlugin', () => {
 
     const realBuildDir = join(root, 'real/.nuxt')
     const linkBuildDir = join(root, 'link/.nuxt')
-    await mkdir(join(realBuildDir, 'vite/services/ssr'), { recursive: true })
+    await mkdir(join(realBuildDir, 'dist/server'), { recursive: true })
     await mkdir(join(root, 'link'), { recursive: true })
     await symlink(realBuildDir, linkBuildDir, 'junction')
 
-    const realChunk = join(realBuildDir, 'vite/services/ssr/entry.mjs')
+    const realChunk = join(realBuildDir, 'dist/server/entry.mjs')
     const mapJson = JSON.stringify({ version: 3, sources: ['../../../app.ts'], names: [], mappings: 'AAAA' })
     await writeFile(realChunk, 'export const x = 1\n//# sourceMappingURL=entry.mjs.map\n')
     await writeFile(`${realChunk}.map`, mapJson)
 
-    const plugin = ssrSourcemapPlugin([join(linkBuildDir, 'vite/services')])
+    const plugin = ssrSourcemapPlugin([join(linkBuildDir, 'dist/server')])
     expect(plugin.load.filter.id.test(realChunk)).toBe(true)
     expect(await plugin.load.handler(realChunk)).toEqual({ code: 'export const x = 1', map: mapJson })
   })
+})
 
-  it('chains pre-built SSR source maps through rolldown', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nuxt-ssr-sourcemap-chain-'))
-    onTestFinished(() => rm(root, { recursive: true, force: true }))
-
-    const buildDir = join(root, 'node_modules/.cache/nuxt/.nuxt')
-    const ssrDir = join(buildDir, 'vite/services/ssr')
-    await mkdir(join(root, 'app'), { recursive: true })
-    await mkdir(ssrDir, { recursive: true })
-
-    const sourceFile = join(root, 'app/boom.ts')
-    await writeFile(sourceFile, 'export function boom () {\n  throw new Error("boom")\n}\n')
-
-    const pass1 = await rolldown({ input: sourceFile })
-    await pass1.write({ dir: ssrDir, entryFileNames: 'server.mjs', format: 'esm', sourcemap: true })
-    await pass1.close()
-
-    const outDir = join(root, '.output/server/_ssr')
-    const pass2 = await rolldown({
-      input: join(ssrDir, 'server.mjs'),
-      plugins: [ssrSourcemapPlugin([join(buildDir, 'vite/services')])],
-    })
-    await pass2.write({ dir: outDir, entryFileNames: 'entry.mjs', format: 'esm', sourcemap: true })
-    await pass2.close()
-
-    const outMap = JSON.parse(await readFile(join(outDir, 'entry.mjs.map'), 'utf8')) as { sources: string[], mappings: string }
-    expect(outMap.mappings.length).toBeGreaterThan(0)
-    expect(outMap.sources.map(source => resolve(outDir, source))).toContain(sourceFile)
-  })
-
+describe('server source maps in a production build', () => {
   it('preserves app source maps in a production Nitro v3 build so stack traces point at source files', { timeout: 60_000 }, async () => {
     const root = await mkdtemp(join(tmpdir(), 'nuxt-v3-prod-sourcemap-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
