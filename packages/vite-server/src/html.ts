@@ -43,22 +43,22 @@ function renderConfiguredHead (nuxt: Nuxt): string {
     tags.push(`<title>${escapeAttr(head.title)}</title>`)
   }
   if (head.base) {
-    tags.push(renderTag('base', head.base as unknown as Record<string, unknown>))
+    tags.push(renderTag('base', head.base as Record<string, unknown>))
   }
   for (const meta of head.meta || []) {
-    tags.push(renderTag('meta', meta as unknown as Record<string, unknown>))
+    tags.push(renderTag('meta', meta as Record<string, unknown>))
   }
   for (const link of head.link || []) {
-    tags.push(renderTag('link', link as unknown as Record<string, unknown>))
+    tags.push(renderTag('link', link as Record<string, unknown>))
   }
   for (const style of head.style || []) {
-    tags.push(renderTag('style', style as unknown as Record<string, unknown>))
+    tags.push(renderTag('style', style as Record<string, unknown>))
   }
   for (const script of head.script || []) {
-    tags.push(renderTag('script', script as unknown as Record<string, unknown>))
+    tags.push(renderTag('script', script as Record<string, unknown>))
   }
   for (const noscript of head.noscript || []) {
-    tags.push(renderTag('noscript', noscript as unknown as Record<string, unknown>))
+    tags.push(renderTag('noscript', noscript as Record<string, unknown>))
   }
 
   return tags.join('')
@@ -115,9 +115,9 @@ export function renderIndexHtml (nuxt: Nuxt, entry: string, spaLoadingTemplate =
 
   return [
     '<!DOCTYPE html>',
-    `<html${renderAttrs(app.head.htmlAttrs as Record<string, unknown> || {})}>`,
+    `<html${renderAttrs(app.head.htmlAttrs || {})}>`,
     `<head>${head}</head>`,
-    `<body${renderAttrs(app.head.bodyAttrs as Record<string, unknown> || {})}>${body}</body>`,
+    `<body${renderAttrs(app.head.bodyAttrs || {})}>${body}</body>`,
     '</html>',
   ].join('')
 }

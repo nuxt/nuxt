@@ -345,7 +345,7 @@ export class SSRStylesPlugin {
         const needsBuildAssets = transformed.some(t => t.needsBuildAsset)
         const imports: string[] = []
         if (needsPublicAssets || needsBuildAssets) {
-          const names = [] as string[]
+          const names: string[] = []
           if (needsBuildAssets) { names.push('buildAssetsURL') }
           if (needsPublicAssets) { names.push('publicAssetsURL') }
           imports.push(`import { ${names.join(', ')} } from '#internal/nuxt/paths'`)

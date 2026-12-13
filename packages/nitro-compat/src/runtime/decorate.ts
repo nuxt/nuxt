@@ -18,11 +18,11 @@ export function decorateLegacyEvent (event: H3Event, nitroApp?: Partial<NitroApp
   // a sub-request is dispatched through `event.app`, which an event built outside h3's
   // own routing (the render event) does not have
   if (!event.app && nitroApp?.h3) {
-    event.app = nitroApp.h3 as NonNullable<H3Event['app']>
+    event.app = nitroApp.h3
   }
 
   define(event, 'fetch', () => (request: any, init?: any) => eventFetch(event, request, init))
-  define(event, '$fetch', () => createFetch({ fetch: ((request: any, init?: any) => eventFetch(event, request, init)) as typeof globalThis.fetch }))
+  define(event, '$fetch', () => createFetch({ fetch: (request: any, init?: any) => eventFetch(event, request, init) }))
 
   define(event, 'captureError', () => (error: unknown, context?: Record<string, unknown>) => {
     const capture = nitroApp?.captureError

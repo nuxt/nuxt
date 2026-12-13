@@ -20,7 +20,7 @@ export default definePlugin((nitroApp) => {
   nitroApp.hooks?.hook('response', (response, event) => {
     const rules = (event as H3Event).context?.routeRules
     const cache = rules?.cache
-    if (!cache || cache.sendCacheControl !== undefined || response.status === 304 || bypassesCache((event as H3Event).req) || Object.keys(rules.headers || {}).some(name => name.toLowerCase() === 'cache-control')) {
+    if (!cache || cache.sendCacheControl !== undefined || response.status === 304 || bypassesCache(event.req) || Object.keys(rules.headers || {}).some(name => name.toLowerCase() === 'cache-control')) {
       return
     }
     if (!RULE_CACHE_CONTROL_RE.test(response.headers.get('cache-control') || '')) {

@@ -1,4 +1,4 @@
-import type { AttributeNode, DirectiveNode, ElementNode, NodeTransform, RootNode, SimpleExpressionNode, SourceLocation, TemplateChildNode } from '@vue/compiler-core'
+import type { DirectiveNode, ElementNode, NodeTransform, SimpleExpressionNode, SourceLocation, TemplateChildNode } from '@vue/compiler-core'
 import type { ESTree } from 'rolldown/utils'
 import { ScopeTracker, isReferenceIdentifier, walk } from 'oxc-walker'
 import escapeRE from 'escape-string-regexp'
@@ -186,7 +186,7 @@ function readScripts (source: string, file: string, findings: AgentToolFinding[]
 }
 
 function simpleExpression (content: string, loc: SourceLocation): SimpleExpressionNode {
-  return { type: NODE_SIMPLE_EXPRESSION, content, isStatic: false, constType: 0, loc } as SimpleExpressionNode
+  return { type: NODE_SIMPLE_EXPRESSION, content, isStatic: false, constType: 0, loc }
 }
 
 function addAttr (el: ElementNode, name: string, value: string) {
@@ -199,7 +199,7 @@ function addAttr (el: ElementNode, name: string, value: string) {
     nameLoc: el.loc,
     value: { type: 2, content: value, loc: el.loc },
     loc: el.loc,
-  } as AttributeNode)
+  })
 }
 
 function addBinding (el: ElementNode, name: string, source: string) {
@@ -211,12 +211,12 @@ function addBinding (el: ElementNode, name: string, source: string) {
     exp: simpleExpression(source, el.loc),
     modifiers: [],
     loc: el.loc,
-  } as DirectiveNode)
+  })
 }
 
 function findProp (el: ElementNode, name: string): { dynamic: string } | { static: string } | undefined {
   for (const p of el.props) {
-    if (p.type === NODE_DIRECTIVE && p.name === 'bind' && p.arg?.type === NODE_SIMPLE_EXPRESSION && (p.arg as SimpleExpressionNode).isStatic && (p.arg as SimpleExpressionNode).content === name) {
+    if (p.type === NODE_DIRECTIVE && p.name === 'bind' && p.arg?.type === NODE_SIMPLE_EXPRESSION && p.arg.isStatic && p.arg.content === name) {
       return { dynamic: p.exp ? (p.exp as SimpleExpressionNode).content : name.replace(HYPHEN_RE, (_, char: string) => char.toUpperCase()) }
     }
     if (p.type === NODE_ATTRIBUTE && p.name === name) {
@@ -228,8 +228,8 @@ function findProp (el: ElementNode, name: string): { dynamic: string } | { stati
 function findHandlers (el: ElementNode) {
   const isComponent = el.tagType === ELEMENT_COMPONENT
   return el.props.filter((p): p is DirectiveNode & { exp: SimpleExpressionNode, arg: SimpleExpressionNode } =>
-    p.type === NODE_DIRECTIVE && p.name === 'on' && !!p.exp && p.arg?.type === NODE_SIMPLE_EXPRESSION && (p.arg as SimpleExpressionNode).isStatic
-    && (isComponent || (p.arg as SimpleExpressionNode).content === 'click' || (p.arg as SimpleExpressionNode).content === 'submit'),
+    p.type === NODE_DIRECTIVE && p.name === 'on' && !!p.exp && p.arg?.type === NODE_SIMPLE_EXPRESSION && p.arg.isStatic
+    && (isComponent || p.arg.content === 'click' || p.arg.content === 'submit'),
   )
 }
 
@@ -303,7 +303,7 @@ function addDirective (el: ElementNode, source: string) {
     arg: undefined,
     modifiers: [],
     loc: el.loc,
-  } as DirectiveNode)
+  })
 }
 
 function visitElement (el: ElementNode, state: WalkState) {
@@ -321,7 +321,7 @@ function visitElement (el: ElementNode, state: WalkState) {
       addAttr(el, 'data-agent-item', '')
     }
     const { key: keyAlias, index } = loop.forParseResult
-    const aliases = [keyAlias, index].filter(a => a?.type === NODE_SIMPLE_EXPRESSION).map(a => (a as SimpleExpressionNode).content)
+    const aliases = [keyAlias, index].filter(a => a?.type === NODE_SIMPLE_EXPRESSION).map(a => a.content)
     state.fors.push({ key: keySource, aliases })
     exits.push(() => state.fors.pop())
     const { value } = loop.forParseResult
@@ -489,7 +489,7 @@ export function createAgentToolTransform (options: AgentToolTransformOptions = {
     if (node.type !== NODE_ROOT || !context.filename || (context.inSSR && !context.ssr)) {
       return
     }
-    const root = node as RootNode
+    const root = node
     const source = typeof root.source === 'string' ? root.source : ''
     const file = context.filename.split('?')[0]!
     if (!source.includes('@tool') && !source.includes('defineAgentTool')) {

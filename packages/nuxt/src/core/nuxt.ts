@@ -121,7 +121,7 @@ export function createNuxt (options: NuxtOptions): Nuxt {
 
 const framework: NuxtFramework = vueFramework
 
-const fallbackCompatibilityDate = '2025-07-15' as DateString
+const fallbackCompatibilityDate: DateString = '2025-07-15'
 
 // TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
 const REMOVED_EXPERIMENTAL_OPTIONS = ['externalVue', 'normalizeComponentNames', 'renderJsonPayloads', 'routeTypedFetch', 'viteEnvironmentApi']

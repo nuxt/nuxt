@@ -409,7 +409,7 @@ export function _createUseAsyncData<
       const isKeyReactive = isRef(_key) || typeof _key === 'function'
 
       // Validate arguments
-      const key = (isKeyReactive ? computed(() => toValue(_key)!) : { value: _key as string }) as { readonly value: string }
+      const key = (isKeyReactive ? computed(() => toValue(_key)!) : { value: _key }) as { readonly value: string }
       if (!key.value || typeof key.value !== 'string') {
         throw dataDiagnostics.NUXT_E3008()
       }
@@ -746,15 +746,15 @@ export const useLazyAsyncData: UseAsyncData = _createUseAsyncData({
 function writableComputedRef<T> (getter: () => Ref<T>, shallow = false): Ref<T> {
   const forwardedRef = computed({
     get () {
-      return getter()?.value as T
+      return getter()?.value
     },
-    set (value: T) {
+    set (value) {
       const ref = getter()
       if (ref) {
         ref.value = value
       }
     },
-  }) as unknown as Ref<T>
+  })
 
   if (shallow) {
     // Give the forwarding ref the same reactivity depth as the ref it forwards to, so

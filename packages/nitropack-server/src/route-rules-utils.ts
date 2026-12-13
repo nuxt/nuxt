@@ -254,7 +254,7 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): RouteRulesRoute[] {
   const nitro = tryUseNitro()
   let rules: Record<string, Record<string, any>>
   if (nitro) {
-    rules = nitro.options.routeRules as Record<string, Record<string, any>>
+    rules = nitro.options.routeRules
   } else {
     rules = normalizeRouteRules(nuxt.options.routeRules)
     normalizeAppMiddlewareRules(rules)

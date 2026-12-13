@@ -61,11 +61,11 @@ export default definePlugin((nitroApp) => {
  */
 function resolveReadingRouteRules (method: string, path: string): RouteRules | undefined {
   const spelling = readSpelling(path)
-  return resolveRules(method, path, readingRules, (method, reading) => readSpelling(reading) === spelling ? getRouteRules(method, reading).routeRules as RouteRules : servedRouteRules(method, reading))
+  return resolveRules(method, path, readingRules, (method, reading) => readSpelling(reading) === spelling ? getRouteRules(method, reading).routeRules : servedRouteRules(method, reading))
 }
 
 function servedRouteRules (method: string, path: string): RouteRules {
-  return resolveRules(method, path, directReadingRules) ?? getRouteRules(method, path).routeRules as RouteRules
+  return resolveRules(method, path, directReadingRules) ?? getRouteRules(method, path).routeRules
 }
 
 const ESCAPE_RE = /%[\da-f]{2}/gi
@@ -79,10 +79,10 @@ function readSpelling (path: string): string {
 }
 
 function resolveRules (method: string, path: string, cache: WeakMap<RouteRules, RouteRules | null>, serve?: (method: string, reading: string) => RouteRules): RouteRules | undefined {
-  const applied = getRouteRules(method, path).routeRules as RouteRules
+  const applied = getRouteRules(method, path).routeRules
   let rules = cache.get(applied)
   if (rules === undefined) {
-    const readings = getServedReadingRouteRules(method, path, serve) as RouteRules[]
+    const readings = getServedReadingRouteRules(method, path, serve)
     rules = readings.every(reading => isSameRules(reading, applied)) ? null : withoutSharedCaching(applied, [...readings, applied], !!applied.cache)
     cache.set(applied, rules)
   }

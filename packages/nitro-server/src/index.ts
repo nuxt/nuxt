@@ -9,7 +9,7 @@ import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { createNitro } from 'nitro/builder'
-import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NormalizedRouteRules } from 'nitro/types'
+import type { Nitro, NitroConfig, NormalizedRouteRules } from 'nitro/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
 import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts } from '@nuxt/kit/internal'
 import { createNitroCompat } from '@nuxt/nitro-compat'
@@ -299,9 +299,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // `noExternals: false` adds nothing to the entries below, which the server build needs
   const nitroConfig: NitroConfig = defu({
     ...nuxt.options.nitro,
-    routeRules: nuxt.options.routeRules as NitroConfig['routeRules'],
+    routeRules: nuxt.options.routeRules,
     prerender: nuxt.options.prerender,
-    runtimeConfig: nuxt.options.runtimeConfig as NitroConfig['runtimeConfig'],
+    runtimeConfig: nuxt.options.runtimeConfig,
     tracingChannel: resolveNitroTracingChannel(nuxt.options),
     noExternals: nuxt.options.nitro.noExternals || undefined,
   }, {
@@ -796,7 +796,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     }
   })
 
-  watchServerAutoImports(nuxt, nitro, autoImports, nitroConfig.imports ? (nitroConfig.imports as ServerImportsOptions).dirs ?? [] : [])
+  watchServerAutoImports(nuxt, nitro, autoImports, nitroConfig.imports ? nitroConfig.imports.dirs ?? [] : [])
 
   const cacheDir = resolve(nuxt.options.buildDir, 'cache/nitro/prerender')
   await fsp.rm(cacheDir, { recursive: true, force: true }).catch(() => {})
@@ -995,7 +995,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     }
   }
 
-  addDevServerHandlers(nitro.options.devHandlers, nuxt.options.devServerHandlers as NitroBuilderOptions['devHandlers'])
+  addDevServerHandlers(nitro.options.devHandlers, nuxt.options.devServerHandlers)
   if (nuxt.options.dev) {
     nitro.options.plugins.push(resolve(distDir, 'runtime/plugins/dev-errors'))
     nitro.options.plugins.unshift(resolve(distDir, 'runtime/plugins/dev-hooks'))

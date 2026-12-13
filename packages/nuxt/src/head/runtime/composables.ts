@@ -45,12 +45,12 @@ export function useHead (input: UseHeadInput, options: NuxtUseHeadOptions = {}):
 
 export function useHeadSafe (input: UseHeadSafeInput, options: NuxtUseHeadOptions = {}): ActiveHeadEntry<UseHeadSafeInput> {
   const head = options.head || injectHead(options.nuxt)
-  return headSafe(input, { head, ...options }) as ActiveHeadEntry<UseHeadSafeInput>
+  return headSafe(input, { head, ...options })
 }
 
 export function useSeoMeta (input: UseSeoMetaInput, options: NuxtUseHeadOptions = {}): ActiveHeadEntry<UseSeoMetaInput> {
   const head = options.head || injectHead(options.nuxt)
-  return seoMeta(input, { head, ...options }) as ActiveHeadEntry<UseSeoMetaInput>
+  return seoMeta(input, { head, ...options })
 }
 
 function noopHeadEntry<T> (): ActiveHeadEntry<T> {
@@ -74,7 +74,7 @@ export function useServerHeadSafe (input: UseHeadSafeInput, options: NuxtUseHead
   if (import.meta.client) { return noopHeadEntry() }
   const head = options.head || injectHead(options.nuxt)
   // eslint-disable-next-line @typescript-eslint/no-deprecated
-  return serverHeadSafe(input, { head, ...options }) as ActiveHeadEntry<UseHeadSafeInput>
+  return serverHeadSafe(input, { head, ...options })
 }
 
 /**
@@ -84,5 +84,5 @@ export function useServerSeoMeta (input: UseSeoMetaInput, options: NuxtUseHeadOp
   if (import.meta.client) { return noopHeadEntry() }
   const head = options.head || injectHead(options.nuxt)
   // eslint-disable-next-line @typescript-eslint/no-deprecated
-  return serverSeoMeta(input, { head, ...options }) as ActiveHeadEntry<UseSeoMetaInput>
+  return serverSeoMeta(input, { head, ...options })
 }

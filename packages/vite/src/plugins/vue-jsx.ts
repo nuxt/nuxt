@@ -7,7 +7,7 @@ import type { Options } from '@vitejs/plugin-vue-jsx'
 type HookName = 'transform' | 'resolveId' | 'load'
 
 function handlerOf<K extends HookName> (plugin: Plugin | undefined, name: K) {
-  const hook = plugin?.[name] as Plugin[K]
+  const hook = plugin?.[name]
   return (typeof hook === 'function' ? hook : hook?.handler) as Extract<Plugin[K], (...args: any[]) => any> | undefined
 }
 
