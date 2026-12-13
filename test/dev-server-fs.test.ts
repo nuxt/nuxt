@@ -37,6 +37,13 @@ async function startDevServer (builder: string) {
 }
 
 describe.skipIf(!runsOnceInMatrix || isWebpack)('the vite dev server', () => {
+  it.each(['vite', 'vite-env-api'])('renders v-show from a render function (%s)', async (builder) => {
+    const { url, output } = await startDevServer(builder)
+
+    await expect.poll(() => fetch(url).then(r => r.ok).catch(() => output()), { timeout: 60 * 1000 }).toBe(true)
+    expect(await fetch(url).then(r => r.text())).toMatch(/<div id="render-v-show" style="display:\s*none;"/)
+  }, 120 * 1000)
+
   it.each([
     ['vite', `.nuxt${buildDirSuffix}`],
     ['vite-env-api', `.nuxt-vite-env-api${buildDirSuffix}`],

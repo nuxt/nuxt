@@ -1,14 +1,20 @@
+import { resolveVuePackageImporter, resolveVuePackages, useServerBuild } from '@nuxt/kit/internal'
+import { resolveModulePath } from 'exsolve'
 import type { Plugin } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
 
 /**
- * Resolves `vue` to its bundler build when a dev server environment inlines it.
+ * Resolves `vue` for the dev SSR environment.
  *
- * Vite externalises `vue` before plugins run if it resolves from the project root. If it does
- * not (e.g. an isolated `node_modules` where only Nuxt depends on it), its `node` entry is
- * inlined instead, and that re-exports a CommonJS build the module runner cannot evaluate.
+ * When Vue is inlined, use the bundler build because the module runner cannot
+ * evaluate the CommonJS build re-exported by the Node entry point.
  */
 export function InlinedVuePlugin (nuxt: Nuxt): Plugin {
+  const vueImporter = nuxt.options.dev && nuxt.options.ssr && useServerBuild(nuxt).buildsSeparately
+    ? resolveVuePackageImporter(resolveVuePackages(nuxt), 'vue')
+    : undefined
+  const nodeVue = vueImporter && resolveModulePath('vue', { from: vueImporter, conditions: ['node', 'import'], try: true })
+
   return {
     name: 'nuxt:inlined-vue',
     enforce: 'pre',
@@ -17,6 +23,10 @@ export function InlinedVuePlugin (nuxt: Nuxt): Plugin {
     resolveId: {
       filter: { id: /^vue$/ },
       handler (_id, importer) {
+        // The separate Node renderer initializes SSR directives on its own Vue instance.
+        if (nodeVue) {
+          return { id: nodeVue, external: 'absolute' }
+        }
         const build = nuxt.options.vue.runtimeCompiler ? 'vue/dist/vue.esm-bundler.js' : 'vue/dist/vue.runtime.esm-bundler.js'
         return this.resolve(build, importer, { skipSelf: true })
       },
