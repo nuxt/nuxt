@@ -104,8 +104,7 @@ function pushSpeculationRulesScript (ssrContext: NuxtSSRContext, patterns: strin
   ssrContext.head.push({
     script: [{
       tagPosition: 'head',
-      // unhead's script type union does not yet include 'speculationrules'
-      type: 'speculationrules' as any,
+      type: 'speculationrules',
       // unhead v3 JSON-stringifies object innerHTML for <script> tags
       innerHTML: {
         prefetch: rules,
