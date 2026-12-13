@@ -1,25 +1,8 @@
-import type { ComponentInternalInstance, VNode } from 'vue'
+import type { ComponentInternalInstance } from 'vue'
 import { ssrContextKey } from 'vue'
 import { isOn } from '@vue/shared'
-import { type MarkerSet, PROTOTYPE_KEYS, VNODE_RESERVED_PROPS } from '../utils/markers'
+import { PROTOTYPE_KEYS, VNODE_RESERVED_PROPS } from '../utils/markers'
 import type { NuxtSSRContext } from '#app/types'
-
-export interface IslandRenderState {
-  markers: MarkerSet
-  /**
-   * nonce of the nested islands this render includes
-   */
-  nested: Set<string>
-  /**
-   * Client path of each chunk the `v-load-client` components of this render load, by chunk ref,
-   * so a remote host can import them.
-   */
-  chunks: Record<string, string>
-  /**
-   * VNode of the island component itself
-   */
-  root?: VNode
-}
 
 export function ssrContextOf (parent: ComponentInternalInstance): NuxtSSRContext | undefined {
   return parent.appContext.provides[ssrContextKey]

@@ -4,7 +4,7 @@ import { Teleport, createSSRApp, defineComponent, h } from 'vue'
 import type { Component, ComponentInternalInstance } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
-import type { IslandRenderState } from '../src/islands-v2/runtime/ssr/render-state.ts'
+import type { IslandRenderState } from '../src/app/types.ts'
 import { ssrRenderSlot as islandSsrRenderSlot } from '../src/islands-v2/runtime/ssr/slot.ts'
 import { ssrRenderClientComponent } from '../src/islands-v2/runtime/ssr/client-component.ts'
 import { renderIslandSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'

@@ -7,7 +7,8 @@ import type { UseHeadInput, VueHeadClient } from '@unhead/vue/types'
 import type { SSRHeadPayload } from '@unhead/vue/server'
 import type { SSRContext, createRenderer } from 'vue-bundle-renderer/runtime'
 import type { NuxtHookRegistry, NuxtRequestEvent, RuntimeConfig } from '@nuxt/schema'
-import type { IslandRenderState } from '../islands-v2/runtime/ssr/render-state'
+import type { VNode } from 'vue'
+import type { MarkerSet } from '../islands-v2/runtime/utils/markers.js'
 
 export type { NuxtLinkOptions } from '@nuxt/schema'
 export type { Serialize } from './types/serialize.js'
@@ -199,6 +200,23 @@ export interface NuxtSSRContext extends SSRContext {
    * @internal
    */
   islands?: IslandRenderState
+}
+
+export interface IslandRenderState {
+  markers: MarkerSet
+  /**
+   * nonce of the nested islands this render includes
+   */
+  nested: Set<string>
+  /**
+   * Client path of each chunk the `v-load-client` components of this render load, by chunk ref,
+   * so a remote host can import them.
+   */
+  chunks: Record<string, string>
+  /**
+   * VNode of the island component itself
+   */
+  root?: VNode
 }
 
 export interface NuxtIslandSlotResponse {
