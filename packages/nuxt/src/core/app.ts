@@ -55,7 +55,7 @@ export async function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?:
   await resolveApp(nuxt, app)
   const resolvedAt = performance.now()
 
-  app.templates = Object.values(defaultTemplates).concat(nuxt.options.build.templates) as NuxtTemplate[]
+  app.templates = Object.values(defaultTemplates).concat(nuxt.options.build.templates)
 
   await nuxt.callHook('app:templates', app)
   const scannedAt = performance.now()

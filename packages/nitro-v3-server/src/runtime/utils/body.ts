@@ -76,7 +76,7 @@ export function bufferRequestBody (event: H3Event): void {
     has (target, property) {
       return property === BUFFERED || Reflect.has(target, property)
     },
-  }) as typeof event.req
+  })
 
   ;(event as { req: H3Event['req'] }).req = proxied
 }

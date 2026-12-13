@@ -46,8 +46,6 @@ import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
 export type { NuxtTracingChannelOptions } from './augments.ts'
 
-type NitroTSConfig = NonNullable<NonNullable<NitroConfig['typescript']>['tsConfig']>
-
 /** Subpath the request-shape extractors are imported from in generated declarations. */
 const REQUEST_TYPES_MODULE = '@nuxt/nitropack-server/request-types'
 
@@ -266,7 +264,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   const globalTypescriptDefaults: NitroConfig = {
     typescript: {
-      tsConfig: { compilerOptions: globalCompilerOptions } as NitroTSConfig,
+      tsConfig: { compilerOptions: globalCompilerOptions },
     },
   }
 
@@ -346,7 +344,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       version: nuxtPkg.version || nitroBuilder.version,
     },
     imports: {
-      autoImport: nuxt.options.imports.autoImport as boolean,
+      autoImport: nuxt.options.imports.autoImport,
       dirs: [...importDirs],
       imports: [
         {
@@ -765,7 +763,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   }
   tsConfig.compilerOptions.paths ||= {}
   for (const _alias in aliases) {
-    const alias = _alias as keyof typeof aliases
+    const alias = _alias
     if (excludedAlias.some(pattern => typeof pattern === 'string' ? alias === pattern : pattern.test(alias))) {
       continue
     }
@@ -924,7 +922,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nitro.hooks.hook('prerender:config', () => perf.startPhase('nitro:prerender'))
     nitro.hooks.hook('prerender:done', () => perf.endPhase('nitro:prerender'))
     nitro.hooks.hook('rollup:before', (_nitro, rollupConfig) => {
-      timePluginHooks(perf, (rollupConfig.plugins || []) as unknown[])
+      timePluginHooks(perf, rollupConfig.plugins || [])
     })
   }
 

@@ -139,13 +139,13 @@ export const addRouteMiddleware: AddRouteMiddleware = (name: string | RouteMiddl
     }
   }
   const named = nuxtApp._middleware.named
-  named[name as string] = mw
+  named[name] = mw
   let registered = true
   return () => {
     if (!registered) { return }
     registered = false
-    if (named[name as string] === mw) {
-      delete named[name as string]
+    if (named[name] === mw) {
+      delete named[name]
     }
   }
 }
@@ -404,7 +404,7 @@ export const abortNavigation = (err?: string | Partial<NuxtError>) => {
   err = createError(err)
 
   if (err.fatal) {
-    useNuxtApp().runWithContext(() => showError(err as NuxtError))
+    useNuxtApp().runWithContext(() => showError(err))
   }
 
   throw err

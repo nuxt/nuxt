@@ -18,7 +18,7 @@ export function parseModule (code: string, filename: string, options?: ParserOpt
 export function transformAndMinify (input: string, options?: TransformOptions): TransformResult | MinifyResult {
   const oxcOptions = tryUseNuxt()?.options.oxc
   const transformResult = transformSync('', input, { tsconfig: false, ...oxcOptions?.transform.options, ...options })
-  const minifyResult = minifySync('', transformResult.code, { compress: { target: oxcOptions?.transform.options.target as 'esnext' || 'esnext' } })
+  const minifyResult = minifySync('', transformResult.code, { compress: { target: oxcOptions?.transform.options.target || 'esnext' } })
 
   return {
     ...transformResult,

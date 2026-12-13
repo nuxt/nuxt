@@ -18,7 +18,7 @@ export function resolveNitroRuntimeConfig (runtimeConfig: NitroConfig['runtimeCo
     ...runtimeConfig,
     app: relativeBaseURL ? { ...app, baseURL: (app!.baseURL as string).slice(1) } : runtimeConfig.app,
     nitro: { envPrefix: 'NUXT_', ...nitro },
-  } as NitroConfig['runtimeConfig']
+  }
 }
 
 /** The tracing channels Nitro receives: `tracingChannel`, with `nitro.tracingChannel` merged on top. */

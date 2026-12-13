@@ -148,7 +148,7 @@ export function createTemplateDiagnostics (options: TemplateDiagnosticsOptions =
         if (prop.type !== NODE_DIRECTIVE || prop.name !== 'bind' || prop.arg?.type !== NODE_SIMPLE_EXPRESSION || !prop.arg.isStatic || !ISLAND_SERIALIZED_PROPS.has(prop.arg.content)) {
           continue
         }
-        const ast = prop.exp?.ast as unknown as EstreeLike | null | undefined
+        const ast = prop.exp?.ast as EstreeLike | null | undefined
         if (ast?.type !== 'ObjectExpression') {
           continue
         }
@@ -165,7 +165,7 @@ export function createTemplateDiagnostics (options: TemplateDiagnosticsOptions =
 
     const describeExpression = (exp: ExpressionNode): string | undefined => {
       if (exp.ast) {
-        return describeNode(exp.ast as unknown as EstreeLike)
+        return describeNode(exp.ast as EstreeLike)
       }
       if (exp.ast === null) {
         return describeBinding(exp.loc.source.trim())

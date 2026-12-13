@@ -37,7 +37,7 @@ const handler: EventHandler = defineRenderHandler(async (event): Promise<Partial
   const { chunks } = response as unknown as NodeRenderResponse
 
   return {
-    body: chunks ? toDocumentBody(event, chunks) : response.body as RenderResponse['body'],
+    body: chunks ? toDocumentBody(event, chunks) : response.body,
     statusCode: response.status,
     statusMessage: response.statusText || undefined,
     headers: createResponseHeaderRecord(event.node.res),
@@ -53,7 +53,7 @@ function toDocumentBody (event: H3Event, chunks: string[]): RenderResponse['body
   if (event.context.cache || listeners?.length) {
     return chunks.join('')
   }
-  return encodeDocument(chunks) as RenderResponse['body']
+  return encodeDocument(chunks)
 }
 
 export default handler

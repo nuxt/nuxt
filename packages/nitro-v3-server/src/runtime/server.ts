@@ -68,7 +68,7 @@ export function defineHandler<Result> (handler: EventHandler<Result>): EventHand
   }
   return defineH3Handler((event) => {
     bufferRequestBody(event)
-    return handler(event as RequestEvent) as Result
+    return handler(event)
   }) as unknown as EventHandler<Result>
 }
 

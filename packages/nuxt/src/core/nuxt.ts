@@ -112,7 +112,7 @@ export function createNuxt (options: NuxtOptions): Nuxt {
   return nuxt
 }
 
-const fallbackCompatibilityDate = '2025-07-15' as DateString
+const fallbackCompatibilityDate: DateString = '2025-07-15'
 
 let warnedAboutCompatDate = false
 

@@ -1,5 +1,4 @@
 import { HTTPError, writeEarlyHints } from 'nitro/h3'
-import type { H3Event } from 'nitro/h3'
 import { useNitroApp, useNitroHooks } from 'nitro/app'
 import { useRuntimeConfig } from 'nitro/runtime-config'
 import { FastResponse } from 'srvx'
@@ -7,7 +6,7 @@ import type { NuxtSSRContext } from '#app/types'
 import { createRendererInstance } from 'nuxt/internal/renderer/instance'
 import type { NuxtRendererInstance } from 'nuxt/internal/renderer/instance'
 import { appEvent } from 'nuxt/internal/renderer/runtime'
-import type { NuxtRendererOptions, RendererEvent, RendererHooks, RendererRouteRules } from 'nuxt/internal/renderer/runtime'
+import type { NuxtRendererOptions, RendererEvent, RendererRouteRules } from 'nuxt/internal/renderer/runtime'
 
 import '../../context'
 
@@ -57,7 +56,7 @@ export const rendererOptions: NuxtRendererOptions = {
   publicAssetsURL,
   getRouteRules: event => withRouteRuleDefaults(getRouteRules(event)) satisfies RendererRouteRules,
   matchRouteRules: (path, event) => withRouteRuleDefaults(matchRouteRules(path, event.req.method)) satisfies RendererRouteRules,
-  hooks: useNitroHooks as () => RendererHooks,
+  hooks: useNitroHooks,
   createResponse: (body, init) => {
     if (isNullBodyStatus(init?.status)) {
       if (body instanceof ReadableStream) {
@@ -77,7 +76,7 @@ export const rendererOptions: NuxtRendererOptions = {
   createDocumentResponse,
   createError: init => new HTTPError(init),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints),
-  renderIsland: event => import('#internal/nuxt/island-renderer.mjs').then(r => typeof r.default === 'function' ? r.default(event as H3Event) : r.default.fetch(event.req)),
+  renderIsland: event => import('#internal/nuxt/island-renderer.mjs').then(r => typeof r.default === 'function' ? r.default(event) : r.default.fetch(event.req)),
   onRenderSuccess: import.meta.dev
     ? (event) => {
         import('#internal/nuxt/error-channel').then(({ clearErrorReport }) => clearErrorReport(appEvent(event).url)).catch(() => {})
@@ -92,13 +91,13 @@ export const rendererOptions: NuxtRendererOptions = {
     if (!import.meta.dev && ((error as { status?: number } | null)?.status || 500) >= 500 && !(import.meta.prerender && isLoggedByPrerenderer(error, event))) {
       console.error(`[request error] [${event.req.method}] ${event.url.pathname}\n`, error)
     }
-    useNitroApp().captureError?.(error as Error, { event: appEvent(event) as H3Event, tags: ['ssr', ...tags ?? []] })
+    useNitroApp().captureError?.(error as Error, { event: appEvent(event), tags: ['ssr', ...tags ?? []] })
   },
   onDevError: import.meta.dev
-    ? (error, event, options) => import('#internal/nuxt/error-channel').then(({ observeDevError }) => observeDevError(error, appEvent(event) as H3Event, options))
+    ? (error, event, options) => import('#internal/nuxt/error-channel').then(({ observeDevError }) => observeDevError(error, appEvent(event), options))
     : undefined,
   renderDevBadge: import.meta.dev
-    ? (event, nonce) => import('#internal/nuxt/error-channel').then(({ renderDevBadge }) => renderDevBadge(appEvent(event) as H3Event, nonce))
+    ? (event, nonce) => import('#internal/nuxt/error-channel').then(({ renderDevBadge }) => renderDevBadge(appEvent(event), nonce))
     : undefined,
   prerender: import.meta.prerender
     ? {

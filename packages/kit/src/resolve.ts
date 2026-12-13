@@ -139,8 +139,8 @@ export function createResolver (base: string | URL): Resolver {
   }
 
   return {
-    resolve: (...path) => resolve(base as string, ...path),
-    resolvePath: (path, opts) => resolvePath(path, { cwd: base as string, ...opts }),
+    resolve: (...path) => resolve(base, ...path),
+    resolvePath: (path, opts) => resolvePath(path, { cwd: base, ...opts }),
   }
 }
 

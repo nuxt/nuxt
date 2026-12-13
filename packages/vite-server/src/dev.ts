@@ -45,7 +45,7 @@ const SERVER_RUNTIME_DEPS = [
 export function setupDevServer (nuxt: Nuxt, serverEntry?: string): void {
   let viteServer: ViteDevServer | undefined
   nuxt.hook('vite:serverCreated', (server) => {
-    viteServer = server as ViteDevServer
+    viteServer = server
   })
 
   const staticMiddleware = publicDirs(nuxt).map(dir => createStaticMiddleware({ dir }))

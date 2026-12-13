@@ -155,10 +155,10 @@ export async function readValidatedBody<T> (event: H3Event, validate: (data: unk
     throw methodError
   }
   if (options?.type) {
-    return _readValidatedBody(await withReplayedBody(event), validate, options) as Promise<T>
+    return _readValidatedBody(await withReplayedBody(event), validate, options)
   }
   const body = await readBody(event, { strict: true })
-  return _readValidatedBody(withJSONBody(event, body), validate) as Promise<T>
+  return _readValidatedBody(withJSONBody(event, body), validate)
 }
 
 /** The event with a request carrying `value` as its JSON body, for an h3 helper that parses the body itself. */
@@ -197,7 +197,7 @@ export function toWebRequest (event: H3Event): Request {
     headers: event.req.headers,
     body,
     ...body && { duplex: 'half' },
-  } as RequestInit)
+  })
 }
 
 export const MIMES = {

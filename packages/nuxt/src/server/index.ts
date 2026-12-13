@@ -473,7 +473,7 @@ export function matchRouteRules (_path: string, _method = 'GET'): AppRouteRules 
  * @since 4.6.0
  */
 export function useRuntimeConfig (): RuntimeConfig {
-  return _useRuntimeConfig() as RuntimeConfig
+  return _useRuntimeConfig()
 }
 
 let sharedAppConfig: SharedAppConfig | undefined

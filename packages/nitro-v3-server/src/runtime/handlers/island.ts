@@ -5,7 +5,6 @@ import type { H3Event } from 'nitro/h3'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { FastResponse } from 'srvx'
-import type { ServerRequest } from 'srvx'
 import { filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
@@ -87,7 +86,7 @@ async function handleIsland (event: H3Event): Promise<Response> {
 const handler: ((event: H3Event) => Promise<Response>) & { fetch: (request: Request) => Promise<Response> } = Object.assign(
   (event: H3Event) => handleIsland(event),
   {
-    fetch: (request: Request) => handleIsland(createEvent(request as ServerRequest)),
+    fetch: (request: Request) => handleIsland(createEvent(request)),
   },
 )
 

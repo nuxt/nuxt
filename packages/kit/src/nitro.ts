@@ -24,7 +24,7 @@ export function getHostServerApis (nuxt: Nuxt = useNuxt()): ServerApi[] | undefi
   if (meta) {
     return [...meta.serverApis]
   }
-  const builder = (nuxt.options as { server?: { builder?: unknown } }).server?.builder
+  const builder = nuxt.options.server?.builder
   if (typeof builder === 'string' && NITROPACK_SERVER_BUILDER_RE.test(builder)) {
     return ['nitro2', 'nuxt']
   }
@@ -89,7 +89,7 @@ function resolveVariant<T, Api extends ServerApi> (api: string, variants: Server
   }
 
   if (variants === null || typeof variants !== 'object') {
-    return { value: normalizeValue(variants as T), unused: [] }
+    return { value: normalizeValue(variants), unused: [] }
   }
 
   const declared = new Map<ServerApi, T>()

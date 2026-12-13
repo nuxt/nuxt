@@ -173,7 +173,7 @@ function markStreamed (req: H3Event['node']['req'], state: RequestBodyState): vo
  * caches on the node request and raw `body` streams passed through unbuffered when read first.
  */
 function toWebRequest (event: H3Event): Request {
-  const existing = (event as { web?: { request?: Request } }).web?.request
+  const existing = event.web?.request
   if (existing) {
     return existing
   }
