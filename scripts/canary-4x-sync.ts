@@ -7,7 +7,8 @@
  * The tree at `<dir>` is used as it is. This script turns it into a git repository when it is not
  * one, and commits it, because the sync script reads `main`'s commits out of that repository and
  * the unit suite reads `HEAD`. Pass `--4x-ref` with a missing or empty `<dir>` and this script
- * exports it from that ref instead.
+ * exports it from that ref instead. `<dir>` must not sit inside another workspace, such as the `main`
+ * checkout: the 4.x suites take the outermost workspace root above them as the repository root.
  *
  * `main`'s commits are fetched into that repository, two commits deep, from `--from` (default: the
  * `origin` of the checkout this script runs in): the commit to sync and, when the sync runs, the ones
@@ -21,7 +22,7 @@ import process from 'node:process'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, isAbsolute, join, resolve } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 
 export type Check = 'sync' | 'typecheck' | 'runtime'
 
@@ -41,6 +42,9 @@ const NITROPACK_SERVER_PROJECT = 'fixtures:*nitropack-server'
 const NITROPACK_SERVER_PACKAGE = '@nuxt/nitropack-server'
 
 const REPO_ROOT = resolve(import.meta.dirname, '..')
+
+/** The files `findWorkspaceDir` from `pkg-types` treats as marking a workspace root. */
+const WORKSPACE_FILES = ['pnpm-workspace.yaml', 'lerna.json', 'turbo.json', 'rush.json', 'deno.json', 'deno.jsonc']
 
 export interface CanaryOptions {
   dir: string
@@ -99,6 +103,14 @@ export function runtimeProjects (vitestConfig = ''): string[] {
     projects.push(NITROPACK_SERVER_PROJECT)
   }
   return projects
+}
+
+/** The nearest directory above `dir` holding a workspace file, which the 4.x suites would take as their repository root. */
+export function enclosingWorkspace (dir: string): string | undefined {
+  for (let current = dirname(resolve(dir)); ; current = dirname(current)) {
+    if (WORKSPACE_FILES.some(file => existsSync(join(current, file)))) { return current }
+    if (dirname(current) === current) { return }
+  }
 }
 
 function git (cwd: string, ...args: string[]): string {
@@ -311,6 +323,10 @@ export function canary (options: CanaryOptions): void {
   const checks = options.checks ?? ALL_CHECKS
   const dir = options.dir
 
+  const workspace = enclosingWorkspace(dir)
+  if (workspace) {
+    throw new Error(`${dir} is inside the workspace at ${workspace}, which the 4.x suites would resolve as their repository root. Put the 4.x tree outside it.`)
+  }
   if (options.fourXRef) { exportTree(options.fourXRef, dir, log) }
   if (!existsSync(join(dir, 'package.json'))) {
     throw new Error(`${dir} holds no 4.x tree. Check one out there, or pass \`--4x-ref\`.`)
