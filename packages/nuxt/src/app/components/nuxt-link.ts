@@ -399,7 +399,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     const props = directRenderProps(rawProps)
     const rawTo = props?.to
     if (!props || !rawTo || !isStaticInternalLink(props, rawTo, props.attrs?.download !== undefined)) { return }
-    const nuxtApp = parent.appContext.app.$nuxt
+    const nuxtApp = (parent.appContext.app as { $nuxt?: NuxtApp }).$nuxt
     const router = (nuxtApp?.$router ?? useRouter()) as Router
     const link = resolveStaticLink(props, router, rawTo)
     return {

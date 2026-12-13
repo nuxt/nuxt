@@ -46,7 +46,7 @@ export function createInlineRouteRulesUpdater (nuxt: Nuxt) {
       // TODO: merge onto `nitro.options._config?.routeRules` instead, without pre-normalising,
       // once `nitro.updateConfig()` re-applies the route rules derived from `publicAssets`
       const normalizedInlineRules: Record<string, Record<string, any>> = {}
-      for (const [route, rule] of Object.entries(inlineRules)) {
+      for (const [route, rule] of Object.entries(inlineRules as Record<string, Record<string, any>>)) {
         if (rule.swr === false) {
           normalizedInlineRules[route] = { ...rule, cache: rule.cache ? { ...rule.cache, swr: false } : false }
         } else if (rule.swr !== undefined && rule.cache === undefined) {
