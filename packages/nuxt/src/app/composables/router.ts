@@ -432,24 +432,24 @@ export const setPageLayout = <Layout extends keyof NuxtLayouts | false>(layout: 
   const inMiddleware = isNavigationPending()
   const middlewareTo = import.meta.server && inMiddleware && nuxtApp._middlewareTo
   if (middlewareTo) {
-    middlewareTo.meta.layout = layout
+    middlewareTo.meta.layout = layout as any
     middlewareTo.meta.layoutProps = props
   }
   if (inMiddleware || import.meta.server || nuxtApp.isHydrating) {
     const unsubscribe = useRouter().beforeResolve((to) => {
-      to.meta.layout = layout
+      to.meta.layout = layout as any
       to.meta.layoutProps = props
       unsubscribe()
     })
   }
   if (!inMiddleware) {
     const route = useRoute()
-    route.meta.layout = layout
+    route.meta.layout = layout as any
     route.meta.layoutProps = props
     if (import.meta.client) {
       const unsubscribe = useRouter().beforeResolve((to, from) => {
         if (to.path === from.path) {
-          to.meta.layout = layout
+          to.meta.layout = layout as any
           to.meta.layoutProps = props
         } else {
           unsubscribe()
