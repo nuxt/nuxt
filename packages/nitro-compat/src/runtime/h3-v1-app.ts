@@ -23,7 +23,7 @@ import { destr } from 'destr'
 
 import { createError, toLegacyError } from './error-shape.ts'
 import type { H3ErrorInput } from './error-shape.ts'
-import { endResponse, getEndedResponse, markUpstreamResponse } from './ended-response.ts'
+import { endResponse, getEndedResponse } from './ended-response.ts'
 
 export { createError, toLegacyError, withLegacyErrorShape } from './error-shape.ts'
 export type { H3ErrorInput } from './error-shape.ts'
@@ -255,15 +255,11 @@ export async function sendIterable (event: H3Event, value: Parameters<typeof ite
 }
 
 export async function sendProxy (event: H3Event, target: string, options?: Parameters<typeof proxy>[2]): Promise<HTTPResponse> {
-  const response = await proxy(event, target, options)
-  markUpstreamResponse(event)
-  return endResponse(event, response)
+  return endResponse(event, await proxy(event, target, options))
 }
 
 export async function proxyRequest (event: H3Event, target: string, options?: Parameters<typeof _proxyRequest>[2]): Promise<HTTPResponse> {
-  const response = await _proxyRequest(event, target, options)
-  markUpstreamResponse(event)
-  return endResponse(event, response)
+  return endResponse(event, await _proxyRequest(event, target, options))
 }
 
 /** v1 `handleCacheHeaders`, which responds with `304 Not Modified` when the request matches. */

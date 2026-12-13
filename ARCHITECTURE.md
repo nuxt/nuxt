@@ -44,7 +44,7 @@ Each feature area is a Nuxt module installed from `core/nuxt.ts`. Build-time cod
 - `components/` (`nuxt:components`): directory scanning, `#components` templates and the component transforms. By default, tags are resolved in the Vue compiler (`compiler-resolver.ts`). With `experimental.compilerComponentResolution: false`, `plugins/loader.ts` rewrites compiled output instead. Both share `utils.ts`.
 - `head/` (`nuxt:meta`): Unhead integration and the `<Head>`-family components.
 - `imports/` (`nuxt:imports`): auto-imports through unimport (`presets.ts`, `transform.ts`).
-- `compiler/` (`nuxt:compiler`): keyed functions. Stable keys are injected into `useAsyncData`, `useFetch`, `useState` and friends, and into factories created with `defineKeyedFunctionFactory`.
+- `compiler/` (`nuxt:compiler`): keyed functions. Stable keys are injected into `useAsyncData`, `useFetch`, `useState` and similar utils, and into factories created with `defineKeyedFunctionFactory`.
 
 Shared build-time helpers live in `core/utils/` (`parse-utils.ts` for static AST and SFC script parsing, `route-rules.ts` for the rule matcher compiler, `plugins.ts` for id filters). `core/plugins/` holds core transforms.
 
@@ -67,7 +67,10 @@ Each bundler package implements `NuxtBuilder` (`bundle(nuxt)`, plus `setupWatche
 - **`@nuxt/rspack-builder`** registers the Rspack implementations (`impl.ts`). Its `rsbuild.ts` hands the webpack-style configs to Rsbuild, which runs the dev server and compilers.
 - **`@nuxt/rsbuild-builder`:**
   - It builds a native Rsbuild config (`config.ts`) and adds Nuxt behaviour as Rsbuild plugins (`src/plugins/`).
+  - `src/vue.ts` supplies the Vue part of that config: the plugins that compile Vue files and emit the client manifest, and the Vue feature flags.
   - It imports shared webpack helpers by relative path, so their dependencies are also listed in its own `package.json`.
+
+The Vue compile-time feature flags (`__VUE_OPTIONS_API__`, etc.) that the webpack, Rspack and Rsbuild builders, `@nuxt/nitro-server` and `@nuxt/nitropack-server` define come from `getVueFeatureFlags` in `@nuxt/kit/internal`. The Vite builder derives them in the `define` of `resolveViteOptions` (`src/utils/options.ts`).
 
 ### App runtime (`packages/nuxt/src/app`)
 
