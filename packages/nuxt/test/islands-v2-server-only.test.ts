@@ -12,19 +12,25 @@ import { IslandsV2Plugins } from '../src/islands-v2/plugins'
 import type { IslandsV2Registry } from '../src/islands-v2/plugins/manifest'
 import { islandsV2ServerOnlyPlugin } from '../src/islands-v2/plugins/server-only'
 
+type Graph = Record<string, string[]>
+type SetupOptions = { serverOnly: string[], pages?: string[], targets?: string[], graph?: Graph, resolve?: Record<string, string>, dev?: boolean }
+
+const SECRET_SOURCE = '<script setup>const token = "TOPSECRET"</script>'
+const REFUSED = 'is server-only'
+const WRAPPER = 'nuxt_component=server&nuxt_component_name=Secret&nuxt_component_export=default'
+
 const root = join(fileURLToPath(new URL('./.tmp/islands-v2-server-only', import.meta.url)))
 const components = join(root, 'components')
 const secret = join(components, 'Secret.server.vue')
+const logic = join(components, 'Logic.server.js')
 const barrel = join(components, 'index.ts')
 const wrapper = join(components, 'Wrapper.vue')
 const counter = join(components, 'Counter.vue')
 const serverPage = join(root, 'pages/admin.server.vue')
 const islandAll = join(components, 'Extended.vue')
 const dual = join(components, 'Dual.vue')
-
-const SECRET_SOURCE = '<script setup>const token = "TOPSECRET"</script>'
-
-type Graph = Record<string, string[]>
+// The usual app: a server component, a server-only module and a server page.
+const APP: SetupOptions = { serverOnly: [secret, logic, serverPage], pages: [serverPage] }
 
 beforeAll(() => {
   rmSync(root, { recursive: true, force: true })
@@ -32,6 +38,7 @@ beforeAll(() => {
   mkdirSync(components, { recursive: true })
   for (const file of [barrel, wrapper, counter, serverPage, islandAll, dual]) { writeFileSync(file, '') }
   writeFileSync(secret, SECRET_SOURCE)
+  writeFileSync(logic, 'export const token = "TOPSECRET"')
 })
 
 afterEach(() => {
@@ -43,60 +50,58 @@ afterAll(() => {
 })
 
 describe('islandsV2ServerOnlyPlugin', () => {
-  it.each([
-    [
-      'in a client build reached from a target',
-      { serverOnly: [secret], targets: [wrapper], graph: { [barrel]: [secret], [wrapper]: [barrel] } },
-      `\`components/Secret.server.vue\` is server-only and cannot load on the client; it is imported by \`components/index.ts\`, reached from the v-load-client target \`components/Wrapper.vue\`.`,
-      ['?vue&type=script&setup=true&lang.ts', '?raw'],
-    ],
-    [
-      'in dev through the module graph',
-      { serverOnly: [secret], targets: [barrel], graph: { [barrel]: [secret] }, dev: true },
-      'it is imported by the v-load-client target `components/index.ts`.',
-      [],
-    ],
-    [
-      'outside v-load-client targets',
-      { serverOnly: [secret], graph: { [counter]: [secret] } },
-      'cannot load on the client; it is imported by `components/Counter.vue`.',
-      [],
-    ],
-    [
-      'without anything pulling it in',
-      { serverOnly: [secret] },
-      '`components/Secret.server.vue` is server-only and cannot load on the client. Server components and server pages only render on the server',
-      [],
-    ],
+  it.each<[string, SetupOptions, string, string[]]>([
+    ['in a client build reached from a target', { serverOnly: [secret], targets: [wrapper], graph: { [barrel]: [secret], [wrapper]: [barrel] } }, `\`components/Secret.server.vue\` is server-only and cannot load on the client; it is imported by \`components/index.ts\`, reached from the v-load-client target \`components/Wrapper.vue\`.`, ['?vue&type=script&setup=true&lang.ts', '?raw']],
+    ['in dev through the module graph', { serverOnly: [secret], targets: [barrel], graph: { [barrel]: [secret] }, dev: true }, 'it is imported by the v-load-client target `components/index.ts`.', []],
+    ['outside v-load-client targets', { serverOnly: [secret], graph: { [counter]: [secret] } }, 'cannot load on the client; it is imported by `components/Counter.vue`.', []],
+    ['without anything pulling it in', { serverOnly: [secret] }, '`components/Secret.server.vue` is server-only and cannot load on the client. Server components and server pages only render on the server', []],
   ])('refuses a server-only file %s, naming what pulls it in', async (_, options, message, subRequests) => {
     const { load } = setup(options)
     await expect(load(secret)).rejects.toThrow(message)
-    for (const query of subRequests) {
-      await expect(load(`${secret}${query}`)).rejects.toThrow('is server-only')
-    }
+    for (const query of subRequests) { await expect(load(`${secret}${query}`)).rejects.toThrow(REFUSED) }
   })
 
-  it('loads the server component wrapper, page macros of server pages and style blocks, which carry none of its code', async () => {
-    const { load } = setup({ serverOnly: [secret, serverPage], pages: [serverPage] })
-    await expect(load(`${secret}?nuxt_component=server&nuxt_component_name=Secret&nuxt_component_export=default`)).resolves.toBeUndefined()
-    await expect(load(`${secret}?nuxt_component=server,async&nuxt_component_name=Secret&nuxt_component_export=default`)).resolves.toBeUndefined()
-    await expect(load(`${serverPage}?macro=true`)).resolves.toBeUndefined()
-    await expect(load(`${secret}?vue&type=style&index=0&lang.css`)).resolves.toBeUndefined()
-    await expect(load(`${secret}?vue&type=style&index=1&scoped=7ba5bd90&lang.scss`)).resolves.toBeUndefined()
-    await expect(load(`${secret}?direct&vue&type=style&index=0&lang.css`)).resolves.toBeUndefined()
-  })
-
-  it('refuses the page macro of a server component, which no plugin strips down', async () => {
-    const { load } = setup({ serverOnly: [secret, serverPage], pages: [serverPage] })
-    await expect(load(`${secret}?macro=true`)).rejects.toThrow('`components/Secret.server.vue` is server-only')
-    await expect(load(`${secret}?macro=true&vue&type=script&setup=true&lang.ts`)).rejects.toThrow('is server-only')
-  })
-
-  it('loads blocks with the other attributes plugin-vue adds to their query', async () => {
-    const { load } = setup({ serverOnly: [secret, serverPage], pages: [serverPage] })
-    await expect(load(`${serverPage}?macro=true&vue&type=script&setup=true&vapor&lang.ts`)).resolves.toBeUndefined()
+  it.each([
+    ['the server component wrapper', `${secret}?${WRAPPER}`],
+    ['the async server component wrapper', `${secret}?${WRAPPER.replace('=server', '=server,async')}`],
+    ['the page macro of a server page', `${serverPage}?macro=true`],
+    ['a style block', `${secret}?vue&type=style&index=0&lang.css`],
+    ['a scoped style block', `${secret}?vue&type=style&index=1&scoped=7ba5bd90&lang.scss`],
+    ['a direct style block', `${secret}?direct&vue&type=style&index=0&lang.css`],
+    ['a page meta block with the other attributes plugin-vue adds', `${serverPage}?macro=true&vue&type=script&setup=true&vapor&lang.ts`],
     // As plugin-vue encodes it, and as the dev server decodes it.
-    await expect(load(`${secret}?vue&type=style&index=1&media=print%20and%20(min-width%3A%201px)&lang.css`)).resolves.toBeUndefined()
+    ['a style block with an encoded media attribute', `${secret}?vue&type=style&index=1&media=print%20and%20(min-width%3A%201px)&lang.css`],
+    ['another file', counter],
+    ['a virtual module', '\0virtual:Secret.server.vue'],
+    // Windows drops trailing dots, but `Counter.vue` is not server-only.
+    ['another file behind a trailing dot', `${counter}.`],
+    ['another file behind a trailing dot with a raw query', `${counter}.?raw`],
+    ['a UNC path', '//server/share/x.js'],
+    ['a protocol-relative URL', '//cdn.example.com/x.js'],
+    ['a near miss of a device prefix', '//?x/y.js'],
+  ])('loads %s, which carries none of the server-only code', async (_, id) => {
+    spyRealPath()
+    await expect(setup(APP).load(id)).resolves.toBeUndefined()
+  })
+
+  it.each([
+    // No plugin strips the page macro of a component down.
+    ['the page macro of a server component', `${secret}?macro=true`, '`components/Secret.server.vue` is server-only'],
+    ['a page meta block of a server component', `${secret}?macro=true&vue&type=script&setup=true&lang.ts`, REFUSED],
+    // Vite reads the file without the hash.
+    ['a file behind a hash with a raw query', `${secret}#x?raw`, '`components/Secret.server.vue` is server-only'],
+    ['a file behind a hash', `${secret}#x`, REFUSED],
+    ['a module behind a hash', `${logic}#x`, '`components/Logic.server.js` is server-only'],
+    // Vite still reads it when no plugin takes the query. Nuxt ignores `**/-*.*`, so the wrapper plugin skips this id.
+    ['a wrapper query behind a hash', `${logic}#/-a.b?nuxt_component=server&nuxt_component_name=X&nuxt_component_export=default`, '`components/Logic.server.js` is server-only'],
+    ['a page macro behind a hash', `${serverPage}#x?macro=true`, '`pages/admin.server.vue` is server-only'],
+    ...['//./', '//?/', '\\??\\', '/\\./'].flatMap(prefix => ['', '?raw'].map(query => [
+      `a device path starting with ${prefix}${query && ' and a raw query'}`,
+      `${prefix}${prefix === '\\??\\' ? counter.replaceAll('/', '\\') : counter}${query}`,
+      'starts with a Windows device prefix',
+    ] as [string, string, string])),
+  ])('refuses %s', async (_, id, message) => {
+    await expect(setup(APP).load(id)).rejects.toThrow(message)
   })
 
   it.each([
@@ -106,7 +111,7 @@ describe('islandsV2ServerOnlyPlugin', () => {
     ['a wrapper without its name and export', '?nuxt_component=server'],
     ['a client wrapper, which imports the file itself', '?nuxt_component=client&nuxt_component_name=Secret&nuxt_component_export=default'],
     ['an unknown wrapper mode', '?nuxt_component=other&nuxt_component_name=Secret&nuxt_component_export=default'],
-    ['a wrapper with a raw query', '?nuxt_component=server&nuxt_component_name=Secret&nuxt_component_export=default&raw'],
+    ['a wrapper with a raw query', `?${WRAPPER}&raw`],
     ['a raw style block', '?vue&type=style&raw'],
     ['a style block with a url query', '?vue&type=style&index=0&lang.css&url'],
     ['a duplicated `type` key', '?vue&type=style&index=0&lang.css&type=template'],
@@ -114,71 +119,49 @@ describe('islandsV2ServerOnlyPlugin', () => {
     ['an encoded raw query', '?vue&type=style&index=0&lang.css&r%61w'],
     ['an encoded attribute key', '?vue&type=style&index=0&d%61ta&lang.css'],
     ['a script block outside page meta', '?vue&type=script&setup=true&lang.ts'],
-  ])('refuses %s', async (_, query) => {
-    const { load } = setup({ serverOnly: [secret, serverPage], pages: [serverPage] })
-    await expect(load(`${secret}${query}`)).rejects.toThrow('is server-only')
-    await expect(load(`${serverPage}${query}`)).rejects.toThrow('is server-only')
+  ])('refuses %s on a server component and a server page', async (_, query) => {
+    const { load } = setup(APP)
+    await expect(load(`${secret}${query}`)).rejects.toThrow(REFUSED)
+    await expect(load(`${serverPage}${query}`)).rejects.toThrow(REFUSED)
   })
 
-  const keys = ['raw', 'url', 'worker', 'src', 'type', 'nuxt_component']
-  it.each(keys)('refuses `%s` as a block attribute, however it is spelled', async (key) => {
-    const { load } = setup({ serverOnly: [secret, serverPage], pages: [serverPage] })
+  it.each(['raw', 'url', 'worker', 'src', 'type', 'nuxt_component'])('refuses `%s` as a block attribute, however it is spelled', async (key) => {
+    const { load } = setup(APP)
     for (const attribute of [key, `${key}=1`, `data-x=%26${key}`]) {
-      // After another attribute, as `scoped=<id>` right after the index
-      // is the scope plugin-vue adds.
-      await expect(load(`${secret}?vue&type=style&index=0&data-y&${attribute}&lang.css`)).rejects.toThrow('is server-only')
-      await expect(load(`${serverPage}?macro=true&vue&type=script&setup=true&${attribute}&lang.ts`)).rejects.toThrow('is server-only')
+      // After another attribute, as `scoped=<id>` right after the index is the scope plugin-vue adds.
+      await expect(load(`${secret}?vue&type=style&index=0&data-y&${attribute}&lang.css`)).rejects.toThrow(REFUSED)
+      await expect(load(`${serverPage}?macro=true&vue&type=script&setup=true&${attribute}&lang.ts`)).rejects.toThrow(REFUSED)
     }
   })
 
   it('loads the page meta module of a server page without its map, which may carry the page', async () => {
-    const { transform } = setup({ serverOnly: [secret, serverPage], pages: [serverPage] })
-    const macro = `${serverPage}?macro=true`
+    const { transform } = setup(APP)
     for (const code of [
       'const __nuxt_page_meta = { layout: "x" }\nexport default __nuxt_page_meta',
       'let __nuxt_page_meta\ntry {\n__nuxt_page_meta = {}\n} catch (error) {}\nexport default __nuxt_page_meta\nif (import.meta.hot) {}',
       `export { default } from "${serverPage}?macro=true&vue&type=script&setup=true&lang.ts"`,
     ]) {
-      expect(await transform(macro, code)).toEqual({ code, map: { mappings: '' } })
+      expect(await transform(`${serverPage}?macro=true`, code)).toEqual({ code, map: { mappings: '' } })
     }
     expect(await transform(`${counter}?macro=true`, 'export default {}')).toBeUndefined()
     expect(await transform(`${serverPage}?macro=true&raw`, 'export default {}')).toBeUndefined()
   })
 
-  it('refuses a page macro module that the page meta plugin left as the page itself', async () => {
-    const { transform } = setup({ serverOnly: [secret, serverPage], pages: [serverPage] })
-    const macro = `${serverPage}?macro=true`
-    const page = '// __nuxt_page_meta\nconst SECRET = 1\nconst _sfc_main = { setup: () => SECRET }\nexport default _sfc_main'
-    await expect(transform(macro, page)).rejects.toThrow('`pages/admin.server.vue` is server-only and cannot load on the client; its page meta module still holds the page itself')
-    await expect(transform(`${macro}&vue&type=script&setup=true&lang.ts`, page)).rejects.toThrow('its page meta module still holds the page itself')
-    await expect(transform(macro, `export { default, SECRET } from "./other.js"`)).rejects.toThrow('its page meta module still holds the page itself')
+  it.each([
+    ['the page itself', `${serverPage}?macro=true`, '// __nuxt_page_meta\nconst SECRET = 1\nconst _sfc_main = { setup: () => SECRET }\nexport default _sfc_main'],
+    ['the page itself, in its script block', `${serverPage}?macro=true&vue&type=script&setup=true&lang.ts`, '// __nuxt_page_meta\nconst SECRET = 1\nconst _sfc_main = { setup: () => SECRET }\nexport default _sfc_main'],
+    ['a re-export of more than the default', `${serverPage}?macro=true`, `export { default, SECRET } from "./other.js"`],
     // The page meta plugin leaves the re-export of a whole module as it is.
-    await expect(transform(macro, `export { default } from "../views/Impl.vue"`)).rejects.toThrow('its page meta module still holds the page itself')
+    ['a re-export of another component', `${serverPage}?macro=true`, `export { default } from "../views/Impl.vue"`],
+  ])('refuses a page macro module the page meta plugin left as %s', async (_, id, code) => {
+    await expect(setup(APP).transform(id, code)).rejects.toThrow('`pages/admin.server.vue` is server-only and cannot load on the client; its page meta module still holds the page itself')
   })
 
   it('drops the map of server-only style blocks, which carries the whole file', async () => {
-    const { transformStyle } = setup({ serverOnly: [secret] })
+    const { transformStyle } = setup(APP)
     expect(await transformStyle(`${secret}?vue&type=style&index=0&scoped=7ba5bd90&lang.css`, '.a {}')).toEqual({ code: '.a {}', map: { mappings: '' } })
     expect(await transformStyle(`${secret}?direct&vue&type=style&index=0&lang.module.css`, '.a {}')).toEqual({ code: '.a {}', map: { mappings: '' } })
     expect(await transformStyle(`${counter}?vue&type=style&index=0&lang.css`, '.a {}')).toBeUndefined()
-  })
-
-  it('refuses a server-only file behind a hash, as Vite reads the file without it', async () => {
-    const logic = join(components, 'Logic.server.js')
-    writeFileSync(logic, 'export const token = "TOPSECRET"')
-    const { load } = setup({ serverOnly: [secret, logic] })
-    await expect(load(`${secret}#x?raw`)).rejects.toThrow('`components/Secret.server.vue` is server-only')
-    await expect(load(`${secret}#x`)).rejects.toThrow('is server-only')
-    await expect(load(`${logic}#x`)).rejects.toThrow('`components/Logic.server.js` is server-only')
-  })
-
-  it('refuses a server-only file behind a hash with a query that carries no code, as Vite still reads it when no plugin takes the query', async () => {
-    const logic = join(components, 'Logic.server.js')
-    writeFileSync(logic, 'export const token = "TOPSECRET"')
-    const { load } = setup({ serverOnly: [secret, logic, serverPage], pages: [serverPage] })
-    // Nuxt ignores `**/-*.*` by default, so the wrapper plugin skips this id.
-    await expect(load(`${logic}#/-a.b?nuxt_component=server&nuxt_component_name=X&nuxt_component_export=default`)).rejects.toThrow('`components/Logic.server.js` is server-only')
-    await expect(load(`${serverPage}#x?macro=true`)).rejects.toThrow('`pages/admin.server.vue` is server-only')
   })
 
   it('goes by the full name of a path holding a hash', async () => {
@@ -189,21 +172,15 @@ describe('islandsV2ServerOnlyPlugin', () => {
     const plain = join(components, 'Plain#1.vue')
     mkdirSync(join(hashedRoot, 'components'), { recursive: true })
     mkdirSync(join(hashedRoot, 'pages'), { recursive: true })
-    writeFileSync(component, SECRET_SOURCE)
-    writeFileSync(page, '')
-    writeFileSync(hashed, '')
-    writeFileSync(plain, '')
+    for (const file of [component, page, hashed, plain]) { writeFileSync(file, file === component ? SECRET_SOURCE : '') }
     const { load } = setup({ serverOnly: [component, page, secret, hashed], pages: [page] })
-    await expect(load(`${component}?nuxt_component=server&nuxt_component_name=Secret&nuxt_component_export=default`)).resolves.toBeUndefined()
-    await expect(load(`${component}?vue&type=style&index=0&lang.css`)).resolves.toBeUndefined()
-    await expect(load(`${page}?macro=true`)).resolves.toBeUndefined()
+    for (const id of [`${component}?${WRAPPER}`, `${component}?vue&type=style&index=0&lang.css`, `${page}?macro=true`, `${hashed}?${WRAPPER.replace('Secret', 'Hashed')}`, plain, `${plain}?raw`]) {
+      await expect(load(id), id).resolves.toBeUndefined()
+    }
     await expect(load(component)).rejects.toThrow('`dir#1/components/Secret.server.vue` is server-only')
-    await expect(load(`${component}?raw`)).rejects.toThrow('is server-only')
     await expect(load(hashed)).rejects.toThrow('`components/Hashed#1.server.vue` is server-only')
-    await expect(load(`${hashed}?raw`)).rejects.toThrow('is server-only')
-    await expect(load(`${hashed}?nuxt_component=server&nuxt_component_name=Hashed&nuxt_component_export=default`)).resolves.toBeUndefined()
-    await expect(load(plain)).resolves.toBeUndefined()
-    await expect(load(`${plain}?raw`)).resolves.toBeUndefined()
+    await expect(load(`${component}?raw`)).rejects.toThrow(REFUSED)
+    await expect(load(`${hashed}?raw`)).rejects.toThrow(REFUSED)
   })
 
   it('refuses a server-only file behind a drive-relative id, which Node reads from the current directory of its drive', async ({ skip }) => {
@@ -211,53 +188,30 @@ describe('islandsV2ServerOnlyPlugin', () => {
     const cwd = process.cwd()
     const drive = secret.slice(0, 2)
     const { load } = setup({ serverOnly: [secret] })
-    if (cwd.slice(0, 2).toLowerCase() === drive.toLowerCase()) {
-      await expect(load(`${drive}${relative(cwd, secret)}`)).rejects.toThrow('`components/Secret.server.vue` is server-only')
-      await expect(load(`${drive}${relative(cwd, secret)}?raw`)).rejects.toThrow('is server-only')
+    const expectRefused = async (id: string) => {
+      await expect(load(id)).rejects.toThrow('`components/Secret.server.vue` is server-only')
+      await expect(load(`${id}?raw`)).rejects.toThrow(REFUSED)
     }
+    if (cwd.slice(0, 2).toLowerCase() === drive.toLowerCase()) { await expectRefused(`${drive}${relative(cwd, secret)}`) }
     // As Vite resolves `/@id/C:/path/to/file`, relative to the root of the drive here.
     process.chdir(`${drive}/`)
     try {
-      await expect(load(`${drive}${secret.slice(3)}`)).rejects.toThrow('`components/Secret.server.vue` is server-only')
-      await expect(load(`${drive}${secret.slice(3)}?raw`)).rejects.toThrow('is server-only')
+      await expectRefused(`${drive}${secret.slice(3)}`)
     } finally {
       process.chdir(cwd)
     }
   })
 
   it('refuses a server-only file behind names with trailing dots or spaces, which Windows drops', async ({ skip }) => {
-    const { load } = setup({ serverOnly: [secret, serverPage] })
-    await expect(load(`${counter}.`)).resolves.toBeUndefined()
-    await expect(load(`${counter}.?raw`)).resolves.toBeUndefined()
+    const { load } = setup(APP)
     if (process.platform !== 'win32') {
       await expect(load(`${secret}.`)).resolves.toBeUndefined()
       await expect(load(`${secret} `)).resolves.toBeUndefined()
       skip()
     }
-    const ids = [
-      `${secret}.`,
-      `${secret} `,
-      join(`${components}.`, 'Secret.server.vue'),
-    ]
-    for (const id of ids) {
-      await expect(load(id), id).rejects.toThrow('is server-only')
-      await expect(load(`${id}?raw`), id).rejects.toThrow('is server-only')
-    }
-  })
-
-  it('refuses every device path while the app has server-only files, without looking it up', async () => {
-    const { load } = setup({ serverOnly: [secret, serverPage], pages: [serverPage] })
-    const backslashed = counter.replaceAll('/', '\\')
-    const ids = [
-      `//./${counter}`,
-      `//?/${counter}`,
-      `\\??\\${backslashed}`,
-      `/\\./${counter}`,
-    ]
-    for (const id of ids) {
-      for (const query of ['', '?raw']) {
-        await expect(load(`${id}${query}`), `${id}${query}`).rejects.toThrow('starts with a Windows device prefix')
-      }
+    for (const id of [`${secret}.`, `${secret} `, join(`${components}.`, 'Secret.server.vue')]) {
+      await expect(load(id), id).rejects.toThrow(REFUSED)
+      await expect(load(`${id}?raw`), id).rejects.toThrow(REFUSED)
     }
   })
 
@@ -267,68 +221,42 @@ describe('islandsV2ServerOnlyPlugin', () => {
     await expect(load(`//./${counter}#x?raw`)).rejects.toThrow(`\`//./${counter}\` starts with a Windows device prefix`)
     await expect(load(`\\??\\${counter}?raw`)).rejects.toThrow(`\`\\??\\${counter}\` starts with a Windows device prefix`)
     await expect(load('//./a\nb\rc\u001B[31md\0.js')).rejects.toThrow('`//./abc[31md.js` starts with a Windows device prefix')
-    const error = await load(`//./${'a'.repeat(8192)}`).catch((error: Error) => error)
-    expect((error as Error).message.length).toBeLessThan(400)
-    expect((error as Error).message).toContain(`${'a'.repeat(10)}...\``)
+    const error: Error = await load(`//./${'a'.repeat(8192)}`).catch((error: Error) => error) as Error
+    expect(error.message.length).toBeLessThan(400)
+    expect(error.message).toContain(`${'a'.repeat(10)}...\``)
   })
 
-  it('leaves UNC paths, protocol-relative URLs and near misses to the other checks', async () => {
-    spyRealPath()
-    const { load } = setup({ serverOnly: [secret] })
-    const ids = [
-      '//server/share/x.js',
-      '//cdn.example.com/x.js',
-      '//?x/y.js',
-    ]
-    for (const id of ids) {
-      await expect(load(id), id).resolves.toBeUndefined()
-    }
-  })
-
-  it('does no file system work for plain ids when the app has no server-only files', async () => {
+  it('does no file system work and loads device paths when the app has no server-only files', async () => {
     const realPath = spyRealPath()
     const { load, transform, transformStyle, generateBundle } = setup({ serverOnly: [] })
-    for (let index = 0; index < 2; index++) {
-      await expect(load(join(components, `File${index}.vue`))).resolves.toBeUndefined()
+    for (const id of [join(components, 'File0.vue'), join(components, 'File1.vue'), `${counter}?raw`, `${counter}#x?raw`]) {
+      await expect(load(id)).resolves.toBeUndefined()
     }
-    await expect(load(`${counter}?raw`)).resolves.toBeUndefined()
-    await expect(load(`${counter}#x?raw`)).resolves.toBeUndefined()
     expect(await transform(`${counter}?macro=true`, 'export default {}')).toBeUndefined()
     expect(await transformStyle(`${counter}?vue&type=style&index=0&lang.css`, '.a {}')).toBeUndefined()
     await expect(generateBundle({ 'entry.js': { type: 'chunk', code: SECRET_SOURCE } })).resolves.toBeUndefined()
     expect(realPath).not.toHaveBeenCalled()
-  })
 
-  it('loads device paths when the app has no server-only files', async () => {
-    const { load } = setup({ serverOnly: [] })
+    realPath.mockRestore()
     await expect(load(`//./${secret}`)).resolves.toBeUndefined()
     await expect(load(`//?/${join(components, 'Missing.js')}?raw`)).resolves.toBeUndefined()
   })
 
-  it('loads other files and virtual modules', async () => {
-    const { load } = setup({ serverOnly: [secret] })
-    await expect(load(counter)).resolves.toBeUndefined()
-    await expect(load('\0virtual:Secret.server.vue')).resolves.toBeUndefined()
-  })
-
   it('compares components registered by a specifier once the bundler resolves them', async () => {
-    const { load } = setup({ serverOnly: ['pkg/Secret.server.vue'], resolve: { 'pkg/Secret.server.vue': secret } })
-    await expect(load(secret)).rejects.toThrow('is server-only')
-    const files = { files: new Set(['pkg/Secret.server.vue']), pages: new Set<string>() }
-    const [plugin] = islandsV2ServerOnlyPlugin({ registry: registry([]), serverOnlyFiles: () => files })
+    await expect(setup({ serverOnly: ['pkg/Secret.server.vue'], resolve: { 'pkg/Secret.server.vue': secret } }).load(secret)).rejects.toThrow(REFUSED)
+    const [plugin] = islandsV2ServerOnlyPlugin({ registry: registry([]), serverOnlyFiles: () => ({ files: new Set(['pkg/Secret.server.vue']), pages: new Set<string>() }) })
     let fail = true
     const ctx = { ...context({}, {}, false), resolve: () => fail ? Promise.reject(new Error('resolve failed')) : Promise.resolve({ id: secret }) }
     await expect(callHook(plugin!, 'load', ctx, secret)).rejects.toThrow('resolve failed')
     fail = false
-    await expect(callHook(plugin!, 'load', ctx, secret)).rejects.toThrow('is server-only')
+    await expect(callHook(plugin!, 'load', ctx, secret)).rejects.toThrow(REFUSED)
     await expect(callHook(plugin!, 'load', ctx, counter)).resolves.toBeUndefined()
   })
 
   it('matches a server-only file imported with another case on a case-insensitive file system', async ({ skip }) => {
     const lowerCased = join(components, 'secret.server.vue')
     if (!existsSync(lowerCased)) { skip() }
-    const { load } = setup({ serverOnly: [secret] })
-    await expect(load(lowerCased)).rejects.toThrow('`components/Secret.server.vue` is server-only')
+    await expect(setup({ serverOnly: [secret] }).load(lowerCased)).rejects.toThrow('`components/Secret.server.vue` is server-only')
   })
 
   it('matches a server-only file imported through another name of it, as the file system resolves it', async ({ skip }) => {
@@ -338,11 +266,9 @@ describe('islandsV2ServerOnlyPlugin', () => {
       mkdirSync(join(dir, 'components'))
       mkdirSync(join(dir, 'other'))
       writeFileSync(file, '')
-      const aliases: string[] = []
       // Windows gives an 8.3 short name to long names on volumes that keep them.
-      for (const alias of [join(dir, 'components/SECRET~1.VUE'), join(dir, 'COMPON~1/secret~1.vue')]) {
-        if (existsSync(alias) && realpathSync.native(alias) === realpathSync.native(file)) { aliases.push(alias) }
-      }
+      const aliases = [join(dir, 'components/SECRET~1.VUE'), join(dir, 'COMPON~1/secret~1.vue')]
+        .filter(alias => existsSync(alias) && realpathSync.native(alias) === realpathSync.native(file))
       // A junction needs no privilege on Windows and is a directory symlink elsewhere.
       symlinkSync(join(dir, 'components'), join(dir, 'junction'), 'junction')
       aliases.push(join(dir, 'junction/Secret.server.vue'))
@@ -356,8 +282,8 @@ describe('islandsV2ServerOnlyPlugin', () => {
       linkSync(file, join(dir, 'other/Hard.vue'))
       const { load } = setup({ serverOnly: [file] })
       for (const alias of aliases) {
-        await expect(load(alias)).rejects.toThrow('is server-only')
-        await expect(load(`${alias}?vue&type=script&setup=true&lang.ts`)).rejects.toThrow('is server-only')
+        await expect(load(alias)).rejects.toThrow(REFUSED)
+        await expect(load(`${alias}?vue&type=script&setup=true&lang.ts`)).rejects.toThrow(REFUSED)
       }
       await expect(load(join(dir, 'other/Hard.vue'))).resolves.toBeUndefined()
       if (aliases.length === 1) { skip('no short name or file symlink on this system') }
@@ -367,24 +293,20 @@ describe('islandsV2ServerOnlyPlugin', () => {
   })
 
   it('compares paths in one Unicode form', async () => {
-    const nfd = join(components, 'Café.server.vue')
+    const nfd = join(components, 'Café.server.vue')
     const { load } = setup({ serverOnly: [nfd] })
-    await expect(load(nfd.normalize('NFC'))).rejects.toThrow('is server-only')
-    await expect(load(nfd)).rejects.toThrow('is server-only')
+    await expect(load(nfd.normalize('NFC'))).rejects.toThrow(REFUSED)
+    await expect(load(nfd)).rejects.toThrow(REFUSED)
   })
 
-  it('fails a client build that inlines or emits a server-only file as an asset', async () => {
-    const { generateBundle } = setup({ serverOnly: [secret] })
+  it('fails a client build that inlines or emits a server-only file as an asset, and only then', async () => {
+    const { generateBundle } = setup(APP)
     const base64 = Buffer.from(SECRET_SOURCE).toString('base64')
-    const chunk = (code: string) => ({ 'entry.js': { type: 'chunk', code } })
     const asset = (source: string | Uint8Array) => ({ 'assets/x.css': { type: 'asset', source } })
-    await expect(generateBundle(chunk(`new URL("data:application/octet-stream;base64,${base64}", import.meta.url)`))).rejects.toThrow('`components/Secret.server.vue` is server-only and cannot load on the client; the client build holds its source as an asset')
+    await expect(generateBundle({ 'entry.js': { type: 'chunk', code: `new URL("data:application/octet-stream;base64,${base64}", import.meta.url)` } })).rejects.toThrow('`components/Secret.server.vue` is server-only and cannot load on the client; the client build holds its source as an asset')
     await expect(generateBundle(asset(`.a { background: url(data:application/octet-stream;base64,${base64}) }`))).rejects.toThrow('holds its source as an asset')
     await expect(generateBundle(asset(new TextEncoder().encode(SECRET_SOURCE)))).rejects.toThrow('holds its source as an asset')
-  })
 
-  it('leaves a client build without server-only assets alone', async () => {
-    const { generateBundle } = setup({ serverOnly: [secret, serverPage] })
     const other = Buffer.from(SECRET_SOURCE.replace('TOPSECRET', 'TOPSECREt')).toString('base64')
     await expect(generateBundle({
       'entry.js': { type: 'chunk', code: `new URL("data:image/png;base64,${other}", import.meta.url)` },
@@ -426,23 +348,19 @@ describe('IslandsV2Plugins server-only files', () => {
     const plugin = IslandsV2Plugins(nuxt).find(plugin => plugin.name === 'nuxt:islands-v2-server-only')!
     return { pages, hooks, load: (id: string) => callHook(plugin, 'load', context({}, {}, false), id) }
   }
-  const { load } = createNuxt(true)
 
-  it('covers server components and nested server pages', async () => {
-    await expect(load(secret)).rejects.toThrow('is server-only')
+  it('covers server components and nested server pages, and the page macro of a server page only when the pages module is on', async () => {
+    const { load } = createNuxt(true)
+    await expect(load(secret)).rejects.toThrow(REFUSED)
     await expect(load(serverPage)).rejects.toThrow('`pages/admin.server.vue` is server-only')
+    await expect(load(`${secret}?macro=true`)).rejects.toThrow(REFUSED)
+    await expect(load(`${serverPage}?macro=true`)).resolves.toBeUndefined()
+    await expect(createNuxt(false).load(`${serverPage}?macro=true`)).rejects.toThrow(REFUSED)
   })
 
   it('leaves out islands without server mode, client placeholders and files also registered in a client mode', async () => {
-    await expect(load(islandAll)).resolves.toBeUndefined()
-    await expect(load(join(components, 'server-placeholder.js'))).resolves.toBeUndefined()
-    await expect(load(dual)).resolves.toBeUndefined()
-  })
-
-  it('loads the page macro of a server page only when the pages module is on', async () => {
-    await expect(load(`${serverPage}?macro=true`)).resolves.toBeUndefined()
-    await expect(load(`${secret}?macro=true`)).rejects.toThrow('is server-only')
-    await expect(createNuxt(false).load(`${serverPage}?macro=true`)).rejects.toThrow('is server-only')
+    const { load } = createNuxt(true)
+    for (const id of [islandAll, join(components, 'server-placeholder.js'), dual]) { await expect(load(id)).resolves.toBeUndefined() }
   })
 
   it('sees pages changed in place once Nuxt regenerates the app', async () => {
@@ -450,7 +368,7 @@ describe('IslandsV2Plugins server-only files', () => {
     await expect(nuxt.load(counter)).resolves.toBeUndefined()
     nuxt.pages.push({ path: '/counter', file: counter, mode: 'server' })
     nuxt.hooks['app:templatesGenerated']!()
-    await expect(nuxt.load(counter)).rejects.toThrow('is server-only')
+    await expect(nuxt.load(counter)).rejects.toThrow(REFUSED)
   })
 })
 
@@ -467,7 +385,7 @@ function registry (targets: string[]): IslandsV2Registry {
   return { targets: new Map(targets.map(target => [target, target])), components: new Map() }
 }
 
-function setup (options: { serverOnly: string[], pages?: string[], targets?: string[], graph?: Graph, resolve?: Record<string, string>, dev?: boolean }) {
+function setup (options: SetupOptions) {
   const files = { files: new Set(options.serverOnly), pages: new Set(options.pages) }
   const [plugin, stylePlugin] = islandsV2ServerOnlyPlugin({ registry: registry(options.targets ?? []), serverOnlyFiles: () => files })
   const ctx = context(options.graph ?? {}, options.resolve ?? {}, options.dev ?? false)

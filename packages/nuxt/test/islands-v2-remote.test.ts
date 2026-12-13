@@ -1,103 +1,119 @@
-// @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest'
-import { Comment, Fragment, Static, Suspense, Teleport, render } from 'vue'
-import type { Slots, VNode } from 'vue'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { stringify } from 'devalue'
+import { createHead } from 'unhead/server'
 import { isIslandsV2 } from '@nuxt/kit/internal'
 
-import { htmlToVNode } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
+import type { IslandFetchOptions } from '../src/app/components/island-fetch.ts'
 import { createImportFn, createRemoteImportFn } from '../src/islands-v2/runtime/utils/import-fn.ts'
-import { encodeMarker, isMarkerNonce, readMarkerNonces } from '../src/islands-v2/runtime/utils/markers.ts'
 import { isChunkPath, readBoundedText, readChunkPaths, readRemoteHead } from '../src/islands-v2/runtime/utils/remote.ts'
-import { ownSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
 
-// The real loader imports the build-generated `#islands-v2-manifest`.
-vi.mock('../src/islands-v2/runtime/loader.ts', () => ({ default: { name: 'NuxtIslandComponentLoader' } }))
+const { config, nuxtApp, prerenderRoutes, push, raw, revivers, tasks } = vi.hoisted(() => ({
+  config: { remoteComponentIslands: true },
+  nuxtApp: { isHydrating: false, payload: { data: {} as Record<string, any> }, runWithContext: (fn: () => unknown) => fn() } as Record<string, any>,
+  prerenderRoutes: vi.fn(),
+  push: vi.fn(() => ({ patch: vi.fn(), dispose: vi.fn() })),
+  raw: vi.fn(),
+  revivers: {} as Record<string, (data: any) => any>,
+  tasks: [] as { run: (signal: AbortSignal) => unknown }[],
+}))
+
+vi.mock('#build/nuxt.config.mjs', () => ({ componentIslands: true, get remoteComponentIslands () { return config.remoteComponentIslands } }))
+vi.mock('#build/fetch', () => ({ $fetch: { raw } }))
+vi.mock('../src/app/nuxt', () => ({
+  defineNuxtPlugin: (plugin: unknown) => plugin,
+  useNuxtApp: () => nuxtApp,
+  useRuntimeConfig: () => ({ app: { baseURL: '/' } }),
+}))
+vi.mock('../src/app/composables/payload', () => ({
+  definePayloadReviver: (name: string, fn: (data: any) => any) => { revivers[name] = fn },
+  getNuxtClientPayload: () => ({}),
+}))
+vi.mock('../src/app/internal/prefetch-scheduler', () => ({
+  usePrefetchScheduler: () => ({ schedule: (task: { run: (signal: AbortSignal) => unknown }) => { tasks.push(task) } }),
+}))
+vi.mock('../src/app/composables/ssr', () => ({ prerenderRoutes, useRequestFetch: () => ({ raw }) }))
+vi.mock('../src/app/composables/head', () => ({ injectHead: () => ({ push }) }))
+vi.mock('../src/app/composables/error', () => ({
+  createError: (input: { status: number, statusText: string }) => Object.assign(new Error(input.statusText), input),
+}))
 
 const NONCE = 'abcdef0123456789abcdef01'
+const KEY = 'Foo_abc'
+const REMOTE = { name: 'Remote', source: 'https://remote.test' }
+const TRUSTED = { dangerouslyLoadClientComponents: true }
+const V2: Partial<IslandFetchOptions> = { shareServerFetch: true, guardRemote: true }
+const SHAPES: [string, Partial<IslandFetchOptions>][] = [['legacy', {}], ['islands v2', V2]]
 
-describe('isIslandsV2', () => {
-  it('accepts the string and the object form', () => {
-    expect(isIslandsV2('v2')).toBe(true)
-    expect(isIslandsV2({ version: 'v2', remoteIsland: true })).toBe(true)
-  })
-
-  it.each([true, false, 'auto', { remoteIsland: true }, { selectiveClient: 'deep' }] as const)('rejects %j', (value) => {
-    expect(isIslandsV2(value)).toBe(false)
-  })
+beforeAll(async () => {
+  vi.stubGlobal('window', {})
+  const { default: plugin } = await import('../src/app/plugins/revive-payload.client.ts')
+  await (plugin as any).setup(nuxtApp)
+  vi.unstubAllGlobals()
 })
 
-describe('isChunkPath', () => {
-  it.each(['/_nuxt/abc.js', '/_nuxt/@fs/D:/repo/app/Counter.vue'])('accepts %s', (path) => {
-    expect(isChunkPath(path)).toBe(true)
+beforeEach(() => {
+  nuxtApp.payload.data = {}
+  delete nuxtApp._islandPromises
+  tasks.length = 0
+  raw.mockImplementation(() => Promise.resolve(respond('<div>fresh</div>')))
+  // `useIslandFetch` runs outside a component here, so Vue warns about `onBeforeUnmount`.
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+})
+
+describe('remote island response helpers', () => {
+  it.each([
+    ['the string form', 'v2', true],
+    ['the object form', { version: 'v2', remoteIsland: true }, true],
+    ...[true, false, 'auto', { remoteIsland: true }, { selectiveClient: 'deep' }].map(value => [`${JSON.stringify(value)}`, value, false]),
+  ] as [string, Parameters<typeof isIslandsV2>[0], boolean][])('isIslandsV2 on %s', (_, value, expected) => {
+    expect(isIslandsV2(value)).toBe(expected)
   })
 
   it.each([
-    ['an absolute URL', 'https://evil.test/x.js'],
-    ['a protocol-relative URL', '//evil.test/x.js'],
-    ['a backslash', '/\\evil.test/x.js'],
-    ['a parent segment', '/_nuxt/../../x.js'],
-    ['an encoded dot', '/_nuxt/%2e%2e/x.js'],
-    ['a query', '/x.js?y'],
-    ['a data URL', 'data:text/javascript,alert(1)'],
-  ])('rejects %s', (_, path) => {
-    expect(isChunkPath(path)).toBe(false)
+    ['a build chunk', '/_nuxt/abc.js', true],
+    ['a dev file chunk', '/_nuxt/@fs/D:/repo/app/Counter.vue', true],
+    ['an absolute URL', 'https://evil.test/x.js', false],
+    ['a protocol-relative URL', '//evil.test/x.js', false],
+    ['a backslash', '/\\evil.test/x.js', false],
+    ['a parent segment', '/_nuxt/../../x.js', false],
+    ['an encoded dot', '/_nuxt/%2e%2e/x.js', false],
+    ['a query', '/x.js?y', false],
+    ['a data URL', 'data:text/javascript,alert(1)', false],
+  ])('isChunkPath on %s', (_, path, expected) => {
+    expect(isChunkPath(path)).toBe(expected)
   })
-})
 
-describe('readChunkPaths', () => {
-  it('keeps only the paths that are safe to import', () => {
+  it('keeps only the chunk paths that are safe to import', () => {
     expect(readChunkPaths({ '/a.vue': '/_nuxt/a.js', '/b.vue': '//evil.test/b.js', '/c.vue': 1 })).toEqual({ '/a.vue': '/_nuxt/a.js' })
     expect(readChunkPaths('/_nuxt/a.js')).toBeUndefined()
     expect(readChunkPaths(undefined)).toBeUndefined()
   })
-})
 
-describe('readMarkerNonces', () => {
-  it('reads valid nonces, and rejects a local response without one or an absent entry', () => {
-    expect(readMarkerNonces({ nonce: NONCE }, false)).toEqual({ nonce: NONCE })
-    expect(readMarkerNonces({ nonce: NONCE, nonces: [NONCE] }, true)).toEqual({ nonce: NONCE, nonces: [NONCE] })
-    expect(readMarkerNonces({}, false)).toBeUndefined()
-    expect(readMarkerNonces({ nonce: NONCE, nonces: ['short'] }, false)).toBeUndefined()
-    expect(readMarkerNonces(undefined, true)).toBeUndefined()
+  it.each([
+    ['a chunk the remote response does not list', createRemoteImportFn('https://remote.test', { '/c.vue': '/_nuxt/c.js' }), '/other.vue'],
+    ['an inherited key of the remote chunks', createRemoteImportFn('https://remote.test', { '/c.vue': '/_nuxt/c.js' }), '__proto__'],
+    ['a chunk spelled differently from its key', createImportFn({ '/components/Foo.vue': () => Promise.resolve({ default: {} }) }), 'components/Foo.vue'],
+    ['an inherited key', createImportFn({ '/components/Foo.vue': () => Promise.resolve({ default: {} }) }), 'constructor'],
+  ])('refuses to import %s', async (_, importFn, chunk) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(importFn(chunk)).rejects.toMatchObject({ name: 'NUXT_E4027' })
   })
 
-  it('gives a remote response without a valid nonce a fresh one, so its HTML renders statically', () => {
-    const html = `<div><!--i:c:${NONCE}${encodeMarker([null, '/c.vue'])}--><i>x</i><!--/i:c:${NONCE}--></div>`
-    const nonces = readMarkerNonces({ nonce: 'short' }, true)!
-    expect(isMarkerNonce(nonces.nonce)).toBe(true)
-    expect(nonces.nonce).not.toBe(NONCE)
-
-    const remote = { source: 'https://remote.test' }
-    expect(htmlToVNode(html, { ...nonces, remote })!.type).toBe(Static)
-    const fragment = htmlToVNode(`<!--legacy-->${html}`, { ...nonces, remote })!
-    expect(fragment.type).toBe(Fragment)
-    expect((fragment.children as VNode[]).map(vnode => vnode.type)).toEqual([Comment, Static])
-  })
-})
-
-describe('ownSlots', () => {
-  const slots = { default: () => [], _: 1 } as unknown as Slots
-
-  it('keeps the slots for an own slot function', () => {
-    expect(ownSlots(slots, 'default')).toBe(slots)
-  })
-
-  it.each(['toString', '_', 'missing'])('drops them for %s', (name) => {
-    expect(ownSlots(slots, name)).toEqual({})
-  })
-})
-
-describe('readRemoteHead', () => {
   it('keeps styles and links that load a stylesheet or preload a style, font or image', () => {
-    const head = {
+    expect(readRemoteHead({
       style: ['a { color: red }', { innerHTML: 'b { color: blue }', media: 'print', id: 'x' }, { textContent: 'c {}' }],
       link: [
         { rel: 'stylesheet', href: '/a.css', crossorigin: 'anonymous', key: 'host-key' },
         { rel: ' Preload ', href: '/font.woff2', as: 'font', type: 'font/woff2' },
         { rel: 'prefetch', href: '/img.png', as: 'IMAGE' },
       ],
-    }
-    expect(readRemoteHead(head)).toEqual({
+    })).toEqual({
       style: [{ textContent: 'a { color: red }' }, { innerHTML: 'b { color: blue }', media: 'print' }, { textContent: 'c {}' }],
       link: [
         { rel: 'stylesheet', href: '/a.css', crossorigin: 'anonymous' },
@@ -107,8 +123,8 @@ describe('readRemoteHead', () => {
     })
   })
 
-  it('drops tags and attributes that can run script or rewrite the page', () => {
-    const head = {
+  it('drops head tags and attributes that can run script or rewrite the page, inherited keys and invalid input', () => {
+    expect(readRemoteHead({
       title: 'hostile',
       titleTemplate: '%s',
       script: [{ innerHTML: 'alert(1)' }, { src: 'https://evil.test/x.js' }],
@@ -129,92 +145,390 @@ describe('readRemoteHead', () => {
         { rel: 'stylesheet alternate', href: '/a.css' },
         'stylesheet',
       ],
-    }
-    expect(readRemoteHead(head)).toEqual({ link: [{ rel: 'stylesheet', href: '/a.css' }] })
-  })
-
-  it('ignores inherited keys and invalid input', () => {
-    const link = Object.create({ rel: 'stylesheet', href: '/inherited.css' })
-    expect(readRemoteHead({ link: [link] })).toEqual({})
+    })).toEqual({ link: [{ rel: 'stylesheet', href: '/a.css' }] })
+    expect(readRemoteHead({ link: [Object.create({ rel: 'stylesheet', href: '/inherited.css' })] })).toEqual({})
     expect(readRemoteHead(JSON.parse('{"__proto__":{"link":[]},"link":{"rel":"stylesheet","href":"/a.css"}}'))).toEqual({})
     expect(readRemoteHead(undefined)).toEqual({})
     expect(readRemoteHead('x')).toEqual({})
   })
-})
 
-describe('readBoundedText', () => {
-  const streamOf = (...chunks: string[]) => new Response(new ReadableStream({
-    start (controller) {
-      for (const chunk of chunks) { controller.enqueue(new TextEncoder().encode(chunk)) }
-      controller.close()
-    },
-  })).body
-
-  it('reads a body up to the limit', async () => {
+  it('reads a body up to the limit, and stops reading once it grows past it', async () => {
+    const streamOf = (...chunks: string[]) => new ReadableStream({
+      start (controller) {
+        for (const chunk of chunks) { controller.enqueue(new TextEncoder().encode(chunk)) }
+        controller.close()
+      },
+    })
     // `é` is two bytes, so the body is 10 bytes long.
     expect(await readBoundedText(streamOf('{"a":', '"é"}'), 10)).toBe('{"a":"é"}')
     expect(await readBoundedText(streamOf('{"a":', '"é"}'), 9)).toBeUndefined()
     expect(await readBoundedText(null, 1)).toBe('')
-  })
 
-  it('stops reading once the body grows past the limit', async () => {
-    const pulled: number[] = []
-    let n = 0
-    const body = new ReadableStream<Uint8Array>({
-      pull (controller) {
-        pulled.push(n++)
-        controller.enqueue(new Uint8Array(4))
-      },
-    })
-    expect(await readBoundedText(body, 10)).toBeUndefined()
-    expect(pulled.length).toBeLessThan(6)
+    let pulled = 0
+    const endless = new ReadableStream<Uint8Array>({ pull (controller) { pulled++; controller.enqueue(new Uint8Array(4)) } })
+    expect(await readBoundedText(endless, 10)).toBeUndefined()
+    expect(pulled).toBeLessThan(6)
   })
 })
 
-describe('createRemoteImportFn', () => {
-  it('only loads chunks listed in the response', async () => {
-    const importFn = createRemoteImportFn('https://remote.test', { '/c.vue': '/_nuxt/c.js' })
-    await expect(importFn('/other.vue')).rejects.toMatchObject({ name: 'NUXT_E4027' })
-    await expect(importFn('__proto__')).rejects.toMatchObject({ name: 'NUXT_E4027' })
+describe('guarded remote island fetch', () => {
+  beforeEach(() => {
+    vi.stubGlobal('__TEST_SERVER__', true)
+    vi.stubGlobal('__TEST_PRERENDER__', true)
   })
-})
 
-describe('createImportFn', () => {
-  const importFn = createImportFn({ '/components/Foo.vue': () => Promise.resolve({ default: {} }) })
+  it('fetches without following redirects or retrying, bounded in time, as a stream', async () => {
+    await fetchWith(Response.json({ html: 'x' }))
+    expect(raw).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/remote\.test\/__nuxt_island\/Remote_/), expect.objectContaining({ redirect: 'manual', timeout: 10_000, retry: 0, responseType: 'stream' }))
+  })
+
+  it.each<[string, () => Response, string]>([
+    ['a redirect', () => new Response(null, { status: 302, headers: { location: '/internal' } }), 'redirects'],
+    ['a redirect a browser makes opaque', () => Object.defineProperty(new Response(null, { status: 200 }), 'type', { value: 'opaqueredirect' }), 'redirects'],
+    ...[
+      ['', 'is not JSON'],
+      ['<html>', 'is not JSON'],
+      ['null', 'is not a JSON object'],
+      ['[]', 'is not a JSON object'],
+      ['"x"', 'is not a JSON object'],
+      ['{}', 'not an island response'],
+      ['{"html":1}', 'not an island response'],
+    ].map(([body, message]) => [`the body ${JSON.stringify(body)}`, () => new Response(body), message] as [string, () => Response, string]),
+  ])('refuses %s', async (_, response, message) => {
+    expect(await fetchWith(response())).toMatchObject({ status: 502, message: expect.stringContaining(message) })
+  })
+
+  it('refuses a response whose content-length is over the cap, without reading it', async () => {
+    const body = new ReadableStream()
+    const getReader = vi.spyOn(body, 'getReader')
+    const cancel = vi.spyOn(body, 'cancel')
+    expect(await fetchWith(new Response(body, { headers: { 'content-length': String(6 * 1024 * 1024) } }))).toMatchObject({ status: 502, message: expect.stringContaining('larger than') })
+    expect(getReader).not.toHaveBeenCalled()
+    expect(cancel).toHaveBeenCalled()
+  })
+
+  it('keeps only the island keys with valid values, and valid nonces but not too many of them', async () => {
+    // Too deep for `JSON.stringify` or devalue, but not for `JSON.parse`.
+    const deep = '['.repeat(10_000) + ']'.repeat(10_000)
+    const { apply } = await fetchWith(new Response(`{
+      "html": "<div>x</div>",
+      "nonce": ${deep},
+      "nonces": ["${NONCE}"],
+      "chunks": { "/a.vue": "/_nuxt/a.js", "/b.vue": ${deep}, "__proto__": "/_nuxt/b.js" },
+      "head": { "script": [{ "innerHTML": "alert(1)" }], "style": ["a {}"] },
+      "__nuxt_island": { "key": "evil" },
+      "extra": ${deep}
+    }`))
+    expect(apply.mock.calls[0]![0]).toEqual({ html: '<div>x</div>', chunks: { '/a.vue': '/_nuxt/a.js' }, head: { style: [{ textContent: 'a {}' }] } })
+    // The payload must stay serializable, or the whole page fails to render.
+    expect(() => stringify(nuxtApp.payload.data)).not.toThrow()
+
+    nuxtApp.payload.data = {}
+    expect((await fetchWith(Response.json({ html: 'x', nonce: NONCE, nonces: [NONCE] }))).apply.mock.calls[0]![0]).toMatchObject({ nonce: NONCE, nonces: [NONCE] })
+    nuxtApp.payload.data = {}
+    expect((await fetchWith(Response.json({ html: 'x', nonce: NONCE, nonces: Array.from({ length: 300 }, () => NONCE) }))).apply.mock.calls[0]![0]).not.toHaveProperty('nonces')
+  })
 
   it.each([
-    ['a chunk spelled differently from its key', 'components/Foo.vue'],
-    ['an inherited key', 'constructor'],
-  ])('refuses %s', async (_, chunk) => {
-    await expect(importFn(chunk)).rejects.toMatchObject({ name: 'NUXT_E4027' })
+    ['nested too deeply', '{"script":[' + '{"a":'.repeat(100) + '1' + '}'.repeat(100) + ']}'],
+    ['with a `__proto__` key in a tag', '{"script":[{"__proto__":{}}]}'],
+    ['with an object in a body attribute array', '{"bodyAttrs":{"style":[{}]}}'],
+    ['that is an array', '[]'],
+  ])('refuses a trusted head %s', async (_, head) => {
+    expect(await fetchWith(new Response(`{"html":"x","head":${head}}`), TRUSTED)).toMatchObject({ status: 502, message: expect.stringContaining('cannot be rendered') })
+  })
+
+  it('passes a trusted head that both the payload serializer and unhead accept', async () => {
+    const head = {
+      title: 'x',
+      htmlAttrs: { class: ['a', 'b'], style: { color: 'red' } },
+      bodyAttrs: { class: { a: true } },
+      meta: [{ name: 'a', content: 'b' }],
+      script: [{ type: 'application/ld+json', textContent: { '@type': 'Thing', 'items': [{ a: 1 }] } }],
+    }
+    const { apply } = await fetchWith(Response.json({ html: 'x', head }), TRUSTED)
+    expect(apply.mock.calls[0]![0].head).toEqual(head)
+    expect(() => stringify(nuxtApp.payload.data)).not.toThrow()
+    const unhead = createHead({ disableDefaults: true })
+    unhead.push(head as Parameters<typeof unhead.push>[0])
+    expect(() => unhead.render()).not.toThrow()
+  })
+
+  it('pushes a filtered head with a low priority, and a trusted head whole', async () => {
+    await fetchWith(Response.json({ html: 'x', head: { style: ['a {}'] } }))
+    expect(push).toHaveBeenLastCalledWith({ style: [{ textContent: 'a {}' }] }, { tagPriority: 'low' })
+    const head = { script: [{ innerHTML: 'trusted()' }] }
+    await fetchWith(Response.json({ html: 'x', head }), TRUSTED)
+    expect(push).toHaveBeenLastCalledWith(head, undefined)
+  })
+
+  it('never shares a trusted response with an untrusted instance of the same island', async () => {
+    const head = { script: [{ innerHTML: 'trusted()' }] }
+    const trusted = await fetchWith(Response.json({ html: 'x', head }), TRUSTED, { shareServerFetch: true })
+    const untrusted = await fetchWith(Response.json({ html: 'x', head }), {}, { shareServerFetch: true })
+    // The remote is asked for the same island either way.
+    expect(raw.mock.calls.map(([url]) => url)).toEqual([raw.mock.calls[0]![0], raw.mock.calls[0]![0]])
+    expect(trusted.apply.mock.calls[0]![0].head).toEqual(head)
+    expect(untrusted.apply.mock.calls[0]![0].head).toEqual({})
+    expect(Object.keys(nuxtApp.payload.data).sort()).toEqual([expect.stringMatching(/^Remote_[^_]+$/), expect.stringMatching(/^Remote_[^_]+_trusted$/)])
+
+    nuxtApp.payload.data = {}
+    await fetchWith(Response.json({ html: 'x' }), { source: undefined, ...TRUSTED })
+    expect(Object.keys(nuxtApp.payload.data)).toEqual([expect.stringMatching(/^Remote_[^_]+$/)])
+  })
+
+  it('reads prerender hints and registers the URL of local islands only', async () => {
+    const response = Response.json({ html: 'x' }, { headers: { 'x-nuxt-prerender': '/secret' } })
+    const get = vi.spyOn(response.headers, 'get')
+    await fetchWith(response)
+    expect(get).not.toHaveBeenCalledWith('x-nuxt-prerender')
+    expect(prerenderRoutes).not.toHaveBeenCalled()
+
+    vi.clearAllMocks()
+    await fetchWith(Response.json({ html: 'x' }, { headers: { 'x-nuxt-prerender': '/a' } }), { source: undefined })
+    expect(raw).toHaveBeenCalledWith(expect.any(String), expect.not.objectContaining({ redirect: 'manual' }))
+    expect(prerenderRoutes).toHaveBeenCalledWith(expect.stringMatching(/^\/__nuxt_island\/Remote_/))
+    expect(prerenderRoutes).toHaveBeenCalledWith(['/a'])
+  })
+
+  it.each(['../admin', 'a/b', 'a?x=1', 'a%2F', ''])('refuses the island name %j before any request, for remote, local and legacy islands', async (name) => {
+    for (const [props, options] of [[{}, {}], [{ source: undefined }, {}], [{ source: undefined }, { guardRemote: false }]] as const) {
+      raw.mockClear()
+      const error = await fetchWith(Response.json({ html: 'x' }), { ...props, name }, options)
+      expect(error).toMatchObject({ status: 400, message: 'Invalid island component name' })
+      expect(raw).not.toHaveBeenCalled()
+      expect(prerenderRoutes).not.toHaveBeenCalled()
+      expect(error.apply).not.toHaveBeenCalled()
+    }
+  })
+
+  it('builds the request from the name it validated when the name changes after validation', async () => {
+    const island = await createIsland({ guardRemote: true }, { ...REMOTE })
+    // The payload is read between the name check and the request, so the name changes in between.
+    nuxtApp.payload.data = new Proxy({}, { get: () => { island.props.name = '../admin' } })
+    raw.mockResolvedValue(Response.json({ html: 'x' }))
+    await island.fetchComponent()
+    expect(island.props.name).toBe('../admin')
+    expect(raw).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/remote\.test\/__nuxt_island\/Remote_/), expect.anything())
+  })
+
+  it.each(['page_users-id', 'Foo.Bar'])('fetches the island name %j', async (name) => {
+    expect(await fetchWith(Response.json({ html: 'x' }), { name })).not.toHaveProperty('status')
+    expect(raw).toHaveBeenCalledWith(expect.stringContaining(`/__nuxt_island/${name}_`), expect.anything())
   })
 })
 
-describe('markers in remote island HTML', () => {
-  const NESTED_NONCE = '0123456789abcdef01234567'
-  const remote = { source: 'https://remote.test' }
-  const open = (tuple: unknown[], nonce = NONCE) => `<!--i:c:${nonce}${encodeMarker(tuple)}-->`
-  const close = (nonce = NONCE) => `<!--/i:c:${nonce}-->`
-  const teleport = (tuple: unknown[], nonce = NONCE) => `<!--i:t:${nonce}${encodeMarker(tuple)}-->`
-  const types = (vnode: VNode | undefined) => (vnode!.children as VNode[]).map(child => child.type)
-
-  it('keeps an enabled teleport marker as a plain comment, dropping the content it carries', () => {
-    const html = `${teleport(['body', false, '<b>moved</b>'])}<!--teleport start--><!--teleport end--><p>after</p>`
-    expect(types(htmlToVNode(html, { nonce: NONCE, remote }))).toEqual([Comment, Comment, Comment, Static])
-    render(htmlToVNode(html, { nonce: NONCE, remote })!, document.createElement('div'))
-    expect(document.body.innerHTML).not.toContain('<b>moved</b>')
+describe('payload entry of an island', () => {
+  it.each([
+    ['that never settles', () => new Promise(() => {})],
+    ['that resolved with HTML', () => Promise.resolve({ html: '<div>prefetched</div>' })],
+  ])('fetches over a prefetch promise that is not in flight, %s', async (_, prefetch) => {
+    const island = await createIsland(V2)
+    nuxtApp.payload.data[island.islandKey.value] = prefetch()
+    expect(await Promise.race([island.fetchComponent().then(() => true), new Promise(resolve => setTimeout(resolve, 200, false))])).toBe(true)
+    expectFresh(island)
   })
 
-  it('applies the same rules to the markers of nested islands', () => {
-    const html = `${teleport(['body', false, '<b>x</b>'], NESTED_NONCE)}<!--teleport start--><!--teleport end-->${open([null, '/c.vue'], NESTED_NONCE)}<i>x</i>${close(NESTED_NONCE)}`
-    const vnodes = types(htmlToVNode(html, { nonce: NONCE, nonces: [NESTED_NONCE], remote }))
-    expect(vnodes.some(type => type === Teleport || type === Suspense)).toBe(false)
+  it('fetches instead of failing on a prefetch that rejected', async () => {
+    const island = await createIsland(V2)
+    const rejected = Promise.reject(Object.assign(new Error('Bad Request'), { status: 400 }))
+    rejected.catch(() => {})
+    nuxtApp.payload.data[island.islandKey.value] = rejected
+    await island.fetchComponent()
+    expectFresh(island)
   })
 
-  it('hydrates only client components whose chunk the response lists', () => {
-    const html = `${open([null, '/c.vue'])}<i>x</i>${close()}${open([null, '/other.vue'])}<i>y</i>${close()}${open([null, 'constructor'])}<i>z</i>${close()}`
-    expect(types(htmlToVNode(html, { nonce: NONCE, remote }))).toEqual(Array.from({ length: 3 }, () => [Comment, Static, Comment]).flat())
-    const withChunks = { ...remote, chunks: { '/c.vue': '/_nuxt/c.js' } }
-    expect(types(htmlToVNode(html, { nonce: NONCE, remote: withChunks }))).toEqual([Comment, Suspense, Comment, ...Array.from({ length: 2 }, () => [Comment, Static, Comment]).flat()])
+  it('reuses an entry the prefetch already replaced with its response, but not one without HTML', async () => {
+    const island = await createIsland(V2)
+    nuxtApp.payload.data[island.islandKey.value] = { html: '<div>prefetched</div>' }
+    await island.fetchComponent()
+    expect(raw).not.toHaveBeenCalled()
+    expect(island.apply).toHaveBeenCalledWith({ html: '<div>prefetched</div>' })
+
+    nuxtApp.payload.data = {}
+    delete nuxtApp._islandPromises
+    const revived = await createIsland(V2)
+    nuxtApp.payload.data[revived.islandKey.value] = { html: '' }
+    await revived.fetchComponent()
+    expect(raw).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(SHAPES)('marks the entry of a remote island so the payload reviver does not ask this app for it, %s options', async (_, options) => {
+    const remote = await createIsland(options, { source: 'https://remote.test' })
+    await remote.fetchComponent()
+    const local = await createIsland(options)
+    await local.fetchComponent()
+    expect(nuxtApp.payload.data[remote.islandKey.value].__nuxt_island).toMatchObject({ remote: true })
+    expect(nuxtApp.payload.data[local.islandKey.value].__nuxt_island).not.toHaveProperty('remote')
+  })
+
+  it.each(SHAPES)('leaves the entry unmarked when remote islands are disabled, %s options', async (_, options) => {
+    config.remoteComponentIslands = false
+    try {
+      const island = await createIsland(options, { source: 'https://remote.test' })
+      await island.fetchComponent()
+      expect(raw).toHaveBeenLastCalledWith(expect.stringMatching(/^\/__nuxt_island\/Foo_/), expect.anything())
+      expect(nuxtApp.payload.data[island.islandKey.value].__nuxt_island).not.toHaveProperty('remote')
+    } finally {
+      config.remoteComponentIslands = true
+    }
   })
 })
+
+describe('island payload reviver prefetch', () => {
+  const prefetched = () => Promise.resolve(Response.json({ html: '<div>prefetched</div>' }))
+
+  it('fetches once when the island mounts while the prefetch is queued', async () => {
+    const fetch = stubFetch(prefetched)
+    const island = await createIsland(V2)
+    const promise = revive(island.islandKey.value)
+    await island.fetchComponent()
+    tasks[0]!.run(new AbortController().signal)
+    await promise
+    expect(fetch).not.toHaveBeenCalled()
+    expectFresh(island)
+  })
+
+  it('reuses the prefetch when the island mounts while it is in flight', async () => {
+    const fetch = stubFetch(prefetched)
+    const island = await createIsland(V2)
+    revive(island.islandKey.value)
+    tasks[0]!.run(new AbortController().signal)
+    await island.fetchComponent()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(raw).not.toHaveBeenCalled()
+    expect(island.apply).toHaveBeenCalledWith({ html: '<div>prefetched</div>' })
+    expect(nuxtApp.payload.data[island.islandKey.value]).toEqual({ html: '<div>prefetched</div>' })
+  })
+
+  it.each([
+    ['rejects', () => Promise.resolve(new Response(null, { status: 500 })), () => {}],
+    ['is aborted', (_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))
+    }), (controller: AbortController) => controller.abort()],
+  ])('fetches for itself when the prefetch in flight %s', async (_, impl, settle) => {
+    const fetch = stubFetch(impl)
+    const island = await createIsland(V2)
+    revive(island.islandKey.value)
+    const controller = new AbortController()
+    tasks[0]!.run(controller.signal)
+    const fetching = island.fetchComponent()
+    settle(controller)
+    await fetching
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expectFresh(island)
+  })
+
+  it('still fetches on a forced refresh while the prefetch is in flight', async () => {
+    const fetch = stubFetch(prefetched)
+    const island = await createIsland(V2)
+    const promise = revive(island.islandKey.value)
+    tasks[0]!.run(new AbortController().signal)
+    await island.fetchComponent(true)
+    await promise
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expectFresh(island)
+  })
+
+  it('stores the prefetched response in place of its pending promise', async () => {
+    const fetch = stubFetch(() => Promise.resolve(Response.json({ html: '<div>x</div>' })))
+    expect(revivers.Island!({ key: KEY, params: { a: '1' }, result: { head: {} } })).toEqual({ html: '', head: {} })
+    const promise = nuxtApp.payload.data[KEY]
+    expect(promise).toBeInstanceOf(Promise)
+    tasks[0]!.run(new AbortController().signal)
+    await expect(promise).resolves.toEqual({ html: '<div>x</div>' })
+    expect(fetch).toHaveBeenCalledWith(`/__nuxt_island/${KEY}.json?a=1`, expect.anything())
+    expect(nuxtApp.payload.data[KEY]).toEqual({ html: '<div>x</div>' })
+  })
+
+  it.each([
+    ['took the key over', undefined],
+    ['stored its response', { html: '<div>new</div>' }],
+  ])('does not fetch when the island %s before the prefetch ran', async (_, own) => {
+    const fetch = stubFetch(() => Promise.resolve(Response.json({ html: '<div>old</div>' })))
+    revivers.Island!({ key: KEY, result: {} })
+    const promise = nuxtApp.payload.data[KEY]
+    if (own) {
+      nuxtApp.payload.data[KEY] = own
+    } else {
+      delete nuxtApp.payload.data[KEY]
+    }
+    tasks[0]!.run(new AbortController().signal)
+    await expect(promise).resolves.toBe(own)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(nuxtApp.payload.data[KEY]).toBe(own)
+    expect(KEY in nuxtApp.payload.data).toBe(own !== undefined)
+  })
+
+  it('drops its promise when the prefetch fails, but not a response the island stored', async () => {
+    stubFetch(() => Promise.resolve(new Response(null, { status: 500 })))
+    revivers.Island!({ key: KEY, result: {} })
+    tasks[0]!.run(new AbortController().signal)
+    await expect(nuxtApp.payload.data[KEY]).rejects.toMatchObject({ status: 500 })
+    expect(nuxtApp.payload.data).not.toHaveProperty(KEY)
+
+    revivers.Island!({ key: KEY, result: {} })
+    const promise = nuxtApp.payload.data[KEY]
+    tasks[1]!.run(new AbortController().signal)
+    const own = { html: '<div>new</div>' }
+    nuxtApp.payload.data[KEY] = own
+    await expect(promise).rejects.toMatchObject({ status: 500 })
+    expect(nuxtApp.payload.data[KEY]).toBe(own)
+  })
+
+  it('never prefetches a remote island', () => {
+    const fetch = stubFetch(() => Promise.resolve(Response.json({ html: 'x' })))
+    expect(revivers.Island!({ key: KEY, remote: true, result: {} })).toEqual({ html: '' })
+    expect(tasks).toHaveLength(0)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(nuxtApp.payload.data).not.toHaveProperty(KEY)
+  })
+})
+
+async function createIsland (options: Partial<IslandFetchOptions>, props: Record<string, unknown> = {}) {
+  const { useIslandFetch } = await import('../src/app/components/island-fetch.ts')
+  const apply = vi.fn()
+  let error: any
+  const islandProps = { name: 'Foo', ...props }
+  const island = useIslandFetch({
+    props: islandProps,
+    emit: (_, e) => { error = e },
+    toPayload: ({ html, ...data }) => ({ revive: data, data: { ...data, html } }),
+    apply,
+    ...options,
+  } satisfies IslandFetchOptions)
+  return { ...island, props: islandProps, apply, error: () => error }
+}
+
+// Fetches a guarded remote island whose response is `response`, read as ofetch would with `responseType: 'stream'`.
+async function fetchWith (response: Response, props: Record<string, unknown> = {}, options: Partial<IslandFetchOptions> = {}) {
+  raw.mockImplementation(async (_url: string, fetchOptions: { responseType?: string }) => {
+    (response as any)._data = fetchOptions.responseType === 'stream' ? response.body : await response.json()
+    return response
+  })
+  const island = await createIsland({ guardRemote: true, ...options }, { ...REMOTE, ...props })
+  await island.fetchComponent()
+  return Object.assign(island.error() ?? {}, { apply: island.apply })
+}
+
+function expectFresh (island: Awaited<ReturnType<typeof createIsland>>): void {
+  expect(island.error()).toBeUndefined()
+  expect(raw).toHaveBeenCalledTimes(1)
+  expect(island.apply).toHaveBeenCalledWith(expect.objectContaining({ html: '<div>fresh</div>' }))
+  expect(nuxtApp.payload.data[island.islandKey.value]).toMatchObject({ html: '<div>fresh</div>' })
+}
+
+function revive (key: string): Promise<unknown> {
+  revivers.Island!({ key, result: {} })
+  return nuxtApp.payload.data[key].catch(() => {})
+}
+
+function stubFetch (impl: (url: string, init?: RequestInit) => Promise<Response>) {
+  const fetch = vi.fn(impl)
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+function respond (html: string) {
+  return Object.assign(Response.json({ html }), { _data: { html } })
+}
