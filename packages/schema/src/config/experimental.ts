@@ -182,9 +182,19 @@ export default defineResolvers({
      * `hashMode`, with a root-level catch-all page, and when a custom `app/router.options`
      * file may modify `routes`.
      */
-    staticRoutes: false,
+    staticRoutes: {
+      $resolve: async (val, get) => {
+        if (typeof val === 'boolean') { return val }
+        return (await get('future.compatibilityVersion')) >= 5
+      },
+    },
 
-    early404: false,
+    early404: {
+      $resolve: async (val, get) => {
+        if (typeof val === 'boolean') { return val }
+        return Boolean(await get('experimental.staticRoutes'))
+      },
+    },
 
     /**
      * Warn at build time about template mistakes the Vue compiler cannot detect:

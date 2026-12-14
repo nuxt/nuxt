@@ -97,6 +97,7 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): { ex
 
   const defaults = objectOrEmpty(experimental.defaults)
 
+  const staticRoutes = bool('experimental.staticRoutes', experimental.staticRoutes, v5)
   const namespace = assign(withDefaults(value, {
     runtimeBaseURL: true,
     decorators: false,
@@ -106,8 +107,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): { ex
     restoreState: false,
     renderJsonPayloads: true,
     noVueServer: false,
-    staticRoutes: false,
-    early404: false,
     templateDiagnostics: true,
     webmcp: false,
     clientFallback: false,
@@ -147,6 +146,8 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): { ex
       ? false
       : experimental.payloadExtraction === 'client' || typeof experimental.payloadExtraction === 'boolean' ? experimental.payloadExtraction : (v5 ? 'client' : true),
     inlineErrorRendering: bool('experimental.inlineErrorRendering', experimental.inlineErrorRendering, v5),
+    staticRoutes,
+    early404: bool('experimental.early404', experimental.early404, staticRoutes),
     prerenderErrorPages: resolvePrerenderErrorPages(experimental.prerenderErrorPages),
     ssrErrorBoundary: bool('experimental.ssrErrorBoundary', experimental.ssrErrorBoundary, v5),
     componentIslands: experimental.componentIslands === 'local+remote'

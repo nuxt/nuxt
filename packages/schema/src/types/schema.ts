@@ -1312,6 +1312,8 @@ export interface ConfigSchema {
      *
      * Enabled by `experimental.staticRoutes` unless set explicitly.
      *
+     * Defaults to `true` when `future.compatibilityVersion` is `5` or higher.
+     *
      * @default false
      */
     early404: boolean
@@ -1322,8 +1324,10 @@ export interface ConfigSchema {
      * With this option the route table cannot change at runtime: `router.addRoute()`,
      * `router.removeRoute()` and `router.clearRoutes()` throw, and are removed from the type
      * of the router returned by `useRouter()`. In exchange the server builds the route matcher
-     * once per distinct `routes` array instead of once per request, and `experimental.early404`
-     * is enabled.
+     * once per distinct `routes` array instead of once per request. Disabling it also disables
+     * `experimental.early404`, unless that is set explicitly.
+     *
+     * Defaults to `true` when `future.compatibilityVersion` is `5` or higher.
      *
      * @default false
      */

@@ -59,8 +59,8 @@ describe('future.compatibilityVersion', () => {
   })
 
   it.each<[4 | 5, Record<string, boolean | string>]>([
-    [4, { 'vue.optionsApi': true, 'router.options.sensitive': false, 'experimental.typedPages': false, 'experimental.asyncCallHook': true, 'experimental.payloadExtraction': true, 'experimental.inlineErrorRendering': false }],
-    [5, { 'vue.optionsApi': false, 'router.options.sensitive': true, 'experimental.typedPages': true, 'experimental.asyncCallHook': false, 'experimental.payloadExtraction': 'client', 'experimental.inlineErrorRendering': true }],
+    [4, { 'vue.optionsApi': true, 'router.options.sensitive': false, 'experimental.typedPages': false, 'experimental.asyncCallHook': true, 'experimental.payloadExtraction': true, 'experimental.inlineErrorRendering': false, 'experimental.staticRoutes': false, 'experimental.early404': false }],
+    [5, { 'vue.optionsApi': false, 'router.options.sensitive': true, 'experimental.typedPages': true, 'experimental.asyncCallHook': false, 'experimental.payloadExtraction': 'client', 'experimental.inlineErrorRendering': true, 'experimental.staticRoutes': true, 'experimental.early404': true }],
   ])('decides the defaults of other options when set to %j', (compatibilityVersion, expected) => {
     const options = resolveConfig({ future: { compatibilityVersion } })
     const read = (path: string) => path.split('.').reduce<any>((value, key) => value[key], options)
@@ -93,6 +93,28 @@ describe('experimental', () => {
     ['an explicit value', { future: { compatibilityVersion: 5 }, experimental: { watcher: 'parcel' } }, 'parcel'],
   ])('resolves `watcher` to %s', (_, config, expected) => {
     expect(resolveConfig(config).experimental.watcher).toBe(expected)
+  })
+
+  it.each([
+    [{}, false, false],
+    [{ staticRoutes: true }, true, true],
+    [{ staticRoutes: true, early404: false }, true, false],
+    [{ early404: true }, false, true],
+  ])('resolves `staticRoutes` and `early404` from %j', (experimental, staticRoutes, early404) => {
+    const result = resolveConfig({ experimental })
+    expect(result.experimental.staticRoutes).toBe(staticRoutes)
+    expect(result.experimental.early404).toBe(early404)
+  })
+
+  it.each([
+    [{}, true, true],
+    [{ early404: false }, true, false],
+    [{ staticRoutes: false }, false, false],
+    [{ staticRoutes: false, early404: true }, false, true],
+  ])('resolves `staticRoutes` and `early404` under compatibilityVersion 5 from %j', (experimental, staticRoutes, early404) => {
+    const result = resolveConfig({ future: { compatibilityVersion: 5 }, experimental })
+    expect(result.experimental.staticRoutes).toBe(staticRoutes)
+    expect(result.experimental.early404).toBe(early404)
   })
 
   it('keeps client and server error status codes in `prerenderErrorPages`', () => {
