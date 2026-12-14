@@ -428,6 +428,18 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it('forbids nitro from installing dependencies while preparing', async () => {
+    await withNitro({ _prepare: true }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBe(false)
+    })
+  })
+
+  it('leaves dependency installation to nitro when it is not preparing', async () => {
+    await withNitro({}, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBeUndefined()
+    })
+  })
+
   it('shares the `@rspack/core` of the app builder with the nitro `rspack` builder', async () => {
     await withNitro({ builder: 'rspack', nitro: { builder: 'rspack' } }, (nitro, nitroConfig) => {
       const builderRspack = resolveModulePath('@rspack/core', { from: resolveModulePath('@nuxt/rspack-builder', { from: import.meta.url }) })
