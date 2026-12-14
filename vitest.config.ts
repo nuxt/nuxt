@@ -72,7 +72,6 @@ interface FixtureMatrixEntry {
   builder: 'vite' | 'rsbuild' | 'rspack' | 'webpack'
   context: 'async' | 'default'
   manifest: 'manifest-on' | 'manifest-off'
-  legacyErrors?: boolean
   legacyComponentResolution?: boolean
   nitro?: 2
 }
@@ -91,15 +90,6 @@ const fixtureMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on' },
 ]
 
-// The matrix above runs with `experimental.inlineErrorRendering` at its default, which is on from
-// compatibility version 5. These re-run every suite asserting on an error response with it off.
-const legacyErrorMatrix: FixtureMatrixEntry[] = [
-  { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
-  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true },
-]
-
-const legacyErrorInclude = ['test/basic.test.ts', 'test/server-components.test.ts', 'test/static-routes.test.ts', 'test/vite-server-dev-error.test.ts', 'test/dev-error-*.test.ts']
-
 // re-runs the basic fixture with `experimental.compilerComponentResolution` disabled
 const legacyComponentResolutionMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyComponentResolution: true },
@@ -113,20 +103,18 @@ const nitropackMatrix: FixtureMatrixEntry[] = [
   { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', nitro: 2 },
   { env: 'dev', builder: 'webpack', context: 'async', manifest: 'manifest-on', nitro: 2 },
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on', nitro: 2 },
-  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', legacyErrors: true, nitro: 2 },
 ]
 
 // Nitro v3 only: suites for the vite server builder and the nitro v3 compatibility layers
 const nitroV3OnlySuites = ['test/vite-server-*.test.ts', 'test/nitro-vite-environment.test.ts', 'test/nitro-legacy.test.ts', 'test/nitro-module-compat.test.ts', 'test/server-module-imports.test.ts', 'test/unhead-duplicate.test.ts']
 
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
-  if (entry.legacyErrors) { return legacyErrorInclude }
   if (entry.legacyComponentResolution) { return ['test/basic.test.ts'] }
   return ['test/*.test.ts']
 }
 
 function fixtureProjectName (entry: FixtureMatrixEntry) {
-  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}${entry.legacyErrors ? '-legacy-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}`
+  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}`
 }
 
 function fixtureProjectEnv (entry: FixtureMatrixEntry) {
@@ -135,7 +123,6 @@ function fixtureProjectEnv (entry: FixtureMatrixEntry) {
     TEST_BUILDER: entry.builder,
     TEST_CONTEXT: entry.context,
     TEST_MANIFEST: entry.manifest,
-    ...entry.legacyErrors ? { TEST_ERROR_RENDERING: 'legacy-errors' } : {},
     ...entry.legacyComponentResolution ? { TEST_COMPONENT_RESOLUTION: 'legacy' } : {},
     ...entry.nitro ? { TEST_NITRO_MAJOR: String(entry.nitro) } : {},
   }
@@ -229,7 +216,7 @@ export default defineConfig({
           benchmark: { include: ['test/bench/renderer.bench.ts'] },
         },
       },
-      ...[...fixtureMatrix, ...legacyErrorMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix].map(entry => ({
+      ...[...fixtureMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix].map(entry => ({
         plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)' })],
         test: {
           name: fixtureProjectName(entry),

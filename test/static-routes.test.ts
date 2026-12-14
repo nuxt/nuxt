@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
-import { isBuilt, isDev, isNitropack, legacyErrorRendering, runsOncePerEnvInMatrix } from './matrix'
+import { isDev, isNitropack, runsOncePerEnvInMatrix } from './matrix'
 import { setupFixture } from './utils'
 
-const runsWithLegacyErrors = legacyErrorRendering && isBuilt
-
-await setupFixture('static-routes', runsOncePerEnvInMatrix || runsWithLegacyErrors)
+await setupFixture('static-routes', runsOncePerEnvInMatrix)
 
 describe.skipIf(!runsOncePerEnvInMatrix)('experimental.staticRoutes', () => {
   it('renders pages and links as usual', async () => {
@@ -34,7 +32,7 @@ describe.skipIf(!runsOncePerEnvInMatrix)('experimental.staticRoutes', () => {
   })
 })
 
-describe.skipIf(isDev || !(runsOncePerEnvInMatrix || runsWithLegacyErrors))('early 404 cache-control', () => {
+describe.skipIf(isDev || !runsOncePerEnvInMatrix)('early 404 cache-control', () => {
   const isShared = (cacheControl: string | null) => !!cacheControl && /max-age|s-maxage/.test(cacheControl) && !/private|no-store|no-cache/.test(cacheControl)
 
   async function cacheControlFor (path: string) {
@@ -44,7 +42,7 @@ describe.skipIf(isDev || !(runsOncePerEnvInMatrix || runsWithLegacyErrors))('ear
   }
 
   it.skipIf(isNitropack)('advertises the maxAge of the cache rule covering the path when the renderer sends the error page', async () => {
-    expect(await cacheControlFor('/cached/missing')).toBe(legacyErrorRendering ? 'no-cache' : 'public, max-age=60')
+    expect(await cacheControlFor('/cached/missing')).toBe('public, max-age=60')
   })
 
   it('does not advertise shared caching when the error page marks the response private', async () => {

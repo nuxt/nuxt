@@ -15,6 +15,7 @@ function withServerRuntime (instance: Nuxt, runtime: Partial<NuxtServerBuildRunt
 function nuxt (options: Record<string, any> = {}): Nuxt {
   const { buildOutputs, vfs = {}, ...rest } = options
   return {
+    _version: '5.0.0',
     buildOutputs,
     vfs,
     options: {
@@ -80,6 +81,13 @@ describe('getRendererConfig', () => {
     expect(exportedNames(getRendererConfig({}, nuxt()))).not.toContain('NUXT_JSON_PAYLOADS')
     expect(getRendererConfig({}, nuxt({ experimental: { renderJsonPayloads: false } }))).toContain('export const NUXT_JSON_PAYLOADS = false')
     expect(getRendererConfig({}, nuxt({ experimental: { renderJsonPayloads: true } }))).toContain('export const NUXT_JSON_PAYLOADS = true')
+  })
+
+  it('only lets a Nuxt 4 host turn inline error rendering off', () => {
+    expect(getRendererConfig({}, nuxt())).toContain('export const NUXT_INLINE_ERROR_RENDERING = true')
+    expect(getRendererConfig({}, nuxt({ experimental: { inlineErrorRendering: false } }))).toContain('export const NUXT_INLINE_ERROR_RENDERING = true')
+    expect(getRendererConfig({}, { ...nuxt(), _version: '4.0.0' })).toContain('export const NUXT_INLINE_ERROR_RENDERING = true')
+    expect(getRendererConfig({}, { ...nuxt({ experimental: { inlineErrorRendering: false } }), _version: '4.0.0' })).toContain('export const NUXT_INLINE_ERROR_RENDERING = false')
   })
 
   it('defaults the constants a server builder resolves for itself, and takes overrides', () => {

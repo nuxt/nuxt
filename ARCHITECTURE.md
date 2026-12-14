@@ -94,7 +94,7 @@ The renderer is web-standard and has no Nitro or h3 dependency: `createNuxtRende
 - **Request flow:**
   - `index.ts` dispatches to the server builder's island renderer (which uses the helpers in `islands.ts`), the error route, or `renderRoute`.
   - `renderRoute` handles early 404s and payload extraction, then either buffers the response (`head.ts`, `document.ts`) or streams it (`stream.ts`).
-  - With `experimental.inlineErrorRendering`, failed renders are handled in `error-page.ts`. Otherwise the error goes to the server builder's error handler.
+  - Failed renders are handled in `error-page.ts`, in process, on the request event the render failed on.
 - **Supporting code:**
   - `packages/nuxt/src/server` (`nuxt/server`) has portable request helpers (session, cors, validation, fetch). A server builder can replace them with its own implementation; nitro-server uses an h3-backed one.
   - `runtime/server/dev-error` builds and streams dev error reports to the overlay.
@@ -119,7 +119,7 @@ There are also `pnpm typecheck` (root `vue-tsc`), `pnpm test:public-api` (publis
 
 ### The fixture matrix
 
-Fixture suites run once per project of the `fixtures:<builder>-<env>-<context>-<manifest>` matrix in `vitest.config.ts`, plus a few `-legacy-*` projects that turn off `inlineErrorRendering` or `compilerComponentResolution`. `test/matrix.ts` exposes the current project's axes (`builder`, `isDev`, `asyncContext`, ...). A fixture opts into them by wrapping its config in `withMatrix()`.
+Fixture suites run once per project of the `fixtures:<builder>-<env>-<context>-<manifest>` matrix in `vitest.config.ts`, plus a `-legacy-component-resolution` project. `test/matrix.ts` exposes the current project's axes (`builder`, `isDev`, `asyncContext`, ...). A fixture opts into them by wrapping its config in `withMatrix()`.
 
 Most behaviour does not depend on every axis. Guard each suite with the narrowest helper from `test/matrix.ts`, so that it builds and runs only where it adds coverage:
 
@@ -128,7 +128,7 @@ Most behaviour does not depend on every axis. Guard each suite with the narrowes
 - `runsOncePerBuilderInMatrix`: one built project per builder.
 - `runsOncePerBuildInMatrix`: one dev and one built project per builder, for behaviour that depends on the compiled app.
 
-All of these are false in the legacy projects. A suite that asserts on a legacy option opts in with `|| legacyErrorRendering` or `|| legacyComponentResolution`, and its file must be in that project's include list in `vitest.config.ts`. `test/basic.test.ts` declares a few more guards at the top of the file. Pass the guard to `setupFixture(name, runs, options)` from `test/utils.ts`, so that projects that skip the suite also skip the build.
+All of these are false in the legacy project. A suite that asserts on the legacy option opts in with `|| legacyComponentResolution`, and its file must be in that project's include list in `vitest.config.ts`. `test/basic.test.ts` declares a few more guards at the top of the file. Pass the guard to `setupFixture(name, runs, options)` from `test/utils.ts`, so that projects that skip the suite also skip the build.
 
 To add a fixture test, prefer adding a page to an existing fixture that is already built in the projects you need, or vary one with `setupFixture` config overrides or a `$env` block. Create a new fixture directory only when the config would interfere with others. Suites that edit their fixture or start their own server work on a copy: `copyFixture` and `editFixture` in `test/fixture-copy.ts`, or `useTempFixture` in `test/e2e/temp-fixture.ts` for Playwright.
 

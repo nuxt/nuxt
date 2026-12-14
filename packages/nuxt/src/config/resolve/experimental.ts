@@ -140,7 +140,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     payloadExtraction: !resolved.ssr
       ? false
       : experimental.payloadExtraction === 'client' || typeof experimental.payloadExtraction === 'boolean' ? experimental.payloadExtraction : 'client',
-    inlineErrorRendering: bool('experimental.inlineErrorRendering', experimental.inlineErrorRendering, true),
     prerenderErrorPages: resolvePrerenderErrorPages(experimental.prerenderErrorPages),
     ssrErrorBoundary: typeof experimental.ssrErrorBoundary === 'boolean' ? experimental.ssrErrorBoundary : true,
     componentIslands: experimental.componentIslands === 'local+remote'

@@ -447,7 +447,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "extractSerializablePageMeta": true,
       "granularCachedData": true,
       "headNext": true,
-      "inlineErrorRendering": true,
       "inlineRouteRules": false,
       "layoutChunk": true,
       "lazyHydration": true,

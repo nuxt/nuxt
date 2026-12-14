@@ -7,20 +7,18 @@ import { join } from 'pathe'
 import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
-import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
+import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
-const legacyVariant = legacyErrorRendering || legacyComponentResolution
+const legacyVariant = legacyComponentResolution
 /** The built vite projects with and without the app manifest, for client navigation and payloads. */
 const oncePerManifest = !legacyVariant && builder === 'vite' && isBuilt && !asyncContext
 /** The built vite projects with and without async context. */
 const oncePerContext = !legacyVariant && builder === 'vite' && isBuilt && isTestingAppManifest
-/** Projects asserting on error responses, including the legacy error rendering variants. */
-const errorProjects = oncePerEnv || legacyErrorRendering
 /** Projects asserting on component resolution, including the legacy component resolution variant. */
 const componentProjects = oncePerBuild || legacyComponentResolution
 
-const runsInProject = oncePerEnv || oncePerManifest || oncePerContext || errorProjects || componentProjects
+const runsInProject = oncePerEnv || oncePerManifest || oncePerContext || componentProjects
 
 const appSecret = 'nuxt-runtime-app-secret-test-value'
 
@@ -231,7 +229,7 @@ describe('renderer plugins', () => {
     expect(html).toContain('<meta name="renderer-plugin">')
   })
 
-  it.skipIf(!errorProjects)('should run for the error page', async () => {
+  it.skipIf(!oncePerEnv)('should run for the error page', async () => {
     const res = await fetch('/error/not-found', { headers: { accept: 'text/html' } })
     expect(res.status).toBe(404)
     expect(await res.text()).toContain('<meta name="renderer-plugin">')
@@ -243,7 +241,7 @@ describe('renderer plugins', () => {
     expect(html).toContain('<p class="before-marker"></p><p class="after-marker"></p><p class="user-marker"></p>')
   })
 
-  it.skipIf(!errorProjects || legacyErrorRendering)('should call `render:document` for the error page', async () => {
+  it.skipIf(!oncePerEnv)('should call `render:document` for the error page', async () => {
     const res = await fetch('/error/not-found?render-document', { headers: { accept: 'text/html' } })
     expect(res.status).toBe(404)
     expect(await res.text()).toContain('<meta name="render-document" content="before after user"></head>')
@@ -456,7 +454,7 @@ describe('pages', () => {
     `)
   })
 
-  it.skipIf(!errorProjects)('validates routes', async () => {
+  it.skipIf(!oncePerEnv)('validates routes', async () => {
     const { status, headers } = await fetch('/catchall/forbidden')
     expect(status).toEqual(404)
     expect(headers.get('Set-Cookie')).toBe('set-in-plugin=%22true%22; Path=/')
@@ -489,7 +487,7 @@ describe('pages', () => {
     await page.close()
   })
 
-  it.skipIf(!errorProjects)('validates routes with custom statusCode and statusMessage', async () => {
+  it.skipIf(!oncePerEnv)('validates routes with custom statusCode and statusMessage', async () => {
     const res = await fetch('/validate-custom-error', { headers: { accept: 'text/html' } })
     const serverText = await res.text()
 
@@ -1401,8 +1399,8 @@ describe('preserves current instance', () => {
   })
 })
 
-describe.skipIf(!errorProjects)('errors', () => {
-  it.skipIf(legacyErrorRendering)('should render the error page for a request that accepts JSON', async () => {
+describe.skipIf(!oncePerEnv)('errors', () => {
+  it('should render the error page for a request that accepts JSON', async () => {
     const res = await fetch('/error', {
       headers: {
         accept: 'application/json',
@@ -1414,14 +1412,14 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(await res.text()).toContain('This is a custom error')
   })
 
-  it('should return JSON for a server route error, unless error rendering is legacy', async () => {
+  it('should return JSON for a server route error', async () => {
     const res = await fetch('/api/error', {
       headers: {
         accept: 'text/html',
       },
     })
     expect(res.status).toBe(400)
-    expect(res.headers.get('content-type')).toContain(legacyErrorRendering ? 'text/html' : 'application/json')
+    expect(res.headers.get('content-type')).toContain('application/json')
   })
 
   it.skipIf(isDev)('should not let a missing build asset be cached', async () => {
@@ -1464,26 +1462,6 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(res.headers.get('cache-control')).toBe('public, max-age=60')
   })
 
-  it.skipIf(!legacyErrorRendering)('should render a JSON error page', async () => {
-    const res = await fetch('/error', {
-      headers: {
-        accept: 'application/json',
-      },
-    })
-    expect(res.status).toBe(422)
-    expect(res.statusText).toBe('This is a custom error')
-    const error = await res.json()
-    delete error.stack
-    expect(error).toMatchObject({
-      message: 'This is a custom error',
-      status: 422,
-      statusText: 'This is a custom error',
-    })
-    if (!isNitropack) {
-      expect(error).not.toHaveProperty('url')
-    }
-  })
-
   it('should map a createError status thrown in a page to the HTTP status', async () => {
     const res = await fetch('/error/not-found', {
       headers: {
@@ -1492,9 +1470,6 @@ describe.skipIf(!errorProjects)('errors', () => {
     })
     expect(res.status).toBe(404)
     expect(res.statusText).toBe('This page does not exist')
-    if (legacyErrorRendering) {
-      expect(await res.json()).toMatchObject({ status: 404, statusText: 'This page does not exist', data: { reason: 'missing' } })
-    }
 
     const html = await fetch('/error/not-found').then(r => r.text())
     expect(html).toContain('This page does not exist')
@@ -1562,15 +1537,6 @@ describe.skipIf(!errorProjects)('errors', () => {
       expect(html).not.toContain('inner error')
       expect(html).not.toContain('root cause')
     }
-
-    if (legacyErrorRendering) {
-      const json = await fetch('/error-cause', {
-        headers: { accept: 'application/json' },
-      }).then(r => r.json())
-      expect(json).not.toHaveProperty('cause')
-      expect(JSON.stringify(json)).not.toContain('inner error')
-      expect(JSON.stringify(json)).not.toContain('root cause')
-    }
   })
 
   it.skipIf(isDev)('should not expose the details of an upstream failure the app did not handle', async () => {
@@ -1631,26 +1597,6 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(await page.innerText('#thrown-error')).toBe(thrownError)
     expect(await page.innerText('#fetch-no-status-error')).toBe(noStatusError)
     await page.close()
-  })
-
-  it.skipIf(!legacyErrorRendering)('should not allow accessing error route directly', async () => {
-    const res = await fetch('/__nuxt_error', {
-      headers: {
-        accept: 'application/json',
-      },
-    })
-    expect(res.status).toBe(404)
-    const error = await res.json()
-    delete error.stack
-    expect(error).toMatchObject({
-      error: true,
-      message: 'Page Not Found: /__nuxt_error',
-      status: 404,
-      statusText: 'Page Not Found: /__nuxt_error',
-    })
-    if (!isNitropack) {
-      expect(error).not.toHaveProperty('url')
-    }
   })
 
   it('should render the app error page when accessing error route directly', async () => {
