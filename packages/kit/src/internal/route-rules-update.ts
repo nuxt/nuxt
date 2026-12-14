@@ -1,5 +1,7 @@
 import type { NitroInstance, Nuxt } from '@nuxt/schema'
 import { defu } from 'defu'
+import { getNitroVersion, readNuxtVersion } from '../compatibility.ts'
+import { bundlerDiagnostics } from '../diagnostics/bundler.ts'
 import type { NitroRouteConfig } from '../nitro-types.ts'
 import { normalizeAppMiddlewareRules } from './route-rules.ts'
 
@@ -53,8 +55,20 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
     applied = nuxt.options.routeRules as Record<string, NitroRouteConfig>
   }
 
+  // Nitro v3 reads only `redirect.status`, and rules written to its running server skip the
+  // configuration pass that renames the Nitro v2 `statusCode`
+  const renameStatusCodes = !!nitro && getNitroVersion(nuxt) === 3
+  const written: Record<string, NitroRouteConfig> = {}
+  const renamedStatusCodes: string[] = []
+  for (const route in routeRules) {
+    const rule = written[route] = { ...routeRules[route] }
+    if (renameStatusCodes && renameRedirectStatusCode(rule)) {
+      renamedStatusCodes.push(route)
+    }
+  }
+
   const previous = composition.writers[writer]
-  composition.writers[writer] = writer === 'app' ? { ...routeRules } : defu({ ...routeRules }, previous)
+  composition.writers[writer] = writer === 'app' ? written : defu(written, previous)
 
   const updates: Record<string, NitroRouteConfig> = {}
   const removals: string[] = []
@@ -66,7 +80,7 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
     if (!composition.base.has(route)) {
       composition.base.set(route, applied[route])
     }
-    const composed = composeRouteRules(composition, route)
+    const composed = composeRouteRules(composition, route, renameStatusCodes)
     if (composed) {
       updates[route] = composed
     } else {
@@ -92,6 +106,9 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
   for (const [route, rules] of Object.entries(updates)) {
     routeRulesToApply[route] = rules
   }
+  if (renamedStatusCodes.length) {
+    warnRenamedStatusCodes(nuxt, renamedStatusCodes)
+  }
   return applyToServer(nitro, routeRulesToApply)
 }
 
@@ -99,7 +116,7 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
  * The rules a pattern receives: what each writer supplies for it, over what it held before.
  * `undefined` when nothing supplies any, which leaves the pattern without rules.
  */
-function composeRouteRules (composition: RouteRulesComposition, route: string): NitroRouteConfig | undefined {
+function composeRouteRules (composition: RouteRulesComposition, route: string, renameStatusCodes: boolean): NitroRouteConfig | undefined {
   const { base, writers } = composition
   const app = writers.app[route]
   const fromModule = writers.module[route]
@@ -107,11 +124,39 @@ function composeRouteRules (composition: RouteRulesComposition, route: string): 
   if (!app && !fromModule && !configured) {
     return undefined
   }
+  // rules written before the server started, and the configured ones, can still hold `statusCode`
+  const normalize = (rule: NitroRouteConfig) => {
+    const normalized = normalizeRouteRule(rule)
+    if (renameStatusCodes) {
+      renameRedirectStatusCode(normalized)
+    }
+    return normalized
+  }
   return defu(
-    app && normalizeRouteRule(app),
-    fromModule && normalizeRouteRule(fromModule),
-    configured && normalizeRouteRule(configured),
+    app && normalize(app),
+    fromModule && normalize(fromModule),
+    configured && normalize(configured),
   ) as NitroRouteConfig
+}
+
+function renameRedirectStatusCode (rule: Record<string, any>): boolean {
+  const redirect = rule.redirect
+  if (!redirect || typeof redirect !== 'object' || !('statusCode' in redirect)) {
+    return false
+  }
+  const { statusCode, ...rest } = redirect as { statusCode?: number, status?: number, to: string }
+  rule.redirect = { ...rest, status: rest.status ?? statusCode }
+  return true
+}
+
+function warnRenamedStatusCodes (nuxt: Nuxt, routes: string[]): void {
+  const nuxt4Host = !!readNuxtVersion(nuxt)?.startsWith('4.')
+  const legacy = (nuxt.options as { nitroLegacy?: unknown }).nitroLegacy
+  // `statusCode` is the documented spelling on a Nuxt 4 host with the legacy Nitro config enabled
+  if (nuxt4Host && (legacy === true || (!!legacy && typeof legacy === 'object' && (legacy as { config?: boolean }).config !== false))) {
+    return
+  }
+  bundlerDiagnostics.NUXT_B7026({ count: routes.length, routes: routes.map(route => `\`${route}\``).join('\n  - '), nitro2: nuxt4Host })
 }
 
 /**

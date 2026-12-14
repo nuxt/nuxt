@@ -2,9 +2,11 @@ import type { Nuxt } from '@nuxt/schema'
 import { describe, expect, it, vi } from 'vitest'
 
 import { runWithNuxtContext } from '../src/context.ts'
+import { bundlerDiagnostics } from '../src/diagnostics/bundler.ts'
 import { normalizeRouteRules } from '../src/internal/route-rules.ts'
 import { writeRouteRules } from '../src/internal/route-rules-update.ts'
 import { updateRouteRules } from '../src/nitro.ts'
+import type { NitroRouteConfig } from '../src/nitro-types.ts'
 
 function createMockNuxt (nitro?: Record<string, any>) {
   return {
@@ -15,8 +17,9 @@ function createMockNuxt (nitro?: Record<string, any>) {
   } as unknown as Nuxt
 }
 
-function createMockNitro (routeRules: Record<string, Record<string, any>>) {
+function createMockNitro (routeRules: Record<string, Record<string, any>>, majorVersion = 3) {
   const nitro: Record<string, any> = {
+    meta: { majorVersion },
     options: { routeRules },
     routing: { routeRules: { routes: [] }, sync: vi.fn() },
     updateConfig: vi.fn((config: Record<string, any>) => {
@@ -164,5 +167,98 @@ describe('updateRouteRules', () => {
       redirect: { to: '/old', status: 301 },
       prerender: true,
     })
+  })
+
+  it('renames a redirect `statusCode` to `status` on a running Nitro v3 server and warns', async () => {
+    const warn = vi.spyOn(bundlerDiagnostics, 'NUXT_B7026').mockImplementation(() => ({}) as any)
+    try {
+      const nitro = createMockNitro({ '/kept': { redirect: { to: '/x', status: 302 } } })
+      const nuxt = createMockNuxt(nitro)
+
+      await runWithNuxtContext(nuxt, () => updateRouteRules({
+        '/legacy': { redirect: { to: '/new', statusCode: 301 } },
+        '/kept': { redirect: { to: '/y', statusCode: 301 } },
+        '/both': { redirect: { to: '/z', status: 308, statusCode: 301 } } as NitroRouteConfig,
+      }))
+
+      expect(nitro.options.routeRules['/legacy'].redirect).toEqual({ to: '/new', status: 301 })
+      expect(nitro.options.routeRules['/kept'].redirect).toEqual({ to: '/y', status: 301 })
+      expect(nitro.options.routeRules['/both'].redirect).toEqual({ to: '/z', status: 308 })
+      expect(warn).toHaveBeenCalledExactlyOnceWith({ count: 3, routes: '`/legacy`\n  - `/kept`\n  - `/both`', nitro2: false })
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('lets a later `statusCode` win over an earlier `status` and warns once per write that sets it', async () => {
+    const warn = vi.spyOn(bundlerDiagnostics, 'NUXT_B7026').mockImplementation(() => ({}) as any)
+    try {
+      const nitro = createMockNitro({})
+      const nuxt = createMockNuxt(nitro)
+
+      await runWithNuxtContext(nuxt, () => updateRouteRules({ '/moved': { redirect: { to: '/x', status: 302 } } }))
+      await runWithNuxtContext(nuxt, () => updateRouteRules({ '/moved': { redirect: { to: '/y', statusCode: 301 } } }))
+      await runWithNuxtContext(nuxt, () => updateRouteRules({ '/moved': { headers: { 'x-moved': '1' } } }))
+
+      expect(nitro.options.routeRules['/moved'].redirect).toEqual({ to: '/y', status: 301 })
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('renames a `statusCode` written before the server started, without warning again', async () => {
+    const warn = vi.spyOn(bundlerDiagnostics, 'NUXT_B7026').mockImplementation(() => ({}) as any)
+    try {
+      const nuxt = createMockNuxt()
+      await runWithNuxtContext(nuxt, () => updateRouteRules({ '/early': { redirect: { to: '/x', statusCode: 301 } } }))
+
+      const nitro = createMockNitro({ '/configured': { redirect: { to: '/c', statusCode: 302 } } })
+      ;(nuxt as unknown as { _nitro: Record<string, any> })._nitro = nitro
+      await runWithNuxtContext(nuxt, () => updateRouteRules({
+        '/early': { headers: { 'x-early': '1' } },
+        '/configured': { headers: { 'x-configured': '1' } },
+      }))
+
+      expect(nitro.options.routeRules['/early'].redirect).toEqual({ to: '/x', status: 301 })
+      expect(nitro.options.routeRules['/configured'].redirect).toEqual({ to: '/c', status: 302 })
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('does not warn about `statusCode` on a Nuxt 4 host with the legacy Nitro config', async () => {
+    const warn = vi.spyOn(bundlerDiagnostics, 'NUXT_B7026').mockImplementation(() => ({}) as any)
+    try {
+      const nitro = createMockNitro({})
+      const nuxt = createMockNuxt(nitro)
+      Object.assign(nuxt, { _version: '4.4.0' })
+      for (const nitroLegacy of [true, { config: true }, { h3: true }]) {
+        Object.assign(nuxt.options, { nitroLegacy })
+        await runWithNuxtContext(nuxt, () => updateRouteRules({ '/legacy': { redirect: { to: '/new', statusCode: 301 } } }))
+      }
+
+      expect(nitro.options.routeRules['/legacy'].redirect).toEqual({ to: '/new', status: 301 })
+      expect(warn).not.toHaveBeenCalled()
+
+      Object.assign(nuxt.options, { nitroLegacy: { config: false } })
+      await runWithNuxtContext(nuxt, () => updateRouteRules({ '/legacy': { redirect: { to: '/new', statusCode: 301 } } }))
+      expect(warn).toHaveBeenCalledExactlyOnceWith({ count: 1, routes: '`/legacy`', nitro2: true })
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('leaves a redirect `statusCode` for a running Nitro v2 server', async () => {
+    const nitro = createMockNitro({}, 2)
+    nitro.updateConfig = vi.fn((config: Record<string, any>) => {
+      nitro.options.routeRules = config.routeRules
+    })
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/legacy': { redirect: { to: '/new', statusCode: 301 } } }))
+
+    expect(nitro.options.routeRules['/legacy'].redirect).toEqual({ to: '/new', statusCode: 301 })
   })
 })
