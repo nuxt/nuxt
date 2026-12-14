@@ -49,7 +49,13 @@ export interface RendererRouteRules {
   prerender?: boolean
   redirect?: unknown
   isr?: number | boolean | object
-  cache?: false | { maxAge?: number }
+  cache?: false | {
+    maxAge?: number
+    varies?: readonly string[]
+    allowCookies?: readonly string[]
+    allowAuthorization?: boolean
+    sendCacheControl?: boolean
+  }
 }
 
 /** Hooks the renderer calls while rendering a route. */

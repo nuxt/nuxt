@@ -10,3 +10,6 @@ c613d80ab11c2b0cb42559ffc1d3ffb1cc71ffae [fuzz] feat(nitro)!: stop scanning serv
 
 # breaking Nuxt 5 change: drops global nuxtCtx fallback in createNuxt
 6e6857f1c0cdd274c44b076f7356410278521a37 fix(nuxt)!: scope build and template context vs setting global instance (#37569)
+
+# breaking Nuxt 5 change: removes deprecated `experimentalNoScripts` route rule
+2f71e4ba2273a86e4c6c6dd994cfbfe3d35afd30 fix(nitro,nitropack)!: remove deprecated `experimentalNoScripts` route rule (#37578)

@@ -67,11 +67,7 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
   // its own is synthesised from the path it is prerendered at.
   const isErrorRoute = event.url.pathname.startsWith('/__nuxt_error')
 
-  // a render the runtime re-entered to build *its* error page keeps throwing back to it, as does
-  // a payload render
-  const inlineErrors = NUXT_INLINE_ERROR_RENDERING
-    && !getRequestState(event)?.['~rendering-error']
-    && !PAYLOAD_URL_RE.test(event.url.pathname)
+  const inlineErrors = rendersErrorPage(event)
   const renderErrorPage = (error: unknown) => renderErrorResponse(runtime, event, error, ssrError => renderRoute(instance, event, ssrError))
 
   if (isErrorRoute && !getRequestState(event)?.['~rendering-error']) {
@@ -95,6 +91,13 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
   return inlineErrors
     ? rendering.catch(renderErrorPage)
     : rendering
+}
+
+// a render the runtime re-entered to build *its* error page keeps throwing back to it, as does a payload render
+function rendersErrorPage (event: RendererEvent): boolean {
+  return NUXT_INLINE_ERROR_RENDERING
+    && !getRequestState(event)?.['~rendering-error']
+    && !PAYLOAD_URL_RE.test(event.url.pathname)
 }
 
 async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent, ssrError: SSRError | null): Promise<RenderedResponse> {
@@ -146,7 +149,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   // its plugins and middleware) is loaded. Skipped when prerendering SPA shell
   // fallbacks (`/index.html`, `/200.html`), which are not page routes.
   if (NUXT_EARLY_404 && !ssrError && !(import.meta.prerender && ssrContext.noSSR)) {
-    throwIfUnmatchedPagePath(runtime, event, routeOptions)
+    throwIfUnmatchedPagePath(runtime, event, rendersErrorPage(event) ? routeOptions.cache : undefined)
   }
 
   // Whether we are prerendering route or using ISR/SWR caching
