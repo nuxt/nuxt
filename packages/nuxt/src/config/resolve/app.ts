@@ -87,15 +87,9 @@ function resolveAppNamespace (value: unknown, experimentalViewTransition: unknow
     head: resolveHead(app.head),
     viewTransition: resolveViewTransition(app.viewTransition, experimentalViewTransition),
     rootTag: string('app.rootTag', app.rootTag, 'div'),
-    rootAttrs: {
-      id: '__nuxt',
-      ...objectOrEmpty(app.rootAttrs),
-    },
+    rootAttrs: defu(app.rootAttrs, { id: '__nuxt' }),
     teleportTag: string('app.teleportTag', app.teleportTag, 'div'),
-    teleportAttrs: {
-      id: 'teleports',
-      ...objectOrEmpty(app.teleportAttrs),
-    },
+    teleportAttrs: defu(app.teleportAttrs, { id: 'teleports' }),
     spaLoaderTag: string('app.spaLoaderTag', app.spaLoaderTag, 'div'),
   } as NuxtOptions['app']
 }

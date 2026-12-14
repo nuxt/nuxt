@@ -283,9 +283,11 @@ export interface ConfigSchema {
     rootTag: string
 
     /**
-     * Customize Nuxt root element id.
+     * Customize Nuxt root element attributes.
+     *
+     * Set `id` to `false` to render the root element without an `id`.
      */
-    rootAttrs: SerializableHtmlAttributes
+    rootAttrs: Omit<SerializableHtmlAttributes, 'id'> & { id?: string | false }
 
     /**
      * Customize Nuxt Teleport element tag.
@@ -294,8 +296,10 @@ export interface ConfigSchema {
 
     /**
      * Customize Nuxt Teleport element attributes.
+     *
+     * Set `id` to `false` to leave out the Teleport element.
      */
-    teleportAttrs: SerializableHtmlAttributes
+    teleportAttrs: Omit<SerializableHtmlAttributes, 'id'> & { id?: string | false }
 
     /**
      * Customize Nuxt SpaLoader element tag.
