@@ -95,7 +95,7 @@ export function resolveGroupSyntax (group: string): string[] {
       const [head, ...tail] = group.split('{')
       if (tail.length) {
         const [body = '', ...rest] = tail.join('{').split('}')
-        return body.split(',').map(part => `${head}${part}${rest.join('')}`)
+        return body.split(',').map(part => `${head}${part}${rest.join('}')}`)
       }
 
       return group

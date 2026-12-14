@@ -55,6 +55,12 @@ describe('resolveGroupSyntax', () => {
       '**/*.test.js',
       '**/*.test.ts',
     ])
+    expect(resolveGroupSyntax('**/{a,b}/{c,d}/index.ts')).toStrictEqual([
+      '**/a/c/index.ts',
+      '**/a/d/index.ts',
+      '**/b/c/index.ts',
+      '**/b/d/index.ts',
+    ])
   })
 
   it('should do nothing with normal globs', () => {
