@@ -623,6 +623,24 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should resolve an installed module from the modules directories of the nuxt instance', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      ...Object.fromEntries(Object.entries(fakePackage('layer-module', 'export default {}')).map(([path, contents]) => [join('layer', path), contents])),
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const { legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(dir, 'layer/node_modules')],
+        _installedModules: [{ meta: { name: 'layer-module', rawPath: 'layer-module' }, entryPath: 'layer-module', timings: {} }],
+      }))
+
+      expect(legacyTsConfig.include).toContain(join(relative(join(rootDir, '.nuxt'), join(dir, 'layer/node_modules/layer-module')), 'runtime'))
+    })
+  })
+
   it('should add the declarations of the index of a module directory registered outside the project root', async () => {
     await withTempDir({
       'shared/index.mjs': 'export default {}',

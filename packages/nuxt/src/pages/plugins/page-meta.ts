@@ -14,6 +14,7 @@ import { classifyPageMetaProperty, isScannablePageFile } from '../page-meta-extr
 import { linkToAlias, resolveToAlias } from '../../utils.ts'
 import { distDir } from '../../dirs.ts'
 import type { ESTree, ParserOptions } from 'rolldown/utils'
+import type { Nuxt } from 'nuxt/schema'
 
 interface PageMetaPluginOptions {
   dev?: boolean
@@ -22,6 +23,7 @@ interface PageMetaPluginOptions {
   routesId?: string
   extractedKeys?: string[]
   extractSerializable?: boolean
+  nuxt?: Nuxt
 }
 
 const HAS_MACRO_RE = /\bdefinePageMeta\s*\(\s*/
@@ -122,7 +124,7 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
           if (!code) {
             s.append(options.dev ? (CODE_DEV_EMPTY + CODE_HMR) : CODE_EMPTY)
             const { pathname } = parseModuleId(id)
-            pageDiagnostics.NUXT_B4001({ pathname: linkToAlias(pathname) })
+            pageDiagnostics.NUXT_B4001({ pathname: linkToAlias(pathname, options.nuxt) })
           } else {
             s.overwrite(0, code.length, options.dev ? (CODE_DEV_EMPTY + CODE_HMR) : CODE_EMPTY)
           }
@@ -371,7 +373,7 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
             if (meta.type === 'ObjectExpression') {
               for (const prop of meta.properties) {
                 if (setupReferences.some(ref => ref.start >= prop.start && ref.end <= prop.end)) {
-                  pageDiagnostics.NUXT_B4024({ key: propertyKeyName(prop), sources: [linkToAlias(id)] })
+                  pageDiagnostics.NUXT_B4024({ key: propertyKeyName(prop), sources: [linkToAlias(id, options.nuxt)] })
                 }
               }
             }
@@ -395,7 +397,7 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
                   'let __nuxt_page_meta\ntry {',
                   declarations,
                   `__nuxt_page_meta = ${metaExpression}`,
-                  `} catch (error) {\n__nuxt_page_meta = __nuxt_createPageMetaError(error${options.dev ? `, ${JSON.stringify(resolveToAlias(parseModuleId(id).pathname))}` : ''})\n}`,
+                  `} catch (error) {\n__nuxt_page_meta = __nuxt_createPageMetaError(error${options.dev ? `, ${JSON.stringify(resolveToAlias(parseModuleId(id).pathname, options.nuxt))}` : ''})\n}`,
                   'export default __nuxt_page_meta' + (options.dev ? CODE_HMR : ''),
                 ].filter(Boolean)
               : [
@@ -409,7 +411,7 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
         })
 
         if (instances > 1) {
-          throw pageDiagnostics.NUXT_B4003({ callCount: instances, file: linkToAlias(id) }, { method: 'error' })
+          throw pageDiagnostics.NUXT_B4003({ callCount: instances, file: linkToAlias(id, options.nuxt) }, { method: 'error' })
         }
 
         if (!s.hasChanged() && !code.includes('__nuxt_page_meta')) {
