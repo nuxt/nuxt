@@ -417,7 +417,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       }
 
       if (isAbsolute(path)) {
-        path = resolveTypeImportSpecifier(path, join(nuxt.options.buildDir, 'types'))
+        path = resolveTypeImportSpecifier(path, join(nuxt.options.buildDir, 'types'), { extensions: nuxt.options.extensions })
       }
 
       resolvedImportPathMap.set(from, path)
