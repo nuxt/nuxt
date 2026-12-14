@@ -6,7 +6,7 @@ import type { Import } from 'unimport'
 type TransformHandler = (code: string, id: string) => Promise<{ code: string } | undefined>
 
 function createTransform (options: Partial<Parameters<typeof KeyedFunctionsPlugin>[0]> & { keyedFunctions: KeyedFunction[] }) {
-  const plugin = KeyedFunctionsPlugin({ alias: {}, getAutoImports: () => Promise.resolve([]), rootDir: '/', appDir: '/nuxt/dist/app/', requireSource: false, ...options }).raw({}, {} as any) as {
+  const plugin = KeyedFunctionsPlugin({ alias: {}, getAutoImports: () => Promise.resolve([]), rootDir: '/', requireSource: false, ...options }).raw({}, {} as any) as {
     transform: { filter: { code?: { include: RegExp } }, handler: TransformHandler }
   }
   const transform = async (code: string, id = 'plugin.ts') => (await plugin.transform.handler(code, id))?.code.trim()
@@ -592,6 +592,23 @@ useAsyncData(() => $fetch('/api/data'), { server: false })
       useAsyncData(() => $fetch('/api/data'), '$HJiaryoL2y' /* nuxt-injected */)
       useAsyncData(() => $fetch('/api/data'), { server: false }, '$yysMIARJHe' /* nuxt-injected */)"
     `)
+  })
+
+  it('should only resolve core keyed functions through the `#app`, `nuxt/app` and `#app/composables` barrels', async () => {
+    const transform = createTransform({
+      alias: { '#app': '/nuxt/dist/app/', 'nuxt/app': '/nuxt/dist/app/index.mjs' },
+      keyedFunctions: [
+        { name: 'useState', source: '/nuxt/dist/app/composables/state.mjs', argumentLength: 2 },
+        { name: 'usePrivate', source: '/nuxt/dist/app/private.mjs', argumentLength: 1 },
+      ],
+    })
+    for (const source of ['#app', 'nuxt/app', '#app/composables']) {
+      expect(await transform(`import { useState as state } from '${source}'\nstate()`)).toContain('/* nuxt-injected */')
+      expect(await transform(`import { useState as state } from '${source}'\nstate('explicit')`)).toBeUndefined()
+      expect(await transform(`import { usePrivate } from '${source}'\nusePrivate()`)).toBeUndefined()
+    }
+    expect(await transform(`import { useState } from '#app/composables/fetch'\nuseState()`)).toBeUndefined()
+    expect(await transform(`import { useState } from '#app/composables/state'\nuseState()`)).toContain('/* nuxt-injected */')
   })
 })
 
