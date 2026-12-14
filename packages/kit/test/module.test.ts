@@ -134,6 +134,12 @@ describe('module lifecycle hooks', { concurrent: false }, () => {
     await installModule(defineNuxtModule({ setup () { instance = tryUseNuxt() } }), {}, nuxt)
     expect(instance).toBe(nuxt)
   })
+
+  it('rejects when installed outside a nuxt context without an instance', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const result = installModule(defineNuxtModule({}))
+    await expect(result).rejects.toThrow('The active Nuxt instance is unavailable')
+  })
 })
 
 describe('module dependencies', { concurrent: false }, () => {

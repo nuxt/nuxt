@@ -206,11 +206,11 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
  * Installs a module on a Nuxt instance.
  * @deprecated Use module dependencies.
  */
-export function installModule<
+export async function installModule<
   T extends string | NuxtModule,
   Config extends Extract<NonNullable<NuxtConfig['modules']>[number], [T, any]>,
 > (moduleToInstall: T, inlineOptions?: [Config] extends [never] ? any : Config[1], nuxt: Nuxt = useNuxt()): Promise<void> {
-  return runWithNuxtContext(nuxt, () => installModuleInContext(moduleToInstall, inlineOptions, nuxt))
+  await runWithNuxtContext(nuxt, () => installModuleInContext(moduleToInstall, inlineOptions, nuxt))
 }
 
 async function installModuleInContext (moduleToInstall: string | NuxtModule, inlineOptions: any, nuxt: Nuxt): Promise<void> {
