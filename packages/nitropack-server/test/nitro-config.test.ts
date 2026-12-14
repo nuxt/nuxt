@@ -271,8 +271,8 @@ describe('nitro config', () => {
 
   it('inlines the nuxt renderer with either path separator', async () => {
     await withNitro({}, async (nitro) => {
-      expect(await isInlined(nitro, '/project/node_modules/nuxt/dist/runtime/server/renderer/index.js')).toBe(true)
-      expect(await isInlined(nitro, 'D:\\project\\node_modules\\nuxt\\dist\\runtime\\server\\renderer\\index.js')).toBe(true)
+      expect(await isInlined(nitro, '/project/node_modules/nuxt/dist/runtime/server/renderer/index.mjs')).toBe(true)
+      expect(await isInlined(nitro, 'D:\\project\\node_modules\\nuxt\\dist\\runtime\\server\\renderer\\index.mjs')).toBe(true)
     })
   })
 
@@ -630,7 +630,7 @@ describe('nitro config', () => {
             name: 'entry',
             resolveId (id, importer) {
               if (id === 'entry') { return id }
-              const from = importer === 'entry' ? join(appDir, 'entry.js') : importer
+              const from = importer === 'entry' ? join(appDir, 'entry.mjs') : importer
               if (!from?.startsWith(appDir)) { return }
               return resolveModulePath(id, { from, try: true }) ?? null
             },
