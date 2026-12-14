@@ -29,15 +29,11 @@ declare module 'nitropack' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use \`noScripts\` instead */
-    experimentalNoScripts?: boolean
   }
   interface NitroRouteRules {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use \`noScripts\` instead */
-    experimentalNoScripts?: boolean
     appMiddleware?: Record<string, boolean>
     appLayout?: string | false
   }
@@ -53,15 +49,11 @@ declare module 'nitropack/types' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use \`noScripts\` instead */
-    experimentalNoScripts?: boolean
   }
   interface NitroRouteRules {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use \`noScripts\` instead */
-    experimentalNoScripts?: boolean
     appMiddleware?: Record<string, boolean>
     appLayout?: string | false
   }

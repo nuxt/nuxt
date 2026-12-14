@@ -57,8 +57,6 @@ declare module 'nitropack' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use `noScripts` instead */
-    experimentalNoScripts?: boolean
     appMiddleware?: Record<string, boolean>
   }
   interface NitroConfig {
@@ -71,8 +69,6 @@ declare module 'nitropack/types' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use `noScripts` instead */
-    experimentalNoScripts?: boolean
     appMiddleware?: Record<string, boolean>
   }
   interface NitroConfig {
@@ -103,8 +99,6 @@ declare module 'nitropack' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use `noScripts` instead */
-    experimentalNoScripts?: boolean
   }
   interface NitroRuntimeHooks {
     'dev:ssr-logs': (ctx: { logs: DevServerLog[], path: string }) => void | Promise<void>
@@ -136,8 +130,6 @@ declare module 'nitropack/types' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use `noScripts` instead */
-    experimentalNoScripts?: boolean
   }
   interface NitroRuntimeHooks {
     'dev:ssr-logs': (ctx: { logs: DevServerLog[], path: string }) => void | Promise<void>
