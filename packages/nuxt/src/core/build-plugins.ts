@@ -24,7 +24,6 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
   addBuildPlugin(VirtualFSPlugin(nuxt, {
     mode: 'client',
     alias: {
-      '#internal/nitro': join(nuxt.options.buildDir, 'nitro.client.mjs'),
       'nitro/runtime-config': join(nuxt.options.buildDir, 'nitro.client.mjs'),
       'nitropack/runtime': join(nuxt.options.buildDir, 'nitro.client.mjs'),
     },

@@ -13,9 +13,6 @@ export function ssr (nuxt: Nuxt) {
       : [
           'nitro',
           'nitro/runtime-config',
-          // TODO: remove in v5
-          '#internal/nitro',
-          '#internal/nitro/utils',
         ],
     noExternal: [
       ...getTranspilePatterns({ isServer: true, isDev: nuxt.options.dev }),
@@ -33,8 +30,6 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string, viteConfig: Pic
     : [
         'nitro',
         'nitro/runtime-config',
-        // TODO: remove in v5
-        '#internal/nitro',
         'nitropack/runtime',
         '#internal/nuxt/paths',
         '#internal/nuxt/app-config',
