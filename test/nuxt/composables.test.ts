@@ -1041,8 +1041,22 @@ describe('routing utilities: `navigateTo`', () => {
   it('navigateTo should still allow opening safe URLs via the `open` option', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      expect(() => navigateTo('https://example.com', { open: { target: '_blank' } })).not.toThrow()
+      expect(() => navigateTo('https://example.com', { external: true, open: { target: '_blank' } })).not.toThrow()
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('navigateTo should require `external` to open an external URL', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      for (const url of ['https://example.com', '//example.com', '\\\\example.com', 'mailto:test@example.com']) {
+        expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      }
+      expect(open).not.toHaveBeenCalled()
+      navigateTo('/relative', { open: { target: '_blank' } })
+      expect(open).toHaveBeenCalledWith('/relative', '_blank', 'noopener=true')
     } finally {
       open.mockRestore()
     }
@@ -1051,7 +1065,7 @@ describe('routing utilities: `navigateTo`', () => {
   it('navigateTo should default `open.target` to `_blank`', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      navigateTo('https://example.com', { open: {} })
+      navigateTo('https://example.com', { external: true, open: {} })
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
     } finally {
       open.mockRestore()
@@ -1066,17 +1080,17 @@ describe('routing utilities: `navigateTo`', () => {
       open.mockRestore()
     })
 
-    navigateTo('https://example.com', { open: { windowFeatures: { popup: true } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { popup: true } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'popup=true, noopener=true')
 
-    navigateTo('https://example.com', { open: { windowFeatures: { noopener: false } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { noopener: false } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'noopener=false')
 
     navigateToDefaults.noopener = false
-    navigateTo('https://example.com', { open: { windowFeatures: { popup: true } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { popup: true } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'popup=true')
 
-    navigateTo('https://example.com', { open: {} })
+    navigateTo('https://example.com', { external: true, open: {} })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', '')
   })
 
@@ -1090,7 +1104,7 @@ describe('routing utilities: `navigateTo`', () => {
       navigateTo({ path: '/guide' }, { open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('/docs/guide', '_blank', 'noopener=true')
 
-      navigateTo('https://example.com', { open: { target: '_blank' } })
+      navigateTo('https://example.com', { external: true, open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
     } finally {
       appBaseURL.value = undefined
