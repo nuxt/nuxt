@@ -1,4 +1,7 @@
+import { pathToFileURL } from 'node:url'
+import { resolveModulePath } from 'exsolve'
 import { resolve } from 'pathe'
+import { withTrailingSlash } from 'ufo'
 import type { EditableTreeNode, Options as TypedRouterOptions } from 'vue-router/unplugin'
 
 import { relativizeToParent } from './utils.ts'
@@ -10,8 +13,16 @@ interface TypedRouterContext {
   originalPagePaths: WeakMap<NuxtPage, string>
 }
 
-/** Generate `types/typed-router.d.ts` from the resolved pages with `vue-router/unplugin`. */
-export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
+/**
+ * Generate `types/typed-router.d.ts` from the resolved pages with `vue-router/unplugin`, loaded
+ * from the copy of `vue-router` the app builds with. Returns `false`, without registering any
+ * hook, when the project has no copy that can be loaded.
+ */
+export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext): Promise<boolean> {
+  const unpluginPath = resolveModulePath('vue-router/unplugin', { from: withTrailingSlash(nuxt.options.appDir), try: true })
+  if (!unpluginPath) { return false }
+  const { createRoutesContext, resolveOptions } = await import(pathToFileURL(unpluginPath).href) as typeof import('vue-router/unplugin')
+
   const declarationFile = resolve(nuxt.options.buildDir, 'types/typed-router.d.ts')
 
   function addPage (parent: EditableTreeNode, page: NuxtPage) {
@@ -83,7 +94,6 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     references.push({ path: declarationFile })
   })
 
-  const { createRoutesContext, resolveOptions } = await import('vue-router/unplugin')
   const context = createRoutesContext(resolveOptions(typedRouterOptions))
 
   // Generate types/typed-router.d.ts once app pages are resolved, and again when they change
@@ -93,4 +103,6 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
       await context.scanPages(false)
     }
   })
+
+  return true
 }
