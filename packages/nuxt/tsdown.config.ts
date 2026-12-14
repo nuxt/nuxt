@@ -94,10 +94,6 @@ export default defineConfig([
     dts: { sideEffects: true },
     entry: RUNTIME_ENTRY_GLOBS,
     outDir: 'dist',
-    treeshake: {
-      // `types/augments.ts` holds only `declare global` blocks, so its side-effect import would be dropped
-      moduleSideEffects: id => /[\\/]src[\\/]app[\\/]types[\\/]augments\.ts$/.test(id) || undefined,
-    },
     plugins: [
       failOnInvalidAnnotation(),
       checkImportTargets(import.meta.dirname),
@@ -107,6 +103,11 @@ export default defineConfig([
         // Subpath path mappings relative to this package so vue-tsc can resolve
         // `#app`, `nuxt/app`, etc. when emitting declarations on a cold cache.
         tsconfig: './tsconfig.build.json',
+        outputExtension: '.mjs',
+        // Type-augmentation side-effect import from `src/app/nuxt.ts`:
+        // `./types/augments.ts` contains only `declare global` blocks and
+        // would otherwise be tree-shaken out of the built JS.
+        preserveSideEffectImports: [/(?:^|\/)types\/augments(?:\.[tj]s)?$/],
       }),
     ],
     deps: {

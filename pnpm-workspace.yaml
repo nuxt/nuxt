@@ -44,6 +44,7 @@ minimumReleaseAgeExclude:
   - fnv1a-64
   - my-bad
   - vue-bundle-renderer
+  - vue-sfc-transformer
   - unrouting
   - unimport
   - oxc-walker@1.1.1
@@ -299,7 +300,7 @@ catalogs:
     valibot: 1.6.0
     vitest: 5.1.2
     vitest-environment-nuxt: 2.0.0
-    vue-sfc-transformer: 0.3.6
+    vue-sfc-transformer: 0.3.7
     vue-tsc: 3.4.0
     zod: 4.6.7
 

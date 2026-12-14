@@ -16,7 +16,7 @@ import { getCurrentInstance, onErrorCaptured, onMounted, shallowRef, useId } fro
 import { useNuxtApp } from '../nuxt'
 import { onNuxtReady } from '../composables/ready'
 import { useState } from '../composables/state'
-import type { NuxtError } from '#app/composables/error'
+import type { NuxtError } from '../composables/error'
 import { createIdScope } from './utils'
 import { ssrErrorBoundary } from '#build/nuxt.config.mjs'
 
