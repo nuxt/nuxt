@@ -152,6 +152,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   if (nuxt4Host && !nuxt.options.experimental.inlineErrorRendering) {
     nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/arrival-request'))
   }
+  if (viteEnvironment) {
+    nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/routed-event'))
+  }
 
   for (const asset of [...nuxt.options.nitro.publicAssets || [], ...nuxt.options.nitro.serverAssets || []]) {
     if (asset?.dir) {

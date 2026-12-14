@@ -55,7 +55,7 @@ describe.skipIf(isDev || !(runsOncePerEnvInMatrix || runsWithLegacyErrors))('ear
     expect(await cacheControlFor('/cached/private/missing/_payload.json')).toBe('private, no-store')
   })
 
-  it.runIf(legacyErrorRendering)('does not advertise shared caching for a page server middleware marks private', async () => {
+  it.skipIf(isNitropack)('does not advertise shared caching for a page server middleware marks private', async () => {
     expect(await cacheControlFor('/cached/private/missing')).toBe('private, no-store')
   })
 
