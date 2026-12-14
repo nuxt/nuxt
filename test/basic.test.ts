@@ -430,11 +430,6 @@ describe('pages', () => {
     await page.close()
   })
 
-  it.skipIf(!once)('allows routes to be added dynamically', async () => {
-    const html = await $fetch<string>('/add-route-test')
-    expect(html).toContain('Hello Nuxt 3!')
-  })
-
   it.skipIf(!once)('includes page metadata from pages added in pages:extend hook', async () => {
     const res = await fetch('/page-extend')
     expect(res.headers.get('x-extend')).toEqual('added in pages:extend')

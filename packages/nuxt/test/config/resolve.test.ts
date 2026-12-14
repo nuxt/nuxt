@@ -73,6 +73,17 @@ describe('experimental', () => {
     expect((resolveConfig({ experimental: { watcher: 'parcel' } })).experimental.watcher).toBe('parcel')
   })
 
+  it.each([
+    [{}, true, true],
+    [{ early404: false }, true, false],
+    [{ staticRoutes: false }, false, false],
+    [{ staticRoutes: false, early404: true }, false, true],
+  ])('resolves `staticRoutes` and `early404` from %j', (experimental, staticRoutes, early404) => {
+    const result = resolveConfig({ experimental })
+    expect(result.experimental.staticRoutes).toBe(staticRoutes)
+    expect(result.experimental.early404).toBe(early404)
+  })
+
   it('keeps client and server error status codes in `prerenderErrorPages`', () => {
     expect((resolveConfig({ experimental: { prerenderErrorPages: [404, 500] } })).experimental.prerenderErrorPages).toEqual([404, 500])
   })

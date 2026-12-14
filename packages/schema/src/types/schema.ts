@@ -1233,17 +1233,17 @@ export interface ConfigSchema {
      * Page routes (including aliases) are converted to route patterns at build time and
      * requests are checked against them before server-side rendering begins.
      *
-     * This is opt-in as it can break apps that rely on runtime routing: pages added
-     * dynamically with `router.addRoute()` (on the server or the client), or route
-     * middleware that redirects unknown paths to existing ones. It also applies to
+     * It can break apps that rely on runtime routing: pages added dynamically with
+     * `router.addRoute()` (on the server or the client), or route middleware that
+     * redirects unknown paths to existing ones. It also applies to
      * `ssr: false` routes, which respond with a 404 error rather than the SPA shell when
      * no page can match. The option is disabled automatically in development, when using
      * `hashMode`, with a root-level catch-all page, and when a custom `app/router.options`
      * file may modify `routes`.
      *
-     * Enabled by `experimental.staticRoutes` unless set explicitly.
+     * Defaults to the value of `experimental.staticRoutes`.
      *
-     * @default false
+     * @default true
      */
     early404: boolean
 
@@ -1253,10 +1253,10 @@ export interface ConfigSchema {
      * With this option the route table cannot change at runtime: `router.addRoute()`,
      * `router.removeRoute()` and `router.clearRoutes()` throw, and are removed from the type
      * of the router returned by `useRouter()`. In exchange the server builds the route matcher
-     * once per distinct `routes` array instead of once per request, and `experimental.early404`
-     * is enabled.
+     * once per distinct `routes` array instead of once per request. Disabling it also disables
+     * `experimental.early404`, unless that is set explicitly.
      *
-     * @default false
+     * @default true
      */
     staticRoutes: boolean
 
