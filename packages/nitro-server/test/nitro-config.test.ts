@@ -428,8 +428,8 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
-  it('forbids nitro from installing dependencies while preparing', async () => {
-    await withNitro({ _prepare: true }, (_nitro, nitroConfig) => {
+  it.for([undefined, true] as const)('forbids nitro from installing dependencies while preparing, even with `deps.install: %s`', async (install) => {
+    await withNitro({ _prepare: true, nitro: { deps: { install } } }, (_nitro, nitroConfig) => {
       expect(nitroConfig.deps?.install).toBe(false)
     })
   })

@@ -487,7 +487,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   if (nuxt.options._prepare) {
     // `prepare` runs from `postinstall`, where installing would re-enter the package manager
     nitroConfig.deps ??= {}
-    nitroConfig.deps.install ??= false
+    nitroConfig.deps.install = false
   }
 
   if (serverBundler === undefined || serverBundler === 'rolldown' || serverBundler === 'vite') {
