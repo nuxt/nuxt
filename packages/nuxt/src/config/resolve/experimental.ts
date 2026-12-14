@@ -76,7 +76,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
   const experimental = withDefaults('experimental', value, {
     runtimeBaseURL: false,
     decorators: false,
-    serverAppConfig: true,
     templateRouteInjection: true,
     restoreState: false,
     noVueServer: false,
