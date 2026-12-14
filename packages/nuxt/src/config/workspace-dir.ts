@@ -40,8 +40,9 @@ function declaresPnpmPackages (contents: string): boolean {
     const inline = line.slice(colon + 1).replace(/\s#.*$/, '').trim()
     if (inline) { return !/^\[\s*\]$/.test(inline) }
 
-    const firstEntry = lines.slice(index + 1).find(entry => entry.trim() && !entry.trimStart().startsWith('#'))
-    return !!firstEntry && firstEntry.trim().startsWith('-')
+    const firstEntry = lines.slice(index + 1).find(entry => entry.trim() && !entry.trimStart().startsWith('#'))?.replace(/\s#.*$/, '').trim()
+    if (!firstEntry) { return false }
+    return firstEntry.startsWith('-') || (firstEntry.startsWith('[') && !/^\[\s*\]$/.test(firstEntry))
   }
   return false
 }
