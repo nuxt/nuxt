@@ -68,7 +68,7 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
   }
 
   const previous = composition.writers[writer]
-  composition.writers[writer] = writer === 'app' ? written : defu(written, previous)
+  composition.writers[writer] = writer === 'app' ? written : defu(written, foldSupersededShorthands(written, previous))
 
   const updates: Record<string, NitroRouteConfig> = {}
   const removals: string[] = []
@@ -139,6 +139,21 @@ function composeRouteRules (composition: RouteRulesComposition, route: string, r
   ) as NitroRouteConfig
 }
 
+/**
+ * A module's earlier rules, with the `swr` of each pattern a write gives a `cache` (and no `swr`)
+ * folded into the `cache` it means, so the written `cache` merges over it.
+ */
+function foldSupersededShorthands (written: Record<string, NitroRouteConfig>, previous: Record<string, NitroRouteConfig>): Record<string, NitroRouteConfig> {
+  const folded = { ...previous }
+  for (const route in written) {
+    const rule = written[route]!
+    if (rule.cache !== undefined && rule.swr === undefined && folded[route]?.swr !== undefined) {
+      folded[route] = foldSwrIntoCache(folded[route]!)
+    }
+  }
+  return folded
+}
+
 function renameRedirectStatusCode (rule: Record<string, any>): boolean {
   const redirect = rule.redirect
   if (!redirect || typeof redirect !== 'object' || !('statusCode' in redirect)) {
@@ -165,14 +180,18 @@ function warnRenamedStatusCodes (nuxt: Nuxt, routes: string[]): void {
  * rule makes the server replace that rule's `cache` with the shorthand's own.
  */
 function normalizeRouteRule (rule: NitroRouteConfig): Record<string, any> {
-  const normalized: Record<string, any> = { ...rule }
-  if (normalized.swr === false) {
-    normalized.cache = normalized.cache ? { ...normalized.cache, swr: false } : false
-  } else if (normalized.swr !== undefined) {
-    normalized.cache = { ...normalized.cache, swr: true, ...typeof normalized.swr === 'number' ? { maxAge: normalized.swr } : {} }
+  return expandAppMiddleware(foldSwrIntoCache(rule))
+}
+
+function foldSwrIntoCache (rule: NitroRouteConfig): Record<string, any> {
+  const folded: Record<string, any> = { ...rule }
+  if (folded.swr === false) {
+    folded.cache = folded.cache ? { ...folded.cache, swr: false } : false
+  } else if (folded.swr !== undefined) {
+    folded.cache = { ...folded.cache, swr: true, ...typeof folded.swr === 'number' ? { maxAge: folded.swr } : {} }
   }
-  delete normalized.swr
-  return expandAppMiddleware(normalized)
+  delete folded.swr
+  return folded
 }
 
 function expandAppMiddleware (rule: Record<string, any>): Record<string, any> {
