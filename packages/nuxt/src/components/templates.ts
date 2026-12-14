@@ -1,6 +1,7 @@
 import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
+import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import type { Component, ComponentMeta, NuxtApp, NuxtPage, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
@@ -203,7 +204,10 @@ function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean)
 }
 
 function toTypeImportPath (baseDir: string, filePath: string) {
-  return (isAbsolute(filePath) ? relative(baseDir, filePath) : filePath).replace(NON_VUE_RE, '')
+  if (!isAbsolute(filePath)) {
+    return filePath.replace(NON_VUE_RE, '')
+  }
+  return resolveTypeImportSpecifier(filePath, baseDir)
 }
 
 function renderDynamicTypeImport (baseDir: string, filePath: string, exportName: string) {

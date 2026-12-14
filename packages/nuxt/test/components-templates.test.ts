@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, relative } from 'pathe'
+import { describe, expect, it, onTestFinished } from 'vitest'
 
 import { componentsDeclarationTemplate, componentsTypeTemplate } from '../src/components/templates.ts'
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../src/components/builtin-metadata.ts'
@@ -117,6 +120,18 @@ describe('component type templates', () => {
     expect(declaration).not.toContain('components/Paired.server.vue')
     expect(types.match(/^ {2}Paired:/gm)).toHaveLength(1)
     expect(types.match(/^ {2}LazyPaired:/gm)).toHaveLength(1)
+  })
+
+  it('names the declaration sibling of an extensionless component published as `.mjs`', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nuxt-component-types-'))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    writeFileSync(join(dir, 'foo.mjs'), 'export default {}\n')
+    writeFileSync(join(dir, 'foo.d.mts'), 'declare const component: unknown\nexport default component\n')
+
+    const { declaration, types } = await renderTemplates([makeComponent({ pascalName: 'Foo', filePath: join(dir, 'foo') })])
+
+    expect(declaration).toContain(relative('/root/.nuxt', join(dir, 'foo.mjs')))
+    expect(types).toContain(relative('/root/.nuxt/types', join(dir, 'foo.mjs')))
   })
 
   it('keeps the componentName literal union open to arbitrary strings', async () => {

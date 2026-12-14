@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { describe, expect, it } from 'vitest'
 import { packageName, resolveDeclarationPath, resolveTypePaths } from '../src/types.ts'
+import { resolveTypeImportSpecifier } from '../src/internal/type-specifier.ts'
 
 const fixtureDir = fileURLToPath(new URL('./types-fixture', import.meta.url))
 
@@ -40,6 +41,15 @@ describe('resolveDeclarationPath', () => {
 
   it('returns the runtime path unchanged when no declaration sibling exists', async () => {
     expect(await resolveDeclarationPath(`${fixtureDir}/cache.mjs`)).toBe(`${fixtureDir}/cache.mjs`)
+  })
+})
+
+describe('resolveTypeImportSpecifier', () => {
+  it('does not throw for a path beneath a file', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kit-type-specifier-')))
+    writeFileSync(join(root, 'blocker'), '')
+
+    expect(resolveTypeImportSpecifier(join(root, 'blocker', 'foo.vue'), root)).toBe('./blocker/foo.vue')
   })
 })
 

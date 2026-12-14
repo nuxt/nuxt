@@ -1,0 +1,56 @@
+import { readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { join } from 'pathe'
+import { withoutTrailingSlash } from 'ufo'
+import ts from 'typescript'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { buildNuxt } from '@nuxt/kit'
+import { loadNuxt } from '../src/index.ts'
+
+const fixtureDir = withoutTrailingSlash(fileURLToPath(new URL('./imports-preset-fixture', import.meta.url)))
+
+describe('generated auto import declarations', () => {
+  it('names the declaration of an extensionless alias that only holds `.mjs` and `.d.mts`', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'nuxt-import-declarations-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    await mkdir(join(dir, 'runtime/bar'), { recursive: true })
+    await writeFile(join(dir, 'runtime/foo.mjs'), 'export const useFoo = () => true\n')
+    await writeFile(join(dir, 'runtime/foo.d.mts'), 'export declare const useFoo: () => boolean\n')
+    await writeFile(join(dir, 'runtime/bar/index.mjs'), 'export const useBar = () => true\n')
+    await writeFile(join(dir, 'runtime/bar/index.d.mts'), 'export declare const useBar: () => boolean\n')
+    const buildDir = join(dir, '.nuxt')
+
+    const nuxt = await loadNuxt({
+      cwd: fixtureDir,
+      ready: true,
+      overrides: {
+        _prepare: true,
+        buildDir,
+        alias: { '#fixture/': join(dir, 'runtime') },
+        imports: {
+          presets: [
+            { from: '#fixture/foo', imports: ['useFoo'] },
+            { from: '#fixture/bar', imports: ['useBar'] },
+          ],
+        },
+      },
+    })
+    onTestFinished(() => nuxt.close())
+
+    await rm(buildDir, { recursive: true, force: true })
+    await buildNuxt(nuxt)
+
+    const declaration = join(buildDir, 'types/imports.d.ts')
+    const dts = readFileSync(declaration, 'utf8')
+
+    for (const [name, file] of [['useFoo', 'foo.mjs'], ['useBar', 'bar/index.mjs']] as const) {
+      const specifier = dts.match(new RegExp(`const ${name}: typeof import\\('([^']+)'\\)\\.${name}`))?.[1]
+      expect(specifier).toMatch(new RegExp(`/runtime/${file.replaceAll('.', '\\.')}$`))
+
+      const { resolvedModule } = ts.resolveModuleName(specifier!, declaration, { moduleResolution: ts.ModuleResolutionKind.Bundler }, ts.sys)
+      expect(resolvedModule?.resolvedFileName).toBe(join(dir, 'runtime', file.replace(/\.mjs$/, '.d.mts')))
+    }
+  })
+})

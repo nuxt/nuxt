@@ -44,6 +44,14 @@ function hasPackageEntry (dir: string): boolean {
   }
 }
 
+function isFile (path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+  } catch {
+    return false
+  }
+}
+
 function resolveTypeFile (file: string): string {
   if (EXPLICIT_EXT_RE.test(file)) {
     return resolveExplicitFile(file)
@@ -51,7 +59,7 @@ function resolveTypeFile (file: string): string {
   if (STRIPPABLE_EXT_RE.test(file)) {
     return file.replace(STRIPPABLE_EXT_RE, '')
   }
-  if (!isAbsolute(file) || statSync(file, { throwIfNoEntry: false })?.isFile()) {
+  if (!isAbsolute(file) || isFile(file)) {
     return file
   }
   for (const base of [file, join(file, 'index')]) {
