@@ -1237,12 +1237,30 @@ exports[`options resolution > resolves prerender lists in both prerender and nit
 }
 `;
 
+exports[`options resolution > resolves root and teleport ids customised 1`] = `
+{
+  "changes": {
+    "app.rootAttrs.class": "root",
+    "app.rootAttrs.id": "app",
+    "app.teleportAttrs.id": "modals",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves root and teleport ids disabled 1`] = `
 {
   "changes": {
     "app.rootAttrs.id": false,
     "app.teleportAttrs.id": false,
   },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves root and teleport ids undefined 1`] = `
+{
+  "changes": {},
   "diagnostics": [],
 }
 `;
