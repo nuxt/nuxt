@@ -62,9 +62,9 @@ export const NUXT_DEFER_PREFETCH_HINTS: boolean = true
 /** Head entries configured in `app.head`. */
 export const appHead: SerializableHead = {}
 export const appRootTag: string = 'div'
-export const appRootAttrs: Record<string, string> = { id: '__nuxt' }
+export const appRootAttrs: Record<string, string | false> = { id: '__nuxt' }
 export const appTeleportTag: string = 'div'
-export const appTeleportAttrs: Record<string, string> = { id: 'teleports' }
+export const appTeleportAttrs: Record<string, string | false> = { id: 'teleports' }
 export const appSpaLoaderTag: string = 'div'
 export const appSpaLoaderAttrs: Record<string, string> = { id: '__nuxt-loader' }
 export const spaLoadingTemplateOutside: boolean = false

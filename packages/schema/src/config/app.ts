@@ -170,10 +170,7 @@ export default defineResolvers({
     rootAttrs: {
       $resolve: async (val, get) => {
         const rootId = await get('app.rootId')
-        return {
-          id: rootId === false ? undefined : (rootId || '__nuxt'),
-          ...typeof val === 'object' ? val : {},
-        }
+        return defu(typeof val === 'object' ? val as Record<string, any> : undefined, { id: rootId === false ? undefined : (rootId || '__nuxt') })
       },
     },
     teleportTag: {
@@ -185,10 +182,7 @@ export default defineResolvers({
     teleportAttrs: {
       $resolve: async (val, get) => {
         const teleportId = await get('app.teleportId')
-        return {
-          id: teleportId === false ? undefined : (teleportId || 'teleports'),
-          ...typeof val === 'object' ? val : {},
-        }
+        return defu(typeof val === 'object' ? val as Record<string, any> : undefined, { id: teleportId === false ? undefined : (teleportId || 'teleports') })
       },
     },
     spaLoaderTag: {

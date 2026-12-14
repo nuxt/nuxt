@@ -53,6 +53,9 @@ export const cases: Record<string, NuxtConfig> = {
   'head with viewport': { app: { head: { meta: [{ name: 'viewport', content: 'width=500' }], charset: 'latin1' } } },
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   'root and teleport ids disabled': { app: { rootId: false as never, teleportId: false } },
+  'root and teleport attrs ids disabled': { app: { rootAttrs: { id: false }, teleportAttrs: { id: false } } },
+  'root and teleport ids undefined': { app: { rootAttrs: { id: undefined }, teleportAttrs: { id: undefined } } },
+  'root and teleport ids customised': { app: { rootAttrs: { id: 'app', class: 'root' }, teleportAttrs: { id: 'modals' } } },
   'view transitions in app': { app: { viewTransition: true } },
   'view transitions in experimental': { experimental: { viewTransition: { enabled: 'always', types: ['slide'] } } },
   'base URL and assets dir': { app: { baseURL: '/base/', buildAssetsDir: 'assets', cdnURL: 'https://cdn.example.com' } },

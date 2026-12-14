@@ -90,16 +90,10 @@ function resolveAppNamespace (value: unknown, experimentalViewTransition: unknow
     viewTransition: resolveViewTransition(app.viewTransition, experimentalViewTransition),
     rootId,
     rootTag: string('app.rootTag', app.rootTag, 'div'),
-    rootAttrs: {
-      id: rootId === false ? undefined : rootId,
-      ...typeof app.rootAttrs === 'object' ? app.rootAttrs : {},
-    },
+    rootAttrs: defu(app.rootAttrs, { id: rootId === false ? undefined : rootId }),
     teleportTag: string('app.teleportTag', app.teleportTag, 'div'),
     teleportId,
-    teleportAttrs: {
-      id: teleportId === false ? undefined : teleportId,
-      ...typeof app.teleportAttrs === 'object' ? app.teleportAttrs : {},
-    },
+    teleportAttrs: defu(app.teleportAttrs, { id: teleportId === false ? undefined : teleportId }),
     spaLoaderTag: string('app.spaLoaderTag', app.spaLoaderTag, 'div'),
   })
 }
