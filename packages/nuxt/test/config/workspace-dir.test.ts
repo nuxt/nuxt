@@ -5,10 +5,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { resolveNuxtOptions } from '../../src/config/index.ts'
 
-let parentDir: string
+const parentDirs: string[] = []
 
 async function resolveWorkspaceDir (parentFiles: Record<string, string>, projectFiles: Record<string, string>, config: { workspaceDir?: string } = {}) {
-  parentDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-workspace-dir-')))
+  const parentDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-workspace-dir-')))
+  parentDirs.push(parentDir)
   const rootDir = join(parentDir, 'project')
   for (const [dir, files] of [[parentDir, parentFiles], [rootDir, projectFiles]] as const) {
     for (const [file, contents] of Object.entries(files)) {
@@ -23,7 +24,7 @@ async function resolveWorkspaceDir (parentFiles: Record<string, string>, project
 
 describe('workspaceDir', () => {
   afterEach(async () => {
-    await rm(parentDir, { recursive: true, force: true })
+    await Promise.all(parentDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
   })
 
   it('does not resolve to a parent directory that only has a lockfile', async () => {
