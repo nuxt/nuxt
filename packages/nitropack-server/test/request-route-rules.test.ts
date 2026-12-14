@@ -128,6 +128,9 @@ describe('request route rules', () => {
       '/rep2/{!%2B}+': { matches: ['/rep2/!+', '/rep2/!+!+', '/rep2/!%2B'], misses: ['/rep2/!', '/rep2/!!', '/rep2/+'] },
       '/once/{%2B}': { matches: ['/once/+', '/once/%2B'], misses: ['/once/++', '/once/x'] },
       '/opt/{!%2B}?x': { matches: ['/opt/!+x', '/opt/x'], misses: ['/opt/!x', '/opt/!+!+x'] },
+      '/lit/{.x}%2B': { matches: ['/lit/.x+', '/lit/.x%2B'], misses: ['/lit/.x', '/lit/.x.x', '/lit/ax', '/lit/.x++'] },
+      '/lit2/{x}%2B': { matches: ['/lit2/x+', '/lit2/x%2B'], misses: ['/lit2/x', '/lit2/xx'] },
+      '/lit3/{!x}%2B%2B': { matches: ['/lit3/!x++', '/lit3/!x%2B%2B'], misses: ['/lit3/!x', '/lit3/!x+', '/lit3/!x!x'] },
       '/i/:id%28x%29/a%40b': { matches: ['/i/1(x)/a@b', '/i/1%28x%29/a%40b'], misses: ['/i/1(x)/ab', '/i/1/a@b'] },
       '/f/:id(\\d+)%28x%29': { matches: ['/f/1(x)', '/f/1%28x%29'], misses: ['/f/a(x)', '/f/1x', '/f/1'] },
       '/g/%28x%29:id': { matches: ['/g/(x)1', '/g/%28x%291'], misses: ['/g/x1', '/g/(x)'] },
@@ -162,6 +165,24 @@ describe('request route rules', () => {
         expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: true } })
       }
       for (const path of ['/reports/1(draft)', '/reports/1%28draft%29', '/reports/1{x}', '/reports/1%7Bx%7D']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: false } })
+      }
+    }
+  })
+
+  it('matches an encoded `+` after a brace group literally', async () => {
+    const routeRules = {
+      '/reports/**': { appMiddleware: { auth: true } },
+      '/reports/{.public}%2B': { appMiddleware: { auth: false } },
+    }
+
+    for (const fold of [true, false]) {
+      vi.resetModules()
+      const { matchRouteRules } = await load({ fold, routeRules })
+      for (const path of ['/reports/.public', '/reports/xpublic', '/reports/.public.public', '/reports/1']) {
+        expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: true } })
+      }
+      for (const path of ['/reports/.public+', '/reports/.public%2B']) {
         expect(matchRouteRules(path), `${path} (fold: ${fold})`).toEqual({ appMiddleware: { auth: false } })
       }
     }
