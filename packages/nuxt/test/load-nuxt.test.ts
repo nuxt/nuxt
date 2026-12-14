@@ -169,7 +169,9 @@ describe('loadNuxt', () => {
   it('expect hooks to get the correct context outside of initNuxt', async () => {
     const nuxt = await loadNuxt({
       cwd: repoRoot,
+      overrides: { future: { compatibilityVersion: 5 } },
     })
+    onTestFinished(() => nuxt.close())
 
     // @ts-expect-error - random hook
     nuxt.hook('test', () => {
@@ -181,13 +183,17 @@ describe('loadNuxt', () => {
     // second nuxt context
     const second = await loadNuxt({
       cwd: repoRoot,
+      overrides: { future: { compatibilityVersion: 5 } },
     })
+    onTestFinished(() => second.close())
 
     expect(second.__name).not.toBe(nuxt.__name)
     expect(tryUseNuxt()?.__name).not.toBe(nuxt.__name)
+    expect(tryUseNuxt()?.__name).not.toBe(second.__name)
 
     // @ts-expect-error - random hook
     await nuxt.callHook('test')
+    expect(second.runWithContext(() => useNuxt())).toBe(second)
 
     expect(loggerWarn).not.toHaveBeenCalled()
   })

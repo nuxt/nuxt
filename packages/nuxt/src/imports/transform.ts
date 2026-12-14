@@ -2,11 +2,10 @@ import { createUnplugin } from 'unplugin'
 import type { Import, Unimport } from 'unimport'
 import type { EnvironmentModuleGraph, EnvironmentModuleNode } from 'vite'
 import { normalize } from 'pathe'
-import { tryUseNuxt } from '@nuxt/kit'
 
 import { isJS, isVue, vitestCacheKey } from '../core/utils/index.ts'
 import { installNuxtModule } from '../core/features.ts'
-import type { ImportsOptions } from 'nuxt/schema'
+import type { ImportsOptions, Nuxt } from 'nuxt/schema'
 
 const NODE_MODULES_RE = /[\\/]node_modules[\\/]/
 const IMPORTS_RE = /(['"])#imports\1/
@@ -26,6 +25,7 @@ interface TransformPluginOptions {
    */
   getImportsVersion?: () => number
   getImportsHash?: () => string
+  nuxt?: Nuxt
 }
 
 /** Serialises the fields of `imports` that affect the code injected into consumers. */
@@ -61,7 +61,7 @@ function isTransformed (options: Partial<ImportsOptions>, id: string) {
   return isVue(id, { type: ['script', 'template'] }) || isJS(id)
 }
 
-export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash }: TransformPluginOptions) => createUnplugin(() => {
+export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash, nuxt }: TransformPluginOptions) => createUnplugin(() => {
   const invalidatedAt = new WeakMap<object, Map<string, number>>()
 
   return {
@@ -78,8 +78,8 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
       }
 
       const { s, imports } = await ctx.injectImports(code, id, { autoImport: options.autoImport && !isNodeModule })
-      if (imports.some(i => i.from === '#app/composables/script-stubs') && tryUseNuxt()?.options.test === false) {
-        installNuxtModule('@nuxt/scripts')
+      if (imports.some(i => i.from === '#app/composables/script-stubs') && nuxt?.options.test === false) {
+        installNuxtModule('@nuxt/scripts', nuxt)
       }
 
       if (s.hasChanged()) {

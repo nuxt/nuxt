@@ -164,6 +164,7 @@ export default defineNuxtModule<Partial<ImportsOptions>>({
       refreshImports: file => refreshImports(file),
       getImportsVersion: () => importsVersion,
       getImportsHash: () => importsHash ??= hash(getImportsSignature(resolvedImports)),
+      nuxt,
     }))
 
     const priorities = getLayerDirectories(nuxt).map((dirs, i) => [dirs.app, -i] as const).sort(([a], [b]) => b.length - a.length)

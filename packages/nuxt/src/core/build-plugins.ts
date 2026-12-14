@@ -57,7 +57,7 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
   addBuildPlugin(RemovePluginMetadataPlugin(nuxt, 'server'), { client: false })
   addBuildPlugin(RemovePluginMetadataPlugin(nuxt, 'client'), { server: false })
 
-  addBuildPlugin(PrehydrateTransformPlugin())
+  addBuildPlugin(PrehydrateTransformPlugin(nuxt))
 
   if (!nuxt.options.dev && !nuxt.options.experimental.globalFetch) {
     addBuildPlugin(DollarFetchGlobalPlugin(nuxt), { server: false })

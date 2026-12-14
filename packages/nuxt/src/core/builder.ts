@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import type { EventType } from '@parcel/watcher'
 import type { FSWatcher } from 'chokidar'
-import { createIsIgnored, directoryToURL, getAddDependencyCommand, getLayerDirectories, importModule, isIgnored, recoverThrottledChanges, useNuxt, writeTypes } from '@nuxt/kit'
+import { createIsIgnored, directoryToURL, getAddDependencyCommand, getLayerDirectories, importModule, recoverThrottledChanges, writeTypes } from '@nuxt/kit'
 import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics, isWithinDir } from '@nuxt/kit/internal'
 import { debounce } from 'perfect-debounce'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
@@ -14,7 +14,11 @@ import { createChangedFileFilter } from './template-dependencies.ts'
 import { cleanupCaches, getVueHash } from './cache.ts'
 import type { Nuxt, NuxtBuilder, NuxtHooks } from 'nuxt/schema'
 
-export async function build (nuxt: Nuxt): Promise<void> {
+export function build (nuxt: Nuxt): Promise<void> {
+  return nuxt.runWithContext(() => buildNuxt(nuxt))
+}
+
+async function buildNuxt (nuxt: Nuxt): Promise<void> {
   const builderPromise = nuxt.options._prepare ? undefined : resolveBuilder(nuxt)
   builderPromise?.catch(() => {})
 
@@ -179,22 +183,21 @@ function onWatchEvent (watcher: FSWatcher, callback: (event: WatchEvent, path: s
 
 async function watch (nuxt: Nuxt) {
   if (nuxt.options.experimental.watcher === 'parcel') {
-    const success = await createParcelWatcher()
+    const success = await createParcelWatcher(nuxt)
     if (success) { return }
   }
 
   const { watch: chokidarWatch } = await import('chokidar')
   if (nuxt.options.experimental.watcher === 'chokidar') {
-    return createWatcher(chokidarWatch)
+    return createWatcher(nuxt, chokidarWatch)
   }
 
-  return createGranularWatcher(chokidarWatch)
+  return createGranularWatcher(nuxt, chokidarWatch)
 }
 
 type ChokidarWatch = typeof import('chokidar').watch
 
-function createWatcher (chokidarWatch: ChokidarWatch) {
-  const nuxt = useNuxt()
+function createWatcher (nuxt: Nuxt, chokidarWatch: ChokidarWatch) {
   const isIgnored = createIsIgnored(nuxt)
 
   const layerDirs = getLayerDirectories(nuxt)
@@ -235,8 +238,7 @@ function createWatcher (chokidarWatch: ChokidarWatch) {
   })
 }
 
-function createGranularWatcher (chokidarWatch: ChokidarWatch) {
-  const nuxt = useNuxt()
+function createGranularWatcher (nuxt: Nuxt, chokidarWatch: ChokidarWatch) {
   const isIgnored = createIsIgnored(nuxt)
 
   if (nuxt.options.debug && nuxt.options.debug.watchers) {
@@ -292,8 +294,8 @@ function createGranularWatcher (chokidarWatch: ChokidarWatch) {
   }
 }
 
-async function createParcelWatcher () {
-  const nuxt = useNuxt()
+async function createParcelWatcher (nuxt: Nuxt) {
+  const isIgnored = createIsIgnored(nuxt)
   if (nuxt.options.debug && nuxt.options.debug.watchers) {
     // eslint-disable-next-line no-console
     console.time('[nuxt] builder:parcel:watch')
@@ -417,6 +419,7 @@ function clearBuildHooks (nuxt: Nuxt): void {
 }
 
 export function resolvePathsToWatch (nuxt: Nuxt, opts: { parentDirectories?: boolean } = {}): Set<string> {
+  const isIgnored = createIsIgnored(nuxt)
   const pathsToWatch = new Set<string>()
   for (const dirs of getLayerDirectories(nuxt)) {
     if (!isIgnored(dirs.app)) {

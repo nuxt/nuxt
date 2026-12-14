@@ -158,9 +158,9 @@ export const IslandsTransformPlugin = (options: ServerOnlyComponentTransformPlug
 
           if (hasNuxtClient) {
             if (!options.selectiveClient) {
-              reportOnce(pathname, code, () => componentDiagnostics.NUXT_B3007({ file: linkToAlias(id) }))
+              reportOnce(pathname, code, () => componentDiagnostics.NUXT_B3007({ file: linkToAlias(id, options.nuxt) }))
             } else if (!isVite) {
-              reportOnce(pathname, code, () => componentDiagnostics.NUXT_B3013({ file: linkToAlias(id) }))
+              reportOnce(pathname, code, () => componentDiagnostics.NUXT_B3013({ file: linkToAlias(id, options.nuxt) }))
             }
           }
 

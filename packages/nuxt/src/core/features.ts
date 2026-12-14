@@ -1,18 +1,18 @@
 import { resolvePackageJSON } from 'pkg-types'
-import { getAddDependencyCommand, useNuxt, useTerminal } from '@nuxt/kit'
+import { getAddDependencyCommand, useTerminal } from '@nuxt/kit'
 import { buildDiagnostics, configDiagnostics } from '@nuxt/kit/internal'
 import { isCI, provider } from 'std-env'
+import type { Nuxt } from 'nuxt/schema'
 
 const installPrompts = new Set<string>()
 
 /**
  * Offer to install a module that is used but missing, once per process.
  */
-export async function installNuxtModule (name: string) {
+export async function installNuxtModule (name: string, nuxt: Nuxt) {
   if (installPrompts.has(name)) { return }
   installPrompts.add(name)
 
-  const nuxt = useNuxt()
   const rootDir = nuxt.options.rootDir
 
   for (const parent of nuxt.options.modulesDir) {

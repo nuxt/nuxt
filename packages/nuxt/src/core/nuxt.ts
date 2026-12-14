@@ -97,8 +97,8 @@ export function createNuxt (options: NuxtOptions): Nuxt {
 
   // TODO: remove in nuxt v5
   // eslint-disable-next-line @typescript-eslint/no-deprecated
-  if (!nuxtCtx.tryUse()) {
-    // backward compatibility with 3.x
+  if (options.future.compatibilityVersion < 5 && !nuxtCtx.tryUse()) {
+    // backward compatibility with 3.x / 4.x
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     nuxtCtx.set(nuxt)
     nuxt.hook('close', () => {
@@ -162,7 +162,7 @@ async function initNuxt (nuxt: Nuxt) {
   // Prompt to install `@nuxt/scripts` if user has configured it
   // @ts-expect-error scripts types are not present as the module is not installed
   if (nuxt.options.scripts && !nuxt.options._modules.some(m => m === '@nuxt/scripts' || m === '@nuxt/scripts-nightly')) {
-    installNuxtModule('@nuxt/scripts')
+    installNuxtModule('@nuxt/scripts', nuxt)
   }
 
   addCoreBuildPlugins(nuxt)

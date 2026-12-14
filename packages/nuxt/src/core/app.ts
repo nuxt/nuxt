@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks'
 import { dirname, join, resolve } from 'pathe'
 import { defu } from 'defu'
 import { Diagnostic } from 'nostics'
-import { findPath, getLayerDirectories, normalizePlugin, normalizeTemplate, resolveFiles, resolvePath } from '@nuxt/kit'
+import { findPath, getLayerDirectories, normalizePlugin, normalizeTemplate, resolveFiles, resolvePath, runWithNuxtContext } from '@nuxt/kit'
 import { buildDiagnostics, pageDiagnostics, pluginDiagnostics, trackPendingTemplate } from '@nuxt/kit/internal'
 
 import { linkToAlias, logger } from '../utils.ts'
@@ -50,7 +50,11 @@ const postTemplates = new Set([
   defaultTemplates.pluginsDeclaration.filename,
 ])
 
-export async function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?: (template: ResolvedNuxtTemplate<any>) => boolean } = {}) {
+export function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?: (template: ResolvedNuxtTemplate<any>) => boolean } = {}) {
+  return runWithNuxtContext(nuxt, () => generateAppInContext(nuxt, app, options))
+}
+
+async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, options: { filter?: (template: ResolvedNuxtTemplate<any>) => boolean }) {
   const generateStart = performance.now()
   await resolveApp(nuxt, app)
   const resolvedAt = performance.now()

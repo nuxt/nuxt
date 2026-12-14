@@ -333,7 +333,7 @@ describe('app component head in a nuxt build', async () => {
 
   it('leaves an app component that only exists in the virtual file system alone', async () => {
     expect(await build((nuxt) => {
-      const template = addTemplate({ filename: 'virtual-app.vue', getContents: () => sfc })
+      const template = nuxt.runWithContext(() => addTemplate({ filename: 'virtual-app.vue', getContents: () => sfc }))
       nuxt.hook('app:resolve', (app) => { app.mainComponent = template.dst })
     })).toEqual({ appComponentHead: [], removed: false })
   })

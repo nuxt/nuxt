@@ -607,6 +607,7 @@ export default defineNuxtModule({
         routesId: toVirtualId(resolve(nuxt.options.buildDir, 'routes.mjs'), nuxt),
         extractedKeys: nuxt.options.experimental.scanPageMeta ? extractedKeys : [],
         extractSerializable: shouldExtractSerializablePageMeta(nuxt),
+        nuxt,
       }))
       if (nuxt.options.experimental.normalizePageNames) {
         addBuildPlugin(PageComponentNamePlugin({ nuxt }))

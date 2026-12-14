@@ -5,7 +5,7 @@ import escapeRE from 'escape-string-regexp'
 import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
-import { tryUseNitro } from '@nuxt/kit'
+import { runWithNuxtContext, tryUseNitro } from '@nuxt/kit'
 import { bundlerDiagnostics, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, pageDiagnostics, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 import type { Nitro } from 'nitropack/types'
 import { resolveModulePath } from 'exsolve'
@@ -739,7 +739,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
     }
     const componentIslandsActive = hasActiveComponentIslands(ctx)
     const componentIslands = shouldEnableComponentIslands(ctx.nuxt, ctx.app)
-    const nitro = tryUseNitro() as Nitro | undefined
+    const nitro = runWithNuxtContext(ctx.nuxt, tryUseNitro) as Nitro | undefined
     const routeRules = nitro ? Object.values(nitro.options.routeRules) : Object.values(ctx.nuxt.options.routeRules || {})
     const hasCachedRoutes = routeRules.some(r => r?.isr || r?.cache)
     const isStatic = nitro ? nitro.options.static : !!ctx.nuxt.options.nitro.static
@@ -883,7 +883,7 @@ export const routeRulesTemplate: NuxtTemplate = {
   dependsOn: (change, { nuxt }) => !!nuxt.options.experimental.inlineRouteRules || ROUTER_OPTIONS_FILE_RE.test(change.path),
   async getContents ({ nuxt }) {
     const matching = getRouteRulesMatching(nuxt)
-    const allRoutes = matching.resolveRoutes(nuxt)
+    const allRoutes = runWithNuxtContext(nuxt, () => matching.resolveRoutes(nuxt))
     reportChangedRouteRuleKeys(nuxt, allRoutes)
     const pageRoutes = matching.resolvePageRoutes(allRoutes)
       .filter(route => route.route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys))
