@@ -455,9 +455,11 @@ describe('nitro config', () => {
   it.for([
     [4, false, true],
     [4, true, false],
+    [4, undefined, false],
     [5, false, false],
   ] as const)('keeps the arrival request for the error handler on a Nuxt %i host with `inlineErrorRendering: %s`: %s', async ([major, inlineErrorRendering, expected]) => {
-    await withNitro({ modules: [asNuxtMajor(major)], experimental: { inlineErrorRendering } }, (_nitro, nitroConfig) => {
+    const experimental = { inlineErrorRendering } as NuxtConfig['experimental']
+    await withNitro({ modules: [asNuxtMajor(major)], experimental }, (_nitro, nitroConfig) => {
       expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]arrival-request$/.test(plugin))).toBe(expected)
     })
   })

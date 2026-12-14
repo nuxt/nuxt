@@ -1,6 +1,7 @@
 import { resolveModulePath } from 'exsolve'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
+import { isNuxtMajorVersion } from '../compatibility.ts'
 import { useNuxt } from '../context.ts'
 import { resolveAlias } from '../resolve.ts'
 import { directoryToURL } from './esm.ts'
@@ -112,7 +113,7 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
   const streamingEnabled = typeof streaming === 'object' && !!streaming.enabled
 
   // deprecated or absent depending on the Nuxt version
-  const { parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { parseErrorData?: boolean, renderJsonPayloads?: boolean }
+  const { inlineErrorRendering, parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { inlineErrorRendering?: boolean, parseErrorData?: boolean, renderJsonPayloads?: boolean }
 
   const values: Record<Exclude<RendererConfigName, 'NUXT_JSON_PAYLOADS'>, string> & { NUXT_JSON_PAYLOADS?: string } = {
     NUXT_NO_SSR: String(nuxt.options.ssr === false),
@@ -130,7 +131,8 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_EARLY_404: 'false',
     NUXT_PAGE_MATCHER: 'undefined',
     NUXT_SPA_PAGE_MATCHER: 'undefined',
-    NUXT_INLINE_ERROR_RENDERING: String(!!nuxt.options.experimental.inlineErrorRendering),
+    // `inlineErrorRendering` is only in the schema of a Nuxt 4 host
+    NUXT_INLINE_ERROR_RENDERING: String(isNuxtMajorVersion(4, nuxt) ? inlineErrorRendering !== false : true),
     PARSE_ERROR_DATA: String(!!parseErrorData),
     ...renderJsonPayloads === undefined ? {} : { NUXT_JSON_PAYLOADS: String(!!renderJsonPayloads) },
     NUXT_PAYLOAD_EXTRACTION: String(payloadExtraction !== false),
