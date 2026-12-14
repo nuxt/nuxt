@@ -9,13 +9,13 @@ const showThrowing = ref(false)
     </h1>
     <NuxtErrorBoundary>
       <VaporThrowsHandler />
-      <template #error="{ error, clearError }">
+      <template #error="{ error, clearBoundaryError }">
         <div data-testid="handler-error">
           {{ error }}
         </div>
         <button
           data-testid="handler-clear"
-          @click="clearError"
+          @click="clearBoundaryError"
         >
           clear
         </button>

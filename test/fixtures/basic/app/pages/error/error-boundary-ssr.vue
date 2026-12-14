@@ -6,12 +6,12 @@
 
     <NuxtErrorBoundary>
       <BreakInSetup class="ssr-boundary-sync-default" />
-      <template #error="{ error, clearError }">
+      <template #error="{ error, clearBoundaryError }">
         <div class="ssr-boundary-sync-error">
           <p>sync boundary caught: {{ error.message }}</p>
           <button
             id="clear-sync-error"
-            @click="clearError"
+            @click="clearBoundaryError"
           >
             clear
           </button>

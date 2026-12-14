@@ -1,7 +1,7 @@
 <template>
   <slot
     v-if="error"
-    v-bind="{ error, clearError, clearBoundaryError: clearError }"
+    v-bind="{ error, clearBoundaryError }"
     name="error"
   />
 
@@ -45,15 +45,13 @@ defineSlots<{
     error: BoundaryError
     /** Clears the boundary's error and re-renders the default slot. */
     clearBoundaryError: () => void
-    /** @deprecated Use `clearBoundaryError` instead. */
-    clearError: () => void
   }): any
   default(): any
 }>()
 
 const error = shallowRef<BoundaryError | null>(null)
 
-function clearError () {
+function clearBoundaryError () {
   error.value = null
 }
 
@@ -73,7 +71,7 @@ if (import.meta.client) {
       if (props.retryOnClient) {
         onMounted(() => {
           retried = true
-          clearError()
+          clearBoundaryError()
         })
       }
     }
@@ -102,8 +100,6 @@ if (import.meta.client) {
 
 defineExpose({
   error,
-  /** @deprecated Use `clearBoundaryError` instead. */
-  clearError,
-  clearBoundaryError: clearError,
+  clearBoundaryError,
 })
 </script>

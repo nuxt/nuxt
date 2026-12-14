@@ -44,35 +44,6 @@ describe('NuxtErrorBoundary', () => {
             },
           })),
           error: (
-            { error, clearError }: Parameters<ComponentSlots<typeof NuxtErrorBoundary>['error']>[0],
-          ) => h('button', { onClick: () => clearError() }, error.toString()),
-        }))
-      },
-    })
-    await nextTick()
-    expect(el.html()).toMatchInlineSnapshot(`"<div><button>Error: test error</button></div>"`)
-    await el.find('button').trigger('click')
-    expect(el.html()).toMatchInlineSnapshot(`"<div><span>default</span></div>"`)
-    el.unmount()
-    vi.resetAllMocks()
-  })
-
-  it('should clear the error with `clearBoundaryError`', async () => {
-    let thrown = false
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const el = mount({
-      setup () {
-        return () => h('div', {}, h(NuxtErrorBoundary, {}, {
-          default: () => h(defineComponent({
-            setup () {
-              if (!thrown) {
-                thrown = true
-                throw new Error('test error')
-              }
-              return () => h('span', 'default')
-            },
-          })),
-          error: (
             { error, clearBoundaryError }: Parameters<ComponentSlots<typeof NuxtErrorBoundary>['error']>[0],
           ) => h('button', { onClick: () => clearBoundaryError() }, error.toString()),
         }))
@@ -213,7 +184,7 @@ describe('NuxtErrorBoundary (server)', () => {
       }),
     })))
     expect(props.clearBoundaryError).toBeTypeOf('function')
-    expect(props.clearError).toBeTypeOf('function')
+    expect(props).not.toHaveProperty('clearError')
   })
 
   it('renders the error slot when a child throws in async setup', async () => {

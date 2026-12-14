@@ -33,8 +33,6 @@ type NuxtErrorBoundarySlots = SlotsType<{
     error: BoundaryError
     /** Clears the boundary's error and re-renders the default slot. */
     clearBoundaryError: () => void
-    /** @deprecated Use `clearBoundaryError` instead. */
-    clearError: () => void
   }) => VNode[]
 }>
 
@@ -104,7 +102,7 @@ const NuxtErrorBoundaryServer = defineComponent({
       nuxtApp.runWithContext(() => clearNuxtState(key => key.startsWith(idStatePrefix), { reset: false }))
       resetIdScope(vm, idScope)
       const { getBuffer, push } = createBuffer()
-      ssrRenderSlot(slots, 'error', { error: error.value, clearError: noop, clearBoundaryError: noop }, null, push, vm)
+      ssrRenderSlot(slots, 'error', { error: error.value, clearBoundaryError: noop }, null, push, vm)
       return getBuffer()
     }
 
