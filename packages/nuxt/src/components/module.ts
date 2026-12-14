@@ -10,7 +10,7 @@ import { hash } from 'ohash'
 import { distDir } from '../dirs.ts'
 import { DECLARATION_EXTENSIONS, isDirectorySync, linkToAlias, logger } from '../utils.ts'
 import { lazyHydrationMacroPreset } from '../imports/presets.ts'
-import { componentNamesTemplate, componentsDeclarationTemplate, componentsIslandsTemplate, componentsMetadataTemplate, componentsPluginTemplate, componentsTypeTemplate } from './templates.ts'
+import { componentNamesTemplate, componentsDeclarationTemplate, componentsIslandsTemplate, componentsMetadataTemplate, componentsPluginTemplate, componentsTypeTemplate, lazyComponentsTemplate } from './templates.ts'
 import { scanComponents } from './scan.ts'
 import { getAppStructureVersion } from '../core/app.ts'
 import { createScanProblems } from '../core/scan-problems.ts'
@@ -135,6 +135,7 @@ export default defineNuxtModule<ComponentsOptions>({
     })
 
     addTemplate(componentsDeclarationTemplate)
+    addTemplate(lazyComponentsTemplate)
     addTypeTemplate(componentsTypeTemplate)
     addPluginTemplate(componentsPluginTemplate)
     addTemplate(componentNamesTemplate)

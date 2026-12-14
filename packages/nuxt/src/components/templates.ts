@@ -245,6 +245,31 @@ type HydrationStrategies = {
 }
 type LazyComponent<T> = DefineComponent<HydrationStrategies, {}, {}, {}, {}, {}, {}, { hydrated: () => void }> & T
 `
+// TypeScript only propagates a generic SFC's type parameters through a function call.
+// Keep those calls inside an uncalled function in a type-only module.
+export const lazyComponentsTemplate = {
+  filename: 'types/lazy-components.ts' as const,
+  dependsOn: [],
+  write: true,
+  getContents: ({ app, nuxt }) => {
+    const componentTypes = resolveComponentTypes(app, nuxt.options.buildDir, nuxt.options.experimental.typescriptPlugin)
+    return `
+import type { HydrationStrategies, LazyComponent } from '../components'
+
+declare function lazy<P, A extends unknown[], R extends { __ctx?: unknown }>(component: (props: P, ...args: A) => R): (props: P & HydrationStrategies & { onHydrated?: () => void }, ...args: A) => R
+declare function lazy<T>(component: T): LazyComponent<T>
+
+function lazyComponents (_components: typeof import('../components')) {
+  return {
+${componentTypes.map(({ pascalName }) => `    Lazy${pascalName}: lazy(_components.${pascalName}),`).join('\n')}
+  }
+}
+
+export type LazyComponents = ReturnType<typeof lazyComponents>
+`
+  },
+} satisfies NuxtTemplate
+
 export const componentsDeclarationTemplate = {
   filename: 'components.d.ts' as const,
   dependsOn: [],
@@ -257,7 +282,7 @@ ${nuxt.options.experimental.componentIslands ? islandType : ''}
 ${hydrationTypes}
 
 ${componentTypes.map(({ pascalName, type, meta }) => `${renderComponentJsDoc(meta)}export const ${pascalName}: ${type}`).join('\n')}
-${componentTypes.map(({ pascalName, type, meta }) => `${renderComponentJsDoc(meta, { lazyName: pascalName })}export const Lazy${pascalName}: LazyComponent<${type}>`).join('\n')}
+${componentTypes.map(({ pascalName, meta }) => `${renderComponentJsDoc(meta, { lazyName: pascalName })}export const Lazy${pascalName}: import('./types/lazy-components').LazyComponents['Lazy${pascalName}']`).join('\n')}
 
 export const componentNames: string[]
 `
@@ -287,10 +312,9 @@ export const componentsTypeTemplate = {
     return `
 import type { DefineComponent, SlotsType, VNodeProps } from 'vue'
 ${nuxt.options.experimental.componentIslands ? islandType : ''}
-${hydrationTypes}
 interface _GlobalComponents {
 ${componentTypes.map(({ pascalName, type, meta }) => `${renderComponentJsDoc(meta, { indent: '  ' })}  ${genObjectKey(pascalName)}: ${type}`).join('\n')}
-${componentTypes.map(({ pascalName, type, meta }) => `${renderComponentJsDoc(meta, { indent: '  ', lazyName: pascalName })}  ${genObjectKey(`Lazy${pascalName}`)}: LazyComponent<${type}>`).join('\n')}
+${componentTypes.map(({ pascalName, meta }) => `${renderComponentJsDoc(meta, { indent: '  ', lazyName: pascalName })}  ${genObjectKey(`Lazy${pascalName}`)}: typeof import('../components').Lazy${pascalName}`).join('\n')}
 }
 
 declare module 'vue' {
