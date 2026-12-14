@@ -123,6 +123,26 @@ describe('updateRouteRules', () => {
     expect(nuxt.options.routeRules['/docs/**']).toEqual({ cache: { swr: true, maxAge: 60 } })
   })
 
+  it('lets a later cache opt-out win over the shorthand of an earlier write', async () => {
+    const nitro = createMockNitro({})
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/account/**': { swr: 60 } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/account/**': { cache: false } }))
+
+    expect(nitro.options.routeRules['/account/**'].cache).toBe(false)
+  })
+
+  it('merges a later cache over the shorthand of an earlier write', async () => {
+    const nuxt = createMockNuxt()
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/docs/**': { swr: 60 } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/docs/**': { cache: { maxAge: 5, swr: false } } }))
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/docs/**': { cache: { group: 'docs' } } }))
+
+    expect(nuxt.options.routeRules['/docs/**']).toEqual({ cache: { maxAge: 5, swr: false, group: 'docs' } })
+  })
+
   it('writes to the server of the nuxt it is given, not the ambient one', async () => {
     const ambientNitro = createMockNitro({})
     const ambient = createMockNuxt(ambientNitro)
