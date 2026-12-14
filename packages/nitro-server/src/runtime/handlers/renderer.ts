@@ -9,6 +9,7 @@ import { NUXT_ASYNC_CONTEXT } from '#internal/nuxt/nitro-config.mjs'
 import { createEvent } from '../utils/base'
 import { applyPrerenderHints } from '../utils/prerender'
 import { getReadingRouteRules } from '../utils/route-rule-readings'
+import { routedEvent } from '../utils/routed-event'
 import { rendererInstance, rendererOptions } from '../utils/renderer/options'
 import { renderPage, rethrowWithResponseHeaders } from '#internal/nuxt/host'
 import { applyLegacyRenderBefore, applyLegacyRenderResponseTo, decorateLegacyEvent, hasLegacyHookListener, legacyCompat } from '#nuxt-compat/runtime'
@@ -87,7 +88,7 @@ function mergeMissingHeaders (target: Headers, source: Headers): void {
 const handler: ((event: H3Event) => Promise<Response>) & { fetch: (request: ServerRequest) => Promise<Response> } = Object.assign(
   (event: H3Event) => render(createEvent(event.req, event)),
   {
-    fetch: (request: ServerRequest) => render(createEvent(request)),
+    fetch: (request: ServerRequest) => render(createEvent(request, routedEvent(request))),
   },
 )
 
