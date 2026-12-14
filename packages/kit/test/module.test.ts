@@ -135,6 +135,19 @@ describe('module lifecycle hooks', { concurrent: false }, () => {
     expect(instance).toBe(nuxt)
   })
 
+  it('runs setup with the nuxt instance it is installed on from the context of another instance', async () => {
+    nuxt = await loadNuxt({ cwd })
+    const other = await loadNuxt({ cwd })
+    let instance: Nuxt | null = null
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await other.runWithContext(() => installModule(defineNuxtModule({ setup () { instance = tryUseNuxt() } }), {}, nuxt))
+    } finally {
+      await other.close()
+    }
+    expect(instance).toBe(nuxt)
+  })
+
   it('rejects when installed outside a nuxt context without an instance', async () => {
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     const result = installModule(defineNuxtModule({}))

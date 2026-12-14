@@ -210,12 +210,11 @@ export async function installModule<
   T extends string | NuxtModule,
   Config extends Extract<NonNullable<NuxtConfig['modules']>[number], [T, any]>,
 > (moduleToInstall: T, inlineOptions?: [Config] extends [never] ? any : Config[1], nuxt: Nuxt = useNuxt()): Promise<void> {
-  await runWithNuxtContext(nuxt, () => installModuleInContext(moduleToInstall, inlineOptions, nuxt))
+  const instance = await loadNuxtModuleInstance(moduleToInstall, nuxt)
+  await runWithNuxtContext(nuxt, () => installModuleInContext(moduleToInstall, instance, inlineOptions, nuxt))
 }
 
-async function installModuleInContext (moduleToInstall: string | NuxtModule, inlineOptions: any, nuxt: Nuxt): Promise<void> {
-  const { nuxtModule, buildTimeModuleMeta, resolvedModulePath } = await loadNuxtModuleInstance(moduleToInstall, nuxt)
-
+async function installModuleInContext (moduleToInstall: string | NuxtModule, { nuxtModule, buildTimeModuleMeta, resolvedModulePath }: Awaited<ReturnType<typeof loadNuxtModuleInstance>>, inlineOptions: any, nuxt: Nuxt): Promise<void> {
   const localLayerModuleDirs: string[] = []
   for (const dirs of getLayerDirectories(nuxt)) {
     if (!NODE_MODULES_RE.test(dirs.app)) {
