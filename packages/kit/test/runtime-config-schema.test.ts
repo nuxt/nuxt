@@ -337,6 +337,20 @@ describe('getRuntimeConfigSchema', () => {
     })
   })
 
+  it('should infer a `null` value as a nullable string', () => {
+    const runtimeConfig = { token: null, public: { list: [null] } }
+    const schema = getRuntimeConfigSchema(runtimeConfig)
+    expect(schema).toEqual({ p: { token: { o: ['z', 's'] }, public: { p: { list: { a: { o: ['z', 's'] } } } } } })
+    expect(runtimeConfigSchemaToType(schema, runtimeConfig)).toMatchInlineSnapshot(`
+      "{
+        token: null | string,
+        public: {
+          list: Array<null | string>,
+        },
+      }"
+    `)
+  })
+
   it('should only describe declared schemas without inference', () => {
     const { config, entries } = extractRuntimeConfigSchemas({ port: 3000, db: { url: z.url(), pool: 5 } })
     expect(getRuntimeConfigSchema(config as Record<string, unknown>, entries, { infer: false })).toEqual({
