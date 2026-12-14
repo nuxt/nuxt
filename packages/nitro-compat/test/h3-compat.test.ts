@@ -41,6 +41,7 @@ import {
 import * as serverShim from '../src/runtime/h3-v1.ts'
 import * as appShim from '../src/runtime/h3-v1-app.ts'
 import { prepareLegacyEvent } from '../src/runtime/event.ts'
+import { hasUpstreamResponse } from '../src/runtime/ended-response.ts'
 import { wrapLegacyHandler } from '../src/runtime/legacy-handler.ts'
 
 describe('h3 v1 shim', () => {
@@ -476,6 +477,25 @@ describe('v1 helpers that end the response', () => {
     for (const [name, value] of Object.entries(expected.headers || {})) {
       expect(response.headers.get(name)).toBe(value)
     }
+  })
+
+  it.each([
+    ['proxyRequest', (event: any) => proxyRequest(event, '/api/target')],
+    ['sendProxy', (event: any) => sendProxy(event, '/api/target')],
+  ])('marks the request `%s` relays a body for', async (_, helper) => {
+    let marked: boolean | undefined
+    const middleware = defineEventHandler(async (event) => {
+      if (event.path === '/api/proxy') {
+        await helper(event)
+        marked = hasUpstreamResponse(event)
+      }
+    })
+    const { app } = createApp(middleware)
+
+    const response = await app.fetch(new Request('http://nuxt/api/proxy'))
+
+    expect(await response.text()).toBe('proxied')
+    expect(marked).toBe(true)
   })
 
   it('responds with `304 Not Modified` from `handleCacheHeaders` in a middleware that returns nothing', async () => {
