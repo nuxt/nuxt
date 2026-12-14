@@ -76,14 +76,6 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       pattern: pattern ? [...new Set(typeof pattern === 'string' ? [pattern] : pattern)] : [`**/*{${nuxt.options.extensions.join(',')}}`],
     }
 
-    if (nuxt.options.experimental.staticRoutes) {
-      const overrides = nuxt.options._loadOptions?.overrides
-      const configs = [overrides, ...nuxt.options._layers.map(layer => layer.config)]
-      if (!configs.some(config => config?.experimental?.early404 === false)) {
-        nuxt.options.experimental.early404 = true
-      }
-    }
-
     const updateInlineRouteRules = nuxt.options.experimental.inlineRouteRules ? createInlineRouteRulesUpdater(nuxt) : undefined
 
     const builtInRouterOptions = await findPath(resolve(runtimeDir, 'router.options')) || resolve(runtimeDir, 'router.options')
