@@ -430,7 +430,8 @@ export function addServerScanDir (dirs: string | string[], opts: { prepend?: boo
  * server, the rules join the configuration in `nuxt.options.routeRules` and the build compiles
  * them. Once the server is running, they are applied to it and the routes that match them are
  * re-resolved, and the promise resolves once they have been. On a build with no server of its own,
- * such as the static one, they join the configuration.
+ * such as the static one, they join the configuration. Once there is a server, a pattern the
+ * route-rule matchers do not support makes the promise reject.
  *
  * @example
  * ```ts
