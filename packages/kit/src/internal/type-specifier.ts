@@ -5,6 +5,7 @@ const STRIPPABLE_EXT_RE = /\.[jt]sx?$/
 const EXPLICIT_EXT_RE = /\.(?:d\.[cm]?ts|[cm][jt]s)$/
 const DTS_MODULE_EXT_RE = /\.d\.([cm]?)ts$/
 const RUNTIME_MODULE_EXT_RE = /\.([cm])js$/
+const TS_MODULE_EXT_RE = /(?<!\.d)\.([cm])ts$/
 const STRIPPABLE_EXTS = ['.ts', '.tsx', '.js', '.jsx']
 const EXPLICIT_EXTS = ['.d.mts', '.d.cts', '.d.ts', '.mts', '.cts', '.mjs', '.cjs']
 
@@ -37,6 +38,17 @@ function resolveExplicitFile (file: string): string {
     const base = file.slice(0, -match[0].length)
     if (!existsSync(`${base}.d.${match[1]}ts`) && existsSync(`${base}.d.ts`)) {
       return `${base}.js`
+    }
+  }
+  const tsMatch = file.match(TS_MODULE_EXT_RE)
+  if (tsMatch && isAbsolute(file)) {
+    const base = file.slice(0, -tsMatch[0].length)
+    if (existsSync(`${base}.d.ts`)) {
+      return base
+    }
+    const declaration = `${base}.d.${tsMatch[1]}ts`
+    if (existsSync(declaration)) {
+      return declaration
     }
   }
   return file

@@ -64,6 +64,19 @@ describe('resolveTypeImportSpecifier', () => {
     expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root, { extensions: ['md'] })).toBe('./foo')
     expect(resolveTypeImportSpecifier(join(root, 'bar.mjs'), root, { extensions: ['.md', '.mjs'] })).toBe('./bar.mjs')
   })
+
+  it('selects the declaration sibling of an explicit `.mts` or `.cts` source', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kit-type-specifier-')))
+    writeFileSync(join(root, 'foo.mts'), '')
+    writeFileSync(join(root, 'foo.d.ts'), '')
+    writeFileSync(join(root, 'bar.cts'), '')
+    writeFileSync(join(root, 'bar.d.cts'), '')
+    writeFileSync(join(root, 'baz.mts'), '')
+
+    expect(resolveTypeImportSpecifier(join(root, 'foo.mts'), root)).toBe('./foo')
+    expect(resolveTypeImportSpecifier(join(root, 'bar.cts'), root)).toBe('./bar.d.cts')
+    expect(resolveTypeImportSpecifier(join(root, 'baz.mts'), root)).toBe('./baz.mts')
+  })
 })
 
 describe('resolveTypePaths', () => {
