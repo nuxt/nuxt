@@ -137,6 +137,21 @@ describe('updateRouteRules', () => {
     expect(plain.options.routeRules).toEqual({ '/docs/**': { isr: 30 } })
   })
 
+  it('keeps a rule another writer added to a pattern it does not write', async () => {
+    const nitro = createMockNitro({})
+    const nuxt = createMockNuxt(nitro)
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/old': { headers: { 'x-old': 'yes' } } }))
+    nitro.options.routeRules['/old'] = { ...nitro.options.routeRules['/old'], redirect: { to: '/new', status: 301 } }
+
+    await runWithNuxtContext(nuxt, () => updateRouteRules({ '/other': { isr: 30 } }))
+
+    expect(nitro.options.routeRules['/old']).toMatchObject({
+      headers: { 'x-old': 'yes' },
+      redirect: { to: '/new', status: 301 },
+    })
+  })
+
   it('keeps a module rule when the app stops supplying its own for the pattern', async () => {
     const nitro = createMockNitro({ '/moved': { redirect: { to: '/old', status: 301 } } })
     const nuxt = createMockNuxt(nitro)

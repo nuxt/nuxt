@@ -58,7 +58,11 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
 
   const updates: Record<string, NitroRouteConfig> = {}
   const removals: string[] = []
-  for (const route of new Set([...Object.keys(previous), ...Object.keys(composition.writers[writer])])) {
+  // a module write accumulates, so the patterns it does not write keep the composition they have
+  const routes = writer === 'app'
+    ? [...new Set([...Object.keys(previous), ...Object.keys(routeRules)])]
+    : Object.keys(routeRules)
+  for (const route of routes) {
     if (!composition.base.has(route)) {
       composition.base.set(route, applied[route])
     }
