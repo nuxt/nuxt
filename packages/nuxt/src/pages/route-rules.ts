@@ -1,71 +1,43 @@
 import type { Nuxt, NuxtPage, RouteRuleConfig } from '@nuxt/schema'
 
-import { normalizeAppMiddlewareRules, pageDiagnostics } from '@nuxt/kit/internal'
-import { defu } from 'defu'
+import { pageDiagnostics, writeRouteRules } from '@nuxt/kit/internal'
 import { isEqual } from 'ohash'
 import { vueRouterToRou3 } from 'unrouting'
 
 /**
- * Merge the rules extracted from `defineRouteRules` into the server's route rules, replacing the
- * rules applied by the previous call.
+ * Merge the rules extracted from `defineRouteRules` into the route rules the build serves,
+ * replacing the rules the previous call supplied.
  */
 export function createInlineRouteRulesUpdater (nuxt: Nuxt) {
   let inlineRulesCache: Record<string, RouteRuleConfig> = {}
-  const overwritten = new Map<string, { rule: RouteRuleConfig | undefined, generated: boolean }>()
-  const applyInlineRules = (rules: Record<string, RouteRuleConfig>, inlineRules: Record<string, RouteRuleConfig>) => {
-    const generated = new Set(nuxt.options._payloadRouteRuleKeys)
-    for (const [route, previous] of overwritten) {
-      if (previous.rule === undefined) {
-        delete rules[route]
-      } else {
-        rules[route] = previous.rule
-      }
-      if (previous.generated) {
-        generated.add(route)
+  // whether the payload generation derived the rules of each route as the app last wrote them
+  const generated = new Map<string, boolean>()
+
+  const commitPayloadRouteRules = (inlineRules: Record<string, RouteRuleConfig>) => {
+    const generatedRoutes = new Set(nuxt.options._payloadRouteRuleKeys)
+    for (const [route, wasGenerated] of generated) {
+      if (wasGenerated) {
+        generatedRoutes.add(route)
       }
     }
-    overwritten.clear()
-    for (const [route, inline] of Object.entries(inlineRules)) {
-      overwritten.set(route, { rule: rules[route], generated: generated.has(route) })
-      rules[route] = defu(inline, rules[route])
+    generated.clear()
+    for (const route in inlineRules) {
+      generated.set(route, generatedRoutes.has(route))
       // a rule the app authors for a route the payload generation derived is the app's again
-      generated.delete(route)
+      generatedRoutes.delete(route)
     }
-    nuxt.options._payloadRouteRuleKeys = [...generated]
+    nuxt.options._payloadRouteRuleKeys = [...generatedRoutes]
   }
-  // without a server builder to register them with, the rules the build compiles are
-  // the configured ones, so extracted rules are merged into the configuration itself
-  let updateRouteConfig = (inlineRules: Record<string, RouteRuleConfig>): void | Promise<void> => {
-    if (isEqual(inlineRulesCache, inlineRules)) { return }
-    applyInlineRules(nuxt.options.routeRules, inlineRules)
+
+  return async (pages: NuxtPage[]) => {
+    const inlineRules = globRouteRulesFromPages(pages)
+    if (isEqual(inlineRulesCache, inlineRules)) {
+      return
+    }
+    commitPayloadRouteRules(inlineRules)
+    await writeRouteRules(nuxt, 'app', inlineRules)
     inlineRulesCache = inlineRules
   }
-  nuxt.hook('nitro:init', (nitro) => {
-    updateRouteConfig = async (inlineRules) => {
-      if (isEqual(inlineRulesCache, inlineRules)) { return }
-      // TODO: merge onto `nitro.options._config?.routeRules` instead, without pre-normalising,
-      // once `nitro.updateConfig()` re-applies the route rules derived from `publicAssets`
-      const normalizedInlineRules: Record<string, Record<string, any>> = {}
-      for (const [route, rule] of Object.entries(inlineRules as Record<string, Record<string, any>>)) {
-        if (rule.swr === false) {
-          normalizedInlineRules[route] = { ...rule, cache: rule.cache ? { ...rule.cache, swr: false } : false }
-        } else if (rule.swr !== undefined && rule.cache === undefined) {
-          normalizedInlineRules[route] = { ...rule, cache: { swr: true, ...typeof rule.swr === 'number' ? { maxAge: rule.swr } : {} } }
-        } else {
-          normalizedInlineRules[route] = rule
-        }
-      }
-      normalizeAppMiddlewareRules(normalizedInlineRules)
-      const routeRules: Record<string, RouteRuleConfig> = { ...(nitro.options as { routeRules?: Record<string, RouteRuleConfig> }).routeRules }
-      normalizeAppMiddlewareRules(routeRules)
-      applyInlineRules(routeRules, normalizedInlineRules)
-      normalizeAppMiddlewareRules(routeRules)
-      await nitro.updateConfig({ routeRules })
-      ;(nitro as { routing?: { sync: () => void } }).routing?.sync()
-      inlineRulesCache = inlineRules
-    }
-  })
-  return (pages: NuxtPage[]) => updateRouteConfig(globRouteRulesFromPages(pages))
 }
 
 export function globRouteRulesFromPages (pages: NuxtPage[]) {
