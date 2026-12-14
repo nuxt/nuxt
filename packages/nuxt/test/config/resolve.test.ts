@@ -146,6 +146,54 @@ describe('invalid values', () => {
   })
 })
 
+describe('runtimeConfig', () => {
+  it('keeps `null` values and replaces `undefined` values with an empty string', () => {
+    const { runtimeConfig } = resolveConfig({
+      runtimeConfig: {
+        val1: null,
+        val2: undefined,
+        val3: 0,
+        val4: '',
+        public: { nestedNull: null, nestedUndefined: undefined, nestedString: 'hello' },
+      } as never,
+    })
+    expect(runtimeConfig).toMatchObject({
+      val1: null,
+      val2: '',
+      val3: 0,
+      val4: '',
+      public: { nestedNull: null, nestedUndefined: '', nestedString: 'hello' },
+    })
+  })
+
+  it('falls back to the `app` values for a `null` reserved app value', () => {
+    const { runtimeConfig } = resolveConfig({
+      app: { baseURL: '/custom-base/', buildAssetsDir: '/custom-assets/', cdnURL: 'https://cdn.example.com' },
+      runtimeConfig: { app: { baseURL: null, buildAssetsDir: null, cdnURL: '' } } as never,
+    })
+    expect(runtimeConfig.app).toMatchObject({ baseURL: '/custom-base/', buildAssetsDir: '/custom-assets/', cdnURL: '' })
+  })
+
+  it('keeps `app` and `public` as objects when set to `null`', () => {
+    const { runtimeConfig } = resolveConfig({
+      app: { baseURL: '/fallback/' },
+      buildId: 'fallback-build-id',
+      runtimeConfig: { app: null, public: null } as never,
+    })
+    expect(runtimeConfig.app).toMatchObject({ baseURL: '/fallback/', buildId: 'fallback-build-id' })
+    expect(runtimeConfig.public).toEqual({})
+  })
+
+  it('ignores `__proto__` while keeping `null` for `prototype` and `constructor`', () => {
+    const { runtimeConfig } = resolveConfig({
+      runtimeConfig: JSON.parse('{"__proto__":{"polluted":null},"custom":null,"prototype":null,"constructor":null}'),
+    })
+    expect(runtimeConfig).toMatchObject({ custom: null, prototype: null })
+    expect(runtimeConfig.constructor).toBe(null)
+    expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false)
+  })
+})
+
 describe('nitro', () => {
   it('shares `routeRules`, `prerender` and `runtimeConfig` with the `nitro` namespace, folding in its values', () => {
     const { result: options, warnings } = withWarnings(() => resolveConfig({
@@ -174,7 +222,15 @@ describe('nitro', () => {
       runtimeConfig: { token: null, public: { key: undefined } } as never,
       nitro: { runtimeConfig: { other: null, public: { nitroKey: undefined, list: [null] } } } as unknown as NuxtConfig['nitro'],
     })
-    expect(options.runtimeConfig).toMatchObject({ token: '', other: '', public: { key: '', nitroKey: '', list: [''] } })
+    expect(options.runtimeConfig).toMatchObject({ token: null, other: null, public: { key: '', nitroKey: '', list: [null] } })
+  })
+
+  it('overrides a top-level `runtimeConfig` value with a `null` from `nitro.runtimeConfig`', () => {
+    const options = resolveConfig({
+      runtimeConfig: { token: 'a', public: { key: 'b' } },
+      nitro: { runtimeConfig: { token: null, public: null } } as unknown as NuxtConfig['nitro'],
+    })
+    expect(options.runtimeConfig).toMatchObject({ token: null, public: { key: 'b' } })
   })
 
   it('combines `prerender.routes` and `nitro.prerender.routes`, deduplicated', () => {
