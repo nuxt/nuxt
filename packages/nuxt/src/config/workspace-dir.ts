@@ -37,12 +37,19 @@ function declaresPnpmPackages (contents: string): boolean {
     const colon = line.indexOf(':')
     if (colon <= 0 || line.slice(0, colon).trimEnd() !== 'packages') { continue }
 
-    const inline = line.slice(colon + 1).replace(/\s#.*$/, '').trim()
-    if (inline) { return !/^\[\s*\]$/.test(inline) }
+    const block = [line.slice(colon + 1)]
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() && !/^[\s-]/.test(next)) { break }
+      block.push(next)
+    }
+    const value = block
+      .map(entry => entry.replace(/(?:^|\s)#.*$/, ''))
+      .join('\n')
+      .replace(/(?:^|\s)[&!]\S*/g, ' ')
+      .trim()
 
-    const firstEntry = lines.slice(index + 1).find(entry => entry.trim() && !entry.trimStart().startsWith('#'))?.replace(/\s#.*$/, '').trim()
-    if (!firstEntry) { return false }
-    return firstEntry.startsWith('-') || (firstEntry.startsWith('[') && !/^\[\s*\]$/.test(firstEntry))
+    if (value.startsWith('-')) { return true }
+    return value.startsWith('[') && /[^\s,[\]]/.test(value)
   }
   return false
 }
