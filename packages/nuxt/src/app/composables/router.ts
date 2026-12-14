@@ -12,7 +12,7 @@ import { getScriptProtocol, getUserTrace, isAbsoluteHref } from '../utils'
 import type { NuxtError } from './error'
 import { createError, showError } from './error'
 import { navigationDiagnostics } from '../diagnostics/navigation'
-import { navigateToDefaults, tracingChannelNuxt } from '#build/nuxt.config.mjs'
+import { navigateToDefaults, navigateToRequireExternalForOpen, tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
 import { parseQuery, stringifyQuery } from '#build/pages'
@@ -235,6 +235,9 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
     const protocol = getScriptProtocol(toPath)
     if (protocol !== null) {
       throw navigationDiagnostics.NUXT_E2002({ toPath, protocol })
+    }
+    if (navigateToRequireExternalForOpen && !options.external && isAbsoluteHref(toPath)) {
+      throw navigationDiagnostics.NUXT_E2001({ toPath })
     }
 
     if (import.meta.server) {

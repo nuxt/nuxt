@@ -38,6 +38,7 @@ export {
   anyValue as hasPluginHooks,
   anyValue as multiApp,
   anyValue as navigateToDefaults,
+  anyValue as navigateToRequireExternalForOpen,
   anyValue as nuxtLinkDefaults,
   anyValue as outdatedBuildInterval,
   anyValue as payloadExtraction,

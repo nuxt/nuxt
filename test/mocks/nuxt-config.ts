@@ -24,6 +24,8 @@ export const navigateToDefaults = {
   noopener: false,
 }
 
+export const navigateToRequireExternalForOpen = false
+
 export const tracingChannelNuxt = false
 
 export const sharedServerRuntimeConfig = true

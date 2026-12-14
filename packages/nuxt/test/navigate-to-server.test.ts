@@ -16,12 +16,33 @@ vi.mock('#app/nuxt', () => ({
   isInComponentSetup: () => false,
 }))
 
+const requireExternalForOpen = vi.hoisted(() => ({ value: false }))
+
+vi.mock('#build/nuxt.config.mjs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#build/nuxt.config.mjs')>()
+  return {
+    ...actual,
+    get navigateToRequireExternalForOpen () {
+      return requireExternalForOpen.value
+    },
+  }
+})
+
 const { navigateTo } = await import('../src/app/composables/router.ts')
 
 describe('navigateTo on the server', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    requireExternalForOpen.value = false
     nuxtApp.ssrContext = {}
+  })
+
+  it('requires `external` to open an external URL when compatibilityVersion >= 5', () => {
+    vi.stubGlobal('__TEST_SERVER__', true)
+    requireExternalForOpen.value = true
+    expect(() => navigateTo('https://example.com', { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    expect(() => navigateTo('https://example.com', { external: true, open: { target: '_blank' } })).not.toThrow()
+    expect(nuxtApp.ssrContext['~renderResponse']).toBeUndefined()
   })
 
   it('does not redirect when the `open` option is passed', async () => {
