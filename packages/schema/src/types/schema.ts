@@ -1154,14 +1154,6 @@ export interface ConfigSchema {
     asyncEntry: boolean
 
     /**
-     * Enable accessing `appConfig` from server routes.
-     *
-     * @default true
-     * @deprecated This option is not recommended.
-     */
-    serverAppConfig: boolean
-
-    /**
      * Emit `app:chunkError` hook when there is an error loading vite/webpack chunks.
      *
      * By default, Nuxt will also perform a reload of the new route when a chunk fails to load when navigating to a new route (`automatic`).

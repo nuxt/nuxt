@@ -521,9 +521,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nitroConfig.rollupConfig!.output!.sourcemapExcludeSources ??= true
   }
 
-  // TODO: _remove_ useAppConfig auto import when this is disabled in nuxt v4
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  if (nuxt.options.experimental.serverAppConfig === true && nitroConfig.imports) {
+  if (nitroConfig.imports) {
     nitroConfig.imports.imports ||= []
     nitroConfig.imports.imports.push({
       name: 'useAppConfig',
@@ -820,17 +818,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     dotenv: nuxt.options._loadOptions?.dotenv,
   })
   nuxt._perf?.endPhase('nitro:createNitro')
-
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  if (nuxt.options.experimental.serverAppConfig === false && nitro.options.imports) {
-    nitro.options.imports.presets ||= []
-    nitro.options.imports.presets = nitro.options.imports.presets.map(preset => typeof preset === 'string' || !('imports' in preset)
-      ? preset
-      : ({
-          ...preset,
-          imports: preset.imports.filter(i => i !== 'useAppConfig'),
-        }))
-  }
 
   // For full-static output, ensure payload extraction is not disabled
   if (!clientOnlyApp && nitro.options.static && nuxt.options.experimental.payloadExtraction === false) {

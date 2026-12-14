@@ -468,7 +468,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "restoreState": false,
       "runtimeBaseURL": false,
       "scanPageMeta": "after-resolve",
-      "serverAppConfig": true,
       "serverPathFallback": true,
       "sharedPrerenderData": true,
       "spaLoadingTemplateLocation": "body",
