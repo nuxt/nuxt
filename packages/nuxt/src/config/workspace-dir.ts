@@ -31,32 +31,9 @@ function declaresDenoWorkspace (contents: string): boolean {
   }
 }
 
-function declaresPnpmPackages (contents: string): boolean {
-  const lines = contents.split('\n')
-  for (const [index, line] of lines.entries()) {
-    const colon = line.indexOf(':')
-    if (colon <= 0 || line.slice(0, colon).trimEnd() !== 'packages') { continue }
-
-    const block = [line.slice(colon + 1)]
-    for (const next of lines.slice(index + 1)) {
-      if (next.trim() && !/^[\s-]/.test(next)) { break }
-      block.push(next)
-    }
-    const value = block
-      .map(entry => entry.replace(/(?:^|\s)#.*$/, ''))
-      .join('\n')
-      .replace(/(?:^|\s)[&!]\S*/g, ' ')
-      .trim()
-
-    if (value.startsWith('-')) { return true }
-    return value.startsWith('[') && /[^\s,[\]]/.test(value)
-  }
-  return false
-}
-
 /** Workspace files, with the check a file has to pass to declare a workspace. */
 const WORKSPACE_FILES: Array<[file: string, declaresWorkspace?: (contents: string) => boolean]> = [
-  ['pnpm-workspace.yaml', declaresPnpmPackages],
+  ['pnpm-workspace.yaml', contents => /^packages\s*:/m.test(contents) && !/^packages\s*:\s*\[\s*\]\s*(?:#.*)?$/m.test(contents)],
   ['lerna.json'],
   ['turbo.json'],
   ['rush.json'],
