@@ -48,7 +48,7 @@ function resolveExplicitFile (file: string): string {
     }
     const declaration = `${base}.d.${tsMatch[1]}ts`
     if (existsSync(declaration)) {
-      return declaration
+      return `${base}.${tsMatch[1]}js`
     }
   }
   return file

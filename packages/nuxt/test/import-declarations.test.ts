@@ -116,4 +116,35 @@ describe('generated auto import declarations', () => {
     const { resolvedModule } = ts.resolveModuleName(specifier!, declaration, { moduleResolution: ts.ModuleResolutionKind.Bundler }, ts.sys)
     expect(resolvedModule?.resolvedFileName).toBe(join(dir, 'runtime/foo.d.ts'))
   })
+
+  it('uses a runtime specifier for an explicit `.mts` source with a `.d.mts` sibling', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'nuxt-import-declarations-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    await mkdir(join(dir, 'runtime'), { recursive: true })
+    await writeFile(join(dir, 'runtime/foo.mts'), 'export const useFoo = () => true\n')
+    await writeFile(join(dir, 'runtime/foo.d.mts'), 'export declare const useFoo: () => boolean\n')
+    const buildDir = join(dir, '.nuxt')
+
+    const nuxt = await loadNuxt({
+      cwd: fixtureDir,
+      ready: true,
+      overrides: {
+        _prepare: true,
+        buildDir,
+        imports: { presets: [{ from: join(dir, 'runtime/foo.mts'), imports: ['useFoo'] }] },
+      },
+    })
+    onTestFinished(() => nuxt.close())
+
+    await rm(buildDir, { recursive: true, force: true })
+    await buildNuxt(nuxt)
+
+    const declaration = join(buildDir, 'types/imports.d.ts')
+    const dts = readFileSync(declaration, 'utf8')
+    const specifier = dts.match(/const useFoo: typeof import\('([^']+)'\)\.useFoo/)?.[1]
+    expect(specifier).toMatch(/\/runtime\/foo\.mjs$/)
+
+    const { resolvedModule } = ts.resolveModuleName(specifier!, declaration, { moduleResolution: ts.ModuleResolutionKind.Bundler }, ts.sys)
+    expect(resolvedModule?.resolvedFileName).toBe(join(dir, 'runtime/foo.mts'))
+  })
 })
