@@ -8,6 +8,17 @@ const RUNTIME_MODULE_EXT_RE = /\.([cm])js$/
 const STRIPPABLE_EXTS = ['.ts', '.tsx', '.js', '.jsx']
 const EXPLICIT_EXTS = ['.d.mts', '.d.cts', '.d.ts', '.mts', '.cts', '.mjs', '.cjs']
 
+/** Extensions TypeScript resolves on its own, so they are never stripped from a specifier. */
+const RESOLVABLE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.vue'])
+
+export interface TypeImportSpecifierOptions {
+  /**
+   * The project's configured source extensions. Ones TypeScript cannot resolve from an
+   * extensionless specifier (for example `.md`) are stripped so a sibling declaration is found.
+   */
+  extensions?: string[]
+}
+
 function resolveExplicitFile (file: string): string {
   // Value re-exports in `.d.ts` files cannot import `.d.*` paths directly (TS2846);
   // the corresponding `.js` / `.mjs` / `.cjs` specifier resolves the declaration file first.
@@ -86,7 +97,16 @@ function resolveTypeFile (file: string): string {
  * and maps declaration files (`.d.ts`, `.d.mts`, `.d.cts`) to specifiers valid in both
  * type queries and value re-exports.
  */
-export function resolveTypeImportSpecifier (file: string, fromDir: string): string {
-  const rel = relative(fromDir, resolveTypeFile(file))
+export function resolveTypeImportSpecifier (file: string, fromDir: string, options: TypeImportSpecifierOptions = {}): string {
+  let target = resolveTypeFile(file)
+  // TypeScript only retries its own extensions for an extensionless specifier, so a configured
+  // custom extension has to be removed for a sibling `Foo.d.ts` to be found.
+  for (const extension of options.extensions ?? []) {
+    if (!RESOLVABLE_EXTENSIONS.has(extension) && target.endsWith(extension)) {
+      target = target.slice(0, -extension.length)
+      break
+    }
+  }
+  const rel = relative(fromDir, target)
   return rel.startsWith('./') || rel.startsWith('../') ? rel : `./${rel}`
 }

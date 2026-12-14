@@ -51,6 +51,18 @@ describe('resolveTypeImportSpecifier', () => {
 
     expect(resolveTypeImportSpecifier(join(root, 'blocker', 'foo.vue'), root)).toBe('./blocker/foo.vue')
   })
+
+  it('strips a configured custom extension so a sibling declaration is found', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kit-type-specifier-')))
+    writeFileSync(join(root, 'foo.md'), '')
+    writeFileSync(join(root, 'foo.d.ts'), '')
+    writeFileSync(join(root, 'bar.mjs'), '')
+    writeFileSync(join(root, 'bar.d.mts'), '')
+
+    expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root)).toBe('./foo.md')
+    expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root, { extensions: ['.md'] })).toBe('./foo')
+    expect(resolveTypeImportSpecifier(join(root, 'bar.mjs'), root, { extensions: ['.md', '.mjs'] })).toBe('./bar.mjs')
+  })
 })
 
 describe('resolveTypePaths', () => {
