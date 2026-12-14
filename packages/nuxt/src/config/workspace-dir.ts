@@ -12,20 +12,43 @@ function readText (path: string): string {
   }
 }
 
+/** A workspace field only declares a workspace when it lists members; `[]` declares none. */
+function hasWorkspaceMembers (workspaces: unknown): boolean {
+  if (Array.isArray(workspaces)) { return workspaces.length > 0 }
+  if (!workspaces || typeof workspaces !== 'object') { return false }
+  const { packages } = workspaces as { packages?: unknown }
+  return Array.isArray(packages) && packages.length > 0
+}
+
 function declaresDenoWorkspace (contents: string): boolean {
   const json = contents
     .replace(JSONC_COMMENT_RE, (_, string = '') => string)
     .replace(JSONC_TRAILING_COMMA_RE, (_, string, close) => string ?? close)
   try {
-    return !!JSON.parse(json)?.workspace
+    return hasWorkspaceMembers(JSON.parse(json)?.workspace)
   } catch {
     return false
   }
 }
 
+function declaresPnpmPackages (contents: string): boolean {
+  const lines = contents.split('\n')
+  for (const [index, line] of lines.entries()) {
+    const colon = line.indexOf(':')
+    if (colon <= 0 || line.slice(0, colon).trimEnd() !== 'packages') { continue }
+
+    const inline = line.slice(colon + 1).replace(/\s#.*$/, '').trim()
+    if (inline) { return !/^\[\s*\]$/.test(inline) }
+
+    const firstEntry = lines.slice(index + 1).find(entry => entry.trim() && !entry.trimStart().startsWith('#'))
+    return !!firstEntry && firstEntry.trim().startsWith('-')
+  }
+  return false
+}
+
 /** Workspace files, with the check a file has to pass to declare a workspace. */
 const WORKSPACE_FILES: Array<[file: string, declaresWorkspace?: (contents: string) => boolean]> = [
-  ['pnpm-workspace.yaml', contents => /^packages\s*:/m.test(contents)],
+  ['pnpm-workspace.yaml', declaresPnpmPackages],
   ['lerna.json'],
   ['turbo.json'],
   ['rush.json'],
@@ -53,7 +76,7 @@ function isGitRoot (dir: string): boolean {
 
 function declaresPackageWorkspaces (path: string): boolean {
   try {
-    return !!JSON.parse(readFileSync(path, 'utf8'))?.workspaces
+    return hasWorkspaceMembers(JSON.parse(readFileSync(path, 'utf8'))?.workspaces)
   } catch {
     return false
   }
