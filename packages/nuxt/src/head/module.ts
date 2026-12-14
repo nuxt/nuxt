@@ -14,7 +14,6 @@ import { streamingIifeCode } from 'unhead/stream/iife'
 
 import { distDir } from '../dirs.ts'
 import { UnheadImportsPlugin } from './plugins/unhead-imports.ts'
-import { RemoveServerHeadComposablesPlugin } from './plugins/remove-server-head-composables.ts'
 import { UnheadClientEagerPlugin } from './plugins/unhead-client-eager.ts'
 import { AppComponentHeadPlugin, extractAppComponentHead } from './plugins/app-component-head.ts'
 import type { AppComponentHeadImports } from './plugins/app-component-head.ts'
@@ -56,9 +55,6 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
     addBuildPlugin(UnheadImportsPlugin({
       rootDir: nuxt.options.rootDir,
     }))
-    if (!nuxt.options.dev && !nuxt.options.test) {
-      addBuildPlugin(RemoveServerHeadComposablesPlugin(), { server: false })
-    }
 
     let unimport: Unimport | undefined
     nuxt.hook('imports:context', (context) => { unimport = context })

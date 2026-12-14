@@ -100,7 +100,6 @@ describe('app component head extraction', () => {
     ['a second argument', `useHead({ title: 'Site' }, { tagPriority: 'low' })`],
     ['no arguments', `useHead()`],
     ['useHeadSafe', `useHeadSafe({ title: 'Site' })`],
-    ['useServerHead', `useServerHead({ title: 'Site' })`],
     ['assigned entries', `const entry = useHead({ title: 'Site' })`],
     ['optional calls', `useHead?.({ title: 'Site' })`],
     ['conditional calls', `if (import.meta.server) { useHead({ title: 'Site' }) }`],

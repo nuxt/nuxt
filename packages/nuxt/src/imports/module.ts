@@ -169,10 +169,6 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       imports: removedImports,
       onRemovedImports (id, imports) {
         const file = relative(nuxt.options.rootDir, id.split('?')[0]!)
-        const bySource = new Map<string, Set<string>>()
-        for (const i of imports) {
-          bySource.set(i.from, (bySource.get(i.from) || new Set()).add(i.name))
-        }
         const names = [...new Set(imports.map(i => i.name))].sort()
         const key = file + '\0' + names.join('\0')
         if (reportedRemovedImports.has(key)) { return }
@@ -181,7 +177,6 @@ export default defineNuxtModule<NuxtOptions['imports']>({
           file,
           count: names.length,
           names: names.map(n => `\`${n}\``).join(', '),
-          imports: [...bySource].map(([from, names]) => `\`import { ${[...names].sort().join(', ')} } from '${from}'\``).join(', '),
         })
       },
     }), { prepend: true })
