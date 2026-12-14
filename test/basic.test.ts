@@ -1988,9 +1988,10 @@ describe.skipIf(!oncePerBuild)('automatically keyed composables', () => {
     expect(html).not.toContain('false')
     await expectNoClientErrors(path)
   })
-  // TODO: remove in Nuxt 5
-  it('should work when imported from #app barrel export', async () => {
-    await expectNoClientErrors('/keyed-composables/barrel-import')
+  it('should inject distinct keys for `#app`, `nuxt/app` and `#app/composables` barrel imports', async () => {
+    const path = '/keyed-composables/barrel-import'
+    expect(await $fetch<string>(path)).toContain('first:second:third')
+    await expectNoClientErrors(path)
   })
 })
 
