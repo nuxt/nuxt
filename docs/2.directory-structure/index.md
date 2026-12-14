@@ -45,7 +45,7 @@ The [`server/`](/docs/directory-structure/server) directory is the directory tha
 
 ## Shared Directory
 
-The [`shared/`](/docs/directory-structure/shared) directory is the directory that contains the shared code of the Nuxt application and Nuxt server. This code can be used in both the Vue app and the Nitro server.
+The [`shared/`](/docs/directory-structure/shared) directory is the directory that contains code shared between the Vue app and the server. This code can be used in both.
 
 ## Test Directory
 
