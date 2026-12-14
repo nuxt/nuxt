@@ -126,6 +126,7 @@ const fallbackCompatibilityDate: DateString = '2025-07-15'
 // TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
 const REMOVED_EXPERIMENTAL_OPTIONS = ['externalVue', 'normalizeComponentNames', 'renderJsonPayloads', 'routeTypedFetch', 'viteEnvironmentApi']
 const REMOVED_OPTIONS = ['generate']
+const REMOVED_APP_OPTIONS = ['rootId', 'teleportId']
 
 let warnedAboutCompatDate = false
 
@@ -438,7 +439,10 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
     }
   }
 
-  const removedOptions = REMOVED_OPTIONS.filter(key => key in options)
+  const removedOptions = [
+    ...REMOVED_OPTIONS.filter(key => key in options),
+    ...REMOVED_APP_OPTIONS.filter(key => key in options.app).map(key => `app.${key}`),
+  ]
   if (removedOptions.length > 0) {
     configDiagnostics.NUXT_B5043({ options: removedOptions.map(key => `\`${key}\``).join(', ') })
   }

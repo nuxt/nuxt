@@ -77,8 +77,6 @@ function resolveAppNamespace (value: unknown, experimentalViewTransition: unknow
   })
 
   const buildAssetsDir = typeof app.buildAssetsDir === 'string' ? app.buildAssetsDir : (process.env.NUXT_APP_BUILD_ASSETS_DIR || '/_nuxt/')
-  const rootId = app.rootId === false ? false : string('app.rootId', app.rootId, '__nuxt')
-  const teleportId = app.teleportId === false ? false : string('app.teleportId', app.teleportId, 'teleports')
 
   return {
     ...app,
@@ -88,18 +86,14 @@ function resolveAppNamespace (value: unknown, experimentalViewTransition: unknow
     cdnURL: dev ? '' : (process.env.NUXT_APP_CDN_URL || (typeof app.cdnURL === 'string' ? app.cdnURL : '')),
     head: resolveHead(app.head),
     viewTransition: resolveViewTransition(app.viewTransition, experimentalViewTransition),
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    rootId,
     rootTag: string('app.rootTag', app.rootTag, 'div'),
     rootAttrs: {
-      id: rootId === false ? undefined : rootId,
+      id: '__nuxt',
       ...objectOrEmpty(app.rootAttrs),
     },
     teleportTag: string('app.teleportTag', app.teleportTag, 'div'),
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    teleportId,
     teleportAttrs: {
-      id: teleportId === false ? undefined : teleportId,
+      id: 'teleports',
       ...objectOrEmpty(app.teleportAttrs),
     },
     spaLoaderTag: string('app.spaLoaderTag', app.spaLoaderTag, 'div'),
