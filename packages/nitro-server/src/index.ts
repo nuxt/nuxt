@@ -852,9 +852,10 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   await nuxt.callHook('nitro:init', nitro)
 
   // nitro registers `<rootDir|scanDirs>/public` in development even when they are missing, so only
-  // a directory that was configured can point at a mistake
+  // a directory from nitro's resolved config can point at a mistake
   const registeredDirs = new Set([nitro.options.rootDir, ...nitro.options.scanDirs].map(dir => resolve(dir, 'public')))
-  const configuredDirs = new Set(nitroConfig.publicAssets?.flatMap(asset => asset?.dir ? [resolve(nitro.options.rootDir, asset.dir)] : []) || [])
+  const configuredDirs = new Set((nitro.options._c12.config.publicAssets || [])
+    .flatMap(asset => asset?.dir ? [resolve(nitro.options.rootDir, asset.dir)] : []))
 
   // a missing `dir` is otherwise silent: nitro registers the base URL and serves a hard 404 from it
   nitro.hooks.hook('build:config', () => {

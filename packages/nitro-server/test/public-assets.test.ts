@@ -97,6 +97,37 @@ describe('nitro publicAssets diagnostics', () => {
     })
   })
 
+  it('still warns for a directory configured under `$development`', async () => {
+    vi.mocked(bundlerDiagnostics.NUXT_B7023).mockClear()
+    const dir = resolve(fixtureDir, 'public')
+    await withNitro({
+      dev: true,
+      nitro: { $development: { publicAssets: [{ dir: 'public', baseURL: '/assets' }] } },
+    }, async (nitro) => {
+      await nitro.hooks.callHook('build:config', nitro, { builder: 'vite', rollup: {} } as never)
+      expect(warnings()).toEqual([{
+        dir,
+        baseURL: '/assets/**',
+        resolvedFrom: 'your project root',
+      }])
+    })
+  })
+
+  it('still warns for a directory configured under `$production` in a build', async () => {
+    vi.mocked(bundlerDiagnostics.NUXT_B7023).mockClear()
+    const dir = resolve(fixtureDir, 'public')
+    await withNitro({
+      nitro: { $production: { publicAssets: [{ dir: 'public', baseURL: '/assets' }] } },
+    }, async (nitro) => {
+      await nitro.hooks.callHook('build:config', nitro, { builder: 'vite', rollup: {} } as never)
+      expect(warnings()).toEqual([{
+        dir,
+        baseURL: '/assets/**',
+        resolvedFrom: 'your project root',
+      }])
+    })
+  })
+
   it('warns once when a publicAssets directory never exists', async () => {
     vi.mocked(bundlerDiagnostics.NUXT_B7023).mockClear()
     const dir = assetsDir()
