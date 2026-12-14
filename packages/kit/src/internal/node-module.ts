@@ -85,6 +85,10 @@ function flattenExports (exports: Exports, parentSubpath = './'): Array<{ subpat
     return exports.flatMap(value => flattenExports(value, parentSubpath))
   }
 
+  if (!exports || typeof exports !== 'object') {
+    return []
+  }
+
   return Object.entries(exports).flatMap(([key, value]) => {
     const segment = key.startsWith('.') ? key.slice(1).replace(/^\//, '') : ''
     const childSubpath = segment ? `${parentSubpath.replace(/\/$/, '')}/${segment}` : parentSubpath

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as mlly from 'mlly'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { resolve } from 'pathe'
+import { join, resolve } from 'pathe'
 
 import { interopDefault } from '../src/internal/interop.ts'
 import { lookupNodeModuleSubpath, parseNodeModulePath } from '../src/internal/node-module.ts'
@@ -35,6 +37,25 @@ describe('lookupNodeModuleSubpath', () => {
 
   it.each(cases)('should match mlly for %s', async (path) => {
     await expect(lookupNodeModuleSubpath(path)).resolves.toStrictEqual(await mlly.lookupNodeModuleSubpath(path))
+  })
+
+  it('should handle null entries in package exports', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nuxt-kit-exports-'))
+    try {
+      const pkgDir = join(dir, 'node_modules/pkg-with-null-export')
+      mkdirSync(join(pkgDir, 'dist'), { recursive: true })
+      writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({
+        name: 'pkg-with-null-export',
+        exports: {
+          './internal/*': null,
+          './bar': { import: './dist/bar.mjs', default: null },
+        },
+      }))
+      await expect(lookupNodeModuleSubpath(join(pkgDir, 'dist/bar.mjs'))).resolves.toBe('./bar')
+      await expect(lookupNodeModuleSubpath(join(pkgDir, 'dist/unlisted.mjs'))).resolves.toBe('./dist/unlisted.mjs')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 
