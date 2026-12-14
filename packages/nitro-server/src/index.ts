@@ -851,13 +851,19 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   }, nuxt)
   await nuxt.callHook('nitro:init', nitro)
 
+  // nitro registers `<rootDir|scanDirs>/public` in development even when they are missing, so only
+  // a directory that was configured can point at a mistake
+  const registeredDirs = new Set([nitro.options.rootDir, ...nitro.options.scanDirs].map(dir => resolve(dir, 'public')))
+  const configuredDirs = new Set(nitroConfig.publicAssets?.flatMap(asset => asset?.dir ? [resolve(nitro.options.rootDir, asset.dir)] : []) || [])
+
   // a missing `dir` is otherwise silent: nitro registers the base URL and serves a hard 404 from it
   nitro.hooks.hook('build:config', () => {
     for (const asset of nitro.options.publicAssets || []) {
       if (!asset?.dir) { continue }
       // dirs within the build dir are generated later in the build
       const isGenerated = !relative(nuxt.options.buildDir, asset.dir).startsWith('..')
-      if (!existsSync(asset.dir) && !isGenerated) {
+      const isUnconfiguredDefault = registeredDirs.has(asset.dir) && !configuredDirs.has(asset.dir)
+      if (!existsSync(asset.dir) && !isGenerated && !isUnconfiguredDefault) {
         bundlerDiagnostics.NUXT_B7023({
           dir: asset.dir,
           baseURL: joinURL('/', asset.baseURL || '/', '**'),
