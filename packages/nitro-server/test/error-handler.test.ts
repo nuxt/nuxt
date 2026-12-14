@@ -126,7 +126,7 @@ describe('error handler vary', () => {
     expect(res.headers.getSetCookie()).toEqual(['session=1'])
   })
 
-  it('preserves the cache-control advertised on an early 404', async () => {
+  it('preserves a cacheable cache-control set on the error', async () => {
     const res = await handle(new HTTPError({ status: 404, headers: { 'cache-control': 'public, max-age=60' } }), 'application/json')
 
     expect(res.headers.get('cache-control')).toBe('public, max-age=60')
