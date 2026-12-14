@@ -484,12 +484,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     logLevel: nuxt.options.dev || nuxt.options.logLevel === 'silent' ? logLevelMapReverse[nuxt.options.logLevel] : 1,
   } satisfies NitroConfig)
 
-  if (nuxt.options._prepare) {
-    // `prepare` runs from `postinstall`, where installing would re-enter the package manager
-    nitroConfig.deps ??= {}
-    nitroConfig.deps.install = false
-  }
-
   if (serverBundler === undefined || serverBundler === 'rolldown' || serverBundler === 'vite') {
     // don't try to resolve rolldown options from the tsconfig we generate
     nitroConfig.rolldownConfig = defu(nitroConfig.rolldownConfig, { tsconfig: false as const })
@@ -775,6 +769,13 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   // after the hook, which receives `nuxt.options.runtimeConfig` itself
   nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
+
+  // last, so a `nitro:config` hook cannot re-enable an install that would re-enter the package
+  // manager running `prepare` from `postinstall`
+  if (nuxt.options._prepare) {
+    nitroConfig.deps ??= {}
+    nitroConfig.deps.install = false
+  }
 
   // Init nitro
   nuxt._perf?.startPhase('nitro:createNitro')

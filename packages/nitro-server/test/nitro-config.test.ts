@@ -434,6 +434,18 @@ describe('nitro config', () => {
     })
   })
 
+  it('forbids nitro from installing dependencies while preparing, even when a `nitro:config` hook enables it', async () => {
+    const enablesInstall = (_options: unknown, nuxt: Nuxt) => {
+      nuxt.hook('nitro:config', (config: NitroConfig) => {
+        config.deps ??= {}
+        config.deps.install = true
+      })
+    }
+    await withNitro({ _prepare: true, modules: [enablesInstall] }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBe(false)
+    })
+  })
+
   it('leaves dependency installation to nitro when it is not preparing', async () => {
     await withNitro({}, (_nitro, nitroConfig) => {
       expect(nitroConfig.deps?.install).toBeUndefined()
