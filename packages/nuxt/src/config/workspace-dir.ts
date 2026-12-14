@@ -13,11 +13,11 @@ function readText (path: string): string {
 }
 
 /** A workspace field only declares a workspace when it lists members; `[]` declares none. */
-function hasWorkspaceMembers (workspaces: unknown): boolean {
+function hasWorkspaceMembers (workspaces: unknown, membersKey: 'packages' | 'members'): boolean {
   if (Array.isArray(workspaces)) { return workspaces.length > 0 }
   if (!workspaces || typeof workspaces !== 'object') { return false }
-  const { packages } = workspaces as { packages?: unknown }
-  return Array.isArray(packages) && packages.length > 0
+  const members = (workspaces as Record<string, unknown>)[membersKey]
+  return Array.isArray(members) && members.length > 0
 }
 
 function declaresDenoWorkspace (contents: string): boolean {
@@ -25,7 +25,7 @@ function declaresDenoWorkspace (contents: string): boolean {
     .replace(JSONC_COMMENT_RE, (_, string = '') => string)
     .replace(JSONC_TRAILING_COMMA_RE, (_, string, close) => string ?? close)
   try {
-    return hasWorkspaceMembers(JSON.parse(json)?.workspace)
+    return hasWorkspaceMembers(JSON.parse(json)?.workspace, 'members')
   } catch {
     return false
   }
@@ -61,7 +61,7 @@ function isGitRoot (dir: string): boolean {
 
 function declaresPackageWorkspaces (path: string): boolean {
   try {
-    return hasWorkspaceMembers(JSON.parse(readFileSync(path, 'utf8'))?.workspaces)
+    return hasWorkspaceMembers(JSON.parse(readFileSync(path, 'utf8'))?.workspaces, 'packages')
   } catch {
     return false
   }
