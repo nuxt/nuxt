@@ -13,3 +13,6 @@ c613d80ab11c2b0cb42559ffc1d3ffb1cc71ffae [fuzz] feat(nitro)!: stop scanning serv
 
 # breaking Nuxt 5 change: removes deprecated `experimentalNoScripts` route rule
 2f71e4ba2273a86e4c6c6dd994cfbfe3d35afd30 fix(nitro,nitropack)!: remove deprecated `experimentalNoScripts` route rule (#37578)
+
+# breaking Nuxt 5 change: removes deprecated `experimental.serverAppConfig`
+74bcafdafcfa6e6ad61a966d76c702d86140f1bf fix(nuxt,schema)!: remove deprecated `experimental.serverAppConfig` (#37566)
