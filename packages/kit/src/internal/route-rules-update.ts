@@ -62,7 +62,7 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
     if (!composition.base.has(route)) {
       composition.base.set(route, applied[route])
     }
-    const composed = composeRouteRules(composition, route, !!nitro)
+    const composed = composeRouteRules(composition, route)
     if (composed) {
       updates[route] = composed
     } else {
@@ -95,7 +95,7 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
  * The rules a pattern receives: what each writer supplies for it, over what it held before.
  * `undefined` when nothing supplies any, which leaves the pattern without rules.
  */
-function composeRouteRules (composition: RouteRulesComposition, route: string, forServer: boolean): NitroRouteConfig | undefined {
+function composeRouteRules (composition: RouteRulesComposition, route: string): NitroRouteConfig | undefined {
   const { base, writers } = composition
   const app = writers.app[route]
   const fromModule = writers.module[route]
@@ -103,27 +103,26 @@ function composeRouteRules (composition: RouteRulesComposition, route: string, f
   if (!app && !fromModule && !configured) {
     return undefined
   }
-  if (!forServer) {
-    return defu(app, fromModule, configured) as NitroRouteConfig
-  }
   return defu(
-    app && normalizeServerRouteRule(app),
-    fromModule && normalizeServerRouteRule(fromModule),
-    configured && expandAppMiddleware({ ...configured }),
+    app && normalizeRouteRule(app),
+    fromModule && normalizeRouteRule(fromModule),
+    configured && normalizeRouteRule(configured),
   ) as NitroRouteConfig
 }
 
 /**
- * A rule the app or a module writes, in the shape the server keeps: `swr` written as the `cache`
- * it means, `appMiddleware` expanded to the record of names its runtime matches against.
+ * A rule in the shape the server keeps: `swr` written as the `cache` it means, then removed, and
+ * `appMiddleware` expanded to the record of names its runtime matches against. A `swr` left in a
+ * rule makes the server replace that rule's `cache` with the shorthand's own.
  */
-function normalizeServerRouteRule (rule: NitroRouteConfig): Record<string, any> {
+function normalizeRouteRule (rule: NitroRouteConfig): Record<string, any> {
   const normalized: Record<string, any> = { ...rule }
   if (normalized.swr === false) {
     normalized.cache = normalized.cache ? { ...normalized.cache, swr: false } : false
-  } else if (normalized.swr !== undefined && normalized.cache === undefined) {
-    normalized.cache = { swr: true, ...typeof normalized.swr === 'number' ? { maxAge: normalized.swr } : {} }
+  } else if (normalized.swr !== undefined) {
+    normalized.cache = { ...normalized.cache, swr: true, ...typeof normalized.swr === 'number' ? { maxAge: normalized.swr } : {} }
   }
+  delete normalized.swr
   return expandAppMiddleware(normalized)
 }
 
