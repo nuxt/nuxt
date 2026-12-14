@@ -61,6 +61,7 @@ describe('resolveTypeImportSpecifier', () => {
 
     expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root)).toBe('./foo.md')
     expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root, { extensions: ['.md'] })).toBe('./foo')
+    expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root, { extensions: ['md'] })).toBe('./foo')
     expect(resolveTypeImportSpecifier(join(root, 'bar.mjs'), root, { extensions: ['.md', '.mjs'] })).toBe('./bar.mjs')
   })
 })

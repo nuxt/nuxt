@@ -101,7 +101,8 @@ export function resolveTypeImportSpecifier (file: string, fromDir: string, optio
   let target = resolveTypeFile(file)
   // TypeScript only retries its own extensions for an extensionless specifier, so a configured
   // custom extension has to be removed for a sibling `Foo.d.ts` to be found.
-  for (const extension of options.extensions ?? []) {
+  for (const configured of options.extensions ?? []) {
+    const extension = configured.startsWith('.') ? configured : `.${configured}`
     if (!RESOLVABLE_EXTENSIONS.has(extension) && target.endsWith(extension)) {
       target = target.slice(0, -extension.length)
       break
