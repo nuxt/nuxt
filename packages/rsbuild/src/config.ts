@@ -180,8 +180,6 @@ function clientEnvironment (nuxt: Nuxt, { entry, assetPrefix, define }: Environm
       alias: {
         ...resolveVueRouterAlias(nuxt, false),
         'nitro/runtime-config': nitroClientRuntime,
-        // TODO: remove in v5
-        '#internal/nitro': nitroClientRuntime,
         'nitropack/runtime': nitroClientRuntime,
       },
     },
