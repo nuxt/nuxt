@@ -287,7 +287,7 @@ export class SSRStylesPlugin {
     const { webpack } = compilation.compiler
     const stage = webpack.Compilation.PROCESS_ASSETS_STAGE_SUMMARIZE
     compilation.hooks.processAssets.tap({ name: 'SSRStylesPlugin', stage }, () => {
-      const nitro = useNitro()
+      const nitro = this.nuxt.runWithContext(useNitro)
       // Start with client CSS as baseline, then add server-specific CSS from bundle parsing
       // Client CSS includes styles from mini-css-extract-plugin that may not appear in server bundle
       const collected = new Map<string, Set<string>>(this.clientCSSByIssuer)

@@ -18,7 +18,7 @@ import { directoryToURL } from './internal/esm.ts'
 import { isWithinDir } from './internal/paths.ts'
 import { resolveDeclarationPath } from './types.ts'
 import { getDirectory, resolveModuleEntryPath } from './module/install.ts'
-import { tryUseNuxt, useNuxt } from './context.ts'
+import { runWithNuxtContext, tryUseNuxt, useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 import { resolveAlias, resolveNuxtModule } from './resolve.ts'
 import { getLayerDirectories } from './layers.ts'
@@ -456,7 +456,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     }
   }
 
-  const modulePaths = await resolveNuxtModule(rootDirWithSlash, moduleEntryPaths)
+  const modulePaths = await runWithNuxtContext(nuxt, () => resolveNuxtModule(rootDirWithSlash, moduleEntryPaths))
 
   const dependencyExcludes = new Set<string>()
   const serverDependencyExcludes = new Set<string>()

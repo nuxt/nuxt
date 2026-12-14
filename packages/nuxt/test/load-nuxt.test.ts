@@ -191,7 +191,7 @@ describe('loadNuxt', () => {
       expect(useNuxt().__name).toBe(nuxt.__name)
     })
 
-    expect(tryUseNuxt()?.__name).not.toBe(nuxt.__name)
+    expect(tryUseNuxt()).toBeNull()
 
     // second nuxt context
     const second = await loadNuxt({
@@ -199,10 +199,12 @@ describe('loadNuxt', () => {
     })
 
     expect(second.__name).not.toBe(nuxt.__name)
-    expect(tryUseNuxt()?.__name).not.toBe(nuxt.__name)
+    expect(tryUseNuxt()).toBeNull()
 
     // @ts-expect-error - random hook
     await nuxt.callHook('test')
+    expect(second.runWithContext(() => useNuxt())).toBe(second)
+    expect(tryUseNuxt()).toBeNull()
 
     expect(loggerWarn).not.toHaveBeenCalled()
   })

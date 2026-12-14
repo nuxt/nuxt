@@ -157,6 +157,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       refreshImports: file => refreshImports(file),
       getImportsVersion: () => importsVersion,
       getImportsHash: () => importsHash ??= hash(getImportsSignature(resolvedImports)),
+      nuxt,
     }))
 
     // runs ahead of other build plugins, which may rewrite calls to former auto-imports
