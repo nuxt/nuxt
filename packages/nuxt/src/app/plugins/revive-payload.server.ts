@@ -9,8 +9,12 @@ import { isValidIslandKey } from './utils'
 
 const isObject = (data: unknown): data is object => typeof data === 'object' && data !== null
 
-const reducers: [string, (data: any) => any][] = [
-  ['NuxtError', data => isNuxtError(data) && data.toJSON()],
+/** @internal */
+export const reducers: [string, (data: any) => any][] = [
+  ['NuxtError', (data) => {
+    if (!isNuxtError(data) || typeof data.toJSON !== 'function') { return false }
+    return data.toJSON()
+  }],
   ['EmptyShallowRef', data => isObject(data) && isRef(data) && isShallow(data) && !data.value && (typeof data.value === 'bigint' ? '0n' : (JSON.stringify(data.value) || '_'))],
   ['EmptyRef', data => isObject(data) && isRef(data) && !data.value && (typeof data.value === 'bigint' ? '0n' : (JSON.stringify(data.value) || '_'))],
   ['ShallowRef', data => isObject(data) && isRef(data) && isShallow(data) && data.value],
