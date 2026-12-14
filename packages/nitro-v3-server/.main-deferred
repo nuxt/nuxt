@@ -16,3 +16,12 @@ c613d80ab11c2b0cb42559ffc1d3ffb1cc71ffae [fuzz] feat(nitro)!: stop scanning serv
 
 # breaking Nuxt 5 change: removes deprecated `experimental.serverAppConfig`
 74bcafdafcfa6e6ad61a966d76c702d86140f1bf fix(nuxt,schema)!: remove deprecated `experimental.serverAppConfig` (#37566)
+
+# breaking Nuxt 5 change: publishes runtime modules as `.mjs`/`.d.mts`
+c4d6eb751cc787a377ec9d1df35f71aa1fbe89d6 build(nuxt)!: publish runtime modules and declarations as `.mjs` and `.d.mts` (#37572)
+
+# breaking Nuxt 5 change: removes `experimental.inlineErrorRendering` option
+7c9c1379709c69a340f6e6d81b36ed64410b801b feat(nuxt,schema)!: always enable `inlineErrorRendering` in v5 (#37576)
+
+# breaking Nuxt 5 change: removes deprecated plugin `ssr` option
+7d5d3d3dcf4547deee45d8cb14d13ce611fcb622 fix(kit,schema)!: remove deprecated plugin `ssr` option (#37581)

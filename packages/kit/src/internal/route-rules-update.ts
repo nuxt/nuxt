@@ -3,7 +3,7 @@ import { defu } from 'defu'
 import { getNitroVersion, readNuxtVersion } from '../compatibility.ts'
 import { bundlerDiagnostics } from '../diagnostics/bundler.ts'
 import type { NitroRouteConfig } from '../nitro-types.ts'
-import { normalizeAppMiddlewareRules } from './route-rules.ts'
+import { assertSupportedRouteRuleKey, normalizeAppMiddlewareRules } from './route-rules.ts'
 
 /**
  * What a write of route rules comes from.
@@ -41,6 +41,7 @@ function getComposition (nuxt: Nuxt): RouteRulesComposition {
  * configuration holds. Until the build has a server to apply them to, the rules join the
  * configuration in `nuxt.options.routeRules`. Afterwards they are applied to the running server,
  * which re-resolves the routes that match them, and the returned promise resolves once it has.
+ * Once there is a server, a key the route-rule matchers do not support throws.
  *
  * @internal
  */
@@ -49,6 +50,10 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
   const nitro = (nuxt as any)._nitro as NitroInstance | undefined
   let applied: Record<string, NitroRouteConfig>
   if (nitro) {
+    const star = getNitroVersion(nuxt) === 2 ? 'segment' : 'any'
+    for (const route in routeRules) {
+      assertSupportedRouteRuleKey(route, star)
+    }
     applied = (nitro.options as { routeRules?: Record<string, NitroRouteConfig> }).routeRules ?? {}
   } else {
     nuxt.options.routeRules ||= {}
