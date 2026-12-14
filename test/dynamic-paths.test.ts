@@ -209,39 +209,3 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths with a custom build 
     expect(await (await globalThis.fetch(url)).text()).toContain('<script type="importmap">{"imports":{"#entry":"/_other/')
   })
 })
-
-describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths with a custom build assets directory', () => {
-  let server: ChildProcess | undefined
-  let url: string
-
-  beforeAll(async () => {
-    const rootDir = fileURLToPath(copyFixture('dynamic-paths', `dynamic-paths-custom-assets-${projectSuffix}`))
-    await buildInProcess(rootDir, { app: { buildAssetsDir: '/_other/' } })
-
-    const port = await getRandomPort('127.0.0.1')
-    url = `http://127.0.0.1:${port}`
-    server = spawn(process.execPath, [join(rootDir, '.output/server/index.mjs')], {
-      env: { ...process.env, HOST: '127.0.0.1', PORT: String(port) },
-      stdio: 'ignore',
-    })
-    await vi.waitFor(() => globalThis.fetch(url), { timeout: 30_000, interval: 100 })
-  }, 240 * 1000)
-
-  afterAll(() => {
-    server?.kill()
-  })
-
-  it('resolves asset URLs from the directory the app was built with', async () => {
-    const html = await (await globalThis.fetch(url)).text()
-
-    const assets = Array.from(html.matchAll(/(?:href|src)="(\/_other\/[^"]+)"/g), match => match[1]!)
-    expect(assets.length).toBeGreaterThan(0)
-    for (const asset of assets) {
-      expect((await globalThis.fetch(url + asset)).status).toBe(200)
-    }
-  })
-
-  it.skipIf(isWebpack)('pins the entry import map to that directory', async () => {
-    expect(await (await globalThis.fetch(url)).text()).toContain('<script type="importmap">{"imports":{"#entry":"/_other/')
-  })
-})
