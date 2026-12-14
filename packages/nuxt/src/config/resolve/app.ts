@@ -163,7 +163,7 @@ function resolveUnhead (value: unknown, compatibilityVersion: number): NuxtOptio
 
 function resolveRuntimeConfig (value: unknown, app: unknown, buildId: string): NuxtOptions['runtimeConfig'] {
   const { baseURL, buildAssetsDir, cdnURL } = objectOrEmpty(app)
-  return defu(isObject(value) ? withFallbackValues(value) : {}, {
+  return mergeRuntimeConfig(isObject(value) ? value : {}, {
     appSecret: '',
     public: {},
     app: {
@@ -172,17 +172,50 @@ function resolveRuntimeConfig (value: unknown, app: unknown, buildId: string): N
       buildAssetsDir,
       cdnURL,
     },
-  }) as NuxtOptions['runtimeConfig']
+  } as NuxtOptions['runtimeConfig'])
 }
 
-/** A copy of `value` with `null` and `undefined` entries replaced by empty strings, at any depth. */
-export function withFallbackValues (value: Record<string, any>): Record<string, any> {
+/**
+ * Merge a configured `runtimeConfig` value into its defaults. `undefined` values become empty strings,
+ * explicit `null` values are kept, and `public` and the `app` values fall back to their defaults.
+ */
+export function mergeRuntimeConfig (value: Record<string, any>, defaults: NuxtOptions['runtimeConfig']): NuxtOptions['runtimeConfig'] {
+  const merged = defu(withFallbackValues(value), defaults) as Record<string, any>
+  restoreNullValues(merged, value)
+  if (!isObject(merged.public)) {
+    merged.public = defaults.public
+  }
+  if (!isObject(merged.app)) {
+    merged.app = defaults.app
+  } else {
+    merged.app.buildId ??= defaults.app.buildId
+    merged.app.baseURL ??= defaults.app.baseURL
+    merged.app.buildAssetsDir ??= defaults.app.buildAssetsDir
+    merged.app.cdnURL ??= defaults.app.cdnURL
+  }
+  return merged as NuxtOptions['runtimeConfig']
+}
+
+function restoreNullValues (target: Record<string, any>, source: Record<string, any>) {
+  for (const key in source) {
+    if (key === '__proto__' || (key === 'constructor' && source[key] !== null)) {
+      continue
+    }
+    if (source[key] === null) {
+      target[key] = null
+    } else if (isObject(source[key]) && isObject(target[key])) {
+      restoreNullValues(target[key], source[key])
+    }
+  }
+}
+
+function withFallbackValues (value: Record<string, any>): Record<string, any> {
   const copy: Record<string, any> = Array.isArray(value) ? [] : isPlainObject(value) ? {} : value
   for (const key in value) {
     const entry = value[key]
-    copy[key] = entry == null
+    copy[key] = entry === undefined
       ? ''
-      : typeof entry === 'object' ? withFallbackValues(entry) : entry
+      : Array.isArray(entry) || isPlainObject(entry) ? withFallbackValues(entry) : entry
   }
   return copy
 }

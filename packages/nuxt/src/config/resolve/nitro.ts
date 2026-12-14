@@ -1,10 +1,9 @@
 import type { NitroLegacyOptions, NuxtOptions } from '@nuxt/schema'
-import { defu } from 'defu'
 
 import { optionsDiagnostics } from '../diagnostics.ts'
 import { assign, isObject, isPlainObject, objectOrEmpty } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
-import { withFallbackValues } from './app.ts'
+import { mergeRuntimeConfig } from './app.ts'
 
 type NitroKeys =
   | 'routeRules' | 'prerender' | 'nitroLegacy' | 'serverHandlers' | 'devServerHandlers'
@@ -21,7 +20,7 @@ export function resolveNitro (input: RawConfig, resolved: Resolved): NitroOption
   const prerender = input.prerender === undefined ? {} : input.prerender
   const nitro = objectOrEmpty(input.nitro)
   const runtimeConfig = isPlainObject(nitro.runtimeConfig) && Object.keys(nitro.runtimeConfig).length > 0
-    ? defu(withFallbackValues(nitro.runtimeConfig), resolved.runtimeConfig) as NuxtOptions['runtimeConfig']
+    ? mergeRuntimeConfig(nitro.runtimeConfig, resolved.runtimeConfig)
     : resolved.runtimeConfig
   const nitroPrerender = resolveNitroPrerender(prerender, nitro.prerender)
 

@@ -2045,13 +2045,13 @@ exports[`options resolution > resolves runtime config 1`] = `
 {
   "changes": {
     "nitro.runtimeConfig.public": "<removed>",
-    "nitro.runtimeConfig.public.nested.value": "",
+    "nitro.runtimeConfig.public.nested.value": null,
     "nitro.runtimeConfig.public.value": "",
-    "nitro.runtimeConfig.secret": "",
+    "nitro.runtimeConfig.secret": null,
     "runtimeConfig.public": "<removed>",
-    "runtimeConfig.public.nested.value": "",
+    "runtimeConfig.public.nested.value": null,
     "runtimeConfig.public.value": "",
-    "runtimeConfig.secret": "",
+    "runtimeConfig.secret": null,
   },
   "diagnostics": [],
 }
@@ -2066,13 +2066,13 @@ exports[`options resolution > resolves runtime config in nitro 1`] = `
     "nitro.runtimeConfig.public.fromNitro": true,
     "nitro.runtimeConfig.public.fromNuxt": true,
     "nitro.runtimeConfig.secret": "a",
-    "nitro.runtimeConfig.token": "",
+    "nitro.runtimeConfig.token": null,
     "runtimeConfig.app.baseURL": "./",
     "runtimeConfig.public": "<removed>",
     "runtimeConfig.public.fromNitro": true,
     "runtimeConfig.public.fromNuxt": true,
     "runtimeConfig.secret": "a",
-    "runtimeConfig.token": "",
+    "runtimeConfig.token": null,
   },
   "diagnostics": [],
 }

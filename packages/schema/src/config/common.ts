@@ -274,10 +274,7 @@ export default defineResolvers({
     $resolve: async (_val, get) => {
       const val = _val && typeof _val === 'object' ? _val : {}
       const [app, buildId, nitroRuntimeConfig] = await Promise.all([get('app'), get('buildId'), get('nitro.runtimeConfig') as Promise<Record<string, any>>])
-      provideFallbackValues(val)
-      provideFallbackValues(nitroRuntimeConfig)
-      // `nitro.runtimeConfig` resolves to the same object
-      return Object.assign(nitroRuntimeConfig, defu(nitroRuntimeConfig, val, {
+      const defaults = {
         appSecret: '',
         public: {},
         app: {
@@ -286,7 +283,10 @@ export default defineResolvers({
           buildAssetsDir: app.buildAssetsDir,
           cdnURL: app.cdnURL,
         },
-      }))
+      }
+      const merged = mergeRuntimeConfig(nitroRuntimeConfig, mergeRuntimeConfig(val, defaults))
+      // `nitro.runtimeConfig` resolves to the same object
+      return Object.assign(nitroRuntimeConfig, merged)
     },
   },
   appConfig: {
@@ -302,14 +302,53 @@ function fromRootDir (fallback: string) {
   }
 }
 
-function provideFallbackValues (obj: Record<string, any>) {
-  for (const key in obj) {
-    if (typeof obj[key] === 'undefined' || obj[key] === null) {
-      obj[key] = ''
-    } else if (typeof obj[key] === 'object') {
-      provideFallbackValues(obj[key])
+function isPlainObject (value: unknown): value is Record<string, any> {
+  if (!value || typeof value !== 'object') {
+    return false
+  }
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function mergeRuntimeConfig (value: Record<string, any>, defaults: Record<string, any>): Record<string, any> {
+  const merged = defu(withFallbackValues(value), defaults) as Record<string, any>
+  restoreNullValues(merged, value)
+  if (!merged.public || typeof merged.public !== 'object') {
+    merged.public = defaults.public
+  }
+  if (!merged.app || typeof merged.app !== 'object') {
+    merged.app = defaults.app
+  } else {
+    merged.app.buildId ??= defaults.app.buildId
+    merged.app.baseURL ??= defaults.app.baseURL
+    merged.app.buildAssetsDir ??= defaults.app.buildAssetsDir
+    merged.app.cdnURL ??= defaults.app.cdnURL
+  }
+  return merged
+}
+
+function restoreNullValues (target: Record<string, any>, source: Record<string, any>) {
+  for (const key in source) {
+    if (key === '__proto__' || (key === 'constructor' && source[key] !== null)) {
+      continue
+    }
+    if (source[key] === null) {
+      target[key] = null
+    } else if (source[key] && typeof source[key] === 'object' && target[key] && typeof target[key] === 'object') {
+      restoreNullValues(target[key], source[key])
     }
   }
+}
+
+function withFallbackValues (value: Record<string, any>): Record<string, any> {
+  const copy: Record<string, any> = Array.isArray(value) ? [] : isPlainObject(value) ? {} : value
+  for (const key in value) {
+    const entry = value[key]
+    copy[key] = entry === undefined
+      ? ''
+      : Array.isArray(entry) || isPlainObject(entry) ? withFallbackValues(entry) : entry
+  }
+  return copy
 }
 
 function withTrailingSlash (str: string) {

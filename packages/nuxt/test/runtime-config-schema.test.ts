@@ -2,6 +2,7 @@ import fc from 'fast-check'
 import { snakeCase } from 'scule'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
+import { getRuntimeConfigSchema } from '@nuxt/kit/internal'
 
 import { applyRuntimeConfigSchema, formatRuntimeConfigIssues, toEnvKey } from '../src/runtime/server/runtime-config/schema'
 import { createRuntimeConfig } from '../src/runtime/server/runtime-config'
@@ -22,6 +23,13 @@ describe('applyRuntimeConfigSchema', () => {
     )
     expect(issues).toEqual([])
     expect(config).toEqual({ name: '0123', port: 4.5, workers: 4, secure: false, empty: null, list: ['b'], mode: 'prod', any: { a: 1 } })
+  })
+
+  it('should coerce environment variables for a `null` value to a string, or to `null`', () => {
+    const runtimeConfig = { a: null, b: null, c: null }
+    const { config, issues } = apply(runtimeConfig, getRuntimeConfigSchema(runtimeConfig), { NUXT_A: '123', NUXT_B: 'true', NUXT_C: 'null' })
+    expect(issues).toEqual([])
+    expect(config).toEqual({ a: '123', b: 'true', c: null })
   })
 
   it('should report values that cannot be coerced, keeping their defaults', () => {
