@@ -89,7 +89,9 @@ function renderPayload (nuxt: Nuxt): string {
 export function renderIndexHtml (nuxt: Nuxt, entry: string, spaLoadingTemplate = ''): string {
   const app = nuxt.options.app
   const rootAttrs = renderAttrs(app.rootAttrs as Record<string, unknown>)
-  const teleportAttrs = renderAttrs(app.teleportAttrs as Record<string, unknown>)
+  const teleport = app.teleportTag && app.teleportAttrs.id
+    ? `<${app.teleportTag}${renderAttrs(app.teleportAttrs as Record<string, unknown>)}></${app.teleportTag}>`
+    : ''
 
   const head = renderConfiguredHead(nuxt)
 
@@ -108,7 +110,7 @@ export function renderIndexHtml (nuxt: Nuxt, entry: string, spaLoadingTemplate =
   const body = [
     `<${app.rootTag}${rootAttrs}>${root}</${app.rootTag}>`,
     loader,
-    `<${app.teleportTag}${teleportAttrs}></${app.teleportTag}>`,
+    teleport,
     renderPayload(nuxt),
     `<script type="module" src="${escapeAttr(entry)}"></script>`,
   ].join('')
