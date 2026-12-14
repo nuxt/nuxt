@@ -89,7 +89,7 @@ const entrypoints: Record<string, PublicEntrypoint> = {
     types: [],
   },
   // The runtime app: composables, components and the `NuxtApp` contract.
-  'packages/nuxt/dist/app/index.d.ts': {
+  'packages/nuxt/dist/app/index.d.mts': {
     types: [
       // vue core
       'vue',
@@ -113,7 +113,7 @@ const entrypoints: Record<string, PublicEntrypoint> = {
       'nostics',
     ],
   },
-  'packages/nuxt/dist/server/index.d.ts': {
+  'packages/nuxt/dist/server/index.d.mts': {
     types: [
       '@nuxt/schema',
       'nuxt/schema',

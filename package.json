@@ -31,7 +31,7 @@
     "test:bundle": "vitest run --project bundle",
     "test:no-jiti": "vitest run --project no-jiti",
     "test:unit": "vitest run --project unit --project unit-nitropack --project 'renderer*' --project type-perf",
-    "test:public-api": "pnpm --filter @nuxt/kit --filter @nuxt/schema --filter nuxt build && node ./scripts/check-public-api.ts",
+    "test:public-api": "pnpm --filter @nuxt/kit --filter @nuxt/schema --filter nuxt build && node ./scripts/check-public-api.ts && node ./scripts/check-packed-nuxt.ts",
     "test:e2e": "playwright test",
     "test:engines": "installed-check --no-include-workspace-root --ignore-dev --workspace-ignore='test/**' --workspace-ignore='playground' --workspace-ignore='packages/schema' -i cssnano -i my-bad -i rollup-plugin-visualizer -i unctx",
     "typecheck": "vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.nitropack.json",

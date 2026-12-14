@@ -92,8 +92,6 @@ export default defineConfig([
     // No `generator: 'oxc'`: it can't infer `defineDiagnostics()`'s return type, which the
     // diagnostics catalogs rely on. tsc handles it.
     dts: { sideEffects: true },
-    // TODO: remove in Nuxt v5 to switch to `.mjs`
-    fixedExtension: false,
     entry: RUNTIME_ENTRY_GLOBS,
     outDir: 'dist',
     plugins: [
@@ -105,7 +103,8 @@ export default defineConfig([
         // Subpath path mappings relative to this package so vue-tsc can resolve
         // `#app`, `nuxt/app`, etc. when emitting declarations on a cold cache.
         tsconfig: './tsconfig.build.json',
-        // Type-augmentation side-effect import from `src/app/index.ts`:
+        outputExtension: '.mjs',
+        // Type-augmentation side-effect import from `src/app/nuxt.ts`:
         // `./types/augments.ts` contains only `declare global` blocks and
         // would otherwise be tree-shaken out of the built JS.
         preserveSideEffectImports: [/(?:^|\/)types\/augments(?:\.[tj]s)?$/],

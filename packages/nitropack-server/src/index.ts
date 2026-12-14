@@ -667,7 +667,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.virtual![ROUTE_RULES_ID] = () => getRouteRulesModule(nuxt, nitro)
 
   // resolve from nuxt's own dependency tree, where the bundled runtime imports unhead from
-  const nuxtRuntimeImporter = join(nuxt.options.appDir, 'index.js')
+  const nuxtRuntimeImporter = join(nuxt.options.appDir, 'index.mjs')
   const unheadDedupePlugin: Plugin = {
     name: 'nuxt:unhead:dedupe',
     resolveId (id, importer, options) {
@@ -803,10 +803,10 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // we need these aliases as we import them directly into the renderers
   const appDir = nuxt.options.alias['#app']
   if (appDir) {
-    tsConfig.compilerOptions.paths['#app/island-hash'] ||= [resolve(appDir, 'island-hash')]
-    tsConfig.compilerOptions.paths['#app/island-props'] ||= [resolve(appDir, 'island-props')]
-    tsConfig.compilerOptions.paths['#app/internal/*'] ||= [resolve(appDir, 'internal/*')]
-    tsConfig.compilerOptions.paths['#app/types'] ||= [resolve(appDir, 'types')]
+    tsConfig.compilerOptions.paths['#app/island-hash'] ||= [resolve(appDir, 'island-hash'), resolve(appDir, 'island-hash.d.mts')]
+    tsConfig.compilerOptions.paths['#app/island-props'] ||= [resolve(appDir, 'island-props'), resolve(appDir, 'island-props.d.mts')]
+    tsConfig.compilerOptions.paths['#app/internal/*'] ||= [resolve(appDir, 'internal/*'), resolve(appDir, 'internal/*.d.mts')]
+    tsConfig.compilerOptions.paths['#app/types'] ||= [resolve(appDir, 'types'), resolve(appDir, 'types.d.mts')]
   }
   tsConfig.compilerOptions.paths[REQUEST_TYPES_MODULE] = [resolve(distDir, 'request-types')]
   tsConfig.compilerOptions.paths['#internal/nuxt/paths'] = [resolve(nuxt.options.buildDir, 'types/nitro-paths')]
