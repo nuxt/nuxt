@@ -142,7 +142,7 @@ describe('imports:transform', () => {
     })
 
     it('should not report former auto-imports that are imported, declared or in a dependency', async () => {
-      expect(await transformWith('import { useServerHead } from \'#app\'\nuseServerHead({})', '/project/app/app.vue')).toEqual([])
+      expect(await transformWith('import { useServerHead } from \'@unhead/vue\'\nuseServerHead({})', '/project/app/app.vue')).toEqual([])
       expect(await transformWith('const useServerHead = () => {}; useServerHead()', '/project/app/app.vue')).toEqual([])
       expect(await transformWith('useServerHeadSafe({})', '/project/app/app.vue')).toEqual([])
       expect(await transformWith('useServerHead({})', '/project/node_modules/some-module/dist/runtime/plugin.js')).toEqual([])
@@ -151,7 +151,7 @@ describe('imports:transform', () => {
   })
 })
 
-const excludedNuxtHelpers = ['useHydration', 'useHead', 'useSeoMeta', 'useServerHead', 'useServerHeadSafe', 'useServerSeoMeta']
+const excludedNuxtHelpers = ['useHydration', 'useHead', 'useSeoMeta']
 
 describe('imports:nuxt', () => {
   it('should register every composable globally', () => {
