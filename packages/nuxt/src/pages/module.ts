@@ -482,6 +482,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         pageDiagnostics.NUXT_B4020({ file: linkToAlias(routesModifyingRouterOptions.path, nuxt) })
         return
       }
+      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history'])) { return }
 
       // Patterns and lookups are always case-folded: with `sensitive` routing this can
       // only let a request through to the app (which still 404s), never wrongly 404 it.
