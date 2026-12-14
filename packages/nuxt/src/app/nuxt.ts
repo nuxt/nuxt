@@ -243,9 +243,6 @@ export interface ObjectPlugin<Injections extends Record<string, unknown> = Recor
   _name?: string
 }
 
-/** @deprecated Use `ObjectPlugin` */
-export type ObjectPluginInput<Injections extends Record<string, unknown> = Record<string, unknown>> = ObjectPlugin<Injections>
-
 export interface CreateOptions {
   vueApp: NuxtApp['vueApp']
   ssrContext?: NuxtApp['ssrContext']
