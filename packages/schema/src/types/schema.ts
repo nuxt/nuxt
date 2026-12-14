@@ -278,13 +278,6 @@ export interface ConfigSchema {
     keepalive: NuxtAppConfig['keepalive']
 
     /**
-     * Customize Nuxt root element id.
-     *
-     * @deprecated Prefer `rootAttrs.id` instead
-     */
-    rootId: string | false
-
-    /**
      * Customize Nuxt root element tag.
      */
     rootTag: string
@@ -298,13 +291,6 @@ export interface ConfigSchema {
      * Customize Nuxt Teleport element tag.
      */
     teleportTag: string
-
-    /**
-     * Customize Nuxt Teleport element id.
-     *
-     * @deprecated Prefer `teleportAttrs.id` instead
-     */
-    teleportId: string | false
 
     /**
      * Customize Nuxt Teleport element attributes.

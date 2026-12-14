@@ -114,7 +114,7 @@ export default withMatrix({
   app: {
     pageTransition: true,
     layoutTransition: true,
-    teleportId: 'nuxt-teleport',
+    teleportAttrs: { id: 'nuxt-teleport' },
     teleportTag: 'span',
     head: {
       charset: 'utf-8',

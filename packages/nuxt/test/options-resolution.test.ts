@@ -124,7 +124,7 @@ const cases: Record<string, NuxtConfig> = {
   'spaLoadingTemplate path': { spaLoadingTemplate: 'loading.html' },
   'spaLoadingTemplate enabled': { spaLoadingTemplate: true },
   'head with viewport': { app: { head: { meta: [{ name: 'viewport', content: 'width=500' }], charset: 'latin1' } } },
-  'root and teleport ids disabled': { app: { rootId: false as never, teleportId: false } },
+  'root and teleport ids disabled': { app: { rootAttrs: { id: false as never }, teleportAttrs: { id: false as never } } },
   'view transitions in app': { app: { viewTransition: true } },
   'view transitions in experimental': { experimental: { viewTransition: { enabled: 'always', types: ['slide'] } } },
   'base URL and assets dir': { app: { baseURL: '/base/', buildAssetsDir: 'assets', cdnURL: 'https://cdn.example.com' } },
