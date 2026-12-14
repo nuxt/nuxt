@@ -331,6 +331,22 @@ async function resolveExtensionlessTarget (absolutePath: string): Promise<string
   return undefined
 }
 
+/**
+ * `paths` entries for an alias to a directory. TypeScript does not try `.d.mts` for an
+ * extensionless substitution or a directory index, so a directory holding them also falls back to
+ * the declaration file and the declaration index.
+ */
+async function directoryPaths (alias: string, absolutePath: string, relativePath: string): Promise<Record<string, string[]>> {
+  const entries = await fsp.readdir(absolutePath).catch(() => [])
+  if (!entries.some(entry => entry.endsWith('.d.mts'))) {
+    return { [alias]: [relativePath], [`${alias}/*`]: [`${relativePath}/*`] }
+  }
+  return {
+    [alias]: [relativePath, `${relativePath}/index.d.mts`],
+    [`${alias}/*`]: [`${relativePath}/*`, `${relativePath}/*.d.mts`, `${relativePath}/*/index.d.mts`],
+  }
+}
+
 // Exclude bridge alias types to support Volar
 const excludedAlias = [/^@vue\/.*$/, /^#internal\/nuxt/]
 
@@ -704,11 +720,9 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     const relativePath = relativeWithDot(typesDir, absolutePath)
     const serverRelativePath = relativeWithDot(typesDir, serverAbsolutePath)
     if (stats?.isDirectory() || aliases[alias]!.endsWith('/')) {
-      tsConfig.compilerOptions.paths[alias] = [relativePath]
-      tsConfig.compilerOptions.paths[`${alias}/*`] = [`${relativePath}/*`]
+      Object.assign(tsConfig.compilerOptions.paths, await directoryPaths(alias, absolutePath, relativePath))
       if (inServer) {
-        serverTsConfig.compilerOptions.paths[alias] = [serverRelativePath]
-        serverTsConfig.compilerOptions.paths[`${alias}/*`] = [`${serverRelativePath}/*`]
+        Object.assign(serverTsConfig.compilerOptions.paths, await directoryPaths(alias, serverAbsolutePath, serverRelativePath))
       }
     } else {
       // a bare specifier that did not resolve has no path to substitute, and TypeScript rejects
