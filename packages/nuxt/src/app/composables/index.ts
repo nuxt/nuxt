@@ -21,6 +21,7 @@ export { abortNavigation, addRouteMiddleware, defineNuxtRouteMiddleware, onBefor
 export type { AddRouteMiddlewareOptions, RemovedRouterMethods, RouteMiddleware } from './router'
 export { preloadComponents, prefetchComponents, preloadRouteComponents } from './preload'
 export { isPrerendered, loadPayload, preloadPayload, definePayloadReducer, definePayloadReviver } from './payload'
+
 // eslint-disable-next-line @typescript-eslint/no-deprecated
 export { getAppManifest, getRouteRules } from './manifest'
 export type { NuxtAppManifest, NuxtAppManifestMeta } from './manifest'
