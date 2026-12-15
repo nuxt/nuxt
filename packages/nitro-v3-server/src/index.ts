@@ -11,7 +11,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { createNitro } from 'nitro/builder'
 import type { Nitro, NitroConfig, NormalizedRouteRules } from 'nitro/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, buildDiagnostics, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
@@ -45,6 +45,7 @@ import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options
 import { addDevServerHandlers, collectServerRegistrations, migratedPlugins } from './registrations.ts'
 import { setupScanSuffixes } from './scan-suffixes.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
+import { parseNitroMissingDependency } from './missing-dep.ts'
 import { ssrSourcemapPlugin } from './sourcemap.ts'
 // Re-export a type from the augment module rather than a bare `import './augments.ts'`
 // side-effect import to work around bug in oxc's dts emitter which drops side-effect-only imports
@@ -784,11 +785,26 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   // Init nitro
   nuxt._perf?.startPhase('nitro:createNitro')
-  const nitro = await createNitro(nitroConfig, {
-    compatibilityDate: nuxt.options.compatibilityDate,
-    dotenv: nuxt.options._loadOptions?.dotenv,
-  })
-  nuxt._perf?.endPhase('nitro:createNitro')
+  let nitro: Nitro
+  try {
+    nitro = await createNitro(nitroConfig, {
+      compatibilityDate: nuxt.options.compatibilityDate,
+      dotenv: nuxt.options._loadOptions?.dotenv,
+    })
+  } catch (error) {
+    const missing = parseNitroMissingDependency(error)
+    if (!missing) {
+      throw error
+    }
+    throw buildDiagnostics.NUXT_B1039({
+      name: missing.name,
+      reason: missing.reason,
+      installCommand: await getAddDependencyCommand(missing.spec, nuxt.options.rootDir, { dev: missing.dev }),
+      cause: error,
+    }, { method: 'error' })
+  } finally {
+    nuxt._perf?.endPhase('nitro:createNitro')
+  }
 
   // nitro registers `<rootDir|scanDirs>/public` in development even when they are missing, so record
   // which of those directories it registered before a module can add or move an entry
