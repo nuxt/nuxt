@@ -24,9 +24,9 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
       // back to the path derived by unrouting.
       insertedPath = relativizeToParent(parent.fullPath, page.path) ?? ctx.originalPagePaths.get(page) ?? page.path
     }
-    // TODO: waiting on vuejs/router#2748 to allow adding a route without a
-    // file, or we need to find another way if it is not merged
+    // TODO: switch to `insertRoute` once a route added with a `null` file keeps its name in the generated types
     // @ts-expect-error `page.file` is possibly undefined
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     const route = parent.insert(insertedPath, page.file)
     if (page.path[0] === '/' && route.path !== page.path) {
       // The path setter records the absolute path as an override on the node.
