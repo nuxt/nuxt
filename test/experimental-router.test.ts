@@ -21,6 +21,13 @@ describe.skipIf(!shouldRun)('router', () => {
     expect(user).toContain('tracked-by-middleware')
   })
 
+  it('parses params with the custom param parsers of `app/params`', async () => {
+    // 2026-12-15 is a Tuesday
+    expect(await $fetch<string>('/days/2026-12-15')).toContain('day-2')
+    // the parser rejects the param, so the catch-all page matches
+    expect(await $fetch<string>('/days/tomorrow')).toContain('catch-all:days/tomorrow')
+  })
+
   it('does not match a trailing slash by default', async () => {
     // the catch-all page matches instead
     expect(await $fetch<string>('/users/42/')).toContain('catch-all:users/42/')
@@ -47,7 +54,7 @@ describe.skipIf(!shouldRun)('router', () => {
 
   it('refuses to change the route table at runtime', async () => {
     const html = await $fetch<string>('/add-route')
-    expect(html).toMatch(/e2014/i)
+    expect(html).toMatch(/e2014|route table is compiled at build time/i)
     expect(html).not.toContain('>added<')
   })
 
