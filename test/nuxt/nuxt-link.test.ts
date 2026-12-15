@@ -139,6 +139,19 @@ describe('template links without a component instance', () => {
     return withCtx(() => [createTextVNode(toDisplayString(text()), PatchFlags.TEXT)])
   }
 
+  function setHistoryBase (base: string) {
+    const nuxtApp = useNuxtApp() as ReturnType<typeof useNuxtApp> & { _inlineLinks?: unknown }
+    const history = router.options.history as { base: string }
+    const { _inlineLinks } = nuxtApp
+    const { base: originalBase } = history
+    onTestFinished(() => {
+      nuxtApp._inlineLinks = _inlineLinks
+      history.base = originalBase
+    })
+    nuxtApp._inlineLinks = undefined
+    history.base = base
+  }
+
   it('creates an anchor in the parent render', async () => {
     const el = await mount(defineComponent({
       render: () => (openBlock(), createElementBlock('div', null, [
@@ -194,7 +207,11 @@ describe('template links without a component instance', () => {
     el.unmount()
   })
 
-  it('leaves an href rewritten to another origin to the browser', async () => {
+  it.each([
+    ['another origin', 'https://example.com/app/inline-link-param/1'],
+    ['a path outside the base', `${window.location.origin}/apple`],
+  ])('leaves an href rewritten to %s to the browser', async (_, href) => {
+    setHistoryBase('/app')
     const el = await mount(defineComponent({
       render: () => (openBlock(), createElementBlock('div', null, [
         createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }, PatchFlags.PROPS, ['to']),
@@ -203,7 +220,7 @@ describe('template links without a component instance', () => {
     const anchor = el.get('a')
     expect(el.findComponent(NuxtLink).exists()).toBe(false)
 
-    anchor.element.setAttribute('href', 'https://example.com/inline-link-param/1')
+    anchor.element.setAttribute('href', href)
     let handledByApp: boolean | undefined
     el.element.addEventListener('click', (e) => {
       handledByApp = e.defaultPrevented
@@ -217,20 +234,11 @@ describe('template links without a component instance', () => {
   })
 
   it.each([
-    ['a rendered href', '/café/inline-link-param/1'],
-    ['an href rewritten to an absolute URL', `${window.location.origin}/café/inline-link-param/1`],
-  ])('strips a non-ASCII base from %s', async (_, href) => {
-    const nuxtApp = useNuxtApp() as ReturnType<typeof useNuxtApp> & { _inlineLinks?: unknown }
-    const history = router.options.history as { base: string }
-    const { _inlineLinks } = nuxtApp
-    const { base } = history
-    onTestFinished(() => {
-      nuxtApp._inlineLinks = _inlineLinks
-      history.base = base
-    })
-    nuxtApp._inlineLinks = undefined
-    history.base = '/café'
-
+    ['a rendered href', '/café', '/café/inline-link-param/1', '/inline-link-param/1'],
+    ['an absolute URL with a non-ASCII base', '/café', `${window.location.origin}/café/inline-link-param/1`, '/inline-link-param/1'],
+    ['an absolute URL of the app root', '/app', `${window.location.origin}/app?gclid=abc#top`, '/?gclid=abc#top'],
+  ])('strips the base from %s', async (_, base, href, expected) => {
+    setHistoryBase(base)
     const el = await mount(defineComponent({
       render: () => (openBlock(), createElementBlock('div', null, [
         createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }, PatchFlags.PROPS, ['to']),
@@ -239,9 +247,10 @@ describe('template links without a component instance', () => {
     const anchor = el.get('a')
     expect(el.findComponent(NuxtLink).exists()).toBe(false)
 
+    await navigateTo('/inline-link-param/2')
     anchor.element.setAttribute('href', href)
     await anchor.trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inline-link-param/1'))
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(expected))
     el.unmount()
   })
 

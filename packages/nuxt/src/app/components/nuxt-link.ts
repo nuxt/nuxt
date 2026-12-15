@@ -822,16 +822,17 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
   if (!routerLink || !('useLink' in routerLink)) { return false }
   const router = nuxtApp.$router as unknown as Router
   const base = router.options.history.base
-  const stripBase = (path: string, base: string) => (path.startsWith(base) ? path.slice(base.length) : path) || '/'
   const pathOf = (el: Element) => {
     const href = el.getAttribute('href') || ''
-    if (!isAbsoluteHref(href)) { return stripBase(href, base) }
+    if (!isAbsoluteHref(href)) {
+      return (href.startsWith(base) ? href.slice(base.length) : href) || '/'
+    }
     // scripts such as Google tag's linker rewrite the href into an absolute URL after render
     const current = documentURL()
     const url = new URL(href, current)
-    if (url.origin !== current.origin) { return }
-    const encodedBase = new URL(base + '/', current).pathname.slice(0, -1)
-    return stripBase(url.pathname + url.search + url.hash, encodedBase)
+    const root = new URL(base + '/', current).pathname
+    if (url.origin !== current.origin || !(url.pathname + '/').startsWith(root)) { return }
+    return '/' + url.pathname.slice(root.length) + url.search + url.hash
   }
 
   let observer: ReturnType<typeof useObserver>
