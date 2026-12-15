@@ -214,6 +214,7 @@ describe('fetch clients assigned to generic external API wrappers', () => {
         queryType: `${extractor}.RequestQueryOf<${handler}>`,
         headersType: `${extractor}.RequestHeadersOf<${handler}>`,
       } } },
+      { segments: [{ type: 'static', value: '/' }], metadata: validated },
       { segments: [{ type: 'static', value: '/items' }], metadata: validated },
       { segments: [{ type: 'dynamic' }], metadata: validated },
       { segments: [{ type: 'wildcard' }], metadata: validated },
@@ -254,6 +255,9 @@ describe('fetch clients assigned to generic external API wrappers', () => {
 
       fromFactory('/anything', { transform: v => v })
       const post = { method: 'POST', body: { name: 'test' } } as const
+      $fetch('/', post)
+      // @ts-expect-error the root route validates its body
+      $fetch('/', { method: 'POST' })
       $fetch('/items', post)
       // @ts-expect-error the static route validates its body
       $fetch('/items', { method: 'POST' })
