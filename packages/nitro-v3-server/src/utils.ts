@@ -198,7 +198,7 @@ function toFsDriverGlob (pattern: string): string | undefined {
   const anchored = trimmed.includes('/')
   const glob = trimmed.replace(/^\//, '')
   // patterns resolved outside the mount base can never match a key within it
-  if (!glob || glob.startsWith('../')) {
+  if (!glob || glob === '..' || glob.startsWith('../')) {
     return
   }
   return anchored ? glob : `**/${glob}`
