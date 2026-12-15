@@ -10,7 +10,7 @@ import { runWithNuxtContext } from '../src/context.ts'
 import { kitDiagnostics } from '../src/diagnostics/kit-api.ts'
 import { defineNuxtModule } from '../src/module/define.ts'
 
-import { addDevServerHandler, addNitroPlugin, addRendererPlugin, addServerHandler, addServerImports, addServerImportsDir, addServerPlugin, getHostServerApis, kServerApi, kUnusedVariants, resolveServerVariant } from '../src/nitro.ts'
+import { addDevServerHandler, addNitroPlugin, addRendererPlugin, addServerHandler, addServerImports, addServerImportsDir, addServerPlugin, getHostServerApis, kServerApi, kUnusedVariants, resolveServerVariant, useNitro } from '../src/nitro.ts'
 import { addServerTemplate } from '../src/template.ts'
 
 const serverApiOf = (entry: object) => (entry as Record<symbol, string | undefined>)[kServerApi]
@@ -202,6 +202,35 @@ describe('isNuxtMajorVersion', () => {
     expect(isNuxtMajorVersion(5, nuxt)).toBe(false)
     ;(nuxt as any)._version = '5.0.0-0'
     expect(isNuxtMajorVersion(5, nuxt)).toBe(true)
+  })
+})
+
+describe('useNitro', () => {
+  const nitroMeta: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nitro3', 'nuxt'], engine: { name: 'nitro', major: 3 }, serverBuild: 'separate' }
+  const noEngineMeta: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' }
+
+  const messageOf = (nuxt: Nuxt) => {
+    try {
+      runWithNuxtContext(nuxt, () => useNitro())
+    } catch (error) {
+      return (error as Error).message
+    }
+  }
+
+  it('names the server builder when it runs no nitro at all', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), '@nuxt/vite-server', noEngineMeta)
+    expect(messageOf(nuxt)).toContain('does not run Nitro')
+    expect(messageOf(nuxt)).toContain('@nuxt/vite-server')
+  })
+
+  it('reports an initialization problem for a nitro-backed builder', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), '@nuxt/nitro-server', nitroMeta)
+    expect(messageOf(nuxt)).toContain('not initialized yet')
+  })
+
+  it('returns the nitro instance once it exists', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), '@nuxt/nitro-server', nitroMeta)
+    expect(runWithNuxtContext(nuxt, () => useNitro())).toBe((nuxt as { _nitro?: unknown })._nitro)
   })
 })
 

@@ -346,9 +346,17 @@ export function addPrerenderRoutes (routes: string | string[]): void {
 export function useNitro (): NitroInstance {
   const nitro = tryUseNitro()
   if (!nitro) {
-    throw kitDiagnostics.NUXT_B8003({}, { method: 'error' })
+    const nuxt = tryUseNuxt()
+    // a builder Nuxt loaded without a Nitro engine never sets `_nitro`, so this is not a timing problem
+    const builder = nuxt && !getServerBuilderMeta(nuxt)?.engine ? builderName(nuxt) : undefined
+    throw kitDiagnostics.NUXT_B8003(builder ? { builder } : {}, { method: 'error' })
   }
   return nitro
+}
+
+function builderName (nuxt: Nuxt): string {
+  const builder = nuxt.options.server?.builder
+  return typeof builder === 'string' ? builder : 'a custom server builder'
 }
 
 /**

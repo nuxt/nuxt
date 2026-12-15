@@ -20,8 +20,12 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B8003: {
-      why: 'Nitro is not initialized yet: `useNitro()` was called before the `ready` hook ran.',
-      fix: 'Move the `useNitro()` call inside a hook that runs after initialization, such as `nuxt.hook(\'ready\', () => { ... })`.',
+      why: (p: { builder?: string }) => p.builder
+        ? `This project's server builder (\`${p.builder}\`) does not run Nitro, so there is no Nitro instance to return: \`useNitro()\` was called on a build without one.`
+        : 'Nitro is not initialized yet: `useNitro()` was called before the `ready` hook ran.',
+      fix: (p: { builder?: string }) => p.builder
+        ? 'Use `tryUseNitro()` and skip the Nitro-specific work when it returns nothing, or require a Nitro-backed `server.builder` for this feature.'
+        : 'Move the `useNitro()` call inside a hook that runs after initialization, such as `nuxt.hook(\'ready\', () => { ... })`.',
       docs: false,
     },
     NUXT_B8004: {

@@ -223,5 +223,10 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
       docs: false,
     },
+    NUXT_B1040: {
+      why: (p: { builder: string, modules: string }) => `These modules depend on an \`@nuxt/kit\` that predates support for the \`${p.builder}\` server builder, so any server-side registration they make is skipped: ${p.modules}.`,
+      fix: 'Update these modules to versions that support Nuxt 5, or add `@nuxt/kit@^4.7.2` to your project so their `^4.6.x` range resolves to a copy that recognises this server builder.',
+      docs: false,
+    },
   },
 })
