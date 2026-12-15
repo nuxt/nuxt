@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, defineNuxtModule, ensureDependencyInstalled, findPath, getAddDependencyCommand, getLayerDirectories, isIgnored, resolvePath, resolveTypePaths, tryUseNitro } from '@nuxt/kit'
+import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, defineNuxtModule, ensureDependencyInstalled, findPath, getAddDependencyCommand, getLayerDirectories, isIgnored, resolvePath, resolveTypePaths, tryUseNitro, updateTemplates } from '@nuxt/kit'
 import { buildDiagnostics, getRouteRulesMatching, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, routeToHrefMatches } from '@nuxt/kit/internal'
 import { join, relative, resolve } from 'pathe'
 import { genInlineTypeImport, genObjectKey, genString, genTypeImport } from 'knitwork'
@@ -17,6 +17,7 @@ import { createInlineRouteRulesUpdater, removePagesRules } from './route-rules.t
 import { markPagesForRouteRules } from './route-coverage.ts'
 import { collectStaticPageRoutes, getAssetPathsForRoute } from './public-assets.ts'
 import { setupTypedRouter } from './typed-router.ts'
+import { getParamParsersDirs, resolveParamParsers } from './param-parsers.ts'
 import { PageMetaPlugin } from './plugins/page-meta.ts'
 import { PageComponentNamePlugin } from './plugins/component-name.ts'
 import { RouteInjectionPlugin } from './plugins/route-injection.ts'
@@ -28,6 +29,7 @@ import type { ScanReporter } from '../core/scan-problems.ts'
 import { getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { NitroInstance, NitroInstanceOptions, Nuxt, NuxtOptions, NuxtPage } from 'nuxt/schema'
 import type { InlinePreset } from 'unimport'
+import type { ParamParserRegistry } from 'vue-router/unplugin'
 
 const ufoPath = resolveModulePath('ufo', { try: true, from: import.meta.url }) ?? 'ufo'
 
@@ -314,8 +316,11 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     return
   }
 
+  let paramParsers: ParamParserRegistry = new Map()
+  const paramParsersDirs = getParamParsersDirs(nuxt)
+
   if (routerReady) {
-    setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes })
+    setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes, getParamParsers: () => paramParsers })
 
     // Add $router types and vue-router volar plugins
     nuxt.hook('prepare:types', ({ references, tsConfig }) => {
@@ -355,11 +360,20 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
   }
 
   nuxt.hooks.hookOnce('app:templates', async (app) => {
+    paramParsers = await resolveParamParsers(nuxt)
     app.pages ||= await resolvePagesRoutes()
   })
 
   nuxt.hook('builder:watch', async (event, relativePath) => {
     const path = resolve(nuxt.options.srcDir, relativePath)
+    if (paramParsersDirs.some(dir => isWithinDir(path, dir))) {
+      paramParsers = await resolveParamParsers(nuxt)
+      // adding or removing a file regenerates every template
+      if (event === 'change') {
+        await updateTemplates({ filter: template => template.filename === 'routes.mjs' })
+      }
+      return
+    }
     if (event === 'change') { invalidatePageSymlink(nuxt, path) }
     const shouldAlwaysRegenerate = nuxt.options.experimental.scanPageMeta && isPage(path)
 
@@ -685,6 +699,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
         caseSensitive: !!nuxt.options.router.options.caseSensitive,
         trailingSlash: nuxt.options.router.options.trailingSlash!,
         resolver: nuxt.options.router.options.resolver,
+        paramParsers,
         onRuntimePath (page, keys) {
           const file = linkToAlias(page.file!, nuxt)
           const id = `${file}:${keys}`

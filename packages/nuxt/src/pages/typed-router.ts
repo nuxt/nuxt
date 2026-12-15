@@ -1,12 +1,14 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'pathe'
 import { EditableTreeNode, createRouteTree, generateRouteTypes } from 'vue-router/unplugin'
+import type { ParamParserRegistry } from 'vue-router/unplugin'
 
 import { pageFiles } from './utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 
 interface TypedRouterContext {
   resolvePages: () => Promise<NuxtPage[]>
+  getParamParsers: () => ParamParserRegistry
 }
 
 /** Generate `types/typed-router.d.ts` from the resolved pages with `vue-router/unplugin`. */
@@ -84,8 +86,8 @@ export function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
       dtsDir: dirname(declarationFile),
       // types `resolver` of `vue-router/auto-resolver` as a dynamic resolver
       resolver: nuxt.options.router.options.resolver,
-      // params are typed like the experimental resolver parses them, with the native param parsers
-      paramParsers: new Map(),
+      // params are typed like the resolver parses them, with the native and custom param parsers
+      paramParsers: ctx.getParamParsers(),
     })
     if (content !== lastContent) {
       await mkdir(dirname(declarationFile), { recursive: true })

@@ -41,13 +41,14 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 type Resolver = EXPERIMENTAL_RouterOptions['resolver']
 type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], createResolver: () => Resolver, prerenderPaths: string[], pagePaths: string[] }
 
-type MatchOptions = Partial<Pick<RoutesOptions, 'caseSensitive' | 'trailingSlash' | 'resolver'>>
+type MatchOptions = Partial<Pick<RoutesOptions, 'caseSensitive' | 'trailingSlash' | 'resolver' | 'paramParsers'>>
 
-function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = 'ignore', resolver }: MatchOptions = {}, onRuntimePath?: (page: NuxtPage, keys: string[]) => void): string {
+function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = 'ignore', resolver, paramParsers }: MatchOptions = {}, onRuntimePath?: (page: NuxtPage, keys: string[]) => void): string {
   return genRoutes(pages, new Set(), {
     caseSensitive,
     trailingSlash,
     resolver,
+    paramParsers,
     clientComponentRuntime: '/client',
     serverComponentRuntime: '/server',
     overrideMeta: true,
@@ -108,6 +109,21 @@ describe('compiled routes', () => {
     expect(resolve('/blog')).toEqual({ name: '/blog/[[...slug]]', params: { slug: null } })
     expect(resolve('/blog/a/b')).toEqual({ name: '/blog/[[...slug]]', params: { slug: 'a/b' } })
     expect(resolve('/elsewhere/twelve')).toEqual({ name: '/moved/[id=int]', params: { id: 'twelve' } })
+  })
+
+  it('matches params with the custom param parsers', async () => {
+    const parserFile = join(dir, 'lower.mjs')
+    writeFileSync(parserFile, [
+      `import { defineParamParser, miss } from 'vue-router/experimental'`,
+      `export const parser = defineParamParser({ get: value => value === value.toLowerCase() ? value.toUpperCase() : miss(), set: value => value.toLowerCase() })`,
+    ].join('\n'))
+    const ctx = createPagesContext({ roots: ['/app/pages'], trailingSlash: 'ignore' })
+    ctx.rebuild([{ path: '/app/pages/tags/[tag=lower].vue' }])
+    const { resolver } = await load(ctx.emit(), { paramParsers: new Map([['lower', { filePath: parserFile }]]) })
+
+    expect(resolver.resolve('/tags/vue')).toMatchObject({ name: '/tags/[tag=lower]', params: { tag: 'VUE' } })
+    expect(resolver.resolve('/tags/Vue').matched).toEqual([])
+    expect(resolver.resolve({ name: '/tags/[tag=lower]', params: { tag: 'NUXT' } }).path).toBe('/tags/nuxt')
   })
 
   it('compiles the path string of a page scanned with other matching options', async () => {

@@ -1,5 +1,5 @@
-import { comparePathScore, compileStringPathMatcher, compileTreeNodeMatcher } from 'vue-router/unplugin'
-import type { CompiledPathMatcher } from 'vue-router/unplugin'
+import { comparePathScore, compileStringPathMatcher, compileTreeNodeMatcher, generateParamParserDeclarations } from 'vue-router/unplugin'
+import type { CompiledPathMatcher, ParamParserRegistry } from 'vue-router/unplugin'
 import { genImport, genObjectFromRawEntries } from 'knitwork'
 import { withTrailingSlash } from 'ufo'
 import type { NuxtPage } from 'nuxt/schema'
@@ -16,6 +16,8 @@ export interface RoutesOptions extends NormalizeRoutesOptions {
   trailingSlash: TrailingSlash
   /** `'dynamic'` creates a resolver for each app that accepts routes at runtime. */
   resolver?: 'fixed' | 'dynamic'
+  /** The custom param parsers, e.g. `date` for `[when=date].vue`. */
+  paramParsers?: ParamParserRegistry
   /** Called for a page whose `definePageMeta` sets `path` or `alias` with a value unknown at build time. */
   onRuntimePath?: (page: NuxtPage, keys: string[]) => void
 }
@@ -53,7 +55,7 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
     const key = fromFile ? `\0${path}` : path
     let matcher = compiled.get(key)
     if (!matcher) {
-      matcher = { ...(fromFile ? compileTreeNodeMatcher(node!) : compileStringPathMatcher(path, options)), id: `p${compiled.size}` }
+      matcher = { ...(fromFile ? compileTreeNodeMatcher(node!, { paramParsers: options.paramParsers }) : compileStringPathMatcher(path, options)), id: `p${compiled.size}` }
       compiled.set(key, matcher)
     }
     return matcher
@@ -65,12 +67,14 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
 
   const code: string[] = []
   const matcherImports = new Set<string>()
+  const usedParamParsers = new Set<string>()
   const emitted = new Set<CompiledPathMatcher>()
   const pathId = (record: FlatRecord) => {
     const matcher = compile(record)
     if (!emitted.has(matcher)) {
       emitted.add(matcher)
       matcher.imports.forEach(name => matcherImports.add(name))
+      matcher.paramParsers.forEach(name => usedParamParsers.add(name))
       code.push(`const ${matcher.id} = ${matcher.code}`)
     }
     return matcher.id
@@ -94,12 +98,15 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
   }
 
   const rankedIds = ranked.map(recordId)
+  const paramParsers = generateParamParserDeclarations(options.paramParsers ?? new Map(), usedParamParsers)
 
   const prerenderPaths = [...collectStaticPagePaths(pages)]
   const dynamic = options.resolver === 'dynamic'
   return [
     genImport('vue-router/experimental', [dynamic ? 'createDynamicResolver' : 'createFixedResolver', 'normalizeRouteRecord', ...matcherImports]),
     ...imports,
+    ...paramParsers.imports.map(({ from, name, as }) => genImport(from, [{ name, as }])),
+    paramParsers.code,
     ...code,
     `export const records = [${rankedIds.join(', ')}]`,
     ...dynamic

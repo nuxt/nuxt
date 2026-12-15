@@ -134,6 +134,15 @@ describe('typed pages', () => {
     expect(routeInfo(dts, '/parent/[a]/rel')).toEqual({ path: '/parent/:a/rel/:d', params: `{ 'a': string, 'd': string }` })
   })
 
+  it('types the params of the custom param parsers in `app/params`', async () => {
+    const dts = await generateTypes({
+      'tags/[tag=len].vue': '',
+      '../params/len.ts': `import { defineParamParser } from 'vue-router/experimental'\nexport const parser = defineParamParser({ get: (value: string) => value.length, set: (value: number) => 'x'.repeat(value) })`,
+    })
+    expect(routeInfo(dts, '/tags/[tag=len]')?.params).toBe(`{ 'tag': Exclude<Param_len, unknown[] | null> }`)
+    expect(dts).toContain(`type Param_len = _ExtractParamParserType<typeof import('../../app/params/len.ts').parser>`)
+  })
+
   it('types named views and dotted file names like the pages folder', async () => {
     const dts = await generateTypes({ 'index.vue': '', 'index@aside.vue': '', 'a.b.vue': '' })
     expect(routeInfo(dts, '/a.b')?.path).toBe('/a.b')
@@ -147,14 +156,14 @@ describe('typed pages', () => {
   })
 })
 
-/** Generates `typed-router.d.ts` for a project with the given pages, relative to `app/pages`. */
+/** Generates `typed-router.d.ts` for a project with the given files, relative to `app/pages`. */
 async function generateTypes (pages: Record<string, string>, config = '{}') {
   // inside the package so `nuxt` resolves
   const rootDir = mkdtempSync(join(fileURLToPath(new URL('.', import.meta.url)), '.typed-params-'))
   onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
   for (const [file, script] of Object.entries(pages)) {
     mkdirSync(join(rootDir, 'app/pages', file, '..'), { recursive: true })
-    writeFileSync(join(rootDir, 'app/pages', file), `${script}<template><div /></template>`)
+    writeFileSync(join(rootDir, 'app/pages', file), file.endsWith('.vue') ? `${script}<template><div /></template>` : script)
   }
   writeFileSync(join(rootDir, 'nuxt.config.ts'), `export default defineNuxtConfig(${config})`)
 
