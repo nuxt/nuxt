@@ -78,7 +78,7 @@
     "@babel/plugin-proposal-decorators": "^7.25.0 || ^8.0.0",
     "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
-    "nitro": "^3.0.261103-rc",
+    "nitro": "*",
     "nuxt": "workspace:^"
   },
   "peerDependenciesMeta": {

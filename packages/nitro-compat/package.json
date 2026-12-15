@@ -39,7 +39,7 @@
     "unstorage": "catalog:nitro"
   },
   "peerDependencies": {
-    "nitro": "catalog:nitro-runtime"
+    "nitro": "*"
   },
   "peerDependenciesMeta": {
     "nitro": {
