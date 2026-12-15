@@ -1,5 +1,6 @@
-import type { FetchOptions } from '#app'
+import type { AnyServerRouteMethod, AsyncData, FetchOptions, NuxtError, UseFetchOptions } from '#app'
 import type { FetchOptions as OFetchOptions } from 'ofetch'
+import type { MaybeRefOrGetter } from 'vue'
 import { expectTypeOf } from 'vitest'
 
 export async function probe () {
@@ -174,6 +175,16 @@ export async function externalFetchProbe<T> (url: string, options: FetchOptions 
   await $fetch<T>(url, post)
   return await $fetch<T>(url, options)
 }
+
+type ExternalUseFetch = <Raw, Result, Default = undefined>(
+  request: MaybeRefOrGetter<string>,
+  options: UseFetchOptions<Raw, Result, never[], Default, string, AnyServerRouteMethod> & {
+    transform: NonNullable<UseFetchOptions<Raw, Result>['transform']>
+  },
+) => AsyncData<Result | Default, NuxtError | undefined>
+
+export const useExternalWithFactory: ExternalUseFetch = createUseFetch(() => ({ baseURL: 'https://example.com' }))
+export const useExternalWithDefaults: ExternalUseFetch = createUseFetch({ baseURL: 'https://example.com' })
 
 export async function ofetchOptionsProbe<T> (url: string, options: OFetchOptions) {
   // @ts-expect-error ofetch's `FetchOptions` types `method` as a plain `string`
