@@ -1,6 +1,6 @@
 import { NUXT_PRERENDER_ERROR_PAGES } from 'nuxt/internal/renderer-config'
 
-import { NUXT_ERROR_SIGNATURE, describeError, isExpectedError } from './error'
+import { NUXT_ERROR_SIGNATURE, describeError, isExpectedError, withLegacyStatus } from './error'
 import type { DescribedError, SSRError } from './error'
 import type { DevErrorReport } from '../dev-error'
 import { mergeHeaders } from './headers'
@@ -87,7 +87,7 @@ async function staticErrorResponse (runtime: NuxtRendererOptions, event: Rendere
 /** The caught error in the shape `error.vue` receives through the payload. */
 async function toSSRError (described: DescribedError, error: unknown, event: RendererEvent): Promise<SSRError> {
   const candidate = (error || {}) as { fatal?: boolean, unhandled?: boolean, stack?: string, cause?: unknown }
-  const ssrError = {
+  const ssrError = withLegacyStatus({
     status: described.status,
     statusText: described.statusText,
     message: described.message,
@@ -97,7 +97,7 @@ async function toSSRError (described: DescribedError, error: unknown, event: Ren
     url: event.url.href,
     ...(import.meta.dev && { stack: candidate.stack }),
     [NUXT_ERROR_SIGNATURE]: true,
-  } as SSRError
+  }) as SSRError
 
   if (import.meta.dev && candidate.cause !== undefined) {
     const { serializeErrorCause } = await import('nuxt/internal/dev-error')
@@ -133,12 +133,12 @@ export function getPrerenderedErrorPage (event: RendererEvent): SSRError | undef
   if (!status) { return undefined }
 
   const statusText = STATUS_TEXT[status] || 'Error'
-  return {
+  return withLegacyStatus({
     status,
     statusText,
     message: statusText,
     fatal: false,
     url: event.url.href,
     [NUXT_ERROR_SIGNATURE]: true,
-  } as SSRError
+  }) as SSRError
 }
