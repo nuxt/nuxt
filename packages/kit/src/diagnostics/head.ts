@@ -26,6 +26,11 @@ export const headDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Remove deprecated head patterns (`hid`, `vmid`, `children`, `body: true`) and resolve promise values before passing them to `useHead`.',
       docs: false,
     },
+    NUXT_B6004: {
+      why: '`experimental.headNext` is deprecated. CAPO sorting is now the default.',
+      fix: 'Remove `experimental.headNext` from your `nuxt.config`, or set `unhead.legacy: true` to opt out temporarily.',
+      docs: false,
+    },
     NUXT_B6005: {
       why: (p: { name: string, from: string }) => `Could not resolve \`${p.from}\` used by the auto-import \`${p.name}\`.`,
       fix: 'Check the `from` path in `imports.presets` (or the module that registered this import). Auto-imports from an unresolvable module are silently skipped and can surface as unrelated type errors elsewhere.',
