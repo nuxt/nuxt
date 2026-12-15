@@ -23,9 +23,13 @@ function resolveFuture (value: unknown, experimental: RawConfig, typescript: Nux
     optionsDiagnostics.NUXT_B5029({ value: String(future.compatibilityVersion) })
   }
 
-  let typescriptBundlerResolution = typeof future.typescriptBundlerResolution === 'boolean'
+  const isFutureOption = typeof future.typescriptBundlerResolution === 'boolean'
+  let typescriptBundlerResolution = isFutureOption
     ? future.typescriptBundlerResolution
     : experimental.typescriptBundlerResolution
+  if (typescriptBundlerResolution === false) {
+    optionsDiagnostics.NUXT_B5050({ option: isFutureOption ? 'future.typescriptBundlerResolution' : 'experimental.typescriptBundlerResolution' })
+  }
   if (typeof typescriptBundlerResolution !== 'boolean') {
     const moduleResolution = typescript.tsConfig?.compilerOptions?.moduleResolution
     typescriptBundlerResolution = moduleResolution ? moduleResolution.toLowerCase() === 'bundler' : true
@@ -34,6 +38,7 @@ function resolveFuture (value: unknown, experimental: RawConfig, typescript: Nux
   return {
     ...future,
     compatibilityVersion: 5,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     typescriptBundlerResolution,
   } as NuxtOptions['future']
 }
