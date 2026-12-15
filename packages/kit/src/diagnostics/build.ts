@@ -218,5 +218,10 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
       docs: false,
     },
+    NUXT_B1039: {
+      why: (p: { name: string, reason: string }) => `\`${p.name}\` is not installed, and Nitro needs it for ${p.reason}.`,
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
+      docs: false,
+    },
   },
 })
