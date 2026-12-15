@@ -373,9 +373,6 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
 
   nuxt.hook('close', () => { stop = true })
 
-  // both crawls share one budget so speculative work cannot outlive it twice over
-  let deadline = Number.POSITIVE_INFINITY
-
   const crawl = async (label: string, environment: vite.DevEnvironment, entries: string[], maxDuration: number) => {
     try {
       const { modules, visited, duration, stopped } = await warmupViteServer(environment, entries, {
@@ -393,13 +390,16 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
   }
 
   const run = async () => {
-    deadline = performance.now() + WARMUP_MAX_DURATION
+    // both crawls share one budget so speculative work cannot outlive it twice over
+    const deadline = performance.now() + WARMUP_MAX_DURATION
     try {
       // the first visitor waits on the document before the browser asks for any
       // client module, so the server graph is warmed first
       await crawl('server', server.environments.ssr, [serverEntry], WARMUP_MAX_DURATION - WARMUP_CLIENT_MIN_DURATION)
-      // transforms still in flight when the server crawl stops can overrun it, and do not count against the client's part
-      await crawl('client', server.environments.client, [entry], Math.max(WARMUP_CLIENT_MIN_DURATION, deadline - performance.now()))
+      if (!stop) {
+        // transforms still in flight when the server crawl stops can overrun it, and do not count against the client's part
+        await crawl('client', server.environments.client, [entry], Math.max(WARMUP_CLIENT_MIN_DURATION, deadline - performance.now()))
+      }
     } finally {
       const index = server.middlewares.stack.indexOf(observer)
       if (index !== -1) {
