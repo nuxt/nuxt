@@ -446,6 +446,13 @@ describe('nitro config', () => {
     })
   })
 
+  it('forbids nitro from installing dependencies while preparing, even through an environment override', async () => {
+    const overrides = { $production: { deps: { install: true } }, $development: { deps: { install: true } } }
+    await withNitro({ _prepare: true, nitro: overrides as unknown as NitroConfig }, (nitro) => {
+      expect(nitro.options.deps?.install).toBe(false)
+    })
+  })
+
   it('leaves dependency installation to nitro when it is not preparing', async () => {
     await withNitro({}, (_nitro, nitroConfig) => {
       expect(nitroConfig.deps?.install).toBeUndefined()
