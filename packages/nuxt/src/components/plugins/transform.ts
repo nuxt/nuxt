@@ -137,7 +137,7 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
             return
           }
 
-          componentUnimport.modifyDynamicImports((imports) => {
+          await componentUnimport.modifyDynamicImports((imports) => {
             imports.length = 0
             imports.push(...getComponentsImports())
             return imports
