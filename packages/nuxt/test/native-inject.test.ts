@@ -4,7 +4,7 @@ import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { type InlineConfig, build as viteBuild } from 'vite'
 import { expect, it, vi } from 'vitest'
-import { createUnimport } from 'unimport'
+import { type UnimportOptions, createUnimport } from 'unimport'
 import { KeyedFunctionsPlugin } from '../src/compiler/plugins/keyed-functions.ts'
 import { TreeShakeComposablesPlugin } from '../src/core/plugins/tree-shake.ts'
 import { TransformPlugin } from '../src/imports/transform.ts'
@@ -12,6 +12,7 @@ import { TransformPlugin } from '../src/imports/transform.ts'
 const modules: Record<string, string> = {
   '/main.js': `
     import App from '/App.vue'
+    import { key, mounted, order } from '/ordered.js'
     import other from '/other.js'
     import stub from '/stub.js'
     import load from '/load.js'
@@ -28,8 +29,7 @@ const modules: Record<string, string> = {
       stub: stub(),
       fetch: load(),
       dep, included, virtual, query, excluded,
-      key: useState(() => 1),
-      mounted: onMounted(),
+      key, mounted, order,
     }
   `,
   '/App.vue': `
@@ -38,6 +38,14 @@ const modules: Record<string, string> = {
   `,
   '/utils.js': `export function helper() { return 'helper' }\nexport default function greet() { return 'hi' }`,
   '/foo/foo/excluded.js': 'export default typeof helper',
+  '/ordered.js': `
+    export const key = getKey()
+    export const mounted = mount()
+    export { order } from '/shared.js'
+  `,
+  '/shared.js': 'export const order = []',
+  '/key.js': `import { order } from '/shared.js'; order.push('key'); export default () => useState(() => 1)`,
+  '/mounted.js': `import { order } from '/shared.js'; order.push('mounted'); export default () => onMounted()`,
   '/state.js': 'export const useState = (init, key) => key',
   '/custom.js': 'export const onMounted = () => true',
   '/other.js': `import { helper } from '#imports'\nexport default () => helper()`,
@@ -51,14 +59,16 @@ const modules: Record<string, string> = {
   '/data.txt?file=x.js': 'export default typeof helper',
 }
 
-async function build (nativeInject: boolean, collectMeta = false) {
+async function build (nativeInject: boolean, options: Partial<UnimportOptions> = {}) {
   const ctx = createUnimport({
     injectAtEnd: true,
-    collectMeta,
     parser: 'oxc',
+    ...options,
     virtualImports: ['#imports'],
     addons: { vueTemplate: true, vueDirectives: true },
     imports: [
+      { name: 'default', as: 'mount', from: '/mounted.js' },
+      { name: 'default', as: 'getKey', from: '/key.js' },
       { name: 'useState', from: '/state.js' },
       { name: 'onMounted', from: '/custom.js' },
       { name: 'helper', from: '/utils.js' },
@@ -122,12 +132,16 @@ it('respects Nuxt filters and injects imports before other transforms', async ()
     excluded: 'undefined',
     key: expect.stringMatching(/^\$/),
     mounted: true,
+    order: ['key', 'mounted'],
   })
   expect(native.html).toBe(js.html)
   expect(native.values).toEqual(js.values)
-  expect(js.transformed).toEqual(['\0provided.js', '/App.vue', '/custom.js', '/load.js', '/main.js', '/node_modules/included/index.js', '/other.js', '/state.js', '/stub.js', '/utils.js'])
-  expect(native.transformed).toEqual(['\0provided.js', '/load.js', '/node_modules/included/index.js', '/other.js', '/stub.js'])
-  expect(await build(true, true)).toEqual(js)
+  expect(js.transformed).toEqual(['\0provided.js', '/App.vue', '/custom.js', '/key.js', '/load.js', '/main.js', '/mounted.js', '/node_modules/included/index.js', '/ordered.js', '/other.js', '/shared.js', '/state.js', '/stub.js', '/utils.js'])
+  expect(native.transformed).toEqual(['\0provided.js', '/load.js', '/node_modules/included/index.js', '/ordered.js', '/other.js', '/stub.js'])
+})
+
+it.each([{ collectMeta: true }, { mergeExisting: true }, { parser: 'regex' as const }])('uses unimport when configured with %j', async (options) => {
+  expect(await build(true, options)).toEqual(await build(false, options))
 })
 
 it('keeps native injection local to the build that installed it', async () => {

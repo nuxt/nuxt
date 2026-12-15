@@ -60,7 +60,7 @@ function isTransformed (options: Partial<ImportsOptions>, id: string) {
 }
 
 export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash, nuxt }: TransformPluginOptions) => createUnplugin((_, meta) => {
-  const nativeByEnvironment = new WeakMap<object, { transform: HookFnMap['transform'], needsNuxt?: RegExp }>()
+  const nativeByEnvironment = new WeakMap<object, { transform: HookFnMap['transform'], needsNuxt: (code: string) => boolean }>()
   let isServe = false
   const invalidatedAt = new WeakMap<object, Map<string, number>>()
 
@@ -83,7 +83,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
       const inNodeModules = NODE_MODULES_RE.test(id)
       const usesFetch = DOLLAR_FETCH_RE.test(code)
       // Explicit includes override exclusions in Nuxt, so handle those files here.
-      if (native && !inNodeModules && !matches(options.transform?.exclude, id) && !id.includes('\0') && !usesFetch && !native.needsNuxt?.test(code)) {
+      if (native && !inNodeModules && !matches(options.transform?.exclude, id) && !id.includes('\0') && !usesFetch && !native.needsNuxt(code)) {
         return native.transform.call(this, code, id, ...args)
       }
       const isNodeModule = inNodeModules && !matches(options.transform?.include, id)
@@ -130,6 +130,10 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
         const include = options.transform?.include ?? []
         const exclude = [NODE_MODULES_RE, ...options.transform?.exclude ?? []]
         const context = ctx.getInternalContext()
+        // These options can place an auto-import after an existing import. Rolldown always prepends it.
+        if (context.options.mergeExisting || context.options.parser === 'regex') {
+          return
+        }
         if ([...include, ...exclude].some(re => re.flags) || context.addons.some(addon => addon.extendImports)) {
           return
         }
@@ -155,9 +159,22 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
         const result = await setup.call(this, { ...input, plugins: plugins.slice(0, index + 1) })
         if (!result) { return }
 
-        const stubs = imports.filter(i => i.from === SCRIPT_STUBS).map(i => i.as ?? i.name)
-        const triggers = [...context.options.virtualImports ?? [], ...stubs]
-        const needsNuxt = triggers.length ? new RegExp(triggers.map(escapeRE).join('|')) : undefined
+        const importMap = await context.getImportMap()
+        function needsNuxt (code: string) {
+          if (code.includes('\\u') || context.options.virtualImports?.some(id => code.includes(id))) {
+            return true
+          }
+          // Rolldown injects in registration order. Let unimport order dependencies
+          // when a file could auto-import from more than one module.
+          let source: string | undefined
+          for (const [name] of code.matchAll(/[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*/gu)) {
+            const from = importMap.get(name)?.from
+            if (!from) { continue }
+            if (from === SCRIPT_STUBS || (source && source !== from)) { return true }
+            source = from
+          }
+          return false
+        }
         nativeByEnvironment.set(this.environment, { transform, needsNuxt })
         return { ...result, plugins: [result.plugins, ...plugins.slice(index + 1)] }
       },
