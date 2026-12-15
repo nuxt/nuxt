@@ -11,7 +11,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { createNitro } from 'nitro/builder'
 import type { Nitro, NitroConfig, NormalizedRouteRules } from 'nitro/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
@@ -245,6 +245,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const autoImportPresets = nuxt.options.experimental.nitroAutoImports || legacy.imports
     ? await compat.serverImportsPresets()
     : []
+
+  // TODO: remove the Nitro virtual template context fallback before Nuxt 5 is released
+  wrapNitroVirtualTemplates(nuxt, nuxt.options.nitro.virtual)
 
   const serverRuntime = getServerRuntime({
     unheadOptions: '#internal/unhead-options.mjs',
@@ -849,6 +852,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     canReuseSsrBuild: environment => canReuseSsrBuild(nitro, environment),
   }, nuxt)
   await nuxt.callHook('nitro:init', nitro)
+
+  // TODO: remove the Nitro virtual template context fallback before Nuxt 5 is released
+  wrapNitroVirtualTemplates(nuxt, nitro.options.virtual, new Set(Object.keys(serverRuntime.modules)))
 
   // a missing `dir` is otherwise silent: nitro registers the base URL and serves a hard 404 from it
   nitro.hooks.hook('build:config', () => {

@@ -15,7 +15,7 @@ import { resolveDevAllowedHosts } from 'nuxt/internal/dev-error'
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, logger, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, reportNitroPrerender, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, reportNitroPrerender, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader, setResponseStatus } from 'h3'
@@ -267,6 +267,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       tsConfig: { compilerOptions: globalCompilerOptions },
     },
   }
+
+  // TODO: remove the Nitro virtual template context fallback before Nuxt 5 is released
+  wrapNitroVirtualTemplates(nuxt, nuxt.options.nitro.virtual)
 
   const serverRuntime = getServerRuntime({
     unheadOptions: '#internal/unhead-options.mjs',
@@ -879,6 +882,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const createdRouteRules = nitro.options.routeRules
   await nuxt.callHook('nitro:init', nitro)
 
+  // TODO: remove the Nitro virtual template context fallback before Nuxt 5 is released
+  wrapNitroVirtualTemplates(nuxt, nitro.options.virtual, new Set(Object.keys(serverRuntime.modules)))
   let reportedDroppedRouteRules = false
   nitro.hooks.hook('rollup:before', (nitro) => {
     if (reportedDroppedRouteRules || nitro.options.routeRules === createdRouteRules) { return }
