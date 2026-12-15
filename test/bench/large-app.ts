@@ -120,6 +120,8 @@ export async function createLargeApp (dir = largeAppDir): Promise<string> {
   sourcemap: false,
   compatibilityDate: 'latest',
   typescript: { typeCheck: false },
+  // the links use the Nuxt route names, such as products-id
+  router: { options: { legacyRouteNames: true } },
 })
 `
   files['app/app.vue'] = '<template>\n  <NuxtLayout>\n    <NuxtPage />\n  </NuxtLayout>\n</template>\n'
