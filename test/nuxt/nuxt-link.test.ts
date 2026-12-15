@@ -179,6 +179,43 @@ describe('template links without a component instance', () => {
     el.unmount()
   })
 
+  it('navigates to the path of an href rewritten to an absolute same-origin URL', async () => {
+    const el = await mount(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [
+        createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }, PatchFlags.PROPS, ['to']),
+      ])),
+    }))
+    const anchor = el.get('a')
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+
+    anchor.element.setAttribute('href', `${window.location.origin}/inline-link-param/1?gclid=abc#top`)
+    await anchor.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inline-link-param/1?gclid=abc#top'))
+    el.unmount()
+  })
+
+  it('leaves an href rewritten to another origin to the browser', async () => {
+    const el = await mount(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [
+        createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }, PatchFlags.PROPS, ['to']),
+      ])),
+    }))
+    const anchor = el.get('a')
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+
+    anchor.element.setAttribute('href', 'https://example.com/inline-link-param/1')
+    let handledByApp: boolean | undefined
+    el.element.addEventListener('click', (e) => {
+      handledByApp = e.defaultPrevented
+      e.preventDefault()
+    })
+    await anchor.trigger('click')
+    expect(handledByApp).toBe(false)
+    await nextTick()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    el.unmount()
+  })
+
   it('follows the active state of the injected page route', async () => {
     const pageRoute = shallowReactive({ ...router.resolve('/') })
     const Links = defineComponent({
