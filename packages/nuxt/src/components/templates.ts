@@ -1,6 +1,7 @@
 import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
+import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import type { Component, ComponentMeta, NuxtApp, NuxtPage, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
@@ -180,7 +181,7 @@ function renderComponentJsDoc (meta?: ComponentMeta, options: { indent?: string,
   return `${indent}/**\n${indent} * ${sections.join(`\n${indent} *\n${indent} * `)}\n${indent} */\n`
 }
 
-function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean) {
+function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean, extensions: string[]) {
   const componentTypes: ResolvedComponentType[] = []
   for (const c of app.components) {
     if (c.island) {
@@ -188,7 +189,7 @@ function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean)
     }
     // Use declarationPath if provided, otherwise fall back to filePath
     const filePath = c.declarationPath || c.filePath
-    let type = dynamic ? renderDynamicTypeImport(baseDir, filePath, c.export) : renderLegacyTypeImport(baseDir, filePath, c.export)
+    let type = dynamic ? renderDynamicTypeImport(baseDir, filePath, c.export, extensions) : renderLegacyTypeImport(baseDir, filePath, c.export, extensions)
 
     if (c.mode === 'server') {
       if (app.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')) {
@@ -202,17 +203,20 @@ function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean)
   return componentTypes
 }
 
-function toTypeImportPath (baseDir: string, filePath: string) {
-  return (isAbsolute(filePath) ? relative(baseDir, filePath) : filePath).replace(NON_VUE_RE, '')
+function toTypeImportPath (baseDir: string, filePath: string, extensions: string[]) {
+  if (!isAbsolute(filePath)) {
+    return filePath.replace(NON_VUE_RE, '')
+  }
+  return resolveTypeImportSpecifier(filePath, baseDir, { extensions })
 }
 
-function renderDynamicTypeImport (baseDir: string, filePath: string, exportName: string) {
-  return genDynamicTypeImport(toTypeImportPath(baseDir, filePath), exportName)
+function renderDynamicTypeImport (baseDir: string, filePath: string, exportName: string, extensions: string[]) {
+  return genDynamicTypeImport(toTypeImportPath(baseDir, filePath, extensions), exportName)
 }
 
 // TODO: remove when https://youtrack.jetbrains.com/issue/WEB-76306/ is fixed
-function renderLegacyTypeImport (baseDir: string, filePath: string, exportName: string) {
-  return `typeof ${genDynamicImport(toTypeImportPath(baseDir, filePath), { wrapper: false })}['${exportName}']`
+function renderLegacyTypeImport (baseDir: string, filePath: string, exportName: string, extensions: string[]) {
+  return `typeof ${genDynamicImport(toTypeImportPath(baseDir, filePath, extensions), { wrapper: false })}['${exportName}']`
 }
 
 // island props are sent through `JSON.stringify`, so values it drops or rewrites are rejected
@@ -246,7 +250,7 @@ export const componentsDeclarationTemplate = {
   dependsOn: [],
   write: true,
   getContents: ({ app, nuxt }) => {
-    const componentTypes = resolveComponentTypes(app, nuxt.options.buildDir, nuxt.options.experimental.typescriptPlugin)
+    const componentTypes = resolveComponentTypes(app, nuxt.options.buildDir, nuxt.options.experimental.typescriptPlugin, nuxt.options.extensions)
     return `
 import type { DefineComponent, SlotsType, VNodeProps } from 'vue'
 ${nuxt.options.experimental.componentIslands ? islandType : ''}
@@ -264,7 +268,7 @@ export const componentsTypeTemplate = {
   filename: 'types/components.d.ts' as const,
   dependsOn: [],
   getContents: ({ app, nuxt }) => {
-    const componentTypes = resolveComponentTypes(app, join(nuxt.options.buildDir, 'types'), nuxt.options.experimental.typescriptPlugin)
+    const componentTypes = resolveComponentTypes(app, join(nuxt.options.buildDir, 'types'), nuxt.options.experimental.typescriptPlugin, nuxt.options.extensions)
     const globalComponentNames = new Set<string>()
     const islandComponentNames = new Set<string>()
     for (const component of app.components) {
