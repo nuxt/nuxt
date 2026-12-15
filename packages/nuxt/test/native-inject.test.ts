@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import vue from '@vitejs/plugin-vue'
 import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { build as viteBuild } from 'vite'
+import { type InlineConfig, build as viteBuild } from 'vite'
 import { expect, it, vi } from 'vitest'
 import { createUnimport } from 'unimport'
 import { KeyedFunctionsPlugin } from '../src/compiler/plugins/keyed-functions.ts'
@@ -128,4 +128,38 @@ it('respects Nuxt filters and injects imports before other transforms', async ()
   expect(js.transformed).toEqual(['\0provided.js', '/App.vue', '/custom.js', '/load.js', '/main.js', '/node_modules/included/index.js', '/other.js', '/state.js', '/stub.js', '/utils.js'])
   expect(native.transformed).toEqual(['\0provided.js', '/load.js', '/node_modules/included/index.js', '/other.js', '/stub.js'])
   expect(await build(true, true)).toEqual(js)
+})
+
+it('keeps native injection local to the build that installed it', async () => {
+  const ctx = createUnimport({ imports: [{ name: 'helper', from: '/utils.js' }], virtualImports: [] })
+  const inject = vi.spyOn(ctx, 'injectImports')
+  const plugin = TransformPlugin({ ctx, options: { nativeInject: true } }).vite()
+  const config = {
+    configFile: false,
+    logLevel: 'silent',
+    build: { write: false, lib: { entry: '/entry.js', formats: ['es'], fileName: 'main' } },
+    plugins: [
+      {
+        name: 'fixtures',
+        resolveId: id => id === '/entry.js' || id in modules ? id : undefined,
+        load: id => id === '/entry.js' ? 'export default helper()' : modules[id],
+      },
+      plugin,
+    ],
+  } satisfies InlineConfig
+
+  const result = await viteBuild({
+    ...config,
+    plugins: [{
+      name: 'nested-plugins',
+      options: input => ({ ...input, plugins: [input.plugins] }),
+      async buildStart () {
+        await viteBuild(config)
+        expect(inject.mock.calls.some(([, id]) => id === '/entry.js')).toBe(false)
+      },
+    }, ...config.plugins],
+  })
+  assert(Array.isArray(result) && result[0]?.output[0])
+  const mod = await import(`data:text/javascript,${encodeURIComponent(result[0].output[0].code)}`)
+  expect(mod.default).toBe('helper')
 })

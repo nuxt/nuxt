@@ -60,7 +60,7 @@ function isTransformed (options: Partial<ImportsOptions>, id: string) {
 }
 
 export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash, nuxt }: TransformPluginOptions) => createUnplugin((_, meta) => {
-  let native: { transform: HookFnMap['transform'], needsNuxt: RegExp } | undefined
+  const nativeByEnvironment = new WeakMap<object, { transform: HookFnMap['transform'], needsNuxt?: RegExp }>()
   let isServe = false
   const invalidatedAt = new WeakMap<object, Map<string, number>>()
 
@@ -77,12 +77,13 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
     name: PLUGIN_NAME,
     enforce: 'post',
     transformInclude: id => isTransformed(options, id),
-    async transform (code, id, ...args) {
+    async transform (this: ThisParameterType<HookFnMap['transform']> & { environment?: object }, code, id, ...args) {
       id = normalize(id)
+      const native = this?.environment && nativeByEnvironment.get(this.environment)
       const inNodeModules = NODE_MODULES_RE.test(id)
       const usesFetch = DOLLAR_FETCH_RE.test(code)
       // Explicit includes override exclusions in Nuxt, so handle those files here.
-      if (native && !inNodeModules && !matches(options.transform?.exclude, id) && !id.includes('\0') && !usesFetch && !native.needsNuxt.test(code)) {
+      if (native && !inNodeModules && !matches(options.transform?.exclude, id) && !id.includes('\0') && !usesFetch && !native.needsNuxt?.test(code)) {
         return native.transform.call(this, code, id, ...args)
       }
       const isNodeModule = inNodeModules && !matches(options.transform?.include, id)
@@ -116,7 +117,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
         isServe = config.command === 'serve'
       },
       async options (input) {
-        native = undefined
+        nativeByEnvironment.delete(this.environment)
         if (!options.nativeInject || options.autoImport === false || isServe || this.meta.watchMode) {
           return
         }
@@ -156,7 +157,8 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
 
         const stubs = imports.filter(i => i.from === SCRIPT_STUBS).map(i => i.as ?? i.name)
         const triggers = [...context.options.virtualImports ?? [], ...stubs]
-        native = { transform, needsNuxt: new RegExp(triggers.map(escapeRE).join('|')) }
+        const needsNuxt = triggers.length ? new RegExp(triggers.map(escapeRE).join('|')) : undefined
+        nativeByEnvironment.set(this.environment, { transform, needsNuxt })
         return { ...result, plugins: [result.plugins, ...plugins.slice(index + 1)] }
       },
       hotUpdate: {
