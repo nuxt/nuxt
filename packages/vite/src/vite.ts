@@ -406,6 +406,9 @@ async function handleSerialBuilds (nuxt: Nuxt, ctx: ViteBuildContext) {
 
 const WARMUP_MAX_MODULES = 5000
 const WARMUP_MAX_DURATION = 20_000
+// the part of that budget kept for the client crawl, so a slow server graph does not leave the client graph cold.
+// It only has to reach the app entry: vite pre-transforms the static imports of each module it transforms.
+const WARMUP_CLIENT_MIN_DURATION = 2_000
 
 function warmupEntries (nuxt: Nuxt, entry: string) {
   return nuxt.options.vite.warmupEntry === false ? [] : [entry]
@@ -442,16 +445,13 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, crawls: WarmupCraw
 
   nuxt.hook('close', () => { stop = true })
 
-  // both crawls share one budget so speculative work cannot outlive it twice over
-  let deadline = Number.POSITIVE_INFINITY
-
-  const crawl = async ({ label, environment, entries }: WarmupCrawl) => {
+  const crawl = async ({ label, environment, entries }: WarmupCrawl, maxDuration: number) => {
     try {
       const { modules, visited, duration, stopped } = await warmupViteServer(environment, entries, {
         root: environment.config.root,
         base: environment.config.base,
         maxModules: WARMUP_MAX_MODULES,
-        maxDuration: Math.max(0, deadline - performance.now()),
+        maxDuration,
         shouldStop: () => stop,
         shouldPause: () => inFlight > 0,
       })
@@ -462,10 +462,19 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, crawls: WarmupCraw
   }
 
   const run = async () => {
-    deadline = performance.now() + WARMUP_MAX_DURATION
+    // both crawls share one budget so speculative work cannot outlive it twice over
+    const deadline = performance.now() + WARMUP_MAX_DURATION
     try {
-      for (const item of crawls) {
-        await crawl(item)
+      for (let i = 0; i < crawls.length; i++) {
+        if (stop) { break }
+        const isLast = i === crawls.length - 1
+        const remaining = deadline - performance.now()
+        // keep `WARMUP_CLIENT_MIN_DURATION` for the final (client) crawl; transforms still in flight
+        // when an earlier crawl stops can overrun it and do not count against the client's part
+        const maxDuration = isLast
+          ? Math.max(WARMUP_CLIENT_MIN_DURATION, remaining)
+          : Math.max(0, remaining - WARMUP_CLIENT_MIN_DURATION)
+        await crawl(crawls[i]!, maxDuration)
       }
     } finally {
       const index = server.middlewares.stack.indexOf(observer)
