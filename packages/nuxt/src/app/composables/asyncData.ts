@@ -996,7 +996,7 @@ function buildAsyncData<
             // is finalized).
             cleanupAbort = () => {
               try {
-                mergedSignal.removeEventListener('abort', onAbort)
+                mergedSignal.removeEventListener?.('abort', onAbort)
               } finally {
                 cleanup?.()
               }
@@ -1079,14 +1079,17 @@ function buildAsyncData<
         .finally(() => {
           try {
             cleanupAbort?.()
-          } finally {
-            // Only clean up if this promise is still the current one
-            if (nuxtApp._asyncDataPromises[key] === promise) {
-              if (pendingWhenIdle) {
-                asyncData.pending.value = false
-              }
-              delete nuxtApp._asyncDataPromises[key]
+          } catch {
+            // ignore errors from custom/mocked signal cleanup
+          }
+
+          // Only clean up if this promise is still the current one
+          if (nuxtApp._asyncDataPromises[key] === promise) {
+            if (pendingWhenIdle) {
+              asyncData.pending.value = false
             }
+            asyncData._abortController = undefined
+            delete nuxtApp._asyncDataPromises[key]
           }
         })
       nuxtApp._asyncDataPromises[key] = promise
@@ -1186,9 +1189,13 @@ function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, time
     if (timeoutSignal) { list.push(timeoutSignal) }
   }
 
+  if (list.length === 1) {
+    return { signal: list[0]! }
+  }
+
   // Use native if available
   if (AbortSignal.any) {
-    return { signal: list.length === 1 ? list[0]! : AbortSignal.any(list) }
+    return { signal: AbortSignal.any(list) }
   }
 
   // Polyfill
@@ -1218,22 +1225,18 @@ function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, time
 
   const attached: AbortSignal[] = []
   const cleanup = () => {
-    let firstError: unknown
     for (const sig of attached) {
       try {
         sig.removeEventListener?.('abort', onAbort)
-      } catch (err) {
-        firstError ??= err
+      } catch {
+        // ignore errors from custom/mocked signal cleanup
       }
-    }
-    if (firstError !== undefined) {
-      throw firstError
     }
   }
   try {
     for (const sig of list) {
-      attached.push(sig)
       sig.addEventListener?.('abort', onAbort, { once: true })
+      attached.push(sig)
     }
   } catch (err) {
     cleanup()
