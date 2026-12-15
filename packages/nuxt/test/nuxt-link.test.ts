@@ -26,7 +26,7 @@ vi.mock('../src/app/composables/router', () => ({
     return withQuery(to.path || '', to.query || {}) + (to.hash || '')
   },
   navigateTo: (...args: unknown[]) => navigateToMock(...args),
-  useClassicRouter: () => ({
+  useRouter: () => ({
     resolve: (route: string | RouteLocation): Partial<RouteLocation> & { href: string } => {
       if (typeof route === 'string') {
         return { path: route, href: route }

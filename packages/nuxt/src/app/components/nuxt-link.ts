@@ -16,11 +16,12 @@ import type {
 import { computed, createBlock, createElementBlock, createVNode, defineComponent, h, inject, normalizeClass, normalizeStyle, onBeforeUnmount, onMounted, openBlock, provide, ref, resolveComponent, shallowRef, unref } from 'vue'
 import { camelize, escapeHtml } from '@vue/shared'
 import type { ComponentSlots } from 'vue-component-type-helpers'
-import type { RouteLocation, RouteLocationGeneric, RouteLocationRaw, RouteLocationResolved, RouteParamsGeneric, RouteRecordNormalized, Router, RouterHistory, RouterLink, RouterLinkProps, useLink } from 'vue-router'
+import type { RouteLocation, RouteLocationGeneric, RouteLocationRaw, RouteLocationResolved, RouteParamsGeneric, RouteRecordNormalized, RouterHistory, RouterLink, RouterLinkProps, useLink } from 'vue-router'
+import type { EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
 import { joinURL } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
-import { encodeRoutePath, navigateTo, resolveRouteObject, useClassicRouter } from '../composables/router'
+import { encodeRoutePath, navigateTo, resolveRouteObject, useRouter } from '../composables/router'
 import { useNuxtApp } from '../nuxt'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 import { canPrefetch, prefetchGroup } from '../internal/prefetch-util'
@@ -156,7 +157,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
    * which it never reads.
    */
   function useLinkTarget (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }, attrs?: Record<string, unknown>) {
-    const router = useClassicRouter()
+    const router = useRouter()
     // the history base accounts for the app base and for hash mode
     const rootedHref = router.options?.history?.createHref ?? ((path: string) => joinURL(baseURL(), path))
 
@@ -244,7 +245,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
   }
 
   function useNuxtLink (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }) {
-    const router = useClassicRouter()
+    const router = useRouter()
     const target = useLinkTarget(props)
 
     const builtinRouterLink = resolveComponent('RouterLink') as string | typeof RouterLink
@@ -369,7 +370,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     const rawTo = props?.to
     if (!props || !rawTo || !isStaticInternalLink(props, rawTo, props.attrs?.download !== undefined)) { return }
     const nuxtApp = (parent.appContext.app as { $nuxt?: NuxtApp }).$nuxt
-    const router = (nuxtApp?.$router ?? useClassicRouter()) as Router
+    const router = (nuxtApp?.$router ?? useRouter()) as Router
     const link = resolveStaticLink(props, router, rawTo)
     return {
       link,
@@ -487,7 +488,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     },
     useLink: useNuxtLink,
     setup (props, { slots, attrs }) {
-      const router = useClassicRouter()
+      const router = useRouter()
       const nuxtApp = import.meta.server && componentIslands ? useNuxtApp() : undefined
 
       // On the server an internal link resolves to static markup, so it is rendered directly:
@@ -783,7 +784,7 @@ interface InlineLinks {
 function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
   const routerLink = nuxtApp.vueApp.component('RouterLink')
   if (!routerLink || !('useLink' in routerLink)) { return false }
-  const router = nuxtApp.$router as unknown as Router
+  const router = nuxtApp.$router as Router
   // the experimental history type has no `base`, but the history Nuxt creates has one
   const base = (router.options.history as RouterHistory).base
   const pathOf = (el: Element) => {
@@ -989,7 +990,7 @@ function activeRecordIndex (route: RouteLocationGeneric, currentRoute: RouteLoca
   const index = currentMatched.findIndex(isSameRouteRecord.bind(null, routeMatched))
   if (index > -1) { return index }
   const parentRecordPath = getOriginalPath(matched[length - 2])
-  return length > 1 && getOriginalPath(routeMatched) === parentRecordPath && (currentMatched[currentMatched.length - 1]!.path as unknown) !== parentRecordPath
+  return length > 1 && getOriginalPath(routeMatched) === parentRecordPath && getOriginalPath(currentMatched[currentMatched.length - 1]) !== parentRecordPath
     ? currentMatched.findIndex(isSameRouteRecord.bind(null, matched[length - 2]!))
     : index
 }

@@ -1,11 +1,12 @@
 import type { Component } from 'vue'
-import type { RouteLocationRaw, RouteRecordNormalized, Router } from 'vue-router'
+import type { RouteLocationRaw, RouteRecordNormalized } from 'vue-router'
+import type { EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
 import type { NuxtAppLiterals } from '../types'
 import { tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { renderDiagnostics } from '../diagnostics/render'
 import { prefetchGroup } from '../internal/prefetch-util'
 import { toArray } from '../utils'
-import { useClassicRouter } from './router'
+import { useRouter } from './router'
 
 /**
  * Preload a component or components that have been globally registered.
@@ -56,7 +57,7 @@ function loadRouteComponents (matched: RouteRecordNormalized[]): Promise<unknown
 }
 
 /** @since 3.0.0 */
-export async function preloadRouteComponents (to: RouteLocationRaw, router: Router = useClassicRouter()): Promise<void> {
+export async function preloadRouteComponents (to: RouteLocationRaw, router: Router = useRouter()): Promise<void> {
   if (import.meta.server) { return }
 
   const { matched } = router.resolve(to)

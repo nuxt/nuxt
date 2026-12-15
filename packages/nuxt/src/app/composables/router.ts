@@ -32,12 +32,6 @@ export const useRouter = (): EXPERIMENTAL_Router => {
 }
 
 /**
- * The router with the type of the classic router, for helpers that accept both.
- * @internal
- */
-export const useClassicRouter = useRouter as unknown as () => Router
-
-/**
  * Whether the current effect scope is (a descendant of) the component instance's scope.
  * A detached scope (e.g. `createSharedComposable`) outlives the component, so the
  * per-page route injected there would freeze after navigation (#18903).
@@ -304,7 +298,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
     return to
   }
 
-  const router = useClassicRouter()
+  const router = useRouter()
 
   const nuxtApp = useNuxtApp()
 
