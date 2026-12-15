@@ -12,8 +12,6 @@ export const isTestingAppManifest = process.env.TEST_MANIFEST !== 'manifest-off'
 
 export const asyncContext = process.env.TEST_CONTEXT === 'async'
 
-export const typescriptBundlerResolution = process.env.MODULE_RESOLUTION !== 'node'
-
 /** Whether to resolve template components with the build transform rather than in the template compiler. */
 export const legacyComponentResolution = process.env.TEST_COMPONENT_RESOLUTION === 'legacy'
 
@@ -77,9 +75,6 @@ export function withMatrix (config: NuxtConfig) {
     ...serverBuilderConfig,
     builder,
     devtools: { enabled: false },
-    future: {
-      typescriptBundlerResolution,
-    },
     experimental: {
       asyncContext,
       appManifest: isTestingAppManifest,

@@ -605,6 +605,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       /* add paths object for filling-in later */
       paths: {},
       /* Possibly consider removing the following in future */
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       moduleResolution: nuxt.options.future?.typescriptBundlerResolution || (nuxt.options.experimental as any)?.typescriptBundlerResolution ? 'Bundler' : 'Node', /* implied by module: preserve */
       useDefineForClassFields: true, /* implied by target: es2022+ */
       noImplicitThis: true, /* enabled with `strict` */
