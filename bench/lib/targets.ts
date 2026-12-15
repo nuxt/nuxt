@@ -37,8 +37,10 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
 
   let version: string
   let tarballs: Record<string, string> = {}
+  let linkedOverrides: Record<string, string> = {}
   if (spec === 'head' || spec.startsWith('ref:')) {
     const source = spec === 'head' ? repoRoot : await checkoutRef(spec.slice(4), options)
+    linkedOverrides = getLinkedOverrides(source)
     version = git(['rev-parse', '--short', spec === 'head' ? 'HEAD' : spec.slice(4)])
     options.log(`packing ${id} (${version})`)
     tarballs = await packWorkspace(source, packDir)
@@ -46,7 +48,10 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
     version = spec
   }
 
-  let overrides = Object.fromEntries(Object.entries(tarballs).filter(([name]) => name !== 'nuxt').map(([name, file]) => [name, `file:${file}`]))
+  let overrides = {
+    ...linkedOverrides,
+    ...Object.fromEntries(Object.entries(tarballs).filter(([name]) => name !== 'nuxt').map(([name, file]) => [name, `file:${file}`])),
+  }
   options.log(`installing ${id}`)
   const dependencies: Record<string, string> = { nuxt: tarballs.nuxt ? `file:${tarballs.nuxt}` : spec }
   const manifest = { name: `nuxt-bench-${id}`, private: true, type: 'module' }
@@ -72,6 +77,25 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
 
   return { id, spec, version, dir, tarballs, overrides, dependencies, bin: join(dir, 'node_modules/nuxt/bin/nuxt.mjs') }
 }
+
+/**
+ * The workspace overrides that point to a local build or a preview release, e.g. a `file:` build of `vue-router`, so
+ * that the target uses the same version of these packages as its workspace.
+ */
+function getLinkedOverrides (source: string): Record<string, string> {
+  const value = execFileSync('pnpm', ['config', 'get', 'overrides', '--json'], { cwd: source, encoding: 'utf8' }).trim()
+  const overrides: Record<string, string> = value && value !== 'undefined' ? JSON.parse(value) : {}
+  return Object.fromEntries(Object.entries(overrides).flatMap(([name, spec]) => {
+    const local = LOCAL_SPEC_RE.exec(spec)
+    if (local) {
+      return [[name, `file:${resolve(source, local[1]!)}`]]
+    }
+    return URL_SPEC_RE.test(spec) ? [[name, spec]] : []
+  }))
+}
+
+const LOCAL_SPEC_RE = /^(?:file|link):(.+)$/
+const URL_SPEC_RE = /^https?:\/\//
 
 /** The release age policy of the repository, so that the installs accept the same packages as the workspace. */
 let releaseAgeSettings: Record<string, unknown> | undefined
