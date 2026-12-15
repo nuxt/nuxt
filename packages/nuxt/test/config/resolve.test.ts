@@ -68,6 +68,23 @@ describe('future.compatibilityVersion', () => {
   })
 })
 
+describe('future.typescriptBundlerResolution', () => {
+  it.each<[NuxtConfig, boolean, string | false]>([
+    [{}, true, false],
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    [{ future: { typescriptBundlerResolution: true } }, true, false],
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    [{ future: { typescriptBundlerResolution: false } }, false, 'future.typescriptBundlerResolution'],
+    [{ experimental: { typescriptBundlerResolution: false } as NuxtConfig['experimental'] }, false, 'experimental.typescriptBundlerResolution'],
+  ])('resolves `typescriptBundlerResolution` from %j to %j, warning about: %j', (config, expected, warnedOption) => {
+    const { result, warnings } = withWarnings(() => resolveConfig(config))
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(result.future.typescriptBundlerResolution).toBe(expected)
+    expect(warnings.includes('NUXT_B5050')).toBe(warnedOption !== false)
+    expect(/`(\S+): false` is deprecated/.exec(warnings)?.[1] ?? false).toBe(warnedOption)
+  })
+})
+
 describe('experimental', () => {
   it.each<[string, NuxtConfig, string]>([
     ['`builder` when compatibilityVersion is 5', { future: { compatibilityVersion: 5 } }, 'builder'],

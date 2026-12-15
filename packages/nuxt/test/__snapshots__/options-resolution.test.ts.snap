@@ -2287,7 +2287,9 @@ exports[`options resolution > resolves typescript bundler resolution from experi
     "experimental.typescriptBundlerResolution": false,
     "future.typescriptBundlerResolution": false,
   },
-  "diagnostics": [],
+  "diagnostics": [
+    "NUXT_B5050",
+  ],
 }
 `;
 

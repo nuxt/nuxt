@@ -1103,8 +1103,10 @@ export interface ConfigSchema {
      * This enables 'Bundler' module resolution mode for TypeScript, which is the recommended setting for frameworks like Nuxt and Vite.
      *
      * It improves type support when using modern libraries with `exports`.
-     * You can set it to false to use the legacy 'Node' mode, which is the default for TypeScript.
      *
+     * @deprecated 'Bundler' resolution is the default, and Nuxt 6 will always use it. Unless `typescript.tsConfig`
+     * sets `moduleResolution` itself, setting this to `false` generates the legacy 'Node' (`node10`) mode, which
+     * TypeScript 6 deprecates and TypeScript 7 removes.
      * @see [TypeScript PR implementing `bundler` module resolution](https://github.com/microsoft/TypeScript/pull/51669)
      */
     typescriptBundlerResolution: boolean

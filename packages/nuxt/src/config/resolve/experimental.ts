@@ -27,9 +27,13 @@ export function resolveExperimental (input: RawConfig, resolved: Resolved): Expe
 function resolveFuture (value: unknown, experimental: unknown, resolved: Resolved): NuxtOptions['future'] {
   const future = objectOrEmpty(value)
 
-  let typescriptBundlerResolution = typeof future.typescriptBundlerResolution === 'boolean'
+  const isFutureOption = typeof future.typescriptBundlerResolution === 'boolean'
+  let typescriptBundlerResolution = isFutureOption
     ? future.typescriptBundlerResolution
     : objectOrEmpty(experimental).typescriptBundlerResolution
+  if (typescriptBundlerResolution === false) {
+    optionsDiagnostics.NUXT_B5050({ option: isFutureOption ? 'future.typescriptBundlerResolution' : 'experimental.typescriptBundlerResolution' })
+  }
   if (typeof typescriptBundlerResolution !== 'boolean') {
     const moduleResolution = (resolved.typescript as RawConfig | undefined)?.tsConfig?.compilerOptions?.moduleResolution
     typescriptBundlerResolution = moduleResolution ? moduleResolution.toLowerCase() === 'bundler' : true

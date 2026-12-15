@@ -2,7 +2,7 @@
 
 import { addTypeTemplate, installModule, updateAppConfig } from 'nuxt/kit'
 import { z } from 'zod'
-import { typescriptBundlerResolution, withMatrix } from '../../matrix.ts'
+import { withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
   extends: [
@@ -99,9 +99,6 @@ export default withMatrix({
     '/layout': {
       appLayout: 'custom',
     },
-  },
-  future: {
-    typescriptBundlerResolution,
   },
   experimental: {
     typedPages: true,

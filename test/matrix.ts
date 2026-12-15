@@ -17,10 +17,7 @@ export const asyncContext = process.env.TEST_CONTEXT === 'async'
 /** Whether to opt in to the renderer rendering the error page itself. */
 export const inlineErrorRendering = process.env.TEST_ERROR_RENDERING === 'inline-errors'
 
-export const typescriptBundlerResolution = process.env.MODULE_RESOLUTION !== 'node'
-
 export const isRenderingJson = process.env.TEST_PAYLOAD !== 'js'
-
 /** Whether to resolve template components with the build transform rather than in the template compiler. */
 export const legacyComponentResolution = process.env.TEST_COMPONENT_RESOLUTION === 'legacy'
 
@@ -97,9 +94,6 @@ export function withMatrix (config: NuxtConfig) {
     ...serverBuilder ? { server: { builder: serverBuilder } } : {},
     builder,
     devtools: { enabled: false },
-    future: {
-      typescriptBundlerResolution,
-    },
     experimental: {
       asyncContext,
       appManifest: isTestingAppManifest,

@@ -10,8 +10,12 @@ export default defineResolvers({
     multiApp: false,
     typescriptBundlerResolution: {
       async $resolve (val, get) {
+        const isFutureOption = typeof val === 'boolean'
         // @ts-expect-error TODO: remove in v3.10
-        val = typeof val === 'boolean' ? val : await (get('experimental')).then(e => e?.typescriptBundlerResolution as string | undefined)
+        val = isFutureOption ? val : await (get('experimental')).then(e => e?.typescriptBundlerResolution as string | undefined)
+        if (val === false) {
+          schemaDiagnostics.NUXT_B5050({ option: isFutureOption ? 'future.typescriptBundlerResolution' : 'experimental.typescriptBundlerResolution' })
+        }
         if (typeof val === 'boolean') { return val }
         const setting = await get('typescript.tsConfig').then(r => r?.compilerOptions?.moduleResolution)
         if (setting) {
