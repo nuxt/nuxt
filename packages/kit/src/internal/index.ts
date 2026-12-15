@@ -21,6 +21,7 @@ export { bundlerDiagnostics } from '../diagnostics/bundler.ts'
 export { docsBase, reporters as diagnosticReporters } from '../diagnostics/_shared.ts'
 
 export { reportPendingTemplates, trackPendingTemplate } from './pending-templates.ts'
+export { wrapNitroVirtualTemplates } from './nitro-virtual.ts'
 
 export { describeMissingPackage, describeNativeImportFailure, getMissingCjsGlobal, getMissingPackage, isLoaderError, isMissingExportError, loadJiti, shouldReportJitiFallbackOnce } from './jiti.ts'
 export { describeUnsupportedNode } from './node-support.ts'
