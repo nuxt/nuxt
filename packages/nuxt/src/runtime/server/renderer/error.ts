@@ -1,3 +1,27 @@
+/**
+ * The deprecated names a Nuxt 4 app reads on the error page's `error` prop.
+ *
+ * @internal
+ */
+export interface LegacyStatus {
+  /** @deprecated use `status` */
+  readonly statusCode: number
+  /** @deprecated use `statusText` */
+  readonly statusMessage: string | undefined
+}
+
+/**
+ * Carry the deprecated status aliases on an error built on the server.
+ *
+ * The error page receives a plain object, and its payload is serialised before the client reads
+ * it, so the aliases have to be own properties rather than accessors.
+ *
+ * @internal
+ */
+export function withLegacyStatus<T extends { status: number, statusText?: string }> (error: T): T & LegacyStatus {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  return { ...error, statusCode: error.status, statusMessage: error.statusText }
+}
 /** An error normalised into what the response and the error page need from it. */
 export interface DescribedError {
   status: number

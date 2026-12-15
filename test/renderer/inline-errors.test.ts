@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEvent, options, render } from './harness'
+import { createEvent, options, payloadError, render } from './harness'
 import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/renderer/index.ts'
 
 describe('inline error rendering', () => {
@@ -84,6 +84,19 @@ describe('inline error rendering', () => {
     expect(html).toContain('<div id="error-page">')
     expect(html).toContain('"keep"')
     expect(html).toContain('yes')
+  })
+
+  it('carries the deprecated status names onto the error page and its payload', async () => {
+    const { html } = await render('/rich-data')
+
+    expect(html).toMatch(/<p id="error-status-code">\s*418\s*<\/p>/)
+    expect(html).toMatch(/<p id="error-status-message">\s*I am a teapot\s*<\/p>/)
+    expect(payloadError(html)).toMatchObject({
+      status: 418,
+      statusCode: 418,
+      statusText: 'I am a teapot',
+      statusMessage: 'I am a teapot',
+    })
   })
 
   it('reports the error to the runtime exactly once', async () => {
