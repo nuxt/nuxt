@@ -4,17 +4,18 @@ import type { Socket } from 'node:net'
 import net from 'node:net'
 import os from 'node:os'
 import fs from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { win32 as pathWin32 } from 'node:path'
-import { dirname, join, normalize } from 'pathe'
+import { dirname, extname, join, normalize } from 'pathe'
 import { resolvePath, setBuildOutput, tryUseNuxt, useNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, useServerBuild } from '@nuxt/kit/internal'
-import type { EnvironmentModuleNode, ModuleNode, PluginContainer, ViteDevServer, Plugin as VitePlugin } from 'vite'
+import { bundlerDiagnostics, parseNodeModulePath, resolveVuePackages, useServerBuild } from '@nuxt/kit/internal'
+import { createFilter } from 'vite'
+import type { DevEnvironment, EnvironmentModuleNode, ModuleNode, PluginContainer, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import type { FetchResult } from 'vite-node'
 import type { ExternalOption } from 'rollup'
-import { ViteNodeServer } from 'vite-node/server'
+import { ViteNodeServer, shouldExternalize } from 'vite-node/server'
 import type { Nitro } from 'nitropack/types'
 import { normalizeViteManifest } from 'vue-bundle-renderer'
 import type { Manifest } from 'vue-bundle-renderer'
@@ -413,6 +414,12 @@ export function ViteNodePlugin (nuxt: Nuxt): VitePlugin | undefined {
       }
 
       if (nuxt.options.experimental.viteEnvironmentApi || !nuxt.options.ssr) {
+        const vueDir = nuxt.options.experimental.viteEnvironmentApi && nuxt.options.ssr
+          ? resolveVuePackages(nuxt).dirs.vue
+          : undefined
+        if (vueDir) {
+          ensureVueExternalized(clientServer.environments.ssr, vueDir)
+        }
         resolveServer(clientServer)
       } else {
         nuxt.hook('vite:serverCreated', (ssrServer, ctx) => {
@@ -477,7 +484,107 @@ function getNode (server: ViteDevServer) {
   return _node
 }
 
+const BARE_SPECIFIER_RE = /^(?![a-z][a-z\d+.-]*:)[^.#/\\]/i
+const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
+const QUERY_RE = /[?#]/
+const EXTERNAL_EXTENSIONS = new Set(['.js', '.mjs', '.cjs'])
+const WINDOWS_DRIVE_RE = /^[a-z]:[/\\]/i
+
+type SSRResolveOptions = Pick<DevEnvironment['config']['resolve'], 'external' | 'noExternal'>
+
+function createNoExternalMatcher ({ external, noExternal }: SSRResolveOptions) {
+  const filter = typeof noExternal === 'boolean'
+    ? undefined
+    : createFilter(undefined, noExternal, { resolve: false })
+  return (packageName: string, file?: string): boolean => {
+    if (external !== true && external.includes(packageName)) {
+      return false
+    }
+    if (typeof noExternal === 'boolean') {
+      return noExternal
+    }
+    return !filter!(packageName) || (!!file && !filter!(file))
+  }
+}
+
+/**
+ * Mark `vue` as external in Vite's SSR environment when it is not explicitly inlined, so
+ * Vite's import analysis leaves `vue` as a bare specifier even in an isolated `node_modules`
+ * where `resolve.dedupe` cannot resolve `vue` from the project root.
+ */
+export function ensureVueExternalized (environment: Pick<DevEnvironment, 'config'>, vueDir?: string): void {
+  const { resolve } = environment.config
+  if (Array.isArray(resolve.external) && !resolve.external.includes('vue') && !createNoExternalMatcher(resolve)('vue', vueDir && join(vueDir, 'index.mjs'))) {
+    resolve.external.push('vue')
+  }
+}
+
+function toModuleFilePath (id: string, root: string): string | undefined {
+  let file = id
+  if (file.startsWith('file://')) {
+    try {
+      file = fileURLToPath(file)
+    } catch {
+      return
+    }
+  } else if (file.startsWith('/@fs/')) {
+    file = file.slice('/@fs/'.length).replace(/^\/+([a-z]:[/\\])/i, '$1')
+    if (!WINDOWS_DRIVE_RE.test(file) && !file.startsWith('/')) {
+      file = '/' + file
+    }
+  }
+  file = normalize(file)
+  if (fs.existsSync(file)) {
+    return file
+  }
+  if (file.startsWith('/')) {
+    const resolved = join(root, file.slice(1))
+    if (fs.existsSync(resolved)) {
+      return resolved
+    }
+  }
+}
+
+export function createViteNodeEnvironmentHandlers (environment: Pick<DevEnvironment, 'config' | 'pluginContainer' | 'fetchModule'>): {
+  resolveId: (id: string, importer?: string) => Promise<ResolveIdResponse | null>
+  fetchModule: (moduleId: string) => Promise<FetchResult>
+} {
+  const isNoExternal = createNoExternalMatcher(environment.config.resolve)
+  const externalizeCache = new Map<string, Promise<string | false>>()
+
+  return {
+    async resolveId (id: string, importer?: string): Promise<ResolveIdResponse | null> {
+      const packageName = BARE_SPECIFIER_RE.test(id) ? id.match(PACKAGE_NAME_RE)?.[0] : undefined
+      const isExternal = !!packageName && !isNoExternal(packageName)
+      const resolved = await environment.pluginContainer
+        .resolveId(id, importer, isExternal ? { custom: { 'nuxt:ssr-external-resolve': true } } : undefined)
+        .catch(() => null)
+      if (isExternal && id === 'vue' && resolved?.id && isNoExternal(packageName, resolved.id)) {
+        return environment.pluginContainer.resolveId(id, importer).catch(() => null)
+      }
+      return resolved
+    },
+    async fetchModule (moduleId: string): Promise<FetchResult> {
+      if (!moduleId.startsWith('\0') && !moduleId.startsWith('/@id/') && !QUERY_RE.test(moduleId)) {
+        const file = toModuleFilePath(moduleId, environment.config.root)
+        const packageName = file ? parseNodeModulePath(file).name : undefined
+        if (file && packageName && EXTERNAL_EXTENSIONS.has(extname(file)) && !isNoExternal(packageName, file)) {
+          const externalized = await shouldExternalize(file, { inline: [], external: [] }, externalizeCache)
+          if (externalized) {
+            return { externalize: pathToFileURL(file).href }
+          }
+        }
+      }
+      return environment.fetchModule(moduleId) as Promise<FetchResult>
+    },
+  }
+}
+
 function createViteNodeSocketServer (nuxt: Nuxt, ssrServer: ViteDevServer, clientServer: ViteDevServer, socketPath: string, invalidates: Set<string>, collectInvalidatedSsrModules: () => void) {
+  const ssrEnvHandlers = nuxt.options.experimental.viteEnvironmentApi
+    ? createViteNodeEnvironmentHandlers(ssrServer.environments.ssr)
+    : undefined
+
   const server = net.createServer((socket) => {
     socket.setNoDelay(true)
     socket.setKeepAlive(true, 0)
@@ -502,10 +609,9 @@ function createViteNodeSocketServer (nuxt: Nuxt, ssrServer: ViteDevServer, clien
             if (!resolveId) {
               throw { status: 400, message: 'Missing id for resolve' } satisfies ErrorPartial
             }
-            const ssrNode = nuxt.options.experimental.viteEnvironmentApi
-              ? ssrServer.environments.ssr.pluginContainer
-              : getNode(ssrServer)
-            const resolvedResult = await ssrNode.resolveId(resolveId, importer).catch(() => null)
+            const resolvedResult = ssrEnvHandlers
+              ? await ssrEnvHandlers.resolveId(resolveId, importer)
+              : await getNode(ssrServer).resolveId(resolveId, importer).catch(() => null)
             sendResponse<typeof request.type>(socket, request.id, resolvedResult)
             return
           }
@@ -514,8 +620,8 @@ function createViteNodeSocketServer (nuxt: Nuxt, ssrServer: ViteDevServer, clien
               throw { status: 400, message: 'Invalid moduleId' } satisfies ErrorPartial
             }
             const moduleId = request.payload.moduleId
-            const fetchModule = nuxt.options.experimental.viteEnvironmentApi
-              ? () => ssrServer.environments.ssr.fetchModule(moduleId)
+            const fetchModule = ssrEnvHandlers
+              ? () => ssrEnvHandlers.fetchModule(moduleId)
               : isBundlerTracingEnabled(nuxt)
                 ? () => traceAsync('nuxt.bundler.module', { url: moduleId, environment: 'ssr' }, () => getNode(ssrServer).fetchModule(moduleId))
                 : () => getNode(ssrServer).fetchModule(moduleId)
@@ -538,7 +644,7 @@ function createViteNodeSocketServer (nuxt: Nuxt, ssrServer: ViteDevServer, clien
                 throw { data: errorData, message: err.message || 'Error fetching module' } satisfies ErrorPartial
               }) as Exclude<FetchResult, { cache: true }>
             // Attach the sourcemap from the module graph so vite-node can use it.
-            if (response && !response.map) {
+            if (response && !('externalize' in response) && !response.map) {
               const graph = ssrServer.environments.ssr.moduleGraph
               const mod = graph.getModuleById(request.payload.moduleId)
                        || graph.fileToModulesMap.get(request.payload.moduleId)?.values().next().value

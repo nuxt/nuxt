@@ -2887,3 +2887,11 @@ describe.skipIf(!oncePerEnv)('scroll restoration', () => {
     await page.close()
   })
 })
+
+describe.skipIf(!oncePerServer)('SSR directives in render functions', () => {
+  it('renders v-show from a render function without hydration mismatch', async () => {
+    const html = await $fetch<string>('/render-directives')
+    expect(html).toMatch(/<div id="render-v-show" style="display:\s*none;"/)
+    await expectNoClientErrors('/render-directives')
+  })
+})
