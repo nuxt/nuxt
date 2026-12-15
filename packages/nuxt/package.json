@@ -166,7 +166,7 @@
     "@parcel/watcher": "^2.1.0",
     "@types/node": ">=18.12.0",
     "jiti": "^2.7.0",
-    "nitro": "catalog:nitro-runtime",
+    "nitro": "*",
     "nitropack": "catalog:nitropack",
     "rolldown": "^1.1.5",
     "vue": "^3.5.46",

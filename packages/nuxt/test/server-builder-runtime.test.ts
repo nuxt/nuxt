@@ -171,8 +171,8 @@ describe('selecting the server builder', () => {
   it('checks the installed Nitro version against the range Nuxt declares', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const report = vi.spyOn(buildDiagnostics, 'NUXT_B1023').mockImplementation(() => ({}) as never)
-    const declared = pkg.peerDependencies.nitro
-    pkg.peerDependencies.nitro = '^4.0.0'
+    const declared = pkg.devDependencies.nitro
+    pkg.devDependencies.nitro = '^4.0.0'
 
     try {
       const nuxt = await loadNuxt({ cwd: repoRoot, ready: false })
@@ -181,7 +181,7 @@ describe('selecting the server builder', () => {
 
       expect(report).toHaveBeenCalledWith(expect.objectContaining({ name: 'nitro', range: '^4.0.0' }))
     } finally {
-      pkg.peerDependencies.nitro = declared
+      pkg.devDependencies.nitro = declared
       report.mockRestore()
     }
   })
