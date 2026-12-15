@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import vue from '@vitejs/plugin-vue'
+import { h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { build as viteBuild } from 'vite'
 import { expect, it, vi } from 'vitest'
 import { createUnimport } from 'unimport'
@@ -8,6 +11,7 @@ import { TransformPlugin } from '../src/imports/transform.ts'
 
 const modules: Record<string, string> = {
   '/main.js': `
+    import App from '/App.vue'
     import other from '/other.js'
     import stub from '/stub.js'
     import load from '/load.js'
@@ -17,10 +21,20 @@ const modules: Record<string, string> = {
     import query from '/data.txt?file=x.js'
     import excluded from '/foo/foo/excluded.js'
     export default {
-      values: [helper(), greet(), other(), stub(), load(), dep, included, virtual, query, excluded],
+      App,
+      helper: helper(),
+      greeting: greet(),
+      other: other(),
+      stub: stub(),
+      fetch: load(),
+      dep, included, virtual, query, excluded,
       key: useState(() => 1),
       mounted: onMounted(),
     }
+  `,
+  '/App.vue': `
+    <script setup>const message = greet()</script>
+    <template><p>{{ message }} {{ helper() }}</p></template>
   `,
   '/utils.js': `export function helper() { return 'helper' }\nexport default function greet() { return 'hi' }`,
   '/foo/foo/excluded.js': 'export default typeof helper',
@@ -68,6 +82,7 @@ async function build (nativeInject: boolean, collectMeta = false) {
         resolveId: id => id === 'virtual:provided' ? '\0provided.js' : id in modules ? id : undefined,
         load: id => modules[id],
       },
+      vue(),
       TransformPlugin({
         ctx,
         options: {
@@ -86,19 +101,31 @@ async function build (nativeInject: boolean, collectMeta = false) {
   assert(Array.isArray(result) && result[0]?.output[0])
   const mod = await import(`data:text/javascript,${encodeURIComponent(result[0].output[0].code)}`)
   const transformed = inject.mock.calls.map(([, id]) => id).filter(id => id && id in modules).sort()
-  return { ...mod.default, transformed }
+  const { App, ...values } = mod.default
+  return { values, html: await renderToString(h(App)), transformed }
 }
 
 it('respects Nuxt filters and injects imports before other transforms', async () => {
   const js = await build(false)
   const native = await build(true)
-  expect(js.values).toEqual(['helper', 'hi', 'helper', 'stub', 'fetch', 'undefined', 'function', 'function', 'undefined', 'undefined'])
-  expect(js.key).toMatch(/^\$/)
-  expect(js.mounted).toBe(true)
-  expect(native.key).toBe(js.key)
-  expect(native.mounted).toBe(js.mounted)
+  expect(js.html).toBe('<p>hi helper</p>')
+  expect(js.values).toEqual({
+    helper: 'helper',
+    greeting: 'hi',
+    other: 'helper',
+    stub: 'stub',
+    fetch: 'fetch',
+    dep: 'undefined',
+    included: 'function',
+    virtual: 'function',
+    query: 'undefined',
+    excluded: 'undefined',
+    key: expect.stringMatching(/^\$/),
+    mounted: true,
+  })
+  expect(native.html).toBe(js.html)
   expect(native.values).toEqual(js.values)
-  expect(js.transformed).toEqual(['\0provided.js', '/custom.js', '/load.js', '/main.js', '/node_modules/included/index.js', '/other.js', '/state.js', '/stub.js', '/utils.js'])
+  expect(js.transformed).toEqual(['\0provided.js', '/App.vue', '/custom.js', '/load.js', '/main.js', '/node_modules/included/index.js', '/other.js', '/state.js', '/stub.js', '/utils.js'])
   expect(native.transformed).toEqual(['\0provided.js', '/load.js', '/node_modules/included/index.js', '/other.js', '/stub.js'])
   expect(await build(true, true)).toEqual(js)
 })
