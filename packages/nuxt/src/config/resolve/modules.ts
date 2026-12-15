@@ -35,6 +35,7 @@ function resolveImports (value: unknown): NuxtOptions['imports'] {
   return {
     ...imports,
     autoImport: bool('imports.autoImport', imports.autoImport, true),
+    nativeInject: bool('imports.nativeInject', imports.nativeInject, false),
     scan: bool('imports.scan', imports.scan, true),
     global: bool('imports.global', imports.global, false),
     polyfills: bool('imports.polyfills', imports.polyfills, true),

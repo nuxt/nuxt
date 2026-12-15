@@ -254,7 +254,7 @@ interface ResolvedConfigSchema {
     ssrStreaming: { enabled: boolean, botRegex: RegExp }
     parseErrorData: true
   }
-  imports: Required<Pick<ImportsOptions, 'autoImport' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
+  imports: Required<Pick<ImportsOptions, 'autoImport' | 'nativeInject' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
   pages: { enabled?: boolean, pattern?: string[] }
   compiler: Required<NuxtCompilerOptions>
   unhead: { legacy: never }

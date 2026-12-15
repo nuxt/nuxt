@@ -14,7 +14,8 @@ describe('ignoreAmbientTypeReExportImports', () => {
       '}',
     ].join('\n')
 
-    expect(ignoreAmbientTypeReExportImports(declarations)).toBe([
+    const result = ignoreAmbientTypeReExportImports(declarations)
+    expect(result).toBe([
       '// for type re-export',
       'declare global {',
       '  // @ts-ignore',
@@ -24,5 +25,6 @@ describe('ignoreAmbientTypeReExportImports', () => {
       '  const ref: typeof import(\'vue\').ref',
       '}',
     ].join('\n'))
+    expect(ignoreAmbientTypeReExportImports(result)).toBe(result)
   })
 })
