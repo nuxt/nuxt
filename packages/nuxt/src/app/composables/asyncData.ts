@@ -1085,11 +1085,11 @@ function buildAsyncData<
 
           // Only clean up if this promise is still the current one
           if (nuxtApp._asyncDataPromises[key] === promise) {
+            asyncData._abortController = undefined
+            delete nuxtApp._asyncDataPromises[key]
             if (pendingWhenIdle) {
               asyncData.pending.value = false
             }
-            asyncData._abortController = undefined
-            delete nuxtApp._asyncDataPromises[key]
           }
         })
       nuxtApp._asyncDataPromises[key] = promise
