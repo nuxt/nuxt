@@ -129,20 +129,19 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       }), { server: false })
     }
 
-    const importPaths = nuxt.options.modulesDir.map(d => directoryToURL(d))
     const resolveNuxtUnhead = (id: string) => resolveModulePath(id, { from: import.meta.url })
 
     // Vite 8+ ships rolldown and lightningcss as direct deps, so minifiers
-    // are always available when using the vite builder. We resolve paths at
-    // setup time so dynamic imports resolve from vite's deps, not nuxt's.
+    // are always available when using the vite builder. Resolve from
+    // `nuxt.options.modulesDir` so dynamic imports find vite's deps, not nuxt's.
     if (options.vite !== false && nuxt.options.builder === '@nuxt/vite-builder') {
-      const rolldownPath = resolveModulePath('rolldown/experimental', { try: true, from: importPaths })
-      const lightningcssPath = resolveModulePath('lightningcss', { try: true, from: importPaths })
-      // Convert to file:// URLs for Windows compatibility with dynamic import()
-      const rolldownURL = rolldownPath ? pathToFileURL(rolldownPath).href : undefined
-      const lightningcssURL = lightningcssPath ? pathToFileURL(lightningcssPath).href : undefined
-
       addVitePlugin(async () => {
+        const importPaths = nuxt.options.modulesDir.map(d => directoryToURL(d))
+        const rolldownPath = resolveModulePath('rolldown/experimental', { try: true, from: importPaths })
+        const lightningcssPath = resolveModulePath('lightningcss', { try: true, from: importPaths })
+        // Convert to file:// URLs for Windows compatibility with dynamic import()
+        const rolldownURL = rolldownPath ? pathToFileURL(rolldownPath).href : undefined
+        const lightningcssURL = lightningcssPath ? pathToFileURL(lightningcssPath).href : undefined
         const { Unhead } = await import('@unhead/vue/vite')
         const viteOptions = options.vite || {}
         return Unhead({
