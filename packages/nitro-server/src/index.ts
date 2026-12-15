@@ -773,6 +773,14 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // after the hook, which receives `nuxt.options.runtimeConfig` itself
   nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
 
+  // after every source of config, so no hook or `$env` override can re-enable an install that
+  // would re-enter the package manager running `prepare` from `postinstall`
+  if (nuxt.options._prepare) {
+    for (const config of [nitroConfig, ...environmentOverrides(nitroConfig)]) {
+      config.deps = { ...config.deps, install: false }
+    }
+  }
+
   // Init nitro
   nuxt._perf?.startPhase('nitro:createNitro')
   const nitro = await createNitro(nitroConfig, {
@@ -1228,6 +1236,15 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   } else {
     setupLegacyDevAndBuild(nuxt, nitro)
   }
+}
+
+/** The `$env.<name>` and `$<name>` objects Nitro merges over the config it is given. */
+function environmentOverrides (config: NitroConfig): NitroConfig[] {
+  const env = (config as { $env?: Record<string, unknown> }).$env || {}
+  return [
+    ...Object.values(env),
+    ...Object.entries(config).filter(([key]) => key.startsWith('$') && key !== '$meta').map(([, value]) => value),
+  ].filter((value): value is NitroConfig => !!value && typeof value === 'object' && !Array.isArray(value))
 }
 
 function canPrerenderRoot (nitro: Nitro): boolean {
