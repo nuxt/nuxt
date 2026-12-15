@@ -114,6 +114,8 @@ async function install (dir: string, { overrides, ...manifest }: Record<string, 
     nodeLinker: 'hoisted',
     dangerouslyAllowAllBuilds: true,
     overrides,
+    // the linked overrides resolve dependencies of `nuxt` to a local build or a URL
+    ...Object.values(overrides as Record<string, string> ?? {}).some(spec => URL_SPEC_RE.test(spec) || (LOCAL_SPEC_RE.test(spec) && !spec.endsWith('.tgz'))) && { blockExoticSubdeps: false },
     ...getReleaseAgeSettings(),
   }, null, 2))
   await run('pnpm', ['install', '--config.lockfile=false', '--config.verify-deps-before-run=false', '--loglevel=error'], { cwd: dir, timeout: 600_000 })
