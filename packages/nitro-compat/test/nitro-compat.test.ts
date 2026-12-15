@@ -86,12 +86,14 @@ describe('createNitroCompat', () => {
   it('provides the compat runtime only once the layer is active', async () => {
     const compat = createCompat(false)
     expect(compat.runtimeEntry()).toBeUndefined()
+    expect(compat.isActive()).toBe(false)
 
     const nitroConfig: NitroConfig = { handlers: [] }
     const active = createCompat(true)
     vi.spyOn(nitroCompatBuildDiagnostics, 'NUXT_B9003').mockImplementation(() => ({}) as any)
     await active.afterNitroConfig(nitroConfig, { installedModules: [], unusedVariants: [] })
     expect(active.runtimeEntry()).toMatch(/runtime[\\/]entry\.ts$/)
+    expect(active.isActive()).toBe(true)
   })
 })
 

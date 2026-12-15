@@ -351,7 +351,7 @@ describe('createServerAutoImports', () => {
   ])('reports server code relying on a global `$fetch` %s disabled presets', async (_, disabledPresets) => {
     const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9011').mockImplementation(() => ({}) as any)
     const presetReport = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9007').mockImplementation(() => ({}) as any)
-    const autoImports = createServerAutoImports(mockNuxt(), { autoImport: true }, mkdtempSync(join(tmpdir(), 'server-auto-imports-')), { disabledPresets })
+    const autoImports = createServerAutoImports(mockNuxt(), { autoImport: true }, mkdtempSync(join(tmpdir(), 'server-auto-imports-')), { disabledPresets, nitroV2CompatActive: () => false })
 
     const handler = 'export default () => $fetch(\'/api/probe\')'
     await autoImports.injectImports(handler, '/app/server/api/proxy.ts')
@@ -373,6 +373,24 @@ describe('createServerAutoImports', () => {
     } else {
       expect(presetReport).not.toHaveBeenCalled()
     }
+    report.mockRestore()
+    presetReport.mockRestore()
+  })
+
+  it('leaves server code relying on a global `$fetch` alone while the Nitro v2 compat layer provides one', async () => {
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9011').mockImplementation(() => ({}) as any)
+    const presetReport = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9007').mockImplementation(() => ({}) as any)
+    const autoImports = createServerAutoImports(mockNuxt(), { autoImport: true }, mkdtempSync(join(tmpdir(), 'server-auto-imports-')), {
+      disabledPresets: [nuxtServerImportsPreset, ...v2ImportsPreset],
+      nitroV2CompatActive: () => true,
+    })
+
+    await autoImports.injectImports('export default () => $fetch(\'/api/probe\')', '/app/server/api/proxy.ts')
+    await autoImports.injectImports('import { defineHandler } from \'nitro/h3\'\nexport default defineHandler(event => $fetch(\'/api/probe\', { query: getQuery(event) }))', '/app/server/api/query.ts')
+
+    await vi.waitFor(() => expect(presetReport).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 150))
+    expect(report).not.toHaveBeenCalled()
     report.mockRestore()
     presetReport.mockRestore()
   })
