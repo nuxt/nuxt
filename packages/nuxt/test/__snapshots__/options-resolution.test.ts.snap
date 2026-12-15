@@ -530,6 +530,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "dirs": [],
       "global": false,
       "imports": [],
+      "nativeInject": false,
       "polyfills": true,
       "presets": [],
       "scan": true,

@@ -341,7 +341,7 @@ describe('components', () => {
 })
 
 describe('imports', () => {
-  const defaults = { autoImport: true, scan: true, global: false, polyfills: true, dirs: [], imports: [], presets: [], transform: {} }
+  const defaults = { autoImport: true, nativeInject: false, scan: true, global: false, polyfills: true, dirs: [], imports: [], presets: [], transform: {} }
 
   it.each<[NuxtConfig['imports'], NuxtOptions['imports']]>([
     [undefined, defaults],

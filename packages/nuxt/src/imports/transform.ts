@@ -1,20 +1,23 @@
 import { createUnplugin } from 'unplugin'
+import type { HookFnMap } from 'unplugin'
 import MagicString from 'magic-string'
 import { createUnimport } from 'unimport'
 import type { Import, Unimport } from 'unimport'
 import escapeRE from 'escape-string-regexp'
 import { normalize } from 'pathe'
 
-import { isJS, isVue, vitestCacheKey } from '../core/utils/index.ts'
+import { JS_ID_RE, VUE_SCRIPT_TEMPLATE_ID_FILTER, isJS, isVue, vitestCacheKey } from '../core/utils/index.ts'
 import { installNuxtModule } from '../core/features.ts'
 import type { ImportsOptions, Nuxt } from 'nuxt/schema'
 
+const PLUGIN_NAME = 'nuxt:imports-transform'
 const NODE_MODULES_RE = /[\\/]node_modules[\\/]/
 const IMPORTS_RE = /(['"])#imports\1/
 const DOLLAR_FETCH_RE = /(?<![\w$.])\$fetch\b/
+const SCRIPT_STUBS = '#app/composables/script-stubs'
 
 interface TransformPluginOptions {
-  ctx: Pick<Unimport, 'injectImports'>
+  ctx: Pick<Unimport, 'injectImports' | 'getInternalContext'>
   options: Partial<ImportsOptions>
   sourcemap?: boolean
   /**
@@ -56,7 +59,9 @@ function isTransformed (options: Partial<ImportsOptions>, id: string) {
   return isVue(id, { type: ['script', 'template'] }) || isJS(id)
 }
 
-export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash, nuxt }: TransformPluginOptions) => createUnplugin(() => {
+export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash, nuxt }: TransformPluginOptions) => createUnplugin((_, meta) => {
+  const nativeByEnvironment = new WeakMap<object, { transform: HookFnMap['transform'], needsNuxt: (code: string) => boolean }>()
+  let isServe = false
   const invalidatedAt = new WeakMap<object, Map<string, number>>()
 
   // `$fetch` is not a global on the client, so code that relies on the global (including
@@ -69,13 +74,19 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
   })
 
   return {
-    name: 'nuxt:imports-transform',
+    name: PLUGIN_NAME,
     enforce: 'post',
     transformInclude: id => isTransformed(options, id),
-    async transform (code, id) {
+    async transform (this: ThisParameterType<HookFnMap['transform']> & { environment?: object }, code, id, ...args) {
       id = normalize(id)
-      const isNodeModule = NODE_MODULES_RE.test(id) && !matches(options.transform?.include, id)
+      const native = this?.environment && nativeByEnvironment.get(this.environment)
+      const inNodeModules = NODE_MODULES_RE.test(id)
       const usesFetch = DOLLAR_FETCH_RE.test(code)
+      // Explicit includes override exclusions in Nuxt, so handle those files here.
+      if (native && !inNodeModules && !matches(options.transform?.exclude, id) && !id.includes('\0') && !usesFetch && !native.needsNuxt(code)) {
+        return native.transform.call(this, code, id, ...args)
+      }
+      const isNodeModule = inNodeModules && !matches(options.transform?.include, id)
       // For modules in node_modules, we only transform `#imports` but not doing imports
       if (isNodeModule && !usesFetch && !IMPORTS_RE.test(code)) {
         return
@@ -87,7 +98,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
       if (usesFetch && !imports.some(i => (i.as ?? i.name) === '$fetch')) {
         await fetchCtx.injectImports(s, id, { autoImport: true })
       }
-      if (imports.some(i => i.from === '#app/composables/script-stubs') && nuxt?.options.test === false) {
+      if (imports.some(i => i.from === SCRIPT_STUBS) && nuxt?.options.test === false) {
         installNuxtModule('@nuxt/scripts', nuxt)
       }
 
@@ -102,6 +113,71 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
     },
     vite: {
       ...vitestCacheKey(({ id }) => isTransformed(options, id) ? getImportsHash?.() : undefined),
+      configResolved (config) {
+        isServe = config.command === 'serve'
+      },
+      async options (input) {
+        nativeByEnvironment.delete(this.environment)
+        if (!options.nativeInject || options.autoImport === false || isServe || this.meta.watchMode) {
+          return
+        }
+
+        const plugins = input.plugins
+        if (!Array.isArray(plugins)) { return }
+        const index = plugins.findIndex(plugin => plugin && 'name' in plugin && plugin.name === PLUGIN_NAME)
+        if (index === -1) { return }
+
+        const include = options.transform?.include ?? []
+        const exclude = [NODE_MODULES_RE, ...options.transform?.exclude ?? []]
+        const context = ctx.getInternalContext()
+        // These options can place an auto-import after an existing import. Rolldown always prepends it.
+        if (context.options.mergeExisting || context.options.parser === 'regex') {
+          return
+        }
+        if ([...include, ...exclude].some(re => re.flags) || context.addons.some(addon => addon.extendImports)) {
+          return
+        }
+
+        const { default: unimport } = await import('unimport/unplugin')
+        const imports = await context.getImports()
+        const plugin = unimport.raw({
+          ...context.options,
+          dirs: [],
+          presets: [],
+          imports,
+          nativeInject: true,
+          include: [new RegExp('^[^?]*' + JS_ID_RE.source), ...VUE_SCRIPT_TEMPLATE_ID_FILTER, ...include],
+          exclude,
+        }, meta)
+
+        const setup = plugin.vite?.options
+        const transform = plugin.transform
+        if (typeof setup !== 'function' || typeof transform !== 'function') {
+          return
+        }
+        // unimport appends its injector. Keyed composables and tree-shaking need to see the imports.
+        const result = await setup.call(this, { ...input, plugins: plugins.slice(0, index + 1) })
+        if (!result) { return }
+
+        const importMap = await context.getImportMap()
+        function needsNuxt (code: string) {
+          if (code.includes('\\u') || context.options.virtualImports?.some(id => code.includes(id))) {
+            return true
+          }
+          // Rolldown injects in registration order. Let unimport order dependencies
+          // when a file could auto-import from more than one module.
+          let source: string | undefined
+          for (const [name] of code.matchAll(/[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*/gu)) {
+            const from = importMap.get(name)?.from
+            if (!from) { continue }
+            if (from === SCRIPT_STUBS || (source && source !== from)) { return true }
+            source = from
+          }
+          return false
+        }
+        nativeByEnvironment.set(this.environment, { transform, needsNuxt })
+        return { ...result, plugins: [result.plugins, ...plugins.slice(index + 1)] }
+      },
       hotUpdate: {
         order: 'pre',
         async handler ({ file, modules }) {
