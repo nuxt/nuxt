@@ -50,6 +50,8 @@ export interface ServerAutoImportsContext {
   nestedUtilsDirs?: string[]
   /** Presets that are not auto-imported, but are reported when used without an import. */
   disabledPresets?: InlinePreset[]
+  /** Whether the server build installs the Nitro v2 compat layer, which provides a global `$fetch`. */
+  nitroV2CompatActive?: () => boolean
 }
 
 const MAX_REPORTED_FILES = 10
@@ -212,7 +214,8 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   }
 
   function queueGlobalFetchReport (id: string) {
-    if (reportedGlobalFetch.has(id)) { return }
+    // the compat layer seeds `globalThis.$fetch` before the server handles a request
+    if (reportedGlobalFetch.has(id) || context.nitroV2CompatActive?.()) { return }
     reportedGlobalFetch.add(id)
     pendingGlobalFetch.add(id)
     clearTimeout(globalFetchTimer)
