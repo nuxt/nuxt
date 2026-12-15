@@ -779,12 +779,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nuxt._perf?.endPhase('nitro:createNitro')
 
   // nitro registers `<rootDir|scanDirs>/public` in development even when they are missing, so record
-  // which entries it registered before modules can add one for the same directory
+  // which of those directories it registered before a module can add or move an entry
   const registeredDirs = new Set([nitro.options.rootDir, ...nitro.options.scanDirs].map(dir => resolve(dir, 'public')))
   const configuredDirs = new Set((nitro.options._c12.config.publicAssets || [])
     .flatMap(asset => asset?.dir ? [resolve(nitro.options.rootDir, asset.dir)] : []))
-  const defaultPublicAssets = new Set(nitro.options.publicAssets.filter(asset =>
-    asset?.dir && registeredDirs.has(asset.dir) && !configuredDirs.has(asset.dir)))
+  const defaultPublicAssets = new Map((nitro.options.publicAssets || []).flatMap(asset =>
+    asset?.dir && registeredDirs.has(asset.dir) && !configuredDirs.has(asset.dir) ? [[asset, asset.dir] as const] : []))
 
   await compat.afterCreateNitro(nitro, sourceKV)
 
@@ -865,7 +865,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       if (!asset?.dir) { continue }
       // dirs within the build dir are generated later in the build
       const isGenerated = !relative(nuxt.options.buildDir, asset.dir).startsWith('..')
-      if (!existsSync(asset.dir) && !isGenerated && !defaultPublicAssets.has(asset)) {
+      if (!existsSync(asset.dir) && !isGenerated && defaultPublicAssets.get(asset) !== asset.dir) {
         bundlerDiagnostics.NUXT_B7023({
           dir: asset.dir,
           baseURL: joinURL('/', asset.baseURL || '/', '**'),
