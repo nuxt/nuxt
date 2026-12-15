@@ -24,13 +24,13 @@ export type MakeSerializableObject<T> = T extends Function | symbol
         : never
     }
 
-// the experimental router stores a matcher as `path`
-const interpolatePath = (route: RouteLocationNormalizedLoaded, match: RouteLocationMatched) =>
-  (match.path as unknown as MatcherPatternPath).build(route.params)
+/** The path of a matched record for the params of `route`. The router stores a matcher as `path`. */
+export const buildRecordPath = (record: RouteLocationMatched, route: RouteLocationNormalizedLoaded): string =>
+  (record.path as unknown as MatcherPatternPath).build(route.params)
 
 export const generateRouteKey = (routeProps: RouterViewSlotProps, override?: string | ((route: RouteLocationNormalizedLoaded) => string)): string | false | undefined => {
   const matchedRoute = routeProps.route.matched.find(m => m.components?.default === routeProps.Component.type)
-  const source = override ?? matchedRoute?.meta.key ?? (matchedRoute && interpolatePath(routeProps.route, matchedRoute))
+  const source = override ?? matchedRoute?.meta.key ?? (matchedRoute && buildRecordPath(matchedRoute, routeProps.route))
   return typeof source === 'function' ? source(routeProps.route) : source
 }
 

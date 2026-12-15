@@ -1,6 +1,5 @@
 import { nextTick } from 'vue'
 import type { RouteLocationNormalizedLoaded, RouteRecordNormalized } from 'vue-router'
-import type { MatcherPatternPath } from 'vue-router/experimental'
 import { defineNuxtPlugin } from '#app/nuxt'
 import type { ObjectPlugin, Plugin } from '#app/nuxt'
 import { onNuxtReady } from '#app/composables/ready'
@@ -8,6 +7,7 @@ import { useError } from '#app/composables/error'
 import { useRouter } from '#app/composables/router'
 import { renderDiagnostics } from '../../../app/diagnostics/render'
 import { isRecordRendered } from '../../../app/diagnostics/rendered-records'
+import { buildRecordPath } from '../utils'
 
 export function findUnrenderedNestedPage (route: RouteLocationNormalizedLoaded): { parent: RouteRecordNormalized, child: RouteRecordNormalized } | undefined {
   let parent: RouteRecordNormalized | undefined
@@ -26,11 +26,6 @@ export function findUnrenderedNestedPage (route: RouteLocationNormalizedLoaded):
 }
 
 export const NESTED_PAGE_CONFIRMATION_DELAY = 1000
-
-/** The path of a matched record for the params of `route`. The router stores a matcher as `path`. */
-function recordPath (record: RouteRecordNormalized, route: RouteLocationNormalizedLoaded): string {
-  return (record.path as unknown as MatcherPatternPath).build(route.params)
-}
 
 const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
   name: 'nuxt:checkIfPageUnused',
@@ -67,7 +62,7 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
         void Promise.resolve(nuxtApp['~transitionPromise']).then(() => nextTick()).then(() => {
           if (error.value || router.currentRoute.value !== route) { return }
           const candidate = findUnrenderedNestedPage(route)
-          if (!candidate || warnedPaths.has(recordPath(candidate.child, route))) { return }
+          if (!candidate || warnedPaths.has(buildRecordPath(candidate.child, route))) { return }
           // Suspense keeps the previous tree mounted while the incoming one resolves, and swapping
           // subtrees (e.g. when a parent route param changes) briefly leaves matched records with
           // no registered instance. A missing `<NuxtPage />` is permanent, so only warn when the
@@ -75,10 +70,10 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
           setTimeout(() => {
             if (error.value || router.currentRoute.value !== route) { return }
             const confirmed = findUnrenderedNestedPage(route)
-            const childPath = recordPath(candidate.child, route)
+            const childPath = buildRecordPath(candidate.child, route)
             if (!confirmed || confirmed.child !== candidate.child || warnedPaths.has(childPath)) { return }
             warnedPaths.add(childPath)
-            renderDiagnostics.NUXT_E4016({ fullPath: route.fullPath, childPath, parentPath: recordPath(confirmed.parent, route) })
+            renderDiagnostics.NUXT_E4016({ fullPath: route.fullPath, childPath, parentPath: buildRecordPath(confirmed.parent, route) })
           }, NESTED_PAGE_CONFIRMATION_DELAY)
         })
       })
