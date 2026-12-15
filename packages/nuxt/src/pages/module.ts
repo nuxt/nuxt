@@ -315,7 +315,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
   }
 
   if (routerReady) {
-    await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes })
+    setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes })
 
     // Add $router types and vue-router volar plugins
     nuxt.hook('prepare:types', ({ references, tsConfig }) => {

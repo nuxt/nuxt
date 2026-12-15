@@ -1,5 +1,6 @@
-import { resolve } from 'pathe'
-import type { EditableTreeNode, Options as TypedRouterOptions } from 'vue-router/unplugin'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'pathe'
+import { EditableTreeNode, createRouteTree, generateRouteTypes } from 'vue-router/unplugin'
 
 import { pageFiles } from './utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
@@ -9,7 +10,7 @@ interface TypedRouterContext {
 }
 
 /** Generate `types/typed-router.d.ts` from the resolved pages with `vue-router/unplugin`. */
-export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
+export function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
   const declarationFile = resolve(nuxt.options.buildDir, 'types/typed-router.d.ts')
 
   /**
@@ -62,43 +63,45 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     }
   }
 
-  const typedRouterOptions: TypedRouterOptions = {
-    root: nuxt.options.rootDir,
-    routesFolder: [],
-    dts: declarationFile,
+  async function resolvePages () {
+    const pages = nuxt.apps.default?.pages || await ctx.resolvePages()
+    if (nuxt.apps.default) {
+      nuxt.apps.default.pages = pages
+    }
+    return pages
+  }
+
+  let lastContent: string | undefined
+  async function writeTypes () {
     // Nuxt page names never nest with dots
-    pathParser: { dotNesting: false },
-    // types `resolver` of `vue-router/auto-resolver` as a dynamic resolver
-    resolver: nuxt.options.router.options.resolver,
-    logs: nuxt.options.debug && nuxt.options.debug.router,
-    // params are typed like the experimental resolver parses them, with the native param parsers
-    experimental: { paramParsers: { dir: [] } },
-    async beforeWriteFiles (rootPage) {
-      for (const child of rootPage.children) {
-        child.delete()
-      }
-      const pages = nuxt.apps.default?.pages || await ctx.resolvePages()
-      if (nuxt.apps.default) {
-        nuxt.apps.default.pages = pages
-      }
-      for (const page of pages) {
-        addPage(rootPage, page, '')
-      }
-    },
+    const tree = createRouteTree({ pathParser: { dotNesting: false } })
+    const root = new EditableTreeNode(tree.root)
+    for (const page of await resolvePages()) {
+      addPage(root, page, '')
+    }
+    const content = generateRouteTypes(tree, {
+      root: nuxt.options.rootDir,
+      dtsDir: dirname(declarationFile),
+      // types `resolver` of `vue-router/auto-resolver` as a dynamic resolver
+      resolver: nuxt.options.router.options.resolver,
+      // params are typed like the experimental resolver parses them, with the native param parsers
+      paramParsers: new Map(),
+    })
+    if (content !== lastContent) {
+      await mkdir(dirname(declarationFile), { recursive: true })
+      await writeFile(declarationFile, content)
+      lastContent = content
+    }
   }
 
   nuxt.hook('prepare:types', ({ references }) => {
     references.push({ path: declarationFile })
   })
 
-  const { createRoutesContext, resolveOptions } = await import('vue-router/unplugin')
-  const context = createRoutesContext(resolveOptions(typedRouterOptions))
-
   // Generate types/typed-router.d.ts once app pages are resolved, and again when they change
   nuxt.hook('app:templatesGenerated', async (_app, _templates, options) => {
     if (!options?.filter || options.filter({ filename: 'routes.mjs' } as any)) {
-      // Nuxt watches pages itself; a vue-router watcher would turn later scans into no-ops
-      await context.scanPages(false)
+      await writeTypes()
     }
   })
 }
