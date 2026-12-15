@@ -802,7 +802,8 @@ describe('nitro config from nuxt options', () => {
   })
 
   it('drops ignore patterns outside `serverDir`', async () => {
-    await withNitro({ ignore: ['/vendor', '!/vendor', '/server/ignored.ts', '!/server/kept.ts', '/**/secret.ts'] }, (_nitro, nitroConfig) => {
+    await withNitro({ ignore: ['/vendor', '!/vendor', '/server/ignored.ts', '!/server/kept.ts', '/**/secret.ts', '/'] }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.ignore?.filter(p => /^!?\.\.(?:$|\/)/.test(p))).toStrictEqual([])
       expect(nitroConfig.ignore).not.toContain('../vendor')
       expect(nitroConfig.ignore).not.toContain('!../vendor')
       expect(nitroConfig.ignore).not.toContain('../.nuxt')

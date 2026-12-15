@@ -69,6 +69,8 @@ export function resolveIgnorePatterns (relativePath?: string): string[] {
   }
 
   if (relativePath) {
+    const relToRoot = relative(nuxt.options.rootDir, relativePath)
+    const isInsideRoot = relToRoot !== '..' && !relToRoot.startsWith('../') && !isAbsolute(relToRoot)
     // Map ignore patterns based on if they start with * or !*
     return ignorePatterns.map((p) => {
       const [_, negation = '', pattern] = p.match(NEGATION_RE) || []
@@ -76,11 +78,8 @@ export function resolveIgnorePatterns (relativePath?: string): string[] {
         return p
       }
       const target = (pattern || p).replace(LEADING_SLASH_RE, '')
-      if (target === '**' || target.startsWith('**/')) {
-        const relToRoot = relative(nuxt.options.rootDir, relativePath)
-        if (relToRoot !== '..' && !relToRoot.startsWith('../') && !isAbsolute(relToRoot)) {
-          return negation + target
-        }
+      if (isInsideRoot && (target === '**' || target.startsWith('**/'))) {
+        return negation + target
       }
       return negation + relative(relativePath, resolve(nuxt.options.rootDir, target))
     })
