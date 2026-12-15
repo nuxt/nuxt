@@ -698,16 +698,8 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     filename: 'pages.mjs',
     dependsOn: [],
     getContents: () => [
-      'import routerOptions from \'#build/router.options.mjs\'',
-      'import { parseQuery as _parseQuery, stringifyQuery as _stringifyQuery } from \'vue-router\'',
       'export { START_LOCATION, useRoute } from \'vue-router\'',
-      // the router parses every query value into an array
-      'export const parseQuery = (search) => {',
-      '  const query = _parseQuery(search[0] === \'?\' ? search.slice(1) : search)',
-      '  for (const key in query) { if (!Array.isArray(query[key])) { query[key] = [query[key]] } }',
-      '  return query',
-      '}',
-      'export const stringifyQuery = query => (routerOptions.stringifyQuery || _stringifyQuery)(query)',
+      `export { parseQuery, stringifyQuery } from ${JSON.stringify(resolve(runtimeDir, 'query'))}`,
     ].join('\n'),
   })
 
