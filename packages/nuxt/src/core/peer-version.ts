@@ -10,13 +10,26 @@ import pkg from '../../package.json' with { type: 'json' }
 
 type RuntimeName = 'vue' | 'vue-router' | 'nitro' | 'nitropack'
 
-export async function checkPeerVersion (nuxt: Nuxt, name: RuntimeName) {
+export interface ResolvedPeerVersion {
+  /** The version Nuxt resolves for the runtime, when it resolves one. */
+  version?: string
+  /** The range Nuxt compares it against, when it declares a comparable one. */
+  range?: string
+  /** Whether Nuxt resolves the runtime at a version inside `range`. */
+  compatible: boolean
+}
+
+/** Report `NUXT_B1023` when the runtime Nuxt loads is outside the range it declares. */
+export async function checkPeerVersion (nuxt: Nuxt, name: RuntimeName): Promise<ResolvedPeerVersion> {
   const range = declaredRange(nuxt, name)
-  if (!range || !isValidRange(range)) { return }
   const path = resolveModulePath(`${name}/package.json`, { from: withTrailingSlash(nuxt.options.appDir), try: true })
   const version: string | undefined = path && JSON.parse(readFileSync(path, 'utf8')).version
-  if (!version || satisfies(version, range, { includePrerelease: true })) { return }
-  buildDiagnostics.NUXT_B1023({ name, version, range, installCommand: await getAddDependencyCommand(name, nuxt.options.rootDir) })
+  // the workspace keeps catalog specifiers, which no version can be compared against
+  if (!range || !isValidRange(range)) { return { version, compatible: !!version } }
+  const peer: ResolvedPeerVersion = { version, range, compatible: !!version && satisfies(version, range, { includePrerelease: true }) }
+  if (!peer.version || peer.compatible) { return peer }
+  buildDiagnostics.NUXT_B1023({ name, version: peer.version, range, installCommand: await getAddDependencyCommand(name, nuxt.options.rootDir) })
+  return peer
 }
 
 function declaredRange (nuxt: Nuxt, name: RuntimeName): string | undefined {
