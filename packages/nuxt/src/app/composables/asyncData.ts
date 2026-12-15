@@ -949,12 +949,13 @@ function buildAsyncData<
       }
       asyncData._abortController = new AbortController()
       asyncData.status.value = 'pending'
-      const cleanupController = new AbortController()
+      let cleanupAbort: (() => void) | undefined
       const promise: Promise<ResT | void> = new Promise<ResT>(
         (resolve, reject) => {
           try {
             const timeout = opts.timeout ?? options.timeout
-            const mergedSignal = mergeAbortSignals([asyncData._abortController?.signal, opts?.signal], cleanupController.signal, timeout)
+            const { signal: mergedSignal, cleanup } = mergeAbortSignals([asyncData._abortController?.signal, opts?.signal], timeout)
+            cleanupAbort = cleanup
             if (mergedSignal.aborted) {
               const reason = mergedSignal.reason
               reject(reason instanceof Error ? reason : new DOMException(String(reason ?? 'Aborted'), 'AbortError'))
@@ -969,7 +970,13 @@ function buildAsyncData<
             // before 24.22/26.9, keep a listener added with `signal` reachable from `mergedSignal` even after
             // removal, and `mergedSignal` can outlive the request (undici's `Request` holds its signal until it
             // is finalized).
-            cleanupController.signal.addEventListener('abort', () => mergedSignal.removeEventListener('abort', onAbort), { once: true })
+            cleanupAbort = () => {
+              try {
+                mergedSignal.removeEventListener?.('abort', onAbort)
+              } finally {
+                cleanup?.()
+              }
+            }
 
             const ctx: AsyncDataHandlerContext = { signal: mergedSignal }
             let run = () => Promise.resolve(handler(nuxtApp, ctx))
@@ -1046,14 +1053,19 @@ function buildAsyncData<
           asyncData.status.value = 'error'
         })
         .finally(() => {
-          cleanupController.abort()
+          try {
+            cleanupAbort?.()
+          } catch {
+            // ignore errors from custom/mocked signal cleanup
+          }
 
           // Only clean up if this promise is still the current one
           if (nuxtApp._asyncDataPromises[key] === promise) {
+            asyncData._abortController = undefined
+            delete nuxtApp._asyncDataPromises[key]
             if (pendingWhenIdle) {
               asyncData.pending.value = false
             }
-            delete nuxtApp._asyncDataPromises[key]
           }
         })
       nuxtApp._asyncDataPromises[key] = promise
@@ -1141,16 +1153,20 @@ function createHash (_handler: AsyncDataHandler<unknown>, options: Partial<Recor
     middleware: (options.middleware as Array<(...args: any[]) => any> | undefined)?.map(fn => hashFunction(fn)).join(',') || undefined,
   }
 }
-function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, cleanupSignal: AbortSignal, timeout?: number): AbortSignal {
+function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, timeout?: number): { signal: AbortSignal, cleanup?: () => void } {
   const list = signals.filter(s => !!s)
   if (typeof timeout === 'number' && timeout >= 0) {
     const timeoutSignal = AbortSignal.timeout?.(timeout)
     if (timeoutSignal) { list.push(timeoutSignal) }
   }
 
+  if (list.length === 1) {
+    return { signal: list[0]! }
+  }
+
   // Use native if available
   if (AbortSignal.any) {
-    return AbortSignal.any(list)
+    return { signal: AbortSignal.any(list) }
   }
 
   // Polyfill
@@ -1164,7 +1180,7 @@ function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, clea
       } catch {
         controller.abort()
       }
-      return controller.signal
+      return { signal: controller.signal }
     }
   }
 
@@ -1178,9 +1194,25 @@ function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, clea
     }
   }
 
-  for (const sig of list) {
-    sig.addEventListener?.('abort', onAbort, { once: true, signal: cleanupSignal })
+  const attached: AbortSignal[] = []
+  const cleanup = () => {
+    for (const sig of attached) {
+      try {
+        sig.removeEventListener?.('abort', onAbort)
+      } catch {
+        // ignore errors from custom/mocked signal cleanup
+      }
+    }
+  }
+  try {
+    for (const sig of list) {
+      sig.addEventListener?.('abort', onAbort, { once: true })
+      attached.push(sig)
+    }
+  } catch (err) {
+    cleanup()
+    throw err
   }
 
-  return controller.signal
+  return { signal: controller.signal, cleanup }
 }
