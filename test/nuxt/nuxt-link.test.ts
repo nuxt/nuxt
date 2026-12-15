@@ -216,6 +216,35 @@ describe('template links without a component instance', () => {
     el.unmount()
   })
 
+  it.each([
+    ['a rendered href', '/café/inline-link-param/1'],
+    ['an href rewritten to an absolute URL', `${window.location.origin}/café/inline-link-param/1`],
+  ])('strips a non-ASCII base from %s', async (_, href) => {
+    const nuxtApp = useNuxtApp() as ReturnType<typeof useNuxtApp> & { _inlineLinks?: unknown }
+    const history = router.options.history as { base: string }
+    const { _inlineLinks } = nuxtApp
+    const { base } = history
+    onTestFinished(() => {
+      nuxtApp._inlineLinks = _inlineLinks
+      history.base = base
+    })
+    nuxtApp._inlineLinks = undefined
+    history.base = '/café'
+
+    const el = await mount(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [
+        createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }, PatchFlags.PROPS, ['to']),
+      ])),
+    }))
+    const anchor = el.get('a')
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+
+    anchor.element.setAttribute('href', href)
+    await anchor.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inline-link-param/1'))
+    el.unmount()
+  })
+
   it('follows the active state of the injected page route', async () => {
     const pageRoute = shallowReactive({ ...router.resolve('/') })
     const Links = defineComponent({

@@ -1,6 +1,10 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { createElementBlock, defineComponent, openBlock } from 'vue'
+import { NuxtLink } from '#components'
+import { createNuxtLinkVNode } from '#app/components/nuxt-link'
 import { useNuxtApp } from '#app/nuxt'
 import { useRouter } from '#app/composables/router'
 import { reloadNuxtApp } from '#app/composables/chunk'
@@ -73,6 +77,19 @@ describe('app in an `<iframe srcdoc>` document', () => {
     } finally {
       anchor.remove()
     }
+  })
+
+  it('should navigate client-side from a link without a component instance', async () => {
+    const el = await mountSuspended(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [createNuxtLinkVNode(NuxtLink, { to: '/index' })])),
+    }), {
+      global: { components: { RouterLink: useNuxtApp().vueApp.component('RouterLink')! } },
+    })
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+    mockSrcdocDocument()
+    await el.get('a').trigger('click')
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.fullPath).toBe('/index'))
+    el.unmount()
   })
 
   it('should leave a `download` link to the browser', () => {
