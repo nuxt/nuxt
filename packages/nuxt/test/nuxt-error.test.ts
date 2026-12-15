@@ -219,4 +219,10 @@ describe('experimental.parseErrorData compatibility', () => {
 
     expect(decodeSSRError(encoded)!.data).toEqual({ reason: 'missing' })
   })
+
+  it('should carry the deprecated status names through decoding', () => {
+    const encoded = JSON.stringify({ status: 404, statusText: 'Not Found', message: 'missing', url: '/' })
+
+    expect(decodeSSRError(encoded)).toMatchObject({ status: 404, statusCode: 404, statusText: 'Not Found', statusMessage: 'Not Found' })
+  })
 })
