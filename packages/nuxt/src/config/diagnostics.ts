@@ -77,8 +77,8 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B5050: {
-      why: (p: { option: string }) => `\`${p.option}: false\` is deprecated. It makes Nuxt generate \`moduleResolution: "Node"\`, which TypeScript 6 deprecates and TypeScript 7 removes.`,
-      fix: (p: { option: string }) => `Remove \`${p.option}\` from your \`nuxt.config\` to use \`Bundler\` resolution, which Nuxt 6 will always use. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#futuretypescriptbundlerresolution-is-deprecated\`.`,
+      why: (p: { option: string }) => `\`${p.option}: false\` is deprecated. Unless \`typescript.tsConfig\` sets \`moduleResolution\` itself, it makes Nuxt generate \`moduleResolution: "Node"\`, which TypeScript 6 deprecates and TypeScript 7 removes.`,
+      fix: (p: { option: string }) => `Remove \`${p.option}\` from your \`nuxt.config\` to use \`Bundler\` resolution, which Nuxt 6 will always use. If \`typescript.tsConfig\` sets \`moduleResolution\` to \`"node"\` or \`"node10"\`, remove that too. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#futuretypescriptbundlerresolution-is-deprecated\`.`,
       docs: false,
     },
   },
