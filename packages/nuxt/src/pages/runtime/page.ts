@@ -1,6 +1,6 @@
 import { Fragment, Suspense, createCommentVNode, defineComponent, h, inject, isVNode, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { AllowedComponentProps, Component, ComponentCustomProps, ComponentPublicInstance, KeepAliveProps, PropType, Slot, TransitionProps, VNode, VNodeProps } from 'vue'
-import { RouterView } from 'vue-router'
+import { RouterView } from 'vue-router/experimental'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, RouterViewProps } from 'vue-router'
 
 import { generateRouteKey, wrapInKeepAlive } from './utils'

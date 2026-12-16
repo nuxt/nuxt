@@ -1,8 +1,9 @@
 import { isReadonly, reactive, shallowReactive, shallowRef } from 'vue'
 import type { Ref, VNode } from 'vue'
 import type { NavigationGuardReturn, RouteLocationNormalized, RouteLocationNormalizedLoadedGeneric, RouterScrollBehavior } from 'vue-router'
-import { NavigationFailureType, RouterView, START_LOCATION, createMemoryHistory, createWebHashHistory, createWebHistory, isNavigationFailure } from 'vue-router'
-import { RouterLink, experimental_createRouter } from 'vue-router/experimental'
+import { NavigationFailureType, START_LOCATION, createMemoryHistory, createWebHashHistory, createWebHistory, isNavigationFailure } from 'vue-router'
+import { RouterLink, RouterView, experimental_createRouter } from 'vue-router/experimental'
+import { OptionsApiPlugin } from 'vue-router/options-api'
 import { isSamePath, withBase, withoutBase } from 'ufo'
 
 import { defineNuxtPlugin } from '#app/nuxt'
@@ -25,6 +26,8 @@ import { baseURL } from '#internal/nuxt/paths'
 import { traceAsync } from '#app/internal/tracing'
 import { toArray } from '#app/utils'
 import { documentURL } from '#app/internal/location'
+
+declare const __VUE_OPTIONS_API__: boolean
 
 const ROUTE_TABLE_METHODS = ['addRoute', 'removeRoute', 'clearRoutes'] as const
 
@@ -92,7 +95,12 @@ export default defineNuxtPlugin({
       }
     }
 
+    const { linkActiveClass, linkExactActiveClass } = routerOptions
     const router = experimental_createRouter({
+      // `linkClass` replaces the classic class options in the experimental router
+      ...(linkActiveClass || linkExactActiveClass) && {
+        linkClass: state => ({ [linkActiveClass ?? 'router-link-active']: state > 0, [linkExactActiveClass ?? 'router-link-exact-active']: state > 1 }),
+      },
       ...routerOptions,
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       scrollBehavior,
@@ -117,6 +125,9 @@ export default defineNuxtPlugin({
       window.history.scrollRestoration = 'auto'
     }
     nuxtApp.vueApp.use(router)
+    if (__VUE_OPTIONS_API__) {
+      nuxtApp.vueApp.use(OptionsApiPlugin, { router })
+    }
 
     const previousRoute = shallowRef(router.currentRoute.value)
     router.afterEach((_to, from) => {
