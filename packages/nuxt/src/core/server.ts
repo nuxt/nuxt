@@ -136,7 +136,9 @@ function reportOutdatedModuleKit (nuxt: Nuxt, builder: string): void {
     }
     // a module function registered without metadata has no name to report
     const name = meta?.name || entryPath
-    const entry = resolveModuleEntryPath(entryPath, nuxt)
+    // `rawPath` is the path the project configured, which selects the installed copy when a layer
+    // and the root both provide the module
+    const entry = resolveModuleEntryPath(meta?.rawPath || entryPath, nuxt)
     const path = resolveModulePath('@nuxt/kit/package.json', { from: [pathToFileURL(entry)], try: true })
     if (!path) {
       continue
