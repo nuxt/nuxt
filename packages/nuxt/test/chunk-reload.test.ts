@@ -46,13 +46,15 @@ function createAsyncRoute (path: string) {
   return { route, started: started.promise, chunk }
 }
 
-async function setupChunkReload (routes: RouteRecordRaw[]) {
+async function setupChunkReload (routes: RouteRecordRaw[], beforePlugin?: (router: Router) => void) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: Home }, ...routes],
   })
   await router.push('/')
   await router.isReady()
+
+  beforePlugin?.(router)
 
   currentRouter = router
   const hooks = createHooks()
@@ -346,6 +348,80 @@ describe('chunk-reload plugin', () => {
     await nav2
 
     expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/target', persistState: true })
+  })
+
+  it('reloads a newer navigation when an older navigation resolves async global middleware out of order', async () => {
+    const middlewareStarted = createDeferred<void>()
+    const middlewareDone = createDeferred<void>()
+    const targetB = createAsyncRoute('/b')
+    const { router, nuxtApp, scope } = await setupChunkReload(
+      [
+        { path: '/a', component: Home },
+        targetB.route,
+      ],
+      (r) => {
+        r.beforeEach(async (to) => {
+          if (to.path === '/a') {
+            middlewareStarted.resolve()
+            await middlewareDone.promise
+          }
+        })
+      },
+    )
+    scopes.push(scope)
+
+    const navA = router.push('/a')
+    await middlewareStarted.promise
+
+    const navB = router.push('/b').catch(() => {})
+    await targetB.started
+
+    middlewareDone.resolve()
+    await navA
+
+    const error = new TypeError('missing chunk')
+    await nuxtApp.callHook('app:chunkError', { error })
+    targetB.chunk.reject(error)
+    await navB
+
+    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/b', persistState: true })
+  })
+
+  it('keeps beforeunload active for a newer navigation when an older navigation resolves async global middleware out of order', async () => {
+    const middlewareStarted = createDeferred<void>()
+    const middlewareDone = createDeferred<void>()
+    const targetB = createAsyncRoute('/b')
+    const { router, nuxtApp, scope } = await setupChunkReload(
+      [
+        { path: '/a', component: Home },
+        targetB.route,
+      ],
+      (r) => {
+        r.beforeEach(async (to) => {
+          if (to.path === '/a') {
+            middlewareStarted.resolve()
+            await middlewareDone.promise
+          }
+        })
+      },
+    )
+    scopes.push(scope)
+
+    await nuxtApp.callHook('app:manifest:update')
+    const navA = router.push('/a')
+    await middlewareStarted.promise
+
+    const navB = router.push('/b')
+    await targetB.started
+
+    window.dispatchEvent(new Event('beforeunload'))
+    middlewareDone.resolve()
+    await navA
+
+    targetB.chunk.resolve(Home)
+    await navB
+
+    expect(reloadNuxtApp).not.toHaveBeenCalled()
   })
 })
 
