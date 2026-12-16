@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
-import { createIsIgnored, directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
-import { ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
+import { directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
+import { createIsScanIgnored, ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
@@ -78,7 +78,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
     addons: { addons: [] },
   })
 
-  const isIgnored = createIsIgnored(nuxt)
+  const isIgnored = createIsScanIgnored(nuxt)
   const scanDirs = options.dirs ?? []
   const nestedUtilsDirs = enabled ? context.nestedUtilsDirs ?? [] : []
   const nestedUtilsCtx = nestedUtilsDirs.length > 0

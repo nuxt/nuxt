@@ -10,6 +10,7 @@ import type { Import, Unimport } from 'unimport'
 import { createUnimport, scanDirExports } from 'unimport'
 import type { Plugin } from 'vite'
 import { registry as scriptRegistry } from '@nuxt/scripts/registry'
+import { useServerBuild } from '@nuxt/kit/internal'
 import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from '../src/imports/transform.ts'
 import { defaultPresets, removedImports, scriptsStubsPreset } from '../src/imports/presets.ts'
 import { loadNuxt } from '../src/index.ts'
@@ -376,6 +377,25 @@ describe('imports:rescan', () => {
     await rm(join(rootDir, 'composables/index.ts'))
     await nuxt.callHook('builder:watch', 'unlink', 'composables/index.ts')
     expect(await names()).not.toContain('useFoo')
+  })
+})
+
+describe('imports:scan', () => {
+  it('auto-imports the type exports of declaration files in the app and server contexts', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-dts-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await mkdir(join(rootDir, 'shared/types'), { recursive: true })
+    await writeFile(join(rootDir, 'shared/types/index.d.ts'), 'export interface SharedDeclaration { a: string }\n')
+
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
+    onTestFinished(() => nuxt.close())
+    let ctx: Unimport | undefined
+    nuxt.hook('imports:context', (c) => { ctx = c })
+    await nuxt.ready()
+
+    const declarations = (imports: Import[]) => imports.filter(i => i.from === join(rootDir, 'shared/types/index.d.ts')).map(i => ({ name: i.name, type: i.type }))
+    expect(declarations(await ctx!.getImports())).toEqual([{ name: 'SharedDeclaration', type: true }])
+    expect(declarations(await useServerBuild(nuxt).imports!())).toEqual([{ name: 'SharedDeclaration', type: true }])
   })
 })
 
