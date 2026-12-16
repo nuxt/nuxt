@@ -471,4 +471,16 @@ describe('emitServerRoutesModule', () => {
 
     expect(emitServerRoutesModule({ routes, pages, strict: true })).toContain('"/about"')
   })
+
+  it('skips a catch-all route followed by another segment so the other routes still get types', () => {
+    const withExtension = buildServerRoutes(collectServerRoutes([
+      { route: '/api/hello', method: 'get', segments: [path('/api'), path('/hello')], handler: '/project/server/api/hello.get.ts' },
+      { route: '/feed/[...slug].xml', method: 'get', segments: [path('/feed'), wildcard, dynamic], handler: '/project/server/routes/feed/[...slug].xml.ts' },
+    ]), '/project/.nuxt')
+
+    const module = emitServerRoutesModule({ routes: withExtension, strict: true })
+
+    expect(module).toContain('"/hello"')
+    expect(module).not.toContain('"/feed"')
+  })
 })
