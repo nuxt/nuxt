@@ -130,15 +130,15 @@ const NITRO2_KIT_RANGE = '>=4.7.2 <5'
  */
 function reportOutdatedModuleKit (nuxt: Nuxt, builder: string): void {
   const outdated: string[] = []
-  for (const { meta, entryPath } of nuxt.options._installedModules) {
-    if (!entryPath) {
+  for (const installed of nuxt.options._installedModules) {
+    const configured = installed.resolvedPath || installed.meta?.rawPath || installed.entryPath
+    if (!configured) {
       continue
     }
     // a module function registered without metadata has no name to report
-    const name = meta?.name || entryPath
-    // `rawPath` is the path the project configured, which selects the installed copy when a layer
-    // and the root both provide the module
-    const entry = resolveModuleEntryPath(meta?.rawPath || entryPath, nuxt)
+    const name = installed.meta?.name || installed.entryPath || configured
+    // prefer the file installation loaded, so a module a parent module installed keeps its copy
+    const entry = installed.resolvedPath || resolveModuleEntryPath(configured, nuxt)
     const path = resolveModulePath('@nuxt/kit/package.json', { from: [pathToFileURL(entry)], try: true })
     if (!path) {
       continue

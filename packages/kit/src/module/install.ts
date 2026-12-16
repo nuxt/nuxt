@@ -574,6 +574,9 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
     module: nuxtModule,
     timings: options.meta.disabled ? undefined : timings,
     entryPath,
+    // the file installation actually loaded, which is how a module a parent module installs keeps
+    // the copy resolution picked for it
+    resolvedPath: modulePath,
   })
 
   await nuxt.callHook('module:done', { ...moduleInfo, entryPath, timings })
