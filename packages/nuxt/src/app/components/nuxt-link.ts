@@ -54,7 +54,7 @@ export interface NuxtLinkProps<CustomProp extends boolean = false> extends Omit<
   /**
    * Route Location the link should navigate to when clicked on.
    */
-  to?: RouteLocationRaw // kept deliberately loose so apps without generated route types can still build links
+  to?: RouteLocationRaw // typed through vue-router's RouteNamedMap; don't widen to string
   /**
    * An alias for `to`. If used with `to`, `href` will be ignored
    */
