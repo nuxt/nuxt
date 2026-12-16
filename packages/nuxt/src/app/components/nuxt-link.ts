@@ -17,7 +17,7 @@ import { computed, createBlock, createElementBlock, createVNode, defineComponent
 import { camelize, escapeHtml } from '@vue/shared'
 import type { ComponentSlots } from 'vue-component-type-helpers'
 import type { RouteLocation, RouteLocationGeneric, RouteLocationRaw, RouteLocationResolved, RouteParamsGeneric, RouteRecordNormalized, RouterHistory, RouterLink, RouterLinkProps, useLink } from 'vue-router'
-import type { EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
+import type { RouterLinkProps as ExperimentalRouterLinkProps, LinkClass, EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
 import { joinURL } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
@@ -310,9 +310,11 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
   }
 
   function staticInternalLinkClasses (props: NuxtLinkProps, router: Router): [active: string, exactActive: string] {
+    // the experimental router ignores these classic options, Nuxt still reads them
+    const { linkActiveClass, linkExactActiveClass } = router.options as { linkActiveClass?: string, linkExactActiveClass?: string }
     return [
-      getLinkClass(props.activeClass || options.activeClass, router.options.linkActiveClass, 'router-link-active'),
-      getLinkClass(props.exactActiveClass || options.exactActiveClass, router.options.linkExactActiveClass, 'router-link-exact-active'),
+      getLinkClass(props.activeClass || options.activeClass, linkActiveClass, 'router-link-active'),
+      getLinkClass(props.exactActiveClass || options.exactActiveClass, linkExactActiveClass, 'router-link-exact-active'),
     ]
   }
 
@@ -636,11 +638,10 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
         })
 
         if (!isExternal.value && !download.value && !hasTarget.value && !isHashLinkWithoutHashMode(to.value)) {
-          const routerLinkProps: RouterLinkProps & PublicProps & AnchorHTMLAttributes = {
+          const routerLinkProps: ExperimentalRouterLinkProps & PublicProps & AnchorHTMLAttributes = {
             ref: elRef,
             to: to.value,
-            activeClass: props.activeClass || options.activeClass,
-            exactActiveClass: props.exactActiveClass || options.exactActiveClass,
+            linkClass: getRouterLinkClass(...staticInternalLinkClasses(props, router)),
             replace: props.replace,
             ariaCurrentValue: props.ariaCurrentValue,
             custom: props.custom,
@@ -1007,6 +1008,19 @@ export function guardEvent (e: MouseEvent, anchor: Element | undefined): boolean
     if (target && /\b_blank\b/i.test(target)) { return false }
   }
   return true
+}
+
+const routerLinkClasses = new Map<string, LinkClass>()
+
+/** The `linkClass` of the experimental `<RouterLink>` for these classes, the same function for the same classes. */
+function getRouterLinkClass (active: string, exact: string): LinkClass {
+  const key = active + ' ' + exact
+  let linkClass = routerLinkClasses.get(key)
+  if (!linkClass) {
+    linkClass = state => ({ [active]: state > 0, [exact]: state > 1 })
+    routerLinkClasses.set(key, linkClass)
+  }
+  return linkClass
 }
 
 /** Resolve an active-link class, falling back from the per-link value to the router-wide one. */

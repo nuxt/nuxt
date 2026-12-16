@@ -371,6 +371,24 @@ describe('route rules', () => {
 })
 
 describe('pages', () => {
+  it.skipIf(!oncePerBuild)('runs the route guards of the Options API', async () => {
+    const { page, pageErrors } = await renderPage('/options-api-guards')
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+
+    await page.click('#to-index')
+    await expect.poll(() => page.innerText('#leave-attempts')).toBe('1')
+    expect(new URL(page.url()).pathname).toBe('/options-api-guards')
+
+    await page.click('#to-index')
+    await page.waitForURL(url('/'))
+
+    await page.evaluate(() => (window.useNuxtApp!().$router as { push: (to: string) => Promise<unknown> }).push('/options-api-guards'))
+    await expect.poll(() => page.innerText('#entered')).toBe('true')
+
+    expect(pageErrors).toEqual([])
+    await page.close()
+  })
+
   it.skipIf(!oncePerBuild)('exposes the current env name at runtime', async () => {
     const expectedEnvName = isDev ? 'development' : 'production'
     const { page } = await renderPage('/env-name')

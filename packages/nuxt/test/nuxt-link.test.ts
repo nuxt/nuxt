@@ -39,6 +39,7 @@ vi.mock('../src/app/composables/router', () => ({
       }
     },
     currentRoute: { value: { path: '/' } },
+    options: {},
   }),
 }))
 
@@ -282,36 +283,6 @@ describe('nuxt-link:propsOrAttributes', () => {
         expect(nuxtLink({ to: '/to' }).props.to).toBe('/to')
         expect(nuxtLink({ to: { path: '/to' } }).props.to).toEqual({ path: '/to' })
         expect(nuxtLink({ to: { name: 'to' } }).props.to).toEqual({ name: 'to' })
-      })
-    })
-
-    describe('activeClass', () => {
-      it('uses framework\'s default', () => {
-        expect(nuxtLink({ to: '/to' }).props.activeClass).toBe(undefined)
-      })
-
-      it('uses user\'s default', () => {
-        expect(nuxtLink({ to: '/to' }, { activeClass: 'activeClass' }).props.activeClass).toBe('activeClass')
-      })
-
-      it('uses and favors `activeClass` prop', () => {
-        expect(nuxtLink({ to: '/to', activeClass: 'propActiveClass' }).props.activeClass).toBe('propActiveClass')
-        expect(nuxtLink({ to: '/to', activeClass: 'propActiveClass' }, { activeClass: 'activeClass' }).props.activeClass).toBe('propActiveClass')
-      })
-    })
-
-    describe('exactActiveClass', () => {
-      it('uses framework\'s default', () => {
-        expect(nuxtLink({ to: '/to' }).props.exactActiveClass).toBe(undefined)
-      })
-
-      it('uses user\'s default', () => {
-        expect(nuxtLink({ to: '/to' }, { exactActiveClass: 'exactActiveClass' }).props.exactActiveClass).toBe('exactActiveClass')
-      })
-
-      it('uses and favors `exactActiveClass` prop', () => {
-        expect(nuxtLink({ to: '/to', exactActiveClass: 'propExactActiveClass' }).props.exactActiveClass).toBe('propExactActiveClass')
-        expect(nuxtLink({ to: '/to', exactActiveClass: 'propExactActiveClass' }, { exactActiveClass: 'exactActiveClass' }).props.exactActiveClass).toBe('propExactActiveClass')
       })
     })
 

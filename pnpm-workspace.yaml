@@ -28,7 +28,6 @@ overrides:
   oxc-parser: "0.164.0"
   # convergence override: edges whose range admits 1.5.1 (e.g. vite's `~1.5.1`) get 1.5.1, newer rolldown ranges are untouched
   "rolldown@": "1.5.1"
-  vue-router: "file:../../../../../vuejs/router/packages/router"
   unrouting: "https://pkg.pr.new/made-in-common/unrouting@4f17da1"
   vite: "8.4.5"
   vue: "3.5.48"
