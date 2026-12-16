@@ -1,6 +1,8 @@
 <script setup lang="ts" generic="T">
 defineProps<{ items: T[] }>()
 defineSlots<{ item(props: { item: T }): any }>()
+defineEmits<{ select: [item: T] }>()
+defineExpose<{ getFirst: () => T | undefined }>({ getFirst: () => undefined })
 </script>
 
 <template>

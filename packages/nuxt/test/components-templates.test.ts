@@ -3,18 +3,18 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'pathe'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
-import { componentsDeclarationTemplate, componentsTypeTemplate } from '../src/components/templates.ts'
+import { componentsDeclarationTemplate, componentsTypeTemplate, lazyComponentsTemplate } from '../src/components/templates.ts'
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../src/components/builtin-metadata.ts'
 import type { Component, ComponentMeta } from '@nuxt/schema'
 import type { Nuxt, NuxtApp } from 'nuxt/schema'
 
-function makeNuxt (): Nuxt {
+function makeNuxt (experimental: Partial<Nuxt['options']['experimental']> = {}): Nuxt {
   return {
     options: {
       rootDir: '/root',
       buildDir: '/root/.nuxt',
       extensions: ['.js', '.mjs', '.ts', '.tsx', '.vue', '.md'],
-      experimental: { typescriptPlugin: false, componentIslands: false },
+      experimental: { typescriptPlugin: false, componentIslands: false, ...experimental },
     },
   } as unknown as Nuxt
 }
@@ -34,12 +34,13 @@ function makeComponent (overrides: Partial<Component> & Pick<Component, 'pascalN
   }
 }
 
-async function renderTemplates (components: Component[]) {
+async function renderTemplates (components: Component[], experimental?: Partial<Nuxt['options']['experimental']>) {
   const app = { components, pages: [] } as unknown as NuxtApp
-  const nuxt = makeNuxt()
+  const nuxt = makeNuxt(experimental)
   const declaration = await componentsDeclarationTemplate.getContents!({ app, nuxt, options: {} })
+  const lazy = await lazyComponentsTemplate.getContents!({ app, nuxt, options: {} })
   const types = await componentsTypeTemplate.getContents!({ app, nuxt, options: {} })
-  return { declaration, types }
+  return { declaration, lazy, types }
 }
 
 describe('component type templates', () => {
@@ -110,7 +111,7 @@ describe('component type templates', () => {
   })
 
   it('declares a component with client and server variants once', async () => {
-    const { declaration, types } = await renderTemplates([
+    const { declaration, lazy, types } = await renderTemplates([
       makeComponent({ pascalName: 'Paired', filePath: '/root/components/Paired.client.vue', mode: 'client' }),
       makeComponent({ pascalName: 'Paired', filePath: '/root/components/Paired.server.vue', mode: 'server' }),
     ])
@@ -119,6 +120,8 @@ describe('component type templates', () => {
     expect(declaration.match(/export const LazyPaired:/g)).toHaveLength(1)
     expect(declaration).toContain('components/Paired.client.vue')
     expect(declaration).not.toContain('components/Paired.server.vue')
+    expect(lazy.match(/function _lazy_Paired\b/g)).toHaveLength(1)
+    expect(lazy.match(/LazyPaired: ReturnType<typeof _lazy_Paired>/g)).toHaveLength(1)
     expect(types.match(/^ {2}Paired:/gm)).toHaveLength(1)
     expect(types.match(/^ {2}LazyPaired:/gm)).toHaveLength(1)
   })
@@ -147,6 +150,36 @@ describe('component type templates', () => {
     expect(types).toContain(relative('/root/.nuxt/types', join(dir, 'foo')))
     expect(declaration).not.toContain('foo.md')
     expect(types).not.toContain('foo.md')
+  })
+
+  it('infers lazy components independently and exports hydration helper types', async () => {
+    const { declaration, lazy, types } = await renderTemplates([
+      makeComponent({ pascalName: 'CompA', filePath: '/root/components/CompA.vue' }),
+      makeComponent({ pascalName: 'CompB', filePath: '/root/components/CompB.vue' }),
+      makeComponent({ pascalName: 'OnlyIsland', filePath: '/root/components/islands/OnlyIsland.vue', island: true }),
+    ])
+
+    expect(declaration).toContain('export type HydrationStrategies =')
+    expect(declaration).toContain('export type LazyComponent<T> =')
+    expect(declaration).toContain(`export const LazyCompA: import('./types/lazy-components').LazyComponents["LazyCompA"]`)
+    expect(declaration).toContain(`export const LazyCompB: import('./types/lazy-components').LazyComponents["LazyCompB"]`)
+    expect(lazy).toContain(`function _lazy_CompA (component: typeof import('../components').CompA) { return _lazy(component) }`)
+    expect(lazy).toContain(`function _lazy_CompB (component: typeof import('../components').CompB) { return _lazy(component) }`)
+    expect(lazy).toContain('export interface LazyComponents {')
+    expect(lazy).toContain('LazyCompA: ReturnType<typeof _lazy_CompA>')
+    expect(lazy).toContain('LazyCompB: ReturnType<typeof _lazy_CompB>')
+    expect(lazy).not.toContain('OnlyIsland')
+    expect(types).not.toContain(`from 'vue'`)
+    expect(types).toContain(`LazyCompA: typeof import('../components').LazyCompA`)
+  })
+
+  it('imports vue helper types in types/components.d.ts only when componentIslands is enabled', async () => {
+    const { types } = await renderTemplates([
+      makeComponent({ pascalName: 'ServerOnly', filePath: '/root/components/ServerOnly.server.vue', mode: 'server' }),
+    ], { componentIslands: true })
+
+    expect(types).toContain(`import type { DefineComponent, SlotsType, VNodeProps } from 'vue'`)
+    expect(types).toContain('IslandComponent<')
   })
 
   it('keeps the componentName literal union open to arbitrary strings', async () => {

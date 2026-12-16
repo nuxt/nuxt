@@ -243,6 +243,8 @@ export default defineNuxtModule<ComponentsOptions>({
     nuxt.hook('prepare:types', ({ tsConfig }) => {
       tsConfig.compilerOptions!.paths ||= {}
       tsConfig.compilerOptions!.paths['#components'] = [resolve(nuxt.options.buildDir, 'components')]
+      tsConfig.include ||= []
+      tsConfig.include.push(resolve(nuxt.options.buildDir, 'types/lazy-components.ts'))
     })
 
     const compilerComponentResolution = nuxt.options.experimental.compilerComponentResolution
