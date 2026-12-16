@@ -9,7 +9,7 @@ import type { GenerateAppOptions, Nuxt, NuxtHooks, ResolvedNuxtTemplate, WatchEv
 import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs, watchServerAutoImports } from '../src/auto-imports.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from '../src/auto-imports-plugin.ts'
 import { ALL_NITRO_LEGACY_OPTIONS } from '../../nitro-compat/src/scope.ts'
-import { getServerImportsPresets } from '../../nitro-compat/src/imports.ts'
+import { getLegacyOnlyImportsPreset, getServerImportsPresets } from '../../nitro-compat/src/imports.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { getH3ImportsPreset, nuxtServerImportsPreset, serverImportsBase, v2ImportsPreset } from '../src/imports.ts'
 import { getLayerNodeModulesExcludePattern } from '../src/utils.ts'
@@ -342,6 +342,32 @@ describe('createServerAutoImports', () => {
       files: '`server/api/query.ts` (`defineEventHandler`, `getQuery`)\n  - `server/plugins/setup.ts` (`defineNitroPlugin`)\n  - `server/utils/npm.ts` (`defineCachedFunction`)',
       imports: '`import { defineEventHandler, getQuery } from \'nuxt/server\'`, `import { definePlugin as defineNitroPlugin } from \'nitro\'`, `import { defineCachedFunction } from \'nitro/cache\'`',
     })
+    report.mockRestore()
+  })
+
+  it('reports Nitro v2 auto-imports that only the compat layer provides', async () => {
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true, presets: [nuxtServerImportsPreset, ...v2ImportsPreset] },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+      { legacyOnlyPresets: getLegacyOnlyImportsPreset() },
+    )
+
+    const tool = 'export default defineEventHandler(() => getRequestURL(useEvent()))'
+    await autoImports.injectImports(tool, '/app/server/mcp/tools/search.ts')
+    await autoImports.injectImports(tool, '/app/server/mcp/tools/search.ts')
+    await autoImports.injectImports('export default defineRenderHandler(() => ({ body: useEvent().path }))', '/app/server/routes/render.ts')
+    await autoImports.injectImports('import { useEvent } from \'./event\'\nexport default defineEventHandler(() => useEvent())', '/app/server/api/imported.ts')
+
+    expect(report).toHaveBeenCalledTimes(2)
+    expect(report).toHaveBeenNthCalledWith(1, {
+      file: 'server/mcp/tools/search.ts',
+      count: 1,
+      names: '`useEvent`',
+      hints: 'Pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough.',
+    })
+    expect(report).toHaveBeenNthCalledWith(2, expect.objectContaining({ file: 'server/routes/render.ts', count: 2, names: '`defineRenderHandler`, `useEvent`' }))
     report.mockRestore()
   })
 

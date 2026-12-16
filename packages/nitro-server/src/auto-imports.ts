@@ -50,6 +50,8 @@ export interface ServerAutoImportsContext {
   nestedUtilsDirs?: string[]
   /** Presets that are not auto-imported, but are reported when used without an import. */
   disabledPresets?: InlinePreset[]
+  /** Nitro v2 presets that only the compat layer provides, reported when used without an import. */
+  legacyOnlyPresets?: InlinePreset[]
   /** Whether the server build installs the Nitro v2 compat layer, which provides a global `$fetch`. */
   nitroV2CompatActive?: () => boolean
 }
@@ -61,6 +63,10 @@ const SOURCE_RESOLVE_CONDITIONS = ['node', 'import', 'require']
 const TYPE_SOURCE_RESOLVE_CONDITIONS = ['types', ...SOURCE_RESOLVE_CONDITIONS]
 const SOURCE_TYPES_PREFIX = '#internal/server-imports/'
 const GLOBAL_FETCH_IMPORT: Import = { name: '$fetch', from: 'ofetch' }
+/** What to use instead of a Nitro v2 auto-import that only the compat layer provides. */
+const LEGACY_ONLY_IMPORT_HINTS: Record<string, string> = {
+  useEvent: 'Pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough.',
+}
 
 /** Creates and applies the auto-imports available to the modules the server builder bundles. */
 export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptions, typesDir: string, context: ServerAutoImportsContext = {}): ServerAutoImports {
@@ -89,6 +95,11 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   const disabledPresetsCtx = disabledPresets.length > 0
     ? createUnimport({ parser: 'oxc', presets: disabledPresets, imports: [GLOBAL_FETCH_IMPORT], addons: { addons: [] } })
     : undefined
+  const legacyOnlyPresets = enabled ? context.legacyOnlyPresets ?? [] : []
+  const legacyOnlyCtx = legacyOnlyPresets.length > 0
+    ? createUnimport({ parser: 'oxc', presets: legacyOnlyPresets, imports: [], addons: { addons: [] } })
+    : undefined
+  const reportedLegacyOnly = new Set<string>()
   const reportedPresetFiles = new Set<string>()
   const pendingPresetReports = new Map<string, Import[]>()
   let presetReportTimer: ReturnType<typeof setTimeout> | undefined
@@ -163,6 +174,22 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
     if (reportedNestedUtils.has(key)) { return }
     reportedNestedUtils.add(key)
     nitroBuildDiagnostics.NUXT_B9006({ file: relative(nuxt.options.rootDir, id), count: names.length, names: names.join(', ') })
+  }
+
+  async function reportLegacyOnlyImports (code: string, id: string) {
+    if (!legacyOnlyCtx) { return }
+    const { imports } = await legacyOnlyCtx.injectImports(code, id, { autoImport: true, id } as InjectImportsOptions)
+    if (imports.length === 0) { return }
+    const names = imports.map(i => i.as ?? i.name).sort()
+    const key = id + '\0' + names.join('\0')
+    if (reportedLegacyOnly.has(key)) { return }
+    reportedLegacyOnly.add(key)
+    nitroBuildDiagnostics.NUXT_B9019({
+      file: relative(nuxt.options.rootDir, id),
+      count: names.length,
+      names: names.map(name => `\`${name}\``).join(', '),
+      hints: names.flatMap(name => LEGACY_ONLY_IMPORT_HINTS[name] ?? []).join(' '),
+    })
   }
 
   async function reportDisabledPresets (code: string, id: string) {
@@ -286,6 +313,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
       const transformed = result.s.toString()
       await reportNestedUtils(transformed, id)
       await reportDisabledPresets(transformed, id)
+      await reportLegacyOnlyImports(transformed, id)
       await reportGlobalFetch(transformed, id)
       return result
     },

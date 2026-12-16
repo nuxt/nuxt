@@ -6,7 +6,7 @@ import type { Nuxt, ResolvedNitroLegacyOptions } from '@nuxt/schema'
 import type { Nitro, NitroConfig } from 'nitro/types'
 
 import { nitroCompatBuildDiagnostics } from './diagnostics.ts'
-import { getServerImportsPresets } from './imports.ts'
+import { getLegacyOnlyImportsPreset, getServerImportsPresets } from './imports.ts'
 import type { LegacyImportsPreset, ServerImportsBase } from './imports.ts'
 import { compatDistDir, compatRuntimePath, getLegacyAppH3ShimPath, getLegacyNitroTypesDeclaration } from './paths.ts'
 import { ALL_NITRO_LEGACY_OPTIONS, getLegacyNitroAliases, resolveNitroLegacyOptions, setupNitroCompat } from './scope.ts'
@@ -69,6 +69,8 @@ export interface NitroCompat {
   typePackages: (packages: string[]) => string[]
   /** The server auto-import presets under the `nitroLegacy` toggles of the app. */
   serverImportsPresets: () => Promise<Array<LegacyImportsPreset & { priority?: number }>>
+  /** The Nitro v2 auto-imports that only the compat runtime provides, which are not auto-imported while `nitroLegacy.imports` is off. */
+  legacyOnlyImportsPresets: () => LegacyImportsPreset[]
   /** Called before `nitro:config`. */
   beforeNitroConfig: (nitroConfig: NitroConfig) => void
   /** Called after `nitro:config`, once the server registrations are collected. */
@@ -131,6 +133,9 @@ export function createNitroCompat (nuxt: Nuxt, options: NitroCompatOptions): Nit
     },
     serverImportsPresets () {
       return getServerImportsPresets(legacy, options.imports)
+    },
+    legacyOnlyImportsPresets () {
+      return legacy.imports ? [] : getLegacyOnlyImportsPreset()
     },
     beforeNitroConfig (nitroConfig) {
       if (!options.nuxt4Host) {
