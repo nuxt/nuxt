@@ -82,4 +82,27 @@ describe('InlinedVuePlugin', async () => {
   it('leaves vue external when it resolves from the root', async () => {
     await expect(importEntry(hoisted)).resolves.toStrictEqual({ build: 'cjs', version: '2.0.0' })
   })
+
+  it('defers to other plugins when resolving an externalised vue', async () => {
+    const nuxt = { options: { vue: { runtimeCompiler: false } } } as any
+    const server = await createServer({
+      root: hoisted.rootDir,
+      configFile: false,
+      logLevel: 'silent',
+      resolve: { dedupe: ['vue'] },
+      plugins: [InlinedVuePlugin(nuxt)],
+      server: { middlewareMode: true, ws: false, watch: null },
+    })
+    try {
+      const external = await server.environments.ssr.pluginContainer.resolveId('vue', hoisted.entry, {
+        custom: { 'nuxt:ssr-external-resolve': true },
+      })
+      expect(external?.id).toMatch(/\/vue\/index\.mjs$/)
+
+      const inlined = await server.environments.ssr.pluginContainer.resolveId('vue', hoisted.entry)
+      expect(inlined?.id).toMatch(/\/vue\/dist\/vue\.runtime\.esm-bundler\.js$/)
+    } finally {
+      await server.close()
+    }
+  })
 })
