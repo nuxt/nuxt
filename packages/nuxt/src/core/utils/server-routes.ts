@@ -165,6 +165,45 @@ export function collectPageRoutes (pages: NuxtPage[], parent = ''): ServerRouteH
 }
 
 /**
+ * Whether `compileRoutes` can describe this route.
+ *
+ * `fetchdts` rejects a route that has any segment after a wildcard, which is how a catch-all route
+ * with a file extension (`[...slug].xml`) is reported: the extension stays in the path, after the
+ * wildcard. One such route makes the whole `server-routes.d.ts` template fail, so every server route
+ * loses its types. Static segments that span several path segments are split the same way the
+ * compiler splits them, so a segment after the wildcard is detected wherever it is written.
+ */
+function isCompilableRoute (route: Route): boolean {
+  let wildcard = false
+  for (const segment of route.segments) {
+    const keys = segmentKeysOf(segment)
+    for (const key of keys) {
+      if (wildcard) { return false }
+      if (key === 'wildcard') { wildcard = true }
+    }
+  }
+  return true
+}
+
+function segmentKeysOf (segment: Route['segments'][number]): Array<'static' | 'dynamic' | 'wildcard'> {
+  if (typeof segment === 'string') { return staticSegmentKeys(segment) }
+  if (typeof segment === 'symbol') { return [segment.description === 'wildcard parameter' ? 'wildcard' : 'dynamic'] }
+  switch (segment.type) {
+    case 'dynamic': return ['dynamic']
+    case 'wildcard': return ['wildcard']
+    case 'static': return staticSegmentKeys(segment.value)
+    default: return ['static']
+  }
+}
+
+function staticSegmentKeys (value: string): Array<'static'> {
+  const origin = value.match(/^[a-z][a-z\d+\-.]*:\/\/[^/]*/i)?.[0]
+  const segments = (origin ? value.slice(origin.length) : value).split('/').filter(part => part !== '')
+  const keys = segments.map(() => 'static' as const)
+  return origin ? ['static', ...keys] : keys
+}
+
+/**
  * The module the app layer resolves requests through: the route tree, the exact-match table for the
  * fully static paths, the path union and the accessors, as the route compiler emits them, followed
  * by the augmentation that makes them reachable and the resolved answer for `strictRouteTypes`.
@@ -182,7 +221,7 @@ export function emitServerRoutesModule (opts: {
   const extractors = [...new Set([opts.requestTypes?.body, opts.requestTypes?.query, opts.requestTypes?.headers, opts.requestTypes?.response].filter(Boolean))]
 
   return [
-    compileRoutes([{ routes: [...opts.routes, ...opts.pages || []] }], {
+    compileRoutes([{ routes: [...opts.routes, ...opts.pages || []].filter(isCompilableRoute) }], {
       name: 'GeneratedServerRoutes',
       // `fetchdts` is not a dependency of user projects, so its vocabulary is named through the
       // re-exports in `#app/types`, which both the app and the server programs resolve
