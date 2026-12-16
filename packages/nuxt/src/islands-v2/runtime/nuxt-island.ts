@@ -5,6 +5,7 @@ import { type NuxtApp, useNuxtApp } from '#app/nuxt'
 import { createError, isNuxtError } from '#app/composables/error'
 import { useIslandFetch } from '#app/components/island-fetch'
 import { withIslandScopeId } from '#app/components/utils'
+import { renderDiagnostics } from '#app/diagnostics/render'
 import type { RemoteIsland } from './vnode/dom-walker'
 import { domToVNode, outerHTMLOf } from './vnode/dom-to-vnode'
 import { htmlToVNode } from './vnode/html-to-vnode'
@@ -16,9 +17,8 @@ import {
   readMarkerNonces,
   rebindMarkers,
 } from './utils/markers'
-import { readChunkPaths } from './utils/remote'
+import { readChunkPaths, readRemoteResponse } from './utils/remote'
 import { renderIslandSlots } from './utils/render-slots'
-import { renderDiagnostics } from '../../app/diagnostics/render'
 
 import { remoteComponentIslands } from '#build/nuxt.config.mjs'
 
@@ -84,7 +84,8 @@ const NuxtIsland = defineComponent({
       emit,
       // Separate renders would each get their own nonces, but the payload keeps one set.
       shareServerFetch: true,
-      guardRemote: true,
+      // The build constant keeps the guard out of builds without remote islands.
+      readRemoteResponse: remoteComponentIslands ? readRemoteResponse : undefined,
       toPayload: ({ html, chunks, nonce, nonces, ...rest }) => {
         const data: Partial<NuxtIslandResponse> = chunks && remoteOf(props, { chunks })?.chunks ? { ...rest, chunks } : rest
         const revive: Partial<NuxtIslandResponse> = {}

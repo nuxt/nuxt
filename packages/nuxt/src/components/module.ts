@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { addBuildPlugin, addImportsSources, addPluginTemplate, addTemplate, addTypeTemplate, addVitePlugin, defineNuxtModule, findPath, getLayerDirectories, isIgnored, resolveAlias } from '@nuxt/kit'
-import { componentDiagnostics, isIslandsV2, waitForClientBuild } from '@nuxt/kit/internal'
+import { componentDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
+import { isIslandsV2 } from '../islands-v2/options.ts'
 
 import { resolveModulePath } from 'exsolve'
 import picomatch from 'picomatch'

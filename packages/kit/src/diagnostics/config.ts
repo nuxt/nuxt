@@ -185,5 +185,10 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Declare the schema in the `appConfig` option of `nuxt.config`, or pass it to `updateAppConfig()`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#nuxtschema-files-are-removed`.',
       docs: false,
     },
+    NUXT_B5051: {
+      why: '`experimental.componentIslands: \'v2\'` is not supported on Nitro v2, but `@nuxt/nitropack-server` is the server builder.',
+      fix: 'Build with Nitro v3 by removing `server.builder: \'@nuxt/nitropack-server\'` or the `nitropack` dependency, or use a different `experimental.componentIslands` mode.',
+      docs: false,
+    },
   },
 })

@@ -12,14 +12,14 @@ import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceeds
 import { mergeIslandHead } from '../utils/island-head'
 import type { NuxtIslandContext, NuxtIslandResponse } from '#app/types'
 import { traceAsync } from '#app/internal/tracing'
-import { islandsV2Enabled, runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
-import { createMarkerNonce, createMarkerSet } from '#islands-v2/utils/markers'
+import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 import { createSSRContext } from 'nuxt/internal/renderer/app'
 import { patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
+import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { urlHash } from 'nuxt/internal/renderer/url'
 import { createEvent } from '../utils/base'
@@ -144,7 +144,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   // Render app
   const renderer = await rendererInstance.getSSRRenderer()
 
-  const islands = islandsV2Enabled ? { markers: createMarkerSet(createMarkerNonce()), nested: new Set<string>(), chunks: {} } : undefined
+  const islands = createIslandRenderState()
   ssrContext.islands = islands
 
   const renderResult = await (tracingChannelNuxt
@@ -202,17 +202,15 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     }
   }
 
-  // Undefined fields, such as empty `components`, `slots` or `chunks`, or nonces without islands v2,
-  // are dropped from the JSON.
+  // Undefined fields, such as empty `components`, `slots` or `chunks`, or nonces without a render
+  // state, are dropped from the JSON.
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
     head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),
-    nonce: islands?.markers.nonce,
-    nonces: islands?.nested.size ? [...islands.nested] : undefined,
-    chunks: islands && Object.keys(islands.chunks).length ? islands.chunks : undefined,
+    ...getIslandRenderStateResponse(islands),
   }
 
   await rendererInstance.hooks.callHook('render:island', islandResponse, { event, islandContext })

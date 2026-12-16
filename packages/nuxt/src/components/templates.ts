@@ -1,7 +1,7 @@
 import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
-import { isIslandsV2 } from '@nuxt/kit/internal'
+import { isIslandsV2 } from '../islands-v2/options.ts'
 import type { Component, ComponentMeta, NuxtApp, NuxtPage, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {

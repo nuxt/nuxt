@@ -1,25 +1,32 @@
 import { resolve } from 'pathe'
 import { defineNuxtModule } from '@nuxt/kit'
-import { configDiagnostics, isIslandsV2 } from '@nuxt/kit/internal'
+import { configDiagnostics, getNitroMajor, getServerBuilderMeta } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 import type { Api } from '@vitejs/plugin-vue'
 
 import { distDir } from '../dirs.ts'
+import { isIslandsV2 } from './options.ts'
 
 export default defineNuxtModule({
   meta: {
     name: 'nuxt:islands-v2',
   },
   async setup (_options, nuxt) {
-    nuxt.options.alias['#islands-v2'] = resolve(distDir, 'islands-v2/runtime')
-
     if (!isIslandsV2(nuxt.options.experimental.componentIslands)) {
       return
     }
 
+    nuxt.options.alias['#islands-v2'] = resolve(distDir, 'islands-v2/runtime')
+
     if (nuxt.options.builder !== '@nuxt/vite-builder') {
       throw configDiagnostics.NUXT_B5047({ builder: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'a custom builder' }, { method: 'error' })
+    }
+
+    // The server builder is loaded before modules, so its meta covers every way it was selected.
+    const serverBuilderMeta = getServerBuilderMeta(nuxt)
+    if (serverBuilderMeta && getNitroMajor(serverBuilderMeta) === 2) {
+      throw configDiagnostics.NUXT_B5051({}, { method: 'error' })
     }
 
     const { IslandsV2Plugins, withIslandsV2NodeTransform } = await import('./plugins/index.ts')

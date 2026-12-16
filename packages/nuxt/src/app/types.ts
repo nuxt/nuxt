@@ -8,7 +8,6 @@ import type { SSRHeadPayload } from '@unhead/vue/server'
 import type { SSRContext, createRenderer } from 'vue-bundle-renderer/runtime'
 import type { NuxtHookRegistry, NuxtRequestEvent, RuntimeConfig } from '@nuxt/schema'
 import type { VNode } from 'vue'
-import type { MarkerSet } from '../islands-v2/runtime/utils/markers.js'
 
 export type { NuxtLinkOptions } from '@nuxt/schema'
 export type { Serialize } from './types/serialize.js'
@@ -200,6 +199,19 @@ export interface NuxtSSRContext extends SSRContext {
    * @internal
    */
   islands?: IslandRenderState
+}
+
+/**
+ * Marker prefixes of one render, such as `i:c:NONCE`. The nonce is a random string each render
+ * creates, and a comment only counts as a marker when its prefix holds a nonce the client accepts.
+ */
+export interface MarkerSet {
+  nonce: string
+  component: string
+  componentEnd: string
+  teleport: string
+  slot: string
+  slotEnd: string
 }
 
 export interface IslandRenderState {

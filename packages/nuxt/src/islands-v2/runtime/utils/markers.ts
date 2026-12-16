@@ -1,4 +1,8 @@
 import { isPlainObject, isString } from '@vue/shared'
+import type { MarkerSet } from '#app/types'
+import { VUE_SCOPE_ID_RE } from '#app/components/island-shared'
+
+export type { MarkerSet }
 
 /**
  * How a comment affects a region scan: it opens a nested region, closes one, or neither.
@@ -51,19 +55,6 @@ export interface MarkerNonces {
 }
 
 /**
- * Marker prefixes of one render, such as `i:c:NONCE`. The nonce is a random string each render
- * creates, and a comment only counts as a marker when its prefix holds a nonce the client accepts.
- */
-export interface MarkerSet {
-  nonce: string
-  component: string
-  componentEnd: string
-  teleport: string
-  slot: string
-  slotEnd: string
-}
-
-/**
  * Marker read from a comment by `decodeMarkerComment`, with the marker set of its nonce.
  */
 export type DecodedMarker =
@@ -90,8 +81,6 @@ export const VNODE_RESERVED_PROPS: ReadonlySet<string> = new Set(['key', 'ref', 
 // Slot names a component marker never carries. The client passes its slots to `h()`,
 // where Vue reads `_` as the compiled-slots flag.
 export const RESERVED_SLOT_NAMES: ReadonlySet<string> = new Set([...PROTOTYPE_KEYS, '_', '_ctx', '$stable'])
-// An island's `scopeId` prop and a slot marker's scope id must match it, as both become attributes.
-export const VUE_SCOPE_ID_RE = /^data-v-[\w-]+$/
 
 const MARKER_COMPONENT = 'i:c'
 const MARKER_COMPONENT_END = '/i:c'

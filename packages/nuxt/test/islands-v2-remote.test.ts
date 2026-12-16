@@ -1,11 +1,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stringify } from 'devalue'
 import { createHead } from 'unhead/server'
-import { isIslandsV2 } from '@nuxt/kit/internal'
+import { isIslandsV2 } from '../src/islands-v2/options.ts'
 
 import type { IslandFetchOptions } from '../src/app/components/island-fetch.ts'
 import { createImportFn, createRemoteImportFn } from '../src/islands-v2/runtime/utils/import-fn.ts'
-import { isChunkPath, readBoundedText, readChunkPaths, readRemoteHead } from '../src/islands-v2/runtime/utils/remote.ts'
+import { isChunkPath, readBoundedText, readChunkPaths, readRemoteHead, readRemoteResponse } from '../src/islands-v2/runtime/utils/remote.ts'
 
 const { config, nuxtApp, prerenderRoutes, push, raw, revivers, tasks } = vi.hoisted(() => ({
   config: { remoteComponentIslands: true },
@@ -41,7 +41,7 @@ const NONCE = 'abcdef0123456789abcdef01'
 const KEY = 'Foo_abc'
 const REMOTE = { name: 'Remote', source: 'https://remote.test' }
 const TRUSTED = { dangerouslyLoadClientComponents: true }
-const V2: Partial<IslandFetchOptions> = { shareServerFetch: true, guardRemote: true }
+const V2: Partial<IslandFetchOptions> = { shareServerFetch: true, readRemoteResponse }
 const SHAPES: [string, Partial<IslandFetchOptions>][] = [['legacy', {}], ['islands v2', V2]]
 
 beforeAll(async () => {
@@ -292,7 +292,7 @@ describe('guarded remote island fetch', () => {
   })
 
   it.each(['../admin', 'a/b', 'a?x=1', 'a%2F', ''])('refuses the island name %j before any request, for remote, local and legacy islands', async (name) => {
-    for (const [props, options] of [[{}, {}], [{ source: undefined }, {}], [{ source: undefined }, { guardRemote: false }]] as const) {
+    for (const [props, options] of [[{}, {}], [{ source: undefined }, {}], [{ source: undefined }, { readRemoteResponse: undefined }]] as const) {
       raw.mockClear()
       const error = await fetchWith(Response.json({ html: 'x' }), { ...props, name }, options)
       expect(error).toMatchObject({ status: 400, message: 'Invalid island component name' })
@@ -303,7 +303,7 @@ describe('guarded remote island fetch', () => {
   })
 
   it('builds the request from the name it validated when the name changes after validation', async () => {
-    const island = await createIsland({ guardRemote: true }, { ...REMOTE })
+    const island = await createIsland({ readRemoteResponse }, { ...REMOTE })
     // The payload is read between the name check and the request, so the name changes in between.
     nuxtApp.payload.data = new Proxy({}, { get: () => { island.props.name = '../admin' } })
     raw.mockResolvedValue(Response.json({ html: 'x' }))
@@ -506,7 +506,7 @@ async function fetchWith (response: Response, props: Record<string, unknown> = {
     (response as any)._data = fetchOptions.responseType === 'stream' ? response.body : await response.json()
     return response
   })
-  const island = await createIsland({ guardRemote: true, ...options }, { ...REMOTE, ...props })
+  const island = await createIsland({ readRemoteResponse, ...options }, { ...REMOTE, ...props })
   await island.fetchComponent()
   return Object.assign(island.error() ?? {}, { apply: island.apply })
 }

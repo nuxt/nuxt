@@ -11,8 +11,6 @@ import { prerenderRoutes, useRequestFetch } from '../composables/ssr'
 import { injectHead } from '../composables/head'
 import { ISLAND_NAME_RE, getIslandHash, serializeIslandProps } from '../island-hash'
 import { renderDiagnostics } from '../diagnostics/render'
-import { PROTOTYPE_KEYS, readMarkerNonces } from '../../islands-v2/runtime/utils/markers'
-import { readBoundedText, readChunkPaths, readRemoteHead } from '../../islands-v2/runtime/utils/remote'
 
 import { remoteComponentIslands } from '#build/nuxt.config.mjs'
 import { $fetch } from '#build/fetch'
@@ -43,12 +41,12 @@ export interface IslandFetchOptions {
   shareServerFetch?: boolean
   /**
    * Guards the fetch of a remote island against a hostile server: redirects are refused,
-   * the response is bounded in time and size, its prerender hints are ignored and its head
-   * is filtered.
+   * the response is bounded in time, its prerender hints are ignored and this reads its body,
+   * bounding its size and filtering its head.
    *
    * @remarks The head is kept whole when the island sets `dangerouslyLoadClientComponents`.
    */
-  guardRemote?: boolean
+  readRemoteResponse?: (response: Response, name: string, trustHead: boolean) => Promise<NuxtIslandResponse | undefined>
 }
 
 export interface IslandFetch {
@@ -62,13 +60,8 @@ export interface IslandFetch {
 const PROMISES_KEY = '_islandPromises'
 const SHARED_PREFIX = 'shared:'
 const REMOTE_TIMEOUT_MS = 10_000
-const REMOTE_MAX_BYTES = 5 * 1024 * 1024
-const REMOTE_MAX_HEAD_DEPTH = 32
-const REMOTE_MAX_NONCES = 256
-const REMOTE_MAX_NONCE_LENGTH = 64
 // Island hashes have no `_`, so the suffix cannot collide with another key.
 const TRUSTED_KEY_SUFFIX = '_trusted'
-const HEAD_CONTENT_KEYS: ReadonlySet<string> = new Set(['textContent', 'innerHTML'])
 
 let id = 1
 const getId = import.meta.client ? () => (id++).toString() : crypto.randomUUID.bind(crypto)
@@ -147,9 +140,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       ...remoteComponentIslands && guarded ? { redirect: 'manual', timeout: REMOTE_TIMEOUT_MS, retry: 0, responseType: 'stream' } as const : { responseType: 'json' } as const,
       ignoreResponseError: true,
     })
-    // The build constant itself gates the guarded code, so builds without remote islands drop it.
+    // The build constant drops this branch from builds without remote islands,
+    // where the caller passes no reader either.
     if (remoteComponentIslands && guarded) {
-      r._data = await readRemoteResponse(r, props.name, !!props.dangerouslyLoadClientComponents)
+      r._data = await options.readRemoteResponse!(r, props.name, !!props.dangerouslyLoadClientComponents)
     } else if (import.meta.server && import.meta.prerender) {
       // the island render is a separate request, so its hints only reach the page that
       // embedded it over the wire, including when the render failed part-way
@@ -225,7 +219,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   }
 
   function isGuarded (): boolean {
-    return !!(options.guardRemote && remoteComponentIslands && props.source)
+    return !!(options.readRemoteResponse && remoteComponentIslands && props.source)
   }
 
   // A low priority keeps the host's own tags when a filtered remote head duplicates them.
@@ -244,71 +238,4 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   }
 
   return { uid, error, islandKey, fetchComponent, load }
-}
-
-async function readRemoteResponse (r: Response, name: string, trustHead: boolean): Promise<NuxtIslandResponse | undefined> {
-  const refuse = (reason: string) => {
-    r.body?.cancel().catch(() => {})
-    return createError({ status: 502, statusText: `Remote island ${name} ${reason}` })
-  }
-  // In a browser a refused redirect is an opaque response with status 0.
-  if (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400)) {
-    throw refuse('was refused: its response redirects')
-  }
-  if (!r.ok) {
-    r.body?.cancel().catch(() => {})
-    return
-  }
-  const text = Number(r.headers.get('content-length')) > REMOTE_MAX_BYTES ? undefined : await readBoundedText(r.body, REMOTE_MAX_BYTES)
-  if (text === undefined) {
-    throw refuse(`was refused: its response is larger than ${REMOTE_MAX_BYTES} bytes`)
-  }
-  let result
-  try {
-    result = JSON.parse(text)
-  } catch {
-    throw refuse('was refused: its response is not JSON')
-  }
-  if (!result || typeof result !== 'object' || Array.isArray(result)) {
-    throw refuse('was refused: its response is not a JSON object')
-  }
-  if (typeof result.html !== 'string') {
-    throw refuse('was refused: its response is not an island response')
-  }
-  // The payload serializer and the head renderer run outside the island's error handling,
-  // so a head either would fail on must fail the island here instead of the whole page.
-  if (trustHead && !isRenderableHead(result.head)) {
-    throw refuse('was refused: its head cannot be rendered')
-  }
-  // Other keys would reach the payload, where `__nuxt_island` would override the host's entry.
-  const markerNonces = readMarkerNonces(result, false)
-  const ownNonces = markerNonces ? [markerNonces.nonce, ...markerNonces.nonces ?? []] : []
-  const keepNonces = ownNonces.length <= REMOTE_MAX_NONCES && ownNonces.every(nonce => nonce.length <= REMOTE_MAX_NONCE_LENGTH)
-  return {
-    html: result.html,
-    ...keepNonces ? markerNonces : {},
-    chunks: readChunkPaths(result.chunks),
-    head: trustHead ? result.head : readRemoteHead(result.head),
-  }
-}
-
-function isRenderableHead (head: unknown): boolean {
-  if (head === undefined) { return true }
-  if (!head || typeof head !== 'object' || Array.isArray(head)) { return false }
-  return Object.entries(head).every(([key, tags]) =>
-    !PROTOTYPE_KEYS.has(key) && (Array.isArray(tags) ? tags : [tags]).every(tag => isRenderableTag(tag, REMOTE_MAX_HEAD_DEPTH)))
-}
-
-// unhead throws on an attribute array holding objects, such as `class: [{}]`.
-function isRenderableTag (value: unknown, depth: number): boolean {
-  if (!value || typeof value !== 'object') { return true }
-  if (Array.isArray(value)) { return value.every(item => !item || typeof item !== 'object') }
-  return depth > 0 && Object.entries(value).every(([key, child]) =>
-    !PROTOTYPE_KEYS.has(key) && (HEAD_CONTENT_KEYS.has(key) ? isPlainJSON(child, depth - 1) : isRenderableTag(child, depth - 1)))
-}
-
-// The payload serializer refuses `__proto__` keys and overflows the stack on deep nesting.
-function isPlainJSON (value: unknown, depth: number): boolean {
-  if (!value || typeof value !== 'object') { return true }
-  return depth > 0 && Object.entries(value).every(([key, child]) => !PROTOTYPE_KEYS.has(key) && isPlainJSON(child, depth - 1))
 }

@@ -1,6 +1,6 @@
 import { resolve } from 'pathe'
 import { addComponent, addPlugin, addPluginTemplate, addRouteMiddleware, directoryToURL } from '@nuxt/kit'
-import { configDiagnostics, isIslandsV2 } from '@nuxt/kit/internal'
+import { configDiagnostics } from '@nuxt/kit/internal'
 import { readPackageJSON } from 'pkg-types'
 import type { PackageJson } from 'pkg-types'
 import { resolveModulePath } from 'exsolve'
@@ -11,6 +11,7 @@ import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
 import { resolveNuxtIslandPath } from '../islands-v2/module.ts'
+import { isIslandsV2 } from '../islands-v2/options.ts'
 
 type BuiltinComponent = [name: string, file: string, options?: Partial<AddComponentOptions>]
 
