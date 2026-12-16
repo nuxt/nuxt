@@ -821,16 +821,32 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
   const routerLink = nuxtApp.vueApp.component('RouterLink')
   if (!routerLink || !('useLink' in routerLink)) { return false }
   const router = nuxtApp.$router as unknown as Router
-  const base = router.options.history.base
+  const base = (router.options.history.base || '').replace(/\/+$/, '')
+  const root = new URL(base + '/', 'http://n').pathname
+  const encodedBase = root.slice(0, -1)
+  const stripBase = (path: string, prefix: string) => {
+    if (!path.startsWith(prefix)) { return }
+    const next = path[prefix.length]
+    if (!next || next === '/' || next === '?' || next === '#') {
+      const rest = path.slice(prefix.length)
+      return rest[0] === '/' ? rest : '/' + rest
+    }
+  }
   const pathOf = (el: Element) => {
     const href = el.getAttribute('href') || ''
     if (!isAbsoluteHref(href)) {
-      return (href.startsWith(base) ? href.slice(base.length) : href) || '/'
+      if (!base) { return href || '/' }
+      return stripBase(href, base) ?? (encodedBase !== base ? stripBase(href, encodedBase) : undefined) ?? (href[0] === '/' ? undefined : (href || '/'))
     }
     // scripts such as Google tag's linker rewrite the href into an absolute URL after render
     const current = documentURL()
-    const url = new URL(href, current)
-    const root = new URL(base + '/', current).pathname
+    if (current.origin === 'null') { return }
+    let url: URL
+    try {
+      url = new URL(href, current)
+    } catch {
+      return
+    }
     if (url.origin !== current.origin || !(url.pathname + '/').startsWith(root)) { return }
     return '/' + url.pathname.slice(root.length) + url.search + url.hash
   }
@@ -849,8 +865,9 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
   }
 
   async function prefetch (el: Element) {
+    if (!canPrefetch()) { return }
     const path = pathOf(el)
-    if (!path || !canPrefetch()) { return }
+    if (!path) { return }
     prefetched.add(el)
     if (!listening) {
       listening = true
