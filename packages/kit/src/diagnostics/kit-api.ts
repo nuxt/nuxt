@@ -123,7 +123,7 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
       why: (p: { module: string, error: string }) => `The module \`${p.module}\` was loaded through jiti because the runtime could not load it: ${p.error}`,
       fix: (p: { hint: string, installCommand?: string, local: boolean }) => {
         const hint = p.local ? p.hint : `Report it to the module author: ${p.hint}`
-        return p.installCommand ? `${hint} Your project does not depend on jiti, so run \`${p.installCommand}\` if you want to keep loading it through jiti.` : hint
+        return p.installCommand ? `${hint} Your project does not list jiti in its dependencies, so the copy it was loaded from may not be installed next time. Run \`${p.installCommand}\` if you want to keep loading it through jiti.` : hint
       },
       docs: false,
     },
