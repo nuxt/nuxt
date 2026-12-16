@@ -223,8 +223,21 @@ describe('useNitro', () => {
     expect(messageOf(nuxt)).toContain('@nuxt/vite-server')
   })
 
+  it('names the server builder when its engine is not nitro', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), 'my-server', { contract: 1, serverApis: ['nuxt'], engine: { name: 'other', major: 3 }, serverBuild: 'separate' })
+    expect(messageOf(nuxt)).toContain('does not run Nitro')
+    expect(messageOf(nuxt)).toContain('my-server')
+  })
+
   it('reports an initialization problem for a nitro-backed builder', () => {
     const nuxt = withServerBuilder(createMockNuxt(), '@nuxt/nitro-server', nitroMeta)
+    expect(messageOf(nuxt)).toContain('not initialized yet')
+  })
+
+  it('reports an initialization problem before the server builder has loaded', () => {
+    // `loadNuxt({ ready: false })` runs modules before `_serverBuilder` is set
+    const nuxt = createMockNuxt()
+    expect(nuxt._serverBuilder).toBeUndefined()
     expect(messageOf(nuxt)).toContain('not initialized yet')
   })
 

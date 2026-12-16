@@ -20,12 +20,8 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B8003: {
-      why: (p: { builder?: string }) => p.builder
-        ? `This project's server builder (\`${p.builder}\`) does not run Nitro, so there is no Nitro instance to return: \`useNitro()\` was called on a build without one.`
-        : 'Nitro is not initialized yet: `useNitro()` was called before the `ready` hook ran.',
-      fix: (p: { builder?: string }) => p.builder
-        ? 'Use `tryUseNitro()` and skip the Nitro-specific work when it returns nothing, or require a Nitro-backed `server.builder` for this feature.'
-        : 'Move the `useNitro()` call inside a hook that runs after initialization, such as `nuxt.hook(\'ready\', () => { ... })`.',
+      why: 'Nitro is not initialized yet: `useNitro()` was called before the `ready` hook ran.',
+      fix: 'Move the `useNitro()` call inside a hook that runs after initialization, such as `nuxt.hook(\'ready\', () => { ... })`.',
       docs: false,
     },
     NUXT_B8004: {
@@ -154,6 +150,11 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B8028: {
       why: (p: { specifier: string }) => `The Nitro virtual template \`${p.specifier}\` needs the Nuxt instance while Nitro renders it.`,
       fix: 'Pass the `nuxt` instance from `setup()` to the template instead of calling `useNuxt()` from it. Nuxt falls back to rendering the template in the Nuxt context, which will be removed before Nuxt 5 is released. Report it to the module author if the module is not your own.',
+      docs: false,
+    },
+    NUXT_B8029: {
+      why: (p: { builder: string }) => `This project's server builder (\`${p.builder}\`) does not run Nitro, so \`useNitro()\` has no instance to return.`,
+      fix: 'Use `tryUseNitro()` and skip the Nitro-specific work when it returns nothing, or configure a `server.builder` backed by Nitro.',
       docs: false,
     },
   },
