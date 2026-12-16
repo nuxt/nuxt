@@ -15,7 +15,7 @@ import { send, sendWebResponse } from '../src/runtime/h3-v1-app.ts'
 import { prepareLegacyEvent } from '../src/runtime/event.ts'
 import type { LegacyH3Event } from '../src/runtime/h3-v1.ts'
 import plugin from '../src/runtime/hooks-plugin.ts'
-import { wrapLegacyPlugin } from '../src/runtime/legacy-plugin.ts'
+import { toLegacyApp, wrapLegacyPlugin } from '../src/runtime/legacy-plugin.ts'
 
 function createNitroApp () {
   const handlers = new Map<string, (...args: any[]) => any>()
@@ -804,6 +804,70 @@ describe('nitro v2 plugin wrapper', () => {
     await called
     expect(listener).toHaveBeenCalledWith(1)
     expect(hooks.callHook('custom', 2)).toBeUndefined()
+  })
+
+  it('hands a v2 plugin `callHookWith`, calling the caller with the listeners and arguments as Hookable v5 did', () => {
+    const configure = (params: { headers: Record<string, string> }) => { params.headers.token = 'abc' }
+    const params = { headers: {} as Record<string, string> }
+    let result: unknown
+    const { hooks } = runLegacyPlugin((nitroApp) => {
+      nitroApp.hooks.hook('module:configure', configure)
+      result = nitroApp.hooks.callHookWith((listeners: Array<typeof configure>, args: [typeof params]) => {
+        listeners.forEach(listener => listener(...args))
+        return listeners.length
+      }, 'module:configure', params)
+    })
+
+    expect(result).toBe(1)
+    expect(params.headers.token).toBe('abc')
+    expect((hooks as any).callHookWith).toBeUndefined()
+  })
+
+  it('hands a v2 plugin `callHookParallel`, resolving to what every listener returns', async () => {
+    let resolve!: () => void
+    const started: number[] = []
+    const { nitroApp } = runLegacyPlugin((app) => {
+      app.hooks.hook('custom', async (value: number) => {
+        started.push(1)
+        await new Promise<void>((r) => { resolve = r })
+        return value
+      })
+      app.hooks.hook('custom', (value: number) => {
+        started.push(2)
+        return value * 2
+      })
+    })
+    const legacyHooks = toLegacyApp(nitroApp).hooks as any
+
+    const result = legacyHooks.callHookParallel('custom', 2)
+    expect(started).toEqual([1, 2])
+    resolve()
+    await expect(result).resolves.toEqual([2, 4])
+    await expect(legacyHooks.callHookParallel('missing')).resolves.toEqual([])
+    legacyHooks.hook('failing', () => Promise.reject(new Error('failed')))
+    await expect(legacyHooks.callHookParallel('failing')).rejects.toThrow('failed')
+  })
+
+  it('hands a v2 plugin `hookOnce`, which removes the listener once it has run', async () => {
+    const listener = vi.fn()
+    const { hooks } = runLegacyPlugin((nitroApp) => {
+      nitroApp.hooks.hookOnce('beforeResponse', listener)
+    })
+
+    expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(true)
+    await hooks.callHook('beforeResponse', 1)
+    await hooks.callHook('beforeResponse', 2)
+    expect(listener.mock.calls).toEqual([[1]])
+    expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(false)
+  })
+
+  it('keeps the Hookable methods the hooks already have', () => {
+    const hooks = createHooks()
+    const legacyHooks = toLegacyApp({ hooks } as any).hooks as any
+
+    expect(legacyHooks.callHookWith).toBe(hooks.callHookWith)
+    expect(legacyHooks.callHookParallel).toBe(hooks.callHookParallel)
+    expect(legacyHooks.hookOnce).toBe(hooks.hookOnce)
   })
 
   it('reaches the listeners through a `callHook` a v2 plugin decorates', async () => {

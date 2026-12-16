@@ -22,6 +22,35 @@ function reportClose (name: unknown): void {
   }
 }
 
+type Listener = (...args: any[]) => any
+
+/**
+ * The Hookable v5 methods Nitro v2 hooks had and Nitro v3's `HookableCore` lacks, with their
+ * v5 behaviour: `callHookWith` hands a copy of the listeners to the caller and returns what it
+ * returns, `callHookParallel` calls every listener at once, and `hookOnce` registers through
+ * the legacy `hook`. `beforeEach` and `afterEach` are left out, as they would also have to
+ * see the calls Nitro makes itself.
+ */
+function createLegacyHookMethods (hooks: Hooks, legacy: Hooks) {
+  const listeners = (name: string): Listener[] => [...(hooks as { _hooks?: Record<string, Listener[] | undefined> })._hooks?.[name] ?? []]
+  const callHookWith = (caller: (listeners: Listener[], args: any[]) => any, name: string, ...args: any[]) => caller(listeners(name), args)
+  return {
+    callHookWith,
+    callHookParallel: (name: string, ...args: any[]) => callHookWith((fns, args) => Promise.all(fns.map(fn => fn(...args))), name, ...args),
+    hookOnce: (name: string, fn: Listener) => {
+      let unregister: (() => void) | undefined
+      let once: Listener | undefined = (...args) => {
+        unregister?.()
+        unregister = undefined
+        once = undefined
+        return fn(...args)
+      }
+      unregister = Reflect.apply(legacy.hook, legacy, [name, once])
+      return unregister
+    },
+  }
+}
+
 /**
  * The hooks as Nitro v2 exposed them, with a `callHook` that always returns a promise.
  * Registration and removal go to the hooks Nitro runs. Each `callHook` and `hook` handed
@@ -36,6 +65,7 @@ function toLegacyHooks (hooks: Hooks): Hooks {
     let callHook: Hooks['callHook'] | undefined
     let hookDelegate: Hooks['hook'] | undefined
     let hook: Hooks['hook'] | undefined
+    let methods: ReturnType<typeof createLegacyHookMethods> | undefined
     legacy = new Proxy(hooks, {
       get: (target, key) => {
         if (key === 'callHook') {
@@ -57,7 +87,12 @@ function toLegacyHooks (hooks: Hooks): Hooks {
           }
           return hook
         }
-        return Reflect.get(target, key)
+        const value = Reflect.get(target, key)
+        if (value === undefined && (key === 'callHookWith' || key === 'callHookParallel' || key === 'hookOnce')) {
+          methods ||= createLegacyHookMethods(target, legacy!)
+          return methods[key]
+        }
+        return value
       },
     })
     legacyHooks.set(hooks, legacy)
