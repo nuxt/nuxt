@@ -31,8 +31,6 @@ import type { NitroInstance, NitroInstanceOptions, Nuxt, NuxtOptions, NuxtPage }
 import type { InlinePreset } from 'unimport'
 import type { ParamParserRegistry } from 'vue-router/unplugin'
 
-const ufoPath = resolveModulePath('ufo', { try: true, from: import.meta.url }) ?? 'ufo'
-
 const ROOT_CATCHALL_PATTERN_RE = /^\/\*\*(?::[\w-]+)?$/
 const RELATIVE_WITH_DOT_RE = /^([^.])/
 
@@ -279,7 +277,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
       dependsOn: [],
       getContents: () => [
         'export { useRoute } from \'#app/composables/router\'',
-        `export { parseQuery, stringifyQuery } from ${JSON.stringify(ufoPath)}`,
+        `export { parseQuery, stringifyQuery } from ${JSON.stringify(resolve(distDir, 'app/utils/query'))}`,
         'export const START_LOCATION = Symbol(\'router:start-location\')',
       ].join('\n'),
     })

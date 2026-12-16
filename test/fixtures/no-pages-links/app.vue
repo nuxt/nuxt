@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const to = computed(() => String(useRoute().query.to ?? '/'))
+const to = computed(() => useRoute().query.to?.[0] ?? '/')
 </script>
 
 <template>

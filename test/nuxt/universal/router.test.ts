@@ -5,8 +5,9 @@ import { defineComponent, h } from 'vue'
 
 describe('universal router', () => {
   it.each([
-    ['/a/b?c=1&d=2#e', { path: '/a/b', query: { c: '1', d: '2' }, hash: '#e', href: '/a/b?c=1&d=2#e' }],
+    ['/a/b?c=1&d=2#e', { path: '/a/b', query: { c: ['1'], d: ['2'] }, hash: '#e', href: '/a/b?c=1&d=2#e' }],
     ['/a#', { path: '/a', query: {}, hash: '', href: '/a#' }],
+    ['/a?flag&flag=', { path: '/a', query: { flag: ['', ''] }, href: '/a?flag&flag=' }],
     ['/a/../b', { path: '/b', href: '/a/../b' }],
     ['/a b', { path: '/a%20b', href: '/a b' }],
     ['/café', { path: '/caf%C3%A9', href: '/café' }],
@@ -22,9 +23,16 @@ describe('universal router', () => {
   it('should resolve route objects', () => {
     expect(useRouter().resolve({ path: '/a', query: { b: '1' }, hash: '#c' })).toMatchObject({
       path: '/a',
-      query: { b: '1' },
+      query: { b: ['1'] },
       hash: '#c',
       href: '/a?b=1#c',
+    })
+  })
+
+  it('drops nullish query values and keeps empty ones like the router', () => {
+    expect(useRouter().resolve({ path: '/a', query: { b: null, c: '', d: ['1', null, undefined] } })).toMatchObject({
+      query: { c: [''], d: ['1'] },
+      href: '/a?c=&d=1',
     })
   })
 
