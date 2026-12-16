@@ -65,7 +65,7 @@ const SOURCE_TYPES_PREFIX = '#internal/server-imports/'
 const GLOBAL_FETCH_IMPORT: Import = { name: '$fetch', from: 'ofetch' }
 /** What to use instead of a Nitro v2 auto-import that only the compat layer provides. */
 const LEGACY_ONLY_IMPORT_HINTS: Record<string, string> = {
-  useEvent: 'Pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough.',
+  useEvent: 'Pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough, which needs `experimental.asyncContext`.',
 }
 
 /** Creates and applies the auto-imports available to the modules the server builder bundles. */

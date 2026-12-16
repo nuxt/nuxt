@@ -365,7 +365,7 @@ describe('createServerAutoImports', () => {
       file: 'server/mcp/tools/search.ts',
       count: 1,
       names: '`useEvent`',
-      hints: 'Pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough.',
+      hints: 'Pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough, which needs `experimental.asyncContext`.',
     })
     expect(report).toHaveBeenNthCalledWith(2, expect.objectContaining({ file: 'server/routes/render.ts', count: 2, names: '`defineRenderHandler`, `useEvent`' }))
     report.mockRestore()
