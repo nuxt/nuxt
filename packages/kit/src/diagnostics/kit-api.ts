@@ -149,7 +149,7 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B8028: {
       why: (p: { specifier: string }) => `The Nitro virtual template \`${p.specifier}\` needs the Nuxt instance while Nitro renders it.`,
-      fix: 'Pass the `nuxt` instance from `setup()` to the template instead of calling `useNuxt()` from it. Nuxt falls back to rendering the template in the Nuxt context, which will be removed before Nuxt 5 is released. Report it to the module author if the module is not your own.',
+      fix: 'Pass the `nuxt` instance from `setup()` to the template instead of calling `useNuxt()` from it. Nuxt falls back to rendering the template in the Nuxt context until the stable release of Nuxt 5. Report it to the module author if the module is not your own.',
       docs: false,
     },
   },
