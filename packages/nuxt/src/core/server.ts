@@ -125,17 +125,19 @@ const NITRO2_KIT_RANGE = '>=4.7.2 <5'
 
 /**
  * Modules resolve their own `@nuxt/kit`. A 4.x copy below {@link NITRO2_KIT_RANGE} does not
- * recognise `@nuxt/nitropack-server` as a Nitro host, so any server registration a module makes
- * through it is dropped.
+ * recognise `@nuxt/nitropack-server` as a Nitro host, so a registration the module writes for a
+ * specific Nitro version can be dropped.
  */
 function reportOutdatedModuleKit (nuxt: Nuxt, builder: string): void {
   const outdated: string[] = []
+  const from = [directoryToURL(nuxt.options.rootDir), ...nuxt.options.modulesDir.map(dir => directoryToURL(dir))]
   for (const { meta, entryPath } of nuxt.options._installedModules) {
-    const name = meta?.name
-    if (!name || !entryPath) {
+    if (!entryPath) {
       continue
     }
-    const entry = resolveModulePath(entryPath, { from: [directoryToURL(nuxt.options.rootDir)], try: true })
+    // a module function registered without metadata has no name to report
+    const name = meta?.name || entryPath
+    const entry = resolveModulePath(entryPath, { from, try: true })
     const path = entry && resolveModulePath('@nuxt/kit/package.json', { from: [pathToFileURL(entry)], try: true })
     if (!path) {
       continue
