@@ -1,3 +1,4 @@
+import { onScopeDispose } from 'vue'
 import type { RouteLocationNormalized } from 'vue-router'
 import { joinURL } from 'ufo'
 import { defineNuxtPlugin } from '../nuxt'
@@ -12,12 +13,35 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
   setup (nuxtApp) {
     // Remember `to.path` when navigating to a new path: A `chunkError` may occur during navigation, we then want to then reload at `to.path`
     let currentlyNavigationTo: RouteLocationNormalized | null = null
+    let isLeaving = false
+
+    function onLeave () {
+      isLeaving = true
+    }
+
+    function onPageShow (event: PageTransitionEvent) {
+      if (event.persisted) {
+        isLeaving = false
+      }
+    }
+
+    window.addEventListener('beforeunload', onLeave)
+    window.addEventListener('pagehide', onLeave)
+    window.addEventListener('pageshow', onPageShow)
+
+    onScopeDispose(() => {
+      window.removeEventListener('beforeunload', onLeave)
+      window.removeEventListener('pagehide', onLeave)
+      window.removeEventListener('pageshow', onPageShow)
+    }, true)
 
     addRouteMiddleware((to) => {
       currentlyNavigationTo = to
+      isLeaving = false
     })
 
     function reloadAppAtPath (to: RouteLocationNormalized) {
+      if (isLeaving) { return }
       const path = joinURL(baseURL(), to.fullPath)
 
       reloadNuxtApp({ path, persistState: true })
