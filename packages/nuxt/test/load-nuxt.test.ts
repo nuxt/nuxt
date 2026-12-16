@@ -69,15 +69,6 @@ describe('loadNuxt', () => {
     expect(await resolvePath('nuxt/app', { alias: nuxt.options.alias })).toBe(customRuntime)
   })
 
-  it.each([
-    [{ staticRoutes: true }, true],
-    [{ staticRoutes: true, early404: false }, false],
-  ])('derives early404 from %o in overrides', async (experimental, early404) => {
-    const nuxt = await loadNuxt({ cwd: repoRoot, overrides: { experimental } })
-    onTestFinished(() => nuxt.close())
-    expect(nuxt.options.experimental.early404).toBe(early404)
-  })
-
   it('respects hook overrides', async () => {
     let hookRan = false
     const nuxt = await loadNuxt({
@@ -171,12 +162,12 @@ describe('loadNuxt', () => {
     const reportExperimental = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { generate: { routes: ['/'] }, experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
+      overrides: { generate: { routes: ['/'] }, app: { rootId: 'app', teleportId: false }, experimental: { viteEnvironmentApi: true, inlineErrorRendering: false, renderJsonPayloads: false, normalizeComponentNames: false, serverAppConfig: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
-    expect(report).toHaveBeenCalledWith({ options: '`generate`' })
+    expect(report).toHaveBeenCalledWith({ options: '`generate`, `app.rootId`, `app.teleportId`' })
     expect(reportExperimental).toHaveBeenCalledOnce()
-    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
+    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.inlineErrorRendering`, `experimental.normalizeComponentNames`, `experimental.renderJsonPayloads`, `experimental.serverAppConfig`, `experimental.viteEnvironmentApi`' })
     report.mockRestore()
     reportExperimental.mockRestore()
   })
@@ -191,7 +182,7 @@ describe('loadNuxt', () => {
       expect(useNuxt().__name).toBe(nuxt.__name)
     })
 
-    expect(tryUseNuxt()?.__name).not.toBe(nuxt.__name)
+    expect(tryUseNuxt()).toBeNull()
 
     // second nuxt context
     const second = await loadNuxt({
@@ -199,10 +190,12 @@ describe('loadNuxt', () => {
     })
 
     expect(second.__name).not.toBe(nuxt.__name)
-    expect(tryUseNuxt()?.__name).not.toBe(nuxt.__name)
+    expect(tryUseNuxt()).toBeNull()
 
     // @ts-expect-error - random hook
     await nuxt.callHook('test')
+    expect(second.runWithContext(() => useNuxt())).toBe(second)
+    expect(tryUseNuxt()).toBeNull()
 
     expect(loggerWarn).not.toHaveBeenCalled()
   })
@@ -405,11 +398,11 @@ describe('loadNuxt', () => {
           alias: {
             '#probe/base-url': './probe-target',
           },
-          typescript: {
-            tsConfig: {
-              compilerOptions: {
-                baseUrl: 'legacy-base',
-              },
+        },
+        typescript: {
+          serverTsConfig: {
+            compilerOptions: {
+              baseUrl: 'legacy-base',
             },
           },
         },

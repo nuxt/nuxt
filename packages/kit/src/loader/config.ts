@@ -228,7 +228,7 @@ function interceptTypelessPackageWarnings (filePath: string): () => void {
         return (original as (...args: unknown[]) => void).call(process, warning, ...args)
       }
       configDiagnostics.NUXT_B5040({ filePath: modulePath, packageJson: normalize(packageJson) })
-    } as typeof process.emitWarning
+    }
   }
   return () => {
     const remaining = (activeConfigImports.get(filePath) ?? 1) - 1
@@ -440,7 +440,7 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
       async resolve (source, resolveOptions) {
         // Respect a user-provided resolver
         const custom = await opts.resolve?.(source, resolveOptions)
-        if (custom) { return custom as { config: NuxtConfig } }
+        if (custom) { return custom }
         if (typeof source !== 'string') { return }
         // Fail early on a remote layer with no downloader, so the error names the project's own
         // package manager and the `package.json` alternative rather than the loader's generic hint
@@ -832,9 +832,9 @@ async function loadSchemaOptionsResolver (from: Array<URL | string>): Promise<Op
     }
   }
   return {
-    resolveNuxtOptions: config => applyDefaults(schema, config as Record<string, unknown>) as unknown as Promise<NuxtOptions>,
+    resolveNuxtOptions: config => applyDefaults(schema, config) as Promise<NuxtOptions>,
     resolveLayerOptions: async (config) => {
-      const resolved = await applyDefaults(layerSchema, cloneConfig(config) as Record<string, unknown>) as NuxtConfig & Record<string, unknown>
+      const resolved = await applyDefaults(layerSchema, cloneConfig(config)) as NuxtConfig & Record<string, unknown>
       const layerConfig: Record<string, unknown> = { ...config }
       for (const key of LAYER_OPTIONS) {
         if (key in resolved) {

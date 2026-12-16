@@ -10,8 +10,6 @@ import type { Import } from 'unimport'
 import type { BuildEnvironment } from 'vite'
 
 export interface NuxtPlugin {
-  /** @deprecated use mode */
-  ssr?: boolean
   src: string
   mode?: 'all' | 'server' | 'client'
   /**

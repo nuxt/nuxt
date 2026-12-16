@@ -35,7 +35,7 @@ function hasLegacyErrorKeys (input: unknown): boolean {
  */
 export function createError (input: string | (Error & H3ErrorInput) | H3ErrorInput): HTTPError {
   if (HTTPError.isError(input)) {
-    return input as HTTPError
+    return input
   }
 
   const error = new HTTPError(input as any)
@@ -167,7 +167,7 @@ function toScrubbedStatusError (input: Error & H3ErrorInput, status: number): HT
  */
 export function toLegacyError (input: unknown): HTTPError {
   if (HTTPError.isError(input)) {
-    const error = input as HTTPError
+    const error = input
     // h3 wraps a foreign error as an unhandled 500, which loses the status a wrapped h3 v1
     // error carries
     if (error.unhandled && !(error as any)[kExplicitCause] && isLegacyH3Error(error.cause)) {

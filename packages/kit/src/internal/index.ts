@@ -21,6 +21,7 @@ export { bundlerDiagnostics } from '../diagnostics/bundler.ts'
 export { docsBase, reporters as diagnosticReporters } from '../diagnostics/_shared.ts'
 
 export { reportPendingTemplates, trackPendingTemplate } from './pending-templates.ts'
+export { wrapNitroVirtualTemplates } from './nitro-virtual.ts'
 
 export { describeMissingPackage, describeNativeImportFailure, getMissingCjsGlobal, getMissingPackage, isLoaderError, isMissingExportError, loadJiti, shouldReportJitiFallbackOnce } from './jiti.ts'
 export { describeUnsupportedNode } from './node-support.ts'
@@ -37,16 +38,23 @@ export { hasOwnSubpathImport } from './subpath-imports.ts'
 export { isInsideNodeModules, isWithinDir } from './paths.ts'
 export { resolveTypeImportSpecifier } from './type-specifier.ts'
 
+export { resolveAppEntry } from './app-entry.ts'
+
 export { VUE_PACKAGE_NAMES, VUE_PACKAGE_SPECIFIER_RE, isInVuePackages, resolveVuePackageImporter, resolveVuePackages } from './vue-packages.ts'
 export type { VuePackageName, VuePackages } from './vue-packages.ts'
 
+export { getVueFeatureFlags } from './vue-feature-flags.ts'
+export type { VueFeatureFlag } from './vue-feature-flags.ts'
+
 export { MAY_CONTAIN_DECORATOR_RE, hasDecoratorSyntax } from './decorators.ts'
 
-export { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules } from './route-path.ts'
-export { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSingleCatchAllRouteRuleKey, createNormalizedRouteRulesRouter, createRouteRulesRouter, encodeRoutePattern, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, genNormalizePathCode, isGeneratedPayloadRouteRule, isWildcardRedirect, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, normalizeRouteRules, parseRouteRulesRoute, resolveRouteRulesRoutes, resolveWildcardRedirect } from './route-rules.ts'
-export type { RouteRulesRoute, RouteRulesRouter } from './route-rules.ts'
+export { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, mergeAllRouteRules, routePathReadings } from './route-path.ts'
+export { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSupportedRouteRuleKey, createNormalizedRouteRulesRouter, createRouteRulesRouter, dynamicGeneratedPayloadKeys, encodeRoutePattern, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, genNormalizePathCode, isDynamicRouteRuleKey, isGeneratedPayloadRouteRule, isWildcardRedirect, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, normalizeRouteRules, parseRouteRulesRoute, rankRouteRulePatterns, resolveRouteRulesRoutes, resolveWildcardRedirect, toPayloadPageRouteRuleKey, toPayloadRouteRuleEntries, toPayloadRouteRuleKeys } from './route-rules.ts'
+export type { RankedRouteRules, RouteRulesRoute, RouteRulesRouter } from './route-rules.ts'
 export { getRouteRulesMatching } from './route-rules-matching.ts'
 export type { RouteRulesMatching } from './route-rules-matching.ts'
+export { writeRouteRules } from './route-rules-update.ts'
+export type { RouteRuleWriter } from './route-rules-update.ts'
 
 export { routeToHrefMatches } from './url-pattern.ts'
 

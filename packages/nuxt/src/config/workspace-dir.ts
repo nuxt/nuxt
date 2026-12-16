@@ -12,12 +12,20 @@ function readText (path: string): string {
   }
 }
 
+/** A workspace field only declares a workspace when it lists members; `[]` declares none. */
+function hasWorkspaceMembers (workspaces: unknown, membersKey: 'packages' | 'members'): boolean {
+  if (Array.isArray(workspaces)) { return workspaces.length > 0 }
+  if (!workspaces || typeof workspaces !== 'object') { return false }
+  const members = (workspaces as Record<string, unknown>)[membersKey]
+  return Array.isArray(members) && members.length > 0
+}
+
 function declaresDenoWorkspace (contents: string): boolean {
   const json = contents
     .replace(JSONC_COMMENT_RE, (_, string = '') => string)
     .replace(JSONC_TRAILING_COMMA_RE, (_, string, close) => string ?? close)
   try {
-    return !!JSON.parse(json)?.workspace
+    return hasWorkspaceMembers(JSON.parse(json)?.workspace, 'members')
   } catch {
     return false
   }
@@ -25,7 +33,7 @@ function declaresDenoWorkspace (contents: string): boolean {
 
 /** Workspace files, with the check a file has to pass to declare a workspace. */
 const WORKSPACE_FILES: Array<[file: string, declaresWorkspace?: (contents: string) => boolean]> = [
-  ['pnpm-workspace.yaml', contents => /^packages\s*:/m.test(contents)],
+  ['pnpm-workspace.yaml', contents => /^packages\s*:/m.test(contents) && !/^packages\s*:\s*\[\s*\]\s*(?:#.*)?$/m.test(contents)],
   ['lerna.json'],
   ['turbo.json'],
   ['rush.json'],
@@ -53,7 +61,7 @@ function isGitRoot (dir: string): boolean {
 
 function declaresPackageWorkspaces (path: string): boolean {
   try {
-    return !!JSON.parse(readFileSync(path, 'utf8'))?.workspaces
+    return hasWorkspaceMembers(JSON.parse(readFileSync(path, 'utf8'))?.workspaces, 'packages')
   } catch {
     return false
   }

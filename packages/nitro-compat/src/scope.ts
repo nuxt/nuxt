@@ -297,7 +297,7 @@ const H3_ALIAS_RE = /^h3(?:\/|$)/
  * h3 v1 itself.
  */
 function dropH3V1Aliases (nuxt: Nuxt, nitroConfig: NitroConfig): string[] {
-  const aliases = { ...nitroConfig.alias } as Record<string, string>
+  const aliases = { ...nitroConfig.alias }
   const versions = new Map<string, string | undefined>()
   const dropped: string[] = []
   const reported: string[] = []
@@ -621,7 +621,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 
   // resolved as the server build resolves them: a module may add an alias for the server
   // build only, or point an app alias at different code there
-  const aliases: Record<string, string> = { ...nuxt.options.alias, ...nitroConfig.alias as Record<string, string> }
+  const aliases: Record<string, string> = { ...nuxt.options.alias, ...nitroConfig.alias }
   for (const key of droppedAliases) {
     delete aliases[key]
   }
@@ -958,7 +958,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 
   if (legacy.config) {
     for (const handler of nitroConfig.handlers || []) {
-      normalizeLegacyHandlerRoute(handler as { route?: string, middleware?: boolean, handler: string }, unrouted)
+      normalizeLegacyHandlerRoute(handler, unrouted)
     }
   }
 
@@ -1138,9 +1138,9 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   }
 
   if (active) {
-    activate(nitroConfig.plugins as string[])
+    activate(nitroConfig.plugins)
   }
-  rescan(nitroConfig.plugins as string[], nitroConfig.handlers, nitroConfig.virtual)
+  rescan(nitroConfig.plugins, nitroConfig.handlers, nitroConfig.virtual)
 
   // every module in the server build passes through here, so the answer is cached per id
   // and dropped whenever the scope grows
@@ -1195,7 +1195,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       }
     }
     if (pending.length > 0) {
-      rescan(nitro.options.plugins as string[], nitro.options.handlers, nitro.options.virtual)
+      rescan(nitro.options.plugins, nitro.options.handlers, nitro.options.virtual)
       invalidateScopeCache()
     }
   }
@@ -1229,7 +1229,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       invalidateScopeCache()
     }
 
-    rescan(nitro.options.plugins as string[], nitro.options.handlers, nitro.options.virtual)
+    rescan(nitro.options.plugins, nitro.options.handlers, nitro.options.virtual)
     invalidateScopeCache()
 
     for (const handler of [...nitro.options.handlers || [], ...nitro.options.devHandlers || []]) {
@@ -1249,7 +1249,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   // the scoped code imports rather than by which modules are installed.
   const legacyResponseHeaders = legacy.config && !!options.nuxt4Host
   if (legacyResponseHeaders) {
-    (nitroConfig.plugins as string[]).push(compatRuntimePath('cache-control-plugin'))
+    nitroConfig.plugins.push(compatRuntimePath('cache-control-plugin'))
   }
   nitroConfig.virtual['#nuxt-compat/flags'] = () =>
     `export const legacyCompat = ${active}\nexport const legacyResponseHeaders = ${legacyResponseHeaders}\n`
@@ -1291,7 +1291,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 
   nitroConfig.rollupConfig ||= {}
   nitroConfig.rollupConfig.plugins = toArray(nitroConfig.rollupConfig.plugins || [])
-  nitroConfig.rollupConfig.plugins.unshift(plugin as any)
+  nitroConfig.rollupConfig.plugins.unshift(plugin)
 
   return { registerLateScope, isActive: () => active }
 }
@@ -1303,7 +1303,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 function normalizeLegacyHandlerRoute (handler: { route?: string, middleware?: boolean, handler: string }, unrouted: string[]) {
   if (!handler.route) {
     if (!handler.middleware) {
-      unrouted.push(typeof handler.handler === 'string' ? handler.handler : (handler.handler as unknown as () => unknown).name || 'an anonymous dev server handler')
+      unrouted.push(typeof handler.handler === 'string' ? handler.handler : (handler.handler as () => unknown).name || 'an anonymous dev server handler')
     }
     handler.route = '/**'
     handler.middleware = true

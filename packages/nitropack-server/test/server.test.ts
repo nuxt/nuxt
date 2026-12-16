@@ -95,7 +95,7 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     }
   }
 
-  function event (path: string, options: { method?: string, headers?: Record<string, string>, ip?: string } = {}): H3Event {
+  function event (path: string, options: { method?: string, headers?: Record<string, string | undefined>, ip?: string } = {}): H3Event {
     const headers: Record<string, string | string[] | undefined> = {}
     const req = { method: options.method || 'GET', url: path, headers: { host: 'nuxt.com', ...options.headers }, socket: { remoteAddress: options.ip } }
     const res = {
@@ -235,6 +235,25 @@ describe('the shape of what it reads off an h3 v1 event', () => {
       expect([delegate.getRequestURL(e, options).href, delegate.getRequestHost(e, options), delegate.getRequestProtocol(e, options)])
         .toEqual([shipped.getRequestURL(web, options).href, shipped.getRequestHost(web, options), shipped.getRequestProtocol(web, options)])
     }
+  })
+
+  it('reads the host from the url of the request when there is no `Host` header', () => {
+    const web = webEvent('http://localhost/api?a=1')
+    const e = event('/api?a=1', { headers: { host: undefined } })
+
+    expect(delegate.getRequestHost(e)).toBe(shipped.getRequestHost(web))
+    expect(delegate.getRequestHost(e)).toBe('localhost')
+  })
+
+  it('reads a `Host` header that is not a valid url host', () => {
+    const web = webEvent('http://localhost/api?a=1', { host: 'a b' })
+    const e = event('/api?a=1', { headers: { host: 'a b' } })
+
+    expect(delegate.getRequestHost(e)).toBe(shipped.getRequestHost(web))
+    expect(delegate.getRequestHost(e)).toBe('a b')
+
+    const forwarded = event('/api?a=1', { headers: { 'host': 'a b', 'x-forwarded-host': 'nuxt.com' } })
+    expect(delegate.getRequestHost(forwarded, { xForwardedHost: true })).toBe('nuxt.com')
   })
 
   it('reads the host, protocol and URL off the event it hands a handler', () => {

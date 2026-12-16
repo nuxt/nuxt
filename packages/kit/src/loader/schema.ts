@@ -34,7 +34,7 @@ export function extendNuxtSchema (def: NuxtSchemaDefinition | (() => NuxtSchemaD
     configDiagnostics.NUXT_B5049()
     return
   }
-  const host = nuxt as unknown as SchemaExtendHost
+  const host = nuxt as SchemaExtendHost
   host.hook('schema:extend', (schemas) => {
     schemas.push(typeof def === 'function' ? def() : def)
   })

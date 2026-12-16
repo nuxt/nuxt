@@ -40,6 +40,51 @@ describe('isIgnored', () => {
   })
 })
 
+describe('resolveIgnorePatterns', () => {
+  it('resolves leading-slash patterns relative to rootDir rather than filesystem root', () => {
+    const mockNuxt = {
+      options: {
+        rootDir: '/a/b/c/project',
+        ignore: ['/vendor', '!/vendor', '/server/secret.ts', '!/server/keep.ts', '/**/vendor', '!/**/vendor', 'vendor', '.nuxt', '**/foo', '!**/bar', '*.log', '/*.js'],
+      } as NuxtConfig,
+    } as unknown as Nuxt
+    vi.spyOn(context, 'tryUseNuxt').mockReturnValue(mockNuxt)
+
+    expect(resolveIgnorePatterns('/a/b/c/project/server')).toStrictEqual([
+      '../vendor',
+      '!../vendor',
+      'secret.ts',
+      '!keep.ts',
+      '**/vendor',
+      '!**/vendor',
+      '../vendor',
+      '../.nuxt',
+      '**/foo',
+      '!**/bar',
+      '*.log',
+      '../*.js',
+    ])
+
+    expect(resolveIgnorePatterns('/a/b/c/project')).toStrictEqual([
+      'vendor',
+      '!vendor',
+      'server/secret.ts',
+      '!server/keep.ts',
+      '**/vendor',
+      '!**/vendor',
+      'vendor',
+      '.nuxt',
+      '**/foo',
+      '!**/bar',
+      '*.log',
+      '*.js',
+    ])
+
+    expect(resolveIgnorePatterns('/a/b/c/api')).toContain('../project/**/vendor')
+    expect(resolveIgnorePatterns('/a/b/c/api')).not.toContain('**/vendor')
+  })
+})
+
 describe('resolveGroupSyntax', () => {
   it('should resolve single group syntax', () => {
     expect(resolveGroupSyntax('**/*.{spec}.{js,ts}')).toStrictEqual([

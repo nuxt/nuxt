@@ -108,7 +108,7 @@ function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRen
 
     const result = await renderIsland(event)
     if (!('raw' in result)) {
-      await islandCache!.setItem(islandPath, result as any)
+      await islandCache!.setItem(islandPath, result)
       // without the props entry, a later request for the bare path hashes empty props and is rejected
       await islandPropCache!.setItem(islandPath, event.path)
     }

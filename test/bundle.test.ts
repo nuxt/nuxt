@@ -14,6 +14,7 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
   beforeAll(async () => {
     await Promise.all([
       exec('pnpm', ['nuxt', 'build', rootDir]),
+      exec('pnpm', ['nuxt', 'build', rootDir, '--envName', 'vite-server']),
       exec('pnpm', ['nuxt', 'build', pagesRootDir]),
       exec('pnpm', ['nuxt', 'build', spaRootDir]),
     ])
@@ -103,11 +104,37 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     expect(client).not.toContain('NUXT_E7003')
   })
 
+  it('does not ship payload route rule matching when no route extracts a payload at runtime', async () => {
+    const server = await fsp.readFile(join(rootDir, '.output/server/index.mjs'), 'utf8')
+
+    expect(server).toContain('/__nuxt_error')
+    expect(server).not.toContain('/__nuxt_error/_payload.json')
+  })
+
+  it('does not ship payload request resolution in the renderer when no route extracts a payload at runtime', async () => {
+    const renderer = await fsp.readFile(join(rootDir, '.output/server/_chunks/ssr.mjs'), 'utf8')
+
+    expect(renderer).toContain('_payload\\.json')
+    expect(renderer).not.toContain('.replace(/\\?.*$/')
+  })
+
+  it('does not ship route rule readings in a vite-server build without rules they adjust', async () => {
+    const serverDir = join(rootDir, '.output-vite-server/server')
+    const server = (await Promise.all(
+      (await glob(['**/*.mjs'], { cwd: serverDir }))
+        .map(file => fsp.readFile(join(serverDir, file), 'utf8')),
+    )).join('\n')
+
+    expect(server).toContain('routePathReadings')
+    expect(server).not.toContain('withoutSharedCaching')
+    expect(server).not.toContain('private, no-store')
+  })
+
   it('default server bundle size', async () => {
     const serverDir = join(rootDir, '.output/server')
 
     const serverStats = await analyzeSizes(['**/*.mjs'], serverDir, rootDir)
-    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"228k"`)
+    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"240k"`)
 
     const packages = getVendorPackages(await glob(['_libs/**/*'], { cwd: serverDir }))
     expect(packages).toMatchInlineSnapshot(`
@@ -128,11 +155,20 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     `)
   })
 
+  it('does not ship the entry import map in the server bundle when the entry chunk is not hashed', async () => {
+    const server = (await Promise.all(
+      (await glob(['**/*.mjs'], { cwd: join(rootDir, '.output/server') }))
+        .map(file => fsp.readFile(join(rootDir, '.output/server', file), 'utf8')),
+    )).join('\n')
+
+    expect(server).not.toContain('"#entry"')
+  })
+
   it('default server bundle size (pages)', async () => {
     const serverDir = join(pagesRootDir, '.output/server')
 
     const serverStats = await analyzeSizes(['**/*.mjs'], serverDir, pagesRootDir)
-    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"297k"`)
+    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"311k"`)
 
     const packages = getVendorPackages(await glob(['_libs/**/*'], { cwd: serverDir }))
     expect(packages).toMatchInlineSnapshot(`

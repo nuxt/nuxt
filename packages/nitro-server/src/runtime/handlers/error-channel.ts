@@ -12,7 +12,7 @@ export default {
   async fetch (request: ServerRequest): Promise<Response> {
     const channel = await useErrorChannel()
     const trusted = isVouchedLoopbackPeer(request.headers.get(DEV_PEER_HEADER))
-    const response = await channel.fetchHandler(request as unknown as Request, { trusted })
+    const response = await channel.fetchHandler(request as Request, { trusted })
     return response ?? new Response('Not Found', { status: 404 })
   },
 }

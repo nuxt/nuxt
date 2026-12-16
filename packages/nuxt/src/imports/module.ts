@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
-import { addBuildPlugin, addTemplate, addTypeTemplate, createIsIgnored, defineNuxtModule, getLayerDirectories, packageName, resolveAlias, resolveDeclarationPath, resolveTypePaths, updateTemplates, useNuxt } from '@nuxt/kit'
-import { headDiagnostics, ignoreAmbientTypeReExportImports, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
+import { readFileSync, statSync } from 'node:fs'
+import { addBuildPlugin, addTemplate, addTypeTemplate, createIsIgnored, defineNuxtModule, getLayerDirectories, packageName, resolveAlias, resolveTypePaths, updateTemplates, useNuxt } from '@nuxt/kit'
+import { headDiagnostics, ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier, useServerBuild } from '@nuxt/kit/internal'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import type { Import, InlinePreset, Unimport } from 'unimport'
 import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
@@ -12,7 +12,7 @@ import { hash } from 'ohash'
 import { parseAndWalk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
 
-import { isDirectory, linkToAlias, logger, offsetToPosition, resolveToAlias } from '../utils.ts'
+import { linkToAlias, logger, offsetToPosition, resolveToAlias } from '../utils.ts'
 import { createScanProblems } from '../core/scan-problems.ts'
 import { createFsAccessCheck } from '../runtime/server/dev-error/index.ts'
 import type { ProblemScan } from '../core/scan-problems.ts'
@@ -157,6 +157,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       refreshImports: file => refreshImports(file),
       getImportsVersion: () => importsVersion,
       getImportsHash: () => importsHash ??= hash(getImportsSignature(resolvedImports)),
+      nuxt,
     }))
 
     // runs ahead of other build plugins, which may rewrite calls to former auto-imports
@@ -169,10 +170,6 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       imports: removedImports,
       onRemovedImports (id, imports) {
         const file = relative(nuxt.options.rootDir, id.split('?')[0]!)
-        const bySource = new Map<string, Set<string>>()
-        for (const i of imports) {
-          bySource.set(i.from, (bySource.get(i.from) || new Set()).add(i.name))
-        }
         const names = [...new Set(imports.map(i => i.name))].sort()
         const key = file + '\0' + names.join('\0')
         if (reportedRemovedImports.has(key)) { return }
@@ -181,7 +178,6 @@ export default defineNuxtModule<NuxtOptions['imports']>({
           file,
           count: names.length,
           names: names.map(n => `\`${n}\``).join(', '),
-          imports: [...bySource].map(([from, names]) => `\`import { ${[...names].sort().join(', ')} } from '${from}'\``).join(', '),
         })
       },
     }), { prepend: true })
@@ -387,8 +383,6 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
 
   const warnedUnresolvedSources = new Set<string>()
 
-  const SUPPORTED_EXTENSION_RE = new RegExp(`\\.(?:${nuxt.options.extensions.map(i => i.replace('.', '')).join('|')})$`)
-
   async function cacheImportPaths (imports: Import[]) {
     const importSource = Array.from(new Set(imports.map(i => i.typeFrom || i.from)))
       .filter(from => !resolvedImportPathMap.has(from) && !nuxt._dependencies?.has(from))
@@ -409,7 +403,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       headDiagnostics.NUXT_B6005({ name: name ? (name.as || name.name) : from, from })
     }
 
-    await Promise.all(importSource.map(async (from) => {
+    for (const from of importSource) {
       let path = aliasedPaths.get(from)!
       if (!isAbsolute(path)) {
         const typePath = resolved.get(from)
@@ -422,17 +416,12 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
         }
       }
 
-      if (existsSync(path) && !(await isDirectory(path))) {
-        const declarationPath = await resolveDeclarationPath(path)
-        path = declarationPath === path ? path.replace(SUPPORTED_EXTENSION_RE, '') : declarationPath
-      }
-
       if (isAbsolute(path)) {
-        path = relative(join(nuxt.options.buildDir, 'types'), path)
+        path = resolveTypeImportSpecifier(path, join(nuxt.options.buildDir, 'types'), { extensions: nuxt.options.extensions })
       }
 
       resolvedImportPathMap.set(from, path)
-    }))
+    }
   }
 
   addTypeTemplate({

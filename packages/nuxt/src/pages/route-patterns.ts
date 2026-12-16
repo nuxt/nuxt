@@ -37,7 +37,7 @@ export function resolvePageRoutes (page: NuxtPage, prefixes: string[]): Set<stri
   return routes
 }
 
-const ROU3_SYNTAX_RE = /[*(){}\\]/g
+const ROU3_SYNTAX_RE = /[*(){}\\:]/g
 
 /**
  * Map the rou3 pattern of every page path to the source files (relative to `srcDir`)

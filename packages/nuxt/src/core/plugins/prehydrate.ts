@@ -1,12 +1,13 @@
 import { createUnplugin } from 'unplugin'
 import { generateTransform, rolldownString } from 'rolldown-string'
 import { hash } from 'ohash'
+import type { Nuxt } from 'nuxt/schema'
 
 import { parseAndWalk } from 'oxc-walker'
 import { transformAndMinify } from '../../core/utils/parse.ts'
 import { JS_ID_RE, VUE_NON_SCRIPT_BLOCK_RE, VUE_SCRIPT_ID_FILTER } from '../utils/index.ts'
 
-export function PrehydrateTransformPlugin () {
+export function PrehydrateTransformPlugin (nuxt?: Pick<Nuxt, 'options'>) {
   return createUnplugin(() => ({
     name: 'nuxt:prehydrate-transform',
     transform: {
@@ -30,7 +31,7 @@ export function PrehydrateTransformPlugin () {
             if (callback.type !== 'ArrowFunctionExpression' && callback.type !== 'FunctionExpression') { return }
 
             const needsAttr = callback.params.length > 0
-            const { code: result } = transformAndMinify(`forEach(${code.slice(callback.start, callback.end)})`, { lang: 'ts' })
+            const { code: result } = transformAndMinify(`forEach(${code.slice(callback.start, callback.end)})`, { ...nuxt?.options.oxc.transform.options, lang: 'ts' })
             const cleaned = result.slice('forEach'.length).replace(/;$/, '')
             const args = [JSON.stringify(cleaned)]
             if (needsAttr) {

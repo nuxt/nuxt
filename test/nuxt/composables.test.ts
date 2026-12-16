@@ -12,7 +12,7 @@ import * as composables from '#app/composables'
 import { _showErrorUnlessCrawler, clearError, showError, useError } from '#app/composables/error'
 import { useNuxtApp } from '#app/nuxt'
 import type { NuxtApp } from '#app/nuxt'
-import { injectHead, useHead, useServerHead, useServerHeadSafe, useServerSeoMeta } from '#app/composables/head'
+import { injectHead } from '#app/composables/head'
 import * as idleCallback from '#app/compat/idle-callback'
 import { onNuxtReady } from '#app/composables/ready'
 import { setResponseStatus, useRequestEvent, useRequestFetch, useRequestHeaders, useResponseHeader } from '#app/composables/ssr'
@@ -154,13 +154,9 @@ describe('composables', () => {
       'reloadNuxtApp',
       'refreshCookie',
       'onPrehydrate',
-      'useId',
       'useFetch',
       'useHead',
       'useHeadSafe',
-      'useServerHead',
-      'useServerHeadSafe',
-      'useServerSeoMeta',
       'useLazyFetch',
       'useLazyAsyncData',
       'useRouter',
@@ -287,52 +283,12 @@ describe('onNuxtReady', () => {
 
 describe('ssr composables', () => {
   it('work on client', () => {
-    // @ts-expect-error This should work for backward compatibility
-    expect(setResponseStatus()).toBeUndefined()
+    expect(setResponseStatus(useRequestEvent()!)).toBeUndefined()
     expect(useRequestEvent()).toBeUndefined()
     expect(useRequestFetch()).toEqual($fetch)
     expect(useRequestHeaders()).toEqual({})
     expect(prerenderRoutes('/')).toBeUndefined()
     expect(useResponseHeader('x-test').value).toBeUndefined()
-  })
-
-  it('do not add server-only head entries on client', async () => {
-    await mountSuspended(defineComponent({
-      setup () {
-        useHead({ meta: [{ name: 'client-head', content: 'client' }] })
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        useServerHead({ meta: [{ name: 'server-head', content: 'server' }] })
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        useServerHeadSafe({ meta: [{ name: 'server-head-safe', content: 'server' }] })
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        useServerSeoMeta({ author: 'server' })
-        return () => h('div')
-      },
-    }))
-    onTestFinished(() => document.querySelector('meta[name="client-head"]')?.remove())
-
-    await vi.waitFor(() => {
-      expect(document.querySelector('meta[name="client-head"]')?.getAttribute('content')).toBe('client')
-    })
-
-    expect(document.querySelector('meta[name="server-head"]')).toBeNull()
-    expect(document.querySelector('meta[name="server-head-safe"]')).toBeNull()
-    expect(document.querySelector('meta[name="author"]')).toBeNull()
-  })
-
-  it('returns an inert head entry on client', () => {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const headEntry = useServerHead({ meta: [{ name: 'server-head', content: 'server' }] })
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const headSafeEntry = useServerHeadSafe({ meta: [{ name: 'server-head-safe', content: 'server' }] })
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const seoEntry = useServerSeoMeta({ author: 'server' })
-
-    for (const entry of [headEntry, headSafeEntry, seoEntry]) {
-      expect(entry._i).toBe(-1)
-      entry.patch({})
-      entry.dispose()
-    }
   })
 })
 
@@ -1085,8 +1041,22 @@ describe('routing utilities: `navigateTo`', () => {
   it('navigateTo should still allow opening safe URLs via the `open` option', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      expect(() => navigateTo('https://example.com', { open: { target: '_blank' } })).not.toThrow()
+      expect(() => navigateTo('https://example.com', { external: true, open: { target: '_blank' } })).not.toThrow()
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('navigateTo should require `external` to open an external URL', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      for (const url of ['https://example.com', '//example.com', '\\\\example.com', 'mailto:test@example.com']) {
+        expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      }
+      expect(open).not.toHaveBeenCalled()
+      navigateTo('/relative', { open: { target: '_blank' } })
+      expect(open).toHaveBeenCalledWith('/relative', '_blank', 'noopener=true')
     } finally {
       open.mockRestore()
     }
@@ -1095,7 +1065,7 @@ describe('routing utilities: `navigateTo`', () => {
   it('navigateTo should default `open.target` to `_blank`', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      navigateTo('https://example.com', { open: {} })
+      navigateTo('https://example.com', { external: true, open: {} })
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
     } finally {
       open.mockRestore()
@@ -1110,17 +1080,17 @@ describe('routing utilities: `navigateTo`', () => {
       open.mockRestore()
     })
 
-    navigateTo('https://example.com', { open: { windowFeatures: { popup: true } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { popup: true } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'popup=true, noopener=true')
 
-    navigateTo('https://example.com', { open: { windowFeatures: { noopener: false } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { noopener: false } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'noopener=false')
 
     navigateToDefaults.noopener = false
-    navigateTo('https://example.com', { open: { windowFeatures: { popup: true } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { popup: true } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'popup=true')
 
-    navigateTo('https://example.com', { open: {} })
+    navigateTo('https://example.com', { external: true, open: {} })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', '')
   })
 
@@ -1134,7 +1104,7 @@ describe('routing utilities: `navigateTo`', () => {
       navigateTo({ path: '/guide' }, { open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('/docs/guide', '_blank', 'noopener=true')
 
-      navigateTo('https://example.com', { open: { target: '_blank' } })
+      navigateTo('https://example.com', { external: true, open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
     } finally {
       appBaseURL.value = undefined

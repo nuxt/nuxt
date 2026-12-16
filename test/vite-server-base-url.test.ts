@@ -90,7 +90,8 @@ describe.skipIf(!runsOnceInMatrix)('pure vite prerendered build under a base URL
     await buildInProcess(rootDir, {
       buildDir,
       app: { baseURL: '/app/' },
-      nitro: { static: true, output: { dir: join(publicDir, '..') }, prerender: { routes: ['/users/42', '/api/greeting'] } },
+      nitro: { static: true, output: { dir: join(publicDir, '..') } },
+      prerender: { routes: ['/users/42', '/api/greeting'] },
     })
   }, 240 * 1000)
 

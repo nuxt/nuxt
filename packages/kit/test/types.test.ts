@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { describe, expect, it } from 'vitest'
 import { packageName, resolveDeclarationPath, resolveTypePaths } from '../src/types.ts'
+import { resolveTypeImportSpecifier } from '../src/internal/type-specifier.ts'
 
 const fixtureDir = fileURLToPath(new URL('./types-fixture', import.meta.url))
 
@@ -40,6 +41,44 @@ describe('resolveDeclarationPath', () => {
 
   it('returns the runtime path unchanged when no declaration sibling exists', async () => {
     expect(await resolveDeclarationPath(`${fixtureDir}/cache.mjs`)).toBe(`${fixtureDir}/cache.mjs`)
+  })
+})
+
+describe('resolveTypeImportSpecifier', () => {
+  it('does not throw for a path beneath a file', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kit-type-specifier-')))
+    writeFileSync(join(root, 'blocker'), '')
+
+    expect(resolveTypeImportSpecifier(join(root, 'blocker', 'foo.vue'), root)).toBe('./blocker/foo.vue')
+  })
+
+  it('strips a configured custom extension so a sibling declaration is found', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kit-type-specifier-')))
+    writeFileSync(join(root, 'foo.md'), '')
+    writeFileSync(join(root, 'foo.d.ts'), '')
+    writeFileSync(join(root, 'bar.mjs'), '')
+    writeFileSync(join(root, 'bar.d.mts'), '')
+
+    expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root)).toBe('./foo.md')
+    expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root, { extensions: ['.md'] })).toBe('./foo')
+    expect(resolveTypeImportSpecifier(join(root, 'foo.md'), root, { extensions: ['md'] })).toBe('./foo')
+    expect(resolveTypeImportSpecifier(join(root, 'bar.mjs'), root, { extensions: ['.md', '.mjs'] })).toBe('./bar.mjs')
+  })
+
+  it('selects the declaration sibling of an explicit `.mts` or `.cts` source', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kit-type-specifier-')))
+    writeFileSync(join(root, 'foo.mts'), '')
+    writeFileSync(join(root, 'foo.d.ts'), '')
+    writeFileSync(join(root, 'bar.cts'), '')
+    writeFileSync(join(root, 'bar.d.cts'), '')
+    writeFileSync(join(root, 'qux.mts'), '')
+    writeFileSync(join(root, 'qux.d.mts'), '')
+    writeFileSync(join(root, 'baz.mts'), '')
+
+    expect(resolveTypeImportSpecifier(join(root, 'foo.mts'), root)).toBe('./foo')
+    expect(resolveTypeImportSpecifier(join(root, 'bar.cts'), root)).toBe('./bar.cjs')
+    expect(resolveTypeImportSpecifier(join(root, 'qux.mts'), root)).toBe('./qux.mjs')
+    expect(resolveTypeImportSpecifier(join(root, 'baz.mts'), root)).toBe('./baz.mts')
   })
 })
 

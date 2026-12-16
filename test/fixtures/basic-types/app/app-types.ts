@@ -196,7 +196,9 @@ describe('API routes', () => {
     expectTypeOf(useAsyncData('api-union', () => $fetch('/api/union')).data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
     expectTypeOf(useAsyncData('api-union-with-pick', () => $fetch('/api/union'), { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
     expectTypeOf(useAsyncData('api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    expectTypeOf(useAsyncData<TestResponse>('api-generics', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData('api-generics', () => $fetch<TestResponse>('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    // @ts-expect-error the contextual type does not fit the route's response type
+    useAsyncData<TestResponse>('api-generics-contextual', () => $fetch('/api/hello'))
 
     // https://github.com/nuxt/nuxt/issues/28030
     function useGenericAsyncData<T extends { id: number }> () {
@@ -219,7 +221,7 @@ describe('API routes', () => {
     expectTypeOf(useLazyAsyncData('lazy-api-union', () => $fetch('/api/union')).data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
     expectTypeOf(useLazyAsyncData('lazy-api-union-with-pick', () => $fetch('/api/union'), { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
     expectTypeOf(useLazyAsyncData('lazy-api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    expectTypeOf(useLazyAsyncData<TestResponse>('lazy-api-generics', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-generics', () => $fetch<TestResponse>('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
 
     expectTypeOf(useLazyAsyncData('lazy-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
     expectTypeOf(useLazyAsyncData<any, string>('lazy-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<string> | DefaultAsyncDataErrorValue>>()
@@ -424,7 +426,7 @@ describe('nitro compatible APIs', () => {
 
 describe('aliases', () => {
   it('allows importing from path aliases', () => {
-    expectTypeOf(useRouter).toEqualTypeOf<typeof vueUseRouter>()
+    expectTypeOf(useRouter().push).toEqualTypeOf<ReturnType<typeof vueUseRouter>['push']>()
     expectTypeOf(isVue3).toEqualTypeOf<boolean>()
   })
 })
@@ -515,6 +517,13 @@ describe('typed router integration', () => {
     router.push({ name: 'param' })
     // @ts-expect-error this is an invalid route
     router.push({ name: '/param' })
+  })
+
+  it('removes the methods that change the route table', () => {
+    const router = useRouter()
+    expectTypeOf(router.addRoute).toBeNever()
+    expectTypeOf(router.removeRoute).toBeNever()
+    expectTypeOf(router.clearRoutes).toBeNever()
   })
 
   it('correctly reads custom names typed in `definePageMeta`', () => {
@@ -887,7 +896,7 @@ describe('composables', () => {
   })
 
   it('supports asynchronous transform', () => {
-    const { data } = useAsyncData('test', () => $fetch('/api/hello') as Promise<{ foo: 'bar' }>, {
+    const { data } = useAsyncData('test', () => $fetch<{ foo: 'bar' }>('/api/hello'), {
       async transform (data) {
         await Promise.resolve()
         return data.foo

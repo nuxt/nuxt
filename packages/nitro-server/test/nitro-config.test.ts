@@ -145,7 +145,7 @@ describe('nitro config', () => {
   })
 
   it('emits the runtime config paths whose environment variables the build sets', async () => {
-    await withNitro({}, async (nitro, _nitroConfig, nuxt) => {
+    await withNitro({ experimental: { runtimeBaseURL: false } }, async (nitro, _nitroConfig, nuxt) => {
       const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
       expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
       expect(buildTimeValues).toEqual({
@@ -372,30 +372,6 @@ describe('nitro config', () => {
     })
   })
 
-  it.for([true, 'hidden', 'nosource'] as const)('registers the ssr sourcemap plugin in production when server sourcemaps are `%s`', async (server) => {
-    await withNitro({ sourcemap: { server } }, (_nitro, nitroConfig) => {
-      const plugins = [nitroConfig.rollupConfig!.plugins].flat().filter(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap')
-      expect(plugins).toHaveLength(1)
-    })
-  })
-
-  it('omits the ssr sourcemap plugin in dev and when server sourcemaps are disabled', async () => {
-    for (const overrides of [{ dev: true, sourcemap: { server: true } }, { sourcemap: { server: false } }] satisfies NuxtConfig[]) {
-      await withNitro(overrides, (_nitro, nitroConfig) => {
-        const plugins = [nitroConfig.rollupConfig!.plugins].flat().filter(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap')
-        expect(plugins).toHaveLength(0)
-      })
-    }
-  })
-
-  it('matches both nitro vite/services and nuxt dist/server when nitro.buildDir differs from buildDir', async () => {
-    await withNitro({ nitro: { buildDir: '.nitro' }, sourcemap: { server: true } }, (_nitro, nitroConfig, nuxt) => {
-      const plugin = [nitroConfig.rollupConfig!.plugins].flat().find(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:ssr-sourcemap') as { load: { filter: { id: RegExp } } }
-      expect(plugin.load.filter.id.test(join(nuxt.options.rootDir, '.nitro/vite/services/ssr/server.mjs'))).toBe(true)
-      expect(plugin.load.filter.id.test(join(nuxt.options.buildDir, 'dist/server/server.mjs'))).toBe(true)
-    })
-  })
-
   it.for(['vite', 'webpack'] as const)('registers the server auto-imports plugin once with the %s builder', async (builder) => {
     await withNitro({ builder }, (_nitro, nitroConfig, nuxt) => {
       const isAutoImportsPlugin = (plugin: unknown) => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports'
@@ -452,6 +428,37 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it.for([undefined, true] as const)('forbids nitro from installing dependencies while preparing, even with `deps.install: %s`', async (install) => {
+    await withNitro({ _prepare: true, nitro: { deps: { install } } }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBe(false)
+    })
+  })
+
+  it('forbids nitro from installing dependencies while preparing, even when a `nitro:config` hook enables it', async () => {
+    const enablesInstall = (_options: unknown, nuxt: Nuxt) => {
+      nuxt.hook('nitro:config', (config: NitroConfig) => {
+        config.deps ??= {}
+        config.deps.install = true
+      })
+    }
+    await withNitro({ _prepare: true, modules: [enablesInstall] }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBe(false)
+    })
+  })
+
+  it('forbids nitro from installing dependencies while preparing, even through an environment override', async () => {
+    const overrides = { $production: { deps: { install: true } }, $development: { deps: { install: true } } }
+    await withNitro({ _prepare: true, nitro: overrides as unknown as NitroConfig }, (nitro) => {
+      expect(nitro.options.deps?.install).toBe(false)
+    })
+  })
+
+  it('leaves dependency installation to nitro when it is not preparing', async () => {
+    await withNitro({}, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBeUndefined()
+    })
+  })
+
   it('shares the `@rspack/core` of the app builder with the nitro `rspack` builder', async () => {
     await withNitro({ builder: 'rspack', nitro: { builder: 'rspack' } }, (nitro, nitroConfig) => {
       const builderRspack = resolveModulePath('@rspack/core', { from: resolveModulePath('@nuxt/rspack-builder', { from: import.meta.url }) })
@@ -479,9 +486,11 @@ describe('nitro config', () => {
   it.for([
     [4, false, true],
     [4, true, false],
+    [4, undefined, false],
     [5, false, false],
   ] as const)('keeps the arrival request for the error handler on a Nuxt %i host with `inlineErrorRendering: %s`: %s', async ([major, inlineErrorRendering, expected]) => {
-    await withNitro({ modules: [asNuxtMajor(major)], experimental: { inlineErrorRendering } }, (_nitro, nitroConfig) => {
+    const experimental = { inlineErrorRendering } as NuxtConfig['experimental']
+    await withNitro({ modules: [asNuxtMajor(major)], experimental }, (_nitro, nitroConfig) => {
       expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]arrival-request$/.test(plugin))).toBe(expected)
     })
   })
@@ -632,7 +641,9 @@ describe('nitro config', () => {
     await withNitro({ dev: true, buildDir }, async (nitro, _nitroConfig, nuxt) => {
       const outputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
       const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', outputPattern], strict: true }
-      await nuxt.callHook('vite:serverCreated', { config: { server: { fs, allowedHosts: [] } } } as any, { isClient: true, isServer: false })
+      const viteServer = { config: { server: { fs, allowedHosts: [] } }, middlewares: { use: () => {} } }
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await nuxt.callHook('vite:serverCreated', viteServer as any, { isClient: true, isServer: true })
 
       const options = await (nitro.options.virtual['#internal/dev-server-logs-options'] as () => string)()
       const reportFs = JSON.parse(/^export const reportFs = (.+);$/m.exec(options)![1]!)
@@ -662,13 +673,13 @@ describe('nitro config', () => {
   })
 
   it.each<[name: string, overrides: NuxtConfig, routes: string[], indexRoutes: string[]]>([
-    ['root enabled', { nitro: { prerender: { ignore: ['/about'] } } }, ['/'], ['/']],
+    ['root enabled', { prerender: { ignore: ['/about'] } }, ['/'], ['/']],
     ['both index routes configured', {}, ['/', '/index.html'], ['/']],
     ['root not scheduled', {}, ['/about'], ['/index.html']],
-    ['root ignored', { nitro: { prerender: { ignore: [/^\/$/] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by prefix', { nitro: { prerender: { ignore: ['/'] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by function', { nitro: { prerender: { ignore: [(path: string) => path === '/'] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by route pattern', { nitro: { prerender: { ignore: ['/:page(\\d+)?'] } } }, ['/'], ['/', '/index.html']],
+    ['root ignored', { prerender: { ignore: [/^\/$/] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by prefix', { prerender: { ignore: ['/'] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by function', { prerender: { ignore: [(path: string) => path === '/'] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by route pattern', { prerender: { ignore: ['/:page(\\d+)?'] } }, ['/'], ['/', '/index.html']],
     ['root disabled by route rule', { routeRules: { '/': { prerender: false } } }, ['/'], ['/', '/index.html']],
     ['root re-enabled by a more specific route rule', { routeRules: { '/**': { prerender: false }, '/': { prerender: true } } }, ['/'], ['/']],
   ])('schedules the index.html fallback of a client-only app when %s', async (_name, overrides, routes, indexRoutes) => {
@@ -799,6 +810,19 @@ describe('nitro config from nuxt options', () => {
   it.each(['NUXT_', 1, true, []])('replaces `runtimeConfig.nitro` set to %j with the default prefix', (nitro) => {
     const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro } as unknown as NitroConfig['runtimeConfig']
     expect(resolveNitroRuntimeConfig(runtimeConfig)).toMatchObject({ nitro: { envPrefix: 'NUXT_' } })
+  })
+
+  it('drops ignore patterns outside `serverDir`', async () => {
+    await withNitro({ ignore: ['/vendor', '!/vendor', '/server/ignored.ts', '!/server/kept.ts', '/**/secret.ts', '/'] }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.ignore?.filter(p => /^!?\.\.(?:$|\/)/.test(p))).toStrictEqual([])
+      expect(nitroConfig.ignore).not.toContain('../vendor')
+      expect(nitroConfig.ignore).not.toContain('!../vendor')
+      expect(nitroConfig.ignore).not.toContain('../.nuxt')
+      expect(nitroConfig.ignore).toContain('ignored.ts')
+      expect(nitroConfig.ignore).toContain('!kept.ts')
+      expect(nitroConfig.ignore).toContain('**/secret.ts')
+      expect(nitroConfig.ignore).toContain('**/*.spec.ts')
+    })
   })
 
   it('activates the island renderer under `auto` for nested server pages', async () => {

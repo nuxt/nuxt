@@ -56,7 +56,7 @@ export default <RouterConfig>{
         })
       }
       nuxtApp.hooks.hookOnce('page:loading:end', () => {
-        const transitionPromise = nuxtApp['~transitionPromise'] as Promise<void> | undefined
+        const transitionPromise = nuxtApp['~transitionPromise']
         if (transitionPromise) {
           transitionPromise.then(doScroll)
         } else {

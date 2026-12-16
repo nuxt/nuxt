@@ -21,10 +21,10 @@ describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment pre
         buildDir: join(rootDir, 'node_modules/.cache/nuxt/.nuxt-prerender'),
         nitro: {
           output: { dir: outputDir },
-          prerender: { routes: ['/'] },
           // inlining vue-router is what makes the prerenderer read `__VUE_PROD_DEVTOOLS__`
           noExternals: ['vue-router'],
         },
+        prerender: { routes: ['/'] },
       },
     })
     const nodeEnv = process.env.NODE_ENV
@@ -49,7 +49,7 @@ describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment pre
 
 describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment shared modules', () => {
   const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-shared')
-  let fetchHandler: (request: Request) => Promise<Response>
+  let fetchHandler: (request: Request) => Response | Promise<Response>
 
   beforeAll(async () => {
     const nuxt = await loadNuxt({
@@ -71,8 +71,8 @@ describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment sha
   }, 240 * 1000)
 
   it('keeps one module instance for the ssr renderer and server routes', async () => {
-    const route = () => fetchHandler(new Request('http://localhost/api/shared-state')).then(r => r.json())
-    const page = () => fetchHandler(new Request('http://localhost/')).then(r => r.text())
+    const route = async () => (await fetchHandler(new Request('http://localhost/api/shared-state'))).json()
+    const page = async () => (await fetchHandler(new Request('http://localhost/'))).text()
 
     const first = await route() as { sawSsr: boolean, nitroSeen: number }
     expect(first).toMatchObject({ sawSsr: false, nitroSeen: 1 })

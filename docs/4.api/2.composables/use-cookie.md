@@ -205,15 +205,17 @@ token.value = 'new-token'
 
 ### Cookies in API Routes
 
-You can use `getCookie` and `setCookie` from [`h3`](https://github.com/h3js/h3) package to set cookies in server API routes.
+You can use `getCookie` and `setCookie` from [`nuxt/server`](/docs/guide/going-further/server-imports) to read and set cookies in server API routes.
 
 ```ts [server/api/counter.ts]
+import { defineEventHandler, getCookie, setCookie } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   // Read counter cookie
-  let counter = getCookie(event, 'counter') || 0
+  let counter = Number(getCookie(event, 'counter') || 0)
 
   // Increase counter cookie by 1
-  setCookie(event, 'counter', ++counter)
+  setCookie(event, 'counter', String(++counter))
 
   // Send JSON response
   return { counter }

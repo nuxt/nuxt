@@ -1524,7 +1524,7 @@ describe('useAsyncData', () => {
     it('should preserve an SSR error during delayed component hydration without refetching', async () => {
       const nuxtApp = useNuxtApp()
       nuxtApp.isHydrating = false
-      nuxtApp.payload._errors[uniqueKey] = createError({ statusCode: 503, message: 'server failure' })
+      nuxtApp.payload._errors[uniqueKey] = createError({ status: 503, message: 'server failure' })
       const promiseFn = vi.fn(() => Promise.resolve('client'))
 
       const container = document.createElement('div')
@@ -1542,7 +1542,7 @@ describe('useAsyncData', () => {
       await flushPromises()
 
       expect(result.status.value).toBe('error')
-      expect(result.error.value).toMatchObject({ statusCode: 503, message: 'server failure' })
+      expect(result.error.value).toMatchObject({ status: 503, message: 'server failure' })
       expect(result.data.value).toBeUndefined()
       expect(promiseFn).not.toHaveBeenCalled()
     })
@@ -1949,6 +1949,126 @@ describe('useAsyncData', () => {
     gc()
     expect(signal!.aborted).toBe(false)
     expect(optsRef.deref()).toBeUndefined()
+  })
+
+  it('should not keep a settled call reachable from an external signal when AbortSignal.any is unavailable', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc') as () => void
+    const externalController = new AbortController()
+    let handlerSignalRef: WeakRef<AbortSignal> | undefined
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      handlerSignalRef = new WeakRef(ctx.signal)
+      return Promise.resolve('done')
+    }, { immediate: false })
+
+    await execute({ signal: externalController.signal })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    gc()
+
+    expect(externalController.signal.aborted).toBe(false)
+    expect(handlerSignalRef?.deref()).toBeUndefined()
+  })
+
+  it('should not abort a completed handler signal on subsequent refresh', async () => {
+    const signals: AbortSignal[] = []
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      signals.push(ctx.signal)
+      return Promise.resolve(signals.length)
+    }, { immediate: false })
+
+    await execute()
+    await execute()
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]!.aborted).toBe(false)
+    expect(signals[1]!.aborted).toBe(false)
+  })
+
+  it('should not abort a completed handler signal on subsequent refresh when AbortSignal.any is unavailable', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    const externalController = new AbortController()
+    const signals: AbortSignal[] = []
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      signals.push(ctx.signal)
+      return Promise.resolve(signals.length)
+    }, { immediate: false })
+
+    await execute({ signal: externalController.signal })
+    await execute()
+    externalController.abort()
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]!.aborted).toBe(false)
+    expect(signals[1]!.aborted).toBe(false)
+  })
+
+  it('should not reject a settled execute() when signal cleanup throws', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    const signal = {
+      aborted: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(() => {
+        throw new Error('remove failed')
+      }),
+    } as unknown as AbortSignal
+
+    const { data, pending, status, execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      vi.spyOn(ctx.signal, 'removeEventListener').mockImplementation(() => {
+        throw new Error('handler signal remove failed')
+      })
+      return Promise.resolve('ok')
+    }, { immediate: false })
+
+    await expect(execute({ signal })).resolves.toBeUndefined()
+    expect(data.value).toBe('ok')
+    expect(status.value).toBe('success')
+    expect(pending.value).toBe(false)
+    expect(signal.removeEventListener).toHaveBeenCalledTimes(1)
+  })
+
+  it('should preserve the original error when signal addEventListener throws in polyfill', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    const signal = {
+      aborted: false,
+      addEventListener: vi.fn(() => {
+        throw new Error('add failed')
+      }),
+      removeEventListener: vi.fn(() => {
+        throw new Error('remove failed')
+      }),
+    } as unknown as AbortSignal
+
+    const { error, status, execute } = useAsyncData(uniqueKey, () => Promise.resolve('ok'), { immediate: false })
+
+    await execute({ signal })
+    expect(status.value).toBe('error')
+    expect(error.value?.message).toBe('add failed')
+    expect(signal.removeEventListener).not.toHaveBeenCalled()
   })
 
   it('should accept timeout', async () => {

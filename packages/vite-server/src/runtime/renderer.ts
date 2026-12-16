@@ -50,6 +50,7 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
     buildAssetsURL,
     publicAssetsURL,
     getRouteRules: event => ({ ssr: true, ...matchRouteRules(withBaseURL(event.url.pathname, baseURL), event.req.method) }),
+    matchRouteRules: (path, event) => ({ ssr: true, ...matchRouteRules(withBaseURL(path, baseURL), event.req.method) }),
     hooks: () => hooks,
     createResponse: (body, init) => new Response(body, init),
     createDocumentResponse: (chunks, init) => new Response(encodeDocument(chunks), init),
@@ -171,7 +172,6 @@ function redirectResponse (event: ReturnType<typeof createRequestEvent>, redirec
   return response
 }
 
-const VARIABLE_WIDTH_RE = /\*\*|:\w+[?*+]/
 const LEADING_SEPARATORS_RE = /^(?:[/\\]|%(?:25)*(?:2f|5c))+/i
 const QUERY_UNSAFE_RE = /[#&+;=?]/g
 
@@ -197,9 +197,6 @@ function resolveRedirectTarget (to: string, tail: string): string {
  */
 function redirectTail (path: string, base: string | undefined): string {
   if (!base) { return path }
-  if (VARIABLE_WIDTH_RE.test(base)) {
-    return path.startsWith(base) ? path.slice(base.length) : path
-  }
   return base.split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), path)
 }
 

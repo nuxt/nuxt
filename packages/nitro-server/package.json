@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/nitro-server",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -36,8 +36,7 @@
   ],
   "scripts": {
     "prepack": "node ../../scripts/prepack.ts && tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "build": "tsdown"
   },
   "dependencies": {
     "@jridgewell/sourcemap-codec": "catalog:build",
@@ -77,7 +76,7 @@
     "@babel/plugin-proposal-decorators": "^7.25.0 || ^8.0.0",
     "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
-    "nitro": "catalog:nitro-runtime",
+    "nitro": "*",
     "nuxt": "workspace:^",
     "vue": "^3.5.46"
   },

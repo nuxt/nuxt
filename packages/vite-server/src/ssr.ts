@@ -59,6 +59,7 @@ export function setupSSR (nuxt: Nuxt, outputDir: string): { entry: string, handl
     ServerEnvironmentPlugin(nuxt, serverRuntime, entry, serverDir, prerender),
     ServerRuntimeModulesPlugin(nuxt, serverRuntime),
     StaticAssetsURLPlugin(nuxt),
+    HandlerImportLogPlugin(handler),
   )
 
   return { entry, handler, unsupported }
@@ -118,17 +119,20 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
     ].join('\n'),
   })
 
+  // The handler imports the renderer, whose plugins import `nuxt/server`, which resolves to this
+  // module: a static import here closes that cycle.
+  const loadFetch = `() => import(${JSON.stringify(handler)}).then(module => module.fetch)`
+
   addTemplate({
     filename: 'vite-server/server.mjs',
     write: true,
     getContents: () => [
       `import match from ${JSON.stringify(routeRules)}`,
       `import { createServerHelpers } from ${JSON.stringify(resolve(distDir, 'runtime/server'))}`,
-      `import { fetch as appFetch } from ${JSON.stringify(handler)}`,
       '',
       `export * from 'nuxt/internal/server-default'`,
       '',
-      `const helpers = createServerHelpers(match, () => Promise.resolve(appFetch), ${baseURL()})`,
+      `const helpers = createServerHelpers(match, ${loadFetch}, ${baseURL()})`,
       `export const getRouteRules = helpers.getRouteRules`,
       `export const matchRouteRules = helpers.matchRouteRules`,
       `export const serverFetch = helpers.serverFetch`,
@@ -140,9 +144,8 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
     write: true,
     getContents: () => [
       `import { createAppFetch } from ${JSON.stringify(resolve(distDir, 'runtime/fetch'))}`,
-      `import { fetch as appFetch } from ${JSON.stringify(handler)}`,
       '',
-      `export const fetch = createAppFetch(() => Promise.resolve(appFetch))`,
+      `export const fetch = createAppFetch(${loadFetch})`,
     ].join('\n'),
   })
 
@@ -247,6 +250,27 @@ function ServerEnvironmentPlugin (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, 
           throw new Error('[nuxt:vite-server] `nuxt generate` cannot prerender through a deploy target: the target owns the server environment and its output is not a node handler. Remove the target, or run `nuxt build`.')
         }
         useServerBuild(nuxt).runtime.handler = undefined
+      }
+    },
+  }
+}
+
+/**
+ * Drops the report that the handler's dynamic imports leave it in the chunk of its static
+ * importer. They break the import cycle through `nuxt/server` rather than split the handler out.
+ */
+function HandlerImportLogPlugin (handler: string): Plugin {
+  let handlerId: string | undefined
+  return {
+    name: 'nuxt:vite-server:handler-import-log',
+    apply: 'build',
+    applyToEnvironment: environment => environment.config.consumer === 'server',
+    async buildStart () {
+      handlerId = (await this.resolve(handler))?.id
+    },
+    onLog (_level, log) {
+      if (log.code === 'INEFFECTIVE_DYNAMIC_IMPORT' && log.id === handlerId) {
+        return false
       }
     },
   }

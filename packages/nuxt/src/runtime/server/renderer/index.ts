@@ -17,7 +17,8 @@ import { createInlinedCSSFilter } from './inlined-css'
 import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
 import { replaceIslandTeleports } from './islands'
 import { warnNoScriptsClientReliance } from './no-scripts'
-import { PAYLOAD_FILENAME, payloadRequestToRoute, routeToPayloadURL } from './url'
+import { PAYLOAD_FILENAME, routeToPayloadURL } from './url'
+import { PAYLOAD_REQUESTS, PAYLOAD_URL_RE, extractsPayload, resolvePayloadRequest } from './payload-request'
 import { baseURL, buildId } from '#internal/nuxt/paths'
 import { addPrerenderRoutes, appEvent, getRequestState } from './runtime'
 import { createRendererInstance } from './instance'
@@ -28,14 +29,12 @@ import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument
 import { extractCspNonce } from './csp-nonce'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { renderStreamedResponse } from './stream'
-import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_EXTRACTION, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_RUNTIME_PAYLOAD_EXTRACTION, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
+import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
 export type { NuxtRendererOptions, RendererEvent, RendererHooks, RendererRouteRules, CachedResponse, PayloadCache, NuxtRequestState } from './runtime'
 export { appEvent } from './runtime'
-
-const PAYLOAD_URL_RE = /^[^?]*\/_payload\.json(?:\?.*)?$/
 
 /**
  * Create a Nuxt SSR renderer, returning a web-standard handler for the requests a Nuxt
@@ -63,11 +62,7 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
 
   const isErrorRoute = event.url.pathname.startsWith('/__nuxt_error')
 
-  // a render the runtime re-entered to build *its* error page keeps throwing back to it, as does
-  // a payload render
-  const inlineErrors = NUXT_INLINE_ERROR_RENDERING
-    && !getRequestState(event)?.['~rendering-error']
-    && !PAYLOAD_URL_RE.test(event.url.pathname)
+  const inlineErrors = rendersErrorPage(event)
   const renderErrorPage = (error: unknown) => renderErrorResponse(runtime, event, error, ssrError => renderRoute(instance, event, ssrError))
 
   // only the error handler of the runtime may render the error route
@@ -95,6 +90,13 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
     : rendering.catch(error => rethrowWithResponseHeaders(event, error))
 }
 
+// a render the runtime re-entered to build *its* error page keeps throwing back to it, as does a payload render
+function rendersErrorPage (event: RendererEvent): boolean {
+  return NUXT_INLINE_ERROR_RENDERING
+    && !getRequestState(event)?.['~rendering-error']
+    && !PAYLOAD_URL_RE.test(event.url.pathname)
+}
+
 async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent, ssrError?: SSRError): Promise<Response> {
   const runtime = instance.options
 
@@ -111,7 +113,8 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     setSSRError(ssrContext, ssrError)
   }
 
-  const routeOptions = runtime.getRouteRules(event)
+  const payloadRequest = PAYLOAD_REQUESTS ? resolvePayloadRequest(ssrContext.url, route => runtime.matchRouteRules(route, event), ssrContext.noSSR || !!ssrError) : undefined
+  const routeOptions = payloadRequest?.rules ?? runtime.getRouteRules(event)
   const NO_SCRIPTS = NUXT_NO_SCRIPTS || !!routeOptions.noScripts
   const DEFER_PREFETCH = NUXT_DEFER_PREFETCH_HINTS && !NO_SCRIPTS
 
@@ -131,21 +134,18 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   // its plugins and middleware) is loaded. Skipped when prerendering SPA shell
   // fallbacks (`/index.html`, `/200.html`), which are not page routes.
   if (NUXT_EARLY_404 && !ssrError && !(import.meta.prerender && ssrContext.noSSR)) {
-    throwIfUnmatchedPagePath(runtime, event, routeOptions)
+    throwIfUnmatchedPagePath(runtime, event, rendersErrorPage(event) ? routeOptions.cache : undefined)
   }
 
   // Whether we are prerendering route or using ISR/SWR caching
-  const payloadExtraction = !ssrContext.noSSR && !ssrError && !!(
-    (import.meta.prerender && NUXT_PAYLOAD_EXTRACTION)
-    || (NUXT_RUNTIME_PAYLOAD_EXTRACTION && (routeOptions.isr || routeOptions.cache))
-  )
+  const payloadExtraction = PAYLOAD_REQUESTS && !ssrContext.noSSR && !ssrError && extractsPayload(routeOptions) && (!!payloadRequest || !PAYLOAD_URL_RE.test(ssrContext.url))
 
   // `payloadExtraction: 'client'` inlines the full payload as well
   const payloadInline = !payloadExtraction || NUXT_PAYLOAD_INLINE
 
-  const isRenderingPayload = (payloadExtraction || (import.meta.dev && routeOptions.prerender)) && PAYLOAD_URL_RE.test(ssrContext.url)
-  if (isRenderingPayload) {
-    ssrContext.url = payloadRequestToRoute(ssrContext.url)
+  const isRenderingPayload = !!payloadRequest
+  if (payloadRequest) {
+    ssrContext.url = payloadRequest.route
 
     if (import.meta.prerender && await runtime.prerender!.payloadCache.hasItem(ssrContext.url + '.json')) {
       event.res.headers.set('content-type', 'application/json')

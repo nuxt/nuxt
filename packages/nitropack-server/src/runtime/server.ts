@@ -145,7 +145,7 @@ export function getRequestURL (event: H3Event, options: ForwardedOptions = {}): 
 
 /** @see {@link import('nuxt/server').getRequestHost} */
 export function getRequestHost (event: H3Event, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
-  return getPortableRequestHost({ req: { headers: event.headers } as Request }, options)
+  return getPortableRequestHost(toForwardedEvent(event), options)
 }
 
 /** @see {@link import('nuxt/server').getRequestProtocol} */
@@ -153,9 +153,17 @@ export function getRequestProtocol (event: H3Event, options: Pick<ForwardedOptio
   return getPortableRequestProtocol(toForwardedEvent(event), options)
 }
 
-/** The URL h3 resolves for the request, ignoring forwarded headers, with the headers to read them from. */
+/**
+ * The headers of a request, with the URL h3 resolves for it, built only when it is read: h3 v1
+ * parses the raw `Host` header into a URL, which throws on a value that is not a valid host.
+ */
 function toForwardedEvent (event: H3Event): { req: Request, url: URL } {
-  return { req: { headers: event.headers } as Request, url: getH3RequestURL(event, { xForwardedProto: false }) }
+  return {
+    req: { headers: event.headers } as Request,
+    get url () {
+      return getH3RequestURL(event, { xForwardedProto: false })
+    },
+  }
 }
 
 /** @see {@link import('nuxt/server').getRequestHeader} */
@@ -206,7 +214,7 @@ export function getRouterParam (event: H3Event, name: string, options?: { decode
 
 function getEncodedParams (event: H3Event): Record<string, string | undefined> {
   const params = event.context.params || {}
-  const route = (event.context.matchedRoute as { path?: string } | undefined)?.path
+  const route = event.context.matchedRoute?.path
   const url = event.node.req.originalUrl || event.node.req.url || ''
   const query = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   if (!route || !event.path.endsWith(query)) {
@@ -292,7 +300,7 @@ export function deleteCookie (event: H3Event, name: string, options?: Parameters
 
 /** @see {@link import('nuxt/server').getQuery} */
 export function getQuery<T extends Record<string, unknown> = Record<string, string | string[]>> (event: H3Event): T {
-  return getH3Query(event) as T
+  return getH3Query(event)
 }
 
 /**
@@ -326,10 +334,10 @@ export function serverFetch (event: H3Event, path: string, init?: ServerFetchIni
 
 /** @see {@link import('nuxt/server').useServerHooks} */
 export function useServerHooks (): ServerHookable<NuxtServerHooks & NuxtServerRendererHooks> {
-  return useNitroApp().hooks as unknown as ServerHookable<NuxtServerHooks & NuxtServerRendererHooks>
+  return useNitroApp().hooks as ServerHookable<NuxtServerHooks & NuxtServerRendererHooks>
 }
 
 /** @see {@link import('nuxt/server').useRuntimeConfig} */
 export function useRuntimeConfig (event?: H3Event): RuntimeConfig {
-  return useNitroRuntimeConfig(event) as RuntimeConfig
+  return useNitroRuntimeConfig(event)
 }

@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import { basename, dirname, isAbsolute, join, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
+import { createHooks } from 'hookable'
 import { rollup } from 'rollup'
 import { parseAst } from 'rollup/parseAst'
 import type { InputPluginOption, OutputAsset, OutputChunk, Plugin } from 'rollup'
@@ -106,6 +107,7 @@ describe('nitro config', () => {
   it('infers the prerenderer\'s runtime config schema from its own runtime config', async () => {
     await withNitro({ future: { compatibilityVersion: 5 }, runtimeConfig: { assets: { dir: 'public' } } }, async (nitro) => {
       const prerenderer = {
+        hooks: createHooks(),
         options: {
           ...nitro.options,
           runtimeConfig: { ...nitro.options.runtimeConfig, assets: { dir: ['public', 'layers/shared/public'] } },
@@ -269,8 +271,8 @@ describe('nitro config', () => {
 
   it('inlines the nuxt renderer with either path separator', async () => {
     await withNitro({}, async (nitro) => {
-      expect(await isInlined(nitro, '/project/node_modules/nuxt/dist/runtime/server/renderer/index.js')).toBe(true)
-      expect(await isInlined(nitro, 'D:\\project\\node_modules\\nuxt\\dist\\runtime\\server\\renderer\\index.js')).toBe(true)
+      expect(await isInlined(nitro, '/project/node_modules/nuxt/dist/runtime/server/renderer/index.mjs')).toBe(true)
+      expect(await isInlined(nitro, 'D:\\project\\node_modules\\nuxt\\dist\\runtime\\server\\renderer\\index.mjs')).toBe(true)
     })
   })
 
@@ -628,7 +630,7 @@ describe('nitro config', () => {
             name: 'entry',
             resolveId (id, importer) {
               if (id === 'entry') { return id }
-              const from = importer === 'entry' ? join(appDir, 'entry.js') : importer
+              const from = importer === 'entry' ? join(appDir, 'entry.mjs') : importer
               if (!from?.startsWith(appDir)) { return }
               return resolveModulePath(id, { from, try: true }) ?? null
             },

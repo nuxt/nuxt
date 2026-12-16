@@ -1,9 +1,9 @@
 import { defu } from 'defu'
-import { addRoute, createRouter, findAllRoutes } from 'rou3'
+import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { tryUseNitro } from '@nuxt/kit'
-import { decodeRoutePath, foldRouteCase, matchAllRouteRules, normalizeAppMiddlewareRules } from '@nuxt/kit/internal'
-import type { RouteRulesRoute, RouteRulesRouter } from '@nuxt/kit/internal'
+import { decodeRoutePath, foldRouteCase, mergeAllRouteRules, normalizeAppMiddlewareRules, rankRouteRulePatterns } from '@nuxt/kit/internal'
+import type { RankedRouteRules, RouteRulesRoute, RouteRulesRouter } from '@nuxt/kit/internal'
 import type { Nuxt, RouteRuleConfig } from '@nuxt/schema'
 
 /**
@@ -52,13 +52,68 @@ export function normalizeRouteRulePath (path: string, fold: boolean): string {
 /**
  * Normalise a route-rule key as {@link normalizeRouteRulePath} does, except for its regex
  * constraints (`:id(\\D+)`), which are never folded, and in which a percent-encoded character
- * decodes to a literal match of that character rather than to regex syntax.
+ * decodes to a literal match of that character rather than to regex syntax. Escaped pattern
+ * characters in the rest of the key also stay literal (see {@link escapeEncodedRouteSyntax}).
+ * A `*` segment becomes a param, so it matches exactly one segment.
  */
 export function normalizeRouteRuleKey (key: string, fold: boolean): string {
+  key = key.replaceAll('\0', '%00')
+  const dynamic = key.split('/').map(segment => DYNAMIC_SEGMENT_RE.test(segment.replace(BACKSLASH_ESCAPE_RE, '')) || ENCODED_NUL_RE.test(segment) || (ENCODED_STAR_RE.test(segment) && !STAR_ESCAPE_SEGMENT_RE.test(segment)))
+  let segment = 0
   return splitRouteConstraints(key)
-    .map(part => part.constraint ? decodeRouteConstraint(part.text) : normalizeRouteRulePath(part.text, fold))
+    .map((part) => {
+      const pieces = part.text.split('/')
+      const start = segment
+      segment += pieces.length - 1
+      if (part.constraint) { return decodeRouteConstraint(part.text) }
+      return normalizeRouteRulePath(pieces.map((piece, i) => escapeEncodedRouteSyntax(piece, dynamic[start + i]!)).join('/'), fold)
+        .replace(PARAM_BEFORE_GROUP_RE, '$1([\\s\\S]+)')
+        .replace(GROUP_RE, '(?:\\x$1)')
+        .replaceAll(PARAM_END_MARKER, '')
+    })
     .join('')
+    .replace(STAR_SEGMENT_RE, '/:_')
 }
+
+const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
+const DYNAMIC_SEGMENT_RE = /[:(*]|\{[^}]*\}(?:\+|%2b)/i
+const ENCODED_NUL_RE = /%00/
+const ENCODED_STAR_RE = /%2a/i
+const STAR_ESCAPE_SEGMENT_RE = /^(?:%2a){1,2}$/i
+const STATIC_ROUTE_SYNTAX_RE = /\\[\s\S]|^(?:%2a){1,2}$|%(?:28|29|3a|7b|7d)/gi
+const DYNAMIC_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:00|2[489ab]|3a|5[bde]|7[b-d])|(?<=(?<!\\):(?:[\w-]|%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f))+)%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f)/gi
+const GROUP_RE = /\0([\da-f]{2})/g
+const PARAM_END_MARKER = '\0g'
+const PARAM_BEFORE_GROUP_RE = /(?<!\\)(:[\w-]+)(?=\0)/g
+
+/**
+ * Replace each escape of a route pattern character in the literal text of one segment of a
+ * route-rule key with a pattern rou3 matches against that character literally. In a static
+ * segment, `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or
+ * `%2A%2A` `**` segment are escaped with a backslash. In any other segment with a `%2A` or `%00`,
+ * or with a param, constraint, wildcard or `{...}` group followed by `+` or `%2B`, `%3A` becomes `[:]`, `%00`, `%28`,
+ * `%29`, `%2A`, `%7B`, `%7D` and a `%2B` right after a `}` become a group matching the character by
+ * its code, and `%24` `$`, `%2B` `+`, `%5B` `[`, `%5D` `]`, `%5E` `^` and `%7C` `|` are escaped with a
+ * backslash, so an encoded `+` cannot repeat a `{...}` group. A group is left as a
+ * placeholder until the key is decoded. A param right before a group, or before an escaped
+ * letter, digit, `_` or `-`, is given an explicit constraint, which stops rou3 reading the group
+ * as its constraint or the character as part of its name.
+ */
+function escapeEncodedRouteSyntax (text: string, dynamic: boolean): string {
+  return text.replace(dynamic ? DYNAMIC_ROUTE_SYNTAX_RE : STATIC_ROUTE_SYNTAX_RE, (token, offset: number) => {
+    if (token[0] === '\\') { return token }
+    const hex = token.slice(1).toLowerCase()
+    if (dynamic && hex === '3a') { return '[:]' }
+    if (dynamic && (GROUPED_ESCAPES.has(hex) || (hex === '2b' && text[offset - 1] === '}' && text[offset - 2] !== '\\'))) { return `\0${hex}` }
+    if (dynamic && PARAM_NAME_ESCAPE_RE.test(token)) { return PARAM_END_MARKER + token }
+    return token.replace(/%([\da-f]{2})/gi, (_, code: string) => '\\' + String.fromCharCode(Number.parseInt(code, 16)))
+  })
+}
+
+const GROUPED_ESCAPES = new Set(['00', '28', '29', '2a', '7b', '7d'])
+const PARAM_NAME_ESCAPE_RE = /^%(?:2d|3\d|[46][1-9a-f]|[57][\da]|5f)$/i
+
+const STAR_SEGMENT_RE = /\/\*(?=\/|$)/g
 
 const ENCODED_RUN_RE = /(?:%[\da-f]{2})+/gi
 const REGEX_SYNTAX_RE = /[\\^$.*+?()[\]{}|-]/g
@@ -182,7 +237,7 @@ export function normalizeRouteRules (config: Record<string, RouteRuleConfig> | u
     } else if (swr === false && cache === undefined) {
       rules.cache = false
     } else if (cache !== undefined) {
-      rules.cache = cache === false ? false : cache
+      rules.cache = cache
     }
 
     normalized[key] = rules
@@ -200,7 +255,7 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): RouteRulesRoute[] {
   const nitro = tryUseNitro()
   let rules: Record<string, Record<string, any>>
   if (nitro) {
-    rules = nitro.options.routeRules as Record<string, Record<string, any>>
+    rules = nitro.options.routeRules
   } else {
     rules = normalizeRouteRules(nuxt.options.routeRules)
     normalizeAppMiddlewareRules(rules)
@@ -215,32 +270,43 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): RouteRulesRoute[] {
  * {@link normalizeRouteRuleKey} under the same `fold`, so that lookups match them.
  */
 export function resolveRouteRules<T extends Record<string, any>> (router: RouteRulesRouter, path: string, fold: boolean): T {
-  return defu({} as T, ...matchAllRouteRules(path => router.matchAll('', normalizeRouteRulePath(path, fold)), path).reverse())
+  return mergeAllRouteRules(path => router.matchAllRanked('', normalizeRouteRulePath(path, fold)), path, rules => defu({} as T, ...rules.map(r => r.data).reverse()))
 }
+
+const RANKED_MATCHER_CODE = `(m => (method, path) => m(method, path).map(r => r.data).sort((a, b) => a.rank - b.rank))`
 
 /**
  * Build a route-rules router: patterns are registered under `baseURL`, and a lookup resolves
- * every pattern it matches, least specific first.
+ * every pattern it matches, least specific first, as ranked by `rankRouteRulePatterns`.
  */
 export function createRouteRulesRouter (routes: RouteRulesRoute[], baseURL: string): RouteRulesRouter {
   const base = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
-  const router = createRouter<Record<string, any>>()
-  for (const route of routes) {
-    addRoute(router, route.method || '', base + route.route, route.data)
+  const ranks = rankRouteRulePatterns([...new Set(routes.map(route => base + route.route))], compareRoutes, 'segment')
+  const createRankedRouter = (routes: RouteRulesRoute[]) => {
+    const router = createRouter<RankedRouteRules>()
+    for (const route of routes) {
+      addRoute(router, route.method || '', base + route.route, { rank: ranks.get(base + route.route)!, data: route.data })
+    }
+    return router
   }
+  const router = createRankedRouter(routes)
+  const matchAllRanked = (method: string, path: string) => findAllRoutes(router, method, path).map(route => route.data).sort((a, b) => a.rank - b.rank)
 
   return {
     routes,
-    matchAll: (method, path) => findAllRoutes(router, method, path).map(route => route.data),
-    compileToString (options) {
-      // a lone catch-all under no base matches every path, so it compiles to its data rather
+    matchAll: (method, path) => matchAllRanked(method, path).map(route => route.data),
+    matchAllRanked,
+    compileToString ({ filter, serialize = JSON.stringify } = {}) {
+      const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
+      const serializeRanked = ({ rank, data }: RankedRouteRules) => `{rank:${rank},data:${serialize(data)}}`
+      // a lone catch-all under no base matches every path, so it compiles to its rules rather
       // than a lookup; under a base the router compiles the prefix check itself
-      if (base || routes.length !== 1 || routes[0]!.route !== '/**' || !!routes[0]!.method) {
-        return compileRouterToString(router, undefined, options)
+      if (!base && compiledRoutes.length === 1 && compiledRoutes[0]!.route === '/**' && !compiledRoutes[0]!.method) {
+        const ranked = serializeRanked({ rank: ranks.get('/**')!, data: compiledRoutes[0]!.data })
+        return `/* @__PURE__ */ (() => {const r=${ranked};return () => [r];})()`
       }
-      const data = (options?.serialize || JSON.stringify)(routes[0]!.data)
-      const match = `{data,params:{"_":p.slice(1)}}`
-      return `/* @__PURE__ */ (() => {const data=${data};return ((_m, p)=>(${options?.matchAll ? `[${match}]` : match}));})()`
+      const compiled = compileRouterToString(createRankedRouter(compiledRoutes), undefined, { matchAll: true, serialize: serializeRanked })
+      return `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
     },
   }
 }
@@ -285,13 +351,7 @@ export function resolveWildcardRedirect<T extends { redirect?: unknown }> (rules
   const redirect = rules.redirect as { to: string, base?: string } | string | undefined
   if (!redirect || typeof redirect !== 'object') { return rules }
   const pathname = path.replace(/[?#].*$/, '')
-  const base = redirect.base
-  let tail = pathname
-  if (base) {
-    tail = /\*\*|:\w+[?*+]/.test(base)
-      ? (pathname.startsWith(base) ? pathname.slice(base.length) : pathname)
-      : base.split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), pathname)
-  }
+  let tail = (redirect.base || '').split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), pathname)
   tail = tail.replace(/^(?:[/\\]|%(?:25)*(?:2f|5c))+/i, '/')
   if (tail === '/') { tail = '' }
   rules.redirect = redirect.to.slice(0, -3) + tail || '/'
