@@ -4,7 +4,7 @@ import { isAbsolute } from 'pathe'
 import { directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, importModule } from '@nuxt/kit'
 import { resolveModulePath } from 'exsolve'
 import { satisfies } from 'verkit'
-import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, defaultServerBuildRuntime, getNitroMajor, resolveServerBuilderMeta, useServerBuild } from '@nuxt/kit/internal'
+import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, defaultServerBuildRuntime, getNitroMajor, resolveModuleEntryPath, resolveServerBuilderMeta, useServerBuild } from '@nuxt/kit/internal'
 import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
 import type { Nuxt, NuxtBuilderMeta, NuxtOptions, NuxtServerBuilderMeta } from 'nuxt/schema'
@@ -130,15 +130,14 @@ const NITRO2_KIT_RANGE = '>=4.7.2 <5'
  */
 function reportOutdatedModuleKit (nuxt: Nuxt, builder: string): void {
   const outdated: string[] = []
-  const from = [directoryToURL(nuxt.options.rootDir), ...nuxt.options.modulesDir.map(dir => directoryToURL(dir))]
   for (const { meta, entryPath } of nuxt.options._installedModules) {
     if (!entryPath) {
       continue
     }
     // a module function registered without metadata has no name to report
     const name = meta?.name || entryPath
-    const entry = resolveModulePath(entryPath, { from, try: true })
-    const path = entry && resolveModulePath('@nuxt/kit/package.json', { from: [pathToFileURL(entry)], try: true })
+    const entry = resolveModuleEntryPath(entryPath, nuxt)
+    const path = resolveModulePath('@nuxt/kit/package.json', { from: [pathToFileURL(entry)], try: true })
     if (!path) {
       continue
     }
