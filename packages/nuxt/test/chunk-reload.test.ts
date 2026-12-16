@@ -486,4 +486,26 @@ describe('chunk-reload-immediate plugin', () => {
     await nuxtApp.callHook('app:chunkError', { error: new Error('failed again') })
     expect(reloadNuxtApp).toHaveBeenNthCalledWith(2, { path: '/next', persistState: true })
   })
+
+  it('replays a deferred app:manifest:update on subsequent navigation or bfcache restore', async () => {
+    const { nuxtApp, scope } = setupChunkReloadImmediate({ fullPath: '/current' })
+    scopes.push(scope)
+
+    window.dispatchEvent(new Event('beforeunload'))
+    await nuxtApp.callHook('app:manifest:update')
+    expect(reloadNuxtApp).not.toHaveBeenCalled()
+
+    for (const mw of middleware) {
+      mw({ fullPath: '/next' } as RouteLocationNormalized)
+    }
+    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/next', persistState: true })
+
+    reloadNuxtApp.mockReset()
+    window.dispatchEvent(new Event('beforeunload'))
+    await nuxtApp.callHook('app:manifest:update')
+    expect(reloadNuxtApp).not.toHaveBeenCalled()
+
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/current', persistState: true })
+  })
 })

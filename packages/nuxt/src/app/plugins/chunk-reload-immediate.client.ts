@@ -14,6 +14,7 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     // Remember `to.path` when navigating to a new path: A `chunkError` may occur during navigation, we then want to then reload at `to.path`
     let currentlyNavigationTo: RouteLocationNormalized | null = null
     let isLeaving = false
+    let pendingManifestUpdate = false
 
     function onLeave () {
       isLeaving = true
@@ -22,6 +23,10 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     function onPageShow (event: PageTransitionEvent) {
       if (event.persisted) {
         isLeaving = false
+        if (pendingManifestUpdate) {
+          pendingManifestUpdate = false
+          reloadAppAtPath(nuxtApp._route)
+        }
       }
     }
 
@@ -38,6 +43,10 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     addRouteMiddleware((to) => {
       currentlyNavigationTo = to
       isLeaving = false
+      if (pendingManifestUpdate) {
+        pendingManifestUpdate = false
+        reloadAppAtPath(to)
+      }
     })
 
     function reloadAppAtPath (to: RouteLocationNormalized) {
@@ -51,7 +60,13 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     nuxtApp.hook('app:chunkError', () => reloadAppAtPath(currentlyNavigationTo ?? nuxtApp._route))
 
     // Reload when the app manifest updates
-    nuxtApp.hook('app:manifest:update', () => reloadAppAtPath(nuxtApp._route))
+    nuxtApp.hook('app:manifest:update', () => {
+      if (isLeaving) {
+        pendingManifestUpdate = true
+        return
+      }
+      reloadAppAtPath(nuxtApp._route)
+    })
   },
 })
 
