@@ -4,7 +4,6 @@ jspm_packages
 
 package-lock.json
 packages/*/README.md
-!packages/nuxi/README.md
 packages/*/LICENSE
 !packages/nuxt/test/package-fixture/root/node_modules
 docs/LICENSE
@@ -28,6 +27,11 @@ dist
 .nuxt-*
 .vercel
 .netlify
+# written by `@netlify/dev` into the project it emulates
+test/fixtures/vite-server-netlify/.gitignore
+test/fixtures/vite-server-universal-deploy-netlify/.gitignore
+.wrangler
+.cloudflare
 .output
 .output-*
 .gen
@@ -91,3 +95,4 @@ playwright-report
 temp
 
 packages/ui-templates/node-compile-cache/
+flakiness-report/

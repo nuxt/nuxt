@@ -1,24 +1,17 @@
 import { resolveAlias } from '@nuxt/kit'
+import { buildDiagnostics } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
-import { JS_EXT_RE, MACRO_QUERY_RE, NUXT_LIB_RE, STYLE_QUERY_RE, logger, stripExtension } from '../../utils.ts'
-import type {
-  ExportDefaultDeclaration,
-  ExportNamedDeclaration,
-  IdentifierReference,
-  MemberExpression,
-  ParenthesizedExpression,
-  VariableDeclarator,
-} from 'oxc-parser'
-import { isAbsolute, join, parse } from 'pathe'
+import { JS_EXT_RE, MACRO_QUERY_RE, NUXT_LIB_RE, STYLE_QUERY_RE, linkToAlias, logger, stripExtension } from '../../utils.ts'
+import type { ESTree } from 'rolldown/utils'
 import { createUnplugin } from 'unplugin'
-import MagicString from 'magic-string'
+import { generateTransform, rolldownString } from 'rolldown-string'
 import { ScopeTracker, type ScopeTrackerNode, parseAndWalk, walk } from 'oxc-walker'
-import { type ParsedStaticImport, findStaticImports, parseStaticImport } from 'mlly'
 import type { KeyedFunction, KeyedFunctionFactory } from '@nuxt/schema'
 import type { ScanPlugin } from '../types.ts'
 import type { Import } from 'unimport'
 import { type FunctionCallMetadata, parseStaticFunctionCall, processImports } from '../../core/utils/parse-utils.ts'
-import { createScanPluginContext } from '../utils.ts'
+import { createScanPluginContext, resolveImportPath } from '../utils.ts'
+import { type ParsedStaticImport, getStaticImports } from '../../core/utils/static-imports.ts'
 
 interface ParsedKeyedFunctionFactory {
   factoryName: string
@@ -31,11 +24,11 @@ interface ParsedKeyedFunctionFactory {
  * Check if the node is a named export of a keyed function factory, and if so,
  * return its VariableDeclarator node.
  */
-export function parseKeyedFunctionFactory (node: ExportNamedDeclaration | ExportDefaultDeclaration, filter: RegExp, scopeTracker: ScopeTracker): ParsedKeyedFunctionFactory[] {
+function parseKeyedFunctionFactory (node: ESTree.ExportNamedDeclaration | ESTree.ExportDefaultDeclaration, filter: RegExp, scopeTracker: ScopeTracker): ParsedKeyedFunctionFactory[] {
   if (node.type === 'ExportNamedDeclaration') {
     const parsed: ParsedKeyedFunctionFactory[] = []
 
-    function processVariableDeclarator (node: VariableDeclarator) {
+    function processVariableDeclarator (node: ESTree.VariableDeclarator) {
       if (node.init?.type !== 'CallExpression' && node.init?.type !== 'ChainExpression') { return }
       const functionCallMeta = parseStaticFunctionCall(node.init, filter)
       if (functionCallMeta && node?.id.type === 'Identifier') {
@@ -111,14 +104,7 @@ function createFactoryProcessor (
   }
   const LOCAL_FACTORY_NAMES_RE = new RegExp(`\\b(${[...localFactoryNames].map(f => escapeRE(f)).join('|')})\\b`)
 
-  // TODO: use async walker or create sync version of `resolvePath` from kit
-  function _resolvePath (path: string) {
-    let p = path
-    if (isAbsolute(p)) { return p }
-    p = resolveAlias(p, alias)
-    if (isAbsolute(p)) { return p }
-    return join(parse(filePath).dir, p)
-  }
+  const _resolvePath = (path: string) => resolveImportPath(path, alias, filePath)
 
   function getFactoryByLocalName (localName: string | undefined) {
     if (!localName) { return undefined }
@@ -131,7 +117,7 @@ function createFactoryProcessor (
 
   function processFactory (
     walkContext: ThisParameterType<NonNullable<Parameters<typeof walk>[1]['enter']>>, // TODO: export type from `oxc-walker`
-    node: ExportNamedDeclaration | ExportDefaultDeclaration,
+    node: ESTree.ExportNamedDeclaration | ESTree.ExportDefaultDeclaration,
     handler: (ctx: { parseFactoryResult: ParsedKeyedFunctionFactory, factory: KeyedFunctionFactory }) => void,
   ) {
     const parsedFactoryCalls = parseKeyedFunctionFactory(node, LOCAL_FACTORY_NAMES_RE, scopeTracker)
@@ -140,7 +126,7 @@ function createFactoryProcessor (
     for (const parsedFactoryCall of parsedFactoryCalls) {
       const factoryMeta = getFactoryByLocalName(parsedFactoryCall.factoryName)
       if (!factoryMeta) {
-        logger.error(`[nuxt:compiler] No factory function found for \`${parsedFactoryCall.functionName}\` in file \`${filePath}\`. This is a Nuxt bug.`)
+        buildDiagnostics.NUXT_B1008({ function: parsedFactoryCall.functionName, file: linkToAlias(filePath) })
         continue
       }
 
@@ -218,7 +204,7 @@ function createFactoryProcessor (
         continue
       }
 
-      logger.debug(`[nuxt:compiler] The factory function \`${factoryMeta.name}\` used to create \`${parsedFactoryCall.functionName}\` in file \`${filePath}\` is not imported and is not in auto-imports. Skipping processing.`)
+      logger.debug(`[nuxt:compiler] The factory function \`${factoryMeta.name}\` used to create \`${parsedFactoryCall.functionName}\` in file \`${linkToAlias(filePath)}\` is not imported and is not in auto-imports. Skipping processing.`)
     }
   }
 
@@ -389,7 +375,6 @@ export const KeyedFunctionFactoriesScanPlugin = (options: KeyedFunctionFactories
 // -------- unplugin for replacing keyed factory macros --------
 
 interface KeyedFunctionFactoriesPluginOptions {
-  sourcemap: boolean
   factories: KeyedFunctionFactory[]
   alias: Record<string, string>
   getAutoImports: () => Promise<Import[]>
@@ -424,23 +409,15 @@ export const KeyedFunctionFactoriesPlugin = (options: KeyedFunctionFactoriesPlug
         },
         code: { include: KEYED_FUNCTION_FACTORY_NAMES_RE },
       },
-      async handler (code, id) {
-        const s = new MagicString(code)
+      async handler (code, id, meta?: unknown) {
+        const s = rolldownString(code, id, meta)
         const scopeTracker = new ScopeTracker({
           preserveExitedScopes: true,
         })
         const autoImports = await options.getAutoImports()
         const autoImportsToSources = new Map<string, string>(autoImports.map(i => [i.as || i.name, i.from]))
-        const { processFactory } = createFactoryProcessor(
-          id,
-          scopeTracker,
-          namesToFactoryMeta,
-          findStaticImports(code).map(i => parseStaticImport(i)),
-          autoImportsToSources,
-          options.alias,
-        )
 
-        function rewriteFactoryMacro (node: IdentifierReference | MemberExpression | ParenthesizedExpression) {
+        function rewriteFactoryMacro (node: ESTree.IdentifierReference | ESTree.MemberExpression | ESTree.ParenthesizedExpression) {
           // TODO: use sth more robust for rewriting optionals
           if (node.type === 'Identifier') {
             // createUseFetch?.() -> createUseFetch?.__nuxt_factory()
@@ -467,11 +444,20 @@ export const KeyedFunctionFactoriesPlugin = (options: KeyedFunctionFactoriesPlug
           }
         }
 
-        const { program } = parseAndWalk(code, id, {
+        const { program, module } = parseAndWalk(code, id, {
           scopeTracker,
         })
 
         scopeTracker.freeze()
+
+        const { processFactory } = createFactoryProcessor(
+          id,
+          scopeTracker,
+          namesToFactoryMeta,
+          getStaticImports(code, module.staticImports),
+          autoImportsToSources,
+          options.alias,
+        )
 
         walk(program, {
           // no need for a scope tracker pre-pass, since we only care about imports
@@ -487,14 +473,7 @@ export const KeyedFunctionFactoriesPlugin = (options: KeyedFunctionFactoriesPlug
           },
         })
 
-        if (s.hasChanged()) {
-          return {
-            code: s.toString(),
-            map: options.sourcemap
-              ? s.generateMap({ hires: true })
-              : undefined,
-          }
-        }
+        return generateTransform(s, id)
       },
     },
   }

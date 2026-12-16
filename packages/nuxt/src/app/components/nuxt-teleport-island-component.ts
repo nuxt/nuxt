@@ -1,9 +1,10 @@
-import type { Component, InjectionKey } from 'vue'
+import type { Component, DefineSetupFnComponent, InjectionKey, SlotsType, VNode } from 'vue'
 import { Teleport, defineComponent, h, inject, provide, useId } from 'vue'
 import { useNuxtApp } from '../nuxt'
-// @ts-expect-error virtual file
+import { renderDiagnostics } from '../diagnostics/render'
+import { isVaporSlot } from './utils'
 import paths from '#build/component-chunk'
-// @ts-expect-error virtual file
+import { vapor } from '#build/nuxt.config.mjs'
 import { buildAssetsURL } from '#internal/nuxt/paths'
 
 type ExtendedComponent = Component & {
@@ -17,8 +18,15 @@ export const NuxtTeleportIslandSymbol = Symbol('NuxtTeleportIslandComponent') as
  * component only used with componentsIsland
  * this teleport the component in SSR only if it needs to be hydrated on client
  */
-/* @__PURE__ */
-export default defineComponent({
+interface NuxtTeleportIslandComponentProps {
+  nuxtClient?: boolean
+}
+
+type NuxtTeleportIslandComponentSlots = SlotsType<{
+  default?: () => VNode[]
+}>
+
+const NuxtTeleportIslandComponent = /* @__PURE__ */ defineComponent({
   name: 'NuxtTeleportIslandComponent',
   inheritAttrs: false,
   props: {
@@ -38,6 +46,12 @@ export default defineComponent({
     const islandContext = nuxtApp.ssrContext!.islandContext!
 
     return () => {
+      if (vapor && isVaporSlot(slots.default)) {
+        if (import.meta.dev) {
+          renderDiagnostics.NUXT_E4022()
+        }
+        return slots.default?.()
+      }
       const slot = slots.default!()[0]!
       const slotType = slot.type as ExtendedComponent
       const name = (slotType.__name || slotType.name) as string
@@ -54,4 +68,6 @@ export default defineComponent({
       }, []), h(Teleport, { to }, slot)]
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<NuxtTeleportIslandComponentProps, {}, NuxtTeleportIslandComponentSlots>
+
+export default NuxtTeleportIslandComponent

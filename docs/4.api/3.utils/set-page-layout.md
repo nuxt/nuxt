@@ -9,7 +9,7 @@ links:
 ---
 
 ::important
-`setPageLayout` allows you to dynamically change the layout of a page. It relies on access to the Nuxt context and therefore can only be called within the [Nuxt context](/docs/4.x/guide/going-further/nuxt-app#the-nuxt-context).
+`setPageLayout` allows you to dynamically change the layout of a page. It relies on access to the Nuxt context and therefore can only be called within the [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context).
 ::
 
 ```ts [app/middleware/custom-layout.ts]
@@ -19,7 +19,7 @@ export default defineNuxtRouteMiddleware((to) => {
 })
 ```
 
-## Passing Props to Layouts
+## Passing Props to Layouts :badge[v4.3]{color="info" size="xs" class="align-middle"}
 
 You can pass props to the layout by providing an object as the second argument:
 

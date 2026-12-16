@@ -28,7 +28,7 @@ useHead({
 ```
 
 ::warning
-If the data comes from a user or other untrusted source, we recommend you check out [`useHeadSafe`](/docs/4.x/api/composables/use-head-safe).
+If the data comes from a user or other untrusted source, we recommend you check out [`useHeadSafe`](/docs/api/composables/use-head-safe).
 ::
 
 ::note
@@ -92,7 +92,7 @@ See [@unhead/schema](https://github.com/unjs/unhead/blob/main/packages/vue/src/t
 
 This composable does not return any value. It registers the head metadata with Unhead, which manages the actual DOM updates.
 
-## Examples
+## Example
 
 ### Basic Meta Tags
 
@@ -181,4 +181,4 @@ useHead({
 </script>
 ```
 
-:read-more{to="/docs/4.x/getting-started/seo-meta"}
+:read-more{to="/docs/getting-started/seo-meta"}

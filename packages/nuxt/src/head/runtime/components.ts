@@ -1,5 +1,5 @@
 import { defineComponent, getCurrentInstance, inject, onUnmounted, provide, reactive } from 'vue'
-import type { PropType, VNodeNormalizedChildren } from 'vue'
+import type { DefineSetupFnComponent, PropType, SlotsType, VNode, VNodeNormalizedChildren } from 'vue'
 import type {
   BodyAttributes,
   HtmlAttributes,
@@ -18,6 +18,9 @@ import type {
   Target,
 } from './types'
 import { useHead } from '#app/composables/head'
+import { isVaporSlot } from '#app/components/utils'
+import { unheadDiagnostics } from '../../app/diagnostics/head'
+import { vapor } from '#build/nuxt.config.mjs'
 
 interface HeadComponents {
   base?: UnheadBase | null
@@ -33,23 +36,13 @@ type HeadComponentCtx = { input: HeadComponents, entry: ReturnType<typeof useHea
 const HeadComponentCtxSymbol = Symbol('head-component')
 
 const TagPositionProps = {
-  /**
-   * @deprecated Use tagPosition
-   */
-  body: { type: Boolean, default: undefined },
   tagPosition: { type: String as PropType<UnheadStyle['tagPosition']> },
 }
 
 function normalizeProps<T extends Record<string, any>> (_props: T, key?: string): Partial<T> {
   const props = Object.fromEntries(
     Object.entries(_props).filter(([_, value]) => value !== undefined),
-  ) as Partial<T> & { tagPosition?: UnheadStyle['tagPosition'], tagPriority: UnheadStyle['tagPriority'] }
-  if (typeof props.body !== 'undefined') {
-    props.tagPosition = props.body ? 'bodyClose' : 'head'
-  }
-  if (typeof props.renderPriority !== 'undefined') {
-    props.tagPriority = props.renderPriority
-  }
+  ) as Partial<T>
   return {
     ...props,
     key,
@@ -123,17 +116,54 @@ const globalProps = {
   title: String,
   translate: String,
   /**
-   * @deprecated Use tagPriority
-   */
-  renderPriority: [String, Number],
-  /**
    * Unhead prop to modify the priority of the tag.
    */
   tagPriority: { type: [String, Number] as PropType<UnheadStyle['tagPriority']> },
 }
 
+interface GlobalProps {
+  accesskey?: string
+  autocapitalize?: string
+  autofocus?: boolean
+  class?: string | Record<string, any> | Array<any>
+  contenteditable?: boolean
+  contextmenu?: string
+  dir?: string
+  draggable?: boolean
+  enterkeyhint?: string
+  exportparts?: string
+  hidden?: boolean
+  id?: string
+  inputmode?: string
+  is?: string
+  itemid?: string
+  itemprop?: string
+  itemref?: string
+  itemscope?: string
+  itemtype?: string
+  lang?: string
+  nonce?: string
+  part?: string
+  slot?: string
+  spellcheck?: boolean
+  style?: string | Record<string, any> | Array<any>
+  tabindex?: string
+  title?: string
+  translate?: string
+  /**
+   * Unhead prop to modify the priority of the tag.
+   */
+  tagPriority?: UnheadStyle['tagPriority']
+}
+
+interface TagPositionPropsType {
+  tagPosition?: UnheadStyle['tagPosition']
+}
+
+type SlotWithDefault = SlotsType<{ default?: () => VNode[] }>
+
 // <noscript>
-export const NoScript = defineComponent({
+export const NoScript: DefineSetupFnComponent<GlobalProps & TagPositionPropsType & { title?: string }, {}, SlotWithDefault> = defineComponent({
   name: 'NoScript',
   inheritAttrs: false,
   props: {
@@ -152,6 +182,9 @@ export const NoScript = defineComponent({
     const key = useVNodeStringKey()
     return () => {
       const noscript = normalizeProps(props, key) as Noscript
+      if (import.meta.dev && vapor && isVaporSlot(slots.default)) {
+        unheadDiagnostics.NUXT_E6004({ component: 'Noscript' })
+      }
       const slotVnodes = slots.default?.()
       const textContent: VNodeNormalizedChildren[] = []
       if (slotVnodes) {
@@ -162,17 +195,36 @@ export const NoScript = defineComponent({
         }
       }
       if (textContent.length > 0) {
-        noscript.innerHTML = textContent.join('')
+        noscript.textContent = textContent.join('')
       }
       input.noscript![idx] = noscript
       update()
       return null
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<GlobalProps & TagPositionPropsType & { title?: string }, {}, SlotWithDefault>
+
+interface LinkComponentProps extends GlobalProps, TagPositionPropsType {
+  as?: string
+  crossorigin?: CrossOrigin
+  disabled?: boolean
+  fetchpriority?: FetchPriority
+  href?: string
+  hreflang?: string
+  imagesizes?: string
+  imagesrcset?: string
+  integrity?: string
+  media?: string
+  prefetch?: boolean
+  referrerpolicy?: ReferrerPolicy
+  rel?: LinkRelationship
+  sizes?: string
+  title?: string
+  type?: string
+}
 
 // <link>
-export const Link = defineComponent({
+export const Link: DefineSetupFnComponent<LinkComponentProps> = defineComponent({
   name: 'Link',
   inheritAttrs: false,
   props: {
@@ -197,15 +249,11 @@ export const Link = defineComponent({
     sizes: String,
     title: String,
     type: String,
-    /** @deprecated **/
-    methods: String,
-    /** @deprecated **/
-    target: String as PropType<Target>,
   },
   setup (props) {
     const { input, update } = useHeadComponentCtx()
     input.link ||= []
-    const idx: keyof typeof input.link = input.link.push({}) - 1
+    const idx: keyof typeof input.link = input.link.push(null) - 1
     const key = useVNodeStringKey()
 
     onUnmounted(() => {
@@ -219,10 +267,15 @@ export const Link = defineComponent({
       return null
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<LinkComponentProps>
+
+interface BaseComponentProps extends GlobalProps {
+  href?: string
+  target?: Target
+}
 
 // <base>
-export const Base = defineComponent({
+export const Base: DefineSetupFnComponent<BaseComponentProps> = defineComponent({
   name: 'Base',
   inheritAttrs: false,
   props: {
@@ -243,10 +296,10 @@ export const Base = defineComponent({
       return null
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<BaseComponentProps>
 
 // <title>
-export const Title = defineComponent({
+export const Title: DefineSetupFnComponent<{}, {}, SlotWithDefault> = defineComponent({
   name: 'Title',
   inheritAttrs: false,
   setup (_, { slots }) {
@@ -259,18 +312,28 @@ export const Title = defineComponent({
       const defaultSlot = slots.default?.()
       input.title = defaultSlot?.[0]?.children ? String(defaultSlot?.[0]?.children) : undefined
       if (import.meta.dev) {
-        if (defaultSlot && (defaultSlot.length > 1 || (defaultSlot[0] && typeof defaultSlot[0].children !== 'string'))) {
-          console.error('<Title> can take only one string in its default slot.')
+        if (vapor && isVaporSlot(slots.default)) {
+          unheadDiagnostics.NUXT_E6004({ component: 'Title' })
+        } else if (defaultSlot && (defaultSlot.length > 1 || (defaultSlot[0] && typeof defaultSlot[0].children !== 'string'))) {
+          unheadDiagnostics.NUXT_E6002()
         }
       }
       update()
       return null
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<{}, {}, SlotWithDefault>
+
+interface MetaComponentProps extends GlobalProps {
+  charset?: string
+  content?: string
+  httpEquiv?: HTTPEquiv
+  name?: string
+  property?: string
+}
 
 // <meta>
-export const Meta = defineComponent({
+export const Meta: DefineSetupFnComponent<MetaComponentProps> = defineComponent({
   name: 'Meta',
   inheritAttrs: false,
   props: {
@@ -285,7 +348,7 @@ export const Meta = defineComponent({
     const { input, update } = useHeadComponentCtx()
     const key = useVNodeStringKey()
     input.meta ||= []
-    const idx: keyof typeof input.meta = input.meta.push({}) - 1
+    const idx: keyof typeof input.meta = input.meta.push(null) - 1
     onUnmounted(() => {
       input.meta![idx] = null
       update()
@@ -301,10 +364,17 @@ export const Meta = defineComponent({
       return null
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<MetaComponentProps>
+
+interface StyleComponentProps extends GlobalProps, TagPositionPropsType {
+  type?: string
+  media?: string
+  nonce?: string
+  title?: string
+}
 
 // <style>
-export const Style = defineComponent({
+export const Style: DefineSetupFnComponent<StyleComponentProps, {}, SlotWithDefault> = defineComponent({
   name: 'Style',
   inheritAttrs: false,
   props: {
@@ -314,11 +384,6 @@ export const Style = defineComponent({
     media: String,
     nonce: String,
     title: String,
-    /** @deprecated **/
-    scoped: {
-      type: Boolean,
-      default: undefined,
-    },
   },
   setup (props, { slots }) {
     const { input, update } = useHeadComponentCtx()
@@ -331,32 +396,41 @@ export const Style = defineComponent({
     })
     return () => {
       const style = normalizeProps(props, key) as UnheadStyle
+      if (import.meta.dev && vapor && isVaporSlot(slots.default)) {
+        unheadDiagnostics.NUXT_E6004({ component: 'Style' })
+      }
       const textContent = slots.default?.()?.[0]?.children
       if (textContent) {
         if (import.meta.dev && typeof textContent !== 'string') {
-          console.error('<Style> can only take a string in its default slot.')
+          unheadDiagnostics.NUXT_E6003()
         }
         input.style![idx] = style
-        style.textContent = textContent
+        style.textContent = textContent as string
       }
       update()
       return null
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<StyleComponentProps, {}, SlotWithDefault>
 
 // <head>
-export const Head = defineComponent({
+export const Head: DefineSetupFnComponent<{}, {}, SlotWithDefault> = defineComponent({
   name: 'Head',
   inheritAttrs: false,
   setup: (_props, ctx) => {
     createHeadComponentCtx()
     return () => ctx.slots.default?.()
   },
-})
+}) as unknown as DefineSetupFnComponent<{}, {}, SlotWithDefault>
+
+interface HtmlComponentProps extends GlobalProps {
+  manifest?: string
+  version?: string
+  xmlns?: string
+}
 
 // <html>
-export const Html = defineComponent({
+export const Html: DefineSetupFnComponent<HtmlComponentProps, {}, SlotWithDefault> = defineComponent({
   name: 'Html',
   inheritAttrs: false,
   props: {
@@ -377,10 +451,10 @@ export const Html = defineComponent({
       return ctx.slots.default?.()
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<HtmlComponentProps, {}, SlotWithDefault>
 
 // <body>
-export const Body = defineComponent({
+export const Body: DefineSetupFnComponent<GlobalProps, {}, SlotWithDefault> = defineComponent({
   name: 'Body',
   inheritAttrs: false,
   props: globalProps,
@@ -396,4 +470,4 @@ export const Body = defineComponent({
       return ctx.slots.default?.()
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<GlobalProps, {}, SlotWithDefault>

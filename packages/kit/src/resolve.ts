@@ -2,14 +2,16 @@ import { promises as fsp } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'pathe'
-import { type GlobOptions, glob } from 'tinyglobby'
+import { glob } from 'tinyglobby'
 import { resolveModulePath } from 'exsolve'
-import { resolveAlias as _resolveAlias } from 'pathe/utils'
-import { parseNodeModulePath } from 'mlly'
+import { resolveAlias as _resolveAlias, normalizeAliases } from 'pathe/utils'
 import { directoryToURL } from './internal/esm.ts'
+import { parseNodeModulePath } from './internal/node-module.ts'
 import { tryUseNuxt } from './context.ts'
 import { isIgnored } from './ignore.ts'
 import { type RequirePicked, toArray } from './utils.ts'
+import { kitDiagnostics } from './diagnostics/kit-api.ts'
+import { DEFAULT_JS_FILE_EXTENSIONS } from './constants.ts'
 
 export interface ResolvePathOptions {
   /** Base for resolving paths from. Default is Nuxt rootDir. */
@@ -66,26 +68,30 @@ export async function resolvePath (path: string, opts: ResolvePathOptions = {}):
     return res.path
   }
 
-  // Return normalized input
   return opts.fallbackToOriginal ? path : res.path
 }
 
 /**
- * Try to resolve first existing file in paths
+ * Try to resolve the first existing file in paths, or directory when `type` is `'dir'`
  */
+export function findPath (paths: string | string[], opts?: ResolvePathOptions): Promise<string | null>
+/**
+ * @deprecated Use the `type` option instead: `findPath(paths, { type: 'dir' })`.
+ */
+export function findPath (paths: string | string[], opts: ResolvePathOptions | undefined, pathType: PathType): Promise<string | null>
 export async function findPath (paths: string | string[], opts?: ResolvePathOptions, pathType: PathType = 'file'): Promise<string | null> {
+  const type = opts?.type || pathType
+
   for (const path of toArray(paths)) {
     const res = await _resolvePathGranularly(path, {
       ...opts,
-      // TODO: this is for backwards compatibility, remove the `pathType` argument in Nuxt 5
-      type: opts?.type || pathType,
+      type,
     })
 
-    if (!res.type || (pathType && res.type !== pathType)) {
+    if (!res.type || res.type !== type) {
       continue
     }
 
-    // Check file system
     if (res.virtual || await existsSensitive(res.path)) {
       return res.path
     }
@@ -98,7 +104,32 @@ export async function findPath (paths: string | string[], opts?: ResolvePathOpti
  */
 export function resolveAlias (path: string, alias?: Record<string, string>): string {
   alias ||= tryUseNuxt()?.options.alias || {}
-  return _resolveAlias(path, alias)
+  return _resolveAliasWithMemoizedAliases(path, alias)
+}
+
+// TODO: remove once https://github.com/unjs/pathe/pull/280 is released
+const normalizedAliasesCache = new WeakMap<Record<string, string>, { entries: [string, string][], aliases: Record<string, string> }>()
+
+function _resolveAliasWithMemoizedAliases (path: string, aliases: Record<string, string>): string {
+  const entries = Object.entries(aliases)
+  let cached = normalizedAliasesCache.get(aliases)
+  if (!cached || !_entriesEqual(cached.entries, entries)) {
+    cached = { entries, aliases: normalizeAliases(aliases) }
+    normalizedAliasesCache.set(aliases, cached)
+  }
+  return _resolveAlias(path, cached.aliases)
+}
+
+function _entriesEqual (a: [string, string][], b: [string, string][]): boolean {
+  if (a.length !== b.length) {
+    return false
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]![0] !== b[i]![0] || a[i]![1] !== b[i]![1]) {
+      return false
+    }
+  }
+  return true
 }
 
 export interface Resolver {
@@ -111,7 +142,7 @@ export interface Resolver {
  */
 export function createResolver (base: string | URL): Resolver {
   if (!base) {
-    throw new Error('`base` argument is missing for createResolver(base)!')
+    throw kitDiagnostics.NUXT_B8002({}, { method: 'error' })
   }
 
   base = base.toString()
@@ -120,8 +151,8 @@ export function createResolver (base: string | URL): Resolver {
   }
 
   return {
-    resolve: (...path) => resolve(base as string, ...path),
-    resolvePath: (path, opts) => resolvePath(path, { cwd: base as string, ...opts }),
+    resolve: (...path) => resolve(base, ...path),
+    resolvePath: (path, opts) => resolvePath(path, { cwd: base, ...opts }),
   }
 }
 
@@ -130,14 +161,14 @@ export async function resolveNuxtModule (base: string, paths: string[]): Promise
   const resolver = createResolver(base)
 
   for (const path of paths) {
-    if (path.startsWith(base)) {
+    if (path.startsWith(base) && !path.includes('node_modules')) {
       resolved.push(path.split('/index.ts')[0]!)
       continue
     }
     const resolvedPath = await resolver.resolvePath(path)
-    const dir = parseNodeModulePath(resolvedPath).dir
-    if (dir) {
-      resolved.push(dir)
+    const { dir, name } = parseNodeModulePath(resolvedPath)
+    if (dir && name) {
+      resolved.push(dir + name)
       continue
     }
     const index = resolvedPath.lastIndexOf(path)
@@ -170,18 +201,13 @@ async function _resolvePathType (path: string, opts: ResolvePathOptions = {}, sk
     return
   }
 
-  const fd = await fsp.open(path, 'r').catch(() => null)
-  try {
-    const stats = await fd?.stat()
-    if (stats) {
-      return {
-        path,
-        type: stats.isFile() ? 'file' : 'dir',
-        virtual: false,
-      }
+  const stats = await fsp.stat(path).catch(() => null)
+  if (stats) {
+    return {
+      path,
+      type: stats.isFile() ? 'file' : 'dir',
+      virtual: false,
     }
-  } finally {
-    fd?.close()
   }
 }
 
@@ -190,7 +216,6 @@ function normalizeExtension (ext: string) {
 }
 
 async function _resolvePathGranularly (path: string, opts: RequirePicked<ResolvePathOptions, 'type'> = { type: 'file' }): Promise<PathResolution> {
-  // Always normalize input
   const _path = path
   path = normalize(path)
 
@@ -202,16 +227,13 @@ async function _resolvePathGranularly (path: string, opts: RequirePicked<Resolve
     }
   }
 
-  // Use current nuxt options
   const nuxt = tryUseNuxt()
   const cwd = opts.cwd || (nuxt ? nuxt.options.rootDir : process.cwd())
-  const extensions = opts.extensions || (nuxt ? nuxt.options.extensions : ['.ts', '.mjs', '.cjs', '.json'])
+  const extensions = opts.extensions || (nuxt ? nuxt.options.extensions : [...DEFAULT_JS_FILE_EXTENSIONS, '.json'])
   const modulesDir = nuxt ? nuxt.options.modulesDir : []
 
-  // Resolve aliases
-  path = _resolveAlias(path, opts.alias ?? nuxt?.options.alias ?? {})
+  path = _resolveAliasWithMemoizedAliases(path, opts.alias ?? nuxt?.options.alias ?? {})
 
-  // Resolve relative to cwd
   if (!isAbsolute(path)) {
     path = resolve(cwd, path)
   }
@@ -221,7 +243,6 @@ async function _resolvePathGranularly (path: string, opts: RequirePicked<Resolve
     return res
   }
 
-  // Check possible extensions
   if (opts.type === 'file') {
     for (const ext of extensions) {
       const normalizedExt = normalizeExtension(ext)
@@ -255,7 +276,6 @@ async function _resolvePathGranularly (path: string, opts: RequirePicked<Resolve
     }
   }
 
-  // Return normalized input
   return {
     path,
   }
@@ -286,7 +306,7 @@ function existsInVFS (path: string, nuxt = tryUseNuxt()) {
  * @param opts.ignore additional glob patterns to ignore
  * @returns sorted array of absolute file paths
  */
-export async function resolveFiles (path: string, pattern: string | string[], opts: { followSymbolicLinks?: boolean, ignore?: GlobOptions['ignore'] } = {}): Promise<string[]> {
+export async function resolveFiles (path: string, pattern: string | string[], opts: { followSymbolicLinks?: boolean, ignore?: string | readonly string[] } = {}): Promise<string[]> {
   const files: string[] = []
   for (const p of await glob(pattern, { cwd: path, followSymbolicLinks: opts.followSymbolicLinks ?? true, absolute: true, ignore: opts.ignore })) {
     if (!isIgnored(p)) {

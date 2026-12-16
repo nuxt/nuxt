@@ -1,46 +1,165 @@
-import { useNitroHooks } from 'nitro/app'
-import type { RenderResponse } from 'nitro/types'
-import type { Link, SerializableHead } from '@unhead/vue/types'
+import type { Link } from '@unhead/vue/types'
 import { destr } from 'destr'
+import { HTTPError, getQuery } from 'nitro/h3'
 import type { H3Event } from 'nitro/h3'
-import { HTTPError, defineEventHandler, getQuery, readBody } from 'nitro/h3'
-import { resolveUnrefHeadInput } from '@unhead/vue'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
-import type { NuxtIslandContext, NuxtIslandResponse } from 'nuxt/app'
-import { islandCache, islandPropCache } from '../utils/cache'
-import { createSSRContext } from '../utils/renderer/app'
-import { getSSRRenderer } from '../utils/renderer/build-files'
-import { renderInlineStyles } from '../utils/renderer/inline-styles'
-import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from '../utils/renderer/islands'
+import { FastResponse } from 'srvx'
+import { filterIslandProps, getIslandHash } from '#app/island-hash'
+import { findUnsafeIslandPropKey } from '#app/island-props'
+import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
+import { mergeIslandHead } from '../utils/island-head'
+import type { NuxtIslandContext, NuxtIslandResponse } from '#app/types'
+import { traceAsync } from '#app/internal/tracing'
+import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
+import { serverDiagnostics } from '../diagnostics'
+import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
+import { createSSRContext } from 'nuxt/internal/renderer/app'
+import { patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
+import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
+import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
+import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
+import { urlHash } from 'nuxt/internal/renderer/url'
+import { createEvent } from '../utils/base'
+import { applyIslandPrerenderHints } from '../utils/prerender'
+import { recordDevClientCss } from '../utils/renderer/dev-client-css'
+
+import { isNullBodyStatus, rendererInstance } from '../utils/renderer/options'
+import { prerenderRenderingURLs } from '../utils/cache'
+import { useKV } from 'nitro/kv'
+import type { Storage } from 'unstorage'
+
+export const islandCache: Storage<NuxtIslandResponse> | null = import.meta.prerender ? useKV<NuxtIslandResponse>('internal:nuxt:prerender:island') : null
+export const islandPropCache: Storage<string> | null = import.meta.prerender ? useKV<string>('internal:nuxt:prerender:island-props') : null
 
 const ISLAND_SUFFIX_RE = /\.json(?:\?.*)?$/
+const ISLAND_PATH_PREFIX = '/__nuxt_island/'
 
-const handler: ReturnType<typeof defineEventHandler> = defineEventHandler(async (event) => {
-  event.res.headers.set('content-type', 'application/json;charset=utf-8')
-  event.res.headers.set('x-powered-by', 'Nuxt')
+/** A response produced by the render itself (redirect, abort, ...), bound to the request that made it. */
+interface RawIslandResponse { raw: Response }
 
-  const islandPath = event.url.pathname
-  if (import.meta.prerender && await islandCache!.hasItem(islandPath)) {
-    return islandCache!.getItem(islandPath) as Promise<Partial<RenderResponse>>
+type IslandRenderResult = NuxtIslandResponse | RawIslandResponse
+
+/**
+ * Renders in flight, keyed by island path, so that pages prerendered in parallel share a
+ * single render of an island they both embed instead of racing to write its cache entry
+ * (which fails the build with `EPERM` on Windows).
+ */
+const inFlightIslands: Map<string, Promise<IslandRenderResult>> | null = import.meta.prerender ? new Map() : null
+
+async function handleIsland (event: H3Event): Promise<Response> {
+  try {
+    event.res.headers.set('content-type', 'application/json;charset=utf-8')
+    event.res.headers.set('x-powered-by', 'Nuxt')
+
+    if (!import.meta.prerender) {
+      return toResponse(event, await renderIsland(event))
+    }
+
+    const islandPath = event.url.pathname
+    const stack = prerenderRenderingURLs!.getStore()
+    if (stack?.includes(islandPath)) {
+      const chain = [...stack, islandPath].map(url => `\`${url}\``).join(' -> ')
+      prerenderDiagnostics.NUXT_E8019({ url: islandPath, chain })
+      return new FastResponse(null, { status: 508, statusText: 'Loop Detected' })
+    }
+
+    // Only a render holding no claim of its own may wait on another, or two nested island
+    // renders could await each other's claim and hang the build.
+    if (!stack?.some(url => url.startsWith(ISLAND_PATH_PREFIX))) {
+      // a raw response cannot be shared, so fall through and render our own
+      const shared = await inFlightIslands!.get(islandPath)
+      if (shared && !('raw' in shared)) {
+        return toResponse(event, shared)
+      }
+    }
+
+    return toResponse(event, await prerenderIsland(event, islandPath))
+  } catch (error) {
+    if (import.meta.prerender) {
+      applyIslandPrerenderHints(event)
+    }
+    rethrowWithResponseHeaders(event, error)
   }
+}
 
+const handler: ((event: H3Event) => Promise<Response>) & { fetch: (request: Request) => Promise<Response> } = Object.assign(
+  (event: H3Event) => handleIsland(event),
+  {
+    fetch: (request: Request) => handleIsland(createEvent(request)),
+  },
+)
+
+export default handler
+
+function toResponse (event: H3Event, result: IslandRenderResult): Response {
+  if (import.meta.prerender) {
+    applyIslandPrerenderHints(event)
+  }
+  return 'raw' in result
+    ? returnRenderResponse(rendererInstance.options, event, result.raw)
+    : new FastResponse(isNullBodyStatus(event.res.status) ? null : JSON.stringify(result), event.res)
+}
+
+function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRenderResult> {
+  const stack = prerenderRenderingURLs!.getStore()
+  const promise: Promise<IslandRenderResult> = prerenderRenderingURLs!.run([...(stack || []), islandPath], async () => {
+    const cached = await islandCache!.getItem(islandPath)
+    if (cached) {
+      return cached
+    }
+
+    const result = await renderIsland(event)
+    if (!('raw' in result)) {
+      await islandCache!.setItem(islandPath, result)
+      // without the props entry, a later request for the bare path hashes empty props and is rejected
+      await islandPropCache!.setItem(islandPath, islandPath + event.url.search + urlHash(event.url))
+    }
+    return result
+  }).finally(() => {
+    // a waiter that received a raw response can claim the path while we are still
+    // registered, so only retire our own entry
+    if (inFlightIslands!.get(islandPath) === promise) {
+      inFlightIslands!.delete(islandPath)
+    }
+  })
+
+  inFlightIslands!.set(islandPath, promise)
+
+  return promise
+}
+
+async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   const islandContext = await getIslandContext(event)
 
   const ssrContext = {
-    ...createSSRContext(event),
+    ...createSSRContext(rendererInstance.options, event),
     islandContext,
     noSSR: false,
     url: islandContext.url,
   }
 
   // Render app
-  const renderer = await getSSRRenderer()
+  const renderer = await rendererInstance.getSSRRenderer()
 
-  const renderResult = await renderer.renderToString(ssrContext).catch(async (err) => {
+  const renderResult = await (tracingChannelNuxt
+    ? traceAsync('nuxt.island', { event, ssrContext, islandContext }, () => renderer.renderToString(ssrContext))
+    : renderer.renderToString(ssrContext)
+  ).catch(async (err) => {
+    if (ssrContext['~renderResponse'] && (err as Error)?.message === 'skipping render') {
+      return {} as Awaited<ReturnType<typeof renderer.renderToString>>
+    }
     await ssrContext.nuxt?.hooks.callHook('app:error', err)
     throw err
   })
+
+  // Fire `app:rendered` before checking `~renderResponse` (matches `renderer.ts`), so
+  // anything hooking into it, like `useCookie`, will still work on redirect/reject.
+  await ssrContext.nuxt?.hooks.callHook('app:rendered', { ssrContext, renderResult })
+
+  if (ssrContext['~renderResponse']) {
+    return { raw: toRenderResponse(rendererInstance.options, ssrContext['~renderResponse']) }
+  }
 
   // Handle errors
   if (ssrContext.payload?.error) {
@@ -49,73 +168,122 @@ const handler: ReturnType<typeof defineEventHandler> = defineEventHandler(async 
 
   const inlinedStyles = await renderInlineStyles(ssrContext.modules ?? [])
 
-  await ssrContext.nuxt?.hooks.callHook('app:rendered', { ssrContext, renderResult })
-
   if (inlinedStyles.length) {
     ssrContext.head.push({ style: inlinedStyles })
   }
 
   if (import.meta.dev) {
+    // refresh  per-request CSS from the builder's module graph post-render
+    await recordDevClientCss(event)
+    // ... and patch it into the manifest.
+    patchDevClientCss(event, renderer.rendererContext)
     const { styles } = getRequestDependencies(ssrContext, renderer.rendererContext)
 
     const link: Link[] = []
+    const modules = ssrContext.modules ?? []
     for (const resource of Object.values(styles)) {
       // Do not add links to resources that are inlined (vite v5+)
       if ('inline' in getURLQuery(resource.file)) {
         continue
       }
-      // Add CSS links in <head> for CSS files
-      // - in dev mode when rendering an island and the file has scoped styles and is not a page
-      if (resource.file.includes('scoped') && !resource.file.includes('pages/')) {
+      // The dev CSS set covers the whole module graph, so restrict it to the styles of the
+      // components this island rendered.
+      if (isStyleOfModule(resource.file, modules)) {
         link.push({ rel: 'stylesheet', href: renderer.rendererContext.buildAssetsURL(resource.file), crossorigin: '' })
       }
     }
     if (link.length) {
-      ssrContext.head.push({ link }, { mode: 'server' })
-    }
-  }
-
-  const islandHead: SerializableHead = {}
-  for (const entry of ssrContext.head.entries.values()) {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    for (const [key, value] of Object.entries(resolveUnrefHeadInput(entry.input as any) as SerializableHead)) {
-      const currentValue = islandHead[key as keyof SerializableHead]
-      if (Array.isArray(currentValue)) {
-        currentValue.push(...value)
-      } else {
-        islandHead[key as keyof SerializableHead] = value
-      }
+      ssrContext.head.push({ link })
     }
   }
 
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
-    head: islandHead,
+    head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),
   }
 
-  await useNitroHooks().callHook('render:island', islandResponse, { event, islandContext })
+  await rendererInstance.hooks.callHook('render:island', islandResponse, { event, islandContext })
 
-  if (import.meta.prerender) {
-    const requestUrl = islandPath + event.url.search + event.url.hash
-    await islandCache!.setItem(islandPath, islandResponse)
-    await islandPropCache!.setItem(islandPath, requestUrl)
-  }
   return islandResponse
-})
+}
 
-export default handler
-
-const ISLAND_PATH_PREFIX = '/__nuxt_island/'
 const VALID_COMPONENT_NAME_RE = /^[a-z][\w.-]*$/i
 
+async function drainBody (event: H3Event) {
+  if (!event.req.body) { return }
+  const reader = event.req.body.getReader()
+  try {
+    for (;;) {
+      const { done } = await reader.read()
+      if (done) { break }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+// Read a non-GET island body, refusing oversized or deeply nested input before the JSON
+// parse and hash run on it.
+async function readGuardedIslandBody (event: H3Event): Promise<NuxtIslandContext> {
+  const contentLength = Number(event.req.headers.get('content-length'))
+  if (contentLength > MAX_ISLAND_BODY_BYTES) {
+    if (contentLength <= MAX_ISLAND_DRAIN_BYTES) {
+      await drainBody(event)
+    }
+    throw new HTTPError({ status: 413, statusText: 'Island request body too large' })
+  }
+
+  // Stream with a running byte count rather than buffering: a chunked request carries no
+  // `content-length`, so the header check alone can't bound an unbounded body.
+  let received = 0
+  let raw = ''
+  let overflowed = false
+  if (event.req.body) {
+    const decoder = new TextDecoder()
+    // Read through a reader rather than `for await`: async iteration of a `ReadableStream` is
+    // a runtime extension, not part of the stream spec, so it is absent on some deploy targets.
+    const reader = event.req.body.getReader()
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) { break }
+        received += value.byteLength
+        if (received > MAX_ISLAND_BODY_BYTES) {
+          // Stop buffering (memory stays bounded) but keep draining so the request is fully
+          // consumed: bailing out mid-upload resets the socket and poisons connection reuse
+          // for the next request on the same keep-alive connection.
+          overflowed = true
+          continue
+        }
+        raw += decoder.decode(value, { stream: true })
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    raw += decoder.decode()
+  }
+  if (overflowed) {
+    throw new HTTPError({ status: 413, statusText: 'Island request body too large' })
+  }
+  if (!raw) {
+    return {} as NuxtIslandContext
+  }
+  if (exceedsMaxDepth(raw)) {
+    throw new HTTPError({ status: 400, statusText: 'Island request body too deeply nested' })
+  }
+
+  return destr<NuxtIslandContext>(raw) || {} as NuxtIslandContext
+}
+
 async function getIslandContext (event: H3Event): Promise<NuxtIslandContext> {
-  let url = event.url.pathname + event.url.search + event.url.hash
+  let url = event.url.pathname + event.url.search + urlHash(event.url)
   const islandPath = event.url.pathname
   if (import.meta.prerender && await islandPropCache!.hasItem(islandPath)) {
-    // rehydrate props from cache so we can rerender island if cache does not have it any more
+    // for prerender, the original request URL (with query) is rehydrated from cache
+    // so that re-renders of the same island path use the original props
     url = await islandPropCache!.getItem(islandPath) as string
   }
 
@@ -131,14 +299,59 @@ async function getIslandContext (event: H3Event): Promise<NuxtIslandContext> {
     throw new HTTPError({ status: 400, statusText: 'Invalid island component name' })
   }
 
-  const context = event.req.method === 'GET' ? getQuery<NuxtIslandContext>(event) : await readBody<NuxtIslandContext>(event)
+  const rawContext = event.req.method === 'GET' ? getQuery<NuxtIslandContext>(event) : await readGuardedIslandBody(event)
+  const serializedProps = typeof rawContext?.props === 'string' ? rawContext.props : '{}'
 
-  // Only extract known context fields to prevent arbitrary data injection
+  // Bound the props string before parsing/hashing (GET carries them in the query, not the
+  // guarded body).
+  if (exceedsMaxBytes(serializedProps)) {
+    throw new HTTPError({ status: 413, statusText: 'Island request props too large' })
+  }
+  if (exceedsMaxDepth(serializedProps)) {
+    throw new HTTPError({ status: 400, statusText: 'Island request props too deeply nested' })
+  }
+
+  // Reconstruct the `context` object as the client computed its hash over.
+  // `<NuxtIsland>` sends `{ ...props.context, props: serializedProps }`
+  const clientContext: Record<string, any> = {}
+  if (rawContext && typeof rawContext === 'object') {
+    for (const key in rawContext) {
+      if (key !== 'props') {
+        clientContext[key] = (rawContext as Record<string, any>)[key]
+      }
+    }
+  }
+
+  // Strip `data-v-*` scoped-style markers so the hashed and rendered prop sets match.
+  const parsed = destr(serializedProps)
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new HTTPError({ status: 400, statusText: 'Invalid island request props' })
+  }
+  const parsedProps = filterIslandProps(parsed)
+
+  // Bind the response to the URL: a request whose URL-resident `hashId` does not match
+  // the actual (name, props, context) is rejected.
+  const expectedHash = getIslandHash({ name: componentName, props: parsedProps, context: clientContext })
+  if (!hashId || hashId !== expectedHash) {
+    throw new HTTPError({ status: 400, statusText: 'Invalid island request hash' })
+  }
+
+  // A `template` prop is only executable with the runtime compiler bundled, so this reject
+  // (which would otherwise trip on legitimate data keyed `template`) is scoped to it.
+  if (runtimeCompiler && findUnsafeIslandPropKey(parsedProps)) {
+    // The detail goes to the server console; echoing it would confirm to an unauthenticated
+    // caller that the runtime compiler is bundled.
+    if (import.meta.dev) {
+      serverDiagnostics.NUXT_E8005()
+    }
+    throw new HTTPError({ status: 400, statusText: 'Invalid island request props' })
+  }
+
   return {
-    url: typeof context?.url === 'string' ? context.url : '/',
+    url: typeof rawContext?.url === 'string' ? rawContext.url : '/',
     id: hashId,
     name: componentName,
-    props: destr(context?.props) || {},
+    props: parsedProps,
     slots: {},
     components: {},
   }

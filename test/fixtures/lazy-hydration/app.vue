@@ -1,5 +1,3 @@
 <template>
-  <div>
-    <LazyHydrateNeverComponent hydrate-never />
-  </div>
+  <NuxtPage />
 </template>

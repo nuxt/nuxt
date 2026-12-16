@@ -10,7 +10,10 @@
   "dependencies": {
     "nuxt": "workspace:*"
   },
+  "devDependencies": {
+    "@nuxt/devtools": "catalog:dev"
+  },
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": "^22.21.0 || ^24.15.0 || >=26.0.0"
   }
 }

@@ -22,11 +22,12 @@
     "noEmit": true,
     /* If your code runs in the DOM: */
     "lib": [
-      "es2022",
+      "es2023",
       "webworker",
       "dom",
       "dom.iterable"
     ],
+    "libReplacement": false,
     "paths": {
       "#app": [
         "./packages/nuxt/src/app/index"
@@ -34,18 +35,29 @@
       "#app/*": [
         "./packages/nuxt/src/app/*"
       ],
+      "#build/server-routes": [
+        "./packages/nuxt/src/build-stub-server-routes.d.ts"
+      ],
       "#unhead/composables": [
         "./packages/nuxt/src/head/runtime/composables"
+      ],
+      "nuxt/app": [
+        "./packages/nuxt/src/app/index"
+      ],
+      "nuxt/app/*": [
+        "./packages/nuxt/src/app/*"
       ]
     }
   },
   "exclude": [
     "**/dist/**",
+    "bench/fixtures/**",
     "**/.nuxt/**",
     "packages/nuxt/src/app/types/**",
+    "packages/nitropack-server/**",
+    "packages/kit/test/types-fixture/**",
     "packages/nuxt/meta.d.ts",
     "**/nuxt.d.ts",
-    "**/examples/**",
     "**/docs/**",
     "**/playground/**",
     "**/test/nuxt/**",

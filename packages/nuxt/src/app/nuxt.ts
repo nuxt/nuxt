@@ -1,32 +1,31 @@
+import './types/augments'
+
 import { effectScope, getCurrentInstance, getCurrentScope, hasInjectionContext, reactive, shallowReactive } from 'vue'
 import type { App, EffectScope, Ref, VNode, onErrorCaptured } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
-import type { HookCallback, Hookable } from 'hookable'
 import { createHooks } from 'hookable'
-import { getContext } from 'unctx'
-import type { UseContext } from 'unctx'
-import type { SSRContext, createRenderer } from 'vue-bundle-renderer/runtime'
-import type { EventHandlerRequest, H3Event } from '@nuxt/nitro-server/h3'
-import type { RenderResponse } from 'nitro/types'
-import type { LogObject } from 'consola'
-import type { VueHeadClient } from '@unhead/vue/types'
 
-import type { NuxtAppLiterals } from 'nuxt/app'
-
-import type { NuxtIslandContext } from './types'
+import { getContext } from './internal/context'
+import type { NuxtAppContext } from './internal/context'
+import type { DevServerLog, NuxtPayload, NuxtSSRContext, NuxtServerRuntimeHooks, PluginMeta } from './types'
 import type { RouteMiddleware } from './composables/router'
-import type { NuxtError } from './composables/error'
-import type { AsyncDataExecuteOptions, AsyncDataRequestStatus, DebouncedReturn } from './composables/asyncData'
+import type { AsyncDataExecuteOptions, AsyncDataRequestStatus } from './composables/asyncData'
 import type { NuxtAppManifestMeta } from './composables/manifest'
+import type { UseCookieOptions } from './composables/cookie'
+import { traceAsync } from './internal/tracing'
+import { guardedServerConfig } from './internal/runtime-config'
+import type { PrefetchScheduler } from './internal/prefetch'
 import type { LoadingIndicator } from './composables/loading-indicator'
-import type { RouteAnnouncer } from './composables/route-announcer'
 import type { NuxtAnnouncer } from './composables/announcer'
-import type { AppConfig, AppConfigInput, RuntimeConfig } from 'nuxt/schema'
+import type { ClientHeadState } from '../head/runtime/client-head-state'
+import type { AppConfig, AppConfigInput, NuxtHookCallback, NuxtHookRegistry, RuntimeConfig } from 'nuxt/schema'
 
-// @ts-expect-error virtual file
-import { appId, asyncCallHook, chunkErrorEvent, multiApp } from '#build/nuxt.config.mjs'
+import { appDiagnostics } from './diagnostics/core'
+import { appId, asyncCallHook, chunkErrorEvent, componentIslands, hasIslandOptOutPlugins, hasParallelPlugins, hasPluginDependencies, hasPluginHooks, multiApp, tracingChannelNuxt, vapor } from '#build/nuxt.config.mjs'
 
-export function getNuxtAppCtx (id: string = appId || 'nuxt-app'): UseContext<NuxtApp> {
+export type { DevServerLog, NuxtPayload, NuxtSSRContext, PluginMeta } from './types'
+
+export function getNuxtAppCtx (id: string = appId || 'nuxt-app'): NuxtAppContext<NuxtApp> {
   return getContext<NuxtApp>(id, {
     asyncContext: !!__NUXT_ASYNC_CONTEXT__ && import.meta.server,
   })
@@ -34,20 +33,20 @@ export function getNuxtAppCtx (id: string = appId || 'nuxt-app'): UseContext<Nux
 
 type HookResult = Promise<void> | void
 
-type AppRenderedContext = { ssrContext: NuxtApp['ssrContext'], renderResult: null | Awaited<ReturnType<ReturnType<typeof createRenderer>['renderToString']>> }
-export interface RuntimeNuxtHooks {
+// `app:error` and `app:rendered` are inherited from the server-addressable
+// subset in `./types`; the hooks declared here need the DOM lib for their
+// argument types (`App<Element>`, `VNode`, `ViewTransition`).
+export interface RuntimeNuxtHooks extends NuxtServerRuntimeHooks {
   'app:created': (app: App<Element>) => HookResult
   'app:beforeMount': (app: App<Element>) => HookResult
   'app:mounted': (app: App<Element>) => HookResult
-  'app:rendered': (ctx: AppRenderedContext) => HookResult
   'app:redirected': () => HookResult
   'app:suspense:resolve': (Component?: VNode) => HookResult
-  'app:error': (err: any) => HookResult
   'app:error:cleared': (options: { redirect?: string }) => HookResult
   'app:chunkError': (options: { error: any }) => HookResult
   'app:data:refresh': (keys?: string[]) => HookResult
   'app:manifest:update': (meta?: NuxtAppManifestMeta) => HookResult
-  'dev:ssr-logs': (logs: LogObject[]) => HookResult
+  'dev:ssr-logs': (logs: DevServerLog[]) => HookResult
   'link:prefetch': (link: string) => HookResult
   'page:start': (Component?: VNode) => HookResult
   'page:finish': (Component?: VNode) => HookResult
@@ -59,53 +58,11 @@ export interface RuntimeNuxtHooks {
   'vue:error': (...args: Parameters<Parameters<typeof onErrorCaptured>[0]>) => HookResult
 }
 
-export interface NuxtSSRContext extends SSRContext {
-  url: string
-  event: H3Event
-  runtimeConfig: RuntimeConfig
-  noSSR: boolean
-  /** whether we are rendering an SSR error */
-  error?: boolean
-  nuxt: _NuxtApp
-  payload: Partial<NuxtPayload>
-  head: VueHeadClient
-  /** This is used solely to render runtime config with SPA renderer. */
-  config?: Pick<RuntimeConfig, 'public' | 'app'>
-  teleports?: Record<string, string>
-  islandContext?: NuxtIslandContext
-  /** @internal */
-  ['~renderResponse']?: Partial<RenderResponse>
-  /** @internal */
-  ['~payloadReducers']: Record<string, (data: any) => any>
-  /** @internal */
-  ['~sharedPrerenderCache']?: {
-    get<T = unknown> (key: string): Promise<T> | undefined
-    set<T> (key: string, value: Promise<T>): Promise<void>
-  }
-  /** @internal */
-  ['~preloadManifest']?: boolean
-  /** @internal */
-  ['~lazyHydratedModules']?: Set<string>
-}
-
-export interface NuxtPayload {
-  path?: string
-  serverRendered?: boolean
-  prerenderedAt?: number
-  data: Record<string, any>
-  state: Record<string, any>
-  once: Set<string>
-  config?: Pick<RuntimeConfig, 'public' | 'app'>
-  error?: NuxtError | undefined
-  _errors: Record<string, NuxtError | undefined>
-  [key: string]: unknown
-}
-
 interface _NuxtApp {
   'vueApp': App<Element>
   'versions': Record<string, string>
 
-  'hooks': Hookable<RuntimeNuxtHooks>
+  'hooks': NuxtHookRegistry<RuntimeNuxtHooks>
   'hook': _NuxtApp['hooks']['hook']
   'callHook': _NuxtApp['hooks']['callHook']
 
@@ -115,7 +72,15 @@ interface _NuxtApp {
 
   /** @internal */
   '_cookies'?: Record<string, unknown>
+  /** @internal */
+  '_cookieJar'?: Record<string, string | undefined>
+  /** @internal */
+  '_appliedSetCookies'?: number
   '_cookiesChanged'?: Record<string, boolean>
+  /** @internal */
+  '_cookieWriters'?: Set<() => void>
+  /** @internal */
+  '_cookieRefs'?: Map<string, { cookie: Ref<any>, sync: (opts?: UseCookieOptions<any>) => void }>
   /**
    * The id of the Nuxt application.
    * @internal */
@@ -136,22 +101,25 @@ interface _NuxtApp {
     /** @internal */
     _deps: number
     /** @internal */
+    _on: () => void
+    /** @internal */
     _off: () => void
     /** @internal */
     _init: boolean
     /** @internal */
-    _execute: DebouncedReturn<[opts?: AsyncDataExecuteOptions | undefined], void>
+    _handlerSettled: boolean
+    /** @internal */
+    _execute: (opts?: AsyncDataExecuteOptions) => Promise<void>
     /** @internal */
     _hash?: Record<string, string | undefined>
     /** @internal */
     _abortController?: AbortController
+    /** @internal */
+    _initialCachedData?: unknown
   } | undefined>
 
   /** @internal */
-  '_state': Record<string, {
-    /** @internal */
-    _default: () => unknown
-  } | undefined>
+  '_state': Record<string, Map<EffectScope | undefined, () => unknown> | undefined>
 
   /** @internal */
   '_loadingIndicator'?: LoadingIndicator
@@ -168,12 +136,15 @@ interface _NuxtApp {
   '_processingMiddleware'?: string | boolean
 
   /** @internal */
+  '_middlewareTo'?: Pick<RouteLocationNormalizedLoaded, 'meta' | 'redirectedFrom'>
+
+  /** @internal */
   '_once': {
     [key: string]: Promise<any>
   }
 
   /** @internal */
-  '_observer'?: { observe: (element: Element, callback: () => void) => () => void }
+  '_observer'?: { observe: (element: Element, callback: () => void, whenReady?: boolean) => () => void }
 
   /** @internal */
   '_appConfig': AppConfig
@@ -181,6 +152,12 @@ interface _NuxtApp {
   '_route': RouteLocationNormalizedLoaded & {
     sync?: () => void
   }
+  /**
+   * Restore the real route after a prerendered page hydrates against the query-less
+   * payload route. Called by `<NuxtPage>` as its `Suspense` resolves, before mounted hooks flush.
+   * @internal
+   */
+  '~restoreDeferredRoute'?: () => void
 
   /** @internal */
   '_islandPromises'?: Record<string, Promise<any>>
@@ -189,9 +166,15 @@ interface _NuxtApp {
   '_payloadRevivers': Record<string, (data: any) => any>
 
   /** @internal */
-  '_routeAnnouncer'?: RouteAnnouncer
+  '_prefetch'?: PrefetchScheduler
+
+  /** @internal */
+  '_routeAnnouncer'?: NuxtAnnouncer
   /** @internal */
   '_routeAnnouncerDeps'?: number
+
+  /** @internal */
+  '~head'?: ClientHeadState
 
   /** @internal */
   '~transitionPromise'?: Promise<void>
@@ -207,6 +190,8 @@ interface _NuxtApp {
   '$config': RuntimeConfig
 
   'isHydrating'?: boolean
+  /** @internal */
+  '_appCreated'?: boolean
   'deferHydration': () => () => void | Promise<void>
 
   'ssrContext'?: NuxtSSRContext
@@ -223,20 +208,6 @@ export interface NuxtApp extends _NuxtApp {}
 
 export const NuxtPluginIndicator = '__nuxt_plugin'
 
-export interface PluginMeta {
-  name?: string
-  enforce?: 'pre' | 'default' | 'post'
-  /**
-   * Await for other named plugins to finish before running this plugin.
-   */
-  dependsOn?: NuxtAppLiterals['pluginName'][]
-  /**
-   * This allows more granular control over plugin order and should only be used by advanced users.
-   * It overrides the value of `enforce` and is used to sort plugins.
-   */
-  order?: number
-}
-
 export interface PluginEnvContext {
   /**
    * This enable the plugin for islands components.
@@ -252,7 +223,7 @@ export interface ResolvedPluginMeta {
 }
 
 export interface Plugin<Injections extends Record<string, unknown> = Record<string, unknown>> {
-  (nuxt: _NuxtApp): Promise<void> | Promise<{ provide?: Injections }> | void | { provide?: Injections }
+  (nuxt: NuxtApp): Promise<void> | Promise<{ provide?: Injections }> | void | { provide?: Injections }
   [NuxtPluginIndicator]?: true
   meta?: ResolvedPluginMeta
 }
@@ -271,9 +242,6 @@ export interface ObjectPlugin<Injections extends Record<string, unknown> = Recor
    */
   _name?: string
 }
-
-/** @deprecated Use `ObjectPlugin` */
-export type ObjectPluginInput<Injections extends Record<string, unknown> = Record<string, unknown>> = ObjectPlugin<Injections>
 
 export interface CreateOptions {
   vueApp: NuxtApp['vueApp']
@@ -330,8 +298,8 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
         }
       }
     },
-    _asyncDataPromises: {},
-    _asyncData: shallowReactive({}),
+    _asyncDataPromises: Object.create(null),
+    _asyncData: shallowReactive(Object.create(null)),
     _state: shallowReactive({}),
     _payloadRevivers: {},
     ...options,
@@ -379,11 +347,16 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
   nuxtApp.hook = nuxtApp.hooks.hook
 
   if (import.meta.server) {
-    const contextCaller = async function (hooks: HookCallback[], args: any[]) {
+    const runHooks = async (hooks: NuxtHookCallback[], args: any[]) => {
       for (const hook of hooks) {
         await nuxtApp.runWithContext(() => hook(...args))
       }
     }
+    const contextCaller = tracingChannelNuxt
+      ? (hooks: NuxtHookCallback[], args: any[], name?: string) => hooks.length
+          ? traceAsync('nuxt.hook', { name, args }, () => runHooks(hooks, args))
+          : runHooks(hooks, args)
+      : runHooks
     // Patch callHook to preserve NuxtApp context on server
     // TODO: Refactor after https://github.com/unjs/hookable/issues/74
     nuxtApp.hooks.callHook = (name: any, ...args: any[]) => nuxtApp.hooks.callHookWith(contextCaller, name, args)
@@ -409,22 +382,26 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
     if (chunkErrorEvent) {
       window.addEventListener(chunkErrorEvent, (event) => {
         nuxtApp.callHook('app:chunkError', { error: (event as Event & { payload: Error }).payload })
-        if (event.payload.message.includes('Unable to preload CSS')) {
+        if (event.payload?.message?.includes('Unable to preload CSS')) {
           event.preventDefault()
         }
       })
     }
     window.useNuxtApp ||= useNuxtApp
 
+    nuxtApp.hooks.hook('app:created', () => { nuxtApp._appCreated = true })
+
     // Log errors captured when running plugins, in the `app:created` and `app:beforeMount` hooks
     // as well as when mounting the app.
-    const unreg = nuxtApp.hook('app:error', (...args) => { console.error('[nuxt] error caught during app initialization', ...args) })
+    const unreg = nuxtApp.hook('app:error', (...args) => {
+      appDiagnostics.NUXT_E1005({ cause: args.length > 1 ? args : args[0] })
+    })
     nuxtApp.hook('app:mounted', unreg)
   }
 
   // Expose runtime config
   const runtimeConfig = import.meta.server ? options.ssrContext!.runtimeConfig : nuxtApp.payload.config!
-  nuxtApp.provide('config', import.meta.client && import.meta.dev ? wrappedConfig(runtimeConfig) : runtimeConfig)
+  nuxtApp.provide('config', import.meta.dev ? wrappedConfig(runtimeConfig) : runtimeConfig)
 
   return nuxtApp
 }
@@ -439,7 +416,15 @@ export function registerPluginHooks (nuxtApp: NuxtApp, plugin: Plugin & ObjectPl
 /** @since 3.0.0 */
 export async function applyPlugin (nuxtApp: NuxtApp, plugin: Plugin & ObjectPlugin<any>): Promise<void> {
   if (typeof plugin === 'function') {
-    const { provide } = await nuxtApp.runWithContext(() => plugin(nuxtApp)) || {}
+    const run = () => nuxtApp.runWithContext(() => plugin(nuxtApp))
+    const { provide } = await (import.meta.server && tracingChannelNuxt
+      ? traceAsync(
+          'nuxt.plugin',
+          { plugin: { name: plugin._name, parallel: plugin.parallel, dependsOn: plugin.dependsOn } },
+          run,
+        )
+      : run()
+    ) || {}
     if (provide && typeof provide === 'object') {
       for (const key in provide) {
         nuxtApp.provide(key, provide[key])
@@ -450,14 +435,48 @@ export async function applyPlugin (nuxtApp: NuxtApp, plugin: Plugin & ObjectPlug
 
 /** @since 3.0.0 */
 export async function applyPlugins (nuxtApp: NuxtApp, plugins: Array<Plugin & ObjectPlugin<any>>): Promise<void> {
+  if (hasPluginDependencies || hasParallelPlugins) {
+    return applyPluginsWithDependencies(nuxtApp, plugins)
+  }
+
+  let error: Error | undefined
+  const checkIslandEnv = import.meta.server && componentIslands && hasIslandOptOutPlugins
+
+  if (hasPluginHooks) {
+    for (const plugin of plugins) {
+      if (checkIslandEnv && nuxtApp.ssrContext?.islandContext && plugin.env?.islands === false) { continue }
+      registerPluginHooks(nuxtApp, plugin)
+    }
+  }
+
+  for (const plugin of plugins) {
+    if (checkIslandEnv && nuxtApp.ssrContext?.islandContext && plugin.env?.islands === false) { continue }
+    try {
+      await applyPlugin(nuxtApp, plugin)
+    } catch (e) {
+      // short circuit if we are not rendering `error.vue`
+      if (!nuxtApp.payload.error) { throw e }
+      error ||= e as Error
+    }
+  }
+
+  if (error) { throw nuxtApp.payload.error || error }
+}
+
+async function applyPluginsWithDependencies (nuxtApp: NuxtApp, plugins: Array<Plugin & ObjectPlugin<any>>): Promise<void> {
   const resolvedPlugins: Set<string> = new Set()
   const unresolvedPlugins: [Set<string>, Plugin & ObjectPlugin<any>][] = []
   const parallels: Promise<any>[] = []
-  let error: Error | undefined = undefined
+  let error: Error | undefined
   let promiseDepth = 0
 
+  const checkIslandEnv = import.meta.server && componentIslands && hasIslandOptOutPlugins
+  const activePlugins = checkIslandEnv && nuxtApp.ssrContext?.islandContext
+    ? plugins.filter(plugin => plugin.env?.islands !== false)
+    : plugins
+
   async function executePlugin (plugin: Plugin & ObjectPlugin<any>) {
-    const unresolvedPluginsForThisPlugin = plugin.dependsOn?.filter(name => plugins.some(p => p._name === name) && !resolvedPlugins.has(name)) ?? []
+    const unresolvedPluginsForThisPlugin = plugin.dependsOn?.filter(name => activePlugins.some(p => p._name === name) && !resolvedPlugins.has(name)) ?? []
     if (unresolvedPluginsForThisPlugin.length > 0) {
       unresolvedPlugins.push([new Set(unresolvedPluginsForThisPlugin), plugin])
     } else {
@@ -490,13 +509,13 @@ export async function applyPlugins (nuxtApp: NuxtApp, plugins: Array<Plugin & Ob
     }
   }
 
-  for (const plugin of plugins) {
-    if (import.meta.server && nuxtApp.ssrContext?.islandContext && plugin.env?.islands === false) { continue }
-    registerPluginHooks(nuxtApp, plugin)
+  if (hasPluginHooks) {
+    for (const plugin of activePlugins) {
+      registerPluginHooks(nuxtApp, plugin)
+    }
   }
 
-  for (const plugin of plugins) {
-    if (import.meta.server && nuxtApp.ssrContext?.islandContext && plugin.env?.islands === false) { continue }
+  for (const plugin of activePlugins) {
     await executePlugin(plugin)
   }
 
@@ -520,7 +539,6 @@ export function defineNuxtPlugin<T extends Record<string, unknown>> (plugin: Plu
   return Object.assign(plugin.setup || (() => {}), plugin, { [NuxtPluginIndicator]: true, _name } as const)
 }
 
-/* @__NO_SIDE_EFFECTS__ */
 export const definePayloadPlugin: typeof defineNuxtPlugin = defineNuxtPlugin
 
 /** @since 3.0.0 */
@@ -535,7 +553,7 @@ export function isNuxtPlugin (plugin: unknown): plugin is Plugin {
  * @since 3.0.0
  */
 export function callWithNuxt<T extends (...args: any[]) => any> (nuxt: NuxtApp | _NuxtApp, setup: T, args?: Parameters<T>): Promise<ReturnType<T>> {
-  const fn: () => ReturnType<T> = () => args ? setup(...args as Parameters<T>) : setup()
+  const fn: () => ReturnType<T> = () => args ? setup(...args) : setup()
   const nuxtAppCtx = getNuxtAppCtx(nuxt._id)
   if (import.meta.server) {
     return nuxt.vueApp.runWithContext(() => nuxtAppCtx.callAsync(nuxt as NuxtApp, fn))
@@ -546,7 +564,6 @@ export function callWithNuxt<T extends (...args: any[]) => any> (nuxt: NuxtApp |
   }
 }
 
-/* @__NO_SIDE_EFFECTS__ */
 /**
  * Returns the current Nuxt instance.
  *
@@ -554,6 +571,7 @@ export function callWithNuxt<T extends (...args: any[]) => any> (nuxt: NuxtApp |
  * @since 3.10.0
  */
 export function tryUseNuxtApp (): NuxtApp | null
+/* @__NO_SIDE_EFFECTS__ */
 export function tryUseNuxtApp (id?: string): NuxtApp | null {
   let nuxtAppInstance
   if (hasInjectionContext()) {
@@ -565,7 +583,6 @@ export function tryUseNuxtApp (id?: string): NuxtApp | null {
   return nuxtAppInstance || null
 }
 
-/* @__NO_SIDE_EFFECTS__ */
 /**
  * Returns the current Nuxt instance.
  *
@@ -573,24 +590,36 @@ export function tryUseNuxtApp (id?: string): NuxtApp | null {
  * @since 3.0.0
  */
 export function useNuxtApp (): NuxtApp
+/* @__NO_SIDE_EFFECTS__ */
 export function useNuxtApp (id?: string): NuxtApp {
   // @ts-expect-error internal usage of id
   const nuxtAppInstance = tryUseNuxtApp(id)
 
   if (!nuxtAppInstance) {
-    if (import.meta.dev) {
-      throw new Error('[nuxt] A composable that requires access to the Nuxt instance was called outside of a plugin, Nuxt hook, Nuxt middleware, or Vue setup function. This is probably not a Nuxt bug. Find out more at `https://nuxt.com/docs/4.x/guide/concepts/auto-imports#vue-and-nuxt-composables`.')
-    } else {
-      throw new Error('[nuxt] instance unavailable')
-    }
+    throw appDiagnostics.NUXT_E1001()
   }
 
   return nuxtAppInstance
 }
 
+/**
+ * Whether the current execution context is a component setup rather than a plugin or the app scope.
+ *
+ * Vapor components have no vdom `getCurrentInstance()`, but their setup runs within a dedicated
+ * effect scope distinct from the nuxt app's own scope (which plugins run in), so the scope
+ * discriminates the two cases.
+ * @internal
+ */
+export function isInComponentSetup (nuxtApp: NuxtApp): boolean {
+  if (getCurrentInstance()) { return true }
+  if (!vapor) { return false }
+  const scope = getCurrentScope()
+  return !!scope && scope !== nuxtApp._scope
+}
+
 /** @since 3.0.0 */
 /* @__NO_SIDE_EFFECTS__ */
-export function useRuntimeConfig (_event?: H3Event<EventHandlerRequest>): RuntimeConfig {
+export function useRuntimeConfig (): RuntimeConfig {
   return useNuxtApp().$config
 }
 
@@ -603,12 +632,10 @@ export function defineAppConfig<C extends AppConfigInput> (config: C): C {
   return config
 }
 
-/**
- * Configure error getter on runtime secret property access that doesn't exist on the client side
- */
 const loggedKeys = new Set<string>()
 function wrappedConfig (runtimeConfig: Record<string, unknown>) {
-  if (!import.meta.dev || import.meta.server) { return runtimeConfig }
+  if (!import.meta.dev) { return runtimeConfig }
+  if (import.meta.server) { return guardedServerConfig(runtimeConfig) }
   const keys: string[] = []
   for (const key in runtimeConfig) {
     keys.push(`\`${key}\``)
@@ -619,7 +646,7 @@ function wrappedConfig (runtimeConfig: Record<string, unknown>) {
       if (typeof p === 'string' && p !== 'public' && !(p in target) && !p.startsWith('__v') /* vue check for reactivity, e.g. `__v_isRef` */) {
         if (!loggedKeys.has(p)) {
           loggedKeys.add(p)
-          console.warn(`[nuxt] Could not access \`${p}\`. The only available runtime config keys on the client side are ${keys.join(', ')} and ${lastKey}. See https://nuxt.com/docs/4.x/guide/going-further/runtime-config for more information.`)
+          appDiagnostics.NUXT_E1003({ key: p, keys: keys.join(', '), lastKey: lastKey! })
         }
       }
       return Reflect.get(target, p, receiver)

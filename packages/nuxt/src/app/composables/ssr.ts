@@ -1,14 +1,20 @@
-import type { H3Event } from '@nuxt/nitro-server/h3'
-import { computed, getCurrentInstance, ref } from 'vue'
-import type { $Fetch } from 'nitro/types'
+import { computed, customRef, getCurrentInstance, ref } from 'vue'
+import type { TypedFetch } from '../types/fetch'
+import type { NuxtRequestEvent } from '@nuxt/schema'
+import type { $Fetch as OFetch } from 'ofetch'
+import { $fetch } from '#build/fetch'
 
 import type { NuxtApp } from '../nuxt'
 import { useNuxtApp } from '../nuxt'
 import { toArray } from '../utils'
+import { appDiagnostics } from '../diagnostics/core'
 import { useHead } from './head'
 
+/** The request event in the shape the configured `server.builder` provides (`H3Event` under `@nuxt/nitro-server`). */
+export type { NuxtRequestEvent } from '@nuxt/schema'
+
 /** @since 3.0.0 */
-export function useRequestEvent (nuxtApp?: NuxtApp) {
+export function useRequestEvent (nuxtApp?: NuxtApp): NuxtRequestEvent | undefined {
   if (import.meta.client) { return }
   nuxtApp ||= useNuxtApp()
   return nuxtApp.ssrContext?.event
@@ -20,15 +26,15 @@ export function useRequestEvent (nuxtApp?: NuxtApp) {
  */
 export function useRequestHeaders<K extends string = string> (include: K[]): { [key in Lowercase<K>]?: string }
 export function useRequestHeaders (): Readonly<Record<string, string>>
-export function useRequestHeaders (include?: any[]) {
+export function useRequestHeaders (include?: any[]): Readonly<Record<string, string>> {
   if (import.meta.client) { return {} }
   const event = useRequestEvent()
-  const _headers = event ? Object.fromEntries(event.req.headers.entries()) : {}
-  if (!include || !event) { return _headers }
+  if (!event) { return {} }
+  if (!include) { return Object.fromEntries(event.req.headers.entries()) }
   const headers = Object.create(null)
   for (const _key of include) {
     const key = _key.toLowerCase()
-    const header = _headers[key]
+    const header = event.req.headers.get(key)
     if (header) {
       headers[key] = header
     }
@@ -37,42 +43,90 @@ export function useRequestHeaders (include?: any[]) {
 }
 
 /** @since 3.9.0 */
-export function useRequestHeader (header: string) {
+export function useRequestHeader (header: string): string | null | undefined {
   if (import.meta.client) { return undefined }
   const event = useRequestEvent()
   return event ? event.req.headers.get(header) : undefined
 }
 
+// hop-by-hop headers, and headers describing the page request's body or the response it accepts
+const UNFORWARDED_HEADERS = new Set([
+  'accept',
+  'accept-encoding',
+  'connection',
+  'content-length',
+  'content-md5',
+  'content-type',
+  'expect',
+  'host',
+  'if-match',
+  'if-modified-since',
+  'if-none-match',
+  'if-range',
+  'if-unmodified-since',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'range',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+])
+
+// the builder's `fetch` takes the parent request as an internal third argument, so the request it
+// dispatches inherits its `runtime`, `waitUntil` and `ip` as well as the context it is given
+type InProcessFetch = (request: unknown, options: unknown, parent: { req: Request, context: Record<string, unknown> }) => Promise<Response>
+
+const requestFetchers = new WeakMap<NuxtRequestEvent, TypedFetch>()
+
+function createRequestFetch (event: NuxtRequestEvent): TypedFetch {
+  const base = $fetch as unknown as OFetch
+  // the wrapper is installed as the underlying `fetch` rather than as an `onRequest` hook or
+  // default headers, so that neither user-provided hooks nor absolute URLs can bypass the check
+  return base.create({}, {
+    fetch (request, options) {
+      if (typeof request === 'string' && request[0] === '/') {
+        const headers = new Headers(options?.headers)
+        for (const [name, value] of event.req.headers) {
+          if (!UNFORWARDED_HEADERS.has(name) && !headers.has(name)) {
+            headers.set(name, value)
+          }
+        }
+        options = { ...options, headers }
+      }
+      return (base.native as unknown as InProcessFetch)(request, options, { req: event.req, context: { ...event.context, nuxt: undefined } })
+    },
+  }) as unknown as TypedFetch
+}
+
 /** @since 3.2.0 */
-export function useRequestFetch (): $Fetch {
-  return $fetch as $Fetch
+export function useRequestFetch (): TypedFetch {
+  if (import.meta.client) { return $fetch as TypedFetch }
+  const event = useRequestEvent()
+  if (!event) { return $fetch as TypedFetch }
+  let fetcher = requestFetchers.get(event)
+  if (!fetcher) {
+    fetcher = createRequestFetch(event)
+    requestFetchers.set(event, fetcher)
+  }
+  return fetcher
 }
 
 /** @since 3.0.0 */
-export function setResponseStatus (event: H3Event, code?: number, message?: string): void
-/** @deprecated Pass `event` as first option. */
-export function setResponseStatus (code: number, message?: string): void
-export function setResponseStatus (arg1: H3Event | number | undefined, arg2?: number | string, arg3?: string) {
+export function setResponseStatus (event: NuxtRequestEvent, code?: number, message?: string): void {
   if (import.meta.client) { return }
-  if (arg1 && typeof arg1 !== 'number') {
-    arg1.res.status = arg2 as number | undefined
-    arg1.res.statusText = arg3
-    return
-  }
-  const event = useRequestEvent()
-  if (event) {
-    event.res.status = arg1 as number
-    event.res.statusText = arg2 as string | undefined
-  }
+  event.res.status = code
+  event.res.statusText = message
 }
 
 /** @since 3.14.0 */
-export function useResponseHeader (header: string) {
+export function useResponseHeader (header: string): import('vue').WritableComputedRef<string | null | undefined> | import('vue').Ref<string | null | undefined> {
   if (import.meta.client) {
     if (import.meta.dev) {
       return computed({
         get: () => undefined,
-        set: () => console.warn('[nuxt] Setting response headers is not supported in the browser.'),
+        set: () => appDiagnostics.NUXT_E1010(),
       })
     }
     return ref()
@@ -80,26 +134,32 @@ export function useResponseHeader (header: string) {
 
   const event = useRequestEvent()!
 
-  return computed({
+  return customRef((track, trigger) => ({
     get () {
+      track()
       return event.res.headers.get(header)
     },
     set (newValue) {
       if (!newValue) {
-        return event.res.headers.delete(header)
+        event.res.headers.delete(header)
+      } else {
+        event.res.headers.set(header, newValue)
       }
-
-      return event.res.headers.set(header, newValue)
+      trigger()
     },
-  })
+  }))
 }
 
 /** @since 3.8.0 */
-export function prerenderRoutes (path: string | string[]) {
+export function prerenderRoutes (path: string | string[]): void {
   if (!import.meta.server || !import.meta.prerender) { return }
 
-  const paths = toArray(path)
-  useRequestEvent()?.res.headers.append('x-nitro-prerender', paths.map(p => encodeURIComponent(p)).join(', '))
+  const context = useRequestEvent()?.context
+  if (!context) { return }
+
+  const nuxt = context.nuxt ||= {}
+  nuxt.prerenderRoutes ||= []
+  nuxt.prerenderRoutes.push(...toArray(path))
 }
 
 const PREHYDRATE_ATTR_KEY = 'data-prehydrate-id'
@@ -114,15 +174,18 @@ const PREHYDRATE_ATTR_KEY = 'data-prehydrate-id'
  * The callback will run before Nuxt runtime initializes so it should not rely on the Nuxt or Vue context.
  * @since 3.12.0
  */
-export function onPrehydrate (callback: (el: HTMLElement) => void): void
+export function onPrehydrate (callback: (el: HTMLElement) => void): string | undefined
 export function onPrehydrate (callback: string | ((el: HTMLElement) => void), key?: string): undefined | string {
   if (import.meta.client) { return }
 
   if (typeof callback !== 'string') {
-    throw new TypeError('[nuxt] To transform a callback into a string, `onPrehydrate` must be processed by the Nuxt build pipeline. If it is called in a third-party library, make sure to add the library to `build.transpile`.')
+    throw appDiagnostics.NUXT_E1006()
   }
 
   const vm = getCurrentInstance()
+  if (import.meta.dev && !vm && key) {
+    appDiagnostics.NUXT_E1013()
+  }
   if (vm && key) {
     vm.attrs[PREHYDRATE_ATTR_KEY] ||= ''
     key = ':' + key + ':'

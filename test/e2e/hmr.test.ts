@@ -1,18 +1,17 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { rm } from 'node:fs/promises'
-import { isWindows } from 'std-env'
-import { join } from 'pathe'
-import { expect, test } from './test-utils'
+import type { Router } from 'vue-router'
+import { isNitropack } from '../matrix'
+import { collectConsoleLogs, expect, test } from './test-utils'
+import { useTempFixture } from './temp-fixture'
 
-const fixtureDir = fileURLToPath(new URL('../fixtures-temp/hmr', import.meta.url))
-const sourceDir = fileURLToPath(new URL('../fixtures/hmr', import.meta.url))
+const fixture = useTempFixture('hmr')
+const siblingLayer = useTempFixture('hmr-sibling-layer')
+
+// read by the fixture config, both when the worker loads it and in the dev server
+process.env.TEST_HMR_SIBLING_LAYER = siblingLayer.fixtureDir
 
 test.use({
   nuxt: {
-    rootDir: fixtureDir,
-    dev: true,
-    setupTimeout: (isWindows ? 360 : 120) * 1000,
+    rootDir: fixture.fixtureDir,
     env: { TEST: '1' },
     nuxtConfig: {
       test: true,
@@ -22,350 +21,287 @@ test.use({
 
 test.describe.configure({ mode: 'serial' })
 
-// Load the fixture file
-const indexVue = readFileSync(join(sourceDir, 'app/pages/index.vue'), 'utf8')
+test.afterEach(() => {
+  fixture.restore()
+  siblingLayer.restore()
+})
+
+function poll<T> (getter: () => T | Promise<T>, timeout = 10_000) {
+  return expect.poll(getter, { timeout })
+}
+
+async function ssrText (fetch: (path: string) => Promise<Response>, path: string, testId: string) {
+  const html = await fetch(path).then(r => r.text())
+  return html.match(new RegExp(`data-testid="${testId}"[^>]*>([^<]+)<`))?.[1]?.trim()
+}
 
 test('basic HMR functionality', async ({ page, goto }) => {
-  // Navigate to the page
-  writeFileSync(join(fixtureDir, 'app/pages/index.vue'), indexVue)
   await goto('/')
-
-  // Check initial state
   await expect(page).toHaveTitle('HMR fixture')
-  await expect(page.locator('[data-testid="count"]')).toHaveText('1')
-
-  // Test reactivity
+  await expect(page.getByTestId('count')).toHaveText('1')
   await page.locator('button').click()
-  await expect(page.locator('[data-testid="count"]')).toHaveText('2')
+  await expect(page.getByTestId('count')).toHaveText('2')
 
-  // Modify the file and check for HMR updates
-  let newContents = indexVue
+  const indexVue = fixture.read('app/pages/index.vue')
+  fixture.write('app/pages/index.vue', indexVue
     .replace('<Title>HMR fixture</Title>', '<Title>HMR fixture HMR</Title>')
     .replace('<h1>Home page</h1>', '<h1>Home page - but not as you knew it</h1>')
-  newContents += '<style scoped>\nh1 { color: red }\n</style>'
+    + '<style scoped>\nh1 { color: red }\n</style>')
 
-  writeFileSync(join(fixtureDir, 'app/pages/index.vue'), newContents)
-
-  // Wait for the title to be updated via HMR
   await expect(page).toHaveTitle('HMR fixture HMR')
-
-  // Check content HMR
   const h1 = page.locator('h1')
   await expect(h1).toHaveText('Home page - but not as you knew it')
+  await expect(h1).toHaveCSS('color', 'rgb(255, 0, 0)')
 
-  // Check style HMR
-  const h1Color = await h1.evaluate(el => window.getComputedStyle(el).getPropertyValue('color'))
-  expect(h1Color).toBe('rgb(255, 0, 0)')
+  expect(page).toHaveNoErrorsOrWarnings()
+
+  fixture.restore()
+  await expect(page).toHaveTitle('HMR fixture')
+})
+
+test('HMR for static head of the app component', async ({ page, goto, fetch }) => {
+  const content = (path: string) => () => fetch(path).then(r => r.text()).then(html => html.match(/name="hmr-static-head" content="([^"]+)"/)?.[1])
+  const meta = page.locator('meta[name="hmr-static-head"]')
+
+  await goto('/')
+  await expect(meta).toHaveAttribute('content', 'v1')
+  await poll(content('/spa-shell')).toBe('v1')
+
+  fixture.replace('app/app.vue', `content: 'v1'`, `content: 'v2'`)
+  await poll(content('/'), 20_000).toBe('v2')
+  await poll(content('/spa-shell'), 20_000).toBe('v2')
+  await expect(meta).toHaveAttribute('content', 'v2')
+  await expect(meta).toHaveCount(1)
 
   expect(page).toHaveNoErrorsOrWarnings()
 })
 
 test('detecting new routes', async ({ fetch }) => {
-  // Try accessing a non-existent route
-  await rm(join(fixtureDir, 'app/pages/some-404.vue'), { force: true })
-  const res = await fetch('/some-404')
-  expect(res.status).toBe(404)
+  expect((await fetch('/some-404')).status).toBe(404)
 
-  // Create a new page file
-  writeFileSync(join(fixtureDir, 'app/pages/some-404.vue'), indexVue)
+  fixture.write('app/pages/some-404.vue', fixture.read('app/pages/index.vue'))
 
-  // Wait for the new route to be available
-  await expect(() => fetch('/some-404').then(r => r.status).catch(() => false)).toBeWithPolling(200)
+  await poll(() => fetch('/some-404').then(r => r.status)).toBe(200)
+
+  fixture.restore()
+  await poll(() => fetch('/some-404').then(r => r.status)).toBe(404)
 })
 
 test('hot reloading route rules', async ({ fetch }) => {
-  // Check the initial header
-  const file = readFileSync(join(sourceDir, 'app/pages/route-rules.vue'), 'utf8')
-  writeFileSync(join(fixtureDir, 'app/pages/route-rules.vue'), file)
+  const header = () => fetch('/route-rules').then(r => r.headers.get('x-extend'))
+  await poll(header).toBe('added in routeRules')
 
-  await expect(() => fetch('/route-rules').then(r => r.headers.get('x-extend')).catch(() => null)).toBeWithPolling('added in routeRules')
+  fixture.replace('app/pages/route-rules.vue', 'added in routeRules', 'edited in dev')
 
-  await new Promise(resolve => setTimeout(resolve, 100))
+  await poll(header, 20_000).toBe('edited in dev')
 
-  // Modify the route rules
-  writeFileSync(join(fixtureDir, 'app/pages/route-rules.vue'), file.replace('added in routeRules', 'edited in dev'))
+  fixture.restore()
+  await poll(header, 20_000).toBe('added in routeRules')
+})
 
-  // Wait for the route rule to be hot reloaded
-  await expect(() => fetch('/route-rules').then(r => r.headers.get('x-extend')).catch(() => null)).toBeWithPolling('edited in dev')
+test('SSR picks up a noScripts route rule added in dev', async ({ fetch }) => {
+  const speculatesRouteRules = () => fetch('/').then(r => r.text()).then(html => html.includes('"href_matches":"/route-rules{/}?"'))
+  await poll(speculatesRouteRules).toBe(false)
+
+  fixture.replace('app/pages/route-rules.vue', 'headers: {', 'noScripts: true,\n  headers: {')
+
+  await poll(speculatesRouteRules, 20_000).toBe(true)
+
+  fixture.restore()
+  await poll(speculatesRouteRules, 20_000).toBe(false)
+})
+
+test('SSR fetches pick up an edited server route', async ({ fetch }) => {
+  const value = () => ssrText(fetch, '/server-route', 'value')
+  await poll(value).toBe('v1')
+
+  fixture.replace('server/api/hmr-value.ts', `'v1'`, `'v2'`)
+
+  await poll(() => fetch('/api/hmr-value').then(r => r.json()).then(r => r.value), 20_000).toBe('v2')
+  await poll(value, 20_000).toBe('v2')
+})
+
+test('removing and adding a server plugin', async ({ fetch }) => {
+  const response = () => fetch('/api/hmr-value').then(r => `${r.status} ${r.headers.get('x-hmr-plugin')}`)
+  await poll(response).toBe('200 v1')
+
+  const pluginFile = isNitropack ? 'server/plugins/hmr-header-nitro2.ts' : 'server/plugins/hmr-header.ts'
+  const plugin = fixture.read(pluginFile)
+  fixture.remove(pluginFile)
+  await poll(response, 20_000).toBe('200 null')
+
+  fixture.write(pluginFile, plugin.replace(`'v1'`, `'v2'`))
+  await poll(response, 20_000).toBe('200 v2')
 })
 
 test('CSS styles persist after nuxt.config restart (#34381)', async ({ fetch }) => {
-  // Verify CSS <link> is present in initial SSR HTML
-  const configPath = join(fixtureDir, 'nuxt.config.ts')
-  const configContents = readFileSync(configPath, 'utf8')
+  const hasStylesheet = () => fetch('/').then(r => r.text()).then(html => /href="[^"]*test\.css[^"]*"/.test(html))
+  const afterRestart = { timeout: 30_000, intervals: [1000] }
+  await poll(hasStylesheet).toBe(true)
 
-  await expect(async () => {
-    const res = await fetch('/')
-    const html = await res.text()
-    return /href="[^"]*test\.css[^"]*"/.test(html)
-  }).toBeWithPolling(true)
-
-  // Trigger a config restart by modifying nuxt.config.ts
-  writeFileSync(configPath, configContents.replace(
-    'experimental: {',
-    '// trigger restart\n  experimental: {',
-  ))
-
-  // Wait for the restart to begin and complete
+  const config = fixture.read('nuxt.config.ts')
+  fixture.write('nuxt.config.ts', config.replace('experimental: {', '// trigger restart\n  experimental: {'))
   await new Promise(resolve => setTimeout(resolve, 1000))
+  await expect.poll(hasStylesheet, afterRestart).toBe(true)
 
-  // Verify CSS <link> is still present after restart
-  await expect(async () => {
-    const res = await fetch('/')
-    const html = await res.text()
-    return /href="[^"]*test\.css[^"]*"/.test(html)
-  }).toBeWithPolling(true, { timeout: 30000, interval: 1000 })
-
-  // Restore original config and wait for restart to complete
-  writeFileSync(configPath, configContents)
+  fixture.write('nuxt.config.ts', config)
   await new Promise(resolve => setTimeout(resolve, 1000))
-  await expect(async () => {
-    const res = await fetch('/')
-    return res.status
-  }).toBeWithPolling(200, { timeout: 30000, interval: 1000 })
+  await expect.poll(() => fetch('/').then(r => r.status), afterRestart).toBe(200)
 })
 
 test('HMR for island components', async ({ page, goto }) => {
-  // Navigate to the page with the island components
   await goto('/server-component')
-
-  const componentPath = join(fixtureDir, 'app/components/islands/HmrComponent.vue')
-  const componentContents = readFileSync(componentPath, 'utf8')
-
-  // Test initial state of the component
   await expect(page.getByTestId('hmr-id')).toHaveText('0')
 
-  // Function to update the component and check for changes
-  const triggerHmr = (number: string) => writeFileSync(componentPath, componentContents.replace('ref(0)', `ref(${number})`))
-
-  // First edit
-  triggerHmr('1')
-  await expect(page.getByTestId('hmr-id')).toHaveText('1', { timeout: 10000 })
-
-  // Second edit to make sure HMR is working consistently
-  triggerHmr('2')
-  await expect(page.getByTestId('hmr-id')).toHaveText('2', { timeout: 10000 })
+  const component = fixture.read('app/components/islands/HmrComponent.vue')
+  for (const value of ['1', '2']) {
+    fixture.write('app/components/islands/HmrComponent.vue', component.replace('ref(0)', `ref(${value})`))
+    await expect(page.getByTestId('hmr-id')).toHaveText(value, { timeout: 10_000 })
+  }
 
   expect(page).toHaveNoErrorsOrWarnings()
 })
 
-test.describe('vite-only HMR tests', () => {
-  test.skip(({ isWebpack }) => isWebpack, 'These tests only work with Vite')
+test('HMR for page meta crossing the static extraction boundary', async ({ page, goto }) => {
+  const pageMeta = fixture.read('app/pages/page-meta.vue')
+  const writeMeta = (value: string) => fixture.write('app/pages/page-meta.vue', pageMeta.replace(`some: 'stuff'`, value))
+  const meta = page.getByTestId('meta')
 
-  test('HMR for page meta', async ({ page, goto }) => {
-    const pageContents = readFileSync(join(sourceDir, 'app/pages/page-meta.vue'), 'utf8')
-    writeFileSync(join(fixtureDir, 'app/pages/page-meta.vue'), pageContents)
+  await goto('/page-meta')
+  await expect(meta).toHaveText(JSON.stringify({ some: 'stuff' }, null, 2))
 
-    await goto('/page-meta')
+  // a template literal cannot be serialised, so the route record hands `meta` back to the
+  // macro module and the generated route gains an import, which a serialisable value removes again
+  writeMeta('some: `other ${\'stuff\'}`')
+  await expect(meta).toHaveText(JSON.stringify({ some: 'other stuff' }, null, 2))
 
-    // Check initial meta state
-    await expect(page.getByTestId('meta')).toHaveText(JSON.stringify({ some: 'stuff' }, null, 2))
+  writeMeta(`some: 'final stuff'`)
+  await expect(meta).toHaveText(JSON.stringify({ some: 'final stuff' }, null, 2))
 
-    // Update the meta
-    writeFileSync(join(fixtureDir, 'app/pages/page-meta.vue'), pageContents.replace(`some: 'stuff'`, `some: 'other stuff'`))
+  writeMeta(`some: 'stuff'`)
+  await expect(meta).toHaveText(JSON.stringify({ some: 'stuff' }, null, 2))
 
-    // Check if meta updates
-    await expect(page.getByTestId('meta')).toHaveText(JSON.stringify({ some: 'other stuff' }, null, 2))
+  expect(page).toHaveNoErrorsOrWarnings()
+})
 
-    // Verify no errors in console
-    expect(page).toHaveNoErrorsOrWarnings()
-  })
-
-  test('HMR on page should keep ref state when updating template', async ({ goto, page }) => {
+for (const block of ['template', 'script']) {
+  test(`HMR on page should keep ref state when updating ${block}`, async ({ goto, page }) => {
     await goto('/state-component')
-
-    const pagePath = join(fixtureDir, 'app/pages/state-component.vue')
-    const pageContents = readFileSync(pagePath, 'utf8')
 
     const button = page.getByTestId('button')
     await expect(button).toHaveText('0')
     await button.click()
     await expect(button).toHaveText('1')
 
-    writeFileSync(
-      pagePath,
-      pageContents.replace('#hmr-template', '#hmr-template updated'),
-    )
-    const consoleLogs: Array<{ type: string, text: string }> = []
-    page.on('console', (msg) => {
-      consoleLogs.push({
-        type: msg.type(),
-        text: msg.text(),
-      })
-    })
-
-    // Wait for HMR to process the new route
-    await expect(() => consoleLogs.some(log => log.text.includes('hmr'))).toBeWithPolling(true)
+    const logs = collectConsoleLogs(page)
+    fixture.replace('app/pages/state-component.vue', `#hmr-${block}`, `#hmr-${block} updated`)
+    await poll(() => logs.some(log => log.text.includes('[vite] hot updated'))).toBe(true)
 
     await expect.soft(button).toHaveText('1')
   })
+}
 
-  test('HMR on page should keep ref state when updating script', async ({ goto, page }) => {
-    await goto('/state-component')
+test('HMR for pages using JSX (#30709)', async ({ page, goto }) => {
+  await goto('/jsx')
+  await expect(page.getByTestId('jsx-content')).toHaveText('jsx: original')
 
-    const pagePath = join(fixtureDir, 'app/pages/state-component.vue')
-    const pageContents = readFileSync(pagePath, 'utf8')
+  fixture.replace('app/pages/jsx.vue', 'jsx: original', 'jsx: updated')
+  await expect(page.getByTestId('jsx-content')).toHaveText('jsx: updated', { timeout: 10_000 })
 
-    const button = page.getByTestId('button')
-    await expect(button).toHaveText('0')
-    await button.click()
-    await expect(button).toHaveText('1')
+  expect(page).toHaveNoErrorsOrWarnings()
+})
 
-    writeFileSync(
-      pagePath,
-      pageContents.replace('#hmr-script', '#hmr-script updated'),
-    )
-    const consoleLogs: Array<{ type: string, text: string }> = []
-    page.on('console', (msg) => {
-      consoleLogs.push({
-        type: msg.type(),
-        text: msg.text(),
-      })
-    })
+test('HMR for routes', async ({ page, goto }) => {
+  await goto('/routes')
 
-    // Wait for HMR to process the new route
-    await expect(() => consoleLogs.some(log => log.text.includes('hmr'))).toBeWithPolling(true)
+  const logs = collectConsoleLogs(page)
+  fixture.write('app/pages/routes/non-existent.vue', `<template><div data-testid="contents">A new route!</div></template>`)
+  await poll(() => logs.some(log => log.text.includes('[vite] hot updated')), 20_000).toBe(true)
 
-    await expect.soft(button).toHaveText('1')
-  })
+  await page.locator('a[href="/routes/non-existent"]').click()
+  await expect(page.getByTestId('contents')).toHaveText('A new route!')
 
-  test('HMR for routes', async ({ page, goto }) => {
-    await goto('/routes')
+  expect(logs.filter(log => (log.type === 'warning' || log.type === 'error') && !log.text.includes('No match found for location with path "/routes/non-existent"'))).toStrictEqual([])
+})
 
-    // Create a new route that doesn't exist yet
-    writeFileSync(
-      join(fixtureDir, 'app/pages/routes/non-existent.vue'),
-      `<template><div data-testid="contents">A new route!</div></template>`,
-    )
+test('should support renaming files to same import name', async ({ page, goto }) => {
+  await goto('/rename-component')
+  await expect(page.getByTestId('example')).toHaveText('test.vue')
 
-    // Track console logs
-    const consoleLogs: Array<{ type: string, text: string }> = []
-    page.on('console', (msg) => {
-      consoleLogs.push({
-        type: msg.type(),
-        text: msg.text(),
-      })
-    })
+  fixture.remove('app/components/example/test.vue')
+  fixture.write('app/components/example/example-test.vue', `<template><div data-testid="example">example-test.vue</div></template>`)
 
-    // Wait for HMR to process the new route
-    await expect(() => consoleLogs.some(log => log.text.includes('hmr'))).toBeWithPolling(true)
+  await expect.soft(page.getByTestId('example')).toHaveText('example-test.vue')
+  await page.reload()
+  await expect(page.getByTestId('example')).toHaveText('example-test.vue')
+})
 
-    // Navigate to the new route
-    await page.locator('a[href="/routes/non-existent"]').click()
+test('should allow hmr with useAsyncData (#32177)', async ({ page, goto }) => {
+  await goto('/issues/32177')
 
-    // Verify the new route content is rendered
-    await expect(page.getByTestId('contents')).toHaveText('A new route!')
+  const logs = collectConsoleLogs(page)
+  fixture.replace('app/pages/issues/32177.vue', '// #HMR_REPLACE', 'console.log("hmr")')
+  await poll(() => logs.some(log => log.text === 'hmr')).toBe(true)
+  await expect(page.getByTestId('contents')).toHaveText('Element 1, Element 2')
+})
 
-    // Filter expected warnings about route not existing before the update
-    const filteredLogs = consoleLogs.filter(log => (log.type === 'warning' || log.type === 'error') && !log.text.includes('No match found for location with path "/routes/non-existent"'))
+test('HMR with top-level await', async ({ page, goto }) => {
+  await goto('/top-level-await')
+  await expect(page.getByTestId('content')).toHaveText('loaded')
 
-    // Verify no unexpected errors
-    expect(filteredLogs).toStrictEqual([])
-  })
+  fixture.replace('app/pages/top-level-await.vue', `console.log('page loaded')`, `// console.log('page loaded')`)
 
-  test.fail('should support renaming files to same import name', async ({ page, goto }) => {
-    await goto('/rename-component')
+  await page.waitForTimeout(1000)
+  await expect(page.getByTestId('content')).toHaveText('loaded')
+  expect(page).toHaveNoErrorsOrWarnings()
+})
 
-    await expect(page.getByTestId('example')).toHaveText('test.vue')
+test('a page added in development becomes routable after HMR', async ({ page, goto }) => {
+  const matches = (path: string) => page.evaluate(path => (window.useNuxtApp!().$router as Router).resolve(path).matched.length > 0, path)
 
-    renameSync(join(fixtureDir, 'app/components/example/test.vue'), join(fixtureDir, 'app/components/example/example-test.vue'))
+  await goto('/')
+  expect(await matches('/hmr-trigger')).toBe(false)
 
-    writeFileSync(
-      join(fixtureDir, 'app/components/example/example-test.vue'),
-      `<template><div data-testid="example">example-test.vue</div></template>`,
-    )
+  fixture.write('app/pages/hmr-trigger.vue', `<template><div data-testid="hmr-trigger">HMR trigger page</div></template>`)
+  await poll(() => matches('/hmr-trigger'), 20_000).toBe(true)
+})
 
-    await expect.soft(page.getByTestId('example')).toHaveText('example-test.vue')
+// https://github.com/nuxt/nuxt/issues/34763 / https://github.com/nuxt/nuxt/issues/30169
+test('SSR re-evaluates components in a sibling local layer', async ({ fetch }) => {
+  const marker = () => ssrText(fetch, '/sibling-layer', 'sibling-marker')
+  await poll(marker).toBe('v1')
 
-    await page.reload()
+  siblingLayer.replace('app/components/SiblingLayerMarker.vue', `'v1'`, `'v2'`)
 
-    await expect(page.getByTestId('example')).toHaveText('example-test.vue')
-  })
+  await poll(marker, 30_000).toBe('v2')
+})
 
-  test('should allow hmr with useAsyncData (#32177)', async ({ page, goto }) => {
-    await goto('/issues/32177')
+// https://github.com/nuxt/nuxt/issues/33468
+test('SSR picks up a changed export style in an auto-imported file', async ({ fetch }) => {
+  const key = () => ssrText(fetch, '/auto-import-key', 'key')
+  await poll(key).toBe('default-export')
 
-    const pageContents = readFileSync(join(sourceDir, 'app/pages/issues/32177.vue'), 'utf8')
-    writeFileSync(join(fixtureDir, 'app/pages/issues/32177.vue'), pageContents.replace('// #HMR_REPLACE', 'console.log("hmr")'))
-    await expect(page.getByTestId('contents')).toHaveText('Element 1, Element 2')
-  })
+  fixture.replace('app/composables/useHmrKey.ts', `'default-export'`, `'default-edited'`)
 
-  test('HMR with top-level await', async ({ page, goto }) => {
-    const pageContents = readFileSync(join(sourceDir, 'app/pages/top-level-await.vue'), 'utf8')
-    writeFileSync(join(fixtureDir, 'app/pages/top-level-await.vue'), pageContents)
+  await poll(key, 30_000).toBe('default-edited')
 
-    // Navigate and wait for full load
-    await goto('/top-level-await')
-    await expect(page.getByTestId('content')).toHaveText('loaded')
+  // the import injected into the page has to change from `default` to `useHmrKey`
+  fixture.write('app/composables/useHmrKey.ts', `export function useHmrKey () {\n  return 'named-export'\n}\n`)
 
-    // Trigger HMR by editing script
-    writeFileSync(
-      join(fixtureDir, 'app/pages/top-level-await.vue'),
-      pageContents.replace('console.log(\'page loaded\')', '// console.log(\'page loaded\')'),
-    )
+  await poll(key, 30_000).toBe('named-export')
 
-    // Wait for HMR to process and check no errors
-    await page.waitForTimeout(1000)
-  })
+  fixture.replace('app/composables/useHmrKey.ts', `'named-export'`, `'edited-body'`)
 
-  test('custom routes added via router.addRoute() should survive HMR (#32027)', async ({ page, goto }) => {
-    // Navigate to the custom route (SSR will warn but client plugin will add route)
-    await goto('/custom-route')
-    await expect(page.getByTestId('custom-route')).toHaveText('Custom route added via plugin')
+  await poll(key, 30_000).toBe('edited-body')
+})
 
-    // Verify custom route is in the router before HMR
-    const routeExistsBefore = await page.evaluate(() => {
-      const router = window.useNuxtApp?.().$router
-      // @ts-expect-error - accessing nuxt internals
-      return router?.hasRoute('custom-route') ?? false
-    })
-    expect(routeExistsBefore).toBe(true)
+// https://github.com/nuxt/nuxt/issues/30169
+test('SSR re-evaluates virtual modules invalidated via handleHotUpdate', async ({ fetch }) => {
+  const counter = () => ssrText(fetch, '/virtual-module', 'counter').then(Number)
+  await poll(counter).not.toBeNaN()
+  const before = await counter()
 
-    // Start tracking console logs after initial navigation
-    // This way we only capture warnings that occur during/after HMR
-    const consoleLogs: Array<{ type: string, text: string }> = []
-    page.on('console', (msg) => {
-      consoleLogs.push({
-        type: msg.type(),
-        text: msg.text(),
-      })
-    })
+  fixture.replace('app/pages/virtual-module.vue', '<!-- HMR_TRIGGER -->', '<!-- HMR_TRIGGER edited -->')
 
-    // Trigger ROUTES HMR by adding a new page file (this regenerates routes.mjs)
-    writeFileSync(
-      join(fixtureDir, 'app/pages/hmr-trigger.vue'),
-      `<template><div data-testid="hmr-trigger">HMR trigger page</div></template>`,
-    )
-
-    // Wait for routes HMR to process
-    await expect(async () => {
-      const newRouteExists = await page.evaluate(() => {
-        const router = window.useNuxtApp?.().$router
-        // @ts-expect-error - accessing nuxt internals
-        return router?.getRoutes().some((r: { path: string }) => r.path === '/hmr-trigger') ?? false
-      })
-      return newRouteExists
-    }).toBeWithPolling(true)
-
-    // Verify custom route still exists after HMR
-    const routeExistsAfter = await page.evaluate(() => {
-      const router = window.useNuxtApp?.().$router
-      // @ts-expect-error - accessing nuxt internals
-      return router?.hasRoute('custom-route') ?? false
-    })
-    expect(routeExistsAfter).toBe(true)
-
-    // Verify no "No match found" warnings for custom-route after HMR
-    const customRouteWarnings = consoleLogs.filter(log =>
-      log.text.includes('No match found for location with path "/custom-route"'),
-    )
-    expect(customRouteWarnings).toStrictEqual([])
-
-    // Filter out other expected warnings/errors
-    const errors = consoleLogs.filter(log =>
-      (log.type === 'warning' || log.type === 'error') &&
-        !log.text.includes('No match found for location with path "/hmr-trigger"'),
-    )
-    expect(errors).toStrictEqual([])
-  })
+  await poll(counter).toBeGreaterThan(before)
 })

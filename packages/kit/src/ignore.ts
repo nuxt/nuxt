@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import ignore from 'ignore'
-import { join, relative, resolve } from 'pathe'
+import { isAbsolute, join, relative, resolve } from 'pathe'
 import { tryUseNuxt } from './context.ts'
 import { getLayerDirectories } from './layers.ts'
 import type { Nuxt } from '@nuxt/schema'
@@ -8,6 +8,9 @@ import type { Nuxt } from '@nuxt/schema'
 export function createIsIgnored (nuxt: Nuxt | null | undefined = tryUseNuxt()): (pathname: string, stats?: unknown) => boolean {
   return (pathname, stats) => isIgnored(pathname, stats, nuxt)
 }
+
+// cache of layer root paths sorted by descending length per Nuxt instance.
+const layerRootsCache = new WeakMap<Nuxt, string[]>()
 
 /**
  * Return a filter function to filter an array of paths
@@ -23,11 +26,23 @@ export function isIgnored (pathname: string, _stats?: unknown, nuxt: Nuxt | null
     nuxt._ignore.add(resolveIgnorePatterns())
   }
 
-  const cwds = getLayerDirectories(nuxt)
-    .map(dirs => dirs.root)
-    .sort((a, b) => b.length - a.length)
-  const layer = cwds.find(cwd => pathname.startsWith(cwd))
-  const relativePath = relative(layer ?? nuxt.options.rootDir, pathname)
+  let cwds = layerRootsCache.get(nuxt)
+  if (!cwds) {
+    cwds = getLayerDirectories(nuxt)
+      .map(dirs => dirs.root)
+      .sort((a, b) => b.length - a.length)
+    layerRootsCache.set(nuxt, cwds)
+  }
+  // layer roots are stored with a trailing slash, so when `pathname`
+  // is below a layer root the relative path is exactly the suffix after
+  // that prefix
+  for (const cwdWithSlash of cwds) {
+    if (pathname.startsWith(cwdWithSlash)) {
+      const relativePath = pathname.slice(cwdWithSlash.length)
+      return !!(relativePath && nuxt._ignore.ignores(relativePath))
+    }
+  }
+  const relativePath = relative(nuxt.options.rootDir, pathname)
   if (relativePath[0] === '.' && relativePath[1] === '.') {
     return false
   }
@@ -35,6 +50,7 @@ export function isIgnored (pathname: string, _stats?: unknown, nuxt: Nuxt | null
 }
 
 const NEGATION_RE = /^(!?)(.*)$/
+const LEADING_SLASH_RE = /^\/+/
 
 export function resolveIgnorePatterns (relativePath?: string): string[] {
   const nuxt = tryUseNuxt()
@@ -53,13 +69,19 @@ export function resolveIgnorePatterns (relativePath?: string): string[] {
   }
 
   if (relativePath) {
+    const relToRoot = relative(nuxt.options.rootDir, relativePath)
+    const isInsideRoot = relToRoot !== '..' && !relToRoot.startsWith('../') && !isAbsolute(relToRoot)
     // Map ignore patterns based on if they start with * or !*
     return ignorePatterns.map((p) => {
       const [_, negation = '', pattern] = p.match(NEGATION_RE) || []
       if (pattern && pattern[0] === '*') {
         return p
       }
-      return negation + relative(relativePath, resolve(nuxt.options.rootDir, pattern || p))
+      const target = (pattern || p).replace(LEADING_SLASH_RE, '')
+      if (isInsideRoot && (target === '**' || target.startsWith('**/'))) {
+        return negation + target
+      }
+      return negation + relative(relativePath, resolve(nuxt.options.rootDir, target))
     })
   }
 

@@ -1,6 +1,7 @@
 ---
 title: 'reloadNuxtApp'
 description: reloadNuxtApp will perform a hard reload of the page.
+minimalVersion: "3.3"
 links:
   - label: Source
     icon: i-simple-icons-github
@@ -14,7 +15,7 @@ links:
 
 By default, it will also save the current `state` of your app (that is, any state you could access with `useState`).
 
-::read-more{to="/docs/4.x/guide/going-further/experimental-features#restorestate" icon="i-lucide-star"}
+::read-more{to="/docs/guide/going-further/experimental-features#restorestate" icon="i-lucide-star"}
 You can enable experimental restoration of this state by enabling the `experimental.restoreState` option in your `nuxt.config` file.
 ::
 

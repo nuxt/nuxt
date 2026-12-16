@@ -1,59 +1,310 @@
 {
-  "$schema": "https://unpkg.com/knip@5/schema.json",
-  "ignoreBinaries": [
-    "prepack"
-  ],
-  "ignoreWorkspaces": ["test/fixtures/basic"],
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "rules": {
+    "duplicates": "off"
+  },
+  "ignoreExportsUsedInFile": true,
+  "tags": ["-knipignore"],
+  "ignore": ["**/.nuxt-*/**", "**/.output-*/**", "packages/*/dist/**"],
+  "ignoreIssues": {
+    "**/.nuxt/**": ["unlisted", "unresolved"],
+    "packages/{nuxt,rspack,vite,webpack}/package.json": ["subpaths"]
+  },
   "ignoreDependencies": [
     "bing",
-    "uno.css"
+    "somepath",
+    "foo",
+    "sherif",
+    "nonexistent-package",
+    "ofetch",
+    "verkit",
+    "@nuxt/devtools",
+    "@nuxt/webpack-builder",
+    "@nuxt/nitropack-server",
+    "@nuxt/rsbuild-builder",
+    "@nuxt/rspack-builder",
+    "@rsbuild/core",
+    "@rspack/core"
   ],
   "workspaces": {
     ".": {
       "entry": [
-        "scripts/*"
+        "scripts/*",
+        "bench/**/*.{ts,mjs}",
+        "bench/fixtures/**/*.vue",
+        "test/*.ts",
+        "test/bench/*.ts",
+        "test/e2e/*.ts",
+        "test/fixtures/route-rules/**/*.{ts,vue}",
+        "test/renderer/*.ts",
+        "test/no-jiti/*.mjs",
+        "test/runtime/app/**/*.ts",
+        "test/mocks/app-config.ts",
+        "test/mocks/app-manifest.ts",
+        "test/mocks/paths.ts"
       ]
     },
     "test/fixtures/*": {
       "entry": [
-        "nuxt.config.{js,ts}",
-        "modules/*.ts",
-        "types.ts"
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      }
+    },
+    "test/fixtures/duplicate-vue": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "ignoreDependencies": ["duplicate-vue-ui", "@vue/runtime-core"]
+    },
+    "test/fixtures/nitro-legacy": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreUnresolved": ["#legacy-module-runtime"]
+    },
+    "test/fixtures/nitro-module-compat": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreUnresolved": ["#compat-virtual/nitro-dependent"]
+    },
+    "test/fixtures/vite-server-ssr": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreUnresolved": ["#renderer-plugin/template"]
+    },
+    "test/fixtures/basic": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreDependencies": [
+        "@babel/plugin-proposal-decorators",
+        "@babel/plugin-syntax-jsx",
+        "@rsbuild/plugin-pug",
+        "nested-dep"
+      ],
+      "ignoreUnresolved": ["#auto-registered/template"]
+    },
+    "test/fixtures/lazy-hydration": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreDependencies": ["@rsbuild/plugin-pug", "pug"]
+    },
+    "test/fixtures/server-module-imports": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreDependencies": ["module-only-dep"]
+    },
+    "test/fixtures/ssr-external-resolve": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "ignoreDependencies": [
+        "redirect-to-cjs-package",
+        "redirect-to-esm-package",
+        "redirect-to-project",
+        "redirect-to-same-package",
+        "redirect-to-virtual"
       ]
     },
-    "packages/*": {
+    "test/fixtures/unhead-duplicate": {
       "entry": [
-        "src/index.ts",
-        "src/runtime/**/*.{js,ts,mjs}"
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "ignoreDependencies": ["unhead"]
+    },
+    "packages/nitro-compat": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!"
+      ],
+      "ignoreDependencies": [
+        "h3"
+      ]
+    },
+    "packages/nitro-server": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!",
+        "test/routing-module.ts"
+      ],
+      "ignoreDependencies": [
+        "mocked-exports",
+        "vue-devtools-stub",
+        "unenv",
+        "@babel/plugin-proposal-decorators",
+        "@babel/plugin-syntax-typescript"
+      ],
+      "ignoreUnresolved": ["#nitro/virtual/runtime-config", "#nitro/virtual/routing"]
+    },
+    "packages/nitropack-server": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!"
+      ],
+      "ignoreDependencies": [
+        "mocked-exports",
+        "ohash",
+        "vue-devtools-stub",
+        "@babel/plugin-proposal-decorators",
+        "@babel/plugin-syntax-typescript"
+      ],
+      "ignoreUnresolved": ["#nitro-internal-virtual/app-config"]
+    },
+    "packages/vite-server": {
+      "entry": [
+        "test/route-rules-matcher.ts"
+      ],
+      "ignoreDependencies": [
+        "mocked-exports"
+      ]
+    },
+    "packages/vite": {
+      "entry": [
+        "test/utils.ts"
+      ],
+      "ignoreDependencies": [
+        "mocked-exports",
+        "autoprefixer",
+        "cssnano",
+        "@babel/plugin-proposal-decorators",
+        "@babel/plugin-syntax-jsx"
+      ]
+    },
+    "packages/kit": {
+      "entry": [
+        "test/**/*.ts",
+        "test/**/*-fixture/**/*.{js,ts,mjs,cjs,cts,mts,vue}"
+      ],
+      "ignoreDependencies": [
+        "confbox"
       ]
     },
     "packages/nuxt": {
       "entry": [
-        "src/app/**/*.ts",
-        "src/app/*.ts",
-        "src/*/runtime/**/*.{ts,js}",
-        "src/core/templates.ts",
-        "src/index.ts"
-      ]
-    },
-    "packages/rspack": {
-      "entry": [
-        "../webpack/src/index.ts",
-        "../webpack/src/runtime/**/*.{js,ts,mjs}",
-        "builder.mjs"
+        "src/app/**/*.{ts,vue}!",
+        "src/*/runtime/**/*.{ts,js,vue}!",
+        "src/core/templates.ts!",
+        "meta.d.ts",
+        "test/**/*.ts",
+        "test/**/*-fixture/**/*.{js,ts,mjs,vue}"
+      ],
+      "ignoreUnresolved": ["../schema.ts"],
+      "ignoreDependencies": [
+        "@dxup/nuxt",
+        "@nuxt/devtools-onboard",
+        "@nuxt/nitro-server",
+        "@nuxt/telemetry",
+        "@nuxt/vite-builder",
+        "@nuxt/vite-server",
+        "pug"
       ]
     },
     "packages/ui-templates": {
       "entry": [
-        "lib/*.ts",
-        "styles.ts"
+        "lib/*.{ts,mjs}",
+        "templates/**/shader/start.ts!"
+      ],
+      "ignoreDependencies": [
+        "unhead"
       ]
     },
     "packages/webpack": {
-      "entry": [
-        "src/index.ts",
-        "src/runtime/**/*.{js,ts,mjs}",
-        "builder.mjs"
+      "ignoreDependencies": [
+        "autoprefixer",
+        "css-loader",
+        "cssnano",
+        "file-loader",
+        "postcss-import",
+        "postcss-loader",
+        "postcss-url",
+        "pug-plain-loader",
+        "raw-loader",
+        "url-loader",
+        "vue"
+      ]
+    },
+    "packages/rsbuild": {
+      "ignoreDependencies": [
+        "@vue/compiler-sfc",
+        "escape-string-regexp",
+        "exsolve",
+        "knitwork",
+        "ohash",
+        "seroval",
+        "vue",
+        "vue-bundle-renderer"
+      ]
+    },
+    "packages/rspack": {
+      "ignoreDependencies": [
+        "@types/webpack-bundle-analyzer",
+        "@vue/compiler-sfc",
+        "autoprefixer",
+        "css-loader",
+        "css-minimizer-webpack-plugin",
+        "cssnano",
+        "defu",
+        "esbuild-loader",
+        "escape-string-regexp",
+        "file-loader",
+        "h3",
+        "h3-next",
+        "knitwork",
+        "memfs",
+        "mini-css-extract-plugin",
+        "ohash",
+        "postcss",
+        "postcss-import",
+        "postcss-import-resolver",
+        "postcss-loader",
+        "postcss-url",
+        "pug-plain-loader",
+        "raw-loader",
+        "rolldown-string",
+        "seroval",
+        "time-fix-plugin",
+        "tinyglobby",
+        "unenv",
+        "unplugin",
+        "url-loader",
+        "vue",
+        "vue-bundle-renderer",
+        "webpack-bundle-analyzer"
       ]
     }
   }

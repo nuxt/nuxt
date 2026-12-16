@@ -1,20 +1,25 @@
 import type { SourceMapInput } from 'rollup'
 import { createUnplugin } from 'unplugin'
-import MagicString from 'magic-string'
+import { generateTransform, rolldownString } from 'rolldown-string'
+import type { RolldownString } from 'rolldown-string'
 import { dirname } from 'pathe'
+import { withTrailingSlash } from 'ufo'
+import escapeStringRegexp from 'escape-string-regexp'
 import { ScopeTracker, parseAndWalk, walk } from 'oxc-walker'
-import type { ArrowFunctionExpression, Function } from 'oxc-parser'
+import type { ESTree } from 'rolldown/utils'
+import { MACRO_QUERY_RE, STYLE_QUERY_RE, SUPPORTED_EXT_RE } from '../../utils.ts'
+import { findSFCScriptBlocks } from '../utils/parse-utils.ts'
+import { isJS } from '../utils/plugins.ts'
 
 const functionsToExtract = new Set(['useAsyncData', 'useLazyAsyncData'])
 const FUNCTIONS_RE = /\buse(?:Lazy)?AsyncData\b/
-const SUPPORTED_EXT_RE = /^[^?]*\.(?:m?[jt]sx?|vue)(?:$|\?)/
-const SCRIPT_RE = /(?<=<script[^>]*>)[\s\S]*?(?=<\/script>)/i
-const STYLE_QUERY_RE = /[?&]type=style/
-const MACRO_QUERY_RE = /[?&]macro(?:=|&|$)/
+const ASYNC_DATA_CHUNK_RE = /\/async-data-chunk-\d+\.js$/
 
 export interface ExtractAsyncDataHandlersOptions {
   sourcemap: boolean
   rootDir: string
+  /** Nuxt's own app directory, whose composables are never extracted. */
+  appDir: string
 }
 
 export const ExtractAsyncDataHandlersPlugin = (options: ExtractAsyncDataHandlersOptions) => createUnplugin(() => {
@@ -30,23 +35,30 @@ export const ExtractAsyncDataHandlersPlugin = (options: ExtractAsyncDataHandlers
         return source
       }
     },
-    load (id) {
-      if (id in asyncDatas) {
-        return asyncDatas[id]
-      }
+    load: {
+      filter: {
+        id: ASYNC_DATA_CHUNK_RE,
+      },
+      handler (id) {
+        if (id in asyncDatas) {
+          return asyncDatas[id]
+        }
+      },
     },
     transform: {
       filter: {
         id: {
           include: SUPPORTED_EXT_RE,
-          exclude: [/nuxt\/(src|dist)\/app/, STYLE_QUERY_RE, MACRO_QUERY_RE],
+          exclude: [new RegExp('^' + escapeStringRegexp(withTrailingSlash(options.appDir))), STYLE_QUERY_RE, MACRO_QUERY_RE],
         },
         code: { include: FUNCTIONS_RE },
       },
-      handler (code, id) {
-        const { 0: script = code, index: codeIndex = 0 } = code.match(SCRIPT_RE) || { index: 0, 0: code }
+      handler (code, id, meta?: unknown) {
+        const [block] = isJS(id) ? [] : findSFCScriptBlocks(code)
+        const script = block?.content ?? code
+        const codeIndex = block?.start ?? 0
 
-        let s: MagicString | undefined
+        let s: RolldownString | undefined
 
         const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
         const parseResult = parseAndWalk(script, id, { scopeTracker })
@@ -61,13 +73,13 @@ export const ExtractAsyncDataHandlersPlugin = (options: ExtractAsyncDataHandlers
 
             const callExpression = node
 
-            const fetcherFunction = callExpression.arguments.find((fn): fn is Function | ArrowFunctionExpression => fn.type === 'ArrowFunctionExpression' || fn.type === 'FunctionExpression')
+            const fetcherFunction = callExpression.arguments.find((fn): fn is ESTree.Function | ESTree.ArrowFunctionExpression => fn.type === 'ArrowFunctionExpression' || fn.type === 'FunctionExpression')
 
             if (!fetcherFunction || (fetcherFunction.type !== 'ArrowFunctionExpression' && fetcherFunction.type !== 'FunctionExpression') || !fetcherFunction.body) {
               return
             }
 
-            s ||= new MagicString(code)
+            s ||= rolldownString(code, id, meta)
 
             const referencedVariables = new Set<string>()
             const imports = new Set<string>()
@@ -174,14 +186,7 @@ export const ExtractAsyncDataHandlersPlugin = (options: ExtractAsyncDataHandlers
           },
         })
 
-        if (s?.hasChanged()) {
-          return {
-            code: s.toString(),
-            map: options.sourcemap
-              ? s.generateMap({ hires: true })
-              : undefined,
-          }
-        }
+        return generateTransform(s, id)
       },
     },
   }

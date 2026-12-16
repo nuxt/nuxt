@@ -1,10 +1,11 @@
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-
-const nuxtEntry = fileURLToPath(new URL('../../../packages/nuxt/dist/index.mjs', import.meta.url))
-const isStubbed = readFileSync(nuxtEntry, 'utf-8').includes('const _module = await jiti')
-
 export default defineNuxtConfig({
+  $env: {
+    'vite-server': {
+      buildDir: '.nuxt-vite-server',
+      server: { builder: 'vite' },
+      nitro: { output: { dir: '.output-vite-server' } },
+    },
+  },
   $production: {
     vite: {
       $client: {
@@ -23,7 +24,11 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   sourcemap: false,
   compatibilityDate: 'latest',
-  typescript: {
-    typeCheck: isStubbed ? false : 'build',
+  nitro: {
+    minify: true,
   },
+  // The bundle-size test runs under vitest, so `nuxt build` would otherwise
+  // inherit `test: true` and skip production-only stripping (e.g. diagnostics
+  // `why`/`fix` text). Force it off so we measure the real shipped bundle.
+  test: false,
 })

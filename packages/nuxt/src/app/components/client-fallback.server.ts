@@ -1,14 +1,30 @@
 import { defineComponent, getCurrentInstance, onErrorCaptured, shallowRef, useId } from 'vue'
-import { ssrRenderAttrs, ssrRenderSlot, ssrRenderVNode } from 'vue/server-renderer'
+import type { DefineSetupFnComponent, SlotsType, VNode } from 'vue'
+import { ssrInterpolate, ssrRenderAttrs, ssrRenderSlot } from 'vue/server-renderer'
 
-import { isPromise } from '@vue/shared'
 import { useState } from '../composables/state'
-import { createBuffer } from './utils'
+import { isVaporSlot, sanitizeTag } from './utils'
+import { ssrRenderSlotToBuffer } from './ssr-buffer'
+import { renderDiagnostics } from '../diagnostics/render'
+import { vapor } from '#build/nuxt.config.mjs'
 
-const VALID_TAG_RE = /^[a-z][a-z0-9-]*$/i
-function sanitizeTag (tag: string, fallback: string): string {
-  return VALID_TAG_RE.test(tag) ? tag : fallback
+interface NuxtClientFallbackProps {
+  fallbackTag?: string
+  fallback?: string
+  placeholder?: string
+  placeholderTag?: string
+  keepFallback?: boolean
 }
+
+type NuxtClientFallbackEmits = {
+  'ssr-error': (error: unknown) => void
+}
+
+type NuxtClientFallbackSlots = SlotsType<{
+  default?: () => VNode[]
+  fallback?: () => VNode[]
+  placeholder?: () => VNode[]
+}>
 
 const NuxtClientFallbackServer = defineComponent({
   name: 'NuxtClientFallback',
@@ -51,23 +67,20 @@ const NuxtClientFallbackServer = defineComponent({
     })
 
     try {
-      const defaultSlot = ctx.slots.default?.()
-      const ssrVNodes = createBuffer()
-
-      if (defaultSlot) {
-        for (let i = 0; i < defaultSlot.length; i++) {
-          ssrRenderVNode(ssrVNodes.push, defaultSlot[i]!, vm!)
+      if (vapor && isVaporSlot(ctx.slots.default)) {
+        if (import.meta.dev) {
+          renderDiagnostics.NUXT_E4020()
         }
+        error.value = true
+        return { ssrFailed: true, ssrVNodes: [] }
       }
-
-      const buffer = ssrVNodes.getBuffer()
-      if (buffer.hasAsync) {
-        await Promise.all(buffer.filter(isPromise))
-      }
+      const ssrVNodes = await ssrRenderSlotToBuffer(vm!, ctx.slots.default?.())
 
       return { ssrFailed, ssrVNodes }
     } catch (ssrError) {
-      // catch in dev
+      if (import.meta.dev) {
+        renderDiagnostics.NUXT_E4006({ cause: ssrError })
+      }
       error.value = true
       ctx.emit('ssr-error', ssrError)
       return { ssrFailed: true, ssrVNodes: [] }
@@ -81,15 +94,15 @@ const NuxtClientFallbackServer = defineComponent({
       } else {
         const content = ctx.placeholder || ctx.fallback
         const tag = sanitizeTag(ctx.placeholderTag || ctx.fallbackTag, 'div')
-        push(`<${tag}${ssrRenderAttrs(ctx.$attrs)}>${content}</${tag}>`)
+        push(`<${tag}${ssrRenderAttrs(ctx.$attrs)}>${ssrInterpolate(content)}</${tag}>`)
       }
     } else {
       // push Fragment markup
       push('<!--[-->')
-      push(ctx.ssrVNodes.getBuffer())
+      push(ctx.ssrVNodes)
       push('<!--]-->')
     }
   },
-})
+}) as unknown as DefineSetupFnComponent<NuxtClientFallbackProps, NuxtClientFallbackEmits, NuxtClientFallbackSlots>
 
 export default NuxtClientFallbackServer

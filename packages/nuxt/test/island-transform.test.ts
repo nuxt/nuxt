@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Component } from '@nuxt/schema'
-import { IslandsTransformPlugin } from '../src/components/plugins/islands-transform.ts'
+import { ComponentsChunkPlugin, IslandsTransformPlugin } from '../src/components/plugins/islands-transform.ts'
 import { normalizeLineEndings } from './utils.ts'
 
 const getComponents = () => [{
-  filePath: '/root/hello.server.vue',
+  filePath: 'hello.server.vue',
   mode: 'server',
   pascalName: 'HelloWorld',
   island: true,
@@ -19,13 +19,14 @@ const getComponents = () => [{
 const pluginWebpack = IslandsTransformPlugin({
   getComponents,
   selectiveClient: true,
-}).raw({}, { framework: 'webpack', webpack: { compiler: {} as any } }) as { transform: { handler: (code: string, id: string) => { code: string } | null } }
+}).raw({}, { framework: 'webpack', webpack: { compiler: {} as any }, versions: {} }) as { transform: { handler: (code: string, id: string) => { code: string } | null } }
 
-const viteTransform = async (source: string, id: string, selectiveClient = false) => {
+async function viteTransform (source: string, id: string, selectiveClient: boolean | 'deep' = false, getServerPages: () => string[] = () => []) {
   const vitePlugin = IslandsTransformPlugin({
     getComponents,
+    getServerPages,
     selectiveClient,
-  }).raw({}, { framework: 'vite' }) as { transform: { handler: (code: string, id: string) => { code: string } | null } }
+  }).raw({}, { framework: 'vite', versions: {} }) as { transform: { handler: (code: string, id: string) => { code: string } | null } }
 
   const result = await vitePlugin.transform.handler(source, id)
   return typeof result === 'string' ? result : result!.code
@@ -114,6 +115,83 @@ withDefaults(defineProps<{ things?: any[]; somethingElse?: string }>(), {
         </template>
         "
       `)
+    })
+
+    it('injects helpers into a setup block when the SFC uses the Options API (#35876)', async () => {
+      const result = await viteTransform(`<template>
+  <div v-for="item in items" :key="item"><slot :item="item" /></div>
+</template>
+<script lang="ts">
+export default {
+  props: { items: { type: Array, required: true } },
+}
+</script>
+`, 'hello.server.vue')
+      expect(result).toContain('<script setup lang="ts">')
+      expect(result.match(/mergeProps as __mergeProps/g)).toHaveLength(1)
+    })
+
+    it('injects helpers once when the SFC has both <script> and <script setup>', async () => {
+      const result = await viteTransform(`<template>
+  <div v-for="item in items" :key="item"><slot :item="item" /></div>
+</template>
+<script lang="ts">
+export const foo = 'bar'
+</script>
+<script setup lang="ts">
+defineProps<{ items: any[] }>()
+</script>
+`, 'hello.server.vue')
+      expect(result.match(/mergeProps as __mergeProps/g)).toHaveLength(1)
+      expect(result).toContain(`<script setup lang="ts">\nimport { mergeProps as __mergeProps }`)
+    })
+
+    it('does not treat a non-setup script as a setup block', async () => {
+      const result = await viteTransform(`<template>
+  <div v-for="item in items" :key="item"><slot :item="item" /></div>
+</template>
+<script lang="ts" data-setup="true">
+export default {
+  props: { items: { type: Array, required: true } },
+}
+</script>
+`, 'hello.server.vue')
+      expect(result).toContain('<script setup lang="ts">')
+      expect(result.match(/mergeProps as __mergeProps/g)).toHaveLength(1)
+      expect(result.indexOf('__mergeProps')).toBeLessThan(result.indexOf('data-setup'))
+    })
+
+    it('ignores script openers inside comments and string literals', async () => {
+      const result = await viteTransform(`<template>
+  <div v-for="item in items" :key="item"><slot :item="item" /></div>
+</template>
+<!-- <script setup> -->
+<script lang="ts">
+const example = '<script setup>'
+export default {
+  props: { items: { type: Array, required: true } },
+}
+</script>
+`, 'hello.server.vue')
+      expect(result).toContain('<script setup lang="ts">')
+      expect(result.match(/mergeProps as __mergeProps/g)).toHaveLength(1)
+      expect(result.indexOf('__mergeProps')).toBeLessThan(result.indexOf('<!--'))
+    })
+
+    it('ignores an unclosed script opener in a line comment within <script setup> (#35893)', async () => {
+      const result = await viteTransform(`<script lang="ts" setup>
+// <script>
+const fields: any[] = []
+</script>
+
+<template>
+  <div>
+    <div v-for="f in fields"><slot /></div>
+  </div>
+</template>
+`, 'hello.server.vue')
+      expect(result.match(/mergeProps as __mergeProps/g)).toHaveLength(1)
+      expect(result.indexOf('__mergeProps')).toBeLessThan(result.indexOf('// <script>'))
     })
 
     it('expect slot fallback transform to match inline snapshot', async () => {
@@ -229,7 +307,7 @@ withDefaults(defineProps<{ things?: any[]; somethingElse?: string }>(), {
       <slot v-else-if="test" />
       <slot v-else />
       </template>
-      `, 'WithVif.vue', true)
+      `, 'hello.server.vue', true)
 
       expect(normalizeLineEndings(result)).toMatchInlineSnapshot(`
         "<script setup lang="ts">
@@ -382,6 +460,27 @@ withDefaults(defineProps<{ things?: any[]; somethingElse?: string }>(), {
         expect(result).toContain('import NuxtTeleportIslandComponent from \'#app/components/nuxt-teleport-island-component\'')
       })
 
+      it('should not wrap an existing NuxtTeleportIslandComponent (#34817)', async () => {
+        const result = await viteTransform(`<template>
+        <div>
+          <NuxtTeleportIslandComponent :nuxt-client="true">
+            <HelloWorld />
+          </NuxtTeleportIslandComponent>
+        </div>
+      </template>
+
+      <script setup lang="ts">
+      import HelloWorld from './HelloWorld.vue'
+      </script>
+      `, 'hello.server.vue', true)
+
+        const openTags = result.match(/<NuxtTeleportIslandComponent\b/g) ?? []
+        const closeTags = result.match(/<\/NuxtTeleportIslandComponent>/g) ?? []
+        expect(openTags).toHaveLength(1)
+        expect(closeTags).toHaveLength(1)
+        expect(result).not.toMatch(/<NuxtTeleportIslandComponent[^>]*>\s*<NuxtTeleportIslandComponent/)
+      })
+
       it('should move v-if to the wrapper component', async () => {
         const result = await viteTransform(`<template>
         <div>
@@ -451,8 +550,135 @@ withDefaults(defineProps<{ things?: any[]; somethingElse?: string }>(), {
                 "
         `)
 
-        expect(spyOnWarn).toHaveBeenCalledWith('The `nuxt-client` attribute and client components within islands are only supported with Vite. file: hello.server.vue')
+        expect(spyOnWarn).toHaveBeenCalledWith(expect.stringContaining('only supported with the Vite builder'))
+        expect(spyOnWarn).toHaveBeenCalledWith(expect.stringContaining('hello.server.vue'))
+      })
+
+      it('warns about nuxt-client once per file source, however many requests transform it', async () => {
+        const plugin = IslandsTransformPlugin({ getComponents, selectiveClient: true })
+          .raw({}, { framework: 'webpack', webpack: { compiler: {} as any }, versions: {} }) as { transform: { handler: (code: string, id: string) => Promise<unknown> } }
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const source = '<template><HelloWorld nuxt-client /></template>'
+
+        await plugin.transform.handler(source, 'hello.server.vue')
+        await plugin.transform.handler(source, 'hello.server.vue?vue&type=template')
+        expect(warn).toHaveBeenCalledTimes(1)
+
+        await plugin.transform.handler(`<template><div>${source}</div></template>`, 'hello.server.vue')
+        expect(warn).toHaveBeenCalledTimes(2)
+        warn.mockRestore()
+      })
+
+      it('warns again about a restored nuxt-client after the file changes on disk in development', async () => {
+        const hooks: Record<string, (event: string, path: string) => void> = {}
+        const nuxt = { options: { dev: true, srcDir: '/app' }, hook: (name: string, fn: (event: string, path: string) => void) => { hooks[name] = fn } } as any
+        const plugin = IslandsTransformPlugin({ getComponents, selectiveClient: true, nuxt })
+          .raw({}, { framework: 'webpack', webpack: { compiler: {} as any }, versions: {} }) as { transform: { handler: (code: string, id: string) => Promise<unknown> } }
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const source = '<template><HelloWorld nuxt-client /></template>'
+
+        await plugin.transform.handler(source, '/app/hello.server.vue')
+        hooks['builder:watch']!('change', 'hello.server.vue')
+        await plugin.transform.handler(source, '/app/hello.server.vue')
+        expect(warn).toHaveBeenCalledTimes(2)
+        warn.mockRestore()
       })
     })
+  })
+
+  // https://github.com/nuxt/nuxt/issues/30005
+  describe('selectiveClient: "deep" with non-island components', () => {
+    it('does not wrap <slot/> in NuxtTeleportSsrSlot for non-island Vue files', async () => {
+      const source = `<script setup lang="ts">
+defineProps<{ to: string }>()
+</script>
+
+<template>
+<a :href="to"><slot /></a>
+</template>
+`
+      const result = await viteTransform(source, 'components/Link.vue', 'deep')
+      // Link.vue is a regular component (not registered as an island);
+      // its <slot/> must remain a normal Vue slot so its contents render.
+      expect(result).toContain('<a :href="to"><slot /></a>')
+      expect(result).not.toContain('<NuxtTeleportSsrSlot')
+    })
+
+    it('still wraps <slot/> in NuxtTeleportSsrSlot for island components in deep mode', async () => {
+      const source = `<template>
+<div><slot /></div>
+</template>
+`
+      const result = await viteTransform(source, 'hello.server.vue', 'deep')
+      expect(result).toContain('<NuxtTeleportSsrSlot')
+    })
+
+    it('still wraps nuxt-client on non-island components in deep mode', async () => {
+      const source = `<template>
+<div><HelloWorld nuxt-client /></div>
+</template>
+
+<script setup lang="ts">
+import HelloWorld from './HelloWorld.vue'
+</script>
+`
+      const result = await viteTransform(source, 'components/Wrapper.vue', 'deep')
+      // The nuxt-client wrapping is the whole point of `'deep'` mode and
+      // must keep working for non-island files.
+      expect(result).toContain('<NuxtTeleportIslandComponent :nuxt-client=')
+    })
+  })
+
+  // https://github.com/nuxt/nuxt/issues/30016
+  describe('selectiveClient: true with island pages', () => {
+    it('wraps nuxt-client used directly inside a server page', async () => {
+      const source = `<template>
+<div><InteractiveButton nuxt-client /></div>
+</template>
+
+<script setup lang="ts">
+import InteractiveButton from '~/components/InteractiveButton.vue'
+</script>
+`
+      const pageFile = 'pages/index.server.vue'
+      const result = await viteTransform(source, pageFile, true, () => [pageFile])
+      expect(result).toContain('<NuxtTeleportIslandComponent :nuxt-client=')
+    })
+  })
+})
+
+describe('components chunk', () => {
+  function setup (waitForClientBuild: () => Promise<void>) {
+    const plugins = ComponentsChunkPlugin({
+      dev: false,
+      getComponents: () => [{ filePath: '/app/components/Counter.vue', mode: 'all', pascalName: 'Counter' } as Component],
+      waitForClientBuild,
+    })
+    const client = plugins.find(p => p.name === 'nuxt:components-chunk:client')!
+    const server = plugins.find(p => p.name === 'nuxt:components-chunk:server')!
+    return {
+      buildClient () {
+        (client.buildStart as (this: unknown) => void).call({ emitFile: () => 'ref' })
+        ;(client.generateBundle as (this: unknown, options: unknown, bundle: object) => void).call({ getFileName: () => '_nuxt/Counter.js' }, {}, {})
+      },
+      load (environment: string) {
+        const load = server.load as { handler: (this: unknown, id: string) => Promise<string> }
+        return load.handler.call({ environment: { name: environment } }, '\0nuxt-component-chunk')
+      },
+    }
+  }
+
+  it('should not wait for the client build when loaded by the client build', async () => {
+    const { load } = setup(() => new Promise(() => {}))
+    await expect(load('client')).resolves.toBe('export default {}')
+  })
+
+  it('should include client chunk paths when loaded by the server build before the client build finishes', async () => {
+    let finish!: () => void
+    const { buildClient, load } = setup(() => new Promise((resolve) => { finish = resolve }))
+    const result = load('ssr')
+    buildClient()
+    finish()
+    expect(await result).toContain('Counter: "/_nuxt/Counter.js"')
   })
 })

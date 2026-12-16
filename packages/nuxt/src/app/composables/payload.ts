@@ -1,32 +1,92 @@
 import { hasProtocol, joinURL } from 'ufo'
-import { parse } from 'devalue'
-import { getCurrentInstance, onServerPrefetch, reactive } from 'vue'
-import { useNuxtApp, useRuntimeConfig } from '../nuxt'
+import { parse, unflatten } from 'devalue'
+import { defineLink } from '@unhead/vue'
+import { onServerPrefetch, reactive } from 'vue'
+import { isInComponentSetup, tryUseNuxtApp, useNuxtApp, useRuntimeConfig } from '../nuxt'
 import type { NuxtPayload } from '../nuxt'
-import { useHead } from './head'
+import { onServerPrefetch as markServerPrefetch } from './server-prefetch'
 
 import { useRoute } from './router'
 import { getAppManifest, getRouteRules } from './manifest'
+import { stateDiagnostics } from '../diagnostics/state'
 
-// @ts-expect-error virtual import
 import { appId, appManifest, multiApp, payloadExtraction } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 
 interface LoadPayloadOptions {
   fresh?: boolean
   hash?: string
+  signal?: AbortSignal
+  /** Request the payload at high priority, because the user has shown intent to navigate. */
+  promoted?: boolean
 }
 
 /** @since 3.0.0 */
 export async function loadPayload (url: string, opts: LoadPayloadOptions = {}): Promise<Record<string, any> | null> {
+  const payload = await _loadPayload(url, opts)
+  return payload && isOutdatedPayload(payload) ? null : payload
+}
+
+/** @internal */
+export function isOutdatedPayload (payload: Record<string, any>): boolean {
+  const buildId = useRuntimeConfig().app.buildId
+  return !!payload.buildId && !!buildId && payload.buildId !== buildId
+}
+
+/** @internal */
+export async function _loadPayload (url: string, opts: LoadPayloadOptions = {}): Promise<Record<string, any> | null> {
   if (import.meta.server || !payloadExtraction) { return null }
-  if (await shouldLoadPayload(url)) {
-    const payloadURL = await _getPayloadURL(url, opts)
-    return await _importPayload(payloadURL) || null
+  const rules = getRouteRules({ path: _getRoutePath(url) })
+  if (await _shouldLoadPayload(url, rules)) {
+    const payloadURL = await _getPayloadURL(url, opts, rules)
+    // cached (`isr`/`swr`/`cache`) payloads are mutable within a deploy, so they defer to
+    // normal HTTP cache semantics and are not keyed on the build id
+    const cache: RequestCache = rules.payload ? 'default' : 'force-cache'
+    const payload = opts.fresh
+      ? await _importPayload(payloadURL, cache, opts.signal, opts.promoted, true)
+      : await _sharedImportPayload(payloadURL, cache, opts.signal, opts.promoted)
+    // an HTTP cache may still hold a payload from a previous build
+    if (payload && cache === 'default' && !opts.fresh && isOutdatedPayload(payload)) {
+      const revalidated = await _importPayload(payloadURL, 'no-cache', opts.signal, opts.promoted, true)
+      return revalidated || (opts.signal?.aborted ? null : payload)
+    }
+    return payload || null
   }
   return null
 }
-let linkRelType: string | undefined
-function detectLinkRelType () {
+
+interface PayloadAttempt { payload: Record<string, any> | null, aborted: boolean }
+
+const inFlightPayloads = new Map<string, Promise<PayloadAttempt>>()
+
+/**
+ * Concurrent identical `GET`s are not coalesced by the browser, and `force-cache` cannot help
+ * until the first response is stored, so a navigation joins a speculative fetch instead.
+ */
+function _sharedImportPayload (payloadURL: string, cache: RequestCache, signal?: AbortSignal, promoted?: boolean): Promise<Record<string, any> | null> {
+  const running = inFlightPayloads.get(payloadURL)
+  if (running) {
+    return running.then((attempt) => {
+      // an abort belongs to the caller that asked for it; anyone still interested fetches again
+      if (attempt.aborted && !signal?.aborted) {
+        return _sharedImportPayload(payloadURL, cache, signal, promoted)
+      }
+      return attempt.payload
+    })
+  }
+
+  const attempt = _importPayload(payloadURL, cache, signal, promoted, true)
+    .then(payload => ({ payload, aborted: !payload && !!signal?.aborted }))
+  attempt.finally(() => {
+    if (inFlightPayloads.get(payloadURL) === attempt) {
+      inFlightPayloads.delete(payloadURL)
+    }
+  })
+  inFlightPayloads.set(payloadURL, attempt)
+  return attempt.then(result => result.payload)
+}
+let linkRelType: 'preload' | 'prefetch' | undefined
+function detectLinkRelType (): 'preload' | 'prefetch' {
   if (import.meta.server) { return 'preload' }
   if (linkRelType) { return linkRelType }
   const relList = document.createElement('link').relList
@@ -41,58 +101,102 @@ export function preloadPayload (url: string, opts: LoadPayloadOptions = {}): Pro
       return
     }
     const payloadURL = await _getPayloadURL(url, opts)
-    const link = { rel: detectLinkRelType(), as: 'fetch', crossorigin: 'anonymous', href: payloadURL } as const
+    const rel = detectLinkRelType()
 
     if (import.meta.server) {
+      const link = defineLink({ rel, as: 'fetch', crossorigin: 'anonymous', href: payloadURL })
+      const { useHead } = await import('./head')
       nuxtApp.runWithContext(() => useHead({ link: [link] }))
     } else {
+      const existing = preloadedPayloads.get(payloadURL)
+      if (existing) { return existing }
       const linkEl = document.createElement('link')
-      for (const key of Object.keys(link) as Array<keyof typeof link>) {
-        linkEl[key === 'crossorigin' ? 'crossOrigin' : key] = link[key]!
-      }
+      linkEl.rel = rel
+      linkEl.setAttribute('as', 'fetch')
+      linkEl.crossOrigin = 'anonymous'
+      linkEl.href = payloadURL
       document.head.appendChild(linkEl)
-      return new Promise<void>((resolve, reject) => {
-        linkEl.addEventListener('load', () => resolve())
-        linkEl.addEventListener('error', () => reject())
+      const preloaded = new Promise<void>((resolve, reject) => {
+        const cleanup = () => {
+          linkEl.removeEventListener('load', onLoad)
+          linkEl.removeEventListener('error', onError)
+          preloadedPayloads.delete(payloadURL)
+          linkEl.remove()
+        }
+        const onLoad = () => { cleanup(); resolve() }
+        const onError = () => { cleanup(); reject() }
+        linkEl.addEventListener('load', onLoad)
+        linkEl.addEventListener('error', onError)
       })
+      preloadedPayloads.set(payloadURL, preloaded)
+      return preloaded
     }
   })
   if (import.meta.server) {
     onServerPrefetch(() => promise)
+  } else {
+    markServerPrefetch()
   }
   return promise
 }
 
 // --- Internal ---
 
+const preloadedPayloads = new Map<string, Promise<void>>()
 const filename = '_payload.json'
-async function _getPayloadURL (url: string, opts: LoadPayloadOptions = {}) {
+const payloadBuildIdParam = '_b'
+async function _getPayloadURL (url: string, opts: LoadPayloadOptions = {}, rules = getRouteRules({ path: _getRoutePath(url) })) {
   const u = new URL(url, 'http://localhost')
   if (u.host !== 'localhost' || hasProtocol(u.pathname, { acceptRelative: true })) {
-    throw new Error('Payload URL must not include hostname: ' + url)
+    throw stateDiagnostics.NUXT_E7001({ url })
   }
   const config = useRuntimeConfig()
-  const hash = opts.hash || (opts.fresh || import.meta.dev ? Date.now() : config.app.buildId)
+  const cached = !!rules.payload
+  const hash = opts.hash || (opts.fresh || import.meta.dev ? Date.now() : cached ? undefined : config.app.buildId)
   const cdnURL = config.app.cdnURL
-  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : config.app.baseURL
-  return joinURL(baseOrCdnURL, u.pathname, filename + (hash ? `?${hash}` : ''))
+  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : baseURL()
+  const payloadURL = joinURL(baseOrCdnURL, u.pathname, filename)
+
+  if (!cached) {
+    u.search = ''
+  }
+  if (hash) {
+    u.searchParams.set(payloadBuildIdParam, String(hash))
+  }
+
+  return payloadURL + u.search
 }
 
-async function _importPayload (payloadURL: string) {
+async function _importPayload (payloadURL: string, cache: RequestCache, signal?: AbortSignal, promoted?: boolean, checkBuild?: boolean) {
   if (import.meta.server || !payloadExtraction) { return null }
+  const priority = promoted ? 'high' : undefined
   try {
-    const res = await fetch(payloadURL, import.meta.dev ? {} : { cache: 'force-cache' })
+    const res = await fetch(payloadURL, import.meta.dev ? { signal, priority } : { cache, signal, priority })
     if (!res.ok) {
       if (import.meta.dev) {
-        console.warn(`[nuxt] Cannot load payload ${payloadURL}: ${res.status} ${res.statusText}`)
+        stateDiagnostics.NUXT_E7002({ url: payloadURL })
       }
       return null
     }
-    return await parsePayload(await res.text())
+    const text = await res.text()
+    return checkBuild ? await _parseCurrentBuildPayload(text) : await parsePayload(text)
   } catch (err) {
-    console.warn('[nuxt] Cannot load payload ', payloadURL, err)
+    if (!signal?.aborted) {
+      stateDiagnostics.NUXT_E7002({ url: payloadURL, cause: err })
+    }
   }
   return null
+}
+
+/** A payload from another build is returned as `{ buildId }`, as its types may have no reviver in this build. */
+async function _parseCurrentBuildPayload (text: string) {
+  const flat = JSON.parse(text)
+  const index = Array.isArray(flat) ? flat[0]?.buildId : undefined
+  const buildId = typeof index === 'number' ? flat[index] : undefined
+  if (typeof buildId === 'string' && isOutdatedPayload({ buildId })) {
+    return { buildId }
+  }
+  return await unflatten(flat, useNuxtApp()._payloadRevivers)
 }
 
 function _shouldLoadPrerenderedPayload (rules: Record<string, any>) {
@@ -104,21 +208,39 @@ function _shouldLoadPrerenderedPayload (rules: Record<string, any>) {
   }
 }
 
+function _getRoutePath (url: string) {
+  return new URL(url, 'http://localhost').pathname
+}
+
+/** @internal */
+export function isCachedPayloadRoute (url: string): boolean {
+  return !!getRouteRules({ path: _getRoutePath(url) }).payload
+}
+
 async function _isPrerenderedInManifest (url: string) {
-  // Note: Alternative for server is checking x-nitro-prerender header
   if (!appManifest) {
     return false
   }
+  url = _getRoutePath(url)
   url = url === '/' ? url : url.replace(/\/$/, '')
-  const manifest = await getAppManifest()
-  return manifest.prerendered.includes(url)
+  try {
+    const manifest = await getAppManifest()
+    return manifest.prerendered.includes(url)
+  } catch {
+    // handle errors fetching manifest
+    return false
+  }
 }
 
 /**
  * @internal
  */
-export async function shouldLoadPayload (url = useRoute().path) {
-  const rules = getRouteRules({ path: url })
+export async function shouldLoadPayload (url: string = useRoute().path): Promise<boolean> {
+  const shouldLoad = await _shouldLoadPayload(url, getRouteRules({ path: _getRoutePath(url) }))
+  return shouldLoad
+}
+
+async function _shouldLoadPayload (url: string, rules: Record<string, any>): Promise<boolean> {
   if (rules.ssr === false) {
     return false
   }
@@ -136,8 +258,8 @@ export async function shouldLoadPayload (url = useRoute().path) {
 }
 
 /** @since 3.0.0 */
-export async function isPrerendered (url = useRoute().path) {
-  const res = _shouldLoadPrerenderedPayload(getRouteRules({ path: url }))
+export async function isPrerendered (url: string = useRoute().path): Promise<boolean> {
+  const res = _shouldLoadPrerenderedPayload(getRouteRules({ path: _getRoutePath(url) }))
   if (res !== undefined) {
     return res
   }
@@ -149,7 +271,7 @@ export async function isPrerendered (url = useRoute().path) {
 let payloadCache: NuxtPayload | null = null
 
 /** @since 3.4.0 */
-export async function getNuxtClientPayload () {
+export async function getNuxtClientPayload (): Promise<NuxtPayload | Partial<NuxtPayload> | null> {
   if (import.meta.server) {
     return null
   }
@@ -164,7 +286,10 @@ export async function getNuxtClientPayload () {
 
   const inlineData = await parsePayload(el.textContent || '')
 
-  const externalData = el.dataset.src ? await _importPayload(el.dataset.src) : undefined
+  // `prerenderedAt` is only set for build-time prerendered HTML - without it, the page
+  // was rendered at runtime (`isr`/`swr`/`cache`) and the external payload must match
+  // the HTML we were just served, so revalidate instead of trusting the browser cache
+  const externalData = el.dataset.src ? await _importPayload(el.dataset.src, inlineData.prerenderedAt ? 'force-cache' : 'no-cache') : undefined
 
   payloadCache = {
     ...inlineData,
@@ -179,7 +304,7 @@ export async function getNuxtClientPayload () {
   return payloadCache
 }
 
-export async function parsePayload (payload: string) {
+export async function parsePayload (payload: string): Promise<any> {
   return await parse(payload, useNuxtApp()._payloadRevivers)
 }
 
@@ -190,7 +315,7 @@ export async function parsePayload (payload: string) {
 export function definePayloadReducer (
   name: string,
   reduce: (data: any) => any,
-) {
+): void {
   if (import.meta.server) {
     useNuxtApp().ssrContext!['~payloadReducers'][name] = reduce
   }
@@ -205,9 +330,12 @@ export function definePayloadReducer (
 export function definePayloadReviver (
   name: string,
   revive: (data: any) => any | undefined,
-) {
-  if (import.meta.dev && getCurrentInstance()) {
-    console.warn('[nuxt] [definePayloadReviver] This function must be called in a Nuxt plugin that is `unshift`ed to the beginning of the Nuxt plugins array.')
+): void {
+  if (import.meta.dev) {
+    const nuxtApp = tryUseNuxtApp()
+    if (nuxtApp && isInComponentSetup(nuxtApp)) {
+      stateDiagnostics.NUXT_E7004()
+    }
   }
   if (import.meta.client) {
     useNuxtApp()._payloadRevivers[name] = revive

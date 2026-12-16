@@ -1,4 +1,4 @@
-import type { Nuxt, NuxtConfigLayer, NuxtOptions } from '@nuxt/schema'
+import type { Nuxt, NuxtConfigLayer } from '@nuxt/schema'
 import { resolve } from 'pathe'
 
 import { useNuxt } from './context.ts'
@@ -7,7 +7,7 @@ import { resolveAlias } from './resolve.ts'
 export interface LayerDirectories {
   /** Nuxt rootDir (`/` by default) */
   readonly root: string
-  /** Nitro source directory (`/server` by default) */
+  /** Server source directory (`/server` by default) */
   readonly server: string
   /** Local modules directory (`/modules` by default) */
   readonly modules: string
@@ -47,7 +47,7 @@ export function getLayerDirectories (nuxt: Nuxt = useNuxt()): LayerDirectories[]
     }
 
     const isRoot = withTrailingSlash(layer.config.rootDir) === withTrailingSlash(nuxt.options.rootDir)
-    const config = isRoot ? nuxt.options : (layer.config as Omit<NuxtOptions, '_layers'>)
+    const config = isRoot ? nuxt.options : layer.config
 
     const src = withTrailingSlash(config.srcDir || layer.cwd)
     const root = withTrailingSlash(config.rootDir || layer.cwd)

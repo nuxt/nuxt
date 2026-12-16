@@ -1,7 +1,10 @@
-import { type ParsedStaticImport, findStaticImports, parseStaticImport } from 'mlly'
+import { isAbsolute, join, parse } from 'pathe'
+import { resolveAlias } from '@nuxt/kit'
 import { parseAndWalk, walk } from 'oxc-walker'
+import { getStaticImports, parseStaticImports } from '../core/utils/static-imports.ts'
+import type { ParsedStaticImport } from '../core/utils/static-imports.ts'
 import type { ScanPlugin } from './types.ts'
-import type { ParseResult } from 'oxc-parser'
+import type { ParseResult } from 'rolldown/utils'
 
 /**
  * Creates a context object for scan plugins scoped to a specific file being scanned.
@@ -28,12 +31,23 @@ export function createScanPluginContext (code: string, filePath: string) {
         return parsedStaticImports
       }
 
-      const imports = findStaticImports(code)
-      parsedStaticImports = imports.map(i => parseStaticImport(i))
+      parsedStaticImports = parseResult
+        ? getStaticImports(code, parseResult.module.staticImports)
+        : parseStaticImports(code, filePath)
       return parsedStaticImports
     },
   }
   return pluginScanThisContext
+}
+
+/**
+ * Resolve an import specifier against `alias`, or relative to the directory of `importer`.
+ */
+// TODO: use async walker or create sync version of `resolvePath` from kit
+export function resolveImportPath (path: string, alias: Record<string, string>, importer: string) {
+  if (isAbsolute(path)) { return path }
+  const resolved = resolveAlias(path, alias)
+  return isAbsolute(resolved) ? resolved : join(parse(importer).dir, resolved)
 }
 
 export function matchWithStringOrRegex (value: string, matcher: string | RegExp) {

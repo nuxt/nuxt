@@ -1,14 +1,15 @@
 import { joinURL } from 'ufo'
 import type { RouteLocationNormalized } from 'vue-router'
-import { defineNuxtPlugin, useRuntimeConfig } from '../nuxt'
+import { defineNuxtPlugin } from '../nuxt'
+import type { ObjectPlugin, Plugin } from '../nuxt'
 import { useRouter } from '../composables/router'
 import { reloadNuxtApp } from '../composables/chunk'
+import { baseURL } from '#internal/nuxt/paths'
 
-export default defineNuxtPlugin({
+const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
   name: 'nuxt:chunk-reload',
   setup (nuxtApp) {
     const router = useRouter()
-    const config = useRuntimeConfig()
 
     const chunkErrors = new Set<Error>()
 
@@ -17,7 +18,7 @@ export default defineNuxtPlugin({
     nuxtApp.hook('app:chunkError', ({ error }) => { chunkErrors.add(error) })
 
     function reloadAppAtPath (to: RouteLocationNormalized) {
-      const path = joinURL(config.app.baseURL, to.fullPath)
+      const path = joinURL(baseURL(), to.fullPath)
 
       reloadNuxtApp({ path, persistState: true })
     }
@@ -33,3 +34,5 @@ export default defineNuxtPlugin({
     })
   },
 })
+
+export default plugin

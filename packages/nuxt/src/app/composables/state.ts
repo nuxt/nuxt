@@ -1,9 +1,9 @@
-import { isRef, toRef } from 'vue'
+import { getCurrentScope, isRef, onScopeDispose, toRef } from 'vue'
 import type { Ref } from 'vue'
 import { useNuxtApp } from '../nuxt'
 import { toArray } from '../utils'
+import { stateDiagnostics } from '../diagnostics/state'
 
-// @ts-expect-error virtual file
 import { useStateDefaults } from '#build/nuxt.config.mjs'
 
 const useStateKeyPrefix = '$s'
@@ -21,19 +21,30 @@ export function useState<T> (...args: any): Ref<T> {
   if (typeof args[0] !== 'string') { args.unshift(autoKey) }
   const [_key, init] = args as [string, (() => T | Ref<T>)]
   if (!_key || typeof _key !== 'string') {
-    throw new TypeError('[nuxt] [useState] key must be a string: ' + _key)
+    throw stateDiagnostics.NUXT_E7009({ key: _key })
   }
   if (init !== undefined && typeof init !== 'function') {
-    throw new Error('[nuxt] [useState] init must be a function: ' + init)
+    throw stateDiagnostics.NUXT_E7007({ type: typeof init })
   }
   const key = useStateKeyPrefix + _key
 
   const nuxtApp = useNuxtApp()
   const state = toRef(nuxtApp.payload.state, key)
 
-  // Register the init function for reset support
   if (init) {
-    nuxtApp._state[key] ??= { _default: init }
+    const inits = nuxtApp._state[key] ||= new Map()
+    const scope = getCurrentScope()
+    if (!inits.has(scope)) {
+      inits.set(scope, init)
+      if (scope) {
+        onScopeDispose(() => {
+          inits.delete(scope)
+          if (!inits.size && nuxtApp._state[key] === inits) {
+            delete nuxtApp._state[key]
+          }
+        })
+      }
+    }
   }
 
   if (state.value === undefined && init) {
@@ -41,7 +52,7 @@ export function useState<T> (...args: any): Ref<T> {
     if (isRef(initialValue)) {
       // vue will unwrap the ref for us
       nuxtApp.payload.state[key] = initialValue
-      return initialValue as Ref<T>
+      return state
     }
     state.value = initialValue
   }
@@ -80,10 +91,11 @@ export function clearNuxtState (
   for (const _key of _keys) {
     const key = useStateKeyPrefix + _key
     if (key in nuxtApp.payload.state) {
-      if (reset && nuxtApp._state[key]) {
-        nuxtApp.payload.state[key] = nuxtApp._state[key]._default()
+      const init = reset ? nuxtApp._state[key]?.values().next().value : undefined
+      if (init) {
+        nuxtApp.payload.state[key] = init()
       } else {
-        nuxtApp.payload.state[key] = undefined
+        delete nuxtApp.payload.state[key]
       }
     }
   }

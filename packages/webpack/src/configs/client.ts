@@ -1,15 +1,15 @@
 import querystring from 'node:querystring'
-import { normalize, resolve } from 'pathe'
+import { resolve } from 'pathe'
 import { BundleAnalyzerPlugin } from 'webpack-bundle-analyzer'
-import { logger, resolveAlias } from '@nuxt/kit'
-import type { Module } from 'webpack'
+import { logger } from '@nuxt/kit'
 import { joinURL } from 'ufo'
 import { defineEnv } from 'unenv'
 
 import type { WebpackConfigContext } from '../utils/config.ts'
 import { applyPresets } from '../utils/config.ts'
+import { getDevtool, getGlobalCSSCacheGroup, resolveTypeCheckTsConfig, shouldTypeCheck } from '../utils/options.ts'
 import { nuxt } from '../presets/nuxt.ts'
-import { TsCheckerPlugin, webpack } from '#builder'
+import { TsCheckerPlugin, builder, webpack } from '../builder.ts'
 
 export async function client (ctx: WebpackConfigContext) {
   ctx.name = 'client'
@@ -26,20 +26,14 @@ export async function client (ctx: WebpackConfigContext) {
   ])
 }
 
-function clientDevtool (ctx: WebpackConfigContext) {
-  if (!ctx.nuxt.options.sourcemap.client) {
-    ctx.config.devtool = false
-    return
-  }
-
-  const prefix = ctx.nuxt.options.sourcemap.client === 'hidden' ? 'hidden-' : ''
-
+export function clientDevtool (ctx: WebpackConfigContext) {
+  const sourcemap = ctx.nuxt.options.sourcemap.client
   if (!ctx.isDev) {
-    ctx.config.devtool = prefix + 'source-map'
+    ctx.config.devtool = getDevtool(sourcemap, 'source-map')
     return
   }
-
-  ctx.config.devtool = prefix + 'eval-cheap-module-source-map'
+  const devtool = getDevtool(sourcemap, 'cheap-module-source-map')
+  ctx.config.devtool = devtool && sourcemap !== 'hidden' ? `eval-${devtool}` : devtool
 }
 
 function clientPerformance (ctx: WebpackConfigContext) {
@@ -76,6 +70,14 @@ function clientHMR (ctx: WebpackConfigContext) {
     return
   }
 
+  ctx.config.plugins ||= []
+  ctx.config.plugins.push(new webpack.HotModuleReplacementPlugin())
+
+  // Rsbuild's dev server injects its own HMR client
+  if (builder === 'rspack') {
+    return
+  }
+
   const clientOptions = ctx.userConfig.hotMiddleware?.client || {}
   const hotMiddlewareClientOptions = {
     reload: true,
@@ -94,51 +96,19 @@ function clientHMR (ctx: WebpackConfigContext) {
     // https://github.com/webpack/webpack-hot-middleware#config
     `webpack-hot-middleware/client?${hotMiddlewareClientOptionsStr}`,
   )
-
-  ctx.config.plugins ||= []
-  ctx.config.plugins.push(new webpack.HotModuleReplacementPlugin())
 }
 
 function clientOptimization (ctx: WebpackConfigContext) {
-  if (!ctx.nuxt.options.features.inlineStyles) {
-    return
-  }
-
-  // separate global CSS into a dedicated chunk
-  const globalCSSPaths = new Set<string>()
-
-  // Resolve global CSS paths from nuxt.options.css
-  for (const css of ctx.options.css) {
-    if (typeof css === 'string') {
-      const resolved = resolveAlias(css, ctx.options.alias)
-      globalCSSPaths.add(normalize(resolved))
-    }
-  }
-
-  if (globalCSSPaths.size > 0) {
+  const nuxtGlobalCSS = getGlobalCSSCacheGroup(ctx.nuxt)
+  if (nuxtGlobalCSS) {
     ctx.config.optimization ||= {}
     ctx.config.optimization.splitChunks ||= {}
     ctx.config.optimization.splitChunks.cacheGroups ||= {}
-
-    ctx.config.optimization.splitChunks.cacheGroups.nuxtGlobalCSS = {
-      name: 'nuxt-global-css',
-      chunks: 'all',
-      enforce: true,
-      test: (module: Module) => {
-        if (module.type !== 'css/mini-extract') { return false }
-        const identifier = normalize(module.identifier())
-        for (const globalPath of globalCSSPaths) {
-          if (identifier.includes(globalPath)) {
-            return true
-          }
-        }
-        return false
-      },
-    }
+    ctx.config.optimization.splitChunks.cacheGroups.nuxtGlobalCSS = nuxtGlobalCSS
   }
 }
 
-function clientPlugins (ctx: WebpackConfigContext) {
+export async function clientPlugins (ctx: WebpackConfigContext) {
   // webpack Bundle Analyzer
   // https://github.com/webpack/webpack-bundle-analyzer
   if (!ctx.isDev && !ctx.nuxt.options.test && ctx.name === 'client' && ctx.userConfig.analyze && (ctx.userConfig.analyze === true || ctx.userConfig.analyze.enabled)) {
@@ -155,13 +125,11 @@ function clientPlugins (ctx: WebpackConfigContext) {
     }))
   }
 
-  // Normally type checking runs in server config, but in `ssr: false` there is
-  // no server build, so we inject here instead.
-  if (!ctx.nuxt.options.ssr) {
-    if (!ctx.nuxt.options.test && (ctx.nuxt.options.typescript.typeCheck === true || (ctx.nuxt.options.typescript.typeCheck === 'build' && !ctx.nuxt.options.dev))) {
-      ctx.config.plugins!.push(new TsCheckerPlugin({
-        logger,
-      }))
+  // type checking runs once, in the server build when SSR is enabled
+  if (!ctx.nuxt.options.ssr && shouldTypeCheck(ctx.nuxt)) {
+    const tsconfigPath = await resolveTypeCheckTsConfig(ctx.nuxt)
+    if (tsconfigPath) {
+      ctx.config.plugins!.push(new TsCheckerPlugin({ logger, typescript: { configFile: tsconfigPath } }))
     }
   }
 }

@@ -1,10 +1,11 @@
 import { defineComponent, h } from 'vue'
+import type { DefineSetupFnComponent } from 'vue'
 import { parseQuery } from 'vue-router'
-import { resolve } from 'pathe'
-// @ts-expect-error virtual file
+import { isAbsolute, relative, resolve } from 'pathe'
+import { renderDiagnostics } from '../diagnostics/render'
 import { devRootDir } from '#build/nuxt.config.mjs'
 
-export default (url: string) => defineComponent({
+const testComponentWrapper = (url: string, componentLoaders: Record<string, () => Promise<any>> = {}): DefineSetupFnComponent<{}> => defineComponent({
   name: 'NuxtTestComponentWrapper',
   inheritAttrs: false,
   async setup (props, { attrs }) {
@@ -21,10 +22,14 @@ export default (url: string) => defineComponent({
       }
     }
     const path = resolve(query.path as string)
-    if (!path.startsWith(devRootDir)) {
-      throw new Error(`[nuxt] Cannot access path outside of project root directory: \`${path}\`.`)
+    const rel = relative(devRootDir, path)
+    if (rel.startsWith('..') || isAbsolute(rel)) {
+      throw renderDiagnostics.NUXT_E4008({ path })
     }
-    const comp = await import(/* @vite-ignore */ path as string).then(r => r.default)
+    const loader = componentLoaders[path]
+    // Vite's module runner resolves a specifier without a leading `/` (a Windows drive path) as a package
+    const id = path.startsWith('/') ? path : `/@fs/${path}`
+    const comp = await (loader ? loader() : import(/* @vite-ignore */ id)).then(r => r.default)
     return () => [
       h('div', 'Component Test Wrapper for ' + path),
       h('div', { id: 'nuxt-component-root' }, [
@@ -32,4 +37,6 @@ export default (url: string) => defineComponent({
       ]),
     ]
   },
-})
+}) as unknown as DefineSetupFnComponent<{}>
+
+export default testComponentWrapper

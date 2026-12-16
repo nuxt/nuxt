@@ -1,23 +1,32 @@
-import { readdir } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { readFile, readdir } from 'node:fs/promises'
+import type { Page, Route } from 'playwright-core'
 import { describe, expect, it, vi } from 'vitest'
-import { joinURL, withQuery } from 'ufo'
+import { joinURL } from 'ufo'
 import { isCI, isWindows } from 'std-env'
-import { join, normalize } from 'pathe'
-import { $fetch, createPage, fetch, setup, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
+import { join } from 'pathe'
+import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
-import { createRegExp, exactly } from 'magic-regexp'
-import type { NuxtIslandResponse } from 'nuxt/app'
 
-import { asyncContext, builder, isDev, isTestingAppManifest, isWebpack } from './matrix'
-import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage } from './utils'
+import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
+import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
-await setup({
-  rootDir: fileURLToPath(new URL('./fixtures/basic', import.meta.url)),
-  dev: isDev,
-  server: true,
+const legacyVariant = legacyComponentResolution
+/** The built vite projects with and without the app manifest, for client navigation and payloads. */
+const oncePerManifest = !legacyVariant && builder === 'vite' && isBuilt && !asyncContext
+/** The built vite projects with and without async context. */
+const oncePerContext = !legacyVariant && builder === 'vite' && isBuilt && isTestingAppManifest
+/** Projects asserting on component resolution, including the legacy component resolution variant. */
+const componentProjects = oncePerBuild || legacyComponentResolution
+
+const runsInProject = oncePerEnv || oncePerManifest || oncePerContext || componentProjects
+
+const appSecret = 'nuxt-runtime-app-secret-test-value'
+
+await setupFixture('basic', runsInProject, {
   browser: true,
-  setupTimeout: (isWindows ? 360 : 120) * 1000,
+  env: {
+    NUXT_APP_SECRET: appSecret,
+  },
   nuxtConfig: {
     hooks: {
       'modules:done' () {
@@ -32,12 +41,46 @@ await setup({
   },
 })
 
-describe('server api', () => {
+describe('application secret', () => {
+  it.skipIf(!oncePerEnv)('provides the application secret only on the server', async () => {
+    expect(await $fetch('/api/runtime-config/app-secret')).toEqual({ appSecret })
+    expect(await $fetch<string>('/')).not.toContain(appSecret)
+
+    const page = await createPage('/')
+    try {
+      const config = await page.evaluate(() => window.useNuxtApp!().$config)
+      expect(config).not.toHaveProperty('appSecret')
+      expect(JSON.stringify(config)).not.toContain(appSecret)
+    } finally {
+      await page.close()
+    }
+  })
+
+  it.skipIf(!oncePerEnv || isDev).each([
+    undefined, '', '123', 'true', 'null', '4848e0', '"quoted-secret"', '{"key":"secret"}',
+  ])('preserves the runtime environment secret %j', async (value) => {
+    try {
+      await startServer({ env: { NUXT_APP_SECRET: value, NITRO_APP_SECRET: undefined } })
+      expect(await $fetch('/api/runtime-config/app-secret')).toEqual({ appSecret: value ?? '' })
+    } finally {
+      await startServer()
+    }
+  })
+})
+
+describe.skipIf(!once)('server api', () => {
   it('should serialize', async () => {
     expect(await $fetch<string>('/api/hello')).toBe('Hello API')
     expect(await $fetch('/api/hey')).toEqual({
       foo: 'bar',
       baz: 'qux',
+    })
+  })
+
+  it('should preserve native global fetch and route internal `$fetch` through nitro', async () => {
+    expect(await $fetch('/api/native-fetch')).toEqual({
+      globalFetchPatched: false,
+      internal: 'Hello API',
     })
   })
 
@@ -48,6 +91,96 @@ describe('server api', () => {
     expect(await $fetch('/api/counter')).toEqual({ count: 3 })
   })
 
+  it('should serve a handler written against `nuxt/server`', async () => {
+    const response = await fetch('/api/portable', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'nuxt' }),
+      headers: { 'content-type': 'application/json', 'cookie': 'incoming=here' },
+    })
+
+    expect(response.status).toBe(201)
+    expect(response.headers.get('x-portable')).toBe('yes')
+    expect(response.headers.getSetCookie()).toEqual([
+      'portable=set; Path=/',
+      'stale=; Max-Age=0; Path=/',
+    ])
+    expect(await response.json()).toMatchObject({
+      name: 'nuxt',
+      path: '/api/portable',
+      incoming: 'here',
+      publicKey: 123,
+    })
+  })
+
+  it('should read the body from both `nuxt/server` and nitro in one request', async () => {
+    const response = await fetch('/api/portable-body', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'nuxt' }),
+      headers: { 'content-type': 'application/json' },
+    })
+
+    expect(await response.json()).toMatchObject({
+      middleware: { cloned: 'nuxt', parsed: 'nuxt' },
+      handler: 'nuxt',
+    })
+  })
+
+  it('should read router params, a validated query, the client IP and the app config with `nuxt/server`', async () => {
+    const invalid = await fetch('/api/portable-extras/a')
+    expect(invalid.status).toBe(400)
+
+    const response = await fetch('/api/portable-extras/a%20b%2Fc?page=2', { headers: { 'x-forwarded-for': '203.0.113.1, 10.0.0.1' } })
+    expect(await response.json()).toMatchObject({
+      page: 2,
+      appConfig: true,
+      params: { id: 'a%20b%2Fc' },
+      decoded: 'a b%2Fc',
+      forwardedIP: '203.0.113.1',
+    })
+  })
+
+  it('should answer a CORS preflight with `nuxt/server`', async () => {
+    const response = await fetch('/api/portable-extras/a', {
+      method: 'OPTIONS',
+      headers: { 'origin': 'https://nuxt.com', 'access-control-request-method': 'PUT' },
+    })
+    expect(response.status).toBe(204)
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://nuxt.com')
+    expect(response.headers.get('access-control-allow-methods')).toBe('*')
+  })
+
+  it('should map an error created with `nuxt/server` to its status', async () => {
+    const response = await fetch('/api/portable?fail=yes', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
+
+    expect(response.status).toBe(418)
+    expect(await response.json()).toMatchObject({ status: 418, statusText: 'Teapot', data: { fail: 'yes' } })
+  })
+})
+
+describe.skipIf(!isNitropack || !once)('nitropack render hooks', () => {
+  it('passes `render:html` an event that h3 v1 helpers accept', async () => {
+    const res = await fetch('/', { headers: { 'x-render-event': 'yes', 'cookie': 'render-event=from-cookie' } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-node-alias')).toBeNull()
+    expect(JSON.parse(res.headers.get('x-render-event')!)).toEqual({
+      marker: 'yes',
+      cookie: 'from-cookie',
+      nodeURL: '/',
+      webHeader: 'yes',
+      nodeAliasThrows: true,
+    })
+  })
+
+  it('forwards the platform context to `useFetch` during SSR', async () => {
+    const html = await $fetch<string>('/api/nitro2/platform-render')
+
+    expect(html).toContain('<pre id="outer">forwarded</pre>')
+    expect(html).toContain('<pre id="inner">forwarded</pre>')
+  })
+})
+
+describe.skipIf(!oncePerEnv)('server auto-imports', () => {
   it('should auto-import', async () => {
     const res = await $fetch('/api/auto-imports')
     expect(res).toMatchInlineSnapshot(`
@@ -60,11 +193,66 @@ describe('server api', () => {
   })
 })
 
+describe.skipIf(!once)('server sessions', () => {
+  const sessionCookie = (response: Response) => response.headers.getSetCookie().find(cookie => cookie.startsWith('nuxt-session='))?.split(';')[0]
+
+  it('should seal, read back and clear a session cookie', async () => {
+    const updated = await fetch('/api/session/update?user=daniel')
+    const cookie = sessionCookie(updated)!
+    expect(cookie).toMatch(/^nuxt-session=Fe26\.2\*/)
+
+    const read = await fetch('/api/session/read', { headers: { cookie } })
+    expect(await read.json()).toEqual({ user: 'daniel' })
+
+    const cleared = await fetch('/api/session/clear', { headers: { cookie } })
+    expect(cleared.headers.getSetCookie().find(c => c.startsWith('nuxt-session='))).toMatch(/^nuxt-session=;.*Max-Age=0/)
+
+    const afterClear = await fetch('/api/session/read', { headers: { cookie: sessionCookie(cleared)! } })
+    expect(await afterClear.json()).toEqual({})
+  })
+})
+
+describe('renderer plugins', () => {
+  it.skipIf(!oncePerEnv)('should run for a server-rendered page and send the response headers a hook sets', async () => {
+    const res = await fetch('/')
+    expect(res.headers.get('x-renderer-plugin')).toBe('true')
+    expect((await res.text()).match(/<meta name="renderer-plugin">/g)).toHaveLength(1)
+  })
+
+  it.skipIf(!oncePerEnv)('should resolve a module registered with `addServerTemplate()`', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from a server template">')
+  })
+
+  it.skipIf(!oncePerEnv)('should run for a route with an `ssr: false` route rule', async () => {
+    const html = await $fetch<string>('/route-rules/spa')
+    expect(html).toContain('<div id="__nuxt"></div>')
+    expect(html).toContain('<meta name="renderer-plugin">')
+  })
+
+  it.skipIf(!oncePerEnv)('should run for the error page', async () => {
+    const res = await fetch('/error/not-found', { headers: { accept: 'text/html' } })
+    expect(res.status).toBe(404)
+    expect(await res.text()).toContain('<meta name="renderer-plugin">')
+  })
+
+  it.skipIf(!oncePerEnv)('should call `render:document` once every `render:html` handler has run', async () => {
+    const html = await $fetch<string>('/?render-document')
+    expect(html).toContain('<meta name="render-document" content="before after user"></head>')
+    expect(html).toContain('<p class="before-marker"></p><p class="after-marker"></p><p class="user-marker"></p>')
+  })
+
+  it.skipIf(!oncePerEnv)('should call `render:document` for the error page', async () => {
+    const res = await fetch('/error/not-found?render-document', { headers: { accept: 'text/html' } })
+    expect(res.status).toBe(404)
+    expect(await res.text()).toContain('<meta name="render-document" content="before after user"></head>')
+  })
+})
+
 describe('route rules', () => {
-  it('should enable spa mode', async () => {
+  it.skipIf(!oncePerEnv)('should enable spa mode', async () => {
     const headHtml = await $fetch<string>('/route-rules/spa')
 
-    // SPA should render appHead tags
+    expect(headHtml).toContain('<div id="__nuxt"></div>')
     expect(headHtml).toContain('<meta name="description" content="Nuxt Fixture">')
     expect(headHtml).toContain('<meta charset="utf-8">')
     expect(headHtml).toContain('<meta name="viewport" content="width=1024, initial-scale=1">')
@@ -76,66 +264,106 @@ describe('route rules', () => {
     await expectNoClientErrors('/route-rules/spa')
   })
 
-  it('should not render loading template in spa mode if it is not enabled', async () => {
-    const html = await $fetch<string>('/route-rules/spa')
-    expect(html).toContain('<div id="__nuxt"></div>')
-  })
-
-  it('should allow defining route rules inline', async () => {
+  it.skipIf(!once)('should allow defining route rules inline', async () => {
     const res = await fetch('/route-rules/inline')
     expect(res.status).toEqual(200)
     expect(res.headers.get('x-extend')).toEqual('added in routeRules')
   })
 
-  it('test noScript routeRules', async () => {
-    const html = await $fetch<string>('/no-scripts')
-    expect(html).not.toContain('<script')
+  it.skipIf(!once)('should apply server route rules to percent-encoded request paths', async () => {
+    for (const path of ['/route-rules/%69nline', '/%72oute-rules/inline']) {
+      const res = await fetch(path)
+      expect(res.headers.get('x-extend'), path).toEqual('added in routeRules')
+    }
+
+    for (const path of ['/route-rules/%72edirect', '/route-rules/%72%65direct']) {
+      const res = await fetch(path, { redirect: 'manual' })
+      expect(res.status, path).toEqual(307)
+      expect(res.headers.get('location'), path).toEqual('/')
+    }
+
+    const { script } = parseData(await $fetch<string>('/route-rules/%73pa'))
+    expect(script.serverRendered).toEqual(false)
+
+    const scripts = (await $fetch<string>('/no-%73cripts')).match(/<script[^>]*>/g) ?? []
+    expect(scripts.every(tag => tag.includes('type="speculationrules"'))).toBe(true)
   })
 
-  it('client-side navigation should redirect if hash included', async () => {
+  it.skipIf(!once)('should not apply server route rules to other casings with `sensitive` routing', async () => {
+    for (const path of ['/route-rules/Redirect', '/route-rules/OLD/x', '/route-rules/Old/A/b?q=Value']) {
+      const res = await fetch(path, { redirect: 'manual' })
+      expect(res.status, path).not.toEqual(307)
+      expect(res.headers.get('location'), path).toBeNull()
+    }
+    const res = await fetch('/route-rules/old/A/b?q=Value', { redirect: 'manual' })
+    expect(res.status).toBe(307)
+    expect(res.headers.get('location')).toBe('/new/A/b?q=Value')
+  })
+
+  it.skipIf(!once)('should only ship speculation rules with a `noScripts` route rule', async () => {
+    const scripts = (await $fetch<string>('/no-scripts')).match(/<script[^>]*>/g) ?? []
+    expect(scripts.some(tag => tag.includes('type="speculationrules"'))).toBe(true)
+    expect(scripts.every(tag => tag.includes('type="speculationrules"'))).toBe(true)
+  })
+
+  it.skipIf(!oncePerManifest)('client-side navigation should redirect if hash included', async () => {
     const { page } = await renderPage('/')
     await page.waitForLoadState('networkidle')
     await page.getByTestId('route-rules-redirect').click()
     await vi.waitFor(() => page.url() === url('/#hello'), { timeout: 5_000 })
   })
 
-  it('should run middleware defined in routeRules config', async () => {
-    const html = await $fetch<string>('/route-rules/middleware')
-    expect(html).toContain('Hello from routeRules!')
+  it.skipIf(!once).each([
+    ['/route-rules/middleware', true],
+    [`/route-rules/${encodeURIComponent('测试')}`, true],
+    ['/route-rules/constrained/tea', true],
+    ['/route-rules/constrained/other', false],
+  ])('should run `appMiddleware` from route rules on %s: %s', async (path, applied) => {
+    expect((await $fetch<string>(path)).includes('Hello from routeRules!')).toBe(applied)
   })
 
-  it('should set layout defined in routeRules config', async () => {
+  it.skipIf(!once)('should set layout defined in routeRules config', async () => {
     const html = await $fetch<string>('/route-rules/layout')
     expect(html).toContain('Custom Layout')
+    expect(html).toContain('useLayout: custom')
   })
 
-  it('should not generate payload route rules for non-wildcard ssr: false routes', () => {
-    // @ts-expect-error untyped internal property
-    const routeRules = useTestContext().nuxt._nitro.options.routeRules
-
-    expect(routeRules['/route-rules/isr-spa']).toMatchObject({
-      isr: 60,
-      ssr: false,
-    })
-    expect(routeRules['/route-rules/isr-spa/_payload.json']).toBeUndefined()
+  it.skipIf(!once)('should apply route rules to a catch-all page when the path has encoded slashes', async () => {
+    for (const path of ['/catchall/route-rules/layout', '/catchall/route-rules%2Flayout', '/catchall/route-rules%2flayout', '/catchall//route-rules/layout', '/catchall/%2Froute-rules/layout']) {
+      const res = await fetch(path)
+      expect(res.headers.get('x-catchall-route-rules'), path).toEqual('applied')
+      expect(await res.text(), path).toContain('Custom Layout')
+    }
   })
-})
 
-describe('modules', () => {
-  it('should auto-register modules in ~/modules', async () => {
-    const result = await $fetch<string>('/auto-registered-module')
-    expect(result).toEqual('handler added by auto-registered module')
+  it.skipIf(!once)('should not server-render a catch-all page with `ssr: false` when the path has encoded slashes', async () => {
+    for (const path of ['/catchall/client-only/page', '/catchall/client-only%2Fpage', '/catchall/client-only%2fpage', '/catchall//client-only/page', '/catchall/%2Fclient-only/page']) {
+      const { script } = parseData(await $fetch<string>(path))
+      expect(script.serverRendered, path).toEqual(false)
+    }
+  })
+
+  it.skipIf(!oncePerEnv)('should not extract payload for `ssr: false` routes with useAsyncData (#34279)', async () => {
+    const html = await $fetch<string>('/route-rules/spa-async-data')
+    const { attrs } = parseData(html)
+    expect(attrs['data-ssr']).toEqual('false')
+    expect(attrs['data-src']).toBeUndefined()
+    expect(html).not.toContain('/route-rules/spa-async-data/_payload.json')
+    await expectNoClientErrors('/route-rules/spa-async-data')
   })
 })
 
 describe('pages', () => {
-  it('render index', async () => {
+  it.skipIf(!oncePerBuild)('exposes the current env name at runtime', async () => {
+    const expectedEnvName = isDev ? 'development' : 'production'
+    const { page } = await renderPage('/env-name')
+    expect(await page.getByTestId('env-name').textContent()).toBe(expectedEnvName)
+    await page.close()
+  })
+
+  it.skipIf(!componentProjects)('render index', async () => {
     const html = await $fetch<string>('/')
 
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    // should render text
     expect(html).toContain('Hello Nuxt 3!')
     // should inject runtime config
     expect(html).toContain('RuntimeConfig | testConfig: 123')
@@ -143,6 +371,7 @@ describe('pages', () => {
     // composables auto import
     expect(html).toContain('Composable | foo: auto imported from ~/composables/foo.ts')
     expect(html).toContain('Composable | bar: auto imported from ~/utils/useBar.ts')
+    expect(html).toContain('Composable | customFetch: function')
     expect(html).toContain('Composable | template: auto imported from ~/composables/template.ts')
     expect(html).toContain('Composable | star: auto imported from ~/composables/nested/bar.ts via star export')
     // should import components
@@ -165,36 +394,46 @@ describe('pages', () => {
     await expectNoClientErrors('/')
   })
 
-  it('supports jsx', async () => {
+  it.skipIf(!componentProjects)('supports jsx', async () => {
     const html = await $fetch<string>('/jsx')
 
-    // should import JSX/TSX components with custom elements
     expect(html).toContain('TSX component')
     expect(html).toContain('<custom-component>custom</custom-component>')
     expect(html).toContain('Sugar Counter 12 x 2 = 24')
   })
 
-  it('respects aliases in page metadata', async () => {
+  it.skipIf(!oncePerBuild)('renders a page importing from `shared/` with a relative path', async () => {
+    const html = await $fetch<string>('/shared-relative-import')
+    expect(html).toContain('imported relatively from shared/')
+  })
+
+  it.skipIf(!once)('respects aliases in page metadata', async () => {
     const html = await $fetch<string>('/some-alias')
     expect(html).toContain('Hello Nuxt 3!')
   })
 
-  it('respects redirects in page metadata', async () => {
+  it.skipIf(!once)('respects redirects in page metadata', async () => {
     const { headers } = await fetch('/redirect', { redirect: 'manual' })
     expect(headers.get('location')).toEqual('/')
   })
 
-  it('allows routes to be added dynamically', async () => {
-    const html = await $fetch<string>('/add-route-test')
-    expect(html).toContain('Hello Nuxt 3!')
+  // https://github.com/nuxt/nuxt/issues/28174
+  // https://github.com/nuxt/nuxt/issues/28966
+  it.skipIf(!oncePerEnv)('respects `navigateTo` called from a plugin during SPA boot', async () => {
+    const { page, pageErrors } = await renderPage('')
+    await page.goto(url('/spa-plugin-redirect/login'))
+    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/spa-plugin-redirect/protected')
+    expect(await page.getByTestId('spa-plugin-redirect-page').textContent()).toContain('protected')
+    expect(pageErrors).toEqual([])
+    await page.close()
   })
 
-  it('includes page metadata from pages added in pages:extend hook', async () => {
+  it.skipIf(!once)('includes page metadata from pages added in pages:extend hook', async () => {
     const res = await fetch('/page-extend')
     expect(res.headers.get('x-extend')).toEqual('added in pages:extend')
   })
 
-  it('preserves page metadata added in pages:extend hook', async () => {
+  it.skipIf(!once)('preserves page metadata added in pages:extend hook', async () => {
     const html = await $fetch<string>('/some-custom-path')
     // Normalise arrow function whitespace (esbuild with es2024 target strips spaces around =>)
     expect(html.match(/<pre>([^<]*)<\/pre>/)?.[1]?.trim().replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/\(\)\s*=>\s*/g, '() => ')).toMatchInlineSnapshot(`
@@ -210,7 +449,7 @@ describe('pages', () => {
     `)
   })
 
-  it('validates routes', async () => {
+  it.skipIf(!oncePerEnv)('validates routes', async () => {
     const { status, headers } = await fetch('/catchall/forbidden')
     expect(status).toEqual(404)
     expect(headers.get('Set-Cookie')).toBe('set-in-plugin=%22true%22; Path=/')
@@ -220,6 +459,11 @@ describe('pages', () => {
     await page.getByText('should throw a 404 error').click()
     expect(await page.getByRole('heading').textContent()).toMatchInlineSnapshot('"Page Not Found: /catchall/forbidden"')
     expect(await page.getByTestId('path').textContent()).toMatchInlineSnapshot('" Path: /catchall/forbidden"')
+    expect(new URL(page.url()).pathname).toBe('/catchall/forbidden')
+
+    await page.goBack()
+    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/navigate-to-forbidden')
+    expect(new URL(page.url()).pathname).toBe('/navigate-to-forbidden')
 
     await gotoPath(page, '/navigate-to-forbidden')
     await page.getByText('should be caught by catchall').click()
@@ -228,58 +472,47 @@ describe('pages', () => {
     await page.close()
   })
 
-  it('validates routes with custom statusCode and statusMessage', async () => {
-    const CUSTOM_ERROR_CODE = 401
-    const CUSTOM_ERROR_MESSAGE = 'Custom error message'
-    const ERROR_PAGE_TEXT = 'This is the error page'
-    const PAGE_TEXT = 'You should not see this'
+  it.skipIf(!oncePerEnv)('updates the URL after a fatal middleware error on client navigation (#19954)', async () => {
+    const { page } = await renderPage('/navigate-to-middleware-error')
+    await page.getByText('trigger middleware error').click()
+    await page.waitForSelector('h1')
+    expect(new URL(page.url()).pathname).toBe('/middleware-error')
+    await page.goBack()
+    expect(new URL(page.url()).pathname).toBe('/navigate-to-middleware-error')
+    await page.close()
+  })
 
-    // Check status code and message on fetch
-    const res = await fetch('/validate-custom-error')
+  it.skipIf(!oncePerEnv)('validates routes with custom statusCode and statusMessage', async () => {
+    const res = await fetch('/validate-custom-error', { headers: { accept: 'text/html' } })
     const serverText = await res.text()
 
-    expect(res.status).toEqual(CUSTOM_ERROR_CODE)
-    expect(serverText).toContain(CUSTOM_ERROR_MESSAGE)
-    expect(serverText).not.toContain(PAGE_TEXT)
+    expect(res.status).toEqual(401)
+    expect(serverText).toContain('Custom error message')
+    expect(serverText).toContain('This is the error page')
+    expect(serverText).not.toContain('You should not see this')
 
-    // Client-side navigation
     const { page } = await renderPage('/navigate-to-validate-custom-error')
     await page.getByText('should throw a 401 error with custom message').click()
-    // error.vue has an h1 tag
     await page.waitForSelector('h1')
 
     const clientText = await page.innerText('body')
-
-    expect(clientText).toContain(CUSTOM_ERROR_MESSAGE)
-    expect(clientText).toContain(ERROR_PAGE_TEXT)
-    expect(clientText).not.toContain(PAGE_TEXT)
+    expect(clientText).toContain('Custom error message')
+    expect(clientText).toContain('This is the error page')
+    expect(clientText).not.toContain('You should not see this')
 
     await page.close()
-
-    // Server-side navigation
-    const { page: serverPage } = await renderPage('/validate-custom-error')
-    const serverPageText = await serverPage.innerText('body')
-
-    expect(serverPageText).toContain(CUSTOM_ERROR_MESSAGE)
-    expect(serverPageText).toContain(ERROR_PAGE_TEXT)
-    expect(serverPageText).not.toContain(PAGE_TEXT)
-
-    await serverPage.close()
   })
 
-  it.runIf(isDev)('returns 500 when there is an infinite redirect', async () => {
+  it.runIf(isDev && oncePerEnv)('returns 500 when there is an infinite redirect', async () => {
     const { status } = await fetch('/catchall/redirect-infinite', { redirect: 'manual' })
     expect(status).toEqual(500)
   })
 
-  it('render catchall page', async () => {
+  it.skipIf(!once)('render catchall page', async () => {
     const res = await fetch('/catchall/not-found')
     expect(res.status).toEqual(200)
 
     const html = await res.text()
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
 
     expect(html).toContain('[...slug].vue')
     expect(html).toContain('catchall at not-found')
@@ -290,7 +523,7 @@ describe('pages', () => {
     await expectNoClientErrors('/catchall/not-found')
   })
 
-  it('should render correctly when loaded on a different path', async () => {
+  it.skipIf(!oncePerEnv)('should render correctly when loaded on a different path', async () => {
     const { page, pageErrors } = await renderPage()
     await page.goto(url('/proxy'))
     await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp?.().isHydrating)
@@ -301,76 +534,25 @@ describe('pages', () => {
     await page.close()
   })
 
-  it('preserves query', async () => {
-    const html = await $fetch<string>('/?test=true')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    // should render text
-    expect(html).toContain('Path: /?test=true')
-
-    await expectNoClientErrors('/?test=true')
+  it.skipIf(!once).each([
+    ['/?test=true', ['Path: /?test=true']],
+    ['/nested/one/two', ['nested/[foo]/[bar].vue', 'foo: one', 'bar: two']],
+    ['/nested/foobar', ['nested/[foo]/index.vue', 'foo: foobar']],
+    ['/nested/foobar/user-admin', ['nested/[foo]/user-[group].vue', 'foo: foobar', 'group: admin']],
+    ['/parent', ['parent/index']],
+    ['/another-parent', ['another-parent/index']],
+  ])('renders and hydrates %s', async (path, contents) => {
+    const html = await $fetch<string>(path)
+    for (const content of contents) {
+      expect(html).toContain(content)
+    }
+    await expectNoClientErrors(path)
   })
 
-  it('/nested/[foo]/[bar].vue', async () => {
-    const html = await $fetch<string>('/nested/one/two')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    expect(html).toContain('nested/[foo]/[bar].vue')
-    expect(html).toContain('foo: one')
-    expect(html).toContain('bar: two')
-  })
-
-  it('/nested/[foo]/index.vue', async () => {
-    const html = await $fetch<string>('/nested/foobar')
-
-    // TODO: should resolved to same entry
-    // const html2 = await $fetch<string>('/nested/foobar/index')
-    // expect(html).toEqual(html2)
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    expect(html).toContain('nested/[foo]/index.vue')
-    expect(html).toContain('foo: foobar')
-
-    await expectNoClientErrors('/nested/foobar')
-  })
-
-  it('/nested/[foo]/user-[group].vue', async () => {
-    const html = await $fetch<string>('/nested/foobar/user-admin')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    expect(html).toContain('nested/[foo]/user-[group].vue')
-    expect(html).toContain('foo: foobar')
-    expect(html).toContain('group: admin')
-
-    await expectNoClientErrors('/nested/foobar/user-admin')
-  })
-
-  it('/parent', async () => {
-    const html = await $fetch<string>('/parent')
-    expect(html).toContain('parent/index')
-
-    await expectNoClientErrors('/parent')
-  })
-
-  it('/another-parent', async () => {
-    const html = await $fetch<string>('/another-parent')
-    expect(html).toContain('another-parent/index')
-
-    await expectNoClientErrors('/another-parent')
-  })
-
-  it('/client-server', async () => {
-    // expect no hydration issues
-    await expectNoClientErrors('/client-server')
-    const { page } = await renderPage('/client-server')
+  it.skipIf(!componentProjects)('/client-server', async () => {
+    const { page, pageErrors, consoleLogs } = await renderPage('/client-server')
+    expect(pageErrors).toEqual([])
+    expect(consoleLogs.filter(log => log.type === 'error' || log.type === 'warning')).toEqual([])
     const bodyHTML = await page.innerHTML('body')
     expect(await page.locator('.placeholder-to-ensure-no-override').all()).toHaveLength(5)
     expect(await page.locator('.server').all()).toHaveLength(0)
@@ -378,14 +560,13 @@ describe('pages', () => {
     expect(await page.locator('.client-fragment-server-fragment.client').all()).toHaveLength(2)
     expect(await page.locator('.client-server.client').all()).toHaveLength(1)
     expect(await page.locator('.client-server-fragment.client').all()).toHaveLength(1)
-    expect(await page.locator('.client-server-fragment.client').all()).toHaveLength(1)
 
     expect(bodyHTML).not.toContain('hello')
     expect(bodyHTML).toContain('world')
     await page.close()
   })
 
-  it('/client-only-components', async () => {
+  it.skipIf(!componentProjects)('/client-only-components', async () => {
     const html = await $fetch<string>('/client-only-components')
     expect(html).toContain('<div>Fallback</div>')
     // ensure components are not rendered server-side
@@ -427,26 +608,6 @@ describe('pages', () => {
     expect(await page.locator('.multi-root-node-script-count').innerHTML()).toContain('0')
     expect(await page.locator('.multi-root-node-script-button').innerHTML()).toContain('add 1 to count')
 
-    // ensure components reactivity
-    await page.locator('.multi-root-node-button').click()
-    await page.locator('.multi-root-node-script-button').click()
-    await page.locator('.client-only-script button').click()
-    await page.locator('.client-only-script-setup button').click()
-
-    expect(await page.locator('.multi-root-node-count').innerHTML()).toContain('1')
-    expect(await page.locator('.multi-root-node-script-count').innerHTML()).toContain('1')
-    expect(await page.locator('.client-only-script-setup button').innerHTML()).toContain('1')
-    expect(await page.locator('.client-only-script button').innerHTML()).toContain('1')
-
-    // ensure components ref is working and reactive
-    await page.locator('button.test-ref-1').click()
-    await page.locator('button.test-ref-2').click()
-    await page.locator('button.test-ref-3').click()
-    await page.locator('button.test-ref-4').click()
-    expect(await page.locator('.client-only-script-setup button').innerHTML()).toContain('2')
-    expect(await page.locator('.client-only-script button').innerHTML()).toContain('2')
-    expect(await page.locator('.string-stateful-script').innerHTML()).toContain('1')
-    expect(await page.locator('.string-stateful').innerHTML()).toContain('1')
     const waitForConsoleLog = page.waitForEvent('console', consoleLog => consoleLog.text() === 'has $el')
 
     // ensure directives are reactive
@@ -465,7 +626,7 @@ describe('pages', () => {
     await page2.close()
   })
 
-  it('/wrapper-expose/layout', async () => {
+  it.skipIf(!oncePerEnv)('/wrapper-expose/layout', async () => {
     const { page, consoleLogs, pageErrors } = await renderPage('/wrapper-expose/layout')
     await page.locator('.log-foo').first().click()
     expect(pageErrors.at(-1)?.toString() || consoleLogs.at(-1)!.text).toContain('.logFoo is not a function')
@@ -489,21 +650,20 @@ describe('pages', () => {
     await page.close()
   })
 
-  it('/client-only-explicit-import', async () => {
+  it.skipIf(!componentProjects)('/client-only-explicit-import', async () => {
     const html = await $fetch<string>('/client-only-explicit-import')
 
-    // ensure components are not rendered server-side
     expect(html).not.toContain('client only script')
     await expectNoClientErrors('/client-only-explicit-import')
   })
 
-  it('/wrapper-expose/page', async () => {
+  it.skipIf(!oncePerEnv)('/wrapper-expose/page', async () => {
     const { page, pageErrors, consoleLogs } = await renderPage('/wrapper-expose/page')
-    await page.waitForLoadState('networkidle')
     await page.locator('#log-foo').click()
     expect(consoleLogs.at(-1)?.text).toBe('bar')
     // change page
     await page.locator('#to-hello').click()
+    await page.locator('#to-foo').waitFor()
     await page.locator('#log-foo').click()
     expect(pageErrors.at(-1)?.toString() || consoleLogs.at(-1)!.text).toContain('.foo is not a function')
     await page.locator('#log-hello').click()
@@ -511,7 +671,7 @@ describe('pages', () => {
     await page.close()
   })
 
-  it('client-fallback', async () => {
+  it.skipIf(!componentProjects)('client-fallback', async () => {
     const classes = [
       'clientfallback-non-stateful-setup',
       'clientfallback-non-stateful',
@@ -527,8 +687,18 @@ describe('pages', () => {
     expect(html).not.toContain('Sugar Counter 12 x 0 = 0')
     // ensure NuxtClientFallback is being rendered with its fallback tag and attributes
     expect(html).toContain('<span class="break-in-ssr">this failed to render</span>')
+
+    const xssHtml = await $fetch<string>('/client-fallback', {
+      query: { unsafe: '<script>alert(1)</script>' },
+    })
+    expect(xssHtml).not.toContain('<section class="escaped-fallback"><script>alert(1)</script></section>')
+    expect(xssHtml).toContain('<section class="escaped-fallback">&lt;script&gt;alert(1)&lt;/script&gt;</section>')
     // ensure Fallback slot is being rendered server side
     expect(html).toContain('Hello world !')
+    // ensure fallback is rendered when an async component throws inside a wrapping component
+    // (regression test for nested promises in the SSR buffer not being awaited)
+    expect(html).toContain('Nested async fallback rendered')
+    expect(html).not.toContain('break-in-async-setup-wrapper')
 
     // ensure not failed component are correctly rendered
     expect(html).not.toContain('<p></p>')
@@ -549,112 +719,104 @@ describe('pages', () => {
     await page.close()
   })
 
-  it('/legacy-async-data-fail', async () => {
+  it.skipIf(!once)('/legacy-async-data-fail', async () => {
     const response = await fetch('/legacy-async-data-fail').then(r => r.text())
     expect(response).not.toContain('don\'t look at this')
-    expect(response).toContain('OH NNNNNNOOOOOOOOOOO')
+    expect(response).toContain('This is the error page')
+    expect(response).not.toContain('OH NNNNNNOOOOOOOOOOO')
   })
 
-  it('client only page', async () => {
+  it.skipIf(!oncePerEnv)('client only page', async () => {
     const response = await fetch('/client-only-page').then(r => r.text())
-
-    // Should not contain rendered page on initial request
     expect(response).not.toContain('"hasAccessToWindow": true')
     expect(response).not.toContain('"isServer": false')
 
-    const errors: string[] = []
-    const { page: clientInitialPage } = await renderPage('/client-only-page')
+    const clientState = JSON.stringify({ hasAccessToWindow: true, isServer: false }, null, 2)
+    const errorsAndWarnings = (logs: Array<{ type: string, text: string }>) => logs.filter(log => log.type === 'error' || log.type === 'warning')
 
-    clientInitialPage.on('console', (message) => {
-      const type = message.type()
-      if (type === 'error' || type === 'warning') {
-        errors.push(message.text())
-      }
-    })
+    const { page: clientInitialPage, consoleLogs: clientLogs } = await renderPage('/client-only-page')
+    expect(await clientInitialPage.locator('#state').textContent()).toBe(clientState)
+    expect(await clientInitialPage.locator('#server-rendered').textContent()).toBe('false')
 
-    // But after hydration element should appear and contain this object
-    expect(await clientInitialPage.locator('#state').textContent()).toMatchInlineSnapshot(`
-      "{
-        "hasAccessToWindow": true,
-        "isServer": false
-      }"
-    `)
-
-    expect(await clientInitialPage.locator('#server-rendered').textContent()).toMatchInlineSnapshot('"false"')
-
-    // Then go to non client only page
     await clientInitialPage.click('a')
     await clientInitialPage.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/client-only-page/normal')
-
-    // that page should be client rendered
-    expect(await clientInitialPage.locator('#server-rendered').textContent()).toMatchInlineSnapshot('"false"')
-    // and not contain any errors or warnings
-    expect(errors.length).toBe(0)
-
+    expect(await clientInitialPage.locator('#server-rendered').textContent()).toBe('false')
+    expect(errorsAndWarnings(clientLogs)).toEqual([])
     await clientInitialPage.close()
-    errors.length = 0
 
-    const { page: normalInitialPage } = await renderPage('/client-only-page/normal')
+    const { page: normalInitialPage, consoleLogs: normalLogs } = await renderPage('/client-only-page/normal')
+    expect(await normalInitialPage.locator('#server-rendered').textContent()).toBe('true')
 
-    normalInitialPage.on('console', (message) => {
-      const type = message.type()
-      if (type === 'error' || type === 'warning') {
-        errors.push(message.text())
-      }
-    })
-
-    // Now non client only page should be sever rendered
-    expect(await normalInitialPage.locator('#server-rendered').textContent()).toMatchInlineSnapshot('"true"')
-
-    // Go to client only page
     await normalInitialPage.click('a')
-
     await normalInitialPage.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/client-only-page')
-
-    // and expect same object to be present
-    expect(await normalInitialPage.locator('#state').textContent()).toMatchInlineSnapshot(`
-      "{
-        "hasAccessToWindow": true,
-        "isServer": false
-      }"
-    `)
-
-    // also there should not be any errors
-    expect(errors.length).toBe(0)
-
+    expect(await normalInitialPage.locator('#state').textContent()).toBe(clientState)
+    expect(errorsAndWarnings(normalLogs)).toEqual([])
     await normalInitialPage.close()
   })
 
-  it('groups routes', async () => {
-    for (const targetRoute of ['/group-page', '/nested-group/group-page', '/nested-group']) {
+  it.skipIf(!once)('groups routes', async () => {
+    for (const targetRoute of ['/group-page', '/nested-group/group-page', '/nested-group', '/nested-group/more-nested/group-page']) {
       const { status } = await fetch(targetRoute)
-
-      expect(status).toBe(200)
+      expect(status, targetRoute).toBe(200)
     }
   })
 
-  it.skipIf(isDev)('prerenders pages hinted with a route rule', async () => {
-    const html = await $fetch('/prerender/test')
-    expect(html).toContain('should be prerendered: true')
+  it.skipIf(!once)('prerenders pages hinted with a route rule', async () => {
+    expect(await $fetch('/prerender/test')).toContain('should be prerendered: true')
+    expect(await $fetch('/prerender/ç')).toContain('should be prerendered: true')
   })
 
-  it('renders pages with special characters in route', async () => {
-    const html = await $fetch('/non-ascii/ç')
-    // Verify page renders successfully with layout
-    expect(html).toContain('Extended layout from foo')
+  it.skipIf(!oncePerEnv)('sets import.meta.prerender in app code only while prerendering', async () => {
+    expect(await $fetch<string>('/prerender/test')).toContain(`should be prerendered: ${isBuilt}`)
+    expect(await $fetch<string>('/import-meta-prerender')).toContain('prerender flag: false')
   })
 
-  it.skipIf(isDev)('prerenders pages with special characters', async () => {
-    const html = await $fetch('/prerender/ç')
-    expect(html).toContain('should be prerendered: true')
+  it.skipIf(!oncePerEnv || isDev)('substitutes the server compile-time constants in the prerenderer', async () => {
+    const html = await $fetch<string>('/prerender/import-meta-test')
+    expect(html).toContain('server test flag: true')
   })
 
-  it('renders unicode routes correctly', async () => {
-    const html = await $fetch('/random/日本語')
-    expect(html).toContain('Japanese random route')
+  it.skipIf(!once)('renders pages with special characters in route', async () => {
+    expect(await $fetch('/non-ascii/ç')).toContain('Extended layout from foo')
+    expect(await $fetch('/random/日本語')).toContain('Japanese random route')
+    expect(await $fetch<string>('/non-ascii/a&b')).toContain('sub-delimiter page: a&amp;b')
+    expect(await $fetch<string>('/non-ascii/a+b')).toContain('sub-delimiter page: a+b')
   })
 
-  it.skipIf(isDev)('reactive query params in prerendered pages', async () => {
+  it.skipIf(!oncePerEnv)('navigates to pages with sub-delimiters in route', async () => {
+    const { page } = await renderPage('/non-ascii/navigate')
+
+    for (const [id, path, content] of [
+      ['#navigate-ampersand', '/non-ascii/a&b', 'sub-delimiter page: a&b'],
+      ['#navigate-plus', '/non-ascii/a+b', 'sub-delimiter page: a+b'],
+    ] as const) {
+      await page.locator(id).click()
+      await page.waitForFunction(p => window.useNuxtApp?.()._route.path === p, path)
+      expect(await page.evaluate(() => window.useNuxtApp?.()._route.matched.length)).toBe(1)
+      expect(await page.evaluate(() => window.location.pathname)).toBe(path)
+      expect(await page.innerText('body')).toContain(content)
+      await page.goBack()
+      await page.waitForFunction(() => window.useNuxtApp?.()._route.path === '/non-ascii/navigate')
+    }
+
+    await page.close()
+  })
+
+  // https://github.com/nuxt/nuxt/issues/33871
+  it.skipIf(!once).each(['loop-self', 'loop-bare-fetch'])('prerenders pages whose middleware fetches their own URL (%s)', async (page) => {
+    expect(await $fetch<string>(`/prerender/${page}`)).toContain(`${page} ok`)
+  })
+
+  it.skipIf(!once)('prerenders parallel pages whose middleware shares a useFetch key against an unhandled URL', async () => {
+    const [a, b] = await Promise.all([
+      $fetch<string>('/prerender/loop-shared-a'),
+      $fetch<string>('/prerender/loop-shared-b'),
+    ])
+    expect(a).toContain('loop-shared-a ok')
+    expect(b).toContain('loop-shared-b ok')
+  })
+
+  it.skipIf(!oncePerManifest)('reactive query params in prerendered pages', async () => {
     const { page } = await renderPage('/prerender/query-reactivity?active=true')
 
     expect(await page.innerText('div')).toContain('true')
@@ -662,49 +824,136 @@ describe('pages', () => {
     expect(await page.evaluate(() => window.useNuxtApp?.()._route.query.active)).toBe('true')
     expect(await page.$eval('div', e => getComputedStyle(e).color)).toBe('rgb(255, 0, 0)')
 
-    await page.close()
-  })
-
-  it('should trigger page:loading:end only once', async () => {
-    const { page, consoleLogs } = await renderPage('/')
-
-    await page.getByText('to page load hook').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/page-load-hook')
-    const loadingEndLogs = consoleLogs.filter(c => c.text.includes('page:loading:end'))
-    expect(loadingEndLogs.length).toBe(1)
+    expect(await page.innerText('#mounted-query')).toBe('true')
 
     await page.close()
   })
 
-  it('should hide nuxt page load indicator after navigate back from nested page', async () => {
-    const LOAD_INDICATOR_SELECTOR = '.nuxt-loading-indicator'
-    const { page } = await renderPage('/page-load-hook')
-    await page.getByText('To sub page').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/page-load-hook/subpage')
+  it.skipIf(!oncePerManifest).each([
+    ['/prerender/query-reactivity'],
+    ['/prerender/%C3%A7'],
+  ])('does not rewrite the URL when hydrating prerendered %s requested with a trailing slash', async (path) => {
+    const page = await createPage()
+    await page.addInitScript(() => {
+      const paths: string[] = []
+      Object.assign(window, { __historyPaths: paths })
+      const replaceState = history.replaceState.bind(history)
+      history.replaceState = (...args: Parameters<History['replaceState']>) => {
+        const result = replaceState(...args)
+        paths.push(window.location.pathname)
+        return result
+      }
+    })
 
-    await page.waitForSelector(LOAD_INDICATOR_SELECTOR)
-    let isVisible = await page.isVisible(LOAD_INDICATOR_SELECTOR)
-    expect(isVisible).toBe(true)
+    await page.goto(url(path + '/'))
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
 
-    await page.waitForSelector(LOAD_INDICATOR_SELECTOR, { state: 'hidden' })
-    isVisible = await page.isVisible(LOAD_INDICATOR_SELECTOR)
-    expect(isVisible).toBe(false)
+    const paths = await page.evaluate(() => (window as unknown as { __historyPaths: string[] }).__historyPaths)
+    expect(paths).not.toContain(path)
+    expect(new URL(page.url()).pathname).toBe(path + '/')
 
-    await page.goBack()
+    await page.close()
+  })
 
-    await page.waitForSelector(LOAD_INDICATOR_SELECTOR)
-    isVisible = await page.isVisible(LOAD_INDICATOR_SELECTOR)
-    expect(isVisible).toBe(true)
+  it.skipIf(!oncePerManifest)('awaited useAsyncData resolves with data when a catch-all remounts during the deferred route restore', async () => {
+    const { page, pageErrors, consoleLogs } = await renderPage('/prerender/catchall/a/b/?test=true')
 
-    await page.waitForSelector(LOAD_INDICATOR_SELECTOR, { state: 'hidden' })
-    isVisible = await page.isVisible(LOAD_INDICATOR_SELECTOR)
-    expect(isVisible).toBe(false)
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+    await expect.poll(() => page.innerText('#catchall-async-data')).toBe('/prerender/catchall/a/b/')
+
+    const states = await page.evaluate(() => (window as unknown as { __asyncDataStates: Array<{ path: string, status: string, hasData: boolean }> }).__asyncDataStates)
+    expect(states.length).toBeGreaterThan(0)
+    for (const state of states) {
+      expect.soft(state).toMatchObject({ status: 'success', hasData: true })
+    }
+
+    expect(pageErrors).toEqual([])
+    expect(consoleLogs.filter(l => l.type === 'error')).toEqual([])
+
+    await page.close()
+  })
+
+  it.skipIf(!oncePerManifest).each([
+    ['/prerender/set-page-layout'],
+    ['/prerender/set-page-layout?foo=bar'],
+  ])('hydrates the layout set by middleware on prerendered %s', async (path) => {
+    const page = await createPage()
+    await page.addInitScript(() => {
+      // capture the server-rendered nodes before the app hydrates
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState === 'interactive') {
+          Object.assign(window, {
+            __ssrNodes: [document.querySelector('.count'), document.querySelector('#set-page-layout')],
+          })
+        }
+      })
+    })
+
+    await page.goto(url(path))
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+
+    const reused = await page.evaluate(() => {
+      const [layout, page] = (window as unknown as { __ssrNodes: Element[] }).__ssrNodes
+      return [!!layout && layout === document.querySelector('.count'), !!page && page === document.querySelector('#set-page-layout')]
+    })
+    expect(reused).toEqual([true, true])
+
+    await page.close()
+  })
+
+  it.skipIf(!oncePerManifest)('refetches on watch rather than replaying extracted payload data', async () => {
+    const { page } = await renderPage('/prerender/test')
+
+    await page.evaluate(() => (window.useNuxtApp!() as unknown as { $router: { push: (to: string) => void } }).$router.push('/prerender/watch-cache'))
+    await page.waitForFunction(() => document.querySelector('#value')?.textContent?.trim() === 'n=0')
+
+    await page.click('#bump')
+    await page.waitForFunction(() => document.querySelector('#value')?.textContent?.trim() !== 'n=0', undefined, { timeout: 5000 })
+    expect((await page.innerText('#value')).trim()).toBe('n=1')
+
+    await page.close()
+  })
+
+  it.skipIf(!oncePerManifest)('enables preview mode on prerendered pages', async () => {
+    const { page } = await renderPage('/prerender/preview-mode?preview=true&token=hehe')
+
+    await page.waitForFunction(() => document.querySelector('#preview-enabled')?.textContent === 'true')
+    expect(await page.innerText('#preview-token')).toBe('hehe')
 
     await page.close()
   })
 })
 
-describe('nuxt composables', () => {
+describe.skipIf(!once)('nuxt composables', () => {
+  it('forwards request headers from `useFetch` to relative urls only', async () => {
+    const html = await $fetch<string>('/forwarded-headers', {
+      headers: {
+        cookie: 'session=alice',
+        authorization: 'Bearer alice-token',
+      },
+    })
+
+    const [forwarded, absolute] = [...html.matchAll(/<pre id="(?:forwarded|absolute)">([^<]*)<\/pre>/g)].map(m => JSON.parse(m[1]!.replaceAll('&quot;', '"')))
+
+    expect(forwarded).toMatchObject({ cookie: 'session=alice', authorization: 'Bearer alice-token' })
+    // `accept` is not replayed, so the subrequest is free to negotiate its own response type
+    expect(forwarded.accept).not.toBe('text/html')
+    expect(absolute).toMatchObject({ cookie: null, authorization: null })
+  })
+
+  it('does not forward the range header from `useFetch` to relative urls', async () => {
+    const html = await $fetch<string>('/forwarded-headers', {
+      headers: {
+        cookie: 'session=alice',
+        range: 'bytes=0-10',
+      },
+    })
+
+    const forwarded = JSON.parse(html.match(/<pre id="forwarded">([^<]*)<\/pre>/)![1]!.replaceAll('&quot;', '"'))
+
+    expect(forwarded).toMatchObject({ cookie: 'session=alice', range: null })
+  })
+
   it('has useRequestURL()', async () => {
     const html = await $fetch<string>('/url')
     expect(html).toContain('path: /url')
@@ -724,6 +973,32 @@ describe('nuxt composables', () => {
     const cookies = res.headers.get('set-cookie')
     expect(cookies).toMatchInlineSnapshot('"set-in-plugin=%22true%22; Path=/, accessed-with-default-value=default; Path=/, set=set; Path=/, browser-set=set; Path=/, browser-set-to-null=; Max-Age=0; Path=/, browser-set-to-null-with-default=; Max-Age=0; Path=/, browser-object-default=%7B%22foo%22%3A%22bar%22%7D; Path=/, theCookie=show; Path=/"')
   })
+  it('reads cookies written earlier in the same request on the server', async () => {
+    const res = await fetch('/cookies-read-after-write')
+    const html = await res.text()
+    expect(html).toContain('<div id="from-plugin">true</div>')
+    expect(html).toContain('<div id="written">written</div>')
+    expect(html).toContain('<div id="from-default">from-default</div>')
+    expect(html).toContain('<div id="deleted">empty</div>')
+    expect(html).toContain('<div id="after-readonly">empty</div>')
+    expect(html).toContain('<div id="from-h3">h3-value</div>')
+    expect(html).toContain('<div id="h3-then-deleted">empty</div>')
+
+    const setCookies = res.headers.getSetCookie()
+    expect(setCookies.filter(c => c.startsWith('set-via-h3-then-deleted='))).toEqual([
+      expect.stringContaining('set-via-h3-then-deleted=; Max-Age=0'),
+    ])
+  })
+
+  it('does not write a readonly cookie with a default value, on server or client', async () => {
+    const res = await fetch('/cookies')
+    expect(res.headers.get('set-cookie')).not.toContain('readonly-with-default')
+
+    const { page } = await renderPage('/cookies')
+    expect(await page.evaluate(() => document.cookie)).not.toContain('readonly-with-default')
+    await page.close()
+  })
+
   it('updates cookies when they are changed', async () => {
     const { page } = await renderPage('/cookies')
     async function extractCookie () {
@@ -773,28 +1048,15 @@ describe('nuxt composables', () => {
     })
     const cookies = res.headers.get('set-cookie') ?? ''
 
-    // refresh: true with explicit write — should re-set the cookie
     expect(cookies).toContain('refresh-with-write=existing')
-
-    // refresh: true without explicit write — should NOT re-set the cookie
     expect(cookies).not.toContain('refresh-without-write')
-
-    // refresh: false with same-value write — should NOT re-set the cookie
     expect(cookies).not.toContain('no-refresh-with-write')
   })
+})
 
-  it('supports onPrehydrate', async () => {
-    const html = await $fetch<string>('/composables/on-prehydrate') as string
-    /**
-     * Should look something like this:
-     *
-     * ```html
-     * <div data-prehydrate-id=":b3qlvSiBeH::df1mQEC9xH:"> onPrehydrate testing </div>
-     * <script>(()=>{console.log(window)})()</script>
-     * <script>document.querySelectorAll('[data-prehydrate-id*=":b3qlvSiBeH:"]').forEach(e=>{console.log(e.outerHTML)})</script>
-     * <script>document.querySelectorAll('[data-prehydrate-id*=":df1mQEC9xH:"]').forEach(e=>{console.log(`other`,e.outerHTML)})</script>
-     * ```
-     */
+describe.skipIf(!oncePerBuild)('onPrehydrate', () => {
+  it('injects each callback once, scoped to the elements that registered it', async () => {
+    const html = await $fetch<string>('/composables/on-prehydrate')
     const { id1, id2 } = html.match(/<div[^>]* data-prehydrate-id=":(?<id1>[^:]+)::(?<id2>[^:]+):"> onPrehydrate testing <\/div>/)?.groups || {}
     expect(id1).toBeTruthy()
     const matches = [
@@ -803,70 +1065,24 @@ describe('nuxt composables', () => {
       html.match(new RegExp(`<script[^>]*>document.querySelectorAll\\('\\[data-prehydrate-id\\*=":${id2}:"]'\\).forEach\\(e=>{console.log\\(\`other\`,e.outerHTML\\)}\\)</script>`, 'i')),
     ]
 
-    // This tests we inject all scripts correctly, and only have one occurrence of multiple calls of a composable
     expect(matches.every(s => s?.length === 1)).toBeTruthy()
 
-    // Check for hydration/syntax errors on client side
     await expectNoClientErrors('/composables/on-prehydrate')
   })
 
-  it('respects preview mode with a token', async () => {
-    const token = 'hehe'
-    const page = await createPage(`/preview?preview=true&token=${token}`)
+  it.skipIf(isWebpack)('replaces browser globals in server code without affecting onPrehydrate callbacks', async () => {
+    const html = await $fetch<string>('/composables/server-globals')
+    expect(html).toContain('<div id="server-globals">undefined,undefined,undefined,undefined,undefined,undefined</div>')
+    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof document})()</script>')
 
-    const hasRerunFetchOnClient = await new Promise<boolean>((resolve) => {
-      page.on('console', (message) => {
-        setTimeout(() => resolve(false), 4000)
-
-        if (message.text() === 'true') { resolve(true) }
-      })
-    })
-
-    expect(hasRerunFetchOnClient).toBe(true)
-
-    expect(await page.locator('#fetched-on-client').textContent()).toContain('fetched on client')
-    expect(await page.locator('#preview-mode').textContent()).toContain('preview mode enabled')
-
-    await page.click('#use-fetch-check')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath.includes('/preview/with-use-fetch'))
-
-    expect(await page.locator('#token-check').textContent()).toContain(token)
-    expect(await page.locator('#correct-api-key-check').textContent()).toContain('true')
-    await page.close()
-  })
-
-  it('respects preview mode with custom state', async () => {
-    const { page } = await renderPage('/preview/with-custom-state?preview=true')
-
-    expect(await page.locator('#data1').textContent()).toContain('data1 updated')
-    expect(await page.locator('#data2').textContent()).toContain('data2')
-
-    await page.click('#toggle-preview') // manually turns off preview mode
-    await page.click('#with-use-fetch')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath.includes('/preview/with-use-fetch'))
-
-    expect(await page.locator('#enabled').textContent()).toContain('false')
-    expect(await page.locator('#token-check').textContent()).toEqual('')
-    expect(await page.locator('#correct-api-key-check').textContent()).toContain('false')
-    await page.close()
-  })
-
-  it('respects preview mode with custom enable', async () => {
-    const { page } = await renderPage('/preview/with-custom-enable?preview=true')
-
-    expect(await page.locator('#enabled').textContent()).toContain('false')
-    await page.close()
-  })
-
-  it('respects preview mode with custom enable and customPreview', async () => {
-    const { page } = await renderPage('/preview/with-custom-enable?customPreview=true')
-
-    expect(await page.locator('#enabled').textContent()).toContain('true')
+    const { page, pageErrors } = await renderPage('/composables/server-globals')
+    expect(pageErrors).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.dataset.prehydrate)).toBe('object')
     await page.close()
   })
 })
 
-describe('rich payloads', () => {
+describe.skipIf(!once)('rich payloads', () => {
   it('correctly serializes and revivifies complex types', async () => {
     const html = await $fetch<string>('/json-payload')
     for (const test of [
@@ -887,62 +1103,69 @@ describe('rich payloads', () => {
 })
 
 describe('nuxt links', () => {
-  it('handles trailing slashes', async () => {
-    const html = await $fetch<string>('/nuxt-link/trailing-slash')
-    const data: Record<string, string[]> = {}
-    for (const selector of ['nuxt-link', 'router-link', 'link-with-trailing-slash', 'link-without-trailing-slash']) {
-      data[selector] = []
-      for (const match of html.matchAll(new RegExp(`href="([^"]*)"[^>]*class="[^"]*\\b${selector}\\b`, 'g'))) {
-        data[selector]!.push(match[1]!)
-      }
-    }
-    expect(data).toMatchInlineSnapshot(`
-      {
-        "link-with-trailing-slash": [
-          "/",
-          "/nuxt-link/trailing-slash/",
-          "/nuxt-link/trailing-slash/",
-          "/nuxt-link/trailing-slash/?test=true&amp;thing=other/thing#thing-other",
-          "/nuxt-link/trailing-slash/?test=true&amp;thing=other/thing#thing-other",
-          "/nuxt-link/trailing-slash/",
-          "/nuxt-link/trailing-slash/?with-state=true",
-          "/nuxt-link/trailing-slash/?without-state=true",
-        ],
-        "link-without-trailing-slash": [
-          "/",
-          "/nuxt-link/trailing-slash",
-          "/nuxt-link/trailing-slash",
-          "/nuxt-link/trailing-slash?test=true&amp;thing=other/thing#thing-other",
-          "/nuxt-link/trailing-slash?test=true&amp;thing=other/thing#thing-other",
-          "/nuxt-link/trailing-slash",
-          "/nuxt-link/trailing-slash?with-state=true",
-          "/nuxt-link/trailing-slash?without-state=true",
-        ],
-        "nuxt-link": [
-          "/",
-          "/nuxt-link/trailing-slash",
-          "/nuxt-link/trailing-slash/",
-          "/nuxt-link/trailing-slash?test=true&amp;thing=other/thing#thing-other",
-          "/nuxt-link/trailing-slash/?test=true&amp;thing=other/thing#thing-other",
-          "/nuxt-link/trailing-slash",
-          "/nuxt-link/trailing-slash?with-state=true",
-          "/nuxt-link/trailing-slash?without-state=true",
-        ],
-        "router-link": [
-          "/",
-          "/nuxt-link/trailing-slash",
-          "/nuxt-link/trailing-slash/",
-          "/nuxt-link/trailing-slash?test=true&amp;thing=other/thing#thing-other",
-          "/nuxt-link/trailing-slash/?test=true&amp;thing=other/thing#thing-other",
-          "/nuxt-link/trailing-slash",
-          "/nuxt-link/trailing-slash?with-state=true",
-          "/nuxt-link/trailing-slash?without-state=true",
-        ],
-      }
+  async function ssrStaticLinks (path: string) {
+    const html = await $fetch<string>(path)
+    const scopeIds: string[] = []
+    return html.match(/<div id="ssr-static-links"[^>]*>(.*?)<\/div>/s)![1]!
+      .replace(/data-v-([\da-f]+)/g, (_, id) => `data-v-${scopeIds.includes(id) ? scopeIds.indexOf(id) : scopeIds.push(id) - 1}`)
+      .replace(/<a /g, '\n<a ')
+      .trim()
+  }
+
+  it.skipIf(!componentProjects)('renders static anchors on the server', async () => {
+    expect(await ssrStaticLinks('/nuxt-link/ssr-static')).toMatchInlineSnapshot(`
+      "<a aria-current="page" href="/nuxt-link/ssr-static" class="foo-active-class bar-exact-active-class" data-v-0>self</a>
+      <a aria-current="page" href="/nuxt-link/ssr-static/" class="foo-active-class bar-exact-active-class" data-v-0>self-slash</a>
+      <a href="/nuxt-link/ssr-static/abc" data-v-0>child</a>
+      <a href="/Nuxt-Link/ssr-static" data-v-0>self-case</a>
+      <a href="/" data-v-0>root</a>
+      <a aria-current="page" href="/nuxt-link/ssr-static" class="foo-active-class bar-exact-active-class" data-v-0>object</a>
+      <a aria-current="page" href="/nuxt-link/ssr-static?x=1" class="foo-active-class bar-exact-active-class" data-v-0>query</a>
+      <a href="/nuxt-link/a%20b" data-v-0>encoded</a>
+      <a href="/nuxt-link/ssr-static/abc" class="foo" style="color:red;" data-v-0>class-style</a>
+      <a href="/nuxt-link/ssr-static/abc" rel="no&quot;follow" data-v-0>attrs</a>
+      <a href="/nuxt-link/ssr-static/a&quot;b" data-v-0>escaped</a>
+      <a href="https://example.com/" rel="noopener noreferrer" data-v-0>external</a>
+      <a href="https://example.com/x" data-v-0>external-object</a>
+      <a href="/x" data-v-0>external-bool</a>
+      <a href="//example.com/x" rel="noopener noreferrer" data-v-0>protocol-relative</a>
+      <a href="/x" rel="noopener noreferrer" target="_blank" data-v-0>blank</a>
+      <a href="/x" data-v-0>replace</a>
+      <a href="#hash" data-v-0>hash</a>
+      <a data-v-0>empty</a>
+      <a href="/href" data-v-0>href</a><span data-v-0>/nuxt-link/ssr-static|/nuxt-link/ssr-static|true|true</span>
+      <a href="/nuxt-link/ssr-static/abc" data-v-0><span data-v-0>nuxt-link-ssr-static-id|false</span></a>
+      <a aria-current="page" href="/nuxt-link/ssr-static" class="foo-active-class bar-exact-active-class" data-v-0>
+      <a href="/" data-v-0>nested</a></a>
+      <a aria-current="page" href="/nuxt-link/ssr-static" class="foo-active-class bar-exact-active-class" data-v-0>listener</a>
+      <a href="/nuxt-link/ssr-static/abc" data-v-0><!-- only a comment --></a>
+      <a href="/nuxt-link/ssr-static/abc" data-v-0><span data-v-0>async child</span></a>
+      <a href="/nuxt-link/ssr-static/abc" data-v-0> dynamic </a>
+      <a href="/nuxt-link/ssr-static/abc" data-v-0>same-class</a>
+      <a aria-current="page" href="/nuxt-link/ssr-static" class="same" data-v-0>same-class-parent</a><!--[-->
+      <a href="/" data-v-0>list</a>
+      <a href="/nuxt-link/ssr-static/abc" data-v-0>list</a><!--]--><span data-v-0 data-v-1><!--[-->
+      <a href="/nuxt-link/ssr-static/abc" data-v-0 data-v-1-s>slotted</a><!--]--></span>"
     `)
   })
 
-  it('respects external links in edge cases', async () => {
+  it.skipIf(!componentProjects)('navigates with static anchors on the client', async () => {
+    const { page, pageErrors } = await renderPage('/nuxt-link/ssr-static')
+    const link = (text: string) => page.locator('#ssr-static-links > a', { hasText: new RegExp(`^${text}$`) })
+    expect(await page.evaluate(() => !!(window.useNuxtApp?.() as { _inlineLinks?: unknown })._inlineLinks)).toBe(!isDev)
+
+    await link('child').click()
+    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/nuxt-link/ssr-static/abc')
+    await expect.poll(() => link('child').getAttribute('aria-current')).toBe('page')
+    expect(await link('child').getAttribute('class')).toBe('foo-active-class bar-exact-active-class')
+    expect(await link('self').getAttribute('aria-current')).toBeNull()
+    expect(await link('self').getAttribute('class')).toBe('foo-active-class')
+
+    expect(pageErrors).toEqual([])
+    await page.close()
+  })
+
+  it.skipIf(!once)('respects external links in edge cases', async () => {
     const html = await $fetch<string>('/nuxt-link/custom-external')
     const hrefs = html.match(/<a[^>]*href="[^"]+"/g)
     expect(hrefs).toMatchInlineSnapshot(`
@@ -960,7 +1183,53 @@ describe('nuxt links', () => {
     await page.close()
   })
 
-  it('preserves route state', async () => {
+  it.skipIf(!componentProjects)('renders internal anchors like `<RouterLink>`, without an empty class', async () => {
+    const html = await $fetch<string>('/parent/link-state')
+
+    const attributes = (html: string, attribute: string) => {
+      const anchors: Record<string, string[]> = {}
+      for (const [anchor] of html.matchAll(/<a [^>]*>/g)) {
+        const name = anchor.match(new RegExp(`${attribute}="([^"]*)"`))?.[1]
+        if (name) {
+          anchors[name] = anchor.slice(3, -1).trim().split(/\s+(?=[\w-]+=)/).filter(a => !a.startsWith(attribute)).sort()
+        }
+      }
+      return anchors
+    }
+
+    const nuxtLinks = attributes(html, 'data-nuxt-link')
+    const routerLinks = attributes(html, 'data-router-link')
+
+    expect(Object.keys(nuxtLinks).sort()).toEqual(['active', 'exact', 'inactive', 'query'])
+    for (const name in nuxtLinks) {
+      expect(nuxtLinks[name], name).toEqual(routerLinks[name]!.filter(a => a !== 'class=""'))
+    }
+    expect(nuxtLinks).toMatchInlineSnapshot(`
+      {
+        "active": [
+          "class="foo-active-class"",
+          "href="/parent"",
+        ],
+        "exact": [
+          "aria-current="page"",
+          "class="foo-active-class bar-exact-active-class"",
+          "href="/parent/link-state"",
+        ],
+        "inactive": [
+          "href="/nuxt-link/trailing-slash"",
+        ],
+        "query": [
+          "aria-current="page"",
+          "class="foo-active-class bar-exact-active-class"",
+          "href="/parent/link-state?a=1"",
+        ],
+      }
+    `)
+
+    await expectNoClientErrors('/parent/link-state')
+  })
+
+  it.skipIf(!once)('preserves route state', async () => {
     const { page } = await renderPage('/nuxt-link/trailing-slash')
 
     for (const selector of ['nuxt-link', 'router-link', 'link-with-trailing-slash', 'link-without-trailing-slash']) {
@@ -974,94 +1243,9 @@ describe('nuxt links', () => {
 
     await page.close()
   })
-
-  it('expect scroll to top on routes with same component', async () => {
-    // #22402
-    const page = await createPage('/big-page-1', {
-      viewport: {
-        width: 1000,
-        height: 1000,
-      },
-    })
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/big-page-1')
-
-    await page.locator('#big-page-2').scrollIntoViewIfNeeded()
-    await page.waitForFunction(() => window.scrollY > 0)
-    await page.locator('#big-page-2').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/big-page-2')
-    await page.waitForFunction(() => window.scrollY === 0)
-
-    await page.locator('#big-page-1').scrollIntoViewIfNeeded()
-    await page.waitForFunction(() => window.scrollY > 0)
-    await page.locator('#big-page-1').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/big-page-1')
-    await page.waitForFunction(() => window.scrollY === 0)
-    await page.close()
-  })
-
-  it('expect scroll to top on nested pages', async () => {
-    // #20523
-    const page = await createPage('/nested/foo/test', {
-      viewport: {
-        width: 1000,
-        height: 1000,
-      },
-    })
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/nested/foo/test')
-
-    await page.locator('#user-test').scrollIntoViewIfNeeded()
-    await page.waitForFunction(() => window.scrollY > 0)
-    await page.locator('#user-test').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/nested/foo/user-test')
-    await page.waitForFunction(() => window.scrollY === 0)
-
-    await page.locator('#test').scrollIntoViewIfNeeded()
-    await page.waitForFunction(() => window.scrollY > 0)
-    await page.locator('#test').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/nested/foo/test')
-    await page.waitForFunction(() => window.scrollY === 0)
-    await page.close()
-  })
-
-  it('useLink works', async () => {
-    const html = await $fetch<string>('/nuxt-link/use-link')
-    expect(html).toContain('<div>useLink in NuxtLink: true</div>')
-    expect(html).toContain('<div>route using useLink: /nuxt-link/trailing-slash</div>')
-    expect(html).toContain('<div>href using useLink: /nuxt-link/trailing-slash</div>')
-    expect(html).toContain('<div>useLink2 in NuxtLink: true</div>')
-    expect(html).toContain('<div>route2 using useLink: /nuxt-link/trailing-slash</div>')
-    expect(html).toContain('<div>href2 using useLink: /nuxt-link/trailing-slash</div>')
-    expect(html).toContain('<div>useLink3 in NuxtLink: true</div>')
-    expect(html).toContain('<div>route3 using useLink: /nuxt-link/trailing-slash</div>')
-    expect(html).toContain('<div>href3 using useLink: /nuxt-link/trailing-slash</div>')
-  })
-  it('useLink navigate importing NuxtLink works', async () => {
-    const page = await createPage('/nuxt-link/use-link')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/nuxt-link/use-link')
-
-    await page.locator('#button1').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/nuxt-link/trailing-slash')
-    await page.close()
-  })
-  it('useLink navigate using resolveComponent works', async () => {
-    const page = await createPage('/nuxt-link/use-link')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/nuxt-link/use-link')
-
-    await page.locator('#button2').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/nuxt-link/trailing-slash')
-    await page.close()
-  })
-  it('useLink navigate using resolveDynamicComponent works', async () => {
-    const page = await createPage('/nuxt-link/use-link')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/nuxt-link/use-link')
-
-    await page.locator('#button3').click()
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, '/nuxt-link/trailing-slash')
-    await page.close()
-  })
 })
 
-describe('head tags', () => {
+describe.skipIf(!once)('head tags', () => {
   it('SSR should render tags', async () => {
     const headHtml = await $fetch<string>('/head')
 
@@ -1076,44 +1260,25 @@ describe('head tags', () => {
     expect(headHtml).toMatch(/<html[^>]*class="html-attrs-test"/)
     expect(headHtml).toMatch(/<body[^>]*class="body-attrs-test"/)
 
+    expect(headHtml).toContain('<meta http-equiv="content-security-policy" content="default-src https">')
+
     const bodyHtml = headHtml.match(/<body[^>]*>(.*)<\/body>/s)![1]
     expect(bodyHtml).toContain('<script src="https://a-body-appended-script.com"></script>')
 
     const indexHtml = await $fetch<string>('/')
-    // should render charset by default
     expect(indexHtml).toContain('<meta charset="utf-8">')
-    // should render <Head> components
     expect(indexHtml).toContain('<title>Basic fixture</title>')
   })
 
   it('SSR script setup should render tags', async () => {
     const headHtml = await $fetch<string>('/head-script-setup')
 
-    // useHead - title & titleTemplate are working
     expect(headHtml).toContain('<title>head script setup - Nuxt Playground</title>')
-    // useSeoMeta - template params
     expect(headHtml).toContain('<meta property="og:title" content="head script setup - Nuxt Playground">')
-    // useSeoMeta - refs
     expect(headHtml).toContain('<meta name="description" content="head script setup description for Nuxt Playground">')
-    // useServerHead - shorthands
     expect(headHtml).toContain('>/* Custom styles */</style>')
-    // useHeadSafe - removes dangerous content
     expect(headHtml).not.toContain('<script id="xss-script">')
     expect(headHtml).toContain('<meta content="0;javascript:alert(1)">')
-  })
-
-  it('SPA should render appHead tags', async () => {
-    const headHtml = await $fetch<string>('/head-spa')
-
-    expect(headHtml).toContain('<meta name="description" content="Nuxt Fixture">')
-    expect(headHtml).toContain('<meta charset="utf-8">')
-    expect(headHtml).toContain('<meta name="viewport" content="width=1024, initial-scale=1">')
-  })
-
-  it('should render http-equiv correctly', async () => {
-    const html = await $fetch<string>('/head')
-    // http-equiv should be rendered kebab case
-    expect(html).toContain('<meta http-equiv="content-security-policy" content="default-src https">')
   })
 
   it('should deduplicate head tags with key', async () => {
@@ -1130,20 +1295,36 @@ describe('head tags', () => {
     expect((html.match(/data-hid="dedupe-key"/g) || []).length).toBe(1)
     expect(html).toContain('<link rel="x-test" href="server" data-hid="dedupe-key">')
   })
-
-  // TODO: Doesn't adds header in test environment
-  // it.todo('should render stylesheet link tag (SPA mode)', async () => {
-  //   const html = await $fetch<string>('/head', { headers: { 'x-nuxt-no-ssr': '1' } })
-  //   expect(html).toMatch(/<link rel="stylesheet" href="\/_nuxt\/[^>]*.css"/)
-  // })
 })
 
-describe('navigate', () => {
-  it('should redirect to index with navigateTo', async () => {
-    const { headers, status } = await fetch('/navigate-to/', { redirect: 'manual' })
+describe.skipIf(!once)('navigate', () => {
+  it.each([
+    ['/navigate-to/', 301, '/'],
+    ['/navigate-to-early-return', 301, '/'],
+    ['/navigate-to-external', 302, '/'],
+    ['/navigate-to-error', 302, '/setup-should-not-run'],
+    ['/redirect-with-encode', 302, encodeURI('/cœur') + '?redirected=' + encodeURIComponent('https://google.com')],
+    ['/navigate-to-redirect', 307, '/'],
+    ['/navigate-to-encoded-query', 302, '/?callback=/other'],
+    ['/navigate-to-encoded-query-code', 307, '/?callback=/other'],
+    ['/navigate-to-encoded-space', 302, '/?q=a+b'],
+    ['/navigate-to-external/', 302, 'https://example.com/?redirect=false#test'],
+    ['/navigate-to-api', 302, '/api/test'],
+  ])('redirects %s with %i to %s', async (path, status, location) => {
+    const res = await fetch(path, { redirect: 'manual' })
+    expect(res.headers.get('location')).toEqual(location)
+    expect(res.status).toEqual(status)
+  })
 
-    expect(headers.get('location')).toEqual('/')
-    expect(status).toEqual(301)
+  it('stops running setup code after `await navigateTo()` on client-side navigation', async () => {
+    const { page } = await renderPage('/')
+
+    await page.evaluate(() => (window.useNuxtApp!() as unknown as { $router: { push: (to: string) => void } }).$router.push('/navigate-to-early-return'))
+    await page.waitForFunction(() => window.useNuxtApp?.()?._route.fullPath === '/')
+    await page.waitForTimeout(200)
+
+    expect(new URL(page.url()).pathname).toBe('/')
+    await page.close()
   })
 
   it('respects redirects + headers in middleware', async () => {
@@ -1153,43 +1334,59 @@ describe('navigate', () => {
     expect(await res.text()).toMatchInlineSnapshot('"<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0; url=/navigate-some-path"></head></html>"')
   })
 
-  it('should not overwrite headers', async () => {
-    const { headers, status } = await fetch('/navigate-to-external', { redirect: 'manual' })
-
-    expect(headers.get('location')).toEqual('/')
-    expect(status).toEqual(302)
-  })
-
-  it('should not run setup function in path redirected to', async () => {
-    const { headers, status } = await fetch('/navigate-to-error', { redirect: 'manual' })
-
-    expect(headers.get('location')).toEqual('/setup-should-not-run')
-    expect(status).toEqual(302)
+  it('preserves cookies set during render on a redirect response', async () => {
+    const res = await fetch('/cookie-then-redirect', { redirect: 'manual' })
+    expect(res.status).toEqual(302)
+    expect(res.headers.get('location')).toEqual('/')
+    expect(res.headers.get('set-cookie')).toContain('set-before-redirect=redirected')
   })
 
   it('supports directly aborting navigation on SSR', async () => {
     const { status } = await fetch('/navigate-to-false', { redirect: 'manual' })
-
     expect(status).toEqual(404)
   })
 
-  it('expect to redirect with encoding', async () => {
-    const { status, headers } = await fetch('/redirect-with-encode', { redirect: 'manual' })
+  it('encodes HTML-significant characters in external redirect body', async () => {
+    const res = await fetch('/navigate-to-external-encode', { redirect: 'manual' })
+    const body = await res.text()
+    expect(res.status).toEqual(302)
+    expect(res.headers.get('location')).not.toContain('<')
+    expect(res.headers.get('location')).not.toContain('>')
+    const content = body.match(/content="0; url=([^"]*)"/)?.[1] ?? ''
+    expect(content).not.toMatch(/[<>"]/)
+    expect(content).toContain('&amp;')
+    expect(content).toContain('&#x27;')
+  })
 
-    expect(status).toEqual(302)
-    expect(headers.get('location') || '').toEqual(encodeURI('/cœur') + '?redirected=' + encodeURIComponent('https://google.com'))
+  it('preserves query string separators in SSR redirect body', async () => {
+    const res = await fetch('/navigate-to-query-params', { redirect: 'manual' })
+    const body = await res.text()
+    expect(res.status).toEqual(302)
+    // https://github.com/nuxt/nuxt/issues/35475
+    expect(res.headers.get('location')).toEqual('/navigate-some-path?a=a&b=b&c=c')
+    const content = body.match(/content="0; url=([^"]*)"/)?.[1] ?? ''
+    expect(content).not.toContain('%26')
+    expect(content).toContain('a=a&amp;b=b&amp;c=c')
+  })
+
+  it.each([
+    '/..//evil.com',
+    '/.//evil.com',
+    '/%2e%2e//evil.com',
+    '/app/..//evil.com',
+  ])('rejects protocol-relative redirect target via path normalization (%s)', async (next) => {
+    const res = await fetch('/navigate-to-open-redirect?next=' + encodeURIComponent(next), { redirect: 'manual' })
+    const location = res.headers.get('location') || ''
+    expect(location.startsWith('//')).toBe(false)
+    const body = await res.text()
+    const content = body.match(/content="0; url=([^"]*)"/)?.[1] ?? ''
+    expect(content.startsWith('//')).toBe(false)
   })
 })
 
 describe('preserves current instance', () => {
-  // TODO: it's unclear why there's an error here but it must be an upstream issue
-  it.todo('should not return getCurrentInstance when there\'s an error in data', async () => {
-    await fetch('/instance/error')
-    const html = await $fetch<string>('/instance/next-request')
-    expect(html).toContain('This should be false: false')
-  })
   // TODO: re-enable when https://github.com/nuxt/nuxt/issues/15164 is resolved
-  it.skipIf(isWindows)('should not lose current nuxt app after await in vue component', async () => {
+  it.skipIf(isWindows || !(oncePerBuild || oncePerContext))('should not lose current nuxt app after await in vue component', async () => {
     const requests = await Promise.all(Array.from({ length: 100 }).map(() => $fetch<string>('/instance/next-request')))
     for (const html of requests) {
       expect(html).toContain('This should be true: true')
@@ -1197,8 +1394,8 @@ describe('preserves current instance', () => {
   })
 })
 
-describe('errors', () => {
-  it('should render a JSON error page', async () => {
+describe.skipIf(!oncePerEnv)('errors', () => {
+  it('should render the error page for a request that accepts JSON', async () => {
     const res = await fetch('/error', {
       headers: {
         accept: 'application/json',
@@ -1206,14 +1403,103 @@ describe('errors', () => {
     })
     expect(res.status).toBe(422)
     expect(res.statusText).toBe('This is a custom error')
-    const error = await res.json()
-    delete error.stack
-    expect(error).toMatchObject({
-      message: 'This is a custom error',
-      status: 422,
-      statusText: 'This is a custom error',
+    expect(res.headers.get('content-type')).toContain('text/html')
+    expect(await res.text()).toContain('This is a custom error')
+  })
+
+  it('should return JSON for a server route error', async () => {
+    const res = await fetch('/api/error', {
+      headers: {
+        accept: 'text/html',
+      },
     })
-    expect(error).not.toHaveProperty('url')
+    expect(res.status).toBe(400)
+    expect(res.headers.get('content-type')).toContain('application/json')
+  })
+
+  it.skipIf(isDev)('should not let a missing build asset be cached', async () => {
+    const res = await fetch('/_nuxt/missing-chunk.js')
+    expect(res.status).toBe(404)
+    expect(res.headers.get('cache-control')).toBe(isNitropack ? 'no-cache' : 'no-store')
+  })
+
+  it('should not let an error from a cached route be cached', async () => {
+    const counts: number[] = []
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch('/api/cached-error', { headers: { accept: 'application/json' } })
+      expect(res.status).toBe(404)
+      expect(res.headers.get('cache-control')).toBe('no-cache')
+      counts.push((await res.json()).data.count)
+    }
+    expect(counts[1]).toBe(counts[0]! + 1)
+  })
+
+  it('should not let a page error be cached', async () => {
+    for (const accept of ['text/html', 'application/json']) {
+      const res = await fetch('/error/not-found', { headers: { accept } })
+      expect(res.status).toBe(404)
+      expect(res.headers.get('cache-control')).toBe('no-cache')
+    }
+  })
+
+  it('should not let a page error outside a route rule be cached', async () => {
+    for (const path of ['/page-that-does-not-exist', '/error-cause']) {
+      for (const accept of ['text/html', 'application/json']) {
+        const res = await fetch(path, { headers: { accept } })
+        expect([res.status, res.headers.get('cache-control')]).toEqual([path === '/error-cause' ? 500 : 404, 'no-cache'])
+      }
+    }
+  })
+
+  it('should keep the route rule cache-control on an error response a handler returns', async () => {
+    const res = await fetch('/api/returned-error')
+    expect(res.status).toBe(404)
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60')
+  })
+
+  it('should map a createError status thrown in a page to the HTTP status', async () => {
+    const res = await fetch('/error/not-found', {
+      headers: {
+        accept: 'application/json',
+      },
+    })
+    expect(res.status).toBe(404)
+    expect(res.statusText).toBe('This page does not exist')
+
+    const html = await fetch('/error/not-found').then(r => r.text())
+    expect(html).toContain('This page does not exist')
+  })
+
+  it('should send the error page typed and structured values in the payload', async () => {
+    const errorPayload = async (path: string) => {
+      const html = await fetch(path, { headers: { accept: 'text/html' } }).then(r => r.text())
+      const data = JSON.parse(html.match(/__NUXT_DATA__[^>]*>(.*?)<\/script>/s)![1]!)
+      // the root entry is wrapped when the payload is reactive, so its index varies
+      const root = data[Array.isArray(data[0]) ? data[0][1] : 0]
+      return { data, error: data[root.error] }
+    }
+
+    const { data, error } = await errorPayload('/error')
+    expect(data[error.status]).toBe(422)
+    expect(data[error.statusText]).toBe('This is a custom error')
+    expect(data[error.fatal]).toBe(true)
+    // https://github.com/nuxt/nuxt/issues/29182
+    expect(data[error.__nuxt_error]).toBe(true)
+
+    const notFound = await errorPayload('/error/not-found')
+    expect(notFound.data[notFound.data[notFound.error.data].reason]).toBe('missing')
+  })
+
+  it('should expose a recognisable NuxtError on the client error page', async () => {
+    const { page } = await renderPage('/error/not-found')
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp?.().isHydrating)
+
+    expect(await page.evaluate(() => {
+      const error = window.useNuxtApp!().payload.error as any
+      return { recognised: '__nuxt_error' in error, status: error.status, data: error.data }
+    })).toEqual({ recognised: true, status: 404, data: { reason: 'missing' } })
+
+    await page.close()
   })
 
   it('should render a HTML error page', async () => {
@@ -1222,22 +1508,102 @@ describe('errors', () => {
     expect(await res.text()).toContain('This is a custom error')
   })
 
-  it('should not allow accessing error route directly', async () => {
+  it('should only send the cookies of the current request with a reused error', async () => {
+    for (const who of ['alice', 'bob']) {
+      const res = await fetch(`/error/shared?who=${who}`, { headers: { accept: 'text/html' } })
+      expect(res.status).toBe(418)
+      expect(res.headers.getSetCookie().filter(cookie => cookie.startsWith('shared-error-who='))).toEqual([`shared-error-who=${who}; Path=/`])
+    }
+  })
+
+  it('should expose error causes only to development error pages', async () => {
+    const htmlResponse = await fetch('/error-cause', {
+      headers: { accept: 'text/html' },
+    })
+    const html = await htmlResponse.text()
+
+    expect(html).toContain('createError message')
+    if (isDev) {
+      expect(html).toContain('Cause: inner error')
+      expect(html).toMatch(/Cause stack:[^<]*inner error[^<]*at setup/)
+      expect(html).toContain('Root cause: root cause')
+      expect(html).toMatch(/Root cause stack:[^<]*root cause[^<]*at setup/)
+    } else {
+      expect(html).not.toContain('inner error')
+      expect(html).not.toContain('root cause')
+    }
+  })
+
+  it.skipIf(isDev)('should not expose the details of an upstream failure the app did not handle', async () => {
+    const res = await fetch('/error/upstream', { headers: { accept: 'text/html' } })
+    expect(res.status).toBe(502)
+    const html = await res.text()
+    expect(html).toContain('This is the error page')
+    expect(html).not.toMatch(/upstream-failure|upstream-token|upstream-secret/)
+
+    const json = await fetch('/error/upstream', { headers: { accept: 'application/json' } }).then(r => r.text())
+    expect(json).not.toMatch(/upstream-failure|upstream-token|upstream-secret/)
+  })
+
+  it('should mask non-HTTP errors thrown in useAsyncData outside development', async () => {
+    const thrownError = isDev ? '500 connect ECONNREFUSED 10.0.0.3:5432 thrown-secret' : '500 Internal Server Error'
+    const html = await $fetch<string>('/error/upstream-async-data')
+    if (!isDev) {
+      expect(html).not.toMatch(/10\.0\.0\.3|thrown-secret/)
+    }
+    expect(html.match(/id="thrown-error"[^>]*>([^<]*)</)![1]!.trim()).toBe(thrownError)
+    expect(html.match(/id="http-error"[^>]*>([^<]*)</)![1]!.trim()).toBe('422 Invalid input invalid-input')
+    expect(html).toContain('upstream-secret')
+
+    const { page } = await renderPage('/error/upstream-async-data')
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+    expect(await page.innerText('#thrown-error')).toBe(thrownError)
+    expect(await page.innerText('#http-error')).toBe('422 Invalid input invalid-input')
+    expect(await page.innerText('#fetch-error')).toMatch(/^502 .*upstream-secret/)
+    await page.close()
+  })
+
+  it('should keep the status and data of a fetch error caught by a server-side error boundary', async () => {
+    const thrownError = isDev ? '500 connect ECONNREFUSED 10.0.0.3:5432 thrown-secret' : '500 Internal Server Error'
+    const noStatusError = isDev ? '500 network failure no-status-secret' : '500 Internal Server Error'
+
+    const html = await $fetch<string>('/error/error-boundary-fetch')
+    expect(html).toContain('422 missing-fetch-error')
+    if (!isDev) {
+      expect(html).not.toMatch(/thrown-secret|no-status-secret/)
+    }
+    expect(html.match(/id="thrown-error"[^>]*>([^<]*)</)![1]!.trim()).toBe(thrownError)
+    expect(html.match(/id="fetch-no-status-error"[^>]*>([^<]*)</)![1]!.trim()).toBe(noStatusError)
+
+    const { script: payload } = parseData(html)
+    const fetchError = Object.values(payload.state).find((value: any) => value?.data?.reason === 'missing-fetch-error')
+    expect(fetchError).toMatchObject({
+      status: 422,
+      message: expect.stringContaining('/api/error-boundary-fetch'),
+      data: { reason: 'missing-fetch-error' },
+    })
+    if (!isDev) {
+      expect(JSON.stringify(payload)).not.toMatch(/thrown-secret|no-status-secret/)
+    }
+
+    const { page } = await renderPage('/error/error-boundary-fetch')
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+    expect(await page.innerText('#fetch-error')).toContain('422 missing-fetch-error')
+    expect(await page.innerText('#thrown-error')).toBe(thrownError)
+    expect(await page.innerText('#fetch-no-status-error')).toBe(noStatusError)
+    await page.close()
+  })
+
+  it('should render the app error page when accessing error route directly', async () => {
     const res = await fetch('/__nuxt_error', {
       headers: {
-        accept: 'application/json',
+        accept: 'text/html',
       },
     })
     expect(res.status).toBe(404)
-    const error = await res.json()
-    delete error.stack
-    expect(error).toMatchObject({
-      error: true,
-      message: 'Page Not Found: /__nuxt_error',
-      status: 404,
-      statusText: 'Page Not Found: /__nuxt_error',
-    })
-    expect(error).not.toHaveProperty('url')
+    const html = await res.text()
+    expect(html).toContain('This is the error page 😱')
+    expect(html).toContain('Page Not Found: /__nuxt_error')
   })
 
   it('should not recursively throw an error when there is an error rendering the error page', async () => {
@@ -1251,80 +1617,96 @@ describe('errors', () => {
     expect(res).toContain('Hello Nuxt 3!')
   })
 
-  // TODO: need to create test for webpack
-  // TODO: need to fix this test for rspack
-  it.runIf(!isDev && builder !== 'rspack')('should handle chunk loading errors', async () => {
-    const { page, consoleLogs } = await renderPage()
-    await page.route(/\.css/, route => route.abort('timedout')) // verify CSS link preload failure doesn't break the page
-    await page.goto(url('/'))
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/' && !window.useNuxtApp?.().isHydrating)
+  it.skipIf(isDev)('should server-render the static error page', async () => {
+    // @ts-expect-error ssssh! untyped secret property
+    const publicDir = useTestContext().nuxt._nitro.options.output.publicDir
+    const html = await readFile(join(publicDir, '404.html'), 'utf-8')
 
-    const initialLogs = consoleLogs.map(c => c.text).join('')
-    expect(initialLogs).toContain('caught chunk load error')
-    consoleLogs.length = 0
+    expect(html).toContain('This is the error page 😱')
+    expect(html).toContain('<title>Error: 404 - Fixture</title>')
 
-    await page.getByText('Increment state').click()
-    await page.getByText('Increment state').click()
-    expect(await page.innerText('div')).toContain('Some value: 3')
-    await page.route(/.*/, route => route.abort('timedout'), { times: 1 })
-    await page.getByText('Chunk error').click()
-
-    await page.waitForURL(url('/chunk-error'))
-
-    const logs = consoleLogs.map(c => c.text).join('')
-    expect(logs).toContain('caught chunk load error')
-    expect(logs).toContain('Failed to load resource')
-
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/chunk-error')
-    expect(await page.innerText('div')).toContain('Chunk error page')
-    await page.locator('div').getByText('State: 3').waitFor()
-
-    await page.close()
-  })
-
-  it('should allow catching errors within error boundaries', async () => {
-    const { page } = await renderPage('/error/error-boundary')
-    await page.getByText('This is the error rendering').first().waitFor()
-    await page.close()
-
-    await expectNoClientErrors('/error/error-boundary')
+    const { script, attrs } = parseData(html)
+    expect(attrs['data-ssr']).toBe('true')
+    expect(script.error).toMatchObject({ status: 404, statusText: 'Page Not Found' })
+    expect(script.path).toBeUndefined()
+    expect(script.error.url).toBeUndefined()
   })
 })
 
-describe('navigate external', () => {
-  it('should redirect to example.com', async () => {
-    const { headers } = await fetch('/navigate-to-external/', { redirect: 'manual' })
-
-    expect(headers.get('location')).toEqual('https://example.com/?redirect=false#test')
+describe.skipIf(!once)('error boundaries', () => {
+  it('should allow catching errors within error boundaries', async () => {
+    const { page, pageErrors, consoleLogs } = await renderPage('/error/error-boundary')
+    await page.getByText('This is the error rendering').first().waitFor()
+    expect(pageErrors).toEqual([])
+    expect(consoleLogs.filter(log => log.type === 'error' || log.type === 'warning')).toEqual([])
+    await page.close()
   })
 
-  it('should redirect to api endpoint', async () => {
-    const { headers } = await fetch('/navigate-to-api', { redirect: 'manual' })
+  it('should catch server-side errors within error boundaries', async () => {
+    const res = await fetch('/error/error-boundary-ssr')
+    expect(res.status).toBe(200)
+    const html = await res.text()
 
-    expect(headers.get('location')).toEqual('/api/test')
+    expect(html).toContain('Content outside the boundary is still rendered')
+    expect(html).not.toContain('nuxt-error-page')
+
+    expect(html).toContain('sync boundary caught: ')
+    expect(html).not.toContain('ssr-boundary-sync-default')
+    expect(html).toContain('async boundary caught: ')
+    expect(html).not.toContain('ssr-boundary-async-default')
+    expect(html).toContain('nested async boundary caught an error')
+    expect(html).not.toContain('break-in-async-setup-wrapper')
+
+    expect(html).toContain('nuxt error caught: 418 I am a teapot {&quot;flavour&quot;:&quot;earl grey&quot;}')
+
+    expect(html).toContain('retry boundary caught an error')
+    expect(html).not.toContain('ssr-boundary-retry-default')
+    if (isDev) {
+      expect(html).toContain('retry-fails boundary caught: thrown on server')
+    } else {
+      expect(html).toContain('retry-fails boundary caught: Internal Server Error')
+      expect(html).not.toContain('thrown on server')
+    }
+
+    expect(html).toContain('Sugar Counter 12 x 2 = 24')
+    expect(html).not.toContain('this should never render')
+
+    const { page, pageErrors, consoleLogs } = await renderPage('/error/error-boundary-ssr')
+
+    expect(await page.locator('.ssr-boundary-sync-error').count()).toBe(1)
+    expect(await page.locator('.ssr-boundary-nuxt-error').innerText()).toContain('418 I am a teapot {"flavour":"earl grey"}')
+
+    await page.locator('.ssr-boundary-retry-default').waitFor()
+    expect(await page.locator('.ssr-boundary-retry-error').count()).toBe(0)
+    await page.getByText('retry-fails boundary caught: thrown on client').waitFor()
+
+    await page.locator('#clear-sync-error').click()
+    await page.locator('.ssr-boundary-sync-default').waitFor()
+    expect(await page.locator('.ssr-boundary-sync-error').count()).toBe(0)
+
+    await page.locator('#ssr-boundary-counter button').click()
+    expect(await page.locator('#ssr-boundary-counter').innerText()).toContain('Sugar Counter 13 x 2 = 26')
+
+    expect(pageErrors).toEqual([])
+    expect(consoleLogs.filter(l => l.type === 'error').map(l => l.text)).toEqual([])
+    expect(consoleLogs.filter(l => l.type === 'warning' && l.text.includes('Hydration')).map(l => l.text)).toEqual([])
+    await page.close()
   })
 })
 
 describe('composables', () => {
-  it('`callOnce` should run code once', async () => {
-    const html = await $fetch<string>('/once')
+  it.skipIf(!once).each(['/once', '/once-nav-initial'])('`callOnce` should run code once (%s)', async (path) => {
+    const html = await $fetch<string>(path)
 
     expect(html).toContain('once.vue')
     expect(html).toContain('once: 2')
 
-    const { page } = await renderPage('/once')
+    const { page } = await renderPage(path)
     expect(await page.getByText('once:').textContent()).toContain('once: 2')
+    await page.close()
   })
-  it('`callOnce` should run code once with navigation mode during initial render', async () => {
-    const html = await $fetch<string>('/once-nav-initial')
 
-    expect(html).toContain('once.vue')
-    expect(html).toContain('once: 2')
-
-    const { page } = await renderPage('/once-nav-initial')
-    expect(await page.getByText('once:').textContent()).toContain('once: 2')
-  })
-  it('`useId` should generate unique ids', async () => {
+  it.skipIf(!oncePerBuild)('`useId` should generate unique ids', async () => {
     // TODO: work around interesting Vue bug where async components are loaded in a different order on first import
     await $fetch<string>('/use-id')
 
@@ -1349,47 +1731,16 @@ describe('composables', () => {
     expect(pageErrors).toEqual([])
     await page.close()
   })
-  it('`useRouteAnnouncer` should change message on route change', async () => {
-    const { page } = await renderPage('/route-announcer')
-    expect(await page.getByRole('status').textContent()).toContain('First Page')
-    expect(await page.getByRole('status').getAttribute('aria-live')).toBe('polite')
-    await page.getByRole('link').click()
-    await page.getByText('Second page content').waitFor()
-    expect(await page.getByRole('status').textContent()).toContain('Second Page')
-    await page.close()
-  })
-  it('`useRouteAnnouncer` should change message on dynamically changed title', async () => {
-    const { page } = await renderPage('/route-announcer')
-    await page.getByRole('button').click()
-    await page.waitForFunction(() => document.title.includes('Dynamically set title'))
-    expect(await page.getByRole('status').textContent()).toContain('Dynamically set title')
-    await page.close()
-  })
-  it('`useAnnouncer` should announce polite message', async () => {
-    const { page } = await renderPage('/announcer')
-    await page.getByTestId('polite-button').click()
-    await page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent?.includes('Polite announcement'))
-    expect(await page.getByRole('status').textContent()).toContain('Polite announcement')
-    expect(await page.getByRole('status').getAttribute('aria-live')).toBe('polite')
-    await page.close()
-  })
-  it('`useAnnouncer` should announce assertive message', async () => {
-    const { page } = await renderPage('/announcer')
-    await page.getByTestId('assertive-button').click()
-    await page.waitForFunction(() => document.querySelector('[role="alert"]')?.textContent?.includes('Assertive announcement'))
-    expect(await page.getByRole('alert').textContent()).toContain('Assertive announcement')
-    expect(await page.getByRole('alert').getAttribute('aria-live')).toBe('assertive')
-    await page.close()
+  it.skipIf(!once).each(['/use-id-server-prefetch', '/use-id-preload-payload'])('`useId` should work with server prefetch hooks (%s)', async (path) => {
+    const html = await $fetch<string>(path)
+    expect(html).toContain('<div>v-0-0-0</div>')
+    await expectNoClientErrors(path)
   })
 })
 
-describe('middlewares', () => {
+describe.skipIf(!once)('middlewares', () => {
   it('should redirect to index with global middleware', async () => {
     const html = await $fetch<string>('/redirect/')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
     expect(html).toContain('Hello Nuxt 3!')
   })
 
@@ -1413,105 +1764,54 @@ describe('middlewares', () => {
     const html = await $fetch<string>('/middleware-abort')
     expect(html).not.toContain('This is the error page')
     const { page } = await renderPage('/middleware-abort')
-    expect(await page.innerHTML('body')).toContain('This is the error page')
+    await page.waitForFunction(() => document.body.innerHTML.includes('This is the error page'))
     await page.close()
   })
 
-  it('should inject auth', async () => {
-    const html = await $fetch<string>('/auth')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    expect(html).toContain('auth.vue')
-    expect(html).toContain('auth: Injected by injectAuth middleware')
-  })
-
-  it('should not inject auth', async () => {
-    const html = await $fetch<string>('/no-auth')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    expect(html).toContain('no-auth.vue')
-    expect(html).toContain('auth: ')
-    expect(html).not.toContain('Injected by injectAuth middleware')
-  })
-
-  it('should redirect to index with http 307 with navigateTo on server side', async () => {
-    const html = await fetch('/navigate-to-redirect', { redirect: 'manual' })
-    expect(html.headers.get('location')).toEqual('/')
-    expect(html.status).toEqual(307)
+  it.each([
+    ['/auth', 'auth: Injected by injectAuth middleware'],
+    ['/no-auth', 'auth: '],
+  ])('should only run named middleware on the pages that use it (%s)', async (path, content) => {
+    const html = await $fetch<string>(path)
+    expect(html).toContain(content)
+    expect(html.includes('Injected by injectAuth middleware')).toBe(path === '/auth')
   })
 })
 
-describe('plugins', () => {
-  it('basic plugin', async () => {
+describe.skipIf(!oncePerEnv)('plugins', () => {
+  it('runs sync, async and dependent plugins', async () => {
     const html = await $fetch<string>('/plugins')
     expect(html).toContain('myPlugin: Injected by my-plugin')
-  })
-
-  it('async plugin', async () => {
-    const html = await $fetch<string>('/plugins')
     expect(html).toContain('asyncPlugin: Async plugin works! 123')
     expect(html).toContain('useFetch works!')
+    expect(html).toContain('dependsOnPlugin: Plugin with environment-specific dependencies works!')
+    await expectNoClientErrors('/plugins')
   })
 })
 
-describe('layouts', () => {
-  it('should apply custom layout', async () => {
-    const html = await $fetch<string>('/with-layout')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    expect(html).toContain('with-layout.vue')
-    expect(html).toContain('Custom Layout:')
-  })
-  it('should work with props', async () => {
-    const html = await $fetch<string>('/with-layout-props')
-
-    expect(html).toContain('with-layout-props.vue')
-    expect(html).toContain('Custom Layout:')
-    expect(html).toContain('set props from page meta')
-    await expectNoClientErrors('/with-layout-props')
-  })
-  it('should work with a dynamically set layout', async () => {
-    const html = await $fetch<string>('/with-dynamic-layout')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    expect(html).toContain('with-dynamic-layout')
-    expect(html).toContain('Custom Layout:')
-    expect(html).toContain('set from sets-layouts middleware')
-    await expectNoClientErrors('/with-dynamic-layout')
-  })
-  it('should work with a computed layout', async () => {
-    const html = await $fetch<string>('/with-computed-layout')
-
-    // Snapshot
-    // expect(html).toMatchInlineSnapshot()
-
-    expect(html).toContain('with-computed-layout')
-    expect(html).toContain('Custom Layout')
-    await expectNoClientErrors('/with-computed-layout')
-  })
-  it('should allow passing custom props to a layout', async () => {
-    const html = await $fetch<string>('/layouts/with-props')
-    expect(html).toContain('some prop was passed')
-    await expectNoClientErrors('/layouts/with-props')
+describe.skipIf(!once)('layouts', () => {
+  it.each([
+    ['/with-layout', ['with-layout.vue', 'Custom Layout:']],
+    ['/with-layout-props', ['with-layout-props.vue', 'Custom Layout:', 'set props from page meta']],
+    ['/with-dynamic-layout', ['with-dynamic-layout', 'Custom Layout:', 'set from sets-layouts middleware', 'middleware layout: custom']],
+    ['/with-computed-layout', ['with-computed-layout', 'Custom Layout']],
+    ['/layouts/with-props', ['some prop was passed']],
+  ])('should render and hydrate the layout of %s', async (path, contents) => {
+    const html = await $fetch<string>(path)
+    for (const content of contents) {
+      expect(html).toContain(content)
+    }
+    await expectNoClientErrors(path)
   })
 })
 
-describe('composable tree shaking', () => {
+describe.skipIf(!oncePerBuild)('composable tree shaking', () => {
   it('should work', async () => {
     const html = await $fetch<string>('/tree-shake')
 
     expect(html).toContain('Tree Shake Example')
 
     const { page, pageErrors } = await renderPage('/tree-shake')
-    // ensure scoped classes are correctly assigned between client and server
     expect(await page.$eval('h1', e => getComputedStyle(e).color)).toBe('rgb(255, 192, 203)')
 
     expect(pageErrors).toEqual([])
@@ -1520,7 +1820,7 @@ describe('composable tree shaking', () => {
   })
 })
 
-describe('ignore list', () => {
+describe.skipIf(!once)('ignore list', () => {
   it('should ignore composable files in .nuxtignore', async () => {
     const html = await $fetch<string>('/ignore/composables')
     expect(html).toContain('was import ignored: true')
@@ -1529,13 +1829,13 @@ describe('ignore list', () => {
     const { status } = await fetch('/ignore/scanned')
     expect(status).toBe(404)
   })
-  it.skipIf(isDev)('should ignore public assets in .nuxtignore', async () => {
+  it('should ignore public assets in .nuxtignore', async () => {
     const { status } = await fetch('/ignore/public-asset')
     expect(status).toBe(404)
   })
 })
 
-describe('server tree shaking', () => {
+describe.skipIf(!componentProjects)('server tree shaking', () => {
   it('should work', async () => {
     const html = await $fetch<string>('/client')
 
@@ -1546,7 +1846,6 @@ describe('server tree shaking', () => {
 
     const { page } = await renderPage('/client')
     await page.waitForFunction(() => window.useNuxtApp?.())
-    // ensure scoped classes are correctly assigned between client and server
     expect(await page.$eval('.red', e => getComputedStyle(e).color)).toBe('rgb(255, 0, 0)')
     expect(await page.$eval('.blue', e => getComputedStyle(e).color)).toBe('rgb(0, 0, 255)')
     expect(await page.locator('#client-side').textContent()).toContain('This should be rendered client-side')
@@ -1555,362 +1854,112 @@ describe('server tree shaking', () => {
   })
 })
 
-describe('extends support', () => {
-  describe('layouts & pages', () => {
-    it('extends foo/layouts/default & foo/pages/index', async () => {
-      const html = await $fetch<string>('/foo')
-      expect(html).toContain('Extended layout from foo')
-      expect(html).toContain('Extended page from foo')
-    })
-
-    it('extends [bar/layouts/override & bar/pages/override] over [foo/layouts/override & foo/pages/override]', async () => {
-      const html = await $fetch<string>('/override')
-      expect(html).toContain('Extended layout from bar')
-      expect(html).toContain('Extended page from bar')
-      expect(html).toContain('This child page should not be overridden by bar')
-    })
-  })
-
-  describe('components', () => {
-    it('extends foo/components/ExtendsFoo', async () => {
-      const html = await $fetch<string>('/foo')
-      expect(html).toContain('Extended component from foo')
-    })
-
-    it('extends bar/components/ExtendsOverride over foo/components/ExtendsOverride', async () => {
-      const html = await $fetch<string>('/override')
-      expect(html).toContain('Extended component from bar')
-    })
-  })
-
-  describe('middlewares', () => {
-    it('works with layer aliases', async () => {
-      const html = await $fetch<string>('/foo')
-      expect(html).toContain('from layer alias')
-    })
-    it('extends foo/middleware/foo', async () => {
-      const html = await $fetch<string>('/foo')
-      expect(html).toContain('Middleware | foo: Injected by extended middleware from foo')
-    })
-
-    it('extends bar/middleware/override over foo/middleware/override', async () => {
-      const html = await $fetch<string>('/override')
-      expect(html).toContain('Middleware | override: Injected by extended middleware from bar')
-    })
-    it('global middlewares sorting', async () => {
-      const html = await $fetch<string>('/catchall/middleware/ordering')
-      expect(html).toContain('catchall at middleware')
-    })
-  })
-
-  describe('composables', () => {
-    it('extends foo/composables/foo', async () => {
-      const html = await $fetch<string>('/foo')
-      expect(html).toContain('Composable | useExtendsFoo: foo')
-    })
-    it('allows overriding composables', async () => {
-      const html = await $fetch<string>('/extends')
-      expect(html).toContain('test from project')
-    })
-  })
-
-  describe('plugins', () => {
-    it('extends foo/plugins/foo', async () => {
-      const html = await $fetch<string>('/foo')
-      expect(html).toContain('Plugin | foo: String generated from foo plugin!')
-    })
-
-    it('respects plugin ordering within layers', async () => {
-      const html = await $fetch<string>('/catchall/plugins/ordering')
-      expect(html).toContain('catchall at plugins')
-    })
-  })
-
-  describe('server', () => {
-    it('extends foo/server/api/foo', async () => {
-      expect(await $fetch<string>('/api/foo')).toBe('foo')
-    })
-
-    it('extends foo/server/middleware/foo', async () => {
-      const { headers } = await fetch('/')
-      expect(headers.get('injected-header')).toEqual('foo')
-    })
-  })
-
-  describe('app', () => {
-    it('extends foo/app/router.options & bar/app/router.options', async () => {
-      const html: string = await $fetch<string>('/')
-      const routerLinkClasses = html.match(/href="\/" class="([^"]*)"/)![1]!.split(' ')
-      expect(routerLinkClasses).toContain('foo-active-class')
-      expect(routerLinkClasses).toContain('bar-exact-active-class')
-    })
+describe.skipIf(!oncePerBuild)('dependencies of code in node_modules', () => {
+  // https://github.com/nuxt/nuxt/issues/22077
+  it('resolves them from the importing package rather than the project', async () => {
+    const html = await $fetch<string>('/foo')
+    expect(html).toContain('Plugin | nested dependency: nested dependency of foo')
   })
 })
 
-// Bug #7337
-describe('deferred app suspense resolve', () => {
-  it.each(['/async-parent/child', '/internal-layout/async-parent/child'])('should wait for all suspense instance on initial hydration', async (path) => {
-    const { page, consoleLogs } = await renderPage(path)
-
-    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp?.().isHydrating)
-    // Wait for all pending micro ticks to be cleared in case hydration hasn't finished yet.
-    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 10)))
-
-    const hydrationLogs = consoleLogs.filter(log => log.text.includes('isHydrating'))
-    expect(hydrationLogs.length).toBe(3)
-    expect(hydrationLogs.every(log => log.text === 'isHydrating: true'))
-
-    await page.close()
+describe.skipIf(!once)('extends support', () => {
+  it('renders layer layout, page, component, middleware, composable and plugin together', async () => {
+    const html = await $fetch<string>('/foo')
+    expect(html).toContain('Extended layout from foo')
+    expect(html).toContain('Extended page from foo')
+    expect(html).toContain('Extended component from foo')
+    expect(html).toContain('Middleware | foo: Injected by extended middleware from foo')
+    expect(html).toContain('from layer alias')
+    expect(html).toContain('Composable | useExtendsFoo: foo')
+    expect(html).toContain('Plugin | foo: String generated from foo plugin!')
   })
 
-  it('should wait for suspense in parent layout', async () => {
-    const { page } = await renderPage('/hydration/layout')
-    await page.getByText('Tests whether hydration is properly resolved within an async layout').waitFor()
-    await page.close()
+  it('extends [bar/layouts/override & bar/pages/override] over [foo/layouts/override & foo/pages/override]', async () => {
+    const html = await $fetch<string>('/override')
+    expect(html).toContain('Extended layout from bar')
+    expect(html).toContain('Extended page from bar')
+    expect(html).toContain('Extended component from bar')
+    expect(html).toContain('Middleware | override: Injected by extended middleware from bar')
+    expect(html).toContain('This child page should not be overridden by bar')
   })
 
-  it('should fully hydrate even if there is a redirection on a page with `ssr: false`', async () => {
-    const { page } = await renderPage()
-    await page.goto(url('/hydration/spa-redirection/start'))
-    await page.getByText('fully hydrated and ready to go').waitFor()
-    await page.close()
-  })
-})
-
-describe('nested suspense', () => {
-  const navigations = ([
-    ['/suspense/sync-1/async-1/', '/suspense/sync-2/async-1/'],
-    ['/suspense/sync-1/sync-1/', '/suspense/sync-2/async-1/'],
-    ['/suspense/async-1/async-1/', '/suspense/async-2/async-1/'],
-    ['/suspense/async-1/sync-1/', '/suspense/async-2/async-1/'],
-  ] as const).flatMap(([start, end]) => [
-    [start, end],
-    [start, end + '?layout=custom'],
-    [start + '?layout=custom', end],
-  ])
-
-  it.each(navigations)('should navigate from %s to %s with no white flash', async (start, nav) => {
-    const { page, consoleLogs } = await renderPage(start)
-
-    const slug = nav.replace(/\?.*$/, '').replace(/[/-]+/g, '-')
-    await page.click(`[href^="${nav}"]`)
-
-    const text = await page.waitForFunction(slug => document.querySelector(`main:has(#child${slug})`)?.innerHTML, slug)
-      .then(r => r.evaluate(r => r))
-
-    // expect(text).toMatchInlineSnapshot()
-
-    // const parent = await page.waitForSelector(`#${slug}`, { state: 'attached' })
-
-    // const text = await parent.innerText()
-    expect(text).toContain('Async child: 2 - 1')
-    expect(text).toContain('parent: 2')
-
-    const first = start.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)\//)!.groups!
-    const last = nav.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)\//)!.groups!
-
-    expect(consoleLogs.map(l => l.text).filter(i => !i.includes('[vite]') && !i.includes('<Suspense> is an experimental feature')).sort()).toEqual([
-      // [first load] from parent
-      `[${first.parentType}]`,
-      ...first.parentType === 'async' ? ['[async] running async data'] : [],
-      // [first load] from child
-      `[${first.parentType}] [${first.childType}]`,
-      ...first.childType === 'async' ? [`[${first.parentType}] [${first.parentNum}] [async] [${first.childNum}] running async data`] : [],
-      // [navigation] from parent
-      `[${last.parentType}]`,
-      ...last.parentType === 'async' ? ['[async] running async data'] : [],
-      // [navigation] from child
-      `[${last.parentType}] [${last.childType}]`,
-      ...last.childType === 'async' ? [`[${last.parentType}] [${last.parentNum}] [async] [${last.childNum}] running async data`] : [],
-    ].sort())
-
-    await page.close()
+  it('allows overriding composables', async () => {
+    const html = await $fetch<string>('/extends')
+    expect(html).toContain('test from project')
   })
 
-  const outwardNavigations = [
-    ['/suspense/async-2/async-1/', '/suspense/async-1/'],
-    ['/suspense/async-2/sync-1/', '/suspense/async-1/'],
-  ]
-
-  it.each(outwardNavigations)('should navigate from %s to a parent %s with no white flash', async (start, nav) => {
-    const { page, consoleLogs } = await renderPage(start)
-
-    await page.waitForSelector(`main:has(#child${start.replace(/[/-]+/g, '-')})`)
-
-    const slug = start.replace(/[/-]+/g, '-')
-    await page.click(`[href^="${nav}"]`)
-
-    // wait until child selector disappears and grab HTML of parent
-    const text = await page.waitForFunction(slug => document.querySelector(`main:not(:has(#child${slug}))`)?.innerHTML, slug)
-      .then(r => r.evaluate(r => r))
-
-    expect(text).toContain('Async parent: 1')
-
-    const first = start.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)\//)!.groups!
-    const last = nav.match(/\/suspense\/(?<parentType>a?sync)-\d\//)!.groups!
-
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, nav)
-
-    expect(consoleLogs.map(l => l.text).filter(i => !i.includes('[vite]') && !i.includes('<Suspense> is an experimental feature')).sort()).toEqual([
-      // [first load] from parent
-      `[${first.parentType}]`,
-      ...first.parentType === 'async' ? ['[async] running async data'] : [],
-      // [first load] from child
-      `[${first.parentType}] [${first.childType}]`,
-      ...first.childType === 'async' ? [`[${first.parentType}] [${first.parentNum}] [async] [${first.childNum}] running async data`] : [],
-      // [navigation] from parent
-      `[${last.parentType}]`,
-      ...last.parentType === 'async' ? ['[async] running async data'] : [],
-    ].sort())
-
-    await page.close()
+  it('extends foo/server', async () => {
+    expect(await $fetch<string>('/api/foo')).toBe('foo')
+    const { headers } = await fetch('/')
+    expect(headers.get('injected-header')).toEqual('foo')
   })
 
-  const inwardNavigations = [
-    ['/suspense/async-2/', '/suspense/async-1/async-1/'],
-    ['/suspense/async-2/', '/suspense/async-1/sync-1/'],
-  ]
-
-  it.each(inwardNavigations)('should navigate from %s to a child %s with no white flash', async (start, nav) => {
-    const { page, consoleLogs } = await renderPage(start)
-
-    const slug = nav.replace(/[/-]+/g, '-')
-    await page.click(`[href^="${nav}"]`)
-
-    // wait until child selector appears and grab HTML of parent
-    const text = await page.waitForFunction(slug => document.querySelector(`main:has(#child${slug})`)?.innerHTML, slug)
-      .then(r => r.evaluate(r => r))
-
-    // const text = await parent.innerText()
-    expect(text).toContain('Async parent: 1')
-
-    const first = start.match(/\/suspense\/(?<parentType>a?sync)-\d\//)!.groups!
-    const last = nav.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)\//)!.groups!
-
-    expect(consoleLogs.map(l => l.text).filter(i => !i.includes('[vite]') && !i.includes('<Suspense> is an experimental feature')).sort()).toEqual([
-      // [first load] from parent
-      `[${first.parentType}]`,
-      ...first.parentType === 'async' ? ['[async] running async data'] : [],
-      // [navigation] from parent
-      `[${last.parentType}]`,
-      ...last.parentType === 'async' ? ['[async] running async data'] : [],
-      // [navigation] from child
-      `[${last.parentType}] [${last.childType}]`,
-      ...last.childType === 'async' ? [`[${last.parentType}] [${last.parentNum}] [async] [${last.childNum}] running async data`] : [],
-    ].sort())
-
-    await page.close()
+  it('extends foo/app/router.options & bar/app/router.options', async () => {
+    const html: string = await $fetch<string>('/')
+    const routerLinkClasses = html.match(/href="\/" class="([^"]*)"/)![1]!.split(' ')
+    expect(routerLinkClasses).toContain('foo-active-class')
+    expect(routerLinkClasses).toContain('bar-exact-active-class')
   })
 })
 
-// Bug #6592
-describe('page key', () => {
-  it.each(['/fixed-keyed-child-parent', '/internal-layout/fixed-keyed-child-parent'])('should not cause run of setup if navigation not change page key and layout', async (path) => {
-    const { page, consoleLogs } = await renderPage(`${path}/0`)
-
-    await page.click(`[href="${path}/1"]`)
-    await page.waitForSelector('#page-1')
-
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, `${path}/1`)
-    // Wait for all pending micro ticks to be cleared,
-    // so we are not resolved too early when there are repeated page loading
-    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 10)))
-
-    expect(consoleLogs.filter(l => l.text.includes('Child Setup')).length).toBe(1)
-    await page.close()
-  })
-
-  it.each(['/keyed-child-parent', '/internal-layout/keyed-child-parent'])('will cause run of setup if navigation changed page key', async (path) => {
-    const { page, consoleLogs } = await renderPage(`${path}/0`)
-
-    await page.click(`[href="${path}/1"]`)
-    await page.waitForSelector('#page-1')
-
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, `${path}/1`)
-    // Wait for all pending micro ticks to be cleared,
-    // so we are not resolved too early when there are repeated page loading
-    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 10)))
-
-    expect(consoleLogs.filter(l => l.text.includes('Child Setup')).length).toBe(2)
-    await page.close()
-  })
-})
-
-describe('route provider', () => {
-  it('should preserve current route when navigation is suspended', async () => {
-    const { page } = await renderPage('/route-provider/foo')
-    await page.click('[href="/route-provider/bar"]')
-    expect(await page.getByTestId('foo').innerText()).toMatchInlineSnapshot('"foo: /route-provider/foo - /route-provider/foo"')
-    expect(await page.getByTestId('bar').innerText()).toMatchInlineSnapshot('"bar: /route-provider/bar - /route-provider/bar"')
-
-    await page.close()
-  })
-})
-
-// Bug #6592
-describe('layout change not load page twice', () => {
+// https://github.com/nuxt/nuxt/issues/6592
+describe.skipIf(!oncePerEnv)('layout change not load page twice', () => {
   const cases = {
     '/with-layout': '/with-layout2',
     '/internal-layout/with-layout': '/internal-layout/with-layout2',
   }
 
-  it.each(Object.entries(cases))('should not cause run of page setup to repeat if layout changed', async (path1, path2) => {
+  it.each(Object.entries(cases))('should not cause run of page setup to repeat if layout changed (%s)', async (path1, path2) => {
     const { page, consoleLogs } = await renderPage(path1)
     await page.click(`[href="${path2}"]`)
     await page.waitForSelector('#with-layout2')
 
     await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, path2)
-    // Wait for all pending micro ticks to be cleared,
-    // so we are not resolved too early when there are repeated page loading
     await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 10)))
 
     expect(consoleLogs.filter(l => l.text.includes('Layout2 Page Setup')).length).toBe(1)
-  })
-})
-
-describe('layout switching', () => {
-  // #13309
-  it('does not cause TypeError: Cannot read properties of null', async () => {
-    const { page, consoleLogs, pageErrors } = await renderPage('/layout-switch/start')
-    await page.click('[href="/layout-switch/end"]')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/layout-switch/end')
-    expect(consoleLogs.map(i => i.text).filter(l => l.match(/error/i))).toMatchInlineSnapshot('[]')
-    expect(pageErrors).toMatchInlineSnapshot('[]')
     await page.close()
   })
 })
 
-describe('automatically keyed composables', () => {
-  it('should automatically generate keys', async () => {
-    const html = await $fetch<string>('/keyed-composables')
+describe.skipIf(!oncePerBuild)('automatically keyed composables', () => {
+  it.each(['/keyed-composables', '/keyed-composables/local'])('should generate keys that match between server and client (%s)', async (path) => {
+    const html = await $fetch<string>(path)
     expect(html).toContain('true')
     expect(html).not.toContain('false')
+    await expectNoClientErrors(path)
   })
-  it('should match server-generated keys', async () => {
-    await expectNoClientErrors('/keyed-composables')
-  })
-  it('should not automatically generate keys', async () => {
-    await expectNoClientErrors('/keyed-composables/local')
-    const html = await $fetch<string>('/keyed-composables/local')
-    expect(html).toContain('true')
-    expect(html).not.toContain('false')
-  })
-  // TODO: remove in Nuxt 5
-  it('should work when imported from #app barrel export', async () => {
-    await expectNoClientErrors('/keyed-composables/barrel-import')
+  it('should inject distinct keys for `#app`, `nuxt/app` and `#app/composables` barrel imports', async () => {
+    const path = '/keyed-composables/barrel-import'
+    expect(await $fetch<string>(path)).toContain('first:second:third')
+    await expectNoClientErrors(path)
   })
 })
 
-describe.runIf(isDev && !isWebpack)('css links', () => {
+describe.runIf(isDev && oncePerBuild && !isWebpack)('css links', () => {
   it('should not inject links to CSS files that are inlined', async () => {
     const html = await $fetch<string>('/inline-only-css')
     expect(html).toContain('--inline-only')
     expect(html).not.toContain('inline-only.css')
     expect(html).toContain('assets/plugin.css')
   })
+
+  it('should emit a single link for globally-registered css', async () => {
+    const html = await $fetch<string>('/')
+    const links = html.match(/<link[^>]+global\.css[^>]*>/g) || []
+    expect(links).toHaveLength(1)
+  })
+
+  it('should link null-byte virtual css through `/@id/`', async () => {
+    const html = await $fetch<string>('/')
+    expect(html).not.toContain('\0')
+    const links = [...html.matchAll(/<link[^>]+href="([^"]*virtual-nul\.css)"[^>]*>/g)].map(m => m[1])
+    expect(links).toEqual(['/_nuxt/@id/__x00__/virtual-nul.css'])
+    expect(await $fetch<string>(links[0]!, { headers: { accept: 'text/css' } })).toMatch(/--virtual-nul:\s*red/)
+  })
 })
 
-describe.skipIf(isDev)('module identifiers', () => {
+describe.skipIf(isDev || !oncePerBuild)('module identifiers', () => {
   it('injects SSR module identifiers for inline styles', async () => {
     const { page } = await renderPage('/ssr-modules')
 
@@ -1924,7 +1973,7 @@ describe.skipIf(isDev)('module identifiers', () => {
   })
 })
 
-describe.skipIf(isDev)('inlining component styles', () => {
+describe.skipIf(isDev || !oncePerBuild)('inlining component styles', () => {
   const globalCSS = [
     '--plugin:"plugin"', // CSS imported ambiently in JS/TS
     '--global:"global"', // global css from nuxt.config
@@ -1940,16 +1989,20 @@ describe.skipIf(isDev)('inlining component styles', () => {
     ...nonGlobalCSS,
     '{--server-only-child:"server-only-child"}', // child of a server-only component
     '{--server-only:"server-only"}', // server-only component not in client build
+    // webpack recovers a server-only component's styles from its SFC blocks alone
+    ...isWebpack ? [] : ['{--server-only-imported:"server-only-imported"}'], // CSS imported by a server-only component
     // TODO: ideally both client/server components would have inlined css when used
     // '{--client-only:"client-only"}', // client-only component not in server build
     // TODO: currently functional component not associated with ssrContext (upstream bug or perf optimization?)
     // '{--functional:"functional"}', // CSS imported ambiently in a functional component
   ]
+  // Lightning CSS (used by Rsbuild) merges adjacent rules with the same selector when minifying
+  const normalizeStyle = (style: string) => builder === 'rsbuild' ? style.replace(/^\{|\}$/g, '') : style
 
   it('should inline styles', async () => {
     const html = await $fetch<string>('/styles')
     for (const style of inlinedCSS) {
-      expect.soft(html).toContain(style)
+      expect.soft(html).toContain(normalizeStyle(style))
     }
   })
 
@@ -1984,10 +2037,10 @@ describe.skipIf(isDev)('inlining component styles', () => {
       }
       // webpack can hoist component level css up to a shared css file
       if (isWebpack && nonGlobalCSS.includes(style)) {
-        expect.soft(css).toContain(style)
+        expect.soft(css).toContain(normalizeStyle(style))
         continue
       }
-      expect.soft(css).not.toContain(style)
+      expect.soft(css).not.toContain(normalizeStyle(style))
     }
 
     // should include unloadable CSS in generated CSS file
@@ -2009,11 +2062,12 @@ describe.skipIf(isDev)('inlining component styles', () => {
 
   it('does not load stylesheet for page styles', async () => {
     const html: string = await $fetch<string>('/styles')
-    const cssFiles = html.match(/<link [^>]*href="[^"]*\.css"/g)
+    const cssFiles = html.match(/<link (?![^>]*\sdisabled[\s>])[^>]*href="[^"]*\.css"/g)
     expect(cssFiles?.length).toBeGreaterThan(0)
     if (isWebpack) {
       // TODO: use non-hash name for webpack css files in test fixture
-      expect(cssFiles).toHaveLength(2)
+      const stylesheets = cssFiles!.filter(m => m.includes('rel="stylesheet"'))
+      expect(stylesheets).toHaveLength(2)
     } else {
       expect(cssFiles?.filter(m => m.includes('entry'))?.map(m => m.replace(/\.[^.]*\.css/, '.css'))).toMatchInlineSnapshot(`
         [
@@ -2031,152 +2085,27 @@ describe.skipIf(isDev)('inlining component styles', () => {
     await page.close()
   })
 
-  it.todo('renders client-only styles only', async () => {
+  it.skipIf(isWebpack)('does not fetch inlined stylesheets on hydration', async () => {
     const html = await $fetch<string>('/styles')
-    expect(html).toContain('{--client-only:"client-only"}')
+    const inlined = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)" disabled>/g)].map(m => url(m[1]!))
+    expect(inlined.length).toBeGreaterThan(0)
+
+    const inlinedCss = await Promise.all(inlined.map(href => $fetch<string>(href)))
+    expect(inlinedCss.some(css => css.includes('--postcss')), 'the page stylesheet should be inlined with a disabled link').toBe(true)
+
+    const page = await createPage()
+    const requests: string[] = []
+    page.on('request', request => requests.push(request.url()))
+    await page.goto(url('/styles'), { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+    expect(requests.filter(request => inlined.includes(request))).toEqual([])
+
+    await page.close()
   })
 })
 
-describe('server components/islands', () => {
-  it('/islands', async () => {
-    const { page } = await renderPage('/islands')
-    const islandRequest = page.waitForResponse(response => response.url().includes('/__nuxt_island/') && response.status() === 200)
-    await page.locator('#increase-pure-component').click()
-    await islandRequest
-
-    await page.locator('#slot-in-server').getByText('Slot with in .server component').waitFor()
-    await page.locator('#test-slot').getByText('Slot with name test').waitFor()
-
-    // test fallback slot with v-for
-    expect(await page.locator('.fallback-slot-content').all()).toHaveLength(2)
-    // test islands update
-    await page.locator('.box').getByText('"number": 101,').waitFor()
-    const requests = [
-      page.waitForResponse(response => response.url().includes('/__nuxt_island/LongAsyncComponent') && response.status() === 200),
-      page.waitForResponse(response => response.url().includes('/__nuxt_island/AsyncServerComponent') && response.status() === 200),
-    ]
-    await page.locator('#update-server-components').click()
-    await Promise.all(requests)
-
-    await page.locator('#async-server-component-count').getByText('1').waitFor()
-    await page.locator('#long-async-component-count').getByText('1').waitFor()
-
-    // test islands slots interactivity
-    await page.locator('#first-sugar-counter button').click()
-    expect(await page.locator('#first-sugar-counter').innerHTML()).toContain('Sugar Counter 13')
-
-    // test islands mounted client side with slot
-    await page.locator('#show-island').click()
-    expect(await page.locator('#island-mounted-client-side').innerHTML()).toContain('Interactive testing slot post SSR')
-    expect(await page.locator('#island-mounted-client-side').innerHTML()).toContain('Sugar Counter')
-
-    // test islands wrapped with client-only
-    expect(await page.locator('#wrapped-client-only').innerHTML()).toContain('Was router enabled')
-
-    if (!isWebpack) {
-      // test nested client components
-      await page.locator('.server-with-nested-client button').click()
-      expect(await page.locator('.server-with-nested-client .sugar-counter').innerHTML()).toContain('Sugar Counter 13 x 1 = 13')
-    }
-
-    if (!isWebpack) {
-      // test client component interactivity
-      expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
-      await page.locator('.interactive-component-wrapper button').click()
-      expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 13')
-    }
-
-    await page.close()
-  })
-
-  it('lazy server components', async () => {
-    const { page, consoleLogs } = await renderPage('/server-components/lazy/start')
-
-    await page.getByText('Go to page with lazy server component').click()
-
-    const text = await page.innerText('pre')
-    expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"> Loading server component </section><section id="no-fallback"><div></div></section><div></div>"')
-    expect(text).not.toContain('async component that was very long')
-    expect(text).toContain('Loading server component')
-
-    // Wait for all pending micro ticks to be cleared
-    // await page.waitForLoadState('networkidle')
-    // await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 10)))
-    await page.waitForFunction(() => (document.querySelector('#no-fallback') as HTMLElement)?.innerText?.includes('async component'))
-    await page.waitForFunction(() => (document.querySelector('#fallback') as HTMLElement)?.innerText?.includes('async component'))
-
-    // test navigating back and forth for lazy <ServerWithClient> component (should not trigger any issue)
-    await page.goBack({ waitUntil: 'networkidle' })
-    await page.getByText('Go to page with lazy server component').click()
-    await page.waitForLoadState('networkidle')
-
-    expect(consoleLogs.filter(l => l.type === 'error')).toHaveLength(0)
-
-    await page.close()
-  })
-
-  it('should not preload ComponentWithRef', async () => {
-    // should not add <ComponentWithRef> to the modulepreload list since it is used only server side
-    const { page } = await renderPage('/islands')
-    const links = await page.locator('link').all()
-    for (const link of links) {
-      if (await link.getAttribute('rel') === 'modulepreload') {
-        expect(await link.getAttribute('href')).not.toContain('ComponentWithRef')
-      }
-    }
-
-    await page.close()
-  })
-
-  it('non-lazy server components', async () => {
-    const { page } = await renderPage('/server-components/lazy/start')
-    await page.waitForLoadState('networkidle')
-    await page.getByText('Go to page without lazy server component').click()
-
-    const text = (await page.innerText('pre')).replaceAll(/ data-island-uid="[^"]*"/g, '').replace(/data-island-component="[^"]*"/g, 'data-island-component')
-
-    if (isWebpack) {
-      expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <div class="sugar-counter" nuxt-client=""> Sugar Counter 12 x 1 = 12 <button> Inc </button></div></div></div>"')
-    } else {
-      expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <!--[--><div style="display: contents;" data-island-component></div><!--teleport start--><!--teleport end--><!--]--></div></div>"')
-    }
-    expect(text).toContain('async component that was very long')
-
-    // Wait for all pending micro ticks to be cleared
-    // await page.waitForLoadState('networkidle')
-    // await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 10)))
-    await page.waitForFunction(() => (document.querySelector('#no-fallback') as HTMLElement)?.innerText?.includes('async component'))
-    await page.waitForFunction(() => (document.querySelector('#fallback') as HTMLElement)?.innerText?.includes('async component'))
-
-    await page.close()
-  })
-
-  it('/server-page', async () => {
-    const html = await $fetch<string>('/server-page')
-    // test island head
-    expect(html).toContain('<meta name="author" content="Nuxt">')
-    expect(html).toContain('plugin-style')
-    // #34482 - title should be composed with titleTemplate
-    expect(html).toContain('<title>Server Page - Fixture</title>')
-  })
-
-  it('/server-page - should preserve title after hydration', async () => {
-    const { page } = await renderPage('/server-page')
-    await page.waitForLoadState('networkidle')
-    expect(await page.title()).toBe('Server Page - Fixture')
-    await page.close()
-  })
-
-  it('/server-page - client side navigation', async () => {
-    const { page } = await renderPage('/')
-    await page.getByText('to server page').click()
-    await page.waitForLoadState('networkidle')
-
-    expect(await page.innerHTML('head')).toContain('<meta name="author" content="Nuxt">')
-    await page.close()
-  })
-
-  it.skipIf(isDev)('should allow server-only components to set prerender hints', async () => {
+describe.skipIf(!once)('server-only components', () => {
+  it('should allow server-only components to set prerender hints', async () => {
     // @ts-expect-error ssssh! untyped secret property
     const publicDir = useTestContext().nuxt._nitro.options.output.publicDir
     expect(await readdir(join(publicDir, 'catchall', 'some', 'url', 'from', 'server-only', 'component')).catch(() => [])).toContain('_payload.json')
@@ -2184,15 +2113,39 @@ describe('server components/islands', () => {
 })
 
 describe.skipIf(isDev || isWindows)('prefetching', () => {
-  it('should prefetch components', async () => {
+  it.skipIf(!oncePerBuild)('should prefetch components', async () => {
     await expectNoClientErrors('/prefetch/components')
   })
 
-  it('should prefetch server components', async () => {
+  it.skipIf(!oncePerBuild)('should prefetch server components', async () => {
     await expectNoClientErrors('/prefetch/server-components')
   })
 
-  it.skipIf(!isTestingAppManifest)('should prefetch everything needed when NuxtLink is used', async () => {
+  it.skipIf(!once)('should fetch deferred prefetch hints only once the app is ready', async () => {
+    const html = await $fetch<string>('/')
+    const deferred = html.match(/<template data-nuxt-prefetch>(.*?)<\/template>/s)?.[1] ?? ''
+    const hints = [...deferred.matchAll(/ href="([^"]+)"/g)].map(m => m[1]!)
+    expect(hints.length).toBeGreaterThan(0)
+
+    const staticPage = await createPage(undefined, { javaScriptEnabled: false })
+    const staticRequests: string[] = []
+    staticPage.on('request', req => staticRequests.push(new URL(req.url()).pathname))
+    await staticPage.goto(url('/'), { waitUntil: 'networkidle' })
+    expect(staticRequests).toContain('/')
+    expect(staticRequests.filter(path => hints.includes(path))).toEqual([])
+    await staticPage.close()
+
+    const page = await createPage('/')
+    await page.waitForFunction(hints => hints.every(href => performance.getEntriesByName(new URL(href, location.href).href).length), hints)
+    const timings = await page.evaluate(hints => ({
+      entryLoaded: (performance.getEntriesByName(document.querySelector<HTMLScriptElement>('script[type="module"][src]')!.src)[0] as PerformanceResourceTiming).responseEnd,
+      hintsStarted: Math.min(...hints.map(href => performance.getEntriesByName(new URL(href, location.href).href)[0]!.startTime)),
+    }), hints)
+    expect(timings.hintsStarted).toBeGreaterThanOrEqual(timings.entryLoaded)
+    await page.close()
+  })
+
+  it.skipIf(!once)('should prefetch everything needed when NuxtLink is used', async () => {
     const { page, requests } = await renderPage()
 
     await gotoPath(page, '/prefetch')
@@ -2209,17 +2162,218 @@ describe.skipIf(isDev || isWindows)('prefetching', () => {
     await page.close()
   })
 
-  it('should not prefetch certain dynamic imports by default', async () => {
+  it.skipIf(!once)('should preserve image preloads and downgrade other preload hints on link prefetch', async () => {
+    const { page } = await renderPage()
+
+    await gotoPath(page, '/prefetch')
+    // The NuxtLink to /prefetch/server-components is in view, so visibility-based
+    // prefetching should trigger loading its payload, which includes the
+    // forwarded preload links registered via `useHead` on that page.
+    await page.waitForFunction(
+      () => document.head.querySelector('link[rel="preload"][as="image"][href$="/public.svg"]')
+        && document.head.querySelector('link[rel="prefetch"][as="fetch"][href$="/prefetch-resource.txt"]'),
+    )
+
+    const hints = await page.evaluate(() => Array.from(document.head.querySelectorAll('link'))
+      .filter(link => link.href.endsWith('/public.svg') || link.href.endsWith('/prefetch-resource.txt'))
+      .map(link => ({
+        as: link.as,
+        fetchpriority: link.getAttribute('fetchpriority'),
+        href: new URL(link.href).pathname,
+        rel: link.rel,
+      })))
+    expect(hints).toContainEqual({
+      as: 'image',
+      fetchpriority: null,
+      href: '/public.svg',
+      rel: 'preload',
+    })
+    expect(hints).toContainEqual({
+      as: 'fetch',
+      fetchpriority: null,
+      href: '/prefetch-resource.txt',
+      rel: 'prefetch',
+    })
+
+    await page.close()
+  })
+
+  it.skipIf(!once)('should not forward hints for resources that could be arbitrarily large', async () => {
+    const { page } = await renderPage()
+
+    await gotoPath(page, '/prefetch')
+    await page.waitForFunction(
+      () => document.head.querySelector('link[href*="/hint-"]'),
+    )
+
+    expect(await page.evaluate(
+      () => document.head.querySelectorAll('link[href$="/never-forwarded.mp4"]').length,
+    )).toBe(0)
+
+    await page.close()
+  })
+
+  it.skipIf(!once)('should forward a limited number of hints per prefetched route', async () => {
+    const { page } = await renderPage()
+
+    await gotoPath(page, '/prefetch')
+    await page.waitForFunction(
+      () => document.head.querySelector('link[href*="/hint-"]'),
+    )
+    await page.waitForLoadState('networkidle')
+
+    expect(await page.evaluate(
+      () => document.head.querySelectorAll('link[href*="/hint-"]').length,
+    )).toBe(2)
+
+    await page.close()
+  })
+
+  it.skipIf(!once)('should throttle forwarded hints and prioritise recently prefetched routes', async () => {
+    const { page } = await renderPage('/prefetch/components')
+    const pendingRequests: Route[] = []
+    await page.route(/\/hint-[ab]\.svg\?route=/, (route) => {
+      pendingRequests.push(route)
+    })
+
+    for (let route = 1; route <= 4; route++) {
+      await page.evaluate(route => window.useNuxtApp!().hooks.callHook('link:prefetch', `/prefetch/hints/${route}`), route)
+      await page.waitForFunction(
+        route => document.head.querySelector(`link[href$="/hint-b.svg?route=${route}"]`),
+        route,
+      )
+    }
+
+    await expect.poll(() => pendingRequests.length).toBe(8)
+
+    let releaseLatestPayload!: () => void
+    const latestPayloadHeld = new Promise<void>((resolve) => { releaseLatestPayload = resolve })
+    await page.route(/\/prefetch\/hints\/6\/_payload\.json/, async (route) => {
+      await latestPayloadHeld
+      await route.continue()
+    })
+    const earlierPayload = page.waitForResponse(response => response.url().includes('/prefetch/hints/5/_payload.json'))
+    await page.evaluate(() => window.useNuxtApp!().hooks.callHook('link:prefetch', '/prefetch/hints/5'))
+    await page.evaluate(() => window.useNuxtApp!().hooks.callHook('link:prefetch', '/prefetch/hints/6'))
+    await earlierPayload
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const latestPayload = page.waitForResponse(response => response.url().includes('/prefetch/hints/6/_payload.json'))
+    releaseLatestPayload()
+    await latestPayload
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(pendingRequests).toHaveLength(8)
+    expect(await page.locator('link[href*="?route=5"], link[href*="?route=6"]').count()).toBe(0)
+
+    await pendingRequests.shift()!.continue()
+    await expect.poll(() => pendingRequests.length).toBe(8)
+    expect(pendingRequests.at(-1)!.request().url()).toMatch(/\/hint-a\.svg\?route=6$/)
+
+    await page.close()
+  })
+
+  it.skipIf(!once)('should free hint slots when navigating to a route whose hints are in flight', async () => {
+    const { page } = await renderPage('/prefetch/components')
+    const pendingRequests: Route[] = []
+    await page.route(/\/hint-[ab]\.svg\?route=/, (route) => {
+      pendingRequests.push(route)
+    })
+
+    await page.evaluate(() => window.useNuxtApp!().hooks.callHook('link:prefetch', '/prefetch/hints/1'))
+    await expect.poll(() => pendingRequests.length).toBe(2)
+
+    await page.evaluate(() => (window.useNuxtApp!() as unknown as { $router: { push: (to: string) => void } }).$router.push('/prefetch/hints/1'))
+    await page.waitForFunction(() => window.useNuxtApp!()._route.path === '/prefetch/hints/1')
+
+    for (let route = 2; route <= 5; route++) {
+      await page.evaluate(route => window.useNuxtApp!().hooks.callHook('link:prefetch', `/prefetch/hints/${route}`), route)
+    }
+
+    await expect.poll(() => pendingRequests.length).toBe(10)
+
+    await page.close()
+  })
+
+  it.skipIf(!once)('should promote queued prefetch work for a link the user interacts with', async () => {
+    const { page, requests } = await renderPage('/prefetch/ladder')
+    const pendingRequests: Route[] = []
+    await page.route(/\/hint-[ab]\.svg\?route=/, (route) => {
+      pendingRequests.push(route)
+    })
+
+    for (let route = 1; route <= 4; route++) {
+      await page.evaluate(route => window.useNuxtApp!().hooks.callHook('link:prefetch', `/prefetch/hints/${route}`), route)
+    }
+    await expect.poll(() => pendingRequests.length).toBe(8)
+
+    const payloadRequested = (route: number) => requests.some(req => req.startsWith(`/prefetch/hints/${route}/_payload.json`))
+
+    const payloadReceived = (route: number) => page.waitForResponse(response => response.url().includes(`/prefetch/hints/${route}/_payload.json`))
+
+    const hoveredPayload = payloadReceived(5)
+    await page.hover('#ladder-link')
+    await expect.poll(() => payloadRequested(5)).toBe(true)
+
+    const latestPayload = payloadReceived(6)
+    await page.evaluate(() => window.useNuxtApp!().hooks.callHook('link:prefetch', '/prefetch/hints/6'))
+    await expect.poll(() => payloadRequested(6)).toBe(true)
+    await Promise.all([hoveredPayload, latestPayload])
+    await new Promise(resolve => setTimeout(resolve, 100))
+
+    await page.dispatchEvent('#ladder-link', 'pointerdown')
+
+    await pendingRequests.shift()!.continue()
+    await expect.poll(() => pendingRequests.length).toBe(8)
+    expect(pendingRequests.at(-1)!.request().url()).toMatch(/\/hint-a\.svg\?route=5$/)
+
+    await page.close()
+  })
+
+  it.skipIf(!once)('should bound concurrent island requests when prefetching an island-heavy payload', async () => {
+    const { page } = await renderPage('/prefetch/components')
+    const pendingRequests: Route[] = []
+    await page.route(/\/__nuxt_island\/AsyncServerComponent/, (route) => {
+      pendingRequests.push(route)
+    })
+
+    await page.evaluate(() => window.useNuxtApp!().hooks.callHook('link:prefetch', '/prefetch/many-islands'))
+
+    await expect.poll(() => pendingRequests.length).toBe(4)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(pendingRequests).toHaveLength(4)
+
+    await pendingRequests.shift()!.continue()
+    await expect.poll(() => pendingRequests.length).toBe(4)
+
+    await page.close()
+  })
+
+  it.skipIf(!once)('should evict forwarded resource hints for routes that are never visited', async () => {
+    const { page } = await renderPage()
+
+    await gotoPath(page, '/prefetch')
+    await page.waitForFunction(
+      () => Array.from(document.head.querySelectorAll('link'))
+        .some(l => (l as HTMLLinkElement).href.endsWith('/public.svg')),
+    )
+
+    await page.evaluate(() => (window.useNuxtApp!() as unknown as { $router: { push: (to: string) => void } }).$router.push('/'))
+    await page.waitForFunction(
+      () => !Array.from(document.head.querySelectorAll('link'))
+        .some(l => (l as HTMLLinkElement).href.endsWith('/public.svg') || (l as HTMLLinkElement).href.endsWith('/prefetch-resource.txt')),
+    )
+
+    await page.close()
+  })
+
+  it.skipIf(!oncePerBuild)('should not prefetch global components or other pages by default', async () => {
     const html = await $fetch<string>('/auth')
-    // should not prefetch global components
     expect(html).not.toMatch(/<link [^>]*\/_nuxt\/TestGlobal[^>]*\.js"/)
-    // should not prefetch all other pages
     expect(html).not.toMatch(/<link [^>]*\/_nuxt\/navigate-to[^>]*\.js"/)
   })
 })
 
 // TODO: make test less flakey on Windows
-describe.runIf(isDev && (!isWindows || !isCI))('detecting invalid root nodes', () => {
+describe.runIf(isDev && oncePerEnv && (!isWindows || !isCI))('detecting invalid root nodes', () => {
   it.each(['1', '2', '3', '4'])('should detect invalid root nodes in pages (\'/invalid-root/%s\')', async (path) => {
     const { consoleLogs, page } = await renderPage(joinURL('/invalid-root', path))
     await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, joinURL('/invalid-root', path))
@@ -2240,137 +2394,59 @@ describe.runIf(isDev && (!isWindows || !isCI))('detecting invalid root nodes', (
   })
 })
 
-describe('public directories', () => {
+describe.skipIf(!once)('public directories', () => {
   it('should directly return public directory paths', async () => {
     const html = await $fetch<string>('/assets-custom')
     expect(html).toContain('"/public.svg"')
     expect(html).toContain('"/custom/file.svg"')
   })
-})
 
-// TODO: dynamic paths in dev
-describe.skipIf(isDev)('dynamic paths', () => {
-  const publicFiles = ['/public.svg', '/css-only-public-asset.svg']
-  const isPublicFile = (base = '/', file: string) => {
-    if (isWebpack) {
-      // TODO: webpack does not yet support dynamic static paths
-      expect(publicFiles).toContain(file)
-      return true
-    }
+  it('should serve non-ascii filename public assets', async () => {
+    const chinese = await $fetch<string>('/测试.md')
+    expect(chinese).toContain('中文')
 
-    expect(file).toMatch(new RegExp(`^${base.replace(/\//g, '\\/')}`))
-    expect(publicFiles).toContain(file.replace(base, '/'))
-    return true
-  }
+    const japanese = await $fetch<string>('/日本語.txt')
+    expect(japanese).toContain('日本語')
 
-  it('should work with no overrides', async () => {
-    const html: string = await $fetch<string>('/assets')
-    for (const match of html.matchAll(/(?:href|src)="(.*?)"|url\(([^)]*)\)/g)) {
-      const url = match[1] || match[2]!
-      if (url.startsWith('data:')) { continue }
-      expect(url.startsWith('/_nuxt/') || isPublicFile('/', url)).toBeTruthy()
-    }
-  })
+    const cyrillicJson = await $fetch('/каталог/файл.json')
+    expect(cyrillicJson).toEqual({ lang: 'ru', text: 'Привет мир' })
 
-  // webpack injects CSS differently
-  it.skipIf(isWebpack)('adds relative paths to CSS', async () => {
-    const html: string = await $fetch<string>('/assets')
-    const urls = Array.from(html.matchAll(/(href|src)="(.*?)"|url\(([^)]*)\)/g)).map(m => m[2] || m[3])
-    const cssURL = urls.find(u => /_nuxt\/assets.*\.css$/.test(u!))
-    expect(cssURL).toBeDefined()
-    const css = await $fetch<string>(cssURL!)
-    const imageUrls = new Set(Array.from(css.matchAll(/url\(([^)]*)\)/g)).map(m => m[1]!.replace(/[-.]\w{8}\./g, '.')))
-    expect([...imageUrls]).toMatchInlineSnapshot(`
-      [
-        "./logo.svg",
-        "../public.svg",
-      ]
-    `)
-  })
-
-  it('should allow setting base URL and build assets directory', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BUILD_ASSETS_DIR: '/_other/',
-        NUXT_APP_BASE_URL: '/foo/',
-      },
-    })
-
-    const html = await $fetch<string>('/foo/assets')
-    for (const match of html.matchAll(/(?:href|src)="(.*?)"|url\(([^)]*)\)/g)) {
-      const url = match[1] || match[2]!
-      if (url.startsWith('data:')) { continue }
-      expect(url.startsWith('/foo/_other/') || isPublicFile('/foo/', url)).toBeTruthy()
-    }
-
-    // TODO: document as breaking change
-    expect(await $fetch<string>('/foo/url')).toContain('path: /url')
-  })
-
-  it('should allow setting relative baseURL', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BASE_URL: './',
-      },
-    })
-
-    const html = await $fetch<string>('/assets')
-    for (const match of html.matchAll(/(?:href|src)="(.*?)"|url\(([^)]*)\)/g)) {
-      const url = match[1] || match[2]!
-      if (url.startsWith('data:')) { continue }
-      expect(url.startsWith('./_nuxt/') || isPublicFile('./', url)).toBeTruthy()
-      expect(url.startsWith('./_nuxt/_nuxt')).toBeFalsy()
-    }
-  })
-
-  it('should use baseURL when redirecting', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BUILD_ASSETS_DIR: '/_other/',
-        NUXT_APP_BASE_URL: '/foo/',
-      },
-    })
-    const { headers } = await fetch('/foo/navigate-to/', { redirect: 'manual' })
-
-    expect(headers.get('location')).toEqual('/foo/')
-  })
-
-  it('should allow setting CDN URL', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BASE_URL: '/foo/',
-        NUXT_APP_CDN_URL: 'https://example.com/',
-        NUXT_APP_BUILD_ASSETS_DIR: '/_cdn/',
-      },
-    })
-
-    const html = await $fetch<string>('/foo/assets')
-    for (const match of html.matchAll(/(?:href|src)="(.*?)"|url\(([^)]*)\)/g)) {
-      const url = match[1] || match[2]!
-      if (url.startsWith('data:')) { continue }
-      expect(url.startsWith('https://example.com/_cdn/') || isPublicFile('https://example.com/', url)).toBeTruthy()
-    }
-  })
-
-  it.skipIf(isDev || isWebpack)('should render relative importmap path with relative path', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BASE_URL: '',
-        NUXT_APP_BUILD_ASSETS_DIR: 'assets/',
-      },
-    })
-
-    const html = await $fetch<string>('/')
-    expect(html).toContain('<script type="importmap">{"imports":{"#entry":"./assets')
-  })
-
-  it('restore server', async () => {
-    await startServer()
+    const greek = await $fetch<string>('/Ελληνικά.html')
+    expect(greek).toContain('Ελληνικά')
   })
 })
 
-describe('app config', () => {
-  it('should work', async () => {
+// nitro serves `publicAssets` via separate code paths in dev and built
+describe.skipIf(!oncePerEnv)('nitro publicAssets dirs', () => {
+  it('should serve assets from a relative `nitro.publicAssets` dir', async () => {
+    const res = await fetch('/custom/file.svg')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('image/svg')
+  })
+
+  it('should serve assets from an aliased `nitro.publicAssets` dir', async () => {
+    const res = await fetch('/aliased/file.svg')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('image/svg')
+  })
+})
+
+describe.skipIf(!once)('non-ascii public asset files in output', () => {
+  it('should exist in output directory with correct filenames', async () => {
+    // @ts-expect-error ssssh! untyped secret property
+    const publicDir = useTestContext().nuxt._nitro.options.output.publicDir
+
+    expect(await readdir(publicDir)).toContain('测试.md')
+    expect(await readdir(publicDir)).toContain('日本語.txt')
+    expect(await readdir(publicDir)).toContain('Ελληνικά.html')
+
+    const subdir = join(publicDir, 'каталог')
+    expect(await readdir(subdir)).toContain('файл.json')
+  })
+})
+
+describe.skipIf(!once)('app config', () => {
+  it('should merge app config from layers, nuxt config and app.config', async () => {
     const html = await $fetch<string>('/app-config')
 
     const expectedAppConfig: Record<string, any> = {
@@ -2382,306 +2458,11 @@ describe('app config', () => {
       fromLayer: true,
       userConfig: 123,
     }
-    expect.soft(html).toContain(JSON.stringify(expectedAppConfig))
-
-    const serverAppConfig = await $fetch<Record<string, any>>('/api/app-config')
-    expect(serverAppConfig).toMatchObject({ appConfig: expectedAppConfig })
+    expect(html).toContain(JSON.stringify(expectedAppConfig))
   })
 })
 
-describe('component islands', () => {
-  it('renders components with route', async () => {
-    const result = await $fetch<NuxtIslandResponse>('/__nuxt_island/RouteComponent.json?url=/foo')
-
-    result.html = result.html.replace(/ data-island-uid="[^"]*"/g, '')
-    if (isDev) {
-      result.head.link = result.head.link?.filter(l => typeof l.href !== 'string' || (!l.href.includes('_nuxt/components/islands/RouteComponent') && !l.href.includes('PureComponent') /* TODO: fix dev bug triggered by previous fetch of /islands */))
-    }
-
-    result.head.link ||= []
-    result.head.style ||= []
-
-    expect(result).toMatchInlineSnapshot(`
-      {
-        "head": {
-          "link": [],
-          "style": [],
-        },
-        "html": "<pre data-island-uid>    Route: /foo
-        </pre>",
-      }
-    `)
-  })
-
-  it('render async component', async () => {
-    const result = await $fetch<NuxtIslandResponse>(withQuery('/__nuxt_island/LongAsyncComponent.json', {
-      props: JSON.stringify({
-        count: 3,
-      }),
-    }))
-    if (isDev) {
-      result.head.link = result.head.link?.filter(l => typeof l.href !== 'string' || (!l.href.includes('_nuxt/components/islands/LongAsyncComponent') && !l.href.includes('PureComponent') /* TODO: fix dev bug triggered by previous fetch of /islands */))
-    }
-
-    result.head.link ||= []
-    result.head.style ||= []
-    result.html = result.html.replaceAll(/ (?:data-island-uid|data-island-component)="[^"]*"/g, '')
-    expect(result).toMatchInlineSnapshot(`
-      {
-        "head": {
-          "link": [],
-          "style": [],
-        },
-        "html": "<div data-island-uid><div> count is above 2 </div><!--[--><div style="display: contents;" data-island-uid data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--> that was very long ... <div id="long-async-component-count">3</div>  <!--[--><div style="display: contents;" data-island-uid data-island-slot="test"><!--teleport start--><!--teleport end--></div><!--]--><p>hello world !!!</p><!--[--><div style="display: contents;" data-island-uid data-island-slot="hello"><!--teleport start--><!--teleport end--></div><!--teleport start--><!--teleport end--><!--]--><!--[--><div style="display: contents;" data-island-uid data-island-slot="fallback"><!--teleport start--><!--teleport end--></div><!--teleport start--><!--teleport end--><!--]--></div>",
-        "slots": {
-          "default": {
-            "props": [],
-          },
-          "fallback": {
-            "fallback": "<!--teleport start anchor--><!--[--><div style="display:contents;"><div>fall slot -- index: 0</div><div class="fallback-slot-content"> wonderful fallback </div></div><div style="display:contents;"><div>back slot -- index: 1</div><div class="fallback-slot-content"> wonderful fallback </div></div><!--]--><!--teleport anchor-->",
-            "props": [
-              {
-                "t": "fall",
-              },
-              {
-                "t": "back",
-              },
-            ],
-          },
-          "hello": {
-            "fallback": "<!--teleport start anchor--><!--[--><div style="display:contents;"><div> fallback slot -- index: 0</div></div><div style="display:contents;"><div> fallback slot -- index: 1</div></div><div style="display:contents;"><div> fallback slot -- index: 2</div></div><!--]--><!--teleport anchor-->",
-            "props": [
-              {
-                "t": 0,
-              },
-              {
-                "t": 1,
-              },
-              {
-                "t": 2,
-              },
-            ],
-          },
-          "test": {
-            "props": [
-              {
-                "count": 3,
-              },
-            ],
-          },
-        },
-      }
-    `)
-  })
-
-  it('render .server async component', async () => {
-    const result = await $fetch<NuxtIslandResponse>(withQuery('/__nuxt_island/AsyncServerComponent.json', {
-      props: JSON.stringify({
-        count: 2,
-      }),
-    }))
-    if (isDev) {
-      result.head.link = result.head.link?.filter(l => typeof l.href === 'string' && !l.href.includes('PureComponent') /* TODO: fix dev bug triggered by previous fetch of /islands */ && (!l.href.startsWith('_nuxt/components/islands/') || l.href.includes('AsyncServerComponent')))
-    }
-
-    result.head.link ||= []
-    result.head.style ||= []
-    result.props = {}
-    result.components = {}
-    result.slots = {}
-    result.html = result.html.replaceAll(/ (?:data-island-uid|data-island-component)="[^"]*"/g, '')
-
-    expect(result).toMatchInlineSnapshot(`
-      {
-        "components": {},
-        "head": {
-          "link": [],
-          "style": [],
-        },
-        "html": "<div data-island-uid> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">2</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-uid data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div>",
-        "props": {},
-        "slots": {},
-      }
-    `)
-  })
-
-  if (!isWebpack) {
-    it('render server component with selective client hydration', async () => {
-      const result = await $fetch<NuxtIslandResponse>('/__nuxt_island/ServerWithClient')
-      if (isDev) {
-        result.head.link = result.head.link?.filter(l => typeof l.href !== 'string' || (!l.href.includes('_nuxt/components/islands/LongAsyncComponent') && !l.href.includes('PureComponent') /* TODO: fix dev bug triggered by previous fetch of /islands */))
-
-        if (!result.head.link) {
-          delete result.head.link
-        }
-      }
-      const { components } = result
-      result.components = {}
-      result.slots = {}
-      result.html = result.html.replace(/data-island-component="[^"]*"/g, 'data-island-component')
-
-      const teleportsEntries = Object.entries(components || {})
-
-      result.head.link ||= []
-      result.head.style ||= []
-
-      expect(result).toMatchInlineSnapshot(`
-        {
-          "components": {},
-          "head": {
-            "link": [],
-            "style": [],
-          },
-          "html": "<div data-island-uid> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <!--[--><div style="display: contents;" data-island-uid data-island-component></div><!--teleport start--><!--teleport end--><!--]--></div></div>",
-          "slots": {},
-        }
-      `)
-      expect(teleportsEntries).toHaveLength(1)
-      expect(teleportsEntries[0]![1].props).toMatchInlineSnapshot(`
-        {
-          "multiplier": 1,
-        }
-      `)
-      expect(teleportsEntries[0]![1].html).toMatchInlineSnapshot(`"<div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--teleport anchor-->"`)
-    })
-  }
-
-  it('renders pure components', async () => {
-    const result = await $fetch<NuxtIslandResponse>(withQuery('/__nuxt_island/PureComponent.json', {
-      props: JSON.stringify({
-        bool: false,
-        number: 3487,
-        str: 'something',
-        obj: { foo: 42, bar: false, me: 'hi' },
-      }),
-    }))
-    result.html = result.html.replace(/ data-island-uid="[^"]*"/g, '')
-
-    if (isDev) {
-      const fixtureDir = normalize(fileURLToPath(new URL('./fixtures/basic', import.meta.url)))
-      for (const key in result.head) {
-        if (key === 'link') {
-          result.head[key] = result.head[key]?.map((h) => {
-            h.href &&= (h.href).replace(fixtureDir, '/<rootDir>').replaceAll('//', '/')
-            return h
-          })
-        }
-      }
-    }
-
-    if (!isDev) {
-      expect(normaliseIslandResult(result).head).toMatchInlineSnapshot(`
-        {
-          "style": [
-            {
-              "innerHTML": "pre[data-v-xxxxx]{color:#00f}",
-            },
-          ],
-        }
-      `)
-    } else {
-      // TODO: resolve dev bug triggered by earlier fetch of /vueuse-head page
-      // https://github.com/nuxt/nuxt/blob/main/packages/nuxt/src/core/runtime/nitro/handlers/renderer.ts#L139
-      result.head.link = result.head.link?.filter(l => typeof l.href !== 'string' || !l.href.includes('SharedComponent'))
-      if (result.head.link?.[0]?.href) {
-        result.head.link[0].href = result.head.link[0].href.replace(/scoped=[^?&]+/, 'scoped=xxxxx')
-      }
-
-      expect(result.head).toMatchInlineSnapshot(`
-        {
-          "link": [
-            {
-              "crossorigin": "",
-              "href": "/_nuxt/components/islands/PureComponent.vue?vue&type=style&index=0&scoped=xxxxx&lang.css",
-              "rel": "stylesheet",
-            },
-          ],
-        }
-      `)
-    }
-
-    expect(result.html.replace(/data-v-\w+|"|<!--.*-->/g, '').replace(/data-island-uid="[^"]"/g, '')).toMatchInlineSnapshot(`
-      "<div data-island-uid > Was router enabled: true <br > Props: <pre >{
-        number: 3487,
-        str: something,
-        obj: {
-          foo: 42,
-          bar: false,
-          me: hi
-        },
-        bool: false
-      }</pre></div>"
-    `)
-  })
-
-  it('test client-side navigation', async () => {
-    const { page } = await renderPage('/')
-    await page.click('#islands')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath === '/islands')
-
-    await page.locator('#increase-pure-component').click()
-    await page.waitForResponse(response => response.url().includes('/__nuxt_island/') && response.status() === 200)
-
-    await page.locator('#slot-in-server').getByText('Slot with in .server component').waitFor()
-    await page.locator('#test-slot').getByText('Slot with name test').waitFor()
-
-    // test islands update
-    expect(await page.locator('.box').innerHTML()).toContain('"number": 101,')
-    const islandRequests = [
-      page.waitForResponse(response => response.url().includes('/__nuxt_island/LongAsyncComponent') && response.status() === 200),
-      page.waitForResponse(response => response.url().includes('/__nuxt_island/AsyncServerComponent') && response.status() === 200),
-    ]
-    await page.locator('#update-server-components').click()
-    await Promise.all(islandRequests)
-
-    await page.locator('#long-async-component-count').getByText('1').waitFor()
-
-    // test islands slots interactivity
-    await page.locator('#first-sugar-counter button').click()
-    expect(await page.locator('#first-sugar-counter').innerHTML()).toContain('Sugar Counter 13')
-
-    if (!isWebpack) {
-      // test client component interactivity
-      expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
-      await page.locator('.interactive-component-wrapper button').click()
-      expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 13')
-    }
-
-    await page.close()
-  })
-
-  it.skipIf(isDev)('should not render an error when having a baseURL', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BASE_URL: '/foo/',
-      },
-    })
-
-    const result = await fetch('/foo/islands')
-    expect(result.status).toBe(200)
-
-    await startServer()
-  })
-
-  it('render island page', async () => {
-    const { page } = await renderPage('/')
-
-    const islandPageRequest = page.waitForRequest((req) => {
-      return req.url().includes('/__nuxt_island/page_server-page')
-    })
-    await page.getByText('to server page').click()
-    await islandPageRequest
-    await page.locator('#server-page').waitFor()
-  })
-
-  it('should show error on 404 error for server pages during client navigation', async () => {
-    const { page } = await renderPage('/')
-    await page.click('[href="/server-components/lost-page"]')
-    await page.getByText('This is the error page').waitFor()
-  })
-})
-
-describe.runIf(isDev && !isWebpack)('vite plugins', () => {
+describe.runIf(isDev && oncePerBuild && !isWebpack)('vite plugins', () => {
   it('does not override vite plugins', async () => {
     expect(await $fetch<string>('/vite-plugin-without-path')).toBe('vite-plugin without path')
     expect(await $fetch<string>('/__nuxt-test')).toBe('vite-plugin with __nuxt prefix')
@@ -2692,8 +2473,8 @@ describe.runIf(isDev && !isWebpack)('vite plugins', () => {
 })
 
 describe.skipIf(isWindows)('payload rendering', () => {
-  it('renders a payload', async () => {
-    const payload = await $fetch('/random/a/_payload.json', { responseType: 'text' })
+  it.skipIf(!oncePerEnv)('renders a payload', async () => {
+    const payload = await $fetch<string>('/random/a/_payload.json', { responseType: 'text' })
     const data = parsePayload(payload)
     expect(typeof data.prerenderedAt).toEqual('number')
 
@@ -2707,120 +2488,132 @@ describe.skipIf(isWindows)('payload rendering', () => {
   })
 
   // TODO: looks like this test is flaky
-  it.skipIf(!isTestingAppManifest)('does not fetch a prefetched payload', { retry: 3 }, async () => {
+  it.skipIf(!once)('does not fetch a prefetched payload', { retry: 3 }, async () => {
     const { page, requests } = await renderPage()
 
     await gotoPath(page, '/random/a')
 
-    // We are manually prefetching other payloads
     await page.waitForRequest(request => request.url().includes('/random/c/_payload.json'))
-
-    // We are not triggering API requests in the payload
     expect(requests).not.toContainEqual(expect.stringContaining('/api/random'))
     expect(requests).not.toContainEqual(expect.stringContaining('/__nuxt_island'))
-    // requests.length = 0
 
     await page.click('[href="/random/b"]')
     await page.waitForLoadState('networkidle')
-
-    // We are not triggering API requests in the payload in client-side nav
     expect(requests).not.toContain('/api/random')
     expect(requests).not.toContainEqual(expect.stringContaining('/__nuxt_island'))
-
-    // We are fetching a payload we did not prefetch
     expect(requests).toContainEqual(expect.stringContaining('/random/b/_payload.json'))
-
-    // We are not refetching payloads we've already prefetched
-    // expect(requests.filter(p => p.includes('_payload')).length).toBe(1)
-    // requests.length = 0
 
     await page.click('[href="/random/c"]')
     await page.waitForLoadState('networkidle')
-
-    // We are not triggering API requests in the payload in client-side nav
     expect(requests).not.toContain('/api/random')
     expect(requests).not.toContainEqual(expect.stringContaining('/__nuxt_island'))
-
-    // We are not refetching payloads we've already prefetched
-    // Note: we refetch on dev as urls differ between '' and '?import'
-    // expect(requests.filter(p => p.includes('_payload')).length).toBe(isDev ? 1 : 0)
 
     await page.close()
   })
 
-  it('should not render payloads for non prerendered/cached routes', async () => {
-    // First request to trigger ISR caching
+  it.skipIf(!once)('should not render payloads for non prerendered/cached routes', async () => {
     const res = await fetch('/_payload.json')
     expect(res.status).toBe(404)
   })
 
-  it('should not include server-component HTML in payload', async () => {
-    const payload = await $fetch('/prefetch/server-components/_payload.json', { responseType: 'text' })
+  it.skipIf(!once)('should not include server-component HTML in payload', async () => {
+    const payload = await $fetch<string>('/prefetch/server-components/_payload.json', { responseType: 'text' })
     const entries = Object.entries(parsePayload(payload))
     const [key, serializedComponent] = entries.find(([key]) => key.startsWith('AsyncServerComponent')) || []
     expect(serializedComponent).toEqual(key)
   })
 
-  it('should render payload for ISR routes', async () => {
-    const payload = await $fetch('/isr/_payload.json', { responseType: 'text' })
+  it.skipIf(!once).each(['isr', 'swr'])('should render payload for %s routes', async (route) => {
+    const payload = await $fetch<string>(`/${route}/_payload.json`, { responseType: 'text' })
+    expect(Array.isArray(parsePayload(payload).data[`${route}-data`])).toBe(true)
+  })
+
+  it.skipIf(!oncePerManifest)('preserves query parameters in extracted payloads for cached routes', async () => {
+    const { page, requests } = await renderPage('/payload-query?page=1')
+
+    requests.length = 0
+    const payloadRequestPromise = page.waitForRequest(request => request.url().includes('/payload-query/_payload.json'))
+    await page.getByTestId('payload-query-next').click()
+    await page.waitForURL(url('/payload-query?page=2'))
+
+    const payloadRequest = await payloadRequestPromise
+    const payloadURL = new URL(payloadRequest.url())
+    expect.soft(payloadURL.searchParams.get('page')).toBe('2')
+    expect(await page.locator('#payload-query').textContent()).toContain('2')
+
+    requests.length = 0
+    await page.getByTestId('payload-query-hash').click()
+    await page.waitForURL(url('/payload-query?page=2#section'))
+    expect(requests.filter(request => request.includes('/payload-query/_payload.json'))).toHaveLength(0)
+
+    await page.close()
+
+    const payload = await $fetch<string>('/payload-query/_payload.json?page=2', { responseType: 'text' })
     const data = parsePayload(payload)
-    expect(data.data).toBeDefined()
-    expect(data.data['isr-data']).toBeDefined()
-    expect(Array.isArray(data.data['isr-data'])).toBe(true)
+    expect(data.data['payload-query-2']).toEqual({ page: 2 })
+    expect(data.data['payload-query-1']).toBeUndefined()
   })
 
-  it('should render payload for SWR routes', async () => {
-    const payload = await $fetch('/swr/_payload.json', { responseType: 'text' })
-    const data = parsePayload(payload)
-    expect(data.data).toBeDefined()
-    expect(data.data['swr-data']).toBeDefined()
-    expect(Array.isArray(data.data['swr-data'])).toBe(true)
-  })
-})
+  it.skipIf(!oncePerManifest)('does not refetch payloads on query-only navigation for prerendered routes', async () => {
+    const { page, requests } = await renderPage('/random/a')
 
-describe.skipIf(!asyncContext)('Async context', () => {
-  it('should be available', async () => {
-    expect(await $fetch<string>('/async-context')).toContain('&quot;hasApp&quot;: true')
-  })
-})
+    requests.length = 0
+    await page.evaluate(() => (window.useNuxtApp!() as unknown as { $router: { push: (to: string) => void } }).$router.push('/random/a?foo=bar'))
+    await page.waitForURL(url('/random/a?foo=bar'))
+    expect(requests.filter(request => request.includes('_payload.json'))).toHaveLength(0)
 
-describe.skipIf(asyncContext)('Async context', () => {
-  it('should be unavailable', async () => {
-    expect(await $fetch<string>('/async-context')).toContain('&quot;hasApp&quot;: false')
-  })
-})
-
-describe.skipIf(isWindows)('useAsyncData', () => {
-  it('works after useNuxtData call', async () => {
-    const page = await createPage('/useAsyncData/nuxt-data')
-    expect(await page.locator('body').getByText('resolved:true').textContent()).toContain('resolved:true')
     await page.close()
   })
 
-  it('single request resolves', async () => {
-    await expectNoClientErrors('/useAsyncData/single')
+  // https://github.com/nuxt/nuxt/issues/34856
+  it.skipIf(!once)('should render payload for SSR+SWR routes that opt out of a catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/route-rules/swr-in-spa/_payload.json', { responseType: 'text' })
+    const data = parsePayload(payload)
+    expect(data.data).toBeDefined()
+    expect(data.data['swr-in-spa-data']).toEqual({ ok: true })
   })
 
-  it('two requests resolve', async () => {
-    await expectNoClientErrors('/useAsyncData/double')
+  it.skipIf(!once)('should render payload for SSR routes that opt out of a cached catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/cached-client-only/page/_payload.json', { responseType: 'text' })
+    expect(parsePayload(payload).data).toBeDefined()
   })
 
-  it('two requests resolve and sync', async () => {
-    await $fetch<string>('/useAsyncData/refresh')
+  it.skipIf(!once)('should prerender payload for SSR routes that opt out of a catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/client-only/prerendered/_payload.json', { responseType: 'text' })
+    expect(typeof parsePayload(payload).prerenderedAt).toEqual('number')
   })
 
-  it('two requests made at once resolve and sync', async () => {
-    await expectNoClientErrors('/useAsyncData/promise-all')
+  it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {
+    for (const path of ['/payload-rules/redirect', '/payload-rules/redirect/_payload.json']) {
+      const res = await fetch(path, { redirect: 'manual' })
+      expect(res.status, path).toBe(307)
+      expect(res.headers.get('location'), path).toBe('/')
+    }
+    for (const path of ['/payload-rules/proxy', '/payload-rules/proxy/_payload.json']) {
+      expect(await $fetch<string>(path), path).toBe('Hello API')
+    }
+    for (const path of ['/payload-rules/headers', '/payload-rules/headers/_payload.json']) {
+      const res = await fetch(path)
+      expect(res.status, path).toBe(200)
+      expect(res.headers.get('x-payload-rules'), path).toBe('applied')
+      expect(await res.text(), path).toContain('payload-rules-headers')
+    }
+  })
+})
+
+describe.skipIf(!oncePerContext)('async context', () => {
+  it(`should ${asyncContext ? '' : 'not '}be available`, async () => {
+    expect(await $fetch<string>('/async-context')).toContain(`&quot;hasApp&quot;: ${asyncContext}`)
+  })
+})
+
+describe.skipIf(isWindows || !once)('useAsyncData', () => {
+  it.each(['single', 'double', 'promise-all'])('resolves requests (%s)', async (page) => {
+    await expectNoClientErrors(`/useAsyncData/${page}`)
   })
 
-  it('requests status can be used', async () => {
-    const html = await $fetch<string>('/useAsyncData/status')
-    expect(html).toContain('true')
-    expect(html).not.toContain('false')
-
-    const page = await createPage('/useAsyncData/status')
-    await page.locator('#status5-values').getByText('idle,pending,success').waitFor()
-    await page.close()
+  it('syncs refreshed requests', async () => {
+    expect(await $fetch<string>('/useAsyncData/refresh')).toContain('Single')
   })
 
   it('data is null after navigation when immediate false', async () => {
@@ -2851,123 +2644,35 @@ describe.skipIf(isWindows)('useAsyncData', () => {
   })
 })
 
-describe.runIf(isDev)('component testing', () => {
+describe.runIf(isDev && oncePerBuild)('component testing', () => {
   it('should work', async () => {
-    // TODO: fix in nuxt/test-utils
     const comp1 = await $fetchComponent('app/components/Counter.vue', { multiplier: 2 })
     expect(comp1).toContain('12 x 2 = 24')
 
-    // TODO: fix in nuxt/test-utils
     const comp2 = await $fetchComponent('app/components/Counter.vue', { multiplier: 4 })
     expect(comp2).toContain('12 x 4 = 48')
   })
 })
 
-describe('keepalive', () => {
-  it('should not keepalive by default', async () => {
-    const { page, consoleLogs } = await renderPage('/keepalive')
-
-    const pageName = 'not-keepalive'
-    await page.click(`#${pageName}`)
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, `/keepalive/${pageName}`)
-
-    expect(consoleLogs.map(l => l.text).filter(t => t.includes('keepalive'))).toEqual([`${pageName}: onMounted`])
-
-    await page.close()
-  })
-
-  it('should not keepalive when included in app config but config in nuxt-page is not undefined', async () => {
-    const { page, consoleLogs } = await renderPage('/keepalive')
-
-    const pageName = 'keepalive-in-config'
-    await page.click(`#${pageName}`)
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, `/keepalive/${pageName}`)
-
-    expect(consoleLogs.map(l => l.text).filter(t => t.includes('keepalive'))).toEqual([`${pageName}: onMounted`])
-
-    await page.close()
-  })
-
-  it('should not keepalive when included in app config but exclueded in nuxt-page', async () => {
-    const { page, consoleLogs } = await renderPage('/keepalive')
-
-    const pageName = 'not-keepalive-in-nuxtpage'
-    await page.click(`#${pageName}`)
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, `/keepalive/${pageName}`)
-
-    expect(consoleLogs.map(l => l.text).filter(t => t.includes('keepalive'))).toEqual([`${pageName}: onMounted`])
-
-    await page.close()
-  })
-
-  it('should keepalive when included in nuxt-page', async () => {
-    const { page, consoleLogs } = await renderPage('/keepalive')
-
-    const pageName = 'keepalive-in-nuxtpage'
-    await page.click(`#${pageName}`)
-    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, `/keepalive/${pageName}`)
-
-    expect(consoleLogs.map(l => l.text).filter(t => t.includes('keepalive'))).toEqual([`${pageName}: onMounted`, `${pageName}: onActivated`])
-
-    await page.close()
-  })
-
-  it('should preserve keepalive config when navigate routes in nuxt-page', async () => {
-    const { page, consoleLogs } = await renderPage('/keepalive')
-
-    const slugs = [
-      'keepalive-in-nuxtpage',
-      'keepalive-in-nuxtpage-2',
-      'keepalive-in-nuxtpage',
-      'not-keepalive',
-      'keepalive-in-nuxtpage-2',
-    ]
-
-    for (const slug of slugs) {
-      await page.click(`#${slug}`)
-      await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, `/keepalive/${slug}`)
-    }
-
-    expect(consoleLogs.map(l => l.text).filter(t => t.includes('keepalive'))).toEqual([
-      'keepalive-in-nuxtpage: onMounted',
-      'keepalive-in-nuxtpage: onActivated',
-      'keepalive-in-nuxtpage: onDeactivated',
-      'keepalive-in-nuxtpage-2: onMounted',
-      'keepalive-in-nuxtpage-2: onActivated',
-      'keepalive-in-nuxtpage: onActivated',
-      'keepalive-in-nuxtpage-2: onDeactivated',
-      'keepalive-in-nuxtpage: onDeactivated',
-      'not-keepalive: onMounted',
-      'keepalive-in-nuxtpage-2: onActivated',
-      'not-keepalive: onUnmounted',
-    ])
-
-    await page.close()
-  })
-})
-
-describe('teleports', () => {
+describe.skipIf(!once)('teleports', () => {
   it('should append teleports to body', async () => {
     const html = await $fetch<string>('/teleport')
 
-    // Teleport is prepended to body, before the __nuxt div
     expect(html).toContain('<div>Teleport</div><!--teleport anchor--><div id="__nuxt">')
-    // Teleport start and end tag are rendered as expected
     expect(html).toContain('<div><!--teleport start--><!--teleport end--><h1>Normal content</h1></div>')
   })
   it('should render teleports to app teleports element', async () => {
     const html = await $fetch<string>('/nuxt-teleport')
 
-    // Teleport is appended to body, after the __nuxt div
     expect(html).toContain('<div><!--teleport start--><!--teleport end--><h1>Normal content</h1></div></div><!--]--></div><span id="nuxt-teleport"><!--teleport start anchor--><div>Nuxt Teleport</div><!--teleport anchor--></span><script')
   })
 })
 
-describe('experimental', () => {
+describe.skipIf(!oncePerBuild)('experimental', () => {
   it('decorators support works', async () => {
     const html = await $fetch('/experimental/decorators')
-    expect(html).toContain('decorated-decorated')
-    expectNoClientErrors('/experimental/decorators')
+    expect(html).toContain('decorated-decorated-<span>decorated</span>-decorated')
+    await expectNoClientErrors('/experimental/decorators')
   })
 
   it('Node.js compatibility for client-side', async () => {
@@ -2978,250 +2683,19 @@ describe('experimental', () => {
   }, 40_000)
 })
 
-function normaliseIslandResult (result: NuxtIslandResponse) {
-  if (result.head.style) {
-    for (const style of result.head.style) {
-      if (typeof style !== 'string') {
-        style.innerHTML &&=
-          (style.innerHTML as string)
-            .replace(/data-v-[a-z0-9]+/g, 'data-v-xxxxx')
-          // Vite 6 enables CSS minify by default for SSR
-            .replace(/blue/, '#00f')
-        style.key &&= style.key.replace(/-[a-z0-9]+$/i, '')
-      }
+describe.skipIf(!componentProjects)('components registered by modules', () => {
+  it.each([
+    ['/import-components', ['default-comp-all', 'default-comp-server', 'named-comp-all', 'named-comp-server']],
+    ['/lazy-import-components', ['lazy-named-comp-all', 'lazy-named-comp-server']],
+  ])('renders components with each mode on %s', async (path, contents) => {
+    const html = await $fetch<string>(path)
+    for (const content of contents) {
+      expect(html).toContain(content)
     }
-  }
-  return result
-}
-
-describe('import components', () => {
-  let html = ''
-
-  it('fetch import-components page', { sequential: true }, async () => {
-    html = await $fetch<string>('/import-components')
-  })
-
-  it('load default component with mode all', () => {
-    expect(html).toContain('default-comp-all')
-  })
-
-  it('load default component with mode server', () => {
-    expect(html).toContain('default-comp-server')
-  })
-
-  it('load named component with mode all', () => {
-    expect(html).toContain('named-comp-all')
-  })
-
-  it('load named component with mode server', () => {
-    expect(html).toContain('named-comp-server')
   })
 })
 
-describe('lazy import components', () => {
-  let html = ''
-
-  it('fetch lazy-import-components page', { sequential: true }, async () => {
-    html = await $fetch<string>('/lazy-import-components')
-  })
-
-  it('lazy load named component with mode all', () => {
-    expect(html).toContain('lazy-named-comp-all')
-  })
-
-  it('lazy load named component with mode server', () => {
-    expect(html).toContain('lazy-named-comp-server')
-  })
-
-  const hydrationTests = {
-    'in template': '',
-    'with vue macros': '/macro',
-  }
-
-  describe.each(Object.entries(hydrationTests))('delayed hydration components %s', (description, path) => {
-    it('lazy load delayed hydration comps at the right time', { timeout: 20_000 }, async () => {
-      const html = await $fetch<string>(`/lazy-import-components/delayed-hydration${path}`)
-
-      const hydratedText = 'This is mounted.'
-      const unhydratedText = 'This is not mounted.'
-
-      expect.soft(html).toContain(unhydratedText)
-      expect.soft(html).not.toContain(hydratedText)
-
-      const { page } = await renderPage(`/lazy-import-components/delayed-hydration${path}`)
-
-      await page.locator('data-testid=hydrate-on-visible', { hasText: hydratedText }).waitFor()
-      expect.soft(await page.locator('data-testid=hydrate-on-visible-bottom').textContent().then(r => r?.trim())).toBe(unhydratedText)
-
-      await page.locator('data-testid=hydrate-on-interaction-default', { hasText: unhydratedText }).waitFor()
-      await page.locator('data-testid=hydrate-on-interaction-click', { hasText: unhydratedText }).waitFor()
-
-      await page.locator('data-testid=hydrate-when-always', { hasText: hydratedText }).waitFor()
-      await page.locator('data-testid=hydrate-when-state', { hasText: unhydratedText }).waitFor()
-
-      const component = page.getByTestId('hydrate-on-interaction-default')
-      await component.hover()
-      await page.locator('data-testid=hydrate-on-interaction-default', { hasText: hydratedText }).waitFor()
-
-      await page.getByTestId('button-increase-state').click()
-      await page.locator('data-testid=hydrate-when-state', { hasText: hydratedText }).waitFor()
-
-      await page.getByTestId('hydrate-on-visible-bottom').scrollIntoViewIfNeeded()
-      await page.locator('data-testid=hydrate-on-visible-bottom', { hasText: hydratedText }).waitFor()
-
-      await page.locator('data-testid=hydrate-never', { hasText: unhydratedText }).waitFor()
-
-      await page.close()
-    })
-
-    it('respects custom delayed hydration triggers and overrides defaults', async () => {
-      const { page } = await renderPage(`/lazy-import-components/delayed-hydration${path}`)
-
-      const unhydratedText = 'This is not mounted.'
-      const hydratedText = 'This is mounted.'
-
-      await page.locator('data-testid=hydrate-on-interaction-click', { hasText: unhydratedText }).waitFor({ state: 'visible' })
-
-      await page.getByTestId('hydrate-on-interaction-click').hover()
-      await page.locator('data-testid=hydrate-on-interaction-click', { hasText: unhydratedText }).waitFor({ state: 'visible' })
-
-      await page.getByTestId('hydrate-on-interaction-click').click()
-      await page.locator('data-testid=hydrate-on-interaction-click', { hasText: hydratedText }).waitFor({ state: 'visible' })
-      await page.locator('data-testid=hydrate-on-interaction-click', { hasText: unhydratedText }).waitFor({ state: 'hidden' })
-
-      await page.close()
-    })
-
-    it.runIf(description === 'in template')('does not delay hydration of components named after modifiers', async () => {
-      const { page } = await renderPage('/lazy-import-components/delayed-hydration')
-
-      await page.locator('data-testid=event-view-normal-component', { hasText: 'This is mounted.' }).waitFor()
-      await page.locator('data-testid=event-view-normal-component', { hasText: 'This is not mounted.' }).waitFor({ state: 'hidden' })
-
-      await page.close()
-    })
-
-    it('handles time-based hydration correctly', async () => {
-      const unhydratedText = 'This is not mounted.'
-      const html = await $fetch<string>(`/lazy-import-components/delayed-hydration${path}/time`)
-      expect(html).toContain(unhydratedText)
-
-      const { page, consoleLogs } = await renderPage(`/lazy-import-components/delayed-hydration${path}/time`)
-
-      const hydratedText = 'This is mounted.'
-      await page.locator('[data-testid=hydrate-after]', { hasText: hydratedText }).waitFor({ state: 'visible' })
-
-      const hydrationLogs = consoleLogs.filter(log => !log.text.includes('[vite]') && !log.text.includes('<Suspense>'))
-      expect(hydrationLogs.map(log => log.text)).toEqual([])
-
-      await page.close()
-    })
-
-    it('keeps reactivity with models', async () => {
-      const { page } = await renderPage(`/lazy-import-components/delayed-hydration${path}/model-event`)
-
-      const countLocator = page.getByTestId('count')
-      const incrementButton = page.getByTestId('increment')
-
-      await countLocator.waitFor()
-
-      for (let i = 0; i < 10; i++) {
-        expect(await countLocator.textContent()).toBe(`${i}`)
-        await incrementButton.hover()
-        await incrementButton.click()
-      }
-
-      expect(await countLocator.textContent()).toBe('10')
-
-      await page.close()
-    })
-
-    it('emits hydration events', async () => {
-      const { page, consoleLogs } = await renderPage(`/lazy-import-components/delayed-hydration${path}/model-event`)
-
-      const initialLogs = consoleLogs.filter(log => log.type === 'log' && log.text === 'Component hydrated')
-      expect(initialLogs.length).toBe(0)
-
-      await page.getByTestId('count').click()
-
-      // Wait for all pending micro ticks to be cleared in case hydration hasn't finished yet.
-      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 100)))
-      const hydrationLogs = consoleLogs.filter(log => log.type === 'log' && log.text === 'Component hydrated')
-      expect(hydrationLogs.length).toBeGreaterThan(0)
-
-      await page.close()
-    })
-  })
-})
-
-describe('scrollToTop', () => {
-  it('should not scroll to top when `scrollToTop` is `false`', async () => {
-    const { page } = await renderPage('/route-scroll-behavior/scroll-to-top')
-
-    await page.locator('#do-not-scroll-to-top').scrollIntoViewIfNeeded()
-    await page.waitForFunction(() => window.scrollY > 0)
-
-    await page.click('#do-not-scroll-to-top')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath.includes('/scroll-to-top/do-not-scroll-to-top'))
-
-    const scrollY = await page.evaluate(() => window.scrollY)
-    expect(scrollY !== 0).toBe(true)
-  })
-
-  it('should scroll to top when `scrollToTop` is `true`', async () => {
-    const { page } = await renderPage('/route-scroll-behavior/scroll-to-top')
-
-    await page.locator('#scroll-to-top').scrollIntoViewIfNeeded()
-    await page.waitForFunction(() => window.scrollY > 0)
-
-    await page.click('#scroll-to-top')
-    await page.waitForFunction(() => window.useNuxtApp?.()._route.fullPath.includes('/scroll-to-top/scroll-to-top'))
-
-    const scrollY = await page.evaluate(() => window.scrollY)
-    expect(scrollY).toBe(0)
-  })
-})
-
-describe('namespace access to useNuxtApp', () => {
-  it('should return the nuxt instance when used with correct appId', async () => {
-    const { page, pageErrors } = await renderPage('/namespace-nuxt-app')
-
-    expect(pageErrors).toEqual([])
-
-    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp?.().isHydrating)
-
-    // Defaulting to appId
-    await page.evaluate(() => window.useNuxtApp?.())
-    // Using correct configured appId
-    // @ts-expect-error not public API yet
-    await page.evaluate(() => window.useNuxtApp?.('nuxt-app-basic'))
-
-    await page.close()
-  })
-
-  it('should throw an error when used with wrong appId', async () => {
-    const { page, pageErrors } = await renderPage('/namespace-nuxt-app')
-
-    expect(pageErrors).toEqual([])
-
-    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp?.().isHydrating)
-
-    let error: unknown
-    try {
-      // Using wrong/unknown appId
-      // @ts-expect-error not public API yet
-      await page.evaluate(() => window.useNuxtApp?.('nuxt-app-unknown'))
-    } catch (err) {
-      error = err
-    }
-
-    expect(error).toBeTruthy()
-
-    await page.close()
-  })
-})
-
-describe('nuxt-time', () => {
+describe.skipIf(!once)('nuxt-time', () => {
   it('ssr', async () => {
     const html = await $fetch<string>('/components/nuxt-time')
     const snap = html.match(/<time[^>]*data-testid="fixed"[^>]*>[^<]*<\/time>/)?.[0].replace(/ data-prehydrate-id="[^"]*"/g, '')
@@ -3230,63 +2704,74 @@ describe('nuxt-time', () => {
     )
   })
 
-  it.skipIf(isDev)('injects one script', async () => {
+  it('injects one script', async () => {
     const html = await $fetch<string>('/components/nuxt-time')
+    expect(html.match(/document\.querySelectorAll/g)).toHaveLength(1)
+  })
+})
 
-    const string = createRegExp(exactly('document.querySelectorAll'), ['g'])
-    expect(html.match(string)?.length).toEqual(1)
+describe.skipIf(!oncePerEnv)('scroll restoration', () => {
+  async function scrollTo (page: Page, top: number) {
+    await page.evaluate(top => window.scrollTo(0, top), top)
+    await page.waitForFunction(top => window.scrollY === top, top)
+  }
+
+  async function waitForRoute (page: Page, path: string) {
+    await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path && !window.useNuxtApp?.().isHydrating, path)
+  }
+
+  async function expectScrollY (page: Page, top: number) {
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top)
+    // the position must stay after the page settles
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => window.scrollY)).toBe(top)
+  }
+
+  /** Navigates and waits for the scroll to the top of the new page, which happens after the route changes. */
+  async function clickLink (page: Page, name: string, path: string) {
+    await page.getByRole('link', { name }).click()
+    await waitForRoute(page, path)
+    await expectScrollY(page, 0)
+  }
+
+  it('restores the position when navigating back and forward', async () => {
+    const { page } = await renderPage('/scroll')
+    await scrollTo(page, 1000)
+    await clickLink(page, 'to other', '/scroll/other')
+    await scrollTo(page, 500)
+
+    await page.goBack()
+    await waitForRoute(page, '/scroll')
+    await expectScrollY(page, 1000)
+
+    await page.goForward()
+    await waitForRoute(page, '/scroll/other')
+    await expectScrollY(page, 500)
+    await page.close()
   })
 
-  it('has no hydration errors on the client', async () => {
-    const page = await createPage(undefined, { locale: 'en-GB' })
-    const logs: string[] = []
-
-    page.on('console', (event) => {
-      if (!event.text().includes('<Suspense>') && !event.text().includes('[vite]')) {
-        logs.push(event.text())
-      }
-    })
-
-    await page.goto(url('/components/nuxt-time'), { waitUntil: 'networkidle' })
-
-    expect(await page.getByTestId('switchable').textContent()).toMatchInlineSnapshot(
-      '"11 February at 8"',
-    )
-    expect(await page.getByTestId('fixed').textContent()).toMatchInlineSnapshot('"11 February"')
-
-    await page.getByText('Switch locale').click()
-    expect(await page.getByTestId('switchable').textContent()).toMatchInlineSnapshot(
-      '"11 février à 8"',
-    )
-    expect(await page.getByTestId('fixed').textContent()).toMatchInlineSnapshot('"11 février"')
-
-    await page.getByText('Update time').click()
-    expect(await page.getByTestId('switchable').textContent()).not.toEqual('11 février à 8')
-    expect(await page.getByTestId('fixed').textContent()).toMatchInlineSnapshot('"11 février"')
-
-    // No hydration errors
-    expect(logs.join('')).toMatchInlineSnapshot('""')
+  it('restores the position when reloading the initial page', async () => {
+    const { page } = await renderPage('/scroll')
+    await scrollTo(page, 1000)
+    await page.reload()
+    await waitForRoute(page, '/scroll')
+    await expectScrollY(page, 1000)
+    await page.close()
   })
 
-  it('displays relative time correctly', async () => {
-    const page = await createPage(undefined, { locale: 'en-GB' })
-    const logs: string[] = []
+  it('restores the positions when reloading after a client-side navigation', async () => {
+    const { page } = await renderPage('/scroll')
+    await scrollTo(page, 1000)
+    await clickLink(page, 'to other', '/scroll/other')
+    await scrollTo(page, 500)
 
-    page.on('console', (event) => {
-      if (!event.text().includes('<Suspense>') && !event.text().includes('[vite]')) {
-        logs.push(event.text())
-      }
-    })
+    await page.reload()
+    await waitForRoute(page, '/scroll/other')
+    await expectScrollY(page, 500)
 
-    await page.goto(url('/components/nuxt-time'), { waitUntil: 'networkidle' })
-
-    expect(await page.getByTestId('relative').textContent()).toMatchInlineSnapshot(
-      '"30 seconds ago"',
-    )
-
-    await page.getByTestId('relative').getByText('32 seconds ago').textContent()
-
-    // No hydration errors
-    expect(logs.join('')).toMatchInlineSnapshot('""')
+    await page.goBack()
+    await waitForRoute(page, '/scroll')
+    await expectScrollY(page, 1000)
+    await page.close()
   })
 })

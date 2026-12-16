@@ -2,6 +2,7 @@
 import { computed, getCurrentInstance, onBeforeUnmount, ref } from 'vue'
 import { onPrehydrate } from '../composables/ssr'
 import { useNuxtApp } from '../nuxt'
+import { getFormatter } from './nuxt-time-formatter'
 
 export interface NuxtTimeProps {
   locale?: string
@@ -52,6 +53,13 @@ const date = computed(() => {
   return new Date(date)
 })
 
+const locale = computed(() => {
+  // track the prop even when the server-rendered locale takes precedence during hydration
+  const propsLocale = props.locale
+  if (_locale && nuxtApp.isHydrating) { return _locale }
+  return propsLocale
+})
+
 const now = ref(import.meta.client && nuxtApp.isHydrating && window._nuxtTimeNow ? new Date(window._nuxtTimeNow) : new Date())
 if (import.meta.client && props.relative) {
   const handler = () => {
@@ -62,11 +70,8 @@ if (import.meta.client && props.relative) {
 }
 
 const formatter = computed(() => {
-  const { locale: propsLocale, relative, relativeStyle, ...rest } = props
-  if (relative) {
-    return new Intl.RelativeTimeFormat(_locale ?? propsLocale, { ...rest, style: relativeStyle })
-  }
-  return new Intl.DateTimeFormat(_locale ?? propsLocale, rest)
+  const { locale: _propLocale, datetime: _datetime, title: _title, relative, relativeStyle, ...rest } = props
+  return getFormatter(relative, locale.value, relative ? { ...rest, style: relativeStyle } : rest)
 })
 
 const formattedDate = computed(() => {

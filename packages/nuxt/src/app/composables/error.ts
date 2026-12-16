@@ -1,11 +1,16 @@
-import { HTTPError } from '@nuxt/nitro-server/h3'
 import { toRef } from 'vue'
-import type { Ref } from 'vue'
+import type { AppConfig, ComponentPublicInstance, Ref } from 'vue'
 import { useNuxtApp } from '../nuxt'
-import type { NuxtPayload } from '../nuxt'
+import type { NuxtApp, NuxtPayload } from '../nuxt'
+import { isBotUserAgent } from '../utils'
 import { useRouter } from './router'
+import { appDiagnostics } from '../diagnostics/core'
+import { NUXT_ERROR_SIGNATURE, NuxtError, THROWN_CONTEXT, THROWN_VALUE, createError, createErrorFromThrown, isNuxtError, isUntrustedError } from '../error'
+import type { NuxtErrorDetails } from '../error'
 
-export const NUXT_ERROR_SIGNATURE = '__nuxt_error'
+export { NUXT_ERROR_SIGNATURE, NuxtError, THROWN_CONTEXT, THROWN_VALUE, createError, createErrorFromThrown, isNuxtError, isUntrustedError }
+export type { ThrownContext } from '../error'
+export type { NuxtErrorDetails }
 
 /** @since 3.0.0 */
 /* @__NO_SIDE_EFFECTS__ */
@@ -13,11 +18,8 @@ export const useError = (): Ref<NuxtPayload['error']> => toRef(useNuxtApp().payl
 
 /** @since 3.0.0 */
 export const showError = <DataT = unknown>(
-  error: string | Error | (Partial<NuxtError<DataT>> & {
-    status?: number
-    statusText?: string
-  }),
-) => {
+  error: string | Error | NuxtErrorDetails<DataT>,
+): NuxtError<DataT> => {
   const nuxtError = createError<DataT>(error)
 
   try {
@@ -36,8 +38,51 @@ export const showError = <DataT = unknown>(
   return nuxtError
 }
 
+/**
+ * Notify the app of an error caught for a crawler without rendering the error
+ * page, so the bot indexes the server-rendered HTML instead (#32137, #35338).
+ *
+ * @internal
+ */
+export const _notifyCrawlerError = (nuxtApp: NuxtApp, error: Error): Promise<void> | void => {
+  const result = nuxtApp.callHook('app:error', createErrorFromThrown(error))
+  appDiagnostics.NUXT_E1012({ userAgent: navigator.userAgent, cause: error })
+  return result
+}
+
+/**
+ * Call a user-provided `app.config.errorHandler` for an error stopped by an
+ * `onErrorCaptured` hook, which prevents Vue from invoking it (#22691).
+ *
+ * @internal
+ */
+export const _invokeAppErrorHandler = (nuxtApp: NuxtApp, err: unknown, target: ComponentPublicInstance | null, info: string): void => {
+  const errorHandler = nuxtApp.vueApp.config.errorHandler as (AppConfig['errorHandler'] & { __nuxt_default?: boolean }) | undefined
+  if (errorHandler && !errorHandler.__nuxt_default) {
+    try {
+      errorHandler(err, target, info)
+    } catch (handlerError) {
+      console.error('[nuxt] Error in `app.config.errorHandler`', handlerError)
+    }
+  }
+}
+
+/**
+ * Show the error page unless the current client is a crawler, in which case the
+ * bot receives the already server-rendered HTML instead (#32137, #35338).
+ *
+ * @internal
+ */
+export const _showErrorUnlessCrawler = async (nuxtApp: NuxtApp, error: Error): Promise<void> => {
+  if (import.meta.client && isBotUserAgent(navigator.userAgent)) {
+    await _notifyCrawlerError(nuxtApp, error)
+    return
+  }
+  await nuxtApp.runWithContext(() => showError(createErrorFromThrown(error)))
+}
+
 /** @since 3.0.0 */
-export const clearError = async (options: { redirect?: string } = {}) => {
+export const clearError = async (options: { redirect?: string } = {}): Promise<void> => {
   const nuxtApp = useNuxtApp()
   const error = useError()
 
@@ -48,26 +93,10 @@ export const clearError = async (options: { redirect?: string } = {}) => {
   }
 
   error.value = undefined
-}
 
-/** @since 3.0.0 */
-export const isNuxtError = <DataT = unknown>(error: unknown): error is NuxtError<DataT> => {
-  return !!error && typeof error === 'object' && NUXT_ERROR_SIGNATURE in error
-}
-
-export class NuxtError<DataT = unknown> extends HTTPError<DataT> {
-  readonly [NUXT_ERROR_SIGNATURE] = true
-  readonly fatal: boolean
-
-  constructor (message = '', opts: Partial<NuxtError<DataT>> = {}) {
-    super(message, opts)
-    this.fatal = opts.fatal ?? !!opts.unhandled
+  if (import.meta.dev && import.meta.client) {
+    for (const el of document.querySelectorAll('nuxt-error-overlay')) {
+      el.remove()
+    }
   }
-}
-
-/** @since 3.0.0 */
-export const createError = <DataT = unknown>(error: string | Error | Partial<NuxtError<DataT>>) => {
-  return typeof error === 'string'
-    ? new NuxtError<DataT>(error)
-    : new NuxtError<DataT>(error.message, error)
 }

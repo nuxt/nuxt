@@ -1,4 +1,4 @@
-import type { InlinePreset } from 'unimport'
+import type { Import, InlinePreset } from 'unimport'
 import { defineUnimportPreset } from 'unimport'
 
 const commonPresets: InlinePreset[] = [
@@ -18,8 +18,14 @@ const granularAppPresets: InlinePreset[] = [
     imports: ['defineNuxtLink'],
   },
   {
-    imports: ['useNuxtApp', 'tryUseNuxtApp', 'defineNuxtPlugin', 'definePayloadPlugin', 'useRuntimeConfig', 'defineAppConfig'],
+    imports: ['useNuxtApp', 'tryUseNuxtApp', 'defineNuxtPlugin', 'definePayloadPlugin', 'useRuntimeConfig'],
     from: '#app/nuxt',
+  },
+  {
+    // declared globally by `types/app.config.d.ts`
+    imports: ['defineAppConfig'],
+    from: '#app/nuxt',
+    dtsDisabled: true,
   },
   {
     imports: ['useAppConfig', 'updateAppConfig'],
@@ -52,6 +58,14 @@ const granularAppPresets: InlinePreset[] = [
   {
     imports: ['useFetch', 'useLazyFetch', 'createUseFetch'],
     from: '#app/composables/fetch',
+  },
+  {
+    imports: ['defineUseFetchAddon', 'defineUseAsyncDataAddon', { name: 'UseFetchAddonOptions', type: true }, { name: 'UseAsyncDataAddonOptions', type: true }],
+    from: '#app/composables/addons',
+  },
+  {
+    imports: ['$fetch'],
+    from: '#build/fetch',
   },
   {
     imports: ['useCookie', 'refreshCookie'],
@@ -98,6 +112,10 @@ const granularAppPresets: InlinePreset[] = [
     from: '#app/composables/preview',
   },
   {
+    imports: ['useLayout'],
+    from: '#app/composables/layout',
+  },
+  {
     imports: ['useRouteAnnouncer'],
     from: '#app/composables/route-announcer',
   },
@@ -110,10 +128,14 @@ const granularAppPresets: InlinePreset[] = [
     from: '#app/composables/runtime-hook',
   },
   {
-    imports: ['useHead', 'useHeadSafe', 'useServerHeadSafe', 'useServerHead', 'useSeoMeta', 'useServerSeoMeta', 'injectHead'],
+    imports: ['useHead', 'useHeadSafe', 'useSeoMeta', 'injectHead'],
     from: '#app/composables/head',
   },
 ]
+
+// TODO: remove in Nuxt 6, with `RemovedImportsPlugin` and `NUXT_B6006`
+/** Removed composables, reported when code still uses them without an import. */
+export const removedImports: Import[] = ['useServerHead', 'useServerHeadSafe', 'useServerSeoMeta'].map(name => ({ name, from: '#app' }))
 
 export const scriptsStubsPreset = {
   imports: [
@@ -155,6 +177,11 @@ export const scriptsStubsPreset = {
     'useScriptRedditPixel',
     'useScriptPayPal',
     'useScriptGravatar',
+    'useScriptAhrefsAnalytics',
+    'useScriptLinkedInInsight',
+    'useScriptCalendly',
+    'useScriptUsercentrics',
+    'useScriptSpeedCurve',
   ],
   priority: -1,
   from: '#app/composables/script-stubs',
@@ -265,19 +292,23 @@ const vueTypesPreset = defineUnimportPreset({
     'Ref',
     'MaybeRef',
     'MaybeRefOrGetter',
+    'ShallowRef',
     'VNode',
     'WritableComputedRef',
   ],
 })
 
+// typed as the DOM globals they replace, which a global declaration would conflict with
 export const appCompatPresets: InlinePreset[] = [
   {
     imports: ['requestIdleCallback', 'cancelIdleCallback'],
     from: '#app/compat/idle-callback',
+    dtsDisabled: true,
   },
   {
     imports: ['setInterval'],
     from: '#app/compat/interval',
+    dtsDisabled: true,
   },
 ]
 

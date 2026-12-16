@@ -6,12 +6,10 @@ on:
     branches:
       - main
       - 4.x
-      - 3.x
   pull_request:
     branches:
       - main
       - 4.x
-      - 3.x
       - '!v[0-9]*'
 
 # https://github.com/vitejs/vite/blob/main/.github/workflows/ci.yml
@@ -38,69 +36,172 @@ jobs:
         !contains(github.event.head_commit.message, 'v4.') &&
         !contains(github.event.head_commit.message, 'v5.')
       )
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      src: ${{ steps.filter.outputs.src }}
+      src: ${{ steps.filter.outputs.src == 'true' && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')) && 'true' || 'false' }}
+      docs: ${{ steps.filter.outputs.docs }}
+      deps: ${{ steps.filter.outputs.deps }}
+      playwright: ${{ steps.playwright.outputs.version }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
-          base: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before }}
+          base: ${{ github.event.merge_group.base_ref || github.event.pull_request.base.sha || github.event.before }}
           ref: ${{ github.event.merge_group.head_sha || github.sha }}
           filters: |
             src:
               - 'packages/**'
               - 'test/**'
               - 'scripts/**'
+              - 'bench/**'
               - 'patches/**'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - 'package.json'
               - 'tsconfig.json'
+              - 'internal.d.ts'
+              - 'nuxt.config.ts'
+              - 'knip.json'
               - 'vitest.config.ts'
               - 'playwright.config.ts'
               - 'eslint.config.mjs'
               - '.github/workflows/ci.yml'
+            docs:
+              - 'docs/**'
+              - '*.md'
+              - '.markdownlint.yml'
+              - 'eslint.config.mjs'
+              - 'scripts/check-docs-links.mjs'
+            deps:
+              - '**/package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+
+      # Keyed on the browser version rather than the lockfile, which changes
+      # weekly for unrelated reasons and would evict the cache each time.
+      - name: Resolve Playwright version
+        id: playwright
+        run: |
+          version="$(grep -oE '^[[:space:]]+playwright-core: [0-9.]+' pnpm-workspace.yaml | tr -d ' ' | cut -d: -f2)"
+          test -n "$version" || { echo "::error::could not resolve playwright-core version from pnpm-workspace.yaml"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  gate:
+    needs: changes
+    if: github.event_name == 'merge_group' && (needs.changes.outputs.src == 'true' || needs.changes.outputs.docs == 'true' || needs.changes.outputs.deps == 'true')
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 160
+    permissions:
+      contents: read
+    outputs:
+      full: ${{ steps.gate.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: lts
+          run-install: false
+
+      - name: Wait for the merge queue
+        id: gate
+        run: node ./scripts/merge-queue-gate.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
 
   build:
-    needs: changes
-    if: needs.changes.outputs.src == 'true'
-    runs-on: ubuntu-24.04-arm
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') }}
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:
       actions: write
       contents: read
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: lts/*
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Build (stub)
-        run: pnpm dev:prepare
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: lts
+          cache: true
 
       - name: Typecheck
-        run: pnpm typecheck
+        run: vp run typecheck
 
-      - name: Build
-        run: pnpm build
+      - name: Build and check packages
+        run: vp run build
 
-      - name: Cache dist
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      - name: Check public API type surface
+        run: vp run test:public-api
+
+      - name: Cancel workflow on failure
+        if: failure() && github.event_name == 'merge_group'
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Warm the Windows dependency cache on main
+  # Without this job every Windows job cold-installs all deps
+  warm-windows-cache:
+    needs: changes
+    if: needs.changes.outputs.src == 'true' && github.event_name == 'push' && github.ref_name == 'main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          retention-days: 3
-          name: dist
-          path: packages/*/dist
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: 22.22.0
+          cache: true
+
+  ui-templates-generated:
+    # Regenerates the committed @nuxt/ui-templates output and fails on drift.
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: 22.22.0
+          cache: true
+
+      - name: Regenerate ui-templates output
+        working-directory: packages/ui-templates
+        run: vp run build
+
+      - name: Fail if committed output is stale
+        run: |
+          paths=$(node -e "import('./packages/ui-templates/lib/paths.mjs').then(m => console.log(Object.keys(m.generatedTemplateCopies).join(' ')))")
+          git add -N -- $paths
+          if ! git diff --exit-code -- $paths; then
+            echo "::error::Committed ui-templates output is out of date. Run 'pnpm --filter @nuxt/ui-templates build' and commit the result."
+            exit 1
+          fi
+          echo "Committed ui-templates output is up to date."
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -109,7 +210,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   codeql:
-    if: github.event_name != 'merge_group' && !(github.event_name == 'push' && (contains(github.event.head_commit.message, 'v3.') || contains(github.event.head_commit.message, 'v4.') || contains(github.event.head_commit.message, 'v5.')))
+    needs: changes
+    if: github.event_name != 'merge_group' && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -121,74 +223,61 @@ jobs:
       security-events: write
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@b1bff81932f5cdfc8695c7752dcee935dcd061c8 # v4.33.0
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           config: |
             paths:
             - 'packages/*/src/**'
             - 'packages/nuxt/bin/**'
-            - 'packages/schema/schema/**'
             paths-ignore:
             - 'test/**'
             - '**/*.spec.ts'
             - '**/*.test.ts'
             - '**/__snapshots__/**'
-            # codeql bug: #L20C9:9: A parse error occurred: `Unexpected token`.
-            - 'packages/vite/src/runtime/vite-node.mjs'
           languages: ${{ matrix.language }}
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@b1bff81932f5cdfc8695c7752dcee935dcd061c8 # v4.33.0
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: '/language:${{ matrix.language }}'
 
   typecheck:
     # skip on push to main (already tested in merge queue) but run on push to maintenance branches
-    if: github.event_name != 'push' || github.ref_name != 'main'
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     permissions:
       actions: write
       contents: read
-    needs:
-      - build
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        os: [ubuntu-24.04-arm, windows-latest]
-        module: ['bundler']
-        # module: ["bundler", "node"]
+        os: [ubuntu-26.04-arm, windows-latest]
         exclude:
           # only run ubuntu in merge queue
           - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: lts/*
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Restore dist cache
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          name: dist
-          path: packages
+          node-version: lts
+          cache: true
 
-      - name: Test (types)
-        run: pnpm test:types
-        env:
-          MODULE_RESOLUTION: ${{ matrix.module }}
+      - parallel:
+          - name: Test (types)
+            run: vp run test:types
 
-      - name: Typecheck (docs)
-        run: pnpm typecheck:docs
+          - name: Typecheck (docs)
+            run: vp run typecheck:docs
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -198,39 +287,183 @@ jobs:
 
   lint-and-test:
     # autofix workflow will be triggered instead for PRs; run in merge queue and on push to maintenance branches
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (needs.gate.outputs.full == 'true' || (github.event_name == 'push' && github.ref_name != 'main')) }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: lts
+          cache: true
+
+      - name: Prepare
+        run: vp run dev:prepare && vp run test:prepare && vp run build:kit
+
+      - parallel:
+          - name: Lint
+            run: vp run lint
+
+          - name: Test (nuxt runtime)
+            run: vp run test:runtime
+            env:
+              FLAKINESS_OUTPUT_DIR: flakiness-report/runtime
+              FLAKINESS_TITLE: Nuxt runtime
+
+          - name: Test (unit)
+            run: vp run test:unit
+            env:
+              FLAKINESS_OUTPUT_DIR: flakiness-report/unit
+              FLAKINESS_TITLE: Unit
+
+          - name: Test (no jiti)
+            run: vp run test:no-jiti
+            env:
+              FLAKINESS_OUTPUT_DIR: flakiness-report/no-jiti
+              FLAKINESS_TITLE: No jiti
+
+      - name: Cancel workflow on failure
+        if: failure() && github.event_name == 'merge_group'
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Advisory, so not required by `ci-ok`: a conflict can be resolved on either branch.
+  # Pushes to main are covered by their pull request; pushes to 4.x are checked after the fact.
+  diagnostics-drift:
     needs: changes
-    if: (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref_name != 'main')) && needs.changes.outputs.src == 'true'
-    runs-on: ubuntu-24.04-arm
+    if: needs.changes.outputs.src == 'true' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_name != 'main'))
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      OTHER_BRANCH: ${{ (github.base_ref || github.ref_name) == 'main' && '4.x' || 'main' }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: lts
+          run-install: false
+
+      - name: Check diagnostic codes against the other release line
+        run: |
+          git fetch --no-tags --depth=1 origin "$OTHER_BRANCH:refs/remotes/origin/$OTHER_BRANCH"
+          BASE_REF='HEAD^1'
+          if [ -n "$BEFORE" ] && git fetch --no-tags --depth=1 origin "$BEFORE"; then
+            BASE_REF="$BEFORE"
+          fi
+          BASE_REF="$BASE_REF" OTHER_REF="origin/$OTHER_BRANCH" node ./scripts/check-diagnostics-drift.ts
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+
+  lint-docs:
+    # autofix workflow will be triggered instead for PRs; run in merge queue and on push to maintenance branches
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.docs == 'true' && (needs.gate.outputs.full == 'true' || (github.event_name == 'push' && github.ref_name != 'main')) }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: lts
+          cache: true
+
+      - name: Prepare
+        run: vp run dev:prepare
+
+      - name: Lint (docs)
+        run: vp run lint:docs
+
+      - name: Typecheck (docs)
+        run: vp run typecheck:docs
+
+      - name: Cancel workflow on failure
+        if: failure() && github.event_name == 'merge_group'
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  lint-monorepo:
+    # skip on push to main (already tested in merge queue) but run on push to maintenance branches
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.deps == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: lts
+          cache: true
+
+      - parallel:
+          - name: Lint monorepo
+            run: vp exec sherif -r multiple-dependency-versions
+
+          - name: Check engine ranges, peer dependency ranges and installed versions
+            run: vp run test:engines
+
+      - name: Cancel workflow on failure
+        if: failure() && github.event_name == 'merge_group'
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Runs on pull requests too (unlike the `lint` job) so knip regressions surface
+  # before the merge queue.
+  knip:
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') }}
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     permissions:
       actions: write
       contents: read
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: lts/*
-          cache: 'pnpm'
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: lts
+          cache: true
 
-      - name: Install dependencies
-        run: pnpm install
+      - name: Prepare
+        run: vp run dev:prepare && vp run test:prepare
 
-      - name: Build (stub)
-        run: pnpm dev:prepare
+      - parallel:
+          - name: Knip
+            run: vp run lint:knip
 
-      - name: Lint
-        run: pnpm lint
-
-      - name: Test (nuxt runtime)
-        run: pnpm test:runtime
-
-      - name: Test (unit)
-        run: pnpm test:unit
-
-      - name: Check built types
-        run: pnpm test:attw
+          - name: Knip (production)
+            run: vp run lint:knip:production
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -240,33 +473,29 @@ jobs:
 
   test-size:
     # skip on push to main (already tested in merge queue) but run on push to maintenance branches
-    if: github.event_name != 'push' || github.ref_name != 'main'
-    runs-on: ubuntu-24.04-arm
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
+    runs-on: ubuntu-26.04-arm
     permissions:
       actions: write
       contents: read
-    needs:
-      - build
+      id-token: write
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: lts/*
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Restore dist cache
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          name: dist
-          path: packages
+          node-version: lts
+          cache: true
+
+      - uses: flakiness/authenticate-fork-prs@b84c39fb86796b063a9152bdec3020b71c870477 # v1.2.0
+        with:
+          flakiness-project: nuxt/nuxt
 
       - name: Check bundle size
-        run: pnpm vitest run bundle
+        run: vp run test:bundle
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -275,93 +504,97 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   test-benchmark:
+    if: github.event_name != 'merge_group' && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/'))
     runs-on: ubuntu-latest
-    if: github.event_name != 'merge_group'
-    needs:
-      - build
+    needs: changes
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: lts/*
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Restore dist cache
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          name: dist
-          path: packages
+          node-version: lts
+          cache: true
 
       - name: Prepare test fixtures
-        run: pnpm test:prepare
+        run: vp run test:prepare
+
+      - name: Build benchmark fixtures
+        run: node test/bench/setup-renderer.ts
 
       - name: Run benchmarks
-        uses: CodSpeedHQ/action@281164b0f014a4e7badd2c02cecad9b595b70537 # v4.11.1
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        env:
+          NUXT_BENCH_PREBUILT: 'true'
         with:
-          run: pnpm vitest bench
+          run: vp exec vitest bench
           token: ${{ secrets.CODSPEED_TOKEN }}
           mode: simulation
 
   test-fixtures:
     # skip on push to main (already tested in merge queue) but run on push to maintenance branches
-    if: github.event_name != 'push' || github.ref_name != 'main'
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
     runs-on: ${{ matrix.os }}
     permissions:
       actions: write
       contents: read
-    needs:
-      - build
+      id-token: write
 
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
+        os: [windows-latest]
+        projects:
+          - '--project "fixtures:vite-dev-default-manifest-on" --project "fixtures:vite-built-default-manifest-on"'
+          - '--project "fixtures:nitro2-vite-dev-default-manifest-on" --project "fixtures:nitro2-vite-built-default-manifest-on"'
         include:
-          - os: ubuntu-24.04-arm
-            projects: '--project "fixtures:vite-dev-*" --project "fixtures:rspack-*"'
-          - os: ubuntu-24.04-arm
-            projects: '--project "fixtures:vite-built-*" --project "fixtures:webpack-*"'
-          - os: windows-latest
-            projects: '--project "fixtures:vite-dev-*"'
-          - os: windows-latest
-            projects: '--project "fixtures:vite-built-*"'
-          - os: windows-latest
-            projects: '--project "fixtures:rspack-*" --project "fixtures:webpack-*"'
+          - os: ubuntu-26.04-arm
+            projects: '--project "fixtures:vite-*"'
+          - os: ubuntu-26.04-arm
+            projects: '--project "fixtures:webpack-*" --project "fixtures:rspack-*" --project "fixtures:rsbuild-*"'
+          - os: ubuntu-26.04-arm
+            projects: '--project "fixtures:nitro2-*"'
+        exclude:
+          - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
     timeout-minutes: 45
 
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
-        with:
-          node-version: 'lts/-1'
-          cache: 'pnpm'
+    env:
+      # `runner` is not available in job-level `env`, so anchor on `github`
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
 
-      - name: Install dependencies
-        run: pnpm install
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: 22.22.0
+          cache: true
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.pw-browsers
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ needs.changes.outputs.playwright }}
 
       - name: Install Playwright
-        run: pnpm playwright-core install chromium
-
-      - name: Restore dist cache
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dist
-          path: packages
+        run: vp exec playwright-core install chromium
 
       - name: Prepare test fixtures
-        run: pnpm test:prepare
+        run: vp run test:prepare
+
+      - uses: flakiness/authenticate-fork-prs@b84c39fb86796b063a9152bdec3020b71c870477 # v1.2.0
+        with:
+          flakiness-project: nuxt/nuxt
 
       - name: Test (fixtures)
-        run: pnpm vitest run ${{ matrix.projects }}
+        run: vp exec vitest run ${{ matrix.projects }}
 
-      - uses: codecov/codecov-action@57e3a136b779b570ffcdbf80b3bdc90e7fab3de2 # v6.0.0
-        if: github.event_name != 'push' && matrix.os == 'ubuntu-24.04-arm'
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        if: github.event_name != 'push' && runner.os == 'Linux'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
@@ -373,46 +606,69 @@ jobs:
 
   test-e2e:
     # skip on push to main (already tested in merge queue) but run on push to maintenance branches
-    if: github.event_name != 'push' || github.ref_name != 'main'
+    needs: [changes, gate]
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
     runs-on: ${{ matrix.os }}
     permissions:
       actions: write
       contents: read
-    needs:
-      - build
+      id-token: write
 
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        os: [ubuntu-24.04-arm, windows-latest]
+        os: [windows-latest]
+        shard: ['--shard=1/3', '--shard=2/3', '--shard=3/3']
+        include:
+          - os: ubuntu-26.04-arm
+            shard: '--shard=1/2'
+          - os: ubuntu-26.04-arm
+            shard: '--shard=2/2'
+        exclude:
+          - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
     timeout-minutes: 25
 
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
-        with:
-          node-version: 'lts/-1'
-          cache: 'pnpm'
+    env:
+      # `runner` is not available in job-level `env`, so anchor on `github`
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
 
-      - name: Install dependencies
-        run: pnpm install
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: 22.22.0
+          cache: true
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.pw-browsers
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ needs.changes.outputs.playwright }}
 
       - name: Install Playwright
-        run: pnpm playwright-core install chromium
-
-      - name: Restore dist cache
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dist
-          path: packages
+        run: vp exec playwright-core install chromium
 
       - name: Prepare test fixtures
-        run: pnpm test:prepare
+        run: vp run test:prepare
+
+      - uses: flakiness/authenticate-fork-prs@b84c39fb86796b063a9152bdec3020b71c870477 # v1.2.0
+        with:
+          flakiness-project: nuxt/nuxt
 
       - name: Test (e2e)
-        run: pnpm test:e2e
+        run: vp run test:e2e ${{ matrix.shard }}
+
+      - name: Upload e2e failure context
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-test-results-${{ matrix.os }}-${{ strategy.job-index }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -420,35 +676,79 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # Advisory, so not required by `ci-ok`. The vapor suites need vue 3.6, so `test-e2e` skips them.
+  test-e2e-vapor:
+    needs: changes
+    if: needs.changes.outputs.src == 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 25
+    permissions:
+      contents: read
+
+    env:
+      # `runner` is not available in job-level `env`, so anchor on `github`
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version: 22.22.0
+          cache: true
+          cache-save: false
+          run-install: false
+
+      - name: Install with the latest vue release candidate
+        run: |
+          version="$(vp pm view vue@rc version)"
+          overrides="$(vp pm config get --location project overrides | jq -c --arg v "$version" '.vue = $v | .["@vue/compiler-sfc"] = $v')"
+          vp pm config set --location project --json overrides "$overrides"
+          vp install --no-frozen-lockfile
+          test "$(node -p "require('vue/package.json').version")" = "$version"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.pw-browsers
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ needs.changes.outputs.playwright }}
+
+      - name: Install Playwright
+        run: vp exec playwright-core install chromium
+
+      - name: Prepare test fixtures
+        run: vp run test:prepare
+
+      - name: Test (vapor e2e)
+        run: vp run test:e2e vapor.test.ts --project 'e2e-vite-*'
+
   ci-ok:
     # This job is the single required check for merge queues and branch protection.
     # All other jobs feed into this one. Skipped jobs are treated as successful.
     if: always()
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     needs:
       - changes
+      - gate
       - build
       - codeql
       - typecheck
       - lint-and-test
+      - lint-docs
+      - lint-monorepo
+      - knip
       - test-size
       - test-fixtures
       - test-e2e
+      - ui-templates-generated
     steps:
       - name: Check required jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           # Fail if any needed job was not successful (skipped counts as success)
-          results=( \
-            "${{ needs.changes.result }}" \
-            "${{ needs.build.result }}" \
-            "${{ needs.codeql.result }}" \
-            "${{ needs.typecheck.result }}" \
-            "${{ needs.lint-and-test.result }}" \
-            "${{ needs.test-size.result }}" \
-            "${{ needs.test-fixtures.result }}" \
-            "${{ needs.test-e2e.result }}" \
-          )
-          for result in "${results[@]}"; do
+          for result in $RESULTS; do
             if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then
               echo "One or more required jobs failed or were cancelled: $result"
               exit 1
@@ -456,69 +756,77 @@ jobs:
           done
           echo "All required jobs passed or were skipped."
 
-  release-nightly:
-    concurrency:
-      group: release-nightly
+  pack-nightly:
     permissions:
-      id-token: write
+      contents: read
     if: |
       github.event_name == 'push' &&
       github.repository_owner == 'nuxt' &&
+      !github.event.repository.fork &&
       !contains(github.event.head_commit.message, '[skip-release]') &&
       !startsWith(github.event.head_commit.message, 'docs')
-    needs:
-      - build
-    runs-on: ubuntu-24.04-arm
+    needs: changes
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 20
+    outputs:
+      files: ${{ steps.pack.outputs.files }}
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          node-version: current
-          cache: 'pnpm'
+          node-version: latest
+          cache: true
 
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Restore dist cache
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - name: Pack nightly
+        id: pack
+        uses: danielroe/uppt/pack@2c9a289359311b9661cc99886a71121209b89d17 # v0.6.14
         with:
-          name: dist
-          path: packages
+          checkout: false
+          install: false
+          nightly: true
+          nightly-aliases: |
+            nuxi
+            @nuxt/cli
+          packages: |
+            packages/*
+            !packages/ui-templates
+            docs
 
-      - name: Release nightly
-        run: node scripts/release.ts --nightly
-        env:
-          TAG: ${{ github.ref == 'refs/heads/main' && '5x' || github.ref == 'refs/heads/4.x' && 'latest' || '3x' }}
+  release-nightly:
+    if: needs.pack-nightly.outputs.files != '' && needs.pack-nightly.outputs.files != '[]'
+    needs: pack-nightly
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 20
+    concurrency:
+      group: release-nightly-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+    environment: nightly
+    steps:
+      - uses: danielroe/uppt/publish@2c9a289359311b9661cc99886a71121209b89d17 # v0.6.14
+        with:
+          nightly: true
+          files: ${{ needs.pack-nightly.outputs.files }}
+          npm-tag: ${{ github.ref == 'refs/heads/main' && '5x' || (github.ref == 'refs/heads/4.x' && '4x' || 'latest') }}
 
   release-pkg-pr-new:
     if: github.repository_owner == 'nuxt'
-    needs:
-      - build
-    runs-on: ubuntu-24.04-arm
+    needs: changes
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
-          node-version: lts/*
-          cache: 'pnpm'
+          node-version: lts
+          cache: true
 
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Restore dist cache
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dist
-          path: packages
-
-      - run: pnpm pkg-pr-new publish --compact --pnpm './packages/kit' './packages/nitro-server' './packages/nuxt' './packages/rspack' './packages/schema' './packages/vite' './packages/webpack'
+      - run: vp exec pkg-pr-new publish --compact --pnpm --packageManager=pnpm,npm,yarn './packages/kit' './packages/nitro-compat' './packages/nitro-server' './packages/nitropack-server' './packages/nuxt' './packages/rsbuild' './packages/rspack' './packages/schema' './packages/vite' './packages/vite-server' './packages/webpack' # zizmor: ignore[use-trusted-publishing] pkg-pr-new uses GitHub OIDC trusted publishing internally; no npm token is required in this step

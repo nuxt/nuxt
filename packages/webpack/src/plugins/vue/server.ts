@@ -1,91 +1,48 @@
 import type { Compilation, Compiler } from 'webpack'
-import { extractQueryPartJS, isJS, validate } from './util.ts'
-import { webpack } from '#builder'
-
-interface VueSSRServerPluginOptions {
-  filename: string
-}
+import { bundlerDiagnostics } from '@nuxt/kit/internal'
+import { isJS, validate } from './util.ts'
+import { webpack } from '../../builder.ts'
 
 const JS_MAP_RE = /\.js\.map$/
 
+/**
+ * Check that the server build has a single JS entry, and drop the non-JS assets it emits.
+ */
 export default class VueSSRServerPlugin {
-  options: VueSSRServerPluginOptions
-
-  constructor (options: Partial<VueSSRServerPluginOptions> = {}) {
-    this.options = Object.assign({
-      filename: null,
-    }, options) as VueSSRServerPluginOptions
-  }
-
   apply (compiler: Compiler) {
     validate(compiler)
     compiler.hooks.make.tap('VueSSRServerPlugin', (compilation: Compilation) => {
-      compilation.hooks.processAssets.tapAsync({
+      compilation.hooks.processAssets.tap({
         name: 'VueSSRServerPlugin',
         stage: webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL,
-      }, (assets: any, cb: any) => {
-        const stats = compilation.getStats().toJson()
+      }, (assets) => {
+        const stats = compilation.getStats().toJson({
+          assets: true,
+          entrypoints: true,
+        })
         const [entryName] = Object.keys(stats.entrypoints!)
         const entryInfo = stats.entrypoints![entryName!]
 
         if (!entryInfo) {
           // #5553
-          return cb()
+          return
         }
 
-        const entryAssets = entryInfo.assets!.filter((asset: { name: string }) => isJS(asset.name))
+        const entryAssets = entryInfo.assets!.filter(asset => isJS(asset.name))
 
         if (entryAssets.length > 1) {
-          throw new Error(
-            'Server-side bundle should have one single entry file. ' +
-            'Avoid using CommonsChunkPlugin in the server config.',
-          )
+          throw bundlerDiagnostics.NUXT_B7003({}, { method: 'error' })
         }
 
-        const [entry] = entryAssets
-        if (!entry || typeof entry.name !== 'string') {
-          throw new Error(
-            `Entry "${entryName}" not found. Did you specify the correct entry option?`,
-          )
-        }
-
-        const bundle = {
-          entry: entry.name,
-          files: {} as Record<string, string>,
-          maps: {} as Record<string, string>,
+        if (typeof entryAssets[0]?.name !== 'string') {
+          throw bundlerDiagnostics.NUXT_B7004({ entryName: entryName! }, { method: 'error' })
         }
 
         for (const asset of stats.assets!) {
-          if (isJS(asset.name)) {
-            const queryPart = extractQueryPartJS(asset.name)
-            if (queryPart !== undefined) {
-              bundle.files[asset.name] = asset.name.replace(queryPart, '')
-            } else {
-              bundle.files[asset.name] = asset.name
-            }
-          } else if (JS_MAP_RE.test(asset.name)) {
-            bundle.maps[asset.name.replace(/\.map$/, '')] = asset.name
-          } else {
-            // Do not emit non-js assets for server
+          if (!isJS(asset.name) && !JS_MAP_RE.test(asset.name)) {
             delete assets[asset.name]
           }
         }
-
-        const src = JSON.stringify(bundle, null, 2)
-
-        assets[this.options.filename] = {
-          source: () => src,
-          size: () => src.length,
-        }
-
-        const mjsSrc = 'export default ' + src
-        assets[this.options.filename.replace('.json', '.mjs')] = {
-          source: () => mjsSrc,
-          map: () => null,
-          size: () => mjsSrc.length,
-        }
-
-        cb()
       })
     })
   }

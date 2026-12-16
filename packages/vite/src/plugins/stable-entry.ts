@@ -1,29 +1,57 @@
-import { useNitro } from '@nuxt/kit'
+import { setBuildOutput } from '@nuxt/kit'
+import { addClientBuildState, waitForClientBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import escapeStringRegexp from 'escape-string-regexp'
-import MagicString from 'magic-string'
+import { generateTransform, rolldownString } from 'rolldown-string'
 import { basename } from 'pathe'
 import { withoutLeadingSlash } from 'ufo'
 import type { Plugin } from 'vite'
 import { toArray } from '../utils/index.ts'
 
 export function StableEntryPlugin (nuxt: Nuxt): Plugin {
-  let sourcemap: boolean
   let entryFileName: string | undefined
+  let entryChunkFileName: string | undefined
+  const entryStaticImports = new Set<string>()
+  let appliesToClient = false
 
-  const nitro = useNitro()
-
-  nitro.options.virtual ||= {}
-  nitro.options._config.virtual ||= {}
-
-  nitro.options._config.virtual['#internal/entry-chunk.mjs'] = nitro.options.virtual['#internal/entry-chunk.mjs'] = () => `export const entryFileName = ${JSON.stringify(entryFileName)}`
+  // synchronous when the client build cannot produce an entry file name, so the value can be
+  // inlined before the server build has bundled
+  setBuildOutput('entryChunkName', () => {
+    const body = () => `export const entryFileName = ${JSON.stringify(entryFileName)}`
+    return appliesToClient ? waitForClientBuild(nuxt).then(body) : body()
+  }, nuxt)
+  addClientBuildState<string | undefined>('stable-entry', {
+    save: () => entryFileName,
+    restore: (name) => { entryFileName = name },
+  }, nuxt)
 
   return {
     name: 'nuxt:stable-entry',
-    configResolved (config) {
-      sourcemap = !!config.build.sourcemap
-    },
     apply: () => !nuxt.options.dev && nuxt.options.experimental.entryImportMap,
+    configEnvironment (name, config) {
+      if (name !== 'client' || config.build?.modulePreload === false) {
+        return
+      }
+      const modulePreload = typeof config.build?.modulePreload === 'object' ? config.build.modulePreload : {}
+      const resolveDependencies = modulePreload.resolveDependencies
+      return {
+        build: {
+          modulePreload: {
+            ...modulePreload,
+            // the entry and everything it statically imports are already loaded by the time
+            // any chunk could preload them, and a chunk that reaches them only through
+            // `#entry` does not have their filenames in its hash. Leaving them in the list
+            // would let the same [hash] filename be emitted with different content across
+            // builds. An html host is the build document preloading the entry's own imports,
+            // which it loads immediately, so those are kept
+            resolveDependencies: (filename, deps, context) => {
+              const resolved = resolveDependencies ? resolveDependencies(filename, deps, context) : deps
+              return context.hostType === 'js' ? resolved.filter(dep => !entryStaticImports.has(dep)) : resolved
+            },
+          },
+        },
+      }
+    },
     applyToEnvironment (environment) {
       if (environment.name !== 'client') {
         return false
@@ -35,8 +63,10 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
         }
       }
       // only apply plugin if the entry file name is hashed
-      return toArray(environment.config.build.rolldownOptions?.output)
+      const hashed = toArray(environment.config.build.rolldownOptions?.output)
         .some(output => typeof output?.entryFileNames === 'string' && output?.entryFileNames.includes('[hash]'))
+      appliesToClient ||= hashed
+      return hashed
     },
     renderChunk (code, chunk, _options, meta) {
       const entry = Object.values(meta.chunks).find(chunk => chunk.isEntry && chunk.name === 'entry')?.fileName
@@ -45,18 +75,30 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
       }
 
       const filename = new RegExp(`(?<=['"])[\\./]*${escapeStringRegexp(basename(entry))}`, 'g')
-      const s = new MagicString(code)
+      const s = rolldownString(code, chunk.fileName)
       s.replaceAll(filename, '#entry')
 
-      if (s.hasChanged()) {
-        return {
-          code: s.toString(),
-          map: sourcemap ? s.generateMap({ hires: true }) : undefined,
-        }
-      }
+      return generateTransform(s, chunk.fileName)
     },
-    writeBundle (_options, bundle) {
-      let entry = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
+    generateBundle: {
+      order: 'pre',
+      handler (_options, bundle) {
+        entryChunkFileName = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
+        entryStaticImports.clear()
+        const stack = entryChunkFileName ? [entryChunkFileName] : []
+        while (stack.length) {
+          const fileName = stack.pop()!
+          if (entryStaticImports.has(fileName)) { continue }
+          entryStaticImports.add(fileName)
+          const chunk = bundle[fileName]
+          if (chunk?.type === 'chunk') {
+            stack.push(...chunk.imports)
+          }
+        }
+      },
+    },
+    writeBundle () {
+      let entry = entryChunkFileName
       const prefix = withoutLeadingSlash(nuxt.options.app.buildAssetsDir)
       if (entry?.startsWith(prefix)) {
         entry = entry.slice(prefix.length)

@@ -1,9 +1,10 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { afterAll, describe, expect, it } from 'vitest'
+import { format } from 'node:util'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { dirname, join, resolve } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
-import { createApp, resolveApp } from '../src/core/app.ts'
+import { createApp, generateApp, invalidateAppStructure, resolveApp } from '../src/core/app.ts'
 import { loadNuxt } from '../src/index.ts'
 
 const repoRoot = await findWorkspaceDir()
@@ -21,11 +22,14 @@ describe('resolveApp', () => {
         "dir": "<rootDir>",
         "errorComponent": "<repoRoot>/packages/nuxt/src/app/components/nuxt-error-page.vue",
         "extensions": [
-          ".js",
-          ".jsx",
           ".mjs",
+          ".js",
+          ".cjs",
+          ".mts",
           ".ts",
+          ".cts",
           ".tsx",
+          ".jsx",
           ".vue",
         ],
         "layouts": {},
@@ -40,7 +44,7 @@ describe('resolveApp', () => {
         "plugins": [
           {
             "mode": "client",
-            "src": "<repoRoot>/packages/nuxt/src/app/plugins/payload.client.ts",
+            "src": "<repoRoot>/packages/nuxt/src/app/plugins/revive-payload.client.ts",
           },
           {
             "mode": "client",
@@ -56,21 +60,22 @@ describe('resolveApp', () => {
           },
           {
             "mode": "client",
-            "src": "<repoRoot>/packages/nuxt/src/app/plugins/revive-payload.client.ts",
+            "src": "<repoRoot>/packages/nuxt/src/app/plugins/deferred-prefetch.client.ts",
           },
           {
-            "mode": "client",
-            "src": "<repoRoot>/packages/nuxt/src/app/plugins/chunk-reload.client.ts",
-          },
-          {
+            "dependsOn": [],
             "filename": "components.plugin.mjs",
             "getContents": [Function],
             "mode": "all",
             "src": "<rootDir>/.nuxt/components.plugin.mjs",
           },
           {
-            "mode": "all",
-            "src": "<repoRoot>/packages/nuxt/src/head/runtime/plugins/unhead.ts",
+            "mode": "server",
+            "src": "<repoRoot>/packages/nuxt/src/head/runtime/plugins/unhead.server.ts",
+          },
+          {
+            "mode": "client",
+            "src": "<repoRoot>/packages/nuxt/src/head/runtime/plugins/unhead.client.ts",
           },
           {
             "mode": "all",
@@ -83,6 +88,29 @@ describe('resolveApp', () => {
     `)
   })
 
+  it.each([
+    [false, false],
+    [true, true],
+  ])('creates the client head from the streaming queue when ssrStreaming is %s', async (ssrStreaming, streamable) => {
+    const rootDir = resolve(repoRoot, 'node_modules/.fixture', randomUUID())
+    await mkdir(rootDir, { recursive: true })
+    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { experimental: { ssrStreaming } } })
+    const template = nuxt.options.build.templates.find(t => t.filename === 'unhead-client.mjs')!
+    const contents = await template.getContents!({ nuxt, app: createApp(nuxt), options: {} } as any)
+    await nuxt.close()
+    expect(contents.includes('createStreamableHead')).toBe(streamable)
+  })
+
+  it('does not register the deferred prefetch plugin when deferPrefetchHints is disabled', async () => {
+    const app = await getResolvedApp([
+      {
+        name: 'nuxt.config.ts',
+        contents: 'export default defineNuxtConfig({ experimental: { deferPrefetchHints: false } })',
+      },
+    ])
+    expect(app.plugins.some(p => !('getContents' in p) && p.src.includes('deferred-prefetch'))).toBe(false)
+  })
+
   it('resolves layouts and middleware correctly', async () => {
     const app = await getResolvedApp([
       'middleware/index.ts',
@@ -92,9 +120,14 @@ describe('resolveApp', () => {
       'layouts/default/index.vue',
       'layouts/other.vue',
     ])
-    // Middleware are not resolved in a nested manner
+    // A folder index is named after its folder; `middleware/index.ts` has no name at all
     expect(app.middleware.filter(m => m.path.startsWith('<rootDir>'))).toMatchInlineSnapshot(`
       [
+        {
+          "global": false,
+          "name": "auth",
+          "path": "<rootDir>/middleware/auth/index.ts",
+        },
         {
           "global": false,
           "name": "other",
@@ -216,6 +249,24 @@ describe('resolveApp', () => {
     `)
   })
 
+  it('resolves layer app configs in order', async () => {
+    const app = await getResolvedApp([
+      'layer/app.config.ts',
+      'layer/nuxt.config.ts',
+      'app.config.ts',
+      {
+        name: 'nuxt.config.ts',
+        contents: 'export default defineNuxtConfig({ extends: [\'./layer\'] })',
+      },
+    ])
+    expect(app.configs).toMatchInlineSnapshot(`
+      [
+        "<rootDir>/app.config.ts",
+        "<rootDir>/layer/app.config.ts",
+      ]
+    `)
+  })
+
   it('resolves nested layouts correctly', async () => {
     const app = await getResolvedApp([
       'layouts/default.vue',
@@ -298,6 +349,102 @@ describe('resolveApp', () => {
     await nuxt.close()
     await rm(rootDir, { recursive: true, force: true })
   })
+
+  it('reuses the previous resolution in dev until the app structure is invalidated', async () => {
+    const rootDir = resolve(repoRoot, 'node_modules/.fixture', randomUUID())
+    await mkdir(join(rootDir, 'app/layouts'), { recursive: true })
+    await writeFile(join(rootDir, 'nuxt.config.ts'), 'export default {}')
+    await writeFile(join(rootDir, 'app/layouts/default.vue'), '<template><div /></template>')
+
+    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { dev: true } })
+    const app = createApp(nuxt)
+
+    let resolutions = 0
+    nuxt.hook('app:resolve', () => { resolutions++ })
+
+    try {
+      await resolveApp(nuxt, app)
+      expect(resolutions).toBe(1)
+
+      await resolveApp(nuxt, app)
+      expect(resolutions).toBe(1)
+
+      await writeFile(join(rootDir, 'app/layouts/other.vue'), '<template><div /></template>')
+      invalidateAppStructure(nuxt)
+
+      await resolveApp(nuxt, app)
+      expect(resolutions).toBe(2)
+      expect(Object.keys(app.layouts).sort()).toEqual(['default', 'other'])
+    } finally {
+      await nuxt.close()
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it('does not cache the resolution when it fails', async () => {
+    const rootDir = resolve(repoRoot, 'node_modules/.fixture', randomUUID())
+    await mkdir(rootDir, { recursive: true })
+    await writeFile(join(rootDir, 'nuxt.config.ts'), 'export default {}')
+
+    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { dev: true } })
+    const app = createApp(nuxt)
+
+    let shouldThrow = true
+    let resolutions = 0
+    nuxt.hook('app:resolve', () => {
+      resolutions++
+      if (shouldThrow) { throw new Error('boom') }
+    })
+
+    try {
+      await expect(resolveApp(nuxt, app)).rejects.toThrow('boom')
+
+      shouldThrow = false
+      await resolveApp(nuxt, app)
+      expect(resolutions).toBe(2)
+    } finally {
+      await nuxt.close()
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('generateApp template diagnostics', () => {
+  it('reports coded diagnostics once, without the generic NUXT_B1001 wrapper', async () => {
+    const rootDir = resolve(repoRoot, 'node_modules/.fixture', randomUUID())
+    await mkdir(rootDir, { recursive: true })
+    await writeFile(join(rootDir, 'nuxt.config.ts'), 'export default {}')
+    // a directory as `src` passes the existence check in `normalizeTemplate` but fails on read
+    await mkdir(join(rootDir, 'unreadable-template.mjs'))
+
+    const nuxt = await loadNuxt({ cwd: rootDir })
+    nuxt.hook('app:templates', (app) => {
+      app.templates.push(
+        { filename: 'bad-src.mjs', src: join(rootDir, 'unreadable-template.mjs') },
+        { filename: 'bad-contents.mjs', getContents: () => { throw new Error('boom') } },
+      )
+    })
+    const app = createApp(nuxt)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await generateApp(nuxt, app, { filter: t => t.filename === 'bad-src.mjs' || t.filename === 'bad-contents.mjs' })
+      const warnings = warn.mock.calls.map(call => format(...call))
+      const errors = error.mock.calls.map(call => format(...call))
+      // unreadable `src` keeps its specific diagnostic
+      expect(errors.filter(m => m.includes('NUXT_B1002'))).toHaveLength(1)
+      expect(warnings.filter(m => m.includes('NUXT_B1002'))).toHaveLength(0)
+      // only uncoded failures (e.g. from `getContents`) get the generic diagnostic
+      expect(warnings.filter(m => m.includes('NUXT_B1001'))).toHaveLength(1)
+      expect(errors.filter(m => m.includes('NUXT_B1001'))).toHaveLength(0)
+    } finally {
+      warn.mockRestore()
+      error.mockRestore()
+      await nuxt.close()
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
 })
 
 async function getResolvedApp (files: Array<string | { name: string, contents: string }>) {
@@ -335,6 +482,8 @@ async function getResolvedApp (files: Array<string | { name: string, contents: s
   for (const layout of Object.values(app.layouts)) {
     layout.file = normaliseToRepo(layout.file)!
   }
+
+  app.configs = app.configs.map(config => normaliseToRepo(config)!)
 
   await nuxt.close()
 

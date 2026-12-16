@@ -11,6 +11,13 @@ import { flushPromises } from '@vue/test-utils'
 import { createUseFetch as _createUseFetch, useFetch, useLazyFetch } from '#app/composables/fetch'
 import type { EffectScope } from 'vue'
 
+const config = vi.hoisted(() => ({ alwaysRunFetchOnKeyChange: false }))
+
+vi.mock('#build/nuxt.config.mjs', async importOriginal => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  get alwaysRunFetchOnKeyChange () { return config.alwaysRunFetchOnKeyChange },
+}))
+
 const createUseFetch = (_createUseFetch as unknown as { __nuxt_factory: typeof _createUseFetch }).__nuxt_factory
 
 interface TestData {
@@ -57,11 +64,42 @@ describe('useFetch', () => {
     await useFetch('/api/test', { query: { id: '3' } }, '')
     /* @ts-expect-error Overriding auto-key */
     await useFetch('/api/test', { query: { id: ref('3') } }, '')
-    /* @ts-expect-error Overriding auto-key */
-    await useFetch('/api/test', { params: { id: '3' } }, '')
-    /* @ts-expect-error Overriding auto-key */
-    await useFetch('/api/test', { params: { id: ref('3') } }, '')
     expect.soft(getPayloadEntries()).toBe(baseCount + 3)
+  })
+
+  it('drops `params` rather than sending a value the key does not cover', async () => {
+    const requested: string[] = []
+    registerEndpoint('/api/params-dropped', defineEventHandler((event) => {
+      requested.push(event.url.search)
+      return { ok: true }
+    }))
+
+    /* @ts-expect-error `params` is no longer an option */
+    await useFetch('/api/params-dropped', { key: 'params-a', params: { id: '1' } })
+    /* @ts-expect-error `params` is no longer an option */
+    await useFetch('/api/params-dropped', { key: 'params-b', params: { id: '2' } })
+
+    expect(requested).toStrictEqual(['', ''])
+  })
+
+  it('drops `routes`, which describes the route set for the types only', async () => {
+    const seen: string[] = []
+    registerEndpoint('/api/routes-dropped', defineEventHandler((event) => {
+      seen.push(event.url.search)
+      return { ok: true }
+    }))
+
+    await useFetch('/api/routes-dropped', { key: 'routes-a', routes: {} as { '/x': never } })
+
+    expect(seen).toStrictEqual([''])
+  })
+
+  it('does not write resolved data to the payload with `serialize: false`', async () => {
+    const nuxtApp = useNuxtApp()
+    const { data } = await useFetch('/api/test', { key: 'serialize-false', serialize: false })
+
+    expect(data.value).toBeDefined()
+    expect('serialize-false' in nuxtApp.payload.data).toBe(false)
   })
 
   it('should work with reactive keys', async () => {
@@ -103,41 +141,35 @@ describe('useFetch', () => {
     expect(data.value).toStrictEqual({ count: 0 })
   })
 
-  it.runIf(process.env.PROJECT === 'nuxt-legacy')('should work with reactive keys and immediate: false', async () => {
-    registerEndpoint('/api/immediate-false', defineEventHandler(() => ({ url: '/api/immediate-false' })))
+  it('should not fetch when `enabled` is false', async () => {
+    let count = 0
+    registerEndpoint('/api/enabled-false', defineEventHandler(() => ({ count: count++ })))
 
-    const q = ref('')
-    const { data } = await useFetch('/api/immediate-false', {
-      query: { q },
-      immediate: false,
-    })
+    const { data, status } = await useFetch('/api/enabled-false', { enabled: false })
 
     expect(data.value).toBe(undefined)
-    q.value = 'test'
-
-    await flushPromises()
-    await nextTick()
-    await flushPromises()
-
-    expect(data.value).toEqual({ url: '/api/immediate-false' })
+    expect(status.value).toBe('idle')
+    expect(count).toBe(0)
   })
 
-  it.runIf(process.env.PROJECT === 'nuxt-legacy')('should work with reactive request path and immediate: false', async () => {
-    registerEndpoint('/api/immediate-false', defineEventHandler(() => ({ url: '/api/immediate-false' })))
+  it('should work with reactive `enabled`', async () => {
+    let count = 0
+    registerEndpoint('/api/enabled-reactive', defineEventHandler(() => ({ count: count++ })))
 
-    const q = ref('')
-    const { data } = await useFetch(() => withQuery('/api/immediate-false', { q: q.value }), {
-      immediate: false,
-    })
+    const enabled = ref(false)
+    const { data, status, execute } = await useFetch('/api/enabled-reactive', { enabled, immediate: false })
 
     expect(data.value).toBe(undefined)
-    q.value = 'test'
+    expect(status.value).toBe('idle')
 
-    await flushPromises()
-    await nextTick()
-    await flushPromises()
+    // execute is blocked while `enabled` is false
+    await execute()
+    expect(data.value).toBe(undefined)
+    expect(count).toBe(0)
 
-    expect(data.value).toEqual({ url: '/api/immediate-false' })
+    enabled.value = true
+    await execute()
+    expect(data.value).toStrictEqual({ count: 0 })
   })
 
   it('should be accessible immediately', async () => {
@@ -146,7 +178,7 @@ describe('useFetch', () => {
     const searchTerm = ref('')
 
     const { data } = await useFetch('/api/watchable-fetch', {
-      params: { q: searchTerm },
+      query: { q: searchTerm },
     })
 
     for (const value of [undefined, 'pre', 'post', 'sync'] as const) {
@@ -179,6 +211,33 @@ describe('useFetch', () => {
       const { data } = await useFetch('/api/complex-objects', { body: value, immediate: false }, 'autokey')
       expect(data.value).toEqual('new value')
     }
+  })
+
+  // https://github.com/nuxt/nuxt/issues/35341
+  it('should send unwrapped values when options are getters', async () => {
+    registerEndpoint('/api/getter-options', defineEventHandler(async event => ({
+      method: event.req.method,
+      url: event.req.url,
+      header: event.req.headers.get('x-test'),
+      body: event.req.method === 'POST' ? await event.req.json() : null,
+    })))
+
+    const state = reactive({ name: 'userquin' })
+    const method = ref<'POST'>('POST')
+    const search = ref('hello')
+
+    const { data } = await useFetch<{ method: string, url: string, header: string | null, body: { name: string } | null }>('/api/getter-options', {
+      method: () => method.value,
+      baseURL: () => '',
+      query: () => ({ q: search.value }),
+      headers: () => ({ 'x-test': 'yes' }),
+      body: () => ({ ...state }),
+    })
+
+    expect(data.value?.method).toBe('POST')
+    expect(data.value?.url).toContain('q=hello')
+    expect(data.value?.header).toBe('yes')
+    expect(data.value?.body).toEqual({ name: 'userquin' })
   })
 
   it('should produce different keys for FormData with duplicate keys or different files', async () => {
@@ -236,17 +295,6 @@ describe('useFetch', () => {
     expect(error.value?.toString()).toContain(`<no response>`)
 
     vi.useRealTimers()
-  })
-
-  it.runIf(process.env.PROJECT === 'nuxt-legacy')('should fetch if immediate is false and only the key changes with `experimental.alwaysRunFetchOnKeyChange`', async () => {
-    const key = shallowRef('a')
-    const { status } = useFetch('/api/test', { key, immediate: false })
-
-    expect.soft(status.value).toBe('idle')
-
-    key.value += 'a'
-    await nextTick()
-    expect.soft(status.value).toBe('pending')
   })
 
   it('should handle parallel execute with `immediate: false`', async () => {
@@ -323,6 +371,129 @@ describe('useFetch', () => {
     clear()
     expect(aborted).toBe(true)
   })
+
+  // https://github.com/nuxt/nuxt/issues/32102
+  it('passes the current key to getCachedData with watch:false and a reactive key', async () => {
+    registerEndpoint('/api/stale-key', defineEventHandler(() => ({ ok: true })))
+
+    const query = ref('a')
+    const seenKeys: string[] = []
+
+    const { execute } = useFetch('/api/stale-key', {
+      key: computed(() => `search-${query.value}`),
+      getCachedData: (key) => {
+        seenKeys.push(key)
+        return undefined
+      },
+      watch: false,
+    })
+
+    await flushPromises()
+
+    query.value = 'b'
+    await nextTick()
+    await execute()
+    await flushPromises()
+
+    // expected: the second invocation of getCachedData receives the current key
+    expect(seenKeys.at(-1)).toBe('search-b')
+  })
+
+  // https://github.com/nuxt/nuxt/issues/32437
+  // two useFetch calls with the same shape share an auto-key; with watch:false
+  // the key is frozen at first init, so a second instance reads the first's data.
+  it('does not leak data between instances sharing an auto-key with watch:false + execute()', async () => {
+    registerEndpoint('/api/key/1', defineEventHandler(event => ({ url: '/api/key/1', q: event.req.url })))
+    registerEndpoint('/api/key/2', defineEventHandler(event => ({ url: '/api/key/2', q: event.req.url })))
+
+    const createScope = () => () => {
+      const id = ref(1)
+      const query = ref({ someInput: '' })
+      const { data, execute } = useFetch(() => `/api/key/${toValue(id)}`, {
+        query,
+        watch: false,
+        immediate: false,
+      })
+      return { data, execute, id, query }
+    }
+
+    const scope1 = effectScope()
+    const { data: d1, id: i1, query: q1, execute: e1 } = scope1.run(createScope())!
+    const scope2 = effectScope()
+    const { data: d2 } = scope2.run(createScope())!
+
+    expect.soft(d1.value).toStrictEqual(undefined)
+    expect.soft(d2.value).toStrictEqual(undefined)
+
+    q1.value.someInput = 'test'
+    i1.value++
+    await e1()
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    // d1 should have data; d2 should remain untouched
+    expect.soft(d1.value).toMatchObject({ url: '/api/key/2' })
+    expect.soft(d2.value).toStrictEqual(undefined)
+  })
+})
+
+describe('useFetch with `experimental.alwaysRunFetchOnKeyChange`', () => {
+  beforeEach(() => {
+    config.alwaysRunFetchOnKeyChange = true
+    clearNuxtData()
+  })
+  afterEach(() => {
+    config.alwaysRunFetchOnKeyChange = false
+  })
+
+  it('should work with reactive keys and immediate: false', async () => {
+    registerEndpoint('/api/immediate-false', defineEventHandler(() => ({ url: '/api/immediate-false' })))
+
+    const q = ref('')
+    const { data } = await useFetch('/api/immediate-false', {
+      query: { q },
+      immediate: false,
+    })
+
+    expect(data.value).toBe(undefined)
+    q.value = 'test'
+
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    expect(data.value).toEqual({ url: '/api/immediate-false' })
+  })
+
+  it('should work with reactive request path and immediate: false', async () => {
+    registerEndpoint('/api/immediate-false', defineEventHandler(() => ({ url: '/api/immediate-false' })))
+
+    const q = ref('')
+    const { data } = await useFetch(() => withQuery('/api/immediate-false', { q: q.value }), {
+      immediate: false,
+    })
+
+    expect(data.value).toBe(undefined)
+    q.value = 'test'
+
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    expect(data.value).toEqual({ url: '/api/immediate-false' })
+  })
+
+  it('should fetch if immediate is false and only the key changes', async () => {
+    const key = shallowRef('a')
+    const { status } = useFetch('/api/test', { key, immediate: false })
+
+    expect.soft(status.value).toBe('idle')
+
+    key.value += 'a'
+    await nextTick()
+    expect.soft(status.value).toBe('pending')
+  })
 })
 
 describe('createUseFetch', () => {
@@ -358,6 +529,17 @@ describe('createUseFetch', () => {
     expect(factoryFetch).not.toHaveBeenCalled()
     expect(callFetch).toHaveBeenCalledOnce()
     expect(data.value).toEqual({ variant: 'call' })
+  })
+
+  it('should not pass `key` or `$fetch` on to the request', async () => {
+    const customFetch = vi.fn().mockResolvedValue({ ok: true })
+
+    await scope.run(() => useFetch('/api/test', { key: 'request-options', $fetch: customFetch as unknown as typeof $fetch }))
+
+    expect(customFetch).toHaveBeenCalledOnce()
+    const options = customFetch.mock.calls[0]![1]
+    expect(options).not.toHaveProperty('key')
+    expect(options).not.toHaveProperty('$fetch')
   })
 
   it('should use baseURL from factory for URL validation', async () => {

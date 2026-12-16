@@ -2,7 +2,6 @@ import { reactive } from 'vue'
 import { klona } from 'klona'
 import { useNuxtApp } from './nuxt'
 import type { AppConfig } from 'nuxt/schema'
-// @ts-expect-error virtual file
 import __appConfig from '#build/app.config.mjs'
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
@@ -30,7 +29,7 @@ function deepDelete (obj: any, newObj: any) {
   for (const key in obj) {
     const val = newObj[key]
     if (!(key in newObj)) {
-      delete (obj as any)[key]
+      delete obj[key]
     }
 
     if (isPojoOrArray(val)) {
@@ -96,7 +95,7 @@ if (import.meta.dev) {
   // webpack
   if (import.meta.webpackHot) {
     import.meta.webpackHot.accept('#build/app.config.mjs', () => {
-      _replaceAppConfig(__appConfig)
+      _replaceAppConfig(__appConfig as AppConfig)
     })
   }
 }

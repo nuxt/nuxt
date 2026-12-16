@@ -1,7 +1,20 @@
 import { defineComponent, h } from 'vue'
+import type { DefineSetupFnComponent } from 'vue'
 import { useLoadingIndicator } from '../composables/loading-indicator'
 
-export default defineComponent({
+interface NuxtLoadingIndicatorProps {
+  throttle?: number
+  duration?: number
+  hideDelay?: number
+  resetDelay?: number
+  height?: number
+  color?: string | boolean
+  errorColor?: string
+  finishColor?: string
+  estimatedProgress?: (duration: number, elapsed: number) => number
+}
+
+const NuxtLoadingIndicator = defineComponent({
   name: 'NuxtLoadingIndicator',
   props: {
     throttle: {
@@ -32,6 +45,10 @@ export default defineComponent({
       type: String,
       default: 'repeating-linear-gradient(to right,#f87171 0%,#ef4444 100%)',
     },
+    finishColor: {
+      type: String,
+      required: false,
+    },
     estimatedProgress: {
       type: Function as unknown as () => (duration: number, elapsed: number) => number,
       required: false,
@@ -61,7 +78,9 @@ export default defineComponent({
         width: 'auto',
         height: `${props.height}px`,
         opacity: isLoading.value ? 1 : 0,
-        background: error.value ? props.errorColor : props.color || undefined,
+        background: error.value
+          ? props.errorColor
+          : (progress.value === 100 && props.finishColor) || props.color || undefined,
         backgroundSize: `${progress.value > 0 ? (100 / progress.value) * 100 : 0}% auto`,
         transform: `scaleX(${progress.value}%)`,
         transformOrigin: 'left',
@@ -70,4 +89,6 @@ export default defineComponent({
       },
     }, slots)
   },
-})
+}) as unknown as DefineSetupFnComponent<NuxtLoadingIndicatorProps>
+
+export default NuxtLoadingIndicator

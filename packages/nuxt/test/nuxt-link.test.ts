@@ -4,16 +4,10 @@ import { ref } from 'vue'
 import { withQuery } from 'ufo'
 import type { NuxtLinkOptions, NuxtLinkProps } from '../src/app/components/nuxt-link.ts'
 import { defineNuxtLink } from '../src/app/components/nuxt-link.ts'
-import { useRuntimeConfig } from '../src/app/nuxt.ts'
 
-// mocks `useRuntimeConfig()`
-vi.mock('../src/app/nuxt', () => ({
-  useRuntimeConfig: vi.fn(() => ({
-    app: {
-      baseURL: '/',
-    },
-  })),
-}))
+const appBaseURL = vi.hoisted(() => vi.fn(() => '/'))
+
+vi.mock('#internal/nuxt/paths', () => ({ baseURL: appBaseURL }))
 
 // Mocks `h()`
 vi.mock('vue', async () => {
@@ -102,6 +96,8 @@ describe('nuxt-link:isExternal', () => {
     // External
     expect(nuxtLink({ to: 'https://nuxtjs.org' }).type).toBe(EXTERNAL)
     expect(nuxtLink({ to: '//nuxtjs.org' }).type).toBe(EXTERNAL)
+    expect(nuxtLink({ to: '/\t/nuxtjs.org' }).type).toBe(EXTERNAL)
+    expect(nuxtLink({ to: '/\n\\nuxtjs.org' }).type).toBe(EXTERNAL)
     expect(nuxtLink({ to: 'tel:0123456789' }).type).toBe(EXTERNAL)
     expect(nuxtLink({ to: 'mailto:hello@nuxtlabs.com' }).type).toBe(EXTERNAL)
   })
@@ -150,6 +146,67 @@ describe('nuxt-link:propsOrAttributes', () => {
         expect(nuxtLink({ to: { path: '/to' }, external: true }, { trailingSlash: 'append' }).props.href).toBe('/to/')
         expect(nuxtLink({ to: '/to', external: true }, { trailingSlash: 'append' }).props.href).toBe('/to/')
       })
+
+      it('strips script-capable protocols from auto-detected external links', () => {
+        const cases = [
+          'javascript:alert(1)',
+          ' javascript:alert(1)',
+          'JAVASCRIPT:alert(1)',
+          'java\tscript:alert(1)',
+          'data:text/html,<script>alert(1)</script>',
+          'vbscript:msgbox(1)',
+          'view-source:javascript:alert(1)',
+          'view-source:view-source:javascript:alert(1)',
+          'blob:https://example.test/abc',
+        ]
+        for (const to of cases) {
+          expect(nuxtLink({ to }).props.href, to).toBe(null)
+        }
+      })
+
+      it('strips script-capable protocols when the caller forces `external: true`', () => {
+        const cases = [
+          'javascript:alert(1)',
+          '\u0001javascript:alert(1)',
+          '\tjavascript:alert(1)',
+          'data:text/html,<script>alert(1)</script>',
+          'view-source:javascript:alert(1)',
+        ]
+        for (const to of cases) {
+          expect(nuxtLink({ to, external: true }).props.href, to).toBe(null)
+        }
+      })
+
+      it('preserves safe external href values', () => {
+        const safe = [
+          'https://nuxtjs.org',
+          'http://nuxtjs.org',
+          '//nuxtjs.org',
+          'mailto:hello@nuxtjs.org',
+          'tel:0123456789',
+          'ftp://example.test/file',
+        ]
+        for (const to of safe) {
+          expect(nuxtLink({ to }).props.href, to).toBe(to)
+        }
+      })
+
+      it('strips script-capable protocols passed through the `custom` slot', () => {
+        let received: { href: string | null } | undefined
+        const component = defineNuxtLink({ componentName: 'NuxtLink' })
+        ;(component as any).setup(
+          { to: 'javascript:alert(1)', custom: true },
+          {
+            slots: {
+              default: (slotProps: { href: string | null }) => {
+                received = slotProps
+                return null
+              },
+            },
+          },
+        )()
+        expect(received?.href).toBe(null)
+      })
     })
 
     describe('target', () => {
@@ -163,13 +220,8 @@ describe('nuxt-link:propsOrAttributes', () => {
       })
 
       it('prefixes target="_blank" internal links with baseURL', () => {
-        vi.mocked(useRuntimeConfig).withImplementation(() => {
-          return {
-            app: {
-              baseURL: '/base',
-            },
-          } as any
-        }, () => {
+        appBaseURL.mockReturnValue('/base')
+        try {
           expect(nuxtLink({ to: '/', target: '_blank' }).props.href).toBe('/base')
           expect(nuxtLink({ to: '/base', target: '_blank' }).props.href).toBe('/base/base')
           expect(nuxtLink({ to: '/to', target: '_blank' }).props.href).toBe('/base/to')
@@ -180,22 +232,21 @@ describe('nuxt-link:propsOrAttributes', () => {
 
           expect(nuxtLink({ to: '/', target: '_blank' }, { trailingSlash: 'append' }).props.href).toBe('/base/')
           expect(nuxtLink({ to: '/base/', target: '_blank' }, { trailingSlash: 'remove' }).props.href).toBe('/base/base')
-        })
+        } finally {
+          appBaseURL.mockReturnValue('/')
+        }
       })
 
       it('excludes the baseURL for external links', () => {
-        vi.mocked(useRuntimeConfig).withImplementation(() => {
-          return {
-            app: {
-              baseURL: '/base',
-            },
-          } as any
-        }, () => {
+        appBaseURL.mockReturnValue('/base')
+        try {
           expect(nuxtLink({ to: 'http://nuxtjs.org/app/about', target: '_blank' }).props.href).toBe('http://nuxtjs.org/app/about')
           expect(nuxtLink({ to: '//nuxtjs.org/app/about', target: '_blank' }).props.href).toBe('//nuxtjs.org/app/about')
           expect(nuxtLink({ to: { path: '/' }, external: true }).props.href).toBe('/')
           expect(nuxtLink({ to: '/', external: true }).props.href).toBe('/')
-        })
+        } finally {
+          appBaseURL.mockReturnValue('/')
+        }
       })
     })
 
@@ -350,6 +401,27 @@ describe('nuxt-link:propsOrAttributes', () => {
         expect(nuxtLink({ to: '/to', external: true }, appendSlashOptions).props.href).toBe('/to/')
         expect(nuxtLink({ to: '/to/', external: true }, removeSlashOptions).props.href).toBe('/to')
       })
+
+      it('leaves the URL untouched when trailingSlash is unset', () => {
+        // When neither the option nor the prop is set, the trailing slash must be
+        // preserved on every render path — the value should be ignored (see #35500).
+
+        // Internal links expose the resolved `to` (via resolveTrailingSlashBehavior)
+        expect(nuxtLink({ to: '/to/' }).props.to).toEqual('/to/')
+        expect(nuxtLink({ to: '/to' }).props.to).toEqual('/to')
+        expect(nuxtLink({ href: '/to/' }).props.to).toEqual('/to/')
+
+        // External links surface the resolved `href` (via applyTrailingSlashBehavior)
+        expect(nuxtLink({ to: '/to/', external: true }).props.href).toBe('/to/')
+        expect(nuxtLink({ to: '/to', external: true }).props.href).toBe('/to')
+
+        // `target="_blank"` internal links also go through the `href` path
+        expect(nuxtLink({ to: '/to/', target: '_blank' }).props.href).toBe('/to/')
+        expect(nuxtLink({ to: '/to', target: '_blank' }).props.href).toBe('/to')
+
+        // An invalid `trailingSlash` value is treated as unset and ignored
+        expect(nuxtLink({ to: '/to/', external: true, trailingSlash: 'invalid' as NuxtLinkProps['trailingSlash'] }).props.href).toBe('/to/')
+      })
     })
   })
 })
@@ -461,6 +533,14 @@ describe('nuxt-link:useLink', () => {
     const link = component.useLink({ to: '/about', replace })
     await link.navigate()
     expect(navigateToMock).toHaveBeenCalledWith('/about', { replace: true, external: false })
+  })
+
+  it('navigate() skips links with a script-capable protocol', async () => {
+    navigateToMock.mockClear()
+    const component = defineNuxtLink({ componentName: 'NuxtLink' })
+    const link = component.useLink({ to: 'javascript:alert(1)' })
+    await link.navigate()
+    expect(navigateToMock).not.toHaveBeenCalled()
   })
 
   it('applies trailingSlash with Ref `to`', () => {

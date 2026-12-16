@@ -10,15 +10,22 @@ type ScrollPosition = Awaited<ReturnType<RouterScrollBehavior>>
 // Default router options
 // https://router.vuejs.org/api/interfaces/routeroptions
 export default <RouterConfig>{
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   scrollBehavior (to, from, savedPosition) {
     const nuxtApp = useNuxtApp()
+    const router = useRouter()
     // @ts-expect-error untyped, nuxt-injected option
-    const hashScrollBehaviour = useRouter().options?.scrollBehaviorType ?? 'auto'
+    const hashScrollBehaviour = router.options?.scrollBehaviorType ?? 'auto'
+
+    // keep the position the browser restored on load (see `scrollRestoration` in the router plugin)
+    if (from === START_LOCATION && !savedPosition && !to.hash) {
+      return false
+    }
 
     // Hash routes on the same page, no page hook is fired so resolve here
     if (to.path.replace(/\/$/, '') === from.path.replace(/\/$/, '')) {
       if (from.hash && !to.hash) {
-        return { left: 0, top: 0 }
+        return savedPosition ?? { left: 0, top: 0 }
       }
       if (to.hash) {
         return { el: to.hash, top: _getHashElementScrollMarginTop(to.hash), behavior: hashScrollBehaviour }
@@ -37,10 +44,19 @@ export default <RouterConfig>{
 
     return new Promise((resolve) => {
       const doScroll = () => {
-        requestAnimationFrame(() => resolve(_calculatePosition(to, from, savedPosition, hashScrollBehaviour)))
+        requestAnimationFrame(() => {
+          // A later navigation may have superseded this one while we waited for the
+          // page transition to finish; scrolling now would apply the old destination's
+          // position to the current page, so skip it (#34196).
+          if (router.currentRoute.value.fullPath !== to.fullPath) {
+            resolve(false)
+            return
+          }
+          resolve(_calculatePosition(to, from, savedPosition, hashScrollBehaviour))
+        })
       }
       nuxtApp.hooks.hookOnce('page:loading:end', () => {
-        const transitionPromise = nuxtApp['~transitionPromise'] as Promise<void> | undefined
+        const transitionPromise = nuxtApp['~transitionPromise']
         if (transitionPromise) {
           transitionPromise.then(doScroll)
         } else {
@@ -51,16 +67,12 @@ export default <RouterConfig>{
   },
 }
 
-function _getHashElementScrollMarginTop (selector: string): number {
-  try {
-    const elem = document.querySelector(selector)
-    if (elem) {
-      return (Number.parseFloat(getComputedStyle(elem).scrollMarginTop) || 0) + (Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0)
-    }
-  } catch {
-    // ignore any errors parsing scrollMarginTop
+function _getHashElementScrollMarginTop (hash: string): number {
+  const elem = document.getElementById(hash.slice(1))
+  if (!elem) {
+    return 0
   }
-  return 0
+  return (Number.parseFloat(getComputedStyle(elem).scrollMarginTop) || 0) + (Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0)
 }
 
 function _calculatePosition (

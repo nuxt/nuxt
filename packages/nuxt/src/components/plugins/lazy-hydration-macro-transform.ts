@@ -1,32 +1,25 @@
 import { createUnplugin } from 'unplugin'
-import { relative } from 'pathe'
+import { dirname, relative, resolve } from 'pathe'
 import { resolveAlias } from 'pathe/utils'
-import MagicString from 'magic-string'
+import { generateTransform, rolldownString } from 'rolldown-string'
 import { genImport } from 'knitwork'
-import { isJS, isVue } from '../../core/utils/index.ts'
+import { JS_ID_RE, VUE_SCRIPT_TEMPLATE_ID_FILTER, parseModuleId } from '../../core/utils/index.ts'
 import type { ComponentsOptions } from 'nuxt/schema'
 import { parseAndWalk } from 'oxc-walker'
-import type { Argument, Expression, FunctionBody, ImportExpression } from 'oxc-parser'
+import type { ESTree } from 'rolldown/utils'
+import { HYDRATION_STRATEGIES, lazyHydrationFactory } from '../utils.ts'
 
 interface LoaderOptions {
   srcDir: string
-  sourcemap?: boolean
   transform?: ComponentsOptions['transform']
   clientDelayedComponentRuntime: string
   alias: Record<string, string>
 }
 
 const LAZY_HYDRATION_MACRO_RE = /\bdefineLazyHydrationComponent\s*\(/
+const RELATIVE_PATH_RE = /^\.\.?\//
 
-const HYDRATION_TO_FACTORY = new Map<string, string>([
-  ['visible', 'createLazyVisibleComponent'],
-  ['idle', 'createLazyIdleComponent'],
-  ['interaction', 'createLazyInteractionComponent'],
-  ['mediaQuery', 'createLazyMediaQueryComponent'],
-  ['if', 'createLazyIfComponent'],
-  ['time', 'createLazyTimeComponent'],
-  ['never', 'createLazyNeverComponent'],
-])
+const HYDRATION_TO_FACTORY = new Map<string, string>(HYDRATION_STRATEGIES.map(strategy => [strategy[0]!.toLowerCase() + strategy.slice(1), lazyHydrationFactory(strategy)]))
 
 export const LazyHydrationMacroTransformPlugin = (options: LoaderOptions) => createUnplugin(() => {
   const exclude = options.transform?.exclude || []
@@ -35,24 +28,18 @@ export const LazyHydrationMacroTransformPlugin = (options: LoaderOptions) => cre
   return {
     name: 'nuxt:lazy-hydration-macro',
     enforce: 'post',
-    transformInclude (id) {
-      if (exclude.some(pattern => pattern.test(id))) {
-        return false
-      }
-      if (include.some(pattern => pattern.test(id))) {
-        return true
-      }
-      return isVue(id, { type: ['template', 'script'] }) || isJS(id)
-    },
-
     transform: {
       filter: {
+        id: {
+          include: [...include, ...VUE_SCRIPT_TEMPLATE_ID_FILTER, JS_ID_RE],
+          exclude,
+        },
         code: {
           include: LAZY_HYDRATION_MACRO_RE,
         },
       },
-      handler (code, id) {
-        const s = new MagicString(code)
+      handler (code, id, meta?: unknown) {
+        const s = rolldownString(code, id, meta)
         const names = new Set<string>()
         type Edit = { start: number, end: number, replacement: string }
         const edits: Edit[] = []
@@ -80,7 +67,10 @@ export const LazyHydrationMacroTransformPlugin = (options: LoaderOptions) => cre
           if (!importExpression || !isStringLiteral(importLiteral)) { return }
 
           const rawPath = importLiteral.value
-          const filePath = resolveAlias(rawPath, options.alias || {})
+          // a relative import is resolved from the importing module, not from the process cwd
+          const filePath = RELATIVE_PATH_RE.test(rawPath)
+            ? resolve(dirname(parseModuleId(id).pathname), rawPath)
+            : resolveAlias(rawPath, options.alias || {})
           const relativePath = relative(options.srcDir, filePath)
 
           const originalLoader = code.slice(loaderArgument.start, loaderArgument.end)
@@ -99,24 +89,17 @@ export const LazyHydrationMacroTransformPlugin = (options: LoaderOptions) => cre
           s.prepend(imports)
         }
 
-        if (s.hasChanged()) {
-          return {
-            code: s.toString(),
-            map: options.sourcemap
-              ? s.generateMap({ hires: true })
-              : undefined,
-          }
-        }
+        return generateTransform(s, id)
       },
     },
   }
 })
 
-function isStringLiteral (node: Argument | undefined) {
+function isStringLiteral (node: ESTree.Argument | undefined): node is ESTree.StringLiteral {
   return !!node && node.type === 'Literal' && typeof node.value === 'string'
 }
 
-function findImportExpression (node: Expression | FunctionBody): { importExpression?: ImportExpression, importLiteral?: Expression } {
+function findImportExpression (node: ESTree.Expression | ESTree.FunctionBody): { importExpression?: ESTree.ImportExpression, importLiteral?: ESTree.Expression } {
   if (node.type === 'ImportExpression') {
     return { importExpression: node, importLiteral: node.source }
   }

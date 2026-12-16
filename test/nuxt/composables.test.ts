@@ -1,15 +1,19 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { defineEventHandler } from 'h3'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { hasProtocol } from 'ufo'
-
-import { createClientPage } from '../../packages/nuxt/src/components/runtime/client-component'
+import { NavigationFailureType, isNavigationFailure } from 'vue-router'
+import { createApp, inject } from 'vue'
+import { headSymbol } from '@unhead/vue'
 
 import * as composables from '#app/composables'
-import { refreshNuxtData } from '#app/composables/asyncData'
-import { clearError, createError, isNuxtError, showError, useError } from '#app/composables/error'
+import { _showErrorUnlessCrawler, clearError, showError, useError } from '#app/composables/error'
+import { useNuxtApp } from '#app/nuxt'
+import type { NuxtApp } from '#app/nuxt'
+import { injectHead } from '#app/composables/head'
+import * as idleCallback from '#app/compat/idle-callback'
 import { onNuxtReady } from '#app/composables/ready'
 import { setResponseStatus, useRequestEvent, useRequestFetch, useRequestHeaders, useResponseHeader } from '#app/composables/ssr'
 import { clearNuxtState, useState } from '#app/composables/state'
@@ -21,8 +25,10 @@ import { useRouteAnnouncer } from '#app/composables/route-announcer'
 import { useAnnouncer } from '#app/composables/announcer'
 import { encodeRoutePath, encodeURL, resolveRouteObject } from '#app/composables/router'
 import { useRuntimeHook } from '#app/composables/runtime-hook'
-import { shouldLoadPayload } from '#app/composables/payload'
+import { loadPayload, preloadPayload, shouldLoadPayload } from '#app/composables/payload'
 import { NuxtPage } from '#components'
+import routerOptions from '#build/router.options.mjs'
+import { navigateToDefaults } from '#build/nuxt.config.mjs'
 
 import { isTestingAppManifest } from '../matrix'
 
@@ -30,6 +36,33 @@ registerEndpoint('/api/test', defineEventHandler(event => ({
   method: event.req.method,
   headers: Object.fromEntries(event.req.headers.entries()),
 })))
+
+// the test environment builds with `ssr: false`, which disables payload extraction
+vi.mock('#build/nuxt.config.mjs', async importOriginal => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  payloadExtraction: true,
+}))
+
+const routeRulesMatcher = vi.hoisted(() => ({ calls: 0 }))
+vi.mock('#build/route-rules.mjs', async (importOriginal) => {
+  const original = await importOriginal<{ default: (path: string) => Record<string, any> }>()
+  return {
+    ...original,
+    default: (path: string) => {
+      routeRulesMatcher.calls++
+      return original.default(path)
+    },
+  }
+})
+
+const appBaseURL = vi.hoisted(() => ({ value: undefined as string | undefined }))
+vi.mock('#internal/nuxt/paths', async (importOriginal) => {
+  const original = await importOriginal<{ baseURL: () => string }>()
+  return {
+    ...original,
+    baseURL: () => appBaseURL.value ?? original.baseURL(),
+  }
+})
 
 describe('app config', () => {
   it('can be updated', () => {
@@ -89,8 +122,10 @@ describe('composables', () => {
       'useRequestEvent',
       'useRequestFetch',
       'isPrerendered',
+      'useRequestHeader',
       'useRequestHeaders',
       'useResponseHeader',
+      'useLoadingIndicator',
       'useCookie',
       'clearNuxtState',
       'useState',
@@ -101,6 +136,8 @@ describe('composables', () => {
       'setPageLayout',
       'defineNuxtComponent',
       'useRuntimeHook',
+      'defineUseFetchAddon',
+      'defineUseAsyncDataAddon',
     ]
     const skippedComposables: string[] = [
       'addRouteMiddleware',
@@ -117,7 +154,6 @@ describe('composables', () => {
       'reloadNuxtApp',
       'refreshCookie',
       'onPrehydrate',
-      'useId',
       'useFetch',
       'useHead',
       'useHeadSafe',
@@ -125,43 +161,14 @@ describe('composables', () => {
       'useLazyAsyncData',
       'useRouter',
       'useSeoMeta',
-      'useServerHead',
-      'useServerHeadSafe',
-      'useServerSeoMeta',
       'usePreviewMode',
+      'useLayout',
     ]
     expect(Object.keys(composables).sort()).toEqual([...new Set([...testedComposables, ...skippedComposables])].sort())
   })
 })
 
 describe('errors', () => {
-  it('createError', () => {
-    expect(createError({ statusCode: 404 }).toJSON()).toMatchInlineSnapshot(`
-      {
-        "data": undefined,
-        "message": "HTTPError 404",
-        "status": 404,
-        "statusText": undefined,
-        "unhandled": undefined,
-      }
-    `)
-    expect(createError('Message').toJSON()).toMatchInlineSnapshot(`
-      {
-        "data": undefined,
-        "message": "Message",
-        "status": 500,
-        "statusText": undefined,
-        "unhandled": undefined,
-      }
-    `)
-  })
-
-  it('isNuxtError', () => {
-    const error = createError({ statusCode: 404 })
-    expect(isNuxtError(error)).toBe(true)
-    expect(isNuxtError(new Error('test'))).toBe(false)
-  })
-
   it('global nuxt errors', () => {
     const error = useError()
     expect(error.value).toBeUndefined()
@@ -170,21 +177,113 @@ describe('errors', () => {
     clearError()
     expect(error.value).toBe(undefined)
   })
+
+  describe('_showErrorUnlessCrawler', () => {
+    afterEach(async () => {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      await clearError()
+    })
+
+    it('shows the error page for a regular user agent', async () => {
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0' })
+      const error = useError()
+      await _showErrorUnlessCrawler(useNuxtApp(), new Error('chunk failed'))
+      expect(error.value).toMatchInlineSnapshot('[HTTPError: chunk failed]')
+    })
+
+    it('suppresses the error page and fires `app:error` for a crawler', async () => {
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' })
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const appError = vi.fn()
+      const nuxtApp = useNuxtApp()
+      const off = nuxtApp.hook('app:error', appError)
+
+      const error = useError()
+      await _showErrorUnlessCrawler(nuxtApp, new Error('chunk failed'))
+
+      expect(error.value).toBeUndefined()
+      expect(appError).toHaveBeenCalledWith(expect.objectContaining({ message: 'chunk failed' }))
+      off()
+    })
+  })
 })
 
 describe('onNuxtReady', () => {
+  function stubIdleCallback (isHydrating: boolean, implementation?: typeof idleCallback.requestIdleCallback) {
+    const nuxtApp = useNuxtApp()
+    const wasHydrating = nuxtApp.isHydrating
+    nuxtApp.isHydrating = isHydrating
+    const requestIdleCallback = vi.spyOn(idleCallback, 'requestIdleCallback')
+    if (implementation) {
+      requestIdleCallback.mockImplementation(implementation)
+    }
+    onTestFinished(() => {
+      nuxtApp.isHydrating = wasHydrating
+      requestIdleCallback.mockRestore()
+    })
+    return { nuxtApp, requestIdleCallback }
+  }
+
+  const runIdle: typeof idleCallback.requestIdleCallback = (cb) => { cb({ didTimeout: true, timeRemaining: () => 0 }); return 0 }
+
   it('should call callback once nuxt is hydrated', async () => {
     const fn = vi.fn()
     onNuxtReady(fn)
     await new Promise(resolve => setTimeout(resolve, 1))
     expect(fn).toHaveBeenCalled()
   })
+
+  it('should pass the timeout to requestIdleCallback', () => {
+    const { requestIdleCallback } = stubIdleCallback(false, runIdle)
+    const fn = vi.fn()
+    onNuxtReady(fn, { timeout: 500 })
+    expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 500 })
+    expect(fn).toHaveBeenCalledOnce()
+  })
+
+  it('should pass the timeout to requestIdleCallback after hydration', async () => {
+    const { nuxtApp, requestIdleCallback } = stubIdleCallback(true, runIdle)
+    const fn = vi.fn()
+    onNuxtReady(fn, { timeout: 500 })
+    expect(requestIdleCallback).not.toHaveBeenCalled()
+    await nuxtApp.hooks.callHook('app:suspense:resolve')
+    expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 500 })
+    expect(fn).toHaveBeenCalledOnce()
+  })
+
+  it('should not schedule the callback if the signal is already aborted', () => {
+    const { requestIdleCallback } = stubIdleCallback(false)
+    onNuxtReady(() => {}, { signal: AbortSignal.abort() })
+    expect(requestIdleCallback).not.toHaveBeenCalled()
+  })
+
+  it('should not run the callback if the signal is aborted during hydration', async () => {
+    const { nuxtApp } = stubIdleCallback(true, runIdle)
+    const fn = vi.fn()
+    const controller = new AbortController()
+    onNuxtReady(fn, { signal: controller.signal })
+    controller.abort()
+    await nuxtApp.hooks.callHook('app:suspense:resolve')
+    expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('should not run the callback if the signal is aborted while waiting for idle', () => {
+    let idle: IdleRequestCallback | undefined
+    stubIdleCallback(false, (cb) => { idle = cb; return 0 })
+    const fn = vi.fn()
+    const controller = new AbortController()
+    onNuxtReady(fn, { signal: controller.signal })
+    controller.abort()
+    expect(idle).toBeDefined()
+    idle?.({ didTimeout: false, timeRemaining: () => 50 })
+    expect(fn).not.toHaveBeenCalled()
+  })
 })
 
 describe('ssr composables', () => {
   it('work on client', () => {
-    // @ts-expect-error This should work for backward compatibility
-    expect(setResponseStatus()).toBeUndefined()
+    expect(setResponseStatus(useRequestEvent()!)).toBeUndefined()
     expect(useRequestEvent()).toBeUndefined()
     expect(useRequestFetch()).toEqual($fetch)
     expect(useRequestHeaders()).toEqual({})
@@ -194,16 +293,55 @@ describe('ssr composables', () => {
 })
 
 describe('useHydration', () => {
+  let nuxtApp: ReturnType<typeof useNuxtApp>
+  let initialState: { appCreated: boolean | undefined, isHydrating: boolean | undefined }
+
+  beforeEach(() => {
+    nuxtApp = useNuxtApp()
+    initialState = {
+      appCreated: nuxtApp._appCreated,
+      isHydrating: nuxtApp.isHydrating,
+    }
+  })
+
+  afterEach(() => {
+    nuxtApp._appCreated = initialState.appCreated
+    nuxtApp.isHydrating = initialState.isHydrating
+    delete nuxtApp.payload.key
+  })
+
   it('should hydrate value from payload', async () => {
+    nuxtApp._appCreated = false
     let val: any
-    const nuxtApp = useNuxtApp()
     useHydration('key', () => {}, (fromPayload) => { val = fromPayload })
-    await nuxtApp.hooks.callHook('app:created', nuxtApp.vueApp)
-    expect(val).toMatchInlineSnapshot('undefined')
+    expect(val).toBeUndefined()
 
     nuxtApp.payload.key = 'from payload'
     await nuxtApp.hooks.callHook('app:created', nuxtApp.vueApp)
-    expect(val).toMatchInlineSnapshot('"from payload"')
+    expect(val).toBe('from payload')
+  })
+
+  it('should hydrate immediately when registered during hydration after the app has been created', async () => {
+    nuxtApp._appCreated = false
+    await nuxtApp.hooks.callHook('app:created', nuxtApp.vueApp)
+    nuxtApp.isHydrating = true
+    nuxtApp.payload.key = 'late registration'
+
+    let val: any
+    useHydration('key', () => {}, (fromPayload) => { val = fromPayload })
+    expect(val).toBe('late registration')
+  })
+
+  it('should not apply the initial payload when registered after hydration', async () => {
+    nuxtApp._appCreated = false
+    await nuxtApp.hooks.callHook('app:created', nuxtApp.vueApp)
+    nuxtApp.isHydrating = false
+    nuxtApp.payload.key = 'stale'
+
+    const set = vi.fn()
+    useHydration('key', () => {}, set)
+    await nuxtApp.hooks.callHook('app:created', nuxtApp.vueApp)
+    expect(set).not.toHaveBeenCalled()
   })
 })
 
@@ -253,9 +391,7 @@ describe('clearNuxtState', () => {
     const state = useState(key, () => 'test')
     expect(state.value).toBe('test')
     clearNuxtState(key)
-    // In v5 (resetOnClear: true), clearNuxtState resets to init value by default
-    // In v4 (resetOnClear: false), clearNuxtState sets to undefined
-    expect(state.value).toBe(process.env.PROJECT === 'nuxt-legacy' ? undefined : 'test')
+    expect(state.value).toBe('test')
   })
 
   it('expect state in payload for array of keys to be removed', () => {
@@ -266,13 +402,11 @@ describe('clearNuxtState', () => {
     expect(state1.value).toBe('test')
     expect(state2.value).toBe('test')
     clearNuxtState([key1, 'other'])
-    // In v5, resetOnClear resets to init value; in v4, it sets to undefined
-    const cleared = process.env.PROJECT === 'nuxt-legacy' ? undefined : 'test'
-    expect(state1.value).toBe(cleared)
+    expect(state1.value).toBe('test')
     expect(state2.value).toBe('test')
     clearNuxtState([key1, key2])
-    expect(state1.value).toBe(cleared)
-    expect(state2.value).toBe(cleared)
+    expect(state1.value).toBe('test')
+    expect(state2.value).toBe('test')
   })
 
   it('expect state in payload for function to be removed', () => {
@@ -282,7 +416,7 @@ describe('clearNuxtState', () => {
     clearNuxtState(() => false)
     expect(state.value).toBe('test')
     clearNuxtState(k => k === key)
-    expect(state.value).toBe(process.env.PROJECT === 'nuxt-legacy' ? undefined : 'test')
+    expect(state.value).toBe('test')
   })
 
   it('expect all states to be removed when no key is provided', () => {
@@ -291,9 +425,8 @@ describe('clearNuxtState', () => {
     expect(state1.value).toBe('test')
     expect(state2.value).toBe('test')
     clearNuxtState(undefined)
-    const cleared = process.env.PROJECT === 'nuxt-legacy' ? undefined : 'test'
-    expect(state1.value).toBe(cleared)
-    expect(state2.value).toBe(cleared)
+    expect(state1.value).toBe('test')
+    expect(state2.value).toBe('test')
   })
 
   it('expect state in payload for single key to reset', () => {
@@ -320,6 +453,21 @@ describe('clearNuxtState', () => {
     clearNuxtState([key1, key2], { reset: true })
     expect(state1.value).toBe('test')
     expect(state2.value).toBe('test')
+  })
+
+  it('expect ref-initialised state to reset', () => {
+    const key = 'clearNuxtState-ref'
+    const state = useState(key, () => ref('test'))
+    state.value = 'test-2'
+    clearNuxtState(key, { reset: true })
+    expect(state.value).toBe('test')
+  })
+
+  it('expect ref-initialised state to clear', () => {
+    const key = 'clearNuxtState-ref-2'
+    const state = useState(key, () => ref('test'))
+    clearNuxtState(key, { reset: false })
+    expect(state.value).toBeUndefined()
   })
 
   it('expect state in payload for function to reset', () => {
@@ -368,6 +516,63 @@ describe('clearNuxtState', () => {
     expect(state3.value).toBe('test')
   })
 
+  it('should release init functions when the registering scope is disposed', () => {
+    const nuxtApp = useNuxtApp()
+    const key = 'clearNuxtState-scoped'
+    const scope1 = effectScope()
+    const scope2 = effectScope()
+    const state = scope1.run(() => useState(key, () => 'first'))!
+    scope2.run(() => useState(key, () => 'second'))
+
+    scope1.stop()
+    state.value = 'changed'
+    clearNuxtState(key, { reset: true })
+    expect(state.value).toBe('second')
+
+    scope2.stop()
+    expect(nuxtApp._state[`$s${key}`]).toBeUndefined()
+    clearNuxtState(key, { reset: true })
+    expect(state.value).toBeUndefined()
+  })
+
+  it('should retain a shared init function until its last registering scope is disposed', () => {
+    const key = 'clearNuxtState-shared'
+    const init = () => 'default'
+    const scope1 = effectScope()
+    const scope2 = effectScope()
+    const state = scope1.run(() => useState(key, init))!
+    scope2.run(() => useState(key, init))
+
+    scope1.stop()
+    state.value = 'changed'
+    clearNuxtState(key, { reset: true })
+    expect(state.value).toBe('default')
+
+    scope2.stop()
+    clearNuxtState(key, { reset: true })
+    expect(state.value).toBeUndefined()
+  })
+
+  it('should register one init function per key for each scope', () => {
+    const nuxtApp = useNuxtApp()
+    const key = 'clearNuxtState-repeated'
+    const scope = effectScope()
+    const state = scope.run(() => useState(key, () => 'first'))!
+    for (let i = 0; i < 3; i++) {
+      scope.run(() => useState(key, () => `call-${i}`))
+    }
+    useState(key, () => 'unscoped')
+    useState(key, () => 'unscoped-2')
+
+    expect(nuxtApp._state[`$s${key}`]?.size).toBe(2)
+    state.value = 'changed'
+    clearNuxtState(key, { reset: true })
+    expect(state.value).toBe('first')
+    scope.stop()
+    clearNuxtState(key, { reset: true })
+    expect(state.value).toBe('unscoped')
+  })
+
   it('should only enumerate useState keys, ignoring internal payload.state entries', () => {
     const nuxtApp = useNuxtApp()
     // Simulate internal state entries that don't use the useState prefix
@@ -395,6 +600,17 @@ describe('clearNuxtState', () => {
     // Clean up
     delete nuxtApp.payload.state._layout
     delete nuxtApp.payload.state._layoutProps
+  })
+
+  it('removes the key from payload.state rather than setting it to undefined', () => {
+    const nuxtApp = useNuxtApp()
+    const key = 'clearNuxtState-test'
+    useState(key, () => 'test')
+    expect(`$s${key}` in nuxtApp.payload.state).toBe(true)
+
+    clearNuxtState(key, { reset: false })
+
+    expect(`$s${key}` in nuxtApp.payload.state).toBe(false)
   })
 })
 
@@ -424,9 +640,7 @@ describe('loading state', () => {
     expect(isLoading.value).toBeFalsy()
     vi.useRealTimers()
   })
-})
 
-describe('loading state', () => {
   it('expect loading state to be changed by force starting/stoping', async () => {
     vi.useFakeTimers()
     const nuxtApp = useNuxtApp()
@@ -442,9 +656,7 @@ describe('loading state', () => {
     expect(isLoading.value).toBeFalsy()
     vi.useRealTimers()
   })
-})
 
-describe('loading state', () => {
   it('expect error from loading state to be changed by finish({ error: true })', async () => {
     vi.useFakeTimers()
     const nuxtApp = useNuxtApp()
@@ -459,9 +671,7 @@ describe('loading state', () => {
     finish()
     vi.useRealTimers()
   })
-})
 
-describe('loading state', () => {
   it('expect state from set opts: { force: true }', async () => {
     vi.useFakeTimers()
     const nuxtApp = useNuxtApp()
@@ -478,6 +688,42 @@ describe('loading state', () => {
     expect(isLoading.value).toBeFalsy()
     vi.useRealTimers()
   })
+
+  it('clears a pending hide timeout when setting progress', () => {
+    vi.useFakeTimers()
+    const { clear, finish, isLoading, set } = useLoadingIndicator()
+
+    try {
+      finish()
+      vi.advanceTimersByTime(100)
+      set(30, { force: true })
+      clear()
+      vi.advanceTimersByTime(400)
+
+      expect(isLoading.value).toBe(true)
+    } finally {
+      finish({ force: true })
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears a pending reset timeout when setting progress', () => {
+    vi.useFakeTimers()
+    const { clear, finish, progress, set } = useLoadingIndicator()
+
+    try {
+      finish()
+      vi.advanceTimersByTime(500)
+      set(30, { force: true })
+      clear()
+      vi.advanceTimersByTime(400)
+
+      expect(progress.value).toBe(30)
+    } finally {
+      finish({ force: true })
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe.skipIf(!isTestingAppManifest)('app manifests', () => {
@@ -491,20 +737,38 @@ describe.skipIf(!isTestingAppManifest)('app manifests', () => {
         "matcher": {
           "dynamic": {},
           "static": {
+            "/cafÉ": {
+              "redirect": "/accented-target",
+            },
+            "/pre-encoded/%E6%B5%8B%E8%AF%95": {
+              "redirect": "/pre-encoded-target",
+            },
             "/pre/test": {
               "redirect": "/",
             },
             "/specific-prerendered": {
               "prerender": true,
             },
+            "/unicode/测试": {
+              "ssr": false,
+            },
+            "/测试": {
+              "redirect": "/unicode-target",
+            },
           },
           "wildcard": {
+            "/isr": {
+              "isr": 60,
+            },
             "/pre": {
               "prerender": true,
             },
             "/pre/spa": {
               "prerender": true,
               "ssr": false,
+            },
+            "/unicode": {
+              "ssr": true,
             },
           },
         },
@@ -538,6 +802,64 @@ describe.skipIf(!isTestingAppManifest)('app manifests', () => {
       }
     `)
   })
+  it('matches route-rule casing consistently with vue-router', () => {
+    const spaRules = getRouteRules({ path: '/Pre/spa/thing' })
+    const redirectRules = getRouteRules({ path: '/PRE/test' })
+
+    expect(spaRules).not.toHaveProperty('prerender')
+    expect(redirectRules).not.toHaveProperty('redirect')
+  })
+})
+
+describe('unicode route rules', () => {
+  it('applies a decoded rule key to the encoded request path', () => {
+    for (const path of ['/测试', `/${encodeURIComponent('测试')}`, `/${encodeURIComponent('测试').toLowerCase()}`]) {
+      expect(getRouteRules({ path }), path).toMatchObject({ redirect: '/unicode-target' })
+    }
+  })
+
+  it('prefers a specific unicode rule over a catch-all covering the same key', () => {
+    for (const path of ['/unicode/测试', `/unicode/${encodeURIComponent('测试')}`]) {
+      expect(getRouteRules({ path }), path).toMatchObject({ ssr: false })
+    }
+  })
+
+  it('applies a rule key authored in encoded form', () => {
+    for (const path of [`/pre-encoded/${encodeURIComponent('测试')}`, '/pre-encoded/测试']) {
+      expect(getRouteRules({ path }), path).toMatchObject({ redirect: '/pre-encoded-target' })
+    }
+  })
+
+  it('applies a rule key whose casing matches the request exactly', () => {
+    for (const path of ['/cafÉ', `/caf${encodeURIComponent('É')}`]) {
+      expect(getRouteRules({ path }), path).toMatchObject({ redirect: '/accented-target' })
+    }
+    for (const path of ['/café', `/caf${encodeURIComponent('é')}`]) {
+      expect(getRouteRules({ path }), path).not.toHaveProperty('redirect')
+    }
+  })
+})
+
+describe('encoded slash route rules', () => {
+  it('applies rules for the path with encoded slashes as separators', () => {
+    for (const path of ['/pre%2Ftest', '/pre%2ftest']) {
+      expect(getRouteRules({ path }), path).toMatchObject({ prerender: true, redirect: '/' })
+    }
+    for (const path of ['/pre/spa%2Fthing', '/pre%2Fspa%2Fthing']) {
+      expect(getRouteRules({ path }), path).toMatchObject({ ssr: false })
+    }
+  })
+
+  it('applies rules for the path with each run of slashes collapsed', () => {
+    for (const path of ['//pre/test', '///pre/test', '/%2Fpre/test', '/%2Fpre%2F%2Ftest']) {
+      expect(getRouteRules({ path }), path).toMatchObject({ prerender: true, redirect: '/' })
+    }
+    expect(getRouteRules({ path: '/pre//spa/thing' })).toMatchObject({ ssr: false })
+  })
+
+  it('does not treat a double-encoded slash as a separator', () => {
+    expect(getRouteRules({ path: '/pre%252Ftest' })).not.toHaveProperty('redirect')
+  })
 })
 
 describe('compiled route rules', () => {
@@ -568,6 +890,68 @@ describe('compiled route rules', () => {
     expect(redirectRoute.redirect).toBe('/')
     const shouldLoadRedirect = await shouldLoadPayload('/pre/test')
     expect(shouldLoadRedirect).toBe(false)
+  })
+
+  it('should only use `force-cache` for immutable prerendered payloads', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('[{"data":1},{}]')))
+    try {
+      await loadPayload('/pre/thing')
+      expect(fetchSpy.mock.calls[0]![1]).toMatchObject({ cache: 'force-cache' })
+
+      // cached (isr/swr/cache) payloads can change within a deploy, so the browser cache must be revalidated
+      await loadPayload('/isr/thing')
+      expect(fetchSpy.mock.calls[1]![1]).toMatchObject({ cache: 'default' })
+
+      await loadPayload('/isr/thing?page=2')
+      expect(fetchSpy.mock.calls[2]![1]).toMatchObject({ cache: 'default' })
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('should match route rules once per payload load', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('[{"data":1},{}]')))
+    try {
+      routeRulesMatcher.calls = 0
+      await loadPayload('/pre/matched', { fresh: true })
+      expect(fetchSpy).toHaveBeenCalledOnce()
+      expect(routeRulesMatcher.calls).toBe(1)
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('should add a single preload link per payload', async () => {
+    const links = () => [...document.head.querySelectorAll<HTMLLinkElement>('link[href*="/pre/preloaded/_payload.json"]')]
+
+    const first = preloadPayload('/pre/preloaded')
+    const second = preloadPayload('/pre/preloaded')
+    await vi.waitFor(() => expect(links()).toHaveLength(1))
+    links()[0]!.dispatchEvent(new Event('load'))
+    await Promise.all([first, second])
+    expect(links()).toHaveLength(0)
+
+    const retried = preloadPayload('/pre/preloaded')
+    await vi.waitFor(() => expect(links()).toHaveLength(1))
+    links()[0]!.dispatchEvent(new Event('load'))
+    await retried
+    expect(links()).toHaveLength(0)
+  })
+
+  it('should retry a payload preload that failed', async () => {
+    const links = () => [...document.head.querySelectorAll<HTMLLinkElement>('link[href*="/pre/unreachable/_payload.json"]')]
+
+    const failed = preloadPayload('/pre/unreachable')
+    await vi.waitFor(() => expect(links()).toHaveLength(1))
+    links()[0]!.dispatchEvent(new Event('error'))
+    await expect(failed).rejects.toBeUndefined()
+    expect(links()).toHaveLength(0)
+
+    const retried = preloadPayload('/pre/unreachable')
+    await vi.waitFor(() => expect(links()).toHaveLength(1))
+    links()[0]!.dispatchEvent(new Event('load'))
+    await retried
+    expect(links()).toHaveLength(0)
   })
 })
 
@@ -614,18 +998,143 @@ describe('routing utilities: `navigateTo`', () => {
     return vi.waitFor(() => new Promise<void>(resolve => nuxtApp.hooks.hookOnce('page:finish', () => resolve())))
   }
 
+  it('matches routes case-sensitively', () => {
+    router.addRoute({ name: 'case-sensitive-test', path: '/case-sensitive-test', component: defineComponent({}) })
+    expect(router.resolve('/Case-Sensitive-Test').name).not.toBe('case-sensitive-test')
+    router.removeRoute('case-sensitive-test')
+  })
+
   it('navigateTo should disallow navigation to external URLs by default', () => {
-    expect(() => navigateTo('https://test.com')).toThrowErrorMatchingInlineSnapshot('[Error: Navigating to an external URL is not allowed by default. Use `navigateTo(url, { external: true })`.]')
+    expect(() => navigateTo('https://test.com')).toThrowErrorMatchingInlineSnapshot(`[NUXT_E2001: https://nuxt.com/docs/5.x/errors/e2001]`)
     expect(() => navigateTo('https://test.com', { external: true })).not.toThrow()
+    expect(() => navigateTo('/\t/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    expect(() => navigateTo('/\n\\test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    expect(() => navigateTo('https:test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    expect(() => navigateTo('https:/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
   })
   it('navigateTo should disallow navigation to data/script URLs', () => {
     const urls = [
       ['data:alert("hi")', 'data'],
       ['\0data:alert("hi")', 'data'],
     ]
-    for (const [url, protocol] of urls) {
-      expect(() => navigateTo(url, { external: true })).toThrow(`Cannot navigate to a URL with '${protocol}:' protocol.`)
+    for (const [url] of urls) {
+      expect(() => navigateTo(url, { external: true })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
     }
+  })
+  it('navigateTo should disallow opening data/script URLs via the `open` option', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      const urls = [
+        'javascript:alert("hi")',
+        'data:alert("hi")',
+        'vbscript:alert("hi")',
+        '\0javascript:alert("hi")',
+      ]
+      for (const url of urls) {
+        expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
+      }
+      expect(open).not.toHaveBeenCalled()
+    } finally {
+      open.mockRestore()
+    }
+  })
+  it('navigateTo should still allow opening safe URLs via the `open` option', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      expect(() => navigateTo('https://example.com', { external: true, open: { target: '_blank' } })).not.toThrow()
+      expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('navigateTo should require `external` to open an external URL', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      for (const url of ['https://example.com', '//example.com', '\\\\example.com', 'mailto:test@example.com']) {
+        expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      }
+      expect(open).not.toHaveBeenCalled()
+      navigateTo('/relative', { open: { target: '_blank' } })
+      expect(open).toHaveBeenCalledWith('/relative', '_blank', 'noopener=true')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('navigateTo should default `open.target` to `_blank`', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      navigateTo('https://example.com', { external: true, open: {} })
+      expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('navigateTo should let explicit `noopener` override `experimental.defaults.navigateTo`', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const noopener = navigateToDefaults.noopener
+    onTestFinished(() => {
+      navigateToDefaults.noopener = noopener
+      open.mockRestore()
+    })
+
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { popup: true } } })
+    expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'popup=true, noopener=true')
+
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { noopener: false } } })
+    expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'noopener=false')
+
+    navigateToDefaults.noopener = false
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { popup: true } } })
+    expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'popup=true')
+
+    navigateTo('https://example.com', { external: true, open: {} })
+    expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', '')
+  })
+
+  it('navigateTo should respect app.baseURL when opening internal routes', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    appBaseURL.value = '/docs/'
+    try {
+      navigateTo('/guide', { open: { target: '_blank' } })
+      expect(open).toHaveBeenCalledWith('/docs/guide', '_blank', 'noopener=true')
+
+      navigateTo({ path: '/guide' }, { open: { target: '_blank' } })
+      expect(open).toHaveBeenCalledWith('/docs/guide', '_blank', 'noopener=true')
+
+      navigateTo('https://example.com', { external: true, open: { target: '_blank' } })
+      expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
+    } finally {
+      appBaseURL.value = undefined
+      open.mockRestore()
+    }
+  })
+
+  it('reloadNuxtApp should disallow paths with data/script URLs', () => {
+    const urls = [
+      'javascript:alert("hi")',
+      'data:alert("hi")',
+      '\0data:alert("hi")',
+    ]
+    for (const url of urls) {
+      expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
+    }
+  })
+  it('reloadNuxtApp should disallow cross-origin paths', () => {
+    const urls = [
+      '//evil.com',
+      'https://evil.com',
+      '\\\\evil.com',
+      `${window.location.protocol === 'https:' ? 'http:' : 'https:'}//${window.location.host}/legit/path`,
+    ]
+    for (const url of urls) {
+      expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
+    }
+  })
+  it('reloadNuxtApp should allow same-origin paths', () => {
+    expect(() => reloadNuxtApp({ path: '/legit/path' })).not.toThrow()
   })
   it('navigateTo should replace current navigation state if called within middleware', () => {
     const nuxtApp = useNuxtApp()
@@ -638,6 +1147,23 @@ describe('routing utilities: `navigateTo`', () => {
       }
     `)
     nuxtApp._processingMiddleware = false
+  })
+  it('navigateTo should parse the query the same way the router does when replacing within middleware', () => {
+    const nuxtApp = useNuxtApp()
+    nuxtApp._processingMiddleware = true
+    const location = navigateTo('/?flag&empty=', { replace: true }) as { query: unknown }
+    nuxtApp._processingMiddleware = false
+    expect(location.query).toEqual(router.resolve('/?flag&empty=').query)
+  })
+  it('navigateTo should use `parseQuery` from the router options when replacing within middleware', () => {
+    routerOptions.parseQuery = search => ({ search })
+
+    onTestFinished(() => { delete routerOptions.parseQuery })
+    const nuxtApp = useNuxtApp()
+    nuxtApp._processingMiddleware = true
+    const location = navigateTo('/?a=1', { replace: true }) as { query: unknown }
+    nuxtApp._processingMiddleware = false
+    expect(location.query).toEqual({ search: 'a=1' })
   })
 
   it('#28425', async () => {
@@ -663,12 +1189,175 @@ describe('routing utilities: `navigateTo`', () => {
     el.unmount()
     router.removeRoute('slug')
   })
+
+  it('should navigate when called outside middleware while a navigation is pending', async () => {
+    const router = useRouter()
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    let enter!: () => void
+    const entered = new Promise<void>((resolve) => { enter = resolve })
+    const removeGuard = router.beforeResolve(async (to) => {
+      if (to.query.section === 'roles') {
+        enter()
+        await blocked
+      }
+    })
+
+    try {
+      const older = navigateTo({ path: '/', query: { section: 'roles' } })
+      await entered
+      await navigateTo({ path: '/', query: { section: 'employment' } })
+      release()
+      await older
+    } finally {
+      removeGuard()
+    }
+
+    expect(router.currentRoute.value.query.section).toBe('employment')
+  })
+
+  it('should redirect from middleware while an earlier navigation is being cancelled', async () => {
+    const router = useRouter()
+    let releaseFirst!: () => void
+    const firstBlocked = new Promise<void>((resolve) => { releaseFirst = resolve })
+    let releaseSecond!: () => void
+    const secondBlocked = new Promise<void>((resolve) => { releaseSecond = resolve })
+    let enterSecond!: () => void
+    const secondEntered = new Promise<void>((resolve) => { enterSecond = resolve })
+    const middleware = defineNuxtRouteMiddleware(async (to) => {
+      if (to.query.race === 'first') {
+        await firstBlocked
+      }
+      if (to.query.race === 'second') {
+        enterSecond()
+        await secondBlocked
+        return navigateTo({ path: '/', query: { race: 'redirected' } })
+      }
+    })
+    const unregister = addRouteMiddleware(middleware, { global: true })
+
+    try {
+      const first = router.push({ path: '/', query: { race: 'first' } })
+      const second = router.push({ path: '/', query: { race: 'second' } })
+      await secondEntered
+      releaseFirst()
+      await first
+      releaseSecond()
+      await second
+    } finally {
+      unregister()
+    }
+
+    expect(router.currentRoute.value.query.race).toBe('redirected')
+    expect(router.currentRoute.value.redirectedFrom?.query.race).toBe('second')
+  })
+})
+
+describe('routing utilities: `addRouteMiddleware`', () => {
+  it('returns a function that unregisters global middleware', async () => {
+    const router = useRouter()
+    const visits: unknown[] = []
+    const unregister = addRouteMiddleware((to) => {
+      visits.push(to.query.unregister)
+    })
+    onTestFinished(unregister)
+    await router.push({ path: '/', query: { unregister: 'before' } })
+    unregister()
+    await router.push({ path: '/', query: { unregister: 'after' } })
+    expect(router.currentRoute.value.query.unregister).toBe('after')
+    expect(visits).toEqual(['before'])
+  })
+
+  it('removes a global middleware only once when unregister is called twice', () => {
+    const nuxtApp = useNuxtApp()
+    const middleware = () => {}
+    const unregister = addRouteMiddleware(middleware)
+    const unregisterAgain = addRouteMiddleware(middleware)
+    onTestFinished(unregisterAgain)
+    unregister()
+    unregister()
+    expect(nuxtApp._middleware.global.filter(mw => mw === middleware)).toHaveLength(1)
+  })
+
+  it('preserves registration order when unregistering a duplicate global middleware', () => {
+    const nuxtApp = useNuxtApp()
+    const first = () => {}
+    const second = () => {}
+    const unregisterFirst = addRouteMiddleware(first)
+    const unregisterSecond = addRouteMiddleware(second)
+    const unregisterDuplicate = addRouteMiddleware(first)
+    onTestFinished(() => {
+      unregisterFirst()
+      unregisterSecond()
+      unregisterDuplicate()
+    })
+    unregisterDuplicate()
+    expect(nuxtApp._middleware.global).toEqual([first, second])
+  })
+
+  it('returns a function that unregisters named middleware', () => {
+    const nuxtApp = useNuxtApp()
+    const middleware = () => {}
+    const unregister = addRouteMiddleware('test-named', middleware)
+    expect(nuxtApp._middleware.named['test-named']).toBe(middleware)
+    unregister()
+    expect(nuxtApp._middleware.named['test-named']).toBeUndefined()
+  })
+
+  it('does not remove named middleware that has since been replaced', () => {
+    const nuxtApp = useNuxtApp()
+    const first = () => {}
+    const second = () => {}
+    const unregister = addRouteMiddleware('test-named', first)
+    addRouteMiddleware('test-named', second)
+    onTestFinished(() => { delete nuxtApp._middleware.named['test-named'] })
+    unregister()
+    expect(nuxtApp._middleware.named['test-named']).toBe(second)
+  })
+
+  it('does not remove a named middleware that was re-registered when unregister is called again', () => {
+    const nuxtApp = useNuxtApp()
+    const middleware = () => {}
+    const unregister = addRouteMiddleware('test-named', middleware)
+    unregister()
+    addRouteMiddleware('test-named', middleware)
+    onTestFinished(() => { delete nuxtApp._middleware.named['test-named'] })
+    unregister()
+    expect(nuxtApp._middleware.named['test-named']).toBe(middleware)
+  })
+
+  it('removes a named middleware whose name collides with an Object prototype property', () => {
+    const nuxtApp = useNuxtApp()
+    const unregister = addRouteMiddleware('constructor', () => {})
+    unregister()
+    expect(nuxtApp._middleware.named.constructor).toBeUndefined()
+  })
 })
 
 describe('routing utilities: `resolveRouteObject`', () => {
   it('resolveRouteObject should correctly resolve a route object', () => {
     expect(resolveRouteObject({ path: '/test' })).toMatchInlineSnapshot(`"/test"`)
     expect(resolveRouteObject({ path: '/test', hash: '#thing', query: { foo: 'bar' } })).toMatchInlineSnapshot(`"/test?foo=bar#thing"`)
+  })
+  it('resolveRouteObject should serialise the query the same way the router does', () => {
+    const query = { path: 'a/b', empty: '', flag: null, list: ['1', '2'] }
+    expect(resolveRouteObject({ path: '/test', query })).toBe(useRouter().resolve({ path: '/test', query }).fullPath)
+    expect(resolveRouteObject({ path: 'https://example.com/test?flag&empty=&foo=old', query: { foo: 'new' } })).toBe('https://example.com/test?flag&empty=&foo=new')
+    expect(resolveRouteObject({ path: '/test', query: { '?a': '1' } })).toBe(useRouter().resolve({ path: '/test', query: { '?a': '1' } }).fullPath)
+  })
+  it('resolveRouteObject should use `stringifyQuery` from the router options', () => {
+    routerOptions.stringifyQuery = query => Object.keys(query).join(',')
+    onTestFinished(() => { delete routerOptions.stringifyQuery })
+    expect(resolveRouteObject({ path: 'https://example.com/test', query: { a: '1', b: '2' } })).toBe('https://example.com/test?a,b')
+  })
+  it('resolveRouteObject should only call `parseQuery` from the router options when the path has a query', () => {
+    const parseQuery = vi.fn(() => ({}))
+
+    routerOptions.parseQuery = parseQuery
+
+    onTestFinished(() => { delete routerOptions.parseQuery })
+    expect(resolveRouteObject({ path: '/test', query: { a: '1' } })).toBe('/test?a=1')
+    expect(parseQuery).not.toHaveBeenCalled()
   })
 })
 
@@ -685,6 +1374,18 @@ describe('routing utilities: `encodeURL`', () => {
     expect(new URL('/cœur', 'http://localhost').pathname).toMatchInlineSnapshot(`"/c%C5%93ur"`)
     expect(encoded).toMatchInlineSnapshot(`"/c%C5%93ur?redirected=https%3A%2F%2Fgoogle.com"`)
     expect(useRouter().resolve(encoded).query.redirected).toMatchInlineSnapshot(`"https://google.com"`)
+  })
+
+  it.each([
+    '/..//evil.com',
+    '/.//evil.com',
+    '/%2e%2e//evil.com',
+    '/app/..//evil.com',
+    '/..//evil.com/path?q=1#h',
+  ])('does not produce a protocol-relative URL for path-normalization bypass %s', (input) => {
+    const result = encode(input)
+    expect(result.startsWith('//')).toBe(false)
+    expect(new URL(result, 'http://app.test').origin).toBe('http://app.test')
   })
 })
 
@@ -706,9 +1407,15 @@ describe('routing utilities: `encodeRoutePath`', () => {
     expect(encodeRoutePath('/café?q=foo#bar')).toBe(`/${encodeURIComponent('café')}?q=foo#bar`)
   })
 
-  it('should encode special characters in path segments', () => {
-    expect(encodeRoutePath('/a&b')).toBe(`/a${encodeURIComponent('&')}b`)
+  it('should leave sub-delimiters literal, as vue-router does', () => {
+    expect(encodeRoutePath('/a&b')).toBe('/a&b')
+    expect(encodeRoutePath('/a+b')).toBe('/a+b')
+    expect(encodeRoutePath('/a[b]')).toBe('/a[b]')
     expect(encodeRoutePath('/normal')).toBe('/normal')
+  })
+
+  it('should preserve encoded slashes', () => {
+    expect(encodeRoutePath('/a%2Fb')).toBe('/a%2Fb')
   })
 })
 
@@ -820,6 +1527,52 @@ describe('routing utilities: `useRoute`', () => {
     el.unmount()
     router.removeRoute('parent-test')
   })
+
+  it('should update a route created in a detached scope across navigation', async () => {
+    // minimal `createSharedComposable` from the reproduction in #18903
+    let sharedRoute: ReturnType<typeof useRoute> | undefined
+    const useSharedRoute = () => (sharedRoute ||= effectScope(true).run(() => useRoute())!)
+
+    let injectedRoute: ReturnType<typeof useRoute>
+    let childScopeRoute: ReturnType<typeof useRoute>
+
+    router.addRoute({
+      name: 'shared-a',
+      path: '/shared-a',
+      component: defineComponent({
+        template: '<div />',
+        setup: () => {
+          injectedRoute = useRoute()
+          childScopeRoute = effectScope().run(() => useRoute())!
+          useSharedRoute()
+        },
+      }),
+    })
+    router.addRoute({
+      name: 'shared-b',
+      path: '/shared-b',
+      component: defineComponent({ template: '<div />' }),
+    })
+
+    const el = await mountSuspended({ setup: () => () => h(NuxtPage) })
+
+    await navigateTo('/shared-a')
+    await waitForPageChange()
+    expect(sharedRoute!.name).toBe('shared-a')
+
+    await navigateTo('/shared-b?q=test')
+    await waitForPageChange()
+    // the detached scope outlives the page, so it follows the current route
+    expect(sharedRoute!.name).toBe('shared-b')
+    expect(sharedRoute!.query).toMatchObject({ q: 'test' })
+    // routes obtained within the page's own scope stay frozen at that page's route
+    expect(injectedRoute!.name).toBe('shared-a')
+    expect(childScopeRoute!.name).toBe('shared-a')
+
+    el.unmount()
+    router.removeRoute('shared-a')
+    router.removeRoute('shared-b')
+  })
 })
 
 describe('routing utilities: `abortNavigation`', () => {
@@ -830,6 +1583,62 @@ describe('routing utilities: `abortNavigation`', () => {
   })
   it('should block navigation if no error is provided', () => {
     expect(abortNavigation()).toMatchInlineSnapshot('false')
+  })
+  it('should abort navigation from a router guard in development', async () => {
+    vi.stubGlobal('__TEST_DEV__', true)
+    const router = useRouter()
+    const removeGuard = router.beforeEach(to => to.query.abortGuard ? abortNavigation() : undefined)
+    try {
+      const failure = await router.push('/?abortGuard=1')
+      expect(isNavigationFailure(failure, NavigationFailureType.aborted)).toBe(true)
+    } finally {
+      removeGuard()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  describe('aborted navigation', () => {
+    const abortMiddleware = defineNuxtRouteMiddleware(to => to.query.abort ? abortNavigation() : undefined)
+    let restoreRoutes = () => {}
+    let unregisterAbort = () => {}
+
+    beforeEach(() => {
+      const router = useRouter()
+      const catchall = router.getRoutes().find(route => route.name === 'catchall')
+      if (catchall) {
+        router.removeRoute('catchall')
+      }
+      router.addRoute({ name: 'abort-matched', path: '/abort-matched', component: defineComponent({ template: '<div />' }) })
+      restoreRoutes = () => {
+        router.removeRoute('abort-matched')
+        if (catchall) {
+          router.addRoute(catchall)
+        }
+      }
+      unregisterAbort = addRouteMiddleware(abortMiddleware, { global: true })
+    })
+
+    afterEach(async () => {
+      unregisterAbort()
+      await clearError()
+      await navigateTo('/abort-matched')
+      restoreRoutes()
+    })
+
+    it('should not show a 404 for an unmatched route', async () => {
+      const error = useError()
+      await navigateTo('/abort-unmatched?abort=1')
+      expect(error.value).toBeUndefined()
+    })
+
+    it.each(['/abort-matched?abort=1', '/abort-unmatched-2?abort=1'])('should keep the current error when navigating to %s', async (target) => {
+      const error = useError()
+      await navigateTo('/abort-unmatched')
+      expect(error.value?.message).toBe('Page not found: /abort-unmatched')
+
+      await navigateTo(target)
+      expect(error.value?.message).toBe('Page not found: /abort-unmatched')
+    })
   })
 })
 
@@ -850,166 +1659,73 @@ describe('routing utilities: `setPageLayout`', () => {
     expect(route.meta.layout).toBeUndefined()
     nuxtApp._processingMiddleware = false
   })
-})
 
-describe('defineNuxtComponent', () => {
-  it('should produce a Vue component', async () => {
-    const wrapper = await mountSuspended(defineNuxtComponent({
-      render: () => h('div', 'hi there'),
-    }))
-    expect(wrapper.html()).toMatchInlineSnapshot('"<div>hi there</div>"')
-  })
-
-  it('should support Options API asyncData', async () => {
-    const nuxtApp = useNuxtApp()
-    nuxtApp.isHydrating = true
-    nuxtApp.payload.serverRendered = true
-    const ClientOnlyPage = await createClientPage(() => Promise.resolve(defineNuxtComponent({
-      asyncData: () => ({
-        users: ['alice', 'bob'],
-      }),
-      render () {
-        // @ts-expect-error this is not typed
-        return h('div', `Total users: ${this.users.length}`)
-      },
-    })))
-    const wrapper = await mountSuspended(ClientOnlyPage)
-    expect(wrapper.html()).toMatchInlineSnapshot(`"<div>Total users: 2</div>"`)
-    nuxtApp.isHydrating = false
-    nuxtApp.payload.serverRendered = false
-  })
-
-  it('should support Options API refreshNuxtData', async () => {
-    let count = 0
-    const component = defineNuxtComponent({
-      asyncData: () => ({
-        number: count++,
-      }),
-      setup () {
-        const vm = getCurrentInstance()
-        return () => {
-          // @ts-expect-error go directly to jail 😈
-          return h('div', vm!.render.number.value)
-        }
-      },
+  it('should set layout on the target route if run within a router guard', async () => {
+    const router = useRouter()
+    router.addRoute({
+      name: 'layout-guard-test',
+      path: '/layout-guard-test',
+      component: defineComponent({ template: '<div />' }),
     })
-
-    const wrapper = await mountSuspended(component)
-    expect(wrapper.html()).toMatchInlineSnapshot(`"<div>0</div>"`)
-
-    await refreshNuxtData()
-
-    expect(wrapper.html()).toMatchInlineSnapshot(`"<div>1</div>"`)
-  })
-
-  it.todo('should support Options API head')
-})
-
-describe('useCookie', () => {
-  it('should watch custom cookie refs', () => {
-    const user = useCookie('userInfo', {
-      default: () => ({ score: -1 }),
-      maxAge: 60 * 60,
+    const from = router.currentRoute.value
+    const removeGuard = router.beforeEach((to) => {
+      if (to.path === '/layout-guard-test') {
+        setPageLayout('custom')
+      }
     })
-    const computedVal = computed(() => user.value.score)
-    expect(computedVal.value).toBe(-1)
-    user.value.score++
-    expect(computedVal.value).toBe(0)
-  })
-
-  it('cookie decode function should be invoked once', () => {
-    // Pre-set cookies
-    document.cookie = 'foo=Foo'
-    document.cookie = 'bar=%7B%22s2%22%3A0%7D'
-    document.cookie = 'baz=%7B%22s2%22%3A0%7D'
-
-    let barCallCount = 0
-    const bazCookie = useCookie<{ s2: number }>('baz', {
-      default: () => ({ s2: -1 }),
-      decode (value) {
-        barCallCount++
-        return JSON.parse(decodeURIComponent(value))
-      },
-    })
-    bazCookie.value.s2++
-    expect(bazCookie.value.s2).toEqual(1)
-    expect(barCallCount).toBe(1)
-
-    let quxCallCount = 0
-    const quxCookie = useCookie<{ s3: number }>('qux', {
-      default: () => ({ s3: -1 }),
-      filter: key => key === 'bar' || key === 'baz',
-      decode (value) {
-        quxCallCount++
-        return JSON.parse(decodeURIComponent(value))
-      },
-    })
-    quxCookie.value.s3++
-    expect(quxCookie.value.s3).toBe(0)
-    expect(quxCallCount).toBe(2)
-  })
-
-  it('should not watch custom cookie refs when shallow', () => {
-    for (const value of ['shallow', false] as const) {
-      const user = useCookie('shallowUserInfo', {
-        default: () => ({ score: -1 }),
-        maxAge: 60 * 60,
-        watch: value,
-      })
-      const computedVal = computed(() => user.value.score)
-      expect(computedVal.value).toBe(-1)
-      user.value.score++
-      expect(computedVal.value).toBe(-1)
+    try {
+      await router.push('/layout-guard-test')
+    } finally {
+      removeGuard()
+      router.removeRoute('layout-guard-test')
     }
+    expect(from.meta.layout).toBeUndefined()
+    expect(router.currentRoute.value.meta.layout).toBe('custom')
   })
 
-  it('should set cookie value when called on client', () => {
-    useCookie('cookie-watch-false', { default: () => 'foo', watch: false })
-    expect(document.cookie).toContain('cookie-watch-false=foo')
-
-    useCookie('cookie-watch-true', { default: () => 'foo', watch: true })
-    expect(document.cookie).toContain('cookie-watch-true=foo')
-
-    useCookie('cookie-readonly', { default: () => 'foo', readonly: true })
-    expect(document.cookie).toContain('cookie-readonly=foo')
-  })
-
-  it('should re-write cookie on same-value assignment when refresh is true', async () => {
-    const { nextTick } = await import('vue')
-
-    document.cookie = 'refresh-test=initial; Max-Age=3600'
-    const cookie = useCookie('refresh-test', {
-      maxAge: 3600,
-      refresh: true,
+  it.each([
+    ['to the current route', ['/?layoutRedirect=current']],
+    ['through another route to the current route', ['/?layoutRedirect=hop', '/?layoutRedirect=current']],
+  ])('should set layout on page metadata after middleware redirects %s', async (_, targets) => {
+    const router = useRouter()
+    const route = useRoute()
+    await router.push('/')
+    const middleware = defineNuxtRouteMiddleware((to) => {
+      if (to.query.layoutRedirect === 'hop') {
+        return navigateTo('/?layoutRedirect=current')
+      }
+      if (to.query.layoutRedirect === 'current') {
+        return navigateTo('/')
+      }
     })
-    expect(cookie.value).toBe('initial')
-
-    // Assign the same value — should still trigger a cookie write
-    cookie.value = 'initial'
-    await nextTick()
-
-    expect(document.cookie).toContain('refresh-test=initial')
+    const unregister = addRouteMiddleware(middleware, { global: true })
+    try {
+      await router.push(targets[0]!)
+    } finally {
+      unregister()
+    }
+    expect(route.fullPath).toBe('/')
+    setPageLayout('custom')
+    expect(route.meta.layout).toBe('custom')
+    route.meta.layout = undefined
   })
 
-  it('should not re-write cookie on same-value assignment when refresh is false', async () => {
-    const { nextTick } = await import('vue')
-
-    document.cookie = 'no-refresh-test=original'
-    const cookie = useCookie('no-refresh-test', {
-      maxAge: 3600,
-      refresh: false,
+  it('should preserve layout and props on same-path (query-only) navigation', async () => {
+    const router = useRouter()
+    router.addRoute({
+      name: 'layout-props-test',
+      path: '/layout-props-test',
+      component: defineComponent({ template: '<div />' }),
     })
-    expect(cookie.value).toBe('original')
-
-    // Clear document.cookie to detect if a write happens
-    document.cookie = 'no-refresh-test=; Max-Age=0'
-    expect(document.cookie).not.toContain('no-refresh-test=original')
-
-    // Assign the same value — should NOT trigger a cookie write
-    cookie.value = 'original'
-    await nextTick()
-
-    expect(document.cookie).not.toContain('no-refresh-test=original')
+    await router.push('/layout-props-test')
+    const route = useRoute()
+    setPageLayout('with-props', { someProp: 'hello' })
+    expect(route.meta.layout).toEqual('with-props')
+    expect(route.meta.layoutProps).toEqual({ someProp: 'hello' })
+    await router.push({ query: { tab: 'b' } })
+    expect(route.meta.layout).toEqual('with-props')
+    expect(route.meta.layoutProps).toEqual({ someProp: 'hello' })
+    router.removeRoute('layout-props-test')
   })
 })
 
@@ -1092,6 +1808,81 @@ describe('callOnce', () => {
       expect(fn).toHaveBeenCalledTimes(3)
     })
 
+    // https://github.com/nuxt/nuxt/issues/37146
+    it.runIf(options?.mode === 'navigation')('should rerun on the next navigation after navigating away while it was still running', async () => {
+      let finish!: () => void
+      const fn = vi.fn()
+        .mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+        .mockImplementation(() => {})
+      const execute = () => callOnce('superseded-nav', fn, options)
+
+      await navigateTo('/superseded-1')
+      const pending = execute()
+
+      // navigate away while the callback is still running
+      await navigateTo('/superseded-2')
+      finish()
+      await pending
+      expect(fn).toHaveBeenCalledTimes(1)
+
+      // the next navigation must run the callback again
+      await navigateTo('/superseded-3')
+      await execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    it.runIf(options?.mode === 'navigation').each(['resolves', 'rejects'] as const)('should not reuse a callback still running from the previous route when it %s', async (outcome) => {
+      const settlers: Array<{ resolve: () => void, reject: (e: Error) => void }> = []
+      const fn = vi.fn().mockImplementation(() => new Promise<void>((resolve, reject) => { settlers.push({ resolve, reject }) }))
+      const key = `superseded-reuse-${outcome}`
+      const execute = () => callOnce(key, fn, options)
+
+      await navigateTo(`/${key}-1`)
+      const first = execute()
+
+      await navigateTo(`/${key}-2`)
+      const second = execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+
+      // settling the first call must not drop the second, still running one
+      if (outcome === 'resolves') {
+        settlers[0]!.resolve()
+        await first
+      } else {
+        settlers[0]!.reject(new Error('first'))
+        await expect(first).rejects.toThrow('first')
+      }
+      expect(nuxtApp.payload.once.has(key)).toBe(false)
+      const third = execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+
+      settlers[1]!.resolve()
+      await Promise.all([second, third])
+      await execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    it.runIf(options?.mode === 'navigation')('should tell runs apart when the callback returns a shared promise', async () => {
+      let finish!: () => void
+      const shared = new Promise<void>((resolve) => { finish = resolve })
+      const fn = vi.fn(() => shared)
+      const execute = () => callOnce('superseded-shared', fn, options)
+
+      await navigateTo('/superseded-shared-1')
+      const first = execute()
+      let rerun: Promise<void> | undefined
+      void shared.then(() => { rerun = execute() })
+
+      await navigateTo('/superseded-shared-2')
+      const second = execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+
+      finish()
+      await Promise.all([first, second])
+      await rerun
+      expect(fn).toHaveBeenCalledTimes(2)
+    })
+
     it('should retry after a rejected promise', async () => {
       const fn = vi.fn()
         .mockRejectedValueOnce(new Error('fail'))
@@ -1106,105 +1897,69 @@ describe('callOnce', () => {
   })
 })
 
-describe('route announcer', () => {
-  it('should create a route announcer with default politeness', () => {
-    const announcer = useRouteAnnouncer()
-    expect(announcer.politeness.value).toBe('polite')
+describe.each([
+  { name: 'useRouteAnnouncer', useAnnouncer: useRouteAnnouncer, resetsOnDispose: false },
+  { name: 'useAnnouncer', useAnnouncer, resetsOnDispose: true },
+])('$name', ({ useAnnouncer, resetsOnDispose }) => {
+  it('should default to polite politeness', () => {
+    expect(useAnnouncer().politeness.value).toBe('polite')
   })
 
-  it('should create a route announcer with provided politeness', () => {
-    const announcer = useRouteAnnouncer({ politeness: 'assertive' })
-    expect(announcer.politeness.value).toBe('assertive')
+  it('should accept a politeness', () => {
+    expect(useAnnouncer({ politeness: 'assertive' }).politeness.value).toBe('assertive')
   })
 
   it('should set message and politeness', () => {
-    const announcer = useRouteAnnouncer()
+    const announcer = useAnnouncer()
     announcer.set('Test message with politeness', 'assertive')
     expect(announcer.message.value).toBe('Test message with politeness')
     expect(announcer.politeness.value).toBe('assertive')
-  })
 
-  it('should set message with polite politeness', () => {
-    const announcer = useRouteAnnouncer()
     announcer.polite('Test message polite')
     expect(announcer.message.value).toBe('Test message polite')
     expect(announcer.politeness.value).toBe('polite')
-  })
 
-  it('should set message with assertive politeness', () => {
-    const announcer = useRouteAnnouncer()
     announcer.assertive('Test message assertive')
     expect(announcer.message.value).toBe('Test message assertive')
     expect(announcer.politeness.value).toBe('assertive')
+  })
+
+  it('should share the announcer until the last scope using it is disposed', () => {
+    const scope1 = effectScope()
+    const scope2 = effectScope()
+    const announcer = scope1.run(() => useAnnouncer())!
+    expect(scope2.run(() => useAnnouncer())).toBe(announcer)
+    announcer.assertive('Still in use')
+
+    scope1.stop()
+    expect(useAnnouncer()).toBe(announcer)
+    expect(announcer.message.value).toBe('Still in use')
+
+    scope2.stop()
+    expect(announcer.message.value).toBe(resetsOnDispose ? '' : 'Still in use')
+    expect(useAnnouncer()).not.toBe(announcer)
   })
 })
 
-describe('announcer', () => {
-  it('should create an announcer with default politeness', () => {
-    const announcer = useAnnouncer()
-    expect(announcer.politeness.value).toBe('polite')
-  })
-
-  it('should create an announcer with provided politeness', () => {
-    const announcer = useAnnouncer({ politeness: 'assertive' })
-    expect(announcer.politeness.value).toBe('assertive')
-  })
-
-  it('should set message and politeness', () => {
-    const announcer = useAnnouncer()
-    announcer.set('Test message with politeness', 'assertive')
-    expect(announcer.message.value).toBe('Test message with politeness')
-    expect(announcer.politeness.value).toBe('assertive')
-  })
-
-  it('should set message with polite politeness', () => {
-    const announcer = useAnnouncer()
-    announcer.polite('Test message polite')
-    expect(announcer.message.value).toBe('Test message polite')
-    expect(announcer.politeness.value).toBe('polite')
-  })
-
-  it('should set message with assertive politeness', () => {
-    const announcer = useAnnouncer()
-    announcer.assertive('Test message assertive')
-    expect(announcer.message.value).toBe('Test message assertive')
-    expect(announcer.politeness.value).toBe('assertive')
-  })
-
-  it('should cleanup announcer when last scope is disposed', () => {
+describe('namespace access to useNuxtApp', () => {
+  it('should return the nuxt instance when used with correct appId', () => {
     const nuxtApp = useNuxtApp()
+    expect(useNuxtApp(nuxtApp._id)).toBe(nuxtApp)
+  })
 
-    // Clean up any pre-existing announcer state
-    delete nuxtApp._announcer
-    delete nuxtApp._announcerDeps
+  it('should throw an error when used with wrong appId', () => {
+    expect(() => useNuxtApp('nuxt-app-unknown')).toThrow()
+  })
+})
 
-    const scope1 = effectScope()
-    let announcer: ReturnType<typeof useAnnouncer>
+describe('injectHead', () => {
+  it('creates and provides the client head on first use', () => {
+    const vueApp = createApp({ render: () => null })
+    const nuxtApp = { vueApp, runWithContext: (fn: () => unknown) => vueApp.runWithContext(fn) } as unknown as NuxtApp
 
-    scope1.run(() => {
-      announcer = useAnnouncer()
-      announcer.set('Test message', 'assertive')
-    })
-
-    expect(nuxtApp._announcerDeps).toBe(1)
-    expect(nuxtApp._announcer).toBeDefined()
-
-    // Create a second consumer in a separate scope
-    const scope2 = effectScope()
-    scope2.run(() => {
-      useAnnouncer()
-    })
-
-    expect(nuxtApp._announcerDeps).toBe(2)
-
-    // Dispose first scope — announcer should still exist
-    scope1.stop()
-    expect(nuxtApp._announcerDeps).toBe(1)
-    expect(nuxtApp._announcer).toBeDefined()
-
-    // Dispose second scope — announcer should be cleaned up
-    scope2.stop()
-    expect(nuxtApp._announcerDeps).toBe(0)
-    expect(nuxtApp._announcer).toBeUndefined()
+    expect(vueApp.runWithContext(() => inject(headSymbol, null))).toBeNull()
+    const head = injectHead(nuxtApp)
+    expect(injectHead(nuxtApp)).toBe(head)
+    expect(vueApp.runWithContext(() => inject(headSymbol))).toBe(head)
   })
 })

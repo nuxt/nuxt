@@ -2,15 +2,26 @@ import type { Connect, Plugin, ServerOptions } from 'vite'
 import type { Nuxt, ViteConfig } from '@nuxt/schema'
 import { getPort } from 'get-port-please'
 import { defu } from 'defu'
-import type { H3Event as H3V2Event } from 'h3-next'
-import type { H3Event as H3V1Event } from 'h3'
-import { useNitro } from '@nuxt/kit'
 import { joinURL } from 'ufo'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
+/**
+ * Exposes Nuxt's dev server listener as `server.httpServer` (`null` in middleware mode),
+ * so plugins can attach to it, for example to handle WebSocket upgrades.
+ */
+export function DevListenerPlugin (nuxt: Nuxt): Plugin {
+  return {
+    name: 'nuxt:dev-listener',
+    configureServer: {
+      order: 'pre',
+      handler (server) {
+        server.httpServer ||= nuxt._devServerListener ?? null
+      },
+    },
+  }
+}
+
 export function DevServerPlugin (nuxt: Nuxt): Plugin {
-  let useViteCors = false
-  const nitro = useNitro()
   return {
     name: 'nuxt:dev-server',
     async config (config) {
@@ -29,23 +40,32 @@ export function DevServerPlugin (nuxt: Nuxt): Plugin {
         config.server.hmr = false
       }
 
-      // Inject an h3-based CORS handler in preference to vite's
-      useViteCors = config.server?.cors !== undefined
-      if (!useViteCors) {
+      // Vite only handles CORS when the project configures it
+      if (config.server?.cors === undefined) {
         config.server ??= {}
         config.server.cors = false
       }
 
       if (config.server && config.server.hmr !== false) {
-        const serverDefaults: Omit<ServerOptions, 'hmr'> & { hmr: Exclude<ServerOptions['hmr'], boolean> } = {
+        // Attach HMR to Nuxt's dev server (captured in core from the `listen`
+        // hook) so it shares the app's port and certificate. Falls back to a
+        // dedicated HMR port when that server isn't available (e.g. an older
+        // core, where the dev CLI wires this up instead).
+        const hmrServer = nuxt._devServerListener
+        const serverDefaults: Omit<ServerOptions, 'hmr' | 'ws'> & { hmr: Exclude<ServerOptions['hmr'], boolean>, ws: NonNullable<Exclude<ServerOptions['ws'], false>> } = {
           hmr: {
             protocol: nuxt.options.devServer.https ? 'wss' : undefined,
+            server: hmrServer,
+            // compile errors are shown by Nuxt's own overlay
+            overlay: false,
+          },
+          ws: {
+            server: hmrServer,
           },
         }
-        if (typeof config.server.hmr !== 'object' || !config.server.hmr.server) {
-          serverDefaults.hmr ??= {}
+        if (!hmrServer && (typeof config.server.ws !== 'object' || !config.server.ws.server)) {
           const hmrPortDefault = 24678 // Vite's default HMR port
-          serverDefaults.hmr.port = await getPort({
+          serverDefaults.ws.port = await getPort({
             verbose: false,
             portRange: [hmrPortDefault, hmrPortDefault + 20],
           })
@@ -57,145 +77,30 @@ export function DevServerPlugin (nuxt: Nuxt): Plugin {
       }
     },
     async configureServer (viteServer) {
-      // Invalidate virtual modules when templates are re-generated
-      nuxt.hook('app:templatesGenerated', async (_app, changedTemplates) => {
-        await Promise.all(changedTemplates.map(async (template) => {
-          for (const mod of viteServer.moduleGraph.getModulesByFile(`virtual:nuxt:${encodeURIComponent(template.dst)}`) || []) {
-            viteServer.moduleGraph.invalidateModule(mod)
-            await viteServer.reloadModule(mod)
+      let proxyPatterns: Array<string | RegExp> | undefined
+      const isProxyPath = (path: string) => {
+        proxyPatterns ||= Object.keys(viteServer.config.server.proxy || {}).flatMap((key): Array<string | RegExp> => {
+          if (!key.startsWith('^')) { return [key] }
+          try {
+            return [new RegExp(key)]
+          } catch {
+            return []
           }
-        }))
-      })
-
-      await nuxt.callHook('vite:serverCreated', viteServer, { isClient: true, isServer: true })
-
-      const staticBases: string[] = []
-      for (const folder of nitro.options.publicAssets) {
-        if (folder.baseURL && folder.baseURL !== '/' && folder.baseURL.startsWith(nuxt.options.app.buildAssetsDir)) {
-          staticBases.push(folder.baseURL.replace(/\/?$/, '/'))
-        }
-      }
-
-      const devHandlerRegexes: RegExp[] = []
-      for (const handler of nuxt.options.devServerHandlers) {
-        if (handler.route && handler.route !== '/' && handler.route.startsWith(nuxt.options.app.buildAssetsDir)) {
-          devHandlerRegexes.push(new RegExp(
-            `^${handler.route
-              .replace(/[.+?^${}()|[\]\\]/g, '\\$&') // escape regex syntax characters
-              .replace(/:[^/]+/g, '[^/]+') // dynamic segments (:param)
-              .replace(/\*\*/g, '.*') // double wildcard (**) to match any path
-              .replace(/\*/g, '[^/]*')}$`, // single wildcard (*) to match any segment
-          ))
-        }
-      }
-
-      let _isProxyPath: ((url: string) => boolean) | undefined
-
-      function isProxyPath (url: string) {
-        if (_isProxyPath) {
-          return _isProxyPath(url)
-        }
-
-        // Pre-process proxy configuration once
-        const proxyConfig = viteServer.config.server.proxy
-        const proxyPatterns: Array<{ type: 'string' | 'regex', value: string | RegExp }> = []
-
-        if (proxyConfig) {
-          for (const key in proxyConfig) {
-            if (key.startsWith('^')) {
-              try {
-                proxyPatterns.push({ type: 'regex', value: new RegExp(key) })
-              } catch {
-                // Invalid regex, skip this key
-              }
-            } else {
-              proxyPatterns.push({ type: 'string', value: key })
-            }
-          }
-        }
-
-        _isProxyPath = function isProxyPath (path: string) {
-          for (const pattern of proxyPatterns) {
-            if (pattern.type === 'regex' && (pattern.value as RegExp).test(path)) {
-              return true
-            } else if (pattern.type === 'string' && path.startsWith(pattern.value as string)) {
-              return true
-            }
-          }
-          return false
-        }
-
-        return _isProxyPath(url)
-      }
-
-      const viteMiddleware = defineEventHandler(async (event: H3V1Event | H3V2Event) => {
-        const url = 'url' in event ? event.url.pathname + event.url.search + event.url.hash : event.path
-        const isBasePath = url.startsWith(viteServer.config.base!)
-
-        // Check if this is a vite-handled route or proxy path
-        let isViteRoute = isBasePath
-        if (!isViteRoute) {
-          // Check vite middleware routes (must be done per-request as middleware stack can change)
-          for (const viteRoute of viteServer.middlewares.stack) {
-            if (viteRoute.route.length > 1 && url.startsWith(viteRoute.route)) {
-              isViteRoute = true
-              break
-            }
-          }
-          // Check proxy paths
-          isViteRoute ||= isProxyPath(url)
-        }
-
-        const { req, res } = 'runtime' in event ? event.runtime!.node! : event.node
-        if (!isViteRoute) {
-          // @ts-expect-error _skip_transform is a private property
-          req._skip_transform = true
-        }
-
-        // Workaround: vite devmiddleware modifies req.url
-        const _originalPath = req.url
-        await new Promise((resolve, reject) => {
-          viteServer.middlewares.handle(req as IncomingMessage, res as ServerResponse, (err: Error) => {
-            req.url = _originalPath
-            return err ? reject(err) : resolve(null)
-          })
         })
+        return proxyPatterns.some(pattern => typeof pattern === 'string' ? path.startsWith(pattern) : pattern.test(path))
+      }
 
-        // if vite has not handled the request, we want to send a 404 for paths which are not in any static base or dev server handlers
-        if (url.startsWith(nuxt.options.app.buildAssetsDir) && !staticBases.some(baseURL => url.startsWith(baseURL)) && !devHandlerRegexes.some(regex => regex.test(url))) {
-          res!.statusCode = 404
-          res!.end('Not Found')
-          return
-        }
-      })
-      await nuxt.callHook('server:devHandler', viteMiddleware, {
-        cors: (url) => {
-          if (useViteCors) {
-            return false
-          }
-
-          if (url.startsWith(viteServer.config.base!)) {
-            return true
-          }
-
-          // Check vite middleware routes (must be done per-request as middleware stack can change)
-          for (const viteRoute of viteServer.middlewares.stack) {
-            if (viteRoute.route.length > 1 && url.startsWith(viteRoute.route)) {
-              return true
-            }
-          }
-
-          // Check proxy paths
-          return isProxyPath(url)
-        },
-      })
+      // the middleware stack can change, so it is checked on each request
+      const isViteRoute = (url: string) => url.startsWith(viteServer.config.base!)
+        || viteServer.middlewares.stack.some(viteRoute => viteRoute.route.length > 1 && url.startsWith(viteRoute.route))
+        || isProxyPath(url)
 
       // Use a post-hook so this runs after Vite registers its internal middleware.
       // This ensures the URL rewrite to /__skip_vite runs after the proxy middleware.
-      return () => {
+      const skipTransform = () => {
         const mw: Connect.ServerStackItem = {
           route: '',
-          handle: (req: IncomingMessage & { _skip_transform?: boolean }, res: ServerResponse, next: (err?: any) => void) => {
+          handle: (req: SkippableRequest, res: ServerResponse, next: (err?: any) => void) => {
             // 'Skip' the transform middleware
             if (req._skip_transform && req.url) {
               req.url = joinURL('/__skip_vite', req.url.replace(/\?.*/, ''))
@@ -210,12 +115,22 @@ export function DevServerPlugin (nuxt: Nuxt): Plugin {
           viteServer.middlewares.stack.splice(transformHandler, 0, mw)
         }
       }
+
+      // registered ahead of `vite:serverCreated`, whose middleware rewrites the URL of Vite's root assets
+      viteServer.middlewares.use((req: SkippableRequest, _res, next) => {
+        if (req.url && !isViteRoute(req.url)) {
+          req._skip_transform = true
+        }
+        next()
+      })
+
+      // TODO: remove `env` in Nuxt 6
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await nuxt.callHook('vite:serverCreated', viteServer, { isClient: true, isServer: true })
+
+      return skipTransform
     },
   }
 }
 
-type GenericHandler = (event: H3V1Event | H3V2Event) => unknown | Promise<unknown>
-
-function defineEventHandler (handler: GenericHandler): GenericHandler {
-  return Object.assign(handler, { __is_handler__: true })
-}
+type SkippableRequest = IncomingMessage & { _skip_transform?: boolean }
