@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'track' })
+definePage({ meta: { middleware: 'track', section: 'users' } })
 const route = useRoute()
 </script>
 
@@ -11,6 +11,9 @@ const route = useRoute()
     </p>
     <p id="middleware">
       {{ route.meta.tracked }}
+    </p>
+    <p id="section">
+      {{ route.meta.section }}
     </p>
   </div>
 </template>
