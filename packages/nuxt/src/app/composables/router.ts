@@ -1,5 +1,5 @@
 import { getCurrentInstance, getCurrentScope, hasInjectionContext, inject, onScopeDispose } from 'vue'
-import type { ComponentInternalInstance, EffectScope } from 'vue'
+import type { ComponentInternalInstance, EffectScope, Ref } from 'vue'
 import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, useRoute as _useRoute } from 'vue-router'
 import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
 import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
@@ -27,10 +27,52 @@ declare module 'vue-router' {
   }
 }
 
-/** @since 3.0.0 */
-export const useRouter = (): EXPERIMENTAL_Router => {
-  return useNuxtApp()?.$router as unknown as EXPERIMENTAL_Router
+/** Augmented by the pages module when it uses the experimental router instead of the fallback. */
+export interface NuxtRouter {}
+
+export interface NuxtFallbackRoute {
+  path: string
+  fullPath: string
+  query: Record<string, any>
+  hash: string
+  name?: string | null
+  params: Record<string, any>
+  redirectedFrom?: NuxtFallbackRoute
+  meta: Record<string, any>
+  matched: any[]
+  href: string | null
 }
+
+/** The universal router Nuxt uses when pages are disabled. */
+export interface NuxtFallbackRouter {
+  currentRoute: Ref<NuxtFallbackRoute>
+  isReady: () => Promise<void>
+  options: Record<string, unknown>
+  install: () => Promise<void>
+  push: (url: string | Partial<NuxtFallbackRoute>) => Promise<void>
+  replace: (url: string | Partial<NuxtFallbackRoute>) => Promise<void>
+  back: () => void
+  go: (delta: number) => void
+  forward: () => void
+  beforeResolve: (guard: (...args: any[]) => any) => () => void
+  beforeEach: (guard: (...args: any[]) => any) => () => void
+  afterEach: (guard: (...args: any[]) => any) => () => void
+  onError: (handler: (...args: any[]) => any) => () => void
+  resolve: (url: string | Partial<NuxtFallbackRoute>) => NuxtFallbackRoute
+  addRoute: (...args: any[]) => void
+  getRoutes: () => any[]
+  hasRoute: (name: string) => boolean
+  removeRoute: (name: string) => void
+}
+
+type NuxtUseRouter = keyof NuxtRouter extends never
+  ? () => EXPERIMENTAL_Router
+  : NuxtRouter extends { router: infer R } ? () => R : never
+
+/** @since 3.0.0 */
+export const useRouter: NuxtUseRouter = (() => {
+  return useNuxtApp()?.$router as unknown as EXPERIMENTAL_Router
+}) as unknown as NuxtUseRouter
 
 /**
  * Whether the current effect scope is (a descendant of) the component instance's scope.
