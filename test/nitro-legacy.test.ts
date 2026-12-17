@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
-import { isDev, nitroViteEnvironment, runsOncePerViteBuilderInMatrix } from './matrix'
+import { isDev, runsOncePerEnvInMatrix } from './matrix'
 import { setupFixture } from './utils'
 
-await setupFixture('nitro-legacy', runsOncePerViteBuilderInMatrix, { nuxtConfig: { experimental: { nitroViteEnvironment } } })
+await setupFixture('nitro-legacy', runsOncePerEnvInMatrix)
 
-describe.skipIf(!runsOncePerViteBuilderInMatrix)('nitro v2 compatibility', () => {
+describe.skipIf(!runsOncePerEnvInMatrix)('nitro v2 compatibility', () => {
   it('runs a v2-tagged module handler on nitro v3', async () => {
     expect(await $fetch<Record<string, unknown>>('/api/v2-module')).toMatchObject({
       flavour: 'earl-grey',
@@ -114,6 +114,16 @@ describe.skipIf(!runsOncePerViteBuilderInMatrix)('nitro v2 compatibility', () =>
     const { mounts, prerendered } = await $fetch<{ mounts: string[], prerendered: unknown }>('/api/storage')
     expect(prerendered).toEqual(['/prerendered'])
     expect(mounts).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(?:build|cache|data|root|src):$/)]))
+  })
+
+  it.skipIf(isDev)('serves public assets to the routes it prerenders', async () => {
+    expect(await $fetch('/prerendered')).toContain('asset: served from the public directory')
+  })
+
+  it.skipIf(isDev)('lists the routes it prerendered in the app manifest', async () => {
+    const { id } = await $fetch<{ id: string }>('/_nuxt/builds/latest.json')
+    const manifest = await $fetch<{ prerendered: string[] }>(`/_nuxt/builds/meta/${id}.json`)
+    expect(manifest.prerendered).toEqual(['/prerendered'])
   })
 
   it.skipIf(!isDev)('mounts the Nitro v2 storage in development', async () => {

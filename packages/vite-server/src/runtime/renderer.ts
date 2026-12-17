@@ -8,14 +8,20 @@ import { createError } from 'nuxt/server'
 import type { NuxtRendererOptions } from 'nuxt/internal/renderer/runtime'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 
+import { withBaseURL, withoutBaseURL } from './base.ts'
 import { createRequestEvent } from './event.ts'
+import { callServerHandler } from './handlers.ts'
+import type { FindServerHandler } from './handlers.ts'
 
 /** The renderer, as `createNuxtRenderer()` returns it. */
 export interface NuxtRenderer {
   fetch: (event: ReturnType<typeof createRequestEvent>) => Promise<Response>
 }
 
-/** Route rules matched for a path and request method, as the build's compiled matcher resolves them. */
+/**
+ * Route rules matched for a path and request method, as the build's compiled matcher resolves
+ * them. Keys a module declares through `RouteRuleConfigExtensions` are carried as well.
+ */
 export type MatchRouteRules = (path: string, method?: string) => {
   ssr?: boolean
   streaming?: boolean
@@ -31,9 +37,9 @@ export type MatchRouteRules = (path: string, method?: string) => {
  * and in a web-standard worker.
  *
  * Route rules come from the matcher the build compiled, so a route is server-rendered
- * unless a rule says otherwise.
+ * unless a rule says otherwise. The renderer reads request paths relative to `baseURL`.
  */
-export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runtimeConfig'], matchRouteRules: MatchRouteRules, prerender?: NuxtRendererOptions['prerender']): NuxtRendererOptions {
+export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runtimeConfig'], matchRouteRules: MatchRouteRules, baseURL = '/', prerender?: NuxtRendererOptions['prerender']): NuxtRendererOptions {
   // loaded up front, as a runtime may drop a request's pending work once it has responded
   const devErrors = import.meta.dev ? import('./dev-error.ts') : undefined
 
@@ -43,7 +49,8 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
     runtimeConfig,
     buildAssetsURL,
     publicAssetsURL,
-    getRouteRules: event => ({ ssr: true, ...matchRouteRules(event.url.pathname, event.req.method) }),
+    getRouteRules: event => ({ ssr: true, ...matchRouteRules(withBaseURL(event.url.pathname, baseURL), event.req.method) }),
+    matchRouteRules: (path, event) => ({ ssr: true, ...matchRouteRules(withBaseURL(path, baseURL), event.req.method) }),
     hooks: () => hooks,
     createResponse: (body, init) => new Response(body, init),
     createDocumentResponse: (chunks, init) => new Response(encodeDocument(chunks), init),
@@ -51,7 +58,7 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
     prerender,
     onRenderSuccess: devErrors
       ? (event) => {
-          devErrors.then(({ clearErrorReport }) => clearErrorReport(event.url)).catch(() => {})
+          devErrors.then(({ clearErrorReport }) => clearErrorReport(new URL(event.req.url))).catch(() => {})
         }
       : undefined,
     captureError: (error) => {
@@ -76,12 +83,21 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
 const PRERENDER_HINTS_HEADER = 'x-nuxt-prerender'
 
 /**
- * A web-standard handler over the renderer: it renders the request, and renders the app's
- * error page for a request the render refused. In development it also serves the live
- * error channel and publishes what it failed on to it. `context` seeds the context of the
- * request event.
+ * A web-standard handler over the renderer: it responds with the server handler a request
+ * matches in `findServerHandler`, renders any other request, and renders the app's error page
+ * for a request either one refused. In development it also serves the live error channel and
+ * publishes what it failed on to it. `context` seeds the context of the request event, whose
+ * URL the renderer reads relative to `baseURL`. A request outside `baseURL` is redirected
+ * under it.
  */
-export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
+export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules, baseURL = '/', findServerHandler?: FindServerHandler): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
+  const devCss = import.meta.dev
+    ? import('./dev-css.ts').then((module) => {
+        module.connectDevClientCss()
+        return module
+      })
+    : undefined
+
   return async function fetch (request: Request, context?: Record<string, unknown>): Promise<Response> {
     if (import.meta.dev) {
       const devErrors = await import('./dev-error.ts')
@@ -92,11 +108,30 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
     }
     request.signal.throwIfAborted()
     const event = createRequestEvent(request, context)
+    if (devCss) {
+      const existing = (event.context as { nuxt?: Record<string, unknown> }).nuxt
+      if (!existing?.['~getDevClientCss']) {
+        ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = {
+          ...existing,
+          '~getDevClientCss': (await devCss).getDevClientCss,
+        }
+      }
+    }
+    const url = withoutBaseURL(event.url, baseURL)
+    if (!url) {
+      return new Response(null, { status: 302, headers: { location: withBaseURL(event.url.pathname, baseURL) + event.url.search } })
+    }
     const rules = matchRouteRules(event.url.pathname, request.method)
     if (rules.redirect) {
       return redirectResponse(event, rules.redirect, rules.headers)
     }
     try {
+      const handled = findServerHandler && await callServerHandler(findServerHandler, event, url.pathname, rules)
+      if (handled) {
+        return handled
+      }
+      request.signal.throwIfAborted()
+      event.url = url
       const response = await renderer.fetch(event)
       applyHeaders(response, rules.headers)
       if (import.meta.prerender) {
@@ -137,7 +172,6 @@ function redirectResponse (event: ReturnType<typeof createRequestEvent>, redirec
   return response
 }
 
-const VARIABLE_WIDTH_RE = /\*\*|:\w+[?*+]/
 const LEADING_SEPARATORS_RE = /^(?:[/\\]|%(?:25)*(?:2f|5c))+/i
 const QUERY_UNSAFE_RE = /[#&+;=?]/g
 
@@ -157,13 +191,13 @@ function resolveRedirectTarget (to: string, tail: string): string {
   return to.slice(0, index) + (query !== -1 && index > query ? value.replace(QUERY_UNSAFE_RE, char => '%' + char.charCodeAt(0).toString(16).toUpperCase()) : value) + to.slice(index + 2)
 }
 
-/** The part of `path` past the segments `base` matched, which may differ in spelling from `base`. */
+/**
+ * The part of `path` past the segments `base` matched, which may differ in spelling from `base`.
+ * A run of slashes or encoded slashes (`%2F`) separates two segments.
+ */
 function redirectTail (path: string, base: string | undefined): string {
   if (!base) { return path }
-  if (VARIABLE_WIDTH_RE.test(base)) {
-    return path.startsWith(base) ? path.slice(base.length) : path
-  }
-  return path.split('/').slice(base.split('/').length).map(segment => '/' + segment).join('')
+  return base.split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), path)
 }
 
 /** A meta-refresh document, so a prerendered redirect is followed when served as a static file. */
@@ -219,7 +253,7 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
       message,
       fatal: false,
       url: request.url,
-      data: (error as { data?: unknown })?.data,
+      data: described.data,
       ...(import.meta.dev && { stack: (error as { stack?: string })?.stack }),
     }),
   }), { headers: request.headers }), context)
@@ -227,6 +261,11 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
   // for are reported alongside those the failed render collected before it threw
   const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
   state['~rendering-error'] = true
+  const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
+    ?? (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
+  if (getDevClientCss) {
+    state['~getDevClientCss'] = getDevClientCss
+  }
   if (devErrors) {
     const cause = devErrors.errorCause(error)
     if (cause !== undefined) {

@@ -10,6 +10,8 @@ function createApi (states: CheckerState[] = [], uiUrl = '/_nuxt/__checker/') {
   const listeners = new Set<(event: CheckerEvent) => void>()
   const claims: string[] = []
   const release = vi.fn()
+  const devToolsClaims: string[] = []
+  const releaseDevTools = vi.fn()
   const api: CheckerApi = {
     protocol: 1,
     getUiUrl: () => uiUrl,
@@ -22,13 +24,17 @@ function createApi (states: CheckerState[] = [], uiUrl = '/_nuxt/__checker/') {
       claims.push(owner)
       return release
     },
+    claimDevTools (owner) {
+      devToolsClaims.push(owner)
+      return releaseDevTools
+    },
   }
   const emit = (event: CheckerEvent) => {
     for (const listener of listeners) {
       listener(event)
     }
   }
-  return { api, emit, claims, release, listeners }
+  return { api, emit, claims, release, devToolsClaims, releaseDevTools, listeners }
 }
 
 function createSink () {
@@ -141,31 +147,32 @@ describe('bridgeChecker', () => {
     expect(sink.setProblems).toHaveBeenCalledWith('checker:eslint', [], expect.objectContaining({ label: 'ESLint', status: 'checking' }))
   })
 
-  it('claims the indicator while bridged, and releases it and clears its problem sets on close', async () => {
-    const { api, emit, claims, release, listeners } = createApi([{ id: 'vue-tsc', label: 'vue-tsc', status: 'starting', diagnostics: [] }])
+  it('claims the indicator and DevTools panel while bridged, and releases them and clears its problem sets on close', async () => {
+    const { api, emit, claims, release, devToolsClaims, releaseDevTools, listeners } = createApi([{ id: 'vue-tsc', label: 'vue-tsc', status: 'starting', diagnostics: [] }])
     const sink = createSink()
     const close = bridgeChecker(api, sink)
     expect(claims).toEqual(['nuxt'])
+    expect(devToolsClaims).toEqual(['nuxt'])
     emit({ type: 'status', checkerId: 'eslint', label: 'ESLint', status: 'starting' })
     await tick()
 
     close()
     close()
     expect(release).toHaveBeenCalledTimes(1)
+    expect(releaseDevTools).toHaveBeenCalledTimes(1)
     expect(listeners.size).toBe(0)
     expect(sink.clearProblems.mock.calls).toEqual([['checker:vue-tsc'], ['checker:eslint']])
   })
 
-  it('claims the DevTools panel while bridged, when the checker supports it', () => {
-    const { api } = createApi()
-    const releaseDevTools = vi.fn()
-    const claimDevTools = vi.fn(() => releaseDevTools)
-    const close = bridgeChecker(Object.assign(api, { claimDevTools }), createSink())
-    expect(claimDevTools).toHaveBeenCalledWith('nuxt')
+  it('bridges a checker that has no DevTools claim', () => {
+    const { api, claims, release, listeners } = createApi()
+    const close = bridgeChecker({ ...api, claimDevTools: undefined } as unknown as CheckerApi, createSink())
+    expect(claims).toEqual(['nuxt'])
 
     close()
     close()
-    expect(releaseDevTools).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(listeners.size).toBe(0)
   })
 
   it('publishes nothing after close', async () => {

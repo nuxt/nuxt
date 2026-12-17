@@ -1,7 +1,6 @@
 import type { H3Event } from 'nitro/h3'
+import { isAllowedDevHost } from '@nuxt/kit/internal'
 import { DEV_PEER_HEADER, isLoopbackAddress } from 'nuxt/internal/dev/peer'
-
-export const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
 
 /** Whether the connected peer is a loopback address. */
 export function isLoopbackPeer (event: H3Event): boolean {
@@ -45,7 +44,7 @@ export function isLocalDevRequest (event: H3Event, allowedHosts: ReadonlySet<str
   const hostHeader = event.req.headers.get('host')
   if (allowedHosts !== true) {
     const host = hostHeader && parseHostname(hostHeader)
-    if (!host || !allowedHosts.has(host)) {
+    if (!host || !isAllowedDevHost(host, allowedHosts)) {
       return false
     }
   }

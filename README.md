@@ -35,7 +35,7 @@ npm create nuxt@latest <my-project>
 ```
 
 > [!TIP]
-> Discover also [nuxt.new](https://nuxt.new): Open a Nuxt starter on CodeSandbox, StackBlitz or locally to get up and running in a few seconds.
+> Discover also [Nuxt Playground](https://play.nuxt.com) or the [Nuxt Templates](https://nuxt.com/templates) to get up and running in a few seconds.
 
 ## 💻 Vue Development
 

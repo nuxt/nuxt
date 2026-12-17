@@ -3,6 +3,7 @@ import { satisfies } from 'verkit'
 import { readPackageJSON, resolvePackageJSON } from './internal/package-json.ts'
 import type { Nuxt, NuxtCompatibility, NuxtCompatibilityIssues } from '@nuxt/schema'
 import { directoryToURL } from './internal/esm.ts'
+import { getNitroMajor, getServerBuilderMeta } from './internal/server-builder.ts'
 import { useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
@@ -11,7 +12,7 @@ export function normalizeSemanticVersion (version: string): string {
   return version.replace(SEMANTIC_VERSION_RE, '') // Remove edge prefix
 }
 
-const builderMap = {
+const builderMap: Record<string, string> = {
   '@nuxt/rsbuild-builder': 'rsbuild',
   '@nuxt/rspack-builder': 'rspack',
   '@nuxt/vite-builder': 'vite',
@@ -169,14 +170,20 @@ function getNitroFullVersion (nuxt: Nuxt): string | undefined {
  *
  * Resolution order:
  *
- * 1. `nuxt.options._nitroMajor`, stamped by the host before any module runs.
- * 2. `nuxt._nitro.meta.majorVersion` from the initialized nitro instance.
- * 3. Resolving the `nitro` / `nitropack` package from the project, which is correct on
+ * 1. The `engine` the server builder declares in its `meta`, read by the host before any
+ *    module runs. A server builder that does not run on Nitro has no Nitro version.
+ * 2. `nuxt.options._nitroMajor`, stamped by an older host before any module runs.
+ * 3. `nuxt._nitro.meta.majorVersion` from the initialized nitro instance.
+ * 4. Resolving the `nitro` / `nitropack` package from the project, which is correct on
  *    older hosts where the package is a direct dependency.
  *
  * Returns `undefined` when no nitro version can be determined; it never throws.
  */
 export function getNitroVersion (nuxt: Nuxt = useNuxt()): number | undefined {
+  const meta = getServerBuilderMeta(nuxt)
+  if (meta) {
+    return getNitroMajor(meta)
+  }
   const declaredMajor = nuxt?.options?._nitroMajor
   if (declaredMajor === 2 || declaredMajor === 3) {
     return declaredMajor
@@ -206,7 +213,8 @@ export function getNuxtVersion (nuxt: Nuxt | any = useNuxt() /* TODO: LegacyNuxt
   return version
 }
 
-function readNuxtVersion (nuxt: Nuxt | any): string | undefined {
+/** Read the version of `nuxt`, or `undefined` when it cannot be determined, without reporting a diagnostic. */
+export function readNuxtVersion (nuxt: Nuxt | any): string | undefined {
   const rawVersion = nuxt?._version || nuxt?.version || nuxt?.constructor?.version
   return typeof rawVersion === 'string' ? rawVersion.replace(NUXT_VERSION_RE, '') : undefined
 }

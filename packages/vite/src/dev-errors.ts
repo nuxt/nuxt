@@ -177,7 +177,7 @@ export function createDevErrorReporter (nuxt: Nuxt, options: { print: (rendered:
       publishedFile = undefined
       file = (error.loc?.file ?? error.id)?.split('?')[0]
       try {
-        const config = server?.config
+        const config = server?.environments.client.config
         const [{ createReport, renderAnsi }, { nuxtPreset }, fs] = await Promise.all([
           import('my-bad'),
           import('my-bad/presets'),
@@ -242,7 +242,7 @@ export function createDevErrorReporter (nuxt: Nuxt, options: { print: (rendered:
       const pending: { key: string, report?: ErrorReport } = { key, report: requestReports.get(request)?.report }
       requestReports.set(request, pending)
       try {
-        const config = server.config
+        const config = server.environments.client.config
         const [{ createReport }, { nuxtPreset }, fs] = await Promise.all([
           import('my-bad'),
           import('my-bad/presets'),
@@ -276,13 +276,13 @@ export function createDevErrorReporter (nuxt: Nuxt, options: { print: (rendered:
       // a hot update that fails to transform is only sent to the client, whose overlay is off
       for (const environment of Object.values(devServer.environments)) {
         const send = environment.hot.send.bind(environment.hot) as (...args: unknown[]) => void
-        environment.hot.send = ((...args: unknown[]) => {
+        environment.hot.send = (...args: unknown[]) => {
           const payload = args[0] as { type?: string, err?: unknown } | string
           if (typeof payload === 'object' && payload.type === 'error' && isTransformError(payload.err) && !isPublished(payload.err)) {
             reporter.report(payload.err).catch(() => {})
           }
           send(...args)
-        }) as typeof environment.hot.send
+        }
       }
       const hot = devServer.environments.client?.hot
       hot?.on?.('nuxt:dev:client-error', (data: unknown) => {

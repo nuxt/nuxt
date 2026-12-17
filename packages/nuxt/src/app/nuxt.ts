@@ -11,6 +11,7 @@ import type { DevServerLog, NuxtPayload, NuxtSSRContext, NuxtServerRuntimeHooks,
 import type { RouteMiddleware } from './composables/router'
 import type { AsyncDataExecuteOptions, AsyncDataRequestStatus } from './composables/asyncData'
 import type { NuxtAppManifestMeta } from './composables/manifest'
+import type { UseCookieOptions } from './composables/cookie'
 import { traceAsync } from './internal/tracing'
 import { guardedServerConfig } from './internal/runtime-config'
 import type { PrefetchScheduler } from './internal/prefetch'
@@ -78,6 +79,8 @@ interface _NuxtApp {
   '_cookiesChanged'?: Record<string, boolean>
   /** @internal */
   '_cookieWriters'?: Set<() => void>
+  /** @internal */
+  '_cookieRefs'?: Map<string, { cookie: Ref<any>, sync: (opts?: UseCookieOptions<any>) => void }>
   /**
    * The id of the Nuxt application.
    * @internal */
@@ -103,6 +106,8 @@ interface _NuxtApp {
     _off: () => void
     /** @internal */
     _init: boolean
+    /** @internal */
+    _handlerSettled: boolean
     /** @internal */
     _execute: (opts?: AsyncDataExecuteOptions) => Promise<void>
     /** @internal */
@@ -237,9 +242,6 @@ export interface ObjectPlugin<Injections extends Record<string, unknown> = Recor
    */
   _name?: string
 }
-
-/** @deprecated Use `ObjectPlugin` */
-export type ObjectPluginInput<Injections extends Record<string, unknown> = Record<string, unknown>> = ObjectPlugin<Injections>
 
 export interface CreateOptions {
   vueApp: NuxtApp['vueApp']
@@ -551,7 +553,7 @@ export function isNuxtPlugin (plugin: unknown): plugin is Plugin {
  * @since 3.0.0
  */
 export function callWithNuxt<T extends (...args: any[]) => any> (nuxt: NuxtApp | _NuxtApp, setup: T, args?: Parameters<T>): Promise<ReturnType<T>> {
-  const fn: () => ReturnType<T> = () => args ? setup(...args as Parameters<T>) : setup()
+  const fn: () => ReturnType<T> = () => args ? setup(...args) : setup()
   const nuxtAppCtx = getNuxtAppCtx(nuxt._id)
   if (import.meta.server) {
     return nuxt.vueApp.runWithContext(() => nuxtAppCtx.callAsync(nuxt as NuxtApp, fn))

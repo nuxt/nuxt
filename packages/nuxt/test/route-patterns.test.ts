@@ -144,9 +144,9 @@ describe('pages module route patterns', () => {
         '/**',
       ])
       expect(nitro.options._noScriptsPagePatterns).toStrictEqual([
-        '/package-code/:org?/:name/v/:version/:filePath(.*)',
-        '/docs/:slug(.*)',
-        '/files/:id(.*)/raw',
+        '/package-code/:org?/:name/v/:version/:filePath(.*)?',
+        '/docs/:slug(.*)?',
+        '/files/:id(.*)/raw{/}?',
       ])
     } finally {
       await nuxt.close()
@@ -313,7 +313,7 @@ describe('collectRou3PageSources', () => {
     expect(collectRou3PageSources(pages, '/app')).toBeUndefined()
   })
 
-  it.each(['/foo/%2A', '/foo/%28bar%29', '/foo/%7Bbar%7D'])('should bail out when %s decodes to route syntax', (path) => {
+  it.each(['/foo/%2A', '/foo/%28bar%29', '/foo/%7Bbar%7D', '/foo/%3Abar'])('should bail out when %s decodes to route syntax', (path) => {
     const pages: NuxtPage[] = [
       { name: 'encoded', path, file: '/app/pages/encoded.vue' },
       { name: 'catchall', path: '/:slug(.*)*', file: '/app/pages/[...slug].vue' },

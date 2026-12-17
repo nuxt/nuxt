@@ -11,15 +11,18 @@ import { crawlLinks } from '#build/nuxt.config.mjs'
 
 let routes: string[]
 
-const plugin: Plugin & ObjectPlugin = defineNuxtPlugin(async () => {
-  if (!import.meta.server || !import.meta.prerender || hashMode) {
-    return
-  }
-  if (routes && !routes.length) { return }
+const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
+  name: 'nuxt:prerender',
+  async setup () {
+    if (!import.meta.server || !import.meta.prerender || hashMode) {
+      return
+    }
+    if (routes && !routes.length) { return }
 
-  routes ||= Array.from(processRoutes(await routerOptions.routes?.(_routes) ?? _routes))
-  const batch = routes.splice(0, 10)
-  prerenderRoutes(batch)
+    routes ||= Array.from(processRoutes(await routerOptions.routes?.(_routes) ?? _routes))
+    const batch = routes.splice(0, 10)
+    prerenderRoutes(batch)
+  },
 })
 
 export default plugin

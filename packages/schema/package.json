@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/schema",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -31,16 +31,10 @@
   ],
   "scripts": {
     "prepack": "node ../../scripts/prepack.ts && tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "build": "tsdown"
   },
   "dependencies": {
-    "@vue/shared": "catalog:build",
-    "defu": "catalog:build",
-    "nostics": "catalog:build",
-    "pathe": "catalog:build",
-    "pkg-types": "catalog:build",
-    "std-env": "catalog:build"
+    "pkg-types": "catalog:build"
   },
   "devDependencies": {
     "@rsbuild/core": "catalog:webpack",
@@ -70,7 +64,6 @@
     "tsdown": "catalog:dev",
     "unctx": "catalog:build",
     "unimport": "catalog:build",
-    "untyped": "catalog:build",
     "vite": "catalog:vite",
     "vitest": "catalog:dev",
     "vue": "catalog:app-runtime",
@@ -91,8 +84,5 @@
       "./package.json": "./package.json"
     },
     "types": "./dist/index.d.mts"
-  },
-  "inlinedDependencies": {
-    "untyped": "2.0.0"
   }
 }

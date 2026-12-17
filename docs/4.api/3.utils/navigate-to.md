@@ -17,7 +17,7 @@ Make sure to always use `await` or `return` on result of `navigateTo` when calli
 ::
 
 ::note
-`navigateTo` cannot be used within Nitro routes. To perform a server-side redirect in Nitro routes, use [`sendRedirect`](https://h3.dev/utils/response#redirectlocation-status-statustext) instead.
+`navigateTo` cannot be used in server routes. To redirect from a server route, return the result of [`sendRedirect`](/docs/api/server/response#sendredirect) from `nuxt/server`, which sets the redirect status and returns the body to send.
 ::
 
 ### Within a Vue Component
@@ -107,6 +107,7 @@ await navigateTo('https://nuxt.com', {
 <script setup lang="ts">
 // will open 'https://nuxt.com' in a new tab
 await navigateTo('https://nuxt.com', {
+  external: true,
   open: {
     target: '_blank',
     windowFeatures: {
@@ -204,7 +205,7 @@ An object accepting the following properties:
 - `open`
 
   - **Type**: `OpenOptions`
-  - Allows navigating to the URL using the [open()](https://developer.mozilla.org/en-US/docs/Web/API/Window/open) method of the window. This is only supported on the client side; on the server, `navigateTo` with `open` is a no-op, though script-protocol URLs are still rejected.
+  - Allows navigating to the URL using the [open()](https://developer.mozilla.org/en-US/docs/Web/API/Window/open) method of the window. This is only supported on the client side; on the server, `navigateTo` with `open` is a no-op, though script-protocol URLs are still rejected. As with a normal navigation, opening an external URL requires `external: true`.
 
     An object accepting the following properties:
 

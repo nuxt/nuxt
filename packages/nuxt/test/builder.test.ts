@@ -246,10 +246,8 @@ describe('builder:watch', { concurrent: false, timeout: 60_000 }, async () => {
     })
 
     let viteWatcher: FSWatcher | undefined
-    nuxt.hook('vite:serverCreated', (server, { isClient }) => {
-      if (isClient) {
-        viteWatcher = server.watcher
-      }
+    nuxt.hook('vite:serverCreated', (server) => {
+      viteWatcher = server.watcher
     })
 
     await build(nuxt)

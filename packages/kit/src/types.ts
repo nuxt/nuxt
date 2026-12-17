@@ -4,7 +4,7 @@ import { resolvePackageDir } from './internal/package-json.ts'
 import { directoryToURL } from './internal/esm.ts'
 
 const TYPE_RESOLVE_OPTIONS = {
-  conditions: ['types', 'import', 'require'] as string[],
+  conditions: ['types', 'import', 'require'],
   extensions: ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'],
 }
 

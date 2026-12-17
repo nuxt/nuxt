@@ -45,7 +45,7 @@ export async function scanComponents (dirs: ComponentsDir[], srcDir: string, rep
 
     // Check if the directory exists (globby will otherwise read it case insensitively on MacOS)
     if (files.length) {
-      const siblings = new Set(await readdir(dirname(dir.path)).catch(() => [] as string[]))
+      const siblings = new Set(await readdir(dirname(dir.path)).catch(() => []))
       const directory = basename(dir.path)
       if (!siblings.has(directory)) {
         const directoryLowerCase = directory.toLowerCase()

@@ -1,6 +1,6 @@
-import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { basename, join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
@@ -10,7 +10,8 @@ import type { NitroConfig, Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { LoadNuxtConfigOptions } from '../src/loader/config.ts'
 import { diffNuxtConfig, loadNuxtConfig } from '../src/loader/config.ts'
 import { getLayerDirectories } from '../src/layers.ts'
-import { withTempDir, writeFiles } from './utils.ts'
+import { configDiagnostics } from '../src/diagnostics/config.ts'
+import { createTempDir, fakePackage, withTempDir, writeFiles } from './utils.ts'
 import type { FixtureFiles } from './utils.ts'
 
 const repoRoot = await findWorkspaceDir()
@@ -154,7 +155,7 @@ describe('loadNuxtConfig', () => {
     })\n`,
   }, async (dir) => {
     const config = await loadNuxtConfig({ cwd: dir })
-    const options = (config.vite as { custom: { self: unknown } }).custom
+    const options = (config.vite as unknown as { custom: { self: unknown } }).custom
     expect(options.self).toBe(options)
   }))
 
@@ -418,4 +419,227 @@ export default defineNuxtConfig({
       ['public.limit', false],
     ])
   })
+})
+
+describe('loadNuxtConfig app config schemas', () => {
+  const tempDir = useWorkspaceDir('app-config-schemas', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: {
+    theme: z.object({ primary: z.string().default('green'), dark: z.boolean().default(false) }).meta({ description: 'Theme' }),
+    icon: { size: z.string().nullable().default(null) },
+  },
+})`,
+    'nuxt.config.ts': `export default defineNuxtConfig({ appConfig: { theme: { primary: 'blue' }, plain: true } })`,
+  })
+
+  it('replaces schemas from layers with their defaults, merged with values from higher layers', async () => {
+    const config = await loadNuxtConfig({ cwd: tempDir })
+    expect(config.appConfig).toEqual({ nuxt: {}, plain: true, theme: { primary: 'blue', dark: false }, icon: { size: null } })
+    expect(config._appConfigSchemas!.map(entry => entry.path.join('.'))).toEqual(['theme', 'icon.size'])
+    expect(config._appConfigSchemas![0]!.json).toMatchObject({ description: 'Theme', type: 'object', properties: { primary: { type: 'string', default: 'green' } } })
+    expect(config._appConfigSchemas![0]!.json).not.toHaveProperty('$schema')
+  })
+})
+
+describe('loadNuxtConfig invalid app config', () => {
+  const tempDir = useWorkspaceDir('invalid-app-config', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: {
+    theme: z.object({ primary: z.enum(['green', 'blue']).default('green'), dark: z.boolean().default(false) }),
+    site: z.object({ name: z.string(), url: z.url().optional() }),
+    range: z.object({ min: z.number().optional() }).refine(range => range.min !== undefined),
+    nav: z.strictObject({ mode: z.enum(['a', 'b']).default('a'), dark: z.boolean().default(false) }),
+  },
+})`,
+    'nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({ appConfig: { theme: { primary: 'purple' }, site: { url: 'not a url' }, nav: { mode: z.string().default('c'), extra: z.number().default(1), dark: 'bad' } } })`,
+  })
+
+  it('warns about values that do not match their schema, but not about missing values', async () => {
+    const warn = vi.spyOn(configDiagnostics, 'NUXT_B5048').mockImplementation(() => ({}) as any)
+    try {
+      const config = await loadNuxtConfig({ cwd: tempDir })
+      expect(config.appConfig.theme).toEqual({ primary: 'purple', dark: false })
+      expect(warn.mock.calls.map(([params]) => (params as { issues: string }).issues)).toEqual([
+        expect.stringMatching(/^`appConfig\.theme\.primary`: /),
+        expect.stringMatching(/^`appConfig\.site\.url`: /),
+        expect.stringMatching(/^`appConfig\.nav\.dark`: [^\n]+$/),
+      ])
+      expect(config._appConfigSchemas!.filter(entry => entry.invalid).map(entry => entry.invalid)).toEqual([
+        { 'theme.primary': 'purple' },
+        { 'site.url': 'not a url' },
+        { 'nav.dark': 'bad' },
+      ])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
+describe('loadNuxtConfig whole app config schema', () => {
+  const tempDir = useWorkspaceDir('whole-app-config-schema', {
+    'layers/base/nuxt.config.ts': `import { z } from 'zod'
+export default defineNuxtConfig({
+  appConfig: z.object({
+    theme: z.object({ primary: z.string().default('green'), dark: z.boolean().default(false) }),
+  }),
+})`,
+    'nuxt.config.ts': `export default defineNuxtConfig({ appConfig: { theme: { primary: 'blue' } } })`,
+  })
+
+  it('uses values from higher layers as the defaults of a schema for the whole app config', async () => {
+    const config = await loadNuxtConfig({ cwd: tempDir })
+    expect(config.appConfig).toEqual({ nuxt: {}, theme: { primary: 'blue', dark: false } })
+    expect(config._appConfigSchemas!.map(entry => entry.path)).toEqual([[]])
+    expect(config._appConfigSchemas![0]!.json).toMatchObject({ type: 'object', properties: { theme: { type: 'object' } } })
+  })
+})
+
+describe('loadNuxtConfig options resolver', () => {
+  const nuxtPackage = (name: string, config: string): FixtureFiles => ({
+    [`node_modules/${name}/package.json`]: { name, version: '4.0.0', type: 'module', exports: { '.': './index.js', './config': './config.js' } },
+    [`node_modules/${name}/index.js`]: 'export {}\n',
+    [`node_modules/${name}/config.js`]: config,
+  })
+
+  it('should apply the `@nuxt/schema` defaults of a Nuxt version without an options resolver', () => withTempDir({
+    ...nuxtPackage('nuxt', 'export const defineNuxtConfig = config => config\n'),
+    ...fakePackage('@nuxt/schema', `export const NuxtConfigSchema = {
+      rootDir: { $resolve: val => val ?? process.cwd() },
+      srcDir: { $resolve: async (val, get) => val ?? await get('rootDir') },
+      dir: { pages: 'pages' },
+      runtimeConfig: { public: {}, app: {} },
+      nitro: {},
+      resolvedBy: 'legacy',
+    }\n`),
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: false })\n',
+    'layers/base/nuxt.config.ts': `export default defineNuxtConfig({ dir: { pages: 'custom-pages' } })\n`,
+  }, async (dir) => {
+    const config = await loadNuxtConfig({ cwd: dir })
+    expect(config).toMatchObject({ ssr: false, srcDir: dir, resolvedBy: 'legacy', dir: { pages: 'custom-pages' } })
+
+    const layer = config._layers.find(layer => layer.cwd === join(dir, 'layers/base'))
+    expect(layer?.config).toMatchObject({ srcDir: join(dir, 'layers/base'), dir: { pages: 'custom-pages' } })
+    expect(layer?.config).not.toHaveProperty('resolvedBy')
+  }))
+
+  it('should resolve layers with a schema that reads options outside the layer schema', () => withTempDir({
+    ...nuxtPackage('nuxt', 'export const defineNuxtConfig = config => config\n'),
+    ...fakePackage('@nuxt/schema', `export const NuxtConfigSchema = {
+      rootDir: { $resolve: val => val ?? process.cwd() },
+      future: { compatibilityVersion: { $resolve: val => typeof val === 'number' ? val : 3 } },
+      srcDir: { $resolve: async (val, get) => {
+        if (typeof val === 'string') { return val }
+        const isV4 = (await get('future')).compatibilityVersion === 4
+        return isV4 ? await get('rootDir') + '/app' : await get('rootDir')
+      } },
+      dir: { pages: 'pages' },
+      runtimeConfig: { public: {}, app: {} },
+      nitro: {},
+      resolvedBy: 'legacy',
+    }\n`),
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: false, future: { compatibilityVersion: 4 } })\n',
+    'layers/base/nuxt.config.ts': `export default defineNuxtConfig({ dir: { pages: 'custom-pages' } })\n`,
+  }, async (dir) => {
+    const config = await loadNuxtConfig({ cwd: dir })
+    expect(config).toMatchObject({ ssr: false, srcDir: join(dir, 'app'), dir: { pages: 'custom-pages' } })
+
+    const rootLayer = config._layers.find(layer => layer.cwd === dir)
+    expect(rootLayer?.config).toMatchObject({ ssr: false, srcDir: join(dir, 'app') })
+    expect(rootLayer?.config.future).toEqual({ compatibilityVersion: 4 })
+
+    const layer = config._layers.find(layer => layer.cwd === join(dir, 'layers/base'))
+    expect(layer?.config).toMatchObject({ srcDir: join(dir, 'layers/base'), dir: { pages: 'custom-pages' } })
+    expect(layer?.config).not.toHaveProperty('future')
+  }))
+
+  it('should prefer `nuxt-nightly` installed in the project over `nuxt` installed alongside kit', () => withTempDir({
+    ...nuxtPackage('nuxt-nightly', `export const defineNuxtConfig = config => config
+export const resolveLayerOptions = config => config
+export const resolveNuxtOptions = config => ({ ...config, runtimeConfig: {}, nitro: {}, resolvedBy: 'nuxt-nightly' })\n`),
+  }, async (dir) => {
+    const config = await loadNuxtConfig({ cwd: dir })
+    expect(config).toMatchObject({ resolvedBy: 'nuxt-nightly' })
+  }))
+})
+
+describe('loadNuxtConfig without nuxt installed', () => {
+  let kitRoot: string
+  let kitDir: string
+  let loadConfigWithoutNuxt: typeof loadNuxtConfig
+
+  // a copy of kit outside the workspace, so neither `nuxt` nor `@nuxt/schema` is resolvable from it
+  beforeAll(async () => {
+    kitRoot = await createTempDir()
+    const packagesDir = join(repoRoot, 'packages')
+    kitDir = join(kitRoot, 'packages/kit')
+    await cp(join(packagesDir, 'kit/src'), join(kitDir, 'src'), { recursive: true })
+    await cp(join(packagesDir, 'kit/package.json'), join(kitDir, 'package.json'))
+    const kitModules = join(packagesDir, 'kit/node_modules')
+    await mkdir(join(kitDir, 'node_modules'))
+    for (const name of await readdir(kitModules)) {
+      if (name !== '@nuxt') {
+        await symlink(join(kitModules, name), join(kitDir, 'node_modules', name), 'junction')
+      }
+    }
+    for (const name of await readdir(packagesDir)) {
+      if (name !== 'kit') {
+        await symlink(join(packagesDir, name), join(kitRoot, 'packages', name), 'junction')
+      }
+    }
+    const kit: typeof import('../src/loader/config.ts') = await import(pathToFileURL(join(kitDir, 'src/loader/config.ts')).href)
+    loadConfigWithoutNuxt = kit.loadNuxtConfig
+  })
+
+  afterAll(() => rm(kitRoot, { recursive: true, force: true }))
+
+  it('should apply the defaults of `@nuxt/schema` installed in the project', () => withTempDir({
+    ...fakePackage('@nuxt/schema', `export const NuxtConfigSchema = {
+      rootDir: { $resolve: val => val ?? process.cwd() },
+      srcDir: { $resolve: async (val, get) => val ?? await get('rootDir') },
+      dir: { pages: 'pages' },
+      runtimeConfig: { public: {}, app: {} },
+      nitro: {},
+      resolvedBy: 'schema',
+    }\n`),
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: false })\n',
+    'layers/base/nuxt.config.ts': `export default defineNuxtConfig({ dir: { pages: 'custom-pages' } })\n`,
+  }, async (dir) => {
+    const config = await loadConfigWithoutNuxt({ cwd: dir })
+    expect(config).toMatchObject({ ssr: false, srcDir: dir, resolvedBy: 'schema', dir: { pages: 'custom-pages' } })
+
+    const layer = config._layers.find(layer => layer.cwd === join(dir, 'layers/base'))
+    expect(layer?.config).toMatchObject({ srcDir: join(dir, 'layers/base'), dir: { pages: 'custom-pages' } })
+    expect(layer?.config).not.toHaveProperty('resolvedBy')
+  }))
+
+  it('should apply the defaults of `@nuxt/schema` installed alongside kit', () => withTempDir({
+    'nuxt.config.ts': 'export default defineNuxtConfig({ ssr: false })\n',
+  }, async (dir) => {
+    await writeFiles(kitDir, fakePackage('@nuxt/schema', `export const NuxtConfigSchema = {
+      rootDir: { $resolve: val => val ?? process.cwd() },
+      srcDir: { $resolve: async (val, get) => val ?? await get('rootDir') },
+      runtimeConfig: { public: {}, app: {} },
+      nitro: {},
+      resolvedBy: 'kit-schema',
+    }\n`))
+    try {
+      const config = await loadConfigWithoutNuxt({ cwd: dir })
+      expect(config).toMatchObject({ ssr: false, srcDir: dir, resolvedBy: 'kit-schema' })
+    } finally {
+      await rm(join(kitDir, 'node_modules/@nuxt'), { recursive: true, force: true })
+    }
+  }))
+
+  it.each<[string, FixtureFiles]>([
+    ['the project has `@nuxt/schema` without config defaults', fakePackage('@nuxt/schema', 'export {}\n')],
+    ['no `@nuxt/schema` is installed', {}],
+  ])('should throw NUXT_B8006 when %s', (_, files) => withTempDir({
+    ...files,
+    'nuxt.config.ts': 'export default defineNuxtConfig({})\n',
+  }, async (dir) => {
+    await expect(loadConfigWithoutNuxt({ cwd: dir })).rejects.toMatchObject({ code: 'NUXT_B8006' })
+  }))
 })

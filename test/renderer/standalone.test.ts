@@ -141,7 +141,7 @@ describe('renderer without a server builder', () => {
     ['buffered render', { ssr: true, streaming: false }],
     ['streamed render', { ssr: true, streaming: true }],
     ['spa shell', { ssr: false, streaming: false }],
-  ])('does not modulepreload the entry script of a %s', async (_, rules) => {
+  ])('modulepreloads the entry script of a %s, which a hash-based CSP relies on', async (_, rules) => {
     const event = createEvent('/', { headers: { 'user-agent': 'Mozilla/5.0' } })
     const { html } = await render('/', { getRouteRules: () => rules }, event)
 
@@ -150,7 +150,8 @@ describe('renderer without a server builder', () => {
 
     const entry = html.match(/<script type="module" src="([^"]+)"/)?.[1]
     expect(entry).toBeTruthy()
-    expect(html).not.toMatch(new RegExp(`<link rel="modulepreload"[^>]*href="${entry}"`))
+    const preloaded = [...html.matchAll(/<link rel="modulepreload"[^>]*href="([^"]+)"/g)].map(match => match[1])
+    expect(preloaded).toContain(entry)
   })
 
   it('does not key the payload url of a cached route on the build id', async () => {
@@ -158,6 +159,32 @@ describe('renderer without a server builder', () => {
 
     expect(html).toContain('data-src="/_payload.json?page=2"')
     expect(html).toContain('rel="preload" as="fetch" crossorigin="anonymous" href="/_payload.json?page=2"')
+  })
+
+  it('renders a payload only for a `_payload.json` url', async () => {
+    const getRouteRules = () => ({ ssr: true, isr: 60 })
+    const payload = await render('/about/_payload.json', { getRouteRules, matchRouteRules: getRouteRules })
+    expect(payload.response.headers.get('content-type')).toContain('application/json')
+
+    for (const path of ['/about/_payload-json', '/about/_payload/json', '/about/_payloadxjson?page=2']) {
+      const { response } = await render(path, { getRouteRules, matchRouteRules: getRouteRules })
+      expect(response.headers.get('content-type')).toContain('text/html')
+    }
+  })
+
+  it('renders a payload only when the route rules of its page route extract one', async () => {
+    const matchRouteRules = vi.fn((path: string) => path === '/about' ? { ssr: true, isr: 60 } : { ssr: true })
+
+    const payload = await render('/about/_payload.json?_b=1', { getRouteRules: () => ({ ssr: true }), matchRouteRules })
+    expect(payload.response.headers.get('content-type')).toContain('application/json')
+    expect(matchRouteRules).toHaveBeenCalledWith('/about', expect.anything())
+
+    for (const pageRules of [{ ssr: true }, { ssr: false, isr: 60 }]) {
+      const { response, html } = await render('/about/_payload.json', { getRouteRules: () => ({ ssr: true, isr: 60 }), matchRouteRules: () => pageRules })
+      expect(response.headers.get('content-type')).toContain('text/html')
+      expect(html).not.toContain('_payload.json/_payload.json')
+      expect(html).toContain('id="__NUXT_DATA__"')
+    }
   })
 
   it('serves the client-only shell for a route the rules opt out of ssr', async () => {

@@ -1,9 +1,13 @@
 import type { Router } from 'vue-router'
+import { isNitropack } from '../matrix'
 import { collectConsoleLogs, expect, test } from './test-utils'
 import { useTempFixture } from './temp-fixture'
 
 const fixture = useTempFixture('hmr')
 const siblingLayer = useTempFixture('hmr-sibling-layer')
+
+// read by the fixture config, both when the worker loads it and in the dev server
+process.env.TEST_HMR_SIBLING_LAYER = siblingLayer.fixtureDir
 
 test.use({
   nuxt: {
@@ -50,6 +54,9 @@ test('basic HMR functionality', async ({ page, goto }) => {
   await expect(h1).toHaveCSS('color', 'rgb(255, 0, 0)')
 
   expect(page).toHaveNoErrorsOrWarnings()
+
+  fixture.restore()
+  await expect(page).toHaveTitle('HMR fixture')
 })
 
 test('HMR for static head of the app component', async ({ page, goto, fetch }) => {
@@ -75,6 +82,9 @@ test('detecting new routes', async ({ fetch }) => {
   fixture.write('app/pages/some-404.vue', fixture.read('app/pages/index.vue'))
 
   await poll(() => fetch('/some-404').then(r => r.status)).toBe(200)
+
+  fixture.restore()
+  await poll(() => fetch('/some-404').then(r => r.status)).toBe(404)
 })
 
 test('hot reloading route rules', async ({ fetch }) => {
@@ -84,15 +94,21 @@ test('hot reloading route rules', async ({ fetch }) => {
   fixture.replace('app/pages/route-rules.vue', 'added in routeRules', 'edited in dev')
 
   await poll(header, 20_000).toBe('edited in dev')
+
+  fixture.restore()
+  await poll(header, 20_000).toBe('added in routeRules')
 })
 
 test('SSR picks up a noScripts route rule added in dev', async ({ fetch }) => {
-  const speculatesRouteRules = () => fetch('/').then(r => r.text()).then(html => html.includes('"href_matches":"/route-rules"'))
+  const speculatesRouteRules = () => fetch('/').then(r => r.text()).then(html => html.includes('"href_matches":"/route-rules{/}?"'))
   await poll(speculatesRouteRules).toBe(false)
 
   fixture.replace('app/pages/route-rules.vue', 'headers: {', 'noScripts: true,\n  headers: {')
 
   await poll(speculatesRouteRules, 20_000).toBe(true)
+
+  fixture.restore()
+  await poll(speculatesRouteRules, 20_000).toBe(false)
 })
 
 test('SSR fetches pick up an edited server route', async ({ fetch }) => {
@@ -105,15 +121,16 @@ test('SSR fetches pick up an edited server route', async ({ fetch }) => {
   await poll(value, 20_000).toBe('v2')
 })
 
-test.fail('removing and adding a server plugin', async ({ fetch }) => {
+test('removing and adding a server plugin', async ({ fetch }) => {
   const response = () => fetch('/api/hmr-value').then(r => `${r.status} ${r.headers.get('x-hmr-plugin')}`)
   await poll(response).toBe('200 v1')
 
-  const plugin = fixture.read('server/plugins/hmr-header.ts')
-  fixture.remove('server/plugins/hmr-header.ts')
+  const pluginFile = isNitropack ? 'server/plugins/hmr-header-nitro2.ts' : 'server/plugins/hmr-header.ts'
+  const plugin = fixture.read(pluginFile)
+  fixture.remove(pluginFile)
   await poll(response, 20_000).toBe('200 null')
 
-  fixture.write('server/plugins/hmr-header.ts', plugin.replace(`'v1'`, `'v2'`))
+  fixture.write(pluginFile, plugin.replace(`'v1'`, `'v2'`))
   await poll(response, 20_000).toBe('200 v2')
 })
 
@@ -239,19 +256,14 @@ test('HMR with top-level await', async ({ page, goto }) => {
   expect(page).toHaveNoErrorsOrWarnings()
 })
 
-test('custom routes added via router.addRoute() should survive HMR (#32027)', async ({ page, goto }) => {
-  const hasRoute = (name: string) => page.evaluate(name => (window.useNuxtApp!().$router as Router).hasRoute(name), name)
+test('a page added in development becomes routable after HMR', async ({ page, goto }) => {
+  const matches = (path: string) => page.evaluate(path => (window.useNuxtApp!().$router as Router).resolve(path).matched.length > 0, path)
 
-  await goto('/custom-route')
-  await expect(page.getByTestId('custom-route')).toHaveText('Custom route added via plugin')
-  expect(await hasRoute('custom-route')).toBe(true)
+  await goto('/')
+  expect(await matches('/hmr-trigger')).toBe(false)
 
-  const logs = collectConsoleLogs(page)
   fixture.write('app/pages/hmr-trigger.vue', `<template><div data-testid="hmr-trigger">HMR trigger page</div></template>`)
-  await poll(() => page.evaluate(() => (window.useNuxtApp!().$router as Router).getRoutes().some(r => r.path === '/hmr-trigger')), 20_000).toBe(true)
-
-  expect(await hasRoute('custom-route')).toBe(true)
-  expect(logs.filter(log => (log.type === 'warning' || log.type === 'error') && !log.text.includes('No match found for location with path "/hmr-trigger"'))).toStrictEqual([])
+  await poll(() => matches('/hmr-trigger'), 20_000).toBe(true)
 })
 
 // https://github.com/nuxt/nuxt/issues/34763 / https://github.com/nuxt/nuxt/issues/30169

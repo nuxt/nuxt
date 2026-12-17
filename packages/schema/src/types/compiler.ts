@@ -1,4 +1,4 @@
-import type { JavascriptExtension } from '../utils/definition.ts'
+import type { JavascriptExtension } from './utils.ts'
 
 export interface KeyedFunction {
   /**
@@ -43,6 +43,7 @@ export interface KeyedFunctionFactory extends Pick<KeyedFunction, 'argumentLengt
 export interface NuxtCompilerOptions {
   /**
    * Enable scanning of directories for Nuxt compiler transformations.
+   * @default true
    */
   scan?: boolean
 }

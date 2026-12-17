@@ -23,7 +23,7 @@ describe.skipIf(!runsOncePerEnvInMatrix)('server auto-imports registered by a mo
 })
 
 describe.skipIf(!runsOnceInMatrix)('server auto-imports in a build that clears the build directory after loading', () => {
-  let server: { default: { fetch: (request: Request) => Promise<Response> } }
+  let server: { default: { fetch: (request: Request) => Response | Promise<Response> } }
 
   beforeAll(async () => {
     const rootDir = fileURLToPath(copyFixture('server-module-imports', `server-module-imports-cleared-${projectSuffix}`))
@@ -42,7 +42,7 @@ describe.skipIf(!runsOnceInMatrix)('server auto-imports in a build that clears t
   }, 240 * 1000)
 
   it('serves `#imports/server` and `#imports`', async () => {
-    const [modern, legacy] = await Promise.all(['/api/module-dep', '/api/module-legacy'].map(path => server.default.fetch(new Request(`http://localhost${path}`)).then(r => r.json())))
+    const [modern, legacy] = await Promise.all(['/api/module-dep', '/api/module-legacy'].map(async path => (await server.default.fetch(new Request(`http://localhost${path}`))).json()))
     expect(modern).toEqual({ injected: 'module-only-dep', barrel: 'module-only-dep' })
     expect(legacy).toEqual({ legacy: 'module-only-dep' })
   })

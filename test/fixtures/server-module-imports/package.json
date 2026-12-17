@@ -3,7 +3,7 @@
   "type": "module",
   "name": "fixture-server-module-imports",
   "scripts": {
-    "test:types": "nuxt prepare && npx vue-tsc -b --noEmit"
+    "test:types": "nuxt prepare && vue-tsc -b --noEmit"
   },
   "dependencies": {
     "nuxt": "workspace:*"

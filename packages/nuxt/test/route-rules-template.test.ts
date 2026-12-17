@@ -30,6 +30,14 @@ async function getRouteRulesTemplate (sensitive: boolean, baseURL?: string, rout
   }
 }
 
+/** The template for `routeRules`, as the server builder has recorded `payloadRouteRuleKeys` as generated. */
+function getRouteRulesTemplateWithGeneratedKeys (routeRules: Record<string, any>, payloadRouteRuleKeys: string[] = []) {
+  const nuxt = {
+    options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: payloadRouteRuleKeys },
+  } as unknown as Nuxt
+  return routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
+}
+
 describe('route rules template', () => {
   it('matches with the build-time `sensitive` setting', async () => {
     for (const sensitive of [true, false]) {
@@ -68,6 +76,27 @@ describe('route rules template', () => {
   it('leaves rules without client-side options out of the matcher', async () => {
     const contents = await getRouteRulesTemplate(true, undefined, { '/headers/**': { headers: { 'x-test': '1' } }, '/__nuxt_error': { cache: false } })
     expect(contents).toBe(await getRouteRulesTemplate(true, undefined, {}))
+  })
+
+  it('leaves generated payload rules out of the matcher', async () => {
+    expect(await getRouteRulesTemplateWithGeneratedKeys({ '/spa': { ssr: false }, '/spa/_payload.json': { ssr: true } }, ['/spa/_payload.json']))
+      .toBe(await getRouteRulesTemplateWithGeneratedKeys({ '/spa': { ssr: false } }))
+  })
+
+  it('keeps the rules of a page whose path ends in `/_payload.js`', async () => {
+    const matcher = await evaluateMatcher(await getRouteRulesTemplateWithGeneratedKeys({
+      '/download/_payload.js': { ssr: false },
+      '/layout/_payload.js': { appLayout: 'special' },
+    }))
+    expect(matcher('/download/_payload.js').ssr).toBe(false)
+    expect(matcher('/layout/_payload.js').appLayout).toBe('special')
+  })
+
+  it('keeps a rule authored for a payload URL the generation did not touch', async () => {
+    const matcher = await evaluateMatcher(await getRouteRulesTemplateWithGeneratedKeys({
+      '/legacy/_payload.json': { redirect: '/new' },
+    }, ['/legacy/second/_payload.json']))
+    expect(matcher('/legacy/_payload.json').redirect).toBe('/new')
   })
 
   it('matches base-relative paths when app.baseURL is set', async () => {
@@ -166,6 +195,23 @@ describe('route rules template', () => {
     const matcher = await evaluateMatcher(await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! }))
     expect(matcher('/blog/cafe').appMiddleware).toEqual({ auth: true })
   })
+
+  it.each(['nitro', 'vite'])('keeps `appMiddleware` that any reading of a path enables with the %s server builder', async (serverBuilder) => {
+    for (const enabled of [{ auth: true }, 'auth', ['auth']]) {
+      const matcher = await evaluateMatcher(await getRouteRulesTemplate(false, undefined, {
+        '/en/:page': { appMiddleware: { auth: false } },
+        '/:locale/admin/**': { appMiddleware: enabled },
+        '/admin/**': { appMiddleware: enabled },
+        '/admin/login': { appMiddleware: { auth: false } },
+      }, serverBuilder))
+      for (const path of ['/en/admin%2Fusers', '/en/admin%2fusers', '/en/admin/users', '/admin/users']) {
+        expect(matcher(path).appMiddleware, `${JSON.stringify(enabled)} ${path}`).toEqual({ auth: true })
+      }
+      for (const path of ['/en/admin', '/admin/login', '/admin%2Flogin', '//admin/login']) {
+        expect(matcher(path).appMiddleware, `${JSON.stringify(enabled)} ${path}`).toEqual({ auth: false })
+      }
+    }
+  })
 })
 
 async function evaluateMatcher (contents: string) {
@@ -193,6 +239,11 @@ describe('wildcard route rule redirects', () => {
     expect(matcher('/param/Some-ID/A/b').redirect).toBe('/new/A/b')
     expect(matcher('/caf%C3%A9/A/b').redirect).toBe('/new/A/b')
     expect(matcher('/exact').redirect).toBe('/new/exact')
+    for (const path of ['//old/A/b', '/old//A/b', '/%2Fold/A/b', '/old%2FA/b']) {
+      expect(matcher(path).redirect, path).toBe('/new/A/b')
+    }
+    expect(matcher('/old%2F%2FA%2Fb').redirect).toBe('/new/A%2Fb')
+    expect(matcher('//old/sub/A').redirect).toBe('/sub/A')
   })
 
   it('moves the tail of the path onto the target from a lone catch-all rule', async () => {
@@ -255,6 +306,29 @@ describe('route rule redirects', () => {
       await nuxt.close()
     }
   })
+
+  it('adds no route for a redirect the payload generation added', async () => {
+    const nuxt = await loadNuxt({
+      cwd: pagesFixtureDir,
+      ready: true,
+      overrides: {
+        routeRules: {
+          '/moved': { redirect: '/new' },
+          // as `setupPayloadRouteRules` adds them for a route with its own redirect
+          '/moved/_payload.json': { ssr: true, redirect: '/new' },
+          '/legacy/_payload.json': { redirect: '/new' },
+        },
+      },
+    })
+    nuxt.options._payloadRouteRuleKeys = ['/moved/_payload.json']
+    try {
+      const pages: NuxtPage[] = []
+      await nuxt.callHook('pages:extend', pages)
+      expect(pages.map(page => page.path)).toEqual(['/moved', '/legacy/_payload.json'])
+    } finally {
+      await nuxt.close()
+    }
+  })
 })
 
 describe('router options template', () => {
@@ -286,5 +360,10 @@ describe('router options template', () => {
   it('uses `sensitive` from the config', async () => {
     const contents = await getRouterOptionsTemplate('const options = { sensitive: false }\nexport default options')
     expect(contents.trim().split('\n').slice(-2)).toEqual(['sensitive: true,', '}'])
+  })
+
+  it('sets `sensitive` only once', async () => {
+    const contents = await getRouterOptionsTemplate('export default {}')
+    expect(contents.match(/\bsensitive\b/g)).toHaveLength(1)
   })
 })

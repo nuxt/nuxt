@@ -4,7 +4,7 @@
   "name": "fixture-route-types-permissive",
   "scripts": {
     "build": "nuxt build",
-    "test:types": "nuxt prepare && npx vue-tsc -b --noEmit"
+    "test:types": "nuxt prepare && vue-tsc -b --noEmit"
   },
   "dependencies": {
     "nuxt": "workspace:*"

@@ -1,5 +1,5 @@
 import { computed, getCurrentInstance, getCurrentScope, inject, isRef, isShallow, nextTick, onBeforeMount, onScopeDispose, onServerPrefetch, onUnmounted, queuePostFlushCb, ref, shallowRef, toRef, toValue, unref, watch } from 'vue'
-import type { ComputedRef, MaybeRefOrGetter, MultiWatchSources, Ref } from 'vue'
+import type { ComponentInternalInstance, ComputedRef, MaybeRefOrGetter, MultiWatchSources, Ref } from 'vue'
 import { hashFunction, hashKey } from '../utils/hash'
 import { debounceTick } from '../utils/debounce-tick'
 import type { NuxtApp } from '../nuxt'
@@ -134,7 +134,7 @@ export interface AsyncDataOptions<
 > extends BaseAsyncDataOptions<ResT, DataT, PickKeys, DefaultT> {
   /**
    * Provide a function which returns cached data.
-   * An `undefined` return value will trigger a fetch.
+   * An `undefined` return value will trigger a fetch, except on the server when this render has already fetched the key.
    * Default is `key => nuxt.isHydrating ? nuxt.payload.data[key] : nuxt.static.data[key]` which only caches data when payloadExtraction is enabled.
    */
   getCachedData?: (key: string, nuxtApp: NuxtApp, context: { cause: AsyncDataRefreshCause }) => NoInfer<DataT> | undefined
@@ -153,7 +153,7 @@ export interface AsyncDataOptionsWithTransform<
 > extends BaseAsyncDataOptions<ResT, DataT, PickKeys, DefaultT> {
   /**
    * Provide a function which returns cached data.
-   * An `undefined` return value will trigger a fetch.
+   * An `undefined` return value will trigger a fetch, except on the server when this render has already fetched the key.
    * Default is `key => nuxt.isHydrating ? nuxt.payload.data[key] : nuxt.static.data[key]` which only caches data when payloadExtraction is enabled.
    */
   getCachedData?: (key: string, nuxtApp: NuxtApp, context: { cause: AsyncDataRefreshCause }) => NoInfer<DataT | undefined>
@@ -409,7 +409,7 @@ export function _createUseAsyncData<
       const isKeyReactive = isRef(_key) || typeof _key === 'function'
 
       // Validate arguments
-      const key = (isKeyReactive ? computed(() => toValue(_key)!) : { value: _key as string }) as { readonly value: string }
+      const key = (isKeyReactive ? computed(() => toValue(_key)!) : { value: _key }) as { readonly value: string }
       if (!key.value || typeof key.value !== 'string') {
         throw dataDiagnostics.NUXT_E3008()
       }
@@ -437,6 +437,9 @@ export function _createUseAsyncData<
       if (import.meta.server && stripNeverHydratedData && opts.serialize === undefined && getCurrentInstance() && inject(neverHydratedSymbol, false)) {
         opts = { ...opts, serialize: false }
       }
+
+      const setupInstance = import.meta.client ? getCurrentInstance() : null
+      const isHydrating = () => import.meta.client && (nuxtApp.isHydrating === true || isHydratingComponent(nuxtApp, setupInstance))
 
       opts.server ??= true
       opts.default ??= getDefault as () => DefaultT
@@ -484,12 +487,25 @@ export function _createUseAsyncData<
       let lastEntry: NuxtApp['_asyncData'][string] | undefined
       const getEntry = () => nuxtApp._asyncData[key.value] ?? lastEntry
 
+      function getInitialCachedData (key: string) {
+        if (import.meta.client && !nuxtApp.isHydrating && isHydratingComponent(nuxtApp, setupInstance)) {
+          const prev = nuxtApp.isHydrating
+          nuxtApp.isHydrating = true
+          try {
+            return opts.getCachedData!(key, nuxtApp, { cause: 'initial' })
+          } finally {
+            nuxtApp.isHydrating = prev
+          }
+        }
+        return opts.getCachedData!(key, nuxtApp, { cause: 'initial' })
+      }
+
       // Create or use a shared asyncData entity
       function createInitialFetch () {
         const initialFetchOptions: AsyncDataExecuteOptions = { cause: 'initial', dedupe: opts.dedupe }
         const existing = nuxtApp._asyncData[key.value]
         if (!existing?._init) {
-          initialFetchOptions.cachedData = opts.getCachedData!(key.value, nuxtApp, { cause: 'initial' })
+          initialFetchOptions.cachedData = getInitialCachedData(key.value)
           nuxtApp._asyncData[key.value] = buildAsyncData(nuxtApp, key.value, _handler, opts, initialFetchOptions.cachedData)
           nuxtApp._asyncData[key.value]!._initialCachedData = initialFetchOptions.cachedData
         } else if (nuxtApp._asyncDataPromises[key.value]) {
@@ -499,7 +515,12 @@ export function _createUseAsyncData<
         lastEntry = nuxtApp._asyncData[key.value]
         // otherwise let execute() perform a fresh getCachedData lookup so subscribers that mount
         // after the initial fetch has settled still go through getCachedData (#35116)
-        return () => nuxtApp._asyncData[key.value]!.execute(initialFetchOptions)
+        return () => {
+          const execOptions = import.meta.client && !('cachedData' in initialFetchOptions) && !nuxtApp.isHydrating && isHydratingComponent(nuxtApp, setupInstance)
+            ? { ...initialFetchOptions, cachedData: getInitialCachedData(key.value) }
+            : initialFetchOptions
+          return nuxtApp._asyncData[key.value]!.execute(execOptions)
+        }
       }
 
       const initialFetch = createInitialFetch()
@@ -531,7 +552,7 @@ export function _createUseAsyncData<
       // Client side
       if (import.meta.client) {
         // Setup hook callbacks once per instance
-        const instance = getCurrentInstance()
+        const instance = setupInstance
         const inComponentSetup = !!instance || isWithinVaporComponent()
 
         if (fetchOnServer && opts.immediate) {
@@ -553,14 +574,17 @@ export function _createUseAsyncData<
         const isWithinClientOnly = inComponentSetup && (instance?._nuxtClientOnly || inject(clientOnlySymbol, false))
 
         const hasServerData = Object.hasOwn(nuxtApp.payload.data, key.value)
+        const hasHydratedData = asyncData._initialCachedData !== undefined || (hasServerData && opts.getCachedData === getDefaultCachedData)
 
-        if (fetchOnServer && nuxtApp.isHydrating && (asyncData.error.value || (asyncData.data.value !== undefined && (hasServerData || asyncData._initialCachedData !== undefined)))) {
+        if (fetchOnServer && isHydrating() && (asyncData.error.value || (asyncData.data.value !== undefined && hasHydratedData))) {
           // 1. Hydration (server: true): no fetch
-          if (pendingWhenIdle) {
-            asyncData.pending.value = false
+          if (!nuxtApp._asyncDataPromises[key.value]) {
+            if (pendingWhenIdle) {
+              asyncData.pending.value = false
+            }
+            asyncData.status.value = asyncData.error.value ? 'error' : 'success'
           }
-          asyncData.status.value = asyncData.error.value ? 'error' : 'success'
-        } else if (inComponentSetup && ((!isWithinClientOnly && nuxtApp.payload.serverRendered && nuxtApp.isHydrating && (!fetchOnServer || hasServerData)) || opts.lazy) && opts.immediate) {
+        } else if (inComponentSetup && ((!isWithinClientOnly && nuxtApp.payload.serverRendered && isHydrating() && (!fetchOnServer || hasServerData)) || opts.lazy) && opts.immediate) {
           // 2. Initial load (server: false): fetch on mounted
           // 3. Initial load or navigation (lazy: true): fetch on mounted
           if (instance) {
@@ -603,7 +627,7 @@ export function _createUseAsyncData<
                 if (!nuxtApp._asyncData[newKey]?._init) {
                   // Resolve the new key's cached data before seeding the container, so getCachedData
                   // cannot see the previous key's display-only data as a cache hit for the new key.
-                  const cachedData = opts.getCachedData!(newKey, nuxtApp, { cause: 'initial' })
+                  const cachedData = getInitialCachedData(newKey)
                   initialFetchOptions.cachedData = cachedData
                   const initialValue = (oldKey && hadData && cachedData === undefined)
                     ? nuxtApp._asyncData[oldKey]!.data.value as NoInfer<DataT>
@@ -722,15 +746,15 @@ export const useLazyAsyncData: UseAsyncData = _createUseAsyncData({
 function writableComputedRef<T> (getter: () => Ref<T>, shallow = false): Ref<T> {
   const forwardedRef = computed({
     get () {
-      return getter()?.value as T
+      return getter()?.value
     },
-    set (value: T) {
+    set (value) {
       const ref = getter()
       if (ref) {
         ref.value = value
       }
     },
-  }) as unknown as Ref<T>
+  })
 
   if (shallow) {
     // Give the forwarding ref the same reactivity depth as the ref it forwards to, so
@@ -842,6 +866,7 @@ function clearNuxtDataByKey (nuxtApp: NuxtApp, key: string): void {
     }
     nuxtApp._asyncData[key]!.status.value = 'idle'
     nuxtApp._asyncData[key]!._initialCachedData = undefined
+    nuxtApp._asyncData[key]!._handlerSettled = false
   }
 
   delete nuxtApp._asyncDataPromises[key]
@@ -855,7 +880,7 @@ function pick (obj: Record<string, any>, keys: string[]) {
   return newObj
 }
 
-export type CreatedAsyncData<ResT, NuxtErrorDataT = unknown, DataT = ResT, DefaultT = undefined> = Omit<_AsyncData<DataT | DefaultT, (NuxtErrorDataT extends Error | NuxtError ? NuxtErrorDataT : NuxtError<NuxtErrorDataT>)>, 'clear' | 'refresh'> & { _on: () => void, _off: () => void, _hash?: Record<string, string | undefined>, _default: () => unknown, _init: boolean, _deps: number, _execute: (opts?: AsyncDataExecuteOptions) => Promise<void>, _abortController?: AbortController }
+export type CreatedAsyncData<ResT, NuxtErrorDataT = unknown, DataT = ResT, DefaultT = undefined> = Omit<_AsyncData<DataT | DefaultT, (NuxtErrorDataT extends Error | NuxtError ? NuxtErrorDataT : NuxtError<NuxtErrorDataT>)>, 'clear' | 'refresh'> & { _on: () => void, _off: () => void, _hash?: Record<string, string | undefined>, _default: () => unknown, _init: boolean, _handlerSettled: boolean, _deps: number, _execute: (opts?: AsyncDataExecuteOptions) => Promise<void>, _abortController?: AbortController }
 
 function buildAsyncData<
   ResT,
@@ -907,8 +932,7 @@ function buildAsyncData<
         dataDiagnostics.NUXT_E3005()
       }
       if (nuxtApp._asyncDataPromises[key]) {
-        if ((opts.dedupe ?? options.dedupe) === 'defer') {
-        // Avoid fetching same key more than once at a time
+        if ((import.meta.server && opts.cause === 'initial') || (opts.dedupe ?? options.dedupe) === 'defer') {
           return nuxtApp._asyncDataPromises[key]!
         }
       }
@@ -934,6 +958,9 @@ function buildAsyncData<
           return Promise.resolve(cachedData)
         }
       }
+      if (import.meta.server && opts.cause === 'initial' && asyncData._handlerSettled) {
+        return Promise.resolve(asyncData.data.value as DataT)
+      }
       // if is not enabled, the fetch is prevented
       if (toValue(options.enabled) === false) {
         return Promise.resolve(asyncData.data.value)
@@ -946,12 +973,13 @@ function buildAsyncData<
       }
       asyncData._abortController = new AbortController()
       asyncData.status.value = 'pending'
-      const cleanupController = new AbortController()
+      let cleanupAbort: (() => void) | undefined
       const promise: Promise<ResT | void> = new Promise<ResT>(
         (resolve, reject) => {
           try {
             const timeout = opts.timeout ?? options.timeout
-            const mergedSignal = mergeAbortSignals([asyncData._abortController?.signal, opts?.signal], cleanupController.signal, timeout)
+            const { signal: mergedSignal, cleanup } = mergeAbortSignals([asyncData._abortController?.signal, opts?.signal], timeout)
+            cleanupAbort = cleanup
             if (mergedSignal.aborted) {
               const reason = mergedSignal.reason
               reject(reason instanceof Error ? reason : new DOMException(String(reason ?? 'Aborted'), 'AbortError'))
@@ -966,7 +994,13 @@ function buildAsyncData<
             // before 24.22/26.9, keep a listener added with `signal` reachable from `mergedSignal` even after
             // removal, and `mergedSignal` can outlive the request (undici's `Request` holds its signal until it
             // is finalized).
-            cleanupController.signal.addEventListener('abort', () => mergedSignal.removeEventListener('abort', onAbort), { once: true })
+            cleanupAbort = () => {
+              try {
+                mergedSignal.removeEventListener?.('abort', onAbort)
+              } finally {
+                cleanup?.()
+              }
+            }
 
             const ctx: AsyncDataHandlerContext = { signal: mergedSignal }
             let run = () => Promise.resolve(handler(nuxtApp, ctx))
@@ -1009,6 +1043,7 @@ function buildAsyncData<
             nuxtApp.payload.data[key] = result
           }
 
+          asyncData._handlerSettled = true
           asyncData.data.value = result
           asyncData.error.value = undefined
           asyncData.status.value = 'success'
@@ -1034,6 +1069,7 @@ function buildAsyncData<
           if (masked && !hasStatus(error)) {
             nuxtApp.ssrContext?.['~captureError']?.(error)
           }
+          asyncData._handlerSettled = true
           asyncData.error.value = (masked
             ? createError({ status: 500, statusText: 'Internal Server Error' })
             : createError<NuxtErrorDataT>(error)) as (NuxtErrorDataT extends Error | NuxtError ? NuxtErrorDataT : NuxtError<NuxtErrorDataT>)
@@ -1041,14 +1077,19 @@ function buildAsyncData<
           asyncData.status.value = 'error'
         })
         .finally(() => {
-          cleanupController.abort()
+          try {
+            cleanupAbort?.()
+          } catch {
+            // ignore errors from custom/mocked signal cleanup
+          }
 
           // Only clean up if this promise is still the current one
           if (nuxtApp._asyncDataPromises[key] === promise) {
+            asyncData._abortController = undefined
+            delete nuxtApp._asyncDataPromises[key]
             if (pendingWhenIdle) {
               asyncData.pending.value = false
             }
-            delete nuxtApp._asyncDataPromises[key]
           }
         })
       nuxtApp._asyncDataPromises[key] = promise
@@ -1058,6 +1099,7 @@ function buildAsyncData<
     _default: options.default!,
     _deps: 0,
     _init: true,
+    _handlerSettled: false,
     _hash: import.meta.dev ? createHash(_handler, options) : undefined,
     _on: () => {
       unsubRefreshAsyncData ??= nuxtApp.hook('app:data:refresh', async (keys) => {
@@ -1115,6 +1157,11 @@ function hasStatus (error: unknown): boolean {
   return typeof status === 'number' || typeof statusCode === 'number'
 }
 
+// Vue assigns `vnode.el` before setup when hydrating from SSR HTML, including after app hydration (lazy hydration, async components).
+function isHydratingComponent (nuxtApp: NuxtApp, instance: ComponentInternalInstance | null) {
+  return !!nuxtApp.payload.serverRendered && !!instance && !instance.isMounted && !instance.isUnmounted && !!instance.vnode.el
+}
+
 const getDefaultCachedData: AsyncDataOptions<any>['getCachedData'] = (key, nuxtApp, ctx) => {
   if (nuxtApp.isHydrating) {
     return Object.hasOwn(nuxtApp.payload.data, key) ? nuxtApp.payload.data[key] : undefined
@@ -1135,16 +1182,20 @@ function createHash (_handler: AsyncDataHandler<unknown>, options: Partial<Recor
     middleware: (options.middleware as Array<(...args: any[]) => any> | undefined)?.map(fn => hashFunction(fn)).join(',') || undefined,
   }
 }
-function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, cleanupSignal: AbortSignal, timeout?: number): AbortSignal {
+function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, timeout?: number): { signal: AbortSignal, cleanup?: () => void } {
   const list = signals.filter(s => !!s)
   if (typeof timeout === 'number' && timeout >= 0) {
     const timeoutSignal = AbortSignal.timeout?.(timeout)
     if (timeoutSignal) { list.push(timeoutSignal) }
   }
 
+  if (list.length === 1) {
+    return { signal: list[0]! }
+  }
+
   // Use native if available
   if (AbortSignal.any) {
-    return AbortSignal.any(list)
+    return { signal: AbortSignal.any(list) }
   }
 
   // Polyfill
@@ -1158,7 +1209,7 @@ function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, clea
       } catch {
         controller.abort()
       }
-      return controller.signal
+      return { signal: controller.signal }
     }
   }
 
@@ -1172,9 +1223,25 @@ function mergeAbortSignals (signals: Array<AbortSignal | null | undefined>, clea
     }
   }
 
-  for (const sig of list) {
-    sig.addEventListener?.('abort', onAbort, { once: true, signal: cleanupSignal })
+  const attached: AbortSignal[] = []
+  const cleanup = () => {
+    for (const sig of attached) {
+      try {
+        sig.removeEventListener?.('abort', onAbort)
+      } catch {
+        // ignore errors from custom/mocked signal cleanup
+      }
+    }
+  }
+  try {
+    for (const sig of list) {
+      sig.addEventListener?.('abort', onAbort, { once: true })
+      attached.push(sig)
+    }
+  } catch (err) {
+    cleanup()
+    throw err
   }
 
-  return controller.signal
+  return { signal: controller.signal, cleanup }
 }

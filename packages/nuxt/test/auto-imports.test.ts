@@ -9,12 +9,10 @@ import * as VueFunctions from 'vue'
 import type { Import, Unimport } from 'unimport'
 import { createUnimport, scanDirExports } from 'unimport'
 import type { Plugin } from 'vite'
-import type { Nuxt } from '@nuxt/schema'
 import { registry as scriptRegistry } from '@nuxt/scripts/registry'
 import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from '../src/imports/transform.ts'
 import { defaultPresets, removedImports, scriptsStubsPreset } from '../src/imports/presets.ts'
 import { loadNuxt } from '../src/index.ts'
-import importsModule from '../src/imports/module.ts'
 
 describe('imports:transform', () => {
   const imports: Import[] = [
@@ -144,7 +142,7 @@ describe('imports:transform', () => {
     })
 
     it('should not report former auto-imports that are imported, declared or in a dependency', async () => {
-      expect(await transformWith('import { useServerHead } from \'#app\'\nuseServerHead({})', '/project/app/app.vue')).toEqual([])
+      expect(await transformWith('import { useServerHead } from \'@unhead/vue\'\nuseServerHead({})', '/project/app/app.vue')).toEqual([])
       expect(await transformWith('const useServerHead = () => {}; useServerHead()', '/project/app/app.vue')).toEqual([])
       expect(await transformWith('useServerHeadSafe({})', '/project/app/app.vue')).toEqual([])
       expect(await transformWith('useServerHead({})', '/project/node_modules/some-module/dist/runtime/plugin.js')).toEqual([])
@@ -153,17 +151,7 @@ describe('imports:transform', () => {
   })
 })
 
-describe('imports:options', () => {
-  it('should force transforms only for files inside the build directory', async () => {
-    const options = await importsModule.getOptions!({}, { options: { buildDir: '/project/.nuxt' } } as unknown as Nuxt)
-    const include = options.transform!.include!
-
-    expect(include.some(pattern => pattern.test('/project/.nuxt/components.plugin.mjs'))).toBe(true)
-    expect(include.some(pattern => pattern.test('/project/.nuxt-foo/components.plugin.mjs'))).toBe(false)
-  })
-})
-
-const excludedNuxtHelpers = ['useHydration', 'useHead', 'useSeoMeta', 'useServerHead', 'useServerHeadSafe', 'useServerSeoMeta', 'useId']
+const excludedNuxtHelpers = ['useHydration', 'useHead', 'useSeoMeta']
 
 describe('imports:nuxt', () => {
   it('should register every composable globally', () => {

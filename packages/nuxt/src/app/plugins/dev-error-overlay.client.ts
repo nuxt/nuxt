@@ -91,7 +91,7 @@ function isExpected (error: unknown): boolean {
 /** The error as it was thrown: a `NuxtError` wrapper carries the wrapping code's stack. */
 function unwrap (error: unknown): unknown {
   if (isNuxtError(error)) {
-    return error.cause instanceof Error ? error.cause : THROWN_VALUE in error ? error[THROWN_VALUE as keyof typeof error] : error
+    return error.cause instanceof Error ? error.cause : THROWN_VALUE in error ? error[THROWN_VALUE] : error
   }
   return error
 }

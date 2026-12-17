@@ -1,7 +1,7 @@
 import { joinURL, withoutFragment } from 'ufo'
 import type { RouteLocationNormalized } from 'vue-router'
 
-import { defineNuxtPlugin, useRuntimeConfig } from '../nuxt'
+import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 import { _loadPayload, isCachedPayloadRoute, isOutdatedPayload } from '../composables/payload'
 import { reloadNuxtApp } from '../composables/chunk'
@@ -13,6 +13,7 @@ import { prefetchGroup } from '../internal/prefetch-util'
 import { documentURL } from '../internal/location'
 
 import { payloadExtraction, prefetchPreloadTags, purgeCachedData } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 
 type HintLink = Record<string, string | boolean>
 
@@ -93,7 +94,6 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     // Load payload after middleware & once final route is resolved
     const staticKeysToRemove = new Set<string>()
     const router = useRouter()
-    const config = useRuntimeConfig()
     const { schedule } = usePrefetchScheduler(nuxtApp)
     let outdatedBuildDetected = false
     let pendingNavigation: RouteLocationNormalized | undefined
@@ -130,7 +130,7 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
       if (!payload) { return }
       if (isOutdatedPayload(payload)) {
         if (pendingNavigation !== to) { return }
-        reloadNuxtApp({ path: joinURL(config.app.baseURL, to.fullPath), persistState: true })
+        reloadNuxtApp({ path: joinURL(baseURL(), to.fullPath), persistState: true })
         return
       }
       if (purgeCachedData) {

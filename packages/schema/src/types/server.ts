@@ -48,6 +48,31 @@ export type ServerEventHandler = ResolveServerEventHandler<ServerTypes>
 export interface ServerRoutes {}
 
 /**
+ * Additional paths suggested by `$fetch`, `useFetch` and `serverFetch`.
+ *
+ * Paths reported by the configured `server.builder` are included automatically through the
+ * generated `.nuxt` types. Paths declared through `ServerRoutes` augmentation can be added
+ * to this interface to include them in autocomplete suggestions.
+ *
+ * This interface only contributes path suggestions. `ServerRoutes` remains responsible for
+ * resolving HTTP methods, request bodies, query parameters and response types.
+ *
+ * Both static paths and template literal patterns are supported.
+ *
+ * @example
+ * ```ts
+ * declare module '@nuxt/schema' {
+ *   interface ServerPaths {
+ *     '/api/hello': true
+ *     [path: `/api/users/${string}`]: true
+ *   }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface ServerPaths {}
+
+/**
  * One part of a route pattern, as matched by the server's router.
  *
  * A static segment may span several path segments (`/api/users`), which keeps the generated type
@@ -135,6 +160,12 @@ export interface NuxtRequestContext {
    * links / inline styles. @internal
    */
   '~devClientCss'?: string[]
+  /**
+   * Dev-only: reads the CSS module URLs the builder has loaded. The SSR renderer
+   * calls it before and after the app renders, and uses its result over
+   * `~devClientCss`. @internal
+   */
+  '~getDevClientCss'?: () => string[] | undefined | Promise<string[] | undefined>
   /** @internal */
   '~error-cause'?: unknown
   /** @internal */

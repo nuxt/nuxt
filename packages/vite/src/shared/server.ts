@@ -1,4 +1,4 @@
-import type { Nuxt } from 'nuxt/schema'
+import type { Nuxt, ViteConfig } from 'nuxt/schema'
 import { resolve } from 'pathe'
 import type { EnvironmentOptions } from 'vite'
 
@@ -13,29 +13,23 @@ export function ssr (nuxt: Nuxt) {
       : [
           'nitro',
           'nitro/runtime-config',
-          // TODO: remove in v5
-          '#internal/nitro',
-          '#internal/nitro/utils',
         ],
     noExternal: [
       ...getTranspilePatterns({ isServer: true, isDev: nuxt.options.dev }),
-      '/__vue-jsx',
       '#app',
       /^nuxt(\/|$)/,
-      /(nuxt|nuxt3|nuxt-nightly)\/(dist|src|app)/,
+      /(nuxt|nuxt-nightly)\/(dist|src|app)/,
     ],
   }
 }
 
-export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
+export function ssrEnvironment (nuxt: Nuxt, serverEntry: string, viteConfig: Pick<ViteConfig, 'mode' | 'build'>) {
   const isEnvApi = !useServerBuild(nuxt).buildsSeparately
   const legacyExternals = isEnvApi
     ? []
     : [
         'nitro',
         'nitro/runtime-config',
-        // TODO: remove in v5
-        '#internal/nitro',
         'nitropack/runtime',
         '#internal/nuxt/paths',
         '#internal/nuxt/app-config',
@@ -46,7 +40,7 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
     build: {
       // we'll display this in nitro build output
       reportCompressedSize: false,
-      sourcemap: nuxt.options.sourcemap.server ? nuxt.options.vite.build?.sourcemap ?? (nuxt.options.sourcemap.server === 'nosource' ? true : nuxt.options.sourcemap.server) : false,
+      sourcemap: nuxt.options.sourcemap.server ? viteConfig.build?.sourcemap ?? (nuxt.options.sourcemap.server === 'nosource' ? true : nuxt.options.sourcemap.server) : false,
       outDir: resolve(nuxt.options.buildDir, 'dist/server'),
       ssr: true,
       rolldownOptions: {
@@ -59,16 +53,10 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
           polyfillRequire: isEnvApi, // Let the server builder resolve intermediate require() calls.
           ...nuxt.options.sourcemap.server === 'nosource' ? { sourcemapExcludeSources: true } : {},
         },
-        onwarn (warning, rollupWarn) {
-          if (warning.code && 'UNUSED_EXTERNAL_IMPORT' === warning.code) {
-            return
-          }
-          rollupWarn(warning)
-        },
       },
     },
     define: {
-      'process.env.NODE_ENV': JSON.stringify(nuxt.options.vite.mode),
+      'process.env.NODE_ENV': JSON.stringify(viteConfig.mode),
       'process.server': true,
       'process.client': false,
       'process.browser': false,
@@ -76,6 +64,7 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string) {
       'import.meta.client': false,
       'import.meta.browser': false,
       'import.meta.envName': JSON.stringify(nuxt.options.envName),
+      ...nuxt.options.dev ? { 'import.meta.prerender': false } : {},
       'window': 'undefined',
       'document': 'undefined',
       'navigator': 'undefined',

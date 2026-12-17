@@ -28,7 +28,7 @@ export function esbuild (ctx: WebpackConfigContext) {
       },
       options: {
         target,
-        ...ctx.nuxt.options.webpack.loaders.esbuild,
+        ...ctx.userConfig.loaders.esbuild,
         loader: 'ts',
       },
     },
@@ -37,7 +37,7 @@ export function esbuild (ctx: WebpackConfigContext) {
       loader: 'esbuild-loader',
       options: {
         target,
-        ...ctx.nuxt.options.webpack.loaders.esbuild,
+        ...ctx.userConfig.loaders.esbuild,
         loader: 'tsx',
       },
     },

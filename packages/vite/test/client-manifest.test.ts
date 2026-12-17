@@ -42,10 +42,9 @@ describe('client manifest', () => {
   }
 
   // https://github.com/nuxt/nuxt/issues/35868
-  it.each([false, true])('resolves the client manifest when a plugin sets `build.manifest: true` (`nitroViteEnvironment: %s`)', async (nitroViteEnvironment) => {
+  it('resolves the client manifest when a plugin sets `build.manifest: true`', async () => {
     const manifest = await buildManifest(lazyApp, {
       pages: false,
-      experimental: { nitroViteEnvironment },
       vite: { plugins: [overrideClientManifest(true)] },
     })
 
