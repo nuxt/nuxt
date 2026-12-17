@@ -300,7 +300,7 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
     },
     _asyncDataPromises: Object.create(null),
     _asyncData: shallowReactive(Object.create(null)),
-    _state: shallowReactive({}),
+    _state: Object.create(null),
     _payloadRevivers: {},
     ...options,
   } as any as NuxtApp

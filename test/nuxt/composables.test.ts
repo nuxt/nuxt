@@ -378,6 +378,38 @@ describe('useState', () => {
     state1.value.test = 3
     expect(state1.value).toBe(state2.value)
   })
+
+  it('should not trigger parent re-renders when a child calling useState with init unmounts', async () => {
+    const Child = defineComponent({
+      setup () {
+        useState('remount-child-state', () => 0)
+        return () => h('p', 'child')
+      },
+    })
+
+    let parentRenders = 0
+    const count = ref(0)
+    const Parent = defineComponent({
+      setup () {
+        return () => {
+          parentRenders++
+          return h('div', { 'data-count': count.value }, [
+            h(() => h(Child)),
+          ])
+        }
+      },
+    })
+
+    const wrapper = await mountSuspended(Parent)
+    onTestFinished(() => wrapper.unmount())
+    expect(parentRenders).toBe(1)
+
+    count.value++
+    await nextTick()
+    await nextTick()
+
+    expect(parentRenders).toBe(2)
+  })
 })
 
 describe('clearNuxtState', () => {
