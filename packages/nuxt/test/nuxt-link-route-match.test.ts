@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { EXPERIMENTAL_RouteLocationNormalized } from 'vue-router/experimental'
-import { MatcherPatternPathDynamic, MatcherPatternPathStatic } from 'vue-router/experimental'
-import type { MatcherPatternPath } from 'vue-router/experimental'
+import { MatcherPatternPathDynamic, MatcherPatternPathStatic, type EXPERIMENTAL_RouteLocationNormalized, type MatcherPatternPath } from 'vue-router/experimental'
 
 import { isPlainAbsolutePath, mayMatchCurrentRoute } from '../src/app/components/route-match'
 
