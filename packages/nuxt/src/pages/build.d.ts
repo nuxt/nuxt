@@ -2,6 +2,8 @@ declare module '#build/router.options.mjs' {
   import type { RouterOptions } from '@nuxt/schema'
 
   export const hashMode: boolean
+  /** Whether the `ScrollRestoration` plugin is installed. */
+  export const scrollRestoration: boolean
   const _default: RouterOptions
   export default _default
 }

@@ -12,7 +12,7 @@ import type { NuxtApp } from '#app/nuxt'
 import type { RouteMiddleware } from '#app/composables/router'
 
 import { generateRouteKey } from '../utils'
-import { createScrollRestore } from '../scroll-restoration'
+import { restoreScroll } from '../scroll-restoration'
 
 import { getRouteRules } from '#app/composables/manifest'
 import { _showErrorUnlessCrawler, clearError, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
@@ -20,7 +20,7 @@ import { navigateTo } from '#app/composables/router'
 import { navigationDiagnostics } from '../../../app/diagnostics/navigation'
 
 import { createResolver, handleHotUpdate } from '#build/routes'
-import routerOptions, { hashMode } from '#build/router.options.mjs'
+import routerOptions, { hashMode, scrollRestoration } from '#build/router.options.mjs'
 import { globalMiddleware, namedMiddleware } from '#build/middleware'
 import { pageIslandRoutes } from '#build/components.islands.mjs'
 import { serverPathFallback, tracingChannelNuxt } from '#build/nuxt.config.mjs'
@@ -123,17 +123,16 @@ export default defineNuxtPlugin({
     }
 
     if (import.meta.client) {
-      if (customScrollBehavior) {
-        if ('scrollRestoration' in window.history) {
-          window.history.scrollRestoration = 'auto'
-        }
-      } else {
-        // must be installed before the router. `<NuxtPage>` calls `useScrollRestoration()`.
+      if (scrollRestoration) {
+        // must be installed before the router. Each page that `<NuxtPage>` renders calls `useScrollRestoration()`.
         nuxtApp.vueApp.use(ScrollRestoration, {
           router,
           capture: SCROLL_RESTORATION_CAPTURE_DEFAULT,
-          restore: createScrollRestore(nuxtApp, router),
+          restore: restoreScroll,
+          ...routerOptions.scrollRestoration,
         })
+      } else if ('scrollRestoration' in window.history) {
+        window.history.scrollRestoration = 'auto'
       }
     }
     nuxtApp.vueApp.use(router)

@@ -336,7 +336,7 @@ function resolvePostcssOrder (value: unknown): NuxtOptions['postcss']['order'] {
 
 function resolveRouter (value: unknown): NuxtOptions['router'] {
   const router = withDefaults('router', value, {
-    options: { hashMode: false, scrollBehaviorType: 'auto' },
+    options: { hashMode: false },
   })
   const trailingSlash = router.options.trailingSlash
   return {

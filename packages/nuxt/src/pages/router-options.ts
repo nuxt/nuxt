@@ -27,7 +27,7 @@ export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string
 
   // the router takes the resolver itself in its `resolver` option, and route names are only used at build time
   const configRouterOptions = genObjectFromRawEntries(Object.entries(nuxt.options.router.options)
-    .filter(([key]) => key !== 'resolver' && key !== 'legacyRouteNames')
+    .filter(([key]) => key !== 'resolver' && key !== 'legacyRouteNames' && key !== 'scrollRestoration')
     .map(([key, value]) => [key, genString(value as string)]))
 
   const hashModes: string[] = []
@@ -41,10 +41,13 @@ export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string
     ...routerOptionsFiles.map((file, index) => genImport(file.path, `routerOptions${index}`)),
     `const configRouterOptions = ${configRouterOptions}`,
     `export const hashMode = ${[...hashModes, nuxt.options.router.options.hashMode].join(' ?? ')}`,
-    'export default {',
+    'const routerOptions = {',
     '...configRouterOptions,',
     ...routerOptionsFiles.map((_, index) => `...routerOptions${index},`),
     '}',
+    // a literal `false` removes the plugin from the bundle. A custom `scrollBehavior` (deprecated) replaces it.
+    `export const scrollRestoration = ${nuxt.options.router.options.scrollRestoration === false ? 'false' : 'routerOptions.scrollRestoration !== false && !routerOptions.scrollBehavior'}`,
+    'export default routerOptions',
   ].join('\n')
 }
 
