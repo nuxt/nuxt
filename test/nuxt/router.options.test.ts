@@ -344,6 +344,32 @@ describe('scrollBehavior with scrollToTop and fixed page key', () => {
 })
 
 describe('scrollBehavior with hash on the same page', () => {
+  it('decodes a percent-encoded hash before looking up the target', async () => {
+    document.documentElement.style.scrollPaddingTop = '10px'
+    const element = document.createElement('h2')
+    element.id = 'café'
+    element.style.scrollMarginTop = '40px'
+    document.body.appendChild(element)
+    onTestFinished(() => {
+      element.remove()
+      document.documentElement.style.scrollPaddingTop = ''
+    })
+
+    const router = useRouter()
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const position = await router.options.scrollBehavior!(router.resolve('/#caf%C3%A9'), router.resolve('/'), null)
+
+    expect(position).toMatchObject({ el: '#café', top: 50 })
+  })
+
+  it('keeps a hash it cannot decode', async () => {
+    const router = useRouter()
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const position = await router.options.scrollBehavior!(router.resolve('/#bad%'), router.resolve('/'), null)
+
+    expect(position).toMatchObject({ el: '#bad%' })
+  })
+
   // https://github.com/nuxt/nuxt/issues/36460
   it.each(['section', '5-tips'])('should respect scroll-margin-top and root scroll-padding-top for the #%s target', async (id) => {
     document.documentElement.style.scrollPaddingTop = '10px'
