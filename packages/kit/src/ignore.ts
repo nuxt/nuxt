@@ -26,6 +26,11 @@ export function isIgnored (pathname: string, _stats?: unknown, nuxt: Nuxt | null
     nuxt._ignore.add(resolveIgnorePatterns())
   }
 
+  return matchesIgnore(nuxt, nuxt._ignore, pathname)
+}
+
+/** Whether `matcher` ignores `pathname`, relative to the layer root it is in. */
+export function matchesIgnore (nuxt: Nuxt, matcher: NonNullable<Nuxt['_ignore']>, pathname: string): boolean {
   let cwds = layerRootsCache.get(nuxt)
   if (!cwds) {
     cwds = getLayerDirectories(nuxt)
@@ -39,14 +44,14 @@ export function isIgnored (pathname: string, _stats?: unknown, nuxt: Nuxt | null
   for (const cwdWithSlash of cwds) {
     if (pathname.startsWith(cwdWithSlash)) {
       const relativePath = pathname.slice(cwdWithSlash.length)
-      return !!(relativePath && nuxt._ignore.ignores(relativePath))
+      return !!(relativePath && matcher.ignores(relativePath))
     }
   }
   const relativePath = relative(nuxt.options.rootDir, pathname)
   if (relativePath[0] === '.' && relativePath[1] === '.') {
     return false
   }
-  return !!(relativePath && nuxt._ignore.ignores(relativePath))
+  return !!(relativePath && matcher.ignores(relativePath))
 }
 
 const NEGATION_RE = /^(!?)(.*)$/

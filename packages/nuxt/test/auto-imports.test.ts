@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { join } from 'pathe'
+import { join, relative } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { parseSync } from 'rolldown/utils'
 import * as VueFunctions from 'vue'
@@ -385,7 +385,9 @@ describe('imports:scan', () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-dts-'))
     onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
     await mkdir(join(rootDir, 'shared/types'), { recursive: true })
-    await writeFile(join(rootDir, 'shared/types/index.d.ts'), 'export interface SharedDeclaration { a: string }\n')
+    await writeFile(join(rootDir, 'shared/types/index.d.ts'), 'export interface SharedDeclaration { a: string }\ndeclare const value: string\nexport default value\n')
+    await writeFile(join(rootDir, 'shared/types/private.d.ts'), 'export interface PrivateDeclaration { a: string }\n')
+    await writeFile(join(rootDir, '.nuxtignore'), 'shared/types/private.d.ts\n')
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
     onTestFinished(() => nuxt.close())
@@ -393,9 +395,13 @@ describe('imports:scan', () => {
     nuxt.hook('imports:context', (c) => { ctx = c })
     await nuxt.ready()
 
-    const declarations = (imports: Import[]) => imports.filter(i => i.from === join(rootDir, 'shared/types/index.d.ts')).map(i => ({ name: i.name, type: i.type }))
-    expect(declarations(await ctx!.getImports())).toEqual([{ name: 'SharedDeclaration', type: true }])
-    expect(declarations(await useServerBuild(nuxt).imports!())).toEqual([{ name: 'SharedDeclaration', type: true }])
+    const expected = [{ name: 'default', from: 'shared/types/index.d.ts', type: true }, { name: 'SharedDeclaration', from: 'shared/types/index.d.ts', type: true }]
+    const declarations = (imports: Import[]) => imports
+      .filter(i => i.from.startsWith(join(rootDir, 'shared/types/')))
+      .map(i => ({ name: i.name, from: relative(rootDir, i.from), type: i.type }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    expect(declarations(await ctx!.getImports())).toEqual(expected)
+    expect(declarations(await useServerBuild(nuxt).imports!())).toEqual(expected)
   })
 })
 

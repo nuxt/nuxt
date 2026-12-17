@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
-import { createIsScanIgnored, ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
+import { createIsScanIgnored, ignoreAmbientTypeReExportImports, isWithinDir, markDeclarationImportsAsTypes, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
@@ -138,16 +138,16 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
 
   async function scan () {
     if (nestedUtilsCtx) {
-      const scanned = await scanDirExports(nestedUtilsDirs, { fileFilter: file => !isIgnored(file) })
+      const scanned = markDeclarationImportsAsTypes(await scanDirExports(nestedUtilsDirs, { fileFilter: file => !isIgnored(file) }))
       await nestedUtilsCtx.modifyDynamicImports(() => scanned.filter(i => !i.type))
     }
     if (scanDirs.length === 0) {
       await ctx.modifyDynamicImports(() => [])
       return
     }
-    const scanned = await scanDirExports(scanDirs, {
+    const scanned = markDeclarationImportsAsTypes(await scanDirExports(scanDirs, {
       fileFilter: file => !isIgnored(file),
-    })
+    }))
     for (const i of scanned) {
       i.priority ??= layerPriorities.find(([dir]) => isWithinDir(i.from, dir))?.[1]
     }
