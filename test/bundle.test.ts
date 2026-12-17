@@ -133,10 +133,10 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     const serverDir = join(rootDir, '.output/server')
 
     const serverStats = await analyzeSizes(['**/*.mjs', '!node_modules'], serverDir, rootDir)
-    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"307k"`)
+    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"319k"`)
 
     const modules = await analyzeSizes(['node_modules/**/*'], serverDir, rootDir)
-    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"386k"`)
+    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"374k"`)
 
     const packages = modules.files
       .filter(m => m.endsWith('package.json'))
@@ -172,7 +172,15 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     }
     expect([...imports].sort()).toMatchInlineSnapshot(`
       [
-        "chunks/_/vue.mjs",
+        "chunks/_/vue-packages/@vue/reactivity/index.mjs",
+        "chunks/_/vue-packages/@vue/runtime-core/index.mjs",
+        "chunks/_/vue-packages/@vue/runtime-dom/index.mjs",
+        "chunks/_/vue-packages/@vue/server-renderer/index.mjs",
+        "chunks/_/vue-packages/@vue/shared/index.mjs",
+        "chunks/_/vue-packages/vue/index.mjs",
+        "chunks/_/vue-packages/vue/jsx-dev-runtime.mjs",
+        "chunks/_/vue-packages/vue/jsx-runtime.mjs",
+        "chunks/_/vue-packages/vue/server-renderer.mjs",
       ]
     `)
   })
@@ -213,10 +221,10 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     const serverDir = join(pagesRootDir, '.output/server')
 
     const serverStats = await analyzeSizes(['**/*.mjs', '!node_modules'], serverDir, pagesRootDir)
-    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"334k"`)
+    expect.soft(roundToKilobytes(serverStats.totalBytes)).toMatchInlineSnapshot(`"346k"`)
 
     const modules = await analyzeSizes(['node_modules/**/*'], serverDir, pagesRootDir)
-    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"519k"`)
+    expect.soft(roundToKilobytes(modules.totalBytes)).toMatchInlineSnapshot(`"507k"`)
 
     const packages = modules.files
       .filter(m => m.endsWith('package.json'))
