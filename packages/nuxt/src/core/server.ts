@@ -1,8 +1,10 @@
 import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'pathe'
 import { directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, importModule } from '@nuxt/kit'
 import { resolveModulePath } from 'exsolve'
-import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, defaultServerBuildRuntime, getNitroMajor, resolveServerBuilderMeta, useServerBuild } from '@nuxt/kit/internal'
+import { satisfies } from 'verkit'
+import { DEFAULT_JS_FILE_EXTENSIONS, SERVER_BUILDER_CONTRACT, buildDiagnostics, defaultServerBuildRuntime, getNitroMajor, resolveModuleEntryPath, resolveServerBuilderMeta, useServerBuild } from '@nuxt/kit/internal'
 import type { ResolvedServerBuilderMeta } from '@nuxt/kit/internal'
 
 import type { Nuxt, NuxtBuilderMeta, NuxtOptions, NuxtServerBuilderMeta } from 'nuxt/schema'
@@ -111,6 +113,51 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
   serverBuild.runtime = defaultServerBuildRuntime(getNitroMajor(meta))
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   nuxt.options.experimental.nitroViteEnvironment = !buildsSeparately
+
+  if (getNitroMajor(meta) === 2) {
+    const builderName = typeof nuxt.options.server.builder === 'string' ? nuxt.options.server.builder : 'custom'
+    nuxt.hook('modules:done', () => reportOutdatedModuleKit(nuxt, builderName))
+  }
+}
+
+/** `@nuxt/kit` recognises the Nitro v2 server builder by name from this release on. */
+const NITRO2_KIT_RANGE = '>=4.7.2 <5'
+
+/**
+ * Modules resolve their own `@nuxt/kit`. A 4.x copy below {@link NITRO2_KIT_RANGE} does not
+ * recognise `@nuxt/nitropack-server` as a Nitro host, so a registration the module writes for a
+ * specific Nitro version can be dropped.
+ */
+function reportOutdatedModuleKit (nuxt: Nuxt, builder: string): void {
+  const outdated: string[] = []
+  for (const installed of nuxt.options._installedModules) {
+    // a disabled module runs no setup, so it registers nothing to lose
+    if (installed.meta?.disabled) {
+      continue
+    }
+    const configured = installed.resolvedPath || installed.meta?.rawPath || installed.entryPath
+    if (!configured) {
+      continue
+    }
+    // a module function registered without metadata has no name to report
+    const name = installed.meta?.name || installed.entryPath || configured
+    // prefer the file installation loaded, so a module a parent module installed keeps its copy
+    const entry = installed.resolvedPath || resolveModuleEntryPath(configured, nuxt)
+    const path = resolveModulePath('@nuxt/kit/package.json', { from: [pathToFileURL(entry)], try: true })
+    if (!path) {
+      continue
+    }
+    const version: string = JSON.parse(readFileSync(path, 'utf8')).version
+    // a prerelease is a nightly, which carries fixes no release range describes
+    if (version.includes('-') || !version.startsWith('4.') || satisfies(version, NITRO2_KIT_RANGE, { includePrerelease: true })) {
+      continue
+    }
+    outdated.push(`${name} (\`@nuxt/kit@${version}\`)`)
+  }
+
+  if (outdated.length > 0) {
+    buildDiagnostics.NUXT_B1040({ builder, modules: outdated.join(', ') })
+  }
 }
 
 export async function bundleServer (nuxt: Nuxt) {

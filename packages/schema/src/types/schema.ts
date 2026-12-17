@@ -2044,7 +2044,7 @@ export interface ConfigSchema {
    *
    * @private
    */
-  _installedModules: Array<{ meta: ModuleMeta, module: NuxtModule, timings?: Record<string, number | undefined>, entryPath?: string }>
+  _installedModules: Array<{ meta: ModuleMeta, module: NuxtModule, timings?: Record<string, number | undefined>, entryPath?: string, resolvedPath?: string }>
 
   /**
    *
