@@ -1,23 +1,22 @@
-import type { RouterHistory, RouterOptions as _RouterOptions } from 'vue-router'
-import type { LinkClass } from 'vue-router/experimental'
+import type { EXPERIMENTAL_RouterOptions, _LocationQueryRaw } from 'vue-router/experimental'
 
 // the routes are compiled at build time, with `caseSensitive`, `trailingSlash`, `resolver` and `legacyRouteNames`
-export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'sensitive' | 'strict' | 'end' | 'parseQuery' | 'scrollBehavior'>> & {
-  /**
-   * Replaces the scroll restoration of Nuxt.
-   *
-   * @deprecated Call `useScrollRestoration()` from `vue-router/experimental` in a page or a layout instead.
-   * @see https://router.vuejs.org/experimental/scroll-restoration.html
-   */
-  scrollBehavior?: _RouterOptions['scrollBehavior']
-  history?: (baseURL?: string) => RouterHistory | null | undefined
+export type RouterOptions = Partial<Omit<EXPERIMENTAL_RouterOptions, 'history' | 'resolver' | 'sensitive' | 'strict' | 'end'>> & {
+  history?: (baseURL?: string) => EXPERIMENTAL_RouterOptions['history'] | null | undefined
   hashMode?: boolean
   scrollBehaviorType?: 'smooth' | 'auto'
   /**
-   * Computes the class of every link from its active state. Replaces `linkActiveClass` and
-   * `linkExactActiveClass` in the experimental router.
+   * Default class applied to active links. Nuxt maps it to `linkClass`, which replaces it in the
+   * experimental router, unless `linkClass` is set.
    */
-  linkClass?: LinkClass
+  linkActiveClass?: string
+  /**
+   * Default class applied to exact active links. Nuxt maps it to `linkClass`, which replaces it
+   * in the experimental router, unless `linkClass` is set.
+   */
+  linkExactActiveClass?: string
+  /** Stringifies a query object, without a leading `?`. */
+  stringifyQuery?: (query: _LocationQueryRaw) => string
   /**
    * Whether page paths match case-sensitively. Replaces `sensitive`. Only read from
    * `router.options` in `nuxt.config`.
