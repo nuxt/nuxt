@@ -5,7 +5,7 @@ import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Options as VueJsxPluginOptions } from '@vitejs/plugin-vue-jsx'
 import type { RsbuildConfig as RsbuildConfigType, RsbuildPlugin as RsbuildPluginType } from '@rsbuild/core'
 import type { PluginVueOptions as RsbuildVuePluginOptions } from '@rsbuild/plugin-vue'
-import type { RouteLocationNormalizedGeneric } from 'vue-router'
+import type { EXPERIMENTAL_RouteLocationNormalized } from 'vue-router/experimental'
 import type { CompatibilityDates } from 'compatx'
 import type { SnakeCase } from './case.ts'
 import type { NuxtConfigLayer, NuxtConfigLayerMeta } from './layers.ts'
@@ -389,7 +389,7 @@ export interface ViewTransitionOptions {
   types?: string[]
 }
 
-type ViewTransitionTypesFn = (to: RouteLocationNormalizedGeneric, from: RouteLocationNormalizedGeneric) => string[]
+type ViewTransitionTypesFn = (to: EXPERIMENTAL_RouteLocationNormalized, from: EXPERIMENTAL_RouteLocationNormalized) => string[]
 
 export interface ViewTransitionPageOptions {
   enabled?: boolean | 'always'

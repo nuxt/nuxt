@@ -301,7 +301,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
           to.meta.layoutProps = initialLayoutProps
         }
         nuxtApp._processingMiddleware = true
-        nuxtApp._middlewareTo = to
+        nuxtApp._middlewareTo = to as unknown as typeof nuxtApp._middlewareTo
 
         if (import.meta.client || !nuxtApp.ssrContext?.islandContext) {
           const middlewareEntries = new Set<RouteGuard>([...globalMiddleware, ...nuxtApp._middleware.global])

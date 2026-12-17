@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { RouteLocationGeneric } from 'vue-router'
+import type { EXPERIMENTAL_RouteLocationNormalized } from 'vue-router/experimental'
 import { MatcherPatternPathDynamic, MatcherPatternPathStatic } from 'vue-router/experimental'
 import type { MatcherPatternPath } from 'vue-router/experimental'
 
@@ -25,8 +25,8 @@ describe('isPlainAbsolutePath', () => {
 
 type Record = { path: MatcherPatternPath, aliasOf?: Record }
 
-function currentRoute (...records: Record[]): RouteLocationGeneric {
-  return { matched: records } as unknown as RouteLocationGeneric
+function currentRoute (...records: Record[]): EXPERIMENTAL_RouteLocationNormalized {
+  return { matched: records } as unknown as EXPERIMENTAL_RouteLocationNormalized
 }
 
 const asRoutes = (records: Record[]) => records as unknown as Parameters<typeof mayMatchCurrentRoute>[2]

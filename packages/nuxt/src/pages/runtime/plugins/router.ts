@@ -1,6 +1,7 @@
 import { isReadonly, reactive, shallowReactive, shallowRef } from 'vue'
 import type { Ref, VNode } from 'vue'
-import type { NavigationGuardReturn, RouteLocationNormalized, RouteLocationNormalizedLoadedGeneric, RouterScrollBehavior } from 'vue-router'
+import type { NavigationGuardReturn, RouteLocationNormalized, RouterScrollBehavior } from 'vue-router'
+import type { EXPERIMENTAL_RouteLocationNormalized } from 'vue-router/experimental'
 import { NavigationFailureType, START_LOCATION, createMemoryHistory, createWebHashHistory, createWebHistory, isNavigationFailure } from 'vue-router'
 import { RouterLink, RouterView, experimental_createRouter } from 'vue-router/experimental'
 import { OptionsApiPlugin } from 'vue-router/options-api'
@@ -173,7 +174,7 @@ export default defineNuxtPlugin({
     const route = { sync: syncCurrentRoute } as NuxtApp['_route']
     for (const key in _route.value) {
       Object.defineProperty(route, key, {
-        get: () => _route.value[key as keyof RouteLocationNormalizedLoadedGeneric],
+        get: () => _route.value[key as keyof EXPERIMENTAL_RouteLocationNormalized],
         enumerable: true,
       })
     }
@@ -455,8 +456,8 @@ export default defineNuxtPlugin({
             nuxtApp['~restoreDeferredRoute'] = undefined
             // Assign synchronously: `router.replace` only finalises `currentRoute` a microtask
             // later, after mounted hooks flush. Resolve fresh so `route.name` survives.
-            const currentRoute = router.currentRoute as Ref<RouteLocationNormalizedLoadedGeneric>
-            const restoredRoute = router.resolve(initialURL) as RouteLocationNormalizedLoadedGeneric
+            const currentRoute = router.currentRoute as Ref<EXPERIMENTAL_RouteLocationNormalized>
+            const restoredRoute = router.resolve(initialURL) as EXPERIMENTAL_RouteLocationNormalized
             // Keep the hydrated meta, e.g. a layout set via `setPageLayout` in middleware (#36429)
             if (restoredRoute.matched.at(-1) === currentRoute.value.matched.at(-1)) {
               restoredRoute.meta = currentRoute.value.meta
