@@ -2,7 +2,14 @@ import type { RouterHistory, RouterOptions as _RouterOptions } from 'vue-router'
 import type { LinkClass } from 'vue-router/experimental'
 
 // the routes are compiled at build time, with `caseSensitive`, `trailingSlash`, `resolver` and `legacyRouteNames`
-export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'sensitive' | 'strict' | 'end' | 'parseQuery'>> & {
+export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'sensitive' | 'strict' | 'end' | 'parseQuery' | 'scrollBehavior'>> & {
+  /**
+   * Replaces the scroll restoration of Nuxt.
+   *
+   * @deprecated Call `useScrollRestoration()` from `vue-router/experimental` in a page or a layout instead.
+   * @see https://router.vuejs.org/experimental/scroll-restoration.html
+   */
+  scrollBehavior?: _RouterOptions['scrollBehavior']
   history?: (baseURL?: string) => RouterHistory | null | undefined
   hashMode?: boolean
   scrollBehaviorType?: 'smooth' | 'auto'

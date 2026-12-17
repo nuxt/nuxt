@@ -1,9 +1,9 @@
-import { defineComponent, h, nextTick, onMounted, onUnmounted, provide, shallowReactive } from 'vue'
+import { defineComponent, h, inject, nextTick, onMounted, onUnmounted, provide, shallowReactive } from 'vue'
 import type { DefineSetupFnComponent, Ref, VNode } from 'vue'
 import type { EXPERIMENTAL_RouteLocationNormalized, EXPERIMENTAL_RouteRecordNormalized } from 'vue-router/experimental'
 import { renderDiagnostics } from '../diagnostics/render'
 import { trackRenderedRecord } from '../diagnostics/rendered-records'
-import { PageRouteSymbol } from './injections'
+import { PageRouteSymbol, PageScrollRestorationSymbol } from './injections'
 
 interface RouteProviderProps {
   route: EXPERIMENTAL_RouteLocationNormalized
@@ -50,6 +50,11 @@ export const defineRouteProvider = (name = 'RouteProvider'): RouteProviderCompon
     }
 
     provide(PageRouteSymbol, shallowReactive(route))
+
+    // inside `<RouterView>`, so the scroll is restored once the page is displayed
+    if (import.meta.client) {
+      inject(PageScrollRestorationSymbol, null)?.()
+    }
 
     if (import.meta.dev && import.meta.client) {
       const record = props.routeRecord ?? props.route.matched.find(m => m.components?.default === props.vnode?.type)
