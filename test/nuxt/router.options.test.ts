@@ -362,6 +362,19 @@ describe('scrollBehavior with hash on the same page', () => {
     expect(position).toMatchObject({ el: '#café', top: 50 })
   })
 
+  it('prefers a raw id that already contains a percent escape', async () => {
+    const element = document.createElement('h2')
+    element.id = 'a%20b'
+    document.body.appendChild(element)
+    onTestFinished(() => element.remove())
+
+    const router = useRouter()
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const position = await router.options.scrollBehavior!(router.resolve('/#a%20b'), router.resolve('/'), null)
+
+    expect(position).toMatchObject({ el: '#a%20b' })
+  })
+
   it('keeps a hash it cannot decode', async () => {
     const router = useRouter()
     // eslint-disable-next-line @typescript-eslint/no-deprecated

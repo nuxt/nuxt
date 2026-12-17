@@ -28,7 +28,7 @@ export default <RouterConfig>{
         return savedPosition ?? { left: 0, top: 0 }
       }
       if (to.hash && (to.hash !== from.hash || to.fullPath === from.fullPath)) {
-        const hash = decodeHash(to.hash)
+        const hash = hashTarget(to.hash)
         return { el: hash, top: _getHashElementScrollMarginTop(hash), behavior: hashScrollBehaviour }
       }
       // The route isn't changing so keep current scroll position
@@ -78,8 +78,17 @@ function decodeHash (hash: string): string {
   }
 }
 
+function hashElement (hash: string): HTMLElement | null {
+  const id = hash.slice(1)
+  return document.getElementById(id) ?? document.getElementById(decodeHash(id))
+}
+
+function hashTarget (hash: string): string {
+  return document.getElementById(hash.slice(1)) ? hash : decodeHash(hash)
+}
+
 function _getHashElementScrollMarginTop (hash: string): number {
-  const elem = document.getElementById(decodeHash(hash).slice(1))
+  const elem = hashElement(hash)
   if (!elem) {
     return 0
   }
@@ -100,7 +109,7 @@ function _calculatePosition (
 
   // Scroll to the element specified in the URL hash, if present
   if (to.hash) {
-    const hash = decodeHash(to.hash)
+    const hash = hashTarget(to.hash)
     return {
       el: hash,
       top: _getHashElementScrollMarginTop(hash),
