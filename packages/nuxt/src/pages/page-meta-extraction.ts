@@ -87,6 +87,7 @@ export function getDefinePageInfo (contents: string, absolutePath: string): Defi
     try {
       info = extractDefinePageInfo(contents, absolutePath)
       if (info?.hasRemainingProperties || info?.runtimeMetaKeys?.length) {
+        // eslint-disable-next-line no-restricted-syntax
         logger.warn(`[nuxt] Values of \`definePage()\` that are not static are ignored (${linkToAlias(absolutePath)}). Use \`definePageMeta()\` for runtime values.`)
       }
     } catch {

@@ -28,6 +28,7 @@ declare module 'vue-router' {
 }
 
 /** Augmented by the pages module when it uses the experimental router instead of the fallback. */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface NuxtRouter {}
 
 export interface NuxtFallbackRoute {

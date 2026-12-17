@@ -149,8 +149,8 @@ describe('typed pages', () => {
       '../params/len.ts': `import { defineParamParser } from 'vue-router/experimental'\nexport const parser = defineParamParser({ get: (value: string) => value.length, set: (value: number) => 'x'.repeat(value) })`,
     })
     const info = routeInfo(dts, '/users/[id]')
-    expect(info?.params).toContain("'id': Exclude<Param_len, unknown[] | null>")
-    expect(info?.params).toContain("'q'")
+    expect(info?.params).toContain(`'id': Exclude<Param_len, unknown[] | null>`)
+    expect(info?.params).toContain(`'q'`)
     expect(dts).toContain('Param_len')
   })
 
