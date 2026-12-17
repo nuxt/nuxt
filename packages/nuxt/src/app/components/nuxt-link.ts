@@ -22,7 +22,7 @@ import { _getLinkActiveState } from 'vue-router/experimental'
 import { joinURL } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
-import { encodeRoutePath, navigateTo, resolveRouteObject, useRouter } from '../composables/router'
+import { encodeRoutePath, navigateTo, normalizeRouteObject, resolveRouteObject, useRouter } from '../composables/router'
 import { useNuxtApp } from '../nuxt'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 import { canPrefetch, prefetchGroup } from '../internal/prefetch-util'
@@ -194,7 +194,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     const to: ComputedRef<RouteLocationRaw> = computed(() => {
       checkPropConflicts(props as NuxtLinkProps, 'to', 'href')
       const path = unref(props.to) || unref(props.href) || '' // Defaults to empty string (won't render any `href` attribute)
-      return path
+      return typeof path === 'object' ? normalizeRouteObject(path) : path
     })
 
     // Resolves `to` value if it's a route location object
@@ -245,9 +245,8 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     }
   }
 
-  function useNuxtLink (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }) {
+  function useNuxtLink (props: { [K in keyof NuxtLinkProps]: MaybeRef<NuxtLinkProps[K]> }, target = useLinkTarget(props)) {
     const router = useRouter()
-    const target = useLinkTarget(props)
 
     const builtinRouterLink = resolveComponent('RouterLink') as string | typeof RouterLink
     const useBuiltinLink = builtinRouterLink && typeof builtinRouterLink !== 'string' ? builtinRouterLink.useLink : undefined
@@ -279,6 +278,9 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
    * Resolve the link state `<RouterLink>` exposes for an internal location.
    */
   function resolveStaticLink (props: NuxtLinkProps, router: Router, rawTo: RouteLocationRaw, currentRoute: EXPERIMENTAL_RouteLocationNormalized = router.currentRoute.value) {
+    if (typeof rawTo === 'object') {
+      rawTo = normalizeRouteObject(rawTo)
+    }
     if (import.meta.dev) {
       checkPropConflicts(props, 'to', 'href')
       checkPropConflicts(props, 'noRel', 'rel')
@@ -398,6 +400,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     const link = resolveStaticLink(props, router, rawTo)
     const vnodes = slots.default?.({
       ...link,
+      href: typeof rawTo === 'string' && isRootedPath(rawTo) ? rawTo : link.href,
       route: link.route,
       rel: firstNonUndefined<string | null>(props.noRel ? '' : props.rel, options.externalRelAttribute, '') || null,
       target: props.target || null,
@@ -406,7 +409,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
       prefetched: false,
       shouldPrefetch: () => false,
     })
-    return vnodes?.length === 1 ? vnodes[0] : vnodes
+    return vnodes
   }
 
   const component = defineComponent({
@@ -515,7 +518,10 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
 
       const routerLinkComponent = resolveComponent('RouterLink')
 
-      const { to, href, navigate, isExternal, hasTarget, isAbsoluteUrl, download } = useLinkTarget(props, attrs)
+      const linkTarget = useLinkTarget(props, attrs)
+      const { to, href, navigate, isExternal, hasTarget, isAbsoluteUrl, download } = linkTarget
+      // `custom` links use `useLink()` directly instead of the deprecated `<RouterLink custom>` prop
+      const nuxtLink = useNuxtLink(props, linkTarget)
 
       // Prefetching
       const prefetched = shallowRef(false)
@@ -613,7 +619,11 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
         const getCustomSlotProps = (routerLinkSlotProps?: RouterLinkSlotProps): NuxtLinkSlotProps<true> => ({
           navigate,
           get route () {
+            if (routerLinkSlotProps?.route) { return routerLinkSlotProps.route }
             if (!href.value) { return undefined }
+            if (!isExternal.value && !hasTarget.value && nuxtLink.route.value) {
+              return nuxtLink.route.value as RouteLocation & { href: string }
+            }
 
             const url = new URL(href.value, import.meta.client ? documentURL() : 'http://localhost')
             return {
@@ -632,14 +642,24 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
           rel,
           target,
           isExternal: isExternal.value || hasTarget.value,
-          isActive: false,
-          isExactActive: false,
+          isActive: isExternal.value || hasTarget.value ? false : (routerLinkSlotProps?.isActive ?? nuxtLink.isActive.value),
+          isExactActive: isExternal.value || hasTarget.value ? false : (routerLinkSlotProps?.isExactActive ?? nuxtLink.isExactActive.value),
           ...routerLinkSlotProps,
           href: typeof routerLinkSlotProps?.href === 'string' ? sanitizeAnchorHref(routerLinkSlotProps.href) : href.value,
           prefetch,
           prefetched: prefetched.value,
           shouldPrefetch,
         })
+
+        // `custom` API cannot support fallthrough attributes as the slot
+        // may render fragment or text root nodes (#14897, #19375)
+        if (props.custom) {
+          if (!slots.default) {
+            return null
+          }
+
+          return slots.default(getCustomSlotProps())
+        }
 
         if (!isExternal.value && !download.value && !hasTarget.value && !isHashLinkWithoutHashMode(to.value)) {
           const routerLinkProps: ExperimentalRouterLinkProps & PublicProps & AnchorHTMLAttributes = {
@@ -648,43 +668,23 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
             linkClass: staticInternalLinkClassFor(props, router),
             replace: props.replace,
             ariaCurrentValue: props.ariaCurrentValue,
-            custom: props.custom,
           }
 
-          // `custom` API cannot support fallthrough attributes as the slot
-          // may render fragment or text root nodes (#14897, #19375)
-          if (!props.custom) {
-            if (import.meta.client) {
-              // before prefetching, only interaction mode has anything to escalate
-              if ((prefetchOn('interaction') || prefetched.value) && prefetchAllowed()) {
-                routerLinkProps.onPointerenter = escalate
-                routerLinkProps.onFocus = escalate
-                routerLinkProps.onPointerdown = escalate
-              }
-              if (prefetched.value) {
-                routerLinkProps.class = props.prefetchedClass || options.prefetchedClass
-              }
+          if (import.meta.client) {
+            // before prefetching, only interaction mode has anything to escalate
+            if ((prefetchOn('interaction') || prefetched.value) && prefetchAllowed()) {
+              routerLinkProps.onPointerenter = escalate
+              routerLinkProps.onFocus = escalate
+              routerLinkProps.onPointerdown = escalate
             }
-            routerLinkProps.rel = props.rel || undefined
+            if (prefetched.value) {
+              routerLinkProps.class = props.prefetchedClass || options.prefetchedClass
+            }
           }
+          routerLinkProps.rel = props.rel || undefined
 
           // Internal link
-          return h(
-            routerLinkComponent,
-            routerLinkProps,
-            props.custom && slots.default
-              ? { default: (slotProps: RouterLinkSlotProps) => slots.default!(getCustomSlotProps(slotProps)) }
-              : slots.default,
-          )
-        }
-
-        // https://router.vuejs.org/api/interfaces/routerlinkprops#custom-
-        if (props.custom) {
-          if (!slots.default) {
-            return null
-          }
-
-          return slots.default(getCustomSlotProps())
+          return h(routerLinkComponent, routerLinkProps, slots.default)
         }
 
         return h('a', {

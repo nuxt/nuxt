@@ -22,6 +22,9 @@ vi.mock('vue', async () => {
 // Mocks Nuxt `useRouter()` and `navigateTo()`
 const navigateToMock = vi.fn()
 vi.mock('../src/app/composables/router', () => ({
+  normalizeRouteObject (to: Exclude<RouteLocationRaw, string>) {
+    return to
+  },
   resolveRouteObject (to: Exclude<RouteLocationRaw, string>) {
     return withQuery(to.path || '', to.query || {}) + (to.hash || '')
   },

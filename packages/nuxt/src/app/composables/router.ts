@@ -18,7 +18,7 @@ import { navigateToDefaults, tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
-import { encodePath, parseQuery, stringifyQuery } from '#build/pages'
+import { encodePath, normalizeQuery, parseQuery, stringifyQuery } from '#build/pages'
 
 declare module 'vue-router' {
   interface TypesConfig {
@@ -230,6 +230,10 @@ function isSameLocation (a: ResolvedLocation, b: ResolvedLocation): boolean {
 export function navigateTo (to: RouteLocationRaw | undefined | null, options?: NavigateToOptions): Promise<void | NavigationFailure | false> | false | void
 export function navigateTo (to: RouteLocationRaw | undefined | null, options?: NavigateToOptions): Promise<void | NavigationFailure | false> | false | void | RouteLocationRaw {
   to ||= '/'
+
+  if (typeof to === 'object') {
+    to = normalizeRouteObject(to)
+  }
 
   const isPathForm = typeof to === 'string' || 'path' in to
   const toPath = typeof to === 'string' ? to : 'path' in to ? resolveRouteObject(to) : useRouter().resolve(to).href
@@ -475,6 +479,16 @@ export const setPageLayout = <Layout extends keyof NuxtLayouts | false>(layout: 
 /**
  * @internal
  */
+/**
+ * Normalizes the query values of a route object like the router does, so passing a
+ * string, number or null does not trigger the router's non-array query warning.
+ * @internal
+ */
+export function normalizeRouteObject<T extends Exclude<RouteLocationRaw, string>> (to: T): T {
+  if (!to || !('query' in to) || !to.query) { return to }
+  return { ...to, query: normalizeQuery(to.query as Record<string, unknown>) } as T
+}
+
 export function resolveRouteObject (to: Exclude<RouteLocationRaw, string>): string {
   const parsed = parseURL(to.path || '')
   const search = stringifyQuery({ ...(parsed.search && parseQuery(parsed.search)), ...to.query })
