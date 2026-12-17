@@ -1035,6 +1035,158 @@ describe('NuxtPage route sync when leaf component is reused (#33107)', () => {
   })
 })
 
+describe('NuxtPage route sync with nested pages', () => {
+  let nuxtApp: ReturnType<typeof useNuxtApp>
+  let resolvers: Array<() => void>
+
+  beforeEach(() => {
+    nuxtApp = useNuxtApp()
+    resolvers = []
+
+    addRoute({
+      name: 'nest',
+      path: '/nest',
+      component: defineComponent({
+        name: 'nest',
+        setup: () => () => h('div', [h('span', 'nest'), h(NuxtPage)]),
+      }),
+      children: [
+        {
+          name: 'nest-a',
+          path: 'a',
+          component: defineComponent({
+            name: 'nest-a',
+            setup: () => () => h('div', { 'data-testid': 'child' }, 'child:a'),
+          }),
+        },
+        {
+          name: 'nest-b',
+          path: 'b',
+          component: defineComponent({
+            name: 'nest-b',
+            async setup () {
+              await new Promise<void>((resolve) => { resolvers.push(resolve) })
+              return () => h('div', { 'data-testid': 'child' }, 'child:b')
+            },
+          }),
+        },
+      ],
+    })
+    addRoute({
+      name: 'no-child-view',
+      path: '/no-child-view',
+      component: defineComponent({
+        name: 'no-child-view',
+        setup: () => () => h('div', { 'data-testid': 'no-child-view' }, 'no child view'),
+      }),
+      children: [
+        {
+          name: 'no-child-view-x',
+          path: 'x',
+          component: defineComponent({
+            name: 'no-child-view-x',
+            setup: () => () => h('div', 'x'),
+          }),
+        },
+      ],
+    })
+  })
+
+  afterEach(async () => {
+    await navigateTo('/')
+    await flushPromises()
+    removeRoute('nest')
+    removeRoute('no-child-view')
+  })
+
+  function mountWithOuterRoute () {
+    return mountSuspended({
+      setup () {
+        const route = useRoute()
+        return () => h('div', [
+          h('span', { 'data-testid': 'outer-path' }, route.path),
+          h(NuxtPage),
+        ])
+      },
+    })
+  }
+
+  it('does not update the route read outside <NuxtPage> before an async nested child resolves', async () => {
+    const el = await mountWithOuterRoute()
+
+    await navigateTo('/nest/a')
+    await flushPromises()
+    expect(el.get('[data-testid="outer-path"]').text()).toBe('/nest/a')
+
+    await navigateTo('/nest/b')
+    await flushPromises()
+    expect(el.get('[data-testid="child"]').text()).toBe('child:a')
+    expect(el.get('[data-testid="outer-path"]').text()).toBe('/nest/a')
+
+    resolvers.at(-1)!()
+    await new Promise<void>(resolve => nuxtApp.hooks.hookOnce('page:finish', () => resolve()))
+    await flushPromises()
+    expect(el.get('[data-testid="child"]').text()).toBe('child:b')
+    expect(el.get('[data-testid="outer-path"]').text()).toBe('/nest/b')
+
+    el.unmount()
+  })
+
+  it('updates the route read outside <NuxtPage> when navigating up the tree', async () => {
+    const el = await mountWithOuterRoute()
+
+    await navigateTo('/nest/a')
+    await flushPromises()
+    expect(el.get('[data-testid="outer-path"]').text()).toBe('/nest/a')
+
+    await navigateTo('/nest')
+    await flushPromises()
+    expect(el.find('[data-testid="child"]').exists()).toBe(false)
+    expect(el.get('[data-testid="outer-path"]').text()).toBe('/nest')
+
+    el.unmount()
+  })
+
+  it('updates the route read outside <NuxtPage> when the parent page does not render its child', async () => {
+    const el = await mountWithOuterRoute()
+
+    await navigateTo('/nest/a')
+    await flushPromises()
+    expect(el.get('[data-testid="outer-path"]').text()).toBe('/nest/a')
+
+    await navigateTo('/no-child-view/x')
+    await flushPromises()
+    expect(el.find('[data-testid="no-child-view"]').exists()).toBe(true)
+    expect(el.get('[data-testid="outer-path"]').text()).toBe('/no-child-view/x')
+
+    el.unmount()
+  })
+
+  it('has the new route in page:finish', async () => {
+    const el = await mountWithOuterRoute()
+
+    await navigateTo('/nest/a')
+    await flushPromises()
+
+    const paths: string[] = []
+    const remove = nuxtApp.hooks.hook('page:finish', () => {
+      paths.push(nuxtApp._route.path)
+    })
+
+    await navigateTo('/nest/b')
+    await flushPromises()
+    resolvers.at(-1)!()
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    expect(paths.length).toBeGreaterThan(0)
+    expect(paths.every(path => path === '/nest/b')).toBe(true)
+
+    remove()
+    el.unmount()
+  })
+})
+
 // Bug #6592
 describe('NuxtPage with page keys', () => {
   let setupRuns = 0
