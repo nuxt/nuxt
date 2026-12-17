@@ -1,6 +1,6 @@
-import { Fragment, Suspense, createCommentVNode, defineComponent, h, inject, isVNode, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
+import { Fragment, Suspense, createCommentVNode, defineComponent, h, inject, isVNode, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { AllowedComponentProps, Component, ComponentCustomProps, ComponentPublicInstance, KeepAliveProps, PropType, Slot, TransitionProps, VNode, VNodeProps } from 'vue'
-import { RouterView, useScrollRestoration } from 'vue-router/experimental'
+import { RouterView } from 'vue-router/experimental'
 import type { EXPERIMENTAL_RouteLocationNormalized, RouterViewProps } from 'vue-router/experimental'
 
 import { generateRouteKey, wrapInKeepAlive } from './utils'
@@ -9,10 +9,9 @@ import { RouteProvider, defineRouteProvider } from '#app/components/route-provid
 import { useNuxtApp } from '#app/nuxt'
 import { useRouter } from '#app/composables/router'
 import { _finishTransition, _mergeTransitionProps, _startTransition, _wrapInTransition } from '#app/components/utils'
-import { LayoutMetaSymbol, PageRouteSymbol, PageScrollRestorationSymbol } from '#app/components/injections'
+import { LayoutMetaSymbol, PageRouteSymbol } from '#app/components/injections'
 import { appKeepalive as defaultKeepaliveConfig, appPageTransition as defaultPageTransition } from '#build/nuxt.config.mjs'
 import renderCheckpoint from '#build/render-checkpoint'
-import routerOptions from '#build/router.options.mjs'
 
 export interface NuxtPageProps extends RouterViewProps {
   /**
@@ -66,13 +65,6 @@ export default defineComponent({
     let previousRoute: EXPERIMENTAL_RouteLocationNormalized | undefined
 
     expose({ pageRef })
-
-    // a custom `scrollBehavior` (deprecated) replaces the `ScrollRestoration` plugin
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    if (import.meta.client && !routerOptions.scrollBehavior) {
-      // nested pages share the key: the deepest page restores the scroll
-      provide(PageScrollRestorationSymbol, useScrollRestoration)
-    }
 
     const _layoutMeta = inject(LayoutMetaSymbol, null)
     let vnode: VNode | undefined

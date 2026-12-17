@@ -193,6 +193,14 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     if ((nuxt.options.experimental.defaults.nuxtLink as { trailingSlash?: unknown }).trailingSlash) {
       pageDiagnostics.NUXT_B4039()
     }
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    if (configs.some(config => config?.router?.options?.scrollBehaviorType !== undefined)) {
+      pageDiagnostics.NUXT_B4040({ source: 'router.options in nuxt.config' })
+    }
+    const scrollBehaviorType = await findUnsupportedRouterOptions(nuxt, builtInRouterOptions, ['scrollBehaviorType'])
+    if (scrollBehaviorType) {
+      pageDiagnostics.NUXT_B4040({ source: linkToAlias(scrollBehaviorType.file, nuxt) })
+    }
   }
   nuxt.options.pages = options
   // For backwards compatibility with `@nuxtjs/i18n` and other modules that serialize `nuxt.options.pages` directly
@@ -292,7 +300,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     addTemplate({
       filename: 'router.options.mjs',
       dependsOn: [],
-      getContents: () => 'export const hashMode = false\nexport default {}',
+      getContents: () => 'export const hashMode = false\nexport const scrollRestoration = false\nexport default {}',
     })
     addTypeTemplate({
       filename: 'types/router.d.ts',

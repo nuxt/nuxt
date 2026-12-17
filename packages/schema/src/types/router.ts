@@ -1,9 +1,20 @@
-import type { EXPERIMENTAL_RouterOptions, _LocationQueryRaw } from 'vue-router/experimental'
+import type { EXPERIMENTAL_RouterOptions, ScrollRestorationPluginOptions, _LocationQueryRaw } from 'vue-router/experimental'
 
 // the routes are compiled at build time, with `caseSensitive`, `trailingSlash`, `resolver` and `legacyRouteNames`
 export type RouterOptions = Partial<Omit<EXPERIMENTAL_RouterOptions, 'history' | 'resolver' | 'sensitive' | 'strict' | 'end'>> & {
   history?: (baseURL?: string) => EXPERIMENTAL_RouterOptions['history'] | null | undefined
   hashMode?: boolean
+  /**
+   * Options of the `ScrollRestoration` plugin of the router, passed as they are, or `false` to not install
+   * it. Set it to `false` in `router.options` of `nuxt.config` to also remove the plugin from the bundle.
+   *
+   * @see https://router.vuejs.org/experimental/scroll-restoration.html
+   */
+  scrollRestoration?: false | Partial<Omit<ScrollRestorationPluginOptions, 'router'>>
+  /**
+   * @deprecated Ignored. Set `scroll-behavior: smooth` in CSS: the scroll to a hash target follows it, and
+   * the other scrolls are instant.
+   */
   scrollBehaviorType?: 'smooth' | 'auto'
   /**
    * Default class applied to active links. Nuxt maps it to `linkClass`, which replaces it in the
@@ -57,7 +68,10 @@ export type RouterConfig = RouterOptions
 /**
  * Only JSON serializable router options are configurable from nuxt config
  */
-export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'caseSensitive' | 'trailingSlash' | 'resolver' | 'legacyRouteNames' | 'hashMode' | 'scrollBehaviorType'>
+export type RouterConfigSerializable = Pick<RouterConfig, 'linkActiveClass' | 'linkExactActiveClass' | 'caseSensitive' | 'trailingSlash' | 'resolver' | 'legacyRouteNames' | 'hashMode' | 'scrollBehaviorType'> & {
+  /** `false` does not install the `ScrollRestoration` plugin and removes it from the bundle. */
+  scrollRestoration?: false
+}
 
 /**
  * Create a NuxtLink component with given options as defaults.

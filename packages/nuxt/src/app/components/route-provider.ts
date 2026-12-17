@@ -1,9 +1,11 @@
-import { defineComponent, h, inject, nextTick, onMounted, onUnmounted, provide, shallowReactive } from 'vue'
+import { defineComponent, h, nextTick, onMounted, onUnmounted, provide, shallowReactive } from 'vue'
 import type { DefineSetupFnComponent, Ref, VNode } from 'vue'
+import { useScrollRestoration } from 'vue-router/experimental'
 import type { EXPERIMENTAL_RouteLocationNormalized, EXPERIMENTAL_RouteRecordNormalized } from 'vue-router/experimental'
 import { renderDiagnostics } from '../diagnostics/render'
 import { trackRenderedRecord } from '../diagnostics/rendered-records'
-import { PageRouteSymbol, PageScrollRestorationSymbol } from './injections'
+import { PageRouteSymbol } from './injections'
+import { scrollRestoration } from '#build/router.options.mjs'
 
 interface RouteProviderProps {
   route: EXPERIMENTAL_RouteLocationNormalized
@@ -51,9 +53,10 @@ export const defineRouteProvider = (name = 'RouteProvider'): RouteProviderCompon
 
     provide(PageRouteSymbol, shallowReactive(route))
 
-    // inside `<RouterView>`, so the scroll is restored once the page is displayed
-    if (import.meta.client) {
-      inject(PageScrollRestorationSymbol, null)?.()
+    // inside `<RouterView>`, so the scroll is restored once the page is displayed. Nested pages share
+    // the key: the deepest page restores.
+    if (import.meta.client && scrollRestoration) {
+      useScrollRestoration()
     }
 
     if (import.meta.dev && import.meta.client) {

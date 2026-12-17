@@ -271,7 +271,6 @@ describe('scroll restoration with scrollToTop and fixed page key', () => {
   let nuxtApp: ReturnType<typeof useNuxtApp>
 
   let wrapper: VueWrapper<unknown>
-  let scrollTo: ReturnType<typeof vi.spyOn>
   const cleanups: Array<() => void> = []
 
   const pageLoadingEnd = vi.fn()
@@ -305,8 +304,8 @@ describe('scroll restoration with scrollToTop and fixed page key', () => {
   })
 
   beforeEach(() => {
+    vi.restoreAllMocks()
     vi.clearAllMocks()
-    scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => { })
   })
 
   afterAll(() => {
@@ -321,12 +320,14 @@ describe('scroll restoration with scrollToTop and fixed page key', () => {
     await flushPromises()
     await expect.poll(() => pageLoadingEnd.mock.calls.length).toBeGreaterThan(0)
     vi.clearAllMocks()
+    scrollToY(500)
 
     await router[method]('/fixed-key-no-scroll-top/2')
     await flushPromises()
     await expect.poll(() => pageLoadingEnd.mock.calls.length).toBeGreaterThan(0)
+    await sleep(20)
 
-    expect(scrollTo).not.toHaveBeenCalled()
+    expect(window.scrollY).toBe(500)
   })
 
   // https://github.com/nuxt/nuxt/issues/31654
@@ -335,18 +336,18 @@ describe('scroll restoration with scrollToTop and fixed page key', () => {
     await flushPromises()
     await expect.poll(() => pageLoadingEnd.mock.calls.length).toBeGreaterThan(0)
     vi.clearAllMocks()
+    scrollToY(500)
 
     await router[method]('/fixed-key-scroll-top/2')
     await flushPromises()
     await expect.poll(() => pageLoadingEnd.mock.calls.length).toBeGreaterThan(0)
 
-    expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 0 })
+    await expect.poll(() => window.scrollY).toBe(0)
   })
 })
 
 describe('scroll restoration with hash on the same page', () => {
   let wrapper: VueWrapper<unknown>
-  let scrollTo: ReturnType<typeof vi.spyOn>
 
   beforeAll(async () => {
     wrapper = await mountSuspended(defineComponent({ setup: () => () => h(NuxtPage) }))
@@ -357,85 +358,53 @@ describe('scroll restoration with hash on the same page', () => {
   })
 
   beforeEach(async () => {
-    scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => { })
+    vi.restoreAllMocks()
     await navigateTo('/')
     await flushPromises()
     // leaving a hash scrolls once the page renders
     await sleep(20)
-    scrollTo.mockClear()
   })
 
-  function addTarget (id: string, scrollMarginTop = '') {
+  // the router scrolls to the target like a native link, see its tests for encoded ids and `scroll-margin` (#36460)
+  function addTarget (id: string, top: number) {
     const element = document.createElement('h2')
     element.id = id
-    element.style.scrollMarginTop = scrollMarginTop
+    // happy-dom does not scroll
+    element.scrollIntoView = () => window.scrollTo({ top, behavior: 'instant' })
     document.body.appendChild(element)
     onTestFinished(() => element.remove())
-    return element
   }
 
-  async function navigateToHash (hash: string) {
-    await navigateTo(`/${hash}`)
-    await flushPromises()
-    await expect.poll(() => scrollTo.mock.calls.length).toBeGreaterThan(0)
-    return scrollTo.mock.calls.at(-1)![0] as ScrollToOptions
-  }
+  it('scrolls to the hash target', async () => {
+    addTarget('section', 300)
 
-  it('decodes a percent-encoded hash before looking up the target', async () => {
-    document.documentElement.style.scrollPaddingTop = '10px'
-    onTestFinished(() => { document.documentElement.style.scrollPaddingTop = '' })
-    const element = addTarget('café', '40px')
-    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ top: 300, left: 0 } as DOMRect)
-
-    expect(await navigateToHash('#caf%C3%A9')).toMatchObject({ top: 250 })
+    await navigateTo('/#section')
+    await expect.poll(() => window.scrollY).toBe(300)
   })
 
-  it('prefers a raw id that already contains a percent escape', async () => {
-    const raw = addTarget('a%20b')
-    addTarget('a b')
-    vi.spyOn(raw, 'getBoundingClientRect').mockReturnValue({ top: 120, left: 0 } as DOMRect)
+  it('scrolls to the current hash target again', async () => {
+    addTarget('section', 300)
+    await navigateTo('/#section')
+    await expect.poll(() => window.scrollY).toBe(300)
+    scrollToY(0)
 
-    expect(await navigateToHash('#a%20b')).toMatchObject({ top: 120 })
-  })
-
-  it('keeps a hash it cannot decode', async () => {
-    const element = addTarget('bad%')
-    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ top: 80, left: 0 } as DOMRect)
-
-    expect(await navigateToHash('#bad%')).toMatchObject({ top: 80 })
-  })
-
-  // https://github.com/nuxt/nuxt/issues/36460
-  it.each(['section', '5-tips'])('should respect scroll-margin-top and root scroll-padding-top for the #%s target', async (id) => {
-    document.documentElement.style.scrollPaddingTop = '10px'
-    onTestFinished(() => { document.documentElement.style.scrollPaddingTop = '' })
-    const element = addTarget(id, '40px')
-    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ top: 500, left: 0 } as DOMRect)
-
-    expect(await navigateToHash(`#${id}`)).toMatchObject({ top: 450 })
+    await navigateTo('/#section')
+    await expect.poll(() => window.scrollY).toBe(300)
   })
 
   it('keeps the position when only the query changes', async () => {
+    scrollToY(500)
+
     await navigateTo('/?page=2')
     await flushPromises()
     await sleep(50)
 
-    expect(scrollTo).not.toHaveBeenCalled()
-  })
-
-  // https://github.com/nuxt/nuxt/issues/37124
-  it('should not scroll to the hash when only the query changes', async () => {
-    const router = useRouter()
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const position = await router.options.scrollBehavior!(router.resolve('/?tab=pnpm#install'), router.resolve('/?tab=npm#install'), null)
-
-    expect(position).toBe(false)
+    expect(window.scrollY).toBe(500)
   })
 })
 
 describe('scroll restoration between pages', () => {
   let wrapper: VueWrapper<unknown>
-  let scrollTo: ReturnType<typeof vi.spyOn>
   const cleanups: Array<() => void> = []
   const pageLoadingEnd = vi.fn()
 
@@ -470,8 +439,9 @@ describe('scroll restoration between pages', () => {
     await flushPromises()
     await expect.poll(() => pageLoadingEnd.mock.calls.length).toBeGreaterThan(0)
     await sleep(50)
+    vi.restoreAllMocks()
     vi.clearAllMocks()
-    scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => { })
+    scrollToY(500)
 
     await navigateTo(to)
     await flushPromises()
@@ -485,14 +455,13 @@ describe('scroll restoration between pages', () => {
     ['when a `scrollToTop` function allows it', '/scroll-to-top-fn/a', '/scroll-to-top-fn/b?scrollToTop=true'],
   ])('should scroll to top %s', async (_, from, to) => {
     await navigateFrom(from, to)
-    await expect.poll(() => scrollTo.mock.calls.length).toBeGreaterThan(0)
-    expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 0 })
+    await expect.poll(() => window.scrollY).toBe(0)
   })
 
   it('should not scroll to top when a `scrollToTop` function forbids it', async () => {
     await navigateFrom('/scroll-to-top-fn/a', '/scroll-to-top-fn/b?scrollToTop=false')
     await sleep(50)
-    expect(scrollTo).not.toHaveBeenCalled()
+    expect(window.scrollY).toBe(500)
   })
 })
 
@@ -521,12 +490,16 @@ describe('scroll restoration of a page', () => {
     await expect.poll(() => restore.mock.calls.length).toBe(1)
     await sleep(20)
 
-    expect(restore.mock.calls[0]![1]).toMatchObject({ to: { path: '/custom-scroll' } })
     expect(scrollTo).not.toHaveBeenCalled()
   })
 })
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+function scrollToY (top: number) {
+  window.scrollTo({ top, behavior: 'instant' })
+  expect(window.scrollY).toBe(top)
+}
 
 const NestedPageParent = defineComponent({
   setup () {

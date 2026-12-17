@@ -205,5 +205,10 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Remove `experimental.defaults.nuxtLink.trailingSlash` and set `router.options.trailingSlash` in `nuxt.config`.',
       docs: false,
     },
+    NUXT_B4040: {
+      why: (p: { source: string }) => `\`${p.source}\` sets \`scrollBehaviorType\`, which is ignored: the router scrolls to a hash target with the CSS \`scroll-behavior\`.`,
+      fix: 'Remove `scrollBehaviorType` and set `scroll-behavior: smooth` in CSS, for example on `html`. The other scrolls stay instant.',
+      docs: false,
+    },
   },
 })

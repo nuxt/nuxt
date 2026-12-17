@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join, normalize } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { pageDiagnostics } from '@nuxt/kit/internal'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Nuxt, RouterConfigSerializable } from '@nuxt/schema'
 import { captureConsole } from '../../../test/capture-console.ts'
@@ -391,5 +392,28 @@ describe('router options template', () => {
   it('sets `caseSensitive` only once', async () => {
     const contents = await getRouterOptionsTemplate('export default {}')
     expect(contents.match(/\bcaseSensitive\b/g)).toHaveLength(1)
+  })
+
+  it('removes scroll restoration from the bundle with `scrollRestoration: false` in the config', async () => {
+    const contents = await getRouterOptionsTemplate('export default { scrollRestoration: { key: to => to.path } }', { scrollRestoration: false })
+    expect(contents).toContain('export const scrollRestoration = false\n')
+  })
+
+  it('reads `scrollRestoration` and `scrollBehavior` of router options files at runtime', async () => {
+    const contents = await getRouterOptionsTemplate('export default { scrollRestoration: false }')
+    expect(contents).toContain('export const scrollRestoration = routerOptions.scrollRestoration !== false && !routerOptions.scrollBehavior')
+  })
+
+  it.each([
+    ['a router options file', 'export default { scrollBehaviorType: \'smooth\' }', {}],
+    ['the config', 'export default {}', { scrollBehaviorType: 'smooth' as const }],
+  ])('warns when %s sets `scrollBehaviorType`', async (_, code, routerOptions) => {
+    const warn = vi.spyOn(pageDiagnostics, 'NUXT_B4040').mockReturnValue(undefined as never)
+    try {
+      await getRouterOptionsTemplate(code, routerOptions)
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
