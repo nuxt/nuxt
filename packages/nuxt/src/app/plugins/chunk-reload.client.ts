@@ -50,6 +50,7 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
       }
       activeNavigations.clear()
       chunkErrors.clear()
+      isLeaving = false
     }
 
     function finishNavigation (to: RouteLocationNormalized, clearAll = false) {

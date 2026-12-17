@@ -46,7 +46,7 @@ function createAsyncRoute (path: string) {
   return { route, started: started.promise, chunk }
 }
 
-async function setupChunkReload (routes: RouteRecordRaw[], beforePlugin?: (router: Router) => void) {
+async function setupChunkReload (routes: RouteRecordRaw[], beforePlugin?: (router: Router, hooks: ReturnType<typeof createHooks>) => void) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: Home }, ...routes],
@@ -54,10 +54,10 @@ async function setupChunkReload (routes: RouteRecordRaw[], beforePlugin?: (route
   await router.push('/')
   await router.isReady()
 
-  beforePlugin?.(router)
+  const hooks = createHooks()
+  beforePlugin?.(router, hooks)
 
   currentRouter = router
-  const hooks = createHooks()
   const scope = effectScope()
   const nuxtApp = {
     hooks,
@@ -422,6 +422,38 @@ describe('chunk-reload plugin', () => {
     await navB
 
     expect(reloadNuxtApp).not.toHaveBeenCalled()
+  })
+
+  it('reloads when a subsequent navigation fails while loading middleware after a cancelled beforeunload', async () => {
+    const first = createAsyncRoute('/first')
+    const { router, nuxtApp, scope } = await setupChunkReload(
+      [
+        first.route,
+        { path: '/middleware-fail', component: Home },
+      ],
+      (r, hooks) => {
+        r.beforeEach(async (to) => {
+          if (to.path === '/middleware-fail') {
+            const error = new TypeError('missing middleware chunk')
+            await hooks.callHook('app:chunkError', { error })
+            throw error
+          }
+        })
+      },
+    )
+    scopes.push(scope)
+
+    const nav1 = router.push('/first').catch(() => {})
+    await first.started
+    window.dispatchEvent(new Event('beforeunload'))
+    const err1 = new TypeError('aborted')
+    await nuxtApp.callHook('app:chunkError', { error: err1 })
+    first.chunk.reject(err1)
+    await nav1
+    expect(reloadNuxtApp).not.toHaveBeenCalled()
+
+    await router.push('/middleware-fail').catch(() => {})
+    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/middleware-fail', persistState: true })
   })
 })
 
