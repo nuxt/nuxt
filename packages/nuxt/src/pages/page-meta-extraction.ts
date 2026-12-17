@@ -4,6 +4,8 @@ import { pageDiagnostics } from '@nuxt/kit/internal'
 import { klona } from 'klona'
 import { parseAndWalk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
+import { extractDefinePageInfo } from 'vue-router/unplugin'
+import type { DefinePageInfo } from 'vue-router/unplugin'
 
 import { getLoader, parseModuleId } from '../core/utils/index.ts'
 import { findOptionsApiSetupBody, findSFCScriptBlocks, getStaticPropertyKey, unwrapStaticExpression } from '../core/utils/parse-utils.ts'
@@ -66,6 +68,29 @@ export function dynamicPageMetaCache (nuxt: Nuxt | null | undefined = tryUseNuxt
     dynamicPageMetaCaches.set(nuxt, cache)
   }
   return cache
+}
+
+// `definePage()` is a macro of the experimental router: read its static values at scan time and
+// strip the call when the page is compiled.
+const HAS_DEFINE_PAGE_RE = /\bdefinePage\s*\(/
+const definePageInfoCache = new Map<string, { contents: string, info: DefinePageInfo | undefined }>()
+
+/** The static values of the `definePage()` call of a page file, cached by file contents. */
+export function getDefinePageInfo (contents: string, absolutePath: string): DefinePageInfo | undefined {
+  const cached = definePageInfoCache.get(absolutePath)
+  if (cached?.contents === contents) { return cached.info }
+
+  let info: DefinePageInfo | undefined
+  if (HAS_DEFINE_PAGE_RE.test(contents)) {
+    try {
+      info = extractDefinePageInfo(contents, absolutePath)
+    } catch {
+      // `extractDefinePageInfo()` warns about invalid values, a throw means the file cannot be
+      // parsed. Leave the page as if it had no `definePage()`.
+    }
+  }
+  definePageInfoCache.set(absolutePath, { contents, info })
+  return info
 }
 
 /**
@@ -278,6 +303,7 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
   const scriptBlocks = loader === 'vue' ? extractScriptContent(contents) : [{ code: contents, loader, offset: 0 }]
 
   const extractedData: Partial<Record<keyof NuxtPage, any>> = {}
+  const definePage = getDefinePageInfo(contents, absolutePath)
   const fileAt = (offset: number) => linkToAlias(absolutePath, undefined, offsetToPosition(contents, offset))
 
   // Widened for lookups by a property name that may not be a route field at all.
@@ -416,6 +442,15 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
         dynamicProperties.add('meta')
       }
     }
+  }
+
+  if (definePage?.name !== undefined) {
+    if (definePage.name === false) {
+      delete extractedData.name
+    } else {
+      extractedData.name = definePage.name
+    }
+    dynamicProperties.delete('name')
   }
 
   if (dynamicProperties.size) {
