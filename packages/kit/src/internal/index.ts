@@ -65,7 +65,7 @@ export type { ResolveModuleExportNamesOptions } from './exports.ts'
 
 export { kServerApi, kUnusedVariants } from '../nitro.ts'
 
-export { installModules } from '../module/install.ts'
+export { installModules, resolveModuleEntryPath } from '../module/install.ts'
 
 export { DEFAULT_JS_FILE_EXTENSIONS, DEFAULT_JSX_FILE_EXTENSIONS } from '../constants.ts'
 
