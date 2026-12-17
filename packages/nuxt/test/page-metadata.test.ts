@@ -271,6 +271,10 @@ describe('definePage()', () => {
   it('extracts the name', () => {
     expect(getRouteMeta(setup(`definePage({ name: 'custom' })`), uniquePath())).toEqual({ name: 'custom' })
   })
+
+  it('extracts the path', () => {
+    expect(getRouteMeta(setup(`definePage({ path: '/custom/:id' })`), uniquePath())).toEqual({ path: '/custom/:id' })
+  })
 })
 
 describe('page metadata macro position', () => {

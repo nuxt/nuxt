@@ -15,7 +15,7 @@ import { linkToAlias, toArray } from '../utils.ts'
 import { reportScanProblem } from '../core/scan-problems.ts'
 import { getAppStructureVersion } from '../core/app.ts'
 import type { ScanReporter } from '../core/scan-problems.ts'
-import { defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, getRouteMeta, locatePageMetaKey, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
+import { defaultExtractionKeys, dynamicPageMetaCache, getDefinePageInfo, getDynamicMetaKeys, getDynamicPageMeta, getRouteMeta, locatePageMetaKey, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 
 /** A page file. Its priority is the index of its pages directory. */
@@ -420,6 +420,11 @@ export async function augmentPages (routes: NuxtPage[], vfs: Record<string, stri
     if (route.file && !ctx.pagesToSkip?.has(route.file)) {
       const fileContent = vfs[route.file] ?? fs.readFileSync(ctx.fullyResolvedPaths?.has(route.file) ? route.file : await resolvePath(route.file), 'utf-8')
       const routeMeta = getRouteMeta(fileContent, route.file, ctx.extraExtractionKeys, { extractSerializable: ctx.extractSerializable })
+      const definePage = getDefinePageInfo(fileContent, route.file)
+      if (definePage?.path !== undefined) {
+        // keep the param parsers of the file when `definePage()` changes the path
+        pageTreeNodes.get(route)?.setCustomRouteBlock(route.file, { path: definePage.path })
+      }
       const dynamic = getDynamicMetaKeys(route.file, ctx.extraExtractionKeys, { extractSerializable: ctx.extractSerializable })
       if (dynamic.size) {
         dynamicPageMeta.set(normalize(route.file), dynamic)
