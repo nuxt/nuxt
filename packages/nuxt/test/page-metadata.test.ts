@@ -287,6 +287,18 @@ describe('definePage()', () => {
       meta: { layout: 'default', title: 'definePage' },
     })
   })
+
+  it('applies the route fields to the page and its generated record', async () => {
+    const page: NuxtPage = { path: '/original', file: filePath, name: 'original' }
+    await augmentFile([page], setup(`definePage({ name: 'custom', path: '/custom', alias: ['/other'], meta: { title: 'hello' } })`), { extractSerializable: true })
+
+    expect(page).toMatchObject({ name: 'custom', path: '/custom', alias: ['/other'], meta: { title: 'hello' } })
+    const { routes } = generate([page])
+    expect(routes).toContain('name: "custom"')
+    expect(routes).toContain('path: "/custom"')
+    expect(routes).toContain('alias: ["/other"]')
+    expect(routes).toContain('"title":"hello"')
+  })
 })
 
 describe('page metadata macro position', () => {
