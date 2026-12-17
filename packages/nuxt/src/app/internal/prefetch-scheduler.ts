@@ -54,7 +54,7 @@ export function usePrefetchScheduler (nuxtApp: NuxtApp = useNuxtApp()): Prefetch
   })
   nuxtApp._prefetch = scheduler
   document.addEventListener('visibilitychange', () => scheduler.resume())
-  const router = nuxtApp.$router as Router
+  const router = nuxtApp.$router as unknown as Router
   router.beforeEach(() => { navigating = true })
   router.afterEach((to) => {
     navigating = false

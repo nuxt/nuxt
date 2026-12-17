@@ -6,7 +6,7 @@ import { tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { renderDiagnostics } from '../diagnostics/render'
 import { prefetchGroup } from '../internal/prefetch-util'
 import { toArray } from '../utils'
-import { useRouter } from './router'
+import { useExperimentalRouter as useRouter } from './router'
 
 /**
  * Preload a component or components that have been globally registered.

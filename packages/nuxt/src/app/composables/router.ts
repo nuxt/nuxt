@@ -48,8 +48,8 @@ export interface NuxtFallbackRouter {
   isReady: () => Promise<void>
   options: Record<string, unknown>
   install: () => Promise<void>
-  push: (url: string | Partial<NuxtFallbackRoute>) => Promise<void>
-  replace: (url: string | Partial<NuxtFallbackRoute>) => Promise<void>
+  push: (url: any) => Promise<void>
+  replace: (url: any) => Promise<void>
   back: () => void
   go: (delta: number) => void
   forward: () => void
@@ -57,7 +57,7 @@ export interface NuxtFallbackRouter {
   beforeEach: (guard: (...args: any[]) => any) => () => void
   afterEach: (guard: (...args: any[]) => any) => () => void
   onError: (handler: (...args: any[]) => any) => () => void
-  resolve: (url: string | Partial<NuxtFallbackRoute>) => NuxtFallbackRoute
+  resolve: (url: any) => NuxtFallbackRoute
   addRoute: (...args: any[]) => void
   getRoutes: () => any[]
   hasRoute: (name: string) => boolean
@@ -68,10 +68,13 @@ type NuxtUseRouter = keyof NuxtRouter extends never
   ? () => EXPERIMENTAL_Router
   : NuxtRouter extends { router: infer R } ? () => R : never
 
-/** @since 3.0.0 */
-export const useRouter: NuxtUseRouter = (() => {
+/** @internal */
+export const useExperimentalRouter = (): EXPERIMENTAL_Router => {
   return useNuxtApp()?.$router as unknown as EXPERIMENTAL_Router
-}) as unknown as NuxtUseRouter
+}
+
+/** @since 3.0.0 */
+export const useRouter: NuxtUseRouter = useExperimentalRouter as unknown as NuxtUseRouter
 
 /**
  * Whether the current effect scope is (a descendant of) the component instance's scope.
@@ -277,7 +280,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
   }
 
   const isPathForm = typeof to === 'string' || 'path' in to
-  const toPath = typeof to === 'string' ? to : 'path' in to ? resolveRouteObject(to) : useRouter().resolve(to).href
+  const toPath = (typeof to === 'string' ? to : 'path' in to ? resolveRouteObject(to) : useRouter().resolve(to).href) ?? ''
 
   // Early open handler
   if (options?.open) {
