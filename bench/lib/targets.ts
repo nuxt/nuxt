@@ -58,6 +58,12 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
   await install(dir, { ...manifest, dependencies, overrides })
 
   const nuxtManifest = JSON.parse(readFileSync(join(dir, 'node_modules/nuxt/package.json'), 'utf8'))
+  // `*` accepts the old `nitro@3.0.0` release, which predates the calendar versions and does not
+  // export the server builder: ask for the version the target develops against instead
+  const requestedPeerVersion = (name: string) => {
+    const range = nuxtManifest.peerDependencies?.[name]
+    return range === '*' ? nuxtManifest.devDependencies?.[name] ?? range : range
+  }
   if (!tarballs.nuxt) {
     version = nuxtManifest.version
     overrides = Object.fromEntries(['@nuxt/kit', '@nuxt/schema'].flatMap(name => nuxtManifest.dependencies?.[name] ? [[name, nuxtManifest.dependencies[name]]] : []))
@@ -66,8 +72,8 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
   // the fixtures use pages, and the server builder needs a Nitro runtime: pnpm does not install an
   // optional peer, so the project has to ask for the ones this version requires
   const optionalPeers = {
-    'nitro': nuxtManifest.peerDependencies?.nitro,
-    'vue-router': nuxtManifest.peerDependencies?.['vue-router'],
+    'nitro': requestedPeerVersion('nitro'),
+    'vue-router': requestedPeerVersion('vue-router'),
   }
   const requestedPeers = Object.entries(optionalPeers).filter((entry): entry is [string, string] => Boolean(entry[1]))
   if (requestedPeers.length) {
