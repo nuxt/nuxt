@@ -19,11 +19,6 @@ export const nitroBuildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { imports: string }) => `Import them explicitly: ${p.imports}. To keep auto-importing them, enable \`experimental.nitroAutoImports\`, or \`nitroLegacy: true\` to also keep the rest of your Nitro v2 server code running while you migrate.`,
       docs: false,
     },
-    NUXT_B9019: {
-      why: (p: { file: string, count: number, names: string }) => `\`${p.file}\` uses ${p.names} without importing ${p.count === 1 ? 'it' : 'them'}. ${p.count === 1 ? 'It is a Nitro v2 auto-import' : 'They are Nitro v2 auto-imports'} with no Nitro v3 equivalent, only provided while \`nitroLegacy.imports\` is enabled, so the server throws a \`ReferenceError\` when it calls ${p.count === 1 ? 'it' : 'them'}.`,
-      fix: (p: { hints: string }) => `${p.hints ? p.hints + ' ' : ''}To keep the Nitro v2 behaviour while you migrate, enable \`nitroLegacy.imports\` (included in \`nitroLegacy: true\`).`,
-      docs: false,
-    },
     NUXT_B9008: {
       why: (p: { builder: string }) => `The Nitro \`${p.builder}\` builder was requested, but with \`experimental.nitroViteEnvironment\` the server is built by Vite, so it is ignored.`,
       fix: 'Remove `nitro.builder` (or `NITRO_BUILDER`).',
@@ -52,6 +47,11 @@ export const nitroBuildDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B9018: {
       why: (p: { count: number, files: string }) => `Nuxt does not load files in \`server/modules/\` as Nitro modules, so ${p.count === 1 ? 'this file was' : `these ${p.count} files were`} skipped:\n  - ${p.files}`,
       fix: 'Move the logic into a Nuxt module in `modules/`, which can reach Nitro with `useNitro()` or the `nitro:config` hook. To keep loading a file as a Nitro module, list it in `nitro.modules` in your `nuxt.config`, for example `nitro: { modules: [\'./server/modules/my-module\'] }`.',
+      docs: false,
+    },
+    NUXT_B9019: {
+      why: (p: { file: string, count: number, names: string }) => `\`${p.file}\` uses ${p.names} without importing ${p.count === 1 ? 'it' : 'them'}. ${p.count === 1 ? 'It is a Nitro v2 auto-import' : 'They are Nitro v2 auto-imports'} with no Nitro v3 equivalent, only provided while \`nitroLegacy.imports\` is enabled, so the server throws a \`ReferenceError\` when it calls ${p.count === 1 ? 'it' : 'them'}.`,
+      fix: (p: { hints: string }) => `${p.hints ? p.hints + ' ' : ''}To keep the Nitro v2 behaviour while you migrate, enable \`nitroLegacy.imports\` (included in \`nitroLegacy: true\`).`,
       docs: false,
     },
   },
