@@ -132,7 +132,7 @@ function flattenEntries (entries: NormalizedRouteEntry[], parent: FlatRecord | u
     const original = originals?.[i]
     let main: FlatRecord | undefined
     for (const path of [page.path, ...toArray(page.alias).filter(Boolean) as string[]]) {
-      const record: FlatRecord = { entry, path: parent && path[0] !== '/' ? joinPath(parent.path, path) : path, parent, aliasOf: original ?? main }
+      const record: FlatRecord = { entry, path: path[0] === '/' ? path : joinPath(parent?.path ?? '/', path), parent, aliasOf: original ?? main }
       main ??= record
       if (entry.children) {
         record.children = flattenEntries(entry.children, record, original ? original.children : record === main ? undefined : main.children, matchable, visit)
