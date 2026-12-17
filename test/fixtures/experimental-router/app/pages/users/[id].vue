@@ -5,7 +5,7 @@ const route = useRoute()
 
 <template>
   <div>
-    <h1>experimental-router-user-{{ route.params.id }}</h1>
+    <h1>experimental-router-user-{{ (route.params as { id?: string }).id }}</h1>
     <p id="query">
       {{ route.query.tab }}
     </p>

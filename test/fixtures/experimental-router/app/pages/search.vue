@@ -7,6 +7,6 @@ const route = useRoute()
 
 <template>
   <p id="query-parser">
-    query-{{ route.params.q }}
+    query-{{ (route.params as { q?: number }).q }}
   </p>
 </template>

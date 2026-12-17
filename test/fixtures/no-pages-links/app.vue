@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import type { NuxtFallbackRouter } from 'nuxt/app'
+
 const to = computed(() => useRoute().query.to?.[0] ?? '/')
+const router: NuxtFallbackRouter = useRouter()
+void router
 </script>
 
 <template>
@@ -11,7 +15,7 @@ const to = computed(() => useRoute().query.to?.[0] ?? '/')
     >
       <a
         data-link="custom"
-        :href="href"
+        :href="href ?? undefined"
       >custom</a>
     </NuxtLink>
     <NuxtLink
