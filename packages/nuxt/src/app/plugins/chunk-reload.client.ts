@@ -4,7 +4,7 @@ import { NavigationFailureType, isNavigationFailure } from 'vue-router'
 import type { RouteLocationGeneric, RouteLocationNormalized } from 'vue-router'
 import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
-import { useRouter } from '../composables/router'
+import { addRouteMiddleware, useRouter } from '../composables/router'
 import { reloadNuxtApp } from '../composables/chunk'
 import { baseURL } from '#internal/nuxt/paths'
 
@@ -64,10 +64,9 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
       }
     }
 
-    onScopeDispose(stopTrackingUnload, true)
-
-    router.beforeEach((to) => {
+    function startNavigation (to: RouteLocationNormalized) {
       const key = navigationKey(to)
+      if (activeNavigations.has(key)) { return }
       if (activeNavigations.size === 0) {
         chunkErrors.clear()
         isLeaving = false
@@ -75,7 +74,12 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
       }
       activeNavigations.add(key)
       startedNavigations.add(key)
-    })
+    }
+
+    onScopeDispose(stopTrackingUnload, true)
+
+    addRouteMiddleware(startNavigation)
+    router.beforeEach(startNavigation)
 
     router.afterEach((to, _from, failure) => {
       const committed = !failure

@@ -47,6 +47,7 @@ function createAsyncRoute (path: string) {
 }
 
 async function setupChunkReload (routes: RouteRecordRaw[], beforePlugin?: (router: Router, hooks: ReturnType<typeof createHooks>) => void) {
+  middleware.length = 0
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: Home }, ...routes],
@@ -472,6 +473,50 @@ describe('chunk-reload plugin', () => {
 
     await router.push('/middleware-fail').catch(() => {})
     expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/middleware-fail', persistState: true })
+  })
+
+  it('does not reload when a late named middleware chunk fails after an earlier navigation settled during departure', async () => {
+    const targetA = createAsyncRoute('/a')
+    const namedMiddlewareStarted = createDeferred<void>()
+    const namedMiddlewareChunk = createDeferred<void>()
+    const { router, nuxtApp, scope } = await setupChunkReload(
+      [
+        targetA.route,
+        { path: '/b', component: Home },
+      ],
+      (r) => {
+        r.beforeEach(async (to) => {
+          for (const mw of middleware) {
+            mw(to)
+          }
+          if (to.path === '/b') {
+            namedMiddlewareStarted.resolve()
+            await namedMiddlewareChunk.promise
+          }
+        })
+      },
+    )
+    scopes.push(scope)
+
+    const navA = router.push('/a').catch(() => {})
+    await targetA.started
+
+    const navB = router.push('/b').catch(() => {})
+    await namedMiddlewareStarted.promise
+
+    window.dispatchEvent(new Event('beforeunload'))
+
+    const errA = new TypeError('aborted chunk A')
+    await nuxtApp.callHook('app:chunkError', { error: errA })
+    targetA.chunk.reject(errA)
+    await navA
+
+    const errB = new TypeError('aborted middleware B')
+    await nuxtApp.callHook('app:chunkError', { error: errB })
+    namedMiddlewareChunk.reject(errB)
+    await navB
+
+    expect(reloadNuxtApp).not.toHaveBeenCalled()
   })
 })
 
