@@ -1,9 +1,9 @@
 import ignore from 'ignore'
 import type { Nuxt } from '@nuxt/schema'
-import { createIsIgnored, matchesIgnore, resolveGroupSyntax, resolveIgnorePatterns } from '../ignore.ts'
+import { createIsIgnored, matchesIgnore, resolveIgnorePatterns } from '../ignore.ts'
 
-const DTS_RE = /\.d\.[cm]?ts$/
-const DEFAULT_DTS_PATTERNS = new Set(resolveGroupSyntax('**/*.d.{cts,mts,ts}'))
+// only `.d.ts`: the `#imports` barrel drops the extension, and `.d.mts` or `.d.cts` files can't be resolved without it
+const DTS_RE = /\.d\.ts$/
 
 /**
  * Whether an auto-import scan should skip `file`. Type declarations are in the default `ignore`
@@ -11,7 +11,7 @@ const DEFAULT_DTS_PATTERNS = new Set(resolveGroupSyntax('**/*.d.{cts,mts,ts}'))
  */
 export function createIsScanIgnored (nuxt: Nuxt): (file: string) => boolean {
   const isIgnored = createIsIgnored(nuxt)
-  const dtsMatcher = ignore(nuxt.options.ignoreOptions).add(resolveIgnorePatterns().filter(p => !DEFAULT_DTS_PATTERNS.has(p)))
+  const dtsMatcher = ignore(nuxt.options.ignoreOptions).add(resolveIgnorePatterns().filter(p => p !== '**/*.d.ts'))
   return file => DTS_RE.test(file) ? matchesIgnore(nuxt, dtsMatcher, file) : isIgnored(file)
 }
 

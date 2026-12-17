@@ -388,6 +388,7 @@ describe('imports:scan', () => {
     await writeFile(join(rootDir, 'shared/types/index.d.ts'), 'export interface SharedDeclaration { a: string }\ndeclare const value: string\nexport default value\n')
     await writeFile(join(rootDir, 'shared/types/private.d.ts'), 'export interface PrivateDeclaration { a: string }\n')
     await writeFile(join(rootDir, '.nuxtignore'), 'shared/types/private.d.ts\n')
+    await writeFile(join(rootDir, 'shared/types/module.d.mts'), 'export interface ModuleDeclaration { a: string }\n')
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
     onTestFinished(() => nuxt.close())
