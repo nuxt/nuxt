@@ -474,6 +474,11 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
     }
   }
 
+  if (definePage?.path !== undefined) {
+    extractedData.path = definePage.path
+    dynamicProperties.delete('path')
+  }
+
   if (definePage?.name !== undefined) {
     if (definePage.name === false) {
       delete extractedData.name
