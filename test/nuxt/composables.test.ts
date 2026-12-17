@@ -1313,6 +1313,7 @@ describe('routing utilities: `addRouteMiddleware`', () => {
 
   it('preserves registration order when unregistering a duplicate global middleware', () => {
     const nuxtApp = useNuxtApp()
+    const existingCount = nuxtApp._middleware.global.length
     const first = () => {}
     const second = () => {}
     const unregisterFirst = addRouteMiddleware(first)
@@ -1324,7 +1325,7 @@ describe('routing utilities: `addRouteMiddleware`', () => {
       unregisterDuplicate()
     })
     unregisterDuplicate()
-    expect(nuxtApp._middleware.global).toEqual([first, second])
+    expect(nuxtApp._middleware.global.slice(existingCount)).toEqual([first, second])
   })
 
   it('returns a function that unregisters named middleware', () => {
