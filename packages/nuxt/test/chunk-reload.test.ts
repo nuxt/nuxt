@@ -72,21 +72,35 @@ async function setupChunkReload (routes: RouteRecordRaw[], beforePlugin?: (route
   return { router, nuxtApp, scope }
 }
 
-function setupChunkReloadImmediate (route: Partial<RouteLocationNormalized> = { fullPath: '/' }) {
+async function setupChunkReloadImmediate (routes: RouteRecordRaw[] = [], initialPath = '/current') {
   middleware.length = 0
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: initialPath, component: Home }, ...routes],
+  })
+  await router.push(initialPath)
+  await router.isReady()
+
+  router.beforeEach((to) => {
+    for (const mw of middleware) {
+      mw(to)
+    }
+  })
+
+  currentRouter = router
   const hooks = createHooks()
   const scope = effectScope()
   const nuxtApp = {
     hooks,
     hook: hooks.hook,
     callHook: hooks.callHook,
-    _route: route,
+    _route: router.currentRoute.value,
     _scope: scope,
   } as any
 
   scope.run(() => chunkReloadImmediatePlugin.setup!(nuxtApp))
 
-  return { nuxtApp, scope }
+  return { router, nuxtApp, scope }
 }
 
 describe('chunk-reload plugin', () => {
@@ -469,7 +483,7 @@ describe('chunk-reload-immediate plugin', () => {
   })
 
   it('reloads immediately on app:chunkError', async () => {
-    const { nuxtApp, scope } = setupChunkReloadImmediate({ fullPath: '/current' })
+    const { nuxtApp, scope } = await setupChunkReloadImmediate()
     scopes.push(scope)
 
     await nuxtApp.callHook('app:chunkError', { error: new Error('failed') })
@@ -478,7 +492,7 @@ describe('chunk-reload-immediate plugin', () => {
   })
 
   it('does not reload on app:chunkError or app:manifest:update after beforeunload', async () => {
-    const { nuxtApp, scope } = setupChunkReloadImmediate({ fullPath: '/current' })
+    const { nuxtApp, scope } = await setupChunkReloadImmediate()
     scopes.push(scope)
 
     window.dispatchEvent(new Event('beforeunload'))
@@ -489,7 +503,7 @@ describe('chunk-reload-immediate plugin', () => {
   })
 
   it('does not reload on app:chunkError after pagehide', async () => {
-    const { nuxtApp, scope } = setupChunkReloadImmediate({ fullPath: '/current' })
+    const { nuxtApp, scope } = await setupChunkReloadImmediate()
     scopes.push(scope)
 
     window.dispatchEvent(new Event('pagehide'))
@@ -499,7 +513,9 @@ describe('chunk-reload-immediate plugin', () => {
   })
 
   it('resets leaving state on persisted pageshow and on route navigation', async () => {
-    const { nuxtApp, scope } = setupChunkReloadImmediate({ fullPath: '/current' })
+    const { router, nuxtApp, scope } = await setupChunkReloadImmediate([
+      { path: '/next', component: Home },
+    ])
     scopes.push(scope)
 
     window.dispatchEvent(new Event('beforeunload'))
@@ -512,25 +528,28 @@ describe('chunk-reload-immediate plugin', () => {
     expect(reloadNuxtApp).toHaveBeenCalledTimes(1)
 
     window.dispatchEvent(new Event('beforeunload'))
-    for (const mw of middleware) {
-      mw({ fullPath: '/next' } as RouteLocationNormalized)
-    }
+    await router.push('/next')
     await nuxtApp.callHook('app:chunkError', { error: new Error('failed again') })
     expect(reloadNuxtApp).toHaveBeenNthCalledWith(2, { path: '/next', persistState: true })
   })
 
-  it('replays a deferred app:manifest:update on subsequent navigation or bfcache restore', async () => {
-    const { nuxtApp, scope } = setupChunkReloadImmediate({ fullPath: '/current' })
+  it('replays a deferred app:manifest:update only when a navigation resolves or on bfcache restore', async () => {
+    const { router, nuxtApp, scope } = await setupChunkReloadImmediate([
+      { path: '/blocked', component: Home, beforeEnter: () => false },
+      { path: '/admin', component: Home, beforeEnter: () => '/login' },
+      { path: '/login', component: Home },
+    ])
     scopes.push(scope)
 
     window.dispatchEvent(new Event('beforeunload'))
     await nuxtApp.callHook('app:manifest:update')
     expect(reloadNuxtApp).not.toHaveBeenCalled()
 
-    for (const mw of middleware) {
-      mw({ fullPath: '/next' } as RouteLocationNormalized)
-    }
-    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/next', persistState: true })
+    await router.push('/blocked')
+    expect(reloadNuxtApp).not.toHaveBeenCalled()
+
+    await router.push('/admin')
+    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/login', persistState: true })
 
     reloadNuxtApp.mockReset()
     window.dispatchEvent(new Event('beforeunload'))

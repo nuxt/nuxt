@@ -4,13 +4,14 @@ import { joinURL } from 'ufo'
 import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 import { reloadNuxtApp } from '../composables/chunk'
-import { addRouteMiddleware } from '../composables/router'
+import { addRouteMiddleware, useRouter } from '../composables/router'
 import { baseURL } from '#internal/nuxt/paths'
 
 // See https://github.com/nuxt/nuxt/issues/23612 for more context
 const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
   name: 'nuxt:chunk-reload-immediate',
   setup (nuxtApp) {
+    const router = useRouter()
     // Remember `to.path` when navigating to a new path: A `chunkError` may occur during navigation, we then want to then reload at `to.path`
     let currentlyNavigationTo: RouteLocationNormalized | null = null
     let isLeaving = false
@@ -43,7 +44,10 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     addRouteMiddleware((to) => {
       currentlyNavigationTo = to
       isLeaving = false
-      if (pendingManifestUpdate) {
+    })
+
+    router.beforeResolve((to) => {
+      if (pendingManifestUpdate && !isLeaving) {
         pendingManifestUpdate = false
         reloadAppAtPath(to)
       }
