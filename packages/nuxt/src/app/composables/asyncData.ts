@@ -629,6 +629,9 @@ export function _createUseAsyncData<
                   // Resolve the new key's cached data before seeding the container, so getCachedData
                   // cannot see the previous key's display-only data as a cache hit for the new key.
                   const cachedData = getInitialCachedData(newKey)
+                  if (key.value !== newKey) {
+                    return
+                  }
                   initialFetchOptions.cachedData = cachedData
                   const initialValue = (oldKey && hadData && cachedData === undefined)
                     ? nuxtApp._asyncData[oldKey]!.data.value as NoInfer<DataT>

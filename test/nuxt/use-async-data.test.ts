@@ -3058,4 +3058,46 @@ describe('useAsyncData', () => {
       expect(parentRenders).toBe(2)
     })
   })
+
+  it('should preserve the active registration when getCachedData changes a reactive key', async () => {
+    const nuxtApp = useNuxtApp()
+    const prefix = `nested-key-change-${++counter}`
+    const keyRef = ref(`${prefix}-a`)
+    let resolveC!: (value: string) => void
+    const handler = vi.fn(() => {
+      if (keyRef.value === `${prefix}-c`) {
+        return new Promise<string>((resolve) => { resolveC = resolve })
+      }
+      return Promise.resolve(keyRef.value)
+    })
+
+    const scope = effectScope()
+    let res!: ReturnType<typeof useAsyncData>
+    scope.run(() => {
+      res = useAsyncData(keyRef, handler, {
+        getCachedData (key) {
+          if (key === `${prefix}-b`) {
+            keyRef.value = `${prefix}-c`
+          }
+          return undefined
+        },
+      })
+    })
+    await flushPromises()
+    expect(res.data.value).toBe(`${prefix}-a`)
+
+    keyRef.value = `${prefix}-b`
+    expect(keyRef.value).toBe(`${prefix}-c`)
+    expect(res.status.value).toBe('pending')
+    expect(nuxtApp._asyncData[`${prefix}-c`]?._deps).toBe(1)
+
+    resolveC('from-c')
+    await flushPromises()
+    expect(res.status.value).toBe('success')
+    expect(res.data.value).toBe('from-c')
+
+    scope.stop()
+    await flushPromises()
+    expect(nuxtApp._asyncData[`${prefix}-c`]?._deps).toBe(0)
+  })
 })
