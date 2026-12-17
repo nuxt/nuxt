@@ -1,7 +1,7 @@
 import { Transition, createStaticVNode, h } from 'vue'
 import type { ComponentInternalInstance, RendererNode, TransitionProps, VNode } from 'vue'
 import { defu } from 'defu'
-import type { RouteLocationNormalized } from 'vue-router'
+import type { EXPERIMENTAL_RouteLocationNormalized } from 'vue-router/experimental'
 import { renderDiagnostics } from '../diagnostics/render'
 import { toArray } from '../utils'
 import type { NuxtApp } from '../nuxt'
@@ -68,7 +68,7 @@ export const _wrapInTransition = (props: any, children: any): { default: () => V
   return { default: () => import.meta.client && props ? h(Transition, props === true ? {} : props, children) : children.default?.() }
 }
 
-function getRouteKey (route: RouteLocationNormalized) {
+function getRouteKey (route: EXPERIMENTAL_RouteLocationNormalized) {
   const key = route.meta.key ?? route.path
   return typeof key === 'function' ? key(route) : key
 }
@@ -77,8 +77,8 @@ function getRouteKey (route: RouteLocationNormalized) {
  * Utility used within router guards
  * return true if the route has been changed with a page change during navigation
  */
-export function isChangingPage (to: RouteLocationNormalized, from: RouteLocationNormalized): boolean {
-  if (to === from || from === START_LOCATION) { return false }
+export function isChangingPage (to: EXPERIMENTAL_RouteLocationNormalized, from: EXPERIMENTAL_RouteLocationNormalized): boolean {
+  if (to === from || from === (START_LOCATION as unknown)) { return false }
 
   // If route keys are different then it will result in a rerender
   if (getRouteKey(to) !== getRouteKey(from)) { return true }

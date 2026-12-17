@@ -1,8 +1,8 @@
-import type { RouteRecordNormalized } from 'vue-router'
+import type { EXPERIMENTAL_RouteRecordNormalized } from 'vue-router/experimental'
 
-const mountedRecords = new WeakMap<RouteRecordNormalized, number>()
+const mountedRecords = new WeakMap<EXPERIMENTAL_RouteRecordNormalized, number>()
 
-export function trackRenderedRecord (record: RouteRecordNormalized): () => void {
+export function trackRenderedRecord (record: EXPERIMENTAL_RouteRecordNormalized): () => void {
   mountedRecords.set(record, (mountedRecords.get(record) ?? 0) + 1)
   return () => {
     const count = (mountedRecords.get(record) ?? 0) - 1
@@ -14,6 +14,6 @@ export function trackRenderedRecord (record: RouteRecordNormalized): () => void 
   }
 }
 
-export function isRecordRendered (record: RouteRecordNormalized): boolean {
+export function isRecordRendered (record: EXPERIMENTAL_RouteRecordNormalized): boolean {
   return (mountedRecords.get(record) ?? 0) > 0
 }

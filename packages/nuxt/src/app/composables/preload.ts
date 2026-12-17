@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
-import type { RouteLocationRaw, RouteRecordNormalized } from 'vue-router'
-import type { EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
+import type { RouteLocationRaw } from 'vue-router'
+import type { EXPERIMENTAL_RouteRecordNormalized, EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
 import type { NuxtAppLiterals } from '../types'
 import { tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { renderDiagnostics } from '../diagnostics/render'
@@ -49,7 +49,7 @@ export function _loadAsyncComponent (component: Component): unknown {
   }
 }
 
-function loadRouteComponents (matched: RouteRecordNormalized[]): Promise<unknown> {
+function loadRouteComponents (matched: EXPERIMENTAL_RouteRecordNormalized[]): Promise<unknown> {
   return Promise.all(matched.map((route) => {
     const component = route.components?.default
     return typeof component === 'function' ? Promise.resolve((component as () => unknown)()).catch(() => {}) : undefined

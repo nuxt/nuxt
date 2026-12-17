@@ -16,8 +16,9 @@ import type {
 import { computed, createBlock, createElementBlock, createVNode, defineComponent, h, inject, normalizeClass, normalizeStyle, onBeforeUnmount, onMounted, openBlock, provide, ref, resolveComponent, shallowRef, unref } from 'vue'
 import { camelize, escapeHtml } from '@vue/shared'
 import type { ComponentSlots } from 'vue-component-type-helpers'
-import type { RouteLocation, RouteLocationGeneric, RouteLocationRaw, RouteLocationResolved, RouteParamsGeneric, RouteRecordNormalized, RouterHistory, RouterLink, RouterLinkProps, useLink } from 'vue-router'
-import type { RouterLinkProps as ExperimentalRouterLinkProps, LinkClass, EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
+import type { RouteLocation, RouteLocationRaw, RouterLink, RouterLinkProps } from 'vue-router'
+import type { EXPERIMENTAL_RouteLocationNormalized, EXPERIMENTAL_RouteLocationResolved, RouterLinkProps as ExperimentalRouterLinkProps, useLink as ExperimentalUseLink, LinkClass, EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
+import { _getLinkActiveState } from 'vue-router/experimental'
 import { joinURL } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
@@ -257,7 +258,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
       isActive: link?.isActive ?? computed(() => target.to.value === router.currentRoute.value.path),
       isExactActive: link?.isExactActive ?? computed(() => target.to.value === router.currentRoute.value.path),
       route: link?.route ?? computed(() => router.resolve(target.to.value)),
-    } satisfies Omit<ReturnType<typeof useLink>, 'href'> & {
+    } satisfies Omit<ReturnType<typeof ExperimentalUseLink>, 'href'> & {
       to: ComputedRef<RouteLocationRaw>
       href: ComputedRef<string | null>
       hasTarget: ComputedRef<boolean | null | undefined>
@@ -277,27 +278,24 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
   /**
    * Resolve the link state `<RouterLink>` exposes for an internal location.
    */
-  function resolveStaticLink (props: NuxtLinkProps, router: Router, rawTo: RouteLocationRaw, currentRoute: RouteLocationGeneric = router.currentRoute.value) {
+  function resolveStaticLink (props: NuxtLinkProps, router: Router, rawTo: RouteLocationRaw, currentRoute: EXPERIMENTAL_RouteLocationNormalized = router.currentRoute.value) {
     if (import.meta.dev) {
       checkPropConflicts(props, 'to', 'href')
       checkPropConflicts(props, 'noRel', 'rel')
     }
 
-    let route: RouteLocationResolved | undefined
+    let route: EXPERIMENTAL_RouteLocationResolved | undefined
     let href: string
-    let isActive = false
-    let isExactActive = false
+    let state: 0 | 1 | 2 = 0
     // the router used without pages has no `history`
     if (typeof rawTo === 'string' && router.options.history && isPlainAbsolutePath(rawTo) && !hashMode && !mayMatchCurrentRoute(currentRoute, rawTo, router.getRoutes())) {
       href = router.options.history.createHref(rawTo)
     } else {
       route = router.resolve(rawTo)
       href = route.href
-      const index = activeRecordIndex(route, currentRoute)
-      isActive = index > -1 && includesParams(currentRoute.params, route.params)
-      isExactActive = index > -1 && index === currentRoute.matched.length - 1 && isSameRouteLocationParams(currentRoute.params, route.params)
+      state = _getLinkActiveState(route, currentRoute)
     }
-    return new StaticLink(router, rawTo, route, href, isActive, isExactActive, props.replace)
+    return new StaticLink(router, rawTo, route, currentRoute, href, state, props.replace)
   }
 
   /**
@@ -341,12 +339,18 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     }
   }
 
+  /**
+   * The function `<RouterLink>` applies for this link: the router option unless the link sets
+   * its own classes, which are more specific.
+   */
+  function staticInternalLinkClassFor (props: NuxtLinkProps, router: Router): LinkClass {
+    const hasOwnClasses = props.activeClass || props.exactActiveClass || options.activeClass || options.exactActiveClass
+    return (!hasOwnClasses && router.options.linkClass) || getRouterLinkClass(...staticInternalLinkClasses(props, router))
+  }
+
   function staticInternalLinkClass (props: NuxtLinkProps, router: Router, link: ReturnType<typeof resolveStaticLink>): string {
-    if (!link.isActive && !link.isExactActive) { return '' }
-    const [activeClass, exactActiveClass] = staticInternalLinkClasses(props, router)
-    return link.isExactActive
-      ? (activeClass === exactActiveClass ? activeClass : `${activeClass} ${exactActiveClass}`)
-      : (activeClass !== exactActiveClass ? activeClass : '')
+    if (!link.state) { return '' }
+    return normalizeClass(staticInternalLinkClassFor(props, router)(link.state, link.route, link.currentRoute)) || ''
   }
 
   function staticInternalLinkOpenTag (props: NuxtLinkProps, router: Router, link: ReturnType<typeof resolveStaticLink>, nuxtApp: NuxtApp | undefined): string {
@@ -641,7 +645,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
           const routerLinkProps: ExperimentalRouterLinkProps & PublicProps & AnchorHTMLAttributes = {
             ref: elRef,
             to: to.value,
-            linkClass: getRouterLinkClass(...staticInternalLinkClasses(props, router)),
+            linkClass: staticInternalLinkClassFor(props, router),
             replace: props.replace,
             ariaCurrentValue: props.ariaCurrentValue,
             custom: props.custom,
@@ -786,8 +790,7 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
   const routerLink = nuxtApp.vueApp.component('RouterLink')
   if (!routerLink || !('useLink' in routerLink)) { return false }
   const router = nuxtApp.$router as Router
-  // the experimental history type has no `base`, but the history Nuxt creates has one
-  const base = (router.options.history as RouterHistory).base
+  const base = router.options.history.base
   const pathOf = (el: Element) => {
     const href = el.getAttribute('href') || ''
     return (href.startsWith(base) ? href.slice(base.length) : href) || '/'
@@ -872,61 +875,36 @@ export function createNuxtLinkBlock (comp: InlineLinkComponent, props?: Record<s
 
 // -- NuxtLink utils --
 
-/*
- * Active-link resolution, kept in step with the semantics `<RouterLink>` applies so a
- * server-rendered anchor hydrates against an identical client-rendered one. Route records are
- * compared through their alias origin, and a link is active when the current location matches
- * its deepest record and carries at least its params.
- */
-function isSameRouteRecord (a: RouteRecordNormalized, b: RouteRecordNormalized): boolean {
-  return (a.aliasOf || a) === (b.aliasOf || b)
-}
-
-/** The path matcher of the record, shared by the records of the same path. */
-function getOriginalPath (record: RouteRecordNormalized | undefined): unknown {
-  return record ? (record.aliasOf ? record.aliasOf.path : record.path) : ''
-}
-
-function isEquivalentArray (a: readonly unknown[], b: unknown): boolean {
-  return Array.isArray(b) ? a.length === b.length && a.every((value, i) => value === b[i]) : a.length === 1 && a[0] === b
-}
-
-function isSameParamValue (a: unknown, b: unknown): boolean {
-  return Array.isArray(a)
-    ? isEquivalentArray(a, b)
-    : Array.isArray(b) ? isEquivalentArray(b, a) : (a && a.valueOf()) === (b && b.valueOf())
-}
-
-function isSameRouteLocationParams (a: RouteParamsGeneric, b: RouteParamsGeneric): boolean {
-  if (Object.keys(a).length !== Object.keys(b).length) { return false }
-  for (const key in a) {
-    if (!isSameParamValue(a[key], b[key])) { return false }
-  }
-  return true
-}
-
 /** The link state `<RouterLink>` exposes for an internal location, resolving `route` when it is read. */
 class StaticLink {
   href: string | null
+  state: 0 | 1 | 2
   isActive: boolean
   isExactActive: boolean
   navigate: (e?: MouseEvent) => Promise<void>
   #router: Router
   #to: RouteLocationRaw
-  #route: RouteLocationResolved | undefined
+  #route: EXPERIMENTAL_RouteLocationResolved | undefined
+  #currentRoute: EXPERIMENTAL_RouteLocationNormalized
 
-  constructor (router: Router, to: RouteLocationRaw, route: RouteLocationResolved | undefined, href: string, isActive: boolean, isExactActive: boolean, replace: boolean | undefined) {
+  constructor (router: Router, to: RouteLocationRaw, route: EXPERIMENTAL_RouteLocationResolved | undefined, currentRoute: EXPERIMENTAL_RouteLocationNormalized, href: string, state: 0 | 1 | 2, replace: boolean | undefined) {
     this.href = sanitizeAnchorHref(href)
-    this.isActive = isActive
-    this.isExactActive = isExactActive
+    this.state = state
+    this.isActive = state > 0
+    this.isExactActive = state > 1
     this.navigate = async () => { await navigateTo(href, { replace }) }
     this.#router = router
     this.#to = to
     this.#route = route
+    this.#currentRoute = currentRoute
   }
 
-  get route (): RouteLocationResolved {
+  get route (): EXPERIMENTAL_RouteLocationResolved {
     return this.#route ??= this.#router.resolve(this.#to)
+  }
+
+  get currentRoute (): EXPERIMENTAL_RouteLocationNormalized {
+    return this.#currentRoute
   }
 }
 
@@ -964,36 +942,6 @@ function directRenderProps (raw: Record<string, unknown>): DirectRenderProps | u
     props.attrs = attrs
   }
   return props as unknown as DirectRenderProps
-}
-
-function includesParams (outer: RouteParamsGeneric, inner: RouteParamsGeneric): boolean {
-  for (const key in inner) {
-    const innerValue = inner[key]
-    const outerValue = outer[key]
-    if (Array.isArray(innerValue)) {
-      if (!Array.isArray(outerValue) || outerValue.length !== innerValue.length || innerValue.some((value, i) => value.valueOf() !== outerValue[i]!.valueOf())) {
-        return false
-      }
-    } else if (innerValue !== outerValue) {
-      // an optional param the router leaves out is `null` on both sides
-      return false
-    }
-  }
-  return true
-}
-
-function activeRecordIndex (route: RouteLocationGeneric, currentRoute: RouteLocationGeneric): number {
-  const { matched } = route
-  const { length } = matched
-  const routeMatched = matched[length - 1]
-  const currentMatched = currentRoute.matched
-  if (!routeMatched || !currentMatched.length) { return -1 }
-  const index = currentMatched.findIndex(isSameRouteRecord.bind(null, routeMatched))
-  if (index > -1) { return index }
-  const parentRecordPath = getOriginalPath(matched[length - 2])
-  return length > 1 && getOriginalPath(routeMatched) === parentRecordPath && getOriginalPath(currentMatched[currentMatched.length - 1]) !== parentRecordPath
-    ? currentMatched.findIndex(isSameRouteRecord.bind(null, matched[length - 2]!))
-    : index
 }
 
 /**

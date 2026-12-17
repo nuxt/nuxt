@@ -1,7 +1,7 @@
 import { Fragment, Suspense, createCommentVNode, defineComponent, h, inject, isVNode, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { AllowedComponentProps, Component, ComponentCustomProps, ComponentPublicInstance, KeepAliveProps, PropType, Slot, TransitionProps, VNode, VNodeProps } from 'vue'
 import { RouterView } from 'vue-router/experimental'
-import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, RouterViewProps } from 'vue-router'
+import type { EXPERIMENTAL_RouteLocationNormalized, RouterViewProps } from 'vue-router/experimental'
 
 import { generateRouteKey, wrapInKeepAlive } from './utils'
 import type { RouterViewSlotProps } from './utils'
@@ -27,7 +27,7 @@ export interface NuxtPageProps extends RouterViewProps {
   /**
    * Control when the `NuxtPage` component is re-rendered.
    */
-  pageKey?: string | ((route: RouteLocationNormalizedLoaded) => string)
+  pageKey?: string | ((route: EXPERIMENTAL_RouteLocationNormalized) => string)
 }
 
 const _routeProviders = import.meta.dev ? new Map<string, ReturnType<typeof defineRouteProvider> | undefined>() : new WeakMap<Component, ReturnType<typeof defineRouteProvider> | undefined>()
@@ -48,10 +48,10 @@ export default defineComponent({
       default: undefined,
     },
     route: {
-      type: Object as () => RouteLocationNormalized,
+      type: Object as () => EXPERIMENTAL_RouteLocationNormalized,
     },
     pageKey: {
-      type: [Function, String] as PropType<string | ((route: RouteLocationNormalizedLoaded) => string)>,
+      type: [Function, String] as PropType<string | ((route: EXPERIMENTAL_RouteLocationNormalized) => string)>,
       default: null,
     },
   },
@@ -62,7 +62,7 @@ export default defineComponent({
     const keepAliveInclude = new Set<string>()
 
     let previousPageKey: string | undefined | false
-    let previousRoute: RouteLocationNormalizedLoaded | undefined
+    let previousRoute: EXPERIMENTAL_RouteLocationNormalized | undefined
 
     expose({ pageRef })
 
@@ -312,7 +312,7 @@ export default defineComponent({
   }
 }
 
-function haveParentRoutesRendered (fork: RouteLocationNormalizedLoaded | null, newRoute: RouteLocationNormalizedLoaded, Component?: VNode) {
+function haveParentRoutesRendered (fork: EXPERIMENTAL_RouteLocationNormalized | null, newRoute: EXPERIMENTAL_RouteLocationNormalized, Component?: VNode) {
   if (!fork) { return false }
 
   const index = newRoute.matched.findIndex(m => m.components?.default === Component?.type)
@@ -329,7 +329,7 @@ function haveParentRoutesRendered (fork: RouteLocationNormalizedLoaded | null, n
     (Component && generateRouteKey({ route: newRoute, Component }) !== generateRouteKey({ route: fork, Component }))
 }
 
-function hasChildrenRoutes (fork: RouteLocationNormalizedLoaded | null, newRoute: RouteLocationNormalizedLoaded, Component?: VNode) {
+function hasChildrenRoutes (fork: EXPERIMENTAL_RouteLocationNormalized | null, newRoute: EXPERIMENTAL_RouteLocationNormalized, Component?: VNode) {
   if (!fork) { return false }
 
   const index = newRoute.matched.findIndex(m => m.components?.default === Component?.type)
