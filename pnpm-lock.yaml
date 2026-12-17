@@ -247,8 +247,8 @@ catalogs:
       specifier: ^2.5.0
       version: 2.5.0
     vue-router:
-      specifier: ^5.7.2
-      version: 5.7.2
+      specifier: ^5.7.3
+      version: 5.7.3
   build:
     '@dxup/nuxt':
       specifier: ^0.5.11
@@ -864,7 +864,7 @@ importers:
         version: link:packages/rspack
       '@nuxt/test-utils':
         specifier: catalog:dev
-        version: 4.5.0(8fba52a4e36d3f8d963ebee0a025ca47)
+        version: 4.5.0(7863d3ff757067ba2b42101597816467)
       '@nuxt/webpack-builder':
         specifier: workspace:*
         version: link:packages/webpack
@@ -1059,7 +1059,7 @@ importers:
         version: 3.4.1
       vue-router:
         specifier: catalog:app-runtime
-        version: 5.7.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
+        version: 5.7.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       vue-tsc:
         specifier: catalog:dev
         version: 3.4.1(typescript@6.0.3)
@@ -1741,7 +1741,7 @@ importers:
         version: 3.5.47(typescript@6.0.3)
       vue-router:
         specifier: catalog:app-runtime
-        version: 5.7.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
+        version: 5.7.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       vue-sfc-transformer:
         specifier: catalog:dev
         version: 0.3.7(@volar/typescript@2.4.33(typescript@6.0.3))(@vue/compiler-core@3.5.47)(@vue/language-core@3.4.1)(esbuild@0.28.2)(rolldown@1.3.3)(typescript@6.0.3)(vue@3.5.47(typescript@6.0.3))
@@ -2056,7 +2056,7 @@ importers:
         version: 17.4.2(@vue/compiler-sfc@3.5.47)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       vue-router:
         specifier: catalog:app-runtime
-        version: 5.7.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
+        version: 5.7.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       webpack:
         specifier: catalog:webpack
         version: 5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)
@@ -2502,7 +2502,7 @@ importers:
         version: 3.5.47(typescript@6.0.3)
       vue-router:
         specifier: catalog:app-runtime
-        version: 5.7.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
+        version: 5.7.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
     devDependencies:
       vitest:
         specifier: catalog:dev
@@ -2578,7 +2578,7 @@ importers:
         version: link:../../../packages/nuxt
       vue-router:
         specifier: catalog:app-runtime
-        version: 5.7.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
+        version: 5.7.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
     devDependencies:
       typescript:
         specifier: catalog:dev
@@ -12497,8 +12497,8 @@ packages:
       vue:
         optional: true
 
-  vue-router@5.7.2:
-    resolution: {integrity: sha512-U4C7Hm0VnweWPk2D+k0CLxtT60oxSsI5ut5nihEQQbrRJEC1pXos29V8LhD7O9Tm+XM3vWwLG7/jmkrznhdBXw==}
+  vue-router@5.7.3:
+    resolution: {integrity: sha512-laIsPU54BsEMCz7nsYj/8Aa9KtZgmFeLOj+Cgd35JmF+9bYMTbuaf0CINNo39dzB5u8JA9H/Xefzw9p6r+ZbIg==}
     peerDependencies:
       '@pinia/colada': ^2.0.2
       '@vue/compiler-sfc': 3.5.47
@@ -14926,7 +14926,7 @@ snapshots:
       rc9: 3.1.0
       std-env: 4.3.0
 
-  '@nuxt/test-utils@4.5.0(8fba52a4e36d3f8d963ebee0a025ca47)':
+  '@nuxt/test-utils@4.5.0(7863d3ff757067ba2b42101597816467)':
     dependencies:
       '@clack/prompts': 1.9.0
       '@nuxt/devtools-kit': 3.4.4(vite@8.4.0)
@@ -14959,7 +14959,7 @@ snapshots:
       playwright-core: 1.66.0
       vite: 8.4.0(@types/node@24.19.5)(@vitejs/devtools@0.8.3)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
-      vue-router: 5.7.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
+      vue-router: 5.7.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@oxc-project/types'
@@ -22994,7 +22994,7 @@ snapshots:
 
   vitest-environment-nuxt@2.0.0:
     dependencies:
-      '@nuxt/test-utils': 4.5.0(8fba52a4e36d3f8d963ebee0a025ca47)
+      '@nuxt/test-utils': 4.5.0(7863d3ff757067ba2b42101597816467)
 
   vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.0):
     dependencies:
@@ -23065,7 +23065,7 @@ snapshots:
       '@vue/compiler-sfc': 3.5.47
       vue: 3.5.47(typescript@6.0.3)
 
-  vue-router@5.7.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)):
+  vue-router@5.7.3(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.47)(esbuild@0.28.2)(rolldown@1.3.3)(rollup@4.71.0)(vite@8.4.0)(vue@3.5.47(typescript@6.0.3))(webpack@5.113.0(cssnano@10.1.1(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)):
     dependencies:
       '@vue-macros/common': 3.1.4(vue@3.5.47(typescript@6.0.3))
       '@vue/devtools-api': 8.2.1

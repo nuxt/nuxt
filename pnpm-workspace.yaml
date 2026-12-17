@@ -91,7 +91,7 @@ catalogs:
     unhead: ^3.5.5
     vue: ^3.5.47
     vue-bundle-renderer: ^2.5.0
-    vue-router: ^5.7.2
+    vue-router: ^5.7.3
 
   # imported in the server runtime (packages/nuxt/src/runtime/server, packages/nitro-server/src/runtime, packages/nitro-compat/src/runtime)
   nitro-runtime:
