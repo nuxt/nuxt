@@ -4,6 +4,7 @@
  */
 import { SSR_ERROR_PARAM, encodeSSRError } from 'nuxt/internal/renderer/error'
 import type { RendererEvent } from 'nuxt/internal/renderer/runtime'
+import type { LogObject } from 'consola'
 import type { QueryObject } from 'ufo'
 
 import type { PageRenderer, SSRErrorInput } from './nuxt4'
@@ -11,7 +12,7 @@ import type { PageRenderer, SSRErrorInput } from './nuxt4'
 export { NUXT_ERROR_SIGNATURE } from 'nuxt/internal/renderer/error'
 export { rethrowWithResponseHeaders, returnRenderResponse } from 'nuxt/internal/renderer/app'
 export { patchDevClientCss } from 'nuxt/internal/renderer/dev-css'
-export { createRuntimeConfig } from 'nuxt/internal/runtime-config'
+export { checkAppConfig, createRuntimeConfig } from 'nuxt/internal/runtime-config'
 
 export const docsVersion = '5.x'
 
@@ -42,4 +43,9 @@ export function baseURLDispatchState (_event: RendererEvent): { '~internal': tru
 
 export function renderPage (renderer: PageRenderer, event: RendererEvent): Promise<Response> {
   return renderer.fetch(event)
+}
+
+/** Whether a dev server log record belongs to the host runtime and should not be forwarded to the client. */
+export function shouldIgnoreDevLog (_caller: string | undefined, _log: Pick<LogObject, 'type'>): boolean {
+  return false
 }

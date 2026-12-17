@@ -1,15 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
-import type { Nuxt } from 'nuxt/schema'
+import { readdir, rm } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { join } from 'pathe'
+import { afterAll, describe, expect, it } from 'vitest'
+import { buildNuxt, loadNuxt, runWithNuxtContext } from '@nuxt/kit'
+import type { Nuxt, NuxtConfig } from 'nuxt/schema'
+import type { ResolvedConfig } from 'vite'
 
 import { clientEnvironment } from '../src/shared/client.ts'
 import { ssrEnvironment } from '../src/shared/server.ts'
-
-vi.mock('@nuxt/kit/internal', () => ({
-  useServerBuild: () => ({ buildsSeparately: true }),
-}))
-vi.mock('../src/utils/transpile.ts', () => ({
-  getTranspileStrings: () => [],
-}))
+import { buildFixture, writeFiles } from './utils.ts'
 
 type SourcemapOption = boolean | 'hidden' | 'nosource'
 
@@ -34,24 +33,159 @@ describe('vite sourcemap options', () => {
   it.each([true, false, 'hidden'] as const)('passes `%s` through and includes sources', (value) => {
     const nuxt = createNuxt({ client: value, server: value })
 
-    const client = clientEnvironment(nuxt, 'entry.js', viteConfig).build
-    expect(client.sourcemap).toBe(value)
-    expect(client.rolldownOptions).not.toHaveProperty('output')
+    runWithNuxtContext(nuxt, () => {
+      const client = clientEnvironment(nuxt, 'entry.js', viteConfig).build
+      expect(client.sourcemap).toBe(value)
+      expect(client.rolldownOptions).not.toHaveProperty('output')
 
-    const server = ssrEnvironment(nuxt, 'server.js', viteConfig).build
-    expect(server.sourcemap).toBe(value)
-    expect(server.rolldownOptions.output).not.toHaveProperty('sourcemapExcludeSources')
+      const server = ssrEnvironment(nuxt, 'server.js', viteConfig).build
+      expect(server.sourcemap).toBe(value)
+      expect(server.rolldownOptions.output).not.toHaveProperty('sourcemapExcludeSources')
+    })
   })
 
   it('generates sourcemaps without sources for `nosource`', () => {
     const nuxt = createNuxt({ client: 'nosource', server: 'nosource' })
 
-    const client = clientEnvironment(nuxt, 'entry.js', viteConfig).build
-    expect(client.sourcemap).toBe(true)
-    expect(client.rolldownOptions).toHaveProperty('output.sourcemapExcludeSources', true)
+    runWithNuxtContext(nuxt, () => {
+      const client = clientEnvironment(nuxt, 'entry.js', viteConfig).build
+      expect(client.sourcemap).toBe(true)
+      expect(client.rolldownOptions).toHaveProperty('output.sourcemapExcludeSources', true)
 
-    const server = ssrEnvironment(nuxt, 'server.js', viteConfig).build
-    expect(server.sourcemap).toBe(true)
-    expect(server.rolldownOptions.output.sourcemapExcludeSources).toBe(true)
+      const server = ssrEnvironment(nuxt, 'server.js', viteConfig).build
+      expect(server.sourcemap).toBe(true)
+      expect(server.rolldownOptions.output.sourcemapExcludeSources).toBe(true)
+    })
   })
+})
+
+const tmpDir = fileURLToPath(new URL('./.tmp/sourcemap-options', import.meta.url))
+
+async function collectFiles (dir: string): Promise<string[]> {
+  const files: string[] = []
+  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...await collectFiles(path))
+    } else {
+      files.push(path)
+    }
+  }
+  return files
+}
+
+async function inspectConfig (overrides: NuxtConfig, { dev = false } = {}) {
+  await writeFiles(tmpDir, { 'app/app.vue': '<template><div>hello</div></template>' })
+  let extended: {
+    top: unknown
+    client: unknown
+    ssr: unknown
+  } | undefined
+  let resolved: {
+    top: unknown
+    client: unknown
+  } | undefined
+
+  const withPlugin: NuxtConfig = {
+    ...overrides,
+    vite: {
+      ...overrides.vite,
+      plugins: [{
+        name: 'test:capture-sourcemap-config',
+        configResolved (config: ResolvedConfig) {
+          resolved = {
+            top: config.build.sourcemap,
+            client: config.environments.client?.build.sourcemap,
+          }
+        },
+      }],
+    },
+  }
+
+  const setup = (nuxt: Nuxt) => {
+    nuxt.hook('vite:extend', ({ config }) => {
+      extended = {
+        top: config.build?.sourcemap,
+        client: config.environments?.client?.build?.sourcemap,
+        ssr: config.environments?.ssr?.build?.sourcemap,
+      }
+    })
+  }
+
+  if (dev) {
+    const nuxt = await loadNuxt({
+      cwd: tmpDir,
+      ready: true,
+      dev: true,
+      overrides: {
+        compatibilityDate: 'latest',
+        devtools: { enabled: false },
+        ...withPlugin,
+      },
+    })
+    setup(nuxt)
+    try {
+      await buildNuxt(nuxt)
+    } finally {
+      await nuxt.close()
+    }
+  } else {
+    await buildFixture(tmpDir, withPlugin, setup)
+  }
+
+  return { extended: extended!, resolved: resolved! }
+}
+
+describe('top-level vite build.sourcemap for shared-config builds', () => {
+  afterAll(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it.each([
+    [true, false, true],
+    ['hidden', false, 'hidden'],
+    ['nosource', false, true],
+    ['hidden', true, 'hidden'],
+  ] as const)('sets top-level build.sourcemap for server=%s while keeping client=%s', async (server, client, expectedTop) => {
+    const { extended, resolved } = await inspectConfig({ sourcemap: { server, client } })
+
+    expect(extended).toEqual({ top: expectedTop, client, ssr: expectedTop })
+    expect(resolved).toEqual({ top: expectedTop, client })
+
+    const clientMaps = (await collectFiles(join(tmpDir, '.output/public'))).filter(file => file.endsWith('.map'))
+    expect(clientMaps.length > 0).toBe(client)
+  }, 60_000)
+
+  it('respects a user-set vite.build.sourcemap', async () => {
+    const disabled = await inspectConfig({
+      sourcemap: { server: true, client: false },
+      vite: { build: { sourcemap: false } },
+    })
+    expect(disabled.extended.top).toBe(false)
+    expect(disabled.extended.client).toBe(false)
+    expect(disabled.resolved).toEqual({ top: false, client: false })
+
+    const inline = await inspectConfig({
+      sourcemap: { server: true, client: false },
+      vite: { build: { sourcemap: 'inline' } },
+    })
+    expect(inline.extended.top).toBe('inline')
+    expect(inline.extended.client).toBe(false)
+    expect(inline.resolved).toEqual({ top: 'inline', client: false })
+  }, 60_000)
+
+  it('does not set top-level build.sourcemap when server sourcemaps are off, in dev, or when building separately', async () => {
+    const clientOnly = await inspectConfig({ sourcemap: { server: false, client: true } })
+    expect(clientOnly.extended).toEqual({ top: undefined, client: true, ssr: false })
+    expect(clientOnly.resolved).toEqual({ top: false, client: true })
+
+    const dev = await inspectConfig({ sourcemap: { server: true, client: true } }, { dev: true })
+    expect(dev.extended.top).toBeUndefined()
+
+    const separate = await inspectConfig({
+      server: { builder: '@nuxt/nitropack-server' },
+      sourcemap: { server: true, client: false },
+    })
+    expect(separate.extended).toEqual({ top: undefined, client: false, ssr: true })
+  }, 60_000)
 })

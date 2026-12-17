@@ -94,4 +94,12 @@ describe('nuxt 4 renderer host', () => {
     expect(nuxt4.withRouteRuleDefaults({})).toEqual({ ssr: false })
     expect(nuxt4.withRouteRuleDefaults({ ssr: true, noScripts: true })).toEqual({ ssr: true, noScripts: true })
   })
+
+  it('ignores only success logs emitted directly from the vite-node entry', () => {
+    expect(nuxt4.shouldIgnoreDevLog('file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs', { type: 'success' })).toBe(true)
+    expect(nuxt4.shouldIgnoreDevLog('file:///workspace/packages/vite/src/vite-node-entry.ts', { type: 'success' })).toBe(true)
+    expect(nuxt4.shouldIgnoreDevLog('file:///app/node_modules/@nuxt/vite-builder/dist/vite-node-entry.mjs', { type: 'warn' })).toBe(false)
+    expect(nuxt4.shouldIgnoreDevLog('file:///app/app/pages/index.vue', { type: 'success' })).toBe(false)
+    expect(nuxt4.shouldIgnoreDevLog(undefined, { type: 'success' })).toBe(false)
+  })
 })

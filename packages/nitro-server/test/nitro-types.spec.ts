@@ -3,17 +3,17 @@ import type { NitroInstance, NitroInstanceOptions } from '@nuxt/kit'
 import type { NuxtConfig, NuxtHooks, NuxtOptions, NuxtPage, NuxtRequestEvent, RouteRuleConfig as SchemaRouteRuleConfig, TSReference } from '@nuxt/schema'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Nitro, NitroConfig, NitroOptions, NitroRuntimeConfig, NitroRuntimeHooks, RouteRuleConfig, TracingChannelOptions } from 'nitro/types'
-import type { EventHandler, EventHandlerRequest, EventHandlerWithFetch, H3Event } from 'nitro/h3'
+import type { EventHandler, EventHandlerRequest, EventHandlerWithFetch, H3Event, defineValidatedHandler } from 'nitro/h3'
 import type { defineCachedHandler } from 'nitro/cache'
 import type { $Fetch } from 'ofetch'
 import type { NuxtSSRContext } from '#app/types'
 
 import type { NuxtRouteRuleConfig } from '../src/augments.ts'
-import type { defineEventHandler } from '../src/runtime/compat/h3-v1.ts'
-import type {} from '../src/runtime/compat/nitro-v2-types.ts'
-import type { useRuntimeConfig } from '../src/runtime/compat/runtime-config.ts'
-import type { defineCachedEventHandler } from '../src/runtime/compat/cache.ts'
-import type { ResponseBodyOf } from '../src/request-types.ts'
+import type { defineEventHandler } from '../../nitro-compat/src/runtime/h3-v1.ts'
+import type {} from '../../nitro-compat/src/runtime/nitro-v2-types.ts'
+import type { useRuntimeConfig } from '../../nitro-compat/src/runtime/runtime-config.ts'
+import type { defineCachedEventHandler } from '../../nitro-compat/src/runtime/cache.ts'
+import type { RequestBodyOf, RequestHeadersOf, RequestQueryOf, ResponseBodyOf } from '../src/request-types.ts'
 
 declare const cacheV2: typeof defineCachedEventHandler
 declare const cacheV3: typeof defineCachedHandler
@@ -140,6 +140,36 @@ describe('nitro v2 compatibility types', () => {
   })
 })
 
+describe('request types Nuxt generates for routes', () => {
+  it('contributes no request shapes for an `any` handler or a plain event', () => {
+    type Handler = (event: H3Event) => void
+    expectTypeOf<RequestBodyOf<any>>().toBeNever()
+    expectTypeOf<RequestQueryOf<any>>().toBeNever()
+    expectTypeOf<RequestHeadersOf<any>>().toBeNever()
+    expectTypeOf<RequestBodyOf<Handler>>().toBeNever()
+    expectTypeOf<RequestQueryOf<Handler>>().toBeNever()
+    expectTypeOf<RequestHeadersOf<Handler>>().toBeNever()
+  })
+
+  it('reads the body, query and headers a handler validates', () => {
+    type Body = { count: number }
+    type Query = { q: string }
+    type Headers = { 'x-api-key': string }
+    type Schema<T> = {
+      '~standard': {
+        version: 1
+        vendor: string
+        validate: (value: unknown) => { value: T }
+        types: { input: T, output: T }
+      }
+    }
+    type Handler = ReturnType<typeof defineValidatedHandler<Schema<Body>, Schema<Headers>, Schema<Query>>>
+    expectTypeOf<RequestBodyOf<Handler>>().toEqualTypeOf<Body>()
+    expectTypeOf<RequestQueryOf<Handler>>().toEqualTypeOf<Query>()
+    expectTypeOf<RequestHeadersOf<Handler>>().toEqualTypeOf<Headers>()
+  })
+})
+
 describe('response types Nuxt generates for routes', () => {
   it('reads the response of a handler that is not cached from what it returns', () => {
     expectTypeOf<ResponseBodyOf<EventHandler<any, Promise<{ id: number }>>>>().toEqualTypeOf<{ id: number }>()
@@ -178,7 +208,7 @@ declare module '@nuxt/schema' {
   }
 }
 
-declare module '../src/runtime/compat/nitro-v2-types.ts' {
+declare module '../../nitro-compat/src/runtime/nitro-v2-types.ts' {
   interface NitroRuntimeHooks {
     'nitro-types-spec:hook': (payload: { ok: boolean }) => void
   }

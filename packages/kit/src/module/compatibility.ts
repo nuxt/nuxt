@@ -6,7 +6,7 @@ import { loadNuxtModuleInstance } from './install.ts'
 
 function resolveNuxtModuleEntryName (m: NuxtOptions['modules'][number]): string | false {
   if (typeof m === 'object' && !Array.isArray(m)) {
-    return (m as any as NuxtModule).name
+    return (m as NuxtModule).name
   }
   if (Array.isArray(m)) {
     return resolveNuxtModuleEntryName(m[0])

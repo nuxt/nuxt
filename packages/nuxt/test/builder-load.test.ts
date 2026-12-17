@@ -4,7 +4,7 @@ import { join } from 'pathe'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { loadBuilder } from '../src/core/builder.ts'
-import { bundleServer } from '../src/core/server.ts'
+import { loadServerBuilder } from '../src/core/server.ts'
 
 type BuilderError = Error & { why: string, fix: string }
 
@@ -83,7 +83,7 @@ describe('server builder loading', () => {
   it('reports the error raised while importing an installed builder', async () => {
     const rootDir = await projectWithBuilder('broken-builder', 'throw new Error(\'unstorage does not provide an export named `builtinDriverDependencies`\')')
     const nuxt = { options: { rootDir, server: { builder: 'broken-builder' } }, callHook: async () => {} }
-    const error = await loadFailure(() => bundleServer(nuxt as any))
+    const error = await loadFailure(() => loadServerBuilder(nuxt as any))
 
     expect(error.name).toBe('NUXT_B1018')
     expect(error.why).toBe('Loading `broken-builder` server builder failed: unstorage does not provide an export named `builtinDriverDependencies`')
@@ -97,7 +97,7 @@ describe('server builder loading', () => {
     const builder = join(rootDir, 'custom-builder')
     await writeFile(`${builder}.mjs`, 'throw new Error(\'boom\')')
     const nuxt = { options: { rootDir, server: { builder } }, callHook: async () => {} }
-    const error = await loadFailure(() => bundleServer(nuxt as any))
+    const error = await loadFailure(() => loadServerBuilder(nuxt as any))
 
     expect(error.name).toBe('NUXT_B1018')
     expect(error.why).toContain('boom')
@@ -107,7 +107,7 @@ describe('server builder loading', () => {
   it('asks to install a builder that is not in the project', async () => {
     const rootDir = await projectWithBuilder('missing-builder')
     const nuxt = { options: { rootDir, server: { builder: 'missing-builder' } }, callHook: async () => {} }
-    const error = await loadFailure(() => bundleServer(nuxt as any))
+    const error = await loadFailure(() => loadServerBuilder(nuxt as any))
 
     expect(error.name).toBe('NUXT_B1018')
     expect(error.why).toContain('Loading `missing-builder` server builder failed: ')

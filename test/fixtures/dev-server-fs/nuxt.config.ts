@@ -1,9 +1,8 @@
-const nitroViteEnvironment = process.env.TEST_NITRO_VITE_ENVIRONMENT !== 'false'
+import { serverBuilderConfig } from '../../matrix.ts'
 
 export default defineNuxtConfig({
+  ...serverBuilderConfig,
   devtools: { enabled: false },
   runtimeConfig: { privateValue: 'private-value' },
-  buildDir: nitroViteEnvironment ? '.nuxt' : '.nuxt-nitro-vite-off',
-  experimental: { nitroViteEnvironment },
   compatibilityDate: 'latest',
 })

@@ -57,7 +57,6 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
         getKeyedFunctions: () => normalizedKeyedFunctions,
         alias: nuxt.options.alias,
         rootDir: nuxt.options.rootDir,
-        appDir: nuxt.options.appDir,
         dev: nuxt.options.dev,
       }))
     })

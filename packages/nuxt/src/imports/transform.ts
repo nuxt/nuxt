@@ -4,11 +4,10 @@ import { createUnimport } from 'unimport'
 import type { Import, Unimport } from 'unimport'
 import escapeRE from 'escape-string-regexp'
 import { normalize } from 'pathe'
-import { tryUseNuxt } from '@nuxt/kit'
 
 import { isJS, isVue, vitestCacheKey } from '../core/utils/index.ts'
 import { installNuxtModule } from '../core/features.ts'
-import type { ImportsOptions } from 'nuxt/schema'
+import type { ImportsOptions, Nuxt } from 'nuxt/schema'
 
 const NODE_MODULES_RE = /[\\/]node_modules[\\/]/
 const IMPORTS_RE = /(['"])#imports\1/
@@ -29,6 +28,7 @@ interface TransformPluginOptions {
    */
   getImportsVersion?: () => number
   getImportsHash?: () => string
+  nuxt?: Nuxt
 }
 
 /** Serialises the fields of `imports` that affect the code injected into consumers. */
@@ -56,7 +56,7 @@ function isTransformed (options: Partial<ImportsOptions>, id: string) {
   return isVue(id, { type: ['script', 'template'] }) || isJS(id)
 }
 
-export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash }: TransformPluginOptions) => createUnplugin(() => {
+export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash, nuxt }: TransformPluginOptions) => createUnplugin(() => {
   const invalidatedAt = new WeakMap<object, Map<string, number>>()
 
   // `$fetch` is not a global on the client, so code that relies on the global (including
@@ -87,8 +87,8 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
       if (usesFetch && !imports.some(i => (i.as ?? i.name) === '$fetch')) {
         await fetchCtx.injectImports(s, id, { autoImport: true })
       }
-      if (imports.some(i => i.from === '#app/composables/script-stubs') && tryUseNuxt()?.options.test === false) {
-        installNuxtModule('@nuxt/scripts')
+      if (imports.some(i => i.from === '#app/composables/script-stubs') && nuxt?.options.test === false) {
+        installNuxtModule('@nuxt/scripts', nuxt)
       }
 
       if (s.hasChanged()) {

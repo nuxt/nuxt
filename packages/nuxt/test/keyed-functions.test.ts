@@ -5,7 +5,7 @@ import { KeyedFunctionsPlugin } from '../src/compiler/plugins/keyed-functions'
 type TransformHandler = (code: string, id: string) => Promise<{ code: string } | undefined>
 
 function createTransform (options: Partial<Parameters<typeof KeyedFunctionsPlugin>[0]> & { keyedFunctions: KeyedFunction[] }) {
-  const plugin = KeyedFunctionsPlugin({ alias: {}, rootDir: '/', appDir: '/nuxt/dist/app/', ...options }).raw({}, {} as any) as {
+  const plugin = KeyedFunctionsPlugin({ alias: {}, rootDir: '/', ...options }).raw({}, {} as any) as {
     transform: { filter: { code?: { include: RegExp } }, handler: TransformHandler }
   }
   const transform = async (code: string, id = 'plugin.ts') => (await plugin.transform.handler(code, id))?.code.trim()
@@ -214,17 +214,21 @@ shouldNotAddHash()
     `)
   })
 
-  it('should warn if there are duplicate entries in keyed functions', () => {
-    vi.stubGlobal('__TEST_DEV__', true)
+  it('should warn about duplicate entries in keyed functions only in dev', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    createTransform({ keyedFunctions })
+    createTransform({ keyedFunctions, dev: false })
+    expect(warn).not.toHaveBeenCalled()
+
+    const current = keyedFunctions.slice(0, 3)
+    const transform = createTransform({ keyedFunctions: current, getKeyedFunctions: () => current, dev: true })
+    current.push({ name: 'useKeyTwo', source: '#app', argumentLength: 2 })
+    await transform(`import { useKeyTwo } from '#app'\nuseKeyTwo()`)
 
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(
       /Duplicate keyed function name `useKeyTwo`.* with the same source `#app` found\. Overwriting the existing entry\./,
     ))
     warn.mockRestore()
-    vi.unstubAllGlobals()
   })
 
   it('should handle multi-line parameters and trailing commas', async () => {
@@ -464,6 +468,38 @@ useKeyTwo(...args)
       useKeyTwo(...args, '$Cy7hQH5X5O' /* nuxt-injected */)"
     `)
   })
+
+  it('should inject keys into nested calls inside namespace, shadowed, and non-matching calls', async () => {
+    expect(await transform(`
+import * as app from '#app'
+import { useKey, useKeyTwo } from '#app'
+import { useKeyTwo as otherUseKeyTwo } from 'some-other-source'
+
+useKeyTwo(() => useKey(), '$existingKey')
+app.useKeyTwo(() => app.useKey())
+app?.useKeyTwo?.(() => app?.useKey?.())
+otherUseKeyTwo(() => useKey())
+
+function shadowed () {
+  const useKeyTwo = fn => fn()
+  return useKeyTwo(() => useKey())
+}
+    `)).toMatchInlineSnapshot(`
+      "import * as app from '#app'
+      import { useKey, useKeyTwo } from '#app'
+      import { useKeyTwo as otherUseKeyTwo } from 'some-other-source'
+
+      useKeyTwo(() => useKey('$HJiaryoL2y' /* nuxt-injected */), '$existingKey')
+      app.useKeyTwo(() => app.useKey('$Cy7hQH5X5O' /* nuxt-injected */), '$yysMIARJHe' /* nuxt-injected */)
+      app?.useKeyTwo?.(() => app?.useKey?.('$1GDT7saTf0' /* nuxt-injected */), '$Fl_F5LB-IM' /* nuxt-injected */)
+      otherUseKeyTwo(() => useKey('$8YFL1gGJy8' /* nuxt-injected */))
+
+      function shadowed () {
+        const useKeyTwo = fn => fn()
+        return useKeyTwo(() => useKey('$-6Jq0e1X0N' /* nuxt-injected */))
+      }"
+    `)
+  })
 })
 
 describe('core keyed functions', () => {
@@ -537,6 +573,74 @@ useLazyFetch('/api/data', { method: 'POST' })
     `)
   })
 
+  it('should inject keys into nested keyed calls inside arguments and callbacks', async () => {
+    expect(await transform(`
+import { callOnce } from '#app/composables/once'
+import { defineNuxtComponent } from '#app/composables/component'
+import { useState } from '#app/composables/state'
+import { useFetch } from '#app/composables/fetch'
+import { useAsyncData } from '#app/composables/asyncData'
+
+export default defineNuxtComponent({
+  setup () {
+    const s = useState(() => 0)
+    return { s }
+  },
+})
+
+useAsyncData(async () => {
+  const s = useState(() => 42)
+  return s.value
+})
+
+useAsyncData('explicit', async () => {
+  const s = useState(() => 1)
+  return s.value
+}, { server: true })
+
+callOnce(async () => {
+  await useFetch('/api/items')
+})
+
+useAsyncData?.(async () => {
+  const s = useState?.(() => 2)
+  return s?.value
+})
+    `)).toMatchInlineSnapshot(`
+      "import { callOnce } from '#app/composables/once'
+      import { defineNuxtComponent } from '#app/composables/component'
+      import { useState } from '#app/composables/state'
+      import { useFetch } from '#app/composables/fetch'
+      import { useAsyncData } from '#app/composables/asyncData'
+
+      export default defineNuxtComponent({
+        setup () {
+          const s = useState(() => 0, '$yysMIARJHe' /* nuxt-injected */)
+          return { s }
+        },
+      }, '$HJiaryoL2y' /* nuxt-injected */)
+
+      useAsyncData(async () => {
+        const s = useState(() => 42, '$Fl_F5LB-IM' /* nuxt-injected */)
+        return s.value
+      }, '$Cy7hQH5X5O' /* nuxt-injected */)
+
+      useAsyncData('explicit', async () => {
+        const s = useState(() => 1, '$1GDT7saTf0' /* nuxt-injected */)
+        return s.value
+      }, { server: true })
+
+      callOnce(async () => {
+        await useFetch('/api/items', '$-6Jq0e1X0N' /* nuxt-injected */)
+      }, '$8YFL1gGJy8' /* nuxt-injected */)
+
+      useAsyncData?.(async () => {
+        const s = useState?.(() => 2, '$wjhr0zrAT4' /* nuxt-injected */)
+        return s?.value
+      }, '$PysQIWKhwV' /* nuxt-injected */)"
+    `)
+  })
+
   it('should add a key to `useAsyncData` without one', async () => {
     expect(await transform(`
 import { useAsyncData } from '#app/composables/asyncData'
@@ -547,6 +651,23 @@ useAsyncData(() => $fetch('/api/data'), { server: false })
       useAsyncData(() => $fetch('/api/data'), '$HJiaryoL2y' /* nuxt-injected */)
       useAsyncData(() => $fetch('/api/data'), { server: false }, '$yysMIARJHe' /* nuxt-injected */)"
     `)
+  })
+
+  it('should only resolve core keyed functions through the `#app`, `nuxt/app` and `#app/composables` barrels', async () => {
+    const transform = createTransform({
+      alias: { '#app': '/nuxt/dist/app/', 'nuxt/app': '/nuxt/dist/app/index.mjs' },
+      keyedFunctions: [
+        { name: 'useState', source: '/nuxt/dist/app/composables/state.mjs', argumentLength: 2 },
+        { name: 'usePrivate', source: '/nuxt/dist/app/private.mjs', argumentLength: 1 },
+      ],
+    })
+    for (const source of ['#app', 'nuxt/app', '#app/composables']) {
+      expect(await transform(`import { useState as state } from '${source}'\nstate()`)).toContain('/* nuxt-injected */')
+      expect(await transform(`import { useState as state } from '${source}'\nstate('explicit')`)).toBeUndefined()
+      expect(await transform(`import { usePrivate } from '${source}'\nusePrivate()`)).toBeUndefined()
+    }
+    expect(await transform(`import { useState } from '#app/composables/fetch'\nuseState()`)).toBeUndefined()
+    expect(await transform(`import { useState } from '#app/composables/state'\nuseState()`)).toContain('/* nuxt-injected */')
   })
 })
 

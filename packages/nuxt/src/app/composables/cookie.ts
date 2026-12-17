@@ -176,7 +176,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
     const decoded = rawValue === undefined ? undefined : opts.decode(rawValue)
     const delay = getDelay()
     const hasExpired = delay !== undefined && delay <= 0
-    const value = klona(hasExpired ? undefined : (decoded as any) ?? opts.default?.())
+    const value = klona(hasExpired ? undefined : decoded ?? opts.default?.())
     const shouldWrite = import.meta.client && !opts.readonly && (
       rawValue !== undefined
         ? hasExpired || decoded === undefined || decoded === null
@@ -411,10 +411,19 @@ function readClientCookieJar () {
  */
 function isWriteVisibleToDocument (opts: UseCookieOptions) {
   // a partitioned cookie is readable from the partition that set it, so it is not excluded here
-  if (opts.domain || opts.httpOnly) { return false }
+  if (opts.httpOnly) { return false }
+  if (opts.domain && !isCurrentDomain(opts.domain)) { return false }
   if (opts.secure && location.protocol !== 'https:') { return false }
   if (opts.sameSite === 'none' && !opts.secure) { return false }
   return opts.path === undefined || isCurrentPath(opts.path)
+}
+
+// cookie domain matching, per RFC 6265 section 5.1.3
+function isCurrentDomain (domain: string) {
+  const cookieDomain = domain.replace(/^\./, '').toLowerCase()
+  if (!cookieDomain) { return false }
+  const hostname = location.hostname.toLowerCase()
+  return hostname === cookieDomain || (!/^\d+(?:\.\d+){3}$/.test(hostname) && hostname.endsWith(`.${cookieDomain}`))
 }
 
 // cookie path matching, per RFC 6265 section 5.1.4
@@ -438,7 +447,7 @@ function isExpiredWrite (opts: UseCookieOptions) {
 function updateClientCookieJar (name: string, value: string | undefined, opts: UseCookieOptions) {
   if (!clientCookieJar) { return }
 
-  if (!isWriteVisibleToDocument(opts)) {
+  if (opts.domain || !isWriteVisibleToDocument(opts)) {
     return invalidateClientCookieJar()
   }
 

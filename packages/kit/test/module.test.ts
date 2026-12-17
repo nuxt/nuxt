@@ -6,7 +6,7 @@ import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { read as readRc, write as writeRc } from 'rc9'
 
-import { defineNuxtModule, getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility, installModule, loadNuxt, loadNuxtModuleInstance } from '../src/index.ts'
+import { defineNuxtModule, getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility, installModule, loadNuxt, loadNuxtModuleInstance, tryUseNuxt } from '../src/index.ts'
 import { fakePackage, writeFiles } from './utils.ts'
 
 // inside the workspace, so that `loadNuxt` can resolve `nuxt`
@@ -125,6 +125,33 @@ describe('module lifecycle hooks', { concurrent: false }, () => {
     ['runs onUpgrade when a module is upgraded', '0.1.0', ['upgrade']],
   ])('%s', async (_, previousVersion, logs) => {
     await expect(install(previousVersion)).resolves.toEqual({ logs, setup: '1.0.0' })
+  })
+
+  it('runs setup with the nuxt instance it is installed on', async () => {
+    nuxt = await loadNuxt({ cwd })
+    let instance: Nuxt | null = null
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    await installModule(defineNuxtModule({ setup () { instance = tryUseNuxt() } }), {}, nuxt)
+    expect(instance).toBe(nuxt)
+  })
+
+  it('runs setup with the nuxt instance it is installed on from the context of another instance', async () => {
+    nuxt = await loadNuxt({ cwd })
+    const other = await loadNuxt({ cwd })
+    let instance: Nuxt | null = null
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await other.runWithContext(() => installModule(defineNuxtModule({ setup () { instance = tryUseNuxt() } }), {}, nuxt))
+    } finally {
+      await other.close()
+    }
+    expect(instance).toBe(nuxt)
+  })
+
+  it('rejects when installed outside a nuxt context without an instance', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const result = installModule(defineNuxtModule({}))
+    await expect(result).rejects.toThrow('The active Nuxt instance is unavailable')
   })
 })
 

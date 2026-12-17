@@ -13,18 +13,17 @@ import { resolveLayerDirs, resolvePaths } from './paths.ts'
 import type { LayerDirOptions } from './paths.ts'
 
 type InternalKeys =
-  | '_nitroMajor' | '_prepare' | '_requiredModules' | '_nuxtConfigFiles' | 'appDir'
-  | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_spaOnlyPageSources'
+  | '_prepare' | '_requiredModules' | '_nuxtConfigFiles' | 'appDir'
+  | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_payloadRouteRuleKeys' | '_dynamicPayloadRouteRuleKeys' | '_spaOnlyPageSources'
 
 /** Options that keep the value they were configured with. */
 type UnresolvedKeys = 'hooks' | 'ignoreOptions'
 
-/** Options set by `loadNuxtConfig` or by the internal modules. */
-type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas'
+/** Options set by `loadNuxtConfig`, by `createNuxt` or by the internal modules. */
+type LaterKeys = '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas' | '_appConfigSchemas' | '_nitroMajor'
 
 function resolveInternal (input: RawConfig): RawConfig & Pick<NuxtOptions, InternalKeys> {
   return withDefaults('', input, {
-    _nitroMajor: 3,
     _prepare: false,
     _requiredModules: {},
     _nuxtConfigFiles: [],
@@ -32,6 +31,8 @@ function resolveInternal (input: RawConfig): RawConfig & Pick<NuxtOptions, Inter
     _installedModules: [],
     _modules: [],
     _noScriptsPageSources: [],
+    _payloadRouteRuleKeys: [],
+    _dynamicPayloadRouteRuleKeys: [],
     _spaOnlyPageSources: [],
   }) as RawConfig & Pick<NuxtOptions, InternalKeys>
 }
@@ -70,5 +71,5 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
  * @internal
  */
 export function resolveLayerOptions<T extends NuxtConfig> (config: T): T & LayerDirOptions {
-  return { ...config, ...resolveLayerDirs(config as RawConfig) }
+  return { ...config, ...resolveLayerDirs(config) }
 }

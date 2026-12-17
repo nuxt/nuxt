@@ -61,7 +61,7 @@ describe('dev hooks plugin', () => {
 
     const entry = [
       `import devHooks from ${JSON.stringify(resolve(import.meta.dirname, '../src/runtime/plugins/dev-hooks.ts'))}`,
-      `import { wrapLegacyPlugin } from ${JSON.stringify(resolve(import.meta.dirname, '../src/runtime/compat/legacy-plugin.ts'))}`,
+      `import { wrapLegacyPlugin } from ${JSON.stringify(resolve(import.meta.dirname, '../../nitro-compat/src/runtime/legacy-plugin.ts'))}`,
       ...Object.keys(files).map((file, index) => `import plugin${index} from ${JSON.stringify(join(root, file))}`),
       'const nitroApp = { hooks: { hook: () => () => {} } }',
       'devHooks(nitroApp)',
@@ -71,9 +71,9 @@ describe('dev hooks plugin', () => {
     ].join('\n')
     const stubs: Record<string, string> = {
       'nitro': 'export const definePlugin = plugin => plugin',
-      '#nuxt-compat/flags': 'export const legacyCompat = false',
+      '#nuxt-compat/runtime': 'export const legacyCompat = false',
       '../diagnostics': 'export const serverDiagnostics = { NUXT_E8013: params => console.log(JSON.stringify(params)) }',
-      '../diagnostics.ts': 'export const serverDiagnostics = {}',
+      './diagnostics.ts': 'export const nitroCompatServerDiagnostics = {}',
     }
     const build = await rolldown({
       input: 'entry',

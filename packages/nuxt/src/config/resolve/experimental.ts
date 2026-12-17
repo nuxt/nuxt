@@ -23,9 +23,13 @@ function resolveFuture (value: unknown, experimental: RawConfig, typescript: Nux
     optionsDiagnostics.NUXT_B5029({ value: String(future.compatibilityVersion) })
   }
 
-  let typescriptBundlerResolution = typeof future.typescriptBundlerResolution === 'boolean'
+  const isFutureOption = typeof future.typescriptBundlerResolution === 'boolean'
+  let typescriptBundlerResolution = isFutureOption
     ? future.typescriptBundlerResolution
     : experimental.typescriptBundlerResolution
+  if (typescriptBundlerResolution === false) {
+    optionsDiagnostics.NUXT_B5050({ option: isFutureOption ? 'future.typescriptBundlerResolution' : 'experimental.typescriptBundlerResolution' })
+  }
   if (typeof typescriptBundlerResolution !== 'boolean') {
     const moduleResolution = typescript.tsConfig?.compilerOptions?.moduleResolution
     typescriptBundlerResolution = moduleResolution ? moduleResolution.toLowerCase() === 'bundler' : true
@@ -34,6 +38,7 @@ function resolveFuture (value: unknown, experimental: RawConfig, typescript: Nux
   return {
     ...future,
     compatibilityVersion: 5,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     typescriptBundlerResolution,
   } as NuxtOptions['future']
 }
@@ -76,12 +81,9 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
   const experimental = withDefaults('experimental', value, {
     runtimeBaseURL: false,
     decorators: false,
-    serverAppConfig: true,
     templateRouteInjection: true,
     restoreState: false,
     noVueServer: false,
-    staticRoutes: false,
-    early404: false,
     templateDiagnostics: true,
     webmcp: false,
     clientFallback: false,
@@ -132,16 +134,18 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
 
   const ssrStreaming = isObject(experimental.ssrStreaming) ? experimental.ssrStreaming as { enabled?: boolean, botRegex?: RegExp } : null
   const ssrStreamingEnabled = experimental.ssrStreaming === true || (ssrStreaming !== null && ssrStreaming.enabled !== false)
+  const staticRoutes = bool('experimental.staticRoutes', experimental.staticRoutes, true)
 
   return {
     ...experimental,
+    staticRoutes,
+    early404: bool('experimental.early404', experimental.early404, staticRoutes),
     strictRouteTypes: experimental.strictRouteTypes === 'isomorphic' || typeof experimental.strictRouteTypes === 'boolean' ? experimental.strictRouteTypes : false,
     asyncEntry: bool('experimental.asyncEntry', experimental.asyncEntry, false),
     emitRouteChunkError: resolveEmitRouteChunkError(experimental.emitRouteChunkError),
     payloadExtraction: !resolved.ssr
       ? false
       : experimental.payloadExtraction === 'client' || typeof experimental.payloadExtraction === 'boolean' ? experimental.payloadExtraction : 'client',
-    inlineErrorRendering: bool('experimental.inlineErrorRendering', experimental.inlineErrorRendering, true),
     prerenderErrorPages: resolvePrerenderErrorPages(experimental.prerenderErrorPages),
     ssrErrorBoundary: typeof experimental.ssrErrorBoundary === 'boolean' ? experimental.ssrErrorBoundary : true,
     componentIslands: experimental.componentIslands === 'local+remote'
@@ -165,7 +169,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
       },
     },
     navigateToEarlyReturn: bool('experimental.navigateToEarlyReturn', experimental.navigateToEarlyReturn, true),
-    normalizeComponentNames: bool('experimental.normalizeComponentNames', experimental.normalizeComponentNames, true),
     normalizePageNames: bool('experimental.normalizePageNames', experimental.normalizePageNames, true),
     spaLoadingTemplateLocation: oneOf('experimental.spaLoadingTemplateLocation', experimental.spaLoadingTemplateLocation, ['body', 'within'], 'body'),
     browserDevtoolsTiming: typeof experimental.browserDevtoolsTiming === 'boolean' ? experimental.browserDevtoolsTiming : resolved.dev,
@@ -185,7 +188,8 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
       enabled: ssrStreamingEnabled,
       botRegex: ssrStreamingEnabled && ssrStreaming?.botRegex instanceof RegExp ? ssrStreaming.botRegex : DEFAULT_BOT_REGEX,
     },
-    nitroViteEnvironment: resolveNitroViteEnvironment(experimental.nitroViteEnvironment, resolved.builder),
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    nitroViteEnvironment: resolveNitroViteEnvironment(experimental.nitroViteEnvironment, resolved),
     asyncCallHook: bool('experimental.asyncCallHook', experimental.asyncCallHook, false),
     clientNodePlaceholder: bool('experimental.clientNodePlaceholder', experimental.clientNodePlaceholder, true),
   } as NuxtOptions['experimental']
@@ -216,15 +220,15 @@ function resolvePrerenderErrorPages (value: unknown): boolean | number[] {
   })
 }
 
-function resolveNitroViteEnvironment (value: unknown, builder: NuxtOptions['builder']): boolean {
-  if (value === false) {
-    return false
-  }
-  if (builder !== '@nuxt/vite-builder') {
+function resolveNitroViteEnvironment (value: unknown, resolved: Resolved): boolean {
+  if (resolved.builder !== '@nuxt/vite-builder') {
     if (value === true) {
       optionsDiagnostics.NUXT_B5027()
     }
     return false
+  }
+  if (value === false && !resolved.test) {
+    optionsDiagnostics.NUXT_B5044()
   }
   return true
 }

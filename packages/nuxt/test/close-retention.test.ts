@@ -22,14 +22,12 @@ describe('nuxt.close', () => {
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
     writeFileSync(join(rootDir, 'nuxt.config.ts'), 'export default defineNuxtConfig({ telemetry: false })')
 
-    // TODO: also assert on the first instance once nitro's global `defineNitroConfig` no longer retains it
-    await loadAndClose(rootDir)
-    const ref = await loadAndClose(rootDir)
+    const refs = [await loadAndClose(rootDir), await loadAndClose(rootDir)]
 
     for (let i = 0; i < 10; i++) {
       await sleep(50)
       gc()
     }
-    expect(ref.deref() === undefined).toBe(true)
+    expect(refs.map(ref => ref.deref() === undefined)).toEqual([true, true])
   })
 })

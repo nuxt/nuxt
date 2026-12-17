@@ -46,7 +46,7 @@ export function resolveViteOptions (nuxt: Nuxt): ViteOptions {
       isProduction: vite.vue.isProduction ?? !dev,
       template: {
         ...template,
-        compilerOptions: mergeCompilerOptions(vue.compilerOptions as CompilerOptions, template.compilerOptions),
+        compilerOptions: mergeCompilerOptions(vue.compilerOptions, template.compilerOptions),
         transformAssetUrls: mergeTransformAssetUrls(vue.transformAssetUrls, template.transformAssetUrls),
       },
       script: {

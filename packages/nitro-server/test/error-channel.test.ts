@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import process from 'node:process'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { ErrorReport } from 'my-bad'
 
 const { nitroApp } = vi.hoisted(() => ({ nitroApp: {} as Record<string, unknown> }))
@@ -27,6 +29,30 @@ afterEach(() => {
   delete nitroApp.ssrSourceMaps
   delete process.env[ERROR_CHANNEL_ENV]
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('nuxt:dev:error-channel')]
+})
+
+describe('module graph', () => {
+  it('does not import the app module statically, directly or through a relative import', async () => {
+    const reached = new Set<string>()
+    const walk = async (file: string): Promise<void> => {
+      if (reached.has(file)) { return }
+      reached.add(file)
+      const source = (await readFile(file, 'utf8')).replace(/^\s*import\s+type\s[^\n]*from\s+['"][^'"]+['"]/gm, '')
+      const specifiers = [...source.matchAll(/(?:from\s+|^\s*import\s+)(['"])([^'"]+)\1/gm)].map(match => match[2]!)
+      for (const specifier of specifiers) {
+        const resolved = specifier.startsWith('.') && ['.ts', '.mjs', '/index.ts'].map(suffix => join(dirname(file), specifier + suffix)).find(path => existsSync(path))
+        if (resolved) {
+          await walk(resolved)
+        } else {
+          reached.add(specifier)
+        }
+      }
+    }
+
+    await walk(fileURLToPath(new URL('../src/runtime/utils/error-channel.ts', import.meta.url)))
+
+    expect(reached.has('nitro/app')).toBe(false)
+  })
 })
 
 describe('shouldForwardReports', () => {

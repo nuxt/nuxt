@@ -15,6 +15,7 @@ import { isVNode } from 'vue'
 import { serverDiagnostics } from '../diagnostics'
 import { rootDir } from '#internal/dev-server-logs-options'
 import { appId } from '#internal/nuxt.config.mjs'
+import { shouldIgnoreDevLog } from '#internal/nuxt/host'
 
 const devReducers: Record<string, (data: any) => any> = {
   VNode: data => isVNode(data) ? { type: data.type, props: data.props } : undefined,
@@ -67,9 +68,7 @@ const plugin: ReturnType<typeof definePlugin> = definePlugin((nitroApp) => {
       trace.push({ ...entry, source })
     }
 
-    // the vite-node entry logs its hmr summary, but consola re-reports throttled
-    // records from the stack that flushes them, so match the record type as well
-    if (caller && VITE_NODE_ENTRY_RE.test(caller) && _log.type === 'success') { return }
+    if (shouldIgnoreDevLog(caller, _log)) { return }
 
     const log = {
       ..._log,
@@ -114,7 +113,6 @@ export default plugin
 
 const CONSOLA_RE = /\/node_modules\/(?:.*\/)?consola\//
 const EXCLUDE_TRACE_RE = /\/node_modules\/(?:.*\/)?(?:nuxt|nuxt-nightly|@vue)\/|\/nitro-server(?:-nightly)?\/(?:dist|src)\/runtime\//
-const VITE_NODE_ENTRY_RE = /\/vite-node-entry\.(?:mjs|ts)\b/
 
 function onConsoleLog (callback: (log: LogObject) => void) {
   consola.addReporter({

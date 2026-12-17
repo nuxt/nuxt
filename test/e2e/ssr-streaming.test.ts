@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { parse } from 'devalue'
 import { expect, fixtureDir, test } from './test-utils'
 
 test.describe.configure({ mode: 'serial' })
@@ -23,6 +24,21 @@ function collectErrors (page: Page) {
     if (msg.type() === 'error') { errors.push(msg.text()) }
   })
   return errors
+}
+
+const revivers = {
+  NuxtError: (data: unknown) => data,
+  EmptyShallowRef: () => undefined,
+  EmptyRef: () => undefined,
+  ShallowRef: (data: unknown) => data,
+  ShallowReactive: (data: unknown) => data,
+  Reactive: (data: unknown) => data,
+}
+
+/** The error a browser reads out of the payload of a document. */
+function payloadError (html: string): Record<string, any> | undefined {
+  const contents = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1]
+  return contents ? (parse(contents, revivers) as { error?: Record<string, any> }).error : undefined
 }
 
 test.describe('SSR Streaming', () => {
@@ -253,6 +269,76 @@ test.describe('SSR Streaming', () => {
     await goto('/error-during')
 
     await expect(page.locator('body')).toContainText('Mid-stream render failure')
+    await expect(page.locator('[data-testid="shell-text"]')).toHaveCount(0)
+  })
+
+  test('an unhandled error after the shell reaches the client masked', async ({ fetch, isDev }) => {
+    const res = await fetch('/error-unhandled')
+    const html = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(html).toContain('shell content before the unhandled error')
+    expect(html).toContain(BOOTSTRAP)
+
+    if (isDev) {
+      expect(payloadError(html)!.message).toBe('Mid-stream unhandled failure')
+    } else {
+      expect(payloadError(html)).toMatchObject({
+        status: 500,
+        statusText: 'Internal Server Error',
+        message: 'Internal Server Error',
+        data: undefined,
+        unhandled: true,
+      })
+      expect(html).not.toContain('Mid-stream unhandled failure')
+    }
+  })
+
+  test('an upstream failure after the shell keeps its status and drops its data', async ({ fetch, isDev }) => {
+    test.skip(isDev, 'development exposes the error the app threw')
+
+    const res = await fetch('/error-upstream')
+    const html = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(html).toContain('shell content before the upstream failure')
+    expect(payloadError(html)).toMatchObject({
+      status: 502,
+      statusText: 'Bad Gateway',
+      message: 'Bad Gateway',
+      data: undefined,
+    })
+    expect(html).not.toContain('upstream-secret')
+    expect(html).not.toContain('internal-api')
+  })
+
+  test('a render hook failing after the shell still sends the error in the payload', async ({ fetch, isDev }) => {
+    test.skip(isDev, 'development exposes the error the app threw')
+
+    const res = await fetch('/error-in-hook')
+    const html = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(html).toContain('hook error shell content')
+    expect(payloadError(html)).toMatchObject({
+      status: 502,
+      statusText: 'Bad Gateway',
+      message: 'Bad Gateway',
+      data: undefined,
+    })
+    expect(html).not.toContain('upstream-secret')
+    expect(html).not.toContain('internal-api')
+    expect(html.trimEnd()).toMatch(/<\/body><\/html>$/)
+  })
+
+  test('client renders the masked error page after a mid-stream unhandled error', async ({ page, goto, isDev }) => {
+    test.skip(isDev, 'development shows the error the app threw, with the dev overlay')
+
+    await goto('/error-unhandled')
+
+    await expect(page.locator('body')).toContainText('Internal Server Error')
+    await expect(page.locator('body')).not.toContainText('HTTPError')
+    await expect(page.locator('body')).not.toContainText('Mid-stream unhandled failure')
     await expect(page.locator('[data-testid="shell-text"]')).toHaveCount(0)
   })
 

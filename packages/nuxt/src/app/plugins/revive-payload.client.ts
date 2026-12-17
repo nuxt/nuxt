@@ -2,11 +2,12 @@ import { reactive, ref, shallowReactive, shallowRef } from 'vue'
 import { joinURL, withQuery } from 'ufo'
 import { definePayloadReviver, getNuxtClientPayload } from '../composables/payload'
 import { createError } from '../composables/error'
-import { defineNuxtPlugin, useNuxtApp, useRuntimeConfig } from '../nuxt'
+import { defineNuxtPlugin, useNuxtApp } from '../nuxt'
 import { usePrefetchScheduler } from '../internal/prefetch-scheduler'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 
 import { componentIslands } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 
 function parseRevivedData (data: string) {
   try {
@@ -34,7 +35,7 @@ if (componentIslands) {
   revivers.push(['Island', ({ key, params, result }: any) => {
     const nuxtApp = useNuxtApp()
     if (!nuxtApp.isHydrating && !nuxtApp.payload.data[key]) {
-      const url = withQuery(joinURL(useRuntimeConfig().app.baseURL ?? '', `/__nuxt_island/${key}.json`), params ?? {})
+      const url = withQuery(joinURL(baseURL(), `/__nuxt_island/${key}.json`), params ?? {})
       // an island-heavy payload has one of these per island, and each is a server render
       // rather than a static asset
       const promise = new Promise((resolve, reject) => {

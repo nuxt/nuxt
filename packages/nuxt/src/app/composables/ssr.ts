@@ -74,8 +74,9 @@ const UNFORWARDED_HEADERS = new Set([
   'upgrade',
 ])
 
-// the builder's `fetch` takes the request context as an internal third argument
-type InProcessFetch = (request: unknown, options: unknown, context: Record<string, unknown>) => Promise<Response>
+// the builder's `fetch` takes the parent request as an internal third argument, so the request it
+// dispatches inherits its `runtime`, `waitUntil` and `ip` as well as the context it is given
+type InProcessFetch = (request: unknown, options: unknown, parent: { req: Request, context: Record<string, unknown> }) => Promise<Response>
 
 const requestFetchers = new WeakMap<NuxtRequestEvent, TypedFetch>()
 
@@ -94,7 +95,7 @@ function createRequestFetch (event: NuxtRequestEvent): TypedFetch {
         }
         options = { ...options, headers }
       }
-      return (base.native as unknown as InProcessFetch)(request, options, { ...event.context, nuxt: undefined })
+      return (base.native as unknown as InProcessFetch)(request, options, { req: event.req, context: { ...event.context, nuxt: undefined } })
     },
   }) as unknown as TypedFetch
 }
@@ -113,21 +114,10 @@ export function useRequestFetch (): TypedFetch {
 }
 
 /** @since 3.0.0 */
-export function setResponseStatus (event: NuxtRequestEvent, code?: number, message?: string): void
-/** @deprecated Pass `event` as first option. */
-export function setResponseStatus (code: number, message?: string): void
-export function setResponseStatus (arg1: NuxtRequestEvent | number | undefined, arg2?: number | string, arg3?: string): void {
+export function setResponseStatus (event: NuxtRequestEvent, code?: number, message?: string): void {
   if (import.meta.client) { return }
-  if (arg1 && typeof arg1 !== 'number') {
-    arg1.res.status = arg2 as number | undefined
-    arg1.res.statusText = arg3
-    return
-  }
-  const event = useRequestEvent()
-  if (event) {
-    event.res.status = arg1 as number
-    event.res.statusText = arg2 as string | undefined
-  }
+  event.res.status = code
+  event.res.statusText = message
 }
 
 /** @since 3.14.0 */

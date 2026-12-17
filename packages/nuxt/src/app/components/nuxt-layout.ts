@@ -56,7 +56,7 @@ export default defineComponent({
 
     const layout = computed(() => {
       type LayoutName = keyof NuxtLayouts | false | 'default'
-      let layout = resolveLayoutName(route, props.name) as LayoutName
+      let layout = resolveLayoutName(route, props.name)
       if (layout && !(layout in layouts)) {
         if (import.meta.dev && layout !== 'default') {
           renderDiagnostics.NUXT_E4001({ layout, available: Object.keys(layouts).join(', ') || 'none' })

@@ -10,6 +10,7 @@ import { optionsDiagnostics } from '../diagnostics.ts'
 import { template as loadingTemplate } from '../templates/loading.ts'
 import { bool, isObject, isPlainObject, objectOrEmpty, string, warnInvalid, withDefaults } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
+import { resolveDefaultServerBuilder } from './server-builder.ts'
 import type { PathOptions } from './paths.ts'
 import type { EnvOptions } from './env.ts'
 
@@ -84,7 +85,7 @@ export function resolveCore (input: RawConfig, resolved: PathOptions & EnvOption
     builder: resolveBuilder(input.builder),
     server: {
       ...objectOrEmpty(input.server),
-      builder: resolveServerBuilder(input.server?.builder),
+      builder: resolveServerBuilder(input.server?.builder, resolved),
     },
     sourcemap: typeof input.sourcemap === 'boolean'
       ? { server: input.sourcemap, client: input.sourcemap }
@@ -160,20 +161,20 @@ function resolveBuilder (value: unknown): NuxtOptions['builder'] {
   if (isObject(value) && 'bundle' in value) {
     return value as Extract<NuxtOptions['builder'], object>
   }
-  if (typeof value === 'string' && value in BUILDERS) {
-    return BUILDERS[value as keyof typeof BUILDERS]
+  if (typeof value === 'string') {
+    return Object.hasOwn(BUILDERS, value) ? BUILDERS[value as keyof typeof BUILDERS] : value
   }
   return BUILDERS.vite
 }
 
-function resolveServerBuilder (value: unknown): NuxtOptions['server']['builder'] {
+function resolveServerBuilder (value: unknown, paths: Pick<PathOptions, 'rootDir' | 'workspaceDir'>): NuxtOptions['server']['builder'] {
   if (typeof value === 'string') {
     return SERVER_BUILDERS[value as keyof typeof SERVER_BUILDERS] ?? value
   }
   if (isObject(value) && 'bundle' in value) {
     return value as Extract<NuxtOptions['server']['builder'], object>
   }
-  return SERVER_BUILDERS.nitro
+  return resolveDefaultServerBuilder(paths)
 }
 
 function resolveBuild (value: unknown, rootDir: string, analyzeDir: string): NuxtOptions['build'] {

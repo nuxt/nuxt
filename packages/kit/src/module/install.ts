@@ -12,7 +12,7 @@ import { directoryToURL } from '../internal/esm.ts'
 import { interopDefault } from '../internal/interop.ts'
 import { lookupNodeModuleSubpath, parseNodeModulePath } from '../internal/node-module.ts'
 import { isWithinDir } from '../internal/paths.ts'
-import { useNuxt } from '../context.ts'
+import { runWithNuxtContext, useNuxt } from '../context.ts'
 import { logger } from '../logger.ts'
 import { resolveAlias } from '../resolve.ts'
 import { getLayerDirectories } from '../layers.ts'
@@ -210,8 +210,11 @@ export async function installModule<
   T extends string | NuxtModule,
   Config extends Extract<NonNullable<NuxtConfig['modules']>[number], [T, any]>,
 > (moduleToInstall: T, inlineOptions?: [Config] extends [never] ? any : Config[1], nuxt: Nuxt = useNuxt()): Promise<void> {
-  const { nuxtModule, buildTimeModuleMeta, resolvedModulePath } = await loadNuxtModuleInstance(moduleToInstall, nuxt)
+  const instance = await loadNuxtModuleInstance(moduleToInstall, nuxt)
+  await runWithNuxtContext(nuxt, () => installModuleInContext(moduleToInstall, instance, inlineOptions, nuxt))
+}
 
+async function installModuleInContext (moduleToInstall: string | NuxtModule, { nuxtModule, buildTimeModuleMeta, resolvedModulePath }: Awaited<ReturnType<typeof loadNuxtModuleInstance>>, inlineOptions: any, nuxt: Nuxt): Promise<void> {
   const localLayerModuleDirs: string[] = []
   for (const dirs of getLayerDirectories(nuxt)) {
     if (!NODE_MODULES_RE.test(dirs.app)) {
@@ -529,7 +532,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   const res = options.meta.disabled ? false : await fn()
   const duration = Math.round((performance.now() - start) * 100) / 100
   // our measurement of the whole invocation is authoritative for `setup`; extra keys a module reports are kept
-  const timings = defu({ setup: duration }, (res || {} as Record<string, undefined>).timings)
+  const timings = defu({ setup: duration }, (res || {}).timings)
 
   if (!options.meta.disabled) {
     if (duration > 5000 && moduleInfo.name !== '@nuxt/telemetry') {

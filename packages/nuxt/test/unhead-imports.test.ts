@@ -48,9 +48,9 @@ describe('UnheadImportsPlugin', () => {
     expect(result).toContain('import { createHead } from "@unhead/vue"')
   })
 
-  it('should keep #app/composables/head server composables bound to Nuxt', async () => {
-    const result = await transform(`import { useServerHead } from '#app/composables/head'\nimport { headSymbol } from '@unhead/vue'`, '/project/plugins/head.ts')
-    expect(result).toContain('import { useServerHead } from "#app/composables/head"')
+  it('should keep #app/composables/head imports bound to Nuxt', async () => {
+    const result = await transform(`import { injectHead } from '#app/composables/head'\nimport { headSymbol } from '@unhead/vue'`, '/project/plugins/head.ts')
+    expect(result).toContain('import { injectHead } from "#app/composables/head"')
     expect(result).toContain('import { headSymbol } from "@unhead/vue"')
   })
 

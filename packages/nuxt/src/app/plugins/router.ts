@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import { computed, defineComponent, h, isReadonly, reactive } from 'vue'
 import { isEqual, joinURL, parseQuery, stringifyParsedURL, stringifyQuery, withoutBase } from 'ufo'
-import { defineNuxtPlugin, useRuntimeConfig } from '../nuxt'
+import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 import { getRouteRules } from '../composables/manifest'
 import { clearError, createError, showError } from '../composables/error'
@@ -11,6 +11,7 @@ import { navigationDiagnostics } from '../diagnostics/navigation'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 
 import { globalMiddleware } from '#build/middleware'
+import { baseURL as appBaseURL } from '#internal/nuxt/paths'
 import { tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import { traceAsync } from '../internal/tracing'
 import { documentURL } from '../internal/location'
@@ -136,7 +137,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
   enforce: 'pre',
   setup (nuxtApp) {
     const initialURL = import.meta.client
-      ? withoutBase(window.location.pathname, useRuntimeConfig().app.baseURL) + window.location.search + window.location.hash
+      ? withoutBase(window.location.pathname, appBaseURL()) + window.location.search + window.location.hash
       : nuxtApp.ssrContext!.url
 
     const routes: Route[] = []
@@ -155,7 +156,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
         if (index !== -1) { hooks[hook].splice(index, 1) }
       }
     }
-    const baseURL = useRuntimeConfig().app.baseURL
+    const baseURL = appBaseURL()
 
     const route: Route = reactive(getRouteFromPath(initialURL, baseURL))
     let navigationCounter = 0

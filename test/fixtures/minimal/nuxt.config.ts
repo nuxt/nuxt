@@ -1,4 +1,11 @@
 export default defineNuxtConfig({
+  $env: {
+    'vite-server': {
+      buildDir: '.nuxt-vite-server',
+      server: { builder: 'vite' },
+      nitro: { output: { dir: '.output-vite-server' } },
+    },
+  },
   $production: {
     vite: {
       $client: {

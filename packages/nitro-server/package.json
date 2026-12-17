@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/nitro-server",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -36,12 +36,12 @@
   ],
   "scripts": {
     "prepack": "node ../../scripts/prepack.ts && tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "build": "tsdown"
   },
   "dependencies": {
     "@jridgewell/sourcemap-codec": "catalog:build",
     "@nuxt/kit": "workspace:*",
+    "@nuxt/nitro-compat": "workspace:*",
     "@unhead/vue": "catalog:app-runtime",
     "consola": "catalog:app-runtime",
     "defu": "catalog:app-runtime",
@@ -54,10 +54,8 @@
     "impound": "catalog:build",
     "js-tokens": "catalog:build",
     "klona": "catalog:app-runtime",
-    "magic-string": "catalog:vite",
     "mocked-exports": "catalog:build",
     "my-bad": "catalog:nitro-runtime",
-    "nitro": "catalog:nitro-runtime",
     "nostics": "catalog:app-runtime",
     "ofetch": "catalog:app-runtime",
     "ohash": "catalog:app-runtime",
@@ -78,6 +76,7 @@
     "@babel/plugin-proposal-decorators": "^7.25.0 || ^8.0.0",
     "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
+    "nitro": "*",
     "nuxt": "workspace:^",
     "vue": "^3.5.46"
   },
@@ -90,6 +89,9 @@
     },
     "@rollup/plugin-babel": {
       "optional": true
+    },
+    "nitro": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -99,6 +101,7 @@
     "@rollup/plugin-babel": "catalog:dev",
     "h3": "catalog:dev",
     "hookable": "catalog:app-runtime",
+    "nitro": "catalog:nitro-runtime",
     "nuxt": "workspace:*",
     "tsdown": "catalog:dev",
     "typescript": "catalog:dev",

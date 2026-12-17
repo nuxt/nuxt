@@ -39,6 +39,15 @@ describe.skipIf(!runsDev)('pure vite dev server with the cloudflare vite plugin 
     expect(await response.text()).toMatch(/<p id="announcer">\s*polite\s*<\/p>/)
   })
 
+  it('links the styles of a page the worker renders', async () => {
+    for (let render = 0; render < 2; render++) {
+      const html = await (await fetch('/styled', { headers: { accept: 'text/html' } })).text()
+      const links = Array.from(html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g), match => match[1]!)
+
+      expect(links.filter(href => href.endsWith('/app/pages/styled.vue?vue&type=style&index=0&lang.css'))).toHaveLength(1)
+    }
+  })
+
   it('answers a request the worker fails with an error, and keeps serving', async () => {
     const response = await fetch('/api/throw')
     expect(response.status).toBe(500)

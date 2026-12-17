@@ -59,8 +59,8 @@ describe('NuxtError / h3 interop', () => {
   })
 
   it('should fall back to a 500 status for a non-numeric status', () => {
-    expect(new HTTPError({ statusCode: 'abc' as unknown as number }).status).toBe(500)
-    expect(createError({ statusCode: 'abc' as unknown as number }).status).toBe(500)
+    expect(new HTTPError({ status: 'abc' as unknown as number }).status).toBe(500)
+    expect(createError({ status: 'abc' as unknown as number }).status).toBe(500)
   })
 
   it('should normalise headers', () => {
@@ -218,5 +218,11 @@ describe('experimental.parseErrorData compatibility', () => {
     const encoded = JSON.stringify({ status: 500, data: { reason: 'missing' } })
 
     expect(decodeSSRError(encoded)!.data).toEqual({ reason: 'missing' })
+  })
+
+  it('should carry the deprecated status names through decoding', () => {
+    const encoded = JSON.stringify({ status: 404, statusText: 'Not Found', message: 'missing', url: '/' })
+
+    expect(decodeSSRError(encoded)).toMatchObject({ status: 404, statusCode: 404, statusText: 'Not Found', statusMessage: 'Not Found' })
   })
 })

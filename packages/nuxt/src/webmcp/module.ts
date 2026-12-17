@@ -89,10 +89,7 @@ export default defineNuxtModule({
     const schema: SchemaFile = { tools: [], routes: {} }
     let logged = false
     let writing = Promise.resolve()
-    nuxt.hook('vite:serverCreated', (server, { isClient }) => {
-      if (!isClient) {
-        return
-      }
+    nuxt.hook('vite:serverCreated', (server) => {
       server.ws.on('nuxt:agent-tools', (update: unknown) => {
         if (!mergeSchemaUpdate(schema, update)) {
           return
