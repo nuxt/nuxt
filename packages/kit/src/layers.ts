@@ -25,6 +25,8 @@ export interface LayerDirectories {
   readonly appPages: string
   /** Plugins directory (`/app/plugins` by default) */
   readonly appPlugins: string
+  /** Param parsers directory (`/app/params` by default) */
+  readonly appParams: string
 }
 
 const layerMap = new WeakMap<NuxtConfigLayer, LayerDirectories>()
@@ -65,6 +67,7 @@ export function getLayerDirectories (nuxt: Nuxt = useNuxt()): LayerDirectories[]
       appLayouts: withTrailingSlash(resolve(src, resolveAlias(config.dir?.layouts || 'layouts', nuxt.options.alias))),
       appMiddleware: withTrailingSlash(resolve(src, resolveAlias(config.dir?.middleware || 'middleware', nuxt.options.alias))),
       appPages: withTrailingSlash(resolve(src, resolveAlias(config.dir?.pages || 'pages', nuxt.options.alias))),
+      appParams: withTrailingSlash(resolve(src, resolveAlias(config.dir?.params || 'params', nuxt.options.alias))),
       appPlugins: withTrailingSlash(resolve(src, resolveAlias(config.dir?.plugins || 'plugins', nuxt.options.alias))),
     }
     layerMap.set(layer, directories)
