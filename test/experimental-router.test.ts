@@ -21,6 +21,24 @@ describe.skipIf(!shouldRun)('router', () => {
     expect(user).toContain('tracked-by-middleware')
   })
 
+  it('applies the route fields declared with `definePage`', async () => {
+    for (const path of ['/hello', '/hi']) {
+      const html = await $fetch<string>(path)
+      expect(html).toContain('welcome-page')
+      expect(html).toContain('<p id="name">welcome</p>')
+      expect(html).toContain('<p id="title">Welcome</p>')
+    }
+    expect(await $fetch<string>('/users/42')).toContain('<p id="section">users</p>')
+  })
+
+  it('passes params as props and parses them with `definePage`', async () => {
+    expect(await $fetch<string>('/props/abcd')).toContain('props-4')
+  })
+
+  it('parses query params declared with `definePage`', async () => {
+    expect(await $fetch<string>('/search?q=abcd')).toContain('query-4')
+  })
+
   it('parses params with the custom param parsers of `app/params`', async () => {
     // 2026-12-15 is a Tuesday
     expect(await $fetch<string>('/days/2026-12-15')).toContain('day-2')
