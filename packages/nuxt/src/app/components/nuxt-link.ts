@@ -753,11 +753,11 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     },
   }) as unknown as NuxtLinkComponent & Record<string, any>
 
-  if (import.meta.server && !import.meta.dev) {
+  if (import.meta.server && !import.meta.dev && !import.meta.test) {
     component.__ssrLink = resolveSsrLink
   }
 
-  if (import.meta.client && !import.meta.dev) {
+  if (import.meta.client && !import.meta.dev && !import.meta.test) {
     component.__inlineLink = createInlineLinkVNode
   }
 

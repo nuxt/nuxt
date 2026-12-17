@@ -557,3 +557,28 @@ describe('nuxt-link:useLink', () => {
     expect(link.to.value).toBe('/about/')
   })
 })
+
+describe('nuxt-link:inline rendering in tests', () => {
+  it('does not attach the inline SSR renderer when `import.meta.test` is set', () => {
+    vi.stubGlobal('__TEST_SERVER__', true)
+    vi.stubGlobal('__TEST_TEST__', true)
+    try {
+      const component = defineNuxtLink({ componentName: 'NuxtLink' }) as unknown as Record<string, unknown>
+      expect(component.__ssrLink).toBeUndefined()
+      expect(component.__inlineLink).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('attaches the inline SSR renderer in production server builds', () => {
+    vi.stubGlobal('__TEST_SERVER__', true)
+    vi.stubGlobal('__TEST_TEST__', false)
+    try {
+      const component = defineNuxtLink({ componentName: 'NuxtLink' }) as unknown as Record<string, unknown>
+      expect(component.__ssrLink).toBeTypeOf('function')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})

@@ -249,7 +249,9 @@ export default defineNuxtModule<ComponentsOptions>({
     if (!compilerComponentResolution) {
       addBuildPlugin(TreeShakeTemplatePlugin({ getComponents }), { client: false })
     }
-    if (!nuxt.options.dev) {
+    // The inline link transform renders `<NuxtLink>` without a component instance,
+    // which would bypass stubs in tests (e.g. `@vue/test-utils` with `dev: false`).
+    if (!nuxt.options.dev && !nuxt.options.test) {
       addBuildPlugin(NuxtLinkSsrPlugin, { client: false })
       addBuildPlugin(NuxtLinkClientPlugin, { server: false })
     }
