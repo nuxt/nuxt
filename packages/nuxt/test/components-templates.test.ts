@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'pathe'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
-import { componentsDeclarationTemplate, componentsTypeTemplate, lazyComponentsTemplate } from '../src/components/templates.ts'
+import { componentsDeclarationTemplate, componentsTypeTemplate } from '../src/components/templates.ts'
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../src/components/builtin-metadata.ts'
 import type { Component, ComponentMeta } from '@nuxt/schema'
 import type { Nuxt, NuxtApp } from 'nuxt/schema'
@@ -38,9 +38,8 @@ async function renderTemplates (components: Component[], experimental?: Partial<
   const app = { components, pages: [] } as unknown as NuxtApp
   const nuxt = makeNuxt(experimental)
   const declaration = await componentsDeclarationTemplate.getContents!({ app, nuxt, options: {} })
-  const lazy = await lazyComponentsTemplate.getContents!({ app, nuxt, options: {} })
   const types = await componentsTypeTemplate.getContents!({ app, nuxt, options: {} })
-  return { declaration, lazy, types }
+  return { declaration, types }
 }
 
 describe('component type templates', () => {
@@ -79,14 +78,14 @@ describe('component type templates', () => {
     ].join('\n')
     const indentJsDoc = (jsDoc: string) => jsDoc.split('\n').map(line => `  ${line}`).join('\n')
 
-    expect(declaration).toContain(`${layoutJsDoc}\nexport const NuxtLayout:`)
-    expect(declaration).toContain(`${lazyLayoutJsDoc}\nexport const LazyNuxtLayout:`)
+    expect(declaration).toContain(`${layoutJsDoc}\nexport declare const NuxtLayout:`)
+    expect(declaration).toContain(`${lazyLayoutJsDoc}\nexport declare const LazyNuxtLayout:`)
     expect(types).toContain(`${indentJsDoc(layoutJsDoc)}\n  NuxtLayout:`)
     expect(types).toContain(`${indentJsDoc(lazyLayoutJsDoc)}\n  LazyNuxtLayout:`)
 
-    expect(declaration).toMatch(/export const PlainThing:/)
-    expect(declaration).not.toMatch(/\/\*\*[\s\S]*\*\/\nexport const PlainThing:/)
-    expect(declaration).not.toMatch(/\/\*\*[\s\S]*\*\/\nexport const LazyPlainThing:/)
+    expect(declaration).toMatch(/export declare const PlainThing:/)
+    expect(declaration).not.toMatch(/\/\*\*[\s\S]*\*\/\nexport declare const PlainThing:/)
+    expect(declaration).not.toMatch(/\/\*\*[\s\S]*\*\/\nexport declare const LazyPlainThing:/)
     expect(types).not.toMatch(/\/\*\*[\s\S]*\*\/\n {2}PlainThing:/)
     expect(types).not.toMatch(/\/\*\*[\s\S]*\*\/\n {2}LazyPlainThing:/)
   })
@@ -107,21 +106,20 @@ describe('component type templates', () => {
     expect(declaration).toContain('@see https://example.com/* /docs')
     expect(declaration).not.toContain('Ends early */ still documented')
     expect(types).toContain('Ends early * / still documented')
-    expect(types).not.toMatch(/\*\/\nexport const UnsafeDocs:/)
+    expect(types).not.toMatch(/\*\/\nexport declare const UnsafeDocs:/)
   })
 
   it('declares a component with client and server variants once', async () => {
-    const { declaration, lazy, types } = await renderTemplates([
+    const { declaration, types } = await renderTemplates([
       makeComponent({ pascalName: 'Paired', filePath: '/root/components/Paired.client.vue', mode: 'client' }),
       makeComponent({ pascalName: 'Paired', filePath: '/root/components/Paired.server.vue', mode: 'server' }),
     ])
 
-    expect(declaration.match(/export const Paired:/g)).toHaveLength(1)
-    expect(declaration.match(/export const LazyPaired:/g)).toHaveLength(1)
+    expect(declaration.match(/export declare const Paired:/g)).toHaveLength(1)
+    expect(declaration.match(/function _lazy_Paired\b/g)).toHaveLength(1)
+    expect(declaration.match(/export declare const LazyPaired:/g)).toHaveLength(1)
     expect(declaration).toContain('components/Paired.client.vue')
     expect(declaration).not.toContain('components/Paired.server.vue')
-    expect(lazy.match(/function _lazy_Paired\b/g)).toHaveLength(1)
-    expect(lazy.match(/LazyPaired: ReturnType<typeof _lazy_Paired>/g)).toHaveLength(1)
     expect(types.match(/^ {2}Paired:/gm)).toHaveLength(1)
     expect(types.match(/^ {2}LazyPaired:/gm)).toHaveLength(1)
   })
@@ -153,7 +151,7 @@ describe('component type templates', () => {
   })
 
   it('infers lazy components independently and exports hydration helper types', async () => {
-    const { declaration, lazy, types } = await renderTemplates([
+    const { declaration, types } = await renderTemplates([
       makeComponent({ pascalName: 'CompA', filePath: '/root/components/CompA.vue' }),
       makeComponent({ pascalName: 'CompB', filePath: '/root/components/CompB.vue' }),
       makeComponent({ pascalName: 'OnlyIsland', filePath: '/root/components/islands/OnlyIsland.vue', island: true }),
@@ -161,25 +159,45 @@ describe('component type templates', () => {
 
     expect(declaration).toContain('export type HydrationStrategies =')
     expect(declaration).toContain('export type LazyComponent<T> =')
-    expect(declaration).toContain(`export const LazyCompA: import('./types/lazy-components').LazyComponents["LazyCompA"]`)
-    expect(declaration).toContain(`export const LazyCompB: import('./types/lazy-components').LazyComponents["LazyCompB"]`)
-    expect(lazy).toContain(`function _lazy_CompA (component: typeof import('../components').CompA) { return _lazy(component) }`)
-    expect(lazy).toContain(`function _lazy_CompB (component: typeof import('../components').CompB) { return _lazy(component) }`)
-    expect(lazy).toContain('export interface LazyComponents {')
-    expect(lazy).toContain('LazyCompA: ReturnType<typeof _lazy_CompA>')
-    expect(lazy).toContain('LazyCompB: ReturnType<typeof _lazy_CompB>')
-    expect(lazy).not.toContain('OnlyIsland')
+    expect(declaration).toContain('function _lazy_CompA (component: typeof CompA) { return _lazy(component) }')
+    expect(declaration).toContain('function _lazy_CompB (component: typeof CompB) { return _lazy(component) }')
+    expect(declaration).toContain('export declare const LazyCompA: ReturnType<typeof _lazy_CompA>')
+    expect(declaration).toContain('export declare const LazyCompB: ReturnType<typeof _lazy_CompB>')
+    expect(declaration).not.toContain('OnlyIsland')
     expect(types).not.toContain(`from 'vue'`)
     expect(types).toContain(`LazyCompA: typeof import('../components').LazyCompA`)
   })
 
-  it('imports vue helper types in types/components.d.ts only when componentIslands is enabled', async () => {
-    const { types } = await renderTemplates([
-      makeComponent({ pascalName: 'ServerOnly', filePath: '/root/components/ServerOnly.server.vue', mode: 'server' }),
-    ], { componentIslands: true })
+  it.each([false, true])('conditionally imports island helper types with componentIslands=%s', async (componentIslands) => {
+    const { declaration, types } = await renderTemplates([
+      makeComponent({ pascalName: 'Regular', filePath: '/root/components/Regular.vue' }),
+      ...(componentIslands ? [makeComponent({ pascalName: 'ServerOnly', filePath: '/root/components/ServerOnly.server.vue', mode: 'server' })] : []),
+    ], { componentIslands })
 
+    if (componentIslands) {
+      expect(declaration).toContain(`import type { DefineComponent, SlotsType, VNodeProps } from 'vue'`)
+      expect(declaration).toContain('export type IslandComponent<T> =')
+      expect(types).toContain(`import type { DefineComponent, SlotsType, VNodeProps } from 'vue'`)
+      expect(types).toContain('ServerOnly: IslandComponent<')
+    } else {
+      expect(declaration).toContain(`import type { DefineComponent } from 'vue'`)
+      expect(declaration).not.toContain('SlotsType')
+      expect(declaration).not.toContain('VNodeProps')
+      expect(declaration).not.toContain('IslandComponent')
+      expect(types).not.toContain(`from 'vue'`)
+    }
+  })
+
+  it('emits IslandComponent helpers when a server-only component exists with componentIslands disabled', async () => {
+    const { declaration, types } = await renderTemplates([
+      makeComponent({ pascalName: 'ServerOnly', filePath: '/root/components/ServerOnly.server.vue', mode: 'server' }),
+    ], { componentIslands: false })
+
+    expect(declaration).toContain(`import type { DefineComponent, SlotsType, VNodeProps } from 'vue'`)
+    expect(declaration).toContain('export type IslandComponent<T> =')
+    expect(declaration).toContain('export declare const ServerOnly: IslandComponent<')
     expect(types).toContain(`import type { DefineComponent, SlotsType, VNodeProps } from 'vue'`)
-    expect(types).toContain('IslandComponent<')
+    expect(types).toContain('export type IslandComponent<T> =')
   })
 
   it('keeps the componentName literal union open to arbitrary strings', async () => {
