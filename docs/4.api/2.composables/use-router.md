@@ -24,7 +24,7 @@ If you only need the router instance within your template, use `$router`:
 </template>
 ```
 
-If you have a `app/pages/` directory, `useRouter` returns the experimental router of `vue-router` (`experimental_createRouter()` from `vue-router/experimental`). `useRouter()` and `useNuxtApp().$router` have the type `EXPERIMENTAL_Router`.
+If you have a `app/pages/` directory, `useRouter` returns the experimental router of `vue-router` (`experimental_createRouter()` from `vue-router/experimental`). In that case `useRouter()` and `useNuxtApp().$router` have the type `EXPERIMENTAL_Router`.
 
 ::read-more{icon="i-simple-icons-vuedotjs" to="https://router.vuejs.org/experimental/" target="_blank"}
 Read `vue-router` documentation about the experimental router.
@@ -91,4 +91,4 @@ However, Nuxt has a concept of **route middleware** that simplifies the implemen
 
 ## Universal Router Instance
 
-If you do not have a `app/pages/` folder, then [`useRouter`](/docs/api/composables/use-router)  will return a universal router instance with similar helper methods, but be aware that not all features may be supported or behave in exactly the same way as with `vue-router`.
+If you do not have a `app/pages/` folder, then [`useRouter`](/docs/api/composables/use-router) will return a universal router instance with similar helper methods. Its type is `NuxtFallbackRouter`, and not all features may be supported or behave in exactly the same way as with `vue-router`.
