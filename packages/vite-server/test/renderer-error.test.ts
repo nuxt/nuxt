@@ -113,6 +113,27 @@ describe('error page', () => {
 
     expect((await errorPageInput(error))?.data).toBeUndefined()
   })
+
+  it('does not render an error page when already rendering one', async () => {
+    let errorPageCalls = 0
+    const renderer: NuxtRenderer = {
+      fetch: (event) => {
+        if (event.url.pathname === '/__nuxt_error') {
+          errorPageCalls++
+          return Promise.resolve(new Response('<div id="__nuxt">error</div>', { headers: { 'content-type': 'text/html' } }))
+        }
+        return Promise.reject(createError({ status: 404, statusText: 'Not Found' }))
+      },
+    }
+
+    const response = await createFetchHandler(renderer, () => ({}))(
+      new Request('http://localhost/missing'),
+      { nuxt: { '~rendering-error': true } },
+    )
+
+    expect(response.status).toBe(404)
+    expect(errorPageCalls).toBe(0)
+  })
 })
 
 describe('error response for a JSON client', () => {

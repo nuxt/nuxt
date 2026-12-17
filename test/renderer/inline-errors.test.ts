@@ -118,7 +118,7 @@ describe('inline error rendering', () => {
     expect(response.statusText).toBe('Service Unavailable')
   })
 
-  it('server-renders the error page on a route that opted out of SSR', async () => {
+  it('renders the error page as an SPA shell on a route that opted out of SSR', async () => {
     let rules = 0
     const { response, html } = await render('/', {
       getRouteRules: () => {
@@ -128,7 +128,13 @@ describe('inline error rendering', () => {
     })
 
     expect(response.status).toBe(410)
-    expect(html).toContain('<div id="error-page">')
+    expect(html).not.toContain('<div id="error-page">')
+    expect(html).toContain('data-ssr="false"')
+    expect(payloadError(html)).toMatchObject({
+      status: 410,
+      statusCode: 410,
+      statusText: 'Gone',
+    })
   })
 
   it('keeps the headers the failed render had already written', async () => {
@@ -204,5 +210,105 @@ describe('inline error rendering', () => {
     })
 
     expect(response.status).toBe(503)
+  })
+
+  it('answers a failing sub-request made while rendering an error page with the static template', async () => {
+    const failedOnce = new WeakSet<object>()
+    let subResponse: Response | undefined
+    let subHtml: string | undefined
+    let hookCalls = 0
+    const renderer = createNuxtRenderer({
+      ...options,
+      getRouteRules: (event) => {
+        if (!failedOnce.has(event)) {
+          failedOnce.add(event)
+          throw options.createError({ status: 404, statusText: `Page not found: ${event.url.pathname}` })
+        }
+        return { ssr: true }
+      },
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route' && ++hookCalls <= 10) {
+            subResponse = await renderer.fetch(createEvent('/api/session'))
+            subHtml = await subResponse.text()
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/does-not-exist'))
+    const html = await response.text()
+
+    expect(response.status).toBe(404)
+    expect(html).toContain('<div id="error-page">')
+    expect(subResponse?.status).toBe(404)
+    expect(subHtml).not.toContain('<div id="error-page">')
+    expect(hookCalls).toBe(1)
+  })
+
+  it('stops a self-referential sub-request loop with 508', async () => {
+    let subStatus: number | undefined
+    let hookCalls = 0
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route' && ++hookCalls <= 10) {
+            const sub = await renderer.fetch(createEvent('/'))
+            subStatus = sub.status
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/'))
+
+    expect(response.status).toBe(200)
+    expect(subStatus).toBe(508)
+    expect(hookCalls).toBe(1)
+  })
+
+  it('stops a sub-request chain with distinct URLs at the maximum render depth', async () => {
+    const statuses: number[] = []
+    let n = 0
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route' && n < 50) {
+            const sub = await renderer.fetch(createEvent(`/?step=${++n}`))
+            statuses.push(sub.status)
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/'))
+
+    expect(response.status).toBe(200)
+    expect(statuses[0]).toBe(508)
+    expect(n).toBe(10)
+  })
+
+  it('allows rendering the same path on a different origin', async () => {
+    const downstream = createNuxtRenderer(options)
+    let downstreamStatus: number | undefined
+    const upstream = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route') {
+            const response = await downstream.fetch(createEvent('http://app-b.test/'))
+            downstreamStatus = response.status
+            await response.text()
+          }
+        },
+      }),
+    })
+
+    const response = await upstream.fetch(createEvent('http://app-a.test/'))
+    await response.text()
+    expect(response.status).toBe(200)
+    expect(downstreamStatus).toBe(200)
   })
 })

@@ -246,47 +246,51 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
     return new Response(JSON.stringify(body), { status, statusText, headers: errorResponseHeaders(event, described, 'application/json;charset=utf-8') })
   }
 
-  const errorEvent = createRequestEvent(new Request(withQuery(new URL('/__nuxt_error', url).href, {
-    [SSR_ERROR_PARAM]: encodeSSRError({
-      status,
-      statusText,
-      message,
-      fatal: false,
-      url: request.url,
-      data: described.data,
-      ...(import.meta.dev && { stack: (error as { stack?: string })?.stack }),
-    }),
-  }), { headers: request.headers }), context)
-  // while prerendering the two renders share one state, so routes the error page asks
-  // for are reported alongside those the failed render collected before it threw
-  const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
-  state['~rendering-error'] = true
-  const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
-    ?? (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
-  if (getDevClientCss) {
-    state['~getDevClientCss'] = getDevClientCss
-  }
-  if (devErrors) {
-    const cause = devErrors.errorCause(error)
-    if (cause !== undefined) {
-      state['~error-cause'] = cause
-    }
-  }
-  ;(errorEvent.context as { nuxt?: Record<string, unknown> }).nuxt = state
-  if (import.meta.prerender) {
-    ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = state
-  }
+  const isRenderingError = !!(event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~rendering-error']
 
-  const rendered = await renderer.fetch(errorEvent).catch(() => null)
-  if (rendered) {
-    const responseHeaders = errorResponseHeaders(event, described, 'text/html;charset=utf-8', rendered.headers)
-    if (report && !import.meta.test) {
-      const html = await rendered.text()
-      // the overlay is a development aid; never let it replace the real error
-      const body = await report.overlay(html).catch(() => html)
-      return new Response(body, { status, statusText, headers: responseHeaders })
+  if (!isRenderingError) {
+    const errorEvent = createRequestEvent(new Request(withQuery(new URL('/__nuxt_error', url).href, {
+      [SSR_ERROR_PARAM]: encodeSSRError({
+        status,
+        statusText,
+        message,
+        fatal: false,
+        url: request.url,
+        data: described.data,
+        ...(import.meta.dev && { stack: (error as { stack?: string })?.stack }),
+      }),
+    }), { headers: request.headers }), context)
+    // while prerendering the two renders share one state, so routes the error page asks
+    // for are reported alongside those the failed render collected before it threw
+    const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
+    state['~rendering-error'] = true
+    const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
+      ?? (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
+    if (getDevClientCss) {
+      state['~getDevClientCss'] = getDevClientCss
     }
-    return new Response(rendered.body, { status, statusText, headers: responseHeaders })
+    if (devErrors) {
+      const cause = devErrors.errorCause(error)
+      if (cause !== undefined) {
+        state['~error-cause'] = cause
+      }
+    }
+    ;(errorEvent.context as { nuxt?: Record<string, unknown> }).nuxt = state
+    if (import.meta.prerender) {
+      ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = state
+    }
+
+    const rendered = await renderer.fetch(errorEvent).catch(() => null)
+    if (rendered) {
+      const responseHeaders = errorResponseHeaders(event, described, 'text/html;charset=utf-8', rendered.headers)
+      if (report && !import.meta.test) {
+        const html = await rendered.text()
+        // the overlay is a development aid; never let it replace the real error
+        const body = await report.overlay(html).catch(() => html)
+        return new Response(body, { status, statusText, headers: responseHeaders })
+      }
+      return new Response(rendered.body, { status, statusText, headers: responseHeaders })
+    }
   }
 
   if (report) {

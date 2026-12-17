@@ -25,6 +25,7 @@ import { createRendererInstance } from './instance'
 import type { NuxtRendererInstance } from './instance'
 import type { NuxtRendererOptions, RendererEvent } from './runtime'
 import { getPrerenderedErrorPage, isPrerenderedErrorPage, renderErrorResponse } from './error-page'
+import { isRenderLoop, runInRender } from './render-context'
 import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument, renderHTMLDocumentChunks, stampDevBadgeNonce } from './document'
 import { extractCspNonce } from './csp-nonce'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
@@ -80,10 +81,19 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
       ? getPrerenderedErrorPage(event)
       : undefined
 
+  const wrapRender = import.meta.prerender ? runtime.prerender?.wrapRender : undefined
+  const renderKey = `${event.req.method || 'GET'} ${event.url.origin}${event.url.pathname}${event.url.search}`
+  if (!wrapRender && !isErrorRoute && isRenderLoop(renderKey)) {
+    return Promise.resolve(runtime.createResponse(null, { status: 508, statusText: 'Loop Detected' }))
+  }
+
   const render = () => renderRoute(instance, event, ssrError)
 
-  const wrapRender = import.meta.prerender ? runtime.prerender?.wrapRender : undefined
-  const rendering = wrapRender ? wrapRender(event, render) : render()
+  const rendering = wrapRender
+    ? wrapRender(event, render)
+    : isErrorRoute
+      ? render()
+      : runInRender(renderKey, render)
 
   return inlineErrors
     ? rendering.catch(renderErrorPage)
@@ -118,8 +128,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const NO_SCRIPTS = NUXT_NO_SCRIPTS || !!routeOptions.noScripts
   const DEFER_PREFETCH = NUXT_DEFER_PREFETCH_HINTS && !NO_SCRIPTS
 
-  // an error page rendered as an empty SPA shell shows the visitor nothing
-  if (!routeOptions.ssr && !ssrError) {
+  if (!routeOptions.ssr) {
     ssrContext.noSSR = true
   }
 
