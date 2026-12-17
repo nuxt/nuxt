@@ -140,7 +140,7 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
       return response
     } catch (error) {
       request.signal.throwIfAborted()
-      const response = await renderError(renderer, request, error, event, context)
+      const response = await renderError(renderer, request, error, event, rules, context)
       applyHeaders(response, rules.headers)
       if (import.meta.prerender) {
         applyPrerenderHints(event, response)
@@ -226,7 +226,7 @@ function applyPrerenderHints (event: ReturnType<typeof createRequestEvent>, resp
   response.headers.append(PRERENDER_HINTS_HEADER, paths.map(path => encodeURIComponent(path)).join(', '))
 }
 
-async function renderError (renderer: NuxtRenderer, request: Request, error: unknown, event: ReturnType<typeof createRequestEvent>, context?: Record<string, unknown>): Promise<Response> {
+async function renderError (renderer: NuxtRenderer, request: Request, error: unknown, event: ReturnType<typeof createRequestEvent>, rules: ReturnType<MatchRouteRules>, context?: Record<string, unknown>): Promise<Response> {
   const described = describeError(error)
   const { status, statusText, message } = described
   const url = new URL(request.url)
@@ -264,6 +264,9 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
     // for are reported alongside those the failed render collected before it threw
     const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
     state['~rendering-error'] = true
+    if (rules.ssr === false) {
+      state.noSSR = true
+    }
     const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
       ?? (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
     if (getDevClientCss) {

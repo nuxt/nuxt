@@ -134,6 +134,24 @@ describe('error page', () => {
     expect(response.status).toBe(404)
     expect(errorPageCalls).toBe(0)
   })
+
+  it('sets `noSSR` on the internal error request when the failed route opted out of SSR', async () => {
+    let noSSR: unknown
+    const renderer: NuxtRenderer = {
+      fetch: (event) => {
+        if (event.url.pathname === '/__nuxt_error') {
+          noSSR = (event.context as { nuxt?: Record<string, unknown> }).nuxt?.noSSR
+          return Promise.resolve(new Response('<div id="__nuxt"></div>', { headers: { 'content-type': 'text/html' } }))
+        }
+        return Promise.reject(createError({ status: 410, statusText: 'Gone' }))
+      },
+    }
+
+    const response = await createFetchHandler(renderer, path => path === '/csr-only' ? { ssr: false } : {})(new Request('http://localhost/csr-only'))
+
+    expect(response.status).toBe(410)
+    expect(noSSR).toBe(true)
+  })
 })
 
 describe('error response for a JSON client', () => {
