@@ -389,6 +389,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "middleware": "middleware",
       "modules": "<tmp>/project/modules",
       "pages": "pages",
+      "params": "params",
       "plugins": "plugins",
       "public": "<tmp>/project/public",
       "shared": "shared",
