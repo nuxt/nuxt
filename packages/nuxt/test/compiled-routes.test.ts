@@ -339,4 +339,10 @@ describe('compiled routes', () => {
     // the path scanned from the file is compiled instead of the runtime value
     expect(code).toContain(`new MatcherPatternPathStatic('/dynamic', true, null)`)
   })
+
+  it('resolves a relative alias of a root page against the root', async () => {
+    const { resolver, pagePaths } = await load([{ name: 'index', path: '/', file: '/app/pages/index.vue', alias: ['people'] }])
+    expect(resolver.resolve('/people').name).toBe('index')
+    expect(pagePaths).toEqual(['/people', '/'])
+  })
 })
