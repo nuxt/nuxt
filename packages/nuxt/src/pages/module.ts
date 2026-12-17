@@ -295,6 +295,18 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
       getContents: () => 'export const hashMode = false\nexport default {}',
     })
     addTypeTemplate({
+      filename: 'types/router.d.ts',
+      dependsOn: [],
+      getContents: () => [
+        'import type { NuxtFallbackRouter } from \'nuxt/app\'',
+        'declare module \'nuxt/app\' {',
+        '  interface NuxtRouter {',
+        '    router: NuxtFallbackRouter',
+        '  }',
+        '}',
+      ].join('\n'),
+    })
+    addTypeTemplate({
       filename: 'types/middleware.d.ts',
       dependsOn: [],
       getContents: () => [...genRouteRuleExtensions('string | string[] | Record<string, boolean>'), 'export {}'].join('\n'),
