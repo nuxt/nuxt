@@ -48,6 +48,11 @@ export interface NuxtPage {
   meta?: NuxtPageMeta
   alias?: string[] | string
   redirect?: RouteLocationRaw
+  /**
+   * Path, query and hash param parsers declared with `definePage()`.
+   * @internal
+   */
+  params?: Record<string, any>
   children?: NuxtPage[]
   middleware?: string[] | string
   /**

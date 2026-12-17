@@ -421,9 +421,14 @@ export async function augmentPages (routes: NuxtPage[], vfs: Record<string, stri
       const fileContent = vfs[route.file] ?? fs.readFileSync(ctx.fullyResolvedPaths?.has(route.file) ? route.file : await resolvePath(route.file), 'utf-8')
       const routeMeta = getRouteMeta(fileContent, route.file, ctx.extraExtractionKeys, { extractSerializable: ctx.extractSerializable })
       const definePage = getDefinePageInfo(fileContent, route.file)
-      if (definePage?.path !== undefined) {
+      const routeBlock = {
+        ...(definePage?.path !== undefined && { path: definePage.path }),
+        ...(definePage?.params && { params: definePage.params }),
+        ...(definePage?.props !== undefined && { props: definePage.props }),
+      }
+      if (Object.keys(routeBlock).length) {
         // keep the param parsers of the file when `definePage()` changes the path
-        pageTreeNodes.get(route)?.setCustomRouteBlock(route.file, { path: definePage.path })
+        pageTreeNodes.get(route)?.setCustomRouteBlock(route.file, routeBlock)
       }
       const dynamic = getDynamicMetaKeys(route.file, ctx.extraExtractionKeys, { extractSerializable: ctx.extractSerializable })
       if (dynamic.size) {

@@ -143,6 +143,17 @@ describe('typed pages', () => {
     expect(dts).toContain(`type Param_len = _ExtractParamParserType<typeof import('../../app/params/len.ts').parser>`)
   })
 
+  it('types path and query params declared with `definePage()`', async () => {
+    const dts = await generateTypes({
+      'users/[id].vue': `<script setup lang="ts">definePage({ props: true, params: { path: { id: 'len' }, query: { q: { parser: 'len' } } } })</script>`,
+      '../params/len.ts': `import { defineParamParser } from 'vue-router/experimental'\nexport const parser = defineParamParser({ get: (value: string) => value.length, set: (value: number) => 'x'.repeat(value) })`,
+    })
+    const info = routeInfo(dts, '/users/[id]')
+    expect(info?.params).toContain("'id': Exclude<Param_len, unknown[] | null>")
+    expect(info?.params).toContain("'q'")
+    expect(dts).toContain('Param_len')
+  })
+
   it('types the params of a parser from a layer with a custom `dir.params`', async () => {
     const dts = await generateTypes(
       { 'tags/[tag=len].vue': '' },
