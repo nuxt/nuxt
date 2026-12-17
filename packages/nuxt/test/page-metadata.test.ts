@@ -286,6 +286,14 @@ describe('definePage()', () => {
   it('extracts the aliases', () => {
     expect(getRouteMeta(setup(`definePage({ alias: ['/custom', '/other'] })`), uniquePath())).toEqual({ alias: ['/custom', '/other'] })
   })
+
+  it('merges the static meta with definePageMeta', () => {
+    const path = uniquePath()
+    const sfc = setup(`definePageMeta({ layout: 'default' })\ndefinePage({ meta: { title: 'definePage' } })`)
+    expect(getRouteMeta(sfc, path, undefined, { extractSerializable: true })).toEqual({
+      meta: { layout: 'default', title: 'definePage' },
+    })
+  })
 })
 
 describe('page metadata macro position', () => {
