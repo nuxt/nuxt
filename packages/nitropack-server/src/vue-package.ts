@@ -117,7 +117,7 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
     },
     async buildStart () {
       packageFiles.clear()
-      const importer = resolveVuePackageImporter(resolveVuePackages(nuxt), 'vue') ?? join(nuxt.options.appDir, 'entry.js')
+      const importer = resolveVuePackageImporter(resolveVuePackages(nuxt), 'vue') ?? join(nuxt.options.appDir, 'entry.mjs')
       const vue = await this.resolve('vue', importer, { skipSelf: false })
       if (!vue || vue.external) {
         this.error('Could not resolve `vue` to bundle it into the server build.')

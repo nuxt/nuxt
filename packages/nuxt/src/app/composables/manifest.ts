@@ -74,10 +74,8 @@ export function getAppManifest (): Promise<NuxtAppManifest> {
 /** @since 3.7.4 */
 export function getRouteRules (event: NuxtRequestEvent): AppRouteRules
 export function getRouteRules (options: { path: string }): Record<string, any>
-/** @deprecated use `getRouteRules({ path })` instead */
-export function getRouteRules (url: string): Record<string, any>
-export function getRouteRules (arg: string | NuxtRequestEvent | { path: string }) {
-  const path = typeof arg === 'string' ? arg : 'url' in arg ? withoutBase(arg.url.pathname, baseURL()) : arg.path
+export function getRouteRules (arg: NuxtRequestEvent | { path: string }) {
+  const path = 'url' in arg ? withoutBase(arg.url.pathname, baseURL()) : arg.path
   try {
     return routeRulesMatcher(path)
   } catch (e) {

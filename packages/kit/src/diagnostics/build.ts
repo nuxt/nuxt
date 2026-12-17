@@ -208,5 +208,20 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { installCommand: string, runtime: string }) => `Run \`${p.installCommand}\` to install it, or remove \`${p.runtime}\` to build with Nitro v3.`,
       docs: false,
     },
+    NUXT_B1038: {
+      why: (p: { version?: string, range?: string }) => {
+        const needed = p.range ? `\`vue-router@${p.range}\`` : '`vue-router`'
+        return p.version
+          ? `Pages need ${needed}, but the project has \`vue-router@${p.version}\` installed.`
+          : `Pages need ${needed}, which the project does not have installed.`
+      },
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
+      docs: false,
+    },
+    NUXT_B1039: {
+      why: (p: { name: string, reason: string }) => `\`${p.name}\` is not installed, and Nitro needs it for ${p.reason}.`,
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
+      docs: false,
+    },
   },
 })

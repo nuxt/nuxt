@@ -32,7 +32,7 @@ describe('a prerendered error page', () => {
     const { html } = await render('/404.html')
     const payload = payloadOf(html)
 
-    expect(payload.error).toMatchObject({ status: 404, statusText: 'Page Not Found' })
+    expect(payload.error).toMatchObject({ status: 404, statusCode: 404, statusText: 'Page Not Found', statusMessage: 'Page Not Found' })
     expect(payload.prerenderedAt).toEqual(expect.any(Number))
   })
 })

@@ -1,7 +1,7 @@
 import { normalize } from 'pathe'
 import { resolveAlias } from '@nuxt/kit'
 import { kUnusedVariants } from '@nuxt/kit/internal'
-import type { Nuxt, ServerPlugin } from '@nuxt/schema'
+import type { Nuxt } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
 
 function unusedVariantsOf (entry: object): unknown[] {
@@ -37,7 +37,7 @@ export function collectServerRegistrations (nuxt: Nuxt, nitroConfig: NitroConfig
   }
 
   nitroConfig.plugins ||= []
-  for (const entry of (nuxt.options._serverPlugins || []) as ServerPlugin[]) {
+  for (const entry of nuxt.options._serverPlugins || []) {
     for (const variant of entry.unused || []) {
       unused.add(variant)
     }

@@ -1,5 +1,4 @@
 import { createError, getRequestURL, writeEarlyHints } from 'h3'
-import type { H3Event } from 'h3'
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { createRendererInstance } from 'nuxt/internal/renderer/instance'
 import type { NuxtRendererInstance } from 'nuxt/internal/renderer/instance'
@@ -7,7 +6,6 @@ import { appEvent } from 'nuxt/internal/renderer/runtime'
 import type { NuxtRendererOptions, RendererHooks, RendererRouteRules } from 'nuxt/internal/renderer/runtime'
 import { describeError, isExpectedError } from 'nuxt/internal/renderer/error'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
-import type { NuxtSSRContext } from '#app/types'
 
 import { NUXT_SHARED_DATA } from '#internal/nuxt/nitro-config.mjs'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
@@ -25,12 +23,12 @@ globalThis.__publicAssetsURL = publicAssetsURL
 
 /** The capabilities a nitropack v2 host provides to the Nuxt renderer. */
 export const rendererOptions: NuxtRendererOptions = {
-  runtimeConfig: event => useRuntimeConfig(appEvent(event)) as NuxtSSRContext['runtimeConfig'],
+  runtimeConfig: event => useRuntimeConfig(appEvent(event)),
   buildAssetsURL,
   publicAssetsURL,
   getRouteRules: event => getRouteRules(appEvent(event)) satisfies RendererRouteRules,
   matchRouteRules: path => matchRouteRules(path) satisfies RendererRouteRules,
-  hooks: () => useNitroApp().hooks as unknown as RendererHooks,
+  hooks: () => useNitroApp().hooks as RendererHooks,
   // the response never leaves this bundle, so the fields the renderer sets are enough
   createResponse: (body, init) => new NodeRenderResponse(body, init) as unknown as Response,
   createDocumentResponse: (chunks, init) => Object.assign(new NodeRenderResponse(null, init), { chunks }) as unknown as Response,
@@ -51,7 +49,7 @@ export const rendererOptions: NuxtRendererOptions = {
     : undefined,
   prerender: import.meta.prerender
     ? {
-        payloadCache: payloadCache as unknown as NonNullable<NuxtRendererOptions['prerender']>['payloadCache'],
+        payloadCache: payloadCache as NonNullable<NuxtRendererOptions['prerender']>['payloadCache'],
         sharedDataCache: NUXT_SHARED_DATA ? sharedPrerenderCache! : undefined,
         wrapRender: (event, render) => {
           const renderingURL = appEvent(event).path
@@ -71,7 +69,7 @@ export const rendererOptions: NuxtRendererOptions = {
 
 if (NUXT_INLINE_ERROR_RENDERING) {
   rendererOptions.captureError = (error, { event, tags }) => {
-    const h3Event = appEvent(event) as H3Event
+    const h3Event = appEvent(event)
     // the renderer captures the error it renders its error page for without a tag, and one `error.vue` throws with `error-page`
     if (!tags?.length || tags.includes('error-page')) {
       markRenderedErrorPage(event.context)
@@ -85,8 +83,8 @@ if (NUXT_INLINE_ERROR_RENDERING) {
 }
 
 if (import.meta.dev) {
-  rendererOptions.onDevError = (error, event, options) => import('#internal/nuxt/error-channel').then(({ observeDevError }) => observeDevError(error, appEvent(event) as H3Event, options))
-  rendererOptions.renderDevBadge = (event, nonce) => import('#internal/nuxt/error-channel').then(({ renderDevBadge }) => renderDevBadge(appEvent(event) as H3Event, nonce))
+  rendererOptions.onDevError = (error, event, options) => import('#internal/nuxt/error-channel').then(({ observeDevError }) => observeDevError(error, appEvent(event), options))
+  rendererOptions.renderDevBadge = (event, nonce) => import('#internal/nuxt/error-channel').then(({ renderDevBadge }) => renderDevBadge(appEvent(event), nonce))
 }
 
 /**

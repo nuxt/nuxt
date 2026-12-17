@@ -1,4 +1,5 @@
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 
 import { defineConfig } from 'tsdown'
 import { vueSfcPlugin } from 'vue-sfc-transformer/rolldown'
@@ -47,6 +48,9 @@ const RUNTIME_NEVER_BUNDLE = [
   /^vue-bundle-renderer(\/|$)/,
 ]
 
+// TODO: remove in the next alpha, once nuxt-og-image stops hardcoding `appDir` + `/island-hash.js`
+const ISLAND_HASH_STUB = 'export * from \'./island-hash.mjs\'\n'
+
 export default defineConfig([
   {
     dts: { generator: 'oxc' },
@@ -94,20 +98,27 @@ export default defineConfig([
     // No `generator: 'oxc'`: it can't infer `defineDiagnostics()`'s return type, which the
     // diagnostics catalogs rely on. tsc handles it.
     dts: { sideEffects: true },
-    // TODO: remove in Nuxt v5 to switch to `.mjs`
-    fixedExtension: false,
     entry: RUNTIME_ENTRY_GLOBS,
     outDir: 'dist',
     plugins: [
       failOnInvalidAnnotation(),
       checkImportTargets(import.meta.dirname),
+      {
+        name: 'nuxt:island-hash-stub',
+        async writeBundle (outputOptions) {
+          const file = join(resolve(import.meta.dirname, outputOptions.dir ?? 'dist'), 'app/island-hash.js')
+          await mkdir(dirname(file), { recursive: true })
+          await writeFile(file, ISLAND_HASH_STUB, 'utf-8')
+        },
+      },
       vueSfcPlugin({
         srcDir: 'src',
         cwd: import.meta.dirname,
         // Subpath path mappings relative to this package so vue-tsc can resolve
         // `#app`, `nuxt/app`, etc. when emitting declarations on a cold cache.
         tsconfig: './tsconfig.build.json',
-        // Type-augmentation side-effect import from `src/app/index.ts`:
+        outputExtension: '.mjs',
+        // Type-augmentation side-effect import from `src/app/nuxt.ts`:
         // `./types/augments.ts` contains only `declare global` blocks and
         // would otherwise be tree-shaken out of the built JS.
         preserveSideEffectImports: [/(?:^|\/)types\/augments(?:\.[tj]s)?$/],

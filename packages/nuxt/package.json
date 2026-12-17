@@ -1,6 +1,6 @@
 {
   "name": "nuxt",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -41,22 +41,22 @@
   "typesVersions": {
     "*": {
       "server": [
-        "./dist/server/index.d.ts"
+        "./dist/server/index.d.mts"
       ],
       "internal/dev-error": [
-        "./dist/runtime/server/dev-error/index.d.ts"
+        "./dist/runtime/server/dev-error/index.d.mts"
       ],
       "internal/dev-error/sourcemap": [
-        "./dist/runtime/server/dev-error/sourcemap.d.ts"
+        "./dist/runtime/server/dev-error/sourcemap.d.mts"
       ],
       "internal/renderer": [
-        "./dist/runtime/server/renderer/index.d.ts"
+        "./dist/runtime/server/renderer/index.d.mts"
       ],
       "internal/runtime-config": [
-        "./dist/runtime/server/runtime-config/index.d.ts"
+        "./dist/runtime/server/runtime-config/index.d.mts"
       ],
       "internal/*": [
-        "./dist/runtime/server/*.d.ts"
+        "./dist/runtime/server/*.d.mts"
       ]
     }
   },
@@ -167,7 +167,7 @@
     "@parcel/watcher": "^2.1.0",
     "@types/node": ">=18.12.0",
     "jiti": "^2.7.0",
-    "nitro": "catalog:nitro-runtime",
+    "nitro": "*",
     "nitropack": "catalog:nitropack",
     "rolldown": "^1.1.5",
     "vue": "^3.5.46",
@@ -209,20 +209,20 @@
       "./schema": "./schema.js",
       "./kit": "./kit.js",
       "./meta": "./meta.js",
-      "./app": "./dist/app/index.js",
-      "./server": "./dist/server/index.js",
-      "./internal/dev-error": "./dist/runtime/server/dev-error/index.js",
-      "./internal/dev-error/sourcemap": "./dist/runtime/server/dev-error/sourcemap.js",
-      "./internal/renderer": "./dist/runtime/server/renderer/index.js",
-      "./internal/runtime-config": "./dist/runtime/server/runtime-config/index.js",
-      "./internal/*": "./dist/runtime/server/*.js",
+      "./app": "./dist/app/index.mjs",
+      "./server": "./dist/server/index.mjs",
+      "./internal/dev-error": "./dist/runtime/server/dev-error/index.mjs",
+      "./internal/dev-error/sourcemap": "./dist/runtime/server/dev-error/sourcemap.mjs",
+      "./internal/renderer": "./dist/runtime/server/renderer/index.mjs",
+      "./internal/runtime-config": "./dist/runtime/server/runtime-config/index.mjs",
+      "./internal/*": "./dist/runtime/server/*.mjs",
       "./package.json": "./package.json"
     },
     "imports": {
-      "#app": "./dist/app/index.js",
-      "#app/nuxt": "./dist/app/nuxt.js",
-      "#unhead/composables": "./dist/head/runtime/composables.js",
-      "#pages/composables": "./dist/pages/runtime/composables.js"
+      "#app": "./dist/app/index.mjs",
+      "#app/nuxt": "./dist/app/nuxt.mjs",
+      "#unhead/composables": "./dist/head/runtime/composables.mjs",
+      "#pages/composables": "./dist/pages/runtime/composables.mjs"
     }
   }
 }

@@ -361,4 +361,9 @@ describe('router options template', () => {
     const contents = await getRouterOptionsTemplate('const options = { sensitive: false }\nexport default options')
     expect(contents.trim().split('\n').slice(-2)).toEqual(['sensitive: true,', '}'])
   })
+
+  it('sets `sensitive` only once', async () => {
+    const contents = await getRouterOptionsTemplate('export default {}')
+    expect(contents.match(/\bsensitive\b/g)).toHaveLength(1)
+  })
 })

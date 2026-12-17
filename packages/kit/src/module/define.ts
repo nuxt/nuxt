@@ -121,7 +121,7 @@ function _defineNuxtModule<
         warnedLegacySchema = true
         kitDiagnostics.NUXT_B8027({ name: module.meta.name || nuxtConfigOptionsKey || 'module' })
       }
-      options = await applyDefaults(module.schema as Record<string, any>, options) as any
+      options = await applyDefaults(module.schema as Record<string, any>, options)
     }
 
     // @ts-expect-error ignore type mismatch when calling `defineNuxtModule` without `.with()`

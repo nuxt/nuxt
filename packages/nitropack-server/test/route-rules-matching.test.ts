@@ -146,6 +146,29 @@ describe('nitropack route rule matching', () => {
     }
   })
 
+  it('matches an encoded `+` after a brace group literally, at build time and in the app matcher', async () => {
+    const routeRules = {
+      '/reports/**': { appMiddleware: 'auth' },
+      '/reports/{.public}%2B': { appMiddleware: { auth: false } },
+    }
+    const nuxt = {
+      options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
+      _serverBuilder: { routeRulesMatching },
+    } as unknown as Nuxt
+    const contents = await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
+    const client = new Function('defu', contents.replace(/^import \{ defu \} from .*$/m, '').replace(/^export const hasRedirects = .*$/m, '').replace('export default', 'return'))(defu) as (path: string) => Record<string, any>
+    const router = routeRulesMatching.createRouter(routeRulesMatching.resolveRoutes(nuxt), true)
+    const build = (path: string) => routeRulesMatching.resolveRouteRules(router, path, true)
+    for (const path of ['/reports/.public', '/reports/xpublic', '/reports/.public.public']) {
+      expect(client(path).appMiddleware, `client ${path}`).toEqual({ auth: true })
+      expect(build(path).appMiddleware, `build ${path}`).toEqual({ auth: true })
+    }
+    for (const path of ['/reports/.public+', '/reports/.public%2B']) {
+      expect(client(path).appMiddleware, `client ${path}`).toEqual({ auth: false })
+      expect(build(path).appMiddleware, `build ${path}`).toEqual({ auth: false })
+    }
+  })
+
   it('lists the handlers h3 dispatches requests to, marking the app renderer', () => {
     const nitro = {
       options: {

@@ -140,13 +140,13 @@ export const addRouteMiddleware: AddRouteMiddleware = (name: string | RouteMiddl
     }
   }
   const named = nuxtApp._middleware.named
-  named[name as string] = mw
+  named[name] = mw
   let registered = true
   return () => {
     if (!registered) { return }
     registered = false
-    if (named[name as string] === mw) {
-      delete named[name as string]
+    if (named[name] === mw) {
+      delete named[name]
     }
   }
 }
@@ -236,6 +236,9 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
     const protocol = getScriptProtocol(toPath)
     if (protocol !== null) {
       throw navigationDiagnostics.NUXT_E2002({ toPath, protocol })
+    }
+    if (!options.external && isAbsoluteHref(toPath)) {
+      throw navigationDiagnostics.NUXT_E2001({ toPath })
     }
 
     if (import.meta.server) {
@@ -407,7 +410,7 @@ export const abortNavigation = (err?: string | Partial<NuxtError>) => {
   err = createError(err)
 
   if (err.fatal) {
-    useNuxtApp().runWithContext(() => showError(err as NuxtError))
+    useNuxtApp().runWithContext(() => showError(err))
   }
 
   throw err

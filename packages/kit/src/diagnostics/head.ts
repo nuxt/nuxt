@@ -37,8 +37,8 @@ export const headDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B6006: {
-      why: (p: { file: string, count: number, names: string }) => `\`${p.file}\` uses ${p.names} without importing ${p.count === 1 ? 'it' : 'them'}, and ${p.count === 1 ? 'it is' : 'they are'} no longer auto-imported.`,
-      fix: (p: { imports: string }) => `Call \`useHead\` or \`useSeoMeta\` inside \`if (import.meta.server)\` instead, or add ${p.imports}.`,
+      why: (p: { file: string, count: number, names: string }) => `\`${p.file}\` uses ${p.names}, which ${p.count === 1 ? 'was' : 'were'} removed in Nuxt 5.`,
+      fix: 'Call `useHead`, `useHeadSafe` or `useSeoMeta` inside `if (import.meta.server)` instead.',
       docs: false,
     },
   },

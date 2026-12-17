@@ -18,7 +18,7 @@ const USE_RUNTIME_CONFIG_EXPORT_RE = /\bexport\s*\{[^}]*\buseRuntimeConfig\b[^}]
  * only their issues stop the server, while issues with schemas from modules only warn.
  */
 export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string {
-  const schema = getRuntimeConfigSchema(nitro.options.runtimeConfig as Record<string, unknown>, nuxt.options._runtimeConfigSchemas)
+  const schema = getRuntimeConfigSchema(nitro.options.runtimeConfig, nuxt.options._runtimeConfigSchemas)
   const strictPaths = isNuxtMajorVersion(4, nuxt) && (nuxt.options.future?.compatibilityVersion ?? 4) < 5
     ? (nuxt.options._runtimeConfigSchemas ?? []).filter(entry => !entry.module).map(entry => entry.path.join('.'))
     : undefined

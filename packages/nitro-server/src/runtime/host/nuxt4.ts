@@ -49,7 +49,7 @@ export function errorPageQuery (error: SSRErrorInput, cause?: SerializedErrorCau
     url: withoutBase(url.pathname, withBaseURL('/')) + url.search + url.hash,
     data: encodeErrorData(error.data),
     ...(cause !== undefined && { cause: JSON.stringify(cause) }),
-  } as QueryObject
+  }
 }
 
 function encodeErrorData (data: unknown): string | undefined {
@@ -83,7 +83,7 @@ export function returnRenderResponse (options: NuxtRendererOptions, event: Rende
 }
 
 export function rethrowWithResponseHeaders (event: RendererEvent, error: unknown): never {
-  const state = (event.context as { nuxt?: Record<string, unknown> }).nuxt ||= {}
+  const state = event.context.nuxt ||= {}
   state['~response-headers'] = event.res.headers
   throw error
 }

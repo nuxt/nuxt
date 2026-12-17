@@ -95,7 +95,7 @@ Some useful methods:
 
 Nuxt exposes the following properties through `ssrContext`:
 - `url` (string) -  Current request url.
-- `event` ([h3js/h3](https://github.com/h3js/h3) request event) - Access the request & response of the current route.
+- `event` ([`NuxtRequestEvent`](/docs/api/server/handlers#nuxtrequestevent)) - Access the request & response of the current route. Code that should work under any server builder reads only the members of [`RequestEvent`](/docs/api/server/handlers#requestevent).
 - `payload` (object) - NuxtApp payload object.
 
 ### `payload`

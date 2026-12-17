@@ -623,6 +623,24 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should resolve an installed module from the modules directories of the nuxt instance', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      ...Object.fromEntries(Object.entries(fakePackage('layer-module', 'export default {}')).map(([path, contents]) => [join('layer', path), contents])),
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const { legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(dir, 'layer/node_modules')],
+        _installedModules: [{ meta: { name: 'layer-module', rawPath: 'layer-module' }, entryPath: 'layer-module', timings: {} }],
+      }))
+
+      expect(legacyTsConfig.include).toContain(join(relative(join(rootDir, '.nuxt'), join(dir, 'layer/node_modules/layer-module')), 'runtime'))
+    })
+  })
+
   it('should add the declarations of the index of a module directory registered outside the project root', async () => {
     await withTempDir({
       'shared/index.mjs': 'export default {}',
@@ -767,6 +785,33 @@ describe('tsConfig generation', () => {
       expect(paths[alias]?.[0], `alias-loop substitution for ${alias}`).toMatch(pattern)
       expect(paths[`${alias}-hooked`]?.[0], `resolveConfig substitution for ${alias}-hooked`).toMatch(pattern)
     }
+  })
+
+  it('should fall back to `.d.mts` declarations for an alias to a directory that holds them', async () => {
+    await withTempDir({
+      'node_modules/pkg/dist/app/index.mjs': 'export {}',
+      'node_modules/pkg/dist/app/index.d.mts': 'export {}',
+      'src/index.ts': 'export {}',
+    }, async (dir) => {
+      const nuxt = mockNuxtWithOptions({
+        rootDir: dir,
+        srcDir: dir,
+        buildDir: join(dir, '.nuxt'),
+        modulesDir: [join(dir, 'node_modules')],
+        alias: { '#esm': join(dir, 'node_modules/pkg/dist/app/'), '#src': join(dir, 'src/') },
+        _layers: [{ config: { rootDir: dir, srcDir: dir } }],
+      } as NuxtConfig)
+
+      const { tsConfig, serverTsConfig } = await _generateTypes(nuxt)
+
+      for (const config of [tsConfig, serverTsConfig]) {
+        const paths = config.compilerOptions?.paths
+        expect(paths?.['#esm']).toEqual(['../node_modules/pkg/dist/app', '../node_modules/pkg/dist/app/index.d.mts'])
+        expect(paths?.['#esm/*']).toEqual(['../node_modules/pkg/dist/app/*', '../node_modules/pkg/dist/app/*.d.mts', '../node_modules/pkg/dist/app/*/index.d.mts'])
+        expect(paths?.['#src']).toEqual(['../src'])
+        expect(paths?.['#src/*']).toEqual(['../src/*'])
+      }
+    })
   })
 
   it('should add #build after #components to paths', async () => {

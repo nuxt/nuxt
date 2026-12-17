@@ -71,5 +71,5 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
  * @internal
  */
 export function resolveLayerOptions<T extends NuxtConfig> (config: T): T & LayerDirOptions {
-  return { ...config, ...resolveLayerDirs(config as RawConfig) }
+  return { ...config, ...resolveLayerDirs(config) }
 }

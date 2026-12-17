@@ -86,11 +86,11 @@ export type CachedEventHandler<RequestT extends EventHandlerRequest = EventHandl
  * an expired entry while it revalidates unless `swr` is `false`.
  */
 export function defineCachedEventHandler<RequestT extends EventHandlerRequest = EventHandlerRequest, ResponseT = EventHandlerResponse> (handler: EventHandler<RequestT, ResponseT>, options?: CachedHandlerOptions): CachedEventHandler<RequestT, ResponseT> {
-  return defineCachedHandler(handler as EventHandler, {
+  return defineCachedHandler(handler, {
     ...legacyResponseHeaders ? withLegacyCacheControl(options) : options,
     swr: options?.swr ?? true,
     toResponse: (value: unknown, event: H3Event) => toResponse(fromLegacyBody(event, value), event),
-  } as CachedHandlerOptions) as unknown as CachedEventHandler<RequestT, ResponseT>
+  } as CachedHandlerOptions) as CachedEventHandler<RequestT, ResponseT>
 }
 
 /** v2 `defineCachedFunction`, which serves an expired entry while it revalidates unless `swr` is `false`. */

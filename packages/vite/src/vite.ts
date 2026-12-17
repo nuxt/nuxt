@@ -11,7 +11,7 @@ import { joinURL, withTrailingSlash, withoutLeadingSlash, withoutTrailingSlash }
 import { filename } from 'pathe/utils'
 import { resolveModulePath } from 'exsolve'
 import type { Plugin as PostcssPlugin } from 'postcss'
-import { resolvePostcssPlugins, useServerBuild } from '@nuxt/kit/internal'
+import { resolveAppEntry, resolvePostcssPlugins, useServerBuild } from '@nuxt/kit/internal'
 
 import { ssr, ssrEnvironment } from './shared/server.ts'
 import { clientEnvironment } from './shared/client.ts'
@@ -50,8 +50,7 @@ import { BuildReportPlugin } from './plugins/build-report.ts'
 import { isNavigationRequest, warmupViteServer } from './utils/warmup.ts'
 
 export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
-  const useAsyncEntry = nuxt.options.experimental.asyncEntry || nuxt.options.dev
-  const entry = await resolvePath(resolve(nuxt.options.appDir, useAsyncEntry ? 'entry.async' : 'entry'))
+  const entry = await resolvePath(resolveAppEntry(nuxt))
 
   nuxt.options.modulesDir.push(distDir)
 
@@ -288,7 +287,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
     config.build!.watch = undefined
   }
 
-  userOptimizeDepsInclude.set(nuxt, [...((config.optimizeDeps?.include as string[]) || [])])
+  userOptimizeDepsInclude.set(nuxt, [...(config.optimizeDeps?.include || [])])
 
   const ctx = { nuxt, entry, config: config as ViteConfig }
   await nuxt.callHook('vite:extend', ctx)
@@ -345,6 +344,9 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
 
 const WARMUP_MAX_MODULES = 5000
 const WARMUP_MAX_DURATION = 20_000
+// the part of that budget kept for the client crawl, so a slow server graph does not leave the client graph cold.
+// It only has to reach the app entry: vite pre-transforms the static imports of each module it transforms.
+const WARMUP_CLIENT_MIN_DURATION = 2_000
 
 function warmupEntries (nuxt: Nuxt, entry: string) {
   return nuxt.options.vite.warmupEntry === false ? [] : [entry]
@@ -355,7 +357,7 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
 
   let stop = false
   let inFlight = 0
-  const observer = {
+  const observer: vite.Connect.ServerStackItem = {
     route: '',
     handle: (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => {
       if (isNavigationRequest(req)) {
@@ -366,21 +368,18 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
       }
       next()
     },
-  } as (typeof server.middlewares.stack)[number]
+  }
   server.middlewares.stack.unshift(observer)
 
   nuxt.hook('close', () => { stop = true })
 
-  // both crawls share one budget so speculative work cannot outlive it twice over
-  let deadline = Number.POSITIVE_INFINITY
-
-  const crawl = async (label: string, environment: vite.DevEnvironment, entries: string[]) => {
+  const crawl = async (label: string, environment: vite.DevEnvironment, entries: string[], maxDuration: number) => {
     try {
       const { modules, visited, duration, stopped } = await warmupViteServer(environment, entries, {
         root: server.config.root,
         base: server.config.base,
         maxModules: WARMUP_MAX_MODULES,
-        maxDuration: Math.max(0, deadline - performance.now()),
+        maxDuration,
         shouldStop: () => stop,
         shouldPause: () => inFlight > 0,
       })
@@ -391,12 +390,16 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
   }
 
   const run = async () => {
-    deadline = performance.now() + WARMUP_MAX_DURATION
+    // both crawls share one budget so speculative work cannot outlive it twice over
+    const deadline = performance.now() + WARMUP_MAX_DURATION
     try {
       // the first visitor waits on the document before the browser asks for any
       // client module, so the server graph is warmed first
-      await crawl('server', server.environments.ssr as vite.DevEnvironment, [serverEntry])
-      await crawl('client', server.environments.client as vite.DevEnvironment, [entry])
+      await crawl('server', server.environments.ssr, [serverEntry], WARMUP_MAX_DURATION - WARMUP_CLIENT_MIN_DURATION)
+      if (!stop) {
+        // transforms still in flight when the server crawl stops can overrun it, and do not count against the client's part
+        await crawl('client', server.environments.client, [entry], Math.max(WARMUP_CLIENT_MIN_DURATION, deadline - performance.now()))
+      }
     } finally {
       const index = server.middlewares.stack.indexOf(observer)
       if (index !== -1) {

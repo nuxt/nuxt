@@ -79,10 +79,10 @@ describe('resolveNuxtModule', () => {
       ]
     `)
 
-    const resolved = await resolveNuxtModule(`${nuxt.options.rootDir.replace(/\/$/, '')}/`, [
+    const resolved = await nuxt.runWithContext(() => resolveNuxtModule(`${nuxt.options.rootDir.replace(/\/$/, '')}/`, [
       ...installedModulePaths,
       '@nuxt/test-utils/module',
-    ])
+    ]))
 
     expect(resolved.length).toBe(3)
 
@@ -96,7 +96,7 @@ describe('resolveNuxtModule', () => {
 
 describe('findPath', () => {
   it('should find paths correctly', async () => {
-    expect(await findPath(resolve(nuxt.options.buildDir, 'my-template'), { virtual: true })).toBe(resolve(nuxt.options.buildDir, 'my-template.mjs'))
+    expect(await nuxt.runWithContext(() => findPath(resolve(nuxt.options.buildDir, 'my-template'), { virtual: true }))).toBe(resolve(nuxt.options.buildDir, 'my-template.mjs'))
   })
 
   it('should resolve a directory with the dir type option', async () => {

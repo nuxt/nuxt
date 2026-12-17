@@ -21,10 +21,10 @@ function createServerHead (withAppHead: boolean): NuxtSSRContext['head'] {
     ? appHeadOptions ||= { ...unheadOptions, init: [...unheadOptions.init || [], prepareHeadInput(appHead)] }
     : unheadOptions
   if (!NUXT_SSR_STREAMING) {
-    return createHead(options) as NuxtSSRContext['head']
+    return createHead(options)
   }
   const { head } = createStreamableHead({ ...options, writesBodyTags: true })
-  return head as NuxtSSRContext['head']
+  return head
 }
 
 export function createSSRContext (options: NuxtRendererOptions, event: RendererEvent, withAppHead = false): NuxtSSRContext {

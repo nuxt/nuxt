@@ -29,7 +29,7 @@ function deepDelete (obj: any, newObj: any) {
   for (const key in obj) {
     const val = newObj[key]
     if (!(key in newObj)) {
-      delete (obj as any)[key]
+      delete obj[key]
     }
 
     if (isPojoOrArray(val)) {

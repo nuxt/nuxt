@@ -674,6 +674,9 @@ export function inferRuntimeConfigSchema (value: unknown): RuntimeConfigSchemaNo
     case 'number': return 'n'
     case 'boolean': return 'b'
   }
+  if (value === null) {
+    return { o: ['z', 's'] }
+  }
   if (Array.isArray(value)) {
     return { a: value.length ? union(value.map(inferRuntimeConfigSchema)) : '*' }
   }

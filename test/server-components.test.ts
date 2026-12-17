@@ -11,11 +11,8 @@ import { getIslandHash, serializeIslandProps } from '../packages/nuxt/src/app/is
 import { MAX_VFOR_LENGTH } from '../packages/nuxt/src/app/components/vfor'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES } from '../packages/nitro-server/src/runtime/utils/island-props'
 
-import { isDev, isWebpack, islandsV2, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
+import { isDev, isWebpack, islandsV2, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { fixturePath, renderPage, setupFixture } from './utils'
-
-/** Projects asserting on error responses, including the legacy error rendering variants. */
-const errorProjects = oncePerEnv || legacyErrorRendering
 
 /** Per-step cap under the fixture projects' `testTimeout` (20s, 60s on Windows), so a stalled wait names the step that stalled. */
 const STEP_TIMEOUT = isWindows ? 45_000 : 15_000
@@ -29,7 +26,7 @@ function islandURL (name: string, opts: { props?: Record<string, any>, context?:
   return withQuery(`/__nuxt_island/${name}_${hashId}.json`, query)
 }
 
-await setupFixture('server-components', oncePerBuild || errorProjects, {
+await setupFixture('server-components', oncePerBuild || oncePerEnv, {
   browser: true,
   nuxtConfig: {
     hooks: {
@@ -843,7 +840,7 @@ describe('component islands', () => {
     expect(payload).not.toContain('islandNonces')
   })
 
-  it.skipIf(!errorProjects)('maps a nuxt error thrown inside an island to its HTTP status', async () => {
+  it.skipIf(!oncePerEnv)('maps a nuxt error thrown inside an island to its HTTP status', async () => {
     const res = await fetch(islandURL('ThrowingComponent'))
     expect(res.status).toBe(404)
     expect(await res.json()).toMatchObject({
@@ -853,14 +850,14 @@ describe('component islands', () => {
     })
   })
 
-  it.skipIf(!errorProjects)('should show error on 404 error for server pages during client navigation', async () => {
+  it.skipIf(!oncePerEnv)('should show error on 404 error for server pages during client navigation', async () => {
     const { page } = await renderPage('/')
     await page.click('[href="/server-components/lost-page"]')
     await page.getByText('This is the error page').waitFor()
     await page.close()
   })
 
-  it.skipIf(!errorProjects)('maps a server page error to the SSR response status', async () => {
+  it.skipIf(!oncePerEnv)('maps a server page error to the SSR response status', async () => {
     const res = await fetch('/server-components/lost-page')
     expect(res.status).toBe(404)
   })

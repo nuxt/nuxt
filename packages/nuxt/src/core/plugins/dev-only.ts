@@ -69,7 +69,7 @@ export const DevOnlyPlugin = (options?: DevOnlyPluginOptions) => createUnplugin(
           for (let i = 0; i < nodes.length; i++) {
             const node = nodes[i]!
             if (node.type !== 1) { continue }
-            const element = node as ElementNode
+            const element = node
             if (element.tagType !== 1 || !DEVONLY_TAGS.has(element.tag)) {
               walk(element.children)
               continue

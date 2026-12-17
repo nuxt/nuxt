@@ -65,12 +65,17 @@ export async function resolvePath (path: string, opts: ResolvePathOptions = {}):
 }
 
 /**
- * Try to resolve first existing file in paths
+ * Try to resolve the first existing file in paths, or directory when `type` is `'dir'`
  */
+export function findPath (paths: string | string[], opts?: ResolvePathOptions): Promise<string | null>
+/**
+ * @deprecated Use the `type` option instead: `findPath(paths, { type: 'dir' })`.
+ */
+export function findPath (paths: string | string[], opts: ResolvePathOptions | undefined, pathType: PathType): Promise<string | null>
 export async function findPath (paths: string | string[], opts?: ResolvePathOptions, pathType: PathType = 'file'): Promise<string | null> {
+  const type = opts?.type || pathType
+
   for (const path of toArray(paths)) {
-    // TODO: this is for backwards compatibility, remove the `pathType` argument in Nuxt 5
-    const type = opts?.type || pathType
     const res = await _resolvePathGranularly(path, {
       ...opts,
       type,
@@ -139,8 +144,8 @@ export function createResolver (base: string | URL): Resolver {
   }
 
   return {
-    resolve: (...path) => resolve(base as string, ...path),
-    resolvePath: (path, opts) => resolvePath(path, { cwd: base as string, ...opts }),
+    resolve: (...path) => resolve(base, ...path),
+    resolvePath: (path, opts) => resolvePath(path, { cwd: base, ...opts }),
   }
 }
 

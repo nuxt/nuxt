@@ -93,10 +93,10 @@ export const createIslandPage = (name: string, islandKey?: string): IslandPageTy
 
   // we use this to validate that a server page is rendering the correct url
   if (import.meta.server && islandKey) {
-    (component as any).__nuxt_island = islandKey
+    component.__nuxt_island = islandKey
   }
   if (import.meta.client) {
-    (component as any).__nuxt_prefetch = (nuxtApp: NuxtApp, route: { path: string, fullPath: string }) => prefetchIslandPage(nuxtApp, name, route)
+    component.__nuxt_prefetch = (nuxtApp: NuxtApp, route: { path: string, fullPath: string }) => prefetchIslandPage(nuxtApp, name, route)
   }
   return component as unknown as IslandPageType
 }

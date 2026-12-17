@@ -76,7 +76,7 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
 }
 
 const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
-const DYNAMIC_SEGMENT_RE = /[:(*]|\{[^}]*\}\+/
+const DYNAMIC_SEGMENT_RE = /[:(*]|\{[^}]*\}(?:\+|%2b)/i
 const ENCODED_NUL_RE = /%00/
 const ENCODED_STAR_RE = /%2a/i
 const STAR_ESCAPE_SEGMENT_RE = /^(?:%2a){1,2}$/i
@@ -91,19 +91,20 @@ const PARAM_BEFORE_GROUP_RE = /(?<!\\)(:[\w-]+)(?=\0)/g
  * route-rule key with a pattern rou3 matches against that character literally. In a static
  * segment, `%28` `(`, `%29` `)`, `%3A` `:`, `%7B` `{`, `%7D` `}` and a whole `%2A` `*` or
  * `%2A%2A` `**` segment are escaped with a backslash. In any other segment with a `%2A` or `%00`,
- * or with a param, constraint, wildcard or `{...}+` group, `%3A` becomes `[:]`, `%00`, `%28`,
- * `%29`, `%2A`, `%7B` and `%7D` become a group matching the character by its code, and `%24` `$`, `%2B` `+`, `%5B` `[`,
- * `%5D` `]`, `%5E` `^` and `%7C` `|` are escaped with a backslash. A group is left as a
+ * or with a param, constraint, wildcard or `{...}` group followed by `+` or `%2B`, `%3A` becomes `[:]`, `%00`, `%28`,
+ * `%29`, `%2A`, `%7B`, `%7D` and a `%2B` right after a `}` become a group matching the character by
+ * its code, and `%24` `$`, `%2B` `+`, `%5B` `[`, `%5D` `]`, `%5E` `^` and `%7C` `|` are escaped with a
+ * backslash, so an encoded `+` cannot repeat a `{...}` group. A group is left as a
  * placeholder until the key is decoded. A param right before a group, or before an escaped
  * letter, digit, `_` or `-`, is given an explicit constraint, which stops rou3 reading the group
  * as its constraint or the character as part of its name.
  */
 function escapeEncodedRouteSyntax (text: string, dynamic: boolean): string {
-  return text.replace(dynamic ? DYNAMIC_ROUTE_SYNTAX_RE : STATIC_ROUTE_SYNTAX_RE, (token) => {
+  return text.replace(dynamic ? DYNAMIC_ROUTE_SYNTAX_RE : STATIC_ROUTE_SYNTAX_RE, (token, offset: number) => {
     if (token[0] === '\\') { return token }
     const hex = token.slice(1).toLowerCase()
     if (dynamic && hex === '3a') { return '[:]' }
-    if (dynamic && GROUPED_ESCAPES.has(hex)) { return `\0${hex}` }
+    if (dynamic && (GROUPED_ESCAPES.has(hex) || (hex === '2b' && text[offset - 1] === '}' && text[offset - 2] !== '\\'))) { return `\0${hex}` }
     if (dynamic && PARAM_NAME_ESCAPE_RE.test(token)) { return PARAM_END_MARKER + token }
     return token.replace(/%([\da-f]{2})/gi, (_, code: string) => '\\' + String.fromCharCode(Number.parseInt(code, 16)))
   })
@@ -254,7 +255,7 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): RouteRulesRoute[] {
   const nitro = tryUseNitro()
   let rules: Record<string, Record<string, any>>
   if (nitro) {
-    rules = nitro.options.routeRules as Record<string, Record<string, any>>
+    rules = nitro.options.routeRules
   } else {
     rules = normalizeRouteRules(nuxt.options.routeRules)
     normalizeAppMiddlewareRules(rules)

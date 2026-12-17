@@ -171,7 +171,7 @@ async function _importPayload (payloadURL: string, cache: RequestCache, signal?:
   if (import.meta.server || !payloadExtraction) { return null }
   const priority = promoted ? 'high' : undefined
   try {
-    const res = await fetch(payloadURL, import.meta.dev ? { signal, priority } : { cache, signal, priority } as RequestInit)
+    const res = await fetch(payloadURL, import.meta.dev ? { signal, priority } : { cache, signal, priority })
     if (!res.ok) {
       if (import.meta.dev) {
         stateDiagnostics.NUXT_E7002({ url: payloadURL })

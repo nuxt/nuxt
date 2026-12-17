@@ -426,7 +426,7 @@ describe('nitro compatible APIs', () => {
 
 describe('aliases', () => {
   it('allows importing from path aliases', () => {
-    expectTypeOf(useRouter).toEqualTypeOf<typeof vueUseRouter>()
+    expectTypeOf(useRouter().push).toEqualTypeOf<ReturnType<typeof vueUseRouter>['push']>()
     expectTypeOf(isVue3).toEqualTypeOf<boolean>()
   })
 })
@@ -517,6 +517,13 @@ describe('typed router integration', () => {
     router.push({ name: 'param' })
     // @ts-expect-error this is an invalid route
     router.push({ name: '/param' })
+  })
+
+  it('removes the methods that change the route table', () => {
+    const router = useRouter()
+    expectTypeOf(router.addRoute).toBeNever()
+    expectTypeOf(router.removeRoute).toBeNever()
+    expectTypeOf(router.clearRoutes).toBeNever()
   })
 
   it('correctly reads custom names typed in `definePageMeta`', () => {

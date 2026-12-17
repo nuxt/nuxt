@@ -4,7 +4,7 @@ import { matchesGlob } from 'node:path'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
 import { withTrailingSlash, withoutTrailingSlash } from 'ufo'
 import escapeRE from 'escape-string-regexp'
-import { useServerBuild } from '@nuxt/kit/internal'
+import { getVueFeatureFlags, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 
 /**
@@ -21,9 +21,7 @@ export function usesNitroViteEnvironment (nuxt: Nuxt): boolean {
 export function getServerReplacements (nuxt: Nuxt): Record<string, string> {
   return {
     'process.env.NODE_ENV': JSON.stringify(nuxt.options.dev ? 'development' : 'production'),
-    '__VUE_OPTIONS_API__': String(!!nuxt.options.vue.optionsApi),
-    '__VUE_PROD_DEVTOOLS__': String(false),
-    '__VUE_PROD_HYDRATION_MISMATCH_DETAILS__': String(!!nuxt.options.debug && !!nuxt.options.debug.hydration),
+    ...Object.fromEntries(Object.entries(getVueFeatureFlags(nuxt)).map(([flag, value]) => [flag, String(value)])),
     'import.meta.test': String(!!nuxt.options.test),
   }
 }
@@ -200,7 +198,7 @@ function toFsDriverGlob (pattern: string): string | undefined {
   const anchored = trimmed.includes('/')
   const glob = trimmed.replace(/^\//, '')
   // patterns resolved outside the mount base can never match a key within it
-  if (!glob || glob.startsWith('../')) {
+  if (!glob || glob === '..' || glob.startsWith('../')) {
     return
   }
   return anchored ? glob : `**/${glob}`

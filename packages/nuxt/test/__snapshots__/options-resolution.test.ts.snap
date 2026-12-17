@@ -317,7 +317,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "rootAttrs": {
         "id": "__nuxt",
       },
-      "rootId": "__nuxt",
       "rootTag": "div",
       "spaLoaderAttrs": {
         "id": "__nuxt-loader",
@@ -326,7 +325,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "teleportAttrs": {
         "id": "teleports",
       },
-      "teleportId": "teleports",
       "teleportTag": "div",
       "viewTransition": {
         "enabled": false,
@@ -440,7 +438,7 @@ exports[`options resolution > resolves defaults 1`] = `
         },
       },
       "deferPrefetchHints": true,
-      "early404": false,
+      "early404": true,
       "emitRouteChunkError": "automatic",
       "enforceModuleCompatibility": false,
       "entryImportMap": true,
@@ -449,7 +447,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "extractSerializablePageMeta": true,
       "granularCachedData": true,
       "headNext": true,
-      "inlineErrorRendering": true,
       "inlineRouteRules": false,
       "layoutChunk": true,
       "lazyHydration": true,
@@ -470,7 +467,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "restoreState": false,
       "runtimeBaseURL": false,
       "scanPageMeta": "after-resolve",
-      "serverAppConfig": true,
       "serverPathFallback": true,
       "sharedPrerenderData": true,
       "spaLoadingTemplateLocation": "body",
@@ -480,7 +476,7 @@ exports[`options resolution > resolves defaults 1`] = `
         "botRegex": /bot\\\\b\\|crawl\\|spider\\|slurp\\|facebookexternalhit\\|google\\\\b\\|bing\\\\b\\|yandex\\\\b\\|baidu\\\\b\\|duckduck/i,
         "enabled": false,
       },
-      "staticRoutes": false,
+      "staticRoutes": true,
       "strictRouteTypes": false,
       "stripNeverHydratedData": false,
       "templateDiagnostics": true,
@@ -1239,16 +1235,30 @@ exports[`options resolution > resolves prerender lists in both prerender and nit
 }
 `;
 
+exports[`options resolution > resolves root and teleport ids customised 1`] = `
+{
+  "changes": {
+    "app.rootAttrs.class": "root",
+    "app.rootAttrs.id": "app",
+    "app.teleportAttrs.id": "modals",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves root and teleport ids disabled 1`] = `
 {
   "changes": {
-    "app.rootAttrs": {},
-    "app.rootAttrs.id": "<removed>",
-    "app.rootId": false,
-    "app.teleportAttrs": {},
-    "app.teleportAttrs.id": "<removed>",
-    "app.teleportId": false,
+    "app.rootAttrs.id": false,
+    "app.teleportAttrs.id": false,
   },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves root and teleport ids undefined 1`] = `
+{
+  "changes": {},
   "diagnostics": [],
 }
 `;
@@ -1317,13 +1327,13 @@ exports[`options resolution > resolves runtime config 1`] = `
 {
   "changes": {
     "nitro.runtimeConfig.public": "<removed>",
-    "nitro.runtimeConfig.public.nested.value": "",
+    "nitro.runtimeConfig.public.nested.value": null,
     "nitro.runtimeConfig.public.value": "",
-    "nitro.runtimeConfig.secret": "",
+    "nitro.runtimeConfig.secret": null,
     "runtimeConfig.public": "<removed>",
-    "runtimeConfig.public.nested.value": "",
+    "runtimeConfig.public.nested.value": null,
     "runtimeConfig.public.value": "",
-    "runtimeConfig.secret": "",
+    "runtimeConfig.secret": null,
   },
   "diagnostics": [],
 }

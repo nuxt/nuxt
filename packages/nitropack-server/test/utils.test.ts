@@ -126,7 +126,7 @@ describe('toFsDriverIgnorePatterns', () => {
   })
 
   it('drops patterns resolved outside the mount base', () => {
-    expect(toFsDriverIgnorePatterns(['../.nuxt', '.nuxt'], base)).toEqual(['**/.nuxt'])
+    expect(toFsDriverIgnorePatterns(['../.nuxt', '..', '.nuxt'], base)).toEqual(['**/.nuxt'])
   })
 
   it('drops patterns a negated pattern would re-include', () => {

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, defineNuxtModule, ensureDependencyInstalled, findPath, getLayerDirectories, isIgnored, resolvePath, resolveTypePaths, tryUseNitro } from '@nuxt/kit'
-import { getRouteRulesMatching, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, routeToHrefMatches } from '@nuxt/kit/internal'
+import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, defineNuxtModule, ensureDependencyInstalled, findPath, getAddDependencyCommand, getLayerDirectories, isIgnored, resolvePath, resolveTypePaths, tryUseNitro } from '@nuxt/kit'
+import { buildDiagnostics, getRouteRulesMatching, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, routeToHrefMatches } from '@nuxt/kit/internal'
 import { join, relative, resolve } from 'pathe'
 import { genInlineTypeImport, genObjectKey, genString, genTypeImport } from 'knitwork'
 import { joinURL } from 'ufo'
@@ -74,14 +74,6 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       ...typeof assigned === 'boolean' && { enabled: assigned },
       ..._options,
       pattern: pattern ? [...new Set(typeof pattern === 'string' ? [pattern] : pattern)] : [`**/*{${nuxt.options.extensions.join(',')}}`],
-    }
-
-    if (nuxt.options.experimental.staticRoutes) {
-      const overrides = nuxt.options._loadOptions?.overrides
-      const configs = [overrides, ...nuxt.options._layers.map(layer => layer.config)]
-      if (!configs.some(config => config?.experimental?.early404 === false)) {
-        nuxt.options.experimental.early404 = true
-      }
     }
 
     const updateInlineRouteRules = nuxt.options.experimental.inlineRouteRules ? createInlineRouteRulesUpdater(nuxt) : undefined
@@ -165,9 +157,19 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       return false
     }
     options.enabled = await isPagesEnabled()
+    let routerReady = false
     if (options.enabled) {
       await ensureDependencyInstalled('vue-router', { rootDir: nuxt.options.rootDir, searchPaths: [], dev: false })
-      await checkPeerVersion(nuxt, 'vue-router')
+      const router = await checkPeerVersion(nuxt, 'vue-router')
+      routerReady = router.compatible
+      // preparing warns through `NUXT_B5010`/`NUXT_B1023` and carries on without the router, so
+      // that a `postinstall` on a fresh clone still succeeds
+      if (!routerReady && !nuxt.options._prepare) {
+        throw buildDiagnostics.NUXT_B1038({
+          ...router,
+          installCommand: await getAddDependencyCommand('vue-router', nuxt.options.rootDir, { dev: false }),
+        }, { method: 'error' })
+      }
     }
     nuxt.options.pages = options
     // For backwards compatibility with `@nuxtjs/i18n` and other modules that serialize `nuxt.options.pages` directly
@@ -284,29 +286,28 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       return
     }
 
-    const useExperimentalTypedPages = nuxt.options.experimental.typedPages
-    if (useExperimentalTypedPages) {
-      await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes, originalPagePaths })
-    }
+    const typedRouterReady = nuxt.options.experimental.typedPages && routerReady && await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes, originalPagePaths })
 
     // Add $router types and vue-router volar plugins
-    nuxt.hook('prepare:types', ({ references, tsConfig }) => {
-      references.push({ types: useExperimentalTypedPages ? 'vue-router/auto-routes' : 'vue-router' })
+    if (routerReady) {
+      nuxt.hook('prepare:types', ({ references, tsConfig }) => {
+        references.push({ types: typedRouterReady ? 'vue-router/auto-routes' : 'vue-router' })
 
-      tsConfig.vueCompilerOptions ||= {}
-      tsConfig.vueCompilerOptions.plugins ||= []
+        tsConfig.vueCompilerOptions ||= {}
+        tsConfig.vueCompilerOptions.plugins ||= []
 
-      // Always add <route> block support
-      tsConfig.vueCompilerOptions.plugins.push('vue-router/volar/sfc-route-blocks')
+        // Always add <route> block support
+        tsConfig.vueCompilerOptions.plugins.push('vue-router/volar/sfc-route-blocks')
 
-      // Add typed useRoute() when typedPages is enabled
-      if (useExperimentalTypedPages) {
-        tsConfig.vueCompilerOptions.plugins.push({
-          name: 'vue-router/volar/sfc-typed-router',
-          options: { rootDir: nuxt.options.rootDir },
-        })
-      }
-    })
+        // Add typed useRoute() when typedPages is enabled
+        if (typedRouterReady) {
+          tsConfig.vueCompilerOptions.plugins.push({
+            name: 'vue-router/volar/sfc-typed-router',
+            options: { rootDir: nuxt.options.rootDir },
+          })
+        }
+      })
+    }
 
     // Add vue-router route guard imports
     nuxt.hook('imports:sources', (sources) => {
@@ -490,6 +491,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         pageDiagnostics.NUXT_B4020({ file: linkToAlias(routesModifyingRouterOptions.path, nuxt) })
         return
       }
+      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history'])) { return }
 
       // Patterns and lookups are always case-folded: with `sensitive` routing this can
       // only let a request through to the app (which still 404s), never wrongly 404 it.
@@ -626,6 +628,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         routesId: toVirtualId(resolve(nuxt.options.buildDir, 'routes.mjs'), nuxt),
         extractedKeys: nuxt.options.experimental.scanPageMeta ? extractedKeys : [],
         extractSerializable: shouldExtractSerializablePageMeta(nuxt),
+        nuxt,
       }))
       if (nuxt.options.experimental.normalizePageNames) {
         addBuildPlugin(PageComponentNamePlugin({ nuxt }))
