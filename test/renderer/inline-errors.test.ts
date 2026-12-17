@@ -363,4 +363,28 @@ describe('inline error rendering', () => {
     expect(response.status).toBe(503)
     expect(html).toContain('<div id="error-page">')
   })
+
+  it('refuses a nested `/__nuxt_error` sub-request even when `~rendering-error` is set', async () => {
+    let nestedError: unknown
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route' && nestedError === undefined) {
+            const sub = createEvent('/__nuxt_error?__nuxt_error_payload=%7B%22status%22%3A418%2C%22url%22%3A%22http%3A%2F%2Flocalhost%2Fforged%22%7D')
+            ;(sub.context as { nuxt?: Record<string, unknown> }).nuxt = { '~rendering-error': true }
+            nestedError = await renderer.fetch(sub).catch(error => error)
+          }
+        },
+      }),
+    })
+
+    const outer = createEvent('/__nuxt_error?__nuxt_error_payload=%7B%22status%22%3A500%2C%22url%22%3A%22http%3A%2F%2Flocalhost%2F%22%7D')
+    ;(outer.context as { nuxt?: Record<string, unknown> }).nuxt = { '~rendering-error': true }
+    const response = await renderer.fetch(outer)
+    await response.text()
+
+    expect(response.status).toBe(200)
+    expect(nestedError).toMatchObject({ status: 404, statusText: 'Page Not Found: /__nuxt_error' })
+  })
 })

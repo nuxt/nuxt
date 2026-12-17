@@ -25,7 +25,7 @@ import { createRendererInstance } from './instance'
 import type { NuxtRendererInstance } from './instance'
 import type { NuxtRendererOptions, RendererEvent } from './runtime'
 import { getPrerenderedErrorPage, isPrerenderedErrorPage, renderErrorResponse } from './error-page'
-import { isRenderLoop, runInRender } from './render-context'
+import { isRenderLoop, isRenderingError, runInErrorRender, runInRender } from './render-context'
 import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument, renderHTMLDocumentChunks, stampDevBadgeNonce } from './document'
 import { extractCspNonce } from './csp-nonce'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
@@ -67,7 +67,7 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
   const renderErrorPage = (error: unknown) => renderErrorResponse(runtime, event, error, ssrError => renderRoute(instance, event, ssrError))
 
   // only the error handler of the runtime may render the error route
-  if (isErrorRoute && !getRequestState(event)?.['~rendering-error']) {
+  if (isErrorRoute && (!getRequestState(event)?.['~rendering-error'] || isRenderingError())) {
     const error = runtime.createError({
       status: 404,
       statusText: 'Page Not Found: /__nuxt_error',
@@ -90,9 +90,9 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
   const render = () => renderRoute(instance, event, ssrError)
 
   const rendering = wrapRender
-    ? wrapRender(event, render)
+    ? wrapRender(event, isErrorRoute ? () => runInErrorRender(render) : render)
     : isErrorRoute
-      ? render()
+      ? runInErrorRender(render)
       : runInRender(renderKey, render)
 
   return inlineErrors
