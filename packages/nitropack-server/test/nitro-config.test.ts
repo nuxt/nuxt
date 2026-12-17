@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -700,6 +700,65 @@ describe('nitro config', () => {
     }
   }, 60_000)
 
+  it('loads the bundled vue from the output `chunks` when the output has no `node_modules`', async () => {
+    const rootDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-chunks-')))
+    const outDir = join(rootDir, 'server')
+    try {
+      await writePackage(join(rootDir, 'node_modules/vue'), 'vue', '3.5.6', `export * from '@vue/runtime-dom'\nexport const version = '3.5.6'\nexport default { version }`)
+      await writePackage(join(rootDir, 'node_modules/@vue/runtime-dom'), '@vue/runtime-dom', '3.5.6', `export * from '@vue/runtime-core'`)
+      await writePackage(join(rootDir, 'node_modules/@vue/runtime-core'), '@vue/runtime-core', '3.5.6', `export * from '@vue/reactivity'`)
+      await writePackage(join(rootDir, 'node_modules/@vue/reactivity'), '@vue/reactivity', '3.5.6', `export function ref (value) { return { value } }`)
+
+      const nuxt = { options: { dev: false, rootDir, appDir: join(rootDir, 'app'), vue: {}, experimental: { externalVue: true } } } as unknown as Nuxt
+      const nitro = { options: { node: true, externals: {}, rollupConfig: {} } } as unknown as Nitro
+      setupVuePackage(nuxt, nitro)
+
+      const bundle = await rollup({
+        input: 'entry',
+        plugins: [
+          ...nitro.options.rollupConfig!.plugins as Plugin[],
+          {
+            name: 'entry',
+            resolveId (id, importer) {
+              if (id === 'entry') { return id }
+              const from = importer === 'entry' ? join(rootDir, 'entry.mjs') : importer
+              if (!from?.startsWith(rootDir)) { return }
+              return resolveModulePath(id, { from, try: true }) ?? null
+            },
+            load: id => id === 'entry' ? `export { default, version } from 'vue'` : undefined,
+          },
+        ],
+      })
+      await bundle.write({ dir: outDir, format: 'esm', entryFileNames: 'index.mjs' })
+      await bundle.close()
+
+      const modulesFacade = await readFile(join(outDir, 'node_modules/vue/index.mjs'), 'utf8')
+      await mkdir(join(outDir, 'node_modules/esm-dep'), { recursive: true })
+      await writeFile(join(outDir, 'node_modules/esm-dep/package.json'), JSON.stringify({ name: 'esm-dep', version: '1.0.0', type: 'module', main: './index.mjs' }))
+      await writeFile(join(outDir, 'node_modules/esm-dep/index.mjs'), `export { default as depDefault, version as depVersion } from 'vue'`)
+      const dep = await import(pathToFileURL(join(outDir, 'node_modules/esm-dep/index.mjs')).href)
+      expect(dep.depVersion).toBe('3.5.6')
+      expect(dep.depDefault).toEqual({ version: '3.5.6' })
+
+      await rm(join(outDir, 'node_modules'), { recursive: true, force: true })
+
+      const server = await import(pathToFileURL(join(outDir, 'index.mjs')).href)
+      expect(server.version).toBe('3.5.6')
+      expect(server.default).toEqual({ version: '3.5.6' })
+      const reactivity = await import(pathToFileURL(join(outDir, 'chunks/_/vue-packages/@vue/reactivity/index.mjs')).href)
+      expect(reactivity.ref('value')).toEqual({ value: 'value' })
+
+      expect(modulesFacade).toContain('export{default}from')
+      expect(modulesFacade).toMatch(/chunks\/_\/vue-packages\/vue\/index\.mjs/)
+      const register = await readFile(join(outDir, 'chunks/_/vue-cjs.mjs'), 'utf8')
+      expect(register).not.toContain('node_modules')
+      expect(register).toContain('from"./vue-packages/vue/index.mjs"')
+      expect(await readFile(join(outDir, 'index.mjs'), 'utf8')).not.toMatch(/from\s*"[^"]*node_modules/)
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   it.each([
     ['`;`-terminated', `import process from 'node:process';globalThis._importMeta_={url:import.meta.url,env:process.env};`, true, ''],
     ['`;`-terminated and minified', `import o from"node:process";globalThis._importMeta_={url:import.meta.url,env:o.env};`, true, ''],
@@ -744,7 +803,7 @@ describe('nitro config', () => {
       const entryChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'entry.js')!
       expect(entryChunk.code.startsWith('#!/usr/bin/env node\nimport "./chunks/_/vue-cjs.mjs";')).toBe(true)
 
-      const vueChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'node_modules/vue/index.mjs')!
+      const vueChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'chunks/_/vue-packages/vue/index.mjs')!
       expect(() => parseAst(vueChunk.code)).not.toThrow()
       if (stripped) {
         expect(vueChunk.code).not.toContain('_importMeta_')
