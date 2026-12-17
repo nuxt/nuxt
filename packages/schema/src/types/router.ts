@@ -1,10 +1,16 @@
 import type { RouterHistory, RouterOptions as _RouterOptions } from 'vue-router'
+import type { LinkClass } from 'vue-router/experimental'
 
 // the routes are compiled at build time, with `caseSensitive`, `trailingSlash`, `resolver` and `legacyRouteNames`
 export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'sensitive' | 'strict' | 'end' | 'parseQuery'>> & {
   history?: (baseURL?: string) => RouterHistory | null | undefined
   hashMode?: boolean
   scrollBehaviorType?: 'smooth' | 'auto'
+  /**
+   * Computes the class of every link from its active state. Replaces `linkActiveClass` and
+   * `linkExactActiveClass` in the experimental router.
+   */
+  linkClass?: LinkClass
   /**
    * Whether page paths match case-sensitively. Replaces `sensitive`. Only read from
    * `router.options` in `nuxt.config`.

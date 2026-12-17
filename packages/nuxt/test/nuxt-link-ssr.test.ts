@@ -111,6 +111,8 @@ const cases: Case[] = [
   { name: 'applies the `exactActiveClass` prop', props: { to: '/parent', exactActiveClass: 'exact-on' }, at: '/parent' },
   { name: 'applies `activeClass` from options', options: { activeClass: 'opt-on' }, props: { to: '/parent' }, at: '/parent' },
   { name: 'applies active classes from router options', routerOptions: { linkActiveClass: 'r-on', linkExactActiveClass: 'r-exact-on' }, props: { to: '/parent' }, at: '/parent' },
+  { name: 'applies an exact `linkClass` from router options', routerOptions: { linkClass: (state: number) => state > 1 ? 'l-exact' : state > 0 ? 'l-active' : '' }, props: { to: '/parent' }, at: '/parent' },
+  { name: 'applies an active `linkClass` from router options', routerOptions: { linkClass: (state: number) => state > 1 ? 'l-exact' : state > 0 ? 'l-active' : '' }, props: { to: '/parent' }, at: '/parent/child/1' },
   { name: 'applies `ariaCurrentValue`', props: { to: '/parent', ariaCurrentValue: 'step' }, at: '/parent' },
   { name: 'applies equal active classes to an active parent link', props: { to: '/parent', activeClass: 'on', exactActiveClass: 'on' }, at: '/parent/child/1' },
   { name: 'applies equal active classes to an exact active link', props: { to: '/parent', activeClass: 'on', exactActiveClass: 'on' }, at: '/parent' },
