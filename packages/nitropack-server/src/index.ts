@@ -304,7 +304,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         NUXT_PAGE_PATTERNS: JSON.stringify(pagePatterns),
         NUXT_EARLY_404: String(early404Patterns.length > 0),
         NUXT_PAGE_MATCHER: compilePageMatcher(early404Patterns),
-        NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.sensitive),
+        NUXT_SPA_PAGE_MATCHER: compilePageMatcher(spaPageSources, !nuxt.options.router.options.caseSensitive),
         NUXT_RUNTIME_PAYLOAD_EXTRACTION: String(runtimePayloadExtraction),
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
@@ -1189,7 +1189,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
           if (typeof pattern === 'function') { return pattern('/') === true }
           return pattern instanceof RegExp && new RegExp(pattern.source, pattern.flags).test('/')
         })
-        const fold = !nuxt.options.router.options.sensitive
+        const fold = !nuxt.options.router.options.caseSensitive
         const ruleRoutes = Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, method: '', data }))
         const rootRules = resolveRouteRules<NitroRouteRules>(createNormalizedRouteRulesRouter(ruleRoutes, '', fold), '/', fold)
 

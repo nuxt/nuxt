@@ -67,7 +67,7 @@ function buildRouteRules (routeRules: Record<string, Record<string, any>>, path:
 
 async function compileClientRouteRules (routeRules: Record<string, Record<string, any>>) {
   const nuxt = {
-    options: { _nitroMajor: 3, app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
+    options: { _nitroMajor: 3, app: { baseURL: '/' }, router: { options: { caseSensitive: false } }, routeRules, _payloadRouteRuleKeys: [] },
   } as unknown as Nuxt
   const contents = await routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
   return new Function('defu', contents.replace(/^import \{ defu \} from .*$/m, '').replace(/^import routerOptions from .*$/m, 'const routerOptions = { sensitive: false }').replace(/^export const hasRedirects = .*$/m, '').replace('export default', 'return'))(defu) as (path: string) => Record<string, any>

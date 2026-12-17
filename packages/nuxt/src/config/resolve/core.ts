@@ -282,7 +282,6 @@ const HOISTED_TYPES = [
   '@vue/runtime-core',
   '@vue/compiler-sfc',
   'vue-router',
-  'vue-router/auto-routes',
   '@nuxt/schema',
   'nuxt',
 ]
@@ -339,11 +338,15 @@ function resolveRouter (value: unknown): NuxtOptions['router'] {
   const router = withDefaults('router', value, {
     options: { hashMode: false, scrollBehaviorType: 'auto' },
   })
+  const trailingSlash = router.options.trailingSlash
   return {
     ...router,
     options: {
       ...router.options,
-      sensitive: bool('router.options.sensitive', router.options.sensitive, true),
+      caseSensitive: bool('router.options.caseSensitive', router.options.caseSensitive, true),
+      trailingSlash: trailingSlash === 'always' || trailingSlash === 'ignore' ? trailingSlash : 'never',
+      resolver: router.options.resolver === 'dynamic' ? 'dynamic' : 'fixed',
+      legacyRouteNames: bool('router.options.legacyRouteNames', router.options.legacyRouteNames, false),
     },
   }
 }

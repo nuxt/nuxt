@@ -8,7 +8,8 @@ import { parse as toAst } from 'acorn'
 
 import { useNuxt } from '@nuxt/kit'
 import { PageMetaPlugin } from '../src/pages/plugins/page-meta.ts'
-import { augmentPages, normalizeRoutes } from '../src/pages/utils.ts'
+import { augmentPages } from '../src/pages/utils.ts'
+import { normalizeRoutes } from './utils.ts'
 import { getRouteMeta as _getRouteMeta, defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, shouldExtractSerializablePageMeta } from '../src/pages/page-meta-extraction.ts'
 import type { Nuxt, NuxtPage } from '../schema.ts'
 
@@ -306,9 +307,9 @@ describe('shouldExtractSerializablePageMeta', () => {
     { scanPageMeta: 'after-resolve', extractSerializablePageMeta: true, expected: true },
     { scanPageMeta: true, extractSerializablePageMeta: true, expected: true },
     { scanPageMeta: 'after-resolve', extractSerializablePageMeta: false, expected: false },
-    // `typedPages` still augments pages when meta is not scanned, but the route record does not
-    // override the macro module then, so extracting would duplicate values rather than replace
-    // them, and would leak extra keys into the generated route types.
+    // without scanning page meta, pages are not augmented and the route record does not override
+    // the macro module, so extracting would duplicate values rather than replace them, and would
+    // leak extra keys into the generated route types.
     { scanPageMeta: false, extractSerializablePageMeta: true, expected: false },
     { scanPageMeta: false, extractSerializablePageMeta: false, expected: false },
   ])('$scanPageMeta + $extractSerializablePageMeta -> $expected', ({ expected, ...experimental }) => {

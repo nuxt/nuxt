@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { NuxtApp, NuxtPage } from 'nuxt/schema'
 import { loadNuxt } from '../src/index.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from '../src/pages/route-patterns.ts'
-import { getRouterOptionsKeys, routerOptionsMayModifyRoutes } from '../src/pages/router-options.ts'
+import { getRouterOptionsKeys } from '../src/pages/router-options.ts'
 
 describe('toRou3RoutePatterns', () => {
   it.each([
@@ -30,8 +30,7 @@ describe('toRou3RoutePatterns', () => {
     ['/:slug(.*)?', '/:slug(.*)'],
     ['/:stories(.*)*', '/:stories(.*)'],
     ['/docs/:slug(.*)*', '/docs/:slug(.*)'],
-    ['/:id([^/]*)*/suffix', '/:id(.*)/suffix'],
-    ['/:slug(.*)*/:id?', '/:slug(.*)/:id?'],
+    ['/:id(.*)/suffix', '/:id(.*)/suffix'],
     ['/:slug(.*)/edit', '/:slug(.*)/edit'],
     ['/users/:id(\\d+)', '/users/:id'],
     ['/users/:id(\\d+)?', '/users/:id?'],
@@ -44,6 +43,14 @@ describe('toRou3RoutePatterns', () => {
   })
 
   it.each([
+    ['/:id([^/]*)*/suffix', ['/suffix', '/:id(.*)/suffix']],
+    ['/:slug(.*)*/:id?', ['/:id?', '/:slug(.*)/:id?']],
+    ['/:id(.*)?/suffix', ['/suffix', '/:id(.*)/suffix']],
+  ])('should convert the optional catch-all of %s to a pattern with and without it', (path, patterns) => {
+    expect(toRou3RoutePatterns([{ path }])).toStrictEqual(patterns)
+  })
+
+  it.each([
     ['/:b2.2b()', ['/a.2b()'], ['/a', '/a.2b']],
     ['/:b2()_:2b()', ['/a_b'], ['/ab']],
     ['/test\\:name', ['/test:name'], ['/test']],
@@ -52,7 +59,7 @@ describe('toRou3RoutePatterns', () => {
     ['/optional/prefix-:opt?', ['/optional/prefix-', '/optional/prefix-a'], ['/optional/prefix-a/b']],
     ['/docs/:slug(.*)?', ['/docs', '/docs/a/b'], ['/other']],
     ['/:stories(.*)*', ['/', '/a', '/a/b/c'], []],
-    ['/:id([^/]*)*/suffix', ['/a/suffix', '/a/b/suffix'], ['/a']],
+    ['/:id(.*)/suffix', ['/a/suffix', '/a/b/suffix'], ['/a']],
     ['/users/:id(\\d+)', ['/users/1', '/users/a'], ['/users', '/users/1/2']],
     ['/package-code/:org?/:name()/v/:version()/:filePath(.*)?', ['/package-code/vue/v/3', '/package-code/vue/v/3/src/index.ts', '/package-code/nuxt/kit/v/4/dist/index.mjs'], ['/package-code/vue', '/package-code/a/b/c/v/3']],
   ])('should compile the pattern for %s to a rou3 regexp matching its requests', (path, matches, mismatches) => {
@@ -77,6 +84,7 @@ describe('toRou3RoutePatterns', () => {
       '/:org?/:name',
       '/:org?/:name/:file(.*)',
       '/:slug(.*)',
+      '/:id?',
       '/:slug(.*)/:id?',
     ])
   })
@@ -92,8 +100,8 @@ describe('toRou3RoutePatterns', () => {
       { path: '/docs/:a(.*)*/x/:b(.*)*' },
       { path: '/:slug(.*)*', children: [{ path: ':id?' }] },
     ]
-    expect(toRou3RoutePatterns(pages)).toStrictEqual(['/**', '/**', '/docs/**', '/:slug(.*)', '/:slug(.*)/:id?'])
-    expect(toRou3RoutePatterns(pages, { skipCollapsed: true })).toStrictEqual(['/:slug(.*)', '/:slug(.*)/:id?'])
+    expect(toRou3RoutePatterns(pages)).toStrictEqual(['/**', '/**', '/docs/**', '/:slug(.*)', '/:id?', '/:slug(.*)/:id?'])
+    expect(toRou3RoutePatterns(pages, { skipCollapsed: true })).toStrictEqual(['/:slug(.*)', '/:id?', '/:slug(.*)/:id?'])
   })
 
   it('should include aliases and nest children under each of them', () => {
@@ -126,8 +134,8 @@ describe('pages module route patterns', () => {
       nuxt.apps.default = {
         pages: [
           { path: '/package-code/:org?/:name()/v/:version()/:filePath(.*)?' },
-          { path: '/docs/:slug(.*)*' },
-          { path: '/files/:id([^/]*)*/raw' },
+          { path: '/docs/:slug(.*)?' },
+          { path: '/files/:id(.*)/raw' },
           { path: '/:sections+/-/:entries+' },
         ],
       } as NuxtApp
@@ -291,6 +299,22 @@ describe('collectRou3PageSources', () => {
     })
   })
 
+  it('should map the trailing catch-alls of file-based routes', () => {
+    const pages: NuxtPage[] = [
+      { name: 'docs-slug', path: '/docs/:slug(.*)', file: '/app/pages/docs/[...slug].vue' },
+      { name: 'blog-slug', path: '/blog/:slug(.*)?', file: '/app/pages/blog/[[...slug]].vue' },
+    ]
+    expect(Object.fromEntries(collectRou3PageSources(pages, '/app')!)).toEqual({
+      '/docs/**': ['pages/docs/[...slug].vue'],
+      '/blog/**': ['pages/blog/[[...slug]].vue'],
+    })
+  })
+
+  it('should bail out when a catch-all is not at the end of the path', () => {
+    const pages: NuxtPage[] = [{ name: 'id-suffix', path: '/:id(.*)/suffix', file: '/app/pages/[...id]/suffix.vue' }]
+    expect(collectRou3PageSources(pages, '/app')).toBeUndefined()
+  })
+
   it('should not resolve a pattern shared by a sibling and a nested route that share a file', () => {
     const pages: NuxtPage[] = [
       { name: 'first', path: '/shared', file: '/app/pages/shared.vue' },
@@ -329,31 +353,5 @@ describe('getRouterOptionsKeys', () => {
     expect(getRouterOptionsKeys('export default { [key]: true }', 'router.options.ts')).toBeUndefined()
     expect(getRouterOptionsKeys('export default { ...shared, sensitive: true }', 'router.options.ts')).toBeUndefined()
     expect(getRouterOptionsKeys('export default defineRouterOptions({ sensitive: true })', 'router.options.ts')).toBeUndefined()
-  })
-})
-
-describe('routerOptionsMayModifyRoutes', () => {
-  const check = (code: string) => routerOptionsMayModifyRoutes(code, 'router.options.ts')
-
-  it('should allow object literals without a routes key', () => {
-    expect(check('export default { scrollBehavior () { return { top: 0 } } }')).toBe(false)
-    expect(check('export default <RouterConfig> { sensitive: true }')).toBe(false)
-    expect(check('export default { hashMode: false } satisfies RouterConfig')).toBe(false)
-    expect(check('const top = 0\nexport default { scrollBehavior: () => ({ top }) } as RouterConfig')).toBe(false)
-  })
-
-  it('should detect a routes key', () => {
-    expect(check('export default { routes: routes => routes }')).toBe(true)
-    expect(check('export default { "routes": r => r }')).toBe(true)
-    expect(check('export default <RouterConfig> { routes: (r) => r.filter(Boolean) }')).toBe(true)
-  })
-
-  it('should be conservative when the export cannot be analysed', () => {
-    expect(check('const options = { sensitive: true }\nexport default options')).toBe(true)
-    expect(check('export default { ...shared }')).toBe(true)
-    expect(check('export default { [key]: value }')).toBe(true)
-    expect(check('export default defineRouterOptions({})')).toBe(true)
-    expect(check('not valid { syntax')).toBe(true)
-    expect(check('export const routes = []')).toBe(true)
   })
 })

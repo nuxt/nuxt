@@ -1,6 +1,7 @@
 import { inject } from 'vue'
 import { defineNuxtPlugin } from '#app/nuxt'
 import { useRouter } from '#app/composables/router'
+import { pagePaths as pages } from '#build/routes'
 import { agentToolRegistryKey, defineAgentTool } from '../composables'
 import { describeNavigation } from '../navigate'
 
@@ -10,7 +11,6 @@ export default defineNuxtPlugin({
   setup (nuxtApp) {
     const registry = nuxtApp.vueApp.runWithContext(() => inject(agentToolRegistryKey, null))
     const router = useRouter()
-    const pages = [...new Set(router.getRoutes().map(route => route.path).filter(path => !path.includes('pathMatch')))]
     if (!registry || !pages.length) {
       return
     }

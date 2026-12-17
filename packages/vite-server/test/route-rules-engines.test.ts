@@ -31,7 +31,7 @@ function isValidKey (key: string) {
 const withoutServerOnlyRules = (rules: Record<string, any>) => Object.fromEntries(Object.entries(rules).filter(([name]) => !SERVER_ONLY_RULES.has(name)))
 
 function load (routeRules: Record<string, Record<string, any>>) {
-  const nuxt = { options: { routeRules, app: { baseURL: '/' }, router: { options: { sensitive: false } } } } as unknown as Nuxt
+  const nuxt = { options: { routeRules, app: { baseURL: '/' }, router: { options: { caseSensitive: false } } } } as unknown as Nuxt
   templates.length = 0
   addRouteRulesTemplate()
   return {

@@ -5,7 +5,7 @@ import { join, normalize } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import type { Nuxt } from '@nuxt/schema'
+import type { Nuxt, RouterConfigSerializable } from '@nuxt/schema'
 import { loadNuxt } from '../src/index.ts'
 import { routeRulesTemplate } from '../src/core/templates.ts'
 import type { NuxtPage } from '../schema.ts'
@@ -17,7 +17,7 @@ async function getRouteRulesTemplate (sensitive: boolean, baseURL?: string, rout
     cwd: pagesFixtureDir,
     ready: true,
     overrides: {
-      router: { options: { sensitive } },
+      router: { options: { caseSensitive: sensitive } },
       ...baseURL ? { app: { baseURL } } : {},
       ...serverBuilder ? { server: { builder: serverBuilder } } : {},
       routeRules,
@@ -33,7 +33,7 @@ async function getRouteRulesTemplate (sensitive: boolean, baseURL?: string, rout
 /** The template for `routeRules`, as the server builder has recorded `payloadRouteRuleKeys` as generated. */
 function getRouteRulesTemplateWithGeneratedKeys (routeRules: Record<string, any>, payloadRouteRuleKeys: string[] = []) {
   const nuxt = {
-    options: { app: { baseURL: '/' }, router: { options: { sensitive: false } }, routeRules, _payloadRouteRuleKeys: payloadRouteRuleKeys },
+    options: { app: { baseURL: '/' }, router: { options: { caseSensitive: false } }, routeRules, _payloadRouteRuleKeys: payloadRouteRuleKeys },
   } as unknown as Nuxt
   return routeRulesTemplate.getContents!({ nuxt, app: undefined!, options: routeRulesTemplate.options! })
 }
@@ -332,7 +332,7 @@ describe('route rule redirects', () => {
 })
 
 describe('router options template', () => {
-  async function getRouterOptionsTemplate (code: string) {
+  async function getRouterOptionsTemplate (code: string, routerOptions: RouterConfigSerializable & Record<string, unknown> = {}) {
     const dir = await mkdtemp(join(tmpdir(), 'nuxt-router-options-'))
     const file = join(dir, 'router.options.ts')
     await writeFile(file, code)
@@ -340,9 +340,12 @@ describe('router options template', () => {
       cwd: pagesFixtureDir,
       ready: true,
       overrides: {
-        router: { options: { sensitive: true } },
+        router: { options: { caseSensitive: true, ...routerOptions } },
         hooks: { 'pages:routerOptions' ({ files }) { files.push({ path: file }) } },
       },
+    }).catch(async (error) => {
+      await rm(dir, { recursive: true, force: true })
+      throw error
     })
     try {
       const template = nuxt.options.build.templates.find(t => t.filename === 'router.options.mjs')!
@@ -357,13 +360,18 @@ describe('router options template', () => {
     await expect(getRouterOptionsTemplate('export default { sensitive: false }')).rejects.toThrow('sets `sensitive`')
   })
 
-  it('uses `sensitive` from the config', async () => {
-    const contents = await getRouterOptionsTemplate('const options = { sensitive: false }\nexport default options')
-    expect(contents.trim().split('\n').slice(-2)).toEqual(['sensitive: true,', '}'])
+  it('rejects router options files that set `trailingSlash`', async () => {
+    await expect(getRouterOptionsTemplate('export default { trailingSlash: \'always\' }')).rejects.toThrow('sets `trailingSlash`')
   })
 
-  it('sets `sensitive` only once', async () => {
+  it('rejects options the router does not support', async () => {
+    await expect(getRouterOptionsTemplate('export default { routes: () => [] }')).rejects.toMatchObject({ code: 'NUXT_B4037' })
+    await expect(getRouterOptionsTemplate('export default {}', { strict: true })).rejects.toMatchObject({ code: 'NUXT_B4037' })
+    await expect(getRouterOptionsTemplate('export default {}', { sensitive: false })).rejects.toMatchObject({ code: 'NUXT_B4037' })
+  })
+
+  it('sets `caseSensitive` only once', async () => {
     const contents = await getRouterOptionsTemplate('export default {}')
-    expect(contents.match(/\bsensitive\b/g)).toHaveLength(1)
+    expect(contents.match(/\bcaseSensitive\b/g)).toHaveLength(1)
   })
 })

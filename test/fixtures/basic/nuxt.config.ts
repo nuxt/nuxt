@@ -135,6 +135,10 @@ export default withMatrix({
       },
     },
   },
+  router: {
+    // the tests reach some pages with a trailing slash and use the legacy route names
+    options: { trailingSlash: 'ignore', legacyRouteNames: true },
+  },
   appConfig: {
     fromNuxtConfig: true,
     nested: {
@@ -170,7 +174,6 @@ export default withMatrix({
     nitroAutoImports: true,
     runtimeBaseURL: true,
     decorators: true,
-    typedPages: true,
     clientFallback: true,
     prerenderErrorPages: true,
     restoreState: true,
@@ -210,7 +213,7 @@ export default withMatrix({
     routeRules: {
       '/route-rules/spa': { ssr: false },
       '/route-rules/spa-async-data': { ssr: false },
-      '/redirect/catchall': { ssr: false },
+      '/redirect/catchall/page': { ssr: false },
       '/catchall/route-rules/**': { appLayout: 'custom', headers: { 'x-catchall-route-rules': 'applied' } },
       '/catchall/client-only/**': { ssr: false },
       '/catchall/cached-client-only/**': { ssr: false, swr: 60 },

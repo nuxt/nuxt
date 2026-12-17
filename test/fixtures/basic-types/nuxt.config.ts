@@ -70,6 +70,10 @@ export default withMatrix({
       onBeforeEnter: el => console.log(el),
     },
   },
+  // the type tests use the legacy route names
+  router: {
+    options: { legacyRouteNames: true },
+  },
   appConfig: {
     fromNuxtConfig: true,
     userConfig: z.union([z.literal(123), z.literal(456)]).default(123).meta({ description: 'This is an example app config defined in a schema' }),
@@ -104,7 +108,6 @@ export default withMatrix({
     // this fixture asserts the fully typed surface, including that an unregistered path is rejected
     strictRouteTypes: true,
     nitroAutoImports: true,
-    typedPages: true,
     appManifest: true,
   },
   nitro: {

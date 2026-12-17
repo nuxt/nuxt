@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { augmentAndResolve, normalizeRoutes } from '../src/pages/utils.ts'
+import { augmentAndResolve } from '../src/pages/utils.ts'
+import { normalizeRoutes } from './utils.ts'
 import type { Nuxt, NuxtPage } from '../schema.ts'
 
 const holder = vi.hoisted(() => ({ nuxt: undefined as unknown }))

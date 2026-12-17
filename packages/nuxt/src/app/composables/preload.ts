@@ -1,5 +1,6 @@
 import type { Component } from 'vue'
-import type { RouteLocationRaw, RouteRecordNormalized, Router } from 'vue-router'
+import type { RouteLocationRaw, RouteRecordNormalized } from 'vue-router'
+import type { EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
 import type { NuxtAppLiterals } from '../types'
 import { tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { renderDiagnostics } from '../diagnostics/render'

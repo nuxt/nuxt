@@ -29,7 +29,6 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     nuxtApp.hooks.hook('link:prefetch', async (url) => {
       if (hasProtocol(url)) { return }
       const route = router.resolve(url)
-      if (!route) { return }
       const layout = route.meta.layout
       // `meta.middleware` can be a string key, a `NavigationGuard` callable,
       // or an array of either. we only prefetch named middleware (= strings).

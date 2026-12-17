@@ -1224,32 +1224,14 @@ export interface ConfigSchema {
      * Page routes (including aliases) are converted to route patterns at build time and
      * requests are checked against them before server-side rendering begins.
      *
-     * It can break apps that rely on runtime routing: pages added dynamically with
-     * `router.addRoute()` (on the server or the client), or route middleware that
-     * redirects unknown paths to existing ones. It also applies to
-     * `ssr: false` routes, which respond with a 404 error rather than the SPA shell when
-     * no page can match. The option is disabled automatically in development, when using
-     * `hashMode`, with a root-level catch-all page, and when a custom `app/router.options`
-     * file may modify `routes`.
-     *
-     * Defaults to the value of `experimental.staticRoutes`.
+     * It can break route middleware that redirects unknown paths to existing ones. It also
+     * applies to `ssr: false` routes, which respond with a 404 error rather than the SPA shell
+     * when no page can match. The option is disabled automatically in development, when using
+     * `hashMode`, and with a root-level catch-all page.
      *
      * @default true
      */
     early404: boolean
-
-    /**
-     * Treat the page routes as fixed once the app is built.
-     *
-     * With this option the route table cannot change at runtime: `router.addRoute()`,
-     * `router.removeRoute()` and `router.clearRoutes()` throw, and are removed from the type
-     * of the router returned by `useRouter()`. In exchange the server builds the route matcher
-     * once per distinct `routes` array instead of once per request. Disabling it also disables
-     * `experimental.early404`, unless that is set explicitly.
-     *
-     * @default true
-     */
-    staticRoutes: boolean
 
     /**
      * Warn at build time about template mistakes the Vue compiler cannot detect:
@@ -1262,9 +1244,7 @@ export interface ConfigSchema {
      * Warnings are printed to the terminal and, in development, shown on every open page until
      * fixed.
      *
-     * The route check cannot see routes added at runtime with `router.addRoute()` or paths
-     * that route middleware redirects, and is skipped when a custom `app/router.options` file
-     * may modify `routes`.
+     * The route check cannot see paths that route middleware redirects.
      *
      * @default true
      */
@@ -1365,13 +1345,6 @@ export interface ConfigSchema {
      * @default true
      */
     localLayerAliases: boolean
-
-    /**
-     * Enable the new experimental typed router using vue-router.
-     *
-     * @default true
-     */
-    typedPages: boolean
 
     /**
      * Load a client-side navigation that matches no page route as a full document, so the
@@ -2222,7 +2195,7 @@ export interface ConfigSchema {
    * @note Only JSON serializable options should be passed by Nuxt config.
    * For more control, you can use `app/router.options.ts` file.
    *
-   * @note `sensitive` defaults to `true`, and can only be set here, not in `app/router.options.ts`.
+   * @note `caseSensitive`, `trailingSlash`, `resolver` and `legacyRouteNames` can only be set here, not in `app/router.options.ts`.
    *
    * @see [Vue Router documentation](https://router.vuejs.org/api/interfaces/routeroptions)
    */

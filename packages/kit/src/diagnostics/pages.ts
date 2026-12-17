@@ -106,24 +106,19 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Remove the root-level catch-all page, or disable `experimental.early404`.',
       docs: false,
     },
-    NUXT_B4020: {
-      why: (p: { file: string }) => `The \`router.options\` file at \`${p.file}\` may modify \`routes\`, which cannot be reflected in the build-time route patterns, so \`experimental.early404\` has been disabled.`,
-      fix: 'Avoid modifying `routes` in `router.options`, or disable `experimental.early404`.',
-      docs: false,
-    },
     NUXT_B4021: {
       why: (p: { paths: string }) => `\`ssr: false\` and \`noScripts\` both apply to ${p.paths}, which leaves nothing to render the route: the server emits an empty shell and no client bundle is loaded to fill it.`,
       fix: 'Remove one of the two rules.',
       docs: false,
     },
     NUXT_B4022: {
-      why: (p: { route: string, part: string }) => `The route rule \`${p.route}\` has a regex constraint that depends on letter case (\`${p.part}\`), so it cannot be matched with \`router.options.sensitive: false\`.`,
-      fix: 'Request paths are lower-cased before they are matched, so write the constraint for lower-case letters (such as `[a-z]` instead of `[A-Z]`), or set `router.options.sensitive` to `true`.',
+      why: (p: { route: string, part: string }) => `The route rule \`${p.route}\` has a regex constraint that depends on letter case (\`${p.part}\`), so it cannot be matched with \`router.options.caseSensitive: false\`.`,
+      fix: 'Request paths are lower-cased before they are matched, so write the constraint for lower-case letters (such as `[a-z]` instead of `[A-Z]`), or set `router.options.caseSensitive` to `true`.',
       docs: false,
     },
     NUXT_B4023: {
-      why: (p: { file: string }) => `The \`router.options\` file at \`${p.file}\` sets \`sensitive\`, which is only read from \`router.options.sensitive\` in \`nuxt.config\`.`,
-      fix: 'Move `sensitive` to `router.options` in your `nuxt.config`.',
+      why: (p: { file: string, key: string }) => `The \`router.options\` file at \`${p.file}\` sets \`${p.key}\`, which is only read from \`router.options.${p.key}\` in \`nuxt.config\`.`,
+      fix: (p: { key: string }) => `Move \`${p.key}\` to \`router.options\` in your \`nuxt.config\`.`,
       docs: false,
     },
     NUXT_B4024: {
@@ -188,6 +183,21 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B4036: {
       why: (p: { route: string }) => `The route rule \`${p.route}\` in \`routeRules\` has a parameter with the constraint \`(.*)\`. With Nitro v3, \`(.*)\` matches any number of segments, the same paths as \`**\`, and route rule patterns support only the \`**\` form.`,
       fix: 'Write `**` instead, such as `/docs/**` instead of `/docs/:path(.*)`, which matches the same paths, including `/docs`. A `**:path` does not match `/docs`. To match one segment, use a named parameter such as `/docs/:path`. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
+      docs: false,
+    },
+    NUXT_B4037: {
+      why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the router does not support.`,
+      fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components.',
+      docs: false,
+    },
+    NUXT_B4038: {
+      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the router ignores it.`,
+      fix: 'Use a string literal, or set the route path with the `pages:extend` hook.',
+      docs: false,
+    },
+    NUXT_B4039: {
+      why: '`experimental.defaults.nuxtLink.trailingSlash` is ignored: the router builds link paths with `router.options.trailingSlash`.',
+      fix: 'Remove `experimental.defaults.nuxtLink.trailingSlash` and set `router.options.trailingSlash` in `nuxt.config`.',
       docs: false,
     },
   },

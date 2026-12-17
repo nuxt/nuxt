@@ -14,9 +14,9 @@ export interface Target {
   version: string
   /** Install directory, holding `node_modules` and one subdirectory per fixture. */
   dir: string
-  /** Packed tarballs, keyed by package name. Empty for npm specs. */
+  /** Packed tarballs, keyed by package name. Empty for registry specs. */
   tarballs: Record<string, string>
-  /** npm `overrides` pinning the packages `nuxt` depends on to the target's versions. */
+  /** pnpm `overrides` pinning the packages `nuxt` depends on to the target's versions. */
   overrides: Record<string, string>
   /** The dependencies of a project installing the target. */
   dependencies: Record<string, string>
@@ -37,8 +37,10 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
 
   let version: string
   let tarballs: Record<string, string> = {}
+  let linkedOverrides: Record<string, string> = {}
   if (spec === 'head' || spec.startsWith('ref:')) {
     const source = spec === 'head' ? repoRoot : await checkoutRef(spec.slice(4), options)
+    linkedOverrides = getLinkedOverrides(source)
     version = git(['rev-parse', '--short', spec === 'head' ? 'HEAD' : spec.slice(4)])
     options.log(`packing ${id} (${version})`)
     tarballs = await packWorkspace(source, packDir)
@@ -46,11 +48,14 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
     version = spec
   }
 
-  let overrides = Object.fromEntries(Object.entries(tarballs).filter(([name]) => name !== 'nuxt').map(([name, file]) => [name, `file:${file}`]))
+  let overrides = {
+    ...linkedOverrides,
+    ...Object.fromEntries(Object.entries(tarballs).filter(([name]) => name !== 'nuxt').map(([name, file]) => [name, `file:${file}`])),
+  }
   options.log(`installing ${id}`)
   const dependencies: Record<string, string> = { nuxt: tarballs.nuxt ? `file:${tarballs.nuxt}` : spec }
   const manifest = { name: `nuxt-bench-${id}`, private: true, type: 'module' }
-  await npmInstall(dir, { ...manifest, dependencies, overrides })
+  await install(dir, { ...manifest, dependencies, overrides })
 
   const nuxtManifest = JSON.parse(readFileSync(join(dir, 'node_modules/nuxt/package.json'), 'utf8'))
   if (!tarballs.nuxt) {
@@ -58,7 +63,7 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
     overrides = Object.fromEntries(['@nuxt/kit', '@nuxt/schema'].flatMap(name => nuxtManifest.dependencies?.[name] ? [[name, nuxtManifest.dependencies[name]]] : []))
   }
 
-  // the fixtures use pages, and the server builder needs a Nitro runtime: npm does not install an
+  // the fixtures use pages, and the server builder needs a Nitro runtime: pnpm does not install an
   // optional peer, so the project has to ask for the ones this version requires
   const optionalPeers = {
     'nitro': nuxtManifest.peerDependencies?.nitro,
@@ -67,22 +72,53 @@ export async function prepareTarget (id: Target['id'], spec: string, options: Pr
   const requestedPeers = Object.entries(optionalPeers).filter((entry): entry is [string, string] => Boolean(entry[1]))
   if (requestedPeers.length) {
     Object.assign(dependencies, Object.fromEntries(requestedPeers))
-    await npmInstall(dir, { ...manifest, dependencies, overrides })
+    await install(dir, { ...manifest, dependencies, overrides })
   }
 
   return { id, spec, version, dir, tarballs, overrides, dependencies, bin: join(dir, 'node_modules/nuxt/bin/nuxt.mjs') }
 }
 
-async function npmInstall (dir: string, manifest: Record<string, unknown>): Promise<void> {
+/**
+ * The workspace overrides that point to a local build or a preview release, e.g. a `file:` build of `vue-router`, so
+ * that the target uses the same version of these packages as its workspace.
+ */
+function getLinkedOverrides (source: string): Record<string, string> {
+  const value = execFileSync('pnpm', ['config', 'get', 'overrides', '--json'], { cwd: source, encoding: 'utf8' }).trim()
+  const overrides: Record<string, string> = value && value !== 'undefined' ? JSON.parse(value) : {}
+  return Object.fromEntries(Object.entries(overrides).flatMap(([name, spec]) => {
+    const local = LOCAL_SPEC_RE.exec(spec)
+    if (local) {
+      return [[name, `file:${resolve(source, local[1]!)}`]]
+    }
+    return URL_SPEC_RE.test(spec) ? [[name, spec]] : []
+  }))
+}
+
+const LOCAL_SPEC_RE = /^(?:file|link):(.+)$/
+const URL_SPEC_RE = /^https?:\/\//
+
+/** The release age policy of the repository, so that the installs accept the same packages as the workspace. */
+let releaseAgeSettings: Record<string, unknown> | undefined
+function getReleaseAgeSettings (): Record<string, unknown> {
+  releaseAgeSettings ??= Object.fromEntries(['minimumReleaseAge', 'minimumReleaseAgeExclude'].flatMap((key) => {
+    const value = execFileSync('pnpm', ['config', 'get', key, '--json'], { cwd: repoRoot, encoding: 'utf8' }).trim()
+    return value && value !== 'undefined' ? [[key, JSON.parse(value)]] : []
+  }))
+  return releaseAgeSettings
+}
+
+async function install (dir: string, { overrides, ...manifest }: Record<string, unknown>): Promise<void> {
   writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, null, 2))
-  try {
-    await run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: dir, timeout: 600_000 })
-  } catch (error) {
-    // an interrupted earlier run can leave `node_modules` in a state npm refuses to update
-    if (!String(error).includes('ENOTEMPTY')) { throw error }
-    rmSync(join(dir, 'node_modules'), { recursive: true, force: true })
-    await run('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: dir, timeout: 600_000 })
-  }
+  // JSON is valid YAML; the file also stops pnpm from using a parent workspace
+  writeFileSync(join(dir, 'pnpm-workspace.yaml'), JSON.stringify({
+    nodeLinker: 'hoisted',
+    dangerouslyAllowAllBuilds: true,
+    overrides,
+    // the linked overrides resolve dependencies of `nuxt` to a local build or a URL
+    ...Object.values(overrides as Record<string, string> ?? {}).some(spec => URL_SPEC_RE.test(spec) || (LOCAL_SPEC_RE.test(spec) && !spec.endsWith('.tgz'))) && { blockExoticSubdeps: false },
+    ...getReleaseAgeSettings(),
+  }, null, 2))
+  await run('pnpm', ['install', '--config.lockfile=false', '--config.verify-deps-before-run=false', '--loglevel=error'], { cwd: dir, timeout: 600_000 })
 }
 
 /**
@@ -94,7 +130,7 @@ export async function installFixtureDependencies (target: Target, dir: string): 
   if (!manifest.dependencies) {
     return false
   }
-  await npmInstall(dir, { ...manifest, dependencies: { ...target.dependencies, ...manifest.dependencies }, overrides: target.overrides })
+  await install(dir, { ...manifest, dependencies: { ...target.dependencies, ...manifest.dependencies }, overrides: target.overrides })
   return true
 }
 

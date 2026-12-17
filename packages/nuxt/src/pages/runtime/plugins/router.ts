@@ -1,39 +1,33 @@
 import { isReadonly, reactive, shallowReactive, shallowRef } from 'vue'
 import type { Ref, VNode } from 'vue'
-import type { NavigationGuardReturn, RouteLocationNormalized, RouteLocationNormalizedLoadedGeneric, RouteRecordRaw, Router, RouterMatcher, RouterScrollBehavior } from 'vue-router'
-import { NavigationFailureType, START_LOCATION, createMemoryHistory, createRouter, createRouterMatcher, createWebHashHistory, createWebHistory, isNavigationFailure } from 'vue-router'
+import type { NavigationGuardReturn, RouteLocationNormalized, RouteLocationNormalizedLoadedGeneric, RouterScrollBehavior } from 'vue-router'
+import { NavigationFailureType, START_LOCATION, createMemoryHistory, createWebHashHistory, createWebHistory, isNavigationFailure } from 'vue-router'
+import { RouterLink, RouterView, experimental_createRouter } from 'vue-router/experimental'
+import { OptionsApiPlugin } from 'vue-router/options-api'
 import { isSamePath, withBase, withoutBase } from 'ufo'
 
-import type { NuxtApp, Plugin } from '#app/nuxt'
+import { defineNuxtPlugin } from '#app/nuxt'
+import type { NuxtApp } from '#app/nuxt'
 import type { RouteMiddleware } from '#app/composables/router'
 
 import { generateRouteKey } from '../utils'
 
 import { getRouteRules } from '#app/composables/manifest'
-import { defineNuxtPlugin } from '#app/nuxt'
 import { _showErrorUnlessCrawler, clearError, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
 import { navigateTo } from '#app/composables/router'
 import { navigationDiagnostics } from '../../../app/diagnostics/navigation'
 
-import _routes, { handleHotUpdate } from '#build/routes'
+import { createResolver, handleHotUpdate } from '#build/routes'
 import routerOptions, { hashMode } from '#build/router.options.mjs'
 import { globalMiddleware, namedMiddleware } from '#build/middleware'
 import { pageIslandRoutes } from '#build/components.islands.mjs'
-import { serverPathFallback, staticRoutes, tracingChannelNuxt } from '#build/nuxt.config.mjs'
+import { serverPathFallback, tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 import { traceAsync } from '#app/internal/tracing'
 import { toArray } from '#app/utils'
 import { documentURL } from '#app/internal/location'
 
-const sharedMatchers = new WeakMap<readonly RouteRecordRaw[], RouterMatcher>()
-function getSharedMatcher (routes: readonly RouteRecordRaw[]): RouterMatcher {
-  let matcher = sharedMatchers.get(routes)
-  if (!matcher) {
-    matcher = createRouterMatcher(routes, routerOptions)
-    sharedMatchers.set(routes, matcher)
-  }
-  return matcher
-}
+declare const __VUE_OPTIONS_API__: boolean
 
 const ROUTE_TABLE_METHODS = ['addRoute', 'removeRoute', 'clearRoutes'] as const
 
@@ -63,7 +57,7 @@ function createCurrentLocation (
   return path + (path.includes('?') ? '' : search) + hash
 }
 
-const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
+export default defineNuxtPlugin({
   name: 'nuxt:router',
   enforce: 'pre',
   async setup (nuxtApp) {
@@ -78,53 +72,62 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       : createMemoryHistory(routerBase)
     )
 
-    const routes = routerOptions.routes ? await routerOptions.routes(_routes) ?? _routes : _routes
-
     let startPosition: Parameters<RouterScrollBehavior>[2] | null
 
-    const router = createRouter({
-      ...routerOptions,
+    const scrollBehavior: RouterScrollBehavior = (to, from, savedPosition) => {
+      if (from === START_LOCATION) {
+        startPosition = savedPosition
+        return
+      }
       // eslint-disable-next-line @typescript-eslint/no-deprecated
-      scrollBehavior: (to, from, savedPosition) => {
-        if (from === START_LOCATION) {
-          startPosition = savedPosition
-          return
+      if (routerOptions.scrollBehavior) {
+        // reset scroll behavior to initial value
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
+        router.options.scrollBehavior = routerOptions.scrollBehavior
+        if ('scrollRestoration' in window.history) {
+          const unsub = router.beforeEach(() => {
+            unsub()
+            window.history.scrollRestoration = 'manual'
+          })
         }
         // eslint-disable-next-line @typescript-eslint/no-deprecated
-        if (routerOptions.scrollBehavior) {
-          // reset scroll behavior to initial value
-          // eslint-disable-next-line @typescript-eslint/no-deprecated
-          router.options.scrollBehavior = routerOptions.scrollBehavior
-          if ('scrollRestoration' in window.history) {
-            const unsub = router.beforeEach(() => {
-              unsub()
-              window.history.scrollRestoration = 'manual'
-            })
-          }
-          // eslint-disable-next-line @typescript-eslint/no-deprecated
-          return routerOptions.scrollBehavior(to, START_LOCATION, startPosition || savedPosition)
-        }
-      },
-      history,
-      routes,
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      matcher: import.meta.server && staticRoutes ? getSharedMatcher(routes) : undefined,
-    })
-
-    if (import.meta.hot) {
-      handleHotUpdate(staticRoutes ? { ...router } : router, routerOptions.routes ? routerOptions.routes : routes => routes)
+        return routerOptions.scrollBehavior(to, START_LOCATION, startPosition || savedPosition)
+      }
     }
 
-    if (staticRoutes) {
-      for (const method of ROUTE_TABLE_METHODS) {
-        router[method] = () => { throw navigationDiagnostics.NUXT_E2014({ method }) }
-      }
+    const { linkActiveClass, linkExactActiveClass } = routerOptions
+    const router = experimental_createRouter({
+      // `linkClass` replaces the classic class options in the experimental router
+      ...(linkActiveClass || linkExactActiveClass) && {
+        linkClass: state => ({ [linkActiveClass ?? 'router-link-active']: state > 0, [linkExactActiveClass ?? 'router-link-exact-active']: state > 1 }),
+      },
+      ...routerOptions,
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      scrollBehavior,
+      history,
+      resolver: createResolver(),
+    })
+
+    // the experimental router leaves the registration of its components to the app. `<NuxtLink>` renders `RouterLink`.
+    nuxtApp.vueApp.component('RouterLink', RouterLink)
+    nuxtApp.vueApp.component('RouterView', RouterView)
+
+    if (import.meta.hot) {
+      handleHotUpdate(router)
+    }
+
+    // the route table is compiled at build time
+    for (const method of ROUTE_TABLE_METHODS) {
+      (router as unknown as Record<typeof method, () => never>)[method] = () => { throw navigationDiagnostics.NUXT_E2014({ method }) }
     }
 
     if (import.meta.client && 'scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'auto'
     }
     nuxtApp.vueApp.use(router)
+    if (__VUE_OPTIONS_API__) {
+      nuxtApp.vueApp.use(OptionsApiPlugin, { router })
+    }
 
     const previousRoute = shallowRef(router.currentRoute.value)
     router.afterEach((_to, from) => {
@@ -484,5 +487,3 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     return { provide: { router } }
   },
 })
-
-export default plugin

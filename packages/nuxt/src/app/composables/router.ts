@@ -1,6 +1,7 @@
 import { getCurrentInstance, getCurrentScope, hasInjectionContext, inject, onScopeDispose } from 'vue'
 import type { ComponentInternalInstance, EffectScope } from 'vue'
-import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, Router, useRoute as _useRoute, useRouter as _useRouter } from 'vue-router'
+import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, useRoute as _useRoute } from 'vue-router'
+import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
 import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
 import type { NuxtLayouts } from '../../pages/runtime/composables'
@@ -18,22 +19,17 @@ import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
 import { parseQuery, stringifyQuery } from '#build/pages'
 
-/**
- * Augmented by Nuxt with the router methods that `experimental.staticRoutes` or
- * `experimental.early404` remove from the router returned by `useRouter`, as the
- * route table they change is fixed at build time.
- */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface RemovedRouterMethods {}
-
-type NuxtUseRouter = keyof RemovedRouterMethods extends never
-  ? typeof _useRouter
-  : () => Router & { [K in keyof RemovedRouterMethods & keyof Router]: never }
+declare module 'vue-router' {
+  interface TypesConfig {
+    // switches route location types, like `query`, to the experimental ones
+    Router: EXPERIMENTAL_Router
+  }
+}
 
 /** @since 3.0.0 */
-export const useRouter: NuxtUseRouter = (() => {
-  return useNuxtApp()?.$router as unknown as Router
-}) as unknown as NuxtUseRouter
+export const useRouter = (): EXPERIMENTAL_Router => {
+  return useNuxtApp()?.$router as unknown as EXPERIMENTAL_Router
+}
 
 /**
  * Whether the current effect scope is (a descendant of) the component instance's scope.
@@ -214,6 +210,12 @@ function encodeForHtmlAttr (value: string): string {
   return value.replace(HTML_ATTR_UNSAFE_RE, c => HTML_ATTR_ENCODE_MAP[c]!)
 }
 
+type ResolvedLocation = Pick<RouteLocationNormalized, 'path' | 'query' | 'hash'>
+/** `fullPath` keeps the query encoding of a string location (`%2F` vs `/`), so compare like vue-router does. */
+function isSameLocation (a: ResolvedLocation, b: ResolvedLocation): boolean {
+  return a.path === b.path && a.hash === b.hash && stringifyQuery(a.query) === stringifyQuery(b.query)
+}
+
 /**
  * A helper that aids in programmatic navigation within your Nuxt application.
  *
@@ -324,14 +326,12 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
       // We wait to perform the redirect last in case any other middleware will intercept the redirect
       // and redirect somewhere else instead.
       if (!isExternal && inMiddleware) {
-        // vue-router normalises queries so in this case we need to resolve instead of directly comparing
-        let expectedPath = fullPath
+        const target = router.resolve(to)
         if (typeof to === 'string' && toPath.includes('?')) {
-          const target = router.resolve(to)
-          expectedPath = router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/'
-          location = joinURL(baseURL(), expectedPath)
+          // encode the query like vue-router does for an object location
+          location = joinURL(baseURL(), router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/')
         }
-        router.afterEach(final => final.fullPath === expectedPath ? redirect(false) : undefined)
+        router.afterEach(final => isSameLocation(final, target) ? redirect(false) : undefined)
         return to
       }
       return redirect(!inMiddleware ? undefined : /* abort route navigation */ false)

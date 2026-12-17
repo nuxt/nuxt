@@ -1,4 +1,4 @@
-import type { Router } from 'vue-router'
+import type { EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
 import { createPrefetchScheduler } from './prefetch'
 import type { PrefetchPriority, PrefetchScheduler } from './prefetch'
 import { canPrefetch, prefetchGroup } from './prefetch-util'
@@ -54,7 +54,7 @@ export function usePrefetchScheduler (nuxtApp: NuxtApp = useNuxtApp()): Prefetch
   })
   nuxtApp._prefetch = scheduler
   document.addEventListener('visibilitychange', () => scheduler.resume())
-  const router = nuxtApp.$router as unknown as Router
+  const router = nuxtApp.$router as Router
   router.beforeEach(() => { navigating = true })
   router.afterEach((to) => {
     navigating = false
