@@ -86,6 +86,9 @@ export function getDefinePageInfo (contents: string, absolutePath: string): Defi
   if (HAS_DEFINE_PAGE_RE.test(contents)) {
     try {
       info = extractDefinePageInfo(contents, absolutePath)
+      if (info?.hasRemainingProperties || info?.runtimeMetaKeys?.length) {
+        logger.warn(`[nuxt] Values of \`definePage()\` that are not static are ignored (${linkToAlias(absolutePath)}). Use \`definePageMeta()\` for runtime values.`)
+      }
     } catch {
       // `extractDefinePageInfo()` warns about invalid values, a throw means the file cannot be
       // parsed. Leave the page as if it had no `definePage()`.
