@@ -28,7 +28,8 @@ export default <RouterConfig>{
         return savedPosition ?? { left: 0, top: 0 }
       }
       if (to.hash && (to.hash !== from.hash || to.fullPath === from.fullPath)) {
-        return { el: to.hash, top: _getHashElementScrollMarginTop(to.hash), behavior: hashScrollBehaviour }
+        const hash = decodeHash(to.hash)
+        return { el: hash, top: _getHashElementScrollMarginTop(hash), behavior: hashScrollBehaviour }
       }
       // The route isn't changing so keep current scroll position
       return false
@@ -67,8 +68,18 @@ export default <RouterConfig>{
   },
 }
 
+/** The experimental router keeps `route.hash` percent-encoded. */
+// TODO(v6): remove once the router exposes a decoded hash or simplifies scroll handling.
+function decodeHash (hash: string): string {
+  try {
+    return decodeURIComponent(hash)
+  } catch {
+    return hash
+  }
+}
+
 function _getHashElementScrollMarginTop (hash: string): number {
-  const elem = document.getElementById(hash.slice(1))
+  const elem = document.getElementById(decodeHash(hash).slice(1))
   if (!elem) {
     return 0
   }
@@ -89,9 +100,10 @@ function _calculatePosition (
 
   // Scroll to the element specified in the URL hash, if present
   if (to.hash) {
+    const hash = decodeHash(to.hash)
     return {
-      el: to.hash,
-      top: _getHashElementScrollMarginTop(to.hash),
+      el: hash,
+      top: _getHashElementScrollMarginTop(hash),
       behavior: isChangingPage(to, from) ? defaultHashScrollBehaviour : 'instant',
     }
   }
