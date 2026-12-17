@@ -5,10 +5,11 @@ import { directoryToURL, logger, resolveAlias } from '@nuxt/kit'
 import { parseNodeModulePath } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import type { Nuxt } from '@nuxt/schema'
+import { fromVirtualId } from '../utils/index.ts'
 
 const VIRTUAL_RE = /^\0?virtual:(?:nuxt:)?/
 const ABSOLUTE_RE = /^(?:[/\\](?![/\\])|[/\\]{2}(?!\.)|[A-Z]:[/\\])/i
-const ABSOLUTE_OR_VIRTUAL_RE = /^(?:[/\\](?![/\\])|[/\\]{2}(?!\.)|[A-Za-z]:[/\\]|\0?virtual:)/
+const ABSOLUTE_OR_VIRTUAL_RE = /^(?:[/\\](?![/\\])|[/\\]{2}(?!\.)|[A-Za-z]:[/\\]|\0?\/?virtual:)/
 const HTML_RE = /\.html(?:$|\?)/
 
 export function ResolveDeepImportsPlugin (nuxt: Nuxt): Plugin {
@@ -52,8 +53,8 @@ export function ResolveDeepImportsPlugin (nuxt: Nuxt): Plugin {
         }
 
         const normalisedId = resolveAlias(normalize(id), nuxt.options.alias)
-        const isNuxtTemplate = importer.startsWith('virtual:nuxt')
-        const normalisedImporter = (isNuxtTemplate ? decodeURIComponent(importer) : importer).replace(VIRTUAL_RE, '')
+        const isNuxtTemplate = importer.startsWith('virtual:nuxt:') || importer.startsWith('\0virtual:nuxt:')
+        const normalisedImporter = isNuxtTemplate ? fromVirtualId(importer, nuxt) : importer.replace(VIRTUAL_RE, '')
 
         if (nuxt.options.experimental.templateImportResolution !== false && isNuxtTemplate) {
           const template = nuxt.options.build.templates.find(t => resolve(nuxt.options.buildDir, t.filename!) === normalisedImporter)

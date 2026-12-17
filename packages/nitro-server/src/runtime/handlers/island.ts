@@ -1,36 +1,36 @@
-import { useNitroHooks } from 'nitro/app'
-import type { Link, SerializableHead } from '@unhead/vue/types'
+import type { Link } from '@unhead/vue/types'
 import { destr } from 'destr'
 import { HTTPError, getQuery } from 'nitro/h3'
 import type { H3Event } from 'nitro/h3'
-import { VueResolver, walkResolver } from '@unhead/vue/utils'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { FastResponse } from 'srvx'
 import { filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
-import { toSafeHeadInput } from '../utils/island-head'
+import { mergeIslandHead } from '../utils/island-head'
 import type { NuxtIslandContext, NuxtIslandResponse } from '#app/types'
 import { traceAsync } from '#app/internal/tracing'
 import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
-import { createSSRContext, rethrowWithResponseHeaders, returnRenderResponse } from 'nuxt/internal/renderer/app'
+import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
+import { createSSRContext } from 'nuxt/internal/renderer/app'
+import { patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
-import { isStyleOfModule, patchDevClientCss } from 'nuxt/internal/renderer/dev-css'
+import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { urlHash } from 'nuxt/internal/renderer/url'
 import { createEvent } from '../utils/base'
 import { applyIslandPrerenderHints } from '../utils/prerender'
 import { recordDevClientCss } from '../utils/renderer/dev-client-css'
 
-import { rendererInstance } from '../utils/renderer/options'
+import { isNullBodyStatus, rendererInstance } from '../utils/renderer/options'
 import { prerenderRenderingURLs } from '../utils/cache'
-import { useStorage } from 'nitro/storage'
+import { useKV } from 'nitro/kv'
 import type { Storage } from 'unstorage'
 
-export const islandCache: Storage<NuxtIslandResponse> | null = import.meta.prerender ? useStorage<NuxtIslandResponse>('internal:nuxt:prerender:island') : null
-export const islandPropCache: Storage<string> | null = import.meta.prerender ? useStorage<string>('internal:nuxt:prerender:island-props') : null
+export const islandCache: Storage<NuxtIslandResponse> | null = import.meta.prerender ? useKV<NuxtIslandResponse>('internal:nuxt:prerender:island') : null
+export const islandPropCache: Storage<string> | null = import.meta.prerender ? useKV<string>('internal:nuxt:prerender:island-props') : null
 
 const ISLAND_SUFFIX_RE = /\.json(?:\?.*)?$/
 const ISLAND_PATH_PREFIX = '/__nuxt_island/'
@@ -47,46 +47,50 @@ type IslandRenderResult = NuxtIslandResponse | RawIslandResponse
  */
 const inFlightIslands: Map<string, Promise<IslandRenderResult>> | null = import.meta.prerender ? new Map() : null
 
-export default {
-  async fetch (request: Request): Promise<Response> {
-    const event = createEvent(request)
-    try {
-      event.res.headers.set('content-type', 'application/json;charset=utf-8')
-      event.res.headers.set('x-powered-by', 'Nuxt')
+async function handleIsland (event: H3Event): Promise<Response> {
+  try {
+    event.res.headers.set('content-type', 'application/json;charset=utf-8')
+    event.res.headers.set('x-powered-by', 'Nuxt')
 
-      if (!import.meta.prerender) {
-        return toResponse(event, await renderIsland(event))
-      }
-
-      const islandPath = event.url.pathname
-      const stack = prerenderRenderingURLs!.getStore()
-      if (stack?.includes(islandPath)) {
-        const chain = [...stack, islandPath].map(url => `"${url}"`).join(' -> ')
-        throw new HTTPError({
-          status: 508,
-          statusText: `Loop detected while prerendering island "${islandPath}" (${chain}).`,
-        })
-      }
-
-      // Only a render holding no claim of its own may wait on another, or two nested island
-      // renders could await each other's claim and hang the build.
-      if (!stack?.some(url => url.startsWith(ISLAND_PATH_PREFIX))) {
-        // a raw response cannot be shared, so fall through and render our own
-        const shared = await inFlightIslands!.get(islandPath)
-        if (shared && !('raw' in shared)) {
-          return toResponse(event, shared)
-        }
-      }
-
-      return toResponse(event, await prerenderIsland(event, islandPath))
-    } catch (error) {
-      if (import.meta.prerender) {
-        applyIslandPrerenderHints(event)
-      }
-      rethrowWithResponseHeaders(event, error)
+    if (!import.meta.prerender) {
+      return toResponse(event, await renderIsland(event))
     }
-  },
+
+    const islandPath = event.url.pathname
+    const stack = prerenderRenderingURLs!.getStore()
+    if (stack?.includes(islandPath)) {
+      const chain = [...stack, islandPath].map(url => `\`${url}\``).join(' -> ')
+      prerenderDiagnostics.NUXT_E8019({ url: islandPath, chain })
+      return new FastResponse(null, { status: 508, statusText: 'Loop Detected' })
+    }
+
+    // Only a render holding no claim of its own may wait on another, or two nested island
+    // renders could await each other's claim and hang the build.
+    if (!stack?.some(url => url.startsWith(ISLAND_PATH_PREFIX))) {
+      // a raw response cannot be shared, so fall through and render our own
+      const shared = await inFlightIslands!.get(islandPath)
+      if (shared && !('raw' in shared)) {
+        return toResponse(event, shared)
+      }
+    }
+
+    return toResponse(event, await prerenderIsland(event, islandPath))
+  } catch (error) {
+    if (import.meta.prerender) {
+      applyIslandPrerenderHints(event)
+    }
+    rethrowWithResponseHeaders(event, error)
+  }
 }
+
+const handler: ((event: H3Event) => Promise<Response>) & { fetch: (request: Request) => Promise<Response> } = Object.assign(
+  (event: H3Event) => handleIsland(event),
+  {
+    fetch: (request: Request) => handleIsland(createEvent(request)),
+  },
+)
+
+export default handler
 
 function toResponse (event: H3Event, result: IslandRenderResult): Response {
   if (import.meta.prerender) {
@@ -94,7 +98,7 @@ function toResponse (event: H3Event, result: IslandRenderResult): Response {
   }
   return 'raw' in result
     ? returnRenderResponse(rendererInstance.options, event, result.raw)
-    : new FastResponse(JSON.stringify(result), event.res)
+    : new FastResponse(isNullBodyStatus(event.res.status) ? null : JSON.stringify(result), event.res)
 }
 
 function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRenderResult> {
@@ -154,7 +158,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   await ssrContext.nuxt?.hooks.callHook('app:rendered', { ssrContext, renderResult })
 
   if (ssrContext['~renderResponse']) {
-    return { raw: ssrContext['~renderResponse'] }
+    return { raw: toRenderResponse(rendererInstance.options, ssrContext['~renderResponse']) }
   }
 
   // Handle errors
@@ -193,28 +197,15 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     }
   }
 
-  const islandHead: SerializableHead = {}
-  for (const entry of ssrContext.head.entries.values()) {
-    const input = walkResolver(entry.input, VueResolver) as SerializableHead
-    for (const [key, value] of Object.entries(entry.options?._safe ? toSafeHeadInput(input) : input)) {
-      const currentValue = islandHead[key as keyof SerializableHead]
-      if (Array.isArray(currentValue)) {
-        currentValue.push(...value)
-      } else {
-        islandHead[key as keyof SerializableHead] = value
-      }
-    }
-  }
-
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
-    head: islandHead,
+    head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),
   }
 
-  await useNitroHooks().callHook('render:island', islandResponse, { event, islandContext })
+  await rendererInstance.hooks.callHook('render:island', islandResponse, { event, islandContext })
 
   return islandResponse
 }

@@ -28,6 +28,31 @@ export type SSRErrorInput = {
 } & { url?: string, data?: unknown }
 
 /**
+ * The deprecated names a Nuxt 4 app reads on the error page's `error` prop.
+ *
+ * @internal
+ */
+export interface LegacyStatus {
+  /** @deprecated use `status` */
+  readonly statusCode: number
+  /** @deprecated use `statusText` */
+  readonly statusMessage: string | undefined
+}
+
+/**
+ * Carry the deprecated status aliases on an error built on the server.
+ *
+ * The error page receives a plain object, and its payload is serialised before the client reads
+ * it, so the aliases have to be own properties rather than accessors.
+ *
+ * @internal
+ */
+export function withLegacyStatus<T extends { status: number, statusText?: string }> (error: T): T & LegacyStatus {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  return { ...error, statusCode: error.status, statusMessage: error.statusText }
+}
+
+/**
  * Encode the error the error handler sends to `/__nuxt_error`.
  *
  * `data` is arbitrary user input, so it can be cyclic or hold values JSON
@@ -61,7 +86,7 @@ export function encodeSSRError (error: SSRErrorInput): string {
 export function decodeSSRError (encoded: string | undefined): SSRError | undefined {
   if (!encoded) { return undefined }
   try {
-    return { ...JSON.parse(encoded), [NUXT_ERROR_SIGNATURE]: true } as SSRError
+    return withLegacyStatus({ ...JSON.parse(encoded), [NUXT_ERROR_SIGNATURE]: true }) as SSRError
   } catch {
     return undefined
   }
@@ -119,7 +144,7 @@ export function describeError (error: unknown): DescribedError {
   const named = status ?? statusCode
   const isHTTPError = typeof named === 'number' && named >= 400 && named <= 599
   const exposed = import.meta.dev || (isHTTPError && isRaisedByApp(error))
-  const reason = (isHTTPError && statusText) || (exposed && message) || (isHTTPError ? 'Request failed' : 'Internal Server Error')
+  const reason = (isHTTPError && statusText) || (exposed && message) || (isHTTPError && named !== 500 ? 'Request failed' : 'Internal Server Error')
   return {
     status: isHTTPError ? named : 500,
     statusText: reason.replace(INVALID_REASON_PHRASE_RE, '') || 'Error',

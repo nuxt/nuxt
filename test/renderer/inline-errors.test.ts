@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEvent, options, render } from './harness'
+import { createEvent, options, payloadError, render } from './harness'
 import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/renderer/index.ts'
 
 describe('inline error rendering', () => {
@@ -17,12 +17,14 @@ describe('inline error rendering', () => {
     expect(html).toContain('http://localhost/throws')
   })
 
-  it('answers a bare throw from the app with a 500 carrying its message', async () => {
+  it('answers a bare throw from the app with a 500 hiding its message', async () => {
     const { response, html } = await render('/unhandled')
 
     expect(response.status).toBe(500)
+    expect(response.statusText).toBe('Internal Server Error')
     expect(html).toContain('<h1>500</h1>')
-    expect(html).toContain('<p id="error-message">an unhandled failure</p>')
+    expect(html).toContain('<p id="error-message">Internal Server Error</p>')
+    expect(html).not.toContain('an unhandled failure')
   })
 
   // an `ofetch` failure against an internal service, and the same error once h3 has wrapped it
@@ -82,6 +84,19 @@ describe('inline error rendering', () => {
     expect(html).toContain('<div id="error-page">')
     expect(html).toContain('"keep"')
     expect(html).toContain('yes')
+  })
+
+  it('carries the deprecated status names onto the error page and its payload', async () => {
+    const { html } = await render('/rich-data')
+
+    expect(html).toMatch(/<p id="error-status-code">\s*418\s*<\/p>/)
+    expect(html).toMatch(/<p id="error-status-message">\s*I am a teapot\s*<\/p>/)
+    expect(payloadError(html)).toMatchObject({
+      status: 418,
+      statusCode: 418,
+      statusText: 'I am a teapot',
+      statusMessage: 'I am a teapot',
+    })
   })
 
   it('reports the error to the runtime exactly once', async () => {

@@ -1,19 +1,17 @@
+import { spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import { isWindows } from 'std-env'
-import { $fetch, fetch, setup, startServer } from '@nuxt/test-utils/e2e'
+import { getRandomPort } from 'get-port-please'
+import { join } from 'pathe'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { $fetch, fetch, startServer } from '@nuxt/test-utils/e2e'
 
-import { isWebpack, runsOncePerBuilderInMatrix } from './matrix'
+import { copyFixture } from './fixture-copy'
+import { isWebpack, projectSuffix, runsOncePerBuilderInMatrix } from './matrix'
+import { buildInProcess, setupFixture } from './utils'
 
-if (runsOncePerBuilderInMatrix) {
-  await setup({
-    rootDir: fileURLToPath(new URL('./fixtures/dynamic-paths', import.meta.url)),
-    dev: false,
-    server: true,
-    browser: false,
-    setupTimeout: (isWindows ? 360 : 120) * 1000,
-  })
-}
+await setupFixture('dynamic-paths', runsOncePerBuilderInMatrix)
 
 // TODO: dynamic paths in dev
 describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
@@ -30,15 +28,6 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
     return true
   }
 
-  it('should work with no overrides', async () => {
-    const html: string = await $fetch<string>('/assets')
-    for (const match of html.matchAll(/(?:href|src)="(.*?)"|url\(([^)]*)\)/g)) {
-      const url = match[1] || match[2]!
-      if (url.startsWith('data:')) { continue }
-      expect(url.startsWith('/_nuxt/') || isPublicFile('/', url)).toBeTruthy()
-    }
-  })
-
   it('should keep url() wrappers in inlined styles', async () => {
     const html: string = await $fetch<string>('/inline-url')
     const inlinedStyles = Array.from(html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g), m => m[1]!).join('\n')
@@ -46,6 +35,24 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
     expect(inlinedStyles).toMatch(/\.inline-public-asset\s*\{\s*background-image:\s*url\(['"]?\/public\.svg['"]?\)/)
     expect(inlinedStyles).toMatch(/\.inline-build-asset\s*\{\s*background-image:\s*url\([^)]*logo[^)]*\.svg\)/)
     expect(inlinedStyles).toMatch(/src:\s*url\(['"]?\/css-only-public-asset\.svg['"]?\)\s*format\(/)
+  })
+
+  it('should only inline the styles of rendered components that opt in', async () => {
+    async function getStyles (path: string) {
+      const html = await $fetch<string>(path)
+      const stylesheets = Array.from(html.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g), m => $fetch<string>(m[1]!))
+      return {
+        inlined: Array.from(html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g), m => m[1]!).join('\n'),
+        linked: (await Promise.all(stylesheets)).join('\n'),
+      }
+    }
+
+    expect((await getStyles('/inline-url')).inlined).not.toMatch(/#__nuxt\s*\{/)
+    for (const [path, rule] of [['/assets', /#__nuxt\s*\{/], ['/script-assets', /\.script-assets\s*\{/]] as const) {
+      const { inlined, linked } = await getStyles(path)
+      expect(inlined, path).not.toMatch(rule)
+      expect(linked, path).toMatch(rule)
+    }
   })
 
   // https://github.com/nuxt/nuxt/issues/14766
@@ -79,23 +86,21 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
     `)
   })
 
-  it('should allow setting base URL and build assets directory', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BUILD_ASSETS_DIR: '/_other/',
-        NUXT_APP_BASE_URL: '/foo/',
-      },
-    })
+  it.each([
+    ['no overrides', {}, '/assets', '/', '/_nuxt/'],
+    ['a base URL and build assets directory', { NUXT_APP_BUILD_ASSETS_DIR: '/_other/', NUXT_APP_BASE_URL: '/foo/' }, '/foo/assets', '/foo/', '/foo/_nuxt/'],
+    ['a relative base URL', { NUXT_APP_BASE_URL: './' }, '/assets', './', './_nuxt/'],
+    ['a CDN URL', { NUXT_APP_BASE_URL: '/foo/', NUXT_APP_CDN_URL: 'https://example.com/', NUXT_APP_BUILD_ASSETS_DIR: '/_cdn/' }, '/foo/assets', 'https://example.com/', 'https://example.com/_nuxt/'],
+  ])('should prefix asset URLs when started with %s', async (_, env, path, base, assetsDir) => {
+    await startServer({ env })
 
-    const html = await $fetch<string>('/foo/assets')
+    const html = await $fetch<string>(path)
     for (const match of html.matchAll(/(?:href|src)="(.*?)"|url\(([^)]*)\)/g)) {
       const url = match[1] || match[2]!
       if (url.startsWith('data:')) { continue }
-      expect(url.startsWith('/foo/_other/') || isPublicFile('/foo/', url)).toBeTruthy()
+      expect(url.startsWith(assetsDir) || isPublicFile(base, url)).toBeTruthy()
+      expect(url).not.toContain('_nuxt/_nuxt')
     }
-
-    // TODO: document as breaking change
-    expect(await $fetch<string>('/foo/url')).toContain('path: /url')
   })
 
   // remove `.fails` when webpack applies the base URL to public assets referenced from templates
@@ -109,22 +114,6 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
     const html = await $fetch<string>('/foo/assets')
     const sources = Array.from(html.matchAll(/<img[^>]+src="([^"]+)"/g), m => m[1]!)
     expect(sources).toContain('/foo/public.svg')
-  })
-
-  it('should allow setting relative baseURL', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BASE_URL: './',
-      },
-    })
-
-    const html = await $fetch<string>('/assets')
-    for (const match of html.matchAll(/(?:href|src)="(.*?)"|url\(([^)]*)\)/g)) {
-      const url = match[1] || match[2]!
-      if (url.startsWith('data:')) { continue }
-      expect(url.startsWith('./_nuxt/') || isPublicFile('./', url)).toBeTruthy()
-      expect(url.startsWith('./_nuxt/_nuxt')).toBeFalsy()
-    }
   })
 
   // https://github.com/nuxt/nuxt/issues/36133
@@ -151,34 +140,43 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
     const { headers } = await fetch('/foo/navigate-to/', { redirect: 'manual' })
 
     expect(headers.get('location')).toEqual('/foo/')
+    // TODO: document as breaking change
+    expect(await $fetch<string>('/foo/url')).toContain('path: /url')
+  })
+})
+
+describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths with a custom build assets directory', () => {
+  let server: ChildProcess | undefined
+  let url: string
+
+  beforeAll(async () => {
+    const rootDir = fileURLToPath(copyFixture('dynamic-paths', `dynamic-paths-custom-assets-${projectSuffix}`))
+    await buildInProcess(rootDir, { app: { buildAssetsDir: '/_other/' } })
+
+    const port = await getRandomPort('127.0.0.1')
+    url = `http://127.0.0.1:${port}`
+    server = spawn(process.execPath, [join(rootDir, '.output/server/index.mjs')], {
+      env: { ...process.env, HOST: '127.0.0.1', PORT: String(port) },
+      stdio: 'ignore',
+    })
+    await vi.waitFor(() => globalThis.fetch(url), { timeout: 30_000, interval: 100 })
+  }, 240 * 1000)
+
+  afterAll(() => {
+    server?.kill()
   })
 
-  it('should allow setting CDN URL', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BASE_URL: '/foo/',
-        NUXT_APP_CDN_URL: 'https://example.com/',
-        NUXT_APP_BUILD_ASSETS_DIR: '/_cdn/',
-      },
-    })
+  it('resolves asset URLs from the directory the app was built with', async () => {
+    const html = await (await globalThis.fetch(url)).text()
 
-    const html = await $fetch<string>('/foo/assets')
-    for (const match of html.matchAll(/(?:href|src)="(.*?)"|url\(([^)]*)\)/g)) {
-      const url = match[1] || match[2]!
-      if (url.startsWith('data:')) { continue }
-      expect(url.startsWith('https://example.com/_cdn/') || isPublicFile('https://example.com/', url)).toBeTruthy()
+    const assets = Array.from(html.matchAll(/(?:href|src)="(\/_other\/[^"]+)"/g), match => match[1]!)
+    expect(assets.length).toBeGreaterThan(0)
+    for (const asset of assets) {
+      expect((await globalThis.fetch(url + asset)).status).toBe(200)
     }
   })
 
-  it.skipIf(isWebpack)('should render relative importmap path with relative path', async () => {
-    await startServer({
-      env: {
-        NUXT_APP_BASE_URL: '',
-        NUXT_APP_BUILD_ASSETS_DIR: 'assets/',
-      },
-    })
-
-    const html = await $fetch<string>('/')
-    expect(html).toContain('<script type="importmap">{"imports":{"#entry":"./assets')
+  it.skipIf(isWebpack)('pins the entry import map to that directory', async () => {
+    expect(await (await globalThis.fetch(url)).text()).toContain('<script type="importmap">{"imports":{"#entry":"/_other/')
   })
 })

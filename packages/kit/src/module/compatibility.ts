@@ -6,7 +6,7 @@ import { loadNuxtModuleInstance } from './install.ts'
 
 function resolveNuxtModuleEntryName (m: NuxtOptions['modules'][number]): string | false {
   if (typeof m === 'object' && !Array.isArray(m)) {
-    return (m as any as NuxtModule).name
+    return (m as NuxtModule).name
   }
   if (Array.isArray(m)) {
     return resolveNuxtModuleEntryName(m[0])
@@ -57,7 +57,7 @@ export async function getNuxtModuleVersion (module: string | NuxtModule, nuxt: N
     }
   }
   // it's possible that the module will be installed, it just hasn't been done yet, preemptively load the instance
-  if (hasNuxtModule(moduleMeta.name)) {
+  if (hasNuxtModule(moduleMeta.name, nuxt)) {
     const { nuxtModule, buildTimeModuleMeta } = await loadNuxtModuleInstance(moduleMeta.name, nuxt)
     return buildTimeModuleMeta.version || await nuxtModule.getMeta?.().then(r => r.version) || false
   }

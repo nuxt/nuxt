@@ -2,7 +2,7 @@ import { createUnplugin } from 'unplugin'
 import { generateTransform, rolldownString } from 'rolldown-string'
 import { hash } from 'ohash'
 
-import { isAbsolute, join, parse } from 'pathe'
+import { isAbsolute, parse, relative } from 'pathe'
 import { camelCase } from 'scule'
 import escapeRE from 'escape-string-regexp'
 import { ScopeTracker, type ScopeTrackerNode, parseAndWalk, walk } from 'oxc-walker'
@@ -11,22 +11,37 @@ import { buildDiagnostics } from '@nuxt/kit/internal'
 import type { KeyedFunction } from '@nuxt/schema'
 import type { ESTree } from 'rolldown/utils'
 
-import { parseStaticImports } from '../../core/utils/static-imports.ts'
+import { vitestCacheKey } from '../../core/utils/index.ts'
+import { getStaticImports } from '../../core/utils/static-imports.ts'
 import { MACRO_QUERY_RE, NUXT_LIB_RE, STYLE_QUERY_RE, SUPPORTED_EXT_RE, isWhitespace, stripExtension } from '../../utils.ts'
 import { type FunctionCallMetadata, parseStaticExportIdentifiers, parseStaticFunctionCall, processImports } from '../../core/utils/parse-utils.ts'
+import { resolveImportPath } from '../utils.ts'
 
 interface KeyedFunctionsOptions {
   keyedFunctions: KeyedFunction[]
   getKeyedFunctions?: () => KeyedFunction[]
   alias: Record<string, string>
-  // TODO: remove in Nuxt 5
-  appDir: string
+  rootDir: string
   dev?: boolean
 }
 
 const stringTypes: Array<string | undefined> = ['Literal', 'TemplateLiteral']
-const SCRIPT_RE = /(?<=<script[^>]*>)[\s\S]*?(?=<\/script>)/i
 const NUXT_INJECTED_MARKER = '/* nuxt-injected */'
+
+/** Core composables that take an explicit string key, by the position of that key */
+const explicitKeyArguments: Record<string, { index: number, source: string }> = {
+  useState: { index: 0, source: '#app/composables/state' },
+  useFetch: { index: 1, source: '#app/composables/fetch' },
+  useLazyFetch: { index: 1, source: '#app/composables/fetch' },
+  useAsyncData: { index: 0, source: '#app/composables/asyncData' },
+  useLazyAsyncData: { index: 0, source: '#app/composables/asyncData' },
+}
+
+const appExports = new Map<string, string>([
+  ...Object.entries(explicitKeyArguments).map(([name, { source }]) => [name, source] as const),
+  ['callOnce', '#app/composables/once'],
+  ['defineNuxtComponent', '#app/composables/component'],
+])
 
 /**
  * Builds the lookup state from a list of keyed functions.
@@ -35,7 +50,7 @@ const NUXT_INJECTED_MARKER = '/* nuxt-injected */'
  * It does NOT include local import renames — the transform handler builds per-file local
  * name mappings separately. The `source`s have resolved aliases and are without extensions.
  */
-function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[]) {
+function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[], { alias, dev }: KeyedFunctionsOptions) {
   const namesToSourcesToFunctionMeta = new Map<string, Map<string, KeyedFunction>>()
   // filenames (without extension) of files that have a `default` keyed function export
   const defaultExportSources = new Set<string>()
@@ -50,7 +65,7 @@ function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[]) {
       functionName = camelCase(parsedSource.name)
     }
 
-    if (import.meta.dev) {
+    if (dev) {
       const sourcesToFunctionMeta = namesToSourcesToFunctionMeta.get(functionName)
       const existingEntry = sourcesToFunctionMeta?.get(fnSource)
       if (existingEntry?.source && existingEntry.source === fnSource) {
@@ -70,6 +85,17 @@ function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[]) {
     })
   }
 
+  const barrels = new Set(['#app', 'nuxt/app', '#app/composables'].map(source => stripExtension(resolveAlias(source, alias))))
+  for (const [name, sources] of namesToSourcesToFunctionMeta) {
+    const source = appExports.get(name)
+    if (!source) { continue }
+    const meta = sources.get(stripExtension(resolveAlias(source, alias)))
+    if (!meta) { continue }
+    for (const barrel of barrels) {
+      if (!sources.has(barrel)) { sources.set(barrel, meta) }
+    }
+  }
+
   // resolved paths of all the sources WITHOUT EXTENSIONS
   const sources = new Set<string>()
   for (const sourcesToFunctionMeta of namesToSourcesToFunctionMeta.values()) {
@@ -84,18 +110,23 @@ function buildKeyedFunctionsState (keyedFunctions: KeyedFunction[]) {
   return { namesToSourcesToFunctionMeta, defaultExportSources, sources, codeIncludeRE }
 }
 
+function getImportedFunctionName (directImport: { originalName: string, source: string }) {
+  return directImport.originalName === 'default' ? camelCase(parse(directImport.source).name) : directImport.originalName
+}
+
 export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUnplugin(() => {
   // Build initial state from the static keyedFunctions list
-  let state = buildKeyedFunctionsState(options.keyedFunctions)
-  let lastKeyedFunctionsLength = options.keyedFunctions.length
+  let state = buildKeyedFunctionsState(options.keyedFunctions, options)
+  let keyedFunctionsKey = JSON.stringify(options.keyedFunctions)
 
   // In dev mode with a reactive getter, rebuild state when data changes
   function getState () {
     if (options.dev && options.getKeyedFunctions) {
       const current = options.getKeyedFunctions()
-      if (current.length !== lastKeyedFunctionsLength) {
-        state = buildKeyedFunctionsState(current)
-        lastKeyedFunctionsLength = current.length
+      const currentKey = JSON.stringify(current)
+      if (currentKey !== keyedFunctionsKey) {
+        state = buildKeyedFunctionsState(current, options)
+        keyedFunctionsKey = currentKey
       }
     }
     return state
@@ -104,6 +135,10 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
   return {
     name: 'nuxt:compiler:keyed-functions',
     enforce: 'post',
+    vite: vitestCacheKey(() => {
+      getState()
+      return keyedFunctionsKey
+    }),
     transform: {
       filter: {
         id: {
@@ -123,13 +158,29 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           if (!codeIncludeRE.test(code)) { return }
         }
 
-        const { 0: script = code, index: codeIndex = 0 } = code.match(SCRIPT_RE) || { 0: code, index: 0 }
         const id = stripExtension(_id)
-
-        const { directImports, namespaces } = processImports(parseStaticImports(script, _id), options.alias)
 
         // consider exports when processing a file that exports a keyed function
         const shouldConsiderExports = sources.has(id)
+
+        const scopeTracker = new ScopeTracker({
+          preserveExitedScopes: true,
+        })
+
+        // pre-pass to collect hoisted identifiers & exports
+        const exportNodes: Array<ESTree.ExportNamedDeclaration | ESTree.ExportDefaultDeclaration> = []
+        const { program, module } = parseAndWalk(code, _id, {
+          scopeTracker,
+          enter (node) {
+            if (shouldConsiderExports && (node.type === 'ExportNamedDeclaration' || node.type === 'ExportDefaultDeclaration')) {
+              exportNodes.push(node)
+            }
+          },
+        })
+
+        scopeTracker.freeze()
+
+        const { directImports, namespaces } = processImports(getStaticImports(code, module.staticImports), options.alias)
 
         // all local names that refer to a keyed function
         // mapped to their exported names
@@ -137,11 +188,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
 
         const possibleLocalFunctionNames = new Set<string>(namesToSourcesToFunctionMeta.keys())
         for (const [localName, directImport] of directImports) {
-          // add import names that refer to keyed functions
-          const functionName = directImport.originalName === 'default'
-            ? camelCase(parse(directImport.source).name)
-            : directImport.originalName
-          if (namesToSourcesToFunctionMeta.has(functionName)) {
+          if (namesToSourcesToFunctionMeta.has(getImportedFunctionName(directImport))) {
             possibleLocalFunctionNames.add(localName)
           }
         }
@@ -160,70 +207,32 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           // check static direct imports
           const directImport = directImports.get(localName)
           if (directImport) {
-            const functionName = directImport.originalName === 'default'
-              ? camelCase(parse(directImport.source).name)
-              : directImport.originalName
-
-            const sourcesToMetas = namesToSourcesToFunctionMeta.get(functionName)
-            if (!sourcesToMetas) { return }
-
-            const fnMeta = sourcesToMetas.get(source)
-            if (fnMeta) { return fnMeta }
-
-            // TODO: remove in Nuxt 5
-            if (source.startsWith(options.appDir)) {
-              for (const [fnSource, meta] of sourcesToMetas) {
-                if (meta.name !== functionName || !fnSource.startsWith(options.appDir)) { continue }
-                return meta
-              }
-            }
-
-            return
+            const functionName = getImportedFunctionName(directImport)
+            return namesToSourcesToFunctionMeta.get(functionName)?.get(source)
           }
 
           // check local names
           return namesToSourcesToFunctionMeta.get(localName)?.get(source)
         }
 
-        // TODO: use async walker or create sync version of `resolvePath` from kit
-        function _resolvePath (path: string) {
-          let p = path
-          if (isAbsolute(p)) { return p }
-          p = resolveAlias(p, options.alias)
-          if (isAbsolute(p)) { return p }
-          return join(parse(id).dir, p)
-        }
+        const _resolvePath = (path: string) => resolveImportPath(path, options.alias, id)
 
         const s = rolldownString(code, _id, meta)
         let count = 0
+        const relativeID = isAbsolute(_id) ? relative(options.rootDir, _id) : _id
 
-        const scopeTracker = new ScopeTracker({
-          preserveExitedScopes: true,
-        })
-
-        // pre-pass to collect hoisted identifiers & exports
-        const { program } = parseAndWalk(code, _id, {
-          scopeTracker,
-          enter (node) {
-            if (!shouldConsiderExports) { return }
-            if (node.type !== 'ExportNamedDeclaration' && node.type !== 'ExportDefaultDeclaration') { return }
-
-            const result = parseStaticExportIdentifiers(node)
-            for (const exportMeta of result) {
-              const { localName, exportedName } = exportMeta
-              const functionName = exportedName === 'default'
-                ? camelCase(parse(id).name)
-                // the function cannot look up function meta by local names yet,
-                // so we need to use the `exportedName` instead because that is the one
-                // that's used in the keyed functions definition
-                : getFunctionMetaByLocalName(exportedName, id)?.name
-              if (!functionName) { continue }
-              localNamesToExportedName.set(localName, functionName)
-            }
-          },
-        })
-
-        scopeTracker.freeze()
+        for (const node of exportNodes) {
+          for (const { localName, exportedName } of parseStaticExportIdentifiers(node)) {
+            const functionName = exportedName === 'default'
+              ? camelCase(parse(id).name)
+              // the function cannot look up function meta by local names yet,
+              // so we need to use the `exportedName` instead because that is the one
+              // that's used in the keyed functions definition
+              : getFunctionMetaByLocalName(exportedName, id)?.name
+            if (!functionName) { continue }
+            localNamesToExportedName.set(localName, functionName)
+          }
+        }
 
         // add exported local identifiers that refer to keyed functions
         for (const localName of localNamesToExportedName.keys()) {
@@ -233,11 +242,10 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
         const LOCAL_FUNCTION_NAMES_RE = new RegExp(`\\b(${[...possibleLocalFunctionNames].map(f => escapeRE(f)).join('|')})\\b`)
 
         function processKeyedFunction (
-          walkContext: ThisParameterType<NonNullable<Parameters<typeof walk>[1]['enter']>>, // TODO: export type from `oxc-walker`
           node: ESTree.Node,
           handler: (ctx: { parsedCall: FunctionCallMetadata, fnMeta: KeyedFunction }) => void,
         ) {
-          if (node.type !== 'CallExpression' && node.type !== 'ChainExpression') { return }
+          if (node.type !== 'CallExpression') { return }
           const parsedCall = parseStaticFunctionCall(node, LOCAL_FUNCTION_NAMES_RE)
           if (!parsedCall) { return }
 
@@ -258,14 +266,12 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           }
 
           if (!importSourceResolved) {
-            walkContext.skip()
             return
           }
 
           const fnMeta = getFunctionMetaByLocalName(parsedCall.name, importSourceResolved)
 
           if (!fnMeta) {
-            walkContext.skip()
             return
           }
 
@@ -278,7 +284,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               // do not skip when there is a spread element (we don't know how many arguments there are)
               && !parsedCall.callExpression.arguments.some(a => a.type === 'SpreadElement')
             ) {
-              walkContext.skip()
               return
             }
 
@@ -297,13 +302,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
                     && fnMeta.name === 'default'
                   )
                 )
-                && (
-                  // the function is imported from the correct source
-                  stripExtension(fnMeta.source) === importSourceResolved
-                  // TODO: remove in Nuxt 5
-                  // or the function is from the Nuxt source (`#app` barrel export, for example)
-                  || fnMeta.source.startsWith(options.appDir)
-                )
               )
               // or the function is defined in the current file, and we're considering the root level scope declaration
               || (localNamesToExportedName.has(parsedCall.name) && functionScopeTrackerNode?.scope === '') // TODO: add support for checking root scope in `oxc-walker`
@@ -311,7 +309,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               handler({ parsedCall, fnMeta })
             }
 
-            walkContext.skip()
             return
           }
 
@@ -329,8 +326,6 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               handler({ parsedCall, fnMeta })
             }
 
-            // prevent descending into CallExpression of a ChainExpression
-            walkContext.skip()
             return
           }
         }
@@ -338,7 +333,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
         walk(program, {
           scopeTracker,
           enter (node) {
-            processKeyedFunction(this, node, ({ parsedCall, fnMeta }) => {
+            processKeyedFunction(node, ({ parsedCall, fnMeta }) => {
               // (workaround for webpack calling the build plugin multiple times on the same file in some cases)
               // skip key injection if we already injected one
               const lastArgument = parsedCall.callExpression.arguments[parsedCall.callExpression.arguments.length - 1]
@@ -350,7 +345,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
                 let wasKeyInjected = true
                 for (let i = 0; i < NUXT_INJECTED_MARKER.length; i++) {
                   // the magic comment does not match, we have not injected a key yet
-                  if (code[codeIndex + lastArgument.end + 1 + i] !== NUXT_INJECTED_MARKER[i]) {
+                  if (code[lastArgument.end + 1 + i] !== NUXT_INJECTED_MARKER[i]) {
                     wasKeyInjected = false
                     break
                   }
@@ -359,40 +354,23 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               }
 
               // skip key injection for Nuxt internal composables when they already have a key
-              switch (parsedCall.name) {
-                case 'useState':
-                  if (
-                    stringTypes.includes(parsedCall.callExpression.arguments[0]?.type)
-                    && stripExtension(fnMeta.source) === stripExtension(resolveAlias('#app/composables/state', options.alias))
-                  ) { return }
-                  break
-                case 'useFetch':
-                case 'useLazyFetch':
-                  if (
-                    stringTypes.includes(parsedCall.callExpression.arguments[1]?.type)
-                    && stripExtension(fnMeta.source) === stripExtension(resolveAlias('#app/composables/fetch', options.alias))
-                  ) { return }
-                  break
-
-                case 'useAsyncData':
-                case 'useLazyAsyncData':
-                  if (
-                    stringTypes.includes(parsedCall.callExpression.arguments[0]?.type)
-                    && stripExtension(fnMeta.source) === stripExtension(resolveAlias('#app/composables/asyncData', options.alias))
-                  ) { return }
-                  break
-              }
+              const explicitKey = explicitKeyArguments[fnMeta.name]
+              if (
+                explicitKey
+                && stringTypes.includes(parsedCall.callExpression.arguments[explicitKey.index]?.type)
+                && stripExtension(fnMeta.source) === stripExtension(resolveAlias(explicitKey.source, options.alias))
+              ) { return }
 
               // inject a key to the function call
-              let i = codeIndex + parsedCall.callExpression.end - 2 // char before the closing `)`
-              while (i >= codeIndex + parsedCall.callExpression.start && isWhitespace(code[i])) {
+              let i = parsedCall.callExpression.end - 2 // char before the closing `)`
+              while (i >= parsedCall.callExpression.start && isWhitespace(code[i])) {
                 i--
               }
               const endsWithComma = code[i] === ','
 
               s.appendLeft(
-                codeIndex + parsedCall.callExpression.end - 1,
-                (parsedCall.callExpression.arguments.length && !endsWithComma ? ', ' : '') + '\'$' + hash(`${_id}-${++count}`).slice(0, 10) + `' ${NUXT_INJECTED_MARKER}`,
+                parsedCall.callExpression.end - 1,
+                (parsedCall.callExpression.arguments.length && !endsWithComma ? ', ' : '') + '\'$' + hash(`${relativeID}-${++count}`).slice(0, 10) + `' ${NUXT_INJECTED_MARKER}`,
               )
             })
           },

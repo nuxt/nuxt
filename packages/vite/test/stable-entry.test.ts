@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { buildNuxt, loadNuxt } from '@nuxt/kit'
 import { join } from 'pathe'
+import type { NuxtConfig } from '@nuxt/schema'
+import { setBuildOutput } from '@nuxt/kit'
+
+import { buildFixture } from './utils.ts'
 
 const tmpDir = fileURLToPath(new URL('./.tmp/stable-entry', import.meta.url))
 
@@ -39,34 +42,51 @@ async function writeApp (extraPages: number) {
   }
 }
 
-async function build () {
-  const nuxt = await loadNuxt({
-    cwd: tmpDir,
-    ready: true,
-    dev: false,
-    overrides: {
-      compatibilityDate: 'latest',
-      devtools: { enabled: false },
-      ssr: true,
+// a plugin pulls a module into the entry's static graph, and a code splitting group
+// moves that module into its own chunk, so the entry statically imports a chunk
+// that the nested lazy component only reaches through `#entry`. The marker keeps the
+// entry chunk distinguishable from that chunk in the assertions below
+async function writeSharedChunk (version: number) {
+  await mkdir(join(tmpDir, 'app/plugins'), { recursive: true })
+  await mkdir(join(tmpDir, 'app/utils'), { recursive: true })
+  await writeFile(join(tmpDir, 'app/plugins/shared.ts'), [
+    'import { sharedValue } from \'../utils/shared\'',
+    '',
+    'export default defineNuxtPlugin(() => ({ provide: { sharedValue, entryMarker: \'entry-chunk\' } }))',
+  ].join('\n'))
+  await writeFile(join(tmpDir, 'app/utils/shared.ts'), `export const sharedValue = ${JSON.stringify(`shared ${version}`)}`)
+}
+
+const sharedChunkConfig = {
+  vite: {
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [{ name: 'shared', test: /[\\/]utils[\\/]shared\.ts$/ }],
+          },
+        },
+      },
     },
-  })
+  },
+}
 
-  try {
-    await buildNuxt(nuxt)
-  } finally {
-    await nuxt.close()
-  }
+async function build (overrides: NuxtConfig = {}) {
+  let buildAssetsDir = ''
+  await buildFixture(tmpDir, { ssr: true, ...overrides }, (nuxt) => { buildAssetsDir = nuxt.options.app.buildAssetsDir })
 
-  const dir = join(tmpDir, '.output/public', nuxt.options.app.buildAssetsDir.replace(/^\/+/, ''))
+  const dir = join(tmpDir, '.output/public', buildAssetsDir.replace(/^\/+/, ''))
   const chunks: Record<string, string> = {}
+  const contents: Record<string, string> = {}
   let importsEntrySpecifier = false
   for (const file of await readdir(dir)) {
     if (!file.endsWith('.js')) { continue }
-    const contents = await readFile(join(dir, file), 'utf8')
-    importsEntrySpecifier ||= contents.includes('"#entry"')
-    chunks[file] = createHash('sha256').update(contents).digest('hex')
+    const code = await readFile(join(dir, file), 'utf8')
+    importsEntrySpecifier ||= code.includes('"#entry"')
+    chunks[file] = createHash('sha256').update(code).digest('hex')
+    contents[file] = code
   }
-  return { chunks, importsEntrySpecifier }
+  return { chunks, contents, importsEntrySpecifier }
 }
 
 // https://github.com/nuxt/nuxt/issues/36136
@@ -93,5 +113,48 @@ describe('stable entry', () => {
 
     const collisions = shared.filter(file => before.chunks[file] !== after.chunks[file])
     expect(collisions).toEqual([])
+  }, 240 * 1000)
+
+  it('emits identical content for unchanged chunks when a chunk imported by the entry changes', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+
+    await writeApp(0)
+    await writeSharedChunk(1)
+    const before = await build(sharedChunkConfig)
+
+    await writeSharedChunk(2)
+    const after = await build(sharedChunkConfig)
+
+    expect(before.importsEntrySpecifier).toBe(true)
+
+    const entryChunk = Object.keys(before.contents).find(file => before.contents[file]!.includes('entry-chunk'))
+    const sharedChunk = Object.keys(before.contents).find(file => before.contents[file]!.includes('shared 1'))
+    expect(entryChunk).toBeDefined()
+    expect(sharedChunk).toBeDefined()
+    // guard against the shared module being inlined into the entry, which would leave the
+    // second build with nothing to collide on
+    expect(before.contents[entryChunk!]).toContain(sharedChunk!)
+
+    const shared = Object.keys(before.chunks).filter(file => file in after.chunks)
+    expect(shared.length).toBeGreaterThan(0)
+
+    const collisions = shared.filter(file => before.chunks[file] !== after.chunks[file])
+    expect(collisions).toEqual([])
+  }, 240 * 1000)
+
+  it('builds a synchronous entry chunk name body that is not an expression export', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+
+    await writeApp(0)
+    await buildFixture(tmpDir, { ssr: true }, (nuxt) => {
+      nuxt.hook('vite:configResolved', () => {
+        setBuildOutput('entryChunkName', () => 'const file = "custom-entry.js"\nexport { file as entryFileName }', nuxt)
+      })
+    })
+
+    const serverDir = join(tmpDir, '.output/server')
+    const files = await readdir(serverDir, { recursive: true })
+    const server = await Promise.all(files.filter(file => file.endsWith('.mjs')).map(file => readFile(join(serverDir, file), 'utf8')))
+    expect(server.join('\n')).toContain('custom-entry.js')
   }, 240 * 1000)
 })

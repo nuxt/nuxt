@@ -1,5 +1,4 @@
-import type { SerializableHead } from '@unhead/vue/types'
-import type { CreateServerHeadOptions } from '@unhead/vue/server'
+import type { CreateServerHeadOptions, SerializableHead } from 'unhead/types'
 
 /**
  * Build-time configuration for the SSR renderer, provided by the configured
@@ -28,6 +27,8 @@ export const NUXT_NO_SCRIPTS_PROD: boolean = false
 export const NUXT_INLINE_STYLES: boolean = false
 /** Whether cross-document view transitions are enabled. */
 export const NUXT_VIEW_TRANSITIONS: boolean = false
+/** Whether the speculation rules tag for `noScripts` routes is emitted. */
+export const NUXT_SPECULATION_RULES: boolean = true
 /** `href_matches` patterns for routes served without scripts. */
 export const NUXT_NO_SCRIPTS_PATTERNS: string[] = []
 /** `href_matches` patterns for every page route. */
@@ -36,6 +37,8 @@ export const NUXT_PAGE_PATTERNS: string[] = []
 export const NUXT_EARLY_404: boolean = false
 /** Matcher compiled from every page route, present when {@link NUXT_EARLY_404} is set. */
 export const NUXT_PAGE_MATCHER: ((method: string, path: string) => unknown) | undefined = undefined
+/** Matcher resolving a path to the page sources preloaded by client-only responses. */
+export const NUXT_SPA_PAGE_MATCHER: ((method: string, path: string) => { data: string[] } | undefined) | undefined = undefined
 /** Whether the renderer renders the error page itself, rather than the server runtime doing it. */
 export const NUXT_INLINE_ERROR_RENDERING: boolean = false
 /** Whether `error.data` reaches the error page stringified. */
@@ -50,13 +53,15 @@ export const NUXT_RUNTIME_PAYLOAD_EXTRACTION: boolean = false
 export const NUXT_SSR_STREAMING: boolean = false
 /** User agents that are served a buffered response even when streaming is enabled. */
 export const NUXT_SSR_STREAMING_BOT_RE: RegExp = /^$/
+/** Whether prefetch hints are rendered inert and activated by the client once the app is ready. */
+export const NUXT_DEFER_PREFETCH_HINTS: boolean = true
 
 /** Head entries configured in `app.head`. */
 export const appHead: SerializableHead = {}
 export const appRootTag: string = 'div'
-export const appRootAttrs: Record<string, string> = { id: '__nuxt' }
+export const appRootAttrs: Record<string, string | false> = { id: '__nuxt' }
 export const appTeleportTag: string = 'div'
-export const appTeleportAttrs: Record<string, string> = { id: 'teleports' }
+export const appTeleportAttrs: Record<string, string | false> = { id: 'teleports' }
 export const appSpaLoaderTag: string = 'div'
 export const appSpaLoaderAttrs: Record<string, string> = { id: '__nuxt-loader' }
 export const spaLoadingTemplateOutside: boolean = false
@@ -77,3 +82,5 @@ export const unheadOptions: CreateServerHeadOptions = {}
 export const renderSSRHeadOptions: { omitLineBreaks?: boolean } = {}
 /** File name of the streaming bootstrap chunk, when SSR streaming is enabled. */
 export const iifeChunkFileName: string | undefined = undefined
+/** Head entries hoisted out of the app component, which an SPA shell renders after `appHead`. */
+export const appComponentHead: SerializableHead[] = []

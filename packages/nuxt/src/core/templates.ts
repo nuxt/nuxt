@@ -1,23 +1,19 @@
 import { existsSync } from 'node:fs'
 import { genArrayFromRaw, genDynamicImport, genExport, genImport, genObjectFromRawEntries, genSafeVariableName, genString } from 'knitwork'
 import { isAbsolute, join, relative, resolve } from 'pathe'
-import type { JSValue } from 'untyped'
-import { generateTypes, resolveSchema } from 'untyped'
 import escapeRE from 'escape-string-regexp'
 import { resolveModulePath } from 'exsolve'
 import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
-import { tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, useServerBuild } from '@nuxt/kit/internal'
+import { runWithNuxtContext, tryUseNitro } from '@nuxt/kit'
+import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
-import { annotatePlugins, checkForCircularDependencies, filterPluginDependencies, hasIslandOptOutPlugins, hasParallelPlugins, hasPluginDependencies, hasPluginHooks, sortPluginsByDependsOn } from './app.ts'
+import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
+import type { PluginCapability } from './app.ts'
 import { setPluginDependenciesForMode } from './plugins/plugin-metadata.ts'
 import { EXTENSION_RE } from './utils/index.ts'
-import { createNormalizedRouteRulesRouter, normalizePathCode, resolveRouteRulesRoutes } from './utils/route-rules.ts'
-import type { RouteRulesRouter } from './utils/route-rules.ts'
-import type { Nuxt, NuxtApp, NuxtOptions, NuxtTemplate } from 'nuxt/schema'
-import type { Nitro } from 'nitro/types'
+import type { Nuxt, NuxtApp, NuxtOptions, NuxtPage, NuxtTemplate } from 'nuxt/schema'
 
 const defuPath = resolveModulePath('defu', { try: true, from: import.meta.url }) ?? 'defu'
 const ufoPath = resolveModulePath('ufo', { try: true, from: import.meta.url }) ?? 'ufo'
@@ -82,7 +78,7 @@ export const testComponentWrapperTemplate: NuxtTemplate = {
   filename: 'test-component-wrapper.mjs',
   dependsOn: [],
   getContents: (ctx) => {
-    const needsComponentMap = ctx.nuxt.options.builder === '@nuxt/webpack-builder' || ctx.nuxt.options.builder === '@nuxt/rspack-builder'
+    const needsComponentMap = ctx.nuxt.options.builder === '@nuxt/webpack-builder' || ctx.nuxt.options.builder === '@nuxt/rspack-builder' || ctx.nuxt.options.builder === '@nuxt/rsbuild-builder'
     if (!ctx.nuxt.options.test || !ctx.nuxt.options.dev || !needsComponentMap) {
       return genExport(resolve(ctx.nuxt.options.appDir, 'components/test-component-wrapper'), ['default'])
     }
@@ -110,51 +106,35 @@ export const cssTemplate: NuxtTemplate = {
 }
 
 const PLUGIN_TEMPLATE_RE = /_(?:45|46|47)/g
-export const clientPluginTemplate: NuxtTemplate = {
-  filename: 'plugins.client.mjs',
-  dependsOn: ['plugins'],
-  async getContents (ctx) {
-    const allPlugins = await annotatePlugins(ctx.nuxt, ctx.app.plugins.filter(p => ctx.nuxt.options.dev || !p.mode || p.mode !== 'server'))
-    const clientPlugins = sortPluginsByDependsOn(filterPluginDependencies(allPlugins.filter(p => !p.mode || p.mode !== 'server'), { warn: ctx.nuxt.options.dev, mode: 'client', allPlugins }))
-    setPluginDependenciesForMode(ctx.nuxt, 'client', clientPlugins)
-    checkForCircularDependencies(clientPlugins)
-    const exports: string[] = []
-    const imports: string[] = []
-    for (const plugin of clientPlugins) {
-      const path = relative(ctx.nuxt.options.rootDir, plugin.src)
-      const variable = genSafeVariableName(filename(plugin.src) || path).replace(PLUGIN_TEMPLATE_RE, '_') + '_' + hash(path).replace(/-/g, '_')
-      exports.push(variable)
-      imports.push(genImport(plugin.src, variable))
-    }
-    return [
-      ...imports,
-      `export default ${genArrayFromRaw(exports)}`,
-    ].join('\n')
-  },
+function createPluginTemplate (mode: 'client' | 'server'): NuxtTemplate {
+  const excludedMode = mode === 'client' ? 'server' : 'client'
+  return {
+    filename: `plugins.${mode}.mjs`,
+    dependsOn: ['plugins'],
+    async getContents ({ nuxt, app }) {
+      // in dev, plugins for the other mode are annotated too, for the cross-mode dependency warning
+      const allPlugins = await annotatePlugins(nuxt, app.plugins.filter(p => nuxt.options.dev || p.mode !== excludedMode))
+      const isProductionBuild = !nuxt.options.dev && !nuxt.options._prepare
+      const plugins = sortPluginsByDependsOn(breakCircularDependencies(filterPluginDependencies(allPlugins.filter(p => p.mode !== excludedMode), { warn: nuxt.options.dev, mode, allPlugins }), isProductionBuild ? () => {} : undefined))
+      setPluginDependenciesForMode(nuxt, mode, plugins)
+      const exports: string[] = []
+      const imports: string[] = []
+      for (const plugin of plugins) {
+        const path = relative(nuxt.options.rootDir, plugin.src)
+        const variable = genSafeVariableName(filename(plugin.src) || path).replace(PLUGIN_TEMPLATE_RE, '_') + '_' + hash(path).replace(/-/g, '_')
+        exports.push(variable)
+        imports.push(genImport(plugin.src, variable))
+      }
+      return [
+        ...imports,
+        `export default ${genArrayFromRaw(exports)}`,
+      ].join('\n')
+    },
+  }
 }
 
-export const serverPluginTemplate: NuxtTemplate = {
-  filename: 'plugins.server.mjs',
-  dependsOn: ['plugins'],
-  async getContents (ctx) {
-    const allPlugins = await annotatePlugins(ctx.nuxt, ctx.app.plugins.filter(p => ctx.nuxt.options.dev || !p.mode || p.mode !== 'client'))
-    const serverPlugins = sortPluginsByDependsOn(filterPluginDependencies(allPlugins.filter(p => !p.mode || p.mode !== 'client'), { warn: ctx.nuxt.options.dev, mode: 'server', allPlugins }))
-    setPluginDependenciesForMode(ctx.nuxt, 'server', serverPlugins)
-    checkForCircularDependencies(serverPlugins)
-    const exports: string[] = []
-    const imports: string[] = []
-    for (const plugin of serverPlugins) {
-      const path = relative(ctx.nuxt.options.rootDir, plugin.src)
-      const variable = genSafeVariableName(filename(plugin.src) || path).replace(PLUGIN_TEMPLATE_RE, '_') + '_' + hash(path).replace(/-/g, '_')
-      exports.push(variable)
-      imports.push(genImport(plugin.src, variable))
-    }
-    return [
-      ...imports,
-      `export default ${genArrayFromRaw(exports)}`,
-    ].join('\n')
-  },
-}
+export const clientPluginTemplate = createPluginTemplate('client')
+export const serverPluginTemplate = createPluginTemplate('server')
 
 const TS_RE = /\.[cm]?tsx?$/
 const JS_LETTER_RE = /\.(?<letter>[cm])?jsx?$/
@@ -172,7 +152,7 @@ export const pluginsDeclaration: NuxtTemplate = {
       return app.templates.some(t => t.write && path === t.dst) || existsSync(path)
     }
 
-    for (const plugin of await annotatePlugins(nuxt, app.plugins)) {
+    for (const plugin of await annotatePlugins(nuxt, app.plugins.filter(plugin => !plugin._skipTypes))) {
       if (plugin.name) {
         pluginNames.push(`'${plugin.name}'`)
       }
@@ -195,8 +175,6 @@ export const pluginsDeclaration: NuxtTemplate = {
         }
         tsImports.push(relativePath)
       }
-
-      // No declaration found that TypeScript can use
     }
 
     return `// Generated by Nuxt'
@@ -204,7 +182,7 @@ import type { Plugin } from '#app'
 
 type Decorate<T extends Record<string, any>> = { [K in keyof T as K extends string ? \`$\${K}\` : never]: T[K] }
 
-type InjectionType<A extends Plugin> = A extends {default: Plugin<infer T>} ? Decorate<T> : unknown
+type InjectionType<A> = A extends {default: Plugin<infer T>} ? Decorate<T> : unknown
 
 type NuxtAppInjections = \n  ${tsImports.map(p => `InjectionType<typeof ${genDynamicImport(p, { wrapper: false })}>`).join(' &\n  ')}
 
@@ -226,36 +204,23 @@ export { }
 }
 
 const IMPORT_NAME_RE = /\.\w+$/
+
+/** Module config keys that Nuxt itself resolves, so `NuxtOptions` already declares their type. */
+const RESOLVED_MODULE_CONFIG_KEYS = new Set(['devtools', 'telemetry'])
 const GIT_RE = /^git\+/
 export const schemaTemplate: NuxtTemplate = {
   filename: 'types/runtime-config.d.ts',
   dependsOn: [],
-  getContents: async ({ nuxt }) => {
-    const privateRuntimeConfig = Object.create(null)
-    for (const key in nuxt.options.runtimeConfig) {
-      if (key !== 'public' && key !== 'nitro') {
-        privateRuntimeConfig[key] = nuxt.options.runtimeConfig[key]
-      }
-    }
+  getContents: ({ nuxt }) => {
+    const schema = getRuntimeConfigSchema(nuxt.options.runtimeConfig, nuxt.options._runtimeConfigSchemas)
+    const { public: publicNode, ...privateProperties } = schema.p
+    const publicSchema = typeof publicNode === 'object' && 'p' in publicNode ? publicNode : { p: {} }
+    const { public: publicConfig, ...privateConfig } = nuxt.options.runtimeConfig
 
     return [
       `import { RuntimeConfig as UserRuntimeConfig } from 'nuxt/schema'`,
-      generateTypes(await resolveSchema(privateRuntimeConfig as Record<string, JSValue>),
-        {
-          interfaceName: 'SharedRuntimeConfig',
-          addExport: false,
-          addDefaults: false,
-          allowExtraKeys: false,
-          indentation: 2,
-        }),
-      generateTypes(await resolveSchema(nuxt.options.runtimeConfig.public as Record<string, JSValue>),
-        {
-          interfaceName: 'SharedPublicRuntimeConfig',
-          addExport: false,
-          addDefaults: false,
-          allowExtraKeys: false,
-          indentation: 2,
-        }),
+      `interface SharedRuntimeConfig ${runtimeConfigSchemaToType({ p: privateProperties, r: schema.r }, privateConfig)}`,
+      `interface SharedPublicRuntimeConfig ${runtimeConfigSchemaToType(publicSchema, publicConfig)}`,
       ...['nuxt/schema', '@nuxt/schema'].flatMap(module => [
         `declare module '${module}' {`,
         `  interface RuntimeConfig extends SharedRuntimeConfig {}`,
@@ -298,19 +263,24 @@ export const schemaNodeTemplate: NuxtTemplate = {
 
     const modules: [string, string, NuxtOptions['_installedModules'][number]][] = []
     for (const m of nuxt.options._installedModules) {
-      // modules without sufficient metadata
       if (!m.meta || !m.meta.configKey || !m.meta.name) {
         continue
       }
-      // core nuxt modules
       if (m.meta.name.startsWith('nuxt:') || m.meta.name === 'nuxt-config-schema') {
         continue
       }
       modules.push([genString(m.meta.configKey), getImportName(m.entryPath || m.meta.name), m])
     }
 
+    // `defineNuxtModule` passes the input type of a module schema as `'~input'` in the defaults type argument
+    const moduleInputType = (importName: string, fallback = 'Partial<O>') => `typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<any, infer D, false> ? D extends { '~input': infer I } ? unknown extends I ? ${fallback} : I : ${fallback} : ${fallback}`
+
     const moduleOptionsInterface = (options: { addJSDocTags: boolean, unresolved: boolean }) => [
       ...modules.flatMap(([configKey, importName, mod]) => {
+        if (!options.unresolved && RESOLVED_MODULE_CONFIG_KEYS.has(mod.meta.configKey ?? '')) {
+          return []
+        }
+
         let link: string | undefined
 
         // If it's not a local module, provide a link based on its name
@@ -341,14 +311,14 @@ export const schemaNodeTemplate: NuxtTemplate = {
           `     * Configuration for \`${importName}\``,
           ...options.addJSDocTags && link ? [`     * @see ${link}`] : [],
           `     */`,
-          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, unknown, boolean> ? ${options.unresolved ? 'Partial<O>' : 'O'} | false : Record<string, any> | false`,
+          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? (${moduleInputType(importName, options.unresolved ? 'Partial<O>' : 'O')}) | false : Record<string, any> | false`,
         ]
       }),
       modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
     ].filter(Boolean)
 
     const moduleDependencies = modules.flatMap(([_configKey, importName, mod]) => [
-      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O> ? O | false : Record<string, unknown>> | false`,
+      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O> ? (${moduleInputType(importName)}) | false : Record<string, unknown>> | false`,
     ]).join('\n')
 
     return [
@@ -381,7 +351,6 @@ export const schemaNodeTemplate: NuxtTemplate = {
   },
 }
 
-// Add layouts template
 export const layoutTemplate: NuxtTemplate = {
   filename: 'layouts.mjs',
   dependsOn: [],
@@ -396,7 +365,6 @@ export const layoutTemplate: NuxtTemplate = {
   },
 }
 
-// Add middleware template
 export const middlewareTemplate: NuxtTemplate = {
   filename: 'middleware.mjs',
   dependsOn: [],
@@ -451,23 +419,59 @@ export const clientConfigTemplate: NuxtTemplate = {
   },
 }
 
+/**
+ * Serialise the inline app config with primitives replaced by fixed values of the same type, which
+ * TypeScript infers identically, so the declaration changes only with the shape of the config.
+ */
+function serializeAppConfigShape (appConfig: unknown) {
+  const toShape = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      const elements = new Map<string, unknown>()
+      for (const element of value) {
+        const shape = toShape(element)
+        elements.set(JSON.stringify(shape), shape)
+      }
+      return [...elements.values()]
+    }
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, toShape(entry)]))
+    }
+    switch (typeof value) {
+      case 'string': return ''
+      case 'number': return 0
+      case 'boolean': return false
+      default: return value
+    }
+  }
+  return JSON.stringify(toShape(JSON.parse(JSON.stringify(appConfig))), null, 2)
+}
+
 const APP_CONFIG_MERGE_TYPES = `type IsAny<T> = 0 extends 1 & T ? true : false
 
 type IsMergeable<T> = T extends readonly any[] | ((...args: any[]) => any) ? false : T extends Record<string, any> ? true : false
 
-type MergedAppConfig<Resolved extends Record<string, unknown>, Custom extends Record<string, unknown>> = {
+type ValueOf<T, K> = K extends keyof T ? T[K] : unknown
+
+type MergedAppConfig<Resolved, Custom> = {
   [K in keyof (Resolved & Custom)]: K extends keyof Custom
     ? unknown extends Custom[K]
-      ? Resolved[K]
+      ? ValueOf<Resolved, K>
       : IsAny<Custom[K]> extends true
-        ? Resolved[K]
+        ? ValueOf<Resolved, K>
         : IsMergeable<Custom[K]> extends true
-            ? IsMergeable<Resolved[K]> extends true
-              ? MergedAppConfig<Resolved[K], Custom[K]>
+            ? IsMergeable<ValueOf<Resolved, K>> extends true
+              ? MergedAppConfig<ValueOf<Resolved, K>, Custom[K]>
               : Exclude<Custom[K], undefined>
             : Exclude<Custom[K], undefined>
-    : Resolved[K]
+    : ValueOf<Resolved, K>
 }`
+
+export const inlineAppConfigTemplate: NuxtTemplate = {
+  filename: 'types/inline-app-config.json',
+  dependsOn: [],
+  write: true,
+  getContents: ({ nuxt }) => serializeAppConfigShape(nuxt.options.appConfig),
+}
 
 export const appConfigDeclarationTemplate: NuxtTemplate = {
   filename: 'types/app.config.d.ts',
@@ -485,8 +489,8 @@ declare global {
   const defineAppConfig: <C extends AppConfigInput> (config: C) => C
 }
 
-declare const inlineConfig = ${JSON.stringify(nuxt.options.appConfig, null, 2)}
-type ResolvedAppConfig = Defu<typeof inlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
+type InlineConfig = typeof import('./inline-app-config.json', { with: { type: 'json' } })
+type ResolvedAppConfig = Defu<InlineConfig, [${app.configs.map((_id: string, index: number) => `typeof cfg${index}`).join(', ')}]>
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
@@ -511,18 +515,18 @@ declare module '@nuxt/schema' {
 export const sharedAppConfigDeclarationTemplate: NuxtTemplate = {
   filename: 'types/shared-app.config.d.ts',
   dependsOn: [],
-  getContents ({ nuxt }) {
+  getContents () {
     return `
 import type { CustomAppConfig } from 'nuxt/schema'
 
-declare const inlineConfig = ${JSON.stringify(nuxt.options.appConfig, null, 2)}
+type InlineConfig = typeof import('./inline-app-config.json', { with: { type: 'json' } })
 ${APP_CONFIG_MERGE_TYPES}
 
 declare module 'nuxt/schema' {
-  interface SharedAppConfig extends MergedAppConfig<typeof inlineConfig, CustomAppConfig> { }
+  interface SharedAppConfig extends MergedAppConfig<InlineConfig, CustomAppConfig> { }
 }
 declare module '@nuxt/schema' {
-  interface SharedAppConfig extends MergedAppConfig<typeof inlineConfig, CustomAppConfig> { }
+  interface SharedAppConfig extends MergedAppConfig<InlineConfig, CustomAppConfig> { }
 }
 `
   },
@@ -564,6 +568,9 @@ export const publicPathTemplate: NuxtTemplate = {
   filename: 'paths.mjs',
   dependsOn: [],
   getContents ({ nuxt }) {
+    const buildId = resolveBuildId(nuxt)
+    const configuredBaseURL = nuxt.options.app.baseURL
+    const servedBaseURL = resolveAppBaseURL(configuredBaseURL)
     return [
       `import { joinRelativeURL } from ${JSON.stringify(ufoPath)}`,
       !nuxt.options.dev && `import { useRuntimeConfig } from ${JSON.stringify(useServerBuild(nuxt).runtime.runtimeConfig)}`,
@@ -572,14 +579,36 @@ export const publicPathTemplate: NuxtTemplate = {
         ? `const getAppConfig = () => (${JSON.stringify(nuxt.options.app)})`
         : 'const getAppConfig = () => useRuntimeConfig().app',
 
-      'export const baseURL = () => getAppConfig().baseURL',
-      'export const buildAssetsDir = () => getAppConfig().buildAssetsDir',
+      `export const buildAssetsDir = ${JSON.stringify(nuxt.options.app.buildAssetsDir)}`,
+      `export const buildId = ${JSON.stringify(buildId)}`,
+      nuxt.options.experimental.runtimeBaseURL
+        ? 'export const baseURL = () => getAppConfig().baseURL'
+        : [
+            configuredBaseURL === servedBaseURL
+              ? `const APP_BASE_URL = ${JSON.stringify(servedBaseURL)}`
+              // a prerendered document keeps the configured relative base so its asset URLs stay relative
+              : `const APP_BASE_URL = import.meta.prerender ? ${JSON.stringify(configuredBaseURL)} : ${JSON.stringify(servedBaseURL)}`,
+            'export const baseURL = () => APP_BASE_URL',
+          ].join('\n'),
 
-      'export const buildAssetsURL = (...path) => joinRelativeURL(publicAssetsURL(), buildAssetsDir(), ...path)',
+      'const joinBuildAssetsURL = (...path) => joinRelativeURL(publicAssetsURL(), buildAssetsDir, ...path)',
+      'const assetsURLs = /* @__PURE__ */ new Map()',
+      'export const buildAssetsURL = !import.meta.server ? joinBuildAssetsURL : (...path) => {',
+      '  if (path.length !== 1 || typeof path[0] !== "string") { return joinBuildAssetsURL(...path) }',
+      '  const base = publicAssetsURL()',
+      '  const dir = buildAssetsDir',
+      '  const key = base + "\\0" + dir + "\\0" + path[0]',
+      '  let url = assetsURLs.get(key)',
+      '  if (url === undefined) {',
+      '    if (assetsURLs.size >= 1024) { assetsURLs.clear() }',
+      '    url = joinRelativeURL(base, dir, path[0])',
+      '    assetsURLs.set(key, url)',
+      '  }',
+      '  return url',
+      '}',
 
       'export const publicAssetsURL = (...path) => {',
-      '  const appConfig = getAppConfig()',
-      '  const publicBase = appConfig.cdnURL || appConfig.baseURL',
+      '  const publicBase = getAppConfig().cdnURL || baseURL()',
       '  return path.length ? joinRelativeURL(publicBase, ...path) : publicBase',
       '}',
 
@@ -596,13 +625,30 @@ export const globalPolyfillsTemplate: NuxtTemplate = {
   filename: 'global-polyfills.mjs',
   dependsOn: [],
   getContents () {
-    // Node.js compatibility
     return `
 if (!("global" in globalThis)) {
   globalThis.global = globalThis;
 }`
   },
 }
+
+// TODO(ofetch): remove once https://github.com/unjs/ofetch/pull/676 ships
+const dollarFetchWithBase = [
+  'const BASE_ORIGIN = \'http://nuxt.invalid\'',
+  'function withBase (input, base) {',
+  '  const normalized = base.replace(/\\/+$/, \'\')',
+  '  if (!normalized) { return input }',
+  '  try {',
+  '    if (URL.canParse?.(input) || new URL(input, BASE_ORIGIN).origin !== BASE_ORIGIN) { return input }',
+  '  } catch { return input }',
+  '  if (input.startsWith(normalized)) {',
+  '    const next = input[normalized.length]',
+  '    if (!next || next === \'/\' || next === \'?\' || next === \'#\') { return input }',
+  '  }',
+  '  if (!input || input === \'/\') { return normalized }',
+  '  return input[0] === \'/\' ? `${normalized}${input}` : `${normalized}/${input}`',
+  '}',
+]
 
 export const dollarFetchTemplate: NuxtTemplate = {
   filename: 'fetch.server.mjs',
@@ -611,14 +657,36 @@ export const dollarFetchTemplate: NuxtTemplate = {
     // the runtime a server build executes in is the server builder's to provide; one that
     // installs `$fetch` on `globalThis` itself declares no `fetch` module to import from
     const fetchModule = useServerBuild(nuxt).runtime.fetch
+    const hasBaseURL = Boolean(nuxt.options.experimental.runtimeBaseURL || (nuxt.options.app.baseURL && nuxt.options.app.baseURL !== '/'))
+    // TODO(ofetch): pass `baseURL: baseURL()` via ofetch defaults once https://github.com/unjs/ofetch/pull/676 ships
     if (!fetchModule) {
+      if (!hasBaseURL) {
+        return [
+          `import { $fetch as _$fetch } from ${JSON.stringify(ofetchPath)}`,
+          'if (!globalThis.$fetch) {',
+          '  globalThis.$fetch = _$fetch.create({})',
+          '}',
+          'export const $fetch = globalThis.$fetch',
+        ].join('\n')
+      }
       return [
         `import { $fetch as _$fetch } from ${JSON.stringify(ofetchPath)}`,
         'import { baseURL } from \'#internal/nuxt/paths\'',
+        ...dollarFetchWithBase,
         'if (!globalThis.$fetch) {',
-        '  globalThis.$fetch = _$fetch.create({',
-        '    baseURL: baseURL()',
+        '  globalThis.$fetch = _$fetch.create({}, {',
+        '    fetch: (input, init, ...rest) => _$fetch.native(typeof input === \'string\' && init?.baseURL === undefined ? withBase(input, baseURL()) : input, init, ...rest)',
         '  })',
+        '}',
+        'export const $fetch = globalThis.$fetch',
+      ].join('\n')
+    }
+    if (!hasBaseURL) {
+      return [
+        `import { createFetch } from ${JSON.stringify(ofetchPath)}`,
+        `import { fetch } from ${JSON.stringify(fetchModule)}`,
+        'if (!globalThis.$fetch) {',
+        '  globalThis.$fetch = createFetch({ fetch })',
         '}',
         'export const $fetch = globalThis.$fetch',
       ].join('\n')
@@ -627,10 +695,10 @@ export const dollarFetchTemplate: NuxtTemplate = {
       `import { createFetch } from ${JSON.stringify(ofetchPath)}`,
       'import { baseURL } from \'#internal/nuxt/paths\'',
       `import { fetch } from ${JSON.stringify(fetchModule)}`,
+      ...dollarFetchWithBase,
       'if (!globalThis.$fetch) {',
       '  globalThis.$fetch = createFetch({',
-      '    fetch,',
-      '    defaults: { baseURL: baseURL() }',
+      '    fetch: (input, init, ...rest) => fetch(typeof input === \'string\' && init?.baseURL === undefined ? withBase(input, baseURL()) : input, init, ...rest)',
       '  })',
       '}',
       'export const $fetch = globalThis.$fetch',
@@ -641,13 +709,29 @@ export const dollarFetchTemplate: NuxtTemplate = {
 export const dollarFetchClientTemplate: NuxtTemplate = {
   filename: 'fetch.client.mjs',
   dependsOn: [],
-  getContents () {
+  getContents ({ nuxt }) {
+    const hasBaseURL = Boolean(nuxt.options.experimental.runtimeBaseURL || (nuxt.options.app.baseURL && nuxt.options.app.baseURL !== '/'))
+    if (!hasBaseURL) {
+      return [
+        'import { $fetch as _$fetch } from \'ofetch\'',
+        'export const $fetch = import.meta.test ? globalThis.$fetch || _$fetch.create({}) : /*#__PURE__*/ _$fetch.create({})',
+      ].join('\n')
+    }
+    // TODO(ofetch): pass `{ baseURL: baseURL() }` once https://github.com/unjs/ofetch/pull/676 ships
     return [
       'import { $fetch as _$fetch } from \'ofetch\'',
       'import { baseURL } from \'#internal/nuxt/paths\'',
-      'export const $fetch = import.meta.test ? globalThis.$fetch || _$fetch.create({ baseURL: baseURL() }) : /*#__PURE__*/ _$fetch.create({ baseURL: /*#__PURE__*/ baseURL() })',
+      ...dollarFetchWithBase,
+      'const fetch = (input, init) => _$fetch.native(typeof input === \'string\' && init?.baseURL === undefined ? withBase(input, baseURL()) : input, init)',
+      'export const $fetch = import.meta.test ? globalThis.$fetch || _$fetch.create({}, { fetch }) : /*#__PURE__*/ _$fetch.create({}, { fetch })',
     ].join('\n')
   },
+}
+
+export const dollarFetchCompatTemplate: NuxtTemplate = {
+  filename: 'fetch.mjs',
+  dependsOn: [],
+  getContents: () => 'import { $fetch } from \'#build/fetch\'\nglobalThis.$fetch ||= $fetch\nexport { $fetch }\n',
 }
 
 // `#build/fetch-setup` is imported for its side effects as the first import in the app entry.
@@ -674,10 +758,14 @@ export const dollarFetchTypeTemplate: NuxtTemplate = {
   },
 }
 
+function hasServerPage (pages?: NuxtPage[]): boolean {
+  return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
+}
+
 function hasActiveComponentIslands (ctx: { nuxt: { options: NuxtOptions }, app: NuxtApp }) {
   return ctx.nuxt.options.experimental.componentIslands && (
     ctx.nuxt.options.experimental.componentIslands !== 'auto' ||
-    ctx.app.pages?.some(p => p.mode === 'server') ||
+    hasServerPage(ctx.app.pages) ||
     ctx.app.components?.some(c => c.mode === 'server' && !ctx.app.components!.some(other => other.pascalName === c.pascalName && other.mode === 'client'))
   )
 }
@@ -688,7 +776,6 @@ function shouldEnableComponentIslands (nuxt: { options: NuxtOptions }, app: Nuxt
   )
 }
 
-// Allow direct access to specific exposed nuxt.config
 export const nuxtConfigTemplate: NuxtTemplate = {
   filename: 'nuxt.config.mjs',
   // `payloadExtraction` below is derived from nitro route rules, and `defineRouteRules`
@@ -698,10 +785,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
     const annotatedPlugins = ctx.nuxt.options.dev || ctx.nuxt.options.test
       ? null
       : await annotatePlugins(ctx.nuxt, ctx.app.plugins)
-    const pluginsHaveDependencies = annotatedPlugins ? hasPluginDependencies(annotatedPlugins) : true
-    const pluginsRunInParallel = annotatedPlugins ? hasParallelPlugins(annotatedPlugins) : true
-    const pluginsHaveHooks = annotatedPlugins ? hasPluginHooks(annotatedPlugins) : true
-    const pluginsHaveIslandOptOut = annotatedPlugins ? hasIslandOptOutPlugins(annotatedPlugins) : true
+    const pluginsUse = (capability: PluginCapability) => annotatedPlugins ? hasPluginCapability(annotatedPlugins, capability) : true
     const fetchDefaults = {
       ...ctx.nuxt.options.experimental.defaults.useFetch,
       baseURL: undefined,
@@ -709,12 +793,13 @@ export const nuxtConfigTemplate: NuxtTemplate = {
     }
     const componentIslandsActive = hasActiveComponentIslands(ctx)
     const componentIslands = shouldEnableComponentIslands(ctx.nuxt, ctx.app)
-    const nitro = tryUseNitro() as Nitro | undefined
-    const hasCachedRoutes = !!nitro?.routing?.routeRules.routes.some(r => r.data.isr || r.data.cache)
+    const nitro = runWithNuxtContext(ctx.nuxt, tryUseNitro)
+    const serverRoutes = nitro && getRouteRulesMatching(ctx.nuxt).resolveServerRoutes(nitro)
+    const hasCachedRoutes = !!serverRoutes?.some(r => r.data.isr || r.data.cache)
     const isStatic = nitro ? nitro.options.static : !!ctx.nuxt.options.nitro.static
     const prerenderRoutes = nitro ? nitro.options.prerender.routes : ctx.nuxt.options.prerender.routes
     const hasPrerenderRules = nitro
-      ? !!nitro.routing?.routeRules.routes.some(r => r.data.prerender)
+      ? !!serverRoutes?.some(r => r.data.prerender)
       : Object.values(ctx.nuxt.options.routeRules || {}).some(rules => rules?.prerender)
     const payloadExtraction = !!ctx.nuxt.options.experimental.payloadExtraction && (isStatic || hasCachedRoutes || !!prerenderRoutes?.length || hasPrerenderRules)
     return [
@@ -724,6 +809,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const payloadExtraction = ${payloadExtraction}`,
       `export const prefetchPreloadTags = ${!!ctx.nuxt.options.experimental.prefetchPreloadTags}`,
       `export const cookieStore = ${!!ctx.nuxt.options.experimental.cookieStore}`,
+      `export const ssrErrorBoundary = ${!!ctx.nuxt.options.experimental.ssrErrorBoundary}`,
       `export const appManifest = ${!!ctx.nuxt.options.experimental.appManifest}`,
       `export const serverPathFallback = ${!!ctx.nuxt.options.experimental.serverPathFallback}`,
       `export const remoteComponentIslands = ${typeof ctx.nuxt.options.experimental.componentIslands === 'object' && ctx.nuxt.options.experimental.componentIslands.remoteIsland}`,
@@ -733,6 +819,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const nuxtLinkDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.nuxtLink)}`,
       `export const asyncDataDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.useAsyncData)}`,
       `export const useStateDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.useState)}`,
+      `export const navigateToDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.navigateTo)}`,
       `export const fetchDefaults = ${JSON.stringify(fetchDefaults)}`,
       `export const vueAppRootContainer = ${ctx.nuxt.options.app.rootAttrs.id ? `'#${ctx.nuxt.options.app.rootAttrs.id}'` : `'body > ${ctx.nuxt.options.app.rootTag}'`}`,
       `export const viewTransition = ${ctx.nuxt.options.experimental.viewTransition}`,
@@ -741,6 +828,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const multiApp = ${!!ctx.nuxt.options.future.multiApp}`,
       `export const chunkErrorEvent = ${ctx.nuxt.options.experimental.emitRouteChunkError ? ctx.nuxt.options.builder === '@nuxt/vite-builder' ? '"vite:preloadError"' : '"nuxt:preloadError"' : 'false'}`,
       `export const crawlLinks = ${!!nitro?.options.prerender.crawlLinks}`,
+      `export const staticRoutes = ${!!ctx.nuxt.options.experimental.staticRoutes}`,
       `export const spaLoadingTemplateOutside = ${ctx.nuxt.options.experimental.spaLoadingTemplateLocation === 'body'}`,
       `export const purgeCachedData = ${!!ctx.nuxt.options.experimental.purgeCachedData}`,
       `export const granularCachedData = ${!!ctx.nuxt.options.experimental.granularCachedData}`,
@@ -753,10 +841,10 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const runtimeCompiler = ${!!ctx.nuxt.options.vue.runtimeCompiler}`,
       `export const vapor = ${!!ctx.nuxt.options.vue.vapor}`,
       ctx.nuxt.options.vue.vapor ? `import * as __vue from 'vue'\nexport const rawVaporSlotKey = __vue.rawVaporSlotKey` : `export const rawVaporSlotKey = undefined`,
-      `export const hasPluginDependencies = ${pluginsHaveDependencies}`,
-      `export const hasParallelPlugins = ${pluginsRunInParallel}`,
-      `export const hasPluginHooks = ${pluginsHaveHooks}`,
-      `export const hasIslandOptOutPlugins = ${pluginsHaveIslandOptOut}`,
+      `export const hasPluginDependencies = ${pluginsUse('dependsOn')}`,
+      `export const hasParallelPlugins = ${pluginsUse('parallel')}`,
+      `export const hasPluginHooks = ${pluginsUse('hasHooks')}`,
+      `export const hasIslandOptOutPlugins = ${pluginsUse('hasEnv')}`,
     ].join('\n\n')
   },
 }
@@ -807,78 +895,90 @@ const VALID_MANIFEST_KEYS = ['prerender', 'redirect', 'appMiddleware', 'appLayou
  */
 const warnedKeyCollisions = new WeakMap<Nuxt, Set<string>>()
 
+function serializeAppRouteRules (routeRules: Record<string, any>, isWildcardRedirect: (redirect: unknown) => boolean): string {
+  return `{${Object.entries(routeRules)
+    .filter(([name, value]) => value !== undefined && VALID_MANIFEST_KEYS.includes(name))
+    .map(([name, value]) => {
+      if (name === 'redirect') {
+        const redirectOptions = value as { to: string, base?: string } | string
+        value = typeof redirectOptions === 'string'
+          ? redirectOptions
+          : isWildcardRedirect(redirectOptions) ? { to: redirectOptions.to, base: redirectOptions.base ?? '' } : redirectOptions.to
+      }
+      if (name === 'appMiddleware') {
+        const appMiddlewareOptions = value as string | string[] | Record<string, boolean>
+        if (typeof appMiddlewareOptions === 'string') {
+          value = { [appMiddlewareOptions]: true }
+        } else if (Array.isArray(appMiddlewareOptions)) {
+          const normalizedRules: Record<string, boolean> = {}
+          for (const middleware of appMiddlewareOptions) {
+            normalizedRules[middleware] = true
+          }
+          value = normalizedRules
+        }
+      }
+      if (name === 'cache' || name === 'isr' || name === 'swr') {
+        name = 'payload'
+        value = Boolean(value)
+      }
+      return `${name}: ${JSON.stringify(value)}`
+    }).join(',')
+  }}`
+}
+
 export const routeRulesTemplate: NuxtTemplate = {
   filename: 'route-rules.mjs',
   // `defineRouteRules` is extracted from page sources, so without it route rules come only
   // from configuration
   dependsOn: (_change, { nuxt }) => !!nuxt.options.experimental.inlineRouteRules,
   getContents ({ nuxt }) {
-    const { routes } = resolveRouteRulesRoutes(nuxt)
+    const matching = getRouteRulesMatching(nuxt)
+    const allRoutes = runWithNuxtContext(nuxt, () => matching.resolveRoutes(nuxt))
+    for (const { route } of allRoutes) { matching.assertEncodingIndependentRouteRuleKey(route) }
+    const pageRoutes = allRoutes
+      .filter(route => route.route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys))
+    const hasClientRules = (data: Record<string, any>) => VALID_MANIFEST_KEYS.some(key => data[key] !== undefined)
+    const routes = pageRoutes.filter(route => hasClientRules(route.data))
+    const hasRedirects = `export const hasRedirects = ${routes.some(({ data }) => !!data.redirect)}`
     if (!routes.length) {
-      return `export default () => ({})`
+      return [hasRedirects, `export default () => ({})`].join('\n')
     }
-    // rou3 matches keys case-sensitively, but vue-router matches routes case-insensitively
-    // unless `sensitive`, so an insensitive-routing rule keyed `/Admin` would never match a
-    // folded lookup and silently lose its protections. `sensitive` can also come from
-    // `app/router.options.ts` (runtime-only), so emit both a decoded and a decoded+folded
-    // matcher and pick at runtime.
-    const caseSensitiveRouteRules = !!nuxt.options.router.options.sensitive
+    const merged = matching.resolvePageRoutes(routes)
+    const isWildcardRedirect = (redirect: unknown) => matching.isWildcardRedirect(redirect)
+    const serialize = (rules: Record<string, any>) => serializeAppRouteRules(rules, isWildcardRedirect)
+    const wildcardRedirects = routes.some(({ data }) => isWildcardRedirect(data.redirect))
+    const resolverCode = wildcardRedirects ? matching.genResolveWildcardRedirectCode() : ''
+    if (merged.length === 1 && merged[0]!.route === '/**') {
+      const rules = serialize(merged[0]!.data)
+      return [
+        hasRedirects,
+        resolverCode,
+        wildcardRedirects ? `export default path => resolveWildcardRedirect(${rules}, path)` : `export default () => (${rules})`,
+      ].filter(Boolean).join('\n')
+    }
+    const fold = !nuxt.options.router.options.sensitive
+    if (fold) {
+      for (const { route } of routes) { matching.assertCaseIndependentRouteRuleKey(route) }
+    }
     const warned = warnedKeyCollisions.get(nuxt) ?? warnedKeyCollisions.set(nuxt, new Set()).get(nuxt)!
-    const getNormalizedRouter = (fold: boolean) => createNormalizedRouteRulesRouter(routes, '', fold, (existing, route, key) => {
-      // Only the matcher that will actually be used at runtime should report collisions.
-      if (fold === caseSensitiveRouteRules || warned.has(key)) { return }
+    const clientKeys = new Set(routes.map((route) => {
+      const { method, path } = matching.parseRoute(route)
+      return method ? `${method} ${path}` : path
+    }))
+    const router = matching.createRouter(pageRoutes, fold, (existing, route, key) => {
+      if (warned.has(key) || !(clientKeys.has(existing) || clientKeys.has(route))) { return }
       warned.add(key)
       bundlerDiagnostics.NUXT_B7022({ existing, route, canFold: fold })
     })
-    const compileOptions: NonNullable<Parameters<RouteRulesRouter['compileToString']>[0]> = {
-      matchAll: true,
-      serialize (routeRules) {
-        return `{${Object.entries(routeRules)
-          .filter(([name, value]) => value !== undefined && VALID_MANIFEST_KEYS.includes(name))
-          .map(([name, value]) => {
-            if (name === 'redirect') {
-              const redirectOptions = value as { to: string } | string
-              value = typeof redirectOptions === 'string' ? redirectOptions : redirectOptions.to
-            }
-            if (name === 'appMiddleware') {
-              const appMiddlewareOptions = value as string | string[] | Record<string, boolean>
-              if (typeof appMiddlewareOptions === 'string') {
-                value = { [appMiddlewareOptions]: true }
-              } else if (Array.isArray(appMiddlewareOptions)) {
-                const normalizedRules: Record<string, boolean> = {}
-                for (const middleware of appMiddlewareOptions) {
-                  normalizedRules[middleware] = true
-                }
-                value = normalizedRules
-              }
-            }
-            if (name === 'cache' || name === 'isr' || name === 'swr') {
-              name = 'payload'
-              value = Boolean(value)
-            }
-            return `${name}: ${JSON.stringify(value)}`
-          }).join(',')
-        }}`
-      },
-    }
-    const sensitiveMatcher = getNormalizedRouter(false).compileToString(compileOptions)
-    const foldedMatcher = getNormalizedRouter(true).compileToString(compileOptions)
-    const needsRouterOptions = foldedMatcher !== sensitiveMatcher || caseSensitiveRouteRules
     return [
+      hasRedirects,
       `import { defu } from ${JSON.stringify(defuPath)}`,
-      needsRouterOptions ? `import routerOptions from '#build/router.options.mjs'` : ``,
-      needsRouterOptions ? `const sensitiveMatcher = ${sensitiveMatcher}` : ``,
-      needsRouterOptions
-        ? (foldedMatcher === sensitiveMatcher ? `const foldedMatcher = sensitiveMatcher` : `const foldedMatcher = ${foldedMatcher}`)
-        : `const foldedMatcher = ${foldedMatcher}`,
-      normalizePathCode,
-      needsRouterOptions
-        ? [
-            `export default (path) => routerOptions.sensitive`,
-            `  ? defu({}, ...sensitiveMatcher('', normalizePath(path, false)).map(r => r.data).reverse())`,
-            `  : defu({}, ...foldedMatcher('', normalizePath(path, true)).map(r => r.data).reverse())`,
-          ].join('\n')
-        : `export default path => defu({}, ...foldedMatcher('', normalizePath(path, true)).map(r => r.data).reverse())`,
+      `const matcher = ${router.compileToString({ serialize, filter: hasClientRules })}`,
+      matching.genNormalizePathCode(fold),
+      resolverCode,
+      wildcardRedirects
+        ? `export default path => resolveWildcardRedirect(mergeAllRouteRules(path => matcher('', normalizePath(path)), path, rules => defu({}, ...rules.map(r => r.data).reverse())), path)`
+        : `export default path => mergeAllRouteRules(path => matcher('', normalizePath(path)), path, rules => defu({}, ...rules.map(r => r.data).reverse()))`,
     ].filter(Boolean).join('\n')
   },
 }

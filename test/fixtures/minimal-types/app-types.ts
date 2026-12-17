@@ -29,8 +29,8 @@ describe('config typings', () => {
     expectTypeOf(config.public).toEqualTypeOf<Record<string, unknown>>()
     expectTypeOf(config.app).toEqualTypeOf<{
       baseURL: string
-      buildAssetsDir: string
-      buildId: string
+      readonly buildAssetsDir: string
+      readonly buildId: string
       cdnURL: string
       [key: string]: unknown
     }>()

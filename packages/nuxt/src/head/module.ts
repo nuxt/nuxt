@@ -1,18 +1,28 @@
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { resolve } from 'pathe'
+import { normalize, resolve } from 'pathe'
 import { addBuildPlugin, addComponent, addPlugin, addTemplate, addVitePlugin, defineNuxtModule, directoryToURL } from '@nuxt/kit'
-import { headDiagnostics } from '@nuxt/kit/internal'
-import type { NuxtOptions } from '@nuxt/schema'
+import { headDiagnostics, useServerBuild } from '@nuxt/kit/internal'
+import type { NuxtApp, NuxtOptions } from '@nuxt/schema'
+import type { SerializableHead } from '@unhead/vue/types'
+import type { Unimport } from 'unimport'
 import { resolveModulePath } from 'exsolve'
-import { Unhead } from '@unhead/vue/vite'
-import { streamingIifeCode } from 'unhead/stream/iife'
 
 import { distDir } from '../dirs.ts'
 import { UnheadImportsPlugin } from './plugins/unhead-imports.ts'
+import { UnheadClientEagerPlugin } from './plugins/unhead-client-eager.ts'
+import { AppComponentHeadPlugin, extractAppComponentHead } from './plugins/app-component-head.ts'
+import type { AppComponentHeadImports } from './plugins/app-component-head.ts'
 
-// the bootstrap code is a constant, so its content hash is known before the build runs
-const iifeChunkFileName = `streaming-iife.${createHash('sha256').update(streamingIifeCode).digest('hex').slice(0, 8)}.js`
+let streamingIifePromise: Promise<{ code: string, fileName: string }> | undefined
+function loadStreamingIife () {
+  return streamingIifePromise ??= import('unhead/stream/iife').then(({ streamingIifeCode }) => ({
+    code: streamingIifeCode,
+    fileName: `streaming-iife.${createHash('sha256').update(streamingIifeCode).digest('hex').slice(0, 8)}.js`,
+  }))
+}
 
 const components = ['NoScript', 'Link', 'Base', 'Title', 'Meta', 'Style', 'Head', 'Html', 'Body']
 
@@ -49,20 +59,86 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       rootDir: nuxt.options.rootDir,
     }))
 
-    const importPaths = nuxt.options.modulesDir.map(d => directoryToURL(d))
+    let unimport: Unimport | undefined
+    nuxt.hook('imports:context', (context) => { unimport = context })
+    const getHeadImports = async (): Promise<AppComponentHeadImports> => {
+      const imports = new Map<string, string>()
+      for (const [name, entry] of await unimport?.getImportMap() ?? []) {
+        if (entry.from === '#app/composables/head' && !entry.type) {
+          imports.set(name, entry.name)
+        }
+      }
+      return { imports, autoImport: nuxt.options.imports.autoImport !== false }
+    }
+
+    // a custom root component may not render the app component at all, and a client-only
+    // app without a server runtime may serve a document that is not rendered by Nuxt
+    const defaultRootComponent = resolve(nuxt.options.appDir, 'components/nuxt-root.vue')
+    const getAppComponent = (app: NuxtApp | undefined = nuxt.apps.default) => {
+      if (!nuxt.options.ssr && !useServerBuild(nuxt).capabilities.server) { return }
+      if (app?.mainComponent && app.rootComponent && normalize(app.rootComponent) === defaultRootComponent && existsSync(app.mainComponent)) {
+        return normalize(app.mainComponent)
+      }
+    }
+    // the head input the last generated head config holds, which the calls removed from the app
+    // component are replaced with
+    let hoisted: { component: string, entries: SerializableHead[] } | undefined
+    let headConfigRequest: Promise<void> | undefined
+    const getAppComponentHead = async (app: NuxtApp): Promise<SerializableHead[]> => {
+      const component = getAppComponent(app)
+      if (!component) {
+        hoisted = undefined
+        return []
+      }
+
+      const previous = hoisted?.component === component ? hoisted.entries : undefined
+      const extracted = await extractAppComponentHead(await readFile(component, 'utf-8'), component, await getHeadImports(), {
+        checkComplete: !!previous?.length,
+      })
+      // a save truncates the file before writing it, so the `change` event that regenerates this
+      // can arrive while the file holds only the start of the component
+      if (!extracted.complete && previous) {
+        return previous
+      }
+
+      hoisted = { component, entries: extracted.entries }
+      return extracted.entries
+    }
+
+    addBuildPlugin(AppComponentHeadPlugin({
+      dev: nuxt.options.dev,
+      getAppComponent: () => getAppComponent(),
+      getImports: getHeadImports,
+      getHoistedInput: () => hoisted?.entries,
+      onHoistedInputOutOfDate () {
+        // a regeneration in flight may have read the component before this request, so a request
+        // waits for it rather than being dropped
+        headConfigRequest = (headConfigRequest ?? Promise.resolve())
+          .then(() => nuxt.callHook('builder:generateApp', { filter: template => template.filename === 'unhead.config.mjs' }))
+          .catch(() => {})
+      },
+    }))
+
+    if (!nuxt.options.dev) {
+      addBuildPlugin(UnheadClientEagerPlugin({
+        eagerEntry: resolve(runtimeDir, 'client-head-eager'),
+      }), { server: false })
+    }
+
     const resolveNuxtUnhead = (id: string) => resolveModulePath(id, { from: import.meta.url })
 
     // Vite 8+ ships rolldown and lightningcss as direct deps, so minifiers
-    // are always available when using the vite builder. We resolve paths at
-    // setup time so dynamic imports resolve from vite's deps, not nuxt's.
+    // are always available when using the vite builder. Resolve from
+    // `nuxt.options.modulesDir` so dynamic imports find vite's deps, not nuxt's.
     if (options.vite !== false && nuxt.options.builder === '@nuxt/vite-builder') {
-      const rolldownPath = resolveModulePath('rolldown/experimental', { try: true, from: importPaths })
-      const lightningcssPath = resolveModulePath('lightningcss', { try: true, from: importPaths })
-      // Convert to file:// URLs for Windows compatibility with dynamic import()
-      const rolldownURL = rolldownPath ? pathToFileURL(rolldownPath).href : undefined
-      const lightningcssURL = lightningcssPath ? pathToFileURL(lightningcssPath).href : undefined
-
-      addVitePlugin(() => {
+      addVitePlugin(async () => {
+        const importPaths = nuxt.options.modulesDir.map(d => directoryToURL(d))
+        const rolldownPath = resolveModulePath('rolldown/experimental', { try: true, from: importPaths })
+        const lightningcssPath = resolveModulePath('lightningcss', { try: true, from: importPaths })
+        // Convert to file:// URLs for Windows compatibility with dynamic import()
+        const rolldownURL = rolldownPath ? pathToFileURL(rolldownPath).href : undefined
+        const lightningcssURL = lightningcssPath ? pathToFileURL(lightningcssPath).href : undefined
+        const { Unhead } = await import('@unhead/vue/vite')
         const viteOptions = options.vite || {}
         return Unhead({
           validate: !nuxt.options.test,
@@ -114,26 +190,44 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
     })
 
     addTemplate({
-      filename: 'unhead.config.mjs',
+      filename: 'unhead-client.mjs',
       dependsOn: [],
       getContents () {
+        const client = JSON.stringify(resolveNuxtUnhead('@unhead/vue/client'))
+        if (!ssrStreamingEnabled) {
+          return [
+            `import { createHead } from ${client};`,
+            `import unheadOptions from '#build/unhead-options.mjs';`,
+            `export { appComponentHead } from '#build/unhead.config.mjs';`,
+            `export const createClientHead = () => createHead(unheadOptions);`,
+          ].join('\n')
+        }
+        // `createStreamableHead` consumes the `window.__unhead__` queue populated during SSR
+        // streaming and returns nothing when no queue is found (e.g. bot requests served buffered).
         return [
-          `export const renderSSRHeadOptions = ${JSON.stringify(options.renderSSRHeadOptions || {})}`,
-          // in dev the bootstrap code is inlined into the document instead of emitted
-          `export const iifeChunkFileName = ${JSON.stringify(ssrStreamingEnabled && !nuxt.options.dev ? iifeChunkFileName : undefined)}`,
+          `import { createHead } from ${client};`,
+          `import { createStreamableHead } from ${JSON.stringify(resolveNuxtUnhead('@unhead/vue/stream/client'))};`,
+          `import unheadOptions from '#build/unhead-options.mjs';`,
+          `export { appComponentHead } from '#build/unhead.config.mjs';`,
+          `export const createClientHead = () => createStreamableHead(unheadOptions) || createHead(unheadOptions);`,
         ].join('\n')
       },
     })
 
-    const deprecated = new Set(['useServerHead', 'useServerHeadSafe', 'useServerSeoMeta'])
-    nuxt.hooks.hook('imports:sources', (sources) => {
-      for (const source of sources) {
-        if ('from' in source && source.from === '#app/composables/head' && 'imports' in source && Array.isArray(source.imports)) {
-          source.imports = (source.imports as (string | { name: string })[]).filter(
-            i => !deprecated.has(typeof i === 'string' ? i : i.name),
-          )
-        }
-      }
+    addTemplate({
+      filename: 'unhead.config.mjs',
+      dependsOn: (change, { app }) => !!app.mainComponent && normalize(change.path) === normalize(app.mainComponent),
+      async getContents ({ app }) {
+        const iifeChunkFileName = ssrStreamingEnabled && !nuxt.options.dev && !nuxt.options._prepare
+          ? (await loadStreamingIife()).fileName
+          : undefined
+        return [
+          `export const renderSSRHeadOptions = ${JSON.stringify(options.renderSSRHeadOptions)}`,
+          // in dev the bootstrap code is inlined into the document instead of emitted
+          `export const iifeChunkFileName = ${JSON.stringify(iifeChunkFileName)}`,
+          `export const appComponentHead = ${JSON.stringify(await getAppComponentHead(app))}`,
+        ].join('\n')
+      },
     })
 
     // Emit the unhead streaming IIFE as a raw, content-hashed JS asset in
@@ -151,13 +245,14 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
         name: 'nuxt:streaming-iife-chunk',
         applyToEnvironment: (env: any) => env.name === 'client',
 
-        buildStart () {
+        async buildStart () {
           if (nuxt.options.dev) { return }
+          const { code, fileName } = await loadStreamingIife()
           const prefix = nuxt.options.app.buildAssetsDir.replace(/^\//, '')
           this.emitFile({
             type: 'asset',
-            fileName: prefix + iifeChunkFileName,
-            source: streamingIifeCode,
+            fileName: prefix + fileName,
+            source: code,
           })
         },
       })
@@ -166,23 +261,26 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       // it ships as a classic script outside the chunk graph (no ESM
       // wrapping). Client compiler, production only - dev inlines the IIFE.
       if (!nuxt.options.dev && nuxt.options.builder !== '@nuxt/vite-builder') {
-        const makeIifeAssetPlugin = () => ({
-          apply (compiler: any) {
-            if (compiler.options.name !== 'client') { return }
-            compiler.hooks.thisCompilation.tap('nuxt:streaming-iife-chunk', (compilation: any) => {
-              const { RawSource } = compiler.webpack.sources
-              const { PROCESS_ASSETS_STAGE_ADDITIONAL } = compiler.webpack.Compilation
-              compilation.hooks.processAssets.tap(
-                { name: 'nuxt:streaming-iife-chunk', stage: PROCESS_ASSETS_STAGE_ADDITIONAL },
-                () => {
-                  if (!compilation.getAsset(iifeChunkFileName)) {
-                    compilation.emitAsset(iifeChunkFileName, new RawSource(streamingIifeCode))
-                  }
-                },
-              )
-            })
-          },
-        })
+        const makeIifeAssetPlugin = async () => {
+          const { code, fileName } = await loadStreamingIife()
+          return {
+            apply (compiler: any) {
+              if (compiler.options.name !== 'client') { return }
+              compiler.hooks.thisCompilation.tap('nuxt:streaming-iife-chunk', (compilation: any) => {
+                const { RawSource } = compiler.webpack.sources
+                const { PROCESS_ASSETS_STAGE_ADDITIONAL } = compiler.webpack.Compilation
+                compilation.hooks.processAssets.tap(
+                  { name: 'nuxt:streaming-iife-chunk', stage: PROCESS_ASSETS_STAGE_ADDITIONAL },
+                  () => {
+                    if (!compilation.getAsset(fileName)) {
+                      compilation.emitAsset(fileName, new RawSource(code))
+                    }
+                  },
+                )
+              })
+            },
+          }
+        }
         addBuildPlugin({
           webpack: makeIifeAssetPlugin,
           rspack: makeIifeAssetPlugin,
@@ -191,7 +289,10 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
     }
 
     // Add library-specific plugins
-    addPlugin({ src: resolve(runtimeDir, ssrStreamingEnabled ? 'plugins/unhead-stream.client' : 'plugins/unhead.client') })
+    addPlugin({ src: resolve(runtimeDir, 'plugins/unhead.client') })
     addPlugin({ src: resolve(runtimeDir, 'plugins/unhead.server') })
+    if (nuxt.options.dev) {
+      addPlugin({ src: resolve(runtimeDir, 'plugins/unhead-eager.client'), _skipTypes: true })
+    }
   },
 })

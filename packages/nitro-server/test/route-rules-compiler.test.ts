@@ -4,7 +4,7 @@ import { normalizeRouteRules as normalizeWithH3 } from 'h3/rules'
 import { addRoute, createRouter, findAllRoutes } from 'rou3'
 import type { RouteRuleConfig } from 'nuxt/schema'
 
-import { createRouteRulesRouter, normalizeRouteRules } from '../../nuxt/src/core/utils/route-rules.ts'
+import { createRouteRulesRouter, normalizeRouteRules } from '@nuxt/kit/internal'
 
 /** Nitro's own matcher: h3-normalised rules in a rou3 router, merged most-specific-last. */
 function matchWithNitro (config: Record<string, RouteRuleConfig>, baseURL = '') {
@@ -29,6 +29,7 @@ const rules = {
   '/spa/**': { ssr: false, noScripts: true },
   '/old': { redirect: '/new' },
   '/moved/**': { redirect: { to: '/new', status: 301 } },
+  '/moved/kept': { redirect: false },
   '/blog/:slug': { prerender: true },
   '/blog/:slug/comments': { ssr: false },
   '/cached': { swr: 60 },
@@ -42,7 +43,7 @@ const rules = {
 
 function compileMatcher (baseURL: string) {
   const router = createRouteRulesRouter([{ route: '/**', method: '', data: { ssr: false } }], baseURL)
-  return new Function(`return ${router.compileToString({ matchAll: true })}`)() as (method: string, path: string) => Array<{ data: unknown }>
+  return new Function(`return ${router.compileToString()}`)() as (method: string, path: string) => Array<{ data: unknown }>
 }
 
 const paths = [
@@ -52,6 +53,7 @@ const paths = [
   '/spa/deep/page',
   '/old',
   '/moved/page',
+  '/moved/kept',
   '/blog/hello',
   '/blog/hello/comments',
   '/cached',

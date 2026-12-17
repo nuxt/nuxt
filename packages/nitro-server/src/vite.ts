@@ -1,100 +1,40 @@
-import { randomBytes } from 'node:crypto'
-import type { IncomingMessage } from 'node:http'
-import { isAbsolute, resolve } from 'pathe'
-import { addVitePlugin, directoryToURL, resolveAlias } from '@nuxt/kit'
-import type { EnvironmentModuleGraph, ViteDevServer, Plugin as VitePlugin } from 'vite'
-import { toFetchHandler } from 'srvx/node'
+import { createHash, randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { resolve } from 'pathe'
+import { addVitePlugin } from '@nuxt/kit'
+import { joinURL, withBase, withoutTrailingSlash } from 'ufo'
+import type { BuildEnvironment, Connect, DevEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
+import { NodeRequest, toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
-import { getQuery } from 'ufo'
+import { hash } from 'ohash'
 import { nitro as nitroPlugin } from 'nitro/vite'
+import { H3Event, handleCors } from 'nitro/h3'
 import escapeRE from 'escape-string-regexp'
-import MagicString from 'magic-string'
-import remapping from '@ampproject/remapping'
 
-import type { Nitro, NitroHooks } from 'nitro/types'
+import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
-
-const IS_CSS_RE = /\.(?:css|scss|sass|postcss|pcss|less|stylus|styl)(?:\?[^.]+)?$/
+import { applyEdits } from './sourcemap.ts'
+import type { CodeEdit } from './sourcemap.ts'
 
 const DEV_CLIENT_CSS_EVENT = 'nuxt:dev-client-css'
 const DEV_CLIENT_CSS_SEED = 'nuxt:dev-client-css:seed'
-
-/**
- * Derive the CSS the ssr render touched from the main-process ssr module graph.
- * The graph is the cumulative union of every module the ssr runner has fetched,
- * so this is eventually consistent rather than a strict per-request subset
- * (which nothing tracks).
- */
-function collectSsrGraphCss (moduleGraph: EnvironmentModuleGraph): { urls: string[], files: Set<string> } {
-  const urls = new Set<string>()
-  const files = new Set<string>()
-  for (const [mod, node] of moduleGraph.urlToModuleMap.entries()) {
-    if (!IS_CSS_RE.test(mod) || 'raw' in getQuery(mod)) { continue }
-    const importers = node.importers
-    if (importers?.size && [...importers].every(i => i.url && 'raw' in getQuery(i.url))) { continue }
-    urls.add(toDevUrl(mod))
-    if (node.file) { files.add(node.file) }
-  }
-  return { urls: [...urls], files }
-}
-
-/**
- * Resolve `nuxt.options.css` entries to dev-server urls so globally-registered
- * styles are always present in the dev SSR manifest, even before the ssr graph
- * has loaded the component that imports them.
- */
-function resolveGlobalCss (nuxt: Nuxt): Array<{ file: string, url: string }> {
-  const out = new Map<string, string>()
-  for (const entry of nuxt.options.css) {
-    if (typeof entry !== 'string') { continue }
-    const resolved = resolveAlias(entry, nuxt.options.alias)
-    if (isAbsolute(resolved)) {
-      out.set(resolved, toFsUrl(resolved))
-      continue
-    }
-    const fromModules = resolveModulePath(resolved, {
-      try: true,
-      from: nuxt.options.modulesDir.map(d => directoryToURL(d)),
-    })
-    if (fromModules) {
-      out.set(fromModules, toFsUrl(fromModules))
-    }
-  }
-  return Array.from(out, ([file, url]) => ({ file, url }))
-}
-
-/** Vite serves non-path ids, such as `\0` virtual modules, from `/@id/`. */
-function toDevUrl (url: string): string {
-  if (url[0] === '/' || url[0] === '.') { return url }
-  return '/@id/' + url.replace('\0', '__x00__')
-}
-
-function toFsUrl (path: string): string {
-  return '/@fs' + path.replace(/^(?!\/)/, '/')
-}
-
-/**
- * Union of the CSS the ssr graph has loaded and the globally-registered CSS,
- * with global entries the graph already covers dropped: the graph url and the
- * `/@fs/...` url for the same file are different strings that would otherwise
- * both be emitted as `<link>` tags.
- */
-function collectDevCss (nuxt: Nuxt, moduleGraph: EnvironmentModuleGraph): string[] {
-  const { urls, files } = collectSsrGraphCss(moduleGraph)
-  return [...urls, ...resolveGlobalCss(nuxt).filter(e => !files.has(e.file)).map(e => e.url)]
-}
+const DEV_ASSETS_404_ID = '#internal/nuxt/dev-assets-404'
+const DEV_ASSETS_404_HEADER = 'x-nuxt-dev-assets-404'
 
 /**
  * Set up Nitro as a Vite environment using the `nitro/vite` plugin.
  */
 export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitro: Nitro, serverRuntime: NuxtServerRuntime): void {
   addVitePlugin(NuxtBuildOutputsPlugin(nuxt, serverRuntime))
-  addVitePlugin(NitroVirtualBridge(nitro))
-  addVitePlugin(NitroDefinePlugin(nuxt))
+  addVitePlugin(NitroVirtualBridge(nuxt, nitro))
+  addVitePlugin(applyForNuxtCommand(nuxt, NitroDefinePlugin(nuxt)))
 
   // `nitro/vite` calls `build:before` before it derives its bundler config,
   // which is where the legacy path calls `nitro:build:before`: consumers use it
@@ -110,7 +50,6 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   if (nuxt.options.dev) {
     nitro.options.plugins.push(resolve(distDir, 'runtime/plugins/dev-ssr-sourcemap'))
 
-    nuxt.options.vite.plugins ||= []
     nuxt.options.vite.plugins.push(DevClientCssPlugin(nuxt))
 
     const globalCssCode = JSON.stringify(resolveGlobalCss(nuxt).map(e => e.url))
@@ -134,61 +73,48 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
     ].join('\n')
   }
 
-  nuxt.options.vite.plugins ||= []
+  // `devServer.cors` covers the requests Vite serves unless the project configures Vite's own CORS
+  const devServerCors = nuxt.options.dev && nuxt.options.vite.server?.cors === undefined
+  const devAssets404Token = randomBytes(16).toString('hex')
+
   if (nuxt.options.dev) {
-    nuxt.options.vite.plugins.push(DevRequestUrlPlugin())
+    // Registered as middleware so `nitro/vite` does not match `buildAssetsDir` as a
+    // server route before Vite handles the request.
+    if (nuxt.options.app.buildAssetsDir !== '/') {
+      nitro.options.virtual[DEV_ASSETS_404_ID] = () => [
+        `import { createDevAssets404Handler } from ${JSON.stringify(resolve(distDir, 'runtime/handlers/dev-assets-404'))}`,
+        `export default createDevAssets404Handler(${devServerCors ? JSON.stringify(devAssets404Token) : ''})`,
+      ].join('\n')
+      nitro.options.handlers.unshift({
+        route: joinURL(nuxt.options.app.buildAssetsDir, '**'),
+        middleware: true,
+        handler: DEV_ASSETS_404_ID,
+      })
+    }
   }
-  nuxt.options.vite.plugins.push(nitroPlugin({
+  const nitroPlugins = nitroPlugin({
     // reuse the Nitro instance we have created
     _nitro: nitro,
-    experimental: {
-      vite: {
-        services: {
-          ssr: {
-            entry: resolveModulePath(resolve(distDir, 'runtime/handlers/renderer'), {
-              extensions: ['.ts', '.mjs', '.js'],
-            }),
-          },
-        },
+    services: {
+      ssr: nuxt.options.vite.nitro?.services?.ssr ?? {
+        entry: resolveModulePath(resolve(distDir, 'runtime/handlers/renderer'), {
+          extensions: ['.ts', '.mjs', '.js'],
+        }),
       },
     },
-  }))
+  }).map(plugin => applyForNuxtCommand(nuxt, plugin))
+  nuxt.options.vite.plugins.push(devServerCors ? ViteCorsPlugin(nuxt, nitro, nitroPlugins, devAssets404Token) : nitroPlugins)
 
   if (nuxt.options.dev) {
-    let devServer: ViteDevServer | undefined
-
-    // TODO: fix upstream in nitro
-    nitro.hooks.hook('rollup:reload', () => {
-      const env = devServer?.environments.nitro
-      if (!env) { return }
-      env.moduleGraph.invalidateAll()
-      env.hot.send({ type: 'full-reload' })
-    })
-
-    nuxt.hook('vite:serverCreated', (viteServer, { isServer }) => {
-      if (!isServer) { return }
-
-      devServer = viteServer
-
-      // Nitro's dev middleware claims any request it does not recognise as an
-      // asset, and without `sec-fetch-dest`, it recognises assets by file extension,
-      // but extension-less Vite URLs such as `/_nuxt/@id/__x00__plugin-vue:export-helper`
-      // need to be routed to Vite. Setting `_nitroHandled` here is a stopgap
-      // until Nitro's own exemption for Vite-internal prefixes is base-aware.
-      // TODO: drop `_nitroHandled` and narrow `VITE_INTERNAL_RE` back to the
-      // root-served handlers once we require a Nitro version including
-      // https://github.com/nitrojs/nitro/pull/4540
+    nuxt.hook('vite:serverCreated', (viteServer) => {
+      // `@vite/client`, `@vite/env` and `@react-refresh` are served from the
+      // root of the dev server rather than from under Vite's base, so they
+      // need the prefix dropped before Vite's own middlewares run.
       const buildAssetsDir = nuxt.options.app.buildAssetsDir
       const buildAssetsPrefix = escapeRE(buildAssetsDir.replace(/\/+$/, ''))
-      const VITE_INTERNAL_RE = new RegExp(`^${buildAssetsPrefix}\\/@[^/?#]`)
-      // `@vite/client`, `@vite/env` and `@react-refresh` are served from the
-      // root of the dev server rather than from under Vite's base, so they also
-      // need the prefix dropped before Vite's own middlewares run.
       const VITE_ROOT_ASSET_RE = new RegExp(`^${buildAssetsPrefix}\\/(@vite\\/(?:client|env)|@react-refresh)(?:\\?|$|\\/)`)
-      viteServer.middlewares.use((req: IncomingMessage & { _nitroHandled?: boolean }, _res, next) => {
-        if (!req.url || !VITE_INTERNAL_RE.test(req.url)) { return next() }
-        req._nitroHandled = true
-        if (VITE_ROOT_ASSET_RE.test(req.url)) {
+      viteServer.middlewares.use((req, _res, next) => {
+        if (req.url && VITE_ROOT_ASSET_RE.test(req.url)) {
           req.url = '/' + req.url.slice(buildAssetsDir.length).replace(/^\/+/, '')
         }
         next()
@@ -205,27 +131,11 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   }
 
   if (!nuxt.options.dev) {
-    let publicAssetsHookCalled = false
-    const callPublicAssetsHook = async () => {
-      if (publicAssetsHookCalled) { return }
-      publicAssetsHookCalled = true
-      await nuxt.callHook('nitro:build:public-assets', nitro)
-    }
-
     // runs after public assets are copied and routes are prerendered, and
     // before the public asset manifest is generated
-    nitro.hooks.hook('vite:compile:before' as keyof NitroHooks, callPublicAssetsHook)
-
-    // TODO: on the next nitro bump, drop the guard and these `buildStart` and `compiled`
-    // fallbacks once we require a version including https://github.com/nitrojs/nitro/pull/4440
-    nuxt.options.vite.plugins.push({
-      name: 'nuxt:nitro-public-assets',
-      applyToEnvironment: env => env.name === 'nitro',
-      buildStart: callPublicAssetsHook,
-    })
+    nitro.hooks.hook('vite:compile:before', () => nuxt.callHook('nitro:build:public-assets', nitro))
     nitro.hooks.hook('compiled', async () => {
       if (nitro.options.static) {
-        await callPublicAssetsHook()
         await linkStaticDist(nuxt.options.rootDir, nitro.options.output.publicDir)
       }
     })
@@ -233,7 +143,9 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
 }
 
 const VIRTUAL_PREFIX = '\0nuxt-build-output:'
+const VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(VIRTUAL_PREFIX)}`)
 const NITRO_VIRTUAL_PREFIX = '\0nuxt-nitro-virtual:'
+const NITRO_VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(NITRO_VIRTUAL_PREFIX)}`)
 
 /**
  * Build outputs whose value is not final until the ssr environment's own
@@ -247,30 +159,45 @@ const NITRO_VIRTUAL_PREFIX = '\0nuxt-nitro-virtual:'
  * is substituted with the final provider value in the ssr env's
  * `generateBundle`. The sentinel is a string literal so neither Vite's
  * minifier nor Nitro's subsequent inline-and-minify pass can rename or
- * tree-shake it before the substitution runs. Because the sentinel sits in
+ * tree-shake it before the substitution runs. A check on its truthiness is
+ * still folded as though the value were a non-empty string, so a deferred value
+ * that can be falsy must not be checked that way. Because the sentinel sits in
  * expression position, deferred providers must produce a module body of
  * exactly the form `export default <expression>`; the
  * substitution inlines the expression, parenthesised, in its place. A provider
  * may append `export const <name> = <expression>` statements for the named
  * exports declared in `DEFERRED_NAMED_EXPORTS`; each gets its own sentinel and
- * resolves to `undefined` when the provider omits it.
+ * resolves to `undefined` when the provider omits it. A provider with named
+ * exports may omit the default export, which then resolves to `undefined`.
  *
- * `entryChunkName` is excluded: `StableEntryPlugin` finalises it in the client
- * env's `writeBundle`, which completes before the ssr env loads it.
+ * `entryChunkName` is deferred because `StableEntryPlugin` finalises it in the
+ * client env's `writeBundle` and its provider waits for the client build, so
+ * resolving it in `load()` would hold the ssr module graph until then. It is
+ * listed in `DEFERRED_WHILE_PENDING`, so the synchronous `undefined` returned
+ * when no import map is in use is inlined, and the renderer's `entryFileName`
+ * check is kept.
  *
  * `ssrStyles` is deferred because the ssr environment cannot import its own
  * emitted `styles.mjs`; `SSRStylesPlugin` exposes the styles map as a code
  * string referencing the per-component style chunks by output-relative paths,
  * which we inline into the ssr entry where those paths resolve.
  */
-const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryIds', 'ssrStyles'])
+const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryChunkName', 'entryIds', 'ssrStyles'])
 
 /**
- * Named exports a deferred build output provides in addition to its default
- * export. Each one gets its own sentinel, and the provider must append an
- * `export const <name> = <expression>` statement for it.
+ * Deferred build outputs whose provider returns its final value synchronously
+ * once nothing is left to wait for. Such a value is inlined in `load()`, and only
+ * a pending one is deferred.
+ */
+const DEFERRED_WHILE_PENDING = new Set<keyof NuxtBuildOutputs>(['entryChunkName'])
+
+/**
+ * Named exports a deferred build output provides. Each one gets its own
+ * sentinel, and the provider supplies it with an
+ * `export const <name> = <expression>` statement.
  */
 const DEFERRED_NAMED_EXPORTS: Partial<Record<keyof NuxtBuildOutputs, readonly string[]>> = {
+  entryChunkName: ['entryFileName'],
   ssrStyles: ['inlinedCSS'],
 }
 
@@ -304,13 +231,17 @@ const NAMED_EXPORT_RE = /\nexport const (\w+) = /
 async function getDeferredExpressions (nuxt: Nuxt, key: keyof NuxtBuildOutputs): Promise<Map<string | undefined, string>> {
   const code = String(await nuxt.buildOutputs[key]() ?? 'export default {}')
   const body = code.trim().replace(/;$/, '')
-  if (!body.startsWith('export default ')) {
-    throw new Error(`[nuxt] Deferred build output \`${key}\` must be a module body of the form \`export default <expression>\`.`)
+  let rest: string
+  if (body.startsWith('export default ')) {
+    rest = body.slice('export default '.length)
+  } else if (body.startsWith('export const ')) {
+    rest = `undefined\n${body}`
+  } else {
+    throw new Error(`[nuxt] Deferred build output \`${key}\` must be a module body of the form \`export default <expression>\` or \`export const <name> = <expression>\`.`)
   }
 
   const expressions = new Map<string | undefined, string>()
   let name: string | undefined
-  let rest = body.slice('export default '.length)
   let match: RegExpMatchArray | null
   while ((match = rest.match(NAMED_EXPORT_RE))) {
     expressions.set(name, rest.slice(0, match.index).trim().replace(/;$/, ''))
@@ -337,22 +268,22 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
       outputs[specifier] = module.output
     }
   }
+  const inlinedSpecifiers = new Set<string>()
 
   return {
     name: 'nuxt:build-outputs',
     applyToEnvironment: env => env.name === 'ssr',
     resolveId: {
       order: 'pre',
+      filter: { id: new RegExp(`^(?:${Object.keys(outputs).map(id => escapeRE(id)).join('|')})$`) },
       handler (id) {
-        if (id in outputs) {
-          return VIRTUAL_PREFIX + id
-        }
+        return VIRTUAL_PREFIX + id
       },
     },
     load: {
       order: 'pre',
+      filter: { id: VIRTUAL_PREFIX_RE },
       async handler (id) {
-        if (!id.startsWith(VIRTUAL_PREFIX)) { return }
         const specifier = id.slice(VIRTUAL_PREFIX.length)
 
         const key = outputs[specifier]
@@ -362,6 +293,14 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
         // ssr env has bundled. They emit a sentinel here, substituted in
         // `generateBundle`.
         if (!nuxt.options.dev && DEFERRED_KEYS.has(key)) {
+          if (DEFERRED_WHILE_PENDING.has(key)) {
+            const code = nuxt.buildOutputs[key]()
+            if (typeof code === 'string') {
+              inlinedSpecifiers.add(specifier)
+              return { code, map: null }
+            }
+            code.catch(() => {})
+          }
           const statements = [`export default ${JSON.stringify(sentinel(specifier))}`]
           for (const name of DEFERRED_NAMED_EXPORTS[key] ?? []) {
             statements.push(`export const ${name} = ${JSON.stringify(sentinel(specifier, name))}`)
@@ -384,7 +323,7 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
 
         const replacements = new Map<string, string>()
         for (const [specifier, key] of Object.entries(outputs)) {
-          if (!DEFERRED_KEYS.has(key)) { continue }
+          if (!DEFERRED_KEYS.has(key) || inlinedSpecifiers.has(specifier)) { continue }
           const expressions = await getDeferredExpressions(nuxt, key)
           replacements.set(sentinel(specifier), `(${expressions.get(undefined)})`)
           for (const name of DEFERRED_NAMED_EXPORTS[key] ?? []) {
@@ -395,21 +334,22 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
         const sourcemap = !!this.environment.config.build.sourcemap
         for (const file of Object.values(bundle)) {
           if (file.type !== 'chunk') { continue }
-          let s: MagicString | undefined
+          const edits: CodeEdit[] = []
           for (const match of file.code.matchAll(literalRE)) {
             const expression = replacements.get(match[2]!)
             if (!expression) {
               throw new Error(`[nuxt] Unknown build output placeholder \`${match[2]}\` in \`${file.fileName}\`.`)
             }
-            s ??= new MagicString(file.code)
-            s.overwrite(match.index, match.index + match[0].length, expression)
+            edits.push({ start: match.index, end: match.index + match[0].length, content: expression })
           }
-          if (s) {
-            if (sourcemap && file.map) {
-              const editMap = s.generateMap({ hires: true, source: file.fileName })
-              file.map = remapping([editMap as any, file.map as any], () => null) as unknown as typeof file.map
+          if (edits.length) {
+            const map = sourcemap ? file.map : null
+            const result = applyEdits(file.code, map?.mappings, edits)
+            if (map) {
+              map.mappings = result.mappings!
+              file.map = map
             }
-            file.code = s.toString()
+            file.code = result.code
           }
           if (anyRE.test(file.code)) {
             throw new Error(`[nuxt] Failed to substitute build output placeholder in \`${file.fileName}\`. This is a bug in Nuxt; please report it.`)
@@ -421,32 +361,169 @@ function NuxtBuildOutputsPlugin (nuxt: Nuxt & { _nitro?: Nitro }, serverRuntime:
 }
 
 /**
- * Restores the `req.url` Vite's base middleware rewrote before `nitro/vite`'s dev middleware
- * runs, so it must be registered ahead of that plugin.
- * TODO: remove once nitro includes https://github.com/nitrojs/nitro/pull/4734
+ * Applies `devServer.cors` to the requests Vite serves: the Vite base, routes mounted on Vite's
+ * middleware stack, and `server.proxy` paths. The headers, unless a later middleware changed them,
+ * are reverted while the middleware of `nitroPlugins` handles a request, and put back when it passes
+ * the request on or when a response of the Nitro environment carries `devAssets404Token` in the
+ * `x-nuxt-dev-assets-404` header.
+ * Preflights to Nitro routes are left to Nitro.
  */
-function DevRequestUrlPlugin (): VitePlugin {
-  const originalUrls = new WeakMap<IncomingMessage, string>()
-  return {
-    name: 'nuxt:nitro-dev-request-url',
-    configureServer (server) {
-      server.middlewares.use((req, _res, next) => {
-        if (req.url) {
-          originalUrls.set(req, req.url)
-        }
-        next()
-      })
-      return () => {
-        server.middlewares.use((req, _res, next) => {
-          const url = originalUrls.get(req)
-          if (url !== undefined && url !== req.url) {
-            req.url = url
+export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlugin[], devAssets404Token: string): VitePlugin[] {
+  const corsHeaders = new WeakMap<ServerResponse, Array<[name: string, value: string, previous: ReturnType<ServerResponse['getHeader']>]>>()
+  const removeCorsHeaders = (res: ServerResponse) => {
+    const applied = corsHeaders.get(res)
+    if (res.headersSent || !applied) { return }
+    const headers = applied.filter(([name, value]) => res.getHeader(name) === value)
+    corsHeaders.set(res, headers)
+    for (const [name, , previous] of headers) {
+      if (previous === undefined) {
+        res.removeHeader(name)
+      } else {
+        res.setHeader(name, previous)
+      }
+    }
+  }
+  const restoreCorsHeaders = (res: ServerResponse) => {
+    if (res.headersSent) { return }
+    for (const [name, value, previous] of corsHeaders.get(res) || []) {
+      if (res.getHeader(name) === previous) {
+        res.setHeader(name, value)
+      }
+    }
+  }
+
+  const corsPlugin: VitePlugin = {
+    name: 'nuxt:dev-server-cors',
+    configureServer: {
+      // ahead of `nitro/vite`'s dev middleware, which passes preflights for module paths to the
+      // renderer
+      order: 'pre',
+      handler (server) {
+        const proxyPatterns = Object.keys(server.config.server.proxy || {}).flatMap((key): Array<string | RegExp> => {
+          if (!key.startsWith('^')) { return [key] }
+          try {
+            return [new RegExp(key)]
+          } catch {
+            return []
           }
-          next()
         })
+        // the middleware stack can change, so it is checked on each request
+        const isMountedRoute = (url: string) => server.middlewares.stack.some(mw => mw.route.length > 1 && matchesMiddlewareRoute(mw.route, url))
+        const isViteRoute = (url: string) => url.startsWith(server.config.base)
+          || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
+        const isPreflightToNitroRoute = createNitroPreflightMatcher(nuxt, nitro)
+
+        server.middlewares.use((req, res, next) => {
+          const url = req.originalUrl ?? req.url
+          if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || (req.method === 'OPTIONS' && isPreflightToNitroRoute(req, url))))) {
+            return next()
+          }
+          const event = new H3Event(new NodeRequest({ req, res }))
+          const preflight = handleCors(event, nuxt.options.devServer.cors)
+          const headers: Array<[string, string, ReturnType<ServerResponse['getHeader']>]> = []
+          for (const [name, value] of event.res.headers) {
+            if (name.startsWith('access-control-')) {
+              headers.push([name, value, res.getHeader(name)])
+            }
+            res.setHeader(name, value)
+          }
+          if (!preflight) {
+            corsHeaders.set(res, headers)
+            keepVary(res)
+            return next()
+          }
+          res.statusCode = preflight.status ?? 204
+          res.end()
+        })
+
+        const nitroEnv = server.environments.nitro as (DevEnvironment & { dispatchFetch?: (request: Request) => Promise<Response> }) | undefined
+        const dispatchFetch = nitroEnv?.dispatchFetch
+        if (!nitroEnv || !dispatchFetch) { return }
+        nitroEnv.dispatchFetch = async (request) => {
+          const response = await dispatchFetch.call(nitroEnv, request)
+          const marker = response.headers.get(DEV_ASSETS_404_HEADER)
+          if (marker === null) { return response }
+          const res = (request as { runtime?: { node?: { res?: ServerResponse } } }).runtime?.node?.res
+          if (res && marker === devAssets404Token) {
+            restoreCorsHeaders(res)
+          }
+          const headers = new Headers(response.headers)
+          headers.delete(DEV_ASSETS_404_HEADER)
+          return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+        }
+      },
+    },
+  }
+
+  return [
+    corsPlugin,
+    aroundMiddlewareOf('nuxt:dev-server-cors:nitro-enter', removeCorsHeaders),
+    ...nitroPlugins,
+    aroundMiddlewareOf('nuxt:dev-server-cors:nitro-leave', restoreCorsHeaders),
+  ]
+}
+
+function aroundMiddlewareOf (name: string, handle: (res: ServerResponse) => void): VitePlugin {
+  const middleware: Connect.NextHandleFunction = (_req, res, next) => {
+    handle(res)
+    next()
+  }
+  return {
+    name,
+    configureServer (server) {
+      server.middlewares.use(middleware)
+      return () => {
+        server.middlewares.use(middleware)
       }
     },
   }
+}
+
+function keepVary (res: ServerResponse) {
+  const vary = res.getHeader('vary')
+  if (!vary) { return }
+  const setHeader = res.setHeader.bind(res)
+  res.setHeader = (name, value) => {
+    if (name.toLowerCase() !== 'vary') {
+      return setHeader(name, value)
+    }
+    const fields = [vary, value].flat().join(',').split(',').map(field => field.trim()).filter(Boolean)
+    return setHeader(name, [...new Map(fields.map(field => [field.toLowerCase(), field])).values()].join(', '))
+  }
+}
+
+function createNitroPreflightMatcher (nuxt: Nuxt, nitro: Nitro) {
+  // the `base-url` middleware strips the app base URL and dispatches the request to Nitro again
+  const appBaseURL = withoutTrailingSlash(nuxt.options.app.baseURL)
+  const runtimeBaseURL = nuxt.options.experimental.runtimeBaseURL && appBaseURL.startsWith('/') && appBaseURL !== '/' ? appBaseURL : undefined
+  return (req: IncomingMessage, url: string): boolean => {
+    const requestMethod = req.headers['access-control-request-method']
+    const methods = ['OPTIONS', ...typeof requestMethod === 'string' ? [requestMethod.toUpperCase()] : []]
+    try {
+      const href = new URL(url, 'http://localhost').href
+      const pathnames = new Set([new URL(href).pathname, new H3Event(new Request(href)).url.pathname])
+      for (const pathname of [...pathnames]) {
+        if (runtimeBaseURL && (pathname === runtimeBaseURL || pathname.startsWith(runtimeBaseURL + '/'))) {
+          pathnames.add(pathname.slice(runtimeBaseURL.length) || '/')
+        }
+      }
+      return methods.some(method => [...pathnames].some(pathname => nitro.routing.hasRoute(method, pathname)
+        // route rules are applied to the response of a route Vite serves, so a policy on one would be lost
+        || nitro.routing.routeRules.matchAll(method, withBase(pathname, nitro.options.baseURL)).some(rule => rule.proxy || rule.redirect)))
+    } catch {
+      return true
+    }
+  }
+}
+
+function matchesMiddlewareRoute (route: string, url: string): boolean {
+  const base = route.replace(/\/$/, '').toLowerCase()
+  const path = url.replace(/[?#].*$/, '').toLowerCase()
+  if (!base || !path.startsWith(base)) {
+    return false
+  }
+  const boundary = path[base.length]
+  return !boundary || boundary === '/' || boundary === '.'
 }
 
 /**
@@ -477,6 +554,14 @@ function DevClientCssPlugin (nuxt: Nuxt): VitePlugin {
         if (this.environment.name === 'ssr' && IS_CSS_RE.test(id)) { push?.() }
       },
     },
+    // An edit that drops a `<style>` block transforms no CSS, so the pushed set
+    // would keep linking a style module that now 500s until something else
+    // pushes. Re-transforming the edited modules updates their imports first.
+    async hotUpdate ({ modules }) {
+      if (this.environment.name !== 'ssr' || !push) { return }
+      await Promise.all(modules.map(mod => mod.url && this.environment.transformRequest(mod.url).catch(() => {})))
+      push()
+    },
   }
 }
 
@@ -497,10 +582,51 @@ function NitroDefinePlugin (nuxt: Nuxt): VitePlugin {
   }
 }
 
-function NitroVirtualBridge (nitro: Nitro): VitePlugin {
+/** Written next to the ssr output, so that a build cache hit can tell whether it is still valid. */
+const SSR_INPUTS_FILE = 'nuxt-ssr-inputs.json'
+
+interface SsrInputs {
+  /** The hash of every file the ssr build wrote, so that a partial or stale restore is not reused. */
+  files: Record<string, string>
+  /** The hash of the ssr environment options, which depend on Nitro options such as the preset. */
+  config: string
+  /** The hash of each Nitro virtual module the ssr build bundled, by specifier. */
+  virtuals: Record<string, string>
+}
+
+function hashFile (content: Buffer): string {
+  return createHash('sha256').update(content).digest('base64url')
+}
+
+function hashEnvironmentConfig (config: ResolvedConfig): string {
+  return hash({ define: config.define, resolve: config.resolve, build: config.build })
+}
+
+function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
+  const virtuals: Record<string, string> = {}
+  let server: ViteDevServer | undefined
+
+  if (nuxt.options.dev) {
+    nuxt.hook('app:templatesGenerated', async () => {
+      const environment = server?.environments.ssr
+      if (!environment) { return }
+      for (const specifier in virtuals) {
+        const entry = nitro.options.virtual[specifier]
+        const code = typeof entry === 'function' ? await entry() : entry
+        const module = environment.moduleGraph.getModuleById(NITRO_VIRTUAL_PREFIX + specifier)
+        if (module && hash(code ?? '') !== virtuals[specifier]) {
+          await environment.reloadModule(module)
+        }
+      }
+    })
+  }
+
   return {
     name: 'nuxt:nitro-virtual-bridge',
     applyToEnvironment: env => env.name === 'ssr',
+    configureServer (devServer) {
+      server = devServer
+    },
     resolveId: {
       order: 'pre',
       handler (id) {
@@ -511,13 +637,61 @@ function NitroVirtualBridge (nitro: Nitro): VitePlugin {
     },
     load: {
       order: 'pre',
+      filter: { id: NITRO_VIRTUAL_PREFIX_RE },
       async handler (id) {
-        if (!id.startsWith(NITRO_VIRTUAL_PREFIX)) { return }
         const specifier = id.slice(NITRO_VIRTUAL_PREFIX.length)
         const entry = nitro.options.virtual[specifier]
         const code = typeof entry === 'function' ? await entry() : entry
+        virtuals[specifier] = hash(code ?? '')
         return { code: code ?? '', map: null }
       },
     },
+    writeBundle: {
+      // after any plugin that edits the written files
+      order: 'post',
+      async handler (options, bundle) {
+        const files: Record<string, string> = {}
+        for (const fileName in bundle) {
+          files[fileName] = hashFile(await readFile(resolve(options.dir!, fileName)))
+        }
+        const inputs: SsrInputs = { files, config: hashEnvironmentConfig(this.environment.config), virtuals }
+        await writeFile(resolve(options.dir!, SSR_INPUTS_FILE), JSON.stringify(inputs))
+      },
+    },
   }
+}
+
+/**
+ * Whether the ssr output restored by a build cache hit can be used without building the ssr
+ * environment again. The cache key leaves out Nitro options and server code, but the ssr build
+ * depends on them through its environment options and the Nitro virtual modules it bundles.
+ */
+export function canReuseSsrBuild (nitro: Nitro, environment: BuildEnvironment): Promise<boolean> {
+  return matchesSsrInputs(nitro, environment).catch(() => false)
+}
+
+async function matchesSsrInputs (nitro: Nitro, environment: BuildEnvironment): Promise<boolean> {
+  // TODO: nitro only records a service entry while building it, so a skipped ssr build is imported
+  // as the `vite/services/ssr` directory, which resolves to its `index.mjs`
+  if (!existsSync(resolve(nitro.options.buildDir, 'vite/services/ssr/index.mjs'))) {
+    return false
+  }
+  const outDir = resolve(environment.config.root, environment.config.build.outDir)
+  const inputs = JSON.parse(await readFile(resolve(outDir, SSR_INPUTS_FILE), 'utf8')) as SsrInputs
+  if (inputs.config !== hashEnvironmentConfig(environment.config)) {
+    return false
+  }
+  for (const [fileName, expected] of Object.entries(inputs.files)) {
+    if (hashFile(await readFile(resolve(outDir, fileName))) !== expected) {
+      return false
+    }
+  }
+  for (const [specifier, expected] of Object.entries(inputs.virtuals)) {
+    const entry = nitro.options.virtual[specifier]
+    const code = typeof entry === 'function' ? await entry() : entry
+    if (hash(code ?? '') !== expected) {
+      return false
+    }
+  }
+  return true
 }

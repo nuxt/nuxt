@@ -38,7 +38,13 @@ export interface RendererRouteRules {
   prerender?: boolean
   redirect?: unknown
   isr?: number | boolean | object
-  cache?: false | { maxAge?: number }
+  cache?: false | {
+    maxAge?: number
+    varies?: readonly string[]
+    allowCookies?: readonly string[]
+    allowAuthorization?: boolean
+    sendCacheControl?: boolean
+  }
 }
 
 /** Hooks the renderer calls while rendering a route. */
@@ -61,10 +67,20 @@ export interface NuxtRendererOptions {
   publicAssetsURL: (...path: string[]) => string
   /** Route rules matched for a request, with any base URL applied by the caller. */
   getRouteRules: (event: RendererEvent) => RendererRouteRules
+  /**
+   * Route rules matched for a path relative to the base URL, as `getRouteRules` reads them for a
+   * request to that path. The event is the request being rendered.
+   */
+  matchRouteRules: (path: string, event: RendererEvent) => RendererRouteRules
   /** Hooks the surrounding server runtime exposes to modules. */
   hooks: () => RendererHooks
   /** Response constructor, so a runtime can provide a faster implementation than the platform's `Response`. */
   createResponse: (body: BodyInit | null, init?: ResponseInit) => Response
+  /**
+   * Response constructor for a rendered document given as ordered chunks, so a runtime can
+   * encode them without concatenating. Without it the document is joined and passed to `createResponse`.
+   */
+  createDocumentResponse?: (chunks: string[], init?: ResponseInit) => Response
   /** Error carrying an HTTP status, thrown for requests the renderer refuses. */
   createError: (init: { status: number, statusText?: string, data?: unknown, headers?: Record<string, string> }) => Error
   /** Send `103 Early Hints`, when the runtime supports them. */
@@ -84,12 +100,17 @@ export interface NuxtRendererOptions {
    * or when the builder has no channel open.
    */
   onDevError?: (error: unknown, event: RendererEvent, options?: DevErrorObserveOptions) => Promise<DevErrorReport | undefined>
+  /**
+   * Dev-only: render the badge added to the head of every page, which shows the live error channel's
+   * errors and warnings. Its scripts carry `nonce`, the CSP nonce of the page, when it has one.
+   */
+  renderDevBadge?: (event: RendererEvent, nonce?: string) => Promise<string | undefined>
   /** Prerender-only capabilities, absent from a runtime build. */
   prerender?: {
     payloadCache: PayloadCache
     sharedDataCache?: NuxtSSRContext['~sharedPrerenderCache']
     /** Wrap a render so the runtime can track the URLs in flight. */
-    wrapRender?: <T>(event: RendererEvent, render: () => Promise<T>) => Promise<T>
+    wrapRender?: (event: RendererEvent, render: () => Promise<Response>) => Promise<Response>
   }
 }
 
@@ -102,6 +123,8 @@ export interface NuxtRequestState {
   '~rendering-error'?: boolean
   /** Dev-only: CSS module URLs the builder has loaded for this request. */
   '~devClientCss'?: string[]
+  /** Dev-only: reads the CSS module URLs the builder has loaded, before and after the app renders. */
+  '~getDevClientCss'?: () => string[] | undefined | Promise<string[] | undefined>
   /** Dev-only: serialized cause of the error being rendered. */
   '~error-cause'?: unknown
   /** Headers the failed render had set, for the server runtime to send with its error response. */

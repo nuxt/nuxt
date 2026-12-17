@@ -9,8 +9,16 @@
 export type {
   NuxtServerBuild,
   NuxtServerBuildCapabilities,
+  NuxtServerBuildDeploy,
   NuxtServerBuildInput,
   NuxtServerBuildOutput,
   NuxtServerBuildPreview,
   NuxtServerBuildRuntime,
 } from './types/nuxt.ts'
+
+export type {
+  AppConfigSchemaEntry,
+  RuntimeConfigSchemaEntry,
+  RuntimeConfigSchemaNode,
+  RuntimeConfigSchemaObject,
+} from './types/runtime-config.ts'
