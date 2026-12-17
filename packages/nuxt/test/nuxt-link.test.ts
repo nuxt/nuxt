@@ -21,15 +21,8 @@ vi.mock('vue', async () => {
 
 // Mocks Nuxt `useRouter()` and `navigateTo()`
 const navigateToMock = vi.fn()
-vi.mock('../src/app/composables/router', () => ({
-  normalizeRouteObject (to: Exclude<RouteLocationRaw, string>) {
-    return to
-  },
-  resolveRouteObject (to: Exclude<RouteLocationRaw, string>) {
-    return withQuery(to.path || '', to.query || {}) + (to.hash || '')
-  },
-  navigateTo: (...args: unknown[]) => navigateToMock(...args),
-  useRouter: () => ({
+vi.mock('../src/app/composables/router', () => {
+  const useRouter = () => ({
     resolve: (route: string | RouteLocation): Partial<RouteLocation> & { href: string } => {
       if (typeof route === 'string') {
         return { path: route, href: route }
@@ -43,8 +36,20 @@ vi.mock('../src/app/composables/router', () => ({
     },
     currentRoute: { value: { path: '/' } },
     options: {},
-  }),
-}))
+  })
+
+  return {
+    normalizeRouteObject (to: Exclude<RouteLocationRaw, string>) {
+      return to
+    },
+    resolveRouteObject (to: Exclude<RouteLocationRaw, string>) {
+      return withQuery(to.path || '', to.query || {}) + (to.hash || '')
+    },
+    navigateTo: (...args: unknown[]) => navigateToMock(...args),
+    useExperimentalRouter: useRouter,
+    useRouter,
+  }
+})
 
 // Helpers for test visibility
 const EXTERNAL = 'a'
