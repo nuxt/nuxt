@@ -52,6 +52,12 @@ export function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     if (page.alias) {
       route.addAlias(Array.isArray(page.alias) ? page.alias : [page.alias])
     }
+    if (page.params) {
+      route.addParams(page.params)
+    }
+    if (typeof page.props === 'boolean') {
+      route.props = page.props
+    }
 
     // Mirror the runtime tree, where a parent with an empty-path index child is
     // unnamed and the index owns the name. An empty string marks the node as unnamed.
@@ -59,7 +65,6 @@ export function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     // collide with the index child's name and drop a route from the generated map.
     route.name = page.name || ''
 
-    // TODO: implement redirect support
     for (const child of page.children || []) {
       addPage(route, child, relativePath !== undefined ? routePath : undefined)
     }

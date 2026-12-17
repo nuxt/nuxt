@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { NuxtPage } from 'nuxt/schema'
 import type { EXPERIMENTAL_ResolverDynamic, EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
 import { genRoutes } from '../src/pages/routes.ts'
-import { createPagesContext } from '../src/pages/utils.ts'
+import { createPagesContext, pageTreeNodes } from '../src/pages/utils.ts'
 import type { RoutesOptions } from '../src/pages/routes.ts'
 
 vi.mock('@nuxt/kit', async (original) => {
@@ -109,6 +109,22 @@ describe('compiled routes', () => {
     expect(resolve('/blog')).toEqual({ name: '/blog/[[...slug]]', params: { slug: null } })
     expect(resolve('/blog/a/b')).toEqual({ name: '/blog/[[...slug]]', params: { slug: 'a/b' } })
     expect(resolve('/elsewhere/twelve')).toEqual({ name: '/moved/[id=int]', params: { id: 'twelve' } })
+  })
+
+  it('matches query and hash params from a custom route block', async () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'], trailingSlash: 'ignore' })
+    ctx.rebuild([{ path: '/app/pages/search.vue' }])
+    const pages = ctx.emit()
+    pageTreeNodes.get(pages[0]!)!.setCustomRouteBlock('/app/pages/search.vue', {
+      params: { query: { page: 'int' }, hash: { section: 'int' } },
+    })
+    const { resolver, code } = await load(pages)
+
+    expect(code).toContain('MatcherPatternQueryParam')
+    expect(code).toContain('MatcherPatternHashParam')
+    expect(resolver.resolve('/search?page=2#3')).toMatchObject({
+      params: { page: 2, section: 3 },
+    })
   })
 
   it('matches params with the custom param parsers', async () => {

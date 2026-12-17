@@ -280,6 +280,13 @@ describe('definePage()', () => {
     expect(getRouteMeta(setup(`definePage({ alias: ['/custom', '/other'] })`), uniquePath())).toEqual({ alias: ['/custom', '/other'] })
   })
 
+  it('extracts literal props and params', () => {
+    expect(getRouteMeta(setup(`definePage({ props: true, params: { query: { q: 'len' } } })`), uniquePath())).toEqual({
+      props: true,
+      params: { query: { q: { parser: 'len' } } },
+    })
+  })
+
   it('extracts values wrapped in TypeScript expressions', () => {
     const script = `
 type PageName = 'custom'
@@ -305,13 +312,21 @@ definePage({
 
   it('applies the route fields to the page and its generated record', async () => {
     const page: NuxtPage = { path: '/original', file: filePath, name: 'original' }
-    await augmentFile([page], setup(`definePage({ name: 'custom', path: '/custom', alias: ['/other'], meta: { title: 'hello' } })`), { extractSerializable: true })
+    await augmentFile([page], setup(`definePage({ name: 'custom', path: '/custom', alias: ['/other'], props: true, params: { query: { q: 'len' } }, meta: { title: 'hello' } })`), { extractSerializable: true })
 
-    expect(page).toMatchObject({ name: 'custom', path: '/custom', alias: ['/other'], meta: { title: 'hello' } })
+    expect(page).toMatchObject({
+      name: 'custom',
+      path: '/custom',
+      alias: ['/other'],
+      props: true,
+      params: { query: { q: { parser: 'len' } } },
+      meta: { title: 'hello' },
+    })
     const { routes } = generate([page])
     expect(routes).toContain('name: "custom"')
     expect(routes).toContain('path: "/custom"')
     expect(routes).toContain('alias: ["/other"]')
+    expect(routes).toContain('props: true')
     expect(routes).toContain('"title":"hello"')
   })
 })

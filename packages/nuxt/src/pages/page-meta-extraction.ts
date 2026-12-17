@@ -470,6 +470,14 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
     dynamicProperties.delete('name')
   }
 
+  if (definePage?.props !== undefined) {
+    extractedData.props = definePage.props
+  }
+
+  if (definePage?.params) {
+    extractedData.params = definePage.params
+  }
+
   if (dynamicProperties.size) {
     cacheVariant(dynamicMetaCache, absolutePath).set(variant, dynamicProperties)
   }

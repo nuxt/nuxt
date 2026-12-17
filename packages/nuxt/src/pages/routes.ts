@@ -1,4 +1,4 @@
-import { comparePathScore, compileStringPathMatcher, compileTreeNodeMatcher, generateParamParserDeclarations } from 'vue-router/unplugin'
+import { comparePathScore, compileHashMatcher, compileQueryMatcher, compileStringPathMatcher, compileTreeNodeMatcher, generateParamParserDeclarations } from 'vue-router/unplugin'
 import type { CompiledPathMatcher, ParamParserRegistry } from 'vue-router/unplugin'
 import { genImport, genObjectFromRawEntries } from 'knitwork'
 import { withTrailingSlash } from 'ufo'
@@ -89,10 +89,26 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
     id = `r${records.size}`
     records.set(record, id)
     const path = pathId(record)
+    const queryHashFields: [string, string][] = []
+    const node = pageTreeNodes.get(record.entry.page)
+    if (node) {
+      const query = compileQueryMatcher(node, { paramParsers: options.paramParsers })
+      if (query) {
+        query.imports.forEach(name => matcherImports.add(name))
+        query.paramParsers.forEach(name => usedParamParsers.add(name))
+        queryHashFields.push(['query', query.code])
+      }
+      const hash = compileHashMatcher(node, { paramParsers: options.paramParsers })
+      if (hash) {
+        hash.imports.forEach(name => matcherImports.add(name))
+        hash.paramParsers.forEach(name => usedParamParsers.add(name))
+        queryHashFields.push(['hash', hash.code])
+      }
+    }
     const fields = aliasOf
       // an alias shares everything but its path and position in the tree with the original
       ? `{ ...${aliasOf}, path: ${path}, parent: ${parent ?? 'undefined'}, aliasOf: ${aliasOf} }`
-      : genObjectFromRawEntries([...genRecordFields(record.entry), ['path', path], ...parent ? [['parent', parent] as [string, string]] : []])
+      : genObjectFromRawEntries([...genRecordFields(record.entry), ...queryHashFields, ['path', path], ...parent ? [['parent', parent] as [string, string]] : []])
     code.push(`const ${id} = normalizeRouteRecord(${fields})`)
     return id
   }
