@@ -280,6 +280,21 @@ describe('definePage()', () => {
     expect(getRouteMeta(setup(`definePage({ alias: ['/custom', '/other'] })`), uniquePath())).toEqual({ alias: ['/custom', '/other'] })
   })
 
+  it('extracts values wrapped in TypeScript expressions', () => {
+    const script = `
+type PageName = 'custom'
+definePage({
+  name: 'custom' satisfies PageName,
+  path: '/custom' as const,
+  alias: ['/other' as const] satisfies string[],
+})`
+    expect(getRouteMeta(setup(script), uniquePath())).toEqual({
+      name: 'custom',
+      path: '/custom',
+      alias: ['/other'],
+    })
+  })
+
   it('merges the static meta with definePageMeta', () => {
     const path = uniquePath()
     const sfc = setup(`definePageMeta({ layout: 'default' })\ndefinePage({ meta: { title: 'definePage' } })`)
