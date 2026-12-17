@@ -809,6 +809,11 @@ export interface ConfigSchema {
     pages: string
 
     /**
+     * The directory containing the param parsers, used by page file names such as `[id=int].vue`.
+     */
+    params: string
+
+    /**
      * The plugins directory, each file of which will be auto-registered as a Nuxt plugin.
      */
     plugins: string

@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises'
-import { resolve } from 'pathe'
 import { filename } from 'pathe/utils'
 import { getLayerDirectories, resolveFiles } from '@nuxt/kit'
 import { isRawParamParserSource } from 'vue-router/unplugin'
@@ -11,7 +10,7 @@ const DECLARATION_RE = /\.d\.[mc]?ts$/
 
 /** The `params/` directory of each layer, from the highest priority to the lowest. */
 export function getParamParsersDirs (nuxt: Nuxt): string[] {
-  return getLayerDirectories(nuxt).map(dirs => resolve(dirs.app, 'params'))
+  return getLayerDirectories(nuxt).map(dirs => dirs.appParams)
 }
 
 /** Scans the `params/` directories: `app/params/date.ts` is the parser of `[when=date].vue`. */

@@ -22,6 +22,7 @@ export function resolveLayerDirs (input: RawConfig): LayerDirOptions {
     layouts: string('dir.layouts', dirInput.layouts, 'layouts'),
     middleware: string('dir.middleware', dirInput.middleware, 'middleware'),
     pages: string('dir.pages', dirInput.pages, 'pages'),
+    params: string('dir.params', dirInput.params, 'params'),
     plugins: string('dir.plugins', dirInput.plugins, 'plugins'),
     shared: string('dir.shared', dirInput.shared, 'shared'),
     modules: resolve(rootDir, string('dir.modules', dirInput.modules, 'modules')),
