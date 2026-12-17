@@ -3,5 +3,5 @@ const route = useRoute()
 </script>
 
 <template>
-  <p>catch-all:{{ route.params.slug }}</p>
+  <p>catch-all:{{ (route.params as { slug?: string }).slug }}</p>
 </template>
