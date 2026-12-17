@@ -22,7 +22,7 @@ import { _getLinkActiveState } from 'vue-router/experimental'
 import { joinURL } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
-import { encodeRoutePath, navigateTo, normalizeRouteObject, resolveRouteObject, useRouter } from '../composables/router'
+import { encodeRoutePath, navigateTo, normalizeRouteObject, resolveRouteObject, useExperimentalRouter as useRouter } from '../composables/router'
 import { useNuxtApp } from '../nuxt'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 import { canPrefetch, prefetchGroup } from '../internal/prefetch-util'
@@ -789,7 +789,7 @@ interface InlineLinks {
 function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
   const routerLink = nuxtApp.vueApp.component('RouterLink')
   if (!routerLink || !('useLink' in routerLink)) { return false }
-  const router = nuxtApp.$router as Router
+  const router = nuxtApp.$router as unknown as Router
   const base = router.options.history.base
   const pathOf = (el: Element) => {
     const href = el.getAttribute('href') || ''
