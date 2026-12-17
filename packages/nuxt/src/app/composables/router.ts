@@ -1,6 +1,6 @@
 import { getCurrentInstance, getCurrentScope, hasInjectionContext, inject, onScopeDispose } from 'vue'
 import type { ComponentInternalInstance, EffectScope } from 'vue'
-import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, Router, useRoute as _useRoute } from 'vue-router'
+import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, useRoute as _useRoute } from 'vue-router'
 import type { EXPERIMENTAL_Router } from 'vue-router/experimental'
 import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
@@ -211,10 +211,10 @@ function encodeForHtmlAttr (value: string): string {
   return value.replace(HTML_ATTR_UNSAFE_RE, c => HTML_ATTR_ENCODE_MAP[c]!)
 }
 
-/** The full path of a location with its query stringified by the router, which may keep the encoding of a string location. */
-function normalizeFullPath (router: Router, to: string): string {
-  const target = router.resolve(to)
-  return router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/'
+type ResolvedLocation = Pick<RouteLocationNormalized, 'path' | 'query' | 'hash'>
+/** `fullPath` keeps the query encoding of a string location (`%2F` vs `/`), so compare like vue-router does. */
+function isSameLocation (a: ResolvedLocation, b: ResolvedLocation): boolean {
+  return a.path === b.path && a.hash === b.hash && stringifyQuery(a.query) === stringifyQuery(b.query)
 }
 
 /**
@@ -328,13 +328,12 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
       // We wait to perform the redirect last in case any other middleware will intercept the redirect
       // and redirect somewhere else instead.
       if (!isExternal && inMiddleware) {
-        // vue-router normalises queries so in this case we need to resolve instead of directly comparing
-        let expectedPath = fullPath
+        const target = router.resolve(to)
         if (typeof to === 'string' && toPath.includes('?')) {
-          expectedPath = normalizeFullPath(router, to)
-          location = joinURL(baseURL(), expectedPath)
+          // encode the query like vue-router does for an object location
+          location = joinURL(baseURL(), router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/')
         }
-        router.afterEach(final => normalizeFullPath(router, final.fullPath) === expectedPath ? redirect(false) : undefined)
+        router.afterEach(final => isSameLocation(final, target) ? redirect(false) : undefined)
         return to
       }
       return redirect(!inMiddleware ? undefined : /* abort route navigation */ false)
