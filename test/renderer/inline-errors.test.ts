@@ -311,4 +311,56 @@ describe('inline error rendering', () => {
     expect(response.status).toBe(200)
     expect(downstreamStatus).toBe(200)
   })
+
+  it('allows a detached task to re-fetch the same URL after its originating render completes', async () => {
+    let release!: () => void
+    const afterInitial = new Promise<void>((r) => { release = r })
+    let followUp: Promise<Response> | undefined
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: (name, ..._args) => {
+          if (name === 'render:route' && !followUp) {
+            followUp = afterInitial.then(() => renderer.fetch(createEvent('/')))
+          }
+        },
+      }),
+    })
+
+    const initial = await renderer.fetch(createEvent('/'))
+    await initial.text()
+    expect(initial.status).toBe(200)
+
+    release()
+    const response = await followUp!
+    await response.text()
+    expect(response.status).toBe(200)
+  })
+
+  it('does not treat a detached task scheduled during an error render as nested after the error render completes', async () => {
+    let release!: () => void
+    const afterInitial = new Promise<void>((r) => { release = r })
+    let followUp: Promise<Response> | undefined
+    let routeHooks = 0
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: (name, ..._args) => {
+          if (name === 'render:route' && ++routeHooks === 2) {
+            followUp = afterInitial.then(() => renderer.fetch(createEvent('/throws')))
+          }
+        },
+      }),
+    })
+
+    const initial = await renderer.fetch(createEvent('/throws'))
+    await initial.text()
+    expect(initial.status).toBe(503)
+
+    release()
+    const response = await followUp!
+    const html = await response.text()
+    expect(response.status).toBe(503)
+    expect(html).toContain('<div id="error-page">')
+  })
 })

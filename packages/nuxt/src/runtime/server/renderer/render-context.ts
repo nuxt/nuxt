@@ -5,9 +5,18 @@ type AsyncLocalStorageLike<T> = {
 
 type AsyncLocalStorageConstructor = new <T>() => AsyncLocalStorageLike<T>
 
+interface RenderFrame {
+  key: string
+  active: boolean
+}
+
+interface ErrorRenderFrame {
+  active: boolean
+}
+
 interface RenderContext {
-  renderingError: boolean
-  urls: readonly string[]
+  errorFrames: readonly ErrorRenderFrame[]
+  frames: readonly RenderFrame[]
 }
 
 const MAX_RENDER_DEPTH = 10
@@ -23,35 +32,57 @@ function getRenderStorage (): AsyncLocalStorageLike<RenderContext> | null {
   return (renderStorage = ALS ? new ALS<RenderContext>() : null)
 }
 
+function finishFrame<T> (frame: { active: boolean }, run: () => Promise<T>): Promise<T> {
+  try {
+    return run().finally(() => {
+      frame.active = false
+    })
+  } catch (error) {
+    frame.active = false
+    throw error
+  }
+}
+
 export function isRenderingError (): boolean {
-  return !!getRenderStorage()?.getStore()?.renderingError
+  return !!getRenderStorage()?.getStore()?.errorFrames.some(frame => frame.active)
 }
 
 export function isRenderLoop (key: string): boolean {
-  const urls = getRenderStorage()?.getStore()?.urls
-  return !!urls && (urls.includes(key) || urls.length >= MAX_RENDER_DEPTH)
+  const frames = getRenderStorage()?.getStore()?.frames
+  if (!frames) {
+    return false
+  }
+  let depth = 0
+  for (const frame of frames) {
+    if (!frame.active) { continue }
+    if (frame.key === key) { return true }
+    if (++depth >= MAX_RENDER_DEPTH) { return true }
+  }
+  return false
 }
 
-export function runInRender<T> (key: string, fn: () => T): T {
+export function runInRender<T> (key: string, fn: () => Promise<T>): Promise<T> {
   const storage = getRenderStorage()
   if (!storage) {
     return fn()
   }
   const current = storage.getStore()
-  return storage.run({
-    renderingError: current?.renderingError ?? false,
-    urls: current ? [...current.urls, key] : [key],
-  }, fn)
+  const frame: RenderFrame = { key, active: true }
+  return finishFrame(frame, () => storage.run({
+    errorFrames: current ? current.errorFrames.filter(f => f.active) : [],
+    frames: current ? [...current.frames.filter(f => f.active), frame] : [frame],
+  }, fn))
 }
 
-export function runInErrorRender<T> (fn: () => T): T {
+export function runInErrorRender<T> (fn: () => Promise<T>): Promise<T> {
   const storage = getRenderStorage()
   if (!storage) {
     return fn()
   }
   const current = storage.getStore()
-  return storage.run({
-    renderingError: true,
-    urls: current?.urls ?? [],
-  }, fn)
+  const frame: ErrorRenderFrame = { active: true }
+  return finishFrame(frame, () => storage.run({
+    errorFrames: current ? [...current.errorFrames.filter(f => f.active), frame] : [frame],
+    frames: current ? current.frames.filter(f => f.active) : [],
+  }, fn))
 }
