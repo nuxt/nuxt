@@ -192,7 +192,7 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B4038: {
       why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the router ignores it.`,
-      fix: 'Use a string literal, or set the route path with the `pages:extend` hook.',
+      fix: 'Use a string literal in `definePage()`, or set the route path with the `pages:extend` hook.',
       docs: false,
     },
     NUXT_B4039: {
