@@ -61,6 +61,18 @@ function decode (text: string): string {
   }
 }
 
+/** Normalizes a query like the router: every value is an array and nullish values are dropped. */
+export function normalizeQuery (query: Record<string, unknown> | undefined): Record<string, string[]> {
+  const normalized: Record<string, string[]> = Object.create(null)
+  for (const key in query) {
+    const values = (Array.isArray(query[key]) ? query[key] : [query[key]])
+      .filter(value => value != null)
+      .map(String)
+    if (values.length) { normalized[key] = values }
+  }
+  return normalized
+}
+
 /** Parses a query like the router: every value is an array and `?q` is `?q=`. */
 export function parseQuery (search: string): Record<string, string[]> {
   const query: Record<string, string[]> = Object.create(null)

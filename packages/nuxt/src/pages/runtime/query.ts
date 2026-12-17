@@ -7,6 +7,9 @@ import routerOptions from '#build/router.options.mjs'
 /** Parses a query like the experimental router: every value is an array and `?q` is `?q=`. */
 export const parseQuery: (search: string) => Record<string, string[]> = _parseQuery as (search: string) => Record<string, string[]>
 
+/** Normalizes a query like the experimental router: every value is an array and nullish values are dropped. */
+export const normalizeQuery: (query: LocationQueryRaw) => Record<string, string[]> = _normalizeQuery as (query: LocationQueryRaw) => Record<string, string[]>
+
 /** Stringifies a query like the experimental router: nullish values are dropped. */
 export function stringifyQuery (query: LocationQueryRaw): string {
   // `_normalizeQuery` drops `null` too, the classic type allows it
