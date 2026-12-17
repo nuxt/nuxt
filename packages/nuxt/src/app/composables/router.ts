@@ -18,7 +18,7 @@ import { navigateToDefaults, tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
-import { parseQuery, stringifyQuery } from '#build/pages'
+import { encodePath, parseQuery, stringifyQuery } from '#build/pages'
 
 declare module 'vue-router' {
   interface TypesConfig {
@@ -509,24 +509,12 @@ export function encodeRoutePath (url: string): string {
   return encodeVueRouterPath(decodePath(parsed.pathname)) + parsed.search + parsed.hash
 }
 
-const ENC_PIPE_RE = /%7C/g
-const ENC_BRACKET_OPEN_RE = /%5B/g
-const ENC_BRACKET_CLOSE_RE = /%5D/g
 const ENC_ENC_SLASH_RE = /%252F/gi
-const HASH_RE = /#/g
-const QUESTION_MARK_RE = /\?/g
 
 /**
- * Apply vue-router's own path encoding, which leaves sub-delimiters like `&`
- * and `+` literal. This must stay in sync with `encodeVueRouterPath` in
- * `unrouting`, which encodes the route records we need to match against.
+ * Apply vue-router's own path encoding after decoding the path.
  */
 function encodeVueRouterPath (value: string): string {
-  return encodeURI(value)
-    .replace(ENC_PIPE_RE, '|')
-    .replace(ENC_BRACKET_OPEN_RE, '[')
-    .replace(ENC_BRACKET_CLOSE_RE, ']')
-    .replace(HASH_RE, '%23')
-    .replace(QUESTION_MARK_RE, '%3F')
-    .replace(ENC_ENC_SLASH_RE, '%2F')
+  // an encoded slash (`%2F`) is decoded first and must stay encoded, not become `%252F`
+  return encodePath(value).replace(ENC_ENC_SLASH_RE, '%2F')
 }

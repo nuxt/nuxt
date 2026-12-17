@@ -1,6 +1,6 @@
 import { defineComponent, h } from 'vue'
 import type { DefineSetupFnComponent } from 'vue'
-import { parseQuery } from 'vue-router'
+import { parseQuery } from '#build/pages'
 import { isAbsolute, relative, resolve } from 'pathe'
 import { renderDiagnostics } from '../diagnostics/render'
 import { devRootDir } from '#build/nuxt.config.mjs'
@@ -10,10 +10,11 @@ const testComponentWrapper = (url: string, componentLoaders: Record<string, () =
   inheritAttrs: false,
   async setup (props, { attrs }) {
     const query = parseQuery(new URL(url, 'http://localhost').search)
+    const propsValue = query.props?.[0]
     let urlProps: Record<string, any> = {}
-    if (query.props) {
+    if (propsValue) {
       try {
-        const parsedProps = JSON.parse(query.props as string)
+        const parsedProps = JSON.parse(propsValue)
         if (parsedProps && typeof parsedProps === 'object') {
           urlProps = parsedProps
         }
@@ -21,7 +22,7 @@ const testComponentWrapper = (url: string, componentLoaders: Record<string, () =
         // ignore invalid JSON props in test wrapper
       }
     }
-    const path = resolve(query.path as string)
+    const path = resolve(query.path?.[0] as string)
     const rel = relative(devRootDir, path)
     if (rel.startsWith('..') || isAbsolute(rel)) {
       throw renderDiagnostics.NUXT_E4008({ path })
