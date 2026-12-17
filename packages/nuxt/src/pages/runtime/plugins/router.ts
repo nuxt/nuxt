@@ -3,7 +3,7 @@ import type { Ref, VNode } from 'vue'
 import type { NavigationGuardReturn, RouteLocationNormalized, RouterScrollBehavior } from 'vue-router'
 import type { EXPERIMENTAL_RouteLocationNormalized } from 'vue-router/experimental'
 import { NavigationFailureType, START_LOCATION, createMemoryHistory, createWebHashHistory, createWebHistory, isNavigationFailure } from 'vue-router'
-import { RouterLink, RouterView, experimental_createRouter } from 'vue-router/experimental'
+import { RouterLink, RouterView, SCROLL_RESTORATION_CAPTURE_DEFAULT, ScrollRestoration, experimental_createRouter } from 'vue-router/experimental'
 import { OptionsApiPlugin } from 'vue-router/options-api'
 import { isSamePath, withBase, withoutBase } from 'ufo'
 
@@ -12,6 +12,7 @@ import type { NuxtApp } from '#app/nuxt'
 import type { RouteMiddleware } from '#app/composables/router'
 
 import { generateRouteKey } from '../utils'
+import { createScrollRestore } from '../scroll-restoration'
 
 import { getRouteRules } from '#app/composables/manifest'
 import { _clearErrorAfterNavigation, _showErrorUnlessCrawler, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
@@ -73,28 +74,27 @@ export default defineNuxtPlugin({
       : createMemoryHistory(routerBase)
     )
 
+    // a custom `scrollBehavior` (deprecated) replaces the `ScrollRestoration` plugin
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const customScrollBehavior = routerOptions.scrollBehavior
     let startPosition: Parameters<RouterScrollBehavior>[2] | null
 
-    const scrollBehavior: RouterScrollBehavior = (to, from, savedPosition) => {
+    const scrollBehavior: RouterScrollBehavior | undefined = customScrollBehavior && ((to, from, savedPosition) => {
       if (from === START_LOCATION) {
         startPosition = savedPosition
         return
       }
+      // reset scroll behavior to initial value
       // eslint-disable-next-line @typescript-eslint/no-deprecated
-      if (routerOptions.scrollBehavior) {
-        // reset scroll behavior to initial value
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        router.options.scrollBehavior = routerOptions.scrollBehavior
-        if ('scrollRestoration' in window.history) {
-          const unsub = router.beforeEach(() => {
-            unsub()
-            window.history.scrollRestoration = 'manual'
-          })
-        }
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        return routerOptions.scrollBehavior(to, START_LOCATION, startPosition || savedPosition)
+      router.options.scrollBehavior = customScrollBehavior
+      if ('scrollRestoration' in window.history) {
+        const unsub = router.beforeEach(() => {
+          unsub()
+          window.history.scrollRestoration = 'manual'
+        })
       }
-    }
+      return customScrollBehavior(to, START_LOCATION, startPosition || savedPosition)
+    })
 
     const { linkActiveClass, linkExactActiveClass } = routerOptions
     const router = experimental_createRouter({
@@ -122,8 +122,19 @@ export default defineNuxtPlugin({
       (router as unknown as Record<typeof method, () => never>)[method] = () => { throw navigationDiagnostics.NUXT_E2014({ method }) }
     }
 
-    if (import.meta.client && 'scrollRestoration' in window.history) {
-      window.history.scrollRestoration = 'auto'
+    if (import.meta.client) {
+      if (customScrollBehavior) {
+        if ('scrollRestoration' in window.history) {
+          window.history.scrollRestoration = 'auto'
+        }
+      } else {
+        // must be installed before the router. `<NuxtPage>` calls `useScrollRestoration()`.
+        nuxtApp.vueApp.use(ScrollRestoration, {
+          router,
+          capture: SCROLL_RESTORATION_CAPTURE_DEFAULT,
+          restore: createScrollRestore(nuxtApp, router),
+        })
+      }
     }
     nuxtApp.vueApp.use(router)
     if (__VUE_OPTIONS_API__) {
@@ -491,7 +502,7 @@ export default defineNuxtPlugin({
         }
         // reset scroll behavior to initial value
         // eslint-disable-next-line @typescript-eslint/no-deprecated
-        router.options.scrollBehavior = routerOptions.scrollBehavior
+        router.options.scrollBehavior = customScrollBehavior
       } catch (error: any) {
         // We'll catch middleware errors or deliberate exceptions here
         await _showErrorUnlessCrawler(nuxtApp, error)

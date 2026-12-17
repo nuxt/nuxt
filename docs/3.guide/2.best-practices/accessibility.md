@@ -176,7 +176,7 @@ Navigate around your app with the keyboard alone. Tabbing from the skip link int
 
 ## Scroll Behavior
 
-Nuxt scrolls to the top on a new route, restores the previous position when the user goes back, and scrolls to hash targets. If you need something different, such as smooth scrolling or a different offset, configure [`scrollBehaviorType`](/docs/guide/recipes/custom-routing#scroll-behavior-for-hash-links) or write your own `scrollBehavior` in [`router.options.ts`](/docs/guide/recipes/custom-routing#router-options). Bear in mind that smooth scrolling should respect the user's `prefers-reduced-motion` setting.
+Nuxt scrolls to the top on a new route, restores the previous position when the user goes back, and scrolls to hash targets. If you need something different, such as smooth scrolling or a different offset, configure [`scrollBehaviorType`](/docs/guide/recipes/custom-routing#scroll-behavior-for-hash-links) or call [`useScrollRestoration()`](/docs/guide/recipes/custom-routing#scroll-restoration) in a page. Bear in mind that smooth scrolling should respect the user's `prefers-reduced-motion` setting.
 
 :read-more{title="Custom routing" to="/docs/guide/recipes/custom-routing"}
 
