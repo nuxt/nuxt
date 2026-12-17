@@ -63,7 +63,9 @@ async function setupChunkReload (routes: RouteRecordRaw[], beforePlugin?: (route
     hooks,
     hook: hooks.hook,
     callHook: hooks.callHook,
-    _route: router.currentRoute.value,
+    get _route () {
+      return router.currentRoute.value
+    },
     _scope: scope,
   } as any
 
@@ -94,7 +96,9 @@ async function setupChunkReloadImmediate (routes: RouteRecordRaw[] = [], initial
     hooks,
     hook: hooks.hook,
     callHook: hooks.callHook,
-    _route: router.currentRoute.value,
+    get _route () {
+      return router.currentRoute.value
+    },
     _scope: scope,
   } as any
 
@@ -557,6 +561,6 @@ describe('chunk-reload-immediate plugin', () => {
     expect(reloadNuxtApp).not.toHaveBeenCalled()
 
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
-    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/current', persistState: true })
+    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/login', persistState: true })
   })
 })
