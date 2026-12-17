@@ -44,7 +44,6 @@ export const pagesImportPresets: InlinePreset[] = [
   { imports: ['PageMeta'], from: '#app/composables/pages', type: true },
   // `useLink` of the experimental router resolves links with its resolver
   { imports: ['useLink'], from: 'vue-router/experimental' },
-  { imports: ['definePage'], from: 'vue-router/experimental' },
 ]
 
 /** The `router.options` keys the router does not support, in a file or in `nuxt.config`. */
@@ -594,6 +593,8 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
 
   nuxt.hook('imports:sources', (sources) => {
     sources.push(...pagesImportPresets)
+    // only pages can use `definePage()`
+    sources.push({ imports: ['definePage'], from: 'vue-router/experimental' })
     if (nuxt.options.experimental.inlineRouteRules) {
       sources.push(...routeRulesPresets)
     }
