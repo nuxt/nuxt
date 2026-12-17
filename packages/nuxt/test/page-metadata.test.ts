@@ -274,6 +274,12 @@ export default {
   })
 })
 
+describe('definePage()', () => {
+  it('extracts the name', () => {
+    expect(getRouteMeta(setup(`definePage({ name: 'custom' })`), uniquePath())).toEqual({ name: 'custom' })
+  })
+})
+
 describe('page metadata macro position', () => {
   let warn: ReturnType<typeof vi.spyOn>
 

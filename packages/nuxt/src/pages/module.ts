@@ -19,6 +19,7 @@ import { collectStaticPageRoutes, getAssetPathsForRoute } from './public-assets.
 import { setupTypedRouter } from './typed-router.ts'
 import { getParamParsersDirs, resolveParamParsers } from './param-parsers.ts'
 import { PageMetaPlugin } from './plugins/page-meta.ts'
+import { DefinePagePlugin } from './plugins/define-page.ts'
 import { PageComponentNamePlugin } from './plugins/component-name.ts'
 import { RouteInjectionPlugin } from './plugins/route-injection.ts'
 import { toVirtualId } from '../core/utils/virtual.ts'
@@ -43,6 +44,7 @@ export const pagesImportPresets: InlinePreset[] = [
   { imports: ['PageMeta'], from: '#app/composables/pages', type: true },
   // `useLink` of the experimental router resolves links with its resolver
   { imports: ['useLink'], from: 'vue-router/experimental' },
+  { imports: ['definePage'], from: 'vue-router/experimental' },
 ]
 
 /** The `router.options` keys the router does not support, in a file or in `nuxt.config`. */
@@ -641,6 +643,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
       extractSerializable: shouldExtractSerializablePageMeta(nuxt),
       nuxt,
     }))
+    addBuildPlugin(DefinePagePlugin({ isPage }))
     if (nuxt.options.experimental.normalizePageNames) {
       addBuildPlugin(PageComponentNamePlugin({ nuxt }))
     }
