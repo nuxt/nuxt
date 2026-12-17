@@ -131,6 +131,10 @@ const NITRO2_KIT_RANGE = '>=4.7.2 <5'
 function reportOutdatedModuleKit (nuxt: Nuxt, builder: string): void {
   const outdated: string[] = []
   for (const installed of nuxt.options._installedModules) {
+    // a disabled module runs no setup, so it registers nothing to lose
+    if (installed.meta?.disabled) {
+      continue
+    }
     const configured = installed.resolvedPath || installed.meta?.rawPath || installed.entryPath
     if (!configured) {
       continue
