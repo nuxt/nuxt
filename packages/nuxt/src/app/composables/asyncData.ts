@@ -523,8 +523,8 @@ export function _createUseAsyncData<
         }
       }
 
-      let currentKey = key.value
       const initialFetch = createInitialFetch()
+      let currentKey = key.value
       const asyncData = nuxtApp._asyncData[currentKey]!
 
       registerAsyncData(asyncData)
