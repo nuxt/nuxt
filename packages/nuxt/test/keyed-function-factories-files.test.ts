@@ -253,6 +253,27 @@ describe('addKeyedComposableFactoryFiles', () => {
       // the factory macro is replaced with the actual factory
       expect(await transform(join(rootDir, 'my-module/runtime/composables/useAPI.ts'))).toContain(`${factory}.__nuxt_factory()`)
     })
+
+    it('in a module published under the `@nuxt` scope', async () => {
+      const file = 'node_modules/@nuxt/example/dist/runtime/composables/useAPI.js'
+      const rootDir = await createProject({ [file]: composable, 'app/utils/caller.ts': caller })
+      const { transform, factoryKeyedComposables } = await loadProject(rootDir, createModule((root) => {
+        addImports({ name: 'useAPI', from: join(root, file) })
+        addKeyedComposableFactoryFiles(join(root, file))
+      }))
+
+      expect(factoryKeyedComposables()).toEqual([{ name: 'useAPI', source: join(rootDir, file), argumentLength: 3 }])
+      expect(await transform(join(rootDir, file))).toContain(`${factory}.__nuxt_factory()`)
+      expect(await transform(join(rootDir, 'app/utils/caller.ts'))).toMatch(keyedCall)
+    })
+  })
+
+  it('leaves unregistered factories in `@nuxt` scoped modules alone', async () => {
+    const file = 'node_modules/@nuxt/example/dist/runtime/composables/useAPI.js'
+    const rootDir = await createProject({ [file]: useAPISource, 'node_modules/@nuxt/example/dist/runtime/other.js': useAPISource })
+    const { transform } = await loadProject(rootDir, registerFiles(root => join(root, file)))
+
+    expect(await transform(join(rootDir, 'node_modules/@nuxt/example/dist/runtime/other.js'))).toBe(useAPISource)
   })
 
   it('updates keyed functions when a registered file changes or is removed in dev', async () => {

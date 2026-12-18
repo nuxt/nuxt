@@ -60,6 +60,7 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
         factories: nuxt.options.optimization.keyedComposableFactories,
         alias: nuxt.options.alias,
         getAutoImports: () => unimport?.getImports() || Promise.resolve([]),
+        files: scanFilePaths,
       }))
 
       // Scan user composables directories for factory-created keyed functions

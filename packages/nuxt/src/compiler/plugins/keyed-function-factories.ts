@@ -1,6 +1,7 @@
 import { resolveAlias } from '@nuxt/kit'
 import { buildDiagnostics } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
+import { normalize } from 'pathe'
 import { JS_EXT_RE, MACRO_QUERY_RE, NUXT_LIB_RE, STYLE_QUERY_RE, linkToAlias, logger, stripExtension } from '../../utils.ts'
 import type { ESTree } from 'rolldown/utils'
 import { createUnplugin } from 'unplugin'
@@ -374,10 +375,14 @@ export const KeyedFunctionFactoriesScanPlugin = (options: KeyedFunctionFactories
 
 // -------- unplugin for replacing keyed factory macros --------
 
+const QUERY_RE = /\?.*$/
+
 interface KeyedFunctionFactoriesPluginOptions {
   factories: KeyedFunctionFactory[]
   alias: Record<string, string>
   getAutoImports: () => Promise<Import[]>
+  /** Registered files, transformed even if they match `NUXT_LIB_RE` */
+  files?: Set<string>
 }
 
 /**
@@ -398,6 +403,9 @@ export const KeyedFunctionFactoriesPlugin = (options: KeyedFunctionFactoriesPlug
   // TODO: support default import, which won't have the factory name
   const KEYED_FUNCTION_FACTORY_NAMES_RE = new RegExp(`\\b(${options.factories.map(f => escapeRE(f.name)).join('|')})\\b`)
 
+  // Lift the `NUXT_LIB_RE` exclusion only when needed, and check it in the handler instead
+  const registeredLibFiles = new Set([...options.files ?? []].filter(file => NUXT_LIB_RE.test(file)))
+
   return {
     name: 'nuxt:compiler:keyed-function-factories',
     enforce: 'post',
@@ -405,11 +413,14 @@ export const KeyedFunctionFactoriesPlugin = (options: KeyedFunctionFactoriesPlug
       filter: {
         id: {
           include: JS_EXT_RE,
-          exclude: [NUXT_LIB_RE, STYLE_QUERY_RE, MACRO_QUERY_RE],
+          exclude: registeredLibFiles.size ? [STYLE_QUERY_RE, MACRO_QUERY_RE] : [NUXT_LIB_RE, STYLE_QUERY_RE, MACRO_QUERY_RE],
         },
         code: { include: KEYED_FUNCTION_FACTORY_NAMES_RE },
       },
       async handler (code, id, meta?: unknown) {
+        if (registeredLibFiles.size && NUXT_LIB_RE.test(id) && !registeredLibFiles.has(normalize(id.replace(QUERY_RE, '')))) {
+          return
+        }
         const s = rolldownString(code, id, meta)
         const scopeTracker = new ScopeTracker({
           preserveExitedScopes: true,
