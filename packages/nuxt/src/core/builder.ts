@@ -38,8 +38,12 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
     writes.add(p)
     try { await p } finally { writes.delete(p) }
   }
-  const generateApp = debounce(() => _generateApp(nuxt, app), undefined, { leading: true })
-  await generateApp()
+  try {
+    await _generateApp(nuxt, app)
+  } catch (error) {
+    await tsConfigsPromise.catch(() => {})
+    throw error
+  }
   nuxt._perf?.endPhase('app:generate')
 
   await tsConfigsPromise
@@ -55,6 +59,7 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
   const builder = await builderPromise
 
   if (nuxt.options.dev) {
+    const generateApp = debounce(() => _generateApp(nuxt, app), undefined, { leading: true })
     if (nuxt.options.experimental.watcher === 'builder' && builder?.setupWatcher) {
       await builder.setupWatcher(nuxt)
     } else {

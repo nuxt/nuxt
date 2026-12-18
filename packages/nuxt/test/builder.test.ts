@@ -503,4 +503,55 @@ describe('cold build type generation', { timeout: 60_000 }, () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  it('waits for pending cold type generation to settle before rejecting when app generation fails', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-types-error-settle-'))
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let typesStarted = false
+    let typesSettled = false
+    let buildSettled = false
+    const nuxt = await loadNuxt({
+      cwd: root,
+      ready: true,
+      overrides: {
+        dev: false,
+        devtools: { enabled: false },
+        experimental: { buildCache: false },
+        builder: {
+          meta: { serverEnvironment: true },
+          bundle: () => Promise.resolve(),
+        },
+      },
+    })
+    nuxt.hook('prepare:types', async () => {
+      typesStarted = true
+      await gate
+      typesSettled = true
+    })
+    nuxt.hook('app:resolve', async () => {
+      await vi.waitFor(() => expect(typesStarted).toBe(true))
+      throw new Error('app resolve failed')
+    })
+    const building = build(nuxt).then(
+      () => { buildSettled = true },
+      (err) => {
+        buildSettled = true
+        throw err
+      },
+    )
+    building.catch(() => {})
+    try {
+      await vi.waitFor(() => expect(typesStarted).toBe(true))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(buildSettled).toBe(false)
+      release()
+      await expect(building).rejects.toThrow('app resolve failed')
+      expect(typesSettled).toBe(true)
+    } finally {
+      release()
+      await nuxt.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })
