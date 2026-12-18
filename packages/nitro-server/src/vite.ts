@@ -623,6 +623,8 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
     })
   }
 
+  const hasPathVirtual = Object.keys(nitro.options.virtual).some(key => NITRO_VIRTUAL_EXCLUDE_RE.test(key))
+
   return {
     name: 'nuxt:nitro-virtual-bridge',
     applyToEnvironment: env => env.name === 'ssr',
@@ -631,7 +633,7 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
     },
     resolveId: {
       order: 'pre',
-      filter: { id: { exclude: NITRO_VIRTUAL_EXCLUDE_RE } },
+      ...(!hasPathVirtual && { filter: { id: { exclude: NITRO_VIRTUAL_EXCLUDE_RE } } }),
       handler (id) {
         if (nitro.options.virtual[id]) {
           return NITRO_VIRTUAL_PREFIX + id

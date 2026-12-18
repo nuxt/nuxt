@@ -32,7 +32,7 @@ function patternFilterHint (pattern: string | RegExp): RegExp | undefined {
     const segments = cleanPath.split(/[\\/]/).filter(Boolean)
     const base = segments.pop()?.replace(/\.[^.]+$/, '')
     if (base) {
-      return new RegExp(`(?:^|[\\\\/])${escapeRE(base)}(?:\\.[^\\\\/]+)?$`)
+      return new RegExp(`(?:^|[\\\\/])${escapeRE(base)}(?:\\.[^\\\\/?]+)?(?:\\?.*)?$`)
     }
     return undefined
   }

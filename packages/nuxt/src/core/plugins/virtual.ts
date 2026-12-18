@@ -9,7 +9,7 @@ import { withTrailingSlash } from 'ufo'
 import { combineRE } from '../utils/plugins.ts'
 import { fromVirtualId, toVirtualId } from '../utils/virtual.ts'
 
-const PREFIX_RE = /^\/?virtual:nuxt:/
+const PREFIX_RE = /^\0?\/?virtual:nuxt:/
 
 interface VirtualFSPluginOptions {
   mode: 'client' | 'server'

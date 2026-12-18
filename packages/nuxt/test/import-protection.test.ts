@@ -88,6 +88,7 @@ describe('import protection', () => {
     }
     expect(filter!.test('../server/api/test.ts')).toBe(true)
     expect(filter!.test('./some-nuxt-module')).toBe(true)
+    expect(filter!.test('./some-nuxt-module?raw')).toBe(true)
     expect(filter!.test('vue')).toBe(false)
     expect(filter!.test('./Button.vue')).toBe(false)
     expect(filter!.test('../utils/tv')).toBe(false)
