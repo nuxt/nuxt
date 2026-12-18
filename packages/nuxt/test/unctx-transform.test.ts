@@ -85,6 +85,11 @@ describe('unctx transform in nuxt', () => {
     expect(withMap.code).toBe(noMap.code)
     expect(withMap.map).toBeDefined()
   })
+
+  it('should transform async arrow callbacks with comments after the parameter', async () => {
+    const result = await transform(`export default defineNuxtPlugin(async nuxtApp /* unused */ => { await Promise.resolve() })`, 'plugin.ts')
+    expect(result).toContain('executeAsync as __executeAsync')
+  })
 })
 
 function transform (code: string, id = 'app.vue') {
