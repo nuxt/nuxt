@@ -11,7 +11,6 @@ import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceeds
 import { mergeIslandHead } from '../utils/island-head'
 import type { NuxtIslandContext, NuxtIslandResponse } from '#app/types'
 import { traceAsync } from '#app/internal/tracing'
-import { callAppErrorHook } from '#app/internal/error-hook'
 import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
@@ -150,7 +149,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     if (ssrContext['~renderResponse'] && (err as Error)?.message === 'skipping render') {
       return {} as Awaited<ReturnType<typeof renderer.renderToString>>
     }
-    await callAppErrorHook(ssrContext.nuxt, err)
+    await ssrContext.nuxt?.hooks.callHook('app:error', err)?.catch((hookError: unknown) => console.error('[nuxt] Error in `app:error` hook', hookError))
     throw err
   })
 
