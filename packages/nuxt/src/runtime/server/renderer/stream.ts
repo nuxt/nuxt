@@ -266,10 +266,14 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   let reportedDroppedError = false
   const reportDroppedErrorStatus = (error: unknown): void => {
     if (sentStatus === undefined || reportedDroppedError) { return }
-    const status = errorStatus(error) ?? 500
-    if (status === sentStatus) { return }
-    reportedDroppedError = true
-    streamingDevDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed: sentStatus })
+    try {
+      const status = errorStatus(error) ?? 500
+      if (status === sentStatus) { return }
+      reportedDroppedError = true
+      streamingDevDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed: sentStatus })
+    } catch {
+      // a diagnostic that throws must not take the closing markup with it
+    }
   }
 
   // 7. Build the streaming response

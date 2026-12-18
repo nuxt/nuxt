@@ -113,6 +113,22 @@ describe('a dropped error status in a streamed render', () => {
     expect(reports(warn, 'NUXT_E8020')).toHaveLength(0)
   })
 
+  it('closes the document when reading the error status throws', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const thrown = new Error('closing the document failed')
+    Object.defineProperty(thrown, 'status', {
+      get () {
+        throw new Error('status getter failed')
+      },
+    })
+
+    const { response, html } = await streamed('/', throwsOnClose(thrown))
+
+    expect(response.status).toBe(200)
+    expect(html.trimEnd()).toMatch(/<\/body><\/html>$/)
+    expect(reports(warn, 'NUXT_E8020')).toHaveLength(0)
+  })
+
   it('does not report an error the app clears in an `app:error` hook', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
