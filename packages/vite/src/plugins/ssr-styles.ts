@@ -21,6 +21,9 @@ const QUERY_RE = /\?.+$/
 const MACRO_QUERY_RE = /[?&]macro(?:=|&|$)/
 const NUXT_COMPONENT_QUERY_RE = /[?&]nuxt_component=/
 const STYLE_QUERY_RE = /[?&]type=style/
+const CSS_SPECIFIER_HINT_RE = /\.(?:css|scss|sass|postcss|pcss|less|stylus|styl)\b|[?&]type=style/
+const ESCAPED_IMPORT_SPECIFIER_RE = /(?:import|from)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*[\r\n])*(?:'[^'\r\n]*\\|"[^"\r\n]*\\)/
+const MODULE_STYLE_RE = /\.module\.\w+$/
 // style blocks the server bundle reads exports from: `?inline` (inlined styles, custom elements) and CSS modules
 const STYLE_WITH_EXPORTS_RE = /[?&]inline(?:&|$)|\.module\.\w+$/
 const EMPTY_STYLE_ID = '\0nuxt:ssr-styles:empty'
@@ -319,7 +322,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     const key = importer === undefined ? source : `${source}\n${importer}`
     let resolved = resolveCache.get(key)
     if (!resolved) {
-      resolved = ctx.resolve(source, importer)
+      resolved = ctx.resolve(source, importer, { skipSelf: true })
       resolveCache.set(key, resolved)
     }
     return resolved
@@ -460,6 +463,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     // a `.vue` id can still carry CSS as its module contents (`?type=style&lang.css`)
     if (!SUPPORTED_FILES_RE.test(pathname) || STYLE_QUERY_RE.test(search) || isCSS(search)) { return }
 
+    if (!CSS_SPECIFIER_HINT_RE.test(code) && !ESCAPED_IMPORT_SPECIFIER_RE.test(code)) { return }
+
     for (const specifier of getStaticImportSpecifiers(ctx, code)) {
       if (!IS_CSS_RE.test(specifier) && !STYLE_QUERY_RE.test(specifier)) { continue }
 
@@ -540,6 +545,13 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
             }
             if (environment.name === 'ssr' && STYLE_QUERY_RE.test(id) && !STYLE_WITH_EXPORTS_RE.test(id)) {
               return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
+            }
+            if (environment.name === 'ssr' && IS_CSS_RE.test(id) && !id.includes('?') && !MODULE_STYLE_RE.test(id)) {
+              const res = await this.resolve(id, importer, { ..._options, skipSelf: true })
+              if (res && !res.external && IS_CSS_RE.test(res.id) && !res.id.includes('?') && !MODULE_STYLE_RE.test(res.id)) {
+                return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
+              }
+              return res
             }
 
             // We want to remove side effects (namely, emitting CSS) from `.vue` files and explicitly imported `.css` files
