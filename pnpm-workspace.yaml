@@ -312,5 +312,9 @@ minimumReleaseAgeExcludePrune: true
 permissions:
   '@unhead/vue':
     skills: false
+  arktype:
+    skills: false
   nostics:
+    skills: false
+  tsdown:
     skills: false
