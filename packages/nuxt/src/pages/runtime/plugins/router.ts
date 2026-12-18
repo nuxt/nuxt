@@ -502,13 +502,9 @@ function isSameQuery (a: RouteLocationNormalized['query'], b: RouteLocationNorma
   if (keysA.length !== Object.keys(b).length) { return false }
   for (const key of keysA) {
     if (!(key in b)) { return false }
-    const valA = a[key]
-    const valB = b[key]
-    if (Array.isArray(valA) && Array.isArray(valB)) {
-      if (valA.length !== valB.length || valA.some((v, i) => v !== valB[i])) { return false }
-    } else if (valA !== valB) {
-      return false
-    }
+    const valA = toArray(a[key])
+    const valB = toArray(b[key])
+    if (valA.length !== valB.length || valA.some((v, i) => v !== valB[i])) { return false }
   }
   return true
 }
