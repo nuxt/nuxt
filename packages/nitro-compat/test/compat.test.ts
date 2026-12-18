@@ -1580,6 +1580,39 @@ export default defineCachedHandler(() => createError({ statusCode: 404 }))`)
     expect(report).toHaveBeenCalledTimes(1)
   })
 
+  it('clears restrictive filters on Nitro cloned plugin when compat activates late', async () => {
+    silence('NUXT_B9003')
+    const dir = mkdtempSync(join(tmpdir(), 'nitro-compat-cloned-filter-'))
+    const late = join(dir, 'handler.ts')
+    writeFileSync(late, `import { getQuery } from 'h3'\nexport default (event: any) => getQuery(event)`)
+
+    const nitroConfig: NitroConfig = { handlers: [] }
+    const { registerLateScope } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
+
+    const original = compatPlugin(nitroConfig) as any
+    expect(original.transform.filter).toBeDefined()
+
+    const cloned = {
+      ...original,
+      resolveId: { ...original.resolveId },
+      transform: { ...original.transform },
+    }
+    const hooks = createHooks()
+    registerLateScope({
+      options: {
+        handlers: [{ route: '/late', handler: late }],
+        plugins: [],
+        rollupConfig: { plugins: [cloned] },
+      },
+      hooks,
+    } as any)
+
+    expect(original.resolveId.filter).toBeUndefined()
+    expect(original.transform.filter).toBeUndefined()
+    expect(cloned.resolveId.filter).toBeUndefined()
+    expect(cloned.transform.filter).toBeUndefined()
+  })
+
   it('gives a routeless v2 middleware handler pushed in late a v3 route', async () => {
     silence('NUXT_B9003')
     const report = silence('NUXT_B9002')

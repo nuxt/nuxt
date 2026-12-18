@@ -1289,24 +1289,32 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     id => virtualSources.get(id),
   )
 
-  const syncPluginFilters = () => {
+  const syncPluginFilters = (nitroOptions?: Pick<NitroOptions, 'rollupConfig'>) => {
     if (nuxt.options.dev) {
       return
     }
-    if (active) {
-      delete plugin.resolveId.filter
-      delete plugin.transform.filter
-    } else {
-      plugin.resolveId.filter = { id: NITRO_V2_SPECIFIER_RE }
-      plugin.transform.filter = { id: /^$/ }
+    const targets = [plugin]
+    for (const candidate of toArray(nitroOptions?.rollupConfig?.plugins)) {
+      if (candidate && typeof candidate === 'object' && 'name' in candidate && candidate.name === plugin.name && candidate !== plugin) {
+        targets.push(candidate as typeof plugin)
+      }
+    }
+    for (const target of targets) {
+      if (active) {
+        delete target.resolveId.filter
+        delete target.transform.filter
+      } else {
+        target.resolveId.filter = { id: NITRO_V2_SPECIFIER_RE }
+        target.transform.filter = { id: /^$/ }
+      }
     }
   }
   syncPluginFilters()
 
   const wrappedRegisterLateScope = (nitro: Pick<Nitro, 'options' | 'hooks'>) => {
     registerLateScope(nitro)
-    syncPluginFilters()
-    nitro.hooks.hookOnce('build:before', () => syncPluginFilters())
+    syncPluginFilters(nitro.options)
+    nitro.hooks.hookOnce('build:before', () => syncPluginFilters(nitro.options))
   }
 
   nitroConfig.rollupConfig ||= {}
