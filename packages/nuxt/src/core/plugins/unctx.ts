@@ -83,7 +83,7 @@ export const UnctxTransformPlugin = (options: UnctxTransformPluginOptions) => cr
   }))
 
   function hasAsyncCandidate (code: string): boolean {
-    if (ASYNC_FN_EXPR_RE.test(code)) {
+    if (ASYNC_FN_EXPR_RE.test(code) || code.includes('\\u')) {
       return true
     }
     for (let i = 0; i < objectDefinitionMatchers.length; i++) {

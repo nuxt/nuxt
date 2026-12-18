@@ -86,9 +86,11 @@ describe('unctx transform in nuxt', () => {
     expect(withMap.map).toBeDefined()
   })
 
-  it('should transform async arrow callbacks with comments after the parameter', async () => {
+  it('should transform async arrow callbacks with comments or Unicode-escaped parameters', async () => {
     const result = await transform(`export default defineNuxtPlugin(async nuxtApp /* unused */ => { await Promise.resolve() })`, 'plugin.ts')
     expect(result).toContain('executeAsync as __executeAsync')
+    const escaped = await transform(`export default defineNuxtPlugin(async n\\u0075xt => { await Promise.resolve() })`, 'plugin.ts')
+    expect(escaped).toContain('executeAsync as __executeAsync')
   })
 })
 
