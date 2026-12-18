@@ -598,6 +598,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
                 }
                 break
               case 'TSModuleDeclaration':
+              case 'TSImportEqualsDeclaration':
                 if (!hasLocalShadow && node.id?.type === 'Identifier' && candidateNames.has(node.id.name)) {
                   hasLocalShadow = true
                 }

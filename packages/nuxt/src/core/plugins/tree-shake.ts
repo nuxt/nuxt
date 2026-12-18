@@ -156,6 +156,12 @@ export const TreeShakeComposablesPlugin = (options: TreeShakeComposablesPluginOp
                   hasLocalShadow = true
                 }
                 break
+              case 'TSModuleDeclaration':
+              case 'TSImportEqualsDeclaration':
+                if (node.id?.type === 'Identifier' && candidateNames.has(node.id.name)) {
+                  hasLocalShadow = true
+                }
+                break
             }
           },
         })

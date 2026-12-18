@@ -708,6 +708,8 @@ useAsyncData(() => $fetch('/api/data'), { server: false })
       keyedFunctions: [{ name: 'useState', source: '/nuxt/dist/app/composables/state.mjs', argumentLength: 2 }],
     })
     expect(await transformEscaped(`import { useState as state } from '#app'\nst\\u0061te()`)).toContain('/* nuxt-injected */')
+
+    expect(await transformMultiDot(`import { useKeyed } from './keyed.helper.ts'\nnamespace Local { import useKeyed = helpers.other; useKeyed(1) }`, '/entry.ts')).toBeUndefined()
   })
 })
 
