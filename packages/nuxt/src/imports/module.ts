@@ -203,6 +203,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
     let lastScannedImports: Import[] | undefined
     let importsSignature: string | undefined
     let dynamicImportsHash: string | undefined
+    let regenerationId = 0
     let hasReportedProblems = false
     let importsVersion = 0
     let resolvedImports: Import[] = []
@@ -260,6 +261,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
         }
       }
 
+      let generation = regenerationId
       if (!unchanged) {
         const signature = getImportsSignature(nextImports)
         if (importsSignature !== undefined && signature !== importsSignature) {
@@ -267,6 +269,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
         }
         importsSignature = signature
 
+        generation = ++regenerationId
         dynamicImportsHash = undefined
         await ctx.modifyDynamicImports(() => nextImports)
       }
@@ -299,7 +302,9 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       await updateTemplates({
         filter: isImportsTemplate,
       })
-      dynamicImportsHash = nextDynamicHash
+      if (generation === regenerationId) {
+        dynamicImportsHash = nextDynamicHash
+      }
     }
 
     function isScanned (path: string) {
