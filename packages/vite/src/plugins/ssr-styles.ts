@@ -22,7 +22,8 @@ const MACRO_QUERY_RE = /[?&]macro(?:=|&|$)/
 const NUXT_COMPONENT_QUERY_RE = /[?&]nuxt_component=/
 const STYLE_QUERY_RE = /[?&]type=style/
 const CSS_SPECIFIER_HINT_RE = /\.(?:css|scss|sass|postcss|pcss|less|stylus|styl)\b|[?&]type=style/
-const ESCAPED_IMPORT_SPECIFIER_RE = /(?:import|from)(?:\s|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\r\n\u2028\u2029]*[\r\n\u2028\u2029])*(?:'[^'\r\n]*\\|"[^"\r\n]*\\)/
+const IMPORT_OR_FROM_RE = /\b(?:import|from)\b/g
+const WHITESPACE_RE = /\s/
 const MODULE_STYLE_RE = /\.module\.\w+$/
 // style blocks the server bundle reads exports from: `?inline` (inlined styles, custom elements) and CSS modules
 const STYLE_WITH_EXPORTS_RE = /[?&]inline(?:&|$)|\.module\.\w+$/
@@ -463,7 +464,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     // a `.vue` id can still carry CSS as its module contents (`?type=style&lang.css`)
     if (!SUPPORTED_FILES_RE.test(pathname) || STYLE_QUERY_RE.test(search) || isCSS(search)) { return }
 
-    if (!CSS_SPECIFIER_HINT_RE.test(code) && !ESCAPED_IMPORT_SPECIFIER_RE.test(code)) { return }
+    if (!CSS_SPECIFIER_HINT_RE.test(code) && !hasEscapedImportSpecifier(code)) { return }
 
     for (const specifier of getStaticImportSpecifiers(ctx, code)) {
       if (!IS_CSS_RE.test(specifier) && !STYLE_QUERY_RE.test(specifier)) { continue }
@@ -819,6 +820,56 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
 
 function filename (name: string) {
   return _filename(name.replace(QUERY_RE, ''))
+}
+
+function hasEscapedImportSpecifier (code: string): boolean {
+  if (!code.includes('\\')) { return false }
+
+  let nextBlockClose = -2
+  let nextLineBreak = -2
+  IMPORT_OR_FROM_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = IMPORT_OR_FROM_RE.exec(code)) !== null) {
+    let i = match.index + match[0].length
+    while (i < code.length) {
+      const ch = code[i]!
+      if (WHITESPACE_RE.test(ch)) {
+        i++
+        continue
+      }
+      if (ch === '/' && code[i + 1] === '*') {
+        if (nextBlockClose === -1 || i + 2 <= nextBlockClose) { break }
+        nextBlockClose = code.indexOf('*/', i + 2)
+        if (nextBlockClose === -1) { break }
+        i = nextBlockClose + 2
+        continue
+      }
+      if (ch === '/' && code[i + 1] === '/') {
+        if (nextLineBreak === -1 || i + 2 <= nextLineBreak) { break }
+        nextLineBreak = -1
+        for (let j = i + 2; j < code.length; j++) {
+          const c = code.charCodeAt(j)
+          if (c === 10 || c === 13 || c === 0x2028 || c === 0x2029) {
+            nextLineBreak = j
+            break
+          }
+        }
+        if (nextLineBreak === -1) { break }
+        i = nextLineBreak + 1
+        continue
+      }
+      if (ch === '\'' || ch === '"') {
+        const quote = ch.charCodeAt(0)
+        for (let j = i + 1; j < code.length; j++) {
+          const c = code.charCodeAt(j)
+          if (c === 92) { return true }
+          if (c === quote || c === 10 || c === 13) { break }
+        }
+      }
+      break
+    }
+  }
+  return false
 }
 
 /**
