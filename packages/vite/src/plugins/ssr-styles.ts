@@ -825,37 +825,71 @@ function filename (name: string) {
 function hasEscapedImportSpecifier (code: string): boolean {
   if (!code.includes('\\')) { return false }
 
-  let nextBlockClose = -2
-  let nextLineBreak = -2
+  let blockStart = -1
+  let blockClose = -1
+  let noBlockCloseFrom = code.length
+  let lineStart = -1
+  let lineBreak = -1
+  let noLineBreakFrom = code.length
+  const visited = new Set<number>()
+
   IMPORT_OR_FROM_RE.lastIndex = 0
   let match: RegExpExecArray | null
   while ((match = IMPORT_OR_FROM_RE.exec(code)) !== null) {
     let i = match.index + match[0].length
     while (i < code.length) {
+      if (visited.has(i)) { break }
+      visited.add(i)
       const ch = code[i]!
       if (WHITESPACE_RE.test(ch)) {
         i++
         continue
       }
       if (ch === '/' && code[i + 1] === '*') {
-        if (nextBlockClose === -1 || i + 2 <= nextBlockClose) { break }
-        nextBlockClose = code.indexOf('*/', i + 2)
-        if (nextBlockClose === -1) { break }
-        i = nextBlockClose + 2
+        const searchFrom = i + 2
+        if (searchFrom >= noBlockCloseFrom) { break }
+        let close: number
+        if (searchFrom >= blockStart && searchFrom <= blockClose) {
+          close = blockClose
+        } else {
+          close = code.indexOf('*/', searchFrom)
+          if (close === -1) {
+            noBlockCloseFrom = searchFrom
+            break
+          }
+          if (match.index > blockClose) {
+            blockStart = searchFrom
+            blockClose = close
+          }
+        }
+        i = close + 2
         continue
       }
       if (ch === '/' && code[i + 1] === '/') {
-        if (nextLineBreak === -1 || i + 2 <= nextLineBreak) { break }
-        nextLineBreak = -1
-        for (let j = i + 2; j < code.length; j++) {
-          const c = code.charCodeAt(j)
-          if (c === 10 || c === 13 || c === 0x2028 || c === 0x2029) {
-            nextLineBreak = j
+        const searchFrom = i + 2
+        if (searchFrom >= noLineBreakFrom) { break }
+        let nl: number
+        if (searchFrom >= lineStart && searchFrom <= lineBreak) {
+          nl = lineBreak
+        } else {
+          nl = -1
+          for (let j = searchFrom; j < code.length; j++) {
+            const c = code.charCodeAt(j)
+            if (c === 10 || c === 13 || c === 0x2028 || c === 0x2029) {
+              nl = j
+              break
+            }
+          }
+          if (nl === -1) {
+            noLineBreakFrom = searchFrom
             break
           }
+          if (match.index > lineBreak) {
+            lineStart = searchFrom
+            lineBreak = nl
+          }
         }
-        if (nextLineBreak === -1) { break }
-        i = nextLineBreak + 1
+        i = nl + 1
         continue
       }
       if (ch === '\'' || ch === '"') {
