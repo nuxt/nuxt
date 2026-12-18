@@ -300,7 +300,10 @@ function existsInVFS (path: string, nuxt = tryUseNuxt()) {
  */
 export async function resolveFiles (path: string, pattern: string | string[], opts: { followSymbolicLinks?: boolean, ignore?: string | readonly string[] } = {}): Promise<string[]> {
   const patterns = toArray(pattern)
-  if (!patterns.some(p => p.startsWith('..') || isAbsolute(p)) && !existsSync(path)) {
+  if (!patterns.some((p) => {
+    const normalized = normalize(p)
+    return isAbsolute(p) || normalized === '..' || normalized.startsWith('../')
+  }) && !existsSync(path)) {
     return []
   }
   const files: string[] = []
