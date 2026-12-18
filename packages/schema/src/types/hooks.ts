@@ -460,15 +460,6 @@ export interface NuxtHooks {
    */
   'imports:dirs': (dirs: string[]) => HookResult
 
-  // Compiler
-  /**
-   * Called before the Nuxt compiler scans for keyed composables created with factories such as `createUseFetch`,
-   * allowing modules to add individual files to scan.
-   * @param files Array of file paths (absolute or with aliases) to push new items
-   * @returns Promise
-   */
-  'compiler:keyedComposableFactoryFiles': (files: string[]) => HookResult
-
   // Components
   /**
    * Called within `app:resolve` allowing to extend the directories that are scanned for auto-importable components.

@@ -1,5 +1,5 @@
 import { addBuildPlugin, defineNuxtModule, resolveFiles, resolvePath } from '@nuxt/kit'
-import { buildDiagnostics, isWithinDir } from '@nuxt/kit/internal'
+import { buildDiagnostics, getKeyedComposableFactoryFiles, isWithinDir } from '@nuxt/kit/internal'
 import type { CompilerScanDir, KeyedFunction, NuxtOptions } from '@nuxt/schema'
 import type { ScanPlugin, ScanPluginFilter } from './types.ts'
 import { resolve } from 'pathe'
@@ -33,8 +33,7 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
 
     nuxt.hook('build:before', async () => {
       // Files registered via `addKeyedComposableFactoryFiles()`
-      const factoryFiles: string[] = []
-      await nuxt.callHook('compiler:keyedComposableFactoryFiles', factoryFiles)
+      const factoryFiles = getKeyedComposableFactoryFiles(nuxt)
       // Keep only JS/TS files, shared by the scan, the watcher and HMR
       scanFilePaths = new Set()
       for (const file of new Set(await Promise.all(factoryFiles.map(file => resolvePath(file))))) {

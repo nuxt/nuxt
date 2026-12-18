@@ -170,9 +170,9 @@ describe('addKeyedComposableFactoryFiles', () => {
       const noop: any = new Proxy(() => noop, { get: (_, key) => key === 'then' ? undefined : noop })
       const tolerant = <T extends object>(target: T): T => new Proxy(target, { get: (t, key) => key in t ? t[key as keyof T] : noop })
       const add = vi.fn()
-      // the deprecated `env` argument matches what the Vite builder passes
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      await nuxt.callHook('vite:serverCreated', tolerant({ watcher: tolerant({ add }) }) as any, { isClient: true, isServer: true })
+      // what the Vite builder passes (deprecated on Nuxt 5, so not written inline)
+      const env = { isClient: true, isServer: true }
+      await nuxt.callHook('vite:serverCreated', tolerant({ watcher: tolerant({ add }) }) as any, env)
       return { rootDir, watched: add.mock.calls.flat(2), scanned: () => factoryKeyedComposables().map(f => f.source) }
     }
 
