@@ -9,7 +9,8 @@ import { bundlerDiagnostics } from '@nuxt/kit/internal'
  */
 export interface IslandsV2ClientTarget {
   /**
-   * Chunk ref (see `toChunkRef`), the key the server marker and the client import table share.
+   * Chunk ref, the key the server marker and the client import table share:
+   * the source path from `toChunkRef` in dev, its `hashChunkRef` hash in production.
    */
   chunk: string
   exportName: string

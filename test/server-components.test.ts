@@ -10,12 +10,15 @@ import type { NuxtIslandResponse } from 'nuxt/app'
 import { getIslandHash, serializeIslandProps } from '../packages/nuxt/src/app/island-hash'
 import { MAX_VFOR_LENGTH } from '../packages/nuxt/src/app/components/vfor'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES } from '../packages/nitro-server/src/runtime/utils/island-props'
+import { hashChunkRef } from '../packages/nuxt/src/islands-v2/plugins/compiler/paths'
 
 import { isDev, isWebpack, islandsV2, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { fixturePath, renderPage, setupFixture } from './utils'
 
 /** Per-step cap under the fixture projects' `testTimeout` (20s, 60s on Windows), so a stalled wait names the step that stalled. */
 const STEP_TIMEOUT = isWindows ? 45_000 : 15_000
+/** Source path of each `v-load-client` chunk ref the snapshots show, by the ref a built app writes. */
+const BUILT_CHUNK_REFS = new Map(['/components/Counter.vue', '/components/SlotEcho.vue'].map(path => [hashChunkRef(path), path]))
 
 function islandURL (name: string, opts: { props?: Record<string, any>, context?: Record<string, any> } = {}) {
   const serializedProps = serializeIslandProps(opts.props)
@@ -1396,6 +1399,7 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
 
   it.skipIf(!islandsV2)('sends the client path of each chunk the island loads', async () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('MultiServerCounter', { props: { blockId: 'chunks', multiplier: 1 } }))
+    expect(Object.keys(result.chunks ?? {})).toEqual([isDev ? '/components/Counter.vue' : hashChunkRef('/components/Counter.vue')])
     const paths = Object.values(result.chunks ?? {})
     expect(paths).toHaveLength(1)
     expect(paths[0]).toMatch(/^\/_nuxt\//)
@@ -1518,12 +1522,18 @@ function normaliseIslandResponse (result: NuxtIslandResponse): NuxtIslandRespons
 /**
  * Island HTML without what differs per render or mode only mechanically: `data-island-uid`
  * (legacy only), `data-island-component` values and v2 marker nonces, JSON-escaped ones included.
+ * A built app's hashed chunk refs are shown as the source paths they hash.
  */
 function normaliseIslandHTML (html: string): string {
-  return html
+  const normalised = html
     .replaceAll(/ data-island-uid(?:="[^"]*")?/g, '')
     .replaceAll(/ data-island-component="[^"]*"/g, ' data-island-component')
     .replaceAll(/(\/?i:[cst]:)[a-z0-9]{16,}/gi, '$1NONCE')
+  if (isDev) { return normalised }
+  return normalised.replaceAll(/"([\w-]+)"/g, (match, ref) => {
+    const path = BUILT_CHUNK_REFS.get(ref)
+    return path ? `"${path}"` : match
+  })
 }
 
 function normaliseIslandResult (result: NuxtIslandResponse) {

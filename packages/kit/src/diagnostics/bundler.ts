@@ -238,6 +238,11 @@ export const bundlerDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Please report this at https://github.com/nuxt/nuxt/issues.',
       docs: false,
     },
+    NUXT_B7047: {
+      why: (p: { chunk: string, files: [string, string] }) => `\`${p.files[0]}\` and \`${p.files[1]}\` are both \`v-load-client\` targets with the chunk ref \`${p.chunk}\`, so the client could load the wrong component.`,
+      fix: 'Rename one of the files. If both are copies of the same package file in `node_modules`, dedupe that package.',
+      docs: false,
+    },
   },
 })
 

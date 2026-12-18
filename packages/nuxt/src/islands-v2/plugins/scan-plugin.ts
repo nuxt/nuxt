@@ -1,8 +1,9 @@
 import type { Plugin, ResolvedConfig, Rollup } from 'vite'
 import { normalize } from 'pathe'
+import { bundlerDiagnostics } from '@nuxt/kit/internal'
 import { type ComponentIndex, type ScanSfcOptions, scanClientTargets, scanSfcSource } from './scan.ts'
 import type { IslandsV2Registry } from './manifest.ts'
-import { toChunkRef } from './compiler/paths.ts'
+import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 
 export interface IslandsV2ScanPluginOptions {
   registry: IslandsV2Registry
@@ -15,6 +16,10 @@ export interface IslandsV2ScanPluginOptions {
    * as targets.
    */
   components: () => ComponentIndex
+  /**
+   * Keeps chunk refs as readable source paths, which production builds hash.
+   */
+  dev: boolean
 }
 
 /**
@@ -23,7 +28,7 @@ export interface IslandsV2ScanPluginOptions {
  * is scanned again to pick up new targets.
  */
 export function islandsV2ScanPlugin (options: IslandsV2ScanPluginOptions): Plugin {
-  const { components, collectFiles, registry } = options
+  const { components, collectFiles, registry, dev } = options
   let config: ResolvedConfig
   let scanPromise: Promise<void> | undefined
   // Dev scans a file again on each transform, so each warning is shown only once.
@@ -34,7 +39,15 @@ export function islandsV2ScanPlugin (options: IslandsV2ScanPluginOptions): Plugi
     ...components(),
     resolveImport: async (source, importer) => (await ctx.resolve(source, importer, { skipSelf: true }))?.id,
     registerTarget (sfcFile, tag, target) {
-      const chunk = toChunkRef(target.path, config.root)
+      const ref = toChunkRef(target.path, config.root)
+      const chunk = dev ? ref : hashChunkRef(ref)
+      if (registry.targets.get(target.path) !== chunk) {
+        for (const [file, other] of registry.targets) {
+          if (other === chunk && file !== target.path) {
+            throw bundlerDiagnostics.NUXT_B7047({ chunk, files: [file, target.path] }, { method: 'error' })
+          }
+        }
+      }
       let tags = scanned.get(sfcFile)
       if (!tags) { scanned.set(sfcFile, tags = new Map()) }
       tags.set(tag, { chunk, exportName: target.export, mount: target.mount })

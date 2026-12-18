@@ -48,6 +48,7 @@ export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
       // `resolveFiles` reads the Nuxt ignore patterns from the Nuxt context.
       collectFiles: () => runWithNuxtContext(nuxt, () => collectSfcFiles(dirs)),
       components: componentIndex,
+      dev: nuxt.options.dev,
     }),
     islandsV2ManifestPlugin(registryOf(nuxt), {
       remote: typeof islands === 'object' && islands.remoteIsland
