@@ -8,7 +8,7 @@ import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 
 import { isDirectory } from '../utils.ts'
-import { generateApp as _generateApp, assertNoCircularPluginDependencies, createApp, invalidateAppStructure } from './app.ts'
+import { generateApp as _generateApp, assertNoCircularPluginDependencies, clearPluginSourceCache, createApp, invalidateAppStructure } from './app.ts'
 import { checkForExternalConfigurationFiles } from './external-config-files.ts'
 import { createChangedFileFilter } from './template-dependencies.ts'
 import { cleanupCaches, getVueHash } from './cache.ts'
@@ -23,7 +23,8 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
   const builderPromise = nuxt.options._prepare ? undefined : resolveBuilder(nuxt)
   builderPromise?.catch(() => {})
 
-  await ensureGeneratedTsConfigs(nuxt)
+  const tsConfigsPromise = ensureGeneratedTsConfigs(nuxt)
+  tsConfigsPromise.catch(() => {})
 
   nuxt._perf?.startPhase('app:generate')
   const app = createApp(nuxt)
@@ -41,8 +42,14 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
   await generateApp()
   nuxt._perf?.endPhase('app:generate')
 
+  await tsConfigsPromise
+
   if (!nuxt.options.dev && !nuxt.options._prepare) {
-    await assertNoCircularPluginDependencies(nuxt, app.plugins)
+    try {
+      await assertNoCircularPluginDependencies(nuxt, app.plugins)
+    } finally {
+      clearPluginSourceCache(nuxt)
+    }
   }
 
   const builder = await builderPromise
@@ -364,6 +371,15 @@ async function resolveBuilder (nuxt: Nuxt): Promise<NuxtBuilder> {
   const source = typeof nuxt.options.builder === 'string'
     ? await loadBuilder(nuxt, nuxt.options.builder)
     : nuxt.options.builder
+  let preloadPromise: Promise<unknown> | undefined
+  if ('preload' in source && typeof source.preload === 'function') {
+    try {
+      preloadPromise = Promise.resolve(source.preload())
+    } catch (error) {
+      preloadPromise = Promise.reject(error)
+    }
+    preloadPromise.catch(() => {})
+  }
   nuxt._perf?.endPhase('builder:import')
 
   // Wrap `bundle` so the `build:error` hook fires for any builder, including
@@ -372,6 +388,7 @@ async function resolveBuilder (nuxt: Nuxt): Promise<NuxtBuilder> {
     ...source,
     async bundle (nuxt) {
       try {
+        await preloadPromise
         await source.bundle(nuxt)
       } catch (error: any) {
         await nuxt.callHook('build:error', error)

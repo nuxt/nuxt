@@ -88,9 +88,13 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
     configuredServerBuilders.set(nuxt, configured)
     const name = typeof configured === 'string' ? configured : 'custom'
-    const { bundle, meta: declared, routeRulesMatching } = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured as LoadedServerBuilder
+    const loaded = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured as LoadedServerBuilder
+    const { bundle, meta: declared, routeRulesMatching } = loaded
     nuxt._serverBuilder = { name, bundle, meta: declared, routeRulesMatching }
     nuxt._perf?.endPhase('server:import')
+    if ('preload' in loaded && typeof loaded.preload === 'function') {
+      loaded.preload().catch(() => {})
+    }
 
     if (declared) {
       await checkServerBuilderContract(nuxt, name, declared)
@@ -232,7 +236,7 @@ async function loadAppBuilderMeta (nuxt: Nuxt, required: boolean): Promise<NuxtB
   }
 }
 
-type LoadedServerBuilder = Omit<NonNullable<Nuxt['_serverBuilder']>, 'name'>
+type LoadedServerBuilder = Omit<NonNullable<Nuxt['_serverBuilder']>, 'name'> & { preload?: () => Promise<unknown> }
 
 async function importServerBuilder (nuxt: Nuxt, builder: string): Promise<LoadedServerBuilder> {
   // prefer our own dependency tree before walking up from rootDir
