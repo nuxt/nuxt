@@ -72,7 +72,7 @@ function hasAnyAutoImport (code: string, importMap: Map<string, Import>) {
   return false
 }
 
-const SIMPLE_VIRTUAL_IMPORT_RE = /^[ \t]*import[ \t]*\{([^}\r\n]+)\}[ \t]*from[ \t]*(['"])([^'"]+)\2[ \t]*;?/gm
+const SIMPLE_VIRTUAL_IMPORT_RE = /^[ \t]*import[ \t]*\{([^}\r\n]+)\}[ \t]*from[ \t]*(['"])([^'"]+)\2(?:[ \t]*;|(?![ \t\r\n]*(?:with|assert)\b))/gm
 const SIMPLE_SPECIFIER_RE = /^([a-z_$][\w$]*)(?:\s+as\s+([a-z_$][\w$]*))?$/i
 const LINE_CONTINUATION_RE = /\\[\r\n\u2028\u2029]/
 
@@ -191,7 +191,7 @@ function rewriteVirtualImportsFast (
       continue
     }
     matched = true
-    if (imp.entries.length === 0) {
+    if (imp.entries.length === 0 || /\b(?:with|assert)\b/.test(code.slice(imp.moduleRequest.end, imp.end))) {
       return undefined
     }
     for (const entry of imp.entries) {
@@ -256,7 +256,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
   }
 
   type CachedTransformResult = { code: string, map: ReturnType<MagicString['generateMap']> | undefined } | undefined
-  const prodTransformCache = isProd ? new Map<string, CachedTransformResult>() : undefined
+  const prodTransformCache = isProd && !options.resolveId ? new Map<string, CachedTransformResult>() : undefined
 
   // `$fetch` is not a global on the client, so code that relies on the global (including
   // module runtime code, which is not auto-imported) receives an import instead

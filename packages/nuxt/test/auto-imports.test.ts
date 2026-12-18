@@ -207,6 +207,10 @@ describe('imports:transform', () => {
     const disabledSource = '// @imports-disable\nimport { ref } from \'#imports\'\nexport const x = ref(0)'
     expect(await emptyVirtualPlugin.transform.call({}, disabledSource, '/project/disabled.ts')).toBeUndefined()
 
+    const attrSource = 'import { ref } from \'#imports\' with { type: \'json\' }\nexport const x = ref(0)'
+    const attrResult = await emptyVirtualPlugin.transform.call({}, attrSource, '/project/attr.ts')
+    expect(attrResult?.code ?? attrSource).not.toMatch(/^\s*with\s*\{/m)
+
     const stickyPlugins = [TransformPlugin({
       ctx: escapedCtx,
       options: { autoImport: true, transform: { exclude: [/features/y] } },
