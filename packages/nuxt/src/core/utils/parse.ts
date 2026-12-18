@@ -62,10 +62,17 @@ export function parseModule (code: string, filename: string, options?: ParserOpt
       return cached
     }
   }
+  let result: ParseResult | undefined
   const rawParse = getFastParseSync()
-  const result = rawParse
-    ? rawParse(cleanFilename, code, { sourceType: 'module', lang, ...options, experimentalRawTransfer: true })
-    : rolldownParseSync(cleanFilename, code, { sourceType: 'module', lang, ...options })
+  if (rawParse) {
+    try {
+      result = rawParse(cleanFilename, code, { sourceType: 'module', lang, ...options, experimentalRawTransfer: true })
+    } catch (error) {
+      if (!(error instanceof RangeError)) { throw error }
+      fastParseSync = undefined
+    }
+  }
+  result ??= rolldownParseSync(cleanFilename, code, { sourceType: 'module', lang, ...options })
   if (key !== undefined) {
     if (parseResultCache.size >= PARSE_CACHE_SIZE) {
       parseResultCache.delete(parseResultCache.keys().next().value!)
