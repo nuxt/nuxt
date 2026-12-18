@@ -306,6 +306,34 @@ describe('setupNitroCompat', () => {
     await expect(plugin.transform.handler.call(null, `import { getQuery } from 'h3'`, '/other/handler.ts')).resolves.toBeUndefined()
   })
 
+  it('renders and injects deferred presets on first use', async () => {
+    const nitroConfig: NitroConfig = {
+      imports: {},
+      handlers: [declared({ route: '/v2', handler: '/modules/handler.ts' }, 'nitro2')],
+    }
+    let loads = 0
+    let release!: () => void
+    const ready = new Promise<void>((resolve) => { release = resolve })
+
+    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, async () => {
+      loads++
+      await ready
+      return [{ from: 'nitro/storage', imports: ['useStorage'] }]
+    })
+    expect(loads).toBe(0)
+
+    const plugin = compatPlugin(nitroConfig)
+    const transformed = plugin.transform.handler.call(null, 'export const storage = useStorage()', '/modules/handler.ts')
+    const render = nitroConfig.virtual!['#nuxt-compat/imports']
+    expect(typeof render).toBe('function')
+    const barrel = (render as () => Promise<string>)()
+    release()
+
+    expect(await barrel).toContain(`export { useStorage } from "nitro/storage"`)
+    expect(await barrel).toContain(`export * from '#imports'`)
+    expect((await transformed).code).toMatch(/import \{\s*useStorage\s*\} from ['"]nitro\/storage['"]/)
+  })
+
   it('keeps module-local imports of a tagged entry in scope', async () => {
     const nitroConfig: NitroConfig = {
       handlers: [declared({ route: '/v2', handler: '/modules/handler.ts' }, 'nitro2')],

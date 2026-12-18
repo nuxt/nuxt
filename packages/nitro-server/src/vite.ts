@@ -6,11 +6,9 @@ import { resolve } from 'pathe'
 import { addVitePlugin } from '@nuxt/kit'
 import { joinURL, withBase, withoutTrailingSlash } from 'ufo'
 import type { BuildEnvironment, Connect, DevEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
-import { NodeRequest, toFetchHandler } from 'srvx/node'
 import { resolveModulePath } from 'exsolve'
 import { hash } from 'ohash'
 import { nitro as nitroPlugin } from 'nitro/vite'
-import { H3Event, handleCors } from 'nitro/h3'
 import escapeRE from 'escape-string-regexp'
 
 import type { Nitro } from 'nitro/types'
@@ -106,7 +104,8 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   nuxt.options.vite.plugins.push(devServerCors ? ViteCorsPlugin(nuxt, nitro, nitroPlugins, devAssets404Token) : nitroPlugins)
 
   if (nuxt.options.dev) {
-    nuxt.hook('vite:serverCreated', (viteServer) => {
+    nuxt.hook('vite:serverCreated', async (viteServer) => {
+      const { toFetchHandler } = await import('srvx/node')
       // `@vite/client`, `@vite/env` and `@react-refresh` are served from the
       // root of the dev server rather than from under Vite's base, so they
       // need the prefix dropped before Vite's own middlewares run.
@@ -412,10 +411,15 @@ export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlug
         const isViteRoute = (url: string) => url.startsWith(server.config.base)
           || proxyPatterns.some(pattern => typeof pattern === 'string' ? url.startsWith(pattern) : pattern.test(url))
         const isPreflightToNitroRoute = createNitroPreflightMatcher(nuxt, nitro)
+        const devServerDeps = Promise.all([import('nitro/h3'), import('srvx/node')])
 
-        server.middlewares.use((req, res, next) => {
+        server.middlewares.use(async (req, res, next) => {
           const url = req.originalUrl ?? req.url
-          if (!url || (!isMountedRoute(url) && (!isViteRoute(url) || (req.method === 'OPTIONS' && isPreflightToNitroRoute(req, url))))) {
+          if (!url) {
+            return next()
+          }
+          const [{ H3Event, handleCors }, { NodeRequest }] = await devServerDeps
+          if (!isMountedRoute(url) && (!isViteRoute(url) || (req.method === 'OPTIONS' && isPreflightToNitroRoute(req, url, H3Event)))) {
             return next()
           }
           const event = new H3Event(new NodeRequest({ req, res }))
@@ -496,7 +500,7 @@ function createNitroPreflightMatcher (nuxt: Nuxt, nitro: Nitro) {
   // the `base-url` middleware strips the app base URL and dispatches the request to Nitro again
   const appBaseURL = withoutTrailingSlash(nuxt.options.app.baseURL)
   const runtimeBaseURL = nuxt.options.experimental.runtimeBaseURL && appBaseURL.startsWith('/') && appBaseURL !== '/' ? appBaseURL : undefined
-  return (req: IncomingMessage, url: string): boolean => {
+  return (req: IncomingMessage, url: string, H3Event: typeof import('nitro/h3').H3Event): boolean => {
     const requestMethod = req.headers['access-control-request-method']
     const methods = ['OPTIONS', ...typeof requestMethod === 'string' ? [requestMethod.toUpperCase()] : []]
     try {
