@@ -19,7 +19,9 @@ import {
   TELEPORT_START,
   createMarkerNonce,
   createMarkerSet,
+  decodeMarkerComment,
   encodeMarker,
+  indexMarkerSets,
   isComponentMarker,
   isMarkerNonce,
   readMarkerNonces,
@@ -505,6 +507,52 @@ describe('markers in remote island HTML', () => {
     const plain = [Comment, Static, Comment]
     expect(types(htmlToVNode(html, { nonce: NONCE, remote }))).toEqual([...plain, ...plain, ...plain])
     expect(types(htmlToVNode(html, { nonce: NONCE, remote: { ...remote, chunks: { '/c.vue': '/_nuxt/c.js' } } }))).toEqual([Comment, Suspense, Comment, ...plain, ...plain])
+  })
+})
+
+describe('decodeMarkerComment', () => {
+  const own = createMarkerSet(NONCE)
+  const nested = createMarkerSet(NESTED_NONCE)
+  // The own nonce repeated in `nonces`, as a remote response may list it.
+  const sets = indexMarkerSets([own, nested, createMarkerSet(NONCE)])
+  const COMPONENT = '[null,"/c.vue"]'
+  const SLOT = '["default",null,null,""]'
+
+  it.each<[string, string, string | null]>([
+    ['an own component marker', `i:c:${NONCE}${COMPONENT}`, 'component'],
+    ['an own slot marker, with the own nonce repeated', `i:s:${NONCE}${SLOT}`, 'slot'],
+    ['an own teleport marker', `i:t:${NONCE}["body",false]`, 'teleport'],
+    ['a nested component marker', `i:c:${NESTED_NONCE}${COMPONENT}`, 'component'],
+    ['a nested slot marker', `i:s:${NESTED_NONCE}${SLOT}`, null],
+    ['a component end marker', `/i:c:${NONCE}${COMPONENT}`, null],
+    ['a slot end marker', `/i:s:${NONCE}${SLOT}`, null],
+    ['an upper-case prefix', `I:C:${NONCE}${COMPONENT}`, null],
+    ['an upper-case nonce', `i:c:${NONCE.toUpperCase()}${COMPONENT}`, null],
+    ['leading whitespace', ` i:c:${NONCE}${COMPONENT}`, null],
+    ['a leading newline', `\ni:c:${NONCE}${COMPONENT}`, null],
+    ['a nonce that prefixes an accepted one', `i:c:${NONCE.slice(0, -1)}${COMPONENT}`, null],
+    ['an accepted nonce with a suffix', `i:c:${NONCE}0${COMPONENT}`, null],
+    ['an unknown nonce', `i:c:${OTHER_NONCE}${COMPONENT}`, null],
+    ...['propertyIsEnumerable', 'constructor', 'hasOwnProperty', '__proto__', 'valueOf'].map(nonce =>
+      [`the nonce ${nonce}`, `i:t:${nonce}["body",false]`, null] as [string, string, null]),
+    ['invalid data', `i:c:${NONCE}[1]`, null],
+    ['a plain comment', 'comment', null],
+  ])('reads %s', (_, data, kind) => {
+    expect(decodeMarkerComment(data, sets, undefined)?.kind ?? null).toBe(kind)
+  })
+
+  it('binds each marker to the first set of its nonce', () => {
+    expect(decodeMarkerComment(`i:s:${NONCE}${SLOT}`, sets, undefined)?.markers).toBe(own)
+    expect(decodeMarkerComment(`i:c:${NONCE}${COMPONENT}`, sets, undefined)?.markers).toBe(own)
+    expect(decodeMarkerComment(`i:c:${NESTED_NONCE}${COMPONENT}`, sets, undefined)?.markers).toBe(nested)
+  })
+
+  it('restricts the markers of a remote island', () => {
+    const remote = { chunks: { '/c.vue': '/_nuxt/c.js' } }
+    expect(decodeMarkerComment(`i:t:${NONCE}["body",false]`, sets, remote)).toBeNull()
+    expect(decodeMarkerComment(`i:c:${NESTED_NONCE}${COMPONENT}`, sets, remote)?.kind).toBe('component')
+    expect(decodeMarkerComment(`i:c:${NONCE}[null,"constructor"]`, sets, remote)).toBeNull()
+    expect(decodeMarkerComment(`i:c:${NONCE}${COMPONENT}`, sets, {})).toBeNull()
   })
 })
 

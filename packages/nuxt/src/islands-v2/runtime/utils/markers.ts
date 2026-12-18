@@ -11,7 +11,8 @@ export type RegionToken = 'open' | 'close' | undefined
 
 /**
  * Data of a component marker, the comment pair written around each `v-load-client` component:
- * `<!--i:c:NONCE[props,"/components/Counter.vue","default"]-->…<!--/i:c:NONCE-->`.
+ * `<!--i:c:NONCE[props,"KptxnoxqrR","default"]-->…<!--/i:c:NONCE-->`.
+ * The chunk ref is a hash of the source path in production, and the path itself in dev.
  * The client loads that chunk export and hydrates the HTML in between with it,
  * passing `slots` as its slot HTML.
  *
@@ -92,6 +93,8 @@ const MARKER_NONCE_MIN_LENGTH = 16
 const MARKER_NONCE_RE = /^[A-Z0-9]+$/i
 // A marker prefix and its nonce, in a comment or inside the HTML that marker data carries.
 const MARKER_NONCE_TOKEN_RE = /(i:[cst]:)([a-z0-9]+)/gi
+// Case-sensitive and without flags, so it holds no `lastIndex` state between comments.
+const MARKER_START_RE = /^i:([cst]):([A-Za-z0-9]+)\[/
 
 /**
  * Find the item that closes the region opened just before `items`, skipping regions nested in it.
@@ -124,7 +127,7 @@ export function isComponentMarker (value: unknown): value is IslandComponentMark
 
 /**
  * Write the comment that opens a component marker, such as
- * `<!--i:c:NONCE[props,"/components/Counter.vue","default"]-->`, or a teleport marker, such as
+ * `<!--i:c:NONCE[props,"KptxnoxqrR","default"]-->`, or a teleport marker, such as
  * `<!--i:t:NONCE["#modal",false,"<p>Hi</p>"]-->`, which goes right before Vue's teleport anchors.
  */
 export function writeMarker (markers: MarkerSet, kind: 'component', data: IslandComponentMarker): string
@@ -172,33 +175,40 @@ export function* findSlotMarkers (html: string, markers: MarkerSet): Generator<F
 
 /**
  * Read the marker in a comment's data, such as `i:c:NONCE[null,"/c.vue"]`, `null` for a plain comment.
- * Only the first marker set's slot markers count, and a remote island's markers are restricted.
+ * `markersByNonce` holds the island's own marker set first; only its slot markers count,
+ * and a remote island's markers are restricted.
  */
-export function decodeMarkerComment (data: string, markerSets: MarkerSet[], remote: { chunks?: Record<string, string> } | undefined): DecodedMarker | null {
-  // Only the island's own slot placeholders are filled.
-  // A nested island's slot markers stay plain comments.
-  const own = markerSets[0]!
-  if (hasMarkerPrefix(data, own.slot)) {
-    const tuple = tryDecodeMarker(data.slice(own.slot.length))
-    return isSlotMarker(tuple) ? { kind: 'slot', tuple, markers: own } : null
-  }
-  for (const markers of markerSets) {
-    if (hasMarkerPrefix(data, markers.component)) {
-      const tuple = tryDecodeMarker(data.slice(markers.component.length))
+export function decodeMarkerComment (data: string, markersByNonce: ReadonlyMap<string, MarkerSet>, remote: { chunks?: Record<string, string> } | undefined): DecodedMarker | null {
+  const match = MARKER_START_RE.exec(data)
+  const markers = match ? markersByNonce.get(match[2]!) : undefined
+  if (!match || !markers) { return null }
+  const tuple = tryDecodeMarker(data.slice(match[0].length - 1))
+  switch (match[1]) {
+    case 'c':
       if (!isComponentMarker(tuple)) { return null }
       // A remote island's component markers only count when the host may import their chunk.
       if (remote && !(remote.chunks && Object.hasOwn(remote.chunks, tuple[1]))) { return null }
       return { kind: 'component', tuple, markers }
-    }
-    // A remote island's teleport markers are ignored,
-    // or its server could place content anywhere in the host page.
-    if (remote) { continue }
-    if (hasMarkerPrefix(data, markers.teleport)) {
-      const tuple = tryDecodeMarker(data.slice(markers.teleport.length))
-      return isTeleportMarker(tuple) ? { kind: 'teleport', tuple, markers } : null
-    }
+    case 's':
+      // Only the island's own slot placeholders are filled.
+      // A nested island's slot markers stay plain comments.
+      return markers === markersByNonce.values().next().value && isSlotMarker(tuple) ? { kind: 'slot', tuple, markers } : null
+    default:
+      // A remote island's teleport markers are ignored,
+      // or its server could place content anywhere in the host page.
+      return !remote && isTeleportMarker(tuple) ? { kind: 'teleport', tuple, markers } : null
   }
-  return null
+}
+
+/**
+ * Index marker sets by nonce for `decodeMarkerComment`, keeping the first set of a repeated nonce.
+ */
+export function indexMarkerSets (markerSets: MarkerSet[]): Map<string, MarkerSet> {
+  const markersByNonce = new Map<string, MarkerSet>()
+  for (const markers of markerSets) {
+    if (!markersByNonce.has(markers.nonce)) { markersByNonce.set(markers.nonce, markers) }
+  }
+  return markersByNonce
 }
 
 /**
@@ -319,10 +329,6 @@ function isTeleportMarker (value: unknown): value is IslandTeleportMarker {
     typeof disabled === 'boolean' &&
     (html === undefined || typeof html === 'string')
   )
-}
-
-function hasMarkerPrefix (data: string, marker: string): boolean {
-  return data.startsWith(`${marker}[`)
 }
 
 function tryDecodeMarker (json: string): unknown {

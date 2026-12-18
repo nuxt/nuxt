@@ -28,6 +28,7 @@ import {
   createMarkerSet,
   decodeMarkerComment,
   findRegionEnd,
+  indexMarkerSets,
 } from '../utils/markers'
 import loader from '../loader'
 import { MAX_FALLBACK_DEPTH, MAX_SLOT_PLACEHOLDERS, type SlotPlaceholderBudget, claimPlaceholderSlots, expandsFallback, hasOwnSlot } from '../utils/render-slots'
@@ -130,6 +131,10 @@ export interface WalkContext {
    * Prefixes of the accepted nonces. A comment is a marker only with one of them and valid data.
    */
   markerSets: MarkerSet[]
+  /**
+   * The same marker sets by nonce, so a comment is decoded with one lookup.
+   */
+  markersByNonce: Map<string, MarkerSet>
   options: DomToVNodeOptions
   placeholders: IslandPlaceholderBudgets
   /**
@@ -220,12 +225,14 @@ export function createWalkContextForScope (
 }
 
 export function createEmptyWalkContext (options: DomToVNodeOptions): WalkContext {
+  const markerSets = [options.nonce, ...options.nonces ?? []].map(createMarkerSet)
   return {
     adopt: options.adopt ?? true,
     closings: new WeakMap(),
     decoded: new WeakMap(),
     markerAncestors: new Set(),
-    markerSets: [options.nonce, ...options.nonces ?? []].map(createMarkerSet),
+    markerSets,
+    markersByNonce: indexMarkerSets(markerSets),
     options,
     numbered: new WeakSet(),
     placeholders: createPlaceholderBudgets(),
@@ -374,7 +381,7 @@ export function readMarker (comment: Comment, context: WalkContext): DecodedMark
   if (context.plain) { return null }
   let marker = context.decoded.get(comment)
   if (marker === undefined) {
-    marker = decodeMarkerComment(comment.data, context.markerSets, context.options.remote)
+    marker = decodeMarkerComment(comment.data, context.markersByNonce, context.options.remote)
     context.decoded.set(comment, marker)
   }
   return marker

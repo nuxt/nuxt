@@ -176,6 +176,22 @@ describe('linear work on hostile island HTML', () => {
     expect(parse.mock.calls.length).toBeLessThanOrEqual(1)
   })
 
+  it('client walk decodes each comment with work independent of the accepted nonces', () => {
+    const comments = 200
+    // Markers of the last accepted nonce, and of an unknown one, are the worst case for a scan.
+    const html = `<section>${`<!--i:c:${'f'.repeat(24)}[null,"/a.vue"]-->`.repeat(comments)}${CLOSED_COMPONENT}</section>`
+    const workWith = (count: number) => {
+      const nonces = Array.from({ length: count }, (_, i) => `${i}`.padStart(24, 'a'))
+      const startsWith = vi.spyOn(String.prototype, 'startsWith')
+      const get = vi.spyOn(Map.prototype, 'get')
+      htmlToVNode(html.replace(`i:c:${'f'.repeat(24)}`, `i:c:${nonces.at(-1)}`), { nonce: NONCE, nonces })
+      const work = startsWith.mock.calls.length + get.mock.calls.length
+      vi.restoreAllMocks()
+      return work
+    }
+    expect(workWith(256)).toBe(workWith(1))
+  })
+
   // Each row builds an input of size `n` and returns the work whose DOM reads are measured.
   it.each<[string, (n: number) => () => unknown, number?]>([
     ['walking client component openers without a closing comment', n => walk(`<section>${COMPONENT_OPEN.repeat(n)}${CLOSED_COMPONENT}</section>`)],
