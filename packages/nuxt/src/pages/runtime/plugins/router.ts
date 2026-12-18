@@ -183,7 +183,8 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     }
 
     const error = useError()
-    let initialResolvedPath = initialURL
+    const initialError = import.meta.client ? error.value : undefined
+    let initialResolvedPath = import.meta.client ? initialURL : ''
     // we only skip redirect handlers for component islands, not page islands
     const isServerPage = import.meta.server && nuxtApp.ssrContext?.islandContext?.name?.startsWith('page_')
 
@@ -200,10 +201,16 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       router.afterEach(async (to, _from, failure) => {
         endNavigation(to)
 
-        const redirectedFromInitialError = nuxtApp.isHydrating && !nuxtApp.payload.serverRendered && to.fullPath !== initialResolvedPath
-        if (import.meta.client && (!nuxtApp.isHydrating || redirectedFromInitialError) && error.value && !isNavigationFailure(failure, NavigationFailureType.aborted | NavigationFailureType.cancelled)) {
-          // Clear any existing errors
-          await nuxtApp.runWithContext(clearError)
+        if (import.meta.client && error.value && !isNavigationFailure(failure, NavigationFailureType.aborted | NavigationFailureType.cancelled)) {
+          const redirectedFromInitialError = nuxtApp.isHydrating
+            && !nuxtApp.payload.serverRendered
+            && initialError !== undefined
+            && error.value === initialError
+            && to.fullPath !== initialResolvedPath
+          if (!nuxtApp.isHydrating || redirectedFromInitialError) {
+            // Clear any existing errors
+            await nuxtApp.runWithContext(clearError)
+          }
         }
         if (failure) {
           await nuxtApp.callHook('page:loading:end')
@@ -238,7 +245,9 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     const resolvedInitialRoute = import.meta.client && initialURL !== router.currentRoute.value.fullPath
       ? router.resolve(initialURL)
       : router.currentRoute.value
-    initialResolvedPath = resolvedInitialRoute.fullPath
+    if (import.meta.client) {
+      initialResolvedPath = resolvedInitialRoute.fullPath
+    }
 
     // snapshot the starting route so a plugin that calls `navigateTo`
     // during `applyPlugins` is not clobbered later on
