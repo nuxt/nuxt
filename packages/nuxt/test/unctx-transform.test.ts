@@ -91,6 +91,8 @@ describe('unctx transform in nuxt', () => {
     expect(result).toContain('executeAsync as __executeAsync')
     const escaped = await transform(`export default defineNuxtPlugin(async n\\u0075xt => { await Promise.resolve() })`, 'plugin.ts')
     expect(escaped).toContain('executeAsync as __executeAsync')
+    const computed = await transform(`const setup = 'setup'; export default defineNuxtPlugin({ async [setup]() { await Promise.resolve() } })`, 'plugin.ts')
+    expect(computed).toContain('executeAsync as __executeAsync')
   })
 })
 
