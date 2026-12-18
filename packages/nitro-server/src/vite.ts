@@ -418,25 +418,37 @@ export function ViteCorsPlugin (nuxt: Nuxt, nitro: Nitro, nitroPlugins: VitePlug
           if (!url) {
             return next()
           }
-          const [{ H3Event, handleCors }, { NodeRequest }] = await devServerDeps
-          if (!isMountedRoute(url) && (!isViteRoute(url) || (req.method === 'OPTIONS' && isPreflightToNitroRoute(req, url, H3Event)))) {
-            return next()
-          }
-          const event = new H3Event(new NodeRequest({ req, res }))
-          const preflight = handleCors(event, nuxt.options.devServer.cors)
-          const headers: Array<[string, string, ReturnType<ServerResponse['getHeader']>]> = []
-          for (const [name, value] of event.res.headers) {
-            if (name.startsWith('access-control-')) {
-              headers.push([name, value, res.getHeader(name)])
+          let passThrough = false
+          let statusCode = 204
+          try {
+            const [{ H3Event, handleCors }, { NodeRequest }] = await devServerDeps
+            if (!isMountedRoute(url) && (!isViteRoute(url) || (req.method === 'OPTIONS' && isPreflightToNitroRoute(req, url, H3Event)))) {
+              passThrough = true
+            } else {
+              const event = new H3Event(new NodeRequest({ req, res }))
+              const preflight = handleCors(event, nuxt.options.devServer.cors)
+              const headers: Array<[string, string, ReturnType<ServerResponse['getHeader']>]> = []
+              for (const [name, value] of event.res.headers) {
+                if (name.startsWith('access-control-')) {
+                  headers.push([name, value, res.getHeader(name)])
+                }
+                res.setHeader(name, value)
+              }
+              if (!preflight) {
+                corsHeaders.set(res, headers)
+                keepVary(res)
+                passThrough = true
+              } else {
+                statusCode = preflight.status ?? 204
+              }
             }
-            res.setHeader(name, value)
+          } catch (error) {
+            return next(error)
           }
-          if (!preflight) {
-            corsHeaders.set(res, headers)
-            keepVary(res)
+          if (passThrough) {
             return next()
           }
-          res.statusCode = preflight.status ?? 204
+          res.statusCode = statusCode
           res.end()
         })
 
