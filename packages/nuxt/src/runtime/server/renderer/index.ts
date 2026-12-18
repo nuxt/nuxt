@@ -5,6 +5,7 @@ import type { Link } from '@unhead/vue/types'
 import destr from 'destr'
 import type { NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtSSRContext, SerializedErrorCause } from '#app/types'
 import { traceAsync } from '../../../app/internal/tracing.ts'
+import { callAppErrorHook } from '../../../app/internal/error-hook'
 import { buildId } from '#internal/nuxt/paths'
 
 import { renderPayloadResponse } from './payload'
@@ -243,7 +244,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
     // Use explicitly thrown error in preference to subsequent rendering errors
     const _err = (!ssrError && ssrContext.payload?.error) || error
-    await ssrContext.nuxt?.hooks.callHook('app:error', _err)
+    await callAppErrorHook(ssrContext.nuxt, _err)
     throw _err
   })
 

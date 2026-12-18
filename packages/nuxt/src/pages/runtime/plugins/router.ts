@@ -11,7 +11,7 @@ import { generateRouteKey } from '../utils'
 
 import { getRouteRules } from '#app/composables/manifest'
 import { defineNuxtPlugin, useRuntimeConfig } from '#app/nuxt'
-import { _showErrorUnlessCrawler, clearError, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
+import { _clearErrorAfterNavigation, _showErrorUnlessCrawler, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
 import { navigateTo } from '#app/composables/router'
 import { navigationDiagnostics } from '../../../app/diagnostics/navigation'
 
@@ -208,8 +208,8 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             && !!initialRoute
             && (to.path !== initialRoute.path || to.hash !== initialRoute.hash || !isSameQuery(to.query, initialRoute.query))
           if (!nuxtApp.isHydrating || redirectedFromInitialError) {
-            // Clear any existing errors
-            await nuxtApp.runWithContext(clearError)
+            // a pending `clearError({ redirect })` clears its own error once its navigation settles
+            await nuxtApp.runWithContext(_clearErrorAfterNavigation)
           }
         }
         if (failure) {

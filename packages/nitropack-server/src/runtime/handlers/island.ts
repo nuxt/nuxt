@@ -145,7 +145,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     if (ssrContext['~renderResponse'] && (err as Error)?.message === 'skipping render') {
       return {} as Awaited<ReturnType<typeof renderer.renderToString>>
     }
-    await ssrContext.nuxt?.hooks.callHook('app:error', err)
+    await ssrContext.nuxt?.hooks.callHook('app:error', err)?.catch((hookError: unknown) => console.error('[nuxt] Error in `app:error` hook', hookError))
     throw err
   })
 

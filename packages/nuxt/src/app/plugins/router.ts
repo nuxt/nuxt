@@ -5,7 +5,7 @@ import { createError } from '@nuxt/nitro-server/h3'
 import { defineNuxtPlugin, useRuntimeConfig } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 import { getRouteRules } from '../composables/manifest'
-import { clearError, showError } from '../composables/error'
+import { _clearErrorAfterNavigation, showError } from '../composables/error'
 import { encodeRoutePath, navigateTo } from '../composables/router'
 import type { RouteMiddleware } from '../composables/router'
 import { navigationDiagnostics } from '../diagnostics/navigation'
@@ -184,9 +184,9 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
         Object.assign(route, to)
         if (import.meta.client) {
           window.history[replace ? 'replaceState' : 'pushState']({}, '', joinURL(baseURL, to.fullPath))
+          // a pending `clearError({ redirect })` clears its own error once its navigation settles
           if (!nuxtApp.isHydrating) {
-            // Clear any existing errors
-            await nuxtApp.runWithContext(clearError)
+            await nuxtApp.runWithContext(_clearErrorAfterNavigation)
           }
         }
         // Run afterEach hooks
