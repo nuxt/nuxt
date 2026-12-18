@@ -1,4 +1,5 @@
 import {
+  type AttributeNode,
   type CallExpression,
   type DirectiveNode,
   type ElementNode,
@@ -17,12 +18,13 @@ import {
   createObjectProperty,
   createSimpleExpression,
   helperNameMap,
+  processExpression,
 } from '@vue/compiler-dom'
 import { genString } from 'knitwork'
 import { normalize } from 'pathe'
 
 /**
- * Client chunk a `v-load-client` tag of `file` loads, `undefined` when the scan found none.
+ * Client chunk a `v-load-client` tag of `file` loads, or `undefined` when the scan found none.
  */
 export type ClientTargetLookup = (file: string, tag: string) => { chunk: string, exportName: string, mount?: boolean } | undefined
 
@@ -34,71 +36,108 @@ interface PendingBoundary {
   enabled: ExpressionNode | undefined
   target: ReturnType<ClientTargetLookup>
   /**
-   * Whether the directive has the `.slots` modifier, e.g. `<Foo v-load-client.slots />`, which also
-   * sends the client the slots the component does not render on the server.
+   * Whether the directive has the `.slots` modifier, as in `<Foo v-load-client.slots />`.
+   * It also sends the client the slots the component does not render on the server.
    */
   allSlots: boolean
 }
 
 /**
- * Directive marked as found in an SSR compile. The mark survives Vue's copy of slot content into
- * the vnode branch of compiled slots, which compiles with `ssr: false`.
+ * How an element prop marks its component as a client target.
+ * `alias` is the deprecated `nuxt-client` attribute or `:nuxt-client` binding.
  */
-type TaggedDirective = DirectiveNode & { __islandSsr?: true }
+export type LoadClientPropKind = 'directive' | 'alias'
+
+/**
+ * Prop marked as found in an SSR compile.
+ * The mark survives Vue's copy of slot content into the vnode branch, which compiles with `ssr: false`.
+ */
+type TaggedProp = (AttributeNode | DirectiveNode) & { __islandSsr?: true }
 
 const BOUNDARY_IDENTIFIER = '_islandClientBoundary'
 const RENDER_IDENTIFIER = '_islandRenderClient'
 const BOUNDARY_MODULE = '#islands-v2/ssr/client-component'
 const DIRECTIVE_NAME = 'load-client'
+const ALIAS_NAME = 'nuxt-client'
 const ALL_SLOTS_MODIFIER = 'slots'
 
-/**
- * Pending `v-load-client` components of each compile root; a slot's vnode branch has its own root.
- */
+// Pending `v-load-client` components of each compile root. A slot's vnode branch has its own root.
 const PENDING = new WeakMap<RootNode, PendingBoundary[]>()
 
 /**
- * Node transform that rewrites the SSR render call of each `v-load-client` component,
- * e.g. `<Counter v-load-client />`, into the islands helpers with its scanned chunk.
+ * Create the node transform that rewrites the SSR render call of each `v-load-client` component.
+ * `<Counter v-load-client />` then renders through the islands helpers with its scanned chunk.
  */
 export function createSsrLoadClientTransform (lookup: ClientTargetLookup): NodeTransform {
   return (node, context) => {
     if (node.type === NodeTypes.ROOT) {
       const pending: PendingBoundary[] = []
-      if (context.ssr) { tagSsrDirectives(node.children) }
+      if (context.ssr) { tagSsrMarkers(node.children) }
       PENDING.set(node, pending)
-      // Vue sets each element's codegen node in its exit hook, which runs before ours,
-      // so the calls are rewritten when the root exits, last.
+      // Vue sets each element's codegen node in its exit hook, which runs before ours.
+      // The calls are rewritten when the root exits, last.
       return () => finishRoot(pending, context)
     }
 
     if (node.type !== NodeTypes.ELEMENT || node.tagType !== ElementTypes.COMPONENT) { return }
-    const index = node.props.findIndex(
-      prop => prop.type === NodeTypes.DIRECTIVE && prop.name === DIRECTIVE_NAME,
-    )
-    if (index === -1) { return }
-    const directive = node.props[index] as TaggedDirective
-    node.props.splice(index, 1)
-    // A slot's vnode branch compiles with `ssr: false`; the mark tells it apart from a client build.
-    if (!context.ssr && !directive.__islandSsr) { return }
+    let directive: DirectiveNode | undefined
+    let binding: DirectiveNode | undefined
+    let attribute: AttributeNode | undefined
+    // Every marking prop is removed, so `nuxt-client` never renders as an attribute.
+    for (let index = node.props.length - 1; index >= 0; index--) {
+      const prop = node.props[index]!
+      const kind = loadClientPropKind(prop)
+      if (!kind) { continue }
+      node.props.splice(index, 1)
+      if (kind === 'directive') { directive = prop as DirectiveNode } else if (prop.type === NodeTypes.DIRECTIVE) { binding = prop } else { attribute = prop }
+    }
+    // Legacy reads `:nuxt-client` first, then `nuxt-client`.
+    const marker: TaggedProp | undefined = directive ?? binding ?? attribute
+    if (!marker) { return }
+    // A slot's vnode branch compiles with `ssr: false`. The mark tells it apart from a client build.
+    if (!context.ssr && !marker.__islandSsr) { return }
     PENDING.get(context.root)?.push({
       node,
-      enabled: directive.exp,
+      enabled: marker.type === NodeTypes.DIRECTIVE ? marker.exp : attributeCondition(marker, context),
       target: lookup(normalize(context.filename), node.tag),
-      allSlots: directive.modifiers.some(modifier => modifier.content === ALL_SLOTS_MODIFIER),
+      allSlots: !!directive?.modifiers.some(modifier => modifier.content === ALL_SLOTS_MODIFIER),
     })
   }
 }
 
-function tagSsrDirectives (children: TemplateChildNode[]): void {
+/**
+ * Tell whether an element prop marks its component as a client target, and how.
+ * It is `v-load-client` itself, or the deprecated `nuxt-client` attribute and `:nuxt-client` binding.
+ */
+export function loadClientPropKind (prop: AttributeNode | DirectiveNode): LoadClientPropKind | undefined {
+  if (prop.type === NodeTypes.ATTRIBUTE) {
+    // `<Counter nuxt-client />`
+    return prop.name === ALIAS_NAME ? 'alias' : undefined
+  }
+  if (prop.name === DIRECTIVE_NAME) { return 'directive' }
+  // `<Counter :nuxt-client="enabled" />`
+  const arg = prop.arg
+  if (prop.name === 'bind' && arg?.type === NodeTypes.SIMPLE_EXPRESSION && arg.isStatic && arg.content === ALIAS_NAME) {
+    return 'alias'
+  }
+}
+
+// Legacy reads a non-empty value as an expression.
+// `<Counter nuxt-client="flag" />` is `v-load-client="flag"`.
+function attributeCondition (attribute: AttributeNode, context: TransformContext): ExpressionNode | undefined {
+  const value = attribute.value
+  if (!value?.content) { return }
+  // Prefixed as Vue prefixes a directive expression, so `flag` becomes `_ctx.flag`.
+  return processExpression(createSimpleExpression(value.content, false, value.loc), context)
+}
+
+function tagSsrMarkers (children: TemplateChildNode[]): void {
   for (const child of children) {
     if (child.type !== NodeTypes.ELEMENT) { continue }
     for (const prop of child.props) {
-      if (prop.type === NodeTypes.DIRECTIVE && prop.name === DIRECTIVE_NAME) {
-        (prop as TaggedDirective).__islandSsr = true
-      }
+      if (loadClientPropKind(prop)) { (prop as TaggedProp).__islandSsr = true }
     }
-    tagSsrDirectives(child.children)
+    tagSsrMarkers(child.children)
   }
 }
 
@@ -142,10 +181,8 @@ function wrapSsrCall (entry: PendingBoundary): boolean {
   return false
 }
 
-/**
- * Vnode branch of a slot: `_createVNode(comp, props, slots, patchFlag, dynamicProps)` becomes
- * `_createVNode(_islandClientBoundary, { is: comp, props, ...options }, slots)`.
- */
+// Vnode branch of a slot. `_createVNode(comp, props, slots, patchFlag, dynamicProps)` becomes
+// `_createVNode(_islandClientBoundary, { is: comp, props, ...options }, slots)`.
 function wrapVNodeCall (entry: PendingBoundary): boolean {
   const call = entry.node.codegenNode as VNodeCall | undefined
   if (!call || call.type !== NodeTypes.VNODE_CALL) { return false }
@@ -160,9 +197,6 @@ function wrapVNodeCall (entry: PendingBoundary): boolean {
   return true
 }
 
-/**
- * `enabled`, `chunk`, `exportName`, `mount` and `allSlots` properties, each only when present.
- */
 function boundaryOptions ({ enabled, target, allSlots }: PendingBoundary): Property[] {
   const properties: Property[] = []
   if (enabled) { properties.push(createObjectProperty('enabled', enabled)) }

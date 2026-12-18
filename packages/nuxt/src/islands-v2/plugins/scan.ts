@@ -3,27 +3,23 @@ import type { Component } from '@nuxt/schema'
 import { resolveFiles } from '@nuxt/kit'
 import { componentDiagnostics } from '@nuxt/kit/internal'
 import { type SFCScriptBlock, compileScript, parse as parseSfc } from '@vue/compiler-sfc'
-import {
-  type DirectiveNode,
-  NodeTypes,
-  type TemplateChildNode,
-  parse as parseTemplate,
-} from '@vue/compiler-dom'
+import { ElementTypes, NodeTypes, type TemplateChildNode, parse as parseTemplate } from '@vue/compiler-dom'
 import { camelize, capitalize, hyphenate } from '@vue/shared'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
+import { loadClientPropKind } from './compiler/ssr-load-client.ts'
 
 /**
  * Module and export a `v-load-client` tag resolves to.
  */
 export interface ScannedImport {
   /**
-   * File the component is imported from, an absolute path or a specifier the bundler resolves.
+   * File the component is imported from. Either an absolute path or a specifier the bundler resolves.
    */
   path: string
   export: string
   /**
-   * Mounts the component on the client instead of hydrating it. Set for a `Foo.client.vue`
-   * whose `Foo.server.vue` renders on the server.
+   * Mounts the component on the client instead of hydrating it.
+   * Set for a `Foo.client.vue` whose `Foo.server.vue` renders on the server.
    */
   mount?: boolean
 }
@@ -38,11 +34,11 @@ export interface ScanSfcOptions {
    */
   additionalImports: ReadonlyMap<string, ScannedImport>
   /**
-   * Files that never load on the client, as absolute paths or specifiers the bundler resolves.
+   * Files that never load on the client. Either absolute paths or specifiers the bundler resolves.
    */
   serverOnlyFiles: ReadonlySet<string>
   /**
-   * Bundler resolver, so aliased and package imports resolve as they do in the build.
+   * Bundler resolver. Aliased and package imports then resolve as they do in the build.
    */
   resolveImport?: (source: string, importer: string) => Promise<string | null | undefined>
   /**
@@ -72,12 +68,13 @@ export interface ComponentIndex {
 type ScriptImports = NonNullable<SFCScriptBlock['imports']>
 
 const MARKER = 'v-load-client'
+const ALIAS_MARKER = 'nuxt-client'
 // Relative to each scanned dir, so a layer living in `node_modules` is still scanned.
 const NESTED_NODE_MODULES = ['**/node_modules/**']
 
 /**
- * Register every `v-load-client` target in `files` before any environment builds,
- * so the client manifest is complete.
+ * Register every `v-load-client` target in `files` before any environment builds.
+ * The client manifest is then complete.
  */
 export async function scanClientTargets (files: Iterable<string>, options: ScanSfcOptions): Promise<void> {
   await Promise.all(
@@ -86,8 +83,8 @@ export async function scanClientTargets (files: Iterable<string>, options: ScanS
 }
 
 /**
- * SFCs under `dirs`, deduplicated. `resolveFiles` drops the paths Nuxt ignores,
- * `ignore` option and `.nuxtignore` included.
+ * Collect the SFCs under `dirs`, deduplicated.
+ * `resolveFiles` drops the paths Nuxt ignores, including the `ignore` option and `.nuxtignore`.
  */
 export async function collectSfcFiles (dirs: readonly string[]): Promise<Set<string>> {
   const files = await Promise.all(dirs.map(dir => resolveFiles(dir, '**/*.vue', { ignore: NESTED_NODE_MODULES })))
@@ -98,16 +95,20 @@ export async function collectSfcFiles (dirs: readonly string[]): Promise<Set<str
  * Register the `v-load-client` targets of one SFC source.
  */
 export async function scanSfcSource (source: string, filePath: string, options: ScanSfcOptions): Promise<void> {
-  if (!source.includes(MARKER)) { return }
+  if (!source.includes(MARKER) && !source.includes(ALIAS_MARKER)) { return }
 
   const { descriptor, errors } = parseSfc(source, { filename: filePath, sourceMap: false })
   // Malformed SFCs are reported by the Vue transform, not by the scan.
   if (errors.length > 0 || !descriptor.template) { return }
 
-  const marked = findMarkedTags(descriptor.template.content)
+  const { tags: marked, alias } = findMarkedTags(descriptor.template.content)
   if (marked.length === 0) { return }
 
   const { root, additionalImports, serverOnlyFiles, resolveImport, registerTarget, warn } = options
+  const relFile = relative(root, filePath)
+  if (alias) {
+    warn(`NUXT_B3019\0${relFile}`, () => componentDiagnostics.NUXT_B3019({ file: relFile }))
+  }
   let scriptImports: ScriptImports | undefined
   if (descriptor.scriptSetup || descriptor.script) {
     try {
@@ -120,7 +121,6 @@ export async function scanSfcSource (source: string, filePath: string, options: 
   const resolve = (source: string) => resolveSource(source, filePath, resolveImport)
   const importMap = await buildImportMap(scriptImports, resolve)
   const sfcFile = normalize(filePath)
-  const relFile = relative(root, filePath)
   for (const tag of new Set(marked)) {
     if (tag === 'component' || tag === 'Component') {
       warn(`NUXT_B3016\0${relFile}`, () => componentDiagnostics.NUXT_B3016({ file: relFile }))
@@ -139,8 +139,9 @@ export async function scanSfcSource (source: string, filePath: string, options: 
 }
 
 /**
- * Index Nuxt components for `v-load-client`. Each name maps to its `.client.vue` file, else its
- * universal one, else its server one, which the scan then refuses through `serverOnlyFiles`.
+ * Index Nuxt components for `v-load-client`.
+ * Each name maps to its `.client.vue` file, else its universal one, else its server one.
+ * The scan then refuses a server one through `serverOnlyFiles`.
  */
 export function indexComponents (components: Iterable<Component>): ComponentIndex {
   const additionalImports = new Map<string, ScannedImport>()
@@ -169,8 +170,9 @@ export function indexComponents (components: Iterable<Component>): ComponentInde
 }
 
 /**
- * Path of a file as the file system stores it, without its query: symlinks resolved and, on
- * case-insensitive systems, the case on disk. Specifiers and missing files keep their path.
+ * Return the path of a file as the file system stores it, without its query.
+ * Symlinks are resolved, and case-insensitive systems get the case on disk.
+ * Specifiers and missing files keep their path.
  */
 export function canonicalPath (path: string): string {
   path = path.split('?')[0]!
@@ -188,21 +190,23 @@ function tagCasings (tag: string): [string, string, string, string] {
   return [tag, capitalize(camel), camel, hyphenate(tag)]
 }
 
-// `Counter` for both `<Counter v-load-client />` and `<Counter v-load-client="enabled" />`.
-function findMarkedTags (template: string): string[] {
+// `Counter` for `<Counter v-load-client="enabled" />`, and for `<Counter nuxt-client />`, which sets `alias`.
+function findMarkedTags (template: string): { tags: string[], alias: boolean } {
   const tags: string[] = []
+  let alias = false
   const visit = (nodes: TemplateChildNode[]): void => {
     for (const node of nodes) {
       if (node.type !== NodeTypes.ELEMENT) { continue }
-      const hasMarker = node.props.some(
-        (p): p is DirectiveNode => p.type === NodeTypes.DIRECTIVE && p.name === 'load-client',
-      )
-      if (hasMarker) { tags.push(node.tag) }
+      const kinds = node.props.map(loadClientPropKind)
+      // Like the compiler transform, the alias only applies to components.
+      const hasAlias = node.tagType === ElementTypes.COMPONENT && kinds.includes('alias')
+      if (kinds.includes('directive') || hasAlias) { tags.push(node.tag) }
+      alias ||= hasAlias
       visit(node.children)
     }
   }
   visit(parseTemplate(template).children)
-  return tags
+  return { tags, alias }
 }
 
 // `Foo` for `import Foo from './Foo.vue'`.
@@ -266,8 +270,8 @@ async function lookupTag (
     if (fromImportMap) { return fromImportMap }
     const fromAdditional = additionalImports.get(key)
     if (fromAdditional) {
-      // The server build resolves a client-only file to its placeholder,
-      // so absolute registry paths are kept as is.
+      // The server build resolves a client-only file to its placeholder.
+      // Absolute registry paths are kept as is.
       const filePath = isAbsolute(fromAdditional.path) ? normalize(fromAdditional.path) : await resolve(fromAdditional.path)
       return filePath ? { ...fromAdditional, path: filePath } : undefined
     }
