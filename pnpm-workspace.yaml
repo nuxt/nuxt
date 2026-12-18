@@ -276,7 +276,7 @@ catalogs:
     html-validate: 11.26.0
     htmlnano: 3.7.0
     installed-check: 11.0.0
-    knip: 6.52.0
+    knip: 6.56.0
     markdownlint-cli: 0.50.1
     nano-staged: 1.0.2
     nitropack: 2.14.0
