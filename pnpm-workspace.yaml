@@ -71,6 +71,10 @@ minimumReleaseAgeExclude:
   # 1.5.1 fixes running windows `.bin` commands (tinylibs/tinyexec#207); drop once it clears the release-age window
   - tinyexec@1.5.1
 
+catalog:
+  unused: prune
+  entries: {}
+
 catalogs:
   app-runtime:
     '@unhead/vue': ^3.5.5
@@ -298,5 +302,4 @@ catalogs:
     vue-tsc: 3.4.0
     zod: 4.6.7
 
-catalogPrune: true
 minimumReleaseAgeExcludePrune: true
