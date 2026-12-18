@@ -171,6 +171,18 @@ describe('imports:transform', () => {
     })
     const updated = await run(false)
     expect(updated.code).toMatch(/import\s*\{\s*ref\s*\}\s*from\s*['"]vue-next['"]/)
+
+    const resolveIdCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'ref', from: 'vue' }], resolveId: id => id })
+    const resolveIdPlugin = TransformPlugin({
+      ctx: resolveIdCtx,
+      options: { autoImport: true, resolveId: id => id },
+      nuxt: { options: { dev: false } } as any,
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    expect(await resolveIdPlugin.transform.call({}, 'export const v = lateAdded()', '/project/late.ts')).toBeUndefined()
+    await resolveIdCtx.modifyDynamicImports((imports) => {
+      imports.push({ name: 'lateAdded', from: 'late-pkg' })
+    })
+    expect((await resolveIdPlugin.transform.call({}, 'export const v = lateAdded()', '/project/late.ts'))?.code).toContain('late-pkg')
   })
 
   it('should handle empty virtualImports, CRLF continuations, escaped identifiers, and unimport options', async () => {

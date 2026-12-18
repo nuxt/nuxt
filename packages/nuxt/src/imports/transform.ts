@@ -277,12 +277,12 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
       return
     }
 
-    if (prodTransformCache && ctx.getImports) {
+    if (isProd && ctx.getImports) {
       const currentImports = await ctx.getImports()
       if (currentImports !== cachedImportsRef) {
         cachedImportsRef = currentImports
         cachedImportMap = undefined
-        prodTransformCache.clear()
+        prodTransformCache?.clear()
       }
     }
 
