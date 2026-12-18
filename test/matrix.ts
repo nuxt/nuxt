@@ -10,7 +10,7 @@ export const isBuilt = !isDev
 
 export const isTestingAppManifest = process.env.TEST_MANIFEST !== 'manifest-off'
 
-export const asyncContext = process.env.TEST_CONTEXT === 'async'
+export const asyncContext = process.env.TEST_CONTEXT !== 'sync'
 
 /** Whether to resolve template components with the build transform rather than in the template compiler. */
 export const legacyComponentResolution = process.env.TEST_COMPONENT_RESOLUTION === 'legacy'
@@ -37,7 +37,7 @@ export const projectSuffix = [
 ].filter(Boolean).join('-') || 'default'
 
 const isMatrixRun = !!process.env.TEST_BUILDER
-const isDefaultCombo = !asyncContext && isTestingAppManifest && !legacyComponentResolution
+const isDefaultCombo = asyncContext && isTestingAppManifest && !legacyComponentResolution
 const isCanonicalCombo = builder === 'vite' && isDefaultCombo
 
 /**
@@ -64,9 +64,9 @@ export const runsOncePerBuilderInMatrix = !isMatrixRun || (isBuilt && isDefaultC
 
 /**
  * True in one dev and one built project per builder, for behaviour that depends on the compiled
- * app. The webpack-based builders only have a dev project with async context.
+ * app. The webpack-based builders only have a dev project with async context off.
  */
-export const runsOncePerBuildInMatrix = !isMatrixRun || (!legacyComponentResolution && isTestingAppManifest && (!asyncContext || (isWebpack && isDev)))
+export const runsOncePerBuildInMatrix = !isMatrixRun || (!legacyComponentResolution && isTestingAppManifest && (asyncContext || (isWebpack && isDev)))
 
 export const isNuxtPrepare = process.argv.slice(2).includes('prepare')
 
@@ -75,8 +75,10 @@ export function withMatrix (config: NuxtConfig) {
     ...serverBuilderConfig,
     builder,
     devtools: { enabled: false },
-    experimental: {
+    features: {
       asyncContext,
+    },
+    experimental: {
       appManifest: isTestingAppManifest,
       ...legacyComponentResolution ? { compilerComponentResolution: false } : {},
     },
