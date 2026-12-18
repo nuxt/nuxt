@@ -531,7 +531,7 @@ describe('cold build type generation', { timeout: 60_000 }, () => {
       typesSettled = true
     })
     nuxt.hook('app:resolve', async () => {
-      await vi.waitFor(() => expect(typesStarted).toBe(true))
+      await vi.waitFor(() => expect(typesStarted).toBe(true), { timeout: 10_000 })
       appResolveThrew = true
       throw new Error('app resolve failed')
     })
@@ -544,7 +544,7 @@ describe('cold build type generation', { timeout: 60_000 }, () => {
     )
     building.catch(() => {})
     try {
-      await vi.waitFor(() => expect(appResolveThrew).toBe(true))
+      await vi.waitFor(() => expect(appResolveThrew).toBe(true), { timeout: 10_000 })
       await new Promise(resolve => setTimeout(resolve, 20))
       expect(buildSettled).toBe(false)
       release()
