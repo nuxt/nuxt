@@ -46,6 +46,19 @@ const nuxtLayoutProps = {
   },
 }
 
+type KeysOfUnion<T> = T extends unknown ? keyof T : never
+type ValueOfUnion<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? T[K] : never : never
+
+// a layout whose props can't be resolved is typed as `any`, which would accept every attribute
+type ResolvedLayoutProps = { [K in keyof NuxtLayouts]: string extends keyof NuxtLayouts[K] ? never : NuxtLayouts[K] }[keyof NuxtLayouts]
+
+// attributes that are not props of `<NuxtLayout>` are passed on to the layout, so the props of every
+// layout are accepted. They are merged into one object (not a union of each layout's props) to keep
+// the component type intact, and are optional because the layout is not known yet.
+type LayoutProps = {
+  [K in Exclude<KeysOfUnion<ResolvedLayoutProps>, keyof typeof nuxtLayoutProps>]?: ValueOfUnion<ResolvedLayoutProps, K>
+}
+
 export default defineComponent({
   name: 'NuxtLayout',
   inheritAttrs: false,
@@ -146,7 +159,7 @@ export default defineComponent({
       }).default()
     }
   },
-}) as DefineComponent<ExtractPublicPropTypes<typeof nuxtLayoutProps>>
+}) as DefineComponent<ExtractPublicPropTypes<typeof nuxtLayoutProps> & LayoutProps>
 
 const LayoutProvider = defineComponent({
   name: 'NuxtLayoutProvider',
