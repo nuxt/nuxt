@@ -27,12 +27,13 @@ const FRAGMENT_START_HTML = `<!--${FRAGMENT_START}-->`
 const FRAGMENT_END_HTML = `<!--${FRAGMENT_END}-->`
 
 /**
- * convert a DOM node into a VNode tree.
+ * Convert a DOM node into a VNode tree.
  * Used to hydrate the server-rendered DOM of an island.
  */
 export function domToVNode (start: Node, options: DomToVNodeOptions): VNode | undefined {
   const context = createEmptyWalkContext(options)
-  // Vue's hydration gives a component root one node, or a whole fragment when it starts with `<!--[-->`, so the walk stops there too and no marker can claim the nodes after it.
+  // Vue hydrates a component root as one node, or a whole fragment when it starts with `<!--[-->`.
+  // The walk stops there too, so no marker can claim the nodes after it.
   const end = hydratedRootEnd(start, context) ?? start
   context.bounds = { first: start, last: end }
   for (let current: Node | null = start; current; current = current.nextSibling) {
@@ -67,7 +68,7 @@ export function outerHTMLOf (start: Node, nonce: string): string {
 
 // Returns `true` when a placeholder has no closing comment.
 function emptySlotRegions (root: Node, nonce: string): boolean {
-  // The copy's own context, as the live DOM's one caches the nodes of the live DOM.
+  // The copy gets its own context, as the live DOM's one caches the nodes of the live DOM.
   const context = createEmptyWalkContext({ nonce })
   const walker = (root.ownerDocument ?? document).createTreeWalker(root, NodeFilter.SHOW_COMMENT)
   for (let current = walker.nextNode(); current; current = walker.nextNode()) {

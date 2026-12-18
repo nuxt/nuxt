@@ -9,8 +9,8 @@ import { bundlerDiagnostics } from '@nuxt/kit/internal'
  */
 export interface IslandsV2ClientTarget {
   /**
-   * Chunk ref, the key the server marker and the client import table share:
-   * the source path from `toChunkRef` in dev, its `hashChunkRef` hash in production.
+   * Chunk ref, the key the server marker and the client import table share.
+   * It is the source path from `toChunkRef` in dev, and its `hashChunkRef` hash in production.
    */
   chunk: string
   exportName: string
@@ -41,8 +41,9 @@ export interface IslandsV2Registry {
 
 export interface IslandsV2ManifestOptions {
   /**
-   * Serves the targets to hosts that load this app's islands remotely. The client build emits each
-   * as its own chunk, and the server manifest exports their paths relative to the app base URL.
+   * Serves the targets to hosts that load this app's islands remotely.
+   * The client build emits each as its own chunk, and the server manifest exports their paths.
+   * Those paths are relative to the app base URL.
    */
   remote?: {
     dev: boolean
@@ -71,9 +72,8 @@ const MANIFEST_RESOLVED_ID = '\0nuxt:islands-v2-manifest'
 const IMPORT_FN_ID = '#islands-v2/utils/import-fn'
 
 /**
- * Provides `#islands-v2-manifest`. On the client it exports `importFn`, which loads
- * `v-load-client` chunks. On the server `importFn` throws, and `chunkPaths` gives
- * the client path of each chunk for remote hosts.
+ * Provide `#islands-v2-manifest`. On the client, its `importFn` loads `v-load-client` chunks.
+ * On the server, `importFn` throws and `chunkPaths` gives each chunk's client path for remote hosts.
  */
 export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: IslandsV2ManifestOptions = {}): Plugin {
   const { remote } = options
@@ -113,8 +113,7 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
       handler () {
         if (!remote || remote.dev || this.environment.config.consumer !== 'client') { return }
         for (const [filePath, chunk] of registry.targets) {
-          // `strict` keeps the module's exports as written,
-          // so a remote host can import them by name.
+          // `strict` keeps the module's exports as written, so a remote host can import them by name.
           emitted.set(chunk, this.emitFile({ type: 'chunk', id: filePath, preserveSignature: 'strict' }))
         }
       },
@@ -137,8 +136,8 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
       if (this.environment.config.consumer !== 'client') {
         return remote && !remote.dev ? builtServerManifest() : serverManifest(remoteChunkPaths())
       }
-      // Build `importFn` on first call: the app entry imports this module,
-      // so `createImportFn` may not be initialized yet when it loads.
+      // Build `importFn` on first call. The app entry imports this module.
+      // `createImportFn` may not be initialized yet when it loads.
       return [
         genImport(IMPORT_FN_ID, [{ name: 'createImportFn', as: '__createImportFn' }]),
         `const __table = ${genObjectFromRawEntries([...registry.targets].map(([filePath, chunk]) => [chunk, genDynamicImport(filePath)]))}`,

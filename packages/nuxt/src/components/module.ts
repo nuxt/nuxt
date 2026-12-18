@@ -391,7 +391,7 @@ export default defineNuxtModule<ComponentsOptions>({
         return paths
       }
 
-      // islands v2 carries no slot or `nuxt-client` rewrites
+      // Islands v2 carries no slot or `nuxt-client` rewrites.
       if (!islandsV2) {
         addBuildPlugin(IslandsTransformPlugin({ getComponents, getServerPages, selectiveClient, nuxt }), { client: false, prepend: true })
       }

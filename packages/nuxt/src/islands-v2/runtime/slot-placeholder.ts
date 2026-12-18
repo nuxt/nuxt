@@ -3,10 +3,8 @@ import type { PropType, Slots, VNode } from 'vue'
 import { ownSlots, renderScopedSlot } from './utils/render-slots'
 import { cloneVNodes } from './vnode/dom-walker'
 
-/**
- * Renders a page slot at an island's slot placeholder. `renderSlot` needs a rendering instance,
- * which the DOM walk does not have, so the walk creates this component instead.
- */
+// Renders a page slot at an island's slot placeholder.
+// `renderSlot` needs a rendering instance the DOM walk lacks, so the walk creates this component.
 export default /* @__PURE__ */ defineComponent({
   name: 'NuxtIslandSlotPlaceholder',
   props: {

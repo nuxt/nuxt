@@ -40,7 +40,8 @@ const COMPONENT_OPEN = `<!--${MARKERS.component}${encodeMarker([null, '/a.vue'])
 const CLOSED_COMPONENT = `<!--${MARKERS.component}${encodeMarker([null, '/b.vue'])}--><!--${MARKERS.componentEnd}-->`
 const DISABLED_TELEPORT = `<!--${MARKERS.teleport}${encodeMarker(['body', true, ''])}-->`
 const SIZE = 1024 * 1024
-// DOM reads the walk makes on twice the input, relative to the input. A linear walk stays near 2, a quadratic one near 4.
+// DOM reads the walk makes on twice the input, relative to the input.
+// A linear walk stays near 2, a quadratic one near 4.
 const MAX_GROWTH = 3
 // DOM accessors and methods counted as reads, on the prototype that defines them.
 const DOM_READS = ['nextSibling', 'previousSibling', 'firstChild', 'lastChild', 'parentNode', 'childNodes', 'nodeType', 'nodeName', 'nodeValue', 'localName', 'namespaceURI', 'attributes', 'data', 'isEqualNode', 'outerHTML']
@@ -294,7 +295,8 @@ describe('static runs reused on refetch', () => {
 // Checks that a client render matches the server one and that hydration reports no mismatch.
 async function expectSamePlaceholders (island: string, slots: Slots): Promise<string> {
   const server = await serverHtml(island, slots)
-  // The server render wraps each rendered slot in fragment anchors, which a client render has as empty text.
+  // The server render wraps each rendered slot in fragment anchors.
+  // A client render has them as empty text.
   expect(await clientHtml(island, slots)).toBe(server.replaceAll('<!--[-->', '').replaceAll('<!--]-->', ''))
   expect(hydrationWarnings(server, slots)).toEqual([])
   return server
@@ -304,8 +306,8 @@ function expectCounts (html: string, counts: Record<string, number>): void {
   for (const [part, n] of Object.entries(counts)) { expect(count(html, part), part).toBe(n) }
 }
 
-// The catalog picks its reporter (`console.warn` in dev, `console.error` in prod) when the module
-// is first loaded, so this collects the calls of either.
+// The catalog picks `console.warn` in dev or `console.error` in prod when the module first loads.
+// This collects the calls of either.
 function reportedCalls (): () => string[] {
   const spies = [
     vi.spyOn(console, 'warn').mockImplementation(() => {}),
@@ -325,8 +327,9 @@ function hydrationWarnings (html: string, slots: Slots): string[] {
   return warnings
 }
 
-// Placeholders for slots the page passes, renders empty, lacks or reserves, nested in fallbacks and
-// elements, next to regions the server leaves alone, with runs long enough to reach the cap.
+// Placeholders for slots the page passes, renders empty, lacks or reserves.
+// They nest in fallbacks and elements, next to regions the server leaves alone.
+// Runs are long enough to reach the cap.
 function randomIsland (random: () => number, depth: number): string {
   const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)]!
   const name = () => pick(['a', 'a', 'b', 'e', 'missing', 'fallback'])

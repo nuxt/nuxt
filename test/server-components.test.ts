@@ -160,7 +160,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
 
   it('/server-page', async () => {
     const html = await $fetch<string>('/server-page')
-    // the island body ships only in the markup, not again in the payload
+    // The island body ships only in the markup, not again in the payload.
     const [markup = '', payload = ''] = html.split(/<script[^>]*id="__NUXT_DATA__"[^>]*>/)
     expect(markup.match(/Hello this is a server page/g)).toHaveLength(1)
     expect(payload).not.toContain('Hello this is a server page')
@@ -301,7 +301,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
       await expect.poll(() => page.locator('#island-error').textContent()).toContain('Route: /island-error')
       expect(await page.locator('#island-error-fallback').count()).toBe(0)
 
-      // referesh the island after it fails again
+      // Refresh the island after it fails again.
       await page.locator('#island-error-break').click()
       await page.locator('#island-error-fallback').waitFor()
       expect(await page.locator('#island-error').textContent()).not.toContain('Route: /island-error')
@@ -319,7 +319,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
   })
 
   it.skipIf(!islandsV2)('renders page slots interactively at the island\'s own slot placeholders', async () => {
-    // The island response is rendered without the page's slots, so it only holds markers and fallbacks.
+    // The island response has no page slots, so it only holds markers and fallbacks.
     const island = await $fetch<NuxtIslandResponse>(islandURL('ServerSlots'))
     expect(normaliseIslandHTML(island.html!)).toMatchInlineSnapshot(`"<div class="server-slots"><div class="slot-box"><!--[--><p class="box-content"> island box content </p><!--]--></div><!--i:s:NONCE["default",{},null,"\\u003Cp class=\\"default-fallback\\"> default fallback \\u003C/p>"]--><!--/i:s:NONCE--><!--i:c:NONCE[null,"/components/SlotEcho.vue","default",{"default":"\\u003C!-\\u002Di:s:NONCE[\\"in-client\\",{},null,\\"\\"]-\\u002D>\\u003C!-\\u002D/i:s:NONCE-\\u002D>"}]--><div class="slot-echo"><button class="slot-echo-inc"> echo 0</button><!--[--><!--i:s:NONCE["in-client",{},null,""]--><!--/i:s:NONCE--><!--]--></div><!--/i:c:NONCE--><!--i:s:NONCE["unused",{},null,"\\u003Cp class=\\"unused-fallback\\"> unused fallback \\u003C/p>"]--><!--/i:s:NONCE--></div>"`)
 
@@ -509,7 +509,7 @@ describe('component islands', () => {
   it.skipIf(!oncePerBuild)('render async component', async () => {
     const result = normaliseIslandResponse(await $fetch<NuxtIslandResponse>(islandURL('LongAsyncComponent', { props: { count: 3 } })))
 
-    // Legacy teleports page slots and ships fallbacks in `slots`;
+    // Legacy teleports page slots and ships fallbacks in `slots`.
     // v2 renders them at `i:s` slot placeholders.
     if (islandsV2) {
       expect(result).toMatchInlineSnapshot(`
@@ -608,7 +608,8 @@ describe('component islands', () => {
     it.skipIf(!oncePerBuild)('render server component with selective client hydration', async () => {
       const result = normaliseIslandResponse(await $fetch<NuxtIslandResponse>(islandURL('ServerWithClient')))
 
-      // Legacy teleports client components from `components`; v2 renders them inline between `i:c` markers.
+      // Legacy teleports client components from `components`.
+      // v2 renders them inline between `i:c` markers.
       if (islandsV2) {
         expect(result).toMatchInlineSnapshot(`
           {
@@ -715,7 +716,8 @@ describe('component islands', () => {
     }
 
     const html = normaliseIslandHTML(result.html!).replaceAll(/data-v-\w+/g, 'data-v-xxxxx')
-    // Legacy teleports the client Counter out of the HTML; v2 renders it inline between `i:c` markers.
+    // Legacy teleports the client Counter out of the HTML.
+    // v2 renders it inline between `i:c` markers.
     if (islandsV2) {
       expect(html).toMatchInlineSnapshot(`
         "<div data-v-xxxxx> Was router enabled: true <br data-v-xxxxx> Props: <!-- eslint-disable-next-line vue/no-v-html --><pre data-v-xxxxx>{
@@ -835,7 +837,8 @@ describe('component islands', () => {
   })
 
   it.skipIf(!oncePerBuild || isDev || !islandsV2)('keeps the island nonces of a prerendered page in its inline payload only', async () => {
-    // The external payload can come from another render than the HTML, so hydration must not read nonces from it.
+    // The external payload can come from another render than the HTML.
+    // Hydration must not read nonces from it.
     const html = await $fetch<string>('/prerender/island-a')
     const inline = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([^<]*)<\/script>/)?.[1]
     expect(inline).toContain('"islandNonces"')
@@ -993,9 +996,8 @@ describe.skipIf(!oncePerEnv)('denial-of-service protections', () => {
 })
 
 describe.skipIf(!oncePerBuild)('v-for bounds in islands', () => {
-  // Bounds both the plain-element path (`ssrRenderList`, rendered inline into `html`) and the
-  // slot path (`vforToArray`, whose `:props` array and fallback content are teleported into
-  // the slot response rather than the island body; v2 writes one `i:s` placeholder per item).
+  // Bounds both the plain-element path (`ssrRenderList`) and the slot path (`vforToArray`).
+  // Legacy sends slot items in the slot response, and v2 writes one `i:s` placeholder per item.
   it('bounds plain and slot v-for over a large-integer prop', async () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('BoundedVForComponent', { props: { count: 10_000_000 } }))
     const html = result.html!
@@ -1418,7 +1420,7 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     expect(await staticCounter.innerText()).toContain('Sugar Counter 12 x 2 = 24')
     expect(await page.locator('#remote-failing-fallback').innerText()).toContain('Remote island failed: true')
 
-    // the legacy implementation reports a mismatch for remote islands
+    // The legacy implementation reports a mismatch for remote islands.
     if (islandsV2) {
       expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
     }
@@ -1457,7 +1459,8 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     expect(html).toContain('hostile island')
     expect(html).toContain('#hostile-island { color: rgb(1, 2, 3) }')
     expect(html).toContain('<link rel="stylesheet" href="/hostile-island.css">')
-    // The host's own stylesheet tag is kept, and the deeply nested remote nonce did not fail the page.
+    // The host's own stylesheet tag is kept.
+    // The deeply nested remote nonce did not fail the page.
     expect(html).toContain('<link rel="stylesheet" href="/host-style.css">')
     for (const hostile of ['__hostileScript', '__hostileOnload', '__hostilePayload', 'hostile-meta', 'hostile.test', 'data-hostile', 'hostile-island.ico', 'media="not all"', '[[[[']) {
       expect(html).not.toContain(hostile)
@@ -1489,9 +1492,7 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
   })
 })
 
-/**
- * Click the counter's button until it reacts, as the remote chunk can load after the page hydrated.
- */
+// Click the counter's button until it reacts, as the remote chunk can load after the page hydrated.
 async function expectInteractive (page: Awaited<ReturnType<typeof renderPage>>['page'], selector: string, text: string) {
   const counter = page.locator(selector)
   await expect.poll(async () => {
@@ -1500,10 +1501,8 @@ async function expectInteractive (page: Awaited<ReturnType<typeof renderPage>>['
   }, { timeout: 15_000 }).toContain(text)
 }
 
-/**
- * Props and joined fallback HTML of a v2 island's own `i:s` placeholders named `name`,
- * in the legacy `slots` entry shape.
- */
+// Props and joined fallback HTML of a v2 island's own `i:s` placeholders named `name`.
+// The result has the legacy `slots` entry shape.
 function readSlotPlaceholders (result: NuxtIslandResponse, name: string): { props: unknown[], fallback: string } {
   const tuples = [...result.html!.matchAll(new RegExp(`<!--i:s:${result.nonce}(\\[.*?\\])-->`, 'g'))]
     .map(match => JSON.parse(match[1]!) as [string, unknown, string | null, string])
@@ -1511,19 +1510,15 @@ function readSlotPlaceholders (result: NuxtIslandResponse, name: string): { prop
   return { props: tuples.map(tuple => tuple[1]), fallback: tuples.map(tuple => tuple[3]).join('') }
 }
 
-/**
- * Island response without its per-render fields, with normalised HTML and defaulted head arrays.
- */
+// Island response without its per-render fields, with normalised HTML and defaulted head arrays.
 function normaliseIslandResponse (result: NuxtIslandResponse): NuxtIslandResponse {
   const { id: _id, nonce: _nonce, nonces: _nonces, chunks: _chunks, ...rest } = result
   return { ...rest, head: { link: [], style: [], ...rest.head }, html: normaliseIslandHTML(rest.html ?? '') }
 }
 
-/**
- * Island HTML without what differs per render or mode only mechanically: `data-island-uid`
- * (legacy only), `data-island-component` values and v2 marker nonces, JSON-escaped ones included.
- * A built app's hashed chunk refs are shown as the source paths they hash.
- */
+// Island HTML without what differs per render or mode only mechanically.
+// That is `data-island-uid`, `data-island-component` values and v2 marker nonces, escaped ones too.
+// A built app's hashed chunk refs are shown as the source paths they hash.
 function normaliseIslandHTML (html: string): string {
   const normalised = html
     .replaceAll(/ data-island-uid(?:="[^"]*")?/g, '')

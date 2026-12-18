@@ -12,7 +12,7 @@ import {
 } from './dom-walker'
 
 /**
- * parse html string into a VNode tree
+ * Parse an HTML string into a VNode tree.
  */
 export function htmlToVNode (html: string, options: DomToVNodeOptions): VNode | undefined {
   const { content } = parseHtml(html)
@@ -28,7 +28,7 @@ export function htmlToVNode (html: string, options: DomToVNodeOptions): VNode | 
 
 /**
  * Parse island HTML into sibling VNodes, for slot, fallback and teleport content.
- * Code that renders the result more than once must render copies made with `cloneVNodes`, not the result itself.
+ * Code that renders the result more than once must render copies made with `cloneVNodes`.
  */
 export function htmlToVNodes (html: string, options: DomToVNodeOptions, placeholders: IslandPlaceholderBudgets = createPlaceholderBudgets()): VNode[] {
   return parseVNodes(html, options, placeholders)

@@ -12,14 +12,12 @@ import { START_LOCATION } from '#build/pages'
 import { rawVaporSlotKey } from '#build/nuxt.config.mjs'
 import { VUE_SCOPE_ID_RE } from './island-shared'
 
-/**
- * Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.
- */
+// Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.
 const ISLAND_SCOPE_ID_RE = /^<[^> ]*/
 
 /**
  * Add the parent's scope id to an island's root tag, reporting an invalid one in dev.
- * A root comment (fragment or marker) is left untouched as it has no tag.
+ * A root comment, such as a fragment or a marker, is left untouched as it has no tag.
  */
 export function withIslandScopeId (html: string, scopeId: string | null | undefined): string {
   if (!scopeId) { return html }

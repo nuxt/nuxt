@@ -16,9 +16,8 @@ export function createImportFn (table: Record<string, () => Promise<unknown>>): 
 }
 
 /**
- * Import function that loads each chunk from `source`, at the path the remote island response gave.
- * The paths must pass `isChunkPath` first,
- * or a remote server could make the host import any script.
+ * Create an import function that loads each chunk from `source`, at the path the remote response gave.
+ * The paths must pass `isChunkPath` first, or a remote server could make the host import any script.
  */
 export function createRemoteImportFn (source: string, paths: Record<string, string>): ImportFn {
   return createImportFn(Object.fromEntries(Object.entries(paths).map(([chunk, path]) => [

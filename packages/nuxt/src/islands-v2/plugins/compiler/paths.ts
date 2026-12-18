@@ -5,8 +5,8 @@ import { isAbsolute, normalize, relative } from 'pathe'
 const HASHED_CHUNK_REF_LENGTH = 10
 
 /**
- * Readable chunk ref of a component file, the source path that `hashChunkRef` hashes in production:
- * a `/`-prefixed path inside `root`, `<package>/<subpath>` inside `node_modules`, else relative to `root`.
+ * Return the readable chunk ref of a component file, the source path `hashChunkRef` hashes in production.
+ * It is `/`-prefixed inside `root`, `<package>/<subpath>` inside `node_modules`, else relative to `root`.
  */
 export function toChunkRef (filePath: string, root: string): string {
   const { name, subpath } = parseNodeModulePath(filePath)
@@ -16,7 +16,7 @@ export function toChunkRef (filePath: string, root: string): string {
 }
 
 /**
- * Opaque chunk ref used in production, so the HTML and the client bundle do not disclose source paths.
+ * Return the opaque chunk ref used in production, so the HTML and client bundle hide source paths.
  * It hashes the root-relative ref, so every build of the same project layout agrees on it.
  */
 export function hashChunkRef (ref: string): string {

@@ -23,11 +23,11 @@ import {
  */
 interface ClientBoundaryProps {
   /**
-   * Component to render on the server; the client loads its chunk and hydrates it.
+   * Component to render on the server. The client loads its chunk and hydrates it.
    */
   is: Component | string
   /**
-   * Props of that component; the marker keeps only the ones that serialize to JSON.
+   * Props of that component. The marker keeps only the ones that serialize to JSON.
    */
   props?: Record<string, any> | null
   /**
@@ -37,8 +37,7 @@ interface ClientBoundaryProps {
    */
   enabled?: boolean
   /**
-   * Chunk the client loads the component from. Without one, the component renders inline
-   * without markers.
+   * Chunk the client loads the component from. Without one, the component renders inline without markers.
    */
   chunk?: string
   /**
@@ -61,15 +60,13 @@ interface ClientBoundaryProps {
 
 type ClientRenderOptions = Omit<ClientBoundaryProps, 'is' | 'props'>
 
-/**
- * VNodes of the `v-load-client` components rendered with markers. Teleports inside them get no
- * teleport marker, because the client renders those components, teleports included, itself.
- */
+// VNodes of the `v-load-client` components rendered with markers.
+// Teleports inside get no marker, as the client renders those components and their teleports itself.
 const CLIENT_VNODES = new WeakSet<VNode>()
 const UNSCANNED_WARNED = new WeakSet<Component>()
 
 /**
- * Render a `v-load-client` component and, during an island render, wrap it in a component marker.
+ * Render a `v-load-client` component. During an island render, wrap it in a component marker.
  * Compiled SSR code calls it in place of `ssrRenderComponent`, with `options` after `parent`.
  * Outside an island render it behaves like Vue's `ssrRenderComponent`.
  */
@@ -139,8 +136,8 @@ export const IslandClientBoundary = /* @__PURE__ */ defineComponent({
     attrs: Record<string, unknown> | undefined,
   ) {
     const { is, props, enabled, chunk, exportName, mount, allSlots } = instance.props as unknown as ClientBoundaryProps
-    // Every real prop is declared, so `attrs` only holds scope ids: this vnode's own, which belongs
-    // on the child's root, and slot scope ids, which Vue applies to the whole subtree.
+    // `attrs` only holds scope ids. This vnode's own goes on the child's root.
+    // Slot scope ids are the others, and Vue applies them to the whole subtree.
     const rootScopeId = instance.vnode.scopeId
     const slotScopeIds = Object.keys(attrs ?? {}).filter(id => id !== rootScopeId).join(' ')
     if (rootScopeId) { pushScopeId(rootScopeId) }
@@ -263,7 +260,7 @@ function captureSlots (
     }
   }
   return Object.assign(wrapped, {
-    // compiled slot objects carry `_: 1` so Vue hands them to the child untouched.
+    // Compiled slot objects carry `_: 1` so Vue hands them to the child untouched.
     _: 1,
   })
 }

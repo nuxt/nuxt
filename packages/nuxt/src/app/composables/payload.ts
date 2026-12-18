@@ -290,7 +290,7 @@ export async function getNuxtClientPayload (): Promise<NuxtPayload | Partial<Nux
   // was rendered at runtime (`isr`/`swr`/`cache`) and the external payload must match
   // the HTML we were just served, so revalidate instead of trusting the browser cache
   const externalData = el.dataset.src ? await _importPayload(el.dataset.src, inlineData.prerenderedAt ? 'force-cache' : 'no-cache') : undefined
-  // Island nonces are only trusted from the render of the HTML, which the inline payload always is.
+  // Island nonces are only trusted from the inline payload, which always comes from the render of the HTML.
   const { islandNonces: _, ...external } = externalData ?? {}
 
   payloadCache = {

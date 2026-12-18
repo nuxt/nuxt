@@ -1355,8 +1355,8 @@ export interface ConfigSchema {
      *
      * By default it is set to 'auto', which means it will be enabled only when there are islands, server components or server pages in your app.
      *
-     * Set it to 'v2' to use the experimental islands v2 implementation. It renders islands as HTML
-     * with comment markers around the `v-load-client` components that the client hydrates.
+     * Set it to 'v2' to use the experimental islands v2 implementation.
+     * It wraps each `v-load-client` component in comment markers that the client hydrates.
      * Use `{ version: 'v2', remoteIsland: true }` to also enable remote islands with it.
      *
      * @default 'auto'
@@ -1365,7 +1365,7 @@ export interface ConfigSchema {
       remoteIsland: boolean
       selectiveClient: boolean | 'deep'
       /**
-       * Islands implementation to use; `selectiveClient` has no effect with v2.
+       * Islands implementation to use. `selectiveClient` has no effect with v2.
        *
        * @remarks `'v2'` behaves as `componentIslands: 'v2'`
        */

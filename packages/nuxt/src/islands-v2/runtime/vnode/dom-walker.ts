@@ -52,8 +52,7 @@ export interface DomToVNodeOptions {
    */
   adopt?: boolean
   /**
-   * Tree currently rendered for the island. Its static runs are reused where the new DOM
-   * is unchanged.
+   * Tree currently rendered for the island. Its static runs are reused where the new DOM is unchanged.
    */
   previous?: VNode
   /**
@@ -61,19 +60,19 @@ export interface DomToVNodeOptions {
    */
   slots?: Slots
   /**
-   * Source of an island fetched from another app. Its teleport markers stay plain comments,
-   * and its client components stay static unless their chunk is listed.
+   * Source of an island fetched from another app. Its teleport markers stay plain comments.
+   * Its client components stay static unless their chunk is listed.
    */
   remote?: RemoteIsland
 }
 
 export interface IslandPlaceholderBudgets {
   /**
-   * Placeholders in the island's HTML, which the server render counts too.
+   * Placeholders in the island's HTML. The server render counts them too.
    */
   inline: SlotPlaceholderBudget
   /**
-   * Placeholders in the content of enabled teleports, which the server render never fills.
+   * Placeholders in the content of enabled teleports. The server render never fills them.
    */
   teleport: SlotPlaceholderBudget
   /**
@@ -90,8 +89,8 @@ export interface RemoteIsland {
    */
   source: string
   /**
-   * Client path of each chunk the host may import from `source`, by chunk ref,
-   * already checked with `isChunkPath`.
+   * Client path of each chunk the host may import from `source`, by chunk ref.
+   * Each path is already checked with `isChunkPath`.
    */
   chunks?: Record<string, string>
 }
@@ -99,8 +98,8 @@ export interface RemoteIsland {
 export interface WalkContext {
   adopt: boolean
   /**
-   * First and last node of a hydrated island. The other children of its parent belong to the page
-   * or to other islands, so they are never numbered in `positions`.
+   * First and last node of a hydrated island.
+   * The other children of its parent belong elsewhere and are never numbered in `positions`.
    */
   bounds?: { first: Node, last: Node }
   /**
@@ -132,29 +131,28 @@ export interface WalkContext {
    */
   markerSets: MarkerSet[]
   /**
-   * The same marker sets by nonce, so a comment is decoded with one lookup.
+   * The same marker sets by nonce. A comment is decoded with one lookup.
    */
   markersByNonce: Map<string, MarkerSet>
   options: DomToVNodeOptions
   placeholders: IslandPlaceholderBudgets
   /**
-   * Reads every comment as a plain comment, for HTML that only stays on screen
-   * until it is replaced.
+   * Reads every comment as a plain comment. Used for HTML that stays on screen only until it is replaced.
    */
   plain?: boolean
   /**
-   * Parent whose children pair their fragment anchors as Vue pairs them, without stepping over
-   * the content of slot placeholders.
+   * Parent whose children pair their fragment anchors as Vue pairs them.
+   * The walk does not step over the content of slot placeholders there.
    */
   vuePairedParent?: Node | null
   /**
-   * Static runs of the previous tree by node count and HTML, the last one in document order first.
+   * Static runs of the previous tree by node count and HTML. The last one in document order is first.
    * A run with the same key is only reused once its nodes are equal by `isEqualNode`.
    */
   previousRuns?: Map<string, PreviousRun[]>
   /**
-   * Makes each static node a `StaticNode` component carrying its HTML, instead of a static run
-   * pointing at parsed nodes, so copies made with `cloneVNodes` can mount anywhere.
+   * Makes each static node a `StaticNode` component carrying its HTML.
+   * Copies made with `cloneVNodes` can then mount anywhere.
    */
   serialize?: boolean
 }
@@ -171,8 +169,8 @@ interface PlaceholderEnd {
    */
   starts?: Comment[]
   /**
-   * Whether the filled content has fragment anchors that do not pair up, which the page's slot
-   * rendered. Vue would pair them with other anchors, so the placeholder cannot be hydrated.
+   * Whether the page's slot rendered fragment anchors that do not pair up.
+   * Vue would pair them with other anchors, so the placeholder cannot be hydrated.
    */
   unbalanced: boolean
 }
@@ -187,9 +185,8 @@ type InternalVNode = VNode & { ssContent?: VNode | null, ssFallback?: VNode | nu
 let STATIC_RUN_ID = 0
 
 /**
- * Copy VNodes built by the DOM walk into ones Vue has never mounted. Vue mounts a component VNode
- * that still holds the `el` of an earlier mount by hydrating that stale DOM,
- * so reused VNodes break.
+ * Copy VNodes built by the DOM walk into ones Vue has never mounted.
+ * Vue hydrates the stale DOM of a component VNode that still holds an `el`, so reused VNodes break.
  */
 export function cloneVNodes (vnodes: VNode[]): VNode[] {
   return vnodes.map(cloneVNodeTree)
@@ -204,8 +201,8 @@ export function parseHtml (html: string): HTMLTemplateElement {
 export function parseVNodes (html: string, options: DomToVNodeOptions, placeholders: IslandPlaceholderBudgets, plain = false): VNode[] {
   const { content } = parseHtml(html)
   if (!content.firstChild) { return [] }
-  // Serialized runs never reuse the previous tree,
-  // so it is not indexed again for each piece of HTML.
+  // Serialized runs never reuse the previous tree.
+  // It is not indexed again for each piece of HTML.
   const context = createEmptyWalkContext({ ...options, adopt: false, previous: undefined })
   context.plain = plain
   context.serialize = true
@@ -339,8 +336,8 @@ export function* siblingsAfter (node: Node, stop: Node | null): Generator<ChildN
   for (let current = node.nextSibling; current && current !== stop; current = current.nextSibling) { yield current }
 }
 
-// `siblingsAfter`, stepping over the content of filled slot placeholders: the page renders it,
-// so its anchors may not balance, while the island's own anchors around it do.
+// Like `siblingsAfter`, but steps over the content of filled slot placeholders.
+// The page renders that content, so its anchors may not balance.
 export function* islandSiblingsAfter (node: Node, stop: Node | null, context: WalkContext): Generator<ChildNode> {
   for (let current = node.nextSibling; current && current !== stop; current = current.nextSibling) {
     yield current
@@ -374,8 +371,8 @@ export function createPlaceholderBudgets (): IslandPlaceholderBudgets {
 }
 
 /**
- * Read the marker of a comment with the walk's accepted nonces, `null` for a plain comment.
- * The result is cached per comment.
+ * Read the marker of a comment with the walk's accepted nonces.
+ * Returns `null` for a plain comment. The result is cached per comment.
  */
 export function readMarker (comment: Comment, context: WalkContext): DecodedMarker | null {
   if (context.plain) { return null }
@@ -388,8 +385,8 @@ export function readMarker (comment: Comment, context: WalkContext): DecodedMark
 }
 
 /**
- * Find the closing comment of a slot placeholder. The server fills only a placeholder whose closing
- * comment directly follows its opening one, putting one fragment in between.
+ * Find the closing comment of a slot placeholder.
+ * The server fills only an empty placeholder, putting one fragment in it.
  */
 export function findPlaceholderEnd (open: Comment, marker: DecodedMarker, context: WalkContext, stop: Node | null): PlaceholderEnd | undefined {
   const next = open.nextSibling
@@ -400,10 +397,8 @@ export function findPlaceholderEnd (open: Comment, marker: DecodedMarker, contex
   return { closing, starts, unbalanced: starts.length > 0 || ends > 0 }
 }
 
-/**
- * Each instance owns its `Static` VNode, so copies of one walk result can mount side by side.
- * One node per component, as Vue hydrates a component root as a single DOM node.
- */
+// Each instance owns its `Static` VNode, so copies of one walk result can mount side by side.
+// One node per component, as Vue hydrates a component root as a single DOM node.
 const StaticNode = /* @__PURE__ */ defineComponent({
   name: 'NuxtIslandStaticNode',
   props: {
@@ -457,8 +452,8 @@ function handleMarkerComment (
   const end = findCachedRegionEnd(start as Comment, teleportToken, context, stop, true)
   if (!end) { return }
   const [to, disabled, html] = marker.tuple
-  // Disabled content sits inline. Enabled content was rendered into the target,
-  // so its HTML comes from the marker.
+  // Disabled content sits inline.
+  // Enabled content was rendered into the target, so its HTML comes from the marker.
   const children = disabled
     ? walkSiblings(start.nextSibling, end, context)
     : parseVNodes(html ?? '', context.options, { ...context.placeholders, inline: context.placeholders.teleport })
@@ -482,8 +477,7 @@ function handleSlotMarker (
   const islandSlots = claimPlaceholderSlots(context.options.slots, name, context.placeholders.inline)
   const fallbackOptions = islandSlots ? { ...context.options, slots: undefined } : context.options
   const fallbackPlaceholders = fallbackPlaceholdersOf(context.placeholders)
-  // A claimed placeholder only shows its fallback when the slot renders nothing,
-  // so it does not warn.
+  // A claimed placeholder only shows its fallback when the slot renders nothing. It does not warn.
   const expand = islandSlots
     ? fallbackPlaceholders.fallbackDepth <= MAX_FALLBACK_DEPTH
     : expandsFallback(fallback, fallbackPlaceholders.fallbackDepth, marker.markers, context.placeholders.inline)
@@ -503,8 +497,8 @@ function handleSlotMarker (
   }
 }
 
-// The placeholder's content stays static, its stray fragment starts turned into plain comments,
-// as Vue removes every node after a `<!--[-->` it cannot pair when hydrating it.
+// The content stays static and its stray fragment starts become plain comments.
+// Vue removes every node after a `<!--[-->` it cannot pair when hydrating.
 function renderUnbalancedPlaceholder (open: Comment, marker: Extract<DecodedMarker, { kind: 'slot' }>, closing: Comment, starts: Comment[], context: WalkContext): WalkResult {
   claimUnbalancedPlaceholder(marker, context)
   const start = open.nextSibling!
@@ -531,8 +525,8 @@ function renderUnbalancedPlaceholder (open: Comment, marker: Extract<DecodedMark
   }
 }
 
-// The placeholder claims its page slot as the server render did,
-// so the placeholders after it get the same slots on both sides.
+// The placeholder claims its page slot as the server render did.
+// The placeholders after it then get the same slots on both sides.
 function claimUnbalancedPlaceholder (marker: Extract<DecodedMarker, { kind: 'slot' }>, context: WalkContext): boolean {
   if (import.meta.dev) {
     renderDiagnostics.NUXT_E4026({ slot: marker.tuple[0] })
@@ -577,8 +571,8 @@ function unmatchedAnchors (start: Node, end: Node): { starts: Comment[], ends: n
   return { starts, ends }
 }
 
-// One pass matches every opener of the same kind up to `stop` or to the closing of `start`,
-// so a run of unclosed openers is not scanned once per opener.
+// One pass matches every opener of the same kind up to `stop` or the closing of `start`.
+// A run of unclosed openers is then not scanned once per opener.
 function findCachedRegionEnd (start: Comment, tokenOf: (node: Node) => RegionToken, context: WalkContext, stop: Node | null, skipPlaceholders = false): Comment | undefined {
   if (!context.closings.has(start)) {
     const pending: Comment[] = [start]
@@ -658,8 +652,8 @@ function createStaticRun (nodes: Node[], context: WalkContext): VNode[] {
   // Dev Vue replaces a static run whose HTML changed, so the old run gets the same HTML.
   if (previous && !previous.children) { previous.children = html! }
   const vnode: InternalVNode = createStaticVNode((previous?.children as string | undefined) ?? '', nodes.length)
-  // A unique key makes Vue replace a different run instead of patching it:
-  // production Vue never moves DOM from one Static vnode to another.
+  // A unique key makes Vue replace a different run instead of patching it.
+  // Production Vue never moves DOM from one Static vnode to another.
   vnode.key = previous?.key ?? ++STATIC_RUN_ID
   // Vue rebuilds a cloned vnode's key from its props, so the key is kept there too.
   vnode.props = { key: vnode.key }
@@ -671,8 +665,8 @@ function createStaticRun (nodes: Node[], context: WalkContext): VNode[] {
     // With anchors set, Vue clones the parsed nodes at mount instead of parsing the HTML again.
     vnode.el = nodes[0]!
     vnode.anchor = nodes[nodes.length - 1]!
-    // A memo keeps Vue from cloning the vnode on re-render,
-    // as a clone would keep pointing at the parsed nodes.
+    // A memo keeps Vue from cloning the vnode on re-render.
+    // A clone would keep pointing at the parsed nodes.
     vnode.memo = []
   }
   return [vnode]
@@ -684,8 +678,8 @@ function siblingsFrom (first: Node, count: number): Node[] | undefined {
   return nodes.length === count ? nodes : undefined
 }
 
-// Equal HTML does not mean equal DOM, such as one text node against two adjacent ones,
-// so a run with the same key is only reused once its nodes are equal.
+// Equal HTML does not mean equal DOM, such as one text node against two adjacent ones.
+// A run with the same key is only reused once its nodes are equal.
 function takePreviousRun (runs: Map<string, PreviousRun[]>, nodes: Node[], html: string): VNode | undefined {
   const matches = runs.get(`${nodes.length}\0${html}`)
   // A candidate that fails is dropped, so each previous run is compared at most once.
@@ -717,8 +711,7 @@ function mountFallback (open: Comment, closing: Comment, tuple: IslandComponentM
   return walkNode(start, plainContextOf(context), closing).vnodes[0]
 }
 
-// A static run keeps its `el`, as Vue copies that DOM to mount it
-// and the run may hold no HTML of its own.
+// A static run keeps its `el`. Vue copies that DOM to mount it, and the run may hold no HTML.
 function cloneVNodeTree (vnode: InternalVNode): VNode {
   const clone: InternalVNode = cloneVNode(vnode)
   if (vnode.type === Static) {
@@ -738,8 +731,8 @@ function fallbackPlaceholdersOf (placeholders: IslandPlaceholderBudgets): Island
   return { ...placeholders, fallbackDepth: (placeholders.fallbackDepth ?? 0) + 1 }
 }
 
-// Claim the placeholders from `first` up to `stop` as `handleSlotMarker` would,
-// returning how many took a page slot.
+// Claim the placeholders from `first` up to `stop` as `handleSlotMarker` would.
+// Returns how many took a page slot.
 function claimPlaceholdersIn (first: ChildNode | null, stop: Node | null, context: WalkContext): number {
   // Slots are live, so this is checked again on each call.
   if (!hasOwnSlot(context.options.slots)) { return 0 }

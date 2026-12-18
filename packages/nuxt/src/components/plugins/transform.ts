@@ -120,8 +120,8 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
           } else {
             throw buildDiagnostics.NUXT_B1019({ mode: String(mode) }, { method: 'error' })
           }
-          // A `null` map would keep the original file in `sourcesContent`. Vite drops it only for
-          // empty `mappings`, but unplugin's webpack and rspack loaders then keep the input map.
+          // A `null` map would keep the original file in `sourcesContent`, unlike empty `mappings` in Vite.
+          // Unplugin's webpack and rspack loaders still keep the input map then.
           return {
             code: code.join('\n'),
             map: { version: 3, sources: [], names: [], mappings: WEBPACK_LIKE_FRAMEWORKS.has(meta.framework) ? ';' : '' },

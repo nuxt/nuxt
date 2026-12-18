@@ -92,7 +92,8 @@ describe('islandsV2ServerOnlyPlugin', () => {
     ['a file behind a hash with a raw query', `${secret}#x?raw`, '`components/Secret.server.vue` is server-only'],
     ['a file behind a hash', `${secret}#x`, REFUSED],
     ['a module behind a hash', `${logic}#x`, '`components/Logic.server.js` is server-only'],
-    // Vite still reads it when no plugin takes the query. Nuxt ignores `**/-*.*`, so the wrapper plugin skips this id.
+    // Vite still reads it when no plugin takes the query.
+    // Nuxt ignores `**/-*.*`, so the wrapper plugin skips this id.
     ['a wrapper query behind a hash', `${logic}#/-a.b?nuxt_component=server&nuxt_component_name=X&nuxt_component_export=default`, '`components/Logic.server.js` is server-only'],
     ['a page macro behind a hash', `${serverPage}#x?macro=true`, '`pages/admin.server.vue` is server-only'],
     ...['//./', '//?/', '\\??\\', '/\\./'].flatMap(prefix => ['', '?raw'].map(query => [
@@ -278,7 +279,7 @@ describe('islandsV2ServerOnlyPlugin', () => {
       } catch {
         // Windows refuses file symlinks without developer mode or elevation.
       }
-      // A hard link is the same file under an unrelated path, which no path comparison can see.
+      // A hard link is the same file under an unrelated path. No path comparison can see it.
       linkSync(file, join(dir, 'other/Hard.vue'))
       const { load } = setup({ serverOnly: [file] })
       for (const alias of aliases) {

@@ -81,8 +81,8 @@ describe('components:transform', () => {
       expect(result.map).toEqual({ version: 3, sources: [], names: [], mappings: webpackLike ? ';' : '' })
     }
 
-    // In webpack the loader before this one passes the original source in its map, which unplugin
-    // merges with this one, keeping the input map when this one has empty `mappings`.
+    // In webpack the previous loader passes the original source in its map, and unplugin merges it.
+    // The input map is kept when this one has empty `mappings`.
     const inputMap = { version: 3, file: '/Foo.server.vue', sources: ['/Foo.server.vue'], sourcesContent: ['<template>secret</template>'], names: [], mappings: 'AAAA' }
     const merged = await runWebpackLoader(wrapperOf('webpack'), '<template>secret</template>', id, inputMap)
     expect(JSON.stringify(merged.map)).not.toContain('secret')

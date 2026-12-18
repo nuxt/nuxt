@@ -74,8 +74,8 @@ export function findReservedRootIslandPropKey (value: unknown, component: Compon
 }
 
 /**
- * Keep only the request props an island declares, so that the caller of an islands v2 request
- * cannot add attributes (`id`, `onclick`, `innerHTML`, ...) to the island's root element.
+ * Keep only the request props an island declares.
+ * The caller of an islands v2 request then cannot add attributes such as `onclick` to the island's root.
  *
  * @internal
  */
@@ -93,8 +93,8 @@ export function pickDeclaredIslandProps (props: Record<string, any> | undefined,
   return out
 }
 
-// Vue merges the props declared through `extends` and `mixins`,
-// and class components keep theirs on `__vccOpts`.
+// Vue merges the props declared through `extends` and `mixins`.
+// Class components keep theirs on `__vccOpts`.
 function collectDeclaredPropNames (component: PropsOptions | undefined, names: Set<string>): Set<string> {
   const options = component?.__vccOpts ?? component
   if (!options) {

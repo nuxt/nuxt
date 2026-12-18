@@ -164,8 +164,8 @@ export const componentsIslandsTemplate: NuxtTemplate = {
   },
 }
 
-// Legacy islands keep the server entries in the client so Vite builds their dev module graph
-// (nuxt/nuxt#24584). Islands v2 refuses those loads on the client, so it gets an empty module.
+// Legacy islands keep the server entries in the client so Vite builds their dev module graph.
+// See nuxt/nuxt#24584. Islands v2 refuses those loads on the client, so it gets an empty module.
 export const componentsIslandsClientTemplate: NuxtTemplate = {
   filename: 'components.islands.client.mjs',
   dependsOn: [],

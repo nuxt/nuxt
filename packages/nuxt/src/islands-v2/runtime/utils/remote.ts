@@ -17,9 +17,9 @@ const REMOTE_MAX_NONCE_LENGTH = 64
 const HEAD_CONTENT_KEYS: ReadonlySet<string> = new Set(['textContent', 'innerHTML'])
 
 /**
- * Read the response of a remote island fetch, refusing redirects, oversized or malformed bodies
- * and heads that cannot be rendered. Only the island keys are kept, with the head filtered
- * unless `trustHead` is set.
+ * Read the response of a remote island fetch.
+ * Refuse redirects, oversized or malformed bodies, and heads that cannot be rendered.
+ * Only the island keys are kept, with the head filtered unless `trustHead` is set.
  */
 export async function readRemoteResponse (r: Response, name: string, trustHead: boolean): Promise<NuxtIslandResponse | undefined> {
   const refuse = (reason: string) => {
@@ -50,8 +50,8 @@ export async function readRemoteResponse (r: Response, name: string, trustHead: 
   if (typeof result.html !== 'string') {
     throw refuse('was refused: its response is not an island response')
   }
-  // The payload serializer and the head renderer run outside the island's error handling,
-  // so a head either would fail on must fail the island here instead of the whole page.
+  // The payload serializer and the head renderer run outside the island's error handling.
+  // A head that either would fail on must fail the island here, not the whole page.
   if (trustHead && !isRenderableHead(result.head)) {
     throw refuse('was refused: its head cannot be rendered')
   }
@@ -75,8 +75,9 @@ export function readChunkPaths (chunks: unknown): Record<string, string> | undef
   return Object.fromEntries(Object.entries(chunks).filter(([ref, path]) => !PROTOTYPE_KEYS.has(ref) && isChunkPath(path)))
 }
 
-/*
- * Return a safe subset of the remote head containing only non-executable entries: styles and links that load a stylesheet or preload a style, font, or image.
+/**
+ * Return a safe subset of the remote head containing only non-executable entries.
+ * Those are styles, and links that load a stylesheet or preload a style, font or image.
  */
 export function readRemoteHead (head: unknown): SerializableHead {
   const { link, style } = (head && typeof head === 'object' ? head : {}) as Record<string, unknown>
@@ -91,7 +92,8 @@ export function readRemoteHead (head: unknown): SerializableHead {
 }
 
 /**
- * Read a response body as text, or `undefined` as soon as it grows past `maxBytes`, in which case the rest of the body is not read.
+ * Read a response body as text, or `undefined` as soon as it grows past `maxBytes`.
+ * The rest of the body is then not read.
  */
 export async function readBoundedText (body: ReadableStream<Uint8Array> | null | undefined, maxBytes: number): Promise<string | undefined> {
   if (!body) { return '' }

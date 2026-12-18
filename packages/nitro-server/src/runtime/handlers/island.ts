@@ -201,8 +201,8 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     }
   }
 
-  // Undefined fields, such as empty `components`, `slots` or `chunks`, or nonces without a render
-  // state, are dropped from the JSON.
+  // Undefined fields are dropped from the JSON.
+  // Those are empty `components`, `slots` or `chunks`, and nonces without a render state.
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
     head: mergeIslandHead(ssrContext.head),

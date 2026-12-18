@@ -3,7 +3,7 @@ import { islandsV2Enabled } from '#internal/nuxt.config.mjs'
 import { createMarkerNonce, createMarkerSet } from '../../../islands-v2/runtime/utils/markers'
 
 /**
- * Create the state of an island render, with markers of a fresh nonce, when islands v2 is enabled.
+ * Create the state of an island render with markers of a fresh nonce, when islands v2 is enabled.
  * Island handlers set it as `ssrContext.islands` before rendering.
  */
 export function createIslandRenderState (): IslandRenderState | undefined {
@@ -11,8 +11,8 @@ export function createIslandRenderState (): IslandRenderState | undefined {
 }
 
 /**
- * Read the island response fields of a render state: its nonce, the nonces of its nested islands
- * and its chunk paths. Empty fields, and all of them without a state, are `undefined`.
+ * Read the island response fields of a render state: its nonce, nested nonces and chunk paths.
+ * Empty fields are `undefined`, and so are all of them without a state.
  */
 export function getIslandRenderStateResponse (state: IslandRenderState | undefined): Pick<NuxtIslandResponse, 'nonce' | 'nonces' | 'chunks'> {
   return {

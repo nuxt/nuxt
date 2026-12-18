@@ -14,8 +14,8 @@ export interface ServerOnlyFiles {
    */
   files: ReadonlySet<string>
   /**
-   * Server pages among `files` whose page meta module loads on the client, once the page meta
-   * plugin strips it down to the page meta.
+   * Server pages among `files` whose page meta module loads on the client.
+   * The page meta plugin strips that module down to the page meta.
    *
    * @remarks Empty when the pages module is off, as the page meta plugin is not registered then.
    */
@@ -51,13 +51,13 @@ const MAX_SHOWN_ID_LENGTH = 200
 const DATA_URL_RE = /;base64,([\w+/]+=*)/g
 const MACRO_SOURCE_RE = /\?macro=true(?:&|$)/
 const UNSAFE_QUERY_RE = /[+?#]/
-// Cuts an id at its first `?` or `#`, as `cleanUrl` of Vite does before reading a file,
-// and past a line break too, where `cleanUrl` cuts later or not at all.
+// Cuts an id at its first `?` or `#`, as Vite's `cleanUrl` does before reading a file.
+// It also cuts past a line break, where `cleanUrl` cuts later or not at all.
 const CLEAN_URL_RE = /[?#].*$/s
 // `C:dir/file` on Windows, which Node reads from the current directory of drive C.
 const DRIVE_RELATIVE_RE = /^[a-z]:(?![/\\])/i
-// `//./C:/file`, `//?/C:/file` or `\??\C:\file`, Windows device paths,
-// which are refused rather than resolved.
+// Windows device paths, such as `//./C:/file`, `//?/C:/file` or `\??\C:\file`.
+// They are refused rather than resolved.
 const DEVICE_PREFIX_RE = /^(?:[/\\]{2}[.?]|[/\\]\?\?)[/\\]/
 const CONTROL_CHARACTER_RE = /\p{Cc}/gu
 const PATH_SEPARATOR_RE = /[/\\]/
@@ -70,8 +70,8 @@ const SCRIPT_LANG_RE = /^lang\.(?:js|ts|jsx|tsx)$/
 const STYLE_LANG_RE = /^lang\.(?:module\.)?(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)$/
 const STYLE_INDEX_RE = /^(?:0|[1-9]\d*)$/
 const STYLE_SCOPE_RE = /^[\w-]+$/
-// plugin-vue adds the other attributes of a block to its query with `encodeURIComponent`, and the
-// dev server decodes them with `decodeURI`, which keeps `&`, `=`, `?`, `#` and `+` encoded.
+// plugin-vue adds the other attributes of a block to its query with `encodeURIComponent`.
+// The dev server decodes them with `decodeURI`, which keeps `&`, `=`, `?`, `#` and `+` encoded.
 const ATTRIBUTE_KEY_RE = /^[a-z_][\w-]*$/i
 const ATTRIBUTE_VALUE_RE = /^[^=]*$/
 const ASCII_ESCAPE_RE = /%([0-7][\da-f])/gi
@@ -79,9 +79,9 @@ const ASCII_ESCAPE_RE = /%([0-7][\da-f])/gi
 const RESERVED_QUERY_RE = /[?&](?:(?:raw|url|inline|no-inline|worker|sharedworker|worker_file|html-proxy|style-attr|transform-only|import|direct|t|v|vite-wasm-instance|used|vue|type|index|src|scoped|module|lang|id|generic|macro|nuxt_component|nuxt_component_name|nuxt_component_export)\b|commonjs-)/
 
 /**
- * Refuses to load a server-only file in the client environment, in build and in dev, whatever
- * import reaches it, and fails a client build that holds one as an asset. The
- * `createServerComponent` wrapper, the page meta of server pages and style blocks still load.
+ * Refuse to load a server-only file in the client environment, through any import, in build and dev.
+ * Also fail a client build that holds one as an asset.
+ * The `createServerComponent` wrapper, the page meta of server pages and style blocks still load.
  */
 export function islandsV2ServerOnlyPlugin (options: {
   registry: IslandsV2Registry
@@ -89,8 +89,8 @@ export function islandsV2ServerOnlyPlugin (options: {
 }): Plugin[] {
   const { registry, serverOnlyFiles } = options
   let canonical: { source: ServerOnlyFiles, files: Promise<CanonicalFiles> } | undefined
-  // Real path of each module path, as a short name, a symlink or a junction
-  // is another name of a file.
+  // Real path of each module path.
+  // A short name, a symlink or a junction is another name of a file.
   const realPaths = new Map<string, string>()
 
   const canonicalFiles = (ctx: Rollup.PluginContext) => {
@@ -137,8 +137,8 @@ export function islandsV2ServerOnlyPlugin (options: {
           }
           const query = noCodeQuery(id)
           const [path, ...reads] = idPaths(id)
-          // A no-code query only holds for the file of the whole path, as Vite still reads the file
-          // cut at `#` when the plugin meant to take the query skips it.
+          // A no-code query only holds for the file of the whole path.
+          // Vite still reads the file cut at `#` when the plugin meant to take the query skips it.
           const cut = await findServerOnlyFile(this, reads)
           if (cut) { throw refusal(this, id, cut.file, registry.targets) }
           if (query === 'wrapper' || query === 'style') { return }
@@ -149,8 +149,8 @@ export function islandsV2ServerOnlyPlugin (options: {
         },
       },
       transform: {
-        // Runs after the page meta plugin, which leaves a page as it is when it finds no page meta
-        // in a module that mentions `__nuxt_page_meta`.
+        // Runs after the page meta plugin.
+        // That plugin leaves a page as is when it mentions `__nuxt_page_meta` without page meta.
         order: 'post',
         filter: { id: /[?&]macro=true/ },
         async handler (code, id) {
@@ -159,14 +159,13 @@ export function islandsV2ServerOnlyPlugin (options: {
           if (!isPageMetaModule(this.parse(code))) {
             throw refusal(this, id, match.file, registry.targets, MACRO_REFUSAL)
           }
-          // The map of a page compiled before the page meta plugin, like a `.tsx` one,
-          // carries the page.
+          // The map of a page compiled before the page meta plugin, like a `.tsx` one, carries the page.
           return { code, map: { mappings: '' } }
         },
       },
       generateBundle: {
-        // Vite reads the file of a `new URL()` or a CSS `url()` itself, without the load hook, then
-        // inlines it as a base64 data URL or emits it as is. Runs after the CSS is emitted.
+        // Vite reads the file of a `new URL()` or a CSS `url()` itself, without the load hook.
+        // It inlines it as a base64 data URL or emits it as is. Runs after the CSS is emitted.
         order: 'post',
         async handler (_, bundle) {
           const sources = await readSources(await canonicalFiles(this))
@@ -184,8 +183,8 @@ export function islandsV2ServerOnlyPlugin (options: {
       enforce: 'pre',
       applyToEnvironment,
       transform: {
-        // plugin-vue loads a style block with a map that holds the whole file as its source, so
-        // the block gets an empty map instead.
+        // plugin-vue loads a style block with a map that holds the whole file as its source.
+        // The block gets an empty map instead.
         order: 'pre',
         filter: { id: /[?&]type=style/ },
         async handler (code, id) {
@@ -214,8 +213,8 @@ async function canonicalize (ctx: Rollup.PluginContext, source: ServerOnlyFiles)
 
 function idPaths (id: string): string[] {
   const path = id.split('?')[0]!
-  // Vite reads a file at the id cut at its first `?` or `#`, so `./Secret.server.vue#x?raw` reads
-  // `Secret.server.vue`, while a file whose name holds a `#` still goes by its full name.
+  // Vite reads a file at the id cut at its first `?` or `#`.
+  // `./Secret.server.vue#x?raw` reads `Secret.server.vue`, but a name holding `#` keeps its full name.
   const read = id.replace(CLEAN_URL_RE, '')
   return (read === path ? [path] : [path, read]).map(absolutePath)
 }
@@ -267,8 +266,8 @@ function noCodeQuery (id: string): NoCodeQuery | undefined {
   const queryIndex = id.indexOf('?')
   if (queryIndex === -1) { return }
   const search = id.slice(queryIndex + 1)
-  // Nuxt and plugin-vue decode the query while Vite matches its special queries as written,
-  // so `+` or a second `?` could make them read different keys.
+  // Nuxt and plugin-vue decode the query while Vite matches its special queries as written.
+  // A `+` or a second `?` could make them read different keys.
   if (UNSAFE_QUERY_RE.test(search)) { return }
   const segments = search.split('&').map((segment): Segment => {
     const index = segment.indexOf('=')
@@ -294,8 +293,8 @@ function isServerComponentWrapper (segments: Segment[]): boolean {
 function isPageMacro (segments: Segment[]): boolean {
   const [macro, ...block] = segments
   if (macro![0] !== 'macro' || macro![1] !== 'true') { return false }
-  // The page meta plugin moves the script block import of a page under `macro=true`,
-  // which it then strips down to the page meta.
+  // The page meta plugin moves the script block import of a page under `macro=true`.
+  // It then strips that import down to the page meta.
   return !block.length || isSfcBlock(block, 'script', SCRIPT_LANG_RE)
 }
 
@@ -309,8 +308,7 @@ function isStyleBlock (segments: Segment[]): boolean {
 }
 
 function isSfcBlock (segments: Segment[], type: string, lang: RegExp, core = 2): boolean {
-  // plugin-vue writes `vue&type=<type>`, the segments it reads itself, the attributes,
-  // then the lang.
+  // plugin-vue writes `vue&type=<type>`, the segments it reads itself, the attributes, then the lang.
   const [vue, blockType] = segments
   const last = segments.at(-1)!
   if (segments.length <= core || vue?.[0] !== 'vue' || vue[1] !== undefined || blockType?.[0] !== 'type' || blockType[1] !== type) { return false }
@@ -320,16 +318,16 @@ function isSfcBlock (segments: Segment[], type: string, lang: RegExp, core = 2):
     return false
   }
   const query = attributes.map(([key, value]) => value === undefined ? `&${key}` : `&${key}=${value}`).join('')
-  // An attribute value may encode `&` and a reserved key for a reader that decodes before it
-  // splits, while escapes of non-ASCII bytes never decode to `&` or `?`.
+  // An attribute value may encode `&` and a reserved key for a reader that decodes before splitting.
+  // Escapes of non-ASCII bytes never decode to `&` or `?`.
   const decoded = query.replace(ASCII_ESCAPE_RE, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
   return !RESERVED_QUERY_RE.test(query) && !RESERVED_QUERY_RE.test(decoded)
 }
 
 function isPageMetaModule (program: ReturnType<Rollup.PluginContext['parse']>): boolean {
   const [statement] = program.body
-  // `export { default } from '...?macro=true&vue&type=script...'` for the script block of a page,
-  // while a source without `macro=true` is a whole module that the plugin leaves as is.
+  // `export { default } from '...?macro=true&vue&type=script...'` for the script block of a page.
+  // A source without `macro=true` is a whole module that the plugin leaves as is.
   if (program.body.length === 1 && statement?.type === 'ExportNamedDeclaration' && MACRO_SOURCE_RE.test(String(statement.source?.value)) && statement.specifiers.length === 1) {
     const [specifier] = statement.specifiers
     return moduleExportName(specifier!.local) === 'default' && moduleExportName(specifier!.exported) === 'default'

@@ -35,14 +35,13 @@ export interface IslandFetchOptions {
   }
   apply: (result: NuxtIslandResponse) => void | Promise<void>
   /**
-   * Makes instances with the same island key share one fetch, and so one response,
-   * during a server render.
+   * Makes instances with the same island key share one fetch, and so one response, during a server render.
    */
   shareServerFetch?: boolean
   /**
-   * Guards the fetch of a remote island against a hostile server: redirects are refused,
-   * the response is bounded in time, its prerender hints are ignored and this reads its body,
-   * bounding its size and filtering its head.
+   * Guards the fetch of a remote island against a hostile server.
+   * Redirects are refused, the response is bounded in time and its prerender hints are ignored.
+   * This reads its body, bounding its size and filtering its head.
    *
    * @remarks The head is kept whole when the island sets `dangerouslyLoadClientComponents`.
    */
@@ -76,8 +75,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   const error = ref<unknown>(null)
   const serializedProps = computed(() => serializeIslandProps(props.props))
   const hashId = computed(() => getIslandHash({ name: props.name, props: serializedProps.value, context: props.context, source: props.source }))
-  // A trusted remote response keeps its whole head and its chunks, so an untrusted instance
-  // must not share it, through the payload or a shared server fetch.
+  // A trusted remote response keeps its whole head and its chunks.
+  // An untrusted instance must not share it, through the payload or a shared server fetch.
   const islandKey = computed(() => `${props.name}_${hashId.value}${isGuarded() && props.dangerouslyLoadClientComponents ? TRUSTED_KEY_SUFFIX : ''}`)
 
   let activeHead: ActiveHeadEntry<SerializableHead> | undefined
@@ -109,7 +108,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
     let entry = nuxtApp.payload.data[key]
     // A prefetch the payload reviver left here is reused while in flight, unless it fails.
-    // Any other is dropped, so that the reviver gives up on a key it no longer holds.
+    // Any other is dropped, so the reviver gives up on a key it no longer holds.
     if (entry instanceof Promise) {
       if (force || !(entry as { fetching?: boolean }).fetching) {
         delete nuxtApp.payload.data[key]
@@ -120,8 +119,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     }
     if (!force && entry?.html) { return entry }
 
-    // The serving app computes the hash without `source`, which it does not know;
-    // only the payload key includes it.
+    // The serving app computes the hash without `source`, which it does not know.
+    // Only the payload key includes it.
     const requestKey = props.source ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
     const url = remoteComponentIslands && props.source ? joinURL(props.source, `/__nuxt_island/${requestKey}.json`) : `/__nuxt_island/${requestKey}.json`
     const guarded = isGuarded()
@@ -136,12 +135,12 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
         ...props.context,
         props: props.props ? serializedProps.value : undefined,
       },
-      // A guarded body is read as a stream, so that reading it can stop at the size cap.
+      // A guarded body is read as a stream, so reading it can stop at the size cap.
       ...remoteComponentIslands && guarded ? { redirect: 'manual', timeout: REMOTE_TIMEOUT_MS, retry: 0, responseType: 'stream' } as const : { responseType: 'json' } as const,
       ignoreResponseError: true,
     })
-    // The build constant drops this branch from builds without remote islands,
-    // where the caller passes no reader either.
+    // The build constant drops this branch from builds without remote islands.
+    // The caller passes no reader there either.
     if (remoteComponentIslands && guarded) {
       r._data = await options.readRemoteResponse!(r, props.name, !!props.dangerouslyLoadClientComponents)
     } else if (import.meta.server && import.meta.prerender) {
@@ -178,8 +177,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
   function fetchComponent (force = false): Promise<void> {
     const promises = nuxtApp[PROMISES_KEY] ||= {}
-    // A shared server fetch stays cached for the whole render,
-    // as the payload keeps no HTML to reuse.
+    // A shared server fetch stays cached for the whole render, as the payload keeps no HTML to reuse.
     const shared = import.meta.server && !!options.shareServerFetch
     const id = shared ? `${SHARED_PREFIX}${islandKey.value}` : uid.value
     if (shared && force) { delete promises[id] }

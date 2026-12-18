@@ -8,8 +8,9 @@ import { type PushFn, chain, unroll } from './buffer'
 import { insideClientComponent } from './client-component'
 
 /**
- * Vue's `ssrRenderTeleport` that, during an island render, first writes a teleport marker
- * (see `IslandTeleportMarker`). Compiled SSR code imports it from `ssr-runtime.ts`.
+ * Render a teleport like Vue's `ssrRenderTeleport`.
+ * During an island render, it first writes a teleport marker. See `IslandTeleportMarker`.
+ * Compiled SSR code imports it from `ssr-runtime.ts`.
  */
 export function ssrRenderTeleport (
   parentPush: PushFn,
@@ -19,8 +20,7 @@ export function ssrRenderTeleport (
   parentComponent: ComponentInternalInstance,
 ): void {
   const markers = ssrContextOf(parentComponent)?.islands?.markers
-  // `getCurrentInstance()` is the component whose template holds the teleport,
-  // even in slot content.
+  // `getCurrentInstance()` is the component whose template holds the teleport, even in slot content.
   if (!markers || insideClientComponent(getCurrentInstance())) {
     vueSsrRenderTeleport(parentPush, contentRenderFn, target, disabled, parentComponent)
     return
@@ -37,7 +37,7 @@ export function ssrRenderTeleport (
     return
   }
 
-  // Placeholder for the marker, filled once the content HTML is known, which may be async.
+  // Placeholder for the marker, filled once the content HTML is known. That may be async.
   const marker: SSRBuffer = []
   marker.hasAsync = true
   parentPush(marker)

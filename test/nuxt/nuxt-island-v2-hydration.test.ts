@@ -8,8 +8,8 @@ import { getIslandHash, serializeIslandProps } from '../../packages/nuxt/src/app
 
 const { importFn } = vi.hoisted(() => ({ importFn: vi.fn() }))
 
-// `#islands-v2-manifest` does not resolve in this project, so the loader is replaced by one that
-// hydrates the chunk's component the same way, once it has loaded.
+// `#islands-v2-manifest` does not resolve in this project.
+// The loader is replaced by one that hydrates the chunk's component the same way, once it has loaded.
 vi.mock('../../packages/nuxt/src/islands-v2/runtime/loader', async () => {
   const { defineComponent, h } = await import('vue')
   return {
@@ -23,7 +23,8 @@ vi.mock('../../packages/nuxt/src/islands-v2/runtime/loader', async () => {
   }
 })
 
-// D: nonce of the render that made the HTML. P: a nonce forged in that HTML. F: nonce of the refetch.
+// D is the nonce of the render that made the HTML. P is a nonce forged in that HTML.
+// F is the nonce of the refetch.
 const D = 'dddddddddddddddddddddddd'
 const P = 'pppppppppppppppppppppppp'
 const F = 'ffffffffffffffffffffffff'
@@ -32,8 +33,8 @@ const KEY = `Foo_${getIslandHash({ name: 'Foo', props: serializeIslandProps(unde
 let nuxtApp: ReturnType<typeof useNuxtApp>
 const warnings: string[] = []
 
-// The DOM-level counterpart of `packages/nuxt/test/islands-v2-hydration-nonce.test.ts`:
-// markers forged in the server HTML must never load a chunk or teleport content.
+// The DOM-level counterpart of `packages/nuxt/test/islands-v2-hydration-nonce.test.ts`.
+// Markers forged in the server HTML must never load a chunk or teleport content.
 describe('islands v2 hydration of forged markers', () => {
   beforeEach(() => {
     nuxtApp = useNuxtApp()

@@ -12,8 +12,8 @@ export interface IslandsV2ScanPluginOptions {
    */
   collectFiles: () => Promise<Iterable<string>>
   /**
-   * Nuxt components, which SFCs use without a static import; their server-only files are refused
-   * as targets.
+   * Nuxt components, which SFCs use without a static import.
+   * Their server-only files are refused as targets.
    */
   components: () => ComponentIndex
   /**
@@ -23,9 +23,9 @@ export interface IslandsV2ScanPluginOptions {
 }
 
 /**
- * Scans SFC templates for `v-load-client` targets at `buildStart`, so the client manifest and
- * the template transform know them before any environment builds. In dev, each transformed SFC
- * is scanned again to pick up new targets.
+ * Scan SFC templates for `v-load-client` targets at `buildStart`.
+ * The client manifest and the template transform then know them before any environment builds.
+ * In dev, each transformed SFC is scanned again to pick up new targets.
  */
 export function islandsV2ScanPlugin (options: IslandsV2ScanPluginOptions): Plugin {
   const { components, collectFiles, registry, dev } = options

@@ -1,7 +1,7 @@
 import { digest } from 'ohash'
 
-// The names the island handler serves. Hosts refuse any other name, which could change
-// the path or query of the island request (`/`, `?`, `#`, `%`, whitespace).
+// The names the island handler serves. Hosts refuse any other name.
+// Characters such as `/`, `?`, `#`, `%` or whitespace could change the request's path or query.
 export const ISLAND_NAME_RE = /^[a-z][\w.-]*$/i
 
 /**

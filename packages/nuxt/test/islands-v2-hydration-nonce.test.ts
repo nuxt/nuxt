@@ -34,7 +34,8 @@ vi.mock('../src/islands-v2/runtime/vnode/dom-to-vnode', async (original) => {
   }
 })
 
-// D: nonce of the render that made the HTML. P: public nonce of another render, such as an extracted payload's.
+// D is the nonce of the render that made the HTML.
+// P is the public nonce of another render, such as an extracted payload's.
 const D = 'dddddddddddddddddddddddd'
 const P = 'pppppppppppppppppppppppp'
 const N = 'nnnnnnnnnnnnnnnnnnnnnnnn'
@@ -53,8 +54,8 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-// The DOM hydration and the refetch after mount only run with `import.meta.client`, which this
-// project leaves undefined, so they are tested in `test/nuxt/nuxt-island-v2-hydration.test.ts`.
+// The DOM hydration and the refetch after mount only run with `import.meta.client`, undefined here.
+// They are tested in `test/nuxt/nuxt-island-v2-hydration.test.ts`.
 describe('islands v2 hydration nonce', () => {
   it('hydrates the markers of the inline payload', async () => {
     nuxtApp.payload.islandNonces = { [KEY]: { nonce: D, nonces: [N] } }
@@ -113,7 +114,7 @@ describe('islands v2 hydration nonce', () => {
     expect(console.warn).not.toHaveBeenCalled()
   })
 
-  // An ISR or SWR page with `payloadExtraction` serves its HTML and `_payload.json` from separate renders.
+  // An ISR or SWR page with `payloadExtraction` serves HTML and `_payload.json` from separate renders.
   it('hydrates with the inline nonce, whatever nonce an external payload from another render holds', async () => {
     nuxtApp.payload = await clientPayload({ islandNonces: { [KEY]: { nonce: D } } }, { data: { [KEY]: { nonce: P, nonces: [P] } }, islandNonces: { [KEY]: { nonce: P } } })
     expect(nuxtApp.payload.islandNonces).toEqual({ [KEY]: { nonce: D } })
@@ -202,8 +203,8 @@ function expectInertHydration (): void {
   expect(flatten(trees[0]!.tree).filter(v => v.type === Suspense || v.type === Teleport)).toHaveLength(0)
 }
 
-// Without `import.meta.client` the island renders nothing in place of the server HTML,
-// so Vue reports a mismatch for it and nothing else.
+// Without `import.meta.client` the island renders nothing in place of the server HTML.
+// Vue reports a mismatch for it and nothing else.
 async function hydrate (html: string): Promise<void> {
   const { default: NuxtIsland } = await import('../src/islands-v2/runtime/nuxt-island.ts')
   const container = document.createElement('div')

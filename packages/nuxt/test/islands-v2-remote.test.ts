@@ -304,7 +304,7 @@ describe('guarded remote island fetch', () => {
 
   it('builds the request from the name it validated when the name changes after validation', async () => {
     const island = await createIsland({ readRemoteResponse }, { ...REMOTE })
-    // The payload is read between the name check and the request, so the name changes in between.
+    // The payload is read between the name check and the request. The name changes in between.
     nuxtApp.payload.data = new Proxy({}, { get: () => { island.props.name = '../admin' } })
     raw.mockResolvedValue(Response.json({ html: 'x' }))
     await island.fetchComponent()
@@ -500,7 +500,8 @@ async function createIsland (options: Partial<IslandFetchOptions>, props: Record
   return { ...island, props: islandProps, apply, error: () => error }
 }
 
-// Fetches a guarded remote island whose response is `response`, read as ofetch would with `responseType: 'stream'`.
+// Fetches a guarded remote island whose response is `response`.
+// The body is read as ofetch would with `responseType: 'stream'`.
 async function fetchWith (response: Response, props: Record<string, unknown> = {}, options: Partial<IslandFetchOptions> = {}) {
   raw.mockImplementation(async (_url: string, fetchOptions: { responseType?: string }) => {
     (response as any)._data = fetchOptions.responseType === 'stream' ? response.body : await response.json()

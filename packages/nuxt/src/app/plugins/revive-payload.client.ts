@@ -44,8 +44,8 @@ if (componentIslands) {
           priority: 'island',
           scope: 'app',
           run: (signal) => {
-            // `<NuxtIsland>` takes the key over if it mounts before this runs,
-            // and reuses this fetch once `fetching` is set.
+            // `<NuxtIsland>` takes the key over if it mounts before this runs.
+            // It reuses this fetch once `fetching` is set.
             if (nuxtApp.payload.data[key] !== promise) { return resolve(nuxtApp.payload.data[key]) }
             promise.fetching = true
             return fetch(url, { signal }).then((r) => {

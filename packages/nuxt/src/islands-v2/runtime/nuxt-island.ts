@@ -42,11 +42,8 @@ type NuxtIslandSlots = SlotsType<{
 }>
 
 const ERROR_PAYLOAD_PREFIX = 'nuxt-island-error:'
-/**
- * Fresh nonce for each response nonce (see `rebindMarkerNonces`), per Nuxt app and island key.
- * Keying by island stops a response that copies another island's public nonce
- * from receiving that island's fresh nonce.
- */
+// Fresh nonce for each response nonce, per Nuxt app and island key. See `rebindMarkerNonces`.
+// Keying by island stops a response copying another island's public nonce from getting its fresh one.
 const REBOUND_NONCES = new WeakMap<NuxtApp, Map<string, Map<string, string>>>()
 const MISSING_NONCES_WARNED = new Set<string>()
 const MAX_CHECKED_NONCES = 2
@@ -111,7 +108,7 @@ const NuxtIsland = defineComponent({
             Object.assign(islands.chunks, res.chunks)
           }
           serverIsland.value = { html: boundHtml, markers: createMarkerSet(bound.nonce) }
-          // The only nonces the client hydrates this HTML with (see `islandNonces`).
+          // The only nonces the client hydrates this HTML with. See `islandNonces`.
           nuxtApp.payload.islandNonces ||= {}
           nuxtApp.payload.islandNonces[islandKey.value] = holdsNonces(boundHtml, markerNonces, bound) ? bound : 0
         } else {
@@ -147,14 +144,13 @@ const NuxtIsland = defineComponent({
       if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, islandKey.value) }
       const el = instance.vnode.el as Node
       if (!markerNonces || !entry) {
-        // Hydrating a fetched tree would adopt the server DOM, so the server HTML is hydrated inert
-        // with a nonce no marker carries, and fetched again once mounted.
+        // Hydrating a fetched tree would adopt the server DOM.
+        // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
         tree.value = domToVNode(el, { nonce: createMarkerNonce() })
         inert = true
         return
       }
-      // The entry is reused as a response when the island mounts again,
-      // with the HTML captured here.
+      // The entry is reused as a response when the island mounts again, with the HTML captured here.
       entry.nonce = markerNonces.nonce
       entry.nonces = markerNonces.nonces
       entry.html = outerHTMLOf(el, markerNonces.nonce)
@@ -201,10 +197,8 @@ function reboundNoncesOf (nuxtApp: NuxtApp, islandKey: string): Map<string, stri
   return rebound
 }
 
-/**
- * Rules for an island fetched from another app at `source`, including the chunks it may load
- * when `dangerouslyLoadClientComponents` is set.
- */
+// Rules for an island fetched from another app at `source`.
+// They include the chunks it may load when `dangerouslyLoadClientComponents` is set.
 function remoteOf (props: Pick<NuxtIslandProps, 'source' | 'dangerouslyLoadClientComponents'>, data: Partial<NuxtIslandResponse> | undefined): RemoteIsland | undefined {
   if (!remoteComponentIslands || !props.source) { return }
   return {

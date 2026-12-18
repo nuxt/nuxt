@@ -69,8 +69,8 @@ export function chain<T, R> (
   return isPromise(value) ? value.then(fn) : fn(value)
 }
 
-// Like Vue's `unrollBuffer`: items are read from the live buffer one at a time,
-// so content pushed after an awaited item is still included.
+// Like Vue's `unrollBuffer`, items are read from the live buffer one at a time.
+// Content pushed after an awaited item is still included.
 async function unrollAsync (buffer: SSRBuffer, from: number, html: string): Promise<string> {
   for (let i = from; i < buffer.length; i++) {
     let item = buffer[i]!

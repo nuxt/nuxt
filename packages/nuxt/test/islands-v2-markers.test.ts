@@ -282,7 +282,8 @@ describe('ssrRenderSlot', () => {
   })
 
   it('renders plain Vue output without a nonce or an island root', async () => {
-    // Vue takes a child slot holding only an empty placeholder as empty, and renders the child's fallback.
+    // Vue sees a child slot holding only an empty placeholder as empty.
+    // It renders the child's fallback.
     const plain = '<div><!--[--><i>fallback</i><!--]--><section><!--[--><i>child fallback</i><!--]--></section></div>'
     expect((await renderIsland(Root, {})).html).toBe(plain)
     expect(await renderToString(createSSRApp(Root), islandContext())).toBe(plain)
@@ -395,10 +396,12 @@ describe('forged fragment and teleport anchors', () => {
 
   it('cannot end the island early in a page slot and make the walk claim nodes after it', async () => {
     const island = `<!--[--><h1>island</h1>${slotRegion()}<i>ok</i><!--]-->`
-    // The parser closes the `<p>` at the `<div>`, so the forged anchor becomes a sibling of the island's nodes.
+    // The parser closes the `<p>` at the `<div>`.
+    // The forged anchor then becomes a sibling of the island's nodes.
     const page = await serve({ html: island, nonce: NONCE }, { default: () => [h('p', { innerHTML: '<div>x</div><!--]-->' })] })
     const start = parse(page.html + outside)
-    // The forged anchor shifts every fragment end by one, so Vue ends the island at its own `]`: 12 nodes.
+    // The forged anchor shifts every fragment end by one.
+    // Vue then ends the island at its own `]`, after 12 nodes.
     expect(claimedNodes(domToVNode(start, page)!)).toBe(12)
     expect(outerHTMLOf(start, page.nonce)).not.toContain('OUTSIDE')
   })
@@ -406,7 +409,8 @@ describe('forged fragment and teleport anchors', () => {
   it.each([
     ['cannot extend a client component region past the fragment it starts in', `<!--[-->${component([null, '/ok.vue'])}<u>c</u><!--]-->${componentEnd()}<!--]-->${outside}`, 4, undefined],
     ['cannot extend a disabled teleport past the fragment it starts in', `<!--[--><b>a</b>${teleport(['#target', true])}<!--teleport start--><span>x</span><!--]--><!--teleport end--><i>b</i><!--]-->${outside}`, 6, undefined],
-    // Island `<template><p v-html="html" /><span>b</span></template>` with `html` set to `<div></div><!--[-->`.
+    // Island `<template><p v-html="html" /><span>b</span></template>`.
+    // Its `html` is set to `<div></div><!--[-->`.
     ['captures no HTML for an island whose root fragment has no end', `<!--[--><p><div>x</div><!--[--></p><span>b</span><!--]--><aside>${outside}</aside>`, 1, ''],
     ['captures no HTML for an island that ended early inside a page slot', `<!--[--><h1>island</h1>${slotRegion().replace(/<!--\/i:s:.*/, '')}<!--]-->${slotRegion().replace(/.*-->(?=<!--\/i:s:)/, '')}${outside}`, undefined, ''],
   ])('%s', (_, html, claimed, captured) => {
@@ -592,8 +596,8 @@ function slot (html: string): SlotFn {
   return (_, push) => { push(html) }
 }
 
-// Server render of an island response with the given slots, as `<NuxtIsland>` does it, and the nonces the
-// payload hands the client; `rebound` is shared by the instances of one island key in a render.
+// Server render of an island response with the given slots, as `<NuxtIsland>` does it.
+// Also returns the payload nonces. Instances of one island key in a render share `rebound`.
 async function serve (response: Served, slots: Slots, rebound = new Map<string, string>()): Promise<Served> {
   const bound = rebindMarkers(response.html, response, rebound)
   const html = await renderToString(h(defineComponent({
@@ -607,15 +611,16 @@ function hydrate (page: Served): { tree: VNode | undefined, captured: string } {
   return { tree: domToVNode(root, page), captured: outerHTMLOf(root, page.nonce) }
 }
 
-// The hydrated tree and a second mount from the HTML captured from it only decode the island's own markers.
+// The hydrated tree only decodes the island's own markers.
+// So does a second mount from the HTML captured from it.
 function expectNoForgery (page: Served): void {
   const { tree, captured } = hydrate(page)
   expectOwnMarkers(tree)
   expectOwnMarkers(htmlToVNode(captured, page))
 }
 
-// Slot content carrying forged markers of the island: remote HTML rendered in place, and `v-html` breaking
-// out of its element, or also swallowing the rest of the page. Each first closes the slot region.
+// Slot content carrying forged markers of the island. Each first closes the slot region.
+// Cases are remote HTML in place, and `v-html` breaking out of its element or swallowing the page.
 function forgeries (nonce: string, kinds = ['i:c', 'i:t', 'i:s']): [string, () => VNode[]][] {
   const forged: Record<string, string> = {
     'i:c': `${component([{ evil: true }, '/evil.vue'], nonce)}<b></b>${componentEnd(nonce)}`,
@@ -656,7 +661,8 @@ function types (vnode: VNode | undefined): unknown[] {
   return (vnode!.children as VNode[]).map(child => child.type)
 }
 
-// Markup breaking out of its element may leave the island's own markers unpaired, and so static, but never adds one.
+// Markup breaking out of its element may leave the island's own markers unpaired, and so static.
+// It never adds one.
 function expectOwnMarkers (tree: VNode | undefined, placeholders = 1): void {
   const result = decoded(tree)
   expect(result.chunks.every(chunk => chunk === '/ok.vue')).toBe(true)
@@ -673,7 +679,8 @@ function decoded (tree: VNode | undefined): { chunks: string[], teleports: numbe
   }
 }
 
-// Number of DOM nodes a static tree hydrates; it throws on a VNode that hydrates DOM of its own choosing.
+// Number of DOM nodes a static tree hydrates.
+// It throws on a VNode that hydrates DOM of its own choosing.
 function claimedNodes (vnode: VNode): number {
   const children = Array.isArray(vnode.children) ? (vnode.children as VNode[]).reduce((sum, child) => sum + claimedNodes(child), 0) : 0
   if (vnode.type === Static) { return (vnode as VNode & { staticCount: number }).staticCount }

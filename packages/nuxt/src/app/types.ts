@@ -148,8 +148,9 @@ export interface NuxtPayload {
    */
   buildId?: string
   /**
-   * Marker nonces of each islands v2 island in the HTML, by island key. Hydration trusts no other
-   * nonces, as this stays in the inline payload, the only part always from the render of the HTML.
+   * Marker nonces of each islands v2 island in the HTML, by island key.
+   * Hydration trusts no other nonces.
+   * This stays in the inline payload, the only part always from the render of the HTML.
    *
    * @remarks `0` marks an island whose HTML holds no marker
    * @internal
@@ -202,8 +203,8 @@ export interface NuxtSSRContext extends SSRContext {
 }
 
 /**
- * Marker prefixes of one render, such as `i:c:NONCE`. The nonce is a random string each render
- * creates, and a comment only counts as a marker when its prefix holds a nonce the client accepts.
+ * Marker prefixes of one render, such as `i:c:NONCE`. Each render creates a random nonce.
+ * A comment only counts as a marker when its prefix holds a nonce the client accepts.
  */
 export interface MarkerSet {
   nonce: string
@@ -217,16 +218,16 @@ export interface MarkerSet {
 export interface IslandRenderState {
   markers: MarkerSet
   /**
-   * nonce of the nested islands this render includes
+   * Nonces of the nested islands this render includes.
    */
   nested: Set<string>
   /**
-   * Client path of each chunk the `v-load-client` components of this render load, by chunk ref,
-   * so a remote host can import them.
+   * Client path of each chunk the `v-load-client` components of this render load, by chunk ref.
+   * A remote host imports them from there.
    */
   chunks: Record<string, string>
   /**
-   * VNode of the island component itself
+   * VNode of the island component itself.
    */
   root?: VNode
 }
@@ -266,8 +267,8 @@ export interface NuxtIslandResponse {
    */
   nonces?: string[]
   /**
-   * Client path of each chunk the islands v2 `v-load-client` components load, by chunk ref, relative
-   * to the app base URL. Only an app with `remoteIsland` enabled sends it.
+   * Client path of each chunk the islands v2 `v-load-client` components load, by chunk ref.
+   * Paths are relative to the app base URL. Only an app with `remoteIsland` enabled sends it.
    */
   chunks?: Record<string, string>
   head: SerializableHead
