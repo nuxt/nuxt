@@ -160,4 +160,31 @@ describe('an error thrown after the shell has streamed', () => {
     await followUp.text()
     expect(followUp.status).toBe(200)
   })
+
+  it('keeps the error frame active until a streamed `/__nuxt_error` render finishes', async () => {
+    let nestedError: unknown
+    const browserInit = { headers: { 'user-agent': 'Mozilla/5.0' } }
+    const renderer = createNuxtRenderer({
+      ...options,
+      getRouteRules: () => ({ ssr: true, streaming: true }),
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:html:close' && nestedError === undefined) {
+            await Promise.resolve()
+            const sub = createEvent('/__nuxt_error', browserInit)
+            ;(sub.context as { nuxt?: Record<string, unknown> }).nuxt = { '~rendering-error': true }
+            nestedError = await renderer.fetch(sub).catch(error => error)
+          }
+        },
+      }),
+    })
+
+    const outer = createEvent('/__nuxt_error', browserInit)
+    ;(outer.context as { nuxt?: Record<string, unknown> }).nuxt = { '~rendering-error': true }
+    const response = await renderer.fetch(outer)
+    await response.text()
+
+    expect(response.status).toBe(200)
+    expect(nestedError).toMatchObject({ status: 404, statusText: 'Page Not Found: /__nuxt_error' })
+  })
 })

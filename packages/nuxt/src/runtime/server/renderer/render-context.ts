@@ -48,18 +48,25 @@ function finishFrame<T> (frame: Frame, run: () => Promise<T>): Promise<T> {
   }
 }
 
-export function holdRenderFrameUntil (done: Promise<unknown>): void {
-  const frames = getRenderStorage()?.getStore()?.frames
-  const current = frames?.[frames.length - 1]
-  if (!current || !current.active) {
+function holdFrame (frame: Frame | undefined, done: Promise<unknown>): void {
+  if (!frame || !frame.active) {
     return
   }
-  current.pending = (current.pending ?? 0) + 1
+  frame.pending = (frame.pending ?? 0) + 1
   done.finally(() => {
-    if (--current.pending! === 0 && current.settled) {
-      current.active = false
+    if (--frame.pending! === 0 && frame.settled) {
+      frame.active = false
     }
   })
+}
+
+export function holdRenderFrameUntil (done: Promise<unknown>): void {
+  const store = getRenderStorage()?.getStore()
+  if (!store) {
+    return
+  }
+  holdFrame(store.frames[store.frames.length - 1], done)
+  holdFrame(store.errorFrames[store.errorFrames.length - 1], done)
 }
 
 export function isRenderingError (): boolean {
