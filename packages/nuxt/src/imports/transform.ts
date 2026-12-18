@@ -18,7 +18,7 @@ const DOLLAR_FETCH_RE = /(?<![\w$.])\$fetch\b/
 const IDENT_RE = /[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*/gu
 
 interface TransformPluginOptions {
-  ctx: Pick<Unimport, 'injectImports'> & Partial<Pick<Unimport, 'getImportMap'>>
+  ctx: Pick<Unimport, 'injectImports'> & Partial<Pick<Unimport, 'getImportMap' | 'getImports'>>
   options: Partial<ImportsOptions>
   sourcemap?: boolean
   /**
@@ -72,10 +72,14 @@ function hasAnyAutoImport (code: string, importMap: Map<string, Import>) {
   return false
 }
 
-const SIMPLE_VIRTUAL_IMPORT_RE = /^[ \t]*import[ \t]*\{([^}]+)\}[ \t]*from[ \t]*(['"])([^'"]+)\2[ \t]*;?/gm
+const SIMPLE_VIRTUAL_IMPORT_RE = /^[ \t]*import[ \t]*\{([^}\r\n]+)\}[ \t]*from[ \t]*(['"])([^'"]+)\2[ \t]*;?/gm
 const SIMPLE_SPECIFIER_RE = /^([a-z_$][\w$]*)(?:\s+as\s+([a-z_$][\w$]*))?$/i
+const LINE_CONTINUATION_RE = /\\[\r\n\u2028\u2029]/
 
 function countOccurrences (code: string, needle: string): number {
+  if (!needle) {
+    return 0
+  }
   let count = 0
   let pos = 0
   while ((pos = code.indexOf(needle, pos)) !== -1) {
@@ -114,7 +118,7 @@ function rewriteVirtualImportsRegexFast (
     return undefined
   }
   const prefix = code.slice(0, lastEnd)
-  if (prefix.includes('<') || prefix.includes('/*') || prefix.includes('`') || prefix.includes('\\\n')) {
+  if (prefix.includes('<') || prefix.includes('/*') || prefix.includes('`') || LINE_CONTINUATION_RE.test(prefix)) {
     return undefined
   }
 
@@ -228,13 +232,17 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
   const hasCustomAddons = Array.isArray(options.addons)
     ? options.addons.length > 0
     : !!(options.addons?.addons?.length)
-  const virtualImports = options.virtualImports?.length ? options.virtualImports : ['#imports']
+  const canUseFastVirtualRewrite = !hasCustomAddons && !options.collectMeta && !options.resolveId && !options.mergeExisting
+  const disableComments = (options.commentsDisable ?? ['@unimport-disable', '@imports-disable']).filter(Boolean)
+  const filteredVirtualImports = options.virtualImports?.filter(Boolean)
+  const virtualImports = filteredVirtualImports?.length ? filteredVirtualImports : ['#imports']
   const virtualImportSet = new Set(virtualImports)
   const virtualImportsRE = virtualImports.length === 1 && virtualImports[0] === '#imports'
     ? IMPORTS_RE
     : new RegExp(`(['"])(?:${virtualImports.map(v => escapeRE(v)).join('|')})\\1`)
   const nodeModuleCodeRE = new RegExp(`(?:${virtualImports.map(v => escapeRE(v)).join('|')}|\\$fetch\\b)`)
 
+  let cachedImportsRef: Import[] | undefined
   let cachedImportMap: Map<string, Import> | undefined
   async function getImportMap () {
     if (isProd && cachedImportMap) {
@@ -269,6 +277,15 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
       return
     }
 
+    if (prodTransformCache && ctx.getImports) {
+      const currentImports = await ctx.getImports()
+      if (currentImports !== cachedImportsRef) {
+        cachedImportsRef = currentImports
+        cachedImportMap = undefined
+        prodTransformCache.clear()
+      }
+    }
+
     const env = (this as { environment?: { config?: { build?: { sourcemap?: unknown } } } } | undefined)?.environment
     const needsSourcemap = env ? Boolean(env.config?.build?.sourcemap) : Boolean(sourcemap)
     const cacheKey = prodTransformCache ? `${needsSourcemap ? '1' : '0'}${isNodeModule ? 'n' : 'a'}\0${id}\0${code}` : undefined
@@ -283,7 +300,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
     if (!skipMainInject && !hasVirtualImport && !hasCustomAddons) {
       if (!autoImportEnabled) {
         skipMainInject = true
-      } else if (!code.includes('_ctx.') && !code.includes('resolveDirective')) {
+      } else if (!code.includes('_ctx.') && !code.includes('resolveDirective') && !code.includes('\\u')) {
         importMap = await getImportMap()
         if (importMap && !hasAnyAutoImport(code, importMap)) {
           skipMainInject = true
@@ -299,7 +316,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
     }
 
     let fastVirtualResult: { s: MagicString, imports: Import[] } | undefined
-    if (!skipMainInject && !autoImportEnabled && hasVirtualImport && !hasCustomAddons) {
+    if (!skipMainInject && !autoImportEnabled && hasVirtualImport && canUseFastVirtualRewrite && !disableComments.some(c => code.includes(c))) {
       importMap ??= await getImportMap()
       if (importMap) {
         fastVirtualResult = rewriteVirtualImportsFast(code, id, importMap, virtualImportSet)
@@ -312,7 +329,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
 
     if (usesFetch && !imports.some(i => (i.as ?? i.name) === '$fetch')) {
       importMap ??= autoImportEnabled ? await getImportMap() : undefined
-      if (skipMainInject || !autoImportEnabled || !importMap?.has('$fetch')) {
+      if (skipMainInject || !autoImportEnabled || Boolean(options.resolveId) || !importMap?.has('$fetch')) {
         await fetchCtx.injectImports(s, id, { autoImport: true })
       }
     }
@@ -372,9 +389,13 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
   if (meta.framework === 'vite') {
     const userInclude = options.transform?.include?.length ? options.transform.include : undefined
     const userExclude = options.transform?.exclude?.length ? options.transform.exclude : undefined
-    const stripFlags = (patterns: RegExp[]) => patterns.map(p => (p.global || p.sticky) ? new RegExp(p.source, p.flags.replace(/[gy]/g, '')) : p)
-    const includePatterns = userInclude ? stripFlags(userInclude) : undefined
-    const excludePatterns = userExclude ? stripFlags(userExclude) : undefined
+    const normalizeFilterPatterns = (patterns: RegExp[]) => patterns.map(p => p.sticky
+      ? new RegExp(`^(?:${p.source})`, p.flags.replace(/[gy]/g, ''))
+      : p.global
+        ? new RegExp(p.source, p.flags.replace(/g/g, ''))
+        : p)
+    const includePatterns = userInclude ? normalizeFilterPatterns(userInclude) : undefined
+    const excludePatterns = userExclude ? normalizeFilterPatterns(userExclude) : undefined
 
     const plugins: UnpluginOptions[] = [
       {

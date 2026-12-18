@@ -165,6 +165,55 @@ describe('imports:transform', () => {
     expect(withMap.map?.mappings).toBeTruthy()
     expect(await run(false)).toBe(withoutMap)
     expect(await run(true)).toBe(withMap)
+
+    await localCtx.modifyDynamicImports((imports) => {
+      imports.push({ name: 'ref', from: 'vue-next', priority: 10 })
+    })
+    const updated = await run(false)
+    expect(updated.code).toMatch(/import\s*\{\s*ref\s*\}\s*from\s*['"]vue-next['"]/)
+  })
+
+  it('should handle empty virtualImports, CRLF continuations, escaped identifiers, and unimport options', async () => {
+    const emptyVirtualCtx = createUnimport({ parser: 'oxc', virtualImports: ['', '#imports'], imports: [{ name: 'ref', from: 'vue' }] })
+    const emptyVirtualPlugin = TransformPlugin({
+      ctx: emptyVirtualCtx,
+      options: { autoImport: false, virtualImports: ['', '#imports'] },
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const emptyVirtualResult = await emptyVirtualPlugin.transform.call({}, 'import { ref } from \'#imports\'\nexport const x = ref(0)', '/project/a.ts')
+    expect(emptyVirtualResult?.code).toContain('from \'vue\'')
+
+    const crlfSource = 'const s = "a\\\r\nimport { ref } from \'#imports\'\r\n"'
+    expect((await emptyVirtualPlugin.transform.call({}, crlfSource, '/project/crlf.ts'))?.code ?? crlfSource).toBe(crlfSource)
+
+    const escapedCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'ref', from: 'vue' }] })
+    const escapedPlugin = TransformPlugin({ ctx: escapedCtx, options: { autoImport: true } }).raw({}, { framework: 'rollup', versions: {} }) as any
+    expect((await escapedPlugin.transform.call({}, 'export const x = r\\u0065f(0)', '/project/esc.ts'))?.code).toContain('from \'vue\'')
+
+    const metaCtx = createUnimport({
+      parser: 'oxc',
+      virtualImports: ['#imports'],
+      imports: [{ name: 'ref', from: 'vue' }],
+      collectMeta: true,
+      resolveId: id => id === 'vue' ? 'vue-shim' : undefined,
+    })
+    const metaPlugin = TransformPlugin({
+      ctx: metaCtx,
+      options: { autoImport: false, collectMeta: true, resolveId: id => id === 'vue' ? 'vue-shim' : undefined },
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const metaRes = await metaPlugin.transform.call({}, 'import { ref } from \'#imports\'\nexport const x = ref(0)', '/project/meta.ts')
+    expect(metaRes?.code).toContain('vue-shim')
+    expect(metaCtx.getMetadata()?.injectionsUsageMap.get('ref')).toBeDefined()
+
+    const disabledSource = '// @imports-disable\nimport { ref } from \'#imports\'\nexport const x = ref(0)'
+    expect(await emptyVirtualPlugin.transform.call({}, disabledSource, '/project/disabled.ts')).toBeUndefined()
+
+    const stickyPlugins = [TransformPlugin({
+      ctx: escapedCtx,
+      options: { autoImport: true, transform: { exclude: [/features/y] } },
+    }).raw({}, { framework: 'vite', versions: {} })].flat() as Array<{ transform: { filter: { id: { exclude: RegExp[] } } } }>
+    const exclude = stickyPlugins[0]!.transform.filter.id.exclude
+    expect(exclude.some(re => re.test('/app/features/page.ts'))).toBe(false)
+    expect(exclude.some(re => re.test('features/page.ts'))).toBe(true)
   })
 
   describe('vite split transform filters', () => {
