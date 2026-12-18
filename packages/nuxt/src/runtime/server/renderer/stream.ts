@@ -452,7 +452,6 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
     },
     cancel (reason) {
-      finishStream()
       // Client disconnected (or downstream cancelled). Stop Vue from rendering,
       // otherwise it keeps walking the component tree until completion,
       // burning CPU/memory on abandoned requests.
