@@ -206,7 +206,8 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             && !nuxtApp.payload.serverRendered
             && initialError !== undefined
             && error.value === initialError
-            && (!!to.redirectedFrom || (!!initialRoute && (to.path !== initialRoute.path || to.hash !== initialRoute.hash || !isSameQuery(to.query, initialRoute.query))))
+            && !!initialRoute
+            && (to.path !== initialRoute.path || to.hash !== initialRoute.hash || !isSameQuery(to.query, initialRoute.query))
           if (!nuxtApp.isHydrating || redirectedFromInitialError) {
             // Clear any existing errors
             await nuxtApp.runWithContext(clearError)
