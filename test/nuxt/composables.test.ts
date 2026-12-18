@@ -384,6 +384,31 @@ describe('errors', () => {
       expect(calls).toEqual([{ redirect: '/?pending=first' }, { redirect: '/?pending=second' }])
     })
 
+    it('should notify `app:error:cleared` of an explicit clear while a redirect is pending', async () => {
+      let release: (() => void) | undefined
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.pending !== undefined) {
+          return new Promise<void>((resolve) => { release = resolve })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      const calls: unknown[] = []
+      onTestFinished(useNuxtApp().hook('app:error:cleared', (options) => { calls.push(options) }))
+
+      showError('boom')
+      const redirected = clearError({ redirect: '/?pending' })
+      await vi.waitFor(() => expect(release).toBeDefined())
+
+      await clearError()
+      expect(useError().value).toBeUndefined()
+
+      release!()
+      await redirected
+
+      expect(calls).toEqual([{ redirect: '/?pending' }, {}])
+    })
+
     it('should keep a fatal error raised while redirecting', async () => {
       const middleware = defineNuxtRouteMiddleware((to) => {
         if (to.query.forbidden !== undefined) {

@@ -84,15 +84,14 @@ export const _showErrorUnlessCrawler = async (nuxtApp: NuxtApp, error: Error): P
   await nuxtApp.runWithContext(() => showError(createErrorFromThrown(error)))
 }
 
-/** @since 3.0.0 */
-export const clearError = async (options: { redirect?: string } = {}): Promise<void> => {
+const clearErrorWith = async (options: { redirect?: string }, afterNavigation: boolean): Promise<void> => {
   const nuxtApp = useNuxtApp()
   const error = useError()
   const cleared = error.value
   const clearing = { error: cleared }
 
-  // the navigation a pending `clearError({ redirect })` started clears the same error again
-  if (options.redirect || !cleared || cleared !== nuxtApp['~clearingError']?.error) {
+  // a pending `clearError({ redirect })` already told listeners about the error it is clearing
+  if (!afterNavigation || !cleared || cleared !== nuxtApp['~clearingError']?.error) {
     nuxtApp.callHook('app:error:cleared', options)?.catch(hookError => console.error('[nuxt] Error in `app:error:cleared` hook', hookError))
   }
 
@@ -118,3 +117,14 @@ export const clearError = async (options: { redirect?: string } = {}): Promise<v
     }
   }
 }
+
+/** @since 3.0.0 */
+export const clearError = (options: { redirect?: string } = {}): Promise<void> => clearErrorWith(options, false)
+
+/**
+ * Clear the error left by a failed render once a navigation settled, without notifying
+ * `app:error:cleared` for an error a pending `clearError({ redirect })` is already clearing.
+ *
+ * @internal
+ */
+export const _clearErrorAfterNavigation = (): Promise<void> => clearErrorWith({}, true)
