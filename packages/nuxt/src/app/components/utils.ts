@@ -184,14 +184,19 @@ export function _mergeTransitionProps (routeProps: TransitionProps[]): Transitio
   return defu(..._props as [TransitionProps, TransitionProps])
 }
 
-export function _startTransition (nuxtApp: NuxtApp): void {
+export function _startTransition (nuxtApp: NuxtApp, delaysEnter = true): void {
   nuxtApp['~transitionPromise'] ||= new Promise((resolve) => {
     nuxtApp['~transitionFinish'] = resolve
   })
+  // unless told otherwise, assume the new content only enters once the old content has left (`out-in`)
+  if (delaysEnter) {
+    nuxtApp['~transitionDelaysEnter'] = true
+  }
 }
 
 export function _finishTransition (nuxtApp: NuxtApp): void {
   nuxtApp['~transitionFinish']?.()
   delete nuxtApp['~transitionFinish']
   delete nuxtApp['~transitionPromise']
+  delete nuxtApp['~transitionDelaysEnter']
 }
