@@ -2,10 +2,11 @@ import { extname, normalize } from 'pathe'
 import { tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
 import { klona } from 'klona'
-import { parseAndWalk } from 'oxc-walker'
+import { walk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
 
 import { getLoader, parseModuleId } from '../core/utils/index.ts'
+import { parseModule } from '../core/utils/parse.ts'
 import { findOptionsApiSetupBody, findSFCScriptBlocks, getStaticPropertyKey, unwrapStaticExpression } from '../core/utils/parse-utils.ts'
 import { linkToAlias, logger, offsetToPosition } from '../utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
@@ -234,10 +235,13 @@ export function locatePageMetaKey (contents: string, absolutePath: string, key: 
   for (const script of scriptBlocks) {
     if (!script.code.includes('definePageMeta')) { continue }
     let call: ESTree.CallExpression | undefined
-    parseAndWalk(script.code, absolutePath.replace(/\.\w+$/, '.' + script.loader), (node) => {
-      if (!call && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'definePageMeta') {
-        call = node
-      }
+    const { program } = parseModule(script.code, absolutePath.replace(/\.\w+$/, '.' + script.loader), { lang: script.loader })
+    walk(program, {
+      enter (node) {
+        if (!call && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'definePageMeta') {
+          call = node
+        }
+      },
     })
     const argument = unwrapStaticExpression(call?.arguments[0])
     if (argument?.type !== 'ObjectExpression') { continue }
@@ -289,10 +293,13 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
 
     const macroCalls: Array<{ fnName: string, node: ESTree.CallExpression }> = []
 
-    const { program } = parseAndWalk(script.code, absolutePath.replace(/\.\w+$/, '.' + script.loader), (node) => {
-      if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && PAGE_META_MACRO_NAMES.has(node.callee.name)) {
-        macroCalls.push({ fnName: node.callee.name, node })
-      }
+    const { program } = parseModule(script.code, absolutePath.replace(/\.\w+$/, '.' + script.loader), { lang: script.loader })
+    walk(program, {
+      enter (node) {
+        if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && PAGE_META_MACRO_NAMES.has(node.callee.name)) {
+          macroCalls.push({ fnName: node.callee.name, node })
+        }
+      },
     })
 
     const topLevelCalls = new Set<ESTree.Node>()

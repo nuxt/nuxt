@@ -51,6 +51,40 @@ describe('unctx transform in nuxt', () => {
       })"
     `)
   })
+
+  it('should skip script setup pages without async target calls and respect per-environment sourcemaps', async () => {
+    const setupPage = `
+      definePageMeta({ layout: 'default', middleware: ['auth'] })
+      export default {
+        async setup () {
+          await Promise.resolve()
+        }
+      }
+    `
+    expect(await transform(setupPage, 'page.vue')).toBeUndefined()
+
+    const pluginCode = `
+      export default defineNuxtPlugin({
+        async setup () {
+          await Promise.resolve()
+        }
+      })
+    `
+    const transformerOptions = {
+      helperModule: 'unctx',
+      asyncFunctions: ['defineNuxtPlugin'],
+      objectDefinitions: { defineNuxtPlugin: ['setup'] },
+    }
+    const plugin = UnctxTransformPlugin({ sourcemap: true, transformerOptions }).raw({}, {} as any) as any
+    const noMap = await plugin.transform.handler.call({ environment: { config: { build: { sourcemap: false } } } }, pluginCode, 'a.ts')
+    expect(noMap).toBeDefined()
+    expect(noMap.code).toContain('executeAsync as __executeAsync')
+    expect(noMap.map).toBeUndefined()
+    const withMap = await plugin.transform.handler.call({ environment: { config: { build: { sourcemap: true } } } }, pluginCode, 'a.ts')
+    expect(withMap).toBeDefined()
+    expect(withMap.code).toBe(noMap.code)
+    expect(withMap.map).toBeDefined()
+  })
 })
 
 function transform (code: string, id = 'app.vue') {
