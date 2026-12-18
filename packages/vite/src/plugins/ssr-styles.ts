@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import type { Plugin, Rollup } from 'vite'
-import { basename, dirname, relative, resolve } from 'pathe'
+import { basename, dirname, isAbsolute, relative, resolve } from 'pathe'
 import { genArrayFromRaw, genImport, genObjectFromRawEntries } from 'knitwork'
 import { filename as _filename } from 'pathe/utils'
 import { setBuildOutput } from '@nuxt/kit'
@@ -546,9 +546,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
             if (environment.name === 'ssr' && STYLE_QUERY_RE.test(id) && !STYLE_WITH_EXPORTS_RE.test(id)) {
               return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
             }
-            if (environment.name === 'ssr' && IS_CSS_RE.test(id) && !id.includes('?') && !MODULE_STYLE_RE.test(id)) {
+            if (environment.name === 'ssr' && !environment.config?.build?.ssrEmitAssets && IS_CSS_RE.test(id) && !id.includes('?') && !MODULE_STYLE_RE.test(id)) {
               const res = await this.resolve(id, importer, { ..._options, skipSelf: true })
-              if (res && !res.external && IS_CSS_RE.test(res.id) && !res.id.includes('?') && !MODULE_STYLE_RE.test(res.id)) {
+              if (res && !res.external && isAbsolute(res.id) && IS_CSS_RE.test(res.id) && !res.id.includes('?') && !MODULE_STYLE_RE.test(res.id)) {
                 return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
               }
               return res

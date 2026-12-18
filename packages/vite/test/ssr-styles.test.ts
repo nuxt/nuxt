@@ -241,7 +241,7 @@ describe('ssr styles', () => {
 })
 
 describe('SSRStylesPlugin SSR resolution and extraction', () => {
-  function createSSRPlugin (components: Array<{ island?: boolean, filePath: string }> = []) {
+  function createSSRPlugin (components: Array<{ island?: boolean, filePath: string }> = [], ssrEmitAssets = false) {
     const plugin = SSRStylesPlugin({
       options: {
         dev: false,
@@ -254,7 +254,7 @@ describe('SSRStylesPlugin SSR resolution and extraction', () => {
       apps: { default: { components, pages: [] } },
       hook: vi.fn(),
     } as any) as any
-    return plugin.applyToEnvironment({ name: 'ssr' })
+    return plugin.applyToEnvironment({ name: 'ssr', config: { build: { ssrEmitAssets } } })
   }
 
   it.each([
@@ -263,6 +263,8 @@ describe('SSRStylesPlugin SSR resolution and extraction', () => {
     '/project/theme.css?raw',
     '/project/theme.css?url',
     '/project/theme.module.css',
+    '\0virtual:theme.css',
+    'virtual:theme.css',
   ])('does not stub CSS-like requests that resolve to %s', async (resolvedId) => {
     const ssr = createSSRPlugin()
     const resolved = { id: resolvedId }
@@ -273,6 +275,18 @@ describe('SSRStylesPlugin SSR resolution and extraction', () => {
       {},
     )
     expect(result).toEqual(resolved)
+  })
+
+  it('does not stub bare SSR CSS when build.ssrEmitAssets is enabled', async () => {
+    const ssr = createSSRPlugin([], true)
+    const resolved = { id: '/project/global.css' }
+    const result = await ssr.resolveId.handler.call(
+      { resolve: vi.fn().mockResolvedValue(resolved) },
+      './global.css',
+      '/project/app.vue',
+      {},
+    )
+    expect(result).toEqual({ ...resolved, moduleSideEffects: false })
   })
 
   it.each([
