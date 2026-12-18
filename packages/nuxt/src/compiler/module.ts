@@ -3,13 +3,16 @@ import { buildDiagnostics, isWithinDir } from '@nuxt/kit/internal'
 import type { CompilerScanDir, KeyedFunction, NuxtOptions } from '@nuxt/schema'
 import type { ScanPlugin, ScanPluginFilter } from './types.ts'
 import { resolve } from 'pathe'
-import { DECLARATION_EXTENSIONS, isDirectorySync, linkToAlias, normalizeExtension, toArray } from '../utils.ts'
+import { DECLARATION_EXTENSIONS, JS_EXT_RE, isDirectorySync, linkToAlias, normalizeExtension, toArray } from '../utils.ts'
 import { createScanPluginContext, matchWithStringOrRegex } from './utils.ts'
+import { type Stats, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { KeyedFunctionFactoriesPlugin, KeyedFunctionFactoriesScanPlugin, scanFileForFactories } from './plugins/keyed-function-factories.ts'
 import type { KeyedFunctionFactoriesScanResult } from './plugins/keyed-function-factories.ts'
 import type { Unimport } from 'unimport'
 import { KeyedFunctionsPlugin } from './plugins/keyed-functions.ts'
+
+const NODE_MODULES_RE = /[\\/]node_modules[\\/]/
 
 export default defineNuxtModule<NuxtOptions['compiler']>({
   meta: {
@@ -25,9 +28,33 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
     // Shared state for HMR — populated during build:before, accessed by builder:watch
     let scanResult: KeyedFunctionFactoriesScanResult | undefined
     let scanDirPaths: string[] = []
+    let scanFilePaths = new Set<string>()
     let normalizedKeyedFunctions: KeyedFunction[] = []
 
     nuxt.hook('build:before', async () => {
+      // Files registered via `addKeyedComposableFactoryFiles()`
+      const factoryFiles: string[] = []
+      await nuxt.callHook('compiler:keyedComposableFactoryFiles', factoryFiles)
+      // Keep only JS/TS files, shared by the scan, the watcher and HMR
+      scanFilePaths = new Set()
+      for (const file of new Set(await Promise.all(factoryFiles.map(file => resolvePath(file))))) {
+        let stats: Stats | undefined
+        try {
+          stats = statSync(file, { throwIfNoEntry: false })
+        } catch (e) {
+          // e.g. `ELOOP` or `EACCES`
+          buildDiagnostics.NUXT_B1006({ file: linkToAlias(file, nuxt), cause: e })
+          continue
+        }
+        if (!stats?.isFile()) {
+          buildDiagnostics.NUXT_B1006({ file: linkToAlias(file, nuxt) })
+        } else if (!JS_EXT_RE.test(file)) {
+          buildDiagnostics.NUXT_B1041({ file: linkToAlias(file, nuxt) })
+        } else {
+          scanFilePaths.add(file)
+        }
+      }
+
       // Replace keyed function factory compiler macro placeholders with actual factories.
       addBuildPlugin(KeyedFunctionFactoriesPlugin({
         factories: nuxt.options.optimization.keyedComposableFactories,
@@ -42,7 +69,8 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
           alias: nuxt.options.alias,
         })
         scanResult = scanPlugin.result
-        await runScanPlugins([scanPlugin])
+
+        await runScanPlugins([scanPlugin], scanFilePaths)
       }
 
       // Add keys for useFetch, useAsyncData, etc.
@@ -61,7 +89,7 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
       }))
     })
 
-    async function runScanPlugins (plugins: ScanPlugin[]) {
+    async function runScanPlugins (plugins: ScanPlugin[], scanFiles: Set<string>) {
       const autoImports = await unimport?.getImports() || []
       const autoImportsToSources = new Map<string, string>(autoImports.map(i => [i.as || i.name, i.from]))
 
@@ -100,7 +128,11 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
         _filePaths.push(...files)
       }))
 
-      const filePaths = await Promise.all(_filePaths.map(filePath => resolvePath(filePath)))
+      // Deduplicate registered files and scanned directories
+      const filePaths = new Set(await Promise.all(_filePaths.map(filePath => resolvePath(filePath))))
+      for (const file of scanFiles) {
+        filePaths.add(file)
+      }
 
       // Scan the files
       for (const filePath of filePaths) {
@@ -142,12 +174,21 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
 
     // HMR: incrementally re-scan files when composable directories change
     if (nuxt.options.dev && options.scan) {
+      // Watch registered files outside of the layer directories (except `node_modules`)
+      nuxt.hook('vite:serverCreated', (server) => {
+        if (nuxt.options.experimental.watcher !== 'builder') { return }
+        const files = [...scanFilePaths].filter(file => !NODE_MODULES_RE.test(file))
+        if (files.length) {
+          server.watcher.add(files)
+        }
+      })
+
       nuxt.hook('builder:watch', async (event, relativePath) => {
         if (!scanResult || !['add', 'change', 'unlink'].includes(event)) { return }
 
         const absolutePath = resolve(nuxt.options.srcDir, relativePath)
         const isInScanDir = scanDirPaths.some(dir => isWithinDir(absolutePath, dir))
-        if (!isInScanDir) { return }
+        if (!isInScanDir && !scanFilePaths.has(absolutePath)) { return }
 
         const { fileResults, factoryNamesRegex, namesToFactoryMeta } = scanResult
 
