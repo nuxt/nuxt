@@ -50,6 +50,7 @@ import type { NuxtFramework } from './framework.ts'
 import { vueFramework } from './vue.ts'
 import { addAppPlugin, addBuiltinsAfterModules, addBuiltinsAfterServer, addBuiltinsBeforeModules } from './builtins.ts'
 import { stripDebugProxies, trackModuleMutations } from './debug-module-mutation.ts'
+import { serveBuildDir } from './dev-build-dir.ts'
 
 export function createNuxt (options: NuxtOptions): Nuxt {
   const hooks = createHooks<NuxtHooks>()
@@ -136,6 +137,7 @@ async function initNuxt (nuxt: Nuxt) {
     nuxt.hook('listen', (server) => {
       nuxt._devServerListener = server
     })
+    serveBuildDir(nuxt)
   }
 
   if (!nuxt.options.compatibilityDate.default) {
