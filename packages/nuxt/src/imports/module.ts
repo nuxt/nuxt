@@ -302,9 +302,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       await updateTemplates({
         filter: isImportsTemplate,
       })
-      if (generation === regenerationId) {
-        dynamicImportsHash = nextDynamicHash
-      }
+      dynamicImportsHash = generation === regenerationId ? nextDynamicHash : undefined
     }
 
     function isScanned (path: string) {
