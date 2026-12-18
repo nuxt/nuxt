@@ -71,9 +71,8 @@ minimumReleaseAgeExclude:
   # 1.5.1 fixes running windows `.bin` commands (tinylibs/tinyexec#207); drop once it clears the release-age window
   - tinyexec@1.5.1
 
-catalog:
-  unused: prune
-  entries: {}
+include:
+  ./pnpm-catalog.yaml: [catalog, catalog.unused]
 
 catalogs:
   app-runtime:

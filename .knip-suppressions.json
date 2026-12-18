@@ -1,7 +1,7 @@
 {
   "version": 1,
   "suppressions": {
-    "pnpm-workspace.yaml": {
+    "pnpm-catalog.yaml": {
       "catalog": {
         "default.entries": {
           "reason": "pnpm catalog setting, not a package entry"
