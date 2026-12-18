@@ -22,7 +22,7 @@ const MACRO_QUERY_RE = /[?&]macro(?:=|&|$)/
 const NUXT_COMPONENT_QUERY_RE = /[?&]nuxt_component=/
 const STYLE_QUERY_RE = /[?&]type=style/
 const CSS_SPECIFIER_HINT_RE = /\.(?:css|scss|sass|postcss|pcss|less|stylus|styl)\b|[?&]type=style/
-const ESCAPED_IMPORT_SPECIFIER_RE = /(?:import|from)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*[\r\n])*(?:'[^'\r\n]*\\|"[^"\r\n]*\\)/
+const ESCAPED_IMPORT_SPECIFIER_RE = /(?:import|from)(?:\s|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\r\n\u2028\u2029]*[\r\n\u2028\u2029])*(?:'[^'\r\n]*\\|"[^"\r\n]*\\)/
 const MODULE_STYLE_RE = /\.module\.\w+$/
 // style blocks the server bundle reads exports from: `?inline` (inlined styles, custom elements) and CSS modules
 const STYLE_WITH_EXPORTS_RE = /[?&]inline(?:&|$)|\.module\.\w+$/

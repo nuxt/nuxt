@@ -280,6 +280,8 @@ describe('SSRStylesPlugin SSR resolution and extraction', () => {
     String.raw`import "./island.\x63ss";`,
     String.raw`import "./island.\u0063ss";`,
     'import "./island.c\\\nss";',
+    'import // comment\u2028 "./island.\\x63ss";',
+    'import /* c */ "./island.\\x63ss";',
   ])('extracts CSS from static import %s', async (code) => {
     const ssr = createSSRPlugin([{ island: true, filePath: '/project/Island.vue' }])
     const emitFile = vi.fn().mockReturnValue('style-ref')
