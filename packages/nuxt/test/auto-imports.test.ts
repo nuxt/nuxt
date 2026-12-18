@@ -633,4 +633,54 @@ describe('imports regeneration', () => {
     await runWithNuxtContext(nuxt, () => nuxt.callHook('builder:watch', 'add', 'composables/c.ts'))
     expect(duplicates()).toHaveLength(1)
   })
+
+  it('retries publishing templates after a failed template update with the same imports', async () => {
+    let extra = false
+    let failNext = true
+    let publishAttempts = 0
+    const nuxt = await loadNuxt({
+      cwd: fileURLToPath(new URL('./imports-preset-fixture', import.meta.url)),
+      ready: false,
+      overrides: { dev: true, imports: { scan: false } },
+    })
+    onTestFinished(() => nuxt.close())
+    nuxt.hook('imports:extend', (imports) => {
+      if (extra) {
+        imports.push({ name: 'ref', as: 'retryProbe', from: 'vue' })
+      }
+    })
+    await nuxt.ready()
+    nuxt.hook('builder:generateApp', () => {
+      publishAttempts++
+      if (failNext) {
+        failNext = false
+        throw new Error('template update failed')
+      }
+    })
+
+    extra = true
+    await expect(runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-1.mjs', write: false }] as any,
+      undefined,
+    ))).rejects.toThrow('template update failed')
+    expect(publishAttempts).toBe(1)
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-2.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(2)
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-3.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(2)
+  })
 })

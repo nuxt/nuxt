@@ -203,6 +203,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
     let lastScannedImports: Import[] | undefined
     let importsSignature: string | undefined
     let dynamicImportsHash: string | undefined
+    let hasReportedProblems = false
     let importsVersion = 0
     let resolvedImports: Import[] = []
     let importsHash: string | undefined
@@ -235,29 +236,39 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       await nuxt.callHook('imports:extend', nextImports)
 
       const nextDynamicHash = hash(nextImports)
-      if (dynamicImportsHash !== undefined && nextDynamicHash === dynamicImportsHash) {
+      const unchanged = dynamicImportsHash !== undefined && nextDynamicHash === dynamicImportsHash
+      if (unchanged && !(nuxt.options.dev && rescan && hasReportedProblems)) {
         return
       }
-      dynamicImportsHash = nextDynamicHash
 
       const scan = problems.scan()
+      let reportedCount = 0
+      const trackedScan: ProblemScan = {
+        report (key, files, create) {
+          reportedCount++
+          scan.report(key, files, create)
+        },
+        done: () => scan.done(),
+      }
       for (const i of nextImports) {
         if (!nuxtImportSources.has(i.from)) {
           const value = i.as || i.name
           if (nuxtImports.has(value) && (!i.priority || i.priority >= 0 /* default priority */)) {
             const relativePath = isAbsolute(i.from) ? linkToAlias(i.from, nuxt) : i.from
-            scan.report(`NUXT_B6002\0${value}\0${i.from}`, isAbsolute(i.from) ? [i.from] : [], () => headDiagnostics.NUXT_B6002({ name: value, file: relativePath }))
+            trackedScan.report(`NUXT_B6002\0${value}\0${i.from}`, isAbsolute(i.from) ? [i.from] : [], () => headDiagnostics.NUXT_B6002({ name: value, file: relativePath }))
           }
         }
       }
 
-      const signature = getImportsSignature(nextImports)
-      if (importsSignature !== undefined && signature !== importsSignature) {
-        importsVersion++
-      }
-      importsSignature = signature
+      if (!unchanged) {
+        const signature = getImportsSignature(nextImports)
+        if (importsSignature !== undefined && signature !== importsSignature) {
+          importsVersion++
+        }
+        importsSignature = signature
 
-      await ctx.modifyDynamicImports(() => nextImports)
+        await ctx.modifyDynamicImports(() => nextImports)
+      }
       const registeredFiles = new Set(nextImports.map(i => i.from).filter(from => isAbsolute(from)))
 
       const readable = nuxt.options.dev
@@ -267,19 +278,27 @@ export default defineNuxtModule<NuxtOptions['imports']>({
           }))
         : () => false
       // the files a warning names are only read when this scan registered them
-      dedupingScans.set(scan, (file, name) => registeredFiles.has(file) && readable(file) ? locateExport(file, name) : file)
+      dedupingScans.set(trackedScan, (file, name) => registeredFiles.has(file) && readable(file) ? locateExport(file, name) : file)
       try {
         ctx.getInternalContext().invalidate()
         resolvedImports = await ctx.getImports()
-        importsHash = undefined
+        if (!unchanged) {
+          importsHash = undefined
+        }
       } finally {
-        dedupingScans.delete(scan)
+        dedupingScans.delete(trackedScan)
       }
-      scan.done()
+      trackedScan.done()
+      hasReportedProblems = reportedCount > 0
+
+      if (unchanged) {
+        return
+      }
 
       await updateTemplates({
         filter: isImportsTemplate,
       })
+      dynamicImportsHash = nextDynamicHash
     }
 
     function isScanned (path: string) {
