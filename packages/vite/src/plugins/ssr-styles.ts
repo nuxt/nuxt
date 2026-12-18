@@ -476,6 +476,10 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
 
   return {
     name: 'ssr-styles',
+    apply () {
+      // skip the plugin when both ssr and inlineStyles are disabled
+      return Boolean(nuxt.options.ssr || nuxt.options.features.inlineStyles)
+    },
     config (config) {
       if (!nuxt.options.features.inlineStyles) { return }
       const modules = config.css?.modules
@@ -496,6 +500,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
       }
     },
     applyToEnvironment (environment) {
+      // when ssr and inline styles are both disabled, this plugin is not needed at ssr
+      if (environment.name === 'ssr' && !nuxt.options.ssr && !nuxt.options.features.inlineStyles) { return false }
       return {
         name: `nuxt:ssr-styles:${environment.name}`,
         enforce: 'pre',
