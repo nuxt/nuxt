@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEvent, payloadError, render } from './harness'
+import { createEvent, options, payloadError, render } from './harness'
+import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/renderer/index.ts'
 
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(),
@@ -123,5 +124,40 @@ describe('an error thrown after the shell has streamed', () => {
     expect(error.message).toBe('a private message')
     expect(error.data).toEqual({ token: 'super-secret' })
     expect(error.stack).toBeTypeOf('string')
+  })
+
+  it('keeps the render frame active until a streamed render finishes', async () => {
+    let release!: () => void
+    const afterStream = new Promise<void>((r) => { release = r })
+    let nestedStatus: number | undefined
+    let detached: Promise<Response> | undefined
+    let closeHooks = 0
+    const browserInit = { headers: { 'user-agent': 'Mozilla/5.0' } }
+    const renderer = createNuxtRenderer({
+      ...options,
+      getRouteRules: () => ({ ssr: true, streaming: true }),
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:html:close' && ++closeHooks === 1) {
+            await Promise.resolve()
+            const sub = await renderer.fetch(createEvent('/', browserInit))
+            nestedStatus = sub.status
+            detached = afterStream.then(() => renderer.fetch(createEvent('/', browserInit)))
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/', browserInit))
+    await response.text()
+
+    expect(response.status).toBe(200)
+    expect(nestedStatus).toBe(508)
+    expect(closeHooks).toBe(1)
+
+    release()
+    const followUp = await detached!
+    await followUp.text()
+    expect(followUp.status).toBe(200)
   })
 })

@@ -12,6 +12,7 @@ import { entryFileName } from 'nuxt/internal/entry-chunk'
 import { APP_ROOT_CLOSE_TAG, APP_ROOT_OPEN_TAG } from './build-files'
 import type { SSRError } from './error'
 import { captureError, toPayloadError } from './error-page'
+import { holdRenderFrameUntil } from './render-context'
 import { returnRenderResponse } from './app'
 import { applyRenderOptions, joinTags, normalizeChunks, renderAppTeleports, renderDevBadge, renderDocumentOpen, stampDevBadgeNonce } from './document'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
@@ -297,6 +298,11 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     return tags
   }
 
+  let finishStream!: () => void
+  holdRenderFrameUntil(new Promise<void>((resolve) => {
+    finishStream = resolve
+  }))
+
   const outputStream = new ReadableStream<Uint8Array>({
     async start (controller) {
       try {
@@ -441,9 +447,12 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         }
         controller.enqueue(encoder.encode(APP_ROOT_CLOSE_TAG + '</body></html>'))
         controller.close()
+      } finally {
+        finishStream()
       }
     },
     cancel (reason) {
+      finishStream()
       // Client disconnected (or downstream cancelled). Stop Vue from rendering,
       // otherwise it keeps walking the component tree until completion,
       // burning CPU/memory on abandoned requests.

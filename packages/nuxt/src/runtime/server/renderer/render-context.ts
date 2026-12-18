@@ -5,17 +5,18 @@ type AsyncLocalStorageLike<T> = {
 
 type AsyncLocalStorageConstructor = new <T>() => AsyncLocalStorageLike<T>
 
-interface RenderFrame {
-  key: string
+interface Frame {
   active: boolean
+  settled?: boolean
+  pending?: number
 }
 
-interface ErrorRenderFrame {
-  active: boolean
+interface RenderFrame extends Frame {
+  key: string
 }
 
 interface RenderContext {
-  errorFrames: readonly ErrorRenderFrame[]
+  errorFrames: readonly Frame[]
   frames: readonly RenderFrame[]
 }
 
@@ -32,15 +33,33 @@ function getRenderStorage (): AsyncLocalStorageLike<RenderContext> | null {
   return (renderStorage = ALS ? new ALS<RenderContext>() : null)
 }
 
-function finishFrame<T> (frame: { active: boolean }, run: () => Promise<T>): Promise<T> {
-  try {
-    return run().finally(() => {
+function finishFrame<T> (frame: Frame, run: () => Promise<T>): Promise<T> {
+  const settle = () => {
+    frame.settled = true
+    if (!frame.pending) {
       frame.active = false
-    })
+    }
+  }
+  try {
+    return run().finally(settle)
   } catch (error) {
-    frame.active = false
+    settle()
     throw error
   }
+}
+
+export function holdRenderFrameUntil (done: Promise<unknown>): void {
+  const frames = getRenderStorage()?.getStore()?.frames
+  const current = frames?.[frames.length - 1]
+  if (!current || !current.active) {
+    return
+  }
+  current.pending = (current.pending ?? 0) + 1
+  done.finally(() => {
+    if (--current.pending! === 0 && current.settled) {
+      current.active = false
+    }
+  })
 }
 
 export function isRenderingError (): boolean {
@@ -80,7 +99,7 @@ export function runInErrorRender<T> (fn: () => Promise<T>): Promise<T> {
     return fn()
   }
   const current = storage.getStore()
-  const frame: ErrorRenderFrame = { active: true }
+  const frame: Frame = { active: true }
   return finishFrame(frame, () => storage.run({
     errorFrames: current ? [...current.errorFrames.filter(f => f.active), frame] : [frame],
     frames: current ? current.frames.filter(f => f.active) : [],
