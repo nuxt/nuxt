@@ -197,7 +197,7 @@ export function addImportProtectionPlugins (nuxt: Nuxt) {
         if (trace !== true && typeof plugin.resolveId === 'function') {
           const idFilter = createImportProtectionIdFilter(matchers)
           if (idFilter) {
-            plugin.resolveId = { order: 'pre', filter: { id: idFilter }, handler: plugin.resolveId }
+            plugin.resolveId = { filter: { id: idFilter }, handler: plugin.resolveId }
           }
         }
         return plugin

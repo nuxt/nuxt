@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { runWithNuxtContext } from '@nuxt/kit'
 import { ImpoundPlugin } from 'impound'
-import { createImportProtectionIdFilter, createImportProtectionPatterns } from '../src/core/plugins/import-protection.ts'
-import type { NuxtOptions } from '../schema.ts'
+import { addImportProtectionPlugins, createImportProtectionIdFilter, createImportProtectionPatterns } from '../src/core/plugins/import-protection.ts'
+import type { Nuxt, NuxtOptions } from '../schema.ts'
 
 const testsToTriggerOn = [
   ['~/nuxt.config', 'app.vue', true],
@@ -93,6 +94,41 @@ describe('import protection', () => {
     expect(filter!.test('./Button.vue')).toBe(false)
     expect(filter!.test('../utils/tv')).toBe(false)
     expect(filter!.test('#imports')).toBe(false)
+  })
+
+  it('should not set hook-level order pre on Vite import protection resolveId', async () => {
+    const added: Array<{ resolveId?: unknown }> = []
+    const hooks: Array<(ctx: { config: { plugins: unknown[], environments: Record<string, object> } }) => Promise<void>> = []
+    const nuxt = {
+      options: {
+        dev: false,
+        rootDir: '/root',
+        srcDir: '/root/app',
+        serverDir: '/root/server',
+        dir: { shared: 'shared' },
+        _installedModules: [],
+      },
+      hook: (name: string, fn: (ctx: { config: { plugins: unknown[], environments: Record<string, object> } }) => Promise<void>) => {
+        if (name === 'vite:extend') {
+          hooks.push(fn)
+        }
+      },
+    } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => addImportProtectionPlugins(nuxt))
+    const config = { plugins: [] as unknown[], environments: { client: {}, ssr: {} } }
+    for (const fn of hooks) {
+      await fn({ config })
+    }
+    for (const plugin of config.plugins.flat()) {
+      added.push(plugin as { resolveId?: unknown })
+    }
+    const resolveIds = added.map(p => p.resolveId).filter(Boolean) as Array<{ order?: string, filter?: { id?: RegExp } }>
+    expect(resolveIds.length).toBeGreaterThan(0)
+    for (const hook of resolveIds) {
+      expect(hook.filter?.id).toBeInstanceOf(RegExp)
+      expect(hook.order).toBeUndefined()
+    }
   })
 })
 
