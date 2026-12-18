@@ -28,6 +28,7 @@ const MODULE_STYLE_RE = /\.module\.\w+$/
 // style blocks the server bundle reads exports from: `?inline` (inlined styles, custom elements) and CSS modules
 const STYLE_WITH_EXPORTS_RE = /[?&]inline(?:&|$)|\.module\.\w+$/
 const EMPTY_STYLE_ID = '\0nuxt:ssr-styles:empty'
+const SKIP_STYLE_STUB = 'nuxt:ssr-styles:skip-stub'
 const CLIENT_BUILD_ID = '\0nuxt:ssr-styles:client-build'
 const CLIENT_BUILD_ID_RE = new RegExp(`^${escapeStringRegexp(CLIENT_BUILD_ID)}$`)
 const EMPTY_STYLE_ID_RE = new RegExp(`^${escapeStringRegexp(EMPTY_STYLE_ID)}$`)
@@ -323,7 +324,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     const key = importer === undefined ? source : `${source}\n${importer}`
     let resolved = resolveCache.get(key)
     if (!resolved) {
-      resolved = ctx.resolve(source, importer, { skipSelf: true })
+      resolved = ctx.resolve(source, importer, { skipSelf: true, custom: { [SKIP_STYLE_STUB]: true } })
       resolveCache.set(key, resolved)
     }
     return resolved
@@ -544,11 +545,14 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
             if (id === CLIENT_BUILD_ID) {
               return { id, moduleSideEffects: false }
             }
+            if (_options.custom?.[SKIP_STYLE_STUB]) {
+              return
+            }
             if (environment.name === 'ssr' && STYLE_QUERY_RE.test(id) && !STYLE_WITH_EXPORTS_RE.test(id)) {
               return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
             }
             if (environment.name === 'ssr' && !environment.config?.build?.ssrEmitAssets && IS_CSS_RE.test(id) && !id.includes('?') && !MODULE_STYLE_RE.test(id)) {
-              const res = await this.resolve(id, importer, { ..._options, skipSelf: true })
+              const res = await this.resolve(id, importer, { ..._options, skipSelf: true, custom: { ..._options.custom, [SKIP_STYLE_STUB]: true } })
               if (res && !res.external && isAbsolute(res.id) && IS_CSS_RE.test(res.id) && !res.id.includes('?') && !MODULE_STYLE_RE.test(res.id)) {
                 return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
               }

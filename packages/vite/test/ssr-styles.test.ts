@@ -209,8 +209,17 @@ describe('ssr styles', () => {
     await rm(tmpDir, { recursive: true, force: true })
     await writeFiles(tmpDir, {
       'app/global.css': '.global-marker{color:#abcdef}',
+      'app/assets/aliased.css': '.aliased-marker{padding:17px}',
       'app/named.module.css': '.namedMarker{padding:11px}',
       'app/raw.css': '.raw-marker{margin:13px}',
+      'app/pages/index.vue': [
+        '<script setup>import "~/assets/aliased.css"</script>',
+        '<template><span class="aliased-marker">index</span></template>',
+      ].join('\n'),
+      'app/pages/other.vue': [
+        '<script setup>import "~/assets/aliased.css"</script>',
+        '<template><span class="aliased-marker">other</span></template>',
+      ].join('\n'),
       'node_modules/theme/package.json': JSON.stringify({ name: 'theme', version: '1.0.0', exports: { './theme.css': './theme.module.css' } }),
       'node_modules/theme/theme.module.css': '.exported{color:#112233}',
     })
@@ -223,11 +232,11 @@ describe('ssr styles', () => {
       'import raw from "./raw.css?inline"',
       'import theme from "theme/theme.css"',
       '</script>',
-      '<template><div class="global-marker" :class="[classes.namedMarker, theme.exported]"><Styled /><pre>{{ raw }}</pre></div></template>',
+      '<template><div class="global-marker" :class="[classes.namedMarker, theme.exported]"><Styled /><NuxtPage /><pre>{{ raw }}</pre></div></template>',
     ].join('\n'))
 
     const transforms = await build()
-    expect(transforms.filter(id => /\/(?:global|imported)\.css$/.test(id))).toEqual([])
+    expect(transforms.filter(id => /\/(?:global|imported|aliased)\.css$/.test(id))).toEqual([])
     expect(transforms.some(id => id.includes('named.module.css'))).toBe(true)
     expect(transforms.some(id => id.includes('raw.css?inline'))).toBe(true)
     expect(transforms.some(id => id.includes('theme.module.css'))).toBe(true)
@@ -235,6 +244,7 @@ describe('ssr styles', () => {
     const html = await render()
     const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
     expect(styles).toContain('.global-marker{color:#abcdef}')
+    expect(styles).toContain('.aliased-marker{padding:17px}')
     expect(styles).toContain('border-width:7px')
     expect(html).toContain('<pre>.raw-marker{margin:13px}</pre>')
   }, 240 * 1000)
