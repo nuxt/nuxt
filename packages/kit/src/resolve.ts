@@ -1,4 +1,4 @@
-import { promises as fsp } from 'node:fs'
+import { existsSync, promises as fsp } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'pathe'
@@ -299,6 +299,10 @@ function existsInVFS (path: string, nuxt = tryUseNuxt()) {
  * @returns sorted array of absolute file paths
  */
 export async function resolveFiles (path: string, pattern: string | string[], opts: { followSymbolicLinks?: boolean, ignore?: string | readonly string[] } = {}): Promise<string[]> {
+  const patterns = toArray(pattern)
+  if (!patterns.some(p => p.startsWith('..') || isAbsolute(p)) && !existsSync(path)) {
+    return []
+  }
   const files: string[] = []
   for (const p of await glob(pattern, { cwd: path, followSymbolicLinks: opts.followSymbolicLinks ?? true, absolute: true, ignore: opts.ignore })) {
     if (!isIgnored(p)) {
