@@ -511,6 +511,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     },
     applyToEnvironment (environment) {
       if (environment.name !== 'client' && environment.name !== 'ssr') { return false }
+      if (environment.name === 'ssr' && !nuxt.options.ssr && !nuxt.options.features.inlineStyles) { return false }
       return {
         name: `nuxt:ssr-styles:${environment.name}`,
         enforce: 'pre',
