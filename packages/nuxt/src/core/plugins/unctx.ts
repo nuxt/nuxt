@@ -10,7 +10,7 @@ import { parseModule } from '../utils/parse.ts'
 const TRANSFORM_MARKER = '/* _processed_nuxt_unctx_transform */\n'
 const TRANSFORM_MARKER_RE = /^\/\* _processed_nuxt_unctx_transform \*\/\n/
 const AWAIT_RE = /(?<![\w$])await(?![\w$])/
-const ASYNC_FN_EXPR_RE = /(?<![\w$.])async\s*(?:\/[/*]|[<(]|function\b|[\p{ID_Start}$_][\p{ID_Continue}$]*(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*=>)/u
+const ASYNC_FN_EXPR_RE = /(?<![\w$.])async\s*(?:\/[/*]|[<(]|function\b|[\p{ID_Start}$_][\p{ID_Continue}$]*\s*(?:=>|\/[/*]))/u
 
 interface UnctxTransformPluginOptions {
   sourcemap?: boolean
