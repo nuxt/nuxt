@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEvent, payloadError, render } from './harness'
+import { createEvent, options, payloadError, render } from './harness'
+import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/renderer/index.ts'
 
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(),
@@ -123,5 +124,103 @@ describe('an error thrown after the shell has streamed', () => {
     expect(error.message).toBe('a private message')
     expect(error.data).toEqual({ token: 'super-secret' })
     expect(error.stack).toBeTypeOf('string')
+  })
+
+  it('keeps the render frame active until a streamed render finishes', async () => {
+    let release!: () => void
+    const afterStream = new Promise<void>((r) => { release = r })
+    let nestedStatus: number | undefined
+    let detached: Promise<Response> | undefined
+    let closeHooks = 0
+    const browserInit = { headers: { 'user-agent': 'Mozilla/5.0' } }
+    const renderer = createNuxtRenderer({
+      ...options,
+      getRouteRules: () => ({ ssr: true, streaming: true }),
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:html:close' && ++closeHooks === 1) {
+            await Promise.resolve()
+            const sub = await renderer.fetch(createEvent('/', browserInit))
+            nestedStatus = sub.status
+            detached = afterStream.then(() => renderer.fetch(createEvent('/', browserInit)))
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/', browserInit))
+    await response.text()
+
+    expect(response.status).toBe(200)
+    expect(nestedStatus).toBe(508)
+    expect(closeHooks).toBe(1)
+
+    release()
+    const followUp = await detached!
+    await followUp.text()
+    expect(followUp.status).toBe(200)
+  })
+
+  it('keeps the error frame active until a streamed `/__nuxt_error` render finishes', async () => {
+    let nestedError: unknown
+    const browserInit = { headers: { 'user-agent': 'Mozilla/5.0' } }
+    const renderer = createNuxtRenderer({
+      ...options,
+      getRouteRules: () => ({ ssr: true, streaming: true }),
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:html:close' && nestedError === undefined) {
+            await Promise.resolve()
+            const sub = createEvent('/__nuxt_error', browserInit)
+            ;(sub.context as { nuxt?: Record<string, unknown> }).nuxt = { '~rendering-error': true }
+            nestedError = await renderer.fetch(sub).catch(error => error)
+          }
+        },
+      }),
+    })
+
+    const outer = createEvent('/__nuxt_error', browserInit)
+    ;(outer.context as { nuxt?: Record<string, unknown> }).nuxt = { '~rendering-error': true }
+    const response = await renderer.fetch(outer)
+    await response.text()
+
+    expect(response.status).toBe(200)
+    expect(nestedError).toMatchObject({ status: 404, statusText: 'Page Not Found: /__nuxt_error' })
+  })
+
+  it('keeps the render frame active when a streamed response is cancelled while a closing hook is pending', async () => {
+    let hookEntered!: () => void
+    const entered = new Promise<void>((r) => { hookEntered = r })
+    let resumeHook!: () => void
+    const allowContinue = new Promise<void>((r) => { resumeHook = r })
+    let nestedStatus: number | undefined
+    let hookDone!: () => void
+    const finished = new Promise<void>((r) => { hookDone = r })
+    const browserInit = { headers: { 'user-agent': 'Mozilla/5.0' } }
+    let closeHooks = 0
+
+    const renderer = createNuxtRenderer({
+      ...options,
+      getRouteRules: () => ({ ssr: true, streaming: true }),
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:html:close' && ++closeHooks === 1) {
+            hookEntered()
+            await allowContinue
+            const sub = await renderer.fetch(createEvent('/', browserInit))
+            nestedStatus = sub.status
+            hookDone()
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/', browserInit))
+    await entered
+    await response.body!.cancel()
+    resumeHook()
+    await finished
+
+    expect(nestedStatus).toBe(508)
   })
 })

@@ -5,6 +5,7 @@ import { describeError, isExpectedError, stringifyErrorData, withLegacyStatus } 
 import type { DescribedError } from './error'
 import type { DevErrorReport } from '../dev-error'
 import { mergeHeaders } from './headers'
+import { isRenderingError, runInErrorRender } from './render-context'
 import { urlHash } from './url'
 import type { NuxtRendererOptions, RenderedResponse, RendererEvent } from './runtime'
 
@@ -19,6 +20,11 @@ export type SSRError = NuxtPayload['error'] & { url: string }
 export async function renderErrorResponse (runtime: NuxtRendererOptions, event: RendererEvent, error: unknown, render: (ssrError: SSRError) => Promise<RenderedResponse>): Promise<Response> {
   const described = describeError(error)
 
+  if (isRenderingError()) {
+    await captureError(runtime, event, error, ['error-page'])
+    return staticErrorResponse(runtime, event, described, undefined)
+  }
+
   await captureError(runtime, event, error)
   const devError = import.meta.dev
     ? await runtime.onDevError?.(error, event, { expected: isExpectedError(error, described) }).catch(() => undefined)
@@ -30,7 +36,8 @@ export async function renderErrorResponse (runtime: NuxtRendererOptions, event: 
 
   let rendered: RenderedResponse
   try {
-    rendered = await render(await toSSRError(described, error, event))
+    const ssrError = await toSSRError(described, error, event)
+    rendered = await runInErrorRender(() => render(ssrError))
   } catch (nested) {
     await captureError(runtime, event, nested, ['error-page'])
     return staticErrorResponse(runtime, event, described, devError)

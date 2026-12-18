@@ -120,7 +120,11 @@ function createRequestFetch (event: NuxtRequestEvent): TypedFetch {
     fetch: (request, options) => {
       const init = forwardRequestHeaders(event, request, options)
       const context = (init as { context?: Record<string, unknown> }).context
-      return (base.native as unknown as InProcessFetch)(request, init, { req: (event as unknown as { req: Request }).req, context: { ...context, nuxt: undefined } })
+      const renderingError = (event.context as { nuxt?: { '~rendering-error'?: boolean } }).nuxt?.['~rendering-error']
+      return (base.native as unknown as InProcessFetch)(request, init, {
+        req: (event as unknown as { req: Request }).req,
+        context: { ...context, nuxt: renderingError ? { '~rendering-error': true } : undefined },
+      })
     },
   }) as unknown as TypedFetch
 }

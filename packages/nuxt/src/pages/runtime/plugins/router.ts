@@ -182,6 +182,8 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     }
 
     const error = useError()
+    const initialError = import.meta.client ? error.value : undefined
+    let initialRoute: Pick<RouteLocationNormalized, 'path' | 'query' | 'hash'> | undefined
     // we only skip redirect handlers for component islands, not page islands
     const isServerPage = import.meta.server && nuxtApp.ssrContext?.islandContext?.name?.startsWith('page_')
 
@@ -198,9 +200,17 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       router.afterEach(async (to, _from, failure) => {
         endNavigation(to)
 
-        if (import.meta.client && !nuxtApp.isHydrating && error.value && !isNavigationFailure(failure, NavigationFailureType.aborted | NavigationFailureType.cancelled)) {
-          // Clear any existing errors
-          await nuxtApp.runWithContext(clearError)
+        if (import.meta.client && error.value && !isNavigationFailure(failure, NavigationFailureType.aborted | NavigationFailureType.cancelled)) {
+          const redirectedFromInitialError = nuxtApp.isHydrating
+            && !nuxtApp.payload.serverRendered
+            && initialError !== undefined
+            && error.value === initialError
+            && !!initialRoute
+            && (to.path !== initialRoute.path || to.hash !== initialRoute.hash || !isSameQuery(to.query, initialRoute.query))
+          if (!nuxtApp.isHydrating || redirectedFromInitialError) {
+            // Clear any existing errors
+            await nuxtApp.runWithContext(clearError)
+          }
         }
         if (failure) {
           await nuxtApp.callHook('page:loading:end')
@@ -235,6 +245,9 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     const resolvedInitialRoute = import.meta.client && initialURL !== router.currentRoute.value.fullPath
       ? router.resolve(initialURL)
       : router.currentRoute.value
+    if (import.meta.client) {
+      initialRoute = resolvedInitialRoute
+    }
 
     // snapshot the starting route so a plugin that calls `navigateTo`
     // during `applyPlugins` is not clobbered later on
@@ -484,5 +497,17 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     return { provide: { router } }
   },
 })
+
+function isSameQuery (a: RouteLocationNormalized['query'], b: RouteLocationNormalized['query']): boolean {
+  const keysA = Object.keys(a)
+  if (keysA.length !== Object.keys(b).length) { return false }
+  for (const key of keysA) {
+    if (!(key in b)) { return false }
+    const valA = toArray(a[key])
+    const valB = toArray(b[key])
+    if (valA.length !== valB.length || valA.some((v, i) => v !== valB[i])) { return false }
+  }
+  return true
+}
 
 export default plugin

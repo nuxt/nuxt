@@ -132,7 +132,7 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
       return response
     } catch (error) {
       request.signal.throwIfAborted()
-      const response = await renderError(renderer, request, error, event, context)
+      const response = await renderError(renderer, request, error, event, rules, context)
       applyHeaders(response, rules.headers)
       if (import.meta.prerender) {
         applyPrerenderHints(event, response)
@@ -218,7 +218,7 @@ function applyPrerenderHints (event: ReturnType<typeof createRequestEvent>, resp
   response.headers.append(PRERENDER_HINTS_HEADER, paths.map(path => encodeURIComponent(path)).join(', '))
 }
 
-async function renderError (renderer: NuxtRenderer, request: Request, error: unknown, event: ReturnType<typeof createRequestEvent>, context?: Record<string, unknown>): Promise<Response> {
+async function renderError (renderer: NuxtRenderer, request: Request, error: unknown, event: ReturnType<typeof createRequestEvent>, rules: ReturnType<MatchRouteRules>, context?: Record<string, unknown>): Promise<Response> {
   const described = describeError(error)
   const { status, statusText, message } = described
   const url = new URL(request.url)
@@ -238,44 +238,56 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
     return new Response(JSON.stringify(body), { status, statusText, headers: errorResponseHeaders(event, described, 'application/json;charset=utf-8') })
   }
 
-  // the renderer reads the error off the query, as the error page's props
-  const data = described.data
-  const stack = (error as { stack?: string })?.stack
-  const errorEvent = createRequestEvent(new Request(withQuery(new URL('/__nuxt_error', url).href, {
-    status: String(status),
-    statusCode: String(status),
-    statusText,
-    statusMessage: statusText,
-    message,
-    url: url.pathname + url.search + url.hash,
-    ...data === undefined ? {} : { data: typeof data === 'string' ? data : JSON.stringify(data) },
-    ...import.meta.dev && stack ? { stack } : {},
-  }), { headers: request.headers }), context)
-  // while prerendering the two renders share one state, so routes the error page asks for
-  // are reported alongside those the failed render collected before it threw
-  const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
-  state['~rendering-error'] = true
-  if (devErrors) {
-    const cause = devErrors.errorCause(error)
-    if (cause !== undefined) {
-      state['~error-cause'] = cause
-    }
-  }
-  ;(errorEvent.context as { nuxt?: Record<string, unknown> }).nuxt = state
-  if (import.meta.prerender) {
-    ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = state
-  }
+  const isRenderingError = !!(event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~rendering-error']
 
-  const rendered = await renderer.fetch(errorEvent).catch(() => null)
-  if (rendered) {
-    const responseHeaders = errorResponseHeaders(event, described, 'text/html;charset=utf-8', rendered.headers)
-    if (report && !import.meta.test) {
-      const html = await rendered.text()
-      // the overlay is a development aid; never let it replace the real error
-      const body = await report.overlay(html).catch(() => html)
-      return new Response(body, { status, statusText, headers: responseHeaders })
+  if (!isRenderingError) {
+    // the renderer reads the error off the query, as the error page's props
+    const data = described.data
+    const stack = (error as { stack?: string })?.stack
+    const errorEvent = createRequestEvent(new Request(withQuery(new URL('/__nuxt_error', url).href, {
+      status: String(status),
+      statusCode: String(status),
+      statusText,
+      statusMessage: statusText,
+      message,
+      url: url.pathname + url.search + url.hash,
+      ...data === undefined ? {} : { data: typeof data === 'string' ? data : JSON.stringify(data) },
+      ...import.meta.dev && stack ? { stack } : {},
+    }), { headers: request.headers }), context)
+    // while prerendering the two renders share one state, so routes the error page asks for
+    // are reported alongside those the failed render collected before it threw
+    const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
+    state['~rendering-error'] = true
+    if (rules.ssr === false) {
+      state.noSSR = true
     }
-    return new Response(rendered.body, { status, statusText, headers: responseHeaders })
+    const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
+      ?? (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
+    if (getDevClientCss) {
+      state['~getDevClientCss'] = getDevClientCss
+    }
+    if (devErrors) {
+      const cause = devErrors.errorCause(error)
+      if (cause !== undefined) {
+        state['~error-cause'] = cause
+      }
+    }
+    ;(errorEvent.context as { nuxt?: Record<string, unknown> }).nuxt = state
+    if (import.meta.prerender) {
+      ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = state
+    }
+
+    const rendered = await renderer.fetch(errorEvent).catch(() => null)
+    if (rendered) {
+      const responseHeaders = errorResponseHeaders(event, described, 'text/html;charset=utf-8', rendered.headers)
+      if (report && !import.meta.test) {
+        const html = await rendered.text()
+        // the overlay is a development aid; never let it replace the real error
+        const body = await report.overlay(html).catch(() => html)
+        return new Response(body, { status, statusText, headers: responseHeaders })
+      }
+      return new Response(rendered.body, { status, statusText, headers: responseHeaders })
+    }
   }
 
   if (report) {

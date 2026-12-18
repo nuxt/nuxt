@@ -22,6 +22,7 @@ import type { NuxtRendererInstance } from './instance'
 import type { NuxtRendererOptions, RenderedResponse, RendererEvent } from './runtime'
 import { getPrerenderedErrorPage, isPrerenderedErrorPage, renderErrorResponse } from './error-page'
 import type { SSRError } from './error-page'
+import { isRenderLoop, isRenderingError, runInErrorRender, runInRender } from './render-context'
 import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument, renderHTMLDocumentChunks, stampDevBadgeNonce } from './document'
 import { extractCspNonce } from './csp-nonce'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
@@ -70,7 +71,8 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
   const inlineErrors = rendersErrorPage(event)
   const renderErrorPage = (error: unknown) => renderErrorResponse(runtime, event, error, ssrError => renderRoute(instance, event, ssrError))
 
-  if (isErrorRoute && !getRequestState(event)?.['~rendering-error']) {
+  // only the error handler of the runtime may render the error route
+  if (isErrorRoute && (!getRequestState(event)?.['~rendering-error'] || isRenderingError())) {
     const error = runtime.createError({
       status: 404,
       statusText: 'Page Not Found: /__nuxt_error',
@@ -79,14 +81,24 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
   }
 
   const ssrError = isErrorRoute
-    ? getURLQuery(event.url.href) as unknown as SSRError
+    ? (event.url.search ? getURLQuery(event.url.href) as unknown as SSRError : null)
     : import.meta.prerender
       ? getPrerenderedErrorPage(event)
       : null
 
-  const render = () => renderRoute(instance, event, ssrError).then(response => returnRenderResponse(runtime, event, response))
   const wrapRender = import.meta.prerender ? runtime.prerender?.wrapRender : undefined
-  const rendering = wrapRender ? wrapRender(event, render) : render()
+  const renderKey = `${event.req.method || 'GET'} ${event.url.origin}${event.url.pathname}${event.url.search}`
+  if (!wrapRender && !isErrorRoute && isRenderLoop(renderKey)) {
+    return Promise.resolve(runtime.createResponse(null, { status: 508, statusText: 'Loop Detected' }))
+  }
+
+  const render = () => renderRoute(instance, event, ssrError).then(response => returnRenderResponse(runtime, event, response))
+
+  const rendering = wrapRender
+    ? wrapRender(event, isErrorRoute ? () => runInErrorRender(render) : render)
+    : isErrorRoute
+      ? runInErrorRender(render)
+      : runInRender(renderKey, render)
 
   return inlineErrors
     ? rendering.catch(renderErrorPage)
@@ -133,8 +145,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const NO_SCRIPTS = NUXT_NO_SCRIPTS || !!routeOptions.noScripts
   const DEFER_PREFETCH = NUXT_DEFER_PREFETCH_HINTS && !NO_SCRIPTS
 
-  // an error page rendered as an empty SPA shell shows the visitor nothing
-  if (routeOptions.ssr === false && !(NUXT_INLINE_ERROR_RENDERING && ssrError)) {
+  if (routeOptions.ssr === false) {
     ssrContext.noSSR = true
   }
 

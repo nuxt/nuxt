@@ -335,6 +335,7 @@ export default defineConfig({
             '#nuxt-compat/route-rules': resolve('./packages/nitro-v3-server/src/runtime/utils/route-rules'),
             '#nuxt-compat/app-config': resolve('./packages/nitro-v3-server/src/runtime/utils/app-config'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
+            '#build/fetch': resolve('./test/mocks/fetch'),
             '#app': resolve('./packages/nuxt/src/app'),
           },
         },
