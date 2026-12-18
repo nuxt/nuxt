@@ -147,9 +147,9 @@ function collectSuffixedFiles (nuxt: Nuxt, options: ScanOptions): Array<{ path: 
 }
 
 /** Every file in the scanned server directories with a suffix in its name that Nitro rejects. */
-export function findRejectedScanSuffixes (nuxt: Nuxt, options: ScanOptions, parse: ParseScanPath): RejectedScanPath[] {
+export function findRejectedScanSuffixes (nuxt: Nuxt, options: ScanOptions, parse: ParseScanPath, candidates = collectSuffixedFiles(nuxt, options)): RejectedScanPath[] {
   const found: RejectedScanPath[] = []
-  for (const { path, file } of collectSuffixedFiles(nuxt, options)) {
+  for (const { path, file } of candidates) {
     const suffix = rejectedSuffix(parse, options.scanSuffixes || [], file)
     if (suffix) {
       found.push({ path, suffix })
@@ -184,19 +184,13 @@ export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, k
   const getParse = () => parsePromise ??= loadParseScanPath()
 
   const candidates = collectSuffixedFiles(nuxt, scanOptions)
-  const rejected: RejectedScanPath[] = []
+  let rejected: RejectedScanPath[] = []
   if (candidates.length > 0) {
     const parse = await getParse()
     if (!parse) {
       return () => {}
     }
-    for (const { path, file } of candidates) {
-      const suffix = rejectedSuffix(parse, scanOptions.scanSuffixes || [], file)
-      if (suffix) {
-        rejected.push({ path, suffix })
-      }
-    }
-    rejected.sort((a, b) => a.path.localeCompare(b.path))
+    rejected = findRejectedScanSuffixes(nuxt, scanOptions, parse, candidates)
   }
   if (rejected.length > 0) {
     if (keep) {
