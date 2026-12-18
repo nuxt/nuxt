@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { resolve } from 'pathe'
-import { addVitePlugin } from '@nuxt/kit'
+import { join, relative, resolve } from 'pathe'
+import { addVitePlugin, createIsIgnored } from '@nuxt/kit'
 import { joinURL, withBase, withoutTrailingSlash } from 'ufo'
 import type { BuildEnvironment, Connect, DevEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
 import { resolveModulePath } from 'exsolve'
@@ -14,7 +14,7 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
-import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, resolveGlobalCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, isInsideNodeModules, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
@@ -614,14 +614,87 @@ function hashFile (content: Buffer): string {
   return createHash('sha256').update(content).digest('base64url')
 }
 
-function hashEnvironmentConfig (config: ResolvedConfig): string {
-  return hash({ define: config.define, resolve: config.resolve, build: config.build })
+type PathReplacements = Array<[path: string, replacement: string]>
+
+/**
+ * `buildDir` moves into `node_modules/.cache/nuxt/.nuxt` once `.nuxt` exists, while `typesDir`
+ * stays at `<rootDir>/.nuxt`, and test utilities build in a new directory each time. Neither
+ * changes what the build does, so both are replaced with a placeholder, types first.
+ */
+function getBuildDirReplacements (root: string, buildDir: string, typesDir = buildDir): PathReplacements {
+  const forms = (dir: string, suffix = '') => {
+    const clean = withoutTrailingSlash(dir)
+    const abs = withoutTrailingSlash(resolve(root, clean))
+    const rel = withoutTrailingSlash(relative(root, abs))
+    return [...new Set([abs, clean, ...(rel ? [rel] : [])])].sort((a, b) => b.length - a.length).map(form => form + suffix)
+  }
+  return [
+    ...forms(typesDir, '/types/').map(form => [form, '<typesDir>/types/'] as [string, string]),
+    ...forms(buildDir).map(form => [form, '<buildDir>'] as [string, string]),
+  ]
+}
+
+function normalizeBuildDirValue (value: unknown, replacements: PathReplacements, seen = new WeakMap<object, unknown>()): unknown {
+  if (typeof value === 'string') {
+    let out = value
+    for (const [path, replacement] of replacements) {
+      if (out.includes(path)) {
+        out = out.replaceAll(path, replacement)
+      }
+    }
+    return out
+  }
+  if (!value || typeof value !== 'object') {
+    return value
+  }
+  if (value instanceof RegExp) {
+    let source = value.source
+    for (const [path, replacement] of replacements) {
+      const escaped = escapeRE(path)
+      if (source.includes(escaped)) {
+        source = source.replaceAll(escaped, replacement)
+      } else if (source.includes(path)) {
+        source = source.replaceAll(path, replacement)
+      }
+    }
+    return source === value.source ? value : new RegExp(source, value.flags)
+  }
+  if (seen.has(value)) {
+    return seen.get(value)
+  }
+  if (Array.isArray(value)) {
+    const out: unknown[] = []
+    seen.set(value, out)
+    for (let i = 0; i < value.length; i++) {
+      out[i] = normalizeBuildDirValue(value[i], replacements, seen)
+    }
+    return out
+  }
+  const out: Record<string, unknown> = {}
+  seen.set(value, out)
+  for (const key in value as Record<string, unknown>) {
+    out[key] = normalizeBuildDirValue((value as Record<string, unknown>)[key], replacements, seen)
+  }
+  return out
+}
+
+export function hashEnvironmentConfig (config: ResolvedConfig, buildDir?: string, typesDir?: string): string {
+  const input = { define: config.define, resolve: config.resolve, build: config.build }
+  if (!buildDir) {
+    return hash(input)
+  }
+  return hash(normalizeBuildDirValue(input, getBuildDirReplacements(config.root, buildDir, typesDir)))
+}
+
+function hashVirtual (code: string | undefined, replacements: PathReplacements): string {
+  return hash(normalizeBuildDirValue(code ?? '', replacements))
 }
 
 const NITRO_VIRTUAL_EXCLUDE_RE = /^(?:\.\.?(?:[\\/]|$)|[\0\\/]|[a-z]:[\\/])/i
 
 function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
   const virtuals: Record<string, string> = {}
+  const replacements = (root: string) => getBuildDirReplacements(root, nitro.options.buildDir, nuxt.options.typesDir)
   let server: ViteDevServer | undefined
 
   if (nuxt.options.dev) {
@@ -632,7 +705,7 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
         const entry = nitro.options.virtual[specifier]
         const code = typeof entry === 'function' ? await entry() : entry
         const module = environment.moduleGraph.getModuleById(NITRO_VIRTUAL_PREFIX + specifier)
-        if (module && hash(code ?? '') !== virtuals[specifier]) {
+        if (module && hashVirtual(code, replacements(environment.config.root)) !== virtuals[specifier]) {
           await environment.reloadModule(module)
         }
       }
@@ -678,7 +751,7 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
         const specifier = id.slice(NITRO_VIRTUAL_PREFIX.length)
         const entry = nitro.options.virtual[specifier]
         const code = typeof entry === 'function' ? await entry() : entry
-        virtuals[specifier] = hash(code ?? '')
+        virtuals[specifier] = hashVirtual(code, replacements(this.environment.config.root))
         return { code: code ?? '', map: null }
       },
     },
@@ -690,7 +763,7 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
         for (const fileName in bundle) {
           files[fileName] = hashFile(await readFile(resolve(options.dir!, fileName)))
         }
-        const inputs: SsrInputs = { files, config: hashEnvironmentConfig(this.environment.config), virtuals }
+        const inputs: SsrInputs = { files, config: hashEnvironmentConfig(this.environment.config, nitro.options.buildDir, nuxt.options.typesDir), virtuals }
         await writeFile(resolve(options.dir!, SSR_INPUTS_FILE), JSON.stringify(inputs))
       },
     },
@@ -702,11 +775,11 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
  * environment again. The cache key leaves out Nitro options and server code, but the ssr build
  * depends on them through its environment options and the Nitro virtual modules it bundles.
  */
-export function canReuseSsrBuild (nitro: Nitro, environment: BuildEnvironment): Promise<boolean> {
-  return matchesSsrInputs(nitro, environment).catch(() => false)
+export function canReuseSsrBuild (nitro: Nitro, environment: BuildEnvironment, typesDir?: string): Promise<boolean> {
+  return matchesSsrInputs(nitro, environment, typesDir).catch(() => false)
 }
 
-async function matchesSsrInputs (nitro: Nitro, environment: BuildEnvironment): Promise<boolean> {
+async function matchesSsrInputs (nitro: Nitro, environment: BuildEnvironment, typesDir?: string): Promise<boolean> {
   // TODO: nitro only records a service entry while building it, so a skipped ssr build is imported
   // as the `vite/services/ssr` directory, which resolves to its `index.mjs`
   if (!existsSync(resolve(nitro.options.buildDir, 'vite/services/ssr/index.mjs'))) {
@@ -714,7 +787,7 @@ async function matchesSsrInputs (nitro: Nitro, environment: BuildEnvironment): P
   }
   const outDir = resolve(environment.config.root, environment.config.build.outDir)
   const inputs = JSON.parse(await readFile(resolve(outDir, SSR_INPUTS_FILE), 'utf8')) as SsrInputs
-  if (inputs.config !== hashEnvironmentConfig(environment.config)) {
+  if (inputs.config !== hashEnvironmentConfig(environment.config, nitro.options.buildDir, typesDir)) {
     return false
   }
   for (const [fileName, expected] of Object.entries(inputs.files)) {
@@ -722,12 +795,158 @@ async function matchesSsrInputs (nitro: Nitro, environment: BuildEnvironment): P
       return false
     }
   }
+  const replacements = getBuildDirReplacements(environment.config.root, nitro.options.buildDir, typesDir)
   for (const [specifier, expected] of Object.entries(inputs.virtuals)) {
     const entry = nitro.options.virtual[specifier]
     const code = typeof entry === 'function' ? await entry() : entry
-    if (hash(code ?? '') !== expected) {
+    if (hashVirtual(code, replacements) !== expected) {
       return false
     }
   }
   return true
+}
+
+async function hashDirectoryFiles (dir: string, rootDir: string, isIgnored: (path: string) => boolean): Promise<Array<[string, string]>> {
+  if (!existsSync(dir)) {
+    return []
+  }
+  const results: Array<[string, string]> = []
+  async function walkDir (current: string): Promise<void> {
+    const entries = await readdir(current, { withFileTypes: true }).catch(() => [])
+    await Promise.all(entries.map(async (entry) => {
+      const fullPath = join(current, entry.name)
+      if (entry.name === 'node_modules' || isIgnored(fullPath)) {
+        return
+      }
+      if (entry.isDirectory()) {
+        await walkDir(fullPath)
+      } else if (entry.isFile()) {
+        const content = await readFile(fullPath).catch(() => undefined)
+        if (content) {
+          results.push([relative(rootDir, fullPath), hashFile(content)])
+        }
+      }
+    }))
+  }
+  await walkDir(dir)
+  results.sort(([a], [b]) => a.localeCompare(b))
+  return results
+}
+
+function hasPrerenderConfig (nitro: Nitro): boolean {
+  if (nitro.options.static) {
+    return true
+  }
+  if (nitro.options.prerender?.routes?.length || nitro.options.prerender?.crawlLinks) {
+    return true
+  }
+  for (const rule of Object.values(nitro.options.routeRules || {})) {
+    if (rule && typeof rule === 'object' && 'prerender' in rule && rule.prerender) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Computes a cache key covering the Nitro server build inputs so an unchanged Nitro build can be
+ * restored from cache when the SSR environment was also reused. Returns `undefined` when static or
+ * prerendered output must run.
+ */
+export async function getNitroBuildCacheKey (nuxt: Nuxt, nitro: Nitro, environment: BuildEnvironment): Promise<string | undefined> {
+  if (environment.name !== 'nitro' || hasPrerenderConfig(nitro) || !nitro.options.output.serverDir) {
+    return undefined
+  }
+  const ssrInputsPath = resolve(nitro.options.buildDir, 'vite/services/ssr', SSR_INPUTS_FILE)
+  if (!existsSync(ssrInputsPath)) {
+    return undefined
+  }
+  const ssrInputsRaw = await readFile(ssrInputsPath, 'utf8').catch(() => undefined)
+  if (!ssrInputsRaw) {
+    return undefined
+  }
+
+  const isIgnored = createIsIgnored(nuxt)
+  const serverFiles: Array<[string, string]> = []
+  for (const layer of nuxt.options._layers) {
+    if (isInsideNodeModules(layer.cwd)) { continue }
+    const serverDir = resolve(layer.cwd, layer.config.serverDir || 'server')
+    serverFiles.push(...await hashDirectoryFiles(serverDir, nuxt.options.rootDir, isIgnored))
+  }
+  serverFiles.sort(([a], [b]) => a.localeCompare(b))
+
+  const replacements = getBuildDirReplacements(environment.config.root, nitro.options.buildDir, nuxt.options.typesDir)
+
+  const virtualHashes: Array<[string, string]> = []
+  for (const specifier of Object.keys(nitro.options.virtual).sort()) {
+    const entry = nitro.options.virtual[specifier]
+    try {
+      const code = typeof entry === 'function' ? await entry() : entry
+      virtualHashes.push([specifier, hash(normalizeBuildDirValue(code ?? '', replacements))])
+    } catch {
+      return undefined
+    }
+  }
+
+  const stripBundlerPlugins = (opts: unknown) => {
+    if (!opts || typeof opts !== 'object') {
+      return opts
+    }
+    const { plugins: _plugins, ...rest } = opts as Record<string, unknown>
+    return rest
+  }
+  const rawBuild = environment.config.build as unknown as Record<string, unknown>
+  const nitroBuildOptions = {
+    ...rawBuild,
+    rolldownOptions: stripBundlerPlugins(rawBuild.rolldownOptions),
+    rollupOptions: stripBundlerPlugins(rawBuild.rollupOptions),
+  }
+
+  // The server bundle inlines the size, type and etag of every public asset. The client build's own
+  // assets are left out: the build cache key of the Vue build, which this key is combined with,
+  // already determines them.
+  const publicDir = nitro.options.output.publicDir
+  let publicFiles: Array<[string, string]> = []
+  if (publicDir && !nitro.options.noPublicDir) {
+    const clientAssetsDir = withoutTrailingSlash(join(publicDir, nuxt.options.app.buildAssetsDir))
+    const manifestDir = join(clientAssetsDir, 'builds')
+    const isClientAsset = (path: string) => clientAssetsDir !== publicDir && path.startsWith(clientAssetsDir + '/') && path !== manifestDir && !path.startsWith(manifestDir + '/')
+    publicFiles = await hashDirectoryFiles(publicDir, publicDir, isClientAsset)
+  }
+
+  return hash({
+    format: 2,
+    publicFiles,
+    serveStatic: nitro.options.serveStatic,
+    baseURL: nitro.options.baseURL,
+    publicAssets: normalizeBuildDirValue(nitro.options.publicAssets, replacements),
+    serverAssets: normalizeBuildDirValue(nitro.options.serverAssets, replacements),
+    nuxtVersion: nuxt._version,
+    buildId: nuxt.options.buildId,
+    ssrInputs: hash(ssrInputsRaw),
+    envConfig: normalizeBuildDirValue({
+      define: environment.config.define,
+      resolve: environment.config.resolve,
+      build: nitroBuildOptions,
+    }, replacements),
+    serverFiles,
+    virtualHashes,
+    nitro: normalizeBuildDirValue({
+      preset: nitro.options.preset,
+      compatibilityDate: nitro.options.compatibilityDate,
+      routeRules: nitro.options.routeRules,
+      runtimeConfig: nitro.options.runtimeConfig,
+      storage: (nitro.options as { storage?: unknown }).storage,
+      kv: (nitro.options as { kv?: unknown }).kv,
+      handlers: nitro.options.handlers,
+      plugins: nitro.options.plugins,
+      noExternals: nitro.options.noExternals,
+      traceDeps: nitro.options.traceDeps,
+      minify: nitro.options.minify,
+      sourcemap: nitro.options.sourcemap,
+      replace: nitro.options.replace,
+      node: nitro.options.node,
+      outputServerDir: relative(nitro.options.output.dir, nitro.options.output.serverDir),
+    }, replacements),
+  })
 }

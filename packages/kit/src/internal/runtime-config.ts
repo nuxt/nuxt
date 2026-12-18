@@ -866,6 +866,12 @@ export function resolveBuildId (nuxt: Nuxt): string {
   return nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
 }
 
+/** When the build with the id {@link resolveBuildId} returns started, for the app manifest. */
+export function resolveBuildTimestamp (nuxt: Nuxt): number {
+  nuxt._buildTimestamp ??= Date.now()
+  return nuxt._buildTimestamp
+}
+
 /** The values the build gives the paths in `getBuildTimeRuntimeConfigPaths`. */
 export function getBuildTimeRuntimeConfigValues (nuxt: Nuxt): Record<string, string> {
   return {

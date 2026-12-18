@@ -9,7 +9,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isBuildCacheEnabled, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -29,7 +29,7 @@ import webmcpModule from '../webmcp/module.ts'
 
 import { resolveDevAppSecret } from './app-secret.ts'
 import { assertAppConfigWithoutSchemas, assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
-import { restoreCachedBuildId } from './cache.ts'
+import { prepareVueBuildKey, restoreCachedBuildId } from './cache.ts'
 import { distDir, pkgDir } from '../dirs.ts'
 import { runtimeDependencies } from '../../meta.js'
 import pkg from '../../package.json' with { type: 'json' }
@@ -498,8 +498,9 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Restore cached buildId before modules are initialised so that the nitro
   // module (which captures buildId at init time) uses the correct value.
-  if (!nuxt.options._prepare && !nuxt.options.dev && nuxt.options.experimental.buildCache) {
-    nuxt.hooks.hookOnce('modules:before', () => restoreCachedBuildId(nuxt))
+  if (isBuildCacheEnabled(nuxt)) {
+    prepareVueBuildKey(nuxt)
+    nuxt.hooks.hookOnce('modules:before', () => restoreCachedBuildId(nuxt).catch(() => {}))
   }
 
   if (opts.ready !== false) {

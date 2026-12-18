@@ -1608,9 +1608,9 @@ export interface ConfigSchema {
     navigateToEarlyReturn: boolean
 
     /**
-     * Cache Nuxt build artifacts based on a hash of the configuration and source files.
+     * Cache the output of production builds, and reuse it while the resolved options, the files of each local layer, the lockfiles, the generated templates and the other files the build read are unchanged.
      *
-     * This only covers the Vue app's client and server builds. Their hash is computed from source files within `srcDir` and `shared/`, excluding `serverDir` and `public/`.
+     * The server output is cached too when the server builds as a Vite environment and does not prerender.
      * @default false
      */
     buildCache: boolean

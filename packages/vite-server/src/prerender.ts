@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { dirname, join, resolve } from 'pathe'
 import { joinURL, parseURL, withBase, withoutBase, withoutLeadingSlash } from 'ufo'
 import { logger } from '@nuxt/kit'
-import { buildDiagnostics } from '@nuxt/kit/internal'
+import { buildDiagnostics, resolveBuildTimestamp } from '@nuxt/kit/internal'
 import { parse, walk } from 'ultrahtml'
 import type { Nuxt, NuxtPage, NuxtPrerenderFailure, NuxtPrerenderRoute } from '@nuxt/schema'
 
@@ -364,13 +364,7 @@ export async function writeAppManifest (nuxt: Nuxt, publicDir: string, routes: s
 
 const PAYLOAD_SUFFIX = '/_payload.json'
 
-const timestamps = new WeakMap<Nuxt, number>()
-
 /** One timestamp per build, shared by the stub the bundle inlines and the file the client fetches. */
 export function manifestTimestamp (nuxt: Nuxt): number {
-  const existing = timestamps.get(nuxt)
-  if (existing !== undefined) { return existing }
-  const timestamp = Date.now()
-  timestamps.set(nuxt, timestamp)
-  return timestamp
+  return resolveBuildTimestamp(nuxt)
 }
