@@ -64,9 +64,8 @@ minimumReleaseAgeExclude:
   - unstorage
   - unwasm
 
-catalog:
-  unused: prune
-  entries: {}
+include:
+  ./pnpm-catalog.yaml: [catalog, catalog.unused]
 
 catalogs:
   # imported in the nuxt app runtime (packages/nuxt/src/app, head/runtime, pages/runtime)
