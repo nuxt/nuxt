@@ -111,6 +111,7 @@ describe('resolveFiles', () => {
       expect(await resolveFiles(missingDir, '*.ts')).toEqual([])
       expect(await resolveFiles(missingDir, '../shared/*.ts')).toEqual([join(rootDir, 'shared/x.ts')])
       expect(await resolveFiles(missingDir, './../shared/*.ts')).toEqual([join(rootDir, 'shared/x.ts')])
+      expect(await resolveFiles(missingDir, '..{,/shared}/*.ts')).toEqual([join(rootDir, 'shared/x.ts')])
     })
   })
 })
