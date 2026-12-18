@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEvent, options, payloadError, render } from './harness'
+import { createSSRApp, defineComponent, h } from 'vue'
+import type { NuxtSSRContext } from '../../packages/nuxt/src/app/types.ts'
 import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/renderer/index.ts'
+import { createRendererInstance } from '../../packages/nuxt/src/runtime/server/renderer/instance.ts'
+
+import { createEvent, options, payloadError, render } from './harness'
 
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(),
@@ -18,6 +22,69 @@ function renderLateFailure (shape: typeof shapes[number], streaming: boolean) {
   const path = `/late-failure-${shape}`
   return render(path, { getRouteRules: () => ({ ssr: true, streaming }) }, createEvent(path, { headers: { 'user-agent': 'Mozilla/5.0' } }))
 }
+
+describe('a replacement error while a payload error is masked', () => {
+  /** Thrown by the closing hook: a plain object, which the payload could serialise verbatim. */
+  const closingError = { status: 502, statusText: 'Bad Gateway', privateMarker: 'super-secret' } as unknown as NonNullable<NuxtSSRContext['payload']['error']>
+
+  /** A page that retains a late error, then a `render:html:close` hook that throws a plain object. */
+  async function renderClosingFailure (onAppError: (ssrContext: NuxtSSRContext, error: unknown) => void) {
+    const instance = createRendererInstance({
+      ...options,
+      getRouteRules: () => ({ ssr: true, streaming: true }),
+      hooks: () => ({
+        callHook: ((name: string) => {
+          if (name === 'render:html:close') { throw closingError }
+        }) as never,
+      }),
+    })
+    instance.getServerApp = () => Promise.resolve((ssrContext: NuxtSSRContext) => {
+      ssrContext.nuxt = {
+        hooks: {
+          callHook: (name: string, error: unknown) => {
+            if (name !== 'app:error' || error !== closingError) { return }
+            onAppError(ssrContext, error)
+          },
+        },
+      } as unknown as NuxtSSRContext['nuxt']
+      const Late = defineComponent({
+        async setup () {
+          await new Promise(resolve => setTimeout(resolve, 10))
+          ssrContext.payload.error = { status: 503, statusText: 'Service Unavailable', message: 'the render failed' } as NonNullable<NuxtSSRContext['payload']['error']>
+          return () => h('p', 'late')
+        },
+      })
+      return Promise.resolve(createSSRApp({ render: () => h('div', [h('span', 'shell'), h(Late)]) }))
+    })
+    const response = await createNuxtRenderer(instance).fetch(createEvent('/', { headers: { 'user-agent': 'Mozilla/5.0' } }))
+    return response.text()
+  }
+
+  it('masks an error an `app:error` listener replaces the payload error with', async () => {
+    const html = await renderClosingFailure((ssrContext) => {
+      ssrContext.payload.error = closingError
+    })
+
+    expect(html).not.toContain('super-secret')
+    expect(payloadError(html)).toMatchObject({ status: 502, statusText: 'Bad Gateway', message: 'Bad Gateway' })
+  })
+
+  it('masks an error that reaches the payload once a listener has cleared the earlier one', async () => {
+    const html = await renderClosingFailure((ssrContext) => {
+      ssrContext.payload.error = undefined
+    })
+
+    expect(html).not.toContain('super-secret')
+    expect(payloadError(html)).toMatchObject({ status: 502, statusText: 'Bad Gateway', message: 'Bad Gateway' })
+  })
+
+  it('keeps the error it already masked when a listener leaves it in place', async () => {
+    const html = await renderClosingFailure(() => {})
+
+    expect(html).not.toContain('super-secret')
+    expect(payloadError(html)).toMatchObject({ status: 503, statusText: 'Service Unavailable', message: 'Service Unavailable' })
+  })
+})
 
 describe('an error thrown after the shell has streamed', () => {
   afterEach(() => {

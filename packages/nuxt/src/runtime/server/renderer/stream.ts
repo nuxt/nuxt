@@ -103,12 +103,14 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
 
   const writeCookies = () => ssrContext.nuxt?._cookieWriters?.forEach(write => write())
 
-  let payloadErrorMasked = false
+  let maskedPayloadError: NuxtPayload['error']
   const maskPayloadError = async (error: unknown) => {
-    if (payloadErrorMasked) { return }
+    // the payload can carry the error of the render that failed, or one an `app:error` listener
+    // replaced it with - only the value masked here is already safe to serialise
+    if (ssrContext.payload?.error && ssrContext.payload.error === maskedPayloadError) { return }
     ssrContext.payload ||= {} as NuxtPayload
     ssrContext.payload.error = await toPayloadError(error, event)
-    payloadErrorMasked = true
+    maskedPayloadError = ssrContext.payload.error
   }
 
   // a response the app chose over the render needs none of the hints sent for the stream
@@ -413,8 +415,6 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
           await captureError(runtime, event, error, ['streaming'])
         }
         await callAppErrorHook(ssrContext.nuxt, error)
-        ssrContext.payload ||= {} as NuxtPayload
-        ssrContext.payload.error ||= error as any
         try {
           await maskPayloadError(ssrContext.payload?.error ?? error)
           if (!NO_SCRIPTS) {
