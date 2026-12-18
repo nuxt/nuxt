@@ -163,6 +163,8 @@ export interface NuxtSSRContext extends SSRContext {
   ['~renderResponse']?: Partial<RenderResponse>
   /** @internal */
   ['~headersSent']?: boolean
+  /** The pending async setup of the pages and layouts a streamed response holds its head for. @internal */
+  ['~renderCheckpoints']?: Set<Promise<void>>
   /** The app markup as rendered chunks, wrapped in the app root tags. @internal */
   ['~htmlChunks']?: string[]
   /** @internal */
