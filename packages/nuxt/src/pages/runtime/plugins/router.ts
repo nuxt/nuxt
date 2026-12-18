@@ -184,7 +184,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
 
     const error = useError()
     const initialError = import.meta.client ? error.value : undefined
-    let initialResolvedPath = import.meta.client ? initialURL : ''
+    let initialRoute: Pick<RouteLocationNormalized, 'path' | 'query' | 'hash'> | undefined
     // we only skip redirect handlers for component islands, not page islands
     const isServerPage = import.meta.server && nuxtApp.ssrContext?.islandContext?.name?.startsWith('page_')
 
@@ -206,7 +206,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             && !nuxtApp.payload.serverRendered
             && initialError !== undefined
             && error.value === initialError
-            && to.fullPath !== initialResolvedPath
+            && (!!to.redirectedFrom || (!!initialRoute && (to.path !== initialRoute.path || to.hash !== initialRoute.hash || !isSameQuery(to.query, initialRoute.query))))
           if (!nuxtApp.isHydrating || redirectedFromInitialError) {
             // Clear any existing errors
             await nuxtApp.runWithContext(clearError)
@@ -246,7 +246,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       ? router.resolve(initialURL)
       : router.currentRoute.value
     if (import.meta.client) {
-      initialResolvedPath = resolvedInitialRoute.fullPath
+      initialRoute = resolvedInitialRoute
     }
 
     // snapshot the starting route so a plugin that calls `navigateTo`
@@ -496,5 +496,21 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     return { provide: { router } }
   },
 })
+
+function isSameQuery (a: RouteLocationNormalized['query'], b: RouteLocationNormalized['query']): boolean {
+  const keysA = Object.keys(a)
+  if (keysA.length !== Object.keys(b).length) { return false }
+  for (const key of keysA) {
+    if (!(key in b)) { return false }
+    const valA = a[key]
+    const valB = b[key]
+    if (Array.isArray(valA) && Array.isArray(valB)) {
+      if (valA.length !== valB.length || valA.some((v, i) => v !== valB[i])) { return false }
+    } else if (valA !== valB) {
+      return false
+    }
+  }
+  return true
+}
 
 export default plugin
