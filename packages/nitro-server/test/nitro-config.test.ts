@@ -406,6 +406,7 @@ describe('nitro config', () => {
       expect(await runTransform(code, join(fixtureDir, 'server/api/hello.ts'))).toBeDefined()
       expect(await runTransform(code, join(fixtureDir, 'server/excluded/hello.ts'))).toBeUndefined()
       expect(await runTransform(code, join(fixtureDir, 'server/skipped/hello.ts'))).toBeUndefined()
+      expect(await runTransform(code, `${fixtureDir}\\server\\skipped\\hello.ts`)).toBeUndefined()
     })
   })
 

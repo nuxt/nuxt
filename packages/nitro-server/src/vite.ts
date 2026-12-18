@@ -623,23 +623,38 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
     })
   }
 
-  const hasPathVirtual = Object.keys(nitro.options.virtual).some(key => NITRO_VIRTUAL_EXCLUDE_RE.test(key))
+  const resolveIdHook: {
+    order: 'pre'
+    filter?: { id: { exclude: RegExp } }
+    handler: (id: string) => string | undefined
+  } = {
+    order: 'pre',
+    handler (id) {
+      if (nitro.options.virtual[id]) {
+        return NITRO_VIRTUAL_PREFIX + id
+      }
+    },
+  }
+
+  const syncResolveIdFilter = () => {
+    if (Object.keys(nitro.options.virtual).some(key => NITRO_VIRTUAL_EXCLUDE_RE.test(key))) {
+      delete resolveIdHook.filter
+    } else {
+      resolveIdHook.filter = { id: { exclude: NITRO_VIRTUAL_EXCLUDE_RE } }
+    }
+  }
+  syncResolveIdFilter()
 
   return {
     name: 'nuxt:nitro-virtual-bridge',
     applyToEnvironment: env => env.name === 'ssr',
+    config () {
+      syncResolveIdFilter()
+    },
     configureServer (devServer) {
       server = devServer
     },
-    resolveId: {
-      order: 'pre',
-      ...(!hasPathVirtual && { filter: { id: { exclude: NITRO_VIRTUAL_EXCLUDE_RE } } }),
-      handler (id) {
-        if (nitro.options.virtual[id]) {
-          return NITRO_VIRTUAL_PREFIX + id
-        }
-      },
-    },
+    resolveId: resolveIdHook,
     load: {
       order: 'pre',
       filter: { id: NITRO_VIRTUAL_PREFIX_RE },

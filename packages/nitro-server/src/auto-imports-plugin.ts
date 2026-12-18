@@ -45,7 +45,7 @@ export function serverImportSourcesPlugin (autoImports: Pick<ServerAutoImports, 
 export function serverImportsModulePlugin (autoImports: Pick<ServerAutoImports, 'importsModulePath' | 'renderModule'>) {
   const moduleId = autoImports.importsModulePath + '.mjs'
   const ids = new Set(['#imports', '#imports/server', autoImports.importsModulePath, moduleId])
-  const resolveIdFilter = new RegExp(`^(?:${[...ids].map(id => escapeRE(id).replace(/\\\//g, '[\\\\/]')).join('|')})$`)
+  const resolveIdFilter = new RegExp(`^(?:${[...ids].map(id => escapeRE(id).replace(/\//g, '[\\\\/]')).join('|')})$`)
   const loadIdFilter = new RegExp(`^${escapeRE(moduleId)}$`)
   return {
     name: 'nuxt:server-imports-module',
@@ -78,13 +78,13 @@ export const ServerAutoImportsPlugin = createUnplugin(({ autoImports, buildDir, 
   const bundledDirs = [join(buildDir, 'vite/services'), join(buildDir, 'dist/server')]
   const excludePatterns: RegExp[] = [
     ...exclude.map(pattern => typeof pattern === 'string'
-      ? new RegExp(escapeRE(pattern).replace(/\\\//g, '[\\\\/]'))
+      ? new RegExp(escapeRE(pattern).replace(/\//g, '[\\\\/]'))
       : pattern.sticky
         ? new RegExp(`^(?:${pattern.source})`, pattern.flags.replace(/[gy]/g, ''))
         : pattern.global
           ? new RegExp(pattern.source, pattern.flags.replace(/g/g, ''))
           : pattern),
-    ...bundledDirs.map(dir => new RegExp(`^${escapeRE(dir).replace(/\\\//g, '[\\\\/]')}[\\\\/]`)),
+    ...bundledDirs.map(dir => new RegExp(`^${escapeRE(dir).replace(/\//g, '[\\\\/]')}[\\\\/]`)),
   ]
 
   return {
