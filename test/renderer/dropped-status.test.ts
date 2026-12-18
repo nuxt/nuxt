@@ -113,6 +113,16 @@ describe('a dropped error status in a streamed render', () => {
     expect(reports(warn, 'NUXT_E8020')).toHaveLength(0)
   })
 
+  it('does not report an error the app clears in an `app:error` hook', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const { response, html } = await streamed('/late-throws?clear-error')
+
+    expect(response.status).toBe(200)
+    expect(streamedPayload(html).error).toBeUndefined()
+    expect(reports(warn, 'NUXT_E8020')).toHaveLength(0)
+  })
+
   it('does not report an error the app raises before the shell is sent', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
