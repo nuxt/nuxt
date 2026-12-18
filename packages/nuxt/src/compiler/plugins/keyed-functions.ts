@@ -100,6 +100,9 @@ function allCallsHaveZeroIndexExplicitKey (
   names: string[],
   importRanges: Array<[number, number]>,
 ): boolean {
+  if (code.includes('\\u')) {
+    return false
+  }
   for (let i = 0; i < names.length; i++) {
     if (!SIMPLE_IDENT_RE.test(names[i]!)) {
       return false
@@ -265,10 +268,6 @@ function canSkipWithoutParse (
   return true
 }
 
-function getImportedFunctionName (directImport: { originalName: string, source: string }) {
-  return directImport.originalName === 'default' ? camelCase(parse(directImport.source).name) : directImport.originalName
-}
-
 export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUnplugin(() => {
   // Build initial state from the static keyedFunctions list
   let state = buildKeyedFunctionsState(options.keyedFunctions, options)
@@ -279,7 +278,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
   function resolveAliasedSource (specifier: string): string {
     let cached = resolvedAliasCache.get(specifier)
     if (cached === undefined) {
-      cached = stripExtension(resolveAlias(specifier, options.alias))
+      cached = resolveAlias(specifier, options.alias)
       resolvedAliasCache.set(specifier, cached)
     }
     return cached
@@ -349,7 +348,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
         }
 
         const parsed = parseModule(code, _id)
-        const directImports = new Map<string, { originalName: string, source: string }>()
+        const directImports = new Map<string, { originalName: string, functionName: string, source: string }>()
         const namespaces = new Map<string, { namespaces: Set<string> }>()
         let hasCandidateImport = false
 
@@ -367,8 +366,8 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
                 resolvedSource ??= resolveAliasedSource(imp.moduleRequest.value)
                 resolvedFull ??= _resolvePath(resolvedSource)
                 const fnName = camelCase(parse(resolvedSource).name)
-                if (namesToSourcesToFunctionMeta.get(fnName)?.has(resolvedFull)) {
-                  directImports.set(entry.localName.value, { originalName: 'default', source: resolvedSource })
+                if (namesToSourcesToFunctionMeta.get(fnName)?.get(resolvedFull)?.name === 'default') {
+                  directImports.set(entry.localName.value, { originalName: 'default', functionName: fnName, source: resolvedFull })
                   hasCandidateImport = true
                 }
                 continue
@@ -377,7 +376,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               resolvedSource ??= resolveAliasedSource(imp.moduleRequest.value)
               resolvedFull ??= _resolvePath(resolvedSource)
               if (namesToSourcesToFunctionMeta.get(originalName)!.has(resolvedFull)) {
-                directImports.set(entry.localName.value, { originalName, source: resolvedSource })
+                directImports.set(entry.localName.value, { originalName, functionName: originalName, source: resolvedFull })
                 hasCandidateImport = true
               }
             } else if (kind === 'Default') {
@@ -385,8 +384,8 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
               resolvedSource ??= resolveAliasedSource(imp.moduleRequest.value)
               resolvedFull ??= _resolvePath(resolvedSource)
               const fnName = camelCase(parse(resolvedSource).name)
-              if (namesToSourcesToFunctionMeta.get(fnName)?.has(resolvedFull)) {
-                directImports.set(entry.localName.value, { originalName: 'default', source: resolvedSource })
+              if (namesToSourcesToFunctionMeta.get(fnName)?.get(resolvedFull)?.name === 'default') {
+                directImports.set(entry.localName.value, { originalName: 'default', functionName: fnName, source: resolvedFull })
                 hasCandidateImport = true
               }
             } else if (kind === 'NamespaceObject') {
@@ -413,8 +412,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           let allZeroIndexExplicit = true
           const localNames: string[] = []
           for (const [localName, directImport] of directImports) {
-            const functionName = getImportedFunctionName(directImport)
-            const fnMeta = namesToSourcesToFunctionMeta.get(functionName)?.get(_resolvePath(directImport.source))
+            const fnMeta = namesToSourcesToFunctionMeta.get(directImport.functionName)?.get(directImport.source)
             if (!fnMeta) { continue }
             const explicitKey = explicitKeySources.get(fnMeta.name)
             if (!explicitKey || explicitKey.index !== 0 || stripExtension(fnMeta.source) !== explicitKey.source) {
@@ -444,7 +442,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
 
         let extraLocalNames: Set<string> | undefined
         for (const [localName, directImport] of directImports) {
-          if (namesToSourcesToFunctionMeta.has(getImportedFunctionName(directImport)) && !namesToSourcesToFunctionMeta.has(localName)) {
+          if (namesToSourcesToFunctionMeta.has(directImport.functionName) && !namesToSourcesToFunctionMeta.has(localName)) {
             (extraLocalNames ??= new Set()).add(localName)
           }
         }
@@ -463,8 +461,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           // check static direct imports
           const directImport = directImports.get(localName)
           if (directImport) {
-            const functionName = getImportedFunctionName(directImport)
-            return namesToSourcesToFunctionMeta.get(functionName)?.get(source)
+            return namesToSourcesToFunctionMeta.get(directImport.functionName)?.get(source)
           }
 
           // check local names
@@ -526,9 +523,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           const directImport = directImports.get(parsedCall.name)
           const source = localNamesToExportedName.has(parsedCall.name)
             ? id
-            : directImport
-              ? stripExtension(_resolvePath(directImport.source))
-              : undefined
+            : directImport?.source
           const fnMeta = source ? getFunctionMetaByLocalName(parsedCall.name, source) : undefined
           if (!fnMeta) {
             return false
@@ -602,6 +597,11 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
                   hasLocalShadow = true
                 }
                 break
+              case 'TSModuleDeclaration':
+                if (!hasLocalShadow && node.id?.type === 'Identifier' && candidateNames.has(node.id.name)) {
+                  hasLocalShadow = true
+                }
+                break
             }
           },
         })
@@ -641,7 +641,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
             if (!parsedCall.namespace) {
               const directImport = directImports.get(parsedCall.name)
               if (!directImport) { continue }
-              const fnMeta = getFunctionMetaByLocalName(parsedCall.name, _resolvePath(directImport.source))
+              const fnMeta = getFunctionMetaByLocalName(parsedCall.name, directImport.source)
               if (!fnMeta) { continue }
               if (
                 parsedCall.callExpression.arguments.length >= fnMeta.argumentLength
