@@ -303,3 +303,12 @@ catalogs:
     zod: 4.6.7
 
 minimumReleaseAgeExcludePrune: true
+permissions:
+  '@unhead/vue':
+    skills: false
+  arktype:
+    skills: false
+  nostics:
+    skills: false
+  tsdown:
+    skills: false
