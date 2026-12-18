@@ -382,12 +382,30 @@ describe('nitro config', () => {
 
   it('skips server auto-imports for paths in `nitro.imports.exclude`', async () => {
     await withNitro({ nitro: { imports: { exclude: [/[\\/]excluded[\\/]/, '/skipped/'] } } }, async (_nitro, nitroConfig) => {
-      const plugin = [nitroConfig.rollupConfig!.plugins].flat().find(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports') as { transform: (code: string, id: string) => Promise<{ code: string } | undefined> }
+      const plugin = [nitroConfig.rollupConfig!.plugins].flat().find(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports') as {
+        transform: ((code: string, id: string) => Promise<{ code: string } | undefined>) | {
+          filter?: { id?: { include?: RegExp | RegExp[], exclude?: RegExp | RegExp[] } }
+          handler: (code: string, id: string) => Promise<{ code: string } | undefined>
+        }
+      }
+      const runTransform = (code: string, id: string) => {
+        if (typeof plugin.transform === 'function') {
+          return plugin.transform.call({}, code, id)
+        }
+        const { filter, handler } = plugin.transform
+        const toList = (v?: RegExp | RegExp[]) => v ? (Array.isArray(v) ? v : [v]) : []
+        const includes = toList(filter?.id?.include)
+        const excludes = toList(filter?.id?.exclude)
+        if ((includes.length && !includes.some(r => r.test(id))) || excludes.some(r => r.test(id))) {
+          return Promise.resolve(undefined)
+        }
+        return handler.call({}, code, id)
+      }
       const code = 'export default () => useAppConfig()'
 
-      expect(await plugin.transform.call({}, code, join(fixtureDir, 'server/api/hello.ts'))).toBeDefined()
-      expect(await plugin.transform.call({}, code, join(fixtureDir, 'server/excluded/hello.ts'))).toBeUndefined()
-      expect(await plugin.transform.call({}, code, join(fixtureDir, 'server/skipped/hello.ts'))).toBeUndefined()
+      expect(await runTransform(code, join(fixtureDir, 'server/api/hello.ts'))).toBeDefined()
+      expect(await runTransform(code, join(fixtureDir, 'server/excluded/hello.ts'))).toBeUndefined()
+      expect(await runTransform(code, join(fixtureDir, 'server/skipped/hello.ts'))).toBeUndefined()
     })
   })
 

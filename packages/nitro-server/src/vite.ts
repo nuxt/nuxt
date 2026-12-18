@@ -602,6 +602,8 @@ function hashEnvironmentConfig (config: ResolvedConfig): string {
   return hash({ define: config.define, resolve: config.resolve, build: config.build })
 }
 
+const NITRO_VIRTUAL_EXCLUDE_RE = /^(?:\.\.?(?:[\\/]|$)|[\0\\/]|[a-z]:[\\/])/i
+
 function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
   const virtuals: Record<string, string> = {}
   let server: ViteDevServer | undefined
@@ -629,6 +631,7 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
     },
     resolveId: {
       order: 'pre',
+      filter: { id: { exclude: NITRO_VIRTUAL_EXCLUDE_RE } },
       handler (id) {
         if (nitro.options.virtual[id]) {
           return NITRO_VIRTUAL_PREFIX + id

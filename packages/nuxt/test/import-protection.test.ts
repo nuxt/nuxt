@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ImpoundPlugin } from 'impound'
-import { createImportProtectionPatterns } from '../src/core/plugins/import-protection.ts'
+import { createImportProtectionIdFilter, createImportProtectionPatterns } from '../src/core/plugins/import-protection.ts'
 import type { NuxtOptions } from '../schema.ts'
 
 const testsToTriggerOn = [
@@ -63,6 +63,35 @@ describe('import protection', () => {
     }
 
     expect(await transformWithImportProtection('nuxt/server', 'server/api/hello.ts', 'nitro-app')).toBeFalsy()
+  })
+
+  it('should build a native resolveId filter that passes all denied specifiers and rejects safe ones', () => {
+    const patterns = createImportProtectionPatterns({
+      options: {
+        _installedModules: [
+          // @ts-expect-error an incomplete module
+          { entryPath: 'some-nuxt-module' },
+        ],
+        rootDir: '/root',
+        srcDir: '/root/src/',
+        serverDir: '/root/src/server',
+      } satisfies Partial<NuxtOptions> as NuxtOptions,
+    }, { context: 'nuxt-app' })
+
+    const filter = createImportProtectionIdFilter([{ patterns }])
+    expect(filter).toBeInstanceOf(RegExp)
+
+    for (const [id, , isProtected] of testsToTriggerOn) {
+      if (isProtected) {
+        expect(filter!.test(id), `expected filter to allow denied id ${id}`).toBe(true)
+      }
+    }
+    expect(filter!.test('../server/api/test.ts')).toBe(true)
+    expect(filter!.test('./some-nuxt-module')).toBe(true)
+    expect(filter!.test('vue')).toBe(false)
+    expect(filter!.test('./Button.vue')).toBe(false)
+    expect(filter!.test('../utils/tv')).toBe(false)
+    expect(filter!.test('#imports')).toBe(false)
   })
 })
 

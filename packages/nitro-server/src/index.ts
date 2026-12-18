@@ -32,7 +32,7 @@ import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 import { addRoute as addRou3Route, createRouter as createRou3Router, findAllRoutes, routeNodeKeys, routeToRegExp } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 // TODO: figure out a good way to share this
-import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
+import { createImportProtectionIdFilter, createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { nitroSchemaTemplate, nuxt4HostTypeTemplate } from './templates.ts'
 import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs, watchServerAutoImports } from './auto-imports.ts'
 import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesRoutingPlugin } from './route-rules.ts'
@@ -635,10 +635,13 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       },
     ],
   }
+  const serverProtectionIdFilter = trace !== true ? createImportProtectionIdFilter(serverProtectionConfig.matchers) : undefined
   for (const plugin of toArray(ImpoundPlugin.rollup(serverProtectionConfig))) {
     // the specifier is checked before any alias or resolver on every server build
     if (typeof plugin.resolveId === 'function') {
-      plugin.resolveId = { order: 'pre', handler: plugin.resolveId }
+      plugin.resolveId = serverProtectionIdFilter
+        ? { order: 'pre', filter: { id: serverProtectionIdFilter }, handler: plugin.resolveId }
+        : { order: 'pre', handler: plugin.resolveId }
     }
     nitroConfig.rollupConfig!.plugins!.push(plugin)
   }
@@ -751,7 +754,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   const nitroBuildDir = resolve(nitroConfig.rootDir!, nitroConfig.buildDir!)
   if (autoImports.enabled) {
-    nitroConfig.rollupConfig!.plugins!.push(ServerAutoImportsPlugin.rollup({
+    nitroConfig.rollupConfig!.plugins!.push(ServerAutoImportsPlugin.rolldown({
       autoImports,
       buildDir: nitroBuildDir,
       exclude: (nitroConfig.imports as ServerImportsOptions).exclude ?? [],
