@@ -18,18 +18,6 @@ function fetchRaw (baseURL: string | undefined, path: string, init: RequestInit 
   return globalThis.fetch(new URL(path, baseURL), { ...init, headers: { accept: 'text/html', ...init.headers } })
 }
 
-/** The body received so far after each read of a streamed response. */
-async function readStream (res: Response) {
-  const decoder = new TextDecoder()
-  const reads: string[] = []
-  let text = ''
-  for await (const chunk of res.body!) {
-    text += decoder.decode(chunk, { stream: true })
-    reads.push(text)
-  }
-  return reads
-}
-
 function collectErrors (page: Page) {
   const errors: string[] = []
   page.on('pageerror', err => errors.push(err.message))
@@ -375,14 +363,33 @@ test.describe('SSR Streaming', () => {
   })
 
   test('an async page streams the children it renders after its setup', async ({ baseURL }) => {
-    const res = await fetchRaw(baseURL, '/item/known')
-    expect(res.status).toBe(200)
+    const id = String(Math.random())
+    const release = () => fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
+    try {
+      const res = await fetchRaw(baseURL, `/item/known?gate=${id}`, { signal: AbortSignal.timeout(5000) })
+      expect(res.status).toBe(200)
 
-    const reads = await readStream(res)
-    const pageRead = reads.findIndex(read => read.includes('Item known'))
-    const childRead = reads.findIndex(read => read.includes('slow item child (resolved after 300ms)'))
-    expect(pageRead, 'page content must render').toBeGreaterThan(-1)
-    expect(childRead, 'the slow child must stream in a later chunk than the page').toBeGreaterThan(pageRead)
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      const readUntil = async (marker: string) => {
+        while (!html.includes(marker)) {
+          const { done, value } = await reader.read()
+          if (done) { return }
+          html += decoder.decode(value, { stream: true })
+        }
+      }
+
+      await readUntil('Item known')
+      expect(html, 'the page must stream while its child is held').toContain('Item known')
+      expect(html).not.toContain('slow item child')
+
+      await release()
+      await readUntil('slow item child (resolved after 300ms)')
+      expect(html).toContain('slow item child (resolved after 300ms)')
+    } finally {
+      await release()
+    }
   })
 
   test('nested pages decide the status of a streamed response', async ({ baseURL }) => {
