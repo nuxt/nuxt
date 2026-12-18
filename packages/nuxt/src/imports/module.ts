@@ -267,6 +267,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
         }
         importsSignature = signature
 
+        dynamicImportsHash = undefined
         await ctx.modifyDynamicImports(() => nextImports)
       }
       const registeredFiles = new Set(nextImports.map(i => i.from).filter(from => isAbsolute(from)))

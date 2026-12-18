@@ -638,12 +638,14 @@ describe('imports regeneration', () => {
     let extra = false
     let failNext = true
     let publishAttempts = 0
+    let ctx: Unimport | undefined
     const nuxt = await loadNuxt({
       cwd: fileURLToPath(new URL('./imports-preset-fixture', import.meta.url)),
       ready: false,
       overrides: { dev: true, imports: { scan: false } },
     })
     onTestFinished(() => nuxt.close())
+    nuxt.hook('imports:context', (context) => { ctx = context })
     nuxt.hook('imports:extend', (imports) => {
       if (extra) {
         imports.push({ name: 'ref', as: 'retryProbe', from: 'vue' })
@@ -682,5 +684,25 @@ describe('imports regeneration', () => {
       undefined,
     ))
     expect(publishAttempts).toBe(2)
+
+    failNext = true
+    extra = false
+    await expect(runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'revert-trigger-1.mjs', write: false }] as any,
+      undefined,
+    ))).rejects.toThrow('template update failed')
+    expect(publishAttempts).toBe(3)
+
+    extra = true
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'revert-trigger-2.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(4)
+    expect((await ctx!.getImports()).some(i => i.as === 'retryProbe')).toBe(true)
   })
 })
