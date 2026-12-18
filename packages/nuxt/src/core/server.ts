@@ -82,6 +82,7 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
   if (preparedWithoutServerBuilder.has(nuxt.options)) {
     return
   }
+  let loaded: LoadedServerBuilder
   let buildsSeparately: boolean
   let meta: ResolvedServerBuilderMeta
   try {
@@ -89,21 +90,11 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
     configuredServerBuilders.set(nuxt, configured)
     const name = typeof configured === 'string' ? configured : 'custom'
-    const loaded = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured as LoadedServerBuilder
+    loaded = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured as LoadedServerBuilder
     const { bundle, meta: declared, routeRulesMatching } = loaded
     nuxt._serverBuilder = { name, bundle, meta: declared, routeRulesMatching }
     nuxt._perf?.endPhase('server:import')
     serverBuilderPreloads.delete(nuxt)
-    if ('preload' in loaded && typeof loaded.preload === 'function') {
-      let preloadPromise: Promise<unknown>
-      try {
-        preloadPromise = Promise.resolve(loaded.preload())
-      } catch (error) {
-        preloadPromise = Promise.reject(error)
-      }
-      preloadPromise.catch(() => {})
-      serverBuilderPreloads.set(nuxt, preloadPromise)
-    }
 
     if (declared) {
       await checkServerBuilderContract(nuxt, name, declared)
@@ -119,6 +110,17 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
     await nuxt.callHook('build:error', error)
 
     throw error
+  }
+
+  if ('preload' in loaded && typeof loaded.preload === 'function') {
+    let preloadPromise: Promise<unknown>
+    try {
+      preloadPromise = Promise.resolve(loaded.preload())
+    } catch (error) {
+      preloadPromise = Promise.reject(error)
+    }
+    preloadPromise.catch(() => {})
+    serverBuilderPreloads.set(nuxt, preloadPromise)
   }
 
   const serverBuild = useServerBuild(nuxt)

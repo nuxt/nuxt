@@ -208,10 +208,12 @@ describe('loading the server builder', () => {
   it('calls `build:error` when the server builder cannot build with the app builder', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const onError = vi.fn()
+    const preload = vi.fn(() => Promise.resolve())
     const app: NuxtBuilder = { bundle: () => Promise.resolve() }
-    const server: NuxtServerBuilder = { bundle: () => Promise.resolve(), meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' } }
+    const server = { preload, bundle: () => Promise.resolve(), meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' } } as NuxtServerBuilder
     await expect(loadNuxt({ cwd: repoRoot, overrides: { builder: app, server: { builder: server }, hooks: { 'build:error': onError } } })).rejects.toMatchObject({ name: 'NUXT_B1033' })
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: 'NUXT_B1033' }))
+    expect(preload).not.toHaveBeenCalled()
   })
 
   it('fails when a module changes `server.builder` after it was loaded', async () => {
