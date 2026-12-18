@@ -35,7 +35,7 @@ function fetchManifest (): Promise<NuxtAppManifest> {
     _manifest = fetch(buildAssetsURL(`builds/meta/${useRuntimeConfig().app.buildId}.json`), { priority: 'low', keepalive: true })
       .then((res) => {
         // native `fetch` resolves non-2xx responses; surface them with a `status` so callers
-        // (e.g. the outdated-build check) can distinguish a missing manifest from a bad payload
+        // can distinguish a missing manifest from a bad payload
         if (!res.ok) {
           const error = new Error(`[nuxt] Could not fetch app manifest: ${res.status} ${res.statusText}`) as Error & { status: number }
           error.status = res.status

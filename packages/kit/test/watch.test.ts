@@ -203,6 +203,23 @@ describe('recoverThrottledChanges', () => {
     expect(changes).toEqual([[file, { mtimeMs: 2000 }]])
   })
 
+  it('normalises bigint mtimeMs from BigIntStats', async () => {
+    const { watcher, changes } = createWatcher()
+
+    watcher.emit('add', file, { mtimeMs: 1000n })
+    mtimes.set(file, 1000)
+    watcher.emit('raw', 'change', 'index.vue', { watchedPath: dir })
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY)
+    expect(changes).toHaveLength(0)
+
+    watcher.emit('change', file, { mtimeMs: 1000n })
+    changes.length = 0
+    mtimes.set(file, 2000)
+    watcher.emit('raw', 'change', 'index.vue', { watchedPath: dir })
+    await vi.advanceTimersByTimeAsync(RECHECK_DELAY)
+    expect(changes).toEqual([[file, { mtimeMs: 2000 }]])
+  })
+
   it('cancels pending rechecks and releases state once disposed', async () => {
     const { watcher, changes, dispose } = createWatcher()
 
