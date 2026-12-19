@@ -1,4 +1,5 @@
-import { resolve } from 'pathe'
+import { existsSync } from 'node:fs'
+import { isAbsolute, normalize, resolve } from 'pathe'
 import type { Plugin } from 'vite'
 import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
@@ -42,11 +43,30 @@ export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
   }
 
   const dirs = [...new Set(getLayerDirectories(nuxt).map(layer => resolve(layer.app)))]
+  const collectFiles = async () => {
+    const files = await runWithNuxtContext(nuxt, () => collectSfcFiles(dirs))
+    for (const component of components) {
+      if (component.filePath && !component._raw && component.filePath.endsWith('.vue') && isAbsolute(component.filePath) && existsSync(component.filePath)) {
+        files.add(normalize(component.filePath))
+      }
+    }
+    const visitPages = (pages: NuxtPage[]) => {
+      for (const page of pages) {
+        if (page.file?.endsWith('.vue') && isAbsolute(page.file) && existsSync(page.file)) {
+          files.add(normalize(page.file))
+        }
+        if (page.children) { visitPages(page.children) }
+      }
+    }
+    for (const app of Object.values(nuxt.apps)) {
+      if (app.pages) { visitPages(app.pages) }
+    }
+    return files
+  }
   return [
     islandsV2ScanPlugin({
       registry: registryOf(nuxt),
-      // `resolveFiles` reads the Nuxt ignore patterns from the Nuxt context.
-      collectFiles: () => runWithNuxtContext(nuxt, () => collectSfcFiles(dirs)),
+      collectFiles,
       components: componentIndex,
       dev: nuxt.options.dev,
     }),

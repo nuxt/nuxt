@@ -128,7 +128,7 @@ export async function scanSfcSource (source: string, filePath: string, options: 
   }
 
   const resolve = (source: string) => resolveSource(source, filePath, resolveImport)
-  const importMap = await buildImportMap(scriptImports, resolve)
+  const importMap = await buildImportMap(scriptImports, additionalImports, resolve)
   const sfcFile = normalize(filePath)
   for (const tag of new Set(marked)) {
     if (tag === 'component' || tag === 'Component') {
@@ -156,20 +156,27 @@ export function indexComponents (components: Iterable<Component>): ComponentInde
   const additionalImports = new Map<string, ScannedImport>()
   const ranks = new Map<string, number>()
   const serverOnlyFiles = new Set<string>()
+  const clientFiles = new Set<string>()
   const serverNames = new Set<string>()
   for (const component of components) {
     // `_raw` server entries are the placeholders Nuxt registers for client-only components.
     if (!component.filePath || component._raw) { continue }
-    const serverOnly = component.island || component.mode === 'server'
+    const serverOnly = component.mode === 'server'
+    const file = canonicalPath(component.filePath)
     if (serverOnly) {
-      serverOnlyFiles.add(canonicalPath(component.filePath))
+      serverOnlyFiles.add(file)
       if (component.pascalName) { serverNames.add(component.pascalName) }
+    } else {
+      clientFiles.add(file)
     }
     if (!component.pascalName) { continue }
     const rank = serverOnly ? 2 : component.mode === 'client' ? 0 : 1
     if (rank >= (ranks.get(component.pascalName) ?? Infinity)) { continue }
     ranks.set(component.pascalName, rank)
     additionalImports.set(component.pascalName, { path: component.filePath, export: component.export || 'default' })
+  }
+  for (const file of clientFiles) {
+    serverOnlyFiles.delete(file)
   }
   // A client file whose name also has a server file is mounted over the server file's HTML.
   for (const [name, target] of additionalImports) {
@@ -221,6 +228,7 @@ function findMarkedTags (children: TemplateChildNode[]): { tags: string[], alias
 // `Foo` for `import Foo from './Foo.vue'`.
 async function buildImportMap (
   imports: ScriptImports | undefined,
+  additionalImports: ReadonlyMap<string, ScannedImport>,
   resolve: (source: string) => Promise<string | undefined>,
 ): Promise<Map<string, ScannedImport>> {
   const map = new Map<string, ScannedImport>()
@@ -230,6 +238,14 @@ async function buildImportMap (
   for (const binding of Object.values(imports)) {
     // Types are erased and a namespace object is never a component reference.
     if (binding.isType || binding.imported === '*') { continue }
+    if (binding.source === '#components') {
+      const fromAdditional = additionalImports.get(binding.imported)
+      if (fromAdditional) {
+        const filePath = isAbsolute(fromAdditional.path) ? normalize(fromAdditional.path) : await resolve(fromAdditional.path)
+        if (filePath) { map.set(binding.local, { ...fromAdditional, path: filePath }) }
+      }
+      continue
+    }
     if (!resolved.has(binding.source)) {
       resolved.set(binding.source, await resolve(binding.source))
     }
@@ -274,9 +290,12 @@ async function lookupTag (
   additionalImports: ReadonlyMap<string, ScannedImport>,
   resolve: (source: string) => Promise<string | undefined>,
 ): Promise<ScannedImport | undefined> {
-  for (const key of tagCasings(tag)) {
+  const casings = tagCasings(tag)
+  for (const key of casings) {
     const fromImportMap = importMap.get(key)
     if (fromImportMap) { return fromImportMap }
+  }
+  for (const key of casings) {
     const fromAdditional = additionalImports.get(key)
     if (fromAdditional) {
       // The server build resolves a client-only file to its placeholder.

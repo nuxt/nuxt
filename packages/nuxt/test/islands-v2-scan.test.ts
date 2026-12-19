@@ -1,0 +1,137 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'pathe'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Component, Nuxt } from '@nuxt/schema'
+
+import { indexComponents, scanSfcSource } from '../src/islands-v2/plugins/scan.ts'
+import { IslandsV2Plugins } from '../src/islands-v2/plugins/index.ts'
+
+const tempDirs: string[] = []
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+})
+
+describe('islands v2 scanner', () => {
+  it('resolves local camelCase imports before auto-imported PascalCase components', async () => {
+    const registerTarget = vi.fn()
+    await scanSfcSource(`
+<script setup>
+import myCounter from './LocalCounter.vue'
+</script>
+<template><my-counter v-load-client /></template>
+`, '/app/Island.server.vue', {
+      root: '/app',
+      additionalImports: new Map([
+        ['MyCounter', { path: '/app/GlobalCounter.vue', export: 'default' }],
+      ]),
+      serverOnlyFiles: new Set(),
+      registerTarget,
+      warn: vi.fn(),
+    })
+
+    expect(registerTarget).toHaveBeenCalledWith(
+      '/app/Island.server.vue',
+      'my-counter',
+      { path: '/app/LocalCounter.vue', export: 'default' },
+    )
+  })
+
+  it('resolves #components imports to component targets, preserves mount, and rejects server-only targets', async () => {
+    const components: Component[] = [
+      { pascalName: 'Paired', kebabName: 'paired', filePath: '/app/Paired.server.vue', mode: 'server', export: 'default' } as Component,
+      { pascalName: 'Paired', kebabName: 'paired', filePath: '/app/Paired.client.vue', mode: 'client', export: 'default' } as Component,
+      { pascalName: 'OnlyServer', kebabName: 'only-server', filePath: '/app/OnlyServer.server.vue', mode: 'server', export: 'default' } as Component,
+    ]
+    const indexed = indexComponents(components)
+    const registerTarget = vi.fn()
+    const warn = vi.fn()
+
+    await scanSfcSource(`
+<script setup>
+import { Paired as AliasedPaired, OnlyServer } from '#components'
+</script>
+<template>
+  <AliasedPaired v-load-client />
+  <OnlyServer v-load-client />
+</template>
+`, '/app/Island.server.vue', {
+      root: '/app',
+      ...indexed,
+      resolveImport: vi.fn(() => Promise.resolve('/app/.nuxt/components.mjs')),
+      registerTarget,
+      warn,
+    })
+
+    expect(registerTarget).toHaveBeenCalledTimes(1)
+    expect(registerTarget).toHaveBeenCalledWith(
+      '/app/Island.server.vue',
+      'AliasedPaired',
+      { path: '/app/Paired.client.vue', export: 'default', mount: true },
+    )
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('NUXT_B3018'), expect.any(Function))
+  })
+
+  it('treats files registered with non-server mode as client-loadable even if also registered as server or island', () => {
+    const indexed = indexComponents([
+      { pascalName: 'Shared', kebabName: 'shared', filePath: '/app/Shared.vue', mode: 'server', export: 'default' } as Component,
+      { pascalName: 'Shared', kebabName: 'shared', filePath: '/app/Shared.vue', mode: 'all', export: 'default' } as Component,
+      { pascalName: 'IslandAll', kebabName: 'island-all', filePath: '/app/IslandAll.vue', mode: 'all', island: true, export: 'default' } as Component,
+      { pascalName: 'StrictServer', kebabName: 'strict-server', filePath: '/app/StrictServer.server.vue', mode: 'server', export: 'default' } as Component,
+    ])
+
+    expect(indexed.serverOnlyFiles.has('/app/Shared.vue')).toBe(false)
+    expect(indexed.serverOnlyFiles.has('/app/IslandAll.vue')).toBe(false)
+    expect(indexed.serverOnlyFiles.has('/app/StrictServer.server.vue')).toBe(true)
+  })
+
+  it('scans server components registered outside layer app directories in production builds', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'islands-v2-scan-'))
+    tempDirs.push(root)
+    const appDir = join(root, 'app')
+    const sharedDir = join(root, 'shared')
+    await mkdir(appDir, { recursive: true })
+    await mkdir(sharedDir, { recursive: true })
+
+    const counterFile = join(sharedDir, 'Counter.vue')
+    const serverFile = join(sharedDir, 'External.server.vue')
+    await writeFile(counterFile, '<template><button>inc</button></template>')
+    await writeFile(serverFile, '<template><Counter v-load-client /></template>')
+
+    const nuxt = {
+      options: {
+        dev: false,
+        rootDir: root,
+        srcDir: appDir,
+        experimental: { componentIslands: 'v2' },
+        _layers: [{ cwd: root, config: { rootDir: root, srcDir: appDir } }],
+        app: { buildAssetsDir: '/_nuxt/' },
+        ignore: [],
+      },
+      apps: {
+        default: {
+          components: [
+            { pascalName: 'Counter', kebabName: 'counter', filePath: counterFile, mode: 'all', export: 'default' },
+            { pascalName: 'External', kebabName: 'external', filePath: serverFile, mode: 'server', export: 'default' },
+          ],
+        },
+      },
+      hook: vi.fn(),
+      runWithContext: (fn: () => unknown) => fn(),
+    } as unknown as Nuxt
+
+    const plugins = IslandsV2Plugins(nuxt)
+    const scanPlugin = plugins.find(p => p.name === 'nuxt:islands-v2-scan')!
+    const manifestPlugin = plugins.find(p => p.name === 'nuxt:islands-v2-manifest')!
+
+    ;(scanPlugin.configResolved as (c: any) => void)({ root, command: 'build' })
+    await (scanPlugin.buildStart as () => Promise<void>).call({ resolve: vi.fn() })
+
+    const clientCode = await (manifestPlugin.load as (id: string) => Promise<string>).call(
+      { environment: { config: { consumer: 'client' } } },
+      '\0nuxt:islands-v2-manifest',
+    )
+    expect(clientCode).toContain(JSON.stringify(counterFile))
+  })
+})
