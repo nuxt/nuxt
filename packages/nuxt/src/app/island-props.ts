@@ -56,12 +56,12 @@ export function findUnsafeIslandPropKey (value: unknown): UnsafeIslandPropKey | 
  *
  * @internal
  */
-export function findReservedRootIslandPropKey (value: unknown, component: Component): ReservedRootIslandPropKey | undefined {
+export function findReservedRootIslandPropKey (value: unknown, component: Component, globalMixins: readonly object[] = []): ReservedRootIslandPropKey | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return
   }
   const options = ((component as PropsOptions).__vccOpts ?? component) as { inheritAttrs?: boolean }
-  const declared = collectDeclaredPropNames(component as PropsOptions, new Set())
+  const declared = collectIslandPropNames(component, globalMixins)
   for (const key of Object.keys(value)) {
     const attr = (key[0] === '^' ? key.slice(1) : key) as ReservedRootIslandPropKey
     if (!RESERVED_ROOT_ISLAND_PROP_KEYS.includes(attr) || declared.has(camelize(key))) {
@@ -80,11 +80,11 @@ export function findReservedRootIslandPropKey (value: unknown, component: Compon
  *
  * @internal
  */
-export function pickDeclaredIslandProps (props: Record<string, any> | undefined, component: Component): Record<string, any> {
+export function pickDeclaredIslandProps (props: Record<string, any> | undefined, component: Component, globalMixins: readonly object[] = []): Record<string, any> {
   if (!props) {
     return {}
   }
-  const names = collectDeclaredPropNames(component as PropsOptions, new Set())
+  const names = collectIslandPropNames(component, globalMixins)
   const out: Record<string, any> = {}
   for (const key of Object.keys(props)) {
     if (names.has(camelize(key))) {
@@ -92,6 +92,14 @@ export function pickDeclaredIslandProps (props: Record<string, any> | undefined,
     }
   }
   return out
+}
+
+function collectIslandPropNames (component: Component, globalMixins: readonly object[]): Set<string> {
+  const names = collectDeclaredPropNames(component as PropsOptions, new Set())
+  for (const mixin of globalMixins) {
+    collectDeclaredPropNames(mixin as PropsOptions, names)
+  }
+  return names
 }
 
 // Vue merges the props declared through `extends` and `mixins`.

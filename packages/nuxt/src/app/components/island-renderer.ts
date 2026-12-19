@@ -25,7 +25,9 @@ const IslandRenderer = defineComponent({
   },
   async setup (props) {
     const name = props.context.name
-    const ssrContext = useNuxtApp().ssrContext
+    const nuxtApp = useNuxtApp()
+    const ssrContext = nuxtApp.ssrContext
+    const globalMixins = nuxtApp.vueApp._context.mixins
     const component = Object.hasOwn(islandComponents, name)
       ? islandComponents[name] as ReturnType<typeof defineAsyncComponent>
       : undefined
@@ -49,7 +51,7 @@ const IslandRenderer = defineComponent({
 
     const loader = (component as { __asyncLoader?: () => Promise<Component> }).__asyncLoader
     const resolved = loader ? await loader() : component
-    const reservedKey = findReservedRootIslandPropKey(props.context.props, resolved)
+    const reservedKey = findReservedRootIslandPropKey(props.context.props, resolved, globalMixins)
     if (reservedKey) {
       // The detail goes to the server console; the response carries a fixed reason so it
       // cannot be used to probe which islands declare which props.
@@ -65,7 +67,7 @@ const IslandRenderer = defineComponent({
     return () => {
       const islands = ssrContext?.islands
       // Legacy islands keep attribute fallthrough, which existing apps may rely on.
-      const vnode = createVNode(resolved, islands ? pickDeclaredIslandProps(props.context.props, resolved) : { ...props.context.props, 'data-island-uid': '' })
+      const vnode = createVNode(resolved, islands ? pickDeclaredIslandProps(props.context.props, resolved, globalMixins) : { ...props.context.props, 'data-island-uid': '' })
       if (islands) { islands.root = vnode }
       return vnode
     }

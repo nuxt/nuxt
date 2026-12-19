@@ -5,7 +5,7 @@ import type { Component, ComponentInternalInstance, Slots, VNode } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
 import type { IslandRenderState } from '../src/app/types.ts'
-import { pickDeclaredIslandProps } from '../src/app/island-props.ts'
+import { findReservedRootIslandPropKey, pickDeclaredIslandProps } from '../src/app/island-props.ts'
 import { ssrRenderSlot as islandSsrRenderSlot } from '../src/islands-v2/runtime/ssr/slot.ts'
 import { ssrRenderTeleport as islandSsrRenderTeleport } from '../src/islands-v2/runtime/ssr/teleport.ts'
 import { ssrRenderClientComponent } from '../src/islands-v2/runtime/ssr/client-component.ts'
@@ -110,6 +110,16 @@ describe('marker encoding and validation', () => {
     expect(picked).toEqual({ msg: 'hi' })
     expect(await renderToString(createSSRApp(() => h(Declared, picked)))).toBe('<div class="root">hi</div>')
     expect(pickDeclaredIslandProps({ constructor: 'x', toString: 'y' }, Declared)).toEqual({})
+  })
+
+  it('keeps request props declared by a global mixin', async () => {
+    const mixin = { props: { globalMessage: String } }
+    const Declared = defineComponent({ props: { msg: String }, render () { return h('div', `${this.msg} ${(this as unknown as { globalMessage: string }).globalMessage}`) } })
+    const picked = pickDeclaredIslandProps({ 'msg': 'hi', 'global-message': 'there', 'id': 'evil' }, Declared, [mixin])
+    expect(picked).toEqual({ 'msg': 'hi', 'global-message': 'there' })
+    expect(await renderToString(createSSRApp(() => h(Declared, picked)).mixin(mixin))).toBe('<div>hi there</div>')
+    expect(findReservedRootIslandPropKey({ as: 'span' }, Declared, [mixin])).toBe('as')
+    expect(findReservedRootIslandPropKey({ as: 'span' }, Declared, [{ props: ['as'] }])).toBeUndefined()
   })
 })
 
