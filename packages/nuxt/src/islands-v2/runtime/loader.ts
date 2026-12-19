@@ -43,12 +43,21 @@ export default /* @__PURE__ */ defineComponent({
       }
     }
 
+    // The module a marker loads: its chunk ref and export, and for a remote island the URL it resolves to.
+    const importKey = (data: IslandComponentMarker) => {
+      const remote = remoteComponentIslands ? props.remote : undefined
+      return JSON.stringify([data[1], data[2] ?? 'default', remote?.source, remote?.chunks?.[data[1]]])
+    }
+
     const Loaded = shallowRef<Component>()
     const activeData = shallowRef<IslandComponentMarker>(props.data)
     const preservedFallback = shallowRef<VNode>()
     let loadId = 0
+    let requestedKey = importKey(props.data)
+    let activeKey: string | undefined
     const load = async (chunk: string, exportName: string) => {
       const id = ++loadId
+      const key = requestedKey
       const component = await loadComponent(chunk, exportName)
       if (id !== loadId) { return }
       if (component === LOAD_FAILED) {
@@ -64,13 +73,16 @@ export default /* @__PURE__ */ defineComponent({
         props.ssrFallback?.(true)
       }
       activeData.value = props.data
+      activeKey = key
       Loaded.value = component
     }
     const loaded = load(props.data[1], props.data[2] ?? 'default')
-    watch(() => props.data, (next, prev) => {
-      if (next[1] !== prev[1] || (next[2] ?? 'default') !== (prev[2] ?? 'default')) {
+    watch([() => props.data, () => props.remote], ([next]) => {
+      const key = importKey(next)
+      if (key !== requestedKey) {
+        requestedKey = key
         load(next[1], next[2] ?? 'default')
-      } else if (next[1] === activeData.value[1] && (next[2] ?? 'default') === (activeData.value[2] ?? 'default')) {
+      } else if (key === activeKey) {
         activeData.value = next
         if (Loaded.value) { props.ssrFallback?.(true) }
       }

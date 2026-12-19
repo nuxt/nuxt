@@ -1,15 +1,23 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Suspense, createApp, createSSRApp, defineComponent, h, nextTick } from 'vue'
+import { Suspense, createApp, createSSRApp, defineComponent, h, nextTick, shallowRef } from 'vue'
 
-import { encodeMarker } from '../src/islands-v2/runtime/utils/markers.ts'
+import { type IslandComponentMarker, encodeMarker } from '../src/islands-v2/runtime/utils/markers.ts'
+import type { RemoteIsland } from '../src/islands-v2/runtime/vnode/dom-walker.ts'
 import { domToVNode } from '../src/islands-v2/runtime/vnode/dom-to-vnode.ts'
 import { htmlToVNode } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
 
-const { importFn } = vi.hoisted(() => ({ importFn: vi.fn() }))
+const { config, importFn, remoteImports } = vi.hoisted(() => ({ config: { remote: false }, importFn: vi.fn(), remoteImports: [] as string[] }))
 
 vi.mock('#islands-v2-manifest', () => ({ importFn }))
-vi.mock('#build/nuxt.config.mjs', () => ({ remoteComponentIslands: false }))
+vi.mock('#build/nuxt.config.mjs', () => ({ get remoteComponentIslands () { return config.remote } }))
+vi.mock('../src/islands-v2/runtime/utils/import-fn.ts', () => ({
+  createRemoteImportFn: (source: string, paths: Record<string, string>) => (chunk: string) => {
+    const url = source + paths[chunk]
+    remoteImports.push(url)
+    return Promise.resolve(defineComponent({ render: () => h('span', url) }))
+  },
+}))
 
 const NONCE = 'abcdef0123456789abcdef01'
 
@@ -203,5 +211,34 @@ describe('islands v2 loader fallback and slot cache', () => {
     } finally {
       app.unmount()
     }
+  })
+})
+
+describe('islands v2 loader for remote islands', () => {
+  afterEach(() => {
+    config.remote = false
+    remoteImports.length = 0
+  })
+
+  it('loads a component again when its chunk ref resolves to another URL', async () => {
+    config.remote = true
+    const { default: Loader } = await import('../src/islands-v2/runtime/loader.ts')
+    const data = shallowRef<IslandComponentMarker>([null, 'ref', 'default'])
+    const remote = shallowRef<RemoteIsland>({ source: 'https://remote.test', chunks: { ref: '/_nuxt/a.js', other: '/_nuxt/x.js' } })
+    const el = document.createElement('div')
+    const app = createApp({ render: () => h(Loader, { data: data.value, nonce: NONCE, remote: remote.value, fallback: h('i') }) })
+    app.mount(el)
+    await vi.waitFor(() => expect(el.innerHTML).toBe('<span>https://remote.test/_nuxt/a.js</span>'))
+
+    data.value = [null, 'ref', 'default']
+    remote.value = { source: 'https://remote.test', chunks: { ref: '/_nuxt/a.js', other: '/_nuxt/y.js' } }
+    await nextTick()
+    expect(remoteImports).toEqual(['https://remote.test/_nuxt/a.js'])
+
+    data.value = [null, 'ref', 'default']
+    remote.value = { source: 'https://remote.test', chunks: { ref: '/_nuxt/b.js' } }
+    await vi.waitFor(() => expect(el.innerHTML).toBe('<span>https://remote.test/_nuxt/b.js</span>'))
+    expect(remoteImports).toEqual(['https://remote.test/_nuxt/a.js', 'https://remote.test/_nuxt/b.js'])
+    app.unmount()
   })
 })
