@@ -148,10 +148,37 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     // The serving app computes the hash without `source`, which it does not know.
     // Only the payload key includes it.
     const isRemote = !!(remoteComponentIslands && props.source)
+    const guarded = remoteComponentIslands && isGuarded()
+    const renderIsland = import.meta.server && !isRemote && !guarded ? nuxtApp.ssrContext?.['~renderIsland'] : undefined
+    if (renderIsland) {
+      let result
+      try {
+        result = await renderIsland({
+          name,
+          id: hashId.value,
+          serializedProps: serializedProps.value,
+          context: props.context,
+        })
+      } catch (error: any) {
+        const status = error?.status ?? error?.statusCode
+        if (typeof status !== 'number') { throw error }
+        throw createError({ status, statusText: error.statusText ?? error.statusMessage ?? error.message })
+      }
+      if ('raw' in result) {
+        if (!result.raw.ok) {
+          throw createError({ status: result.raw.status, statusText: result.raw.statusText })
+        }
+        const data = await result.raw.json() as NuxtIslandResponse
+        if (storesPayload(data)) { setPayload(key, data) }
+        return data
+      }
+      if (storesPayload(result)) { setPayload(key, result) }
+      return result
+    }
+
     const requestKey = isRemote ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
     const path = `/__nuxt_island/${requestKey}.json`
     const url = isRemote ? `${props.source!.replace(/\/+$/, '')}${path}` : path
-    const guarded = remoteComponentIslands && isGuarded()
     if (import.meta.server && import.meta.prerender && !guarded) {
       nuxtApp.runWithContext(() => prerenderRoutes(url))
     }
@@ -194,7 +221,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     }
     try {
       const result = r._data!
-      setPayload(key, result)
+      if (storesPayload(result)) { setPayload(key, result) }
       return result
     } catch (e: any) {
       if (r.status !== 200) {
@@ -202,6 +229,16 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       }
       throw e
     }
+  }
+
+  function storesPayload (result: NuxtIslandResponse): boolean {
+    if (!import.meta.server || !result.nonce) { return true }
+    const nonces = [result.nonce, ...result.nonces ?? []]
+    // The client accepts more than two nonces without checking the HTML. See `holdsNonces`.
+    if (nonces.length > 2 || nonces.some(nonce => result.html.includes(nonce))) { return true }
+    if (result.components || result.slots || result.chunks) { return true }
+    const head = result.head
+    return !!head && typeof head === 'object' && Object.keys(head).length > 0
   }
 
   let fetchSeq = 0

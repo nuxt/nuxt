@@ -219,9 +219,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nuxt.options.nitro.virtual[ISLAND_RENDERER_KEY] = () => {
       // sync conditions with /packages/nuxt/src/core/templates.ts#L539
       if (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client'))) {
-        return `export { default } from ${islandHandlerPath}`
+        return `export { default, renderIslandInProcess } from ${islandHandlerPath}`
       }
-      return `import { defineEventHandler } from ${h3Path}; export default defineEventHandler(() => {});`
+      return `import { defineEventHandler } from ${h3Path}; export default defineEventHandler(() => {}); export const renderIslandInProcess = undefined`
     }
     nuxt.options.serverHandlers.push({
       route: '/__nuxt_island/**',

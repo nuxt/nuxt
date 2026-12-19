@@ -96,7 +96,6 @@ describe('islands v2 hydration nonce', () => {
     ['the island has no nonces in the inline payload', undefined, { nonce: P }],
     ['the inline nonces are invalid', { nonce: 'short' }, { nonce: P }],
     ['the island has no payload entry', { nonce: D }, undefined],
-    ['the inline entry marks HTML without markers but the island has no payload entry', 0 as any, undefined],
     ['the inline entry is a falsy value other than `0`', '0' as any, { nonce: P }],
   ])('hydrates inert when %s, never trusting the payload data nonce', async (_, inline, entry) => {
     if (inline !== undefined) { nuxtApp.payload.islandNonces = { [KEY]: inline } }
@@ -108,9 +107,12 @@ describe('islands v2 hydration nonce', () => {
     expect(console.warn).not.toHaveBeenCalled()
   })
 
-  it('hydrates an island whose inline entry marks HTML without markers with a nonce no comment carries', async () => {
+  it.each([
+    ['with a payload entry', { nonce: P }],
+    ['without a payload entry', undefined],
+  ])('hydrates an island whose inline entry marks HTML without markers %s with a nonce no comment carries', async (_, entry) => {
     nuxtApp.payload.islandNonces = { [KEY]: 0 }
-    nuxtApp.payload.data[KEY] = { nonce: P }
+    if (entry) { nuxtApp.payload.data[KEY] = entry }
     await hydrate(`<div>${forged(P)}</div>`)
 
     expect(raw).not.toHaveBeenCalled()

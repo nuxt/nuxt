@@ -1,6 +1,6 @@
 import type { NuxtRequestEvent, RequestEvent } from '@nuxt/schema'
 import type { DevErrorObserveOptions, DevErrorReport } from '../dev-error'
-import type { NuxtSSRContext } from '#app/types'
+import type { NuxtIslandRequestInput, NuxtIslandResponse, NuxtSSRContext } from '#app/types'
 import type { NuxtServerRendererHooks, ServerHookable } from '../../../server/hooks'
 
 /**
@@ -87,6 +87,8 @@ export interface NuxtRendererOptions {
   writeEarlyHints?: (event: RendererEvent, hints: { link: string }) => void
   /** Render an island request, when the runtime serves islands. */
   renderIsland?: (event: RendererEvent) => Promise<Response> | Response
+  /** Render an island for a page request without an HTTP round trip, when the runtime serves islands. */
+  renderIslandInProcess?: (event: RendererEvent, input: NuxtIslandRequestInput) => Promise<NuxtIslandResponse | { raw: Response }>
   /** Dev-only: called once a route has rendered without an error. */
   onRenderSuccess?: (event: RendererEvent) => void
   /**

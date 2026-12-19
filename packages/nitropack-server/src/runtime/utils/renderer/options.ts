@@ -42,6 +42,7 @@ export const rendererOptions: NuxtRendererOptions = {
     data: init.data,
   })), { name: 'HTTPError' }, 'data' in init && { data: init.data }, init.headers && { headers: init.headers }),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints.link),
+  renderIslandInProcess: (event, input) => import('#internal/nuxt/island-renderer.mjs').then(r => r.renderIslandInProcess?.(appEvent(event), input)),
   onRenderSuccess: import.meta.dev
     ? (event) => {
         import('#internal/nuxt/error-channel').then(({ clearErrorReport }) => clearErrorReport(event.url)).catch(() => {})

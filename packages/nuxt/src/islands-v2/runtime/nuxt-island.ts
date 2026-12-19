@@ -149,9 +149,20 @@ const NuxtIsland = defineComponent({
         const stored = toRaw(nuxtApp.payload.islandNonces)?.[islandKey.value]
         // HTML without markers hydrates with a nonce no comment carries.
         const markerNonces = stored === 0 ? { nonce: createMarkerNonce() } : readMarkerNonces(stored, false)
-        const entry = toRaw(nuxtApp.payload.data[islandKey.value])
+        let entry = toRaw(nuxtApp.payload.data[islandKey.value])
         if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, islandKey.value) }
         const el = instance.vnode.el as Node
+        if (stored === 0) {
+          const staticIsland = staticIslandOf(el)
+          if (staticIsland) {
+            entry ||= nuxtApp.payload.data[islandKey.value] = {}
+            entry.nonce = markerNonces!.nonce
+            entry.nonces = undefined
+            entry.html = staticIsland.html
+            tree!.value = staticIsland.vnode
+            return
+          }
+        }
         if (!markerNonces || !entry) {
           // Hydrating a fetched tree would adopt the server DOM.
           // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
@@ -159,16 +170,6 @@ const NuxtIsland = defineComponent({
           tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
           inert = true
           return
-        }
-        if (stored === 0) {
-          const staticIsland = staticIslandOf(el)
-          if (staticIsland) {
-            entry.nonce = markerNonces.nonce
-            entry.nonces = undefined
-            entry.html = staticIsland.html
-            tree!.value = staticIsland.vnode
-            return
-          }
         }
         const { domToVNode, outerHTMLOf } = await (await import('./vnode/lazy')).loadClientVNodes()
         // The entry is reused as a response when the island mounts again, with the HTML captured here.

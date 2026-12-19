@@ -167,6 +167,10 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   const payloadURL = payloadExtraction ? buildPayloadURL(ssrContext, !import.meta.prerender && !!(routeOptions.isr || routeOptions.cache)) : undefined
 
+  if (!import.meta.prerender && !isRenderingPayload && componentIslands && runtime.renderIslandInProcess) {
+    ssrContext['~renderIsland'] = input => runtime.renderIslandInProcess!(event, input)
+  }
+
   const renderer = await instance.getRenderer(ssrContext)
   const { rendererContext } = renderer
 

@@ -9,7 +9,7 @@ import { filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
 import { mergeIslandHead } from '../utils/island-head'
-import type { NuxtIslandContext, NuxtIslandResponse } from '#app/types'
+import type { NuxtIslandContext, NuxtIslandRequestInput, NuxtIslandResponse } from '#app/types'
 import { traceAsync } from '#app/internal/tracing'
 import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
@@ -130,13 +130,68 @@ function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRen
 }
 
 async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
-  const islandContext = await getIslandContext(event)
+  return renderIslandContext(event, await getIslandContext(event))
+}
 
+/**
+ * Render an island for a page request without an HTTP round trip.
+ */
+export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestInput): Promise<IslandRenderResult> {
+  return renderIslandContext(event, getInProcessIslandContext(input))
+}
+
+function getInProcessIslandContext (input: NuxtIslandRequestInput): NuxtIslandContext {
+  if (!VALID_COMPONENT_NAME_RE.test(input.name)) {
+    throw new HTTPError({ status: 400, statusText: 'Invalid island component name' })
+  }
+
+  const serializedProps = input.serializedProps ?? '{}'
+  if (exceedsMaxBytes(serializedProps)) {
+    throw new HTTPError({ status: 413, statusText: 'Island request props too large' })
+  }
+  if (exceedsMaxDepth(serializedProps)) {
+    throw new HTTPError({ status: 400, statusText: 'Island request props too deeply nested' })
+  }
+
+  const parsed = destr(serializedProps)
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new HTTPError({ status: 400, statusText: 'Invalid island request props' })
+  }
+  const props = filterIslandProps(parsed)
+  if (runtimeCompiler && findUnsafeIslandPropKey(props)) {
+    if (import.meta.dev) {
+      serverDiagnostics.NUXT_E8005()
+    }
+    throw new HTTPError({ status: 400, statusText: 'Invalid island request props' })
+  }
+
+  const clientContext: Record<string, any> = {}
+  if (input.context && typeof input.context === 'object') {
+    for (const key in input.context) {
+      if (key !== 'props') { clientContext[key] = input.context[key] }
+    }
+  }
+
+  return {
+    url: typeof clientContext.url === 'string' ? clientContext.url : '/',
+    id: input.id ?? getIslandHash({ name: input.name, props, context: clientContext }),
+    name: input.name,
+    props,
+    slots: {},
+    components: {},
+  }
+}
+
+async function renderIslandContext (event: H3Event, islandContext: NuxtIslandContext): Promise<IslandRenderResult> {
   const ssrContext = {
     ...createSSRContext(rendererInstance.options, event),
     islandContext,
     noSSR: false,
     url: islandContext.url,
+  }
+
+  if (!import.meta.prerender) {
+    ssrContext['~renderIsland'] = input => renderIslandInProcess(event, input)
   }
 
   // Render app

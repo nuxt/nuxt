@@ -198,6 +198,8 @@ export interface NuxtSSRContext extends SSRContext {
   ['~neverHydratedModules']?: Set<string>
   /** @internal */
   ['~islandClientRuntime']?: boolean
+  /** @internal */
+  ['~renderIsland']?: (input: NuxtIslandRequestInput) => Promise<NuxtIslandResponse | { raw: Response }>
   /**
    * State of the islands v2 render in progress, set by the island handler.
    *
@@ -257,6 +259,15 @@ export interface NuxtIslandContext {
   url: string
   slots: Record<string, Omit<NuxtIslandSlotResponse, 'fallback'>>
   components: Record<string, Omit<NuxtIslandClientResponse, 'html'>>
+}
+
+/** @internal */
+export interface NuxtIslandRequestInput {
+  name: string
+  id?: string
+  /** Props serialized exactly as `serializeIslandProps` outputs them. */
+  serializedProps?: string
+  context?: Record<string, any>
 }
 
 export interface NuxtIslandResponse {

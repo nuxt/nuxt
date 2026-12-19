@@ -215,9 +215,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nuxt.options.nitro.virtual['#internal/nuxt/island-renderer.mjs'] = () => {
     // sync conditions with /packages/nuxt/src/core/templates.ts#L539
     if (nuxt.options.experimental.componentIslands && (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')))) {
-      return `export { default } from ${islandHandlerPath}`
+      return `export { default, renderIslandInProcess } from ${islandHandlerPath}`
     }
-    return `export default { fetch: () => undefined }`
+    return `export default { fetch: () => undefined }\nexport const renderIslandInProcess = undefined`
   }
 
   // islands need a server renderer, so a client-only app is switched to `ssr: true` with a
