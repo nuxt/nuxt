@@ -635,10 +635,13 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       },
     ],
   }
+  const serverProtectionIdFilter = trace !== true ? createServerImportProtectionIdFilter(serverProtectionConfig.matchers) : undefined
   for (const plugin of toArray(ImpoundPlugin.rollup(serverProtectionConfig))) {
     // the specifier is checked before any alias or resolver on every server build
     if (typeof plugin.resolveId === 'function') {
-      plugin.resolveId = { order: 'pre', handler: plugin.resolveId }
+      plugin.resolveId = serverProtectionIdFilter
+        ? { order: 'pre', filter: { id: serverProtectionIdFilter }, handler: plugin.resolveId }
+        : { order: 'pre', handler: plugin.resolveId }
     }
     nitroConfig.rollupConfig!.plugins!.push(plugin)
   }
@@ -751,7 +754,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   const nitroBuildDir = resolve(nitroConfig.rootDir!, nitroConfig.buildDir!)
   if (autoImports.enabled) {
-    nitroConfig.rollupConfig!.plugins!.push(ServerAutoImportsPlugin.rollup({
+    nitroConfig.rollupConfig!.plugins!.push(ServerAutoImportsPlugin.rolldown({
       autoImports,
       buildDir: nitroBuildDir,
       exclude: (nitroConfig.imports as ServerImportsOptions).exclude ?? [],
@@ -1361,4 +1364,43 @@ async function resolveNitroTypePaths (packages: string[], options?: { entry?: bo
   const searchPaths = nitroPackageJson ? [dirname(nitroPackageJson), ownDir] : [ownDir]
   const resolved = await resolveTypePaths(packages, searchPaths, options)
   return Object.fromEntries(resolved.map(([pkg, path]) => [pkg, [path]]))
+}
+
+const IMPOUND_PROXY_ID_RE = /^\0impound:proxy$/
+const INDEX_RELATIVE_SPECIFIER_RE = /(?:^|[\\/])\.\.?[\\/]?$/
+
+function createServerImportProtectionIdFilter (matchers: Array<{ patterns: Array<[string | RegExp | ((...args: any[]) => any), ...unknown[]]> }>): RegExp | undefined {
+  const parts: RegExp[] = [IMPOUND_PROXY_ID_RE, INDEX_RELATIVE_SPECIFIER_RE]
+  for (const matcher of matchers) {
+    for (const [pattern] of matcher.patterns) {
+      if (typeof pattern === 'function') {
+        return undefined
+      }
+      if (typeof pattern === 'string') {
+        parts.push(new RegExp(`^${escapeRE(pattern)}$`))
+        continue
+      }
+      const src = pattern.source
+      if (src.startsWith('^') && !src.startsWith('^#') && !src.startsWith('^(nuxt') && !src.startsWith('^nuxt')) {
+        const tail = src.replace(/^\^/, '').replace(/\$$/, '')
+        if (tail.includes('nuxt\\.config')) {
+          parts.push(/nuxt\.config/, pattern)
+        } else if (tail.includes('(api|routes|middleware|plugins)')) {
+          parts.push(/(?:^|[\\/])(?:api|routes|middleware|plugins)(?:[\\/]|$)/, pattern)
+        } else {
+          const cleanPath = tail.replace(/\\x([0-9a-f]{2})|\\(.)/gi, (_, hex: string | undefined, ch: string) =>
+            hex ? String.fromCharCode(Number.parseInt(hex, 16)) : ch,
+          )
+          const base = cleanPath.split(/[\\/]/).filter(Boolean).pop()?.replace(/\.[^.]+$/, '')
+          if (!base) {
+            return undefined
+          }
+          parts.push(new RegExp(`(?:^|[\\\\/])${escapeRE(base)}(?:\\.[^\\\\/?]+)?(?:\\?.*)?$`), pattern)
+        }
+      } else {
+        parts.push(pattern)
+      }
+    }
+  }
+  return new RegExp(parts.map(r => `(?:${r.source})`).join('|'))
 }

@@ -151,6 +151,8 @@ export default defineNuxtModule<NuxtOptions['imports']>({
     addBuildPlugin(TransformPlugin({
       ctx: {
         injectImports: (code, id, options) => ctx.injectImports(code, id, options),
+        getImportMap: () => ctx.getImportMap(),
+        getImports: () => ctx.getImports(),
       },
       options,
       sourcemap: !!nuxt.options.sourcemap.server || !!nuxt.options.sourcemap.client,

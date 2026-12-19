@@ -1289,11 +1289,39 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     id => virtualSources.get(id),
   )
 
+  const syncPluginFilters = (nitroOptions?: Pick<NitroOptions, 'rollupConfig'>) => {
+    if (nuxt.options.dev) {
+      return
+    }
+    const targets = [plugin]
+    for (const candidate of toArray(nitroOptions?.rollupConfig?.plugins)) {
+      if (candidate && typeof candidate === 'object' && 'name' in candidate && candidate.name === plugin.name && candidate !== plugin) {
+        targets.push(candidate as typeof plugin)
+      }
+    }
+    for (const target of targets) {
+      if (active) {
+        delete target.resolveId.filter
+        delete target.transform.filter
+      } else {
+        target.resolveId.filter = { id: NITRO_V2_SPECIFIER_RE }
+        target.transform.filter = { id: /^$/ }
+      }
+    }
+  }
+  syncPluginFilters()
+
+  const wrappedRegisterLateScope = (nitro: Pick<Nitro, 'options' | 'hooks'>) => {
+    registerLateScope(nitro)
+    syncPluginFilters(nitro.options)
+    nitro.hooks.hookOnce('build:before', () => syncPluginFilters(nitro.options))
+  }
+
   nitroConfig.rollupConfig ||= {}
   nitroConfig.rollupConfig.plugins = toArray(nitroConfig.rollupConfig.plugins || [])
   nitroConfig.rollupConfig.plugins.unshift(plugin)
 
-  return { registerLateScope, isActive: () => active }
+  return { registerLateScope: wrappedRegisterLateScope, isActive: () => active }
 }
 
 /**
@@ -1404,7 +1432,7 @@ function createLegacyResolvePlugin (
       invalidateScope(id)
     },
     // `order` runs the legacy auto-imports ahead of nitro's own pass on every server build
-    resolveId: { order: 'pre' as const, async handler (this: ResolvePluginContext, source: string, importer?: string) {
+    resolveId: { order: 'pre' as const, filter: undefined as { id: RegExp } | undefined, async handler (this: ResolvePluginContext, source: string, importer?: string) {
       // a virtual importer has no location to resolve nitro from, so it is left to the next resolver
       if (importer && !isAbsolute(importer) && NITRO_SPECIFIER_RE.test(source)) {
         return
@@ -1465,7 +1493,7 @@ function createLegacyResolvePlugin (
     // the bundler resolves nitro v2 specifiers itself (`nitropack` is often installed, and
     // `resolveId` order is not guaranteed once Nitro hands the plugin to Vite), so they are
     // rewritten in the source too
-    transform: { order: 'pre' as const, async handler (code: string, id: string) {
+    transform: { order: 'pre' as const, filter: undefined as { id: RegExp } | undefined, async handler (code: string, id: string) {
       // cheapest checks first, so that files outside the v2 scope are never scanned
       const scope = scopeFor(id)
       if (!scope) {
