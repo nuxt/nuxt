@@ -257,7 +257,8 @@ describe('islandsV2ServerOnlyPlugin', () => {
 
   it('compares components registered by a specifier once the bundler resolves them', async () => {
     await expect(setup({ serverOnly: ['pkg/Secret.server.vue'], resolve: { 'pkg/Secret.server.vue': secret } }).load(secret)).rejects.toThrow(REFUSED)
-    const [plugin] = islandsV2ServerOnlyPlugin({ registry: registry([]), serverOnlyFiles: () => ({ files: new Set(['pkg/Secret.server.vue']), pages: new Set<string>() }) })
+    const source = { files: new Set(['pkg/Secret.server.vue']), pages: new Set<string>() }
+    const [plugin] = islandsV2ServerOnlyPlugin({ registry: registry([]), serverOnlyFiles: () => source })
     let fail = true
     const ctx = { ...context({}, {}, false), resolve: () => fail ? Promise.reject(new Error('resolve failed')) : Promise.resolve({ id: secret }) }
     await expect(callHook(plugin!, 'load', ctx, secret)).rejects.toThrow('resolve failed')
@@ -306,9 +307,11 @@ describe('islandsV2ServerOnlyPlugin', () => {
   })
 
   it('compares paths in one Unicode form', async () => {
-    const nfd = join(components, 'Café.server.vue')
+    const nfd = join(components, 'Café.server.vue'.normalize('NFD'))
+    const nfc = nfd.normalize('NFC')
+    expect(nfc).not.toBe(nfd)
     const { load } = setup({ serverOnly: [nfd] })
-    await expect(load(nfd.normalize('NFC'))).rejects.toThrow(REFUSED)
+    await expect(load(nfc)).rejects.toThrow(REFUSED)
     await expect(load(nfd)).rejects.toThrow(REFUSED)
   })
 
