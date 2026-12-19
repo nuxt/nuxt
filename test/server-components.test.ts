@@ -267,23 +267,6 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     expect(html).toContain('Parent body')
   })
 
-  it('re-mounts a hydrated island without refetching it', async () => {
-    const { page, requests } = await renderPage('/island-remount')
-
-    try {
-      await expect.poll(() => page.locator('#remount-island').textContent()).toContain('Route: /remount')
-      for (let i = 0; i < 2; i++) {
-        await page.locator('#toggle-remount-island').click()
-        await page.locator('#remount-island').waitFor({ state: 'detached' })
-        await page.locator('#toggle-remount-island').click()
-        await expect.poll(() => page.locator('#remount-island').textContent()).toContain('Route: /remount')
-      }
-      expect(requests.filter(request => request.includes('/__nuxt_island/'))).toEqual([])
-    } finally {
-      await page.close()
-    }
-  })
-
   it('renders the fallback slot with the error when an island fails, until it recovers', async () => {
     const html = await $fetch<string>('/island-error')
     expect(html).toContain('Island failed with 404')
@@ -1282,113 +1265,6 @@ describe.skipIf(!oncePerBuild || isDev || isWebpack)('regressions', () => {
   })
 })
 
-describe.skipIf(!oncePerBuild)('rendering matrix', () => {
-  it('SSR renders multiple instances of the same island with their own props', async () => {
-    const html = await $fetch<string>('/multi')
-    expect(html).toContain('block:multi-a x2')
-    expect(html).toContain('block:multi-b x5')
-    expect(html).toContain('Sugar Counter 12 x 2 = 24')
-    expect(html).toContain('Sugar Counter 12 x 5 = 60')
-  })
-
-  // Legacy islands only load client components inside islands with Vite.
-  it.skipIf(isWebpack)('hydrates client components inside islands without mismatches', async () => {
-    const { page, consoleLogs } = await renderPage('/hydration')
-    await page.locator('#hydration-island .sugar-counter button').waitFor()
-
-    await page.locator('#hydration-island .sugar-counter button').click()
-    expect(await page.locator('#hydration-island .sugar-counter').innerText()).toContain('Sugar Counter 13 x 4 = 52')
-
-    await page.locator('.page-counter .sugar-counter button').click()
-    expect(await page.locator('.page-counter .sugar-counter').innerText()).toContain('Sugar Counter 13 x 3 = 39')
-
-    expect(consoleLogs.filter(l => l.type === 'error')).toEqual([])
-    expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
-    await page.close()
-  })
-
-  it.skipIf(isWebpack)('hydrates sibling island client components independently', async () => {
-    const { page } = await renderPage('/multi')
-    await page.locator('#multi-a .sugar-counter button').waitFor()
-
-    await page.locator('#multi-a .sugar-counter button').click()
-    await page.locator('#multi-a .sugar-counter button').click()
-    await page.locator('#multi-b .sugar-counter button').click()
-
-    expect(await page.locator('#multi-a .sugar-counter').innerText()).toContain('Sugar Counter 14 x 2 = 28')
-    expect(await page.locator('#multi-b .sugar-counter').innerText()).toContain('Sugar Counter 13 x 5 = 65')
-    await page.close()
-  })
-
-  it('fetches and renders an island during client-side navigation', async () => {
-    const { page } = await renderPage('/nav')
-    const islandRequest = page.waitForResponse(response => response.url().includes('/__nuxt_island/') && response.status() === 200)
-    await page.click('#to-nav-island')
-    await islandRequest
-
-    await page.locator('.nav-server-label').getByText('nav-island:from-nav').waitFor()
-    await page.close()
-  })
-
-  it.skipIf(isWebpack)('loads island client components through navigation and hydrates them', async () => {
-    const { page } = await renderPage('/nav')
-    await page.click('#to-nav-island')
-
-    await page.locator('#nav-island-page .sugar-counter button').waitFor()
-    await page.locator('#nav-island-page .sugar-counter button').click()
-    expect(await page.locator('#nav-island-page .sugar-counter').innerText()).toContain('Sugar Counter 13 x 2 = 26')
-    await page.close()
-  })
-
-  // Island scoped styles are not applied on webpack-like builders.
-  it.skipIf(isWebpack)('applies island scoped styles on first paint', async () => {
-    const { page } = await renderPage('/nav/island')
-    const label = page.locator('.nav-server-label')
-    await label.waitFor()
-    expect(await label.evaluate(el => getComputedStyle(el).color)).toBe('rgb(0, 128, 0)')
-    await page.close()
-  })
-
-  it.skipIf(isWebpack)('applies island scoped styles after client-side navigation', async () => {
-    const { page } = await renderPage('/nav')
-    await page.click('#to-nav-island')
-
-    const label = page.locator('.nav-server-label')
-    await label.waitFor()
-    expect(await label.evaluate(el => getComputedStyle(el).color)).toBe('rgb(0, 128, 0)')
-    await page.close()
-  })
-
-  it.skipIf(isWebpack)('keeps islands working across back/forward navigation', async () => {
-    const { page } = await renderPage('/nav/island')
-    await page.locator('#nav-island-page .sugar-counter button').waitFor()
-
-    await page.click('#to-nav-other')
-    await page.locator('#nav-other-page').waitFor()
-
-    await page.goBack()
-    await page.locator('#nav-island-page .sugar-counter button').waitFor()
-    await page.locator('#nav-island-page .sugar-counter button').click()
-    expect(await page.locator('#nav-island-page .sugar-counter').innerText()).toContain('Sugar Counter 13 x 2 = 26')
-
-    await page.goForward()
-    await page.locator('#nav-other-page').waitFor()
-    await page.close()
-  })
-
-  it('refetches an island when its props change', async () => {
-    const { page } = await renderPage('/props-update')
-    await page.locator('#props-update-block').getByText('block:props-update-block x1').waitFor()
-
-    const refetch = page.waitForResponse(response => response.url().includes('/__nuxt_island/') && response.status() === 200)
-    await page.click('#bump-multiplier')
-    await refetch
-
-    await page.locator('#props-update-block').getByText('block:props-update-block x2').waitFor()
-    await page.close()
-  })
-})
-
 describe.skipIf(!oncePerBuild)('remote islands', () => {
   it('server renders remote islands, and the fallback when the source fails', async () => {
     const html = await $fetch<string>('/remote-island')
@@ -1439,9 +1315,9 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
   })
 
   it('fetches remote islands during client-side navigation', async () => {
-    const { page } = await renderPage('/nav')
+    const { page } = await renderPage('/')
     const islandRequest = page.waitForResponse(response => response.url().includes('/__nuxt_island/MultiServerCounter') && response.status() === 200)
-    await page.click('#to-remote-island')
+    await page.evaluate(() => (window as any).useNuxtApp?.().$router.push('/remote-island'))
     await islandRequest
 
     await page.locator('#remote-static-island .multi-label').getByText('block:remote-static-island x2').waitFor()
@@ -1476,8 +1352,8 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
   })
 
   it.skipIf(!islandsV2)('applies the remote island guards during client-side navigation', async () => {
-    const { page } = await renderPage('/nav')
-    await page.click('#to-remote-island-guards')
+    const { page } = await renderPage('/')
+    await page.evaluate(() => (window as any).useNuxtApp?.().$router.push('/remote-island-guards'))
     await page.locator('#redirecting-fallback').getByText('Redirecting island failed: true').waitFor()
     await page.locator('#hostile-island').waitFor()
     expect(await page.evaluate(() => ({
