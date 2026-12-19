@@ -201,7 +201,15 @@ test.describe('built-in CSP', () => {
 
   test('supports per-route CSP overrides and disabling via routeRules', async ({ fetch }) => {
     const embedRes = await fetch('/embed')
-    expect(embedRes.headers.get('content-security-policy')).toContain('frame-ancestors \'self\' https://partner.example')
+    const embedCsp = embedRes.headers.get('content-security-policy')
+    expect(embedCsp).toContain('frame-ancestors \'self\' https://partner.example')
+    expect(embedCsp).toContain('img-src \'self\' https://parent.example')
+
+    const nestedRes = await fetch('/embed/nested')
+    const nestedCsp = nestedRes.headers.get('content-security-policy')
+    expect(nestedCsp).toContain('frame-ancestors \'self\' https://partner.example')
+    expect(nestedCsp).toContain('img-src \'self\' https://child.example')
+    expect(nestedCsp).not.toContain('https://parent.example')
 
     const noCspRes = await fetch('/no-csp')
     expect(noCspRes.headers.get('content-security-policy')).toBeNull()

@@ -26,15 +26,6 @@ export default defineNuxtModule({
       return
     }
 
-    if (nuxt.options.csp && nuxt.options.csp.enabled) {
-      nuxt.hook('modules:done', () => {
-        const rules = nuxt.options.routeRules as Record<string, Record<string, any>>
-        if (Object.values(rules).some(r => r && typeof r === 'object' && r.csp === false)) {
-          rules['/**'] = { csp: true, ...rules['/**'] }
-        }
-      })
-    }
-
     const runtimeDir = resolve(distDir, 'csp/runtime')
 
     if (nuxt.options.dev && !nuxt.options.test) {

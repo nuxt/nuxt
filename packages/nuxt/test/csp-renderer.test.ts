@@ -16,6 +16,7 @@ import {
 } from '../src/runtime/server/renderer/csp.ts'
 import type { CspRenderState } from '../src/runtime/server/renderer/csp.ts'
 import { formatCspViolation } from '../src/csp/runtime/format-violation.ts'
+import { getCspNonce, getPrerenderCspHeaders } from '../src/server/csp.ts'
 
 describe('CSP renderer utilities', () => {
   it('generates unique 128-bit base64 nonces', () => {
@@ -261,6 +262,7 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
       NUXT_CSP_SSG_META: false,
       NUXT_CSP_HAS_ROUTE_RULES: false,
       NUXT_CSP_CONFIG: undefined,
+      NUXT_CSP_ROUTE_MATCHER: undefined,
       NUXT_CSP_ROUTE_POLICIES: undefined,
     }))
     vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
@@ -367,6 +369,7 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
       NUXT_CSP_SSG_META: false,
       NUXT_CSP_HAS_ROUTE_RULES: false,
       NUXT_CSP_CONFIG: policy,
+      NUXT_CSP_ROUTE_MATCHER: undefined,
       NUXT_CSP_ROUTE_POLICIES: undefined,
     }))
     vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
@@ -413,5 +416,25 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
       effectiveDirective: 'img-src',
       blockedURI: 'blob',
     })).toContain('Add `\'blob:\'` to `csp.directives[\'img-src\']`')
+  })
+
+  it('exposes getCspNonce and getPrerenderCspHeaders from nuxt/server', () => {
+    expect(getCspNonce({ context: {} })).toBeUndefined()
+    expect(getCspNonce({ context: { nuxt: { '~cspNonce': 'ABC123==' } } as any })).toBe('ABC123==')
+
+    expect(getPrerenderCspHeaders({ context: {} })).toBeUndefined()
+    expect(getPrerenderCspHeaders({
+      context: {
+        nuxt: {
+          '~cspHeader': 'default-src \'self\'; frame-ancestors \'none\'',
+          '~cspHeaderName': 'content-security-policy',
+          '~cspReportingEndpoints': 'default="/api/csp"',
+        },
+      } as any,
+    })).toEqual({
+      headerName: 'content-security-policy',
+      headerValue: 'default-src \'self\'; frame-ancestors \'none\'',
+      reportingEndpoints: 'default="/api/csp"',
+    })
   })
 })

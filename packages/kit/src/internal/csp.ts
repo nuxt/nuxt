@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { CSPDirectives, CSPHashAlgorithm, CSPNonceDirective, CSPPreset, CSPRouteRule, CSPSourceDirective, CSPSourceMap, CompiledCSPPolicy, CompiledHashTemplate, Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
 
+import { createNormalizedRouteRulesRouter, genNormalizePathCode, normalizeRouteRuleKey, parseRouteRulesRoute } from './route-rules.ts'
+
 const META_FORBIDDEN_DIRECTIVES = new Set(['frame-ancestors', 'report-uri', 'sandbox'])
 
 const STRICT_PRESET_DIRECTIVES: CSPDirectives = {
@@ -79,8 +81,8 @@ const JS_MIME_TYPES = new Set([
   'text/x-javascript',
 ])
 
-const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gi
-const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi
+const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style[^>]*>/gi
+const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script[^>]*>/gi
 const SRC_ATTR_RE = /\bsrc\s*=/i
 const TYPE_ATTR_RE = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 
@@ -197,7 +199,8 @@ export interface CompiledCspRendererConfig {
   hasSsgMeta: boolean
   hasRouteRules: boolean
   policy?: CompiledCSPPolicy
-  routePolicies?: Record<string, CompiledCSPPolicy>
+  routeMatcherCode?: string
+  routePolicies?: Record<string, CompiledCSPPolicy | null>
 }
 
 function parseOrigin (url: string | undefined): string | undefined {
@@ -232,7 +235,7 @@ function normalizeDirectives (
   preset: CSPPreset,
   userDirectives: CSPDirectives,
   context: CompileCspContext,
-  options: { dropStrictDynamicForNoSri?: boolean, defaultReportGroup?: string } = {},
+  options: { forHashMode?: boolean, defaultReportGroup?: string } = {},
 ): NormalizedDirectives {
   const merged: CSPDirectives = preset === 'strict' ? { ...STRICT_PRESET_DIRECTIVES } : {}
   const userSetScriptSrc = userDirectives['script-src'] !== undefined
@@ -252,9 +255,10 @@ function normalizeDirectives (
     merged['report-to'] = options.defaultReportGroup
   }
 
-  // Without SRI hashes on external scripts, `'strict-dynamic'` in hash-only mode would block
-  // same-origin script tags; fall back to `'self'` when `script-src` came from the strict preset.
-  if (options.dropStrictDynamicForNoSri && preset === 'strict' && !userSetScriptSrc && Array.isArray(merged['script-src'])) {
+  // In hash-only mode (no nonce: SSG, cached routes, `nonce: false`, static SPAs), browsers do not
+  // propagate `'strict-dynamic'` trust from hash-authorized module scripts to static ES module
+  // imports. Use `'self'` (plus `cdnOrigin` if configured) when `script-src` came from the strict preset.
+  if (options.forHashMode && preset === 'strict' && !userSetScriptSrc && Array.isArray(merged['script-src'])) {
     merged['script-src'] = ['\'self\'']
   }
 
@@ -316,7 +320,10 @@ function normalizeDirectives (
   }
 
   if (context.cdnOrigin && preset === 'strict') {
-    for (const key of ['style-src', 'img-src', 'font-src'] as const) {
+    const cdnTargets = options.forHashMode
+      ? (['script-src', 'style-src', 'img-src', 'font-src'] as const)
+      : (['style-src', 'img-src', 'font-src'] as const)
+    for (const key of cdnTargets) {
       const tokens = normalized.get(key)
       if (Array.isArray(tokens) && !tokens.includes('\'none\'') && !tokens.includes(context.cdnOrigin)) {
         tokens.push(context.cdnOrigin)
@@ -474,12 +481,9 @@ function buildNonceParts (directives: NormalizedDirectives, targets: Set<CSPNonc
   return parts.length > 1 ? parts : undefined
 }
 
-function serializeStaticDirectives (directives: NormalizedDirectives, forMeta: boolean): string {
+function serializeStaticDirectives (directives: NormalizedDirectives): string {
   const chunks: string[] = []
   for (const [key, value] of directives) {
-    if (forMeta && META_FORBIDDEN_DIRECTIVES.has(key)) {
-      continue
-    }
     chunks.push(value === true ? key : `${key} ${value.join(' ')}`)
   }
   return chunks.join('; ')
@@ -523,9 +527,7 @@ function buildHashTemplate (
 export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileCspContext): CompiledCSPPolicy {
   const { header: reportingEndpoints, defaultGroup: defaultReportGroup } = serializeReportingEndpoints(options.reporting)
   const ssrDirectives = normalizeDirectives(options.preset, options.directives, context, { defaultReportGroup })
-  const hashDirectives = options.sri === false || context.dev
-    ? normalizeDirectives(options.preset, options.directives, context, { dropStrictDynamicForNoSri: true, defaultReportGroup })
-    : ssrDirectives
+  const hashDirectives = normalizeDirectives(options.preset, options.directives, context, { forHashMode: true, defaultReportGroup })
 
   const nonceTargets = options.nonce === false
     ? new Set<CSPNonceDirective>()
@@ -533,7 +535,7 @@ export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileC
   const hashTargets = getTargetDirectives(hashDirectives)
 
   const nonceParts = options.nonce !== false ? buildNonceParts(ssrDirectives, nonceTargets) : undefined
-  const staticHeader = serializeStaticDirectives(ssrDirectives, false)
+  const staticHeader = serializeStaticDirectives(ssrDirectives)
   const hashHeaderTemplate = hashTargets.size > 0
     ? buildHashTemplate(hashDirectives, hashTargets, false)
     : undefined
@@ -574,20 +576,6 @@ export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileC
   }
 }
 
-/** Canonical deterministic key for a route rule's `csp` value, shared by build-time compiler and runtime lookup. */
-export function stableCspRuleKey (value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value)
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableCspRuleKey).join(',')}]`
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableCspRuleKey(v)}`).join(',')}}`
-}
-
 const DEFAULT_RESOLVED_CSP: ResolvedCSPOptions = {
   enabled: true,
   preset: 'strict',
@@ -599,8 +587,14 @@ const DEFAULT_RESOLVED_CSP: ResolvedCSPOptions = {
   ssgMeta: true,
 }
 
-function mergeRouteRuleCsp (base: ResolvedCSPOptions | false, rule: Exclude<CSPRouteRule, boolean>): ResolvedCSPOptions {
-  const inherited = base || DEFAULT_RESOLVED_CSP
+function applyCspRuleStep (current: ResolvedCSPOptions | false, globalCsp: ResolvedCSPOptions | false, rule: CSPRouteRule): ResolvedCSPOptions | false {
+  if (rule === false) {
+    return false
+  }
+  if (rule === true) {
+    return current || globalCsp || DEFAULT_RESOLVED_CSP
+  }
+  const inherited = current || globalCsp || DEFAULT_RESOLVED_CSP
   if (typeof rule === 'string') {
     return {
       ...inherited,
@@ -636,6 +630,19 @@ function mergeRouteRuleCsp (base: ResolvedCSPOptions | false, rule: Exclude<CSPR
   }
 }
 
+function compileCspRouteMatcherCode (
+  entries: Array<{ id: number, pattern: string }>,
+  fold: boolean,
+): string {
+  const routes = entries.map(({ id, pattern }) => {
+    const parsed = parseRouteRulesRoute({ route: pattern, data: {} })
+    return { route: parsed.path, method: parsed.method, data: id as unknown as Record<string, unknown> }
+  })
+  const router = createNormalizedRouteRulesRouter(routes, '', fold)
+  const compiled = router.compileToString()
+  return `/* @__PURE__ */ (()=>{${genNormalizePathCode(fold)};const m=${compiled};return (p)=>{const t=p.length>1?p.replace(/\\/+$/,'')||'/':p;return m('',normalizePath(t)).map(r=>r.data)};})()`
+}
+
 /**
  * Compile global and route-rule CSP policies and build-time feature flags for the SSR renderer.
  * @internal
@@ -651,10 +658,9 @@ export function compileCspRendererConfig (
     ...(nuxt.options.nitro?.routeRules as Record<string, Record<string, any>> | undefined),
   }
 
-  const cspRuleEntries: Array<[string, CSPRouteRule]> = []
+  const cspRuleEntries: Array<{ id: number, pattern: string, rule: CSPRouteRule, dynamic: boolean }> = []
   let hasCachedRoutes = false
   let hasTruthyRouteCsp = false
-  let hasFalseRouteCsp = false
 
   for (const [pattern, rule] of Object.entries(routeRules)) {
     if (!rule || typeof rule !== 'object') { continue }
@@ -662,10 +668,13 @@ export function compileCspRendererConfig (
       hasCachedRoutes = true
     }
     if (rule.csp !== undefined) {
-      cspRuleEntries.push([pattern, rule.csp as CSPRouteRule])
-      if (rule.csp === false) {
-        hasFalseRouteCsp = true
-      } else {
+      cspRuleEntries.push({
+        id: cspRuleEntries.length,
+        pattern,
+        rule: rule.csp as CSPRouteRule,
+        dynamic: /[*:]/.test(pattern),
+      })
+      if (rule.csp !== false) {
         hasTruthyRouteCsp = true
       }
     }
@@ -701,78 +710,69 @@ export function compileCspRendererConfig (
     ? compileCspPolicy(globalCsp, context)
     : undefined
 
-  const routePolicies: Record<string, CompiledCSPPolicy> = {}
-  const objectRuleEntries: Array<{ pattern: string, rule: Exclude<CSPRouteRule, boolean | string> }> = []
+  const hasRouteRules = cspRuleEntries.length > 0
+  let routeMatcherCode: string | undefined
+  let routePolicies: Record<string, CompiledCSPPolicy | null> | undefined
 
-  // `h3/rules` strips `false` keys, so opted-out routes arrive with `routeOptions.csp === undefined`.
-  // Moving the global policy under `'true'` (paired with `/**` carrying `csp: true`) makes those opt-outs disable CSP.
-  if (globalPolicy && hasFalseRouteCsp) {
-    routePolicies[stableCspRuleKey(true)] = globalPolicy
-  }
+  if (hasRouteRules) {
+    const fold = nuxt.options.router?.options?.sensitive === false
+    // Deduplicate entries whose patterns normalize onto the same key (later wins, matching route rules).
+    const dedupedByKey = new Map<string, { id: number, pattern: string, rule: CSPRouteRule, dynamic: boolean }>()
+    for (const entry of cspRuleEntries) {
+      const parsed = parseRouteRulesRoute({ route: entry.pattern, data: {} })
+      const normKey = `${parsed.method} ${normalizeRouteRuleKey(parsed.path, fold)}`
+      dedupedByKey.set(normKey, entry)
+    }
+    const activeEntries = [...dedupedByKey.values()].map((entry, idx) => ({ ...entry, id: idx }))
+    routeMatcherCode = compileCspRouteMatcherCode(activeEntries, fold)
 
-  for (const [pattern, rule] of cspRuleEntries) {
-    if (rule === false) {
-      continue
-    }
-    if (rule === true) {
-      const policy = globalPolicy ?? compileCspPolicy(DEFAULT_RESOLVED_CSP, context)
-      routePolicies[stableCspRuleKey(true)] = policy
-      continue
-    }
-    const merged = mergeRouteRuleCsp(globalCsp || false, rule)
-    routePolicies[stableCspRuleKey(rule)] = compileCspPolicy(merged, context)
-    if (typeof rule === 'object') {
-      objectRuleEntries.push({ pattern, rule })
-    }
-  }
+    // Pre-compile matched rule-ID sequences in specificity order. Only dynamic/wildcard patterns can
+    // overlap with another rule, so non-overlapping literal routes stay O(1) each.
+    const byId = new Map(activeEntries.map(e => [e.id, e]))
+    const dynamicIds = activeEntries.filter(e => e.dynamic).map(e => e.id)
+    const sequences: number[][] = activeEntries.map(e => [e.id])
+    const seenSeq = new Set(sequences.map(s => s.join(',')))
 
-  // Pre-compile merged combinations of overlapping dynamic/wildcard CSP route rules so
-  // nested overrides (2, 3, ...) resolve in O(1) at runtime without directive serialization.
-  const overlappingRules = objectRuleEntries.filter(e => /[*:]/.test(e.pattern)).map(e => e.rule)
-  const allObjectRules = objectRuleEntries.map(e => e.rule)
-  if (overlappingRules.length > 0 && allObjectRules.length > 1) {
-    const mergeTwo = (
-      a: Exclude<CSPRouteRule, boolean | string>,
-      b: Exclude<CSPRouteRule, boolean | string>,
-    ): Exclude<CSPRouteRule, boolean | string> => ({
-      ...a,
-      ...b,
-      ...(a.directives || b.directives ? { directives: { ...a.directives, ...b.directives } } : {}),
-      ...(a.reporting || b.reporting ? { reporting: { ...a.reporting, ...b.reporting } } : {}),
-    })
-    const seen = new Map<string, Exclude<CSPRouteRule, boolean | string>>()
-    for (const rule of allObjectRules) {
-      seen.set(stableCspRuleKey(rule), rule)
-    }
-    let frontier = [...allObjectRules]
-    while (frontier.length > 0) {
-      const nextFrontier: Array<Exclude<CSPRouteRule, boolean | string>> = []
-      for (const base of frontier) {
-        for (const layer of overlappingRules) {
-          for (const combined of [mergeTwo(base, layer), mergeTwo(layer, base)]) {
-            const key = stableCspRuleKey(combined)
-            if (!seen.has(key)) {
-              seen.set(key, combined)
-              routePolicies[key] = compileCspPolicy(mergeRouteRuleCsp(globalCsp || false, combined), context)
-              nextFrontier.push(combined)
+    if (dynamicIds.length > 0 && activeEntries.length > 1) {
+      let frontier = [...sequences]
+      while (frontier.length > 0) {
+        const nextFrontier: number[][] = []
+        for (const seq of frontier) {
+          for (const dynId of dynamicIds) {
+            if (seq.includes(dynId)) { continue }
+            for (const candidate of [[dynId, ...seq], [...seq, dynId]]) {
+              const key = candidate.join(',')
+              if (!seenSeq.has(key)) {
+                seenSeq.add(key)
+                sequences.push(candidate)
+                nextFrontier.push(candidate)
+              }
             }
           }
         }
+        frontier = nextFrontier
       }
-      frontier = nextFrontier
+    }
+
+    routePolicies = {}
+    for (const seq of sequences) {
+      let current: ResolvedCSPOptions | false = globalCsp || false
+      for (const id of seq) {
+        current = applyCspRuleStep(current, globalCsp || false, byId.get(id)!.rule)
+      }
+      routePolicies[seq.join(',')] = current ? compileCspPolicy(current, context) : null
     }
   }
 
   const allPolicies: CompiledCSPPolicy[] = [
     ...(globalPolicy ? [globalPolicy] : []),
-    ...Object.values(routePolicies),
+    ...Object.values(routePolicies || {}).filter((p): p is CompiledCSPPolicy => p !== null),
   ]
 
   const hasNonce = allPolicies.some(p => p.nonce)
   const hasRuntimeHash = allPolicies.some(p => Boolean(p.hashHeaderTemplate) && (!p.nonce || hasCachedRoutes))
   const hasSri = !nuxt.options.dev && Boolean((globalCsp || DEFAULT_RESOLVED_CSP).sri)
   const hasSsgMeta = allPolicies.some(p => p.ssgMeta)
-  const hasRouteRules = cspRuleEntries.length > 0
 
   return {
     enabled: true,
@@ -781,7 +781,8 @@ export function compileCspRendererConfig (
     hasSri,
     hasSsgMeta,
     hasRouteRules,
-    policy: (globalPolicy && !hasFalseRouteCsp) ? globalPolicy : undefined,
-    ...(Object.keys(routePolicies).length > 0 && { routePolicies }),
+    policy: globalPolicy,
+    ...(routeMatcherCode && { routeMatcherCode }),
+    ...(routePolicies && { routePolicies }),
   }
 }

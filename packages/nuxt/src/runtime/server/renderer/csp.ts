@@ -1,10 +1,11 @@
-import type { CSPRouteRule, CompiledCSPPolicy, CompiledHashTemplate } from '@nuxt/schema'
+import type { CompiledCSPPolicy, CompiledHashTemplate } from '@nuxt/schema'
 import type { HeadTag } from 'unhead/types'
 import type { NuxtSSRContext } from '#app/types'
 import {
   NUXT_CSP_CONFIG,
   NUXT_CSP_HAS_ROUTE_RULES,
   NUXT_CSP_NONCE,
+  NUXT_CSP_ROUTE_MATCHER,
   NUXT_CSP_ROUTE_POLICIES,
   NUXT_CSP_RUNTIME_HASH,
   NUXT_CSP_SRI,
@@ -182,30 +183,21 @@ export function insertMetaCspTag (headTags: string, policy: string): string {
   return `${metaTag}${headTags}`
 }
 
-function stableCspRuleKey (value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value)
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(stableCspRuleKey).join(',')}]`
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableCspRuleKey(v)}`).join(',')}}`
-}
-
-export function resolveRouteCspPolicy (routeCsp: CSPRouteRule | undefined): CompiledCSPPolicy | undefined {
-  if (!NUXT_CSP_HAS_ROUTE_RULES || routeCsp === undefined) {
+export function resolveRouteCspPolicy (pathname: string): CompiledCSPPolicy | undefined {
+  if (!NUXT_CSP_HAS_ROUTE_RULES || !NUXT_CSP_ROUTE_MATCHER) {
     return NUXT_CSP_CONFIG
   }
-  if (routeCsp === false) {
-    return undefined
+  const ids = NUXT_CSP_ROUTE_MATCHER(pathname)
+  if (!ids.length) {
+    return NUXT_CSP_CONFIG
   }
-  if (routeCsp === true) {
-    return NUXT_CSP_CONFIG ?? NUXT_CSP_ROUTE_POLICIES?.true
+  const key = ids.join(',')
+  if (NUXT_CSP_ROUTE_POLICIES && key in NUXT_CSP_ROUTE_POLICIES) {
+    return NUXT_CSP_ROUTE_POLICIES[key] ?? undefined
   }
-  return NUXT_CSP_ROUTE_POLICIES?.[stableCspRuleKey(routeCsp)] ?? NUXT_CSP_CONFIG
+  const last = ids[ids.length - 1]!
+  const fallback = NUXT_CSP_ROUTE_POLICIES?.[String(last)]
+  return fallback === undefined ? NUXT_CSP_CONFIG : (fallback ?? undefined)
 }
 
 function routeHasHeader (routeOptions: RendererRouteRules, headerName: string): boolean {
@@ -431,7 +423,7 @@ export function createCspRenderState (
   routeOptions: RendererRouteRules,
   buildAssetsURL: (...path: string[]) => string,
 ): CspRenderState | undefined {
-  const policy = resolveRouteCspPolicy(routeOptions.csp)
+  const policy = resolveRouteCspPolicy(event.url.pathname)
   if (!policy) {
     return undefined
   }
@@ -555,7 +547,7 @@ export async function finalizeCspBuffered (
 const STATIC_ERROR_STYLE_RE = /<style>([\s\S]*?)<\/style>/
 
 export async function applyCspToStaticError (html: string, headers: Headers): Promise<string> {
-  const policy = NUXT_CSP_CONFIG ?? NUXT_CSP_ROUTE_POLICIES?.true
+  const policy = NUXT_CSP_CONFIG
   if (!policy || import.meta.prerender || headers.has(policy.headerName)) {
     return html
   }

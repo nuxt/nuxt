@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 import { addCspSources } from '@nuxt/kit'
-import { compileCspPolicy, compileCspRendererConfig, extractStaticHtmlHashes, stableCspRuleKey } from '@nuxt/kit/internal'
+import { compileCspPolicy, compileCspRendererConfig, extractStaticHtmlHashes } from '@nuxt/kit/internal'
 import { resolveCsp } from '../src/config/resolve/csp.ts'
 import { renderHashTemplate } from '../src/runtime/server/renderer/csp.ts'
 
@@ -61,7 +61,7 @@ describe('compileCspPolicy', () => {
     expect(meta).not.toContain('report-uri')
     expect(meta).not.toContain('sandbox')
     expect(meta).not.toContain('nonce-')
-    expect(meta).toContain('script-src \'strict-dynamic\' \'sha256-aaa\' \'sha384-bbb\'')
+    expect(meta).toContain('script-src \'self\' \'sha256-aaa\' \'sha384-bbb\'')
     expect(meta).toContain('style-src \'self\' \'sha256-ccc\'')
   })
 
@@ -198,9 +198,9 @@ describe('compileCspRendererConfig', () => {
     expect(withoutNonce.hasRuntimeHash).toBe(true)
   })
 
-  it('pre-compiles route rule overrides including three overlapping nested rules at build time', () => {
+  it('pre-compiles route rule matcher and policies for overlapping nested rules including same-directive overrides', () => {
     const a = { directives: { 'img-src': ['\'self\'', 'https://a.test'] } }
-    const b = { directives: { 'connect-src': ['\'self\'', 'https://b.test'] } }
+    const b = { directives: { 'img-src': ['\'self\'', 'https://b.test'], 'connect-src': ['\'self\'', 'https://b.test'] } }
     const c = { directives: { 'frame-ancestors': ['\'self\'', 'https://partner.test'] } }
     const cfg = compileCspRendererConfig(mockNuxt({
       csp: false,
@@ -214,13 +214,31 @@ describe('compileCspRendererConfig', () => {
 
     expect(cfg.enabled).toBe(true)
     expect(cfg.hasRouteRules).toBe(true)
-    const effective = { directives: { ...a.directives, ...b.directives, ...c.directives } }
-    const compiled = cfg.routePolicies?.[stableCspRuleKey(effective)]
-    expect(compiled).toBeDefined()
-    const header = compiled!.nonceParts!.join('N')
-    expect(header).toContain('img-src \'self\' https://a.test')
-    expect(header).toContain('connect-src \'self\' https://b.test')
-    expect(header).toContain('frame-ancestors \'self\' https://partner.test')
+    expect(cfg.routeMatcherCode).toBeDefined()
+
+    const match = new Function(`return ${cfg.routeMatcherCode}`)() as (path: string) => number[]
+
+    const parentIds = match('/a/only')
+    const parentPolicy = cfg.routePolicies?.[parentIds.join(',')]
+    expect(parentPolicy?.nonceParts?.join('N')).toContain('img-src \'self\' https://a.test')
+
+    const childIds = match('/a/b/page')
+    const childPolicy = cfg.routePolicies?.[childIds.join(',')]
+    expect(childPolicy).toBeDefined()
+    expect(childPolicy!.nonceParts!.join('N')).toContain('img-src \'self\' https://b.test')
+    expect(childPolicy!.nonceParts!.join('N')).not.toContain('https://a.test')
+    expect(childPolicy!.nonceParts!.join('N')).toContain('connect-src \'self\' https://b.test')
+
+    const leafIds = match('/a/b/c')
+    const leafPolicy = cfg.routePolicies?.[leafIds.join(',')]
+    expect(leafPolicy).toBeDefined()
+    const leafHeader = leafPolicy!.nonceParts!.join('N')
+    expect(leafHeader).toContain('img-src \'self\' https://b.test')
+    expect(leafHeader).toContain('connect-src \'self\' https://b.test')
+    expect(leafHeader).toContain('frame-ancestors \'self\' https://partner.test')
+
+    const disabledIds = match('/disabled')
+    expect(cfg.routePolicies?.[disabledIds.join(',')]).toBeNull()
   })
 
   it('preserves empty source-list directives as deny-all instead of dropping them', () => {
@@ -346,8 +364,9 @@ describe('compileCspRendererConfig', () => {
       csp: false,
       routeRules: { '/a/**': { csp: parent }, '/a/b/**': { csp: child } },
     }))
-    const effective = { reporting: { ...parent.reporting, ...child.reporting }, directives: child.directives }
-    const compiled = cfg.routePolicies?.[stableCspRuleKey(effective)]
+    const match = new Function(`return ${cfg.routeMatcherCode}`)() as (path: string) => number[]
+    const ids = match('/a/b/page')
+    const compiled = cfg.routePolicies?.[ids.join(',')]
     expect(compiled).toBeDefined()
     expect(compiled!.nonceParts!.join('N')).toContain('img-src \'none\'')
     expect(compiled!.reportingEndpoints).toContain('parent="https://reports.test/parent"')

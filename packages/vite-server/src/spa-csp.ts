@@ -128,7 +128,7 @@ export function applyStaticSpaCsp (
   sriHashes: Record<string, string>,
 ): string {
   const csp = getCompiledSpaCsp(nuxt)
-  const policy = csp.policy ?? csp.routePolicies?.true
+  const policy = csp.policy
   if (!csp.enabled || !policy) {
     return html
   }
@@ -188,7 +188,7 @@ export function applyDevSpaCsp (
   headers: Headers,
 ): { html: string, nonce?: string } {
   const csp = getCompiledSpaCsp(nuxt)
-  const policy = csp.policy ?? csp.routePolicies?.true
+  const policy = csp.policy
   if (!csp.enabled || !policy) {
     return { html }
   }

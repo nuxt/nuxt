@@ -137,7 +137,7 @@ export default defineNuxtModule({
 
 Sources are appended at build time only when CSP is enabled and never widen directives explicitly set to `false` or `'none'` in user config.
 
-Modules can also register extra SRI digests (for example, static files in `public/`) through the `csp:sriHashes` build hook, and renderer plugins registered with `addRendererPlugin()` can read or amend the response's CSP header inside `render:html` (on both buffered and streamed renders) or read the full prerendered HTTP policy from `event.context.nuxt['~cspHeader']`.
+Modules can also register extra SRI digests (for example, static files in `public/`) through the `csp:sriHashes` build hook. Renderer plugins registered with `addRendererPlugin()` can import `getCspNonce(event)` and `getPrerenderCspHeaders(event)` from `nuxt/server` to read the request nonce or the full prerendered HTTP policy inside `render:html` (on both buffered and streamed renders).
 
 ## Per-Route Overrides
 
