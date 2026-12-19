@@ -49,7 +49,7 @@ const MACRO_REFUSAL = 'its page meta module still holds the page itself instead 
 const ASSET_REFUSAL = 'the client build holds its source as an asset, which happens when `new URL(..., import.meta.url)` or a CSS `url()` refers to it'
 const MAX_SHOWN_ID_LENGTH = 200
 const DATA_URL_RE = /;base64,([\w+/]+=*)/g
-const DATA_URL_TEXT_RE = /data:[^'",\s;]*(?:;[^'",\s]*)*,([^'"`\\\s)]+)/g
+const DATA_URL_TEXT_RE = /data:[^'",\s]*,([^'"`\\\s)]+)/g
 const VUE_FILE_RE = /\.vue$/i
 const MACRO_SOURCE_RE = /\?macro=true(?:&|$)/
 const UNSAFE_QUERY_RE = /[+?#]/
