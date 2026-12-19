@@ -297,7 +297,7 @@ async function expectSamePlaceholders (island: string, slots: Slots): Promise<st
   const server = await serverHtml(island, slots)
   // The server render wraps each rendered slot in fragment anchors.
   // A client render has them as empty text.
-  expect(await clientHtml(island, slots)).toBe(server.replaceAll('<!--[-->', '').replaceAll('<!--]-->', ''))
+  expect(await clientHtml(island, slots)).toBe(server.replaceAll('<!--[!-->', '').replaceAll('<!--[-->', '').replaceAll('<!--]-->', ''))
   expect(hydrationWarnings(server, slots)).toEqual([])
   return server
 }

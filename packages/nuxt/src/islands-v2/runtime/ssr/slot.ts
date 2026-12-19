@@ -1,6 +1,6 @@
 import type { ComponentInternalInstance } from 'vue'
 import { toRaw } from 'vue'
-import { ssrRenderSlotInner, ssrRenderSlot as vueSsrRenderSlot } from 'vue/server-renderer'
+import { ssrRenderSlot as vueSsrRenderSlot } from 'vue/server-renderer'
 import { type IslandSlotMarker, writeSlotMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { markerProps, ssrContextOf } from './render-state'
@@ -42,7 +42,7 @@ export function ssrRenderSlot (
   push(marker)
   const fallback: SSRBuffer = []
   const fallbackPush: PushFn = item => fallback.push(item)
-  ssrRenderSlotInner(vueSlots, slotName, slotProps, fallbackRenderFn && (() => fallbackRenderFn(fallbackPush)), fallbackPush, parentComponent, slotScopeId)
+  if (fallbackRenderFn) { fallbackRenderFn(fallbackPush) }
   marker.push(chain(unroll(fallback), (html): SSRBuffer => {
     const tuple: IslandSlotMarker = [slotName, markerProps(slotProps), slotScopeId || null, html]
     return [writeSlotMarker(islands.markers, tuple)]

@@ -284,9 +284,9 @@ describe('ssrRenderSlot', () => {
   it('renders plain Vue output without a nonce or an island root', async () => {
     // Vue sees a child slot holding only an empty placeholder as empty.
     // It renders the child's fallback.
-    const plain = '<div><!--[--><i>fallback</i><!--]--><section><!--[--><i>child fallback</i><!--]--></section></div>'
+    const plain = await renderToString(createSSRApp(Root), islandContext())
+    expect(plain).toMatch(/^<div><!--\[!?--><i>fallback<\/i><!--\]--><section><!--\[!?--><i>child fallback<\/i><!--\]--><\/section><\/div>$/)
     expect((await renderIsland(Root, {})).html).toBe(plain)
-    expect(await renderToString(createSSRApp(Root), islandContext())).toBe(plain)
   })
 })
 
@@ -306,7 +306,7 @@ describe('renderIslandSlots', () => {
 
   it('renders page slots in place of the regions, falling back to the marker HTML', async () => {
     const html = `<div>${slotRegion(NONCE, ['default', { n: 1 }, SCOPE_ID, '<i>fb</i>'])}${slotRegion(NONCE, ['other', null, null, '<i>other fb</i>'])}</div>`
-    expect(await renderSlots(html)).toBe([
+    expect((await renderSlots(html)).replaceAll('<!--[!-->', '<!--[-->')).toBe([
       '<!--[--><div>',
       `<!--i:s:${NONCE}${encodeMarker(['default', { n: 1 }, SCOPE_ID, '<i>fb</i>'])}-->`,
       `<!--[--><b ${SCOPE_ID}>page 1</b><!--]-->`,
@@ -319,7 +319,15 @@ describe('renderIslandSlots', () => {
 
   it('resolves regions nested in a fallback the page does not replace', async () => {
     const html = slotRegion(NONCE, ['outer', null, null, `<p>${slotRegion(NONCE, ['inner', null, null, 'inner fb'])}</p>`])
-    expect(await renderSlots(html, { inner: () => [h('b', 'page')] })).toContain(`<!--[--><p><!--i:s:${NONCE}${encodeMarker(['inner', null, null, 'inner fb'])}--><!--[--><b>page</b><!--]--><!--/i:s:${NONCE}--></p><!--]-->`)
+    expect((await renderSlots(html, { inner: () => [h('b', 'page')] })).replaceAll('<!--[!-->', '<!--[-->')).toContain(`<!--[--><p><!--i:s:${NONCE}${encodeMarker(['inner', null, null, 'inner fb'])}--><!--[--><b>page</b><!--]--><!--/i:s:${NONCE}--></p><!--]-->`)
+  })
+
+  it('hydrates and captures Vue 3.6 fallback fragment anchors (<!--[!-->)', () => {
+    const container = document.createElement('div')
+    const region = `<!--i:s:${NONCE}${encodeMarker(['missing', null, null, '<i>fb</i>'])}--><!--[!--><i>fb</i><!--]--><!--/i:s:${NONCE}-->`
+    container.innerHTML = `<div>${region}</div>`
+    expect(outerHTMLOf(container.firstChild!, NONCE)).toBe(`<div>${slotRegion(NONCE, ['missing', null, null, '<i>fb</i>'])}</div>`)
+    expect(domToVNode(container.firstChild!, { nonce: NONCE })).toBeDefined()
   })
 
   it.each(['toString', '_', 'missing'])('takes no page slot for a placeholder named %s', (name) => {

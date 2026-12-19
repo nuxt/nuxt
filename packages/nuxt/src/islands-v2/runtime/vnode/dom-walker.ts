@@ -19,6 +19,7 @@ import {
   type DecodedMarker,
   FRAGMENT_END,
   FRAGMENT_START,
+  FRAGMENT_START_FALLBACK,
   type IslandComponentMarker,
   type MarkerSet,
   type RegionToken,
@@ -320,7 +321,9 @@ export function walkSiblings (first: ChildNode | null, stop: Node | null, contex
 }
 
 export function fragmentToken (node: Node): RegionToken {
-  return anchorToken(node, FRAGMENT_START, FRAGMENT_END)
+  if (node.nodeType !== Node.COMMENT_NODE) { return }
+  const data = (node as Comment).data
+  return data === FRAGMENT_START || data === FRAGMENT_START_FALLBACK ? 'open' : data === FRAGMENT_END ? 'close' : undefined
 }
 
 export function closesFragment (start: Node, closing: Node): boolean {
@@ -353,7 +356,7 @@ export function serializeNode (node: Node): string {
 }
 
 export function isFragmentStart (node: Node): boolean {
-  return isCommentWith(node, FRAGMENT_START)
+  return node.nodeType === Node.COMMENT_NODE && ((node as Comment).data === FRAGMENT_START || (node as Comment).data === FRAGMENT_START_FALLBACK)
 }
 
 export function isCommentWith (node: Node, data: string): boolean {

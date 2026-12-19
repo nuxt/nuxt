@@ -111,7 +111,7 @@ function isOwnSlot (slots: Slots, name: string): boolean {
 // Vue hydrates a component root as one node unless it starts with `<!--[-->`.
 // A root of several nodes, such as a lone `v-load-client` component or teleport, needs anchors.
 function startsWithLoneComment (html: string): boolean {
-  return html.startsWith('<!--') && !html.startsWith('<!--[-->')
+  return html.startsWith('<!--') && !html.startsWith('<!--[-->') && !html.startsWith('<!--[!-->')
 }
 
 function renderParts (html: string, markers: MarkerSet, slots: Slots | undefined, budget: SlotPlaceholderBudget, depth: number): VNode[] {

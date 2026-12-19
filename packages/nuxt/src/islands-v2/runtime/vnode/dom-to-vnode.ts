@@ -2,6 +2,7 @@ import type { VNode } from 'vue'
 import {
   FRAGMENT_END,
   FRAGMENT_START,
+  FRAGMENT_START_FALLBACK,
   type MarkerSet,
   createMarkerSet,
   findRegionEnd,
@@ -24,6 +25,7 @@ import {
 } from './dom-walker'
 
 const FRAGMENT_START_HTML = `<!--${FRAGMENT_START}-->`
+const FRAGMENT_FALLBACK_START_HTML = `<!--${FRAGMENT_START_FALLBACK}-->`
 const FRAGMENT_END_HTML = `<!--${FRAGMENT_END}-->`
 
 /**
@@ -96,6 +98,7 @@ function hydratedRootEnd (start: Node, context: WalkContext): Node | undefined {
 }
 
 function unwrapRootAnchors (html: string, markers: MarkerSet): string {
-  const inner = html.slice(FRAGMENT_START_HTML.length, -FRAGMENT_END_HTML.length)
+  const startLen = html.startsWith(FRAGMENT_FALLBACK_START_HTML) ? FRAGMENT_FALLBACK_START_HTML.length : FRAGMENT_START_HTML.length
+  const inner = html.slice(startLen, -FRAGMENT_END_HTML.length)
   return anchorsIslandRoot(inner, markers) ? inner : html
 }

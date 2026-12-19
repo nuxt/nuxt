@@ -72,6 +72,7 @@ interface FoundSlotMarker {
 
 // Comment content of the anchors Vue renders around fragments and teleports.
 export const FRAGMENT_START = '['
+export const FRAGMENT_START_FALLBACK = '[!'
 export const FRAGMENT_END = ']'
 export const TELEPORT_START = 'teleport start'
 export const TELEPORT_END = 'teleport end'
