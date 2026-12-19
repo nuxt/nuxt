@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
-import { resolve } from 'pathe'
+import { dirname, join, normalize, resolve } from 'pathe'
 import { withLeadingSlash, withoutTrailingSlash } from 'ufo'
 import type { Plugin } from 'vite'
 import { compileCspRendererConfig, extractStaticHtmlHashes } from '@nuxt/kit/internal'
@@ -14,7 +14,7 @@ const HREF_ATTR_RE = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')/i
 const REL_ATTR_RE = /(?:^|\s)rel\s*=\s*(?:"([^"]*)"|'([^']*)')/i
 const AS_ATTR_RE = /(?:^|\s)as\s*=\s*(?:"([^"]*)"|'([^']*)')/i
 const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const INTEGRITY_ATTR_RE = /(?:^|\s)integrity\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const INTEGRITY_ATTR_RE = /(?:^|\s)integrity\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 const CROSSORIGIN_ATTR_RE = /(?:^|\s)crossorigin(?:\s*=|[\s>/]|$)/i
 const NONCE_ATTR_RE = /(?:^|\s)nonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
 const PROPERTY_CSP_NONCE_RE = /(?:^|\s)property\s*=\s*(?:"csp-nonce"|'csp-nonce')/i
@@ -109,8 +109,14 @@ function isEligibleLinkAttrs (attrs: string): { eligible: boolean, isScript: boo
   return { eligible: false, isScript: false }
 }
 
-function resolveAssetKey (url: string, basePrefix: string, cdnPrefix: string): string {
+const SCHEME_RE = /^[a-z][a-z\d+.-]*:/i
+
+function resolveAssetKey (url: string, basePrefix: string, cdnPrefix: string, docDir = ''): string {
   const clean = url.split(/[?#]/, 1)[0]!
+  if (!clean.startsWith('/') && !SCHEME_RE.test(clean)) {
+    const resolved = docDir && docDir !== '.' ? normalize(join(docDir, clean)) : normalize(clean)
+    return resolved.replace(/^(?:\.\/|\/)+/, '')
+  }
   let rel = clean
   if (cdnPrefix && rel.startsWith(cdnPrefix)) {
     rel = rel.slice(cdnPrefix.length)
@@ -193,7 +199,7 @@ function transformHtmlElements (
     pos = tagEnd + 1
 
     if (tagName === 'script' || tagName === 'style') {
-      const closeRe = tagName === 'script' ? /<\/script[^>]*>/gi : /<\/style[^>]*>/gi
+      const closeRe = tagName === 'script' ? /<\/script(?:\s[^>]*)?>/gi : /<\/style(?:\s[^>]*)?>/gi
       closeRe.lastIndex = pos
       const closeMatch = closeRe.exec(html)
       if (!closeMatch) {
@@ -213,6 +219,7 @@ export function applyStaticSpaCsp (
   html: string,
   nuxt: Nuxt,
   sriHashes: Record<string, string>,
+  docDir = '',
 ): string {
   const csp = getCompiledSpaCsp(nuxt)
   const policy = csp.policy
@@ -229,7 +236,7 @@ export function applyStaticSpaCsp (
     if (tagName === 'script') {
       const existingIntegrity = INTEGRITY_ATTR_RE.exec(attrs)
       if (existingIntegrity) {
-        collectIntegrityTokens(existingIntegrity[1] ?? existingIntegrity[2] ?? '', externalScriptHashes)
+        collectIntegrityTokens(existingIntegrity[1] ?? existingIntegrity[2] ?? existingIntegrity[3] ?? '', externalScriptHashes)
         return fullTag
       }
       if (!hasHashes) { return fullTag }
@@ -237,7 +244,7 @@ export function applyStaticSpaCsp (
       const src = srcMatch?.[1] ?? srcMatch?.[2]
       if (!src) { return fullTag }
       const cleanSrc = src.split(/[?#]/, 1)[0]!
-      const hash = sriHashes[cleanSrc] ?? sriHashes[resolveAssetKey(src, basePrefix, cdnPrefix)]
+      const hash = sriHashes[cleanSrc] ?? sriHashes[resolveAssetKey(src, basePrefix, cdnPrefix, docDir)]
       if (!hash) { return fullTag }
       externalScriptHashes.add(`'${hash}'`)
       const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
@@ -250,7 +257,7 @@ export function applyStaticSpaCsp (
       const existingIntegrity = INTEGRITY_ATTR_RE.exec(attrs)
       if (existingIntegrity) {
         if (isScript) {
-          collectIntegrityTokens(existingIntegrity[1] ?? existingIntegrity[2] ?? '', externalScriptHashes)
+          collectIntegrityTokens(existingIntegrity[1] ?? existingIntegrity[2] ?? existingIntegrity[3] ?? '', externalScriptHashes)
         }
         return fullTag
       }
@@ -259,7 +266,7 @@ export function applyStaticSpaCsp (
       const href = hrefMatch?.[1] ?? hrefMatch?.[2]
       if (!href) { return fullTag }
       const cleanHref = href.split(/[?#]/, 1)[0]!
-      const hash = sriHashes[cleanHref] ?? sriHashes[resolveAssetKey(href, basePrefix, cdnPrefix)]
+      const hash = sriHashes[cleanHref] ?? sriHashes[resolveAssetKey(href, basePrefix, cdnPrefix, docDir)]
       if (!hash) { return fullTag }
       if (isScript) {
         externalScriptHashes.add(`'${hash}'`)
@@ -369,7 +376,8 @@ export function SpaCspPlugin (nuxt: Nuxt, getPublicDir: () => string): Plugin {
         const htmlPath = resolve(getPublicDir(), htmlEntry.fileName)
         const current = await readFile(htmlPath, 'utf-8').catch(() => undefined)
         if (!current) { continue }
-        const updated = applyStaticSpaCsp(current, nuxt, sriHashes)
+        const docDir = dirname(htmlEntry.fileName)
+        const updated = applyStaticSpaCsp(current, nuxt, sriHashes, docDir === '.' ? '' : docDir)
         if (updated !== current) {
           await writeFile(htmlPath, updated, 'utf-8')
         }

@@ -80,13 +80,19 @@ describe('vite-server static SPA CSP', () => {
     expect(cdnOut).toContain('<link rel="stylesheet" href="https://cdn.example.com/_nuxt/app.css" integrity="sha384-CSS" crossorigin>')
     expect(cdnOut.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]).toContain('\'sha384-ENTRY\'')
 
-    const edgeHtml = '<html><head><meta charset="utf-8"><link rel="modulepreload" href="/_nuxt/pre.js" integrity="sha384-EXISTING"></head><body><script data-src="/_nuxt/entry.js" src="/_nuxt/chunk.js"></script><script src="/_nuxt/manual.js" integrity="sha384-MANUAL"></script><script>window.tpl="<style>.fake{}</style>"</script></body></html>'
+    const edgeHtml = '<html><head><meta charset="utf-8"><link rel="modulepreload" href="/_nuxt/pre.js" integrity=sha384-EXISTING></head><body><script data-src="/_nuxt/entry.js" src="/_nuxt/chunk.js"></script><script src="/_nuxt/manual.js" integrity=sha384-MANUAL></script><script>window.tpl="</scripture><style>.fake{}</style>"</script></body></html>'
     const edgeOut = applyStaticSpaCsp(edgeHtml, mockNuxt(), sriHashes)
     expect(edgeOut).toContain('<script data-src="/_nuxt/entry.js" src="/_nuxt/chunk.js" integrity="sha384-CHUNK" crossorigin>')
-    expect(edgeOut).toContain('window.tpl="<style>.fake{}</style>"')
+    expect(edgeOut).toContain('<script src="/_nuxt/manual.js" integrity=sha384-MANUAL></script>')
+    expect(edgeOut).toContain('window.tpl="</scripture><style>.fake{}</style>"')
     const edgePolicy = edgeOut.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]
     expect(edgePolicy).toContain('\'sha384-MANUAL\'')
     expect(edgePolicy).toContain('\'sha384-EXISTING\'')
+
+    const nestedHtml = '<html><head><meta charset="utf-8"><link rel="stylesheet" href="../_nuxt/app.css"></head><body><script type="module" src="../_nuxt/entry.js"></script></body></html>'
+    const nestedOut = applyStaticSpaCsp(nestedHtml, mockNuxt(), sriHashes, 'pages')
+    expect(nestedOut).toContain('<script type="module" src="../_nuxt/entry.js" integrity="sha384-ENTRY" crossorigin>')
+    expect(nestedOut).toContain('<link rel="stylesheet" href="../_nuxt/app.css" integrity="sha384-CSS" crossorigin>')
   })
 
   it('hashes emitted asset bytes and updates index.html in SpaCspPlugin writeBundle', async () => {
