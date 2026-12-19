@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -489,6 +491,337 @@ describe('nitro v2 runtime hook bridge', () => {
     await handlers.get('response')!(response, { res: { headers: new Headers({ 'x-route': 'route' }) } })
 
     expect([...response.headers]).toEqual(original)
+  })
+
+  it('drops header writes from a hook that also attempts to replace the body', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const { hooks, handlers } = createNitroApp()
+
+    hooks.hook('beforeResponse', (event, response) => {
+      response.body = 'replaced'
+      event.res.headers.set('Content-Type', 'text/plain')
+      event.res.headers.set('X-Replaced', '1')
+      event.res.headers.delete('X-Route')
+      event.res.headers.append('set-cookie', 'dropped=1')
+      response.response.headers.set('content-encoding', 'br')
+    })
+
+    for (let i = 0; i < 2; i++) {
+      const response = new Response('original', {
+        headers: [['content-type', 'text/html'], ['x-route', 'route'], ['set-cookie', 'a=1'], ['set-cookie', 'b=2']],
+      })
+      const event = {
+        res: {
+          headers: new Headers([['X-Route', 'route'], ['set-cookie', 'a=1'], ['set-cookie', 'b=2']]),
+        },
+      }
+      await handlers.get('response')!(response, event)
+
+      expect(await response.text()).toBe('original')
+      expect(response.headers.get('content-type')).toBe('text/html')
+      expect(response.headers.get('x-route')).toBe('route')
+      expect(response.headers.get('x-replaced')).toBe(null)
+      expect(response.headers.get('content-encoding')).toBe(null)
+      expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
+
+      expect(event.res.headers.get('content-type')).toBe('text/html')
+      expect(event.res.headers.get('x-route')).toBe('route')
+      expect(event.res.headers.get('x-replaced')).toBe(null)
+      expect(event.res.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
+    }
+
+    expect(report).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores event state between `beforeResponse` and `afterResponse` in both directions', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+
+    {
+      const hooks = createHooks()
+      plugin({ hooks } as any)
+      let seenAfter: Record<string, unknown> | undefined
+      hooks.hook('beforeResponse', (event: any, response: any) => {
+        response.body = 'replaced'
+        event.res.headers.set('content-encoding', 'br')
+        event.res.headers.delete('x-route')
+        event.res.headers.append('set-cookie', 'dropped=1')
+      })
+      hooks.hook('afterResponse', (event: any, response: any) => {
+        seenAfter = {
+          body: response.body,
+          encoding: event.res.headers.get('content-encoding'),
+          route: event.res.headers.get('x-route'),
+          cookies: event.res.headers.getSetCookie(),
+        }
+        event.res.headers.set('x-after', '1')
+        event.res.headers.append('set-cookie', 'kept=1')
+      })
+
+      const response = new Response('original', {
+        headers: [['content-type', 'text/html'], ['x-route', 'route'], ['set-cookie', 'a=1'], ['set-cookie', 'b=2']],
+      })
+      const event = {
+        res: {
+          headers: new Headers([['x-route', 'route'], ['set-cookie', 'a=1'], ['set-cookie', 'b=2']]),
+        },
+      }
+      await hooks.callHook('response', response, event)
+
+      expect(seenAfter).toEqual({
+        body: 'original',
+        encoding: null,
+        route: 'route',
+        cookies: ['a=1', 'b=2'],
+      })
+      expect(await response.text()).toBe('original')
+      expect(response.headers.get('content-encoding')).toBe(null)
+      expect(response.headers.get('x-route')).toBe('route')
+      expect(response.headers.get('x-after')).toBe('1')
+      expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2', 'kept=1'])
+    }
+
+    {
+      const hooks = createHooks()
+      plugin({ hooks } as any)
+      hooks.hook('beforeResponse', (event: any) => {
+        event.res.headers.set('x-before', '1')
+      })
+      hooks.hook('afterResponse', (event: any, response: any) => {
+        response.body = 'replaced'
+        event.res.headers.set('x-after-dropped', '1')
+        event.res.headers.delete('x-before')
+      })
+
+      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+      const event = { res: { headers: new Headers() } }
+      await hooks.callHook('response', response, event)
+
+      expect(response.headers.get('x-before')).toBe('1')
+      expect(response.headers.get('x-after-dropped')).toBe(null)
+      expect(event.res.headers.get('x-before')).toBe('1')
+      expect(event.res.headers.get('x-after-dropped')).toBe(null)
+    }
+  })
+
+  it('isolates body-replacement rollback per listener in the same hook', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+
+    // valid listener first, replacer second
+    {
+      const hooks = createHooks()
+      plugin({ hooks } as any)
+      const removable = (event: any) => { event.res.headers.set('x-removed', '1') }
+      hooks.hook('beforeResponse', removable)
+      hooks.removeHook('beforeResponse', removable)
+      hooks.hook('beforeResponse', (event: any) => {
+        event.res.headers.set('x-valid', '1')
+      })
+      hooks.hook('beforeResponse', (event: any, response: any) => {
+        response.body = 'replaced'
+        event.res.headers.set('content-encoding', 'br')
+        event.res.headers.delete('x-valid')
+      })
+
+      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+      const event = { res: { headers: new Headers() } }
+      await hooks.callHook('response', response, event)
+
+      expect(response.headers.get('x-removed')).toBe(null)
+      expect(response.headers.get('x-valid')).toBe('1')
+      expect(response.headers.get('content-encoding')).toBe(null)
+    }
+
+    // replacer first, valid listener second
+    {
+      const hooks = createHooks()
+      plugin({ hooks } as any)
+      let seenBody: unknown
+      hooks.hook('beforeResponse', (event: any, response: any) => {
+        response.body = 'replaced'
+        event.res.headers.set('content-encoding', 'br')
+      })
+      hooks.hook('beforeResponse', (event: any, response: any) => {
+        seenBody = response.body
+        event.res.headers.set('x-valid', '1')
+      })
+
+      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+      const event = { res: { headers: new Headers() } }
+      await hooks.callHook('response', response, event)
+
+      expect(seenBody).toBe('original')
+      expect(response.headers.get('x-valid')).toBe('1')
+      expect(response.headers.get('content-encoding')).toBe(null)
+    }
+  })
+
+  it('rolls back bridged Node ServerResponse header writes when a hook replaces the body', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const hooks = createHooks()
+    plugin({ hooks } as any)
+
+    hooks.hook('beforeResponse', (event: any, response: any) => {
+      event.node.res.setHeader('content-encoding', 'br')
+      event.node.res.setHeader('date', 'Thu, 01 Jan 1970 00:00:00 GMT')
+      event.node.res.appendHeader('set-cookie', 'dropped=1')
+      event.node.res.removeHeader('x-node-only')
+      response.body = 'replaced'
+    })
+
+    let serverError: unknown
+    const server = createServer((req, res) => {
+      void (async () => {
+        res.setHeader('x-node-only', 'keep')
+        res.setHeader('set-cookie', ['a=1', 'b=2'])
+        const request = new Request(`http://127.0.0.1${req.url}`)
+        Object.defineProperty(request, 'runtime', { value: { node: { req, res } } })
+        const event = prepareLegacyEvent(mockEvent(request)) as LegacyH3Event
+        const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+        await hooks.callHook('response', response, event)
+        const rawHeaders: string[] = []
+        for (const [key, value] of response.headers) {
+          rawHeaders.push(key, value)
+        }
+        res.writeHead(response.status, rawHeaders)
+        res.end(await response.text())
+      })().catch((error) => {
+        serverError = error
+        if (!res.headersSent) {
+          res.statusCode = 500
+        }
+        res.end()
+      })
+    })
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject)
+        resolve()
+      })
+    })
+    onTestFinished(() => new Promise<void>(resolve => server.close(() => resolve())))
+
+    const port = (server.address() as AddressInfo).port
+    const clientRes = await fetch(`http://127.0.0.1:${port}/test`)
+
+    expect(serverError).toBeUndefined()
+    expect(await clientRes.text()).toBe('original')
+    expect(clientRes.headers.get('content-encoding')).toBe(null)
+    expect(clientRes.headers.get('date')).not.toBe(null)
+    expect(clientRes.headers.get('date')).not.toBe('Thu, 01 Jan 1970 00:00:00 GMT')
+    expect(clientRes.headers.get('x-node-only')).toBe('keep')
+    expect(clientRes.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
+  })
+
+  it('clears tracked listener wrappers on `clearHook` / `removeAllHooks`, preserves `beforeEach`/`afterEach` behavior, and syncs direct response header deletions', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const hooks = createHooks()
+    plugin({ hooks } as any)
+
+    // clearHook / removeAllHooks + re-register + removeHook removes the live listener
+    const fn = vi.fn()
+    hooks.hook('beforeResponse', fn)
+    hooks.clearHook('beforeResponse')
+    hooks.hook('beforeResponse', fn)
+    hooks.removeHook('beforeResponse', fn)
+    expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(false)
+
+    hooks.hook('beforeResponse', fn)
+    hooks.removeAllHooks()
+    hooks.hook('beforeResponse', fn)
+    hooks.removeHook('beforeResponse', fn)
+    expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(false)
+
+    // re-attach the bridge after removeAllHooks cleared the `response` hook too
+    plugin({ hooks } as any)
+
+    // beforeEach / afterEach see `{ body, response }` and keep their event header writes
+    let seenBeforeEach: Record<string, unknown> | undefined
+    hooks.beforeEach((ctx) => {
+      if (ctx.name === 'beforeResponse') {
+        const ev = ctx.args[0] as { res: { headers: Headers } }
+        const arg = ctx.args[1] as { body: unknown, response: unknown }
+        seenBeforeEach = { body: arg.body, response: arg.response }
+        ev.res.headers.set('x-before-each', '1')
+      }
+    })
+    hooks.afterEach((ctx) => {
+      if (ctx.name === 'beforeResponse') {
+        const ev = ctx.args[0] as { res: { headers: Headers } }
+        ev.res.headers.set('x-after-each', '1')
+      }
+    })
+
+    // direct append -> direct delete -> event append must not resurrect the deleted cookie
+    hooks.hook('beforeResponse', (_event: any, response: any) => {
+      response.response.headers.append('set-cookie', 'temporary=1')
+    })
+    hooks.hook('beforeResponse', (_event: any, response: any) => {
+      response.response.headers.delete('set-cookie')
+    })
+    hooks.hook('beforeResponse', (event: any, response: any) => {
+      response.body = 'replaced'
+      event.res.headers.set('content-encoding', 'br')
+    })
+    hooks.hook('beforeResponse', (event: any) => {
+      event.res.headers.append('set-cookie', 'final=1')
+    })
+
+    const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+    const event = { res: { headers: new Headers() } }
+    await hooks.callHook('response', response, event)
+
+    expect(fn).not.toHaveBeenCalled()
+    expect(seenBeforeEach).toEqual({ body: 'original', response })
+    expect(response.headers.get('x-before-each')).toBe('1')
+    expect(response.headers.get('x-after-each')).toBe('1')
+    expect(response.headers.get('content-encoding')).toBe(null)
+    expect(response.headers.getSetCookie()).toEqual(['final=1'])
+  })
+
+  it('rolls back header writes even when a listener throws after replacing the body or assigns `undefined` on a stream', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+
+    // throwing after body replacement + direct response header write
+    {
+      const hooks = createHooks()
+      plugin({ hooks } as any)
+      hooks.hook('beforeResponse', (event: any, response: any) => {
+        event.res.headers.set('x-thrown', '1')
+        response.response.headers.set('content-encoding', 'br')
+        response.body = 'replaced'
+        throw new Error('boom')
+      })
+
+      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+      const event = { res: { headers: new Headers() } }
+      await expect(hooks.callHook('response', response, event)).rejects.toThrow('boom')
+      expect(response.headers.get('x-thrown')).toBe(null)
+      expect(response.headers.get('content-encoding')).toBe(null)
+      expect(event.res.headers.get('x-thrown')).toBe(null)
+    }
+
+    // assigning `undefined` to a streamed response body
+    {
+      const hooks = createHooks()
+      plugin({ hooks } as any)
+      hooks.hook('beforeResponse', (event: any, response: any) => {
+        response.body = undefined
+        event.res.headers.set('content-encoding', 'br')
+      })
+
+      const streamed = new Response(new ReadableStream({ start (controller) { controller.close() } }))
+      markStreamedResponse(streamed)
+      const event = { res: { headers: new Headers() } }
+      await hooks.callHook('response', streamed, event)
+      expect(streamed.headers.get('content-encoding')).toBe(null)
+    }
   })
 
   it('exposes the v3 response for hooks that need the real thing', async () => {
