@@ -14,6 +14,7 @@ function cleanDist (outDir: string) {
 
 const RUNTIME_TREES = [
   'src/app',
+  'src/csp/runtime',
   'src/head/runtime',
   'src/components/runtime',
   'src/islands-v2/runtime',

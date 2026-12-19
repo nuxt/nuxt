@@ -5,6 +5,7 @@ import { encodeDocument } from 'nuxt/internal/renderer/encode'
 import { mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { claimServerHooks } from 'nuxt/internal/server-default'
 import { createError } from 'nuxt/server'
+import type { CSPRouteRule } from '@nuxt/schema'
 import type { NuxtRendererOptions } from 'nuxt/internal/renderer/runtime'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 
@@ -26,6 +27,7 @@ export type MatchRouteRules = (path: string, method?: string) => {
   ssr?: boolean
   streaming?: boolean
   noScripts?: boolean
+  csp?: CSPRouteRule
   prerender?: boolean
   redirect?: { to: string, status?: number, base?: string } | false
   headers?: Record<string, string>

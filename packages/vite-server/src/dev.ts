@@ -17,6 +17,7 @@ import { callServerHandler } from './runtime/handlers.ts'
 import { resolveDocument } from './document.ts'
 import { createDevServerHandlerMatcher, servedDevServerHandlers } from './handlers.ts'
 import { publicDirs } from './output.ts'
+import { applyDevSpaCsp } from './spa-csp.ts'
 
 /**
  * The ESM dependencies of the render, which a deploy target's environment loads as they
@@ -61,8 +62,12 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
   const shell = async (url: string, request: Request) => {
     const html = await resolveDocument(nuxt, document)
     const transformed = viteServer ? await viteServer.transformIndexHtml(url, html) : html
-    return new Response(await withDevBadge(nuxt, transformed, errorChannel, request, viteServer?.config.html?.cspNonce), {
-      headers: { 'content-type': 'text/html;charset=utf-8' },
+    const headers = new Headers({ 'content-type': 'text/html;charset=utf-8' })
+    const cspResult = nuxt.options.csp && nuxt.options.csp.enabled
+      ? applyDevSpaCsp(transformed, nuxt, headers)
+      : { html: transformed, nonce: viteServer?.config.html?.cspNonce }
+    return new Response(await withDevBadge(nuxt, cspResult.html, errorChannel, request, cspResult.nonce), {
+      headers,
     })
   }
 

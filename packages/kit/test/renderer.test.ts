@@ -121,6 +121,31 @@ describe('getRendererConfig', () => {
 
     expect(getRendererConfig({ unheadOptions: '#custom', headConfig: '#custom-config' }, nuxt())).toContain(`from "#custom-config"`)
   })
+
+  it('bakes spaLoadingTemplate hashes into NUXT_CSP_CONFIG for SPA renders', async () => {
+    const { createHash } = await import('node:crypto')
+    const { resolveCsp } = await import('../../nuxt/src/config/resolve/csp.ts')
+    const css = '.loader{color:green}'
+    const js = 'window.__loader=1'
+    const template = `<style>${css}</style><script>${js}</script>`
+    const scriptHash = `'sha256-${createHash('sha256').update(js).digest('base64')}'`
+    const styleHash = `'sha256-${createHash('sha256').update(css).digest('base64')}'`
+    for (const rendering of [
+      { ssr: false },
+      { ssr: true, routeRules: { '/spa': { ssr: false } } },
+    ]) {
+      const code = getRendererConfig({ overrides: { spaTemplate: JSON.stringify(template) } }, nuxt({
+        ...rendering,
+        csp: resolveCsp(true),
+      }))
+      const match = code.match(/^export const NUXT_CSP_CONFIG = (.+)$/m)
+      expect(match).not.toBeNull()
+      const policy = JSON.parse(match![1]!)
+      const header = policy.nonceParts.join('N')
+      expect(header.split('; ').find((entry: string) => entry.startsWith('script-src '))).toContain(scriptHash)
+      expect(header.split('; ').find((entry: string) => entry.startsWith('style-src '))).toContain(styleHash)
+    }
+  })
 })
 
 describe('getServerRuntime', () => {
@@ -134,6 +159,7 @@ describe('getServerRuntime', () => {
       clientPrecomputed: () => 'export default undefined',
       entryChunkName: () => 'export const entryFileName = undefined',
       entryIds: () => 'export default []',
+      sriHashes: () => 'export default {}',
     }
   }
 

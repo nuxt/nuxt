@@ -1,4 +1,5 @@
 import type { CreateServerHeadOptions, SerializableHead } from 'unhead/types'
+import type { CompiledCSPPolicy } from '@nuxt/schema'
 
 /**
  * Build-time configuration for the SSR renderer, provided by the configured
@@ -57,6 +58,22 @@ export const NUXT_SSR_STREAMING: boolean = false
 export const NUXT_SSR_STREAMING_BOT_RE: RegExp = /^$/
 /** Whether prefetch hints are rendered inert and activated by the client once the app is ready. */
 export const NUXT_DEFER_PREFETCH_HINTS: boolean = true
+/** Whether built-in Content Security Policy support is enabled. */
+export const NUXT_CSP: boolean = false
+/** Whether per-request CSP nonces are active for any route. */
+export const NUXT_CSP_NONCE: boolean = false
+/** Whether runtime CSP content hashing is required (nonces disabled or cached routes present). */
+export const NUXT_CSP_RUNTIME_HASH: boolean = false
+/** Whether build-time Subresource Integrity hashes are attached to rendered client assets. */
+export const NUXT_CSP_SRI: boolean = false
+/** Whether prerendered pages emit `<meta http-equiv="Content-Security-Policy">`. */
+export const NUXT_CSP_SSG_META: boolean = false
+/** Whether any route rule configures a per-route CSP override. */
+export const NUXT_CSP_HAS_ROUTE_RULES: boolean = false
+/** Build-time compiled global CSP policy. */
+export const NUXT_CSP_CONFIG: CompiledCSPPolicy | undefined = undefined
+/** Build-time compiled per-route CSP policies keyed by canonical rule signature. */
+export const NUXT_CSP_ROUTE_POLICIES: Record<string, CompiledCSPPolicy> | undefined = undefined
 
 /** Head entries configured in `app.head`. */
 export const appHead: SerializableHead = {}

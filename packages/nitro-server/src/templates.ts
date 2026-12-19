@@ -18,7 +18,7 @@ export const nitroSchemaTemplate: NuxtTemplate = {
     return /* typescript */`
 ${lines.join('\n')}
 
-import type { RouteRuleConfigExtensions, RuntimeConfig } from 'nuxt/schema'
+import type { CSPRouteRule, RouteRuleConfigExtensions, RuntimeConfig } from 'nuxt/schema'
 import type { H3Event } from 'nitro/h3'
 import type { DevServerLog, NuxtIslandContext, NuxtIslandResponse, NuxtRenderChunkContext, NuxtRenderCloseContext, NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtRenderRouteContext } from '#app/types'
 
@@ -53,6 +53,7 @@ declare module 'h3/rules' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
+    csp?: CSPRouteRule
     appMiddleware?: Record<string, boolean>
     appLayout?: string | false
   }

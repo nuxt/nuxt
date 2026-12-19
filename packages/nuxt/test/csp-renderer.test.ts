@@ -1,0 +1,410 @@
+import { createHash } from 'node:crypto'
+import { createHead, renderSSRHead } from 'unhead/server'
+import { describe, expect, it, vi } from 'vitest'
+import { compileCspPolicy } from '@nuxt/kit/internal'
+import { resolveCsp } from '../src/config/resolve/csp.ts'
+import {
+  attachCspHeadPlugin,
+  computeContentHash,
+  generateCspNonce,
+  insertMetaCspTag,
+  isExecutableScriptType,
+  isNonceableLinkTag,
+  lookupSriHash,
+  renderHashTemplate,
+  withRuntimeCdnOrigin,
+} from '../src/runtime/server/renderer/csp.ts'
+import type { CspRenderState } from '../src/runtime/server/renderer/csp.ts'
+import { formatCspViolation } from '../src/csp/runtime/format-violation.ts'
+
+describe('CSP renderer utilities', () => {
+  it('generates unique 128-bit base64 nonces', () => {
+    const a = generateCspNonce()
+    const b = generateCspNonce()
+    expect(a).not.toBe(b)
+    expect(a).toMatch(/^[a-z0-9+/]{22}==$/i)
+    expect(Buffer.from(a, 'base64').byteLength).toBe(16)
+  })
+
+  it('classifies executable script types accurately', () => {
+    expect(isExecutableScriptType(undefined)).toBe(true)
+    expect(isExecutableScriptType('')).toBe(true)
+    expect(isExecutableScriptType('module')).toBe(true)
+    expect(isExecutableScriptType('importmap')).toBe(true)
+    expect(isExecutableScriptType('speculationrules')).toBe(true)
+    expect(isExecutableScriptType('text/javascript')).toBe(true)
+    expect(isExecutableScriptType('application/javascript; charset=utf-8')).toBe(true)
+
+    expect(isExecutableScriptType('application/json')).toBe(false)
+    expect(isExecutableScriptType('application/ld+json')).toBe(false)
+    expect(isExecutableScriptType('text/plain')).toBe(false)
+    expect(isExecutableScriptType('text/template')).toBe(false)
+  })
+
+  it('classifies nonceable link tags accurately', () => {
+    expect(isNonceableLinkTag({ rel: 'stylesheet' })).toBe(true)
+    expect(isNonceableLinkTag({ rel: 'alternate stylesheet' })).toBe(true)
+    expect(isNonceableLinkTag({ rel: 'modulepreload' })).toBe(true)
+    expect(isNonceableLinkTag({ rel: 'preload', as: 'script' })).toBe(true)
+    expect(isNonceableLinkTag({ rel: 'preload', as: 'style' })).toBe(true)
+
+    expect(isNonceableLinkTag({ rel: 'canonical' })).toBe(false)
+    expect(isNonceableLinkTag({ rel: 'icon' })).toBe(false)
+    expect(isNonceableLinkTag({ rel: 'preconnect' })).toBe(false)
+    expect(isNonceableLinkTag({ rel: 'dns-prefetch' })).toBe(false)
+    expect(isNonceableLinkTag({ rel: 'prefetch', as: 'script' })).toBe(false)
+    expect(isNonceableLinkTag({ rel: 'preload', as: 'fetch' })).toBe(false)
+    expect(isNonceableLinkTag({ rel: 'preload', as: 'font' })).toBe(false)
+    expect(isNonceableLinkTag({ rel: 'preload', as: 'image' })).toBe(false)
+  })
+
+  it('looks up SRI hashes across relative and CDN URLs', () => {
+    const hashes = { 'entry.abc.js': 'sha384-JS', 'entry.def.css': 'sha384-CSS' }
+    expect(lookupSriHash('/_nuxt/entry.abc.js', '/_nuxt/', hashes)).toBe('sha384-JS')
+    expect(lookupSriHash('https://cdn.example.com/_nuxt/entry.def.css?v=1', 'https://cdn.example.com/_nuxt/', hashes)).toBe('sha384-CSS')
+    expect(lookupSriHash('/other/external.js', '/_nuxt/', hashes)).toBeUndefined()
+  })
+
+  it('inserts meta CSP tag immediately after meta charset and escapes attributes', () => {
+    const head = '<meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+    const out = insertMetaCspTag(head, 'default-src \'self\'; report-to "a&b"')
+    expect(out).toBe('<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; report-to &quot;a&amp;b&quot;"><meta name="viewport" content="width=device-width">')
+
+    expect(insertMetaCspTag('<title>No charset</title>', 'default-src \'self\''))
+      .toBe('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'"><title>No charset</title>')
+  })
+
+  it('computes Web Crypto content hashes matching node:crypto', async () => {
+    const code = 'window.__NUXT__={};window.__NUXT__.config={}'
+    const expected = `'sha256-${createHash('sha256').update(code, 'utf8').digest('base64')}'`
+    expect(await computeContentHash(code, 'SHA-256', 'sha256-')).toBe(expected)
+  })
+})
+
+describe('attachCspHeadPlugin', () => {
+  it('stamps nonces only on valid elements and attaches SRI with crossorigin', () => {
+    const resolved = resolveCsp(true)
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false })
+    const head = createHead({ disableDefaults: true })
+    const state: CspRenderState = {
+      policy,
+      nonce: 'TESTNONCE==',
+      useNonce: true,
+      needsHashes: false,
+      skipHeader: false,
+      inlineScripts: [],
+      inlineStyles: [],
+      externalScriptHashes: new Set(),
+    }
+
+    attachCspHeadPlugin(
+      head as any,
+      state,
+      '/_nuxt/',
+      {
+        'entry.js': 'sha384-ENTRY',
+        'chunk.js': 'sha384-CHUNK',
+        'app.css': 'sha384-STYLE',
+      },
+      true,
+    )
+
+    head.push({
+      meta: [{ charset: 'utf-8' }],
+      link: [
+        { rel: 'canonical', href: 'https://example.com/' },
+        { rel: 'icon', href: '/favicon.ico' },
+        { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
+        { rel: 'preload', as: 'fetch', href: '/_payload.json', crossorigin: 'anonymous' },
+        { rel: 'stylesheet', href: '/_nuxt/app.css' },
+        { rel: 'modulepreload', as: 'script', href: '/_nuxt/chunk.js' },
+      ],
+      style: [{ innerHTML: 'body{color:red}' }],
+      script: [
+        { type: 'importmap', innerHTML: { imports: { '#entry': '/_nuxt/entry.js' } } },
+        { type: 'speculationrules', innerHTML: { prefetch: [] } },
+        { type: 'module', src: '/_nuxt/entry.js' },
+        { type: 'application/json', id: '__NUXT_DATA__', innerHTML: '{"ok":true}' },
+        { type: 'application/ld+json', innerHTML: '{"@type":"WebSite"}' },
+        { innerHTML: 'window.__NUXT__={}' },
+      ],
+    })
+
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const { headTags } = renderSSRHead(head)
+
+    expect(headTags).toContain('<link rel="canonical" href="https://example.com/">')
+    expect(headTags).toContain('<link rel="icon" href="/favicon.ico">')
+    expect(headTags).toContain('<link rel="preconnect" href="https://fonts.googleapis.com">')
+    expect(headTags).toContain('<link rel="preload" as="fetch" href="/_payload.json" crossorigin="anonymous">')
+
+    expect(headTags).toContain('<link rel="stylesheet" href="/_nuxt/app.css" integrity="sha384-STYLE" crossorigin="" nonce="TESTNONCE==">')
+    expect(headTags).toContain('<link rel="modulepreload" as="script" href="/_nuxt/chunk.js" integrity="sha384-CHUNK" crossorigin="" nonce="TESTNONCE==">')
+
+    expect(headTags).toContain('<style nonce="TESTNONCE==">body{color:red}</style>')
+    expect(headTags).toContain('<script type="importmap" nonce="TESTNONCE==">')
+    expect(headTags).toContain('<script type="speculationrules" nonce="TESTNONCE==">')
+    expect(headTags).toContain('<script type="module" src="/_nuxt/entry.js" integrity="sha384-ENTRY" crossorigin="" nonce="TESTNONCE=="></script>')
+    expect(headTags).toContain('<script nonce="TESTNONCE==">window.__NUXT__={}</script>')
+
+    expect(headTags).toContain('<script type="application/json" id="__NUXT_DATA__">{"ok":true}</script>')
+    expect(headTags).toContain('<script type="application/ld+json">{"@type":"WebSite"}</script>')
+  })
+
+  it('collects hashes for executable inline scripts, styles, and external SRI scripts while skipping JSON payloads', async () => {
+    const resolved = resolveCsp(true)
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false })
+    const head = createHead({ disableDefaults: true })
+    const state: CspRenderState = {
+      policy,
+      useNonce: false,
+      needsHashes: true,
+      skipHeader: false,
+      inlineScripts: [],
+      inlineStyles: [],
+      externalScriptHashes: new Set(),
+    }
+
+    attachCspHeadPlugin(
+      head as any,
+      state,
+      '/_nuxt/',
+      { 'entry.js': 'sha384-ENTRY', 'chunk.js': 'sha384-CHUNK' },
+      true,
+    )
+
+    head.push({
+      link: [{ rel: 'modulepreload', as: 'script', href: '/_nuxt/chunk.js' }],
+      style: [{ innerHTML: '.a{color:blue}' }],
+      script: [
+        { type: 'importmap', innerHTML: { imports: { '#entry': '/_nuxt/entry.js' } } },
+        { type: 'speculationrules', innerHTML: { prefetch: [] } },
+        { type: 'module', src: '/_nuxt/entry.js' },
+        { type: 'application/json', id: '__NUXT_DATA__', innerHTML: '{"secret":"data"}' },
+        { type: 'application/ld+json', innerHTML: '{"@context":"https://schema.org"}' },
+        { innerHTML: 'console.log("</script>")' },
+      ],
+    })
+
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const { headTags } = renderSSRHead(head)
+
+    expect(headTags).not.toContain('nonce=')
+    expect(state.inlineScripts).toEqual([
+      '{"imports":{"#entry":"/_nuxt/entry.js"}}',
+      'console.log("<\\/script>")',
+      '{"prefetch":[]}',
+    ])
+    expect(state.inlineStyles).toEqual(['.a{color:blue}'])
+    expect([...state.externalScriptHashes].sort()).toEqual(['\'sha384-CHUNK\'', '\'sha384-ENTRY\''])
+
+    const inlineHashes = await Promise.all(state.inlineScripts.map(s => computeContentHash(s, policy.hashAlgorithm, policy.hashPrefix)))
+    const styleHashes = await Promise.all(state.inlineStyles.map(s => computeContentHash(s, policy.hashAlgorithm, policy.hashPrefix)))
+    const meta = renderHashTemplate(policy.metaTemplate!, [...inlineHashes, ...state.externalScriptHashes], styleHashes)
+    expect(meta).toContain('\'sha384-ENTRY\'')
+    expect(meta).toContain('\'sha384-CHUNK\'')
+    expect(meta).not.toContain('frame-ancestors')
+    expect(meta).not.toContain('nonce-')
+  })
+})
+
+describe('applyCspHeader & finalizeCspBuffered', () => {
+  it('sets staticHeader and respects an existing CSP header on the response', async () => {
+    const resolved = resolveCsp({
+      preset: 'none',
+      nonce: false,
+      directives: { 'default-src': ['\'self\''] },
+    })
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false })
+    const state: CspRenderState = {
+      policy,
+      useNonce: false,
+      needsHashes: false,
+      skipHeader: false,
+      inlineScripts: [],
+      inlineStyles: [],
+      externalScriptHashes: new Set(),
+    }
+
+    const { applyCspHeader } = await import('../src/runtime/server/renderer/csp.ts')
+
+    const event1 = { res: { headers: new Headers() } } as any
+    applyCspHeader(state, event1)
+    expect(event1.res.headers.get('content-security-policy')).toBe('default-src \'self\'')
+
+    const event2 = { res: { headers: new Headers({ 'content-security-policy': 'default-src \'none\'' }) } } as any
+    applyCspHeader(state, event2)
+    expect(event2.res.headers.get('content-security-policy')).toBe('default-src \'none\'')
+
+    const event3 = { res: { headers: new Headers() } } as any
+    applyCspHeader({ ...state, skipHeader: true }, event3)
+    expect(event3.res.headers.get('content-security-policy')).toBeNull()
+  })
+
+  it('sets report-only header and hashes inline tags on cached/hash SSR routes', async () => {
+    vi.resetModules()
+    vi.doMock('nuxt/internal/renderer-config', () => ({
+      NUXT_CSP: true,
+      NUXT_CSP_NONCE: true,
+      NUXT_CSP_RUNTIME_HASH: true,
+      NUXT_CSP_SRI: true,
+      NUXT_CSP_SSG_META: false,
+      NUXT_CSP_HAS_ROUTE_RULES: false,
+      NUXT_CSP_CONFIG: undefined,
+      NUXT_CSP_ROUTE_POLICIES: undefined,
+    }))
+    vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
+
+    const { finalizeCspBuffered } = await import('../src/runtime/server/renderer/csp.ts')
+    const resolved = resolveCsp({ reportOnly: true, nonce: false })
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false })
+    const state: CspRenderState = {
+      policy,
+      useNonce: false,
+      needsHashes: true,
+      skipHeader: false,
+      inlineScripts: ['window.__OK__=1'],
+      inlineStyles: ['body{margin:0}'],
+      externalScriptHashes: new Set(['\'sha384-EXT\'']),
+    }
+
+    const event = { res: { headers: new Headers() } } as any
+    const headTags = await finalizeCspBuffered(state, event, '<meta charset="utf-8">')
+    expect(headTags).toBe('<meta charset="utf-8">')
+    expect(event.res.headers.get('content-security-policy')).toBeNull()
+    const reportOnly = event.res.headers.get('content-security-policy-report-only') as string
+    const scriptHash = `'sha256-${createHash('sha256').update('window.__OK__=1').digest('base64')}'`
+    const styleHash = `'sha256-${createHash('sha256').update('body{margin:0}').digest('base64')}'`
+    const scriptDirective = reportOnly.split('; ').find(d => d.startsWith('script-src '))!
+    const styleDirective = reportOnly.split('; ').find(d => d.startsWith('style-src '))!
+    expect(scriptDirective).toContain(scriptHash)
+    expect(scriptDirective).toContain('\'sha384-EXT\'')
+    expect(scriptDirective).not.toContain(styleHash)
+    expect(styleDirective).toContain(styleHash)
+    expect(styleDirective).not.toContain(scriptHash)
+    expect(reportOnly).not.toContain('nonce-')
+
+    vi.doUnmock('nuxt/internal/renderer-config')
+    vi.doUnmock('nuxt/internal/sri-hashes')
+  })
+
+  it('expands runtime NUXT_APP_CDN_URL origin when it differs from build-time cdnURL', () => {
+    const resolved = resolveCsp(true)
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false, cdnOrigin: 'https://build.cdn.test' })
+    const baseHeader = policy.nonceParts!.join('N')
+
+    expect(withRuntimeCdnOrigin(baseHeader, undefined, policy)).toBe(baseHeader)
+    expect(withRuntimeCdnOrigin(baseHeader, 'https://build.cdn.test/assets', policy)).toBe(baseHeader)
+
+    const expanded = withRuntimeCdnOrigin(baseHeader, 'https://runtime.cdn.test/static', policy)
+    expect(expanded).toContain('style-src \'self\' https://build.cdn.test \'nonce-N\' https://runtime.cdn.test')
+    expect(expanded).toContain('img-src \'self\' data: https://build.cdn.test https://runtime.cdn.test')
+    expect(expanded).toContain('font-src \'self\' data: https://build.cdn.test https://runtime.cdn.test')
+    expect(expanded).toContain('connect-src \'self\' https://build.cdn.test https://runtime.cdn.test')
+
+    const prefixCollision = withRuntimeCdnOrigin(
+      'img-src \'self\' https://cdn.example.com.evil.test',
+      'https://cdn.example.com/assets',
+      { runtimeCdnDirectives: ['img-src'] },
+    )
+    expect(prefixCollision.split(/\s+/)).toContain('https://cdn.example.com')
+  })
+
+  it('emits Reporting-Endpoints header alongside CSP without overwriting an existing one', async () => {
+    const resolved = resolveCsp({
+      preset: 'none',
+      nonce: false,
+      directives: { 'default-src': ['\'self\''] },
+      reporting: { 'csp-endpoint': 'https://reports.example.com/csp' },
+    })
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false })
+    const state: CspRenderState = {
+      policy,
+      useNonce: false,
+      needsHashes: false,
+      skipHeader: false,
+      inlineScripts: [],
+      inlineStyles: [],
+      externalScriptHashes: new Set(),
+    }
+
+    const { applyCspHeader } = await import('../src/runtime/server/renderer/csp.ts')
+
+    const event1 = { res: { headers: new Headers() } } as any
+    applyCspHeader(state, event1)
+    expect(event1.res.headers.get('content-security-policy')).toContain('report-to csp-endpoint')
+    expect(event1.res.headers.get('reporting-endpoints')).toBe('csp-endpoint="https://reports.example.com/csp"')
+
+    const event2 = { res: { headers: new Headers({ 'reporting-endpoints': 'custom="https://other.test"' }) } } as any
+    applyCspHeader(state, event2)
+    expect(event2.res.headers.get('reporting-endpoints')).toBe('custom="https://other.test"')
+  })
+
+  it('applies nonce and CSP header to fallback static error page HTML', async () => {
+    vi.resetModules()
+    const resolved = resolveCsp(true)
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false })
+
+    vi.doMock('nuxt/internal/renderer-config', () => ({
+      NUXT_CSP: true,
+      NUXT_CSP_NONCE: true,
+      NUXT_CSP_RUNTIME_HASH: false,
+      NUXT_CSP_SRI: false,
+      NUXT_CSP_SSG_META: false,
+      NUXT_CSP_HAS_ROUTE_RULES: false,
+      NUXT_CSP_CONFIG: policy,
+      NUXT_CSP_ROUTE_POLICIES: undefined,
+    }))
+    vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
+
+    const { applyCspToStaticError } = await import('../src/runtime/server/renderer/csp.ts')
+    const headers = new Headers()
+    const html = await applyCspToStaticError('<html><head><style>body{margin:0}</style></head><body>500</body></html>', headers)
+
+    const csp = headers.get('content-security-policy')
+    expect(csp).toBeTruthy()
+    const nonce = csp!.match(/'nonce-([^']+)'/)?.[1]
+    expect(nonce).toBeTruthy()
+    expect(html).toContain(`<style nonce="${nonce}">body{margin:0}</style>`)
+
+    vi.doUnmock('nuxt/internal/renderer-config')
+    vi.doUnmock('nuxt/internal/sri-hashes')
+  })
+
+  it('formats actionable dev violation diagnostics for external, inline, eval, and scheme blocks', () => {
+    expect(formatCspViolation({
+      effectiveDirective: 'img-src',
+      blockedURI: 'https://cdn.example.com/photo.png',
+      sourceFile: 'https://localhost:3000/',
+      lineNumber: 12,
+    })).toContain('Add `\'https://cdn.example.com\'` to `csp.directives[\'img-src\']`')
+
+    expect(formatCspViolation({
+      effectiveDirective: 'script-src-elem',
+      blockedURI: 'inline',
+    })).toContain('useHead({ script: [...] })')
+
+    expect(formatCspViolation({
+      effectiveDirective: 'style-src-elem',
+      blockedURI: 'inline',
+    })).toContain('useHead({ style: [...] })')
+
+    expect(formatCspViolation({
+      effectiveDirective: 'script-src',
+      blockedURI: 'eval',
+      disposition: 'report',
+    })).toContain('[report-only]')
+
+    expect(formatCspViolation({
+      effectiveDirective: 'img-src',
+      blockedURI: 'blob',
+    })).toContain('Add `\'blob:\'` to `csp.directives[\'img-src\']`')
+  })
+})

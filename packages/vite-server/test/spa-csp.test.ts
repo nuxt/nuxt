@@ -1,0 +1,131 @@
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'pathe'
+import { describe, expect, it } from 'vitest'
+import type { Nuxt } from '@nuxt/schema'
+import { resolveCsp } from '../../nuxt/src/config/resolve/csp.ts'
+import { SpaCspPlugin, applyDevSpaCsp, applyStaticSpaCsp } from '../src/spa-csp.ts'
+
+function mockNuxt (options: Record<string, any> = {}): Nuxt {
+  return {
+    options: {
+      dev: false,
+      ssr: false,
+      app: { baseURL: '/', cdnURL: '' },
+      devServer: { https: false },
+      routeRules: {},
+      nitro: { routeRules: {} },
+      csp: resolveCsp(true),
+      ...options,
+    },
+  } as unknown as Nuxt
+}
+
+describe('vite-server static SPA CSP', () => {
+  it('attaches SRI hashes and emits meta CSP after meta charset in production SPA HTML', () => {
+    const inlineJs = 'window.__NUXT__={serverRendered:false}'
+    const inlineCss = '.loader{color:red}'
+    const html = [
+      '<!DOCTYPE html><html><head>',
+      '<meta charset="utf-8">',
+      '<link rel="stylesheet" href="/_nuxt/app.css">',
+      '<link rel="modulepreload" href="/_nuxt/chunk.js">',
+      '<link rel="canonical" href="https://example.com/">',
+      `<style>${inlineCss}</style>`,
+      `</head><body><div id="__nuxt"></div><script>${inlineJs}</script>`,
+      '<script type="module" src="/_nuxt/entry.js"></script>',
+      '</body></html>',
+    ].join('')
+
+    const sriHashes = {
+      '_nuxt/entry.js': 'sha384-ENTRY',
+      '_nuxt/chunk.js': 'sha384-CHUNK',
+      '_nuxt/app.css': 'sha384-CSS',
+    }
+
+    const out = applyStaticSpaCsp(html, mockNuxt(), sriHashes)
+
+    const charsetIdx = out.indexOf('<meta charset="utf-8">')
+    const metaMatch = out.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)
+    expect(metaMatch).toBeTruthy()
+    expect(out.indexOf(metaMatch![0])).toBeGreaterThan(charsetIdx)
+
+    const policy = metaMatch![1]!
+    const expectedJs = `'sha256-${createHash('sha256').update(inlineJs).digest('base64')}'`
+    const expectedCss = `'sha256-${createHash('sha256').update(inlineCss).digest('base64')}'`
+    expect(policy).toContain(expectedJs)
+    expect(policy).toContain(expectedCss)
+    expect(policy).toContain('\'sha384-ENTRY\'')
+    expect(policy).toContain('\'sha384-CHUNK\'')
+    expect(policy).not.toContain('frame-ancestors')
+
+    expect(out).toContain('<link rel="stylesheet" href="/_nuxt/app.css" integrity="sha384-CSS" crossorigin>')
+    expect(out).toContain('<link rel="modulepreload" href="/_nuxt/chunk.js" integrity="sha384-CHUNK" crossorigin>')
+    expect(out).toContain('<link rel="canonical" href="https://example.com/">')
+    expect(out).toContain('<script type="module" src="/_nuxt/entry.js" integrity="sha384-ENTRY" crossorigin></script>')
+
+    const relativeOut = applyStaticSpaCsp(
+      '<html><head><meta charset="utf-8"></head><body><script type="module" src="./_nuxt/entry.js"></script></body></html>',
+      mockNuxt(),
+      sriHashes,
+    )
+    expect(relativeOut).toContain('src="./_nuxt/entry.js" integrity="sha384-ENTRY" crossorigin')
+    expect(relativeOut).toContain('\'sha384-ENTRY\'')
+
+    const cdnHtml = html.replaceAll('="/_nuxt/', '="https://cdn.example.com/_nuxt/')
+    const cdnOut = applyStaticSpaCsp(cdnHtml, mockNuxt({ app: { baseURL: '/', cdnURL: 'https://cdn.example.com/' } }), sriHashes)
+    expect(cdnOut).toContain('<script type="module" src="https://cdn.example.com/_nuxt/entry.js" integrity="sha384-ENTRY" crossorigin></script>')
+    expect(cdnOut).toContain('<link rel="stylesheet" href="https://cdn.example.com/_nuxt/app.css" integrity="sha384-CSS" crossorigin>')
+    expect(cdnOut.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]).toContain('\'sha384-ENTRY\'')
+  })
+
+  it('hashes emitted asset bytes and updates index.html in SpaCspPlugin writeBundle', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'nuxt-spa-csp-'))
+    try {
+      const html = '<html><head><meta charset="utf-8"><link rel="stylesheet" href="./app.css"></head><body><script type="module" src="./entry.js"></script></body></html>'
+      const js = 'window.__built = true'
+      const css = new TextEncoder().encode('body{color:green}')
+      await writeFile(join(dir, 'index.html'), html)
+      const plugin = SpaCspPlugin(mockNuxt({ csp: resolveCsp({ sri: { algorithm: 'sha512' } }) }), () => dir)
+      const hook = plugin.writeBundle as (...args: any[]) => Promise<void>
+      await hook({}, {
+        'index.html': { type: 'asset', fileName: 'index.html', source: html },
+        'entry.js': { type: 'chunk', fileName: 'entry.js', code: js },
+        'app.css': { type: 'asset', fileName: 'app.css', source: css },
+      })
+      const out = await readFile(join(dir, 'index.html'), 'utf8')
+      const jsHash = `sha512-${createHash('sha512').update(js).digest('base64')}`
+      const cssHash = `sha512-${createHash('sha512').update(css).digest('base64')}`
+      expect(out).toContain(`<script type="module" src="./entry.js" integrity="${jsHash}" crossorigin>`)
+      expect(out).toContain(`<link rel="stylesheet" href="./app.css" integrity="${cssHash}" crossorigin>`)
+      expect(out.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1]).toContain(`'${jsHash}'`)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('stamps per-request nonces and sets CSP and Reporting-Endpoints headers in dev SPA HTML', () => {
+    const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>.a{}</style><link rel="canonical" href="/"></head><body><script type="text/template">tpl</script><script type="module" src="/@vite/client"></script></body></html>'
+    const headers = new Headers()
+    const nuxt = mockNuxt({
+      dev: true,
+      csp: resolveCsp({ reporting: { default: '/api/csp-report' } }),
+    })
+    const { html: out, nonce } = applyDevSpaCsp(html, nuxt, headers)
+
+    expect(nonce).toBeTruthy()
+    expect(headers.get('content-security-policy')).toContain(`'nonce-${nonce}'`)
+    expect(headers.get('content-security-policy')).toContain('report-to default')
+    expect(headers.get('reporting-endpoints')).toBe('default="/api/csp-report"')
+    expect(out).toContain(`<meta property="csp-nonce" nonce="${nonce}">`)
+    expect(out).toContain(`<style nonce="${nonce}">.a{}</style>`)
+    expect(out).toContain('<script type="text/template">tpl</script>')
+    expect(out).toContain(`<script type="module" src="/@vite/client" nonce="${nonce}"></script>`)
+    expect(out).toContain('<link rel="canonical" href="/">')
+
+    const presetHeaders = new Headers({ 'content-security-policy': 'default-src \'none\'' })
+    applyDevSpaCsp(html, nuxt, presetHeaders)
+    expect(presetHeaders.get('content-security-policy')).toBe('default-src \'none\'')
+  })
+})

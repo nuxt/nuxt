@@ -5,6 +5,7 @@ import { isNuxtMajorVersion } from '../compatibility.ts'
 import { useNuxt } from '../context.ts'
 import { resolveAlias } from '../resolve.ts'
 import { directoryToURL } from './esm.ts'
+import { compileCspRendererConfig } from './csp.ts'
 import { resolveSourceDateEpoch } from './runtime-config.ts'
 import { useServerBuild } from './server-build.ts'
 
@@ -43,6 +44,7 @@ const BUILD_OUTPUT_SPECIFIERS: Record<string, keyof NuxtBuildOutputs> = {
   'nuxt/internal/styles': 'ssrStyles',
   'nuxt/internal/entry-chunk': 'entryChunkName',
   'nuxt/internal/entry-ids': 'entryIds',
+  'nuxt/internal/sri-hashes': 'sriHashes',
 }
 
 /** Names of the constants `nuxt/internal/renderer-config` inlines, which documents what each one means. */
@@ -72,6 +74,14 @@ export type RendererConfigName =
   | 'NUXT_SSR_STREAMING'
   | 'NUXT_SSR_STREAMING_BOT_RE'
   | 'NUXT_DEFER_PREFETCH_HINTS'
+  | 'NUXT_CSP'
+  | 'NUXT_CSP_NONCE'
+  | 'NUXT_CSP_RUNTIME_HASH'
+  | 'NUXT_CSP_SRI'
+  | 'NUXT_CSP_SSG_META'
+  | 'NUXT_CSP_HAS_ROUTE_RULES'
+  | 'NUXT_CSP_CONFIG'
+  | 'NUXT_CSP_ROUTE_POLICIES'
   | 'appHead'
   | 'appRootTag'
   | 'appRootAttrs'
@@ -115,6 +125,21 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
   const payloadExtraction = nuxt.options.experimental.payloadExtraction
   const streaming = nuxt.options.experimental.ssrStreaming
   const streamingEnabled = typeof streaming === 'object' && !!streaming.enabled
+  let spaTemplateHtml: string | undefined
+  if (options.overrides?.spaTemplate && (
+    nuxt.options.ssr === false
+    || Object.values(nuxt.options.routeRules || {}).some(rule => rule && typeof rule === 'object' && (rule as { ssr?: boolean }).ssr === false)
+  )) {
+    try {
+      const parsed = JSON.parse(options.overrides.spaTemplate)
+      if (typeof parsed === 'string' && parsed) {
+        spaTemplateHtml = parsed
+      }
+    } catch {
+      // non-literal override expression
+    }
+  }
+  const csp = compileCspRendererConfig(nuxt, { spaTemplate: spaTemplateHtml })
 
   // deprecated or absent depending on the Nuxt version
   const { inlineErrorRendering, parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { inlineErrorRendering?: boolean, parseErrorData?: boolean, renderJsonPayloads?: boolean }
@@ -146,6 +171,14 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_SSR_STREAMING: String(streamingEnabled),
     NUXT_SSR_STREAMING_BOT_RE: streamingEnabled && streaming.botRegex instanceof RegExp ? String(streaming.botRegex) : '/^$/',
     NUXT_DEFER_PREFETCH_HINTS: String(!!nuxt.options.experimental.deferPrefetchHints),
+    NUXT_CSP: String(csp.enabled),
+    NUXT_CSP_NONCE: String(csp.hasNonce),
+    NUXT_CSP_RUNTIME_HASH: String(csp.hasRuntimeHash),
+    NUXT_CSP_SRI: String(csp.hasSri),
+    NUXT_CSP_SSG_META: String(csp.hasSsgMeta),
+    NUXT_CSP_HAS_ROUTE_RULES: String(csp.hasRouteRules),
+    NUXT_CSP_CONFIG: csp.policy ? JSON.stringify(csp.policy) : 'undefined',
+    NUXT_CSP_ROUTE_POLICIES: csp.routePolicies ? JSON.stringify(csp.routePolicies) : 'undefined',
     appHead: JSON.stringify(app.head),
     appRootTag: JSON.stringify(app.rootTag),
     appRootAttrs: JSON.stringify(app.rootAttrs),

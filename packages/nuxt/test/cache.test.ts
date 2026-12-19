@@ -334,6 +334,40 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     expect(restored.entryIds).not.toBe('export default []')
   })
 
+  it('should restore CSP sriHashes build output on cache hit', async () => {
+    const rootDir = join(tmpDir, 'project')
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="box">hello</div></template><style scoped>.box { color: red }</style>')
+
+    const nuxt1 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        buildId: 'csp-outputs-1',
+        csp: true,
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    await build(nuxt1)
+    const expected = await resolveBuildOutputs(nuxt1)
+
+    const nuxt2 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        buildId: 'csp-outputs-2',
+        csp: true,
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    await build(nuxt2)
+    const restored = await resolveBuildOutputs(nuxt2)
+
+    expect(expected.sriHashes).toContain('sha384-')
+    expect(restored.sriHashes).toBe(expected.sriHashes)
+  })
+
   it('should build nitro on cache hit', { timeout: 300_000 }, async () => {
     const rootDir = join(tmpDir, 'project')
     const outputDir = join(rootDir, '.output')

@@ -181,14 +181,14 @@ const NITRO_VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(NITRO_VIRTUAL_PREFIX)}`)
  * string referencing the per-component style chunks by output-relative paths,
  * which we inline into the ssr entry where those paths resolve.
  */
-const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryChunkName', 'entryIds', 'ssrStyles'])
+const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryChunkName', 'entryIds', 'ssrStyles', 'sriHashes'])
 
 /**
  * Deferred build outputs whose provider returns its final value synchronously
  * once nothing is left to wait for. Such a value is inlined in `load()`, and only
  * a pending one is deferred.
  */
-const DEFERRED_WHILE_PENDING = new Set<keyof NuxtBuildOutputs>(['entryChunkName'])
+const DEFERRED_WHILE_PENDING = new Set<keyof NuxtBuildOutputs>(['entryChunkName', 'sriHashes'])
 
 /**
  * Named exports a deferred build output provides. Each one gets its own
