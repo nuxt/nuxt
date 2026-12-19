@@ -1,12 +1,8 @@
 import { resolve } from 'pathe'
-import { addComponent, addPlugin, addPluginTemplate, addRouteMiddleware, directoryToURL } from '@nuxt/kit'
+import { addComponent, addPlugin, addRouteMiddleware } from '@nuxt/kit'
 import { configDiagnostics } from '@nuxt/kit/internal'
-import { readPackageJSON } from 'pkg-types'
-import type { PackageJson } from 'pkg-types'
-import { resolveModulePath } from 'exsolve'
-import { satisfies } from 'verkit'
 import type { AddComponentOptions } from '@nuxt/kit'
-import type { Nuxt } from 'nuxt/schema'
+import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
@@ -39,12 +35,12 @@ function addBuiltinComponent (nuxt: Nuxt, [name, file, options]: BuiltinComponen
   })
 }
 
-export function addAppPlugin (nuxt: Nuxt, name: string) {
-  addPlugin(resolve(nuxt.options.appDir, 'plugins', name))
+export function addAppPlugin (nuxt: Nuxt, name: string, options?: Omit<NuxtPlugin, 'src'>) {
+  addPlugin({ ...options, src: resolve(nuxt.options.appDir, 'plugins', name) })
 }
 
 function isPagesEnabled (nuxt: Nuxt) {
-  return nuxt.options.pages !== false && (nuxt.options.pages as { enabled?: boolean } | undefined)?.enabled !== false
+  return nuxt.options.pages.enabled !== false
 }
 
 /**
@@ -89,14 +85,14 @@ export function addBuiltinsBeforeModules (nuxt: Nuxt) {
 
   // https://developer.chrome.com/docs/devtools/performance/extension
   if (nuxt.options.experimental.browserDevtoolsTiming) {
-    addAppPlugin(nuxt, 'browser-devtools-timing.client')
+    addAppPlugin(nuxt, 'browser-devtools-timing.client', { _skipTypes: true })
   }
 }
 
 /**
  * Built-in components and app plugins that depend on options modules may change.
  */
-export async function addBuiltinsAfterModules (nuxt: Nuxt) {
+export function addBuiltinsAfterModules (nuxt: Nuxt) {
   const { experimental } = nuxt.options
 
   if (experimental.componentIslands) {
@@ -152,31 +148,6 @@ export async function addBuiltinsAfterModules (nuxt: Nuxt) {
   if (experimental.navigationRepaint) {
     addAppPlugin(nuxt, 'navigation-repaint.client')
   }
-
-  if (nuxt.options.vue.vapor) {
-    if (await vueSupportsVapor(nuxt)) {
-      addAppPlugin(nuxt, 'vapor-interop.client')
-    } else {
-      nuxt.options.vue.vapor = false
-      configDiagnostics.NUXT_B5024()
-    }
-  }
-
-  if (nuxt.options.vue.config && Object.values(nuxt.options.vue.config).some(v => v !== null && v !== undefined)) {
-    addPluginTemplate({
-      filename: 'vue-app-config.mjs',
-      dependsOn: [],
-      getContents: () => `
-import { defineNuxtPlugin } from '#app/nuxt'
-export default defineNuxtPlugin({
-  name: 'nuxt:vue-app-config',
-  enforce: 'pre',
-  setup (nuxtApp) {
-    ${Object.keys(nuxt.options.vue.config!).map(k => `    nuxtApp.vueApp.config[${JSON.stringify(k)}] = ${JSON.stringify(nuxt.options.vue.config![k as 'idPrefix'])}`).join('\n')}
-  }
-})`,
-    })
-  }
 }
 
 /**
@@ -196,14 +167,4 @@ export function addBuiltinsAfterServer (nuxt: Nuxt) {
       addAppPlugin(nuxt, 'prefetch-preload-tags.server')
     }
   }
-}
-
-async function vueSupportsVapor (nuxt: Nuxt) {
-  const path = resolveModulePath('vue/package.json', {
-    from: [directoryToURL(nuxt.options.rootDir), directoryToURL(nuxt.options.workspaceDir), import.meta.url],
-    try: true,
-  })
-  if (!path) { return false }
-  const { version } = await readPackageJSON(path).catch(() => ({}) as PackageJson)
-  return !!version && satisfies(version, '>=3.6.0-rc.6')
 }

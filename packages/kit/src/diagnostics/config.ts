@@ -50,7 +50,7 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B5010: {
       why: (p: { names: string }) => `Required packages are not installed: ${p.names}.`,
-      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install them.`,
+      fix: (p: { installCommand: string, hint?: string }) => `${p.hint ? `${p.hint} Alternatively, run` : 'Run'} \`${p.installCommand}\` to install them.`,
       docs: false,
     },
     NUXT_B5011: {
@@ -60,7 +60,7 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B5017: {
       why: (p: { filePath: string, error: string }) => `The config file \`${p.filePath}\` could not be loaded: ${p.error}`,
-      fix: (p: { hint: string, installCommand: string }) => `${p.hint} Alternatively, run \`${p.installCommand}\` and Nuxt will load it through jiti instead.`,
+      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Alternatively, run \`${p.installCommand}\` and Nuxt will load it through jiti instead.` : p.hint,
       docs: false,
     },
     NUXT_B5018: {
@@ -70,7 +70,7 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B5019: {
       why: (p: { filePath: string }) => `The Nuxt schema in \`${p.filePath}\` was skipped because \`jiti\` is not installed. A schema file's JSDoc annotations are read by an import-time transform, which is the one part of loading it the runtime cannot do on its own.`,
-      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to load it, or remove the \`nuxt.schema\` file.`,
+      fix: (p: { installCommand: string, hint?: string }) => `${p.hint ? `${p.hint} Alternatively, run` : 'Run'} \`${p.installCommand}\` to load it, or remove the \`nuxt.schema\` file.`,
       docs: false,
     },
     NUXT_B5021: {
@@ -85,7 +85,7 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B5023: {
       why: (p: { filePath: string, error: string }) => `The config file \`${p.filePath}\` was loaded through jiti because the runtime could not load it: ${p.error}`,
-      fix: (p: { hint: string, installCommand: string }) => `${p.hint} Your project does not depend on jiti, so run \`${p.installCommand}\` if you want to keep loading it through jiti.`,
+      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Your project does not depend on jiti, so run \`${p.installCommand}\` if you want to keep loading it through jiti.` : p.hint,
       docs: false,
     },
     NUXT_B5024: {
@@ -138,12 +138,12 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B5036: {
       why: (p: { filePath: string, error: string }) => `The Nuxt schema in \`${p.filePath}\` was skipped because the runtime could not load it: ${p.error}`,
-      fix: (p: { hint: string, installCommand: string }) => `${p.hint} Alternatively, run \`${p.installCommand}\` and Nuxt will load it through jiti instead.`,
+      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Alternatively, run \`${p.installCommand}\` and Nuxt will load it through jiti instead.` : p.hint,
       docs: false,
     },
     NUXT_B5037: {
       why: (p: { filePath: string, error: string }) => `The Nuxt schema in \`${p.filePath}\` was loaded through jiti because the runtime could not load it: ${p.error}`,
-      fix: (p: { hint: string, installCommand: string }) => `${p.hint} Your project does not depend on jiti, so run \`${p.installCommand}\` if you want to keep loading it through jiti.`,
+      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Your project does not depend on jiti, so run \`${p.installCommand}\` if you want to keep loading it through jiti.` : p.hint,
       docs: false,
     },
     NUXT_B5038: {
@@ -154,6 +154,35 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5039: {
       why: '`experimental.routeChunkHints` has no effect in this build: the builder has not said how the client build requests its chunks, so layouts and pages are prefetched as they are without the option.',
       fix: 'With webpack, Rspack or Rsbuild, have the client config load chunks with `output.chunkLoading` set to `jsonp` or `import`, and leave `output.crossOriginLoading` unset. With a builder that does not support the option, disable `experimental.routeChunkHints`.',
+      docs: false,
+    },
+    NUXT_B5040: {
+      why: (p: { filePath: string }) => `The config file \`${p.filePath}\` uses ES module syntax, but its \`package.json\` does not declare a module type, so Node.js has to parse it twice to load it.`,
+      fix: (p: { packageJson: string }) => `Add \`"type": "module"\` to \`${p.packageJson}\`.`,
+      docs: false,
+    },
+    NUXT_B5043: {
+      why: (p: { options: string }) => `These options were removed in Nuxt 5 and are ignored: ${p.options}.`,
+      fix: 'Remove them from your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#removed-configuration-options`.',
+      docs: false,
+    },
+    NUXT_B5045: {
+      why: (p: { filePath: string }) => `\`${p.filePath}\` was skipped, because \`nuxt.schema\` files are no longer supported.`,
+      fix: 'Declare app config schemas in `appConfig` in `nuxt.config`, and augment `NuxtConfig` to type custom `nuxt.config` keys. See `https://nuxt.com/docs/5.x/getting-started/upgrade#nuxtschema-files-are-removed`.',
+      docs: false,
+    },
+    NUXT_B5046: {
+      why: (p: { path: string }) => `\`${p.path}\` is a schema, but schemas can only be declared in \`nuxt.config\` or with \`updateAppConfig()\`.`,
+      fix: 'In a module, pass the schema to `updateAppConfig()` from `@nuxt/kit` instead of assigning it to `nuxt.options.appConfig`. Report it to the module author if the module is not your own.',
+    },
+    NUXT_B5048: {
+      why: (p: { issues: string }) => `The app config set in \`nuxt.config\` or by a module does not match its schema:\n  - ${p.issues}`,
+      fix: 'Update the listed values in `appConfig` in `nuxt.config`, or the schema they are declared with.',
+      docs: false,
+    },
+    NUXT_B5049: {
+      why: '`extendNuxtSchema()` does nothing on Nuxt 5, where `nuxt.schema` files are no longer read.',
+      fix: 'Declare the schema in the `appConfig` option of `nuxt.config`, or pass it to `updateAppConfig()`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#nuxtschema-files-are-removed`.',
       docs: false,
     },
   },

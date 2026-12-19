@@ -18,8 +18,14 @@ const granularAppPresets: InlinePreset[] = [
     imports: ['defineNuxtLink'],
   },
   {
-    imports: ['useNuxtApp', 'tryUseNuxtApp', 'defineNuxtPlugin', 'definePayloadPlugin', 'useRuntimeConfig', 'defineAppConfig'],
+    imports: ['useNuxtApp', 'tryUseNuxtApp', 'defineNuxtPlugin', 'definePayloadPlugin', 'useRuntimeConfig'],
     from: '#app/nuxt',
+  },
+  {
+    // declared globally by `types/app.config.d.ts`
+    imports: ['defineAppConfig'],
+    from: '#app/nuxt',
+    dtsDisabled: true,
   },
   {
     imports: ['useAppConfig', 'updateAppConfig'],
@@ -128,7 +134,7 @@ const granularAppPresets: InlinePreset[] = [
 ]
 
 // TODO: remove in Nuxt 6, with `RemovedImportsPlugin` and `NUXT_B6006`
-/** Former auto-imports, reported when code still uses them without an import. */
+/** Removed composables, reported when code still uses them without an import. */
 export const removedImports: Import[] = ['useServerHead', 'useServerHeadSafe', 'useServerSeoMeta'].map(name => ({ name, from: '#app' }))
 
 export const scriptsStubsPreset = {
@@ -292,14 +298,17 @@ const vueTypesPreset = defineUnimportPreset({
   ],
 })
 
+// typed as the DOM globals they replace, which a global declaration would conflict with
 export const appCompatPresets: InlinePreset[] = [
   {
     imports: ['requestIdleCallback', 'cancelIdleCallback'],
     from: '#app/compat/idle-callback',
+    dtsDisabled: true,
   },
   {
     imports: ['setInterval'],
     from: '#app/compat/interval',
+    dtsDisabled: true,
   },
 ]
 

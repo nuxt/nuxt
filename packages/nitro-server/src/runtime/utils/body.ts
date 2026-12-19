@@ -5,68 +5,67 @@ const BUFFERED = Symbol.for('nuxt.bufferedRequestBody')
 const BODY_READ_METHODS = new Set(['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text'])
 
 /**
- * Serve every read of the event's body from one buffered copy, so that reading it through
- * the web request and through `readBody()`, or from a middleware and then from the route
- * handler, resolves the same bytes in either order. The bytes are read lazily and
- * incrementally, only as far as a read of the body has requested them.
+ * Serve repeated whole-body reads (`text()`, `json()`, `readBody()`, etc.) from one buffered
+ * copy, while passing raw `req.body` streams through unbuffered when read first.
  */
 export function bufferRequestBody (event: H3Event): void {
   const request = event.req
-  if (!request.body || BUFFERED in request) {
+  // Don't touch `request.body` here: on Node, srvx creates the body stream on first access, and an
+  // unread body stream stops Node from discarding the rest of the upload after the response (#37119).
+  if (request.method === 'GET' || request.method === 'HEAD' || BUFFERED in request) {
     return
   }
 
-  const chunks: Uint8Array<ArrayBuffer>[] = []
-  let source: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>> | undefined
-  let done = false
-  let pending: Promise<void> | undefined
+  let buffered: Promise<ArrayBuffer> | undefined
+  let hasBody = false
 
-  const readChunk = () => (pending ??= (source ??= request.body!.getReader()).read().then((result) => {
-    if (result.done) {
-      done = true
-    } else {
-      chunks.push(result.value)
+  const read = () => {
+    if (!buffered) {
+      if (request.bodyUsed || request.body?.locked) {
+        return request.arrayBuffer()
+      }
+      hasBody = request.body !== null
+      buffered = request.arrayBuffer()
     }
-  }).finally(() => {
-    pending = undefined
-  }))
-
-  const copy = async () => {
-    while (!done) {
-      await readChunk()
-    }
-    return new Response(new Blob(chunks), { headers: request.headers })
+    return buffered
   }
 
-  const stream = () => {
-    let index = 0
-    return new ReadableStream<Uint8Array>({
-      async pull (controller) {
-        while (index >= chunks.length && !done) {
-          await readChunk()
-        }
-        if (index < chunks.length) {
-          controller.enqueue(chunks[index++]!.slice())
-        } else {
-          controller.close()
-        }
-      },
-    }, { highWaterMark: 0 })
-  }
+  const copy = () => read().then(body => new Response(body, { headers: request.headers }))
 
-  ;(event as { req: H3Event['req'] }).req = new Proxy(request, {
+  const stream = () => new ReadableStream<Uint8Array>({
+    async pull (controller) {
+      const body = await read()
+      if (body.byteLength > 0) {
+        controller.enqueue(new Uint8Array(body.slice(0)))
+      }
+      controller.close()
+    },
+  }, { highWaterMark: 0 })
+
+  const proxied = new Proxy(request, {
     get (target, property) {
       if (property === BUFFERED) {
         return true
       }
       if (property === 'bodyUsed') {
-        return false
+        return buffered ? false : target.bodyUsed
       }
       if (property === 'body') {
-        return stream()
+        if (!buffered) {
+          return target.body
+        }
+        return hasBody ? stream() : null
       }
       if (property === 'clone') {
-        return () => event.req
+        return () => {
+          if (buffered) {
+            return proxied
+          }
+          if (target.bodyUsed || target.body?.locked) {
+            throw new TypeError('Request body is already used')
+          }
+          return target.clone()
+        }
       }
       if (typeof property === 'string' && BODY_READ_METHODS.has(property)) {
         return () => copy().then(response => response[property as 'text']())
@@ -77,5 +76,7 @@ export function bufferRequestBody (event: H3Event): void {
     has (target, property) {
       return property === BUFFERED || Reflect.has(target, property)
     },
-  }) as typeof event.req
+  })
+
+  ;(event as { req: H3Event['req'] }).req = proxied
 }

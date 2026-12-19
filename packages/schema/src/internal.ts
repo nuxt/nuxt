@@ -10,6 +10,7 @@ export type {
   NuxtClientChunkLoading,
   NuxtServerBuild,
   NuxtServerBuildCapabilities,
+  NuxtServerBuildDeploy,
   NuxtServerBuildInput,
   NuxtServerBuildOutput,
   NuxtServerBuildPreview,
@@ -17,6 +18,7 @@ export type {
 } from './types/nuxt.ts'
 
 export type {
+  AppConfigSchemaEntry,
   RuntimeConfigSchemaEntry,
   RuntimeConfigSchemaNode,
   RuntimeConfigSchemaObject,

@@ -6,6 +6,8 @@ export default defineConfig([
     dts: { generator: 'oxc' },
     exports: { devExports: true },
     entry: ['src/index.ts', 'src/h3.ts', 'src/augments.ts', 'src/request-types.ts'],
+    attw: { enabled: 'ci-only', level: 'error', ignoreRules: ['internal-resolution-error'] },
+    publint: 'ci-only',
     plugins: [failOnInvalidAnnotation()],
     deps: {
       onlyBundle: [],
@@ -28,27 +30,8 @@ export default defineConfig([
         '#internal/nuxt/nitro-config.mjs',
         '#internal/nuxt/error-channel',
         '#internal/nuxt/host',
-        '#nuxt-compat/flags',
-        '#nuxt-compat/import-meta',
+        '#nuxt-compat/runtime',
       ],
-    },
-  },
-  {
-    // declarations for the files server auto-imports are typed from by path, named so
-    // that an extensionless path resolves them
-    dts: { emitDtsOnly: true },
-    outDir: 'dist/runtime/compat/',
-    entry: [
-      'src/runtime/compat/event.ts',
-      'src/runtime/compat/h3-v1.ts',
-      'src/runtime/compat/render.ts',
-      'src/runtime/compat/runtime-config.ts',
-    ],
-    unbundle: true,
-    outExtensions: () => ({ dts: '.d.ts' }),
-    deps: {
-      onlyBundle: [],
-      neverBundle: [/^nitro(?:\/|$)/],
     },
   },
 ])

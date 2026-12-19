@@ -28,8 +28,8 @@ describe('vite dev server allowedHosts', () => {
       cwd: rootDir,
       dev: true,
       overrides: {
-        devServer: { host: 'my-machine.lan' },
-        vite: { server: { allowedHosts: ['proxy.test'] } },
+        devServer: { host: 'my-machine.lan', allowedHosts: ['proxy.test'] },
+        vite: { server: { allowedHosts: ['proxy.test', 'vite.test'] } },
       },
     })
     let allowedHosts: unknown
@@ -39,7 +39,7 @@ describe('vite dev server allowedHosts', () => {
 
     try {
       await buildNuxt(nuxt)
-      expect(allowedHosts).toEqual(['proxy.test', 'my-machine.lan'])
+      expect(allowedHosts).toEqual(['proxy.test', 'my-machine.lan', 'vite.test'])
     } finally {
       await nuxt.close()
     }

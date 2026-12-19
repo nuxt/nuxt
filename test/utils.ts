@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { expect, vi } from 'vitest'
+import { expect } from 'vitest'
 import type { Page } from 'playwright-core'
 import { parse } from 'devalue'
 import { reactive, ref, shallowReactive, shallowRef } from 'vue'
@@ -9,8 +9,9 @@ import type { Nuxt, NuxtConfig } from 'nuxt/schema'
 import { getBrowser, setup, url, useTestContext } from '@nuxt/test-utils/e2e'
 import type { TestOptions } from '@nuxt/test-utils/e2e'
 import { isCI, isWindows } from 'std-env'
+import { defu } from 'defu'
 
-import { isDev } from './matrix'
+import { isDev, serverBuilderConfig } from './matrix'
 
 /** Absolute path of `test/fixtures/<name>`. */
 export function fixturePath (name: string) {
@@ -37,11 +38,11 @@ export async function setupFixture (fixture: string | URL, runs: boolean, option
 }
 
 /**
- * Build `rootDir` in-process with `overrides`, and return the Nuxt instance once it has closed.
- * `beforeBuild` is called with the loaded instance before it builds.
+ * Build `rootDir` in-process with `overrides` on the server builder of the current run, and return
+ * the Nuxt instance once it has closed. `beforeBuild` is called with the loaded instance before it builds.
  */
 export async function buildInProcess (rootDir: string, overrides: NuxtConfig = {}, beforeBuild?: (nuxt: Nuxt) => void) {
-  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides })
+  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: defu(overrides, serverBuilderConfig) })
   try {
     beforeBuild?.(nuxt)
     await buildNuxt(nuxt)
@@ -118,17 +119,56 @@ function expectNoErrorsOrWarnings (consoleLogs: Array<{ type: string, text: stri
   expect(consoleLogWarnings).toEqual([])
 }
 
-const BASE_TIMEOUT = isCI ? 6_000 : 3_000
+const BASE_TIMEOUT = isCI ? (isWindows ? 15_000 : 6_000) : 3_000
 export async function gotoPath (page: Page, path: string, retries = 2, onRetry?: () => void) {
-  await vi.waitFor(async () => {
-    try {
-      return await page.goto(url(path), { timeout: BASE_TIMEOUT })
-    } catch (error) {
-      onRetry?.()
-      throw error
+  const attempts = Math.max(1, retries)
+  if (!isDev) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        await page.goto(url(path), { timeout: BASE_TIMEOUT })
+        break
+      } catch (error) {
+        if (attempt >= attempts) {
+          throw error
+        }
+        onRetry?.()
+      }
     }
-  }, { timeout: BASE_TIMEOUT * retries || BASE_TIMEOUT })
-  await page.waitForFunction(path => window.useNuxtApp?.()?._route?.fullPath === path && !window.useNuxtApp?.().isHydrating, path)
+    await page.waitForFunction(path => window.useNuxtApp?.()?._route?.fullPath === path && !window.useNuxtApp?.().isHydrating, path)
+    return
+  }
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    let outdatedOptimizeDep = false
+    const onResponse = (res: { status: () => number }) => {
+      if (res.status() === 504) {
+        outdatedOptimizeDep = true
+      }
+    }
+    page.on('response', onResponse)
+    try {
+      await page.goto(url(path), { timeout: BASE_TIMEOUT })
+      if (outdatedOptimizeDep) {
+        throw new Error('Vite returned 504 Outdated Optimize Dep')
+      }
+      await page.waitForFunction(
+        path => window.useNuxtApp?.()?._route?.fullPath === path && !window.useNuxtApp?.().isHydrating,
+        path,
+        { timeout: attempt < attempts ? BASE_TIMEOUT : 30_000 },
+      )
+      if (outdatedOptimizeDep) {
+        throw new Error('Vite returned 504 Outdated Optimize Dep')
+      }
+      return
+    } catch (error) {
+      if (attempt >= attempts) {
+        throw error
+      }
+      onRetry?.()
+    } finally {
+      page.off('response', onResponse)
+    }
+  }
 }
 
 const revivers = {

@@ -6,7 +6,7 @@ import { resolveModulePath } from 'exsolve'
 import TimeFixPlugin from 'time-fix-plugin'
 import type { Configuration } from 'webpack'
 import { directoryToURL, logger } from '@nuxt/kit'
-import { DEFAULT_JS_FILE_EXTENSIONS, parseNodeModulePath } from '@nuxt/kit/internal'
+import { DEFAULT_JS_FILE_EXTENSIONS, parseNodeModulePath, resolveAppEntry } from '@nuxt/kit/internal'
 import { joinURL } from 'ufo'
 import type { NuxtOptions } from '@nuxt/schema'
 import { defu } from 'defu'
@@ -44,7 +44,7 @@ function baseConfig (ctx: WebpackConfigContext) {
 
   ctx.config = defu({}, {
     name: ctx.name,
-    entry: { app: [resolve(ctx.options.appDir, (ctx.options.experimental.asyncEntry || ctx.isDev) ? 'entry.async' : 'entry')] },
+    entry: { app: [resolveAppEntry(ctx.nuxt)] },
     module: {
       rules,
       // Nuxt resolves some virtual module exports lazily (e.g. `?inline` CSS), so missing exports
@@ -89,7 +89,7 @@ function basePlugins (ctx: WebpackConfigContext) {
     ctx.config.plugins.push(new FriendlyErrorsPlugin())
   }
 
-  if (ctx.nuxt.options.webpack.profile) {
+  if (ctx.userConfig.profile) {
     // Webpackbar
     const colors = {
       client: 'green',
@@ -144,8 +144,6 @@ function baseAlias (ctx: WebpackConfigContext) {
   }
   if (ctx.isClient) {
     ctx.alias['nitro/runtime-config'] = resolve(ctx.nuxt.options.buildDir, 'nitro.client.mjs')
-    // TODO: remove in v5
-    ctx.alias['#internal/nitro'] = resolve(ctx.nuxt.options.buildDir, 'nitro.client.mjs')
     ctx.alias['nitropack/runtime'] = resolve(ctx.nuxt.options.buildDir, 'nitro.client.mjs')
   }
 }

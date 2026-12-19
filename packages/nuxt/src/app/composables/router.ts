@@ -5,7 +5,7 @@ import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
 import type { NuxtLayouts } from '../../pages/runtime/composables'
 
-import { isInComponentSetup, tryUseNuxtApp, useNuxtApp, useRuntimeConfig } from '../nuxt'
+import { isInComponentSetup, tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { PageRouteSymbol } from '../components/injections'
 import { sanitizeStatusCode } from '../utils/http-status'
 import { getScriptProtocol, getUserTrace, isAbsoluteHref } from '../utils'
@@ -13,6 +13,7 @@ import type { NuxtError } from './error'
 import { createError, showError } from './error'
 import { navigationDiagnostics } from '../diagnostics/navigation'
 import { navigateToDefaults, tracingChannelNuxt } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
 import { parseQuery, stringifyQuery } from '#build/pages'
@@ -139,13 +140,13 @@ export const addRouteMiddleware: AddRouteMiddleware = (name: string | RouteMiddl
     }
   }
   const named = nuxtApp._middleware.named
-  named[name as string] = mw
+  named[name] = mw
   let registered = true
   return () => {
     if (!registered) { return }
     registered = false
-    if (named[name as string] === mw) {
-      delete named[name as string]
+    if (named[name] === mw) {
+      delete named[name]
     }
   }
 }
@@ -236,6 +237,9 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
     if (protocol !== null) {
       throw navigationDiagnostics.NUXT_E2002({ toPath, protocol })
     }
+    if (!options.external && isAbsoluteHref(toPath)) {
+      throw navigationDiagnostics.NUXT_E2001({ toPath })
+    }
 
     if (import.meta.server) {
       return Promise.resolve()
@@ -243,7 +247,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
 
     // route objects with a `name` are already resolved against the router base by `router.resolve`
     const isInternal = isPathForm && !isAbsoluteHref(toPath) && !toPath.startsWith('#')
-    const openPath = isInternal ? joinURL(useRuntimeConfig().app.baseURL, toPath) : toPath
+    const openPath = isInternal ? joinURL(baseURL(), toPath) : toPath
 
     const { target = '_blank', windowFeatures = {} } = options.open
 
@@ -299,11 +303,9 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
   if (import.meta.server) {
     if (nuxtApp.ssrContext) {
       const fullPath = typeof to === 'string' || isExternal ? toPath : router.resolve(to).fullPath || '/'
-      let location = isExternal ? toPath : joinURL(useRuntimeConfig().app.baseURL, fullPath)
+      let location = isExternal ? toPath : joinURL(baseURL(), fullPath)
 
       const redirect = async function (response: any) {
-        // TODO: consider deprecating in favour of `app:rendered` and removing
-        await nuxtApp.callHook('app:redirected')
         const encodedHeader = encodeURL(location, isExternalHost)
         const encodedLoc = encodeForHtmlAttr(encodedHeader)
 
@@ -314,6 +316,8 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
             headers: { location: encodedHeader },
           },
         )
+        // TODO: consider deprecating in favour of `app:rendered` and removing
+        await nuxtApp.callHook('app:redirected')
         return response
       }
 
@@ -325,7 +329,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
         if (typeof to === 'string' && toPath.includes('?')) {
           const target = router.resolve(to)
           expectedPath = router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/'
-          location = joinURL(useRuntimeConfig().app.baseURL, expectedPath)
+          location = joinURL(baseURL(), expectedPath)
         }
         router.afterEach(final => final.fullPath === expectedPath ? redirect(false) : undefined)
         return to
@@ -406,7 +410,7 @@ export const abortNavigation = (err?: string | Partial<NuxtError>) => {
   err = createError(err)
 
   if (err.fatal) {
-    useNuxtApp().runWithContext(() => showError(err as NuxtError))
+    useNuxtApp().runWithContext(() => showError(err))
   }
 
   throw err

@@ -112,6 +112,42 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     expect(existsSync(metaFile)).toBe(true)
   })
 
+  it.each(['pinned-id', '1.2.3'])('should cache and restore the buildId `%s` pinned in the runtime config', async (pinnedId) => {
+    const rootDir = join(tmpDir, 'project')
+
+    const nuxt1 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        runtimeConfig: { app: { buildId: pinnedId } },
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    await build(nuxt1)
+
+    const latestJson = JSON.parse(await readFile(join(nuxt1.options.buildDir, 'manifest', 'latest.json'), 'utf-8'))
+    expect(latestJson.id).toBe(pinnedId)
+
+    // A cache hit reuses the client that embeds the pinned id, so the restored runtime config has to
+    // carry that id rather than the one this build was configured with.
+    const nuxt2 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        runtimeConfig: { app: { buildId: 'changed-id' } },
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    expect(nuxt2.options.runtimeConfig.app.buildId).toBe(pinnedId)
+
+    await build(nuxt2)
+
+    const latestJson2 = JSON.parse(await readFile(join(nuxt2.options.buildDir, 'manifest', 'latest.json'), 'utf-8'))
+    expect(latestJson2.id).toBe(pinnedId)
+  })
+
   it('should fire build:done on cache hit', async () => {
     const rootDir = join(tmpDir, 'project')
 
@@ -224,7 +260,7 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
   })
 
   // a cache hit skips the bundler, so how the client build requests its chunks has to come from the cache
-  it.each([true, false])('should render route chunk hints on cache hit with nitroViteEnvironment: %s', { timeout: 300_000 }, async (nitroViteEnvironment) => {
+  it('should render route chunk hints on cache hit', { timeout: 300_000 }, async () => {
     const rootDir = join(tmpDir, 'project')
     const outputDir = join(rootDir, '.output')
     await writeFile(join(rootDir, 'app.vue'), '<template><NuxtPage /></template>')
@@ -232,26 +268,26 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     await writeFile(join(rootDir, 'pages/index.vue'), '<template><div>hello</div></template>')
 
     const overrides = {
-      experimental: { buildCache: true, nitroViteEnvironment, routeChunkHints: true },
+      experimental: { buildCache: true, routeChunkHints: true },
       dev: false,
       workspaceDir: tmpDir,
     }
 
-    const nuxt1 = await loadNuxt({ cwd: rootDir, overrides: { ...overrides, buildId: `hints-${nitroViteEnvironment}-1` } })
+    const nuxt1 = await loadNuxt({ cwd: rootDir, overrides: { ...overrides, buildId: 'hints-1' } })
     await build(nuxt1)
     const expectedHtml = await renderIndex(outputDir)
     expect(expectedHtml).toContain('data-nuxt-preload')
 
     await rm(outputDir, { recursive: true, force: true })
 
-    const nuxt2 = await loadNuxt({ cwd: rootDir, overrides: { ...overrides, buildId: `hints-${nitroViteEnvironment}-2` } })
+    const nuxt2 = await loadNuxt({ cwd: rootDir, overrides: { ...overrides, buildId: 'hints-2' } })
     // the buildId is only restored on a cache hit
-    expect(nuxt2.options.buildId).toBe(`hints-${nitroViteEnvironment}-1`)
+    expect(nuxt2.options.buildId).toBe('hints-1')
     await build(nuxt2)
     expect(await renderIndex(outputDir)).toBe(expectedHtml)
   })
 
-  it.each([true, false])('should build nitro on cache hit with nitroViteEnvironment: %s', { timeout: 300_000 }, async (nitroViteEnvironment) => {
+  it('should build nitro on cache hit', { timeout: 300_000 }, async () => {
     const rootDir = join(tmpDir, 'project')
     const outputDir = join(rootDir, '.output')
     await writeFile(join(rootDir, 'app.vue'), '<template><div class="box">hello</div></template><style scoped>.box { color: red }</style>')
@@ -259,8 +295,8 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     const nuxt1 = await loadNuxt({
       cwd: rootDir,
       overrides: {
-        buildId: `nitro-${nitroViteEnvironment}-1`,
-        experimental: { buildCache: true, nitroViteEnvironment },
+        buildId: 'nitro-1',
+        experimental: { buildCache: true },
         dev: false,
         workspaceDir: tmpDir,
       },
@@ -282,14 +318,14 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     const nuxt2 = await loadNuxt({
       cwd: rootDir,
       overrides: {
-        buildId: `nitro-${nitroViteEnvironment}-2`,
-        experimental: { buildCache: true, nitroViteEnvironment },
+        buildId: 'nitro-2',
+        experimental: { buildCache: true },
         dev: false,
         workspaceDir: tmpDir,
       },
     })
     // the buildId is only restored on a cache hit
-    expect(nuxt2.options.buildId).toBe(`nitro-${nitroViteEnvironment}-1`)
+    expect(nuxt2.options.buildId).toBe('nitro-1')
     await build(nuxt2)
 
     expect(existsSync(join(outputDir, 'server/index.mjs'))).toBe(true)
@@ -317,7 +353,7 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
 
     const overrides = {
       buildId: 'long-names-1',
-      experimental: { buildCache: true, nitroViteEnvironment: false },
+      experimental: { buildCache: true },
       dev: false,
       workspaceDir: tmpDir,
     }

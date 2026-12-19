@@ -30,6 +30,7 @@ const layoutStylePlugin = () => {
 
 export default withMatrix({
   ...(isNuxtPrepare ? {} : { buildDir: `.nuxt-${projectSuffix}` }),
+  css: ['~/assets/empty-global.css'],
   routeRules: {
     '/spa-only': { ssr: false },
   },

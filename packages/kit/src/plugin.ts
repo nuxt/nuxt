@@ -26,7 +26,7 @@ export function normalizePlugin (plugin: NuxtPlugin | string): NuxtPlugin {
   }
 
   if (!plugin.src) {
-    throw pluginDiagnostics.NUXT_B2011({ src: JSON.stringify(plugin) })
+    throw pluginDiagnostics.NUXT_B2011({ src: JSON.stringify(plugin) }, { method: 'error' })
   }
 
   plugin.src = normalize(resolveAlias(plugin.src))
@@ -41,10 +41,6 @@ export function normalizePlugin (plugin: NuxtPlugin | string): NuxtPlugin {
     }
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  if (plugin.ssr) {
-    plugin.mode = 'server'
-  }
   if (!plugin.mode) {
     const [, mode = 'all'] = plugin.src.match(MODE_RE) || []
     plugin.mode = mode as 'all' | 'client' | 'server'

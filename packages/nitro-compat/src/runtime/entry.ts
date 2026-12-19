@@ -1,0 +1,6 @@
+export { legacyCompat, legacyResponseHeaders } from '#nuxt-compat/flags'
+export { decorateLegacyEvent } from './decorate.ts'
+export { toLegacyError } from './error-shape.ts'
+export { hasLegacyHookListener } from './hook-registry.ts'
+export { applyLegacyRenderBefore } from './render-before.ts'
+export { applyLegacyRenderResponseTo, markStreamedResponse, rememberRenderBody } from './render-response.ts'

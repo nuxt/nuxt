@@ -31,7 +31,7 @@ export const rendererDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_E8002: {
       why: (p: { mutations: string, path: string }) => `SSR streaming committed the response before render completed (\`${p.path}\`). The following mutations did not reach the client and were dropped:\n  - ${p.mutations}`,
-      fix: (p: { path: string }) => `Move the mutation into a plugin (which runs before the shell is flushed), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\` or the \`render:route\` hook.`,
+      fix: (p: { path: string }) => `Move the mutation into a plugin, route middleware, or the setup of a page or layout that no async component of your own wraps (which run before the shell is flushed), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\` or the \`render:route\` hook.`,
       docs: false,
     },
     NUXT_E8004: {
@@ -51,6 +51,30 @@ export const rendererDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_E8009: {
       why: (p: { path: string, what: string, cause: string }) => `A page error interrupted the stream for \`${p.path}\`, and ${p.what} also failed while rendering the error response.\n  ${p.cause}`,
       fix: 'Fix the page error first. If it keeps happening, report the failure below - the browser will show a blank or partial page instead of the error page.',
+    },
+  },
+})
+
+/** Diagnostics reported only while prerendering. */
+export const prerenderDiagnostics = /* #__PURE__ */ defineDiagnostics({
+  docsBase,
+  // eslint-disable-next-line
+  reporters: [/* #__PURE__ */ (createConsoleReporter(import.meta.dev && process.env.NODE_ENV !== 'test' ? { formatter: ansiFormatter(colors) } : undefined))] as const,
+  codes: {
+    NUXT_E8015: {
+      why: (p: { path: string, env: string }) => `\`${p.path}\` was read while prerendering, but it is required and \`${p.env}\` is not set.`,
+      fix: 'Set the environment variable when prerendering, or make the value optional in its schema. The server will not start without it.',
+      docs: false,
+    },
+    NUXT_E8018: {
+      why: (p: { url: string, chain: string }) => `\`${p.url}\` was requested while it was already being prerendered (${p.chain}), so the request failed with \`508 Loop Detected\`.`,
+      fix: 'Check for `useFetch` or `$fetch` calls that target the page being rendered, for example from a middleware or layout that runs on every page.',
+      docs: false,
+    },
+    NUXT_E8019: {
+      why: (p: { url: string, chain: string }) => `The island \`${p.url}\` was requested while it was already being prerendered (${p.chain}), so the request failed with \`508 Loop Detected\`.`,
+      fix: 'Check for a server component that renders itself with the same props, directly or through another server component.',
+      docs: false,
     },
   },
 })

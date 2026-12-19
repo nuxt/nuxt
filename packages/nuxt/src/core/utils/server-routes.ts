@@ -1,4 +1,4 @@
-import { relative } from 'pathe'
+import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { compileRoutes } from 'fetchdts/compiler'
 import type { Route } from 'fetchdts/compiler'
 import type { Nuxt, NuxtPage, ServerRequestTypes, ServerRouteHandler, ServerRouteSegment } from 'nuxt/schema'
@@ -76,13 +76,13 @@ export function collectServerRoutes (handlers: ServerRouteHandler[]): ServerRout
 
 /** A reference to the handler's own type, which its request and response types are read from. */
 function handlerType (handlerFile: string, typesDir: string) {
-  const path = relative(typesDir, handlerFile).replace(/\.[cm]?[jt]sx?$/, '')
-  return `typeof import(${JSON.stringify(path)}).default`
+  return `typeof import(${JSON.stringify(resolveTypeImportSpecifier(handlerFile, typesDir))}).default`
 }
 
 /** The type of a handler's resolved response, as the client receives it. */
-function responseType (handlerFile: string, typesDir: string) {
-  return `Serialize<Awaited<ReturnType<${handlerType(handlerFile, typesDir)}>>>`
+function responseType (handlerFile: string, typesDir: string, requestTypes?: ServerRequestTypes) {
+  const handler = handlerType(handlerFile, typesDir)
+  return requestTypes?.response ? `Serialize<${requestTypes.response}<${handler}>>` : `Serialize<Awaited<ReturnType<${handler}>>>`
 }
 
 function methodKey (method: string) {
@@ -104,7 +104,7 @@ export function buildServerRoutes (routes: ServerRouteInfo[], typesDir: string, 
       // a single handler describes the request; several answering one method cannot agree on one
       const handler = handlers.length === 1 ? handlerType(handlers[0]!, typesDir) : undefined
       metadata[methodKey(method) as 'ALL'] = {
-        responseType: handlers.map(file => responseType(file, typesDir)).join(' | '),
+        responseType: handlers.map(file => responseType(file, typesDir, requestTypes)).join(' | '),
         ...handler && requestTypes?.body ? { bodyType: `${requestTypes.body}<${handler}>` } : {},
         ...handler && requestTypes?.query ? { queryType: `${requestTypes.query}<${handler}>` } : {},
         ...handler && requestTypes?.headers ? { headersType: `${requestTypes.headers}<${handler}>` } : {},
@@ -174,12 +174,12 @@ export function emitServerRoutesModule (opts: {
   routes: Route[]
   /** Pages, as `GET` routes, where they are part of the route set. */
   pages?: Route[]
-  /** How the builder's types read a handler's validated request shapes. */
+  /** How the builder's types read a handler's validated request shapes and response. */
   requestTypes?: ServerRequestTypes
   /** Whether a path the route set does not describe is an error. */
   strict: boolean
 }): string {
-  const extractors = [opts.requestTypes?.body, opts.requestTypes?.query, opts.requestTypes?.headers].filter(Boolean)
+  const extractors = [...new Set([opts.requestTypes?.body, opts.requestTypes?.query, opts.requestTypes?.headers, opts.requestTypes?.response].filter(Boolean))]
 
   return [
     compileRoutes([{ routes: [...opts.routes, ...opts.pages || []] }], {

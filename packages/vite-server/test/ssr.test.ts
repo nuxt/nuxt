@@ -15,7 +15,8 @@ function createNuxt (dev: boolean): Nuxt {
       srcDir: '/app/app',
       buildDir: '/app/.nuxt',
       appDir: '/app/node_modules/nuxt/dist/app',
-      vite: {},
+      app: { baseURL: '/' },
+      vite: { plugins: [] },
       nitro: {},
       features: {},
       experimental: {},
@@ -28,13 +29,14 @@ function createNuxt (dev: boolean): Nuxt {
   } as unknown as Nuxt
 }
 
-function setup ({ prerender = false, dev = false } = {}) {
+function setup ({ prerender = false, dev = false, prepare = (_nuxt: Nuxt) => {} } = {}) {
   const nuxt = createNuxt(dev)
   nuxt.options.nitro.static = prerender
+  prepare(nuxt)
   nuxt.serverBuild = createServerBuild(nuxt.options)
   setServerBuild({ runtime: { runtimeConfig: '/app/.nuxt/vite-server/runtime-config.mjs', handler: '/app/.output/server/index.mjs' } }, nuxt)
 
-  const { entry } = runWithNuxtContext(nuxt, () => setupSSR(nuxt, '/app/.output'))
+  const { entry, unsupported } = runWithNuxtContext(nuxt, () => setupSSR(nuxt, '/app/.output'))
   const plugin = (nuxt.options.vite.plugins as Plugin[]).find(p => p.name === 'nuxt:vite-server:server-environment')!
   const configureEnvironment = (input?: EnvironmentOptions['build'], define?: EnvironmentOptions['define']) => {
     const config = { consumer: 'server', build: input, define } as unknown as EnvironmentOptions
@@ -50,8 +52,34 @@ function setup ({ prerender = false, dev = false } = {}) {
     return config
   }
 
-  return { nuxt, entry, configure, configureEnvironment, resolve }
+  return { nuxt, entry, unsupported, configure, configureEnvironment, resolve }
 }
+
+describe('unsupported features', () => {
+  it('turns off inlined styles without reporting them when they were not configured', () => {
+    const { nuxt, unsupported } = setup({
+      prepare: (nuxt) => {
+        nuxt.options.features.inlineStyles = true
+        nuxt.options._layers = [{ config: {} }] as unknown as Nuxt['options']['_layers']
+      },
+    })
+
+    expect(nuxt.options.features.inlineStyles).toBe(false)
+    expect(unsupported).toEqual([])
+  })
+
+  it('reports inlined styles when a layer configures them', () => {
+    const { nuxt, unsupported } = setup({
+      prepare: (nuxt) => {
+        nuxt.options.features.inlineStyles = true
+        nuxt.options._layers = [{ config: {} }, { config: { features: { inlineStyles: true } } }] as unknown as Nuxt['options']['_layers']
+      },
+    })
+
+    expect(nuxt.options.features.inlineStyles).toBe(false)
+    expect(unsupported).toEqual(['inlined styles (stylesheets are linked instead)'])
+  })
+})
 
 describe('the server environment', () => {
   it('builds the app entry and keeps the handler it emits', () => {
@@ -132,6 +160,35 @@ describe('the server environment', () => {
     const code = await template.getContents!({ nuxt } as never)
 
     expect(code).toMatch(/^useRuntimeConfig\(\)\nconst renderer = createNuxtRenderer\(/m)
+  })
+
+  it('imports the handler on demand in the modules `nuxt/server` resolves to', async () => {
+    const { nuxt } = setup()
+
+    const { dst } = nuxt.options.build.templates.find(template => template.filename === 'vite-server/server-handler.mjs')!
+    const code = await Promise.all(['vite-server/server.mjs', 'vite-server/fetch.mjs'].map((filename) => {
+      const template = nuxt.options.build.templates.find(template => template.filename === filename)!
+      return template.getContents!({ nuxt } as never)
+    }))
+
+    for (const contents of code) {
+      expect(contents).not.toContain(`from ${JSON.stringify(dst)}`)
+      expect(contents).toContain(`import(${JSON.stringify(dst)})`)
+    }
+  })
+
+  it('drops the report of an ineffective dynamic import for the handler only', async () => {
+    const { nuxt } = setup()
+
+    const { dst } = nuxt.options.build.templates.find(template => template.filename === 'vite-server/server-handler.mjs')!
+    const plugin = (nuxt.options.vite.plugins as Plugin[]).find(p => p.name === 'nuxt:vite-server:handler-import-log')!
+    const context = { resolve: (id: string) => Promise.resolve({ id: `virtual:${id}` }) }
+    await (plugin.buildStart as (this: typeof context) => Promise<void>).call(context)
+
+    const onLog = (id: string, code = 'INEFFECTIVE_DYNAMIC_IMPORT') => (plugin.onLog as (level: string, log: object) => boolean | void)('warn', { code, id, message: '' })
+    expect(onLog(`virtual:${dst}`)).toBe(false)
+    expect(onLog('/app/app/utils/shared.ts')).toBeUndefined()
+    expect(onLog(`virtual:${dst}`, 'CIRCULAR_DEPENDENCY')).toBeUndefined()
   })
 
   it.each([false, true])('leaves `navigator` to the runtime of a target (dev: %s)', (dev) => {

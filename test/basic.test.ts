@@ -7,20 +7,18 @@ import { join } from 'pathe'
 import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
-import { asyncContext, builder, isBuilt, isDev, isTestingAppManifest, isWebpack, legacyComponentResolution, legacyErrorRendering, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv, runsOncePerViteBuilderInMatrix as oncePerServer } from './matrix'
+import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
 
-const legacyVariant = legacyErrorRendering || legacyComponentResolution
+const legacyVariant = legacyComponentResolution
 /** The built vite projects with and without the app manifest, for client navigation and payloads. */
 const oncePerManifest = !legacyVariant && builder === 'vite' && isBuilt && !asyncContext
 /** The built vite projects with and without async context. */
 const oncePerContext = !legacyVariant && builder === 'vite' && isBuilt && isTestingAppManifest
-/** Projects asserting on error responses, including the legacy error rendering variants. */
-const errorProjects = oncePerServer || legacyErrorRendering
 /** Projects asserting on component resolution, including the legacy component resolution variant. */
 const componentProjects = oncePerBuild || legacyComponentResolution
 
-const runsInProject = oncePerServer || oncePerManifest || oncePerContext || errorProjects || componentProjects
+const runsInProject = oncePerEnv || oncePerManifest || oncePerContext || componentProjects
 
 const appSecret = 'nuxt-runtime-app-secret-test-value'
 
@@ -58,7 +56,7 @@ describe('application secret', () => {
     }
   })
 
-  it.skipIf(!oncePerServer || isDev).each([
+  it.skipIf(!oncePerEnv || isDev).each([
     undefined, '', '123', 'true', 'null', '4848e0', '"quoted-secret"', '{"key":"secret"}',
   ])('preserves the runtime environment secret %j', async (value) => {
     try {
@@ -159,7 +157,30 @@ describe.skipIf(!once)('server api', () => {
   })
 })
 
-describe.skipIf(!oncePerServer)('server auto-imports', () => {
+describe.skipIf(!isNitropack || !once)('nitropack render hooks', () => {
+  it('passes `render:html` an event that h3 v1 helpers accept', async () => {
+    const res = await fetch('/', { headers: { 'x-render-event': 'yes', 'cookie': 'render-event=from-cookie' } })
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-node-alias')).toBeNull()
+    expect(JSON.parse(res.headers.get('x-render-event')!)).toEqual({
+      marker: 'yes',
+      cookie: 'from-cookie',
+      nodeURL: '/',
+      webHeader: 'yes',
+      nodeAliasThrows: true,
+    })
+  })
+
+  it('forwards the platform context to `useFetch` during SSR', async () => {
+    const html = await $fetch<string>('/api/nitro2/platform-render')
+
+    expect(html).toContain('<pre id="outer">forwarded</pre>')
+    expect(html).toContain('<pre id="inner">forwarded</pre>')
+  })
+})
+
+describe.skipIf(!oncePerEnv)('server auto-imports', () => {
   it('should auto-import', async () => {
     const res = await $fetch('/api/auto-imports')
     expect(res).toMatchInlineSnapshot(`
@@ -192,31 +213,35 @@ describe.skipIf(!once)('server sessions', () => {
 })
 
 describe('renderer plugins', () => {
-  it.skipIf(!oncePerServer)('should run for a server-rendered page and send the response headers a hook sets', async () => {
+  it.skipIf(!oncePerEnv)('should run for a server-rendered page and send the response headers a hook sets', async () => {
     const res = await fetch('/')
     expect(res.headers.get('x-renderer-plugin')).toBe('true')
     expect((await res.text()).match(/<meta name="renderer-plugin">/g)).toHaveLength(1)
   })
 
-  it.skipIf(!oncePerServer)('should run for a route with an `ssr: false` route rule', async () => {
+  it.skipIf(!oncePerEnv)('should resolve a module registered with `addServerTemplate()`', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="server-template" content="from a server template">')
+  })
+
+  it.skipIf(!oncePerEnv)('should run for a route with an `ssr: false` route rule', async () => {
     const html = await $fetch<string>('/route-rules/spa')
     expect(html).toContain('<div id="__nuxt"></div>')
     expect(html).toContain('<meta name="renderer-plugin">')
   })
 
-  it.skipIf(!errorProjects)('should run for the error page', async () => {
+  it.skipIf(!oncePerEnv)('should run for the error page', async () => {
     const res = await fetch('/error/not-found', { headers: { accept: 'text/html' } })
     expect(res.status).toBe(404)
     expect(await res.text()).toContain('<meta name="renderer-plugin">')
   })
 
-  it.skipIf(!oncePerServer)('should call `render:document` once every `render:html` handler has run', async () => {
+  it.skipIf(!oncePerEnv)('should call `render:document` once every `render:html` handler has run', async () => {
     const html = await $fetch<string>('/?render-document')
     expect(html).toContain('<meta name="render-document" content="before after user"></head>')
     expect(html).toContain('<p class="before-marker"></p><p class="after-marker"></p><p class="user-marker"></p>')
   })
 
-  it.skipIf(!errorProjects || legacyErrorRendering)('should call `render:document` for the error page', async () => {
+  it.skipIf(!oncePerEnv)('should call `render:document` for the error page', async () => {
     const res = await fetch('/error/not-found?render-document', { headers: { accept: 'text/html' } })
     expect(res.status).toBe(404)
     expect(await res.text()).toContain('<meta name="render-document" content="before after user"></head>')
@@ -304,7 +329,7 @@ describe('route rules', () => {
   })
 
   it.skipIf(!once)('should apply route rules to a catch-all page when the path has encoded slashes', async () => {
-    for (const path of ['/catchall/route-rules/layout', '/catchall/route-rules%2Flayout', '/catchall/route-rules%2flayout']) {
+    for (const path of ['/catchall/route-rules/layout', '/catchall/route-rules%2Flayout', '/catchall/route-rules%2flayout', '/catchall//route-rules/layout', '/catchall/%2Froute-rules/layout']) {
       const res = await fetch(path)
       expect(res.headers.get('x-catchall-route-rules'), path).toEqual('applied')
       expect(await res.text(), path).toContain('Custom Layout')
@@ -312,7 +337,7 @@ describe('route rules', () => {
   })
 
   it.skipIf(!once)('should not server-render a catch-all page with `ssr: false` when the path has encoded slashes', async () => {
-    for (const path of ['/catchall/client-only/page', '/catchall/client-only%2Fpage', '/catchall/client-only%2fpage']) {
+    for (const path of ['/catchall/client-only/page', '/catchall/client-only%2Fpage', '/catchall/client-only%2fpage', '/catchall//client-only/page', '/catchall/%2Fclient-only/page']) {
       const { script } = parseData(await $fetch<string>(path))
       expect(script.serverRendered, path).toEqual(false)
     }
@@ -403,11 +428,6 @@ describe('pages', () => {
     await page.close()
   })
 
-  it.skipIf(!once)('allows routes to be added dynamically', async () => {
-    const html = await $fetch<string>('/add-route-test')
-    expect(html).toContain('Hello Nuxt 3!')
-  })
-
   it.skipIf(!once)('includes page metadata from pages added in pages:extend hook', async () => {
     const res = await fetch('/page-extend')
     expect(res.headers.get('x-extend')).toEqual('added in pages:extend')
@@ -429,7 +449,7 @@ describe('pages', () => {
     `)
   })
 
-  it.skipIf(!errorProjects)('validates routes', async () => {
+  it.skipIf(!oncePerEnv)('validates routes', async () => {
     const { status, headers } = await fetch('/catchall/forbidden')
     expect(status).toEqual(404)
     expect(headers.get('Set-Cookie')).toBe('set-in-plugin=%22true%22; Path=/')
@@ -462,7 +482,7 @@ describe('pages', () => {
     await page.close()
   })
 
-  it.skipIf(!errorProjects)('validates routes with custom statusCode and statusMessage', async () => {
+  it.skipIf(!oncePerEnv)('validates routes with custom statusCode and statusMessage', async () => {
     const res = await fetch('/validate-custom-error', { headers: { accept: 'text/html' } })
     const serverText = await res.text()
 
@@ -746,7 +766,12 @@ describe('pages', () => {
     expect(await $fetch('/prerender/ç')).toContain('should be prerendered: true')
   })
 
-  it.skipIf(!oncePerServer || isDev)('substitutes the server compile-time constants in the prerenderer', async () => {
+  it.skipIf(!oncePerEnv)('sets import.meta.prerender in app code only while prerendering', async () => {
+    expect(await $fetch<string>('/prerender/test')).toContain(`should be prerendered: ${isBuilt}`)
+    expect(await $fetch<string>('/import-meta-prerender')).toContain('prerender flag: false')
+  })
+
+  it.skipIf(!oncePerEnv || isDev)('substitutes the server compile-time constants in the prerenderer', async () => {
     const html = await $fetch<string>('/prerender/import-meta-test')
     expect(html).toContain('server test flag: true')
   })
@@ -1048,7 +1073,7 @@ describe.skipIf(!oncePerBuild)('onPrehydrate', () => {
   it.skipIf(isWebpack)('replaces browser globals in server code without affecting onPrehydrate callbacks', async () => {
     const html = await $fetch<string>('/composables/server-globals')
     expect(html).toContain('<div id="server-globals">undefined,undefined,undefined,undefined,undefined,undefined</div>')
-    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof window})()</script>')
+    expect(html).toContain('<script>(()=>{document.documentElement.dataset.prehydrate=typeof document})()</script>')
 
     const { page, pageErrors } = await renderPage('/composables/server-globals')
     expect(pageErrors).toEqual([])
@@ -1369,8 +1394,8 @@ describe('preserves current instance', () => {
   })
 })
 
-describe.skipIf(!errorProjects)('errors', () => {
-  it.skipIf(legacyErrorRendering)('should render the error page for a request that accepts JSON', async () => {
+describe.skipIf(!oncePerEnv)('errors', () => {
+  it('should render the error page for a request that accepts JSON', async () => {
     const res = await fetch('/error', {
       headers: {
         accept: 'application/json',
@@ -1382,32 +1407,54 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(await res.text()).toContain('This is a custom error')
   })
 
-  it('should return JSON for a server route error, unless error rendering is legacy', async () => {
+  it('should return JSON for a server route error', async () => {
     const res = await fetch('/api/error', {
       headers: {
         accept: 'text/html',
       },
     })
     expect(res.status).toBe(400)
-    expect(res.headers.get('content-type')).toContain(legacyErrorRendering ? 'text/html' : 'application/json')
+    expect(res.headers.get('content-type')).toContain('application/json')
   })
 
-  it.skipIf(!legacyErrorRendering)('should render a JSON error page', async () => {
-    const res = await fetch('/error', {
-      headers: {
-        accept: 'application/json',
-      },
-    })
-    expect(res.status).toBe(422)
-    expect(res.statusText).toBe('This is a custom error')
-    const error = await res.json()
-    delete error.stack
-    expect(error).toMatchObject({
-      message: 'This is a custom error',
-      status: 422,
-      statusText: 'This is a custom error',
-    })
-    expect(error).not.toHaveProperty('url')
+  it.skipIf(isDev)('should not let a missing build asset be cached', async () => {
+    const res = await fetch('/_nuxt/missing-chunk.js')
+    expect(res.status).toBe(404)
+    expect(res.headers.get('cache-control')).toBe(isNitropack ? 'no-cache' : 'no-store')
+  })
+
+  it('should not let an error from a cached route be cached', async () => {
+    const counts: number[] = []
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch('/api/cached-error', { headers: { accept: 'application/json' } })
+      expect(res.status).toBe(404)
+      expect(res.headers.get('cache-control')).toBe('no-cache')
+      counts.push((await res.json()).data.count)
+    }
+    expect(counts[1]).toBe(counts[0]! + 1)
+  })
+
+  it('should not let a page error be cached', async () => {
+    for (const accept of ['text/html', 'application/json']) {
+      const res = await fetch('/error/not-found', { headers: { accept } })
+      expect(res.status).toBe(404)
+      expect(res.headers.get('cache-control')).toBe('no-cache')
+    }
+  })
+
+  it('should not let a page error outside a route rule be cached', async () => {
+    for (const path of ['/page-that-does-not-exist', '/error-cause']) {
+      for (const accept of ['text/html', 'application/json']) {
+        const res = await fetch(path, { headers: { accept } })
+        expect([res.status, res.headers.get('cache-control')]).toEqual([path === '/error-cause' ? 500 : 404, 'no-cache'])
+      }
+    }
+  })
+
+  it('should keep the route rule cache-control on an error response a handler returns', async () => {
+    const res = await fetch('/api/returned-error')
+    expect(res.status).toBe(404)
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60')
   })
 
   it('should map a createError status thrown in a page to the HTTP status', async () => {
@@ -1418,16 +1465,27 @@ describe.skipIf(!errorProjects)('errors', () => {
     })
     expect(res.status).toBe(404)
     expect(res.statusText).toBe('This page does not exist')
-    if (legacyErrorRendering) {
-      expect(await res.json()).toMatchObject({
-        status: 404,
-        statusText: 'This page does not exist',
-        data: { reason: 'missing' },
-      })
-    }
 
     const html = await fetch('/error/not-found').then(r => r.text())
     expect(html).toContain('This page does not exist')
+  })
+
+  it('should render the error page of a plugin error when an `app:error` hook rejects on the server', async () => {
+    const res = await fetch('/?hook-rejection=server', { headers: { accept: 'text/html' } })
+    expect(res.status).toBe(418)
+    const html = await res.text()
+    expect(html).toContain('This is the error page')
+    expect(html).toContain('plugin failed')
+  })
+
+  it('should render the error page of a plugin error when an `app:error` hook rejects on the client', async () => {
+    const { page, consoleLogs } = await renderPage('/?hook-rejection=client')
+
+    await page.getByText('This is the error page').waitFor()
+    expect(await page.textContent('h1')).toBe('plugin failed')
+    expect(consoleLogs.some(log => log.type === 'error' && log.text.includes('Error in `app:error` hook'))).toBe(true)
+
+    await page.close()
   })
 
   it('should send the error page typed and structured values in the payload', async () => {
@@ -1492,15 +1550,6 @@ describe.skipIf(!errorProjects)('errors', () => {
       expect(html).not.toContain('inner error')
       expect(html).not.toContain('root cause')
     }
-
-    if (legacyErrorRendering) {
-      const json = await fetch('/error-cause', {
-        headers: { accept: 'application/json' },
-      }).then(r => r.json())
-      expect(json).not.toHaveProperty('cause')
-      expect(JSON.stringify(json)).not.toContain('inner error')
-      expect(JSON.stringify(json)).not.toContain('root cause')
-    }
   })
 
   it.skipIf(isDev)('should not expose the details of an upstream failure the app did not handle', async () => {
@@ -1561,24 +1610,6 @@ describe.skipIf(!errorProjects)('errors', () => {
     expect(await page.innerText('#thrown-error')).toBe(thrownError)
     expect(await page.innerText('#fetch-no-status-error')).toBe(noStatusError)
     await page.close()
-  })
-
-  it.skipIf(!legacyErrorRendering)('should not allow accessing error route directly', async () => {
-    const res = await fetch('/__nuxt_error', {
-      headers: {
-        accept: 'application/json',
-      },
-    })
-    expect(res.status).toBe(404)
-    const error = await res.json()
-    delete error.stack
-    expect(error).toMatchObject({
-      error: true,
-      message: 'Page Not Found: /__nuxt_error',
-      status: 404,
-      statusText: 'Page Not Found: /__nuxt_error',
-    })
-    expect(error).not.toHaveProperty('url')
   })
 
   it('should render the app error page when accessing error route directly', async () => {
@@ -1916,9 +1947,10 @@ describe.skipIf(!oncePerBuild)('automatically keyed composables', () => {
     expect(html).not.toContain('false')
     await expectNoClientErrors(path)
   })
-  // TODO: remove in Nuxt 5
-  it('should work when imported from #app barrel export', async () => {
-    await expectNoClientErrors('/keyed-composables/barrel-import')
+  it('should inject distinct keys for `#app`, `nuxt/app` and `#app/composables` barrel imports', async () => {
+    const path = '/keyed-composables/barrel-import'
+    expect(await $fetch<string>(path)).toContain('first:second:third')
+    await expectNoClientErrors(path)
   })
 })
 
@@ -2105,6 +2137,30 @@ describe.skipIf(isDev || isWindows)('prefetching', () => {
 
   it.skipIf(!oncePerBuild)('should prefetch server components', async () => {
     await expectNoClientErrors('/prefetch/server-components')
+  })
+
+  it.skipIf(!once)('should fetch deferred prefetch hints only once the app is ready', async () => {
+    const html = await $fetch<string>('/')
+    const deferred = html.match(/<template data-nuxt-prefetch>(.*?)<\/template>/s)?.[1] ?? ''
+    const hints = [...deferred.matchAll(/ href="([^"]+)"/g)].map(m => m[1]!)
+    expect(hints.length).toBeGreaterThan(0)
+
+    const staticPage = await createPage(undefined, { javaScriptEnabled: false })
+    const staticRequests: string[] = []
+    staticPage.on('request', req => staticRequests.push(new URL(req.url()).pathname))
+    await staticPage.goto(url('/'), { waitUntil: 'networkidle' })
+    expect(staticRequests).toContain('/')
+    expect(staticRequests.filter(path => hints.includes(path))).toEqual([])
+    await staticPage.close()
+
+    const page = await createPage('/')
+    await page.waitForFunction(hints => hints.every(href => performance.getEntriesByName(new URL(href, location.href).href).length), hints)
+    const timings = await page.evaluate(hints => ({
+      entryLoaded: (performance.getEntriesByName(document.querySelector<HTMLScriptElement>('script[type="module"][src]')!.src)[0] as PerformanceResourceTiming).responseEnd,
+      hintsStarted: Math.min(...hints.map(href => performance.getEntriesByName(new URL(href, location.href).href)[0]!.startTime)),
+    }), hints)
+    expect(timings.hintsStarted).toBeGreaterThanOrEqual(timings.entryLoaded)
+    await page.close()
   })
 
   it.skipIf(!once)('should prefetch everything needed when NuxtLink is used', async () => {
@@ -2533,6 +2589,33 @@ describe.skipIf(isWindows)('payload rendering', () => {
     const data = parsePayload(payload)
     expect(data.data).toBeDefined()
     expect(data.data['swr-in-spa-data']).toEqual({ ok: true })
+  })
+
+  it.skipIf(!once)('should render payload for SSR routes that opt out of a cached catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/cached-client-only/page/_payload.json', { responseType: 'text' })
+    expect(parsePayload(payload).data).toBeDefined()
+  })
+
+  it.skipIf(!once)('should prerender payload for SSR routes that opt out of a catch-all `ssr: false` rule', async () => {
+    const payload = await $fetch<string>('/catchall/client-only/prerendered/_payload.json', { responseType: 'text' })
+    expect(typeof parsePayload(payload).prerenderedAt).toEqual('number')
+  })
+
+  it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {
+    for (const path of ['/payload-rules/redirect', '/payload-rules/redirect/_payload.json']) {
+      const res = await fetch(path, { redirect: 'manual' })
+      expect(res.status, path).toBe(307)
+      expect(res.headers.get('location'), path).toBe('/')
+    }
+    for (const path of ['/payload-rules/proxy', '/payload-rules/proxy/_payload.json']) {
+      expect(await $fetch<string>(path), path).toBe('Hello API')
+    }
+    for (const path of ['/payload-rules/headers', '/payload-rules/headers/_payload.json']) {
+      const res = await fetch(path)
+      expect(res.status, path).toBe(200)
+      expect(res.headers.get('x-payload-rules'), path).toBe('applied')
+      expect(await res.text(), path).toContain('payload-rules-headers')
+    }
   })
 })
 

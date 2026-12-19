@@ -5,9 +5,10 @@
   },
   "ignoreExportsUsedInFile": true,
   "tags": ["-knipignore"],
-  "ignore": ["**/.nuxt-*/**", "packages/*/dist/**"],
+  "ignore": ["**/.nuxt-*/**", "**/.output-*/**", "packages/*/dist/**"],
   "ignoreIssues": {
-    "**/.nuxt/**": ["unlisted", "unresolved"]
+    "**/.nuxt/**": ["unlisted", "unresolved"],
+    "packages/{nuxt,rspack,vite,webpack}/package.json": ["subpaths"]
   },
   "ignoreDependencies": [
     "bing",
@@ -19,6 +20,7 @@
     "verkit",
     "@nuxt/devtools",
     "@nuxt/webpack-builder",
+    "@nuxt/nitropack-server",
     "@nuxt/rsbuild-builder",
     "@nuxt/rspack-builder",
     "@rsbuild/core",
@@ -33,12 +35,14 @@
         "test/*.ts",
         "test/bench/*.ts",
         "test/e2e/*.ts",
+        "test/fixtures/route-rules/**/*.{ts,vue}",
         "test/renderer/*.ts",
         "test/no-jiti/*.mjs",
         "test/runtime/app/**/*.ts",
         "test/nuxt/route-chunk-hints/fixture/**/*.vue",
         "test/mocks/app-config.ts",
         "test/mocks/app-manifest.ts",
+        "test/mocks/fetch.ts",
         "test/mocks/paths.ts"
       ]
     },
@@ -80,6 +84,17 @@
       },
       "ignoreUnresolved": ["#compat-virtual/nitro-dependent"]
     },
+    "test/fixtures/vite-server-ssr": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreUnresolved": ["#renderer-plugin/template"]
+    },
     "test/fixtures/basic": {
       "entry": [
         "**/*.{js,ts,tsx,mjs,mts,vue}!"
@@ -94,7 +109,8 @@
         "@babel/plugin-syntax-jsx",
         "@rsbuild/plugin-pug",
         "nested-dep"
-      ]
+      ],
+      "ignoreUnresolved": ["#auto-registered/template"]
     },
     "test/fixtures/lazy-hydration": {
       "entry": [
@@ -107,15 +123,47 @@
       },
       "ignoreDependencies": ["@rsbuild/plugin-pug", "pug"]
     },
+    "test/fixtures/server-module-imports": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "paths": {
+        "~~/*": ["./*"],
+        "~/*": ["./*"],
+        "#shared/*": ["./shared/*"]
+      },
+      "ignoreDependencies": ["module-only-dep"]
+    },
+    "test/fixtures/ssr-external-resolve": {
+      "entry": [
+        "**/*.{js,ts,tsx,mjs,mts,vue}!"
+      ],
+      "ignoreDependencies": [
+        "redirect-to-cjs-package",
+        "redirect-to-esm-package",
+        "redirect-to-project",
+        "redirect-to-same-package",
+        "redirect-to-virtual"
+      ]
+    },
     "test/fixtures/unhead-duplicate": {
       "entry": [
         "**/*.{js,ts,tsx,mjs,mts,vue}!"
       ],
       "ignoreDependencies": ["unhead"]
     },
-    "packages/nitro-server": {
+    "packages/nitro-compat": {
       "entry": [
         "src/runtime/**/*.{js,ts,mjs}!"
+      ],
+      "ignoreDependencies": [
+        "h3"
+      ]
+    },
+    "packages/nitro-server": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!",
+        "test/routing-module.ts"
       ],
       "ignoreDependencies": [
         "mocked-exports",
@@ -124,9 +172,25 @@
         "@babel/plugin-proposal-decorators",
         "@babel/plugin-syntax-typescript"
       ],
-      "ignoreUnresolved": ["#nitro/virtual/runtime-config"]
+      "ignoreUnresolved": ["#nitro/virtual/runtime-config", "#nitro/virtual/routing"]
+    },
+    "packages/nitropack-server": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!"
+      ],
+      "ignoreDependencies": [
+        "mocked-exports",
+        "ohash",
+        "vue-devtools-stub",
+        "@babel/plugin-proposal-decorators",
+        "@babel/plugin-syntax-typescript"
+      ],
+      "ignoreUnresolved": ["#nitro-internal-virtual/app-config"]
     },
     "packages/vite-server": {
+      "entry": [
+        "test/route-rules-matcher.ts"
+      ],
       "ignoreDependencies": [
         "mocked-exports"
       ]
@@ -137,7 +201,6 @@
       ],
       "ignoreDependencies": [
         "mocked-exports",
-        "nitropack",
         "autoprefixer",
         "cssnano",
         "@babel/plugin-proposal-decorators",
@@ -179,7 +242,7 @@
         "templates/**/shader/start.ts!"
       ],
       "ignoreDependencies": [
-        "@vue/shared"
+        "unhead"
       ]
     },
     "packages/webpack": {

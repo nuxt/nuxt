@@ -11,7 +11,7 @@ import { NUXT_DEV_LOGS } from '#internal/nuxt/nitro-config.mjs'
  * itself, and opens the channel before anything requests a page.
  */
 export default definePlugin((nitroApp) => {
-  const h3 = nitroApp.h3 as { config: { silent?: boolean } } | undefined
+  const h3 = nitroApp.h3
   if (h3) {
     h3.config.silent = true
   }

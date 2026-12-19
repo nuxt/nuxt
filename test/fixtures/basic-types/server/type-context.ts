@@ -4,6 +4,15 @@ import { getRouterParam, useSession } from 'nitro/h3'
 import { defineCachedHandler } from 'nitro/cache'
 import type { NuxtRequestEvent, RequestEvent, RequestEventContext } from 'nuxt/server'
 import { defineEventHandler, getQuery, getRequestURL, getRouteRules } from 'nuxt/server'
+import type { foo as fooFromRoot } from '~~/shared/other'
+import type { foo as fooFromRootAt } from '@@/shared/other'
+import type { IsEqual } from '~/utils/type-utils'
+import type { IsEqual as IsEqualAt } from '@/utils/type-utils'
+
+expectTypeOf<typeof fooFromRoot>().toEqualTypeOf<'bar'>()
+expectTypeOf<typeof fooFromRootAt>().toEqualTypeOf<'bar'>()
+expectTypeOf<IsEqual<1, 1>>().toEqualTypeOf<true>()
+expectTypeOf<IsEqualAt<1, 2>>().toEqualTypeOf<false>()
 
 // @ts-expect-error Fromage is 'cheese'
 const _fake: Fromage = 'babybel'
@@ -12,7 +21,7 @@ const _fromage: Fromage = 'cheese'
 
 const appConfig = useAppConfig()
 expectTypeOf(appConfig.fromNuxtConfig).toEqualTypeOf<boolean>()
-expectTypeOf(appConfig.userConfig).toEqualTypeOf<123 | 456 | undefined>()
+expectTypeOf(appConfig.userConfig).toEqualTypeOf<123 | 456>()
 expectTypeOf(appConfig.fromLayer).toEqualTypeOf<unknown>()
 
 // the event this server runtime contributes

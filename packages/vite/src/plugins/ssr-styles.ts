@@ -65,10 +65,11 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   // Client module graph (ids and importers with any query stripped), used to
   // check which components a CSS source can be reached from.
   const clientImporters = new Map<string, Set<string>>()
-  // For each emitted CSS asset (base file name), the CSS source module ids
-  // bundled into it.
+  // For each emitted CSS asset (base file name), the non-empty CSS source module
+  // ids bundled into it.
   const cssSourcesByCSSFile = new Map<string, Set<string>>()
   const clientCSSMap: Record<string, Set<string>> = {}
+  const emptyCSSModules = new Set<string>()
 
   // The ssr build reads all three maps above, which only the client build fills in.
   addClientBuildState<Record<'clientCSSMap' | 'clientImporters' | 'cssSourcesByCSSFile', SavedSets>>('ssr-styles', {
@@ -312,6 +313,18 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   // module graph is loading.
   let pendingExtractions: Array<[id: string, code: string]> | undefined
 
+  // a CSS source is resolved again for each component and page whose styles include it
+  const resolveCache = new Map<string, ReturnType<Rollup.PluginContext['resolve']>>()
+  const resolveCached = (ctx: Rollup.PluginContext, source: string, importer?: string) => {
+    const key = importer === undefined ? source : `${source}\n${importer}`
+    let resolved = resolveCache.get(key)
+    if (!resolved) {
+      resolved = ctx.resolve(source, importer)
+      resolveCache.set(key, resolved)
+    }
+    return resolved
+  }
+
   // Server pages (.server.vue) are not in the components list but still need
   // their CSS extracted for inline delivery via the island handler.
   const flattenPages = (pages?: NuxtPage[]): NuxtPage[] =>
@@ -327,6 +340,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   const noScriptsPagePaths = new Set(nuxt.options._noScriptsPageSources.map(src => resolve(nuxt.options.srcDir, src)))
 
   const isInlineOnlyModule = (path: string) => islandPaths.has(path) || serverPagePaths.has(path) || noScriptsPagePaths.has(path)
+
+  // with inlining disabled, only modules reachable from an inline-only render have styles to extract
+  const extractsStyles = options.shouldInline !== false || islandPaths.size > 0 || serverPagePaths.size > 0 || noScriptsPagePaths.size > 0
 
   /**
    * Extract the styles of modules passed over before their reachability was known, and
@@ -413,8 +429,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
       if (isEntryModule && typeof options.shouldInline === 'function' && !options.shouldInline(file)) { continue }
       if (emittedIds.has(file)) { continue }
       const fileInline = withInlineQuery(file)
-      const resolved = await ctx.resolve(file) ?? await ctx.resolve(file, id)
-      const res = await ctx.resolve(fileInline) ?? await ctx.resolve(fileInline, id)
+      const resolved = await resolveCached(ctx, file) ?? await resolveCached(ctx, file, id)
+      const res = await resolveCached(ctx, fileInline) ?? await resolveCached(ctx, fileInline, id)
       if (!resolved || !res) {
         if (!warnCache.has(file)) {
           warnCache.add(file)
@@ -447,10 +463,10 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     for (const specifier of getStaticImportSpecifiers(ctx, code)) {
       if (!IS_CSS_RE.test(specifier) && !STYLE_QUERY_RE.test(specifier)) { continue }
 
-      const resolved = await ctx.resolve(specifier, id)
-      if (!resolved) { continue }
+      const resolved = await resolveCached(ctx, specifier, id)
+      if (!resolved || emittedIds.has(resolved.id)) { continue }
       const resolvedIdInline = withInlineQuery(resolved.id)
-      const res = await ctx.resolve(resolvedIdInline)
+      const res = await resolveCached(ctx, resolvedIdInline)
       if (!res) {
         if (!warnCache.has(resolved.id)) {
           warnCache.add(resolved.id)
@@ -459,7 +475,6 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         continue
       }
 
-      if (emittedIds.has(resolved.id)) { continue }
       idCssIds.add(stripQuery(resolved.id))
 
       // Reuse ref from a previous emission of the same file
@@ -501,7 +516,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         enforce: 'pre',
         buildStart () {
           if (this.environment.name === 'ssr') {
-            pendingExtractions = nuxt._clientBuild ? [] : undefined
+            pendingExtractions = nuxt._clientBuild && extractsStyles ? [] : undefined
+            resolveCache.clear()
           }
           if (!envApi && this.environment.name === 'ssr') {
             const stylesPath = resolve(this.environment.config.build.outDir, 'styles.mjs')
@@ -557,7 +573,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         },
         buildEnd (error) {
           if (!error && this.environment.name === 'ssr' && pendingExtractions) {
-            throw bundlerDiagnostics.NUXT_B7039({ entry: ssrEntry })
+            throw bundlerDiagnostics.NUXT_B7039({ entry: ssrEntry }, { method: 'error' })
           }
         },
         generateBundle (outputOptions, bundle) {
@@ -577,7 +593,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               }
               const cssSources = new Set<string>()
               for (const moduleId of chunk.moduleIds) {
-                if (isCSS(moduleId)) {
+                // An empty source, such as the empty global stylesheet a module can
+                // register, is not a reason to keep a stylesheet link.
+                if (isCSS(moduleId) && !emptyCSSModules.has(moduleId)) {
                   cssSources.add(stripQuery(moduleId))
                 }
               }
@@ -611,8 +629,10 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               ? outputOptions.assetFileNames
               : outputOptions.assetFileNames({
                   type: 'asset',
+                  // eslint-disable-next-line @typescript-eslint/no-deprecated
                   name: assetName,
                   names: [assetName],
+                  // eslint-disable-next-line @typescript-eslint/no-deprecated
                   originalFileName: assetName,
                   originalFileNames: [assetName],
                   source: '',
@@ -729,13 +749,18 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           filter: {
             id: {
               include: environment.name === 'client'
-                ? new RegExp('^' + escapeStringRegexp(clientEntry) + '$')
+                ? [new RegExp('^' + escapeStringRegexp(clientEntry) + '$'), IS_CSS_RE]
                 : undefined,
               exclude: environment.name === 'client' ? [] : [/\?.*macro=/, /\?.*nuxt_component=/],
             },
           },
           async handler (code, id, meta?: unknown) {
             if (environment.name === 'client') {
+              // Vite ignores `enforce` on plugins returned from `applyToEnvironment`, so
+              // this runs after `vite:css` compiled the source: `code` is the processed CSS.
+              if (isCSS(id) && !code.trim()) {
+                emptyCSSModules.add(id)
+              }
               // We will either teleport global CSS to the 'entry' chunk on the server side
               // or include it here in the client build so it is emitted in the CSS.
               if (id === clientEntry && (options.shouldInline === true || (typeof options.shouldInline === 'function' && options.shouldInline(id)))) {
@@ -761,6 +786,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               }
               return
             }
+
+            if (!extractsStyles) { return }
 
             if (pendingExtractions) {
               pendingExtractions.push([id, code])

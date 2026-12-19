@@ -3,7 +3,7 @@ import { createRenderer } from 'vue-bundle-renderer/runtime'
 import type { Manifest, PrecomputedData } from 'vue-bundle-renderer'
 import type { renderToString as _renderToString } from 'vue/server-renderer'
 import { renderToSimpleStream } from 'vue/server-renderer'
-import { propsToString } from '@unhead/vue/server'
+import { propsToString } from 'unhead/server'
 import type { App } from 'vue'
 
 import type { NuxtSSRContext } from '#app/types'
@@ -18,15 +18,15 @@ export type Entry = (ssrContext: NuxtSSRContext) => Promise<App>
 export const APP_ROOT_OPEN_TAG: string = `<${appRootTag}${propsToString(appRootAttrs)}>`
 export const APP_ROOT_CLOSE_TAG: string = `</${appRootTag}>`
 
-const getServerEntry: () => Promise<Entry> = () => import('nuxt/internal/entry').then(r => (r.default || r) as Entry)
+const getServerEntry: () => Promise<Entry> = () => import('nuxt/internal/entry').then(r => r.default || r)
 
 const getClientManifest: () => Promise<Manifest> = () => import('nuxt/internal/manifest')
   .then(r => r.default || r)
-  .then(r => typeof r === 'function' ? r() : r) as Promise<Manifest>
+  .then(r => typeof r === 'function' ? r() : r)
 
 const getPrecomputedDependencies: () => Promise<PrecomputedData | undefined> = () => import('nuxt/internal/precomputed')
   .then(r => 'default' in r ? r.default : r)
-  .then(r => typeof r === 'function' ? r() : r) as Promise<PrecomputedData | undefined>
+  .then(r => typeof r === 'function' ? r() : r)
 
 interface Renderer {
   rendererContext: RendererContext
@@ -67,6 +67,7 @@ export function createBuildFiles (options: NuxtRendererOptions): BuildFiles {
     // (a structural superset) which Nuxt populates before invoking the renderer.
     const renderer = createRenderer(createSSRApp as Parameters<typeof createRenderer<App>>[0], {
       precomputed,
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       manifest: import.meta.dev ? await getClientManifest() : undefined,
       renderToString,
       buildAssetsURL,
@@ -82,11 +83,6 @@ export function createBuildFiles (options: NuxtRendererOptions): BuildFiles {
       chunks.unshift(APP_ROOT_OPEN_TAG)
       chunks.push(APP_ROOT_CLOSE_TAG)
       ;(context as NuxtSSRContext)['~htmlChunks'] = chunks
-      // In development with vite-node, the manifest is on-demand and will be available after rendering
-      // eslint-disable-next-line no-restricted-globals
-      if (import.meta.dev && process.env.NUXT_VITE_NODE_OPTIONS) {
-        renderer.rendererContext.updateManifest(await getClientManifest())
-      }
       return html
     }
 
@@ -102,6 +98,7 @@ export function createBuildFiles (options: NuxtRendererOptions): BuildFiles {
     // Create SPA renderer and cache the result for all requests
     const renderer = createRenderer(() => () => {}, {
       precomputed,
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       manifest: import.meta.dev ? await getClientManifest() : undefined,
       renderToString: () => template,
       buildAssetsURL,

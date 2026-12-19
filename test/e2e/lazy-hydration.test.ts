@@ -59,6 +59,83 @@ test('renders a previously loaded lazy hydration component on the first frame af
   await expect(page.getByTestId('hydrated-count-on-first-frame')).toHaveText('12')
 })
 
+// https://github.com/nuxt/nuxt/issues/32443
+test.describe('useAsyncData in a lazily hydrated component', () => {
+  test('hydrates with the data fetched on the server', async ({ page, goto }) => {
+    await goto('/async-data')
+    const component = page.getByTestId('async-data-visible')
+    await expect(component).toHaveText('fetched on server, not mounted')
+
+    await component.scrollIntoViewIfNeeded()
+    await expect(component).toHaveText('fetched on server, mounted')
+
+    const hydrationLogs = consoleLogs(page).filter(log => !log.text.includes('[vite]') && !log.text.includes('<Suspense>'))
+    expect(hydrationLogs.map(log => log.text)).toEqual([])
+  })
+
+  test('fetches client-only data after it hydrates', async ({ page, goto }) => {
+    await goto('/async-data')
+    const component = page.getByTestId('async-data-client-only')
+    await expect(component).toHaveText(', not mounted')
+
+    await component.scrollIntoViewIfNeeded()
+    await expect(component).toHaveText('fetched on client, mounted')
+
+    const hydrationLogs = consoleLogs(page).filter(log => !log.text.includes('[vite]') && !log.text.includes('<Suspense>'))
+    expect(hydrationLogs.map(log => log.text)).toEqual([])
+  })
+
+  test('hydrates data fetched after an await and in async children with the server data', async ({ page, goto }) => {
+    await goto('/async-data')
+    const component = page.getByTestId('async-data-nested')
+    await expect(component).toHaveText('fetched on server / fetched on server, not mounted')
+
+    await component.scrollIntoViewIfNeeded()
+    await expect(component).toHaveText('fetched on server / fetched on server, mounted')
+    await expect(page.getByTestId('async-data-nested-child')).toHaveText('fetched on server, mounted')
+    await expect(page.getByTestId('async-data-nested-lazy-child')).toHaveText('fetched on server, mounted')
+
+    const hydrationLogs = consoleLogs(page).filter(log => !log.text.includes('[vite]') && !log.text.includes('<Suspense>'))
+    expect(hydrationLogs.map(log => log.text)).toEqual([])
+  })
+
+  test('hydrates with server data when a custom getCachedData checks nuxtApp.isHydrating', async ({ page, goto }) => {
+    await goto('/async-data')
+    const component = page.getByTestId('async-data-custom-cache')
+    await expect(component).toHaveText('fetched on server, not mounted')
+
+    await component.scrollIntoViewIfNeeded()
+    await expect(component).toHaveText('fetched on server, mounted')
+
+    const hydrationLogs = consoleLogs(page).filter(log => !log.text.includes('[vite]') && !log.text.includes('<Suspense>'))
+    expect(hydrationLogs.map(log => log.text)).toEqual([])
+  })
+
+  test('refetches when a custom getCachedData returns undefined even with a default value', async ({ page, goto }) => {
+    await goto('/async-data')
+    const component = page.getByTestId('async-data-bypass-cache')
+    await expect(component).toHaveText('fetched on server, not mounted')
+
+    await component.scrollIntoViewIfNeeded()
+    await expect(component).toHaveText('fetched on client, mounted')
+  })
+
+  test('fetches again when it mounts after a client-side navigation', async ({ page, goto }) => {
+    await goto('/async-data')
+    await expect(page.getByTestId('async-data-visible')).toHaveText('fetched on server, not mounted')
+
+    await page.getByTestId('to-index').click()
+    await page.locator('.index-page').waitFor()
+    await page.goBack()
+
+    await expect(page.getByTestId('async-data-visible')).toHaveText('fetched on client, mounted')
+    await expect(page.getByTestId('async-data-custom-cache')).toHaveText('fetched on client, mounted')
+    await expect(page.getByTestId('async-data-nested')).toHaveText('fetched on client / fetched on client, mounted')
+    await expect(page.getByTestId('async-data-nested-child')).toHaveText('fetched on client, mounted')
+    await expect(page.getByTestId('async-data-nested-lazy-child')).toHaveText('fetched on client, mounted')
+  })
+})
+
 const hydratedText = 'This is mounted.'
 const unhydratedText = 'This is not mounted.'
 

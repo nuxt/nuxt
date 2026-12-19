@@ -7,13 +7,13 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { defu } from 'defu'
 import { findWorkspaceDir } from 'pkg-types'
-import { join } from 'pathe'
+import { isAbsolute, join, relative } from 'pathe'
 
 import { DEFAULT_JS_FILE_EXTENSIONS } from '../src/constants.ts'
 import { loadNuxtConfig } from '../src/loader/config.ts'
 import { _generateTypes, resolveLayerPaths, writeTypes } from '../src/template.ts'
 import { getLayerDirectories } from '../src/layers.ts'
-import { withTempDir } from './utils.ts'
+import { fakePackage, withTempDir } from './utils.ts'
 
 const typesFixtureDir = fileURLToPath(new URL('./types-fixture', import.meta.url))
 
@@ -58,6 +58,18 @@ const mockNuxt = {
 
 const mockNuxtWithOptions = (options: NuxtConfig) => defu({ options }, mockNuxt) as Nuxt
 
+const dependencyModule = { meta: { name: 'installed', rawPath: '/my-app/node_modules/installed/index.ts' }, entryPath: '/my-app/node_modules/installed/index.ts', timings: {} }
+
+interface PrepareTypesContext { tsConfig: { include: string[], exclude: string[] } }
+function onPrepareTypes (nuxt: Nuxt, handler: (ctx: PrepareTypesContext) => void) {
+  nuxt.callHook = ((name: string, ctx: PrepareTypesContext) => {
+    if (name === 'prepare:types') {
+      handler(ctx)
+    }
+    return Promise.resolve()
+  }) as Nuxt['callHook']
+}
+
 describe('tsConfig generation', () => {
   it('should include local layers outside the `layers/` directory', async () => {
     const nuxt = mockNuxtWithOptions({ srcDir: '/my-app/app', serverDir: '/my-app/server' })
@@ -98,6 +110,34 @@ describe('tsConfig generation', () => {
         ],
       }
     `)
+  })
+
+  it('should not substitute an alias whose bare target does not resolve', async () => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      future: { compatibilityVersion: 5 },
+      alias: { '#vue-router': 'vue-router' },
+      modulesDir: ['/my-app/node_modules'],
+    }))
+
+    expect(tsConfig.compilerOptions?.paths).not.toHaveProperty('#vue-router')
+    const substitutions = Object.values(tsConfig.compilerOptions?.paths ?? {}).flat()
+    expect(substitutions.filter(target => !target.startsWith('.') && !isAbsolute(target))).toEqual([])
+  })
+
+  it('should map the app and project root aliases in the server tsconfig', async () => {
+    const { serverTsConfig } = await _generateTypes(mockNuxtWithOptions({
+      alias: { '~': '/my-app/app/', '@': '/my-app/app/', '~~': '/my-app/', '@@': '/my-app/' },
+    }))
+    expect(serverTsConfig.compilerOptions?.paths).toMatchObject({
+      '~': ['../app'],
+      '~/*': ['../app/*'],
+      '@': ['../app'],
+      '@/*': ['../app/*'],
+      '~~': ['..'],
+      '~~/*': ['../*'],
+      '@@': ['..'],
+      '@@/*': ['../*'],
+    })
   })
 
   it.each([
@@ -189,6 +229,133 @@ describe('tsConfig generation', () => {
     expect(tsConfig.exclude).toEqual(expect.arrayContaining(['../modules/*.ts', '../modules/1.dotted/*.ts']))
     expect(nodeTsConfig.include).toEqual(expect.arrayContaining(['../modules/*.ts', '../modules/1.dotted/*.ts']))
     expect(nodeTsConfig.include).not.toEqual(expect.arrayContaining([expect.stringMatching(/\*\.\*$/)]))
+  })
+
+  it('should not exclude dependency module files that no include can reach', async () => {
+    const { tsConfig, serverTsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+      _installedModules: [dependencyModule],
+    }))
+    expect(tsConfig.exclude).not.toEqual(expect.arrayContaining([expect.stringContaining('node_modules/installed/')]))
+    expect(serverTsConfig.include).toContain('../node_modules/installed/runtime/server')
+    expect(serverTsConfig.exclude).not.toEqual(expect.arrayContaining([expect.stringContaining('node_modules/installed/')]))
+    expect(legacyTsConfig.exclude).toContain('../node_modules/installed/runtime/server')
+  })
+
+  it.each([
+    { typescript: { tsConfig: { include: ['../i18n/**/*'] } } },
+    { typescript: { appTsConfig: { include: ['./types/custom.d.ts'] } } },
+    { typescript: { includeWorkspace: true }, workspaceDir: '/' },
+  ])('should not exclude dependency module files when an include cannot reach them: %o', async (options) => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      ...options,
+      _installedModules: [dependencyModule],
+    }))
+    expect(tsConfig.exclude).not.toEqual(expect.arrayContaining([expect.stringContaining('node_modules/installed/')]))
+  })
+
+  it.each([
+    { tsConfig: { include: ['../node_modules/installed/dist/runtime/**/*'] } },
+    { appTsConfig: { include: ['../node_modules/installed/dist/runtime/**/*'] } },
+  ])('should exclude only the dependency module files an include can reach: %o', async (typescript) => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      typescript,
+      _installedModules: [dependencyModule],
+    }))
+    expect(tsConfig.exclude).toContain('../node_modules/installed/dist/runtime/server')
+    expect(tsConfig.exclude).not.toContain('../node_modules/installed/runtime/server')
+    expect(tsConfig.exclude).not.toEqual(expect.arrayContaining([expect.stringMatching(/node_modules\/installed\/.*\*/)]))
+  })
+
+  it('should exclude the entry files of a dependency module when one of them is included', async () => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      typescript: { tsConfig: { include: ['../node_modules/installed/module.ts'] } },
+      _installedModules: [dependencyModule],
+    }))
+    expect(tsConfig.exclude).toContain('../node_modules/installed/*.ts')
+    expect(tsConfig.exclude).not.toContain('../node_modules/installed/dist/*.ts')
+  })
+
+  it('should exclude dependency module entry files the server includes can reach', async () => {
+    const { serverTsConfig } = await _generateTypes(mockNuxtWithOptions({
+      typescript: { serverTsConfig: { include: ['../node_modules/installed/dist/*'] } },
+      _installedModules: [dependencyModule],
+    }))
+    expect(serverTsConfig.exclude).toContain('../node_modules/installed/dist/*.ts')
+    expect(serverTsConfig.exclude).not.toContain('../node_modules/installed/*.ts')
+  })
+
+  it('should resolve includes against the types directory when matching dependency excludes', async () => {
+    const options = { buildDir: '/my-app/node_modules/.cache/nuxt', _installedModules: [dependencyModule] }
+
+    const unreached = await _generateTypes(mockNuxtWithOptions(options))
+    expect(unreached.tsConfig.exclude).not.toContain('../../installed/*.ts')
+
+    const reached = await _generateTypes(mockNuxtWithOptions({ ...options, typescript: { tsConfig: { include: ['../../installed/**/*'] } } }))
+    expect(reached.tsConfig.exclude).toContain('../../installed/*.ts')
+  })
+
+  it('should exclude dependency module files reached by an include that differs in case', async () => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      typescript: { tsConfig: { include: ['../node_modules/Installed/runtime/**/*'] } },
+      _installedModules: [dependencyModule],
+    }))
+    expect(tsConfig.exclude).toContain('../node_modules/installed/runtime/server')
+  })
+
+  it('should exclude dependency module files reached by an include added in prepare:types', async () => {
+    const nuxt = mockNuxtWithOptions({ _installedModules: [dependencyModule] })
+    onPrepareTypes(nuxt, (ctx) => {
+      ctx.tsConfig.include.push('../node_modules/installed/runtime/**/*')
+    })
+
+    const { tsConfig } = await _generateTypes(nuxt)
+    expect(tsConfig.exclude).toContain('../node_modules/installed/runtime/server')
+    expect(tsConfig.exclude).not.toContain('../node_modules/installed/dist/runtime/server')
+    expect(tsConfig.exclude).not.toContain('../node_modules/installed/*.ts')
+  })
+
+  it('should keep excludes added in prepare:types when an added include cannot reach a dependency', async () => {
+    const nuxt = mockNuxtWithOptions({ _installedModules: [dependencyModule] })
+    onPrepareTypes(nuxt, (ctx) => {
+      expect(ctx.tsConfig.exclude).toContain('../node_modules/installed/*.ts')
+      ctx.tsConfig.include.push('./module/components.d.ts')
+      ctx.tsConfig.exclude.push('../custom-exclude')
+    })
+
+    const { tsConfig } = await _generateTypes(nuxt)
+    expect(tsConfig.exclude).not.toEqual(expect.arrayContaining([expect.stringContaining('node_modules/installed/')]))
+    expect(tsConfig.exclude).toContain('../custom-exclude')
+  })
+
+  it('should keep user-configured dependency excludes', async () => {
+    const { tsConfig, serverTsConfig } = await _generateTypes(mockNuxtWithOptions({
+      typescript: {
+        appTsConfig: { exclude: ['../node_modules/installed/runtime/server'] },
+        serverTsConfig: { exclude: ['../node_modules/installed/*.ts'] },
+      },
+      _installedModules: [dependencyModule],
+    }))
+    expect(tsConfig.exclude).toContain('../node_modules/installed/runtime/server')
+    expect(tsConfig.exclude).not.toContain('../node_modules/installed/*.ts')
+    expect(serverTsConfig.exclude).toContain('../node_modules/installed/*.ts')
+    expect(serverTsConfig.exclude).not.toContain('../node_modules/installed/*.js')
+  })
+
+  it('should exclude dependency module files only for modules inside a layer in node_modules', async () => {
+    const nuxt = mockNuxtWithOptions({
+      _installedModules: [
+        dependencyModule,
+        { meta: { name: 'other', rawPath: '/my-app/node_modules/other/index.ts' }, entryPath: '/my-app/node_modules/other/index.ts', timings: {} },
+      ],
+    })
+    nuxt.options._layers = [
+      { config: { rootDir: '/my-app', srcDir: '/my-app' }, cwd: '/my-app', configFile: '/my-app/nuxt.config.ts' },
+      { config: { rootDir: '/my-app/node_modules/installed', srcDir: '/my-app/node_modules/installed' }, cwd: '/my-app/node_modules/installed', configFile: '/my-app/node_modules/installed/nuxt.config.ts' },
+    ]
+    const { tsConfig } = await _generateTypes(nuxt)
+    expect(tsConfig.exclude).toContain('../node_modules/installed/*.ts')
+    expect(tsConfig.exclude).toContain('../node_modules/installed/runtime/server')
+    expect(tsConfig.exclude).not.toEqual(expect.arrayContaining([expect.stringContaining('node_modules/other/')]))
   })
 
   it('should not exclude layer module runtime files from app tsconfig', async () => {
@@ -337,6 +504,210 @@ describe('tsConfig generation', () => {
     expect(nodeDeclaration).toContain(references)
   })
 
+  it('should not reference types for modules registered by path', async () => {
+    const modules = ['./modules/local', '~/modules/aliased', '/my-app/modules/absolute', 'delayed-module-0']
+    const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({ modules }))
+    for (const contents of [declaration, nodeDeclaration]) {
+      expect(contents.match(/\/\/\/ <reference types="[^"]*" \/>/g)).toEqual(['/// <reference types="delayed-module-0" />'])
+    }
+  })
+
+  it('should keep type references for a package registered by path', async () => {
+    await withTempDir(fakePackage('installed-by-path', 'export default {}'), async (rootDir) => {
+      const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        modules: [join(rootDir, 'node_modules/installed-by-path/dist/module.mjs')],
+      }))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference types="installed-by-path" />')
+      }
+    })
+  })
+
+  it('should keep type references for scoped package ids', async () => {
+    const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+      alias: { '@': '/my-app' },
+      modules: ['@scope/module', '@/modules/aliased'],
+    }))
+    for (const contents of [declaration, nodeDeclaration]) {
+      expect(contents.match(/\/\/\/ <reference types="[^"]*" \/>/g)).toEqual(['/// <reference types="@scope/module" />'])
+    }
+  })
+
+  it('should keep type references for a package registered through an alias', async () => {
+    await withTempDir(fakePackage('installed-by-alias', 'export default {}'), async (rootDir) => {
+      const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        alias: { '#installed': join(rootDir, 'node_modules/installed-by-alias') },
+        modules: ['#installed'],
+      }))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference types="installed-by-alias" />')
+      }
+    })
+  })
+
+  it('should add the declarations of a module registered by a path outside the project root', async () => {
+    await withTempDir({
+      'shared/module.mjs': 'export default {}',
+      'shared/module.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const entryPath = join(dir, 'shared/module.mjs')
+      const { tsConfig, nodeTsConfig, legacyTsConfig, declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module', rawPath: entryPath }, entryPath, timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
+      expect(tsConfig.files).toContain(join(moduleDir, 'module.d.mts'))
+      expect(legacyTsConfig.files).toContain(join(moduleDir, 'module.d.mts'))
+      expect(tsConfig.files?.[0]).toBe('./nuxt.d.ts')
+      expect(legacyTsConfig.files?.[0]).toBe('./nuxt.d.ts')
+      expect(nodeTsConfig.include).toContain(join(moduleDir, '*.mts'))
+      expect(tsConfig.exclude).toContain(join(moduleDir, '*.mts'))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).not.toContain('/// <reference types=')
+      }
+    })
+  })
+
+  it('should include the source of a module registered by a path outside the project root', async () => {
+    await withTempDir({ 'shared/module.ts': 'export default {}' }, async (dir) => {
+      const entryPath = join(dir, 'shared/module.ts')
+      const { tsConfig, nodeTsConfig, declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module', rawPath: entryPath }, entryPath, timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
+      expect(nodeTsConfig.include).toContain(join(moduleDir, '*.ts'))
+      expect(tsConfig.include).not.toContain(join(moduleDir, '*.ts'))
+      expect(tsConfig.exclude).toContain(join(moduleDir, '*.ts'))
+      expect(tsConfig.files).toBeUndefined()
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).not.toContain('/// <reference types=')
+      }
+    })
+  })
+
+  it('should add declarations from the dist directory of a module registered outside the project root', async () => {
+    await withTempDir({
+      'package/index.mjs': 'export default {}',
+      'package/dist/module.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const moduleDirPath = join(dir, 'package')
+      const { tsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module', rawPath: moduleDirPath }, entryPath: join(moduleDirPath, 'dist/module.mjs'), timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', moduleDirPath)
+      expect(tsConfig.files).toContain(join(moduleDir, 'dist/module.d.mts'))
+      expect(legacyTsConfig.files).toContain(join(moduleDir, 'dist/module.d.mts'))
+    })
+  })
+
+  it('should add the declarations of a module outside the project root registered by a relative path or alias', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      'shared/module.mjs': 'export default {}',
+      'shared/module.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const moduleDir = relative(join(rootDir, '.nuxt'), join(dir, 'shared'))
+      for (const [entryPath, rawPath] of [['../shared/module.mjs', undefined], [join(dir, 'shared/module.mjs'), '#shared/module.mjs']]) {
+        const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+          rootDir,
+          srcDir: rootDir,
+          buildDir: join(rootDir, '.nuxt'),
+          alias: { '#shared': join(dir, 'shared') },
+          _installedModules: [{ meta: { name: 'external-module', rawPath }, entryPath, timings: {} }],
+        }))
+        expect(tsConfig.files).toEqual(['./nuxt.d.ts', join(moduleDir, 'module.d.mts')])
+      }
+    })
+  })
+
+  it('should resolve an installed module from the modules directories of the nuxt instance', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      ...Object.fromEntries(Object.entries(fakePackage('layer-module', 'export default {}')).map(([path, contents]) => [join('layer', path), contents])),
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const { legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(dir, 'layer/node_modules')],
+        _installedModules: [{ meta: { name: 'layer-module', rawPath: 'layer-module' }, entryPath: 'layer-module', timings: {} }],
+      }))
+
+      expect(legacyTsConfig.include).toContain(join(relative(join(rootDir, '.nuxt'), join(dir, 'layer/node_modules/layer-module')), 'runtime'))
+    })
+  })
+
+  it('should add the declarations of the index of a module directory registered outside the project root', async () => {
+    await withTempDir({
+      'shared/index.mjs': 'export default {}',
+      'shared/index.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const entryPath = join(dir, 'shared')
+      const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module' }, entryPath, timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
+      expect(tsConfig.files).toEqual(['./nuxt.d.ts', join(moduleDir, 'index.d.mts')])
+    })
+  })
+
+  it('should add the declarations of the entry the module loader picks for a module directory registered outside the project root', async () => {
+    await withTempDir({
+      'shared/module.mjs': 'export default {}',
+      'shared/module.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+      'shared/index.mjs': 'export default {}',
+      'shared/index.d.mts': 'declare global { interface IndexAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module' }, entryPath: join(dir, 'shared'), timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
+      expect(tsConfig.files).toEqual(['./nuxt.d.ts', join(moduleDir, 'module.d.mts')])
+    })
+  })
+
+  it('should only list declarations named after the module registered outside the project root', async () => {
+    await withTempDir({
+      'shared/module.mjs': 'export default {}',
+      'shared/module.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+      'shared/other.mjs': 'export default {}',
+      'shared/other.d.ts': 'declare global { interface OtherAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const entryPath = join(dir, 'shared/module.mjs')
+      const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+        _installedModules: [{ meta: { name: 'external-module', rawPath: entryPath }, entryPath, timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'shared'))
+      expect(tsConfig.files).toEqual(['./nuxt.d.ts', join(moduleDir, 'module.d.mts')])
+    })
+  })
+
+  it('should keep the workspace from adding a module outside the project root to the app program', async () => {
+    await withTempDir({
+      'packages/example/module.mjs': 'export default {}',
+      'packages/example/module.d.mts': 'declare global { interface ExternalAugmentation { value: string } }\nexport {}\n',
+    }, async (dir) => {
+      const entryPath = join(dir, 'packages/example/module.mjs')
+      const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+        workspaceDir: dir,
+        typescript: { includeWorkspace: true },
+        _installedModules: [{ meta: { name: 'external-module', rawPath: entryPath }, entryPath, timings: {} }],
+      }))
+
+      const moduleDir = relative('/my-app/.nuxt', join(dir, 'packages/example'))
+      expect(tsConfig.include).toContain(join(relative('/my-app/.nuxt', dir), '**/*'))
+      expect(tsConfig.exclude).toContain(join(moduleDir, '*.mts'))
+      expect(tsConfig.files).toContain(join(moduleDir, 'module.d.mts'))
+    })
+  })
+
   it('should keep the generated declaration first in `include`', async () => {
     const { tsConfig, nodeTsConfig, sharedTsConfig, serverTsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
       typescript: {
@@ -352,6 +723,22 @@ describe('tsConfig generation', () => {
     expect(nodeTsConfig.include?.slice(0, 2)).toEqual(['./nuxt.node.d.ts', '../node/**/*.ts'])
     expect(sharedTsConfig.include?.slice(0, 2)).toEqual(['./nuxt.shared.d.ts', '../shared-extra/**/*.ts'])
     expect(serverTsConfig.include?.slice(0, 2)).toEqual(['./nuxt.server.d.ts', '../server-extra/**/*.ts'])
+  })
+
+  it('should keep the generated declaration first in `files`', async () => {
+    const { tsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+      typescript: { tsConfig: { files: ['../global/extra.d.ts'] } },
+    }))
+    expect(tsConfig.files).toEqual(['./nuxt.d.ts', '../global/extra.d.ts'])
+    expect(legacyTsConfig.files).toEqual(['./nuxt.d.ts', '../global/extra.d.ts'])
+  })
+
+  it('should keep a `files` entry on another drive absolute', async () => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      buildDir: 'C:/my-app/.nuxt',
+      typescript: { tsConfig: { files: ['D:/shared/extra.d.ts'] } },
+    }))
+    expect(tsConfig.files).toEqual(['./nuxt.d.ts', 'D:/shared/extra.d.ts'])
   })
 
   it('should rewrite `paths` substitutions so TS resolves them to declarations', async () => {
@@ -398,6 +785,33 @@ describe('tsConfig generation', () => {
       expect(paths[alias]?.[0], `alias-loop substitution for ${alias}`).toMatch(pattern)
       expect(paths[`${alias}-hooked`]?.[0], `resolveConfig substitution for ${alias}-hooked`).toMatch(pattern)
     }
+  })
+
+  it('should fall back to `.d.mts` declarations for an alias to a directory that holds them', async () => {
+    await withTempDir({
+      'node_modules/pkg/dist/app/index.mjs': 'export {}',
+      'node_modules/pkg/dist/app/index.d.mts': 'export {}',
+      'src/index.ts': 'export {}',
+    }, async (dir) => {
+      const nuxt = mockNuxtWithOptions({
+        rootDir: dir,
+        srcDir: dir,
+        buildDir: join(dir, '.nuxt'),
+        modulesDir: [join(dir, 'node_modules')],
+        alias: { '#esm': join(dir, 'node_modules/pkg/dist/app/'), '#src': join(dir, 'src/') },
+        _layers: [{ config: { rootDir: dir, srcDir: dir } }],
+      } as NuxtConfig)
+
+      const { tsConfig, serverTsConfig } = await _generateTypes(nuxt)
+
+      for (const config of [tsConfig, serverTsConfig]) {
+        const paths = config.compilerOptions?.paths
+        expect(paths?.['#esm']).toEqual(['../node_modules/pkg/dist/app', '../node_modules/pkg/dist/app/index.d.mts'])
+        expect(paths?.['#esm/*']).toEqual(['../node_modules/pkg/dist/app/*', '../node_modules/pkg/dist/app/*.d.mts', '../node_modules/pkg/dist/app/*/index.d.mts'])
+        expect(paths?.['#src']).toEqual(['../src'])
+        expect(paths?.['#src/*']).toEqual(['../src/*'])
+      }
+    })
   })
 
   it('should add #build after #components to paths', async () => {

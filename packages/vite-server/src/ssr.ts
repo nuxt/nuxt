@@ -5,9 +5,10 @@ import { getServerRuntime, isWithinDir, resolveSpaLoadingTemplate, useServerBuil
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { defu } from 'defu'
-import type { Plugin } from 'vite'
+import type { Plugin, ViteDevServer } from 'vite'
 
 import { distDir } from './dirs.ts'
+import { addServerHandlersTemplate } from './handlers.ts'
 import { isPrerendering } from './prerender.ts'
 import { addRouteRulesTemplate } from './route-rules.ts'
 
@@ -51,14 +52,14 @@ export function setupSSR (nuxt: Nuxt, outputDir: string): { entry: string, handl
   const unsupported = disableUnsupported(nuxt)
 
   const serverDir = resolve(outputDir, 'server')
-  const { entry, handler } = addServerEntry(nuxt, serverRuntime, prerender, addRouteRulesTemplate())
+  const { entry, handler } = addServerEntry(nuxt, serverRuntime, prerender, addRouteRulesTemplate(), addServerHandlersTemplate())
 
-  nuxt.options.vite.plugins ||= []
   nuxt.options.vite.plugins.push(
     AppServerEnvironmentsPlugin(nuxt),
     ServerEnvironmentPlugin(nuxt, serverRuntime, entry, serverDir, prerender),
-    ServerRuntimeModulesPlugin(serverRuntime),
+    ServerRuntimeModulesPlugin(nuxt, serverRuntime),
     StaticAssetsURLPlugin(nuxt),
+    HandlerImportLogPlugin(handler),
   )
 
   return { entry, handler, unsupported }
@@ -91,12 +92,15 @@ function AppServerEnvironmentsPlugin (nuxt: Nuxt): Plugin {
  * The modules the render is reached through. Everything they import is imported by absolute
  * path, so neither needs an alias of its own to resolve.
  *
- * The handler is the render and nothing else, importing no node built-in, so an environment
- * a deploy target owns can build it for whatever it runs on. The entry is what this
- * builder's own environment builds: the handler behind a node server that serves the static
- * output in front of it and listens when it is run as the main module.
+ * The handler is the render and the server handlers in front of it, importing no node
+ * built-in of its own, so an environment a deploy target owns can build it for whatever it
+ * runs on. The entry is what this builder's own environment builds: the handler behind a
+ * node server that serves the static output in front of it and listens when it is run as
+ * the main module.
  */
-function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender: boolean, routeRules: string): { entry: string, handler: string } {
+function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender: boolean, routeRules: string, serverHandlers: string): { entry: string, handler: string } {
+  const baseURL = () => JSON.stringify(nuxt.options.app.baseURL || '/')
+
   const { dst: handler } = addTemplate({
     filename: 'vite-server/server-handler.mjs',
     write: true,
@@ -105,14 +109,19 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
       `import { useRuntimeConfig } from ${JSON.stringify(useServerBuild(nuxt).runtime.runtimeConfig)}`,
       `import { createFetchHandler, createRendererOptions } from ${JSON.stringify(resolve(distDir, 'runtime/renderer'))}`,
       `import matchRouteRules from ${JSON.stringify(routeRules)}`,
+      `import findServerHandler from ${JSON.stringify(serverHandlers)}`,
       ...prerender ? [`import { createPrerenderOptions } from ${JSON.stringify(resolve(distDir, 'runtime/prerender'))}`] : [],
       '',
       `useRuntimeConfig()`,
-      `const renderer = createNuxtRenderer(createRendererOptions(useRuntimeConfig, matchRouteRules${prerender ? `, createPrerenderOptions({ sharedData: ${!!nuxt.options.experimental.sharedPrerenderData} })` : ''}))`,
-      `export const fetch = createFetchHandler(renderer, matchRouteRules)`,
+      `const renderer = createNuxtRenderer(createRendererOptions(useRuntimeConfig, matchRouteRules, ${baseURL()}${prerender ? `, createPrerenderOptions({ sharedData: ${!!nuxt.options.experimental.sharedPrerenderData} })` : ''}))`,
+      `export const fetch = createFetchHandler(renderer, matchRouteRules, ${baseURL()}, findServerHandler)`,
       `export default { fetch }`,
     ].join('\n'),
   })
+
+  // The handler imports the renderer, whose plugins import `nuxt/server`, which resolves to this
+  // module: a static import here closes that cycle.
+  const loadFetch = `() => import(${JSON.stringify(handler)}).then(module => module.fetch)`
 
   addTemplate({
     filename: 'vite-server/server.mjs',
@@ -123,7 +132,7 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
       '',
       `export * from 'nuxt/internal/server-default'`,
       '',
-      `const helpers = createServerHelpers(match, () => import(${JSON.stringify(handler)}).then(m => m.fetch), ${JSON.stringify(nuxt.options.app.baseURL || '/')})`,
+      `const helpers = createServerHelpers(match, ${loadFetch}, ${baseURL()})`,
       `export const getRouteRules = helpers.getRouteRules`,
       `export const matchRouteRules = helpers.matchRouteRules`,
       `export const serverFetch = helpers.serverFetch`,
@@ -136,7 +145,7 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
     getContents: () => [
       `import { createAppFetch } from ${JSON.stringify(resolve(distDir, 'runtime/fetch'))}`,
       '',
-      `export const fetch = createAppFetch(() => import(${JSON.stringify(handler)}).then(m => m.fetch))`,
+      `export const fetch = createAppFetch(${loadFetch})`,
     ].join('\n'),
   })
 
@@ -149,11 +158,15 @@ function addServerEntry (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, prerender
       '',
       `export { fetch }`,
       '',
-      // the dev server hands the renderer the module graph its sourcemaps live in
+      // the dev server hands the renderer the module graph its sourcemaps and styles live in
       ...nuxt.options.dev
-        ? [`export { setDevErrorContext } from ${JSON.stringify(resolve(distDir, 'runtime/dev-error'))}`, '']
+        ? [
+            `export { setDevErrorContext } from ${JSON.stringify(resolve(distDir, 'runtime/dev-error'))}`,
+            `export { setDevClientCss } from ${JSON.stringify(resolve(distDir, 'runtime/dev-css'))}`,
+            '',
+          ]
         : [],
-      `const server = import.meta.dev ? undefined : createNodeServer({ fetch, publicDir: new URL('../public/', import.meta.url) })`,
+      `const server = import.meta.dev ? undefined : createNodeServer({ fetch, publicDir: new URL('../public/', import.meta.url), baseURL: ${baseURL()} })`,
       `export default server`,
       '',
       `if (server && import.meta.main) {`,
@@ -242,6 +255,27 @@ function ServerEnvironmentPlugin (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, 
   }
 }
 
+/**
+ * Drops the report that the handler's dynamic imports leave it in the chunk of its static
+ * importer. They break the import cycle through `nuxt/server` rather than split the handler out.
+ */
+function HandlerImportLogPlugin (handler: string): Plugin {
+  let handlerId: string | undefined
+  return {
+    name: 'nuxt:vite-server:handler-import-log',
+    apply: 'build',
+    applyToEnvironment: environment => environment.config.consumer === 'server',
+    async buildStart () {
+      handlerId = (await this.resolve(handler))?.id
+    },
+    onLog (_level, log) {
+      if (log.code === 'INEFFECTIVE_DYNAMIC_IMPORT' && log.id === handlerId) {
+        return false
+      }
+    },
+  }
+}
+
 const ASSETS_URL_RE = /^(?:globalThis\.)?__(build|public)AssetsURL\(("(?:[^"\\]|\\.)*")\)$/
 
 /**
@@ -275,18 +309,45 @@ function StaticAssetsURLPlugin (nuxt: Nuxt): Plugin {
 }
 
 /**
- * Resolves the modules the renderer imports for the environment that renders.
+ * Resolves the modules of the server runtime for the environment that renders.
  *
  * Every specifier comes from the record, so this plugin never names one: the set is Nuxt's
  * to change. Each body is read when the environment loads it, so a body the renderer
  * derives from the client build is read once the client environment has built.
+ *
+ * In development, a module registered with `addServerTemplate()` is reloaded when the app
+ * templates are regenerated and its contents have changed.
  */
-export function ServerRuntimeModulesPlugin (serverRuntime: NuxtServerRuntime): Plugin {
+export function ServerRuntimeModulesPlugin (nuxt: Nuxt, serverRuntime: NuxtServerRuntime): Plugin {
   const prefix = '\0nuxt-server-runtime:'
+  /** The contents each environment loaded for each server template, by environment name. */
+  const loadedTemplates = new Map<string, Map<string, string>>()
+  let server: ViteDevServer | undefined
+
+  if (nuxt.options.dev) {
+    nuxt.hook('app:templatesGenerated', async () => {
+      for (const [name, templates] of loadedTemplates) {
+        const environment = server?.environments[name]
+        if (!environment) { continue }
+        for (const [specifier, loaded] of templates) {
+          const code = await serverRuntime.modules[specifier]!.code()
+          if (code === loaded) { continue }
+          templates.set(specifier, code)
+          const module = environment.moduleGraph.getModuleById(prefix + specifier)
+          if (module) {
+            await environment.reloadModule(module)
+          }
+        }
+      }
+    })
+  }
 
   return {
     name: 'nuxt:vite-server:server-runtime',
     applyToEnvironment: environment => environment.config.consumer === 'server',
+    configureServer (devServer) {
+      server = devServer
+    },
     resolveId: {
       order: 'pre',
       handler: id => id in serverRuntime.modules ? prefix + id : undefined,
@@ -295,8 +356,16 @@ export function ServerRuntimeModulesPlugin (serverRuntime: NuxtServerRuntime): P
       order: 'pre',
       async handler (id) {
         if (!id.startsWith(prefix)) { return }
-        const module = serverRuntime.modules[id.slice(prefix.length)]
-        return module ? { code: await module.code(), map: null } : undefined
+        const specifier = id.slice(prefix.length)
+        const module = serverRuntime.modules[specifier]
+        if (!module) { return }
+        const code = await module.code()
+        if (nuxt.options.dev && Object.hasOwn(nuxt.options._serverTemplates, specifier)) {
+          const { name } = this.environment
+          const templates = loadedTemplates.get(name) ?? new Map<string, string>()
+          loadedTemplates.set(name, templates.set(specifier, code))
+        }
+        return { code, map: null }
       },
     },
   }
@@ -312,7 +381,9 @@ function disableUnsupported (nuxt: Nuxt): string[] {
   // the renderer's module for it has been loaded in the same build
   if (nuxt.options.features.inlineStyles) {
     nuxt.options.features.inlineStyles = false
-    unsupported.push('inlined styles (stylesheets are linked instead)')
+    if (nuxt.options._layers?.some(layer => layer.config.features?.inlineStyles)) {
+      unsupported.push('inlined styles (stylesheets are linked instead)')
+    }
   }
   if (nuxt.options.experimental.componentIslands && nuxt.options.experimental.componentIslands !== 'auto') {
     unsupported.push('server components and islands')

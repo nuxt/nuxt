@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test'
-import { expect, fixtureDir, test } from './test-utils'
+import { parse } from 'devalue'
+import { isNitropack } from '../matrix'
+import { consoleLogs, expect, fixtureDir, test } from './test-utils'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -25,6 +27,21 @@ function collectErrors (page: Page) {
   return errors
 }
 
+const revivers = {
+  NuxtError: (data: unknown) => data,
+  EmptyShallowRef: () => undefined,
+  EmptyRef: () => undefined,
+  ShallowRef: (data: unknown) => data,
+  ShallowReactive: (data: unknown) => data,
+  Reactive: (data: unknown) => data,
+}
+
+/** The error a browser reads out of the payload of a document. */
+function payloadError (html: string): Record<string, any> | undefined {
+  const contents = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1]
+  return contents ? (parse(contents, revivers) as { error?: Record<string, any> }).error : undefined
+}
+
 test.describe('SSR Streaming', () => {
   test('streams a shell with the bootstrap script and IIFE', async ({ fetch, isDev }) => {
     const res = await fetch('/')
@@ -40,6 +57,17 @@ test.describe('SSR Streaming', () => {
     }
   })
 
+  test('dev logs are attached to streamed and buffered renders', async ({ fetch, isDev }) => {
+    test.skip(!isDev, 'the dev-server-logs plugin only runs in development')
+
+    for (const path of ['/dev-logs', '/dev-logs?no-stream']) {
+      const html = await fetch(path).then(r => r.text())
+
+      expect(html.match(/data-nuxt-logs=/g)).toHaveLength(1)
+      expect(html).toContain('logged during streamed render')
+    }
+  })
+
   test('sends prefetch hints in the shell rather than the link header', async ({ fetch, isDev }) => {
     test.skip(isDev, 'dev sends no resource hints in the link header')
     const res = await fetch('/')
@@ -47,7 +75,7 @@ test.describe('SSR Streaming', () => {
 
     expect(res.headers.get('link')).toContain('rel="modulepreload"')
     expect(res.headers.get('link')).not.toContain('rel="prefetch"')
-    expect(html).toMatch(/<link rel="prefetch"[^>]* data-href="[^"]+\.js"/)
+    expect(html).toMatch(/<template data-nuxt-prefetch>(?:<link [^>]+>)*<link rel="prefetch"[^>]* href="[^"]+\.js"/)
   })
 
   test('synchronous head tags land in the shell <head>', async ({ fetch }) => {
@@ -61,12 +89,12 @@ test.describe('SSR Streaming', () => {
     expect(html).toContain('window.__unhead__.push(')
   })
 
-  test('async page streams head updates via suspense chunks', async ({ fetch }) => {
+  test('head tags registered after an await in page setup land in the shell <head>', async ({ fetch }) => {
     const html = await fetch('/async-head').then(r => r.text())
 
-    expect(html).toContain('Async Head Title')
-    expect(html).toContain('Async description from suspense')
-    expect(html).toContain('window.__unhead__.push(')
+    const head = html.slice(0, html.indexOf('</head>'))
+    expect(head).toContain('<title>Async Head Title</title>')
+    expect(head).toContain('Async description from suspense')
   })
 
   // late JSON-LD/noscript/bodyClose tags come back as real markup, only
@@ -195,15 +223,17 @@ test.describe('SSR Streaming', () => {
     expect(html).not.toContain('window.__unhead__.push(')
   })
 
-  test('navigateTo() from a page is honored as a redirect', async ({ baseURL }) => {
-    const res = await fetchRaw(baseURL, '/redirect', { redirect: 'manual' })
-    expect(res.status).toBe(307)
-    expect(res.headers.get('location')).toBe('/')
+  for (const [source, path] of [['page middleware', '/redirect'], ['page setup', '/redirect-setup']] as const) {
+    test(`navigateTo() from ${source} is honored as a redirect`, async ({ baseURL }) => {
+      const res = await fetchRaw(baseURL, path, { redirect: 'manual' })
+      expect(res.status).toBe(307)
+      expect(res.headers.get('location')).toBe('/')
 
-    const body = await res.text()
-    expect(body).not.toContain('window.__unhead__={_q:[]')
-    expect(body).not.toMatch(/<body[^>]*>this content must never reach the client/)
-  })
+      const body = await res.text()
+      expect(body).not.toContain('window.__unhead__={_q:[]')
+      expect(body).not.toMatch(/<body[^>]*>this content must never reach the client/)
+    })
+  }
 
   test('bot user-agent falls back to buffered response', async ({ baseURL }) => {
     const html = await fetchRaw(baseURL, '/', { headers: { 'user-agent': 'Googlebot/2.1' } }).then(r => r.text())
@@ -243,10 +273,260 @@ test.describe('SSR Streaming', () => {
     await expect(page.locator('[data-testid="shell-text"]')).toHaveCount(0)
   })
 
-  // `/late-status` sets `418` after an await, once a streamed shell has committed the status
-  test('a post-await setResponseStatus is dropped when streaming, applied when buffered', async ({ baseURL }) => {
-    expect((await fetchRaw(baseURL, '/late-status')).status).toBe(200)
+  test('an unhandled error after the shell reaches the client masked', async ({ fetch, isDev }) => {
+    const res = await fetch('/error-unhandled')
+    const html = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(html).toContain('shell content before the unhandled error')
+    expect(html).toContain(BOOTSTRAP)
+
+    if (isDev) {
+      expect(payloadError(html)!.message).toBe('Mid-stream unhandled failure')
+    } else {
+      expect(payloadError(html)).toMatchObject({
+        status: 500,
+        statusText: 'Internal Server Error',
+        message: 'Internal Server Error',
+        data: undefined,
+        unhandled: true,
+      })
+      expect(html).not.toContain('Mid-stream unhandled failure')
+    }
+  })
+
+  test('an upstream failure after the shell keeps its status and drops its data', async ({ fetch, isDev }) => {
+    test.skip(isDev, 'development exposes the error the app threw')
+
+    const res = await fetch('/error-upstream')
+    const html = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(html).toContain('shell content before the upstream failure')
+    expect(payloadError(html)).toMatchObject({
+      status: 502,
+      statusText: 'Bad Gateway',
+      message: 'Bad Gateway',
+      data: undefined,
+    })
+    expect(html).not.toContain('upstream-secret')
+    expect(html).not.toContain('internal-api')
+  })
+
+  test('a render hook failing after the shell still sends the error in the payload', async ({ fetch, isDev }) => {
+    test.skip(isDev, 'development exposes the error the app threw')
+
+    const res = await fetch('/error-in-hook')
+    const html = await res.text()
+
+    expect(res.status).toBe(200)
+    expect(html).toContain('hook error shell content')
+    expect(payloadError(html)).toMatchObject({
+      status: 502,
+      statusText: 'Bad Gateway',
+      message: 'Bad Gateway',
+      data: undefined,
+    })
+    expect(html).not.toContain('upstream-secret')
+    expect(html).not.toContain('internal-api')
+    expect(html.trimEnd()).toMatch(/<\/body><\/html>$/)
+  })
+
+  test('client renders the masked error page after a mid-stream unhandled error', async ({ page, goto, isDev }) => {
+    test.skip(isDev, 'development shows the error the app threw, with the dev overlay')
+
+    await goto('/error-unhandled')
+
+    await expect(page.locator('body')).toContainText('Internal Server Error')
+    await expect(page.locator('body')).not.toContainText('HTTPError')
+    await expect(page.locator('body')).not.toContainText('Mid-stream unhandled failure')
+    await expect(page.locator('[data-testid="shell-text"]')).toHaveCount(0)
+  })
+
+  test('a post-await setResponseStatus in page setup is applied when streaming', async ({ baseURL }) => {
+    expect((await fetchRaw(baseURL, '/late-status')).status).toBe(418)
     expect((await fetchRaw(baseURL, '/late-status', { headers: { 'user-agent': 'Googlebot/2.1' } })).status).toBe(418)
+  })
+
+  test('a post-await setResponseStatus in a page child is dropped when streaming, applied when buffered', async ({ baseURL }) => {
+    expect((await fetchRaw(baseURL, '/late-status-child')).status).toBe(200)
+    expect((await fetchRaw(baseURL, '/late-status-child', { headers: { 'user-agent': 'Googlebot/2.1' } })).status).toBe(418)
+  })
+
+  test('a fatal error after an await in page setup renders the error page with its status', async ({ baseURL }) => {
+    const res = await fetchRaw(baseURL, '/item/missing')
+    const html = await res.text()
+
+    expect(res.status).toBe(404)
+    expect(html).toContain('Item not found')
+    expect(html).not.toContain('window.__unhead__={_q:[]')
+  })
+
+  test('an async page streams the children it renders after its setup', async ({ baseURL }) => {
+    const id = String(Math.random())
+    const release = () => fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
+    try {
+      const res = await fetchRaw(baseURL, `/item/known?gate=${id}`, { signal: AbortSignal.timeout(5000) })
+      expect(res.status).toBe(200)
+
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      const readUntil = async (marker: string) => {
+        while (!html.includes(marker)) {
+          const { done, value } = await reader.read()
+          if (done) { return }
+          html += decoder.decode(value, { stream: true })
+        }
+      }
+
+      await readUntil('Item known')
+      expect(html, 'the page must stream while its child is held').toContain('Item known')
+      expect(html).not.toContain('slow item child')
+
+      await release()
+      await readUntil('slow item child (resolved after 300ms)')
+      expect(html).toContain('slow item child (resolved after 300ms)')
+    } finally {
+      await release()
+    }
+  })
+
+  test('nested pages decide the status of a streamed response', async ({ baseURL }) => {
+    const missing = await fetchRaw(baseURL, '/nested-item/missing')
+    expect(missing.status).toBe(404)
+    expect(await missing.text()).toContain('Nested item not found')
+
+    const known = await fetchRaw(baseURL, '/nested-item/known')
+    expect(known.status).toBe(200)
+    const html = await known.text()
+    expect(html).toContain('nested parent')
+    expect(html).toContain('Nested item known')
+  })
+
+  for (const wrap of ['component', 'transition', 'keepalive', 'element']) {
+    test(`a page rendered in a custom <NuxtPage> slot decides the status (${wrap} wrapper)`, async ({ baseURL }) => {
+      const missing = await fetchRaw(baseURL, `/slotted/missing?wrap=${wrap}`)
+      expect(missing.status).toBe(404)
+      expect(await missing.text()).toContain('Slotted item not found')
+
+      const known = await fetchRaw(baseURL, `/slotted/known?wrap=${wrap}`)
+      expect(known.status).toBe(200)
+      expect(await known.text()).toContain('Slotted item known')
+    })
+
+    test(`a page rendered in a custom <NuxtPage> slot hydrates (${wrap} wrapper)`, async ({ page, goto }) => {
+      const errors = collectErrors(page)
+      await goto(`/slotted/known?wrap=${wrap}`)
+
+      await expect(page.locator('h1').first()).toHaveText('Slotted item known')
+      expect(errors).toEqual([])
+      expect(consoleLogs(page).filter(log => log.text.includes('Hydration'))).toEqual([])
+    })
+  }
+
+  for (const options of [
+    { page: 'named', name: 'NamedTypePage', inheritAttrs: 'false' },
+    { page: 'unnamed', name: '', inheritAttrs: '' },
+  ]) {
+    test(`a custom <NuxtPage> slot reads the options of the ${options.page} page component`, async ({ baseURL, page, goto }) => {
+      const html = await fetchRaw(baseURL, `/type-name/${options.page}`).then(r => r.text())
+      const text = (testId: string) => html.match(new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`))?.[1]?.trim()
+      expect(html).toContain(`${options.page} type page`)
+      expect(text('type-name')).toBe(options.name)
+      // the route name (`type-name-named`) or the file name (`named`), depending on the build
+      expect(text('type-__name')).toMatch(new RegExp(`(?:^|-)${options.page}$`))
+      expect(text('type-inherit-attrs')).toBe(options.inheritAttrs)
+      expect(html).toContain(options.inheritAttrs ? 'data-attr="from-slot"' : 'data-fallthrough="from-slot"')
+
+      const errors = collectErrors(page)
+      await goto(`/type-name/${options.page}`)
+      await expect(page.getByTestId('type-name')).toHaveText(options.name)
+      await expect(page.getByTestId('type-__name')).toHaveText(text('type-__name')!)
+      await expect(page.getByTestId('type-inherit-attrs')).toHaveText(options.inheritAttrs)
+      expect(errors).toEqual([])
+      expect(consoleLogs(page).filter(log => log.text.includes('Hydration'))).toEqual([])
+    })
+  }
+
+  test('a custom <NuxtPage> slot reads the page props and passes slot content to the page', async ({ baseURL, page, goto }) => {
+    const html = await fetchRaw(baseURL, '/type-name/props/abc').then(r => r.text())
+    expect(html).toContain('props type page abc')
+    expect(html).toMatch(/data-testid="type-props-id"[^>]*>\s*abc\s*</)
+    expect(html).toContain('content from the slot')
+
+    const errors = collectErrors(page)
+    await goto('/type-name/props/abc')
+    await expect(page.getByTestId('type-props-id')).toHaveText('abc')
+    await expect(page.locator('section')).toContainText('content from the slot')
+    expect(errors).toEqual([])
+    expect(consoleLogs(page).filter(log => log.text.includes('Hydration'))).toEqual([])
+  })
+
+  test('the shell does not wait for a slow sibling of the page in a custom <NuxtPage> slot', async ({ baseURL }) => {
+    const id = String(Math.random())
+    const release = () => fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
+    try {
+      const res = await fetchRaw(baseURL, `/slotted/known?wrap=element&gate=${id}`, { signal: AbortSignal.timeout(5000) })
+      expect(res.status).toBe(200)
+
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      const readUntil = async (marker: string) => {
+        while (!html.includes(marker)) {
+          const { done, value } = await reader.read()
+          if (done) { return }
+          html += decoder.decode(value, { stream: true })
+        }
+      }
+
+      await readUntil('Slotted item known')
+      expect(html, 'the page must stream while its sibling is held').toContain('Slotted item known')
+      expect(html).not.toContain('gated sibling')
+
+      await release()
+      await readUntil('gated sibling')
+      expect(html).toContain('gated sibling')
+    } finally {
+      await release()
+    }
+  })
+
+  // repeated, as a layout renders differently once its async component has loaded
+  test('a layout that awaits holds the status for itself and its page', async ({ baseURL }) => {
+    for (let i = 0; i < 2; i++) {
+      const missing = await fetchRaw(baseURL, '/layout-item/missing')
+      expect(missing.status).toBe(404)
+      expect(await missing.text()).toContain('Layout item not found')
+
+      const refused = await fetchRaw(baseURL, '/layout-item/known?fail')
+      expect(refused.status).toBe(403)
+      expect(await refused.text()).toContain('Layout refused')
+
+      const known = await fetchRaw(baseURL, '/layout-item/known')
+      expect(known.status).toBe(200)
+      const html = await known.text()
+      expect(html).toContain('slow layout')
+      expect(html).toContain('Layout item known')
+    }
+  })
+
+  test('a request aborted while the status is held stops waiting for the page', async ({ baseURL }) => {
+    test.skip(isNitropack, 'nitropack v2 middleware cannot observe the render it wraps')
+    const id = String(Math.random())
+    const state = () => fetchRaw(baseURL, `/api/release-gate?id=${id}`).then(r => r.json() as Promise<{ waiting: boolean, status: number | null }>)
+
+    const controller = new AbortController()
+    const request = fetchRaw(baseURL, `/abort-wait?id=${id}`, { signal: controller.signal }).catch(() => {})
+    await expect.poll(async () => (await state()).waiting).toBe(true)
+
+    controller.abort()
+    await request
+    await expect.poll(async () => (await state()).status, { timeout: 5000 }).toBe(499)
+
+    await fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
+    expect((await fetchRaw(baseURL, '/')).status).toBe(200)
   })
 
   // the `/nonce` fixture plugin stamps `test-csp-nonce` on the head scripts

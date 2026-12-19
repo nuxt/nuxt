@@ -13,6 +13,7 @@ import type { NuxtIslandContext, NuxtIslandResponse } from '#app/types'
 import { traceAsync } from '#app/internal/tracing'
 import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
+import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 import { createSSRContext } from 'nuxt/internal/renderer/app'
 import { patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
@@ -23,7 +24,7 @@ import { createEvent } from '../utils/base'
 import { applyIslandPrerenderHints } from '../utils/prerender'
 import { recordDevClientCss } from '../utils/renderer/dev-client-css'
 
-import { rendererInstance } from '../utils/renderer/options'
+import { isNullBodyStatus, rendererInstance } from '../utils/renderer/options'
 import { prerenderRenderingURLs } from '../utils/cache'
 import { useKV } from 'nitro/kv'
 import type { Storage } from 'unstorage'
@@ -46,46 +47,50 @@ type IslandRenderResult = NuxtIslandResponse | RawIslandResponse
  */
 const inFlightIslands: Map<string, Promise<IslandRenderResult>> | null = import.meta.prerender ? new Map() : null
 
-export default {
-  async fetch (request: Request): Promise<Response> {
-    const event = createEvent(request)
-    try {
-      event.res.headers.set('content-type', 'application/json;charset=utf-8')
-      event.res.headers.set('x-powered-by', 'Nuxt')
+async function handleIsland (event: H3Event): Promise<Response> {
+  try {
+    event.res.headers.set('content-type', 'application/json;charset=utf-8')
+    event.res.headers.set('x-powered-by', 'Nuxt')
 
-      if (!import.meta.prerender) {
-        return toResponse(event, await renderIsland(event))
-      }
-
-      const islandPath = event.url.pathname
-      const stack = prerenderRenderingURLs!.getStore()
-      if (stack?.includes(islandPath)) {
-        const chain = [...stack, islandPath].map(url => `"${url}"`).join(' -> ')
-        throw new HTTPError({
-          status: 508,
-          statusText: `Loop detected while prerendering island "${islandPath}" (${chain}).`,
-        })
-      }
-
-      // Only a render holding no claim of its own may wait on another, or two nested island
-      // renders could await each other's claim and hang the build.
-      if (!stack?.some(url => url.startsWith(ISLAND_PATH_PREFIX))) {
-        // a raw response cannot be shared, so fall through and render our own
-        const shared = await inFlightIslands!.get(islandPath)
-        if (shared && !('raw' in shared)) {
-          return toResponse(event, shared)
-        }
-      }
-
-      return toResponse(event, await prerenderIsland(event, islandPath))
-    } catch (error) {
-      if (import.meta.prerender) {
-        applyIslandPrerenderHints(event)
-      }
-      rethrowWithResponseHeaders(event, error)
+    if (!import.meta.prerender) {
+      return toResponse(event, await renderIsland(event))
     }
-  },
+
+    const islandPath = event.url.pathname
+    const stack = prerenderRenderingURLs!.getStore()
+    if (stack?.includes(islandPath)) {
+      const chain = [...stack, islandPath].map(url => `\`${url}\``).join(' -> ')
+      prerenderDiagnostics.NUXT_E8019({ url: islandPath, chain })
+      return new FastResponse(null, { status: 508, statusText: 'Loop Detected' })
+    }
+
+    // Only a render holding no claim of its own may wait on another, or two nested island
+    // renders could await each other's claim and hang the build.
+    if (!stack?.some(url => url.startsWith(ISLAND_PATH_PREFIX))) {
+      // a raw response cannot be shared, so fall through and render our own
+      const shared = await inFlightIslands!.get(islandPath)
+      if (shared && !('raw' in shared)) {
+        return toResponse(event, shared)
+      }
+    }
+
+    return toResponse(event, await prerenderIsland(event, islandPath))
+  } catch (error) {
+    if (import.meta.prerender) {
+      applyIslandPrerenderHints(event)
+    }
+    rethrowWithResponseHeaders(event, error)
+  }
 }
+
+const handler: ((event: H3Event) => Promise<Response>) & { fetch: (request: Request) => Promise<Response> } = Object.assign(
+  (event: H3Event) => handleIsland(event),
+  {
+    fetch: (request: Request) => handleIsland(createEvent(request)),
+  },
+)
+
+export default handler
 
 function toResponse (event: H3Event, result: IslandRenderResult): Response {
   if (import.meta.prerender) {
@@ -93,7 +98,7 @@ function toResponse (event: H3Event, result: IslandRenderResult): Response {
   }
   return 'raw' in result
     ? returnRenderResponse(rendererInstance.options, event, result.raw)
-    : new FastResponse(JSON.stringify(result), event.res)
+    : new FastResponse(isNullBodyStatus(event.res.status) ? null : JSON.stringify(result), event.res)
 }
 
 function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRenderResult> {
@@ -144,7 +149,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     if (ssrContext['~renderResponse'] && (err as Error)?.message === 'skipping render') {
       return {} as Awaited<ReturnType<typeof renderer.renderToString>>
     }
-    await ssrContext.nuxt?.hooks.callHook('app:error', err)
+    await ssrContext.nuxt?.hooks.callHook('app:error', err)?.catch((hookError: unknown) => console.error('[nuxt] Error in `app:error` hook', hookError))
     throw err
   })
 
@@ -194,7 +199,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
 
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
-    head: mergeIslandHead(ssrContext.head.entries.values()),
+    head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),

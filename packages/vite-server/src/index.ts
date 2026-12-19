@@ -1,21 +1,29 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'pathe'
-import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, getLayerDirectories, logger } from '@nuxt/kit'
-import { bundlerDiagnostics, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
+import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, logger } from '@nuxt/kit'
+import { assertSupportedRouteRuleKey, bundlerDiagnostics, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import { joinURL } from 'ufo'
-import type { Nuxt } from '@nuxt/schema'
+import type { Nuxt, NuxtServerBuilderMeta } from '@nuxt/schema'
 
 import { distDir } from './dirs.ts'
 import { setupSSR } from './ssr.ts'
+import { SERVER_ONLY_RULES } from './route-rules.ts'
 import { setupDevServer } from './dev.ts'
 import { BuildEnvironmentsPlugin, DocumentPlugin, EntryImportMapPlugin, documentPath } from './document.ts'
+import { unservedServerHandlers } from './handlers.ts'
 import { finishStaticOutput, writeStaticOutput } from './output.ts'
 import { RUNTIME_CONFIG_ID, RuntimeConfigPlugin } from './runtime-config.ts'
 import { SpaDocumentPlugins, rendersSpaDocument } from './spa-document.ts'
 import { isPrerendering, manifestTimestamp, prerenderRoutes, writeAppManifest } from './prerender.ts'
 import { DeployTargetPlugin } from './target.ts'
+
+export const meta: NuxtServerBuilderMeta = {
+  contract: 1,
+  serverApis: ['nuxt'],
+  serverBuild: 'environment',
+}
 
 /**
  * Experimental server builder implemented with Vite alone.
@@ -28,26 +36,24 @@ import { DeployTargetPlugin } from './target.ts'
  * `nuxt generate` crawls that server at the end of the build, leaving the public directory
  * as the whole deployable.
  *
- * Features that need a server runtime are unsupported: server routes and middleware,
- * route rules an HTTP layer answers (caching, proxying, CORS), and composables that need more of a request than the
- * platform provides. Modules work to the extent that they do not require one:
+ * With SSR enabled, server handlers registered for the `nuxt` server API are served in front
+ * of the renderer: in development, from the built server, and while prerendering.
+ *
+ * Features that need a server runtime are unsupported: server middleware, server handlers
+ * without a `nuxt` variant, the `server/` directory, server plugins, route rules an HTTP
+ * layer answers (caching, proxying, CORS), and composables that need more of a request than
+ * the platform provides. Modules work to the extent that they do not require one:
  * `useNitro()` throws and the `nitro:config` / `nitro:init` hooks never fire.
  */
 export function bundle (nuxt: Nuxt): Promise<void> {
-  if (nuxt.options.builder !== '@nuxt/vite-builder') {
-    throw new Error('`@nuxt/vite-server` requires the Vite builder.')
-  }
-
   const outputDir = resolve(nuxt.options.rootDir, nuxt.options.nitro.output?.dir || '.output')
 
   // a deploy target resolves its own configuration file, and the paths written inside it,
   // from vite's root, and writes its artifact to the `build.outDir` the environments this
   // builder does not configure inherit; both of Nuxt's defaults for those are inside `srcDir`
-  if (nuxt.options.vite.root === nuxt.options.srcDir) {
-    nuxt.options.vite.root = nuxt.options.rootDir
-  }
-  nuxt.options.vite.build ||= {}
+  nuxt.options.vite.root ??= nuxt.options.rootDir
   nuxt.options.vite.build.outDir ||= outputDir
+  const document = documentPath(nuxt.options.vite.root)
 
   let publicDir = resolve(outputDir, 'public')
   const ssr = nuxt.options.ssr !== false
@@ -62,7 +68,6 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     targetLabel: 'deploy target',
     output: { dir: () => outputDir, publicDir: () => publicDir },
     capabilities: { server: ssr && !prerender, dev: true },
-    buildsSeparately: false,
     // neither `nitro` nor `nitro/runtime-config` resolves in a build without nitro
     runtime: {
       fetch: ssr ? resolve(nuxt.options.buildDir, 'vite-server/fetch.mjs') : resolve(distDir, 'runtime/fetch'),
@@ -85,13 +90,16 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     addServerEntryAlias(nuxt, server.handler)
   }
 
+  for (const key in nuxt.options.routeRules) {
+    assertSupportedRouteRuleKey(key, 'any')
+  }
+
   warnExperimental(nuxt, { ssr, unsupported: server?.unsupported ?? [] })
 
   setupAppManifest(nuxt, prerender)
 
   // Registered at the root rather than through `addVitePlugin`, which scopes plugins to
   // an environment, where an app-level `buildApp` hook is never called.
-  nuxt.options.vite.plugins ||= []
   nuxt.options.vite.plugins.push(BuildEnvironmentsPlugin(nuxt), RuntimeConfigPlugin(nuxt))
   if (deployTarget) {
     nuxt.options.vite.plugins.push(deployTarget.plugin)
@@ -112,7 +120,7 @@ export function bundle (nuxt: Nuxt): Promise<void> {
       build: {
         outDir: publicDir,
         emptyOutDir: true,
-        rolldownOptions: { input: { index: documentPath(nuxt) } },
+        rolldownOptions: { input: { index: document } },
       },
     })
 
@@ -120,7 +128,9 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     // the directory `output.publicDir()` reports and the one the output is finished in
     // place from, so a configured value is reported and replaced rather than merged
     if (resolve(nuxt.options.rootDir, client.build.outDir) !== publicDir) {
-      bundlerDiagnostics.NUXT_B7024({ outDir: client.build.outDir, publicDir })
+      if (buildsOrServes(nuxt)) {
+        bundlerDiagnostics.NUXT_B7024({ outDir: client.build.outDir, publicDir })
+      }
       client.build.outDir = publicDir
     }
 
@@ -128,8 +138,10 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     // to it, and takes the app entry with it, so it is reported and replaced too
     const input = client.build.rolldownOptions.input
     if (typeof input !== 'object' || Array.isArray(input)) {
-      bundlerDiagnostics.NUXT_B7025({ input: JSON.stringify(input) })
-      client.build.rolldownOptions.input = { index: documentPath(nuxt) }
+      if (buildsOrServes(nuxt)) {
+        bundlerDiagnostics.NUXT_B7025({ input: JSON.stringify(input) })
+      }
+      client.build.rolldownOptions.input = { index: document }
     }
 
     nuxt.options.vite.$client = client
@@ -147,22 +159,22 @@ export function bundle (nuxt: Nuxt): Promise<void> {
         }
       },
     })
-    addVitePlugin(() => [DocumentPlugin(nuxt), EntryImportMapPlugin()], { server: false })
+    addVitePlugin(() => [DocumentPlugin(nuxt, document), EntryImportMapPlugin()], { server: false })
   }
 
   if (nuxt.options.dev) {
     addPlugin(resolve(nuxt.options.appDir, 'plugins/dev-error-overlay.client'))
-    setupDevServer(nuxt, server?.entry)
+    setupDevServer(nuxt, document, server?.entry)
   } else {
     nuxt.hook('build:done', async () => {
-      await writeStaticOutput(nuxt, publicDir, { ssr, prerender })
+      await writeStaticOutput(nuxt, publicDir, { ssr })
       if (!prerender || !handler) { return }
 
       const routes = await prerenderRoutes(nuxt, { publicDir, handler })
       if (nuxt.options.experimental.appManifest) {
         await writeAppManifest(nuxt, publicDir, routes)
       }
-      await finishStaticOutput(outputDir, publicDir)
+      await finishStaticOutput(outputDir)
     })
   }
 
@@ -202,7 +214,8 @@ function setupAppManifest (nuxt: Nuxt, prerender: boolean): void {
     return
   }
 
-  const buildId = nuxt.options.runtimeConfig.app.buildId ||= nuxt.options.buildId
+  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
 
   // the bundle inlines an empty list: the crawl that discovers the routes runs afterwards
   const { dst } = addTemplate({
@@ -217,17 +230,20 @@ function setupAppManifest (nuxt: Nuxt, prerender: boolean): void {
 }
 
 /**
- * Rules a request has to reach a server runtime to be answered: this builder brings none, so
- * nothing caches, proxies or negotiates CORS for a request it serves.
+ * Whether this load builds or serves the project. `nuxt prepare` only generates types, and
+ * `@nuxt/test-utils` loads a project to read its Vite config, so neither should report the shape
+ * of a build.
  */
-const SERVER_ONLY_RULES = new Set(['cache', 'swr', 'isr', 'proxy', 'cors'])
+function buildsOrServes (nuxt: Nuxt): boolean {
+  return !nuxt.options._prepare && !nuxt.options.test
+}
 
 function warnExperimental (nuxt: Nuxt, build: { ssr: boolean, unsupported: string[] }) {
+  if (!buildsOrServes(nuxt)) { return }
+
   const unsupported = [...build.unsupported]
 
-  if (nuxt.options.serverHandlers.length || getLayerDirectories(nuxt).some(dirs => existsSync(dirs.server))) {
-    unsupported.push('server routes and server middleware')
-  }
+  unsupported.push(...unservedServerHandlers(nuxt, build.ssr))
   const routeRules = Object.values(nuxt.options.routeRules || {})
   const ignoredRules = [...new Set(routeRules.flatMap(rules => Object.keys(rules || {}).filter(key => SERVER_ONLY_RULES.has(key))))]
   if (ignoredRules.length) {

@@ -1,9 +1,10 @@
 import { NUXT_PRERENDER_ERROR_PAGES } from 'nuxt/internal/renderer-config'
 
-import { NUXT_ERROR_SIGNATURE, describeError, isExpectedError } from './error'
+import { NUXT_ERROR_SIGNATURE, describeError, isExpectedError, withLegacyStatus } from './error'
 import type { DescribedError, SSRError } from './error'
 import type { DevErrorReport } from '../dev-error'
 import { mergeHeaders } from './headers'
+import { isRenderingError, runInErrorRender } from './render-context'
 import type { NuxtRendererOptions, RendererEvent } from './runtime'
 
 /**
@@ -13,6 +14,11 @@ import type { NuxtRendererOptions, RendererEvent } from './runtime'
  */
 export async function renderErrorResponse (runtime: NuxtRendererOptions, event: RendererEvent, error: unknown, render: (ssrError: SSRError) => Promise<Response>): Promise<Response> {
   const described = describeError(error)
+
+  if (isRenderingError()) {
+    await captureError(runtime, event, error, ['error-page'])
+    return staticErrorResponse(runtime, event, described, undefined)
+  }
 
   await captureError(runtime, event, error)
   const devError = import.meta.dev
@@ -25,7 +31,8 @@ export async function renderErrorResponse (runtime: NuxtRendererOptions, event: 
 
   let rendered: Response
   try {
-    rendered = await render(await toSSRError(described, error, event))
+    const ssrError = await toSSRError(described, error, event)
+    rendered = await runInErrorRender(() => render(ssrError))
   } catch (nested) {
     await captureError(runtime, event, nested, ['error-page'])
     return staticErrorResponse(runtime, event, described, devError)
@@ -58,6 +65,11 @@ export async function captureError (runtime: NuxtRendererOptions, event: Rendere
   }
 }
 
+/** The error a payload carries for a render that failed, as the app is allowed to see it. */
+export function toPayloadError (error: unknown, event: RendererEvent): Promise<SSRError> {
+  return toSSRError(describeError(error), error, event)
+}
+
 /** The error page of last resort, for when the app's own error page cannot render either. */
 async function staticErrorResponse (runtime: NuxtRendererOptions, event: RendererEvent, described: DescribedError, devError: DevErrorReport | undefined): Promise<Response> {
   const headers = mergeHeaders(new Headers(event.res.headers), described.headers)
@@ -82,7 +94,7 @@ async function staticErrorResponse (runtime: NuxtRendererOptions, event: Rendere
 /** The caught error in the shape `error.vue` receives through the payload. */
 async function toSSRError (described: DescribedError, error: unknown, event: RendererEvent): Promise<SSRError> {
   const candidate = (error || {}) as { fatal?: boolean, unhandled?: boolean, stack?: string, cause?: unknown }
-  const ssrError = {
+  const ssrError = withLegacyStatus({
     status: described.status,
     statusText: described.statusText,
     message: described.message,
@@ -92,7 +104,7 @@ async function toSSRError (described: DescribedError, error: unknown, event: Ren
     url: event.url.href,
     ...(import.meta.dev && { stack: candidate.stack }),
     [NUXT_ERROR_SIGNATURE]: true,
-  } as unknown as SSRError
+  }) as SSRError
 
   if (import.meta.dev && candidate.cause !== undefined) {
     const { serializeErrorCause } = await import('nuxt/internal/dev-error')
@@ -116,7 +128,7 @@ const STATUS_TEXT: Record<number, string> = {
 /** The status of a static error page (`404.html` etc.) the build prerenders. */
 export function isPrerenderedErrorPage (pathname: string): number | undefined {
   const status = Number(ERROR_PAGE_RE.exec(pathname)?.[1])
-  return status && (NUXT_PRERENDER_ERROR_PAGES as number[]).includes(status) ? status : undefined
+  return status && NUXT_PRERENDER_ERROR_PAGES.includes(status) ? status : undefined
 }
 
 /**
@@ -128,12 +140,12 @@ export function getPrerenderedErrorPage (event: RendererEvent): SSRError | undef
   if (!status) { return undefined }
 
   const statusText = STATUS_TEXT[status] || 'Error'
-  return {
+  return withLegacyStatus({
     status,
     statusText,
     message: statusText,
     fatal: false,
     url: event.url.href,
     [NUXT_ERROR_SIGNATURE]: true,
-  } as unknown as SSRError
+  }) as SSRError
 }
