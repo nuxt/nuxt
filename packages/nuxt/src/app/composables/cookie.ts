@@ -12,8 +12,13 @@ import { stateDiagnostics } from '../diagnostics/state'
 
 import { cookieStore } from '#build/nuxt.config.mjs'
 
+// a JSON value starts as a string, array or object, or is `true`, `false`, `null` or a number
+const JSON_VALUE_RE = /^\s*(?:["[{]|(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*$)/
+
 function parseCookieValue (value: string) {
   if (value === 'undefined') { return undefined }
+  // parsing anything else throws, which is slow for the plain strings most cookies hold
+  if (!JSON_VALUE_RE.test(value)) { return value }
   try {
     const parsed = JSON.parse(value)
     // avoid coercing number-like strings that lose precision or overflow (e.g. '4e71375682906041' -> Infinity)
@@ -80,12 +85,14 @@ const CookieDefaults = {
       return encodeURIComponent(JSON.stringify(val))
     }
 
-    try {
-      if (typeof JSON.parse(val) !== 'string') {
-        return encodeURIComponent(JSON.stringify(val))
+    if (JSON_VALUE_RE.test(val)) {
+      try {
+        if (typeof JSON.parse(val) !== 'string') {
+          return encodeURIComponent(JSON.stringify(val))
+        }
+      } catch {
+        // ignore - value is not JSON, so encode as-is
       }
-    } catch {
-      // ignore - value is not JSON, so encode as-is
     }
     return encodeURIComponent(val)
   },
