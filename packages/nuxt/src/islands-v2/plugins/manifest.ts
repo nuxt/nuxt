@@ -151,28 +151,7 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
       if (this.environment.config.consumer !== 'client') {
         return remote && !remote.dev ? builtServerManifest() : serverManifest(remoteChunkPaths())
       }
-      // Build `importFn` on first call. The app entry imports this module.
-      // `createImportFn` may not be initialized yet when it loads.
-      const lines = [
-        genImport(IMPORT_FN_ID, [{ name: 'createImportFn', as: '__createImportFn' }]),
-        `const __table = ${genObjectFromRawEntries([...registry.targets].map(([filePath, chunk]) => [chunk, genDynamicImport(filePath)]))}`,
-        'let __importFn',
-        'export const importFn = (src, exportName) => (__importFn ??= __createImportFn(__table))(src, exportName)',
-      ]
-      if (this.environment.mode === 'dev') {
-        lines.push(
-          'export { __table as __islandsV2Table }',
-          'if (import.meta.hot) {',
-          '  import.meta.hot.accept((mod) => {',
-          '    if (!mod?.__islandsV2Table) { return }',
-          '    for (const key of Object.keys(__table)) { delete __table[key] }',
-          '    Object.assign(__table, mod.__islandsV2Table)',
-          '    __importFn = undefined',
-          '  })',
-          '}',
-        )
-      }
-      return lines.join('\n')
+      return genClientManifest(registry, this.environment.mode === 'dev')
     },
   }
 
@@ -195,7 +174,42 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
   }
 }
 
-function serverManifest (chunkPaths: Map<string, string>): string {
+export function genClientManifest (registry: IslandsV2Registry, dev: boolean): string {
+  // Build `importFn` on first call. The app entry imports this module.
+  // `createImportFn` may not be initialized yet when it loads.
+  const lines = [
+    genImport(IMPORT_FN_ID, [{ name: 'createImportFn', as: '__createImportFn' }]),
+    `const __table = ${genObjectFromRawEntries([...registry.targets].map(([filePath, chunk]) => [chunk, genDynamicImport(filePath)]))}`,
+    'let __importFn',
+    'export const importFn = (src, exportName) => (__importFn ??= __createImportFn(__table))(src, exportName)',
+  ]
+  if (dev) {
+    lines.push(
+      'export { __table as __islandsV2Table }',
+      'if (import.meta.hot) {',
+      '  import.meta.hot.accept((mod) => {',
+      '    if (!mod?.__islandsV2Table) { return }',
+      '    for (const key of Object.keys(__table)) { delete __table[key] }',
+      '    Object.assign(__table, mod.__islandsV2Table)',
+      '    __importFn = undefined',
+      '  })',
+      '}',
+    )
+  }
+  return lines.join('\n')
+}
+
+export function genUniversalManifest (registry: IslandsV2Registry): string {
+  return [
+    genImport(IMPORT_FN_ID, [{ name: 'createImportFn', as: '__createImportFn' }]),
+    `const __table = import.meta.client ? ${genObjectFromRawEntries([...registry.targets].map(([filePath, chunk]) => [chunk, genDynamicImport(filePath)]))} : {}`,
+    'let __importFn',
+    `export const importFn = import.meta.client ? (src, exportName) => (__importFn ??= __createImportFn(__table))(src, exportName) : (src) => { throw new Error(${genString('[nuxt] [islands] `v-load-client` chunks only load on the client, cannot load ')} + JSON.stringify(src)) }`,
+    'export const chunkPaths = {}',
+  ].join('\n')
+}
+
+export function serverManifest (chunkPaths: Map<string, string>): string {
   return [
     `export function importFn (src) { throw new Error(${genString('[nuxt] [islands] `v-load-client` chunks only load on the client, cannot load ')} + JSON.stringify(src)) }`,
     `export const chunkPaths = ${genObjectFromRawEntries([...chunkPaths].map(([chunk, path]) => [chunk, genString(path)]))}`,

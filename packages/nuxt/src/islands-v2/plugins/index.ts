@@ -1,27 +1,174 @@
 import { existsSync } from 'node:fs'
-import { isAbsolute, normalize, resolve } from 'pathe'
+import { readFile } from 'node:fs/promises'
+import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
+import { createUnplugin } from 'unplugin'
 import type { Plugin } from 'vite'
 import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
-import { getLayerDirectories, runWithNuxtContext } from '@nuxt/kit'
-import { addClientBuildState, waitForClientBuild } from '@nuxt/kit/internal'
+import { addBuildPlugin, addTemplate, getLayerDirectories, resolvePath, runWithNuxtContext, updateTemplates } from '@nuxt/kit'
+import { addClientBuildState, bundlerDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
 import { isIslandsV2 } from '../options.ts'
+import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 import { createSsrLoadClientTransform } from './compiler/ssr-load-client.ts'
 import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
-import { type IslandsV2Registry, islandsV2ManifestPlugin } from './manifest.ts'
-import { type ComponentIndex, collectSfcFiles, indexComponents } from './scan.ts'
+import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin } from './manifest.ts'
+import { type ComponentIndex, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
-import { type ServerOnlyFiles, islandsV2ServerOnlyPlugin } from './server-only.ts'
+import { type ServerOnlyFiles, idPaths, islandsV2ServerOnlyPlugin, noCodeQuery, realPath } from './server-only.ts'
 
 const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const REGISTRIES = new WeakMap<Nuxt, IslandsV2Registry>()
+const COMPILER_TRANSFORMS = new WeakMap<Nuxt, ReturnType<typeof createSsrLoadClientTransform>>()
 
-export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
+export function hasActiveIslands (nuxt: Nuxt): boolean {
   const islands = nuxt.options.experimental.componentIslands
   if (!isIslandsV2(islands)) {
-    return []
+    return false
+  }
+  if (nuxt.options.dev || islands !== 'auto') {
+    return true
+  }
+  for (const app of Object.values(nuxt.apps)) {
+    if (app.pages && hasServerPage(app.pages)) {
+      return true
+    }
+    if (app.components?.some(c => c.mode === 'server' && !app.components!.some(other => other.pascalName === c.pascalName && other.mode === 'client'))) {
+      return true
+    }
+  }
+  return false
+}
+
+function hasServerPage (pages: NuxtPage[]): boolean {
+  return pages.some(page => page.mode === 'server' || (page.children ? hasServerPage(page.children) : false))
+}
+
+export function withIslandsV2CompilerOptions (nuxt: Nuxt): void {
+  if (!isIslandsV2(nuxt.options.experimental.componentIslands)) {
+    return
+  }
+  const transform = transformOf(nuxt)
+  const compilerOptions = nuxt.options.vue.compilerOptions
+  const existing = compilerOptions.nodeTransforms ?? []
+  const nodeTransforms = existing.includes(transform)
+    ? existing
+    : [...existing, transform, ssrSlotFallbackTransform]
+  nuxt.options.vue.compilerOptions = {
+    ...compilerOptions,
+    nodeTransforms,
+    ssrRuntimeModuleName: SSR_RUNTIME_MODULE,
+  }
+}
+
+export function setupIslandsV2NonVite (nuxt: Nuxt): void {
+  const registry = registryOf(nuxt)
+  const { componentIndex, serverOnlyFiles, collectFiles } = createScanState(nuxt)
+  const warned = new Set<string>()
+  const root = nuxt.options.srcDir
+
+  const makeScanOptions = (scanned: IslandsV2Registry['components']) => ({
+    root,
+    ...componentIndex(),
+    resolveImport: async (source: string, importer: string) => {
+      try {
+        const resolved = await resolvePath(source, { cwd: dirname(importer), alias: nuxt.options.alias })
+        if (isAbsolute(resolved) && existsSync(resolved)) { return resolved }
+      } catch {
+        // Fallback handled by `resolveSource`.
+      }
+    },
+    registerTarget (sfcFile: string, tag: string, target: { path: string, export: string, mount?: boolean }) {
+      const ref = toChunkRef(target.path, root)
+      const chunk = nuxt.options.dev ? ref : hashChunkRef(ref)
+      if (registry.targets.get(target.path) !== chunk) {
+        for (const [file, other] of registry.targets) {
+          if (other === chunk && file !== target.path) {
+            throw bundlerDiagnostics.NUXT_B7047({ chunk, files: [file, target.path] }, { method: 'error' })
+          }
+        }
+      }
+      let tags = scanned.get(sfcFile)
+      if (!tags) { scanned.set(sfcFile, tags = new Map()) }
+      tags.set(tag, { chunk, exportName: target.export, mount: target.mount })
+      if (registry.targets.get(target.path) === chunk) { return }
+      registry.targets.set(target.path, chunk)
+      registry.invalidate?.()
+    },
+    warn (key: string, report: () => Error) {
+      if (warned.has(key)) { return }
+      warned.add(key)
+      report()
+    },
+  })
+
+  const scanAll = async () => {
+    if (!hasActiveIslands(nuxt)) { return }
+    const files = await collectFiles()
+    const scanned: IslandsV2Registry['components'] = new Map()
+    await scanClientTargets(files, makeScanOptions(scanned))
+    for (const [file, tags] of scanned) { registry.components.set(file, tags) }
   }
 
+  let pendingManifestUpdate = false
+  registry.invalidate = () => { pendingManifestUpdate = true }
+
+  nuxt.options.alias['#islands-v2-manifest'] = resolve(nuxt.options.buildDir, 'islands-v2-manifest.mjs')
+
+  addTemplate({
+    filename: 'islands-v2-manifest.mjs',
+    write: true,
+    dependsOn: ['pages'],
+    async getContents () {
+      await scanAll()
+      pendingManifestUpdate = false
+      return genUniversalManifest(registry)
+    },
+  })
+
+  if (nuxt.options.dev) {
+    nuxt.hook('builder:watch', async (event, relativePath) => {
+      if (event === 'unlink' || !relativePath.endsWith('.vue')) { return }
+      const file = normalize(resolve(nuxt.options.srcDir, relativePath))
+      const code = await readFile(file, 'utf8').catch(() => undefined)
+      if (code === undefined) { return }
+      const scanned: IslandsV2Registry['components'] = new Map()
+      await scanSfcSource(code, file, makeScanOptions(scanned))
+      registry.components.set(file, scanned.get(file) ?? new Map())
+      if (pendingManifestUpdate) {
+        pendingManifestUpdate = false
+        await updateTemplates({ filter: t => t.filename === 'islands-v2-manifest.mjs' })
+      }
+    })
+  }
+
+  addBuildPlugin(createUnplugin(() => ({
+    name: 'nuxt:islands-v2-server-only',
+    enforce: 'pre',
+    load (id) {
+      if (id.startsWith('\0')) { return }
+      const { files, pages } = serverOnlyFiles()
+      if (!files.size) { return }
+      const canonical = new Set([...files].filter(isAbsolute).map(realPath))
+      const canonicalPages = new Set([...pages].filter(isAbsolute).map(realPath))
+      const query = noCodeQuery(id)
+      const [path, ...reads] = idPaths(id)
+      for (const candidate of reads) {
+        if (isAbsolute(candidate) && canonical.has(realPath(candidate))) {
+          throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, candidate) }, { method: 'error' })
+        }
+      }
+      if (query === 'wrapper' || query === 'style') { return }
+      if (path && isAbsolute(path)) {
+        const real = realPath(path)
+        if (canonical.has(real) && !(query === 'macro' && canonicalPages.has(real))) {
+          throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, real) }, { method: 'error' })
+        }
+      }
+    },
+  })), { server: false })
+}
+
+function createScanState (nuxt: Nuxt) {
   let components: Component[] = Object.values(nuxt.apps).flatMap(app => app.components ?? [])
   let indexed: { components: Component[], index: ComponentIndex } | undefined
   nuxt.hook('components:extend', (extended) => { components = extended })
@@ -63,6 +210,16 @@ export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
     }
     return files
   }
+  return { componentIndex, serverOnlyFiles, collectFiles }
+}
+
+export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
+  const islands = nuxt.options.experimental.componentIslands
+  if (!isIslandsV2(islands)) {
+    return []
+  }
+
+  const { componentIndex, serverOnlyFiles, collectFiles } = createScanState(nuxt)
   return [
     islandsV2ScanPlugin({
       registry: registryOf(nuxt),
@@ -90,20 +247,33 @@ export function withIslandsV2NodeTransform (nuxt: Nuxt, options: VuePluginOption
   if (!isIslandsV2(nuxt.options.experimental.componentIslands)) {
     return options
   }
-  const registry = registryOf(nuxt)
-  const transform = createSsrLoadClientTransform((file, tag) => registry.components.get(file)?.get(tag))
+  const transform = transformOf(nuxt)
   const compilerOptions = options.template?.compilerOptions
+  const existing = compilerOptions?.nodeTransforms ?? []
+  const nodeTransforms = existing.includes(transform)
+    ? existing
+    : [...existing, transform, ssrSlotFallbackTransform]
   return {
     ...options,
     template: {
       ...options.template,
       compilerOptions: {
         ...compilerOptions,
-        nodeTransforms: [...compilerOptions?.nodeTransforms ?? [], transform, ssrSlotFallbackTransform],
+        nodeTransforms,
         ssrRuntimeModuleName: SSR_RUNTIME_MODULE,
       },
     },
   }
+}
+
+function transformOf (nuxt: Nuxt) {
+  let transform = COMPILER_TRANSFORMS.get(nuxt)
+  if (!transform) {
+    const registry = registryOf(nuxt)
+    transform = createSsrLoadClientTransform((file, tag) => registry.components.get(file)?.get(tag))
+    COMPILER_TRANSFORMS.set(nuxt, transform)
+  }
+  return transform
 }
 
 function pagesChanged (nuxt: Nuxt, pages: Array<NuxtPage[] | undefined>): boolean {

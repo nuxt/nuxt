@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { runWithNuxtContext } from '@nuxt/kit'
 import type { Nuxt, NuxtOptions, NuxtServerBuilderMeta } from '@nuxt/schema'
 
 import islandsV2Module from '../src/islands-v2/module.ts'
@@ -10,20 +11,30 @@ const NITROPACK_SERVER: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nit
 
 describe('islands v2 module', () => {
   it.each([
-    ['v2 on nitropack-server', 'v2', '@nuxt/vite-builder', NITROPACK_SERVER, undefined],
-    ['v2 as an object on nitropack-server', { version: 'v2' }, '@nuxt/vite-builder', NITROPACK_SERVER, undefined],
-    ['v2 on webpack', 'v2', '@nuxt/webpack-builder', NITRO_SERVER, 'NUXT_B5047'],
-    ['v2 on nitro-server', 'v2', '@nuxt/vite-builder', NITRO_SERVER, undefined],
-    ['v2 on a server builder without meta', 'v2', '@nuxt/vite-builder', undefined, undefined],
-    ['legacy islands on nitropack-server', { selectiveClient: 'deep' }, '@nuxt/vite-builder', NITROPACK_SERVER, undefined],
-  ] as [string, ComponentIslands, string, NuxtServerBuilderMeta | undefined, string | undefined][])('%s', async (_, componentIslands, builder, meta, code) => {
+    ['v2 on nitropack-server', 'v2', '@nuxt/vite-builder', NITROPACK_SERVER],
+    ['v2 as an object on nitropack-server', { version: 'v2' }, '@nuxt/vite-builder', NITROPACK_SERVER],
+    ['v2 on webpack', 'v2', '@nuxt/webpack-builder', NITRO_SERVER],
+    ['v2 on rspack', 'v2', '@nuxt/rspack-builder', NITRO_SERVER],
+    ['v2 on rsbuild', 'v2', '@nuxt/rsbuild-builder', NITRO_SERVER],
+    ['v2 on nitro-server', 'v2', '@nuxt/vite-builder', NITRO_SERVER],
+    ['v2 on a server builder without meta', 'v2', '@nuxt/vite-builder', undefined],
+  ] as [string, ComponentIslands, string, NuxtServerBuilderMeta | undefined][])('%s', async (_, componentIslands, builder, meta) => {
     const nuxt = createNuxt(componentIslands, builder, meta)
-    const setup = islandsV2Module({}, nuxt)
-    if (code) {
-      await expect(setup).rejects.toMatchObject({ name: code })
-    } else {
-      await expect(setup).resolves.not.toBe(false)
-    }
+    await expect(runWithNuxtContext(nuxt, () => islandsV2Module({}, nuxt))).resolves.not.toBe(false)
+  })
+
+  it('registers vue.compilerOptions on build:before across builders when islands are active', async () => {
+    const hooks = new Map<string, (() => void)[]>()
+    const nuxt = createNuxt('v2', '@nuxt/webpack-builder', NITRO_SERVER)
+    nuxt.hook = vi.fn((name: string, fn: any) => {
+      hooks.set(name, [...hooks.get(name) ?? [], fn])
+    }) as any
+
+    await runWithNuxtContext(nuxt, () => islandsV2Module({}, nuxt))
+    for (const fn of hooks.get('build:before') ?? []) { fn() }
+
+    expect(nuxt.options.vue.compilerOptions.ssrRuntimeModuleName).toBe('#islands-v2/ssr/ssr-runtime')
+    expect(nuxt.options.vue.compilerOptions.nodeTransforms?.length).toBe(2)
   })
 
   it('patches every vite:vue plugin and inserts the v2 plugins once after the last one', async () => {
@@ -38,16 +49,34 @@ describe('islands v2 module', () => {
   })
 })
 
-vi.mock('../src/islands-v2/plugins/index.ts', () => ({
-  IslandsV2Plugins: () => [{ name: 'islands-v2' }],
-  withIslandsV2NodeTransform: (_nuxt: Nuxt, options: object) => ({ ...options, patched: true }),
-}))
+vi.mock('../src/islands-v2/plugins/index.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/islands-v2/plugins/index.ts')>()
+  return {
+    ...actual,
+    IslandsV2Plugins: () => [{ name: 'islands-v2' }],
+    withIslandsV2NodeTransform: (_nuxt: Nuxt, options: object) => ({ ...options, patched: true }),
+  }
+})
 
 function createNuxt (componentIslands: ComponentIslands, builder: string, meta: NuxtServerBuilderMeta | undefined): Nuxt {
   return {
-    options: { experimental: { componentIslands }, builder, alias: {} },
+    options: {
+      experimental: { componentIslands },
+      builder,
+      alias: {},
+      dev: false,
+      rootDir: '/app',
+      srcDir: '/app',
+      buildDir: '/app/.nuxt',
+      _layers: [{ cwd: '/app', config: { rootDir: '/app', srcDir: '/app' } }],
+      app: { buildAssetsDir: '/_nuxt/' },
+      build: { templates: [] },
+      vue: { compilerOptions: {} },
+    },
+    apps: {},
     hook: vi.fn(),
-    hooks: { addHooks: vi.fn() },
+    hooks: { addHooks: vi.fn(), hook: vi.fn() },
+    runWithContext: (fn: () => unknown) => fn(),
     _serverBuilder: { name: 'server-builder', bundle: () => Promise.resolve(), meta },
   } as unknown as Nuxt
 }

@@ -212,7 +212,7 @@ async function canonicalize (ctx: Rollup.PluginContext, source: ServerOnlyFiles)
   return { files, pages }
 }
 
-function idPaths (id: string): string[] {
+export function idPaths (id: string): string[] {
   const path = id.split('?')[0]!
   // Vite reads a file at the id cut at its first `?` or `#`.
   // `./Secret.server.vue#x?raw` reads `Secret.server.vue`, but a name holding `#` keeps its full name.
@@ -224,7 +224,7 @@ function absolutePath (path: string): string {
   return DRIVE_RELATIVE_RE.test(path) ? normalize(resolve(path)) : path
 }
 
-function realPath (path: string): string {
+export function realPath (path: string): string {
   // Compared in one Unicode form, for file systems that take NFC and NFD names as the same file.
   return canonicalPath(process.platform === 'win32' ? win32Path(path.split('?')[0]!) : path).normalize('NFC')
 }
@@ -263,7 +263,7 @@ function findSource (source: string | Uint8Array, sources: Sources): string | un
   return sources.files.get(bytes.toString('base64'))
 }
 
-function noCodeQuery (id: string): NoCodeQuery | undefined {
+export function noCodeQuery (id: string): NoCodeQuery | undefined {
   const queryIndex = id.indexOf('?')
   if (queryIndex === -1) { return }
   const search = id.slice(queryIndex + 1)
