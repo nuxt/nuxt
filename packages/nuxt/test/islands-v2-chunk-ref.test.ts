@@ -4,6 +4,7 @@ import { dirname, join } from 'pathe'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { IslandsV2Registry } from '../src/islands-v2/plugins/manifest'
 import { islandsV2ScanPlugin } from '../src/islands-v2/plugins/scan-plugin'
+import { scanClientTargets } from '../src/islands-v2/plugins/scan'
 
 const roots: string[] = []
 
@@ -40,6 +41,24 @@ describe('islands v2 chunk refs', () => {
     const { markerRefs } = await scan({ dev, files, symlinks: { 'node_modules/pkg': 'node_modules/.pnpm/pkg@1.0.0/node_modules/pkg' } })
     expect(markerRefs[0]).toBeDefined()
     expect(markerRefs[1]).toBe(markerRefs[0])
+  })
+
+  it('skips files that vanish before the scan reads them', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'islands-v2-chunk-ref-'))
+    roots.push(root)
+    const page = join(root, 'pages/index.vue')
+    const counter = join(root, 'components/Counter.vue')
+    mkdirSync(dirname(page), { recursive: true })
+    writeFileSync(page, '<template><Counter v-load-client /></template>')
+    const targets: string[] = []
+    await scanClientTargets([join(root, 'pages/Gone.vue'), page], {
+      root,
+      additionalImports: new Map([['Counter', { path: counter, export: 'default' }]]),
+      serverOnlyFiles: new Set(),
+      registerTarget: (_, __, target) => { targets.push(target.path) },
+      warn: () => {},
+    })
+    expect(targets).toEqual([counter])
   })
 })
 

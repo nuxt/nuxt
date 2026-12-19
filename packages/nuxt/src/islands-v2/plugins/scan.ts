@@ -94,7 +94,10 @@ export async function scanClientTargets (files: Iterable<string>, options: ScanS
   await Promise.all(Array.from({ length: workers }, async () => {
     while (index < queue.length) {
       const file = queue[index++]!
-      await scanSfcSource(await fs.readFile(file, 'utf8'), file, options)
+      const source = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') { throw error }
+      })
+      if (source !== undefined) { await scanSfcSource(source, file, options) }
     }
   }))
 }
