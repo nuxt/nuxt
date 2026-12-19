@@ -1,6 +1,10 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { createElementBlock, defineComponent, openBlock } from 'vue'
+import { NuxtLink } from '#components'
+import { createNuxtLinkVNode } from '#app/components/nuxt-link'
 import { useNuxtApp } from '#app/nuxt'
 import { useRouter } from '#app/composables/router'
 import { reloadNuxtApp } from '#app/composables/chunk'
@@ -73,6 +77,45 @@ describe('app in an `<iframe srcdoc>` document', () => {
     } finally {
       anchor.remove()
     }
+  })
+
+  it('should navigate client-side from a link without a component instance with a rewritten absolute href', async () => {
+    const el = await mountSuspended(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [createNuxtLinkVNode(NuxtLink, { to: '/index' })])),
+    }), {
+      global: { components: { RouterLink: useNuxtApp().vueApp.component('RouterLink')! } },
+    })
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+    mockSrcdocDocument()
+    el.get('a').element.setAttribute('href', new URL('/index?gclid=abc#top', parent).href)
+    await el.get('a').trigger('click')
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.fullPath).toBe('/index?gclid=abc#top'))
+    el.unmount()
+  })
+
+  it.each([
+    'https://example.com/index',
+    '//example.com/index',
+    'about:/index',
+  ])('should leave a rewritten %s href to the browser when the document base URI is opaque', async (href) => {
+    const el = await mountSuspended(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [createNuxtLinkVNode(NuxtLink, { to: '/index' })])),
+    }), {
+      global: { components: { RouterLink: useNuxtApp().vueApp.component('RouterLink')! } },
+    })
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+    mockSrcdocDocument()
+    vi.spyOn(document, 'baseURI', 'get').mockReturnValue('about:srcdoc')
+    el.get('a').element.setAttribute('href', href)
+    let handledByApp: boolean | undefined
+    el.element.addEventListener('click', (e) => {
+      handledByApp = e.defaultPrevented
+      e.preventDefault()
+    })
+    await el.get('a').trigger('click')
+    expect(handledByApp).toBe(false)
+    expect(useRouter().currentRoute.value.fullPath).toBe('/')
+    el.unmount()
   })
 
   it('should leave a `download` link to the browser', () => {

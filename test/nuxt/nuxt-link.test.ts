@@ -139,6 +139,19 @@ describe('template links without a component instance', () => {
     return withCtx(() => [createTextVNode(toDisplayString(text()), PatchFlags.TEXT)])
   }
 
+  function setHistoryBase (base: string) {
+    const nuxtApp = useNuxtApp() as ReturnType<typeof useNuxtApp> & { _inlineLinks?: unknown }
+    const history = router.options.history as { base: string }
+    const { _inlineLinks } = nuxtApp
+    const { base: originalBase } = history
+    onTestFinished(() => {
+      nuxtApp._inlineLinks = _inlineLinks
+      history.base = originalBase
+    })
+    nuxtApp._inlineLinks = undefined
+    history.base = base
+  }
+
   it('creates an anchor in the parent render', async () => {
     const el = await mount(defineComponent({
       render: () => (openBlock(), createElementBlock('div', null, [
@@ -176,6 +189,74 @@ describe('template links without a component instance', () => {
     await anchor.trigger('click')
     expect(onClick).toHaveBeenCalledOnce()
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inline-link-param/1'))
+    el.unmount()
+  })
+
+  it('navigates to the path of an href rewritten to an absolute same-origin URL', async () => {
+    const el = await mount(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [
+        createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }, PatchFlags.PROPS, ['to']),
+      ])),
+    }))
+    const anchor = el.get('a')
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+
+    anchor.element.setAttribute('href', `${window.location.origin}/inline-link-param/1?gclid=abc#top`)
+    await anchor.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/inline-link-param/1?gclid=abc#top'))
+    el.unmount()
+  })
+
+  it.each([
+    ['another origin', 'https://example.com/app/inline-link-param/1'],
+    ['an absolute path outside the base', `${window.location.origin}/apple`],
+    ['a relative path outside the base', '/apple'],
+  ])('leaves an href rewritten to %s to the browser', async (_, href) => {
+    setHistoryBase('/app')
+    const el = await mount(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [
+        createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }, PatchFlags.PROPS, ['to']),
+      ])),
+    }))
+    const anchor = el.get('a')
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+
+    anchor.element.setAttribute('href', href)
+    let handledByApp: boolean | undefined
+    el.element.addEventListener('click', (e) => {
+      handledByApp = e.defaultPrevented
+      e.preventDefault()
+    })
+    await anchor.trigger('click')
+    expect(handledByApp).toBe(false)
+    await nextTick()
+    expect(router.currentRoute.value.fullPath).toBe('/')
+    el.unmount()
+  })
+
+  it.each([
+    ['a rendered href with a trailing-slash base', '/café/', '/café/inline-link-param/1', '/inline-link-param/1'],
+    ['a percent-encoded relative href', '/café', '/caf%C3%A9/inline-link-param/1', '/inline-link-param/1'],
+    ['an absolute URL with a non-ASCII base', '/café', `${window.location.origin}/café/inline-link-param/1`, '/inline-link-param/1'],
+    ['a protocol-relative URL', '/café', `//${window.location.host}/café/inline-link-param/1?gclid=abc#top`, '/inline-link-param/1?gclid=abc#top'],
+    ['an absolute URL of the app root', '/app', `${window.location.origin}/app?gclid=abc#top`, '/?gclid=abc#top'],
+    ['a relative href of the app root', '/app', '/app?gclid=abc#top', '/?gclid=abc#top'],
+    ['a base with a trailing slash', '/app/', `${window.location.origin}/app/inline-link-param/1`, '/inline-link-param/1'],
+    ['a root slash base', '/', `${window.location.origin}/inline-link-param/1`, '/inline-link-param/1'],
+  ])('strips the base from %s', async (_, base, href, expected) => {
+    setHistoryBase(base)
+    const el = await mount(defineComponent({
+      render: () => (openBlock(), createElementBlock('div', null, [
+        createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'one'), _: 1 }, PatchFlags.PROPS, ['to']),
+      ])),
+    }))
+    const anchor = el.get('a')
+    expect(el.findComponent(NuxtLink).exists()).toBe(false)
+
+    await navigateTo('/inline-link-param/2')
+    anchor.element.setAttribute('href', href)
+    await anchor.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(expected))
     el.unmount()
   })
 
@@ -250,6 +331,68 @@ describe('template links without a component instance', () => {
       router.removeRoute('inline-link-lazy')
       nuxtApp._observer = _observer
       nuxtApp._inlineLinks = _inlineLinks
+      window.IntersectionObserver = OriginalIntersectionObserver
+    }
+  })
+
+  it('prefetches rewritten internal URLs and skips external or outside-base URLs', async () => {
+    setHistoryBase('/app')
+    const nuxtApp = useNuxtApp() as ReturnType<typeof useNuxtApp> & { _inlineLinks?: unknown }
+    const { _observer } = nuxtApp
+    const OriginalIntersectionObserver = window.IntersectionObserver
+    const observed = new Set<Element>()
+    let intersect: (el: Element) => void = () => {}
+    window.IntersectionObserver = class {
+      constructor (callback: IntersectionObserverCallback) {
+        intersect = el => callback([{ target: el, isIntersecting: true } as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+      }
+
+      observe = (el: Element) => { observed.add(el) }
+      unobserve = (el: Element) => { observed.delete(el) }
+      disconnect = () => { observed.clear() }
+    } as any
+    nuxtApp._observer = undefined
+    const prefetched: string[] = []
+    const removeHook = nuxtApp.hooks.hook('link:prefetch', (path) => { prefetched.push(path) })
+
+    try {
+      const el = await mount(defineComponent({
+        render: () => (openBlock(), createElementBlock('div', null, [
+          createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'ext'), _: 1 }),
+          createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'out'), _: 1 }),
+          createNuxtLinkVNode(NuxtLink, { to: '/inline-link-param/1' }, { default: textSlot(() => 'in'), _: 1 }),
+        ])),
+      }))
+      const anchors = el.findAll('a').map(a => a.element)
+      expect(el.findComponent(NuxtLink).exists()).toBe(false)
+      await vi.waitFor(() => expect(anchors.every(a => observed.has(a))).toBe(true))
+
+      anchors[0]!.setAttribute('href', 'https://example.com/app/inline-link-param/1')
+      anchors[1]!.setAttribute('href', `${window.location.origin}/apple`)
+      anchors[2]!.setAttribute('href', `${window.location.origin}/app/inline-link-param/1?gclid=abc#top`)
+      for (const anchor of anchors) { intersect(anchor) }
+      await vi.waitFor(() => expect(prefetched).toEqual(['/inline-link-param/1?gclid=abc#top']))
+
+      const promote = vi.fn()
+      const { _prefetch } = nuxtApp
+      nuxtApp._prefetch = { promote } as any
+      document.body.appendChild(el.element)
+      try {
+        anchors[2]!.setAttribute('href', 'https://example.com/app/inline-link-param/1')
+        anchors[2]!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        expect(promote).not.toHaveBeenCalled()
+
+        anchors[2]!.setAttribute('href', `${window.location.origin}/app/inline-link-param/1?gclid=abc#top`)
+        anchors[2]!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        expect(promote).toHaveBeenCalledExactlyOnceWith('/inline-link-param/1?gclid=abc')
+      } finally {
+        el.element.remove()
+        nuxtApp._prefetch = _prefetch
+      }
+      el.unmount()
+    } finally {
+      removeHook()
+      nuxtApp._observer = _observer
       window.IntersectionObserver = OriginalIntersectionObserver
     }
   })
