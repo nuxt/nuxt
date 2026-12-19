@@ -81,7 +81,6 @@ export type RendererConfigName =
   | 'NUXT_CSP_SSG_META'
   | 'NUXT_CSP_HAS_ROUTE_RULES'
   | 'NUXT_CSP_CONFIG'
-  | 'NUXT_CSP_ROUTE_MATCHER'
   | 'NUXT_CSP_ROUTE_POLICIES'
   | 'appHead'
   | 'appRootTag'
@@ -176,7 +175,6 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_CSP_SSG_META: String(csp.hasSsgMeta),
     NUXT_CSP_HAS_ROUTE_RULES: String(csp.hasRouteRules),
     NUXT_CSP_CONFIG: csp.policy ? JSON.stringify(csp.policy) : 'undefined',
-    NUXT_CSP_ROUTE_MATCHER: csp.routeMatcherCode ?? 'undefined',
     NUXT_CSP_ROUTE_POLICIES: csp.routePolicies ? JSON.stringify(csp.routePolicies) : 'undefined',
     appHead: JSON.stringify(app.head),
     appRootTag: JSON.stringify(app.rootTag),

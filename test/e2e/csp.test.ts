@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { isNitropack } from '../matrix'
 import { expect, fixtureDir, test } from './test-utils'
 
 interface RecordedViolation {
@@ -199,7 +200,7 @@ test.describe('built-in CSP', () => {
     }
   })
 
-  test('supports per-route CSP overrides and disabling via routeRules', async ({ fetch }) => {
+  test('supports per-route CSP overrides and disabling via routeRules', async ({ fetch, page }) => {
     const embedRes = await fetch('/embed')
     const embedCsp = embedRes.headers.get('content-security-policy')
     expect(embedCsp).toContain('frame-ancestors \'self\' https://partner.example')
@@ -210,6 +211,17 @@ test.describe('built-in CSP', () => {
     expect(nestedCsp).toContain('frame-ancestors \'self\' https://partner.example')
     expect(nestedCsp).toContain('img-src \'self\' https://child.example')
     expect(nestedCsp).not.toContain('https://parent.example')
+
+    const encodedRes = await fetch('/embed%2Fnested')
+    const encodedCsp = encodedRes.headers.get('content-security-policy')
+    expect(encodedCsp).toContain('frame-ancestors \'self\' https://partner.example')
+
+    if (!isNitropack) {
+      const getNoCspRes = await fetch('/get-no-csp')
+      expect(getNoCspRes.headers.get('content-security-policy')).toBeNull()
+      const postGetNoCspRes = await page.request.post('/get-no-csp', { headers: { accept: 'text/html' } })
+      expect(postGetNoCspRes.headers()['content-security-policy']).toContain('frame-ancestors \'none\'')
+    }
 
     const noCspRes = await fetch('/no-csp')
     expect(noCspRes.headers.get('content-security-policy')).toBeNull()

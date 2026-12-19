@@ -264,7 +264,6 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
       NUXT_CSP_SSG_META: false,
       NUXT_CSP_HAS_ROUTE_RULES: false,
       NUXT_CSP_CONFIG: undefined,
-      NUXT_CSP_ROUTE_MATCHER: undefined,
       NUXT_CSP_ROUTE_POLICIES: undefined,
     }))
     vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
@@ -371,7 +370,6 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
       NUXT_CSP_SSG_META: false,
       NUXT_CSP_HAS_ROUTE_RULES: false,
       NUXT_CSP_CONFIG: policy,
-      NUXT_CSP_ROUTE_MATCHER: undefined,
       NUXT_CSP_ROUTE_POLICIES: undefined,
     }))
     vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))

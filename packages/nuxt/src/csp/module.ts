@@ -3,7 +3,7 @@ import { resolve } from 'pathe'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
 import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, defineNuxtModule, setBuildOutput } from '@nuxt/kit'
-import { addClientBuildState, buildDiagnostics, compileCspRendererConfig, waitForClientBuild } from '@nuxt/kit/internal'
+import { addClientBuildState, assignCspRouteRuleIds, buildDiagnostics, compileCspRendererConfig, waitForClientBuild } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, Nuxt } from '@nuxt/schema'
 
 import { distDir } from '../dirs.ts'
@@ -41,6 +41,15 @@ export default defineNuxtModule({
 
 function setupCsp (nuxt: Nuxt, csp: ReturnType<typeof compileCspRendererConfig>): void {
   const runtimeDir = resolve(distDir, 'csp/runtime')
+
+  nuxt.hook('modules:done', () => {
+    assignCspRouteRuleIds(nuxt)
+  })
+  if (nuxt.options.experimental.inlineRouteRules) {
+    nuxt.hook('pages:resolved', () => {
+      assignCspRouteRuleIds(nuxt)
+    })
+  }
 
   if (nuxt.options.dev && !nuxt.options.test) {
     addPlugin({ src: resolve(runtimeDir, 'dev-violations.client'), _skipTypes: true })

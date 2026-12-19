@@ -5,7 +5,6 @@ import {
   NUXT_CSP_CONFIG,
   NUXT_CSP_HAS_ROUTE_RULES,
   NUXT_CSP_NONCE,
-  NUXT_CSP_ROUTE_MATCHER,
   NUXT_CSP_ROUTE_POLICIES,
   NUXT_CSP_RUNTIME_HASH,
   NUXT_CSP_SRI,
@@ -183,11 +182,15 @@ export function insertMetaCspTag (headTags: string, policy: string): string {
   return `${metaTag}${headTags}`
 }
 
-export function resolveRouteCspPolicy (pathname: string): CompiledCSPPolicy | undefined {
-  if (!NUXT_CSP_HAS_ROUTE_RULES || !NUXT_CSP_ROUTE_MATCHER) {
+export function resolveRouteCspPolicy (routeOptions?: RendererRouteRules): CompiledCSPPolicy | undefined {
+  if (!NUXT_CSP_HAS_ROUTE_RULES) {
     return NUXT_CSP_CONFIG
   }
-  const ids = NUXT_CSP_ROUTE_MATCHER(pathname)
+  const matched = routeOptions?.['~cspRules']
+  if (!matched) {
+    return NUXT_CSP_CONFIG
+  }
+  const ids = Object.keys(matched).map(Number).filter(Number.isInteger).sort((a, b) => a - b)
   if (!ids.length) {
     return NUXT_CSP_CONFIG
   }
@@ -195,9 +198,13 @@ export function resolveRouteCspPolicy (pathname: string): CompiledCSPPolicy | un
   if (NUXT_CSP_ROUTE_POLICIES && key in NUXT_CSP_ROUTE_POLICIES) {
     return NUXT_CSP_ROUTE_POLICIES[key] ?? undefined
   }
-  const last = ids[ids.length - 1]!
-  const fallback = NUXT_CSP_ROUTE_POLICIES?.[String(last)]
-  return fallback === undefined ? NUXT_CSP_CONFIG : (fallback ?? undefined)
+  for (let start = 1; start < ids.length; start++) {
+    const subKey = ids.slice(start).join(',')
+    if (NUXT_CSP_ROUTE_POLICIES && subKey in NUXT_CSP_ROUTE_POLICIES) {
+      return NUXT_CSP_ROUTE_POLICIES[subKey] ?? undefined
+    }
+  }
+  return NUXT_CSP_CONFIG
 }
 
 function routeHasHeader (routeOptions: RendererRouteRules, headerName: string): boolean {
@@ -450,7 +457,7 @@ export function createCspRenderState (
   routeOptions: RendererRouteRules,
   buildAssetsURL: (...path: string[]) => string,
 ): CspRenderState | undefined {
-  const policy = resolveRouteCspPolicy(event.url.pathname)
+  const policy = resolveRouteCspPolicy(routeOptions)
   if (!policy) {
     return undefined
   }
@@ -586,8 +593,8 @@ export async function finalizeCspBuffered (
 
 const STATIC_ERROR_STYLE_RE = /<style>([\s\S]*?)<\/style>/
 
-export async function applyCspToStaticError (html: string, headers: Headers, event?: Pick<RendererEvent, 'url' | 'context'>): Promise<string> {
-  const policy = event ? resolveRouteCspPolicy(event.url.pathname) : NUXT_CSP_CONFIG
+export async function applyCspToStaticError (html: string, headers: Headers, event?: Pick<RendererEvent, 'url' | 'context'>, routeOptions?: RendererRouteRules): Promise<string> {
+  const policy = resolveRouteCspPolicy(routeOptions)
   if (!policy || import.meta.prerender) {
     if (event && (event.context as { nuxt?: NuxtRequestState }).nuxt?.['~cspHeaderOwned']) {
       headers.delete('content-security-policy')

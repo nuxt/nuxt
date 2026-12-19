@@ -72,9 +72,7 @@ export const NUXT_CSP_SSG_META: boolean = false
 export const NUXT_CSP_HAS_ROUTE_RULES: boolean = false
 /** Build-time compiled global CSP policy. */
 export const NUXT_CSP_CONFIG: CompiledCSPPolicy | undefined = undefined
-/** Compiled matcher returning ordered CSP route-rule IDs for a request path. */
-export const NUXT_CSP_ROUTE_MATCHER: ((path: string) => number[]) | undefined = undefined
-/** Build-time compiled per-route CSP policies keyed by matched rule-ID sequence. */
+/** Build-time compiled per-route CSP policies keyed by ascending matched rule-ID sequence. */
 export const NUXT_CSP_ROUTE_POLICIES: Record<string, CompiledCSPPolicy | null> | undefined = undefined
 
 /** Head entries configured in `app.head`. */

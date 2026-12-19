@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
+import { compareRoutes } from 'rou3'
 import type { CSPDirectives, CSPHashAlgorithm, CSPNonceDirective, CSPPreset, CSPRouteRule, CSPSourceDirective, CSPSourceMap, CompiledCSPPolicy, CompiledHashTemplate, Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
 
-import { createNormalizedRouteRulesRouter, genNormalizePathCode, normalizeRouteRuleKey, parseRouteRulesRoute } from './route-rules.ts'
+import { normalizeRouteRuleKey, parseRouteRulesRoute, rankRouteRulePatterns } from './route-rules.ts'
 
 const META_FORBIDDEN_DIRECTIVES = new Set(['frame-ancestors', 'report-uri', 'sandbox'])
 
@@ -199,7 +200,6 @@ export interface CompiledCspRendererConfig {
   hasSsgMeta: boolean
   hasRouteRules: boolean
   policy?: CompiledCSPPolicy
-  routeMatcherCode?: string
   routePolicies?: Record<string, CompiledCSPPolicy | null>
 }
 
@@ -633,43 +633,126 @@ function applyCspRuleStep (current: ResolvedCSPOptions | false, globalCsp: Resol
   }
 }
 
-function isWildcardRestSegment (seg: string): boolean {
-  return seg === '**' || seg.startsWith('**:')
-}
-
 function isDynamicSegment (seg: string): boolean {
-  return seg.includes('*') || seg.startsWith(':')
+  return seg.includes('*') || seg.startsWith(':') || seg.endsWith('?') || seg.endsWith('+') || seg.includes('(')
 }
 
+/**
+ * Conservative segment overlap check across all supported route-rule syntaxes
+ * (including `**`, named catch-alls `:path*`/`:path+`, optional `:id?`, and encoded-slash
+ * readings where a dynamic segment can span multiple literal segments).
+ * Returns `false` only when two disjoint literal prefixes cannot match the same request.
+ */
 function canPatternSegmentsOverlap (a: readonly string[], b: readonly string[]): boolean {
   const max = Math.max(a.length, b.length)
   for (let i = 0; i < max; i++) {
     const sa = a[i]
     const sb = b[i]
-    if ((sa !== undefined && isWildcardRestSegment(sa)) || (sb !== undefined && isWildcardRestSegment(sb))) {
+    if ((sa !== undefined && isDynamicSegment(sa)) || (sb !== undefined && isDynamicSegment(sb))) {
       return true
     }
     if (sa === undefined || sb === undefined) {
       return false
     }
-    if (!isDynamicSegment(sa) && !isDynamicSegment(sb) && sa !== sb) {
+    if (sa !== sb) {
       return false
     }
   }
   return true
 }
 
-function compileCspRouteMatcherCode (
-  entries: Array<{ id: number, pattern: string }>,
-  fold: boolean,
-): string {
-  const routes = entries.map(({ id, pattern }) => {
-    const parsed = parseRouteRulesRoute({ route: pattern, data: {} })
-    return { route: parsed.path, method: parsed.method, data: id as unknown as Record<string, unknown> }
+function canMethodsOverlap (a: string, b: string): boolean {
+  if (!a || !b || a === b) { return true }
+  return (a === 'GET' && b === 'HEAD') || (a === 'HEAD' && b === 'GET')
+}
+
+function methodPrecedence (method: string): number {
+  if (!method) { return 0 }
+  if (method === 'GET') { return 1 }
+  return 2
+}
+
+interface IndexedCspRouteRule {
+  id: number
+  pattern: string
+  method: string
+  normalizedPath: string
+  segments: string[]
+  rule: CSPRouteRule
+  ruleObj: Record<string, any>
+  dynamic: boolean
+}
+
+function collectSortedCspRouteRules (nuxt: Nuxt): { entries: IndexedCspRouteRule[], hasCachedRoutes: boolean, hasTruthyRouteCsp: boolean } {
+  const routeRules = {
+    ...(nuxt.options.routeRules as Record<string, Record<string, any>> | undefined),
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    ...(nuxt.options.nitro?.routeRules as Record<string, Record<string, any>> | undefined),
+  }
+  const fold = nuxt.options.router?.options?.sensitive === false
+  let hasCachedRoutes = false
+  let hasTruthyRouteCsp = false
+
+  const raw: Array<{ pattern: string, method: string, normalizedPath: string, rule: CSPRouteRule, ruleObj: Record<string, any>, order: number }> = []
+  let order = 0
+  for (const [pattern, ruleObj] of Object.entries(routeRules)) {
+    if (!ruleObj || typeof ruleObj !== 'object') { continue }
+    if (ruleObj.cache || ruleObj.isr || ruleObj.swr) {
+      hasCachedRoutes = true
+    }
+    if (ruleObj.csp !== undefined) {
+      const parsed = parseRouteRulesRoute({ route: pattern, data: {} })
+      const normalizedPath = normalizeRouteRuleKey(parsed.path, fold)
+      raw.push({ pattern, method: parsed.method, normalizedPath, rule: ruleObj.csp as CSPRouteRule, ruleObj, order: order++ })
+      if (ruleObj.csp !== false) {
+        hasTruthyRouteCsp = true
+      }
+    }
+  }
+
+  const deduped = new Map<string, typeof raw[number]>()
+  for (const entry of raw) {
+    deduped.set(`${entry.method} ${entry.normalizedPath}`, entry)
+  }
+  const unique = [...deduped.values()]
+  const ranks = rankRouteRulePatterns([...new Set(unique.map(e => e.normalizedPath))], compareRoutes, 'any')
+
+  unique.sort((a, b) => {
+    const rankDiff = (ranks.get(a.normalizedPath) ?? 0) - (ranks.get(b.normalizedPath) ?? 0)
+    if (rankDiff !== 0) { return rankDiff }
+    const methodDiff = methodPrecedence(a.method) - methodPrecedence(b.method)
+    if (methodDiff !== 0) { return methodDiff }
+    return a.order - b.order
   })
-  const router = createNormalizedRouteRulesRouter(routes, '', fold)
-  const compiled = router.compileToString()
-  return `/* @__PURE__ */ (()=>{${genNormalizePathCode(fold)};const m=${compiled};return (p)=>{const t=p.length>1?p.replace(/\\/+$/,'')||'/':p;return m('',normalizePath(t)).map(r=>r.data)};})()`
+
+  const entries: IndexedCspRouteRule[] = unique.map((e, id) => {
+    const segments = e.normalizedPath.split('/').filter(Boolean)
+    return {
+      id,
+      pattern: e.pattern,
+      method: e.method,
+      normalizedPath: e.normalizedPath,
+      segments,
+      rule: e.rule,
+      ruleObj: e.ruleObj,
+      dynamic: segments.some(isDynamicSegment),
+    }
+  })
+
+  return { entries, hasCachedRoutes, hasTruthyRouteCsp }
+}
+
+/**
+ * Stamp rank-ordered `~cspRules` marker objects onto CSP route rules in `nuxt.options.routeRules`
+ * so every server builder's native route-rule engine (method-aware, multi-reading, catch-all-aware)
+ * merges the exact matched rule IDs without directive-merge drift.
+ * @internal
+ */
+export function assignCspRouteRuleIds (nuxt: Nuxt): void {
+  const { entries } = collectSortedCspRouteRules(nuxt)
+  for (const entry of entries) {
+    entry.ruleObj['~cspRules'] = { [String(entry.id)]: 1 }
+  }
 }
 
 /**
@@ -681,33 +764,7 @@ export function compileCspRendererConfig (
   extra: { spaTemplate?: string } = {},
 ): CompiledCspRendererConfig {
   const globalCsp = nuxt.options.csp
-  const routeRules = {
-    ...(nuxt.options.routeRules as Record<string, Record<string, any>> | undefined),
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    ...(nuxt.options.nitro?.routeRules as Record<string, Record<string, any>> | undefined),
-  }
-
-  const cspRuleEntries: Array<{ id: number, pattern: string, rule: CSPRouteRule, dynamic: boolean }> = []
-  let hasCachedRoutes = false
-  let hasTruthyRouteCsp = false
-
-  for (const [pattern, rule] of Object.entries(routeRules)) {
-    if (!rule || typeof rule !== 'object') { continue }
-    if (rule.cache || rule.isr || rule.swr) {
-      hasCachedRoutes = true
-    }
-    if (rule.csp !== undefined) {
-      cspRuleEntries.push({
-        id: cspRuleEntries.length,
-        pattern,
-        rule: rule.csp as CSPRouteRule,
-        dynamic: /[*:]/.test(pattern),
-      })
-      if (rule.csp !== false) {
-        hasTruthyRouteCsp = true
-      }
-    }
-  }
+  const { entries: activeEntries, hasCachedRoutes, hasTruthyRouteCsp } = collectSortedCspRouteRules(nuxt)
 
   const enabled = Boolean(globalCsp && globalCsp.enabled) || hasTruthyRouteCsp
   if (!enabled) {
@@ -739,49 +796,31 @@ export function compileCspRendererConfig (
     ? compileCspPolicy(globalCsp, context)
     : undefined
 
-  const hasRouteRules = cspRuleEntries.length > 0
-  let routeMatcherCode: string | undefined
+  const hasRouteRules = activeEntries.length > 0
   let routePolicies: Record<string, CompiledCSPPolicy | null> | undefined
 
   if (hasRouteRules) {
-    const fold = nuxt.options.router?.options?.sensitive === false
-    // Deduplicate entries whose patterns normalize onto the same key (later wins, matching route rules).
-    const dedupedByKey = new Map<string, { id: number, pattern: string, rule: CSPRouteRule, dynamic: boolean }>()
-    for (const entry of cspRuleEntries) {
-      const parsed = parseRouteRulesRoute({ route: entry.pattern, data: {} })
-      const normKey = `${parsed.method} ${normalizeRouteRuleKey(parsed.path, fold)}`
-      dedupedByKey.set(normKey, entry)
-    }
-    const activeEntries = [...dedupedByKey.values()].map((entry, idx) => ({ ...entry, id: idx }))
-    routeMatcherCode = compileCspRouteMatcherCode(activeEntries, fold)
-
-    // Pre-compile matched rule-ID sequences only for route patterns that can actually intersect,
-    // avoiding exponential subset growth across disjoint wildcard subtrees.
     const byId = new Map(activeEntries.map(e => [e.id, e]))
-    const segmentsById = new Map(activeEntries.map((e) => {
-      const norm = normalizeRouteRuleKey(parseRouteRulesRoute({ route: e.pattern, data: {} }).path, fold)
-      return [e.id, norm.split('/').filter(Boolean)] as const
-    }))
-    const overlaps = (aId: number, bId: number) => canPatternSegmentsOverlap(segmentsById.get(aId)!, segmentsById.get(bId)!)
-    const dynamicIds = activeEntries.filter(e => e.dynamic).map(e => e.id)
-    const sequences: number[][] = activeEntries.map(e => [e.id])
-    const seenSeq = new Set(sequences.map(s => s.join(',')))
+    const overlaps = (aId: number, bId: number) => {
+      const a = byId.get(aId)!
+      const b = byId.get(bId)!
+      return canMethodsOverlap(a.method, b.method) && canPatternSegmentsOverlap(a.segments, b.segments)
+    }
 
-    if (dynamicIds.length > 0 && activeEntries.length > 1) {
+    // IDs are already sorted by (specificity rank, method precedence, declaration order),
+    // so runtime only ever looks up strictly ascending ID sequences.
+    const sequences: number[][] = activeEntries.map(e => [e.id])
+    if (activeEntries.length > 1) {
       let frontier = [...sequences]
       while (frontier.length > 0) {
         const nextFrontier: number[][] = []
         for (const seq of frontier) {
-          for (const dynId of dynamicIds) {
-            if (seq.includes(dynId) || !seq.every(id => overlaps(id, dynId))) { continue }
-            for (const candidate of [[dynId, ...seq], [...seq, dynId]]) {
-              const key = candidate.join(',')
-              if (!seenSeq.has(key)) {
-                seenSeq.add(key)
-                sequences.push(candidate)
-                nextFrontier.push(candidate)
-              }
-            }
+          const lastId = seq[seq.length - 1]!
+          for (let nextId = lastId + 1; nextId < activeEntries.length; nextId++) {
+            if (!seq.every(id => overlaps(id, nextId))) { continue }
+            const candidate = [...seq, nextId]
+            sequences.push(candidate)
+            nextFrontier.push(candidate)
           }
         }
         frontier = nextFrontier
@@ -816,7 +855,6 @@ export function compileCspRendererConfig (
     hasSsgMeta,
     hasRouteRules,
     policy: globalPolicy,
-    ...(routeMatcherCode && { routeMatcherCode }),
     ...(routePolicies && { routePolicies }),
   }
 }

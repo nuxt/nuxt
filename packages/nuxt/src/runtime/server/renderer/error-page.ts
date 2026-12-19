@@ -90,7 +90,7 @@ async function staticErrorResponse (runtime: NuxtRendererOptions, event: Rendere
     statusText: described.statusText,
     ...(import.meta.dev && { description: described.message }),
   })
-  const html = NUXT_CSP ? await applyCspToStaticError(rawHtml, headers, event) : rawHtml
+  const html = NUXT_CSP ? await applyCspToStaticError(rawHtml, headers, event, runtime.getRouteRules(event)) : rawHtml
   return runtime.createResponse(html, init)
 }
 

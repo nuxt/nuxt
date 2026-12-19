@@ -36,6 +36,8 @@ export interface RendererRouteRules {
   streaming?: boolean
   noScripts?: boolean
   csp?: CSPRouteRule
+  /** Internal rank-sorted CSP route-rule ID markers merged by the server runtime. */
+  ['~cspRules']?: Record<string, 1>
   prerender?: boolean
   redirect?: unknown
   isr?: number | boolean | object

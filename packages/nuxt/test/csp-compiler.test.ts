@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 import { addCspSources } from '@nuxt/kit'
-import { compileCspPolicy, compileCspRendererConfig, extractStaticHtmlHashes } from '@nuxt/kit/internal'
+import { assignCspRouteRuleIds, compileCspPolicy, compileCspRendererConfig, extractStaticHtmlHashes } from '@nuxt/kit/internal'
 import { resolveCsp } from '../src/config/resolve/csp.ts'
 import { renderHashTemplate } from '../src/runtime/server/renderer/csp.ts'
 
@@ -198,47 +198,50 @@ describe('compileCspRendererConfig', () => {
     expect(withoutNonce.hasRuntimeHash).toBe(true)
   })
 
-  it('pre-compiles route rule matcher and policies for overlapping nested rules including same-directive overrides', () => {
-    const a = { directives: { 'img-src': ['\'self\'', 'https://a.test'] } }
+  it('pre-compiles rank-sorted route rule IDs and policies for overlapping nested rules including named catch-alls and same-directive overrides', () => {
+    const a = { directives: { 'frame-ancestors': ['\'none\''], 'img-src': ['\'self\'', 'https://a.test'] } }
     const b = { directives: { 'img-src': ['\'self\'', 'https://b.test'], 'connect-src': ['\'self\'', 'https://b.test'] } }
-    const c = { directives: { 'frame-ancestors': ['\'self\'', 'https://partner.test'] } }
-    const cfg = compileCspRendererConfig(mockNuxt({
-      csp: false,
+    const c = { directives: { 'font-src': ['\'self\'', 'https://fonts.test'] } }
+    const nuxt = mockNuxt({
+      csp: resolveCsp({ preset: 'none', directives: {} }),
       routeRules: {
-        '/a/**': { csp: a },
-        '/a/b/**': { csp: b },
-        '/a/b/c': { csp: c },
+        '/docs/:path*': { csp: a },
+        '/docs/a/**': { csp: b },
+        '/docs/a/b': { csp: c },
         '/disabled': { csp: false },
       },
-    }))
+    })
+    assignCspRouteRuleIds(nuxt)
+    const cfg = compileCspRendererConfig(nuxt)
 
     expect(cfg.enabled).toBe(true)
     expect(cfg.hasRouteRules).toBe(true)
-    expect(cfg.routeMatcherCode).toBeDefined()
 
-    const match = new Function(`return ${cfg.routeMatcherCode}`)() as (path: string) => number[]
+    const idOf = (pattern: string) => Number(Object.keys((nuxt.options.routeRules[pattern] as any)['~cspRules'])[0])
+    const idA = idOf('/docs/:path*')
+    const idB = idOf('/docs/a/**')
+    const idC = idOf('/docs/a/b')
+    const idDisabled = idOf('/disabled')
 
-    const parentIds = match('/a/only')
-    const parentPolicy = cfg.routePolicies?.[parentIds.join(',')]
-    expect(parentPolicy?.nonceParts?.join('N')).toContain('img-src \'self\' https://a.test')
+    expect(idA).toBeLessThan(idB)
+    expect(idB).toBeLessThan(idC)
 
-    const childIds = match('/a/b/page')
-    const childPolicy = cfg.routePolicies?.[childIds.join(',')]
-    expect(childPolicy).toBeDefined()
-    expect(childPolicy!.nonceParts!.join('N')).toContain('img-src \'self\' https://b.test')
-    expect(childPolicy!.nonceParts!.join('N')).not.toContain('https://a.test')
-    expect(childPolicy!.nonceParts!.join('N')).toContain('connect-src \'self\' https://b.test')
+    const pairPolicy = cfg.routePolicies?.[`${idA},${idC}`]
+    expect(pairPolicy).toBeDefined()
+    const pairHeader = pairPolicy!.staticHeader ?? pairPolicy!.nonceParts!.join('N')
+    expect(pairHeader).toContain('frame-ancestors \'none\'')
+    expect(pairHeader).toContain('font-src \'self\' https://fonts.test')
 
-    const leafIds = match('/a/b/c')
-    const leafPolicy = cfg.routePolicies?.[leafIds.join(',')]
-    expect(leafPolicy).toBeDefined()
-    const leafHeader = leafPolicy!.nonceParts!.join('N')
-    expect(leafHeader).toContain('img-src \'self\' https://b.test')
-    expect(leafHeader).toContain('connect-src \'self\' https://b.test')
-    expect(leafHeader).toContain('frame-ancestors \'self\' https://partner.test')
+    const triplePolicy = cfg.routePolicies?.[`${idA},${idB},${idC}`]
+    expect(triplePolicy).toBeDefined()
+    const tripleHeader = triplePolicy!.staticHeader ?? triplePolicy!.nonceParts!.join('N')
+    expect(tripleHeader).toContain('frame-ancestors \'none\'')
+    expect(tripleHeader).toContain('img-src \'self\' https://b.test')
+    expect(tripleHeader).not.toContain('https://a.test')
+    expect(tripleHeader).toContain('connect-src \'self\' https://b.test')
+    expect(tripleHeader).toContain('font-src \'self\' https://fonts.test')
 
-    const disabledIds = match('/disabled')
-    expect(cfg.routePolicies?.[disabledIds.join(',')]).toBeNull()
+    expect(cfg.routePolicies?.[String(idDisabled)]).toBeNull()
   })
 
   it('preserves empty source-list directives as deny-all instead of dropping them', () => {
@@ -360,13 +363,15 @@ describe('compileCspRendererConfig', () => {
   it('deep-merges reporting endpoints when compiling overlapping CSP route rules', () => {
     const parent = { reporting: { parent: 'https://reports.test/parent' } }
     const child = { reporting: { child: 'https://reports.test/child' }, directives: { 'img-src': ['\'none\''] } }
-    const cfg = compileCspRendererConfig(mockNuxt({
+    const nuxt = mockNuxt({
       csp: false,
       routeRules: { '/a/**': { csp: parent }, '/a/b/**': { csp: child } },
-    }))
-    const match = new Function(`return ${cfg.routeMatcherCode}`)() as (path: string) => number[]
-    const ids = match('/a/b/page')
-    const compiled = cfg.routePolicies?.[ids.join(',')]
+    })
+    assignCspRouteRuleIds(nuxt)
+    const cfg = compileCspRendererConfig(nuxt)
+    const idA = Number(Object.keys((nuxt.options.routeRules['/a/**'] as any)['~cspRules'])[0])
+    const idB = Number(Object.keys((nuxt.options.routeRules['/a/b/**'] as any)['~cspRules'])[0])
+    const compiled = cfg.routePolicies?.[`${idA},${idB}`]
     expect(compiled).toBeDefined()
     expect(compiled!.nonceParts!.join('N')).toContain('img-src \'none\'')
     expect(compiled!.reportingEndpoints).toContain('parent="https://reports.test/parent"')
@@ -390,12 +395,14 @@ describe('compileCspRendererConfig', () => {
     expect(header).toContain('worker-src \'self\' blob:')
   })
 
-  it('does not generate cross-product combinations for disjoint wildcard route rules', () => {
+  it('does not generate cross-product combinations for disjoint wildcard or incompatible method route rules', () => {
     const routeRules: Record<string, any> = {}
     for (let i = 0; i < 10; i++) {
       routeRules[`/section-${i}/**`] = { csp: { directives: { 'img-src': [`https://s${i}.example.test`] } } }
     }
+    routeRules['GET /method-test'] = { csp: false }
+    routeRules['POST /method-test'] = { csp: { directives: { 'frame-ancestors': ['\'none\''] } } }
     const cfg = compileCspRendererConfig(mockNuxt({ csp: false, routeRules }))
-    expect(Object.keys(cfg.routePolicies || {})).toHaveLength(10)
+    expect(Object.keys(cfg.routePolicies || {})).toHaveLength(12)
   })
 })
