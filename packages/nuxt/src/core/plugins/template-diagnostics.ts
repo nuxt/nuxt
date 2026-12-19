@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import type { AttributeNode, BindingMetadata, ElementNode, ExpressionNode, NodeTransform, RootNode, SourceLocation } from '@vue/compiler-core'
 import { camelize } from '@vue/shared'
 import type { Diagnostic } from 'nostics'
@@ -353,38 +354,40 @@ function toRoutePath (to: string): string | undefined {
 }
 
 const SCRIPT_SETUP_RE = /<script(\s[^>]*\bsetup\b[^>]*)>([\s\S]*?)<\/script>/i
-const SCRIPT_BLOCK_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
-const SETUP_ATTR_RE = /\bsetup\b/i
-const SRC_ATTR_RE = /\bsrc\s*=/i
+
+let cachedParseSfc: typeof import('vue/compiler-sfc').parse | null | undefined
+function getParseSfc (): typeof import('vue/compiler-sfc').parse | undefined {
+  if (cachedParseSfc === undefined) {
+    try {
+      cachedParseSfc = (createRequire(import.meta.url)('vue/compiler-sfc') as typeof import('vue/compiler-sfc')).parse
+    } catch {
+      cachedParseSfc = null
+    }
+  }
+  return cachedParseSfc ?? undefined
+}
 
 /**
  * Extract the camelized prop names statically declared by a `.vue` SFC, or `undefined` when the
  * component's prop set cannot be statically determined (e.g. external type imports, `extends`, `mixins`, spreads).
  */
 export function readDeclaredComponentProps (source: string, file: string): ReadonlySet<string> | undefined {
+  const parseSfc = getParseSfc()
+  if (!parseSfc) { return }
+  const { descriptor, errors } = parseSfc(source, { filename: file, sourceMap: false })
+  if (errors.length > 0) { return }
+  if (descriptor.script?.src || descriptor.scriptSetup?.src) { return }
+
   const props = new Set<string>()
-  let setupBlock: { lang: string, code: string } | undefined
-  let normalBlock: { lang: string, code: string } | undefined
-
-  SCRIPT_BLOCK_RE.lastIndex = 0
-  for (let match = SCRIPT_BLOCK_RE.exec(source); match; match = SCRIPT_BLOCK_RE.exec(source)) {
-    const attrs = match[1] || ''
-    if (SRC_ATTR_RE.test(attrs)) { return }
-    const lang = SCRIPT_LANG_RE.exec(attrs)?.[1] || 'ts'
-    if (SETUP_ATTR_RE.test(attrs)) {
-      setupBlock = { lang, code: match[2]! }
-    } else {
-      normalBlock = { lang, code: match[2]! }
-    }
-  }
-
-  if (normalBlock) {
-    if (!collectOptionsProps(normalBlock.code, `${file}.${normalBlock.lang}`, props)) {
+  if (descriptor.script) {
+    const lang = descriptor.script.lang || 'ts'
+    if (!collectOptionsProps(descriptor.script.content, `${file}.${lang}`, props)) {
       return
     }
   }
-  if (setupBlock) {
-    if (!collectSetupProps(setupBlock.code, `${file}.setup.${setupBlock.lang}`, props)) {
+  if (descriptor.scriptSetup) {
+    const lang = descriptor.scriptSetup.lang || 'ts'
+    if (!collectSetupProps(descriptor.scriptSetup.content, `${file}.setup.${lang}`, props)) {
       return
     }
   }

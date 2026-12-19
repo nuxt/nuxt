@@ -160,8 +160,14 @@ describe('islandsV2ServerOnlyPlugin', () => {
     ['a re-export of more than the default', `${serverPage}?macro=true`, `export { default, SECRET } from "./other.js"`],
     // The page meta plugin leaves the re-export of a whole module as it is.
     ['a re-export of another component', `${serverPage}?macro=true`, `export { default } from "../views/Impl.vue"`],
+    ['extra server declarations alongside __nuxt_page_meta', `${serverPage}?macro=true`, `const SECRET = "db"; const __nuxt_page_meta = {}; export default __nuxt_page_meta`],
   ])('refuses a page macro module the page meta plugin left as %s', async (_, id, code) => {
     await expect(setup(APP).transform(id, code)).rejects.toThrow('`pages/admin.server.vue` is server-only and cannot load on the client; its page meta module still holds the page itself')
+  })
+
+  it('refuses a style block query on a non-vue server-only file', async () => {
+    const { load } = setup(APP)
+    await expect(load(`${logic}?vue&type=style&index=0&lang.css`)).rejects.toThrow(REFUSED)
   })
 
   it('drops the map of server-only style blocks, which carries the whole file', async () => {
@@ -311,6 +317,7 @@ describe('islandsV2ServerOnlyPlugin', () => {
     const base64 = Buffer.from(SECRET_SOURCE).toString('base64')
     const asset = (source: string | Uint8Array) => ({ 'assets/x.css': { type: 'asset', source } })
     await expect(generateBundle({ 'entry.js': { type: 'chunk', code: `new URL("data:application/octet-stream;base64,${base64}", import.meta.url)` } })).rejects.toThrow('`components/Secret.server.vue` is server-only and cannot load on the client; the client build holds its source as an asset')
+    await expect(generateBundle({ 'entry.js': { type: 'chunk', code: `new URL("data:text/plain,${encodeURIComponent(SECRET_SOURCE)}", import.meta.url)` } })).rejects.toThrow('holds its source as an asset')
     await expect(generateBundle(asset(`.a { background: url(data:application/octet-stream;base64,${base64}) }`))).rejects.toThrow('holds its source as an asset')
     await expect(generateBundle(asset(new TextEncoder().encode(SECRET_SOURCE)))).rejects.toThrow('holds its source as an asset')
 

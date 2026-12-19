@@ -11,7 +11,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { createNitro } from 'nitro/builder'
 import type { Nitro, NitroConfig, NormalizedRouteRules } from 'nitro/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, buildDiagnostics, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, buildDiagnostics, bundlerDiagnostics, createNormalizedRouteRulesRouter, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, normalizeRouteRuleLookupPath, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
@@ -238,11 +238,16 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // TODO: remove the Nitro virtual template context fallback before Nuxt 5 is released
   wrapNitroVirtualTemplates(nuxt, nuxt.options.nitro.virtual)
 
+  const builtInMiddlewareHandlers = new Set([
+    resolve(distDir, 'runtime/middleware/route-rule-readings'),
+    resolve(distDir, 'runtime/middleware/base-url'),
+    resolve(distDir, 'runtime/middleware/dev-client-css'),
+  ])
   const serverRuntime = getServerRuntime({
     unheadOptions: '#internal/unhead-options.mjs',
     headConfig: '#internal/unhead.config.mjs',
     // islands depend on the resolved app, which only the app build knows
-    prelude: `import { componentIslands as _componentIslands, componentIslandsActive as _componentIslandsActive } from '#internal/nuxt.config.mjs'`,
+    prelude: `import { componentIslands as _componentIslands, componentIslandsActive as _componentIslandsActive, islandTeleports as _islandTeleports } from '#internal/nuxt.config.mjs'`,
     overrides: async () => {
       // `href_matches` patterns (URLPattern syntax) for routes served under a
       // `noScripts` route rule, so scripted documents can speculatively
@@ -266,6 +271,20 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       const spaPageSources = !nuxt.options.ssr || nitro.routing.routeRules.routes.some(r => r.data.ssr === false)
         ? (nitro.options as { _spaPageSources?: Record<string, string[]> })._spaPageSources ?? {}
         : {}
+      const hasServerIslandRules = (rules: Record<string, unknown>) => Boolean(
+        rules.cache || rules.swr || rules.isr || rules.headers || rules.cors || rules.redirect || rules.proxy || rules.static,
+      )
+      const fold = !nuxt.options.router.options.sensitive
+      const matchedIslandRules = createNormalizedRouteRulesRouter(nitro.routing.routeRules.routes, '', fold)
+        .matchAll('', normalizeRouteRuleLookupPath('/__nuxt_island/_.json', fold))
+      const islandRules = defu({}, ...matchedIslandRules.reverse()) as Record<string, unknown>
+      const hasIslandRouteRules = hasServerIslandRules(islandRules)
+        || nitro.routing.routeRules.routes.some(r => r.route.startsWith('/__nuxt_island/') && hasServerIslandRules(r.data as Record<string, unknown>))
+      const hasIslandMiddleware = [...nitro.options.handlers, ...nitro.scannedHandlers].some(h =>
+        h.middleware
+        && !builtInMiddlewareHandlers.has(h.handler)
+        && (!h.route || h.route === '/' || h.route === '/**' || h.route.startsWith('/__nuxt_island')),
+      )
       return {
         NUXT_PRERENDER_ERROR_PAGES: JSON.stringify(errorPages),
         NUXT_PRERENDER_NO_SSR_ROUTES: JSON.stringify(noSSRRoutes),
@@ -279,6 +298,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
         componentIslandsActive: '_componentIslandsActive',
+        islandTeleports: '_islandTeleports',
+        islandInProcess: String(!hasIslandRouteRules && !hasIslandMiddleware),
       }
     },
   }, nuxt)

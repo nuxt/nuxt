@@ -44,7 +44,8 @@ export function ssrRenderSlot (
   const fallbackPush: PushFn = item => fallback.push(item)
   if (fallbackRenderFn) { fallbackRenderFn(fallbackPush) }
   marker.push(chain(unroll(fallback), (html): SSRBuffer => {
-    const tuple: IslandSlotMarker = [slotName, markerProps(slotProps), slotScopeId || null, html]
+    const normalizedScopeId = slotScopeId?.trim().replace(/\s+/g, ' ') || null
+    const tuple: IslandSlotMarker = [slotName, markerProps(slotProps), normalizedScopeId, html]
     return [writeSlotMarker(islands.markers, tuple)]
   }))
 }

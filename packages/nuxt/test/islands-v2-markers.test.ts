@@ -7,7 +7,11 @@ import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-re
 import type { IslandRenderState } from '../src/app/types.ts'
 import { pickDeclaredIslandProps } from '../src/app/island-props.ts'
 import { ssrRenderSlot as islandSsrRenderSlot } from '../src/islands-v2/runtime/ssr/slot.ts'
+import { ssrRenderTeleport as islandSsrRenderTeleport } from '../src/islands-v2/runtime/ssr/teleport.ts'
 import { ssrRenderClientComponent } from '../src/islands-v2/runtime/ssr/client-component.ts'
+import { markerProps } from '../src/islands-v2/runtime/ssr/render-state.ts'
+import { stripIslandScopeId, withIslandScopeId } from '../src/app/components/utils.ts'
+import { staticIslandOf } from '../src/islands-v2/runtime/vnode/static-island.ts'
 import { ownSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
 import { renderIslandSlots } from '../src/islands-v2/runtime/utils/render-island-slots.ts'
 import { domToVNode, outerHTMLOf } from '../src/islands-v2/runtime/vnode/dom-to-vnode.ts'
@@ -22,6 +26,7 @@ import {
   createMarkerSet,
   decodeMarkerComment,
   encodeMarker,
+  findSlotMarkers,
   indexMarkerSets,
   isComponentMarker,
   isMarkerNonce,
@@ -705,3 +710,102 @@ function collect (tree: VNode | VNode[] | undefined, vnodes: VNode[] = []): VNod
   }
   return vnodes
 }
+
+describe('scoped slots, teleports, markerProps, scopeId, and staticIslandOf regressions', () => {
+  const markers = createMarkerSet(NONCE)
+
+  it('accepts leading-space and space-separated slot scope ids and splits them onto slotScopeIds', async () => {
+    const html = `<div>${slotRegion(NONCE, ['default', null, ' data-v-wrap-s', ''])}${slotRegion(NONCE, ['named', null, 'data-v-island-s data-v-wrap-s', ''])}</div>`
+    const found = [...findSlotMarkers(html, markers)]
+    expect(found).toHaveLength(2)
+
+    const ssr = await renderToString(createSSRApp({
+      render: () => renderIslandSlots(html, markers, {
+        default: () => [h('span', 'one')],
+        named: () => [h('b', 'two')],
+      }),
+    }))
+    expect(ssr).toContain('<span data-v-wrap-s>one</span>')
+    expect(ssr).toContain('<b data-v-island-s data-v-wrap-s>two</b>')
+  })
+
+  it('defers enabled teleport registration from ssrRenderTeleport until the local host renders the island', async () => {
+    const islandCtx: { islands: IslandRenderState, teleports?: Record<string, string> } = {
+      islands: { markers, nested: new Set(), chunks: {} },
+    }
+    const Root = defineComponent({
+      ssrRender (_ctx: unknown, push: (item: unknown) => void, parent: ComponentInternalInstance) {
+        push('<div>')
+        islandSsrRenderTeleport(push, childPush => childPush('<p>Modal</p>'), 'body', false, parent)
+        push('</div>')
+      },
+    })
+    const html = await renderToString(createSSRApp(Root), islandCtx)
+    expect(islandCtx.teleports?.body).toBeUndefined()
+
+    const localCtx: { teleports?: Record<string, string> } = {}
+    await renderToString(createSSRApp({
+      render: () => renderIslandSlots(html, markers, {}, false),
+    }), localCtx)
+    expect(localCtx.teleports?.body?.match(/<p>Modal<\/p>/g)).toHaveLength(1)
+
+    const remoteCtx: { teleports?: Record<string, string> } = {}
+    await renderToString(createSSRApp({
+      render: () => renderIslandSlots(html, markers, {}, true),
+    }), remoteCtx)
+    expect(remoteCtx.teleports?.body).toBeUndefined()
+  })
+
+  it('strips non-JSON-serializable values in markerProps without crashing encodeMarker', () => {
+    const circular: Record<string, unknown> = { a: 1 }
+    circular.self = circular
+    const result = markerProps({
+      ok: 'yes',
+      count: 42,
+      big: 10n,
+      sym: Symbol('x'),
+      fn: () => {},
+      onClick: () => {},
+      circ: circular,
+      nested: { x: [1, 2] },
+    })
+    expect(result).toEqual({ ok: 'yes', count: 42, nested: { x: [1, 2] } })
+    expect(() => encodeMarker([result, '/c.vue', 'default'])).not.toThrow()
+  })
+
+  it('handles self-closing and multiline root tags in withIslandScopeId and strips them in stripIslandScopeId', () => {
+    expect(withIslandScopeId('<br/>', 'data-v-abc')).toBe('<br data-v-abc/>')
+    expect(withIslandScopeId('<div\nclass="a b">hi</div>', 'data-v-abc')).toBe('<div data-v-abc\nclass="a b">hi</div>')
+    expect(stripIslandScopeId('<div data-v-abc="" class="x">hi</div>', 'data-v-abc')).toBe('<div class="x">hi</div>')
+    expect(stripIslandScopeId('<div data-v-abc class="x">hi</div>', 'data-v-abc')).toBe('<div class="x">hi</div>')
+    expect(stripIslandScopeId('<div data-v-abc="" data-v-abc-s="">hi</div>', 'data-v-abc')).toBe('<div data-v-abc-s="">hi</div>')
+  })
+
+  it('hydrates static fragment roots and removes both anchors on unmount', () => {
+    const container = document.createElement('div')
+    container.innerHTML = '<!--[--><span>a</span><span>b</span><!--]-->'
+    const originalSpans = [...container.querySelectorAll('span')]
+    const result = staticIslandOf(container.firstChild!)
+    expect(result).toBeDefined()
+    expect(result!.html).toBe('<span>a</span><span>b</span>')
+    const warnings: string[] = []
+    const app = createSSRApp({ render: () => result!.vnode })
+    app.config.warnHandler = message => warnings.push(message)
+    try {
+      app.mount(container)
+      expect(warnings).toEqual([])
+      expect(container.querySelectorAll('span')[0]).toBe(originalSpans[0])
+      expect(container.querySelectorAll('span')[1]).toBe(originalSpans[1])
+    } finally {
+      app.unmount()
+    }
+    expect(container.childNodes.length).toBe(0)
+  })
+
+  it('rejects prototype export names and accepts valid scope ids on component markers', () => {
+    expect(isComponentMarker([null, '/c.vue', '__proto__'])).toBe(false)
+    expect(isComponentMarker([null, '/c.vue', 'constructor'])).toBe(false)
+    expect(isComponentMarker([null, '/c.vue', 'default', {}, 0, 'data-v-123 data-v-456-s'])).toBe(true)
+    expect(isComponentMarker([null, '/c.vue', 'default', {}, 0, 'bad scope'])).toBe(false)
+  })
+})

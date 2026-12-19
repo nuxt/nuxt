@@ -512,6 +512,7 @@ describe('undeclared server component props (NUXT_B3020)', () => {
     expect(readDeclaredComponentProps('<script setup lang="ts">import type { Ext } from "./types"\ndefineProps<Ext>()</script>', 'H.server.vue')).toBeUndefined()
     expect(readDeclaredComponentProps('<script>export default { mixins: [Base], props: { a: String } }</script>', 'I.server.vue')).toBeUndefined()
     expect(readDeclaredComponentProps('<script setup>defineProps({ ...shared })</script>', 'J.server.vue')).toBeUndefined()
+    expect([...readDeclaredComponentProps('<template><div><!-- <script>export default { props: { ghost: String } }</script> --><pre>&lt;script&gt;</pre></div></template><script setup lang="ts">defineProps<{ title: string }>()</script>', 'K.server.vue')!]).toEqual(['title'])
   })
 
   it('warns on undeclared props passed to server components and local NuxtIsland, skipping declared and wrapper props', () => {

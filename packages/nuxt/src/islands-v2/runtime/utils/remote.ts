@@ -1,6 +1,8 @@
 import type { SerializableHead } from '@unhead/vue'
+import { joinURL } from 'ufo'
 import type { NuxtIslandResponse } from '#app/types'
 import { createError } from '#app/composables/error'
+import { normalizeRemoteSource } from '#app/components/island-shared'
 import { PROTOTYPE_KEYS, readMarkerNonces } from './marker-nonces'
 import { isChunkPath, readChunkPaths } from './chunk-paths'
 
@@ -14,13 +16,14 @@ const REMOTE_MAX_HEAD_DEPTH = 32
 const REMOTE_MAX_NONCES = 256
 const REMOTE_MAX_NONCE_LENGTH = 64
 const HEAD_CONTENT_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['textContent', 'innerHTML'])
+const URL_SCHEME_RE = /^[a-z][a-z\d+\-.]*:/i
 
 /**
  * Read the response of a remote island fetch.
  * Refuse redirects, oversized or malformed bodies, and heads that cannot be rendered.
  * Only the island keys are kept, with the head filtered unless `trustHead` is set.
  */
-export async function readRemoteResponse (r: Response, name: string, trustHead: boolean, signal?: AbortSignal): Promise<NuxtIslandResponse | undefined> {
+export async function readRemoteResponse (r: Response, name: string, trustHead: boolean, signal?: AbortSignal, source?: string): Promise<NuxtIslandResponse | undefined> {
   const refuse = (reason: string) => {
     r.body?.cancel().catch(() => {})
     return createError({ status: 502, statusText: `Remote island ${name} ${reason}` })
@@ -62,21 +65,37 @@ export async function readRemoteResponse (r: Response, name: string, trustHead: 
     html: result.html,
     ...keepNonces ? markerNonces : {},
     chunks: readChunkPaths(result.chunks),
-    head: trustHead ? result.head : readRemoteHead(result.head),
+    head: trustHead ? result.head : readRemoteHead(result.head, source),
   }
 }
 
 /**
  * Return a safe subset of the remote head containing only non-executable entries.
- * Those are styles, and links that load a stylesheet or preload a style, font or image.
+ * Those are styles (as `textContent`), and links that load a stylesheet or preload a style, font or image.
+ * Relative `href` values are resolved against `source` when provided.
  */
-export function readRemoteHead (head: unknown): SerializableHead {
+export function readRemoteHead (head: unknown, source?: string): SerializableHead {
   const { link, style } = (head && typeof head === 'object' ? head : {}) as Record<string, unknown>
+  const normalizedSource = normalizeRemoteSource(source)
   const safe: { link?: Record<string, string | boolean>[], style?: Record<string, string | boolean>[] } = {}
-  const links = toArray(link).map(entry => pickAttrs(entry, REMOTE_LINK_ATTRS)).filter(isRemoteLink)
-  const styles = toArray(style)
-    .map(entry => pickAttrs(typeof entry === 'string' ? { textContent: entry } : entry, REMOTE_STYLE_ATTRS))
-    .filter(entry => typeof (entry.textContent ?? entry.innerHTML) === 'string')
+  const links: Record<string, string | boolean>[] = []
+  for (const entry of toArray(link)) {
+    const picked = pickAttrs(entry, REMOTE_LINK_ATTRS)
+    if (!isRemoteLink(picked)) { continue }
+    const href = sanitizeRemoteHref(picked.href as string, normalizedSource)
+    if (!href) { continue }
+    picked.href = href
+    links.push(picked)
+  }
+  const styles: Record<string, string | boolean>[] = []
+  for (const entry of toArray(style)) {
+    const picked = pickAttrs(typeof entry === 'string' ? { textContent: entry } : entry, REMOTE_STYLE_ATTRS)
+    const css = typeof picked.textContent === 'string' ? picked.textContent : typeof picked.innerHTML === 'string' ? picked.innerHTML : undefined
+    if (css === undefined) { continue }
+    const normalized: Record<string, string | boolean> = { textContent: css }
+    if (picked.media !== undefined) { normalized.media = picked.media }
+    styles.push(normalized)
+  }
   if (links.length) { safe.link = links }
   if (styles.length) { safe.style = styles }
   return safe as SerializableHead
@@ -157,4 +176,25 @@ function isRemoteLink (link: Record<string, string | boolean>): boolean {
   if (typeof link.href !== 'string') { return false }
   if (rel === 'stylesheet') { return true }
   return (rel === 'preload' || rel === 'prefetch') && typeof link.as === 'string' && REMOTE_PRELOAD_TYPES.has(link.as.toLowerCase())
+}
+
+function sanitizeRemoteHref (raw: string, source: string | undefined): string | undefined {
+  const href = raw.trim()
+  if (!href || href.startsWith('//') || href.includes('\\')) { return }
+  if (URL_SCHEME_RE.test(href)) {
+    try {
+      const parsed = new URL(href)
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? href : undefined
+    } catch {
+      return
+    }
+  }
+  if (!source) { return href }
+  if (href.startsWith('/')) { return joinURL(source, href) }
+  try {
+    const resolved = new URL(href, `${source}/`)
+    return resolved.protocol === 'http:' || resolved.protocol === 'https:' ? resolved.href : undefined
+  } catch {
+    return
+  }
 }

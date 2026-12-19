@@ -6,6 +6,7 @@ import type { SFCScriptBlock } from 'vue/compiler-sfc'
 import type { ElementTypes, NodeTypes, TemplateChildNode } from '@vue/compiler-core'
 import { camelize, capitalize, hyphenate } from '@vue/shared'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
+import { parseModule } from '../../core/utils/parse.ts'
 import { loadClientPropKind } from './compiler/ssr-load-client.ts'
 
 const NODE_ELEMENT = 1 as NodeTypes.ELEMENT
@@ -77,6 +78,7 @@ type ScriptImports = NonNullable<SFCScriptBlock['imports']>
 
 const MARKER = 'v-load-client'
 const ALIAS_MARKER = 'nuxt-client'
+const SCAN_CONCURRENCY = 32
 // Relative to each scanned dir, so a layer living in `node_modules` is still scanned.
 const NESTED_NODE_MODULES = ['**/node_modules/**']
 
@@ -85,9 +87,16 @@ const NESTED_NODE_MODULES = ['**/node_modules/**']
  * The client manifest is then complete.
  */
 export async function scanClientTargets (files: Iterable<string>, options: ScanSfcOptions): Promise<void> {
-  await Promise.all(
-    [...files].map(async file => scanSfcSource(await fs.readFile(file, 'utf8'), file, options)),
-  )
+  const queue = [...files]
+  if (queue.length === 0) { return }
+  let index = 0
+  const workers = Math.min(SCAN_CONCURRENCY, queue.length)
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (index < queue.length) {
+      const file = queue[index++]!
+      await scanSfcSource(await fs.readFile(file, 'utf8'), file, options)
+    }
+  }))
 }
 
 /**
@@ -119,12 +128,14 @@ export async function scanSfcSource (source: string, filePath: string, options: 
     warn(`NUXT_B3019\0${relFile}`, () => componentDiagnostics.NUXT_B3019({ file: relFile }))
   }
   let scriptImports: ScriptImports | undefined
-  if (descriptor.scriptSetup || descriptor.script) {
+  if (descriptor.scriptSetup) {
     try {
       scriptImports = compileScript(descriptor, { id: filePath }).imports
     } catch {
       // Script compile errors are reported by the Vue transform, not by the scan.
     }
+  } else if (descriptor.script) {
+    scriptImports = collectNormalScriptImports(descriptor.script, filePath)
   }
 
   const resolve = (source: string) => resolveSource(source, filePath, resolveImport)
@@ -239,7 +250,7 @@ async function buildImportMap (
     // Types are erased and a namespace object is never a component reference.
     if (binding.isType || binding.imported === '*') { continue }
     if (binding.source === '#components') {
-      const fromAdditional = additionalImports.get(binding.imported)
+      const fromAdditional = lookupAdditionalImport(additionalImports, binding.imported)
       if (fromAdditional) {
         const filePath = isAbsolute(fromAdditional.path) ? normalize(fromAdditional.path) : await resolve(fromAdditional.path)
         if (filePath) { map.set(binding.local, { ...fromAdditional, path: filePath }) }
@@ -296,7 +307,7 @@ async function lookupTag (
     if (fromImportMap) { return fromImportMap }
   }
   for (const key of casings) {
-    const fromAdditional = additionalImports.get(key)
+    const fromAdditional = lookupAdditionalImport(additionalImports, key)
     if (fromAdditional) {
       // The server build resolves a client-only file to its placeholder.
       // Absolute registry paths are kept as is.
@@ -304,4 +315,60 @@ async function lookupTag (
       return filePath ? { ...fromAdditional, path: filePath } : undefined
     }
   }
+}
+
+function lookupAdditionalImport (additionalImports: ReadonlyMap<string, ScannedImport>, key: string): ScannedImport | undefined {
+  const direct = additionalImports.get(key)
+  if (direct) { return direct }
+  if (key.startsWith('Lazy') && key.length > 4) {
+    return additionalImports.get(key.slice(4))
+  }
+}
+
+function collectNormalScriptImports (script: SFCScriptBlock, filePath: string): ScriptImports {
+  const imports: ScriptImports = {}
+  const lang = (script.lang === 'ts' || script.lang === 'tsx' || script.lang === 'jsx' ? script.lang : 'js')
+  let program: ReturnType<typeof parseModule>['program']
+  try {
+    program = parseModule(script.content, `${filePath}.${lang}`, { lang }).program
+  } catch {
+    return imports
+  }
+  for (const statement of program.body) {
+    if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') { continue }
+    const source = statement.source.value
+    for (const specifier of statement.specifiers) {
+      if (specifier.type === 'ImportSpecifier' && specifier.importKind === 'type') { continue }
+      const local = specifier.local.name
+      if (specifier.type === 'ImportDefaultSpecifier') {
+        imports[local] = { isType: false, imported: 'default', local, source, isFromSetup: false, isUsedInTemplate: true }
+      } else if (specifier.type === 'ImportSpecifier') {
+        const imported = specifier.imported.type === 'Identifier' ? specifier.imported.name : specifier.imported.value
+        imports[local] = { isType: false, imported, local, source, isFromSetup: false, isUsedInTemplate: true }
+      } else if (specifier.type === 'ImportNamespaceSpecifier') {
+        imports[local] = { isType: false, imported: '*', local, source, isFromSetup: false, isUsedInTemplate: true }
+      }
+    }
+  }
+  for (const statement of program.body) {
+    if (statement.type !== 'ExportDefaultDeclaration') { continue }
+    let decl: any = statement.declaration
+    if (decl.type === 'CallExpression' && decl.callee?.type === 'Identifier' && (decl.callee.name === 'defineComponent' || decl.callee.name === 'defineNuxtComponent')) {
+      decl = decl.arguments[0]
+    }
+    if (decl?.type !== 'ObjectExpression') { continue }
+    for (const prop of decl.properties || []) {
+      const propKey = prop.type === 'Property' && !prop.computed ? (prop.key?.name ?? prop.key?.value) : undefined
+      if (propKey !== 'components' || prop.value?.type !== 'ObjectExpression') { continue }
+      for (const compProp of prop.value.properties || []) {
+        if (compProp.type !== 'Property' || compProp.computed || compProp.value?.type !== 'Identifier') { continue }
+        const alias = compProp.key?.name ?? compProp.key?.value
+        const target = imports[compProp.value.name]
+        if (typeof alias === 'string' && target && !imports[alias]) {
+          imports[alias] = { ...target, local: alias }
+        }
+      }
+    }
+  }
+  return imports
 }

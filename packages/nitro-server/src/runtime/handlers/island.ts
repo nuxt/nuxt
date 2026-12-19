@@ -1,10 +1,10 @@
 import type { Link } from '@unhead/vue/types'
 import { destr } from 'destr'
-import { HTTPError, getQuery } from 'nitro/h3'
-import type { H3Event } from 'nitro/h3'
+import { H3Event, HTTPError, getQuery } from 'nitro/h3'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { FastResponse } from 'srvx'
+import type { ServerRequest } from 'srvx'
 import { filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
@@ -19,6 +19,7 @@ import { attachIslandRenderState, getIslandRenderStateResponse, patchDevClientCs
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
+import { islandInProcess } from 'nuxt/internal/renderer-config'
 import { urlHash } from 'nuxt/internal/renderer/url'
 import { createEvent } from '../utils/base'
 import { applyIslandPrerenderHints } from '../utils/prerender'
@@ -34,6 +35,32 @@ export const islandPropCache: Storage<string> | null = import.meta.prerender ? u
 
 const ISLAND_SUFFIX_RE = /\.json(?:\?.*)?$/
 const ISLAND_PATH_PREFIX = '/__nuxt_island/'
+const URL_DOT_SEGMENT_RE = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i
+const URL_SEARCH_RE = /[?#][\s\S]*$/
+const MAX_ISLAND_NESTING_DEPTH = 32
+const UNFORWARDED_HEADERS = new Set([
+  'accept',
+  'accept-encoding',
+  'connection',
+  'content-length',
+  'content-md5',
+  'content-type',
+  'expect',
+  'host',
+  'if-match',
+  'if-modified-since',
+  'if-none-match',
+  'if-range',
+  'if-unmodified-since',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'range',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+])
 
 /** A response produced by the render itself (redirect, abort, ...), bound to the request that made it. */
 interface RawIslandResponse { raw: Response }
@@ -136,8 +163,34 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
 /**
  * Render an island for a page request without an HTTP round trip.
  */
-export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestInput): Promise<IslandRenderResult> {
-  return renderIslandContext(event, getInProcessIslandContext(input))
+export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestInput, stack: readonly string[] = []): Promise<IslandRenderResult> {
+  const islandContext = getInProcessIslandContext(input)
+  const islandKey = `${islandContext.name}_${islandContext.id}`
+  if (stack.includes(islandKey) || stack.length >= MAX_ISLAND_NESTING_DEPTH) {
+    throw new HTTPError({ status: 508, statusText: 'Loop Detected' })
+  }
+  const isolated = createInProcessIslandEvent(event, islandContext, input.serializedProps ?? '{}')
+  return renderIslandContext(isolated, islandContext, [...stack, islandKey])
+}
+
+function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandContext, serializedProps: string): H3Event {
+  const url = new URL(`${ISLAND_PATH_PREFIX}${islandContext.name}_${islandContext.id}.json`, parent.url.origin)
+  if (serializedProps && serializedProps !== '{}') {
+    url.searchParams.set('props', serializedProps)
+  }
+  if (islandContext.url && islandContext.url !== '/') {
+    url.searchParams.set('url', islandContext.url)
+  }
+  const headers = new Headers()
+  for (const [name, value] of parent.req.headers) {
+    if (!UNFORWARDED_HEADERS.has(name)) {
+      headers.set(name, value)
+    }
+  }
+  headers.set('accept', 'application/json')
+  const req = new Request(url, { method: 'GET', headers }) as ServerRequest
+  const { nuxt: _, ...parentContext } = parent.context
+  return new H3Event(req, { ...parentContext }, parent.app)
 }
 
 function getInProcessIslandContext (input: NuxtIslandRequestInput): NuxtIslandContext {
@@ -172,8 +225,13 @@ function getInProcessIslandContext (input: NuxtIslandRequestInput): NuxtIslandCo
     }
   }
 
+  const renderURL = typeof clientContext.url === 'string' ? clientContext.url : '/'
+  if (URL_DOT_SEGMENT_RE.test(renderURL.replace(URL_SEARCH_RE, ''))) {
+    throw new HTTPError({ status: 400, statusText: 'Invalid island request url' })
+  }
+
   return {
-    url: typeof clientContext.url === 'string' ? clientContext.url : '/',
+    url: renderURL,
     id: input.id ?? getIslandHash({ name: input.name, props, context: clientContext }),
     name: input.name,
     props,
@@ -182,7 +240,7 @@ function getInProcessIslandContext (input: NuxtIslandRequestInput): NuxtIslandCo
   }
 }
 
-async function renderIslandContext (event: H3Event, islandContext: NuxtIslandContext): Promise<IslandRenderResult> {
+async function renderIslandContext (event: H3Event, islandContext: NuxtIslandContext, stack: readonly string[] = []): Promise<IslandRenderResult> {
   const ssrContext = {
     ...createSSRContext(rendererInstance.options, event),
     islandContext,
@@ -190,8 +248,8 @@ async function renderIslandContext (event: H3Event, islandContext: NuxtIslandCon
     url: islandContext.url,
   }
 
-  if (!import.meta.prerender) {
-    ssrContext['~renderIsland'] = input => renderIslandInProcess(event, input)
+  if (!import.meta.prerender && islandInProcess) {
+    ssrContext['~renderIsland'] = input => renderIslandInProcess(event, input, stack)
   }
 
   // Render app
@@ -397,8 +455,13 @@ async function getIslandContext (event: H3Event): Promise<NuxtIslandContext> {
     throw new HTTPError({ status: 400, statusText: 'Invalid island request props' })
   }
 
+  const renderURL = typeof rawContext?.url === 'string' ? rawContext.url : '/'
+  if (URL_DOT_SEGMENT_RE.test(renderURL.replace(URL_SEARCH_RE, ''))) {
+    throw new HTTPError({ status: 400, statusText: 'Invalid island request url' })
+  }
+
   return {
-    url: typeof rawContext?.url === 'string' ? rawContext.url : '/',
+    url: renderURL,
     id: hashId,
     name: componentName,
     props: parsedProps,

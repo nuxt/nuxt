@@ -4,7 +4,7 @@ import type { MarkerSet, NuxtAppLiterals, NuxtIslandResponse } from '#app/types'
 import { type NuxtApp, useNuxtApp } from '#app/nuxt'
 import { createError, isNuxtError } from '#app/composables/error'
 import { useIslandFetch } from '#app/components/island-fetch'
-import { withIslandScopeId } from '#app/components/utils'
+import { stripIslandScopeId, withIslandScopeId } from '#app/components/utils'
 import { renderDiagnostics } from '#app/diagnostics/render'
 import type { RemoteIsland } from './vnode/dom-walker'
 import { staticIslandOf } from './vnode/static-island'
@@ -103,7 +103,7 @@ const NuxtIsland = defineComponent({
             bound = { nonce: rebound.nonce, nonces: rebound.nonces }
           }
           const islands = nuxtApp.ssrContext?.islands
-          if (islands && !remote && islands.markers.nonce !== markerNonces.nonce) {
+          if (islands && !remote && hasMarkers && islands.markers.nonce !== markerNonces.nonce) {
             for (const nonce of [bound.nonce, ...bound.nonces ?? []]) { islands.nested.add(nonce) }
             Object.assign(islands.chunks, res.chunks)
           }
@@ -118,7 +118,7 @@ const NuxtIsland = defineComponent({
           if (!holdsNonces(html, markerNonces)) {
             tree!.value = createStaticVNode(html, 1)
           } else {
-            const { htmlToVNode } = await (await import('./vnode/lazy')).loadClientVNodes()
+            const { htmlToVNode } = await import('./vnode/client')
             tree!.value = htmlToVNode(html, { ...markerNonces, previous: tree!.value, slots, remote })
           }
           inert = false
@@ -158,24 +158,31 @@ const NuxtIsland = defineComponent({
             entry ||= nuxtApp.payload.data[islandKey.value] = {}
             entry.nonce = markerNonces!.nonce
             entry.nonces = undefined
-            entry.html = staticIsland.html
+            entry.html = stripIslandScopeId(staticIsland.html, props.scopeId)
             tree!.value = staticIsland.vnode
             return
           }
+          const { domToVNode, outerHTMLOf } = await import('./vnode/client')
+          entry ||= nuxtApp.payload.data[islandKey.value] = {}
+          entry.nonce = markerNonces!.nonce
+          entry.nonces = undefined
+          entry.html = stripIslandScopeId(outerHTMLOf(el, markerNonces!.nonce), props.scopeId)
+          tree!.value = domToVNode(el, { nonce: markerNonces!.nonce })
+          return
         }
         if (!markerNonces || !entry) {
           // Hydrating a fetched tree would adopt the server DOM.
           // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
-          const { domToVNode } = await (await import('./vnode/lazy')).loadClientVNodes()
+          const { domToVNode } = await import('./vnode/client')
           tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
           inert = true
           return
         }
-        const { domToVNode, outerHTMLOf } = await (await import('./vnode/lazy')).loadClientVNodes()
+        const { domToVNode, outerHTMLOf } = await import('./vnode/client')
         // The entry is reused as a response when the island mounts again, with the HTML captured here.
         entry.nonce = markerNonces.nonce
         entry.nonces = markerNonces.nonces
-        entry.html = outerHTMLOf(el, markerNonces.nonce)
+        entry.html = stripIslandScopeId(outerHTMLOf(el, markerNonces.nonce), props.scopeId)
         tree!.value = domToVNode(el, { ...markerNonces, slots, remote: remoteComponentIslands ? remoteOf(props, entry) : undefined })
       }
       : undefined)
@@ -187,7 +194,7 @@ const NuxtIsland = defineComponent({
 
     return () => {
       if (import.meta.server && serverIsland!.value?.html && !error.value) {
-        return renderIslandSlots(serverIsland!.value.html, serverIsland!.value.markers, slots)
+        return renderIslandSlots(serverIsland!.value.html, serverIsland!.value.markers, slots, Boolean(remoteComponentIslands && props.source))
       }
       if (import.meta.client && tree!.value && (!error.value || inert)) {
         return tree!.value

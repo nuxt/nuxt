@@ -82,6 +82,7 @@ describe('remote island response helpers', () => {
   it.each([
     ['a build chunk', '/_nuxt/abc.js', true],
     ['a dev file chunk', '/_nuxt/@fs/D:/repo/app/Counter.vue', true],
+    ['a dev file chunk with spaces and brackets', '/_nuxt/@fs/Users/dev/My App/pages/[id]/(group)/Counter.vue', true],
     ['an absolute URL', 'https://evil.test/x.js', false],
     ['a protocol-relative URL', '//evil.test/x.js', false],
     ['a backslash', '/\\evil.test/x.js', false],
@@ -118,13 +119,41 @@ describe('remote island response helpers', () => {
         { rel: 'prefetch', href: '/img.png', as: 'IMAGE' },
       ],
     })).toEqual({
-      style: [{ textContent: 'a { color: red }' }, { innerHTML: 'b { color: blue }', media: 'print' }, { textContent: 'c {}' }],
+      style: [{ textContent: 'a { color: red }' }, { textContent: 'b { color: blue }', media: 'print' }, { textContent: 'c {}' }],
       link: [
         { rel: 'stylesheet', href: '/a.css', crossorigin: 'anonymous' },
         { rel: ' Preload ', href: '/font.woff2', as: 'font', type: 'font/woff2' },
         { rel: 'prefetch', href: '/img.png', as: 'IMAGE' },
       ],
     })
+  })
+
+  it('resolves relative remote link hrefs against source and drops unsafe href schemes', () => {
+    expect(readRemoteHead({
+      link: [
+        { rel: 'stylesheet', href: '/_nuxt/a.css' },
+        { rel: 'stylesheet', href: 'assets/b.css' },
+        { rel: 'stylesheet', href: 'https://cdn.example/c.css' },
+        { rel: 'stylesheet', href: '//evil.test/d.css' },
+        { rel: 'stylesheet', href: 'javascript:alert(1)' },
+        { rel: 'stylesheet', href: 'data:text/css,body{}' },
+      ],
+    }, 'https://remote.test/app')).toEqual({
+      link: [
+        { rel: 'stylesheet', href: 'https://remote.test/app/_nuxt/a.css' },
+        { rel: 'stylesheet', href: 'https://remote.test/app/assets/b.css' },
+        { rel: 'stylesheet', href: 'https://cdn.example/c.css' },
+      ],
+    })
+  })
+
+  it('rejects prototype export names in createImportFn and invalid remote sources in createRemoteImportFn', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const importFn = createImportFn({ '/c.vue': () => Promise.resolve({ default: { name: 'C' } }) })
+    await expect(importFn('/c.vue', '__proto__')).rejects.toMatchObject({ name: 'NUXT_E4027' })
+    await expect(importFn('/c.vue', 'constructor')).rejects.toMatchObject({ name: 'NUXT_E4027' })
+    const badSourceImport = createRemoteImportFn('//evil.test', { '/c.vue': '/_nuxt/c.js' })
+    await expect(badSourceImport('/c.vue')).rejects.toMatchObject({ name: 'NUXT_E4027' })
   })
 
   it('drops head tags and attributes that can run script or rewrite the page, inherited keys and invalid input', () => {

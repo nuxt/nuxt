@@ -49,6 +49,8 @@ const MACRO_REFUSAL = 'its page meta module still holds the page itself instead 
 const ASSET_REFUSAL = 'the client build holds its source as an asset, which happens when `new URL(..., import.meta.url)` or a CSS `url()` refers to it'
 const MAX_SHOWN_ID_LENGTH = 200
 const DATA_URL_RE = /;base64,([\w+/]+=*)/g
+const DATA_URL_TEXT_RE = /data:[^'",\s;]*(?:;[^'",\s]*)*,([^'"`\\\s)]+)/g
+const VUE_FILE_RE = /\.vue$/i
 const MACRO_SOURCE_RE = /\?macro=true(?:&|$)/
 const UNSAFE_QUERY_RE = /[+?#]/
 // Cuts an id at its first `?` or `#`, as Vite's `cleanUrl` does before reading a file.
@@ -58,7 +60,7 @@ const CLEAN_URL_RE = /[?#].*$/s
 const DRIVE_RELATIVE_RE = /^[a-z]:(?![/\\])/i
 // Windows device paths, such as `//./C:/file`, `//?/C:/file` or `\??\C:\file`.
 // They are refused rather than resolved.
-const DEVICE_PREFIX_RE = /^(?:[/\\]{2}[.?]|[/\\]\?\?)[/\\]/
+export const DEVICE_PREFIX_RE = /^(?:[/\\]{2}[.?]|[/\\]\?\?)[/\\]/
 const CONTROL_CHARACTER_RE = /\p{Cc}/gu
 const PATH_SEPARATOR_RE = /[/\\]/
 const NAME_END_RE = /[. ]+$/
@@ -254,6 +256,20 @@ function findDataUrl (code: string, sources: Sources): string | undefined {
     const file = sources.files.get(base64!)
     if (file) { return file }
   }
+  if (!code.includes('data:')) { return }
+  for (const [full, payload] of code.matchAll(DATA_URL_TEXT_RE)) {
+    if (full.includes(';base64,')) { continue }
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(payload!)
+    } catch {
+      continue
+    }
+    const bytes = Buffer.from(decoded)
+    if (!sources.sizes.has(bytes.byteLength)) { continue }
+    const file = sources.files.get(bytes.toString('base64'))
+    if (file) { return file }
+  }
 }
 
 function findSource (source: string | Uint8Array, sources: Sources): string | undefined {
@@ -266,6 +282,8 @@ function findSource (source: string | Uint8Array, sources: Sources): string | un
 export function noCodeQuery (id: string): NoCodeQuery | undefined {
   const queryIndex = id.indexOf('?')
   if (queryIndex === -1) { return }
+  const cleanPath = id.slice(0, queryIndex)
+  const isVue = VUE_FILE_RE.test(cleanPath)
   const search = id.slice(queryIndex + 1)
   // Nuxt and plugin-vue decode the query while Vite matches its special queries as written.
   // A `+` or a second `?` could make them read different keys.
@@ -278,8 +296,8 @@ export function noCodeQuery (id: string): NoCodeQuery | undefined {
   // Nuxt reads the first value of a duplicated key and plugin-vue the last.
   if (keys.includes('') || new Set(keys).size !== keys.length) { return }
   if (isServerComponentWrapper(segments)) { return 'wrapper' }
-  if (isPageMacro(segments)) { return 'macro' }
-  if (isStyleBlock(segments)) { return 'style' }
+  if (isPageMacro(segments, isVue)) { return 'macro' }
+  if (isVue && isStyleBlock(segments)) { return 'style' }
 }
 
 function isServerComponentWrapper (segments: Segment[]): boolean {
@@ -291,12 +309,12 @@ function isServerComponentWrapper (segments: Segment[]): boolean {
     IDENTIFIER_RE.test(params.get('nuxt_component_export') ?? '')
 }
 
-function isPageMacro (segments: Segment[]): boolean {
+function isPageMacro (segments: Segment[], isVue: boolean): boolean {
   const [macro, ...block] = segments
   if (macro![0] !== 'macro' || macro![1] !== 'true') { return false }
   // The page meta plugin moves the script block import of a page under `macro=true`.
   // It then strips that import down to the page meta.
-  return !block.length || isSfcBlock(block, 'script', SCRIPT_LANG_RE, 2, true)
+  return !block.length || (isVue && isSfcBlock(block, 'script', SCRIPT_LANG_RE, 2, true))
 }
 
 function isStyleBlock (segments: Segment[]): boolean {
@@ -335,7 +353,7 @@ function isSfcBlock (segments: Segment[], type: string, lang: RegExp, core = 2, 
   return !RESERVED_QUERY_RE.test(query) && !RESERVED_QUERY_RE.test(decoded)
 }
 
-function isPageMetaModule (program: ReturnType<Rollup.PluginContext['parse']>): boolean {
+export function isPageMetaModule (program: ReturnType<Rollup.PluginContext['parse']>): boolean {
   const [statement] = program.body
   // `export { default } from '...?macro=true&vue&type=script...'` for the script block of a page.
   // A source without `macro=true` is a whole module that the plugin leaves as is.
@@ -343,8 +361,17 @@ function isPageMetaModule (program: ReturnType<Rollup.PluginContext['parse']>): 
     const [specifier] = statement.specifiers
     return moduleExportName(specifier!.local) === 'default' && moduleExportName(specifier!.exported) === 'default'
   }
-  // `export default __nuxt_page_meta`, while plugin-vue exports a whole page as `_sfc_main`.
-  return program.body.some(node => node.type === 'ExportDefaultDeclaration' && node.declaration.type === 'Identifier' && node.declaration.name === '__nuxt_page_meta')
+  let hasMetaExport = false
+  for (const node of program.body) {
+    if (node.type === 'ExportDefaultDeclaration' && node.declaration.type === 'Identifier' && node.declaration.name === '__nuxt_page_meta') {
+      hasMetaExport = true
+      continue
+    }
+    if (node.type === 'ImportDeclaration' || node.type === 'TryStatement' || node.type === 'IfStatement') { continue }
+    if (node.type === 'VariableDeclaration' && node.declarations.every(d => d.id.type === 'Identifier' && d.id.name === '__nuxt_page_meta')) { continue }
+    return false
+  }
+  return hasMetaExport
 }
 
 function moduleExportName (node: { type: string, name?: string, value?: unknown }): unknown {
@@ -363,7 +390,7 @@ function refusal (ctx: Rollup.PluginContext, id: string, file: string, targets: 
   }, { method: 'error' })
 }
 
-function deviceRefusal (id: string): Error {
+export function deviceRefusal (id: string): Error {
   const prefix = DEVICE_PREFIX_RE.exec(id)![0]
   const path = (prefix + id.slice(prefix.length).replace(CLEAN_URL_RE, '')).replace(CONTROL_CHARACTER_RE, '')
   const shown = path.length > MAX_SHOWN_ID_LENGTH ? `${path.slice(0, MAX_SHOWN_ID_LENGTH)}...` : path

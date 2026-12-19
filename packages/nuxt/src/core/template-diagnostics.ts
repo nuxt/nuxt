@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { normalize, relative, resolve } from 'pathe'
 import { withTrailingSlash } from 'ufo'
 import { hash } from 'ohash'
@@ -24,7 +24,7 @@ export function setTemplateDiagnosticsRouteMatcher (nuxt: Nuxt, matcher: RouteMa
 /** Register the template diagnostics on the Vue compiler used by every builder. */
 export function setupTemplateDiagnostics (nuxt: Nuxt): void {
   const serverComponents = new WeakMap<Component[], Map<string, string>>()
-  const declaredPropsCache = new Map<string, { mtimeMs: number, props: ReadonlySet<string> | undefined }>()
+  const declaredPropsCache = new Map<string, ReadonlySet<string> | undefined>()
   const publisher = nuxt.options.dev ? createWarningPublisher(nuxt) : undefined
   const layerDirs = nuxt.options._layers
     .map(layer => withTrailingSlash(normalize(layer.config.rootDir)))
@@ -54,14 +54,12 @@ export function setupTemplateDiagnostics (nuxt: Nuxt): void {
       if (!filePath?.endsWith('.vue')) {
         return
       }
+      if (declaredPropsCache.has(filePath)) {
+        return declaredPropsCache.get(filePath)
+      }
       try {
-        const mtimeMs = statSync(filePath).mtimeMs
-        const cached = declaredPropsCache.get(filePath)
-        if (cached && cached.mtimeMs === mtimeMs) {
-          return cached.props
-        }
         const props = readDeclaredComponentProps(readFileSync(filePath, 'utf8'), filePath)
-        declaredPropsCache.set(filePath, { mtimeMs, props })
+        declaredPropsCache.set(filePath, props)
         return props
       } catch {
         return

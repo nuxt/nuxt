@@ -12,9 +12,9 @@ export const ISLAND_NAME_RE = /^[a-z][\w.-]*$/i
  * @internal
  */
 export function filterIslandProps (props: Record<string, any> | null | undefined): Record<string, any> {
-  if (!props) { return {} }
-  const out: Record<string, any> = {}
-  for (const key in props) {
+  const out: Record<string, any> = Object.create(null)
+  if (!props) { return out }
+  for (const key of Object.keys(props)) {
     if (!key.startsWith('data-v-')) {
       out[key] = props[key]
     }

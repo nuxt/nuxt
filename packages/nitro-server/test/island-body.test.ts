@@ -65,6 +65,74 @@ describe('island handler request body', () => {
     expect(body.pulled()).toBeLessThan(chunks)
     expect(body.pulled() * CHUNK_BYTES).toBeLessThanOrEqual(MAX_ISLAND_DRAIN_BYTES + 2 * CHUNK_BYTES)
   })
+
+  it('rejects dot-segment urls and detects recursion cycles in renderIslandInProcess', async () => {
+    const { renderIslandInProcess } = await import('../src/runtime/handlers/island.ts')
+    const pageEvent = new H3Event(new Request('http://localhost/page?secret=1'))
+    expect(() => renderIslandInProcess(pageEvent, { name: 'Foo', context: { url: '/a/../secret' } })).toThrow(/Invalid island request url/)
+    expect(() => renderIslandInProcess(pageEvent, { name: 'Foo', id: 'abc' }, ['Foo_abc'])).toThrow(/Loop Detected/)
+    expect(() => renderIslandInProcess(pageEvent, { name: 'Foo', id: 'next' }, Array.from({ length: 32 }, (_, i) => `A_${i}`))).toThrow(/Loop Detected/)
+  })
+
+  it('isolates an in-process island request and its response state from the parent event', async () => {
+    const { renderIslandInProcess } = await import('../src/runtime/handlers/island.ts')
+    const { rendererInstance } = await import('../src/runtime/utils/renderer/options.ts')
+    const parent = new H3Event(new Request('http://localhost/page?secret=1', {
+      method: 'POST',
+      body: 'x=1',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'content-length': '3',
+        'if-none-match': 'page-etag',
+        'cookie': 'session=abc',
+        'authorization': 'Bearer token',
+      },
+    }))
+    parent.context.nuxt = { noSSR: false }
+    parent.context.tenant = 'tenant-a'
+    parent.res.headers.set('x-page', 'kept')
+    const parentState = parent.context.nuxt
+    const stop = new Error('stop after observing render event')
+    let child: H3Event | undefined
+    const runtimeConfig = vi.spyOn(rendererInstance.options, 'runtimeConfig').mockReturnValue({ public: {}, app: {} } as any)
+    const renderer = vi.spyOn(rendererInstance, 'getSSRRenderer').mockResolvedValue({
+      renderToString: async (context: any) => {
+        child = context.event
+        child!.res.headers.set('x-island', 'private')
+        child!.res.status = 201
+        child!.context.nuxt = { noSSR: true }
+        throw stop
+      },
+    } as any)
+    try {
+      await expect(renderIslandInProcess(parent, {
+        name: 'Foo', id: 'abc', serializedProps: '{"n":1}', context: { url: '/island-view' },
+      })).rejects.toBe(stop)
+      expect(child).toBeDefined()
+      expect(child).not.toBe(parent)
+      expect(child!.req.method).toBe('GET')
+      expect(child!.url.pathname).toBe('/__nuxt_island/Foo_abc.json')
+      expect(child!.url.searchParams.get('props')).toBe('{"n":1}')
+      expect(child!.url.searchParams.get('url')).toBe('/island-view')
+      expect(child!.url.searchParams.has('secret')).toBe(false)
+      expect(child!.req.headers.get('accept')).toBe('application/json')
+      for (const name of ['content-type', 'content-length', 'if-none-match']) {
+        expect(child!.req.headers.has(name)).toBe(false)
+      }
+      expect(child!.req.headers.get('cookie')).toBe('session=abc')
+      expect(child!.req.headers.get('authorization')).toBe('Bearer token')
+      expect(child!.context.tenant).toBe('tenant-a')
+      expect(parent.context.nuxt).toBe(parentState)
+      expect(parent.context.nuxt.noSSR).toBe(false)
+      expect(parent.res.headers.get('x-page')).toBe('kept')
+      expect(parent.res.headers.has('x-island')).toBe(false)
+      expect(parent.res.status).not.toBe(201)
+      expect(parent.url.href).toBe('http://localhost/page?secret=1')
+    } finally {
+      renderer.mockRestore()
+      runtimeConfig.mockRestore()
+    }
+  })
 })
 
 async function callHandler (request: Request): Promise<Response> {

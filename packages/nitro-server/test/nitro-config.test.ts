@@ -861,10 +861,36 @@ describe('nitro config from nuxt options', () => {
         }],
       } as unknown as NonNullable<Nuxt['apps']['default']>
 
-      expect(renderVirtual()).toBe('export default { fetch: () => undefined }')
+      expect(renderVirtual()).toContain('export default { fetch: () => undefined }')
 
       nuxt.apps.default.pages![0]!.children![0]!.mode = 'server'
-      expect(renderVirtual()).toContain('export { default } from ')
+      expect(renderVirtual()).toContain('export { default, renderIslandInProcess } from ')
+    })
+  })
+
+  it.each([
+    ['no relevant rules', {}, true],
+    ['unrelated rules', { '/other/**': { headers: { 'x-test': 'other' } } }, true],
+    ['all islands', { '/__nuxt_island/**': { headers: { 'x-test': 'island' } } }, false],
+    ['one island URL', { '/__nuxt_island/Foo_abc.json': { headers: { 'x-test': 'specific' } } }, false],
+  ] as const)('sets `islandInProcess` appropriately with %s', async (_name, routeRules, enabled) => {
+    await withNitro({ experimental: { componentIslands: 'v2' }, routeRules }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain(`export const islandInProcess = ${enabled}`)
+    })
+  })
+
+  it('disables in-process islands when island middleware is registered', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'island-middleware-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const handler = join(dir, 'middleware.ts')
+    writeFileSync(handler, 'export default () => undefined')
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      serverHandlers: [{ route: '/__nuxt_island/**', middleware: true, handler }],
+    }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
     })
   })
 })

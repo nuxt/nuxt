@@ -13,7 +13,7 @@ import { rawVaporSlotKey } from '#build/nuxt.config.mjs'
 import { VUE_SCOPE_ID_RE } from './island-shared'
 
 // Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.
-const ISLAND_SCOPE_ID_RE = /^<[^> ]*/
+const ISLAND_SCOPE_ID_RE = /^<[a-zA-Z][\w:-]*/
 
 /**
  * Add the parent's scope id to an island's root tag, reporting an invalid one in dev.
@@ -27,8 +27,24 @@ export function withIslandScopeId (html: string, scopeId: string | null | undefi
     }
     return html
   }
-  if (html.startsWith('<!--')) { return html }
+  if (!html.startsWith('<') || html.startsWith('<!--')) { return html }
   return html.replace(ISLAND_SCOPE_ID_RE, full => full + ' ' + scopeId)
+}
+
+/**
+ * Remove a parent's scope id from an island's root opening tag before caching the HTML across instances.
+ */
+const HTML_ATTR_RE = /(\s+)([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g
+
+export function stripIslandScopeId (html: string, scopeId: string | null | undefined): string {
+  if (!scopeId || !VUE_SCOPE_ID_RE.test(scopeId) || !html.startsWith('<') || html.startsWith('<!--')) {
+    return html
+  }
+  const tagEnd = html.indexOf('>')
+  if (tagEnd === -1) { return html }
+  const openTag = html.slice(0, tagEnd + 1)
+  const stripped = openTag.replace(HTML_ATTR_RE, (attribute, _space, name: string) => name === scopeId ? '' : attribute)
+  return stripped === openTag ? html : stripped + html.slice(tagEnd + 1)
 }
 
 /**

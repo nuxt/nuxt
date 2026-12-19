@@ -22,14 +22,14 @@ export function getIslandRenderStateResponse (state: IslandRenderState | undefin
   }
 }
 
-const ISLAND_RUNTIME_MODULE_RE = /(?:^|[\\/])islands-v2[\\/]runtime[\\/]vnode[\\/](?:client|lazy)\.(?:[cm]?js|ts)(?:\?.*)?$/
+const ISLAND_RUNTIME_MODULE_RE = /(?:^|[\\/])islands-v2[\\/]runtime[\\/]vnode[\\/]client\.(?:[cm]?js|ts)(?:\?.*)?$/
 const islandRuntimeModuleIds = new WeakMap<object, string[]>()
 
 /**
  * Preload the client island runtime on a page that rendered island markers.
  */
 export function addIslandClientRuntimeModuleIds (
-  ssrContext: NuxtSSRContext,
+  ssrContext: Pick<NuxtSSRContext, 'modules'>,
   rendererContext: { manifest?: Record<string, unknown>, precomputed?: { modules?: Record<string, unknown> } },
 ): void {
   const modules = rendererContext.manifest ?? rendererContext.precomputed?.modules

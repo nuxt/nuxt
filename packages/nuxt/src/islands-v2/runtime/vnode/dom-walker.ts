@@ -152,6 +152,10 @@ export interface WalkContext {
    */
   previousRuns?: Map<string, PreviousRun[]>
   /**
+   * Node counts present in `previousRuns`, checked before serializing a new static run.
+   */
+  previousRunLengths?: Set<number>
+  /**
    * Makes each static node a `StaticNode` component carrying its HTML.
    * Copies made with `cloneVNodes` can then mount anywhere.
    */
@@ -193,14 +197,24 @@ export function cloneVNodes (vnodes: VNode[]): VNode[] {
   return vnodes.map(cloneVNodeTree)
 }
 
-export function parseHtml (html: string): HTMLTemplateElement {
+export function parseHtml (html: string, namespace?: 'svg' | 'mathml'): HTMLTemplateElement {
   const template = document.createElement('template')
+  if (namespace === 'svg' || namespace === 'mathml') {
+    const tag = namespace === 'svg' ? 'svg' : 'math'
+    template.innerHTML = `<${tag}>${html}</${tag}>`
+    const wrapper = template.content.firstChild
+    if (wrapper) {
+      while (wrapper.firstChild) { template.content.append(wrapper.firstChild) }
+      wrapper.remove()
+    }
+    return template
+  }
   template.innerHTML = html
   return template
 }
 
-export function parseVNodes (html: string, options: DomToVNodeOptions, placeholders: IslandPlaceholderBudgets, plain = false): VNode[] {
-  const { content } = parseHtml(html)
+export function parseVNodes (html: string, options: DomToVNodeOptions, placeholders: IslandPlaceholderBudgets, plain = false, namespace?: 'svg' | 'mathml'): VNode[] {
+  const { content } = parseHtml(html, namespace)
   if (!content.firstChild) { return [] }
   // Serialized runs never reuse the previous tree.
   // It is not indexed again for each piece of HTML.
@@ -224,6 +238,7 @@ export function createWalkContextForScope (
 
 export function createEmptyWalkContext (options: DomToVNodeOptions): WalkContext {
   const markerSets = [options.nonce, ...options.nonces ?? []].map(createMarkerSet)
+  const collected = options.adopt === false && options.previous ? collectStaticRuns(options.previous) : undefined
   return {
     adopt: options.adopt ?? true,
     closings: new WeakMap(),
@@ -235,8 +250,8 @@ export function createEmptyWalkContext (options: DomToVNodeOptions): WalkContext
     numbered: new WeakSet(),
     placeholders: createPlaceholderBudgets(),
     positions: new WeakMap(),
-    previousRuns:
-      options.adopt === false && options.previous ? collectStaticRuns(options.previous) : undefined,
+    previousRuns: collected?.runs,
+    previousRunLengths: collected?.lengths,
   }
 }
 
@@ -435,16 +450,17 @@ function handleMarkerComment (
     const closing = findClosingMarker(comment, marker, context, stop)
     if (!closing) { return }
     const fallback = mountFallback(comment, closing, marker.tuple, context)
-    const ssrFallback = fallback ? undefined : () => wrapRoot(walkSiblings(comment.nextSibling, closing, plainContextOf(context)))
+    const ssrFallback = fallback ? undefined : createSsrFallback(comment, closing, context)
     const reserved = claimPlaceholdersIn(comment.nextSibling, closing, context)
     const placeholders = { ...context.placeholders, inline: { count: MAX_SLOT_PLACEHOLDERS - reserved, next: context.placeholders.inline } }
     const { nonce, nonces, slots, remote } = context.options
+    const parentNs = namespaceOf(comment.parentNode)
     return {
       next: closing.nextSibling,
       vnodes: [
         createCommentVNode(comment.data),
         h(Suspense, null, {
-          default: () => h(loader, { data: marker.tuple, nonce, nonces, islandSlots: slots, remote, fallback, ssrFallback, placeholders }),
+          default: () => h(loader, { data: marker.tuple, nonce, nonces, islandSlots: slots, remote, fallback, ssrFallback, placeholders, namespace: parentNs }),
         }),
         createCommentVNode(marker.markers.componentEnd),
       ],
@@ -539,7 +555,46 @@ function claimUnbalancedPlaceholder (marker: Extract<DecodedMarker, { kind: 'slo
 }
 
 function plainContextOf (context: WalkContext): WalkContext {
-  return { ...context, markerAncestors: new Set(), plain: true, previousRuns: undefined }
+  return {
+    adopt: context.adopt,
+    bounds: context.bounds,
+    closings: new WeakMap(),
+    decoded: new WeakMap(),
+    markerAncestors: new Set(),
+    markerSets: context.markerSets,
+    markersByNonce: context.markersByNonce,
+    numbered: new WeakSet(),
+    options: { nonce: context.options.nonce, adopt: context.adopt },
+    placeholders: createPlaceholderBudgets(),
+    plain: true,
+    positions: new WeakMap(),
+    serialize: context.serialize,
+    vuePairedParent: context.vuePairedParent,
+  }
+}
+
+function createSsrFallback (open: Comment, closing: Comment, context: WalkContext): ((release?: boolean) => VNode | undefined) {
+  let state: { open: Comment, closing: Comment, context: WalkContext } | undefined = {
+    open,
+    closing,
+    context: plainContextOf(context),
+  }
+  return (release?: boolean) => {
+    if (release) {
+      state = undefined
+      return undefined
+    }
+    if (!state) { return undefined }
+    const { open: start, closing: end, context: ctx } = state
+    return wrapRoot(walkSiblings(start.nextSibling, end, ctx))
+  }
+}
+
+function namespaceOf (node: Node | null): 'svg' | 'mathml' | undefined {
+  if (!node || node.nodeType !== Node.ELEMENT_NODE) { return }
+  const ns = (node as Element).namespaceURI
+  if (ns === 'http://www.w3.org/2000/svg') { return 'svg' }
+  if (ns === 'http://www.w3.org/1998/Math/MathML') { return 'mathml' }
 }
 
 function findClosingMarker (start: Comment, open: DecodedMarker, context: WalkContext, stop: Node | null): Comment | undefined {
@@ -621,13 +676,15 @@ function anchorToken (node: Node, open: string, close: string): RegionToken {
   return data === open ? 'open' : data === close ? 'close' : undefined
 }
 
-function collectStaticRuns (previous: VNode): Map<string, PreviousRun[]> {
+function collectStaticRuns (previous: VNode): { runs: Map<string, PreviousRun[]>, lengths: Set<number> } {
   const runs = new Map<string, PreviousRun[]>()
+  const lengths = new Set<number>()
   const visit = (vnode: VNode): void => {
     if (vnode.type === Static) {
       if (!vnode.el) { return }
       const nodes = siblingsFrom(vnode.el as Node, (vnode as VNode & { staticCount: number }).staticCount)
       if (!nodes) { return }
+      lengths.add(nodes.length)
       const key = `${nodes.length}\0${nodes.map(serializeNode).join('')}`
       const matches = runs.get(key)
       if (matches) { matches.push({ vnode, nodes }) } else { runs.set(key, [{ vnode, nodes }]) }
@@ -643,7 +700,7 @@ function collectStaticRuns (previous: VNode): Map<string, PreviousRun[]> {
   visit(previous)
   // Matches are taken from the end of each list, so the first run in document order goes first.
   for (const matches of runs.values()) { matches.reverse() }
-  return runs
+  return { runs, lengths }
 }
 
 function createStaticRun (nodes: Node[], context: WalkContext): VNode[] {
@@ -651,7 +708,9 @@ function createStaticRun (nodes: Node[], context: WalkContext): VNode[] {
     // A unique key makes Vue replace a different node instead of patching it.
     return nodes.map(node => createVNode(StaticNode, { key: ++STATIC_RUN_ID, html: serializeNode(node) }))
   }
-  const html = context.previousRuns?.size ? nodes.map(serializeNode).join('') : undefined
+  const html = context.previousRuns?.size && context.previousRunLengths?.has(nodes.length)
+    ? nodes.map(serializeNode).join('')
+    : undefined
   const previous = html === undefined ? undefined : takePreviousRun(context.previousRuns!, nodes, html)
   // Dev Vue replaces a static run whose HTML changed, so the old run gets the same HTML.
   if (previous && !previous.children) { previous.children = html! }

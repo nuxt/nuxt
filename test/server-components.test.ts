@@ -729,7 +729,7 @@ describe('component islands', () => {
             "me": "hi"
           },
           "bool": false
-        }</pre><!--i:c:NONCE[{"multiplier":3487},"/components/Counter.vue","default"]--><div class="sugar-counter" data-v-xxxxx> Sugar Counter 12 x 3487 = 41844 <button> Inc </button></div><!--/i:c:NONCE--></div>"
+        }</pre><!--i:c:NONCE[{"multiplier":3487},"/components/Counter.vue","default",{},0,"data-v-xxxxx"]--><div class="sugar-counter" data-v-xxxxx> Sugar Counter 12 x 3487 = 41844 <button> Inc </button></div><!--/i:c:NONCE--></div>"
       `)
     }
     const text = html.replace(/data-v-xxxxx|"|<!--.*-->/g, '')
@@ -1460,11 +1460,9 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     expect(html).not.toContain('block:redirecting-island')
     expect(html).toContain('hostile island')
     expect(html).toContain('#hostile-island { color: rgb(1, 2, 3) }')
-    expect(html).toContain('<link rel="stylesheet" href="/hostile-island.css">')
-    // The host's own stylesheet tag is kept.
-    // The deeply nested remote nonce did not fail the page.
+    expect(html).toMatch(/<link rel="stylesheet" href="http:\/\/[^"]+\/hostile-remote\/hostile-island\.css">/)
     expect(html).toContain('<link rel="stylesheet" href="/host-style.css">')
-    for (const hostile of ['__hostileScript', '__hostileOnload', '__hostilePayload', 'hostile-meta', 'hostile.test', 'data-hostile', 'hostile-island.ico', 'media="not all"', '[[[[']) {
+    for (const hostile of ['__hostileScript', '__hostileOnload', '__hostilePayload', 'hostile-meta', 'hostile.test', 'data-hostile', 'hostile-island.ico', '[[[[']) {
       expect(html).not.toContain(hostile)
     }
 

@@ -103,4 +103,105 @@ describe('islands v2 loader fallback and slot cache', () => {
     expect(container.querySelector('.hydrated p')?.textContent).toBe('slot body')
     app.unmount()
   })
+
+  it('applies scope ids from the component marker on client mount', async () => {
+    const Button = defineComponent({
+      render () {
+        return h('button', { class: 'scoped-btn' }, 'ok')
+      },
+    })
+    importFn.mockResolvedValue(Button)
+
+    const html = `<div class="wrap"><!--i:c:${NONCE}${encodeMarker([null, '/components/Button.vue', 'default', {}, 0, 'data-v-parent data-v-slot-s'])}--><button class="scoped-btn">ok</button><!--/i:c:${NONCE}--></div>`
+    const container = document.createElement('div')
+    document.body.append(container)
+
+    const app = createApp({
+      render: () => h(Suspense, null, {
+        default: () => htmlToVNode(html, { nonce: NONCE }),
+      }),
+    })
+    app.mount(container)
+    await flush()
+
+    const btn = container.querySelector('.scoped-btn')
+    expect(btn?.hasAttribute('data-v-parent')).toBe(true)
+    expect(btn?.hasAttribute('data-v-slot-s')).toBe(true)
+    app.unmount()
+  })
+
+  it('does not pass new component props to the old component while switching chunks', async () => {
+    const seenByA: unknown[] = []
+    let resolveB!: (c: unknown) => void
+    const CompA = defineComponent({
+      props: { label: String },
+      render () {
+        seenByA.push(this.label)
+        return h('span', { class: 'comp-a' }, this.label)
+      },
+    })
+    const CompB = defineComponent({
+      props: { label: String },
+      render () {
+        return h('span', { class: 'comp-b' }, this.label)
+      },
+    })
+    importFn.mockImplementation((src: string) => src === '/A.vue' ? Promise.resolve(CompA) : new Promise((r) => { resolveB = r }))
+
+    const { ref } = await import('vue')
+    const currentHtml = ref(`<div class="wrap"><!--i:c:${NONCE}${encodeMarker([{ label: 'from-a' }, '/A.vue', 'default'])}--><span>a</span><!--/i:c:${NONCE}--></div>`)
+    const container = document.createElement('div')
+    document.body.append(container)
+
+    const app = createApp({
+      render: () => h(Suspense, null, {
+        default: () => htmlToVNode(currentHtml.value, { nonce: NONCE }),
+      }),
+    })
+    app.mount(container)
+    await flush()
+    expect(container.querySelector('.comp-a')?.textContent).toBe('from-a')
+
+    currentHtml.value = `<div class="wrap"><!--i:c:${NONCE}${encodeMarker([{ label: 'from-b' }, '/B.vue', 'default'])}--><span>b</span><!--/i:c:${NONCE}--></div>`
+    await flush()
+    expect(seenByA).not.toContain('from-b')
+
+    currentHtml.value = `<div class="wrap"><!--i:c:${NONCE}${encodeMarker([{ label: 'from-b-2' }, '/B.vue', 'default'])}--><span>b2</span><!--/i:c:${NONCE}--></div>`
+    await flush()
+    expect(seenByA).not.toContain('from-b-2')
+
+    resolveB(CompB)
+    await flush()
+    expect(container.querySelector('.comp-b')?.textContent).toBe('from-b-2')
+    app.unmount()
+  })
+
+  it('preserves SVG element names and namespaces in a client component slot', async () => {
+    const Group = defineComponent({
+      render () { return h('g', null, this.$slots.default?.()) },
+    })
+    importFn.mockResolvedValue(Group)
+    const data = [null, '/Group.vue', 'default', {
+      default: '<linearGradient id="slot-gradient"><stop offset="0" /></linearGradient>',
+    }]
+    const html = `<svg><!--i:c:${NONCE}${encodeMarker(data)}--><g></g><!--/i:c:${NONCE}--></svg>`
+    const container = document.createElement('div')
+    document.body.append(container)
+    const app = createApp({
+      render: () => h(Suspense, null, {
+        default: () => htmlToVNode(html, { nonce: NONCE }),
+      }),
+    })
+    try {
+      app.mount(container)
+      await flush()
+      const gradient = container.querySelector('#slot-gradient')
+      expect(gradient).not.toBeNull()
+      expect(gradient!.localName).toBe('linearGradient')
+      expect(gradient!.namespaceURI).toBe('http://www.w3.org/2000/svg')
+      expect(gradient!.firstElementChild!.namespaceURI).toBe('http://www.w3.org/2000/svg')
+    } finally {
+      app.unmount()
+    }
+  })
 })

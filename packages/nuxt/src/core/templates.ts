@@ -903,6 +903,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const hasPluginHooks = ${pluginsUse('hasHooks')}`,
       `export const hasIslandOptOutPlugins = ${pluginsUse('hasEnv')}`,
       `export const islandsV2Enabled = ${componentIslands && isIslandsV2(ctx.nuxt.options.experimental.componentIslands)}`,
+      `export const islandTeleports = ${componentIslands && !isIslandsV2(ctx.nuxt.options.experimental.componentIslands)}`,
     ].join('\n\n')
   },
 }

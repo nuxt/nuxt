@@ -42,16 +42,6 @@ export function ssrRenderTeleport (
   marker.hasAsync = true
   parentPush(marker)
   const content: SSRBuffer = []
-  vueSsrRenderTeleport(
-    parentPush,
-    push =>
-      contentRenderFn((item) => {
-        content.push(item)
-        push(item)
-      }),
-    target,
-    disabled,
-    parentComponent,
-  )
-  marker.push(chain(unroll(content), (html): SSRBuffer => [open(html)]))
+  contentRenderFn(item => content.push(item))
+  marker.push(chain(unroll(content), (html): SSRBuffer => [open(html), '<!--teleport start--><!--teleport end-->']))
 }

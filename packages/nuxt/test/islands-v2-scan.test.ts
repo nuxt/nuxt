@@ -184,4 +184,41 @@ import { Paired as AliasedPaired, OnlyServer } from '#components'
     )
     expect(buildCode).not.toContain('import.meta.hot')
   })
+
+  it('scans imports in normal <script> blocks (Options API) and Lazy-prefixed auto-imports', async () => {
+    const registered: Array<[string, string, { path: string, export: string }]> = []
+    const optionsSfc = `
+<template>
+  <Counter v-load-client />
+  <AliasedCounter v-load-client />
+  <LazyAutoCounter v-load-client />
+  <ImportedLazy v-load-client />
+</template>
+<script lang="ts">
+import Counter from './Counter.vue'
+import { LazyAutoCounter as ImportedLazy } from '#components'
+export default defineComponent({
+  components: {
+    Counter,
+    AliasedCounter: Counter,
+    ImportedLazy,
+  },
+})
+</script>
+`
+    await scanSfcSource(optionsSfc, '/app/components/Options.server.vue', {
+      root: '/app',
+      additionalImports: new Map([['AutoCounter', { path: '/app/components/AutoCounter.vue', export: 'default' }]]),
+      serverOnlyFiles: new Set(),
+      registerTarget: (sfcFile, tag, target) => { registered.push([sfcFile, tag, target]) },
+      warn: () => {},
+    })
+
+    expect(registered).toEqual([
+      ['/app/components/Options.server.vue', 'Counter', { path: '/app/components/Counter.vue', export: 'default' }],
+      ['/app/components/Options.server.vue', 'AliasedCounter', { path: '/app/components/Counter.vue', export: 'default' }],
+      ['/app/components/Options.server.vue', 'LazyAutoCounter', { path: '/app/components/AutoCounter.vue', export: 'default' }],
+      ['/app/components/Options.server.vue', 'ImportedLazy', { path: '/app/components/AutoCounter.vue', export: 'default' }],
+    ])
+  })
 })

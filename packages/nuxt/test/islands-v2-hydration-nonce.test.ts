@@ -22,21 +22,19 @@ vi.mock('../src/app/nuxt', () => ({ useNuxtApp: () => nuxtApp }))
 vi.mock('../src/app/composables/ssr', () => ({ prerenderRoutes: vi.fn(), useRequestFetch: () => ({ raw }) }))
 vi.mock('../src/app/composables/head', () => ({ injectHead: () => ({ push: () => ({ patch: vi.fn(), dispose: vi.fn() }) }) }))
 vi.mock('../src/islands-v2/runtime/loader', () => ({ default: { name: 'NuxtIslandComponentLoader', render: () => null } }))
-vi.mock('../src/islands-v2/runtime/vnode/lazy', async () => {
+vi.mock('../src/islands-v2/runtime/vnode/client', async () => {
   const [{ domToVNode, outerHTMLOf }, { htmlToVNode }] = await Promise.all([
     vi.importActual<typeof import('../src/islands-v2/runtime/vnode/dom-to-vnode.ts')>('../src/islands-v2/runtime/vnode/dom-to-vnode.ts'),
     vi.importActual<typeof import('../src/islands-v2/runtime/vnode/html-to-vnode.ts')>('../src/islands-v2/runtime/vnode/html-to-vnode.ts'),
   ])
   return {
-    loadClientVNodes: () => Promise.resolve({
-      domToVNode: (start: Node, options: Parameters<typeof domToVNode>[1]) => {
-        const tree = domToVNode(start, options)
-        trees.push({ nonce: options.nonce, tree })
-        return tree
-      },
-      outerHTMLOf,
-      htmlToVNode,
-    }),
+    domToVNode: (start: Node, options: Parameters<typeof domToVNode>[1]) => {
+      const tree = domToVNode(start, options)
+      trees.push({ nonce: options.nonce, tree })
+      return tree
+    },
+    outerHTMLOf,
+    htmlToVNode,
   }
 })
 
@@ -121,6 +119,24 @@ describe('islands v2 hydration nonce', () => {
     expect(nuxtApp.payload.data[KEY]).toMatchObject({ nonce: expect.any(String), nonces: undefined, html: `<div>${forged(P)}</div>` })
     expect([D, P]).not.toContain(nuxtApp.payload.data[KEY].nonce)
     expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('hydrates a stored === 0 island with a root comment without refetching on mount', async () => {
+    nuxtApp.payload.islandNonces = { [KEY]: 0 }
+    await hydrate(`<!--[--><!-- note --><div>static</div><!--]-->`)
+
+    expect(raw).not.toHaveBeenCalled()
+    expect(trees).toHaveLength(1)
+    expect(nuxtApp.payload.data[KEY]).toMatchObject({ html: expect.stringContaining('<!-- note --><div>static</div>') })
+  })
+
+  it('does not add unused nonces of static nested islands to parent island render state', async () => {
+    vi.stubGlobal('__TEST_SERVER__', true)
+    const nested = new Set<string>()
+    nuxtApp.ssrContext = { islands: { markers: { nonce: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, nested, chunks: {} } }
+    await renderOnServer({ html: '<div>pure static</div>', nonce: D })
+    expect(nested.size).toBe(0)
+    nuxtApp.ssrContext = undefined
   })
 
   // An ISR or SWR page with `payloadExtraction` serves HTML and `_payload.json` from separate renders.

@@ -1,6 +1,7 @@
 import { renderSlot } from 'vue'
 import type { Slots, VNode } from 'vue'
-import { type MarkerSet, findSlotMarkers } from './markers'
+import { VUE_SCOPE_ID_RE } from '#app/components/island-shared'
+import { type MarkerSet, findEnabledTeleportMarkers, findSlotMarkers } from './markers'
 import { renderDiagnostics } from '../../../app/diagnostics/render'
 
 export interface SlotPlaceholderBudget {
@@ -34,8 +35,10 @@ export const NO_SLOTS: Slots = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Obj
  * The client then builds the same root for a fetched island as for a hydrated one.
  * Server and client share it.
  */
-export function anchorsIslandRoot (html: string, markers: MarkerSet): boolean {
-  return startsWithLoneComment(html) || !findSlotMarkers(html, markers).next().done
+export function anchorsIslandRoot (html: string, markers: MarkerSet, remote = false): boolean {
+  return startsWithLoneComment(html)
+    || !findSlotMarkers(html, markers).next().done
+    || (!remote && !findEnabledTeleportMarkers(html, markers).next().done)
 }
 
 /**
@@ -89,7 +92,10 @@ export function hasOwnSlot (slots: Slots | undefined): boolean {
  */
 export function renderScopedSlot (slots: Slots, name: string, props: Record<string, any>, fallback: (() => VNode[]) | undefined, slotScopeId: string | null | undefined): VNode {
   const vnode = renderSlot(slots, name, props, fallback, true)
-  if (slotScopeId) { (vnode as SlottedVNode).slotScopeIds = [slotScopeId] }
+  if (slotScopeId) {
+    const ids = slotScopeId.trim().split(/\s+/).filter(id => VUE_SCOPE_ID_RE.test(id))
+    if (ids.length) { (vnode as SlottedVNode).slotScopeIds = ids }
+  }
   return vnode
 }
 

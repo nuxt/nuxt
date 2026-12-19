@@ -1,4 +1,4 @@
-import { createStaticVNode } from 'vue'
+import { Fragment, createElementVNode, createStaticVNode } from 'vue'
 import type { VNode } from 'vue'
 import { escapeHtml } from '@vue/shared'
 
@@ -32,8 +32,9 @@ export function staticIslandOf (start: Node): StaticIsland | undefined {
   for (let node = start.nextSibling; node; node = node.nextSibling) {
     if (node.nodeType === Node.COMMENT_NODE) {
       // A comment among the root nodes cannot be serialised for a static run.
+      // Wrap in a Fragment so Vue pairs both `<!--[-->` and `<!--]-->` on hydration and unmount.
       return (node as Comment).data === FRAGMENT_END && count > 0 && html
-        ? { vnode: createStaticVNode('', count), html }
+        ? { vnode: createElementVNode(Fragment, null, [createStaticVNode('', count)]), html }
         : undefined
     }
     if (node.nodeType === Node.ELEMENT_NODE) {

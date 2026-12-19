@@ -8,13 +8,14 @@ import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
 import { addBuildPlugin, addTemplate, getLayerDirectories, resolvePath, runWithNuxtContext, updateTemplates } from '@nuxt/kit'
 import { addClientBuildState, bundlerDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
 import { isIslandsV2 } from '../options.ts'
+import { parseModule } from '../../core/utils/parse.ts'
 import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 import { createSsrLoadClientTransform } from './compiler/ssr-load-client.ts'
 import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
 import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin } from './manifest.ts'
 import { type ComponentIndex, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
-import { type ServerOnlyFiles, idPaths, islandsV2ServerOnlyPlugin, noCodeQuery, realPath } from './server-only.ts'
+import { DEVICE_PREFIX_RE, type ServerOnlyFiles, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath } from './server-only.ts'
 
 const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const REGISTRIES = new WeakMap<Nuxt, IslandsV2Registry>()
@@ -141,31 +142,87 @@ export function setupIslandsV2NonVite (nuxt: Nuxt): void {
     })
   }
 
-  addBuildPlugin(createUnplugin(() => ({
-    name: 'nuxt:islands-v2-server-only',
-    enforce: 'pre',
-    load (id) {
-      if (id.startsWith('\0')) { return }
-      const { files, pages } = serverOnlyFiles()
-      if (!files.size) { return }
-      const canonical = new Set([...files].filter(isAbsolute).map(realPath))
-      const canonicalPages = new Set([...pages].filter(isAbsolute).map(realPath))
-      const query = noCodeQuery(id)
-      const [path, ...reads] = idPaths(id)
-      for (const candidate of reads) {
-        if (isAbsolute(candidate) && canonical.has(realPath(candidate))) {
-          throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, candidate) }, { method: 'error' })
-        }
+  let cachedCanonical: { source: ServerOnlyFiles, files: Set<string>, pages: Set<string> } | undefined
+  const realPaths = new Map<string, string>()
+  const getCanonical = () => {
+    const source = serverOnlyFiles()
+    if (cachedCanonical?.source !== source) {
+      realPaths.clear()
+      cachedCanonical = {
+        source,
+        files: new Set([...source.files].filter(isAbsolute).map(realPath)),
+        pages: new Set([...source.pages].filter(isAbsolute).map(realPath)),
       }
-      if (query === 'wrapper' || query === 'style') { return }
-      if (path && isAbsolute(path)) {
-        const real = realPath(path)
-        if (canonical.has(real) && !(query === 'macro' && canonicalPages.has(real))) {
-          throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, real) }, { method: 'error' })
+    }
+    return cachedCanonical
+  }
+  const getRealPath = (path: string) => {
+    let real = realPaths.get(path)
+    if (real === undefined) {
+      real = realPath(path)
+      realPaths.set(path, real)
+    }
+    return real
+  }
+  const findServerOnly = (candidates: string[]) => {
+    const { files, pages } = getCanonical()
+    if (!files.size) { return }
+    for (const candidate of candidates) {
+      if (!isAbsolute(candidate)) { continue }
+      const real = getRealPath(candidate)
+      if (files.has(real)) { return { file: real, page: pages.has(real) } }
+    }
+  }
+
+  addBuildPlugin(createUnplugin(() => [
+    {
+      name: 'nuxt:islands-v2-server-only',
+      enforce: 'pre',
+      watchChange () {
+        realPaths.clear()
+      },
+      load (id) {
+        if (id.startsWith('\0')) { return }
+        if (DEVICE_PREFIX_RE.test(id) && serverOnlyFiles().files.size) {
+          throw deviceRefusal(id)
         }
-      }
+        const query = noCodeQuery(id)
+        const [path, ...reads] = idPaths(id)
+        const cut = findServerOnly(reads)
+        if (cut) {
+          throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, cut.file) }, { method: 'error' })
+        }
+        if (query === 'wrapper' || query === 'style') { return }
+        const match = path ? findServerOnly([path]) : undefined
+        if (match && !(query === 'macro' && match.page)) {
+          throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, match.file) }, { method: 'error' })
+        }
+      },
+      transformInclude (id) {
+        return /[?&]type=style/.test(id)
+      },
+      transform (code, id) {
+        if (noCodeQuery(id) === 'style' && findServerOnly(idPaths(id))) {
+          return { code, map: { version: 3, sources: [], names: [], mappings: ';' } }
+        }
+      },
     },
-  })), { server: false })
+    {
+      name: 'nuxt:islands-v2-server-only-macro',
+      enforce: 'post',
+      transformInclude (id) {
+        return /[?&]macro=true/.test(id)
+      },
+      transform (code, id) {
+        const match = noCodeQuery(id) === 'macro' ? findServerOnly(idPaths(id)) : undefined
+        if (!match?.page) { return }
+        if (!isPageMetaModule(parseModule(code, id).program as unknown as Parameters<typeof isPageMetaModule>[0])) {
+          throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, match.file) }, { method: 'error' })
+        }
+        return { code, map: { version: 3, sources: [], names: [], mappings: ';' } }
+      },
+    },
+  ]), { server: false })
 }
 
 function createScanState (nuxt: Nuxt) {

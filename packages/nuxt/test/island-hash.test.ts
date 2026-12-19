@@ -255,4 +255,18 @@ describe('findReservedRootIslandPropKey', () => {
   it('does not match keys that merely contain `as`', () => {
     expect(findReservedRootIslandPropKey({ aside: 1, hasChildren: true, canvas: 'x' }, undeclared)).toBeUndefined()
   })
+
+  it('recognizes reserved props declared through mixins, extends, or __vccOpts', () => {
+    expect(findReservedRootIslandPropKey({ as: 'span' }, { mixins: [{ props: ['as'] }] })).toBeUndefined()
+    expect(findReservedRootIslandPropKey({ as: 'span' }, { extends: { props: { as: String } } })).toBeUndefined()
+    expect(findReservedRootIslandPropKey({ as: 'span' }, { __vccOpts: { props: ['as'] } })).toBeUndefined()
+  })
+
+  it('does not mutate prototype when filtering __proto__ in island props', () => {
+    const parsed = JSON.parse('{"__proto__":{"polluted":1},"ok":2}')
+    const filtered = filterIslandProps(parsed)
+    expect(Object.getPrototypeOf(filtered)).toBeNull()
+    expect(filtered.polluted).toBeUndefined()
+    expect(filtered.ok).toBe(2)
+  })
 })

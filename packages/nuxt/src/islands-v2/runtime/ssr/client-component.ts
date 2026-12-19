@@ -112,9 +112,12 @@ export function ssrRenderClientComponent (
     chain(allSlots ? captureUnrenderedSlots(slots, captured, vnode.component ?? parent, is) : undefined, unrendered =>
       chain(unrollRecord(captured), (rendered): SSRBuffer => {
         const slotHtml = rendered || unrendered ? { ...unrendered, ...rendered } : undefined
+        const parentScopeId = (parent.type as { __scopeId?: string } | undefined)?.__scopeId
+        const scopeIds = [parentScopeId, ...(slotScopeId ? slotScopeId.trim().split(/\s+/) : [])].filter(Boolean).join(' ')
         const tuple: IslandComponentMarker = [markerProps(props), chunk, exportName]
-        if (slotHtml || mount) { tuple.push(slotHtml ?? {}) }
-        if (mount) { tuple.push(1) }
+        if (slotHtml || mount || scopeIds) { tuple.push(slotHtml ?? {}) }
+        if (mount || scopeIds) { tuple.push(mount ? 1 : 0) }
+        if (scopeIds) { tuple.push(scopeIds) }
         return [
           writeMarker(markers, 'component', tuple),
           // Fragment anchors let the client hydrate this HTML as one fragment and later replace it.

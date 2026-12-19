@@ -13,10 +13,34 @@ export function markerProps (
 ): Record<string, any> | null {
   if (!props) { return null }
   const result: Record<string, any> = {}
-  for (const key in props) {
-    if (isOn(key) || typeof props[key] === 'function') { continue }
+  let hasObject = false
+  for (const key of Object.keys(props)) {
+    const value = props[key]
+    const type = typeof value
+    if (isOn(key) || type === 'function' || type === 'symbol' || type === 'bigint' || value === undefined) { continue }
     if (VNODE_RESERVED_PROPS.has(key) || PROTOTYPE_KEYS.has(key)) { continue }
-    result[key] = props[key]
+    if (type === 'object' && value !== null) { hasObject = true }
+    result[key] = value
+  }
+  if (hasObject) {
+    try {
+      JSON.stringify(result)
+    } catch {
+      for (const key of Object.keys(result)) {
+        if (typeof result[key] === 'object' && result[key] !== null && !isJsonSerializable(result[key])) {
+          delete result[key]
+        }
+      }
+    }
   }
   return result
+}
+
+function isJsonSerializable (value: unknown): boolean {
+  try {
+    JSON.stringify(value)
+    return true
+  } catch {
+    return false
+  }
 }

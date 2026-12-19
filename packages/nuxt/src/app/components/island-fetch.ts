@@ -10,6 +10,7 @@ import { createError } from '../composables/error'
 import { prerenderRoutes, useRequestFetch } from '#build/island-ssr'
 import { injectHead } from '../composables/head'
 import { ISLAND_NAME_RE, getIslandHash, serializeIslandProps } from '../island-hash'
+import { normalizeRemoteSource } from './island-shared'
 import { renderDiagnostics } from '../diagnostics/render'
 
 import { remoteComponentIslands } from '#build/nuxt.config.mjs'
@@ -44,7 +45,7 @@ export interface IslandFetchOptions {
    *
    * @remarks The head is kept whole when the island sets `dangerouslyLoadClientComponents`.
    */
-  readRemoteResponse?: (response: Response, name: string, trustHead: boolean, signal?: AbortSignal) => Promise<NuxtIslandResponse | undefined>
+  readRemoteResponse?: (response: Response, name: string, trustHead: boolean, signal?: AbortSignal, source?: string) => Promise<NuxtIslandResponse | undefined>
 }
 
 export interface IslandFetch {
@@ -56,6 +57,7 @@ export interface IslandFetch {
 }
 
 const PROMISES_KEY = '_islandPromises'
+const SSR_HEAD_KEYS = '_islandHeadKeys'
 const SHARED_PREFIX = 'shared:'
 const REMOTE_TIMEOUT_MS = 10_000
 // Island hashes have no `_`, so the suffix cannot collide with another key.
@@ -148,6 +150,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     // The serving app computes the hash without `source`, which it does not know.
     // Only the payload key includes it.
     const isRemote = !!(remoteComponentIslands && props.source)
+    const normalizedSource = isRemote ? normalizeRemoteSource(props.source) : undefined
+    if (isRemote && !normalizedSource) {
+      throw createError({ status: 400, statusText: 'Invalid remote island source' })
+    }
     const guarded = remoteComponentIslands && isGuarded()
     const renderIsland = import.meta.server && !isRemote && !guarded ? nuxtApp.ssrContext?.['~renderIsland'] : undefined
     if (renderIsland) {
@@ -162,7 +168,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       } catch (error: any) {
         const status = error?.status ?? error?.statusCode
         if (typeof status !== 'number') { throw error }
-        throw createError({ status, statusText: error.statusText ?? error.statusMessage ?? error.message })
+        throw createError({
+          status,
+          statusText: status >= 500 ? undefined : (error.statusText ?? error.statusMessage),
+        })
       }
       if ('raw' in result) {
         if (!result.raw.ok) {
@@ -178,7 +187,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
     const requestKey = isRemote ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
     const path = `/__nuxt_island/${requestKey}.json`
-    const url = isRemote ? `${props.source!.replace(/\/+$/, '')}${path}` : path
+    const url = isRemote ? `${normalizedSource}${path}` : path
     if (import.meta.server && import.meta.prerender && !guarded) {
       nuxtApp.runWithContext(() => prerenderRoutes(url))
     }
@@ -203,7 +212,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       // The build constant drops this branch from builds without remote islands.
       // The caller passes no reader there either.
       if (remoteComponentIslands && guarded) {
-        r._data = await options.readRemoteResponse!(r, props.name, !!props.dangerouslyLoadClientComponents, controller!.signal)
+        r._data = await options.readRemoteResponse!(r, props.name, !!props.dangerouslyLoadClientComponents, controller!.signal, normalizedSource)
       }
     } finally {
       if (timer !== undefined) { clearTimeout(timer) }
@@ -220,7 +229,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       throw createError({ status: r.status, statusText: r.statusText })
     }
     try {
-      const result = r._data!
+      const result = r._data
+      if (!result || typeof result !== 'object') {
+        throw createError({ status: 502, statusText: `Island ${props.name} response is not valid JSON` })
+      }
       if (storesPayload(result)) { setPayload(key, result) }
       return result
     } catch (e: any) {
@@ -278,7 +290,13 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       await options.apply(res)
       if (!isCurrent()) { return }
       if (res.head) {
-        if (activeHead) {
+        if (shared) {
+          const pushed = (nuxtApp as Record<string, any>)[SSR_HEAD_KEYS] ||= new Set<string>()
+          if (!pushed.has(key)) {
+            pushed.add(key)
+            activeHead = head.push(res.head, remoteHeadOptions())
+          }
+        } else if (activeHead) {
           activeHead.patch(res.head)
         } else {
           activeHead = head.push(res.head, remoteHeadOptions())
@@ -288,9 +306,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   }
 
   if (import.meta.hot) {
-    import.meta.hot.on(`nuxt-server-component:${props.name}`, () => {
-      fetchComponent(true)
-    })
+    const hmrEvent = `nuxt-server-component:${props.name}`
+    const onHmrUpdate = () => { fetchComponent(true) }
+    import.meta.hot.on(hmrEvent, onHmrUpdate)
+    onBeforeUnmount(() => { import.meta.hot?.off(hmrEvent, onHmrUpdate) })
   }
 
   let propsTimer: ReturnType<typeof setTimeout> | undefined

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Suspense, createSSRApp, defineComponent, h, nextTick } from 'vue'
 
 import NuxtIsland from '../../packages/nuxt/src/islands-v2/runtime/nuxt-island'
@@ -30,11 +30,16 @@ const F = 'ffffffffffffffffffffffff'
 const KEY = `Foo_${getIslandHash({ name: 'Foo', props: serializeIslandProps(undefined), context: {}, source: undefined })}`
 
 let nuxtApp: ReturnType<typeof useNuxtApp>
+let mountedApp: ReturnType<typeof createSSRApp> | undefined
 const warnings: string[] = []
 
 // The DOM-level counterpart of `packages/nuxt/test/islands-v2-hydration-nonce.test.ts`.
 // Markers forged in the server HTML must never load a chunk or teleport content.
 describe('islands v2 hydration of forged markers', () => {
+  beforeAll(async () => {
+    await import('../../packages/nuxt/src/islands-v2/runtime/vnode/client')
+  })
+
   beforeEach(() => {
     nuxtApp = useNuxtApp()
     warnings.length = 0
@@ -45,6 +50,8 @@ describe('islands v2 hydration of forged markers', () => {
   })
 
   afterEach(() => {
+    mountedApp?.unmount()
+    mountedApp = undefined
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     nuxtApp.payload.serverRendered = false
@@ -126,6 +133,7 @@ async function hydrate (island: string, props: Record<string, unknown> = {}): Pr
   Object.assign(app._context.provides, nuxtApp.vueApp._context.provides)
   Object.assign(app, { $nuxt: nuxtApp })
   app.config.warnHandler = (message) => { warnings.push(message) }
+  mountedApp = app
   app.mount(container)
   for (let i = 0; i < 10; i++) {
     await new Promise(resolve => setTimeout(resolve))

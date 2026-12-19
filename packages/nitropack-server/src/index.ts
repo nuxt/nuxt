@@ -271,7 +271,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     unheadOptions: '#internal/unhead-options.mjs',
     headConfig: '#internal/unhead.config.mjs',
     // islands depend on the resolved app, which only the app build knows
-    prelude: `import { componentIslands as _componentIslands, componentIslandsActive as _componentIslandsActive } from '#internal/nuxt.config.mjs'`,
+    prelude: `import { componentIslands as _componentIslands, componentIslandsActive as _componentIslandsActive, islandTeleports as _islandTeleports } from '#internal/nuxt.config.mjs'`,
     overrides: async () => {
       const runtimePayloadExtraction = !!nuxt.options.experimental.payloadExtraction && Object.values(nitro.options.routeRules).some(r => r.isr || r.cache)
       // `href_matches` patterns (URLPattern syntax) for routes served under a
@@ -296,6 +296,18 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       const spaPageSources = !nuxt.options.ssr || Object.values(nitro.options.routeRules).some(r => r.ssr === false)
         ? (nitro.options as { _spaPageSources?: Record<string, string[]> })._spaPageSources ?? {}
         : {}
+      const hasServerIslandRules = (rules: Record<string, unknown>) => Boolean(
+        rules.cache || rules.swr || rules.isr || rules.headers || rules.cors || rules.redirect || rules.proxy || rules.static,
+      )
+      const fold = !nuxt.options.router.options.sensitive
+      const islandRuleRoutes = Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, method: '', data }))
+      const islandRules = resolveRouteRules<NitroRouteRules>(createNormalizedRouteRulesRouter(islandRuleRoutes, '', fold), '/__nuxt_island/_.json', fold) as Record<string, unknown>
+      const hasIslandRouteRules = hasServerIslandRules(islandRules)
+        || islandRuleRoutes.some(r => r.route.startsWith('/__nuxt_island/') && hasServerIslandRules(r.data as Record<string, unknown>))
+      const hasIslandMiddleware = [...nitro.options.handlers, ...nitro.scannedHandlers].some(h =>
+        h.middleware
+        && (!h.route || h.route === '/' || h.route === '/**' || h.route.startsWith('/__nuxt_island')),
+      )
       return {
         NUXT_PRERENDER_ERROR_PAGES: JSON.stringify(errorPages),
         NUXT_PRERENDER_NO_SSR_ROUTES: JSON.stringify(noSSRRoutes),
@@ -309,6 +321,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
         componentIslandsActive: '_componentIslandsActive',
+        islandTeleports: '_islandTeleports',
+        islandInProcess: String(!hasIslandRouteRules && !hasIslandMiddleware),
       }
     },
   }, nuxt)

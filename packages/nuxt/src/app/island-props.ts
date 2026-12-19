@@ -60,10 +60,11 @@ export function findReservedRootIslandPropKey (value: unknown, component: Compon
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return
   }
-  const options = component as { props?: string[] | Record<string, unknown>, inheritAttrs?: boolean }
+  const options = ((component as PropsOptions).__vccOpts ?? component) as { inheritAttrs?: boolean }
+  const declared = collectDeclaredPropNames(component as PropsOptions, new Set())
   for (const key of Object.keys(value)) {
     const attr = (key[0] === '^' ? key.slice(1) : key) as ReservedRootIslandPropKey
-    if (!RESERVED_ROOT_ISLAND_PROP_KEYS.includes(attr) || declaresProp(options.props, key)) {
+    if (!RESERVED_ROOT_ISLAND_PROP_KEYS.includes(attr) || declared.has(camelize(key))) {
       continue
     }
     if (attr === 'as' && options.inheritAttrs === false) {
@@ -108,11 +109,4 @@ function collectDeclaredPropNames (component: PropsOptions | undefined, names: S
     collectDeclaredPropNames(mixin, names)
   }
   return names
-}
-
-function declaresProp (props: string[] | Record<string, unknown> | undefined, name: string): boolean {
-  if (!props) {
-    return false
-  }
-  return Array.isArray(props) ? props.includes(name) : Object.hasOwn(props, name)
 }

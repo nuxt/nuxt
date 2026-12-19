@@ -1,7 +1,8 @@
 import type { Link } from '@unhead/vue/types'
 import { destr } from 'destr'
 import type { EventHandler, H3Event } from 'h3'
-import { createError, defineEventHandler, getQuery, getRequestHeader, getRequestWebStream, setResponseHeaders, setResponseStatus } from 'h3'
+import { createError, createEvent, defineEventHandler, getQuery, getRequestHeader, getRequestWebStream, setResponseHeaders, setResponseStatus } from 'h3'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { filterIslandProps, getIslandHash } from '#app/island-hash'
@@ -17,6 +18,7 @@ import { createSSRContext } from 'nuxt/internal/renderer/app'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
 import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
+import { islandInProcess } from 'nuxt/internal/renderer-config'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { toRequestEvent } from '../utils/event'
 import { toH3Error } from '../utils/error'
@@ -29,6 +31,29 @@ import { rendererInstance } from '../utils/renderer/options'
 const ISLAND_SUFFIX_RE = /\.json(?:\?.*)?$/
 const URL_DOT_SEGMENT_RE = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i
 const URL_SEARCH_RE = /[?#][\s\S]*$/
+const MAX_ISLAND_NESTING_DEPTH = 32
+const UNFORWARDED_HEADERS = new Set([
+  'accept',
+  'accept-encoding',
+  'connection',
+  'content-length',
+  'content-md5',
+  'content-type',
+  'expect',
+  'if-match',
+  'if-modified-since',
+  'if-none-match',
+  'if-range',
+  'if-unmodified-since',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'range',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+])
 
 /** A response produced by the render itself (redirect, abort, ...), bound to the request that made it. */
 interface RawIslandResponse { raw: Response }
@@ -134,8 +159,52 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
 /**
  * Render an island for a page request without an HTTP round trip.
  */
-export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestInput): Promise<IslandRenderResult> {
-  return renderIslandContext(event, getInProcessIslandContext(input))
+export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestInput, stack: readonly string[] = []): Promise<IslandRenderResult> {
+  const islandContext = getInProcessIslandContext(input)
+  const islandKey = `${islandContext.name}_${islandContext.id}`
+  if (stack.includes(islandKey) || stack.length >= MAX_ISLAND_NESTING_DEPTH) {
+    throw createError({ statusCode: 508, statusMessage: 'Loop Detected' })
+  }
+  const isolated = createInProcessIslandEvent(event, islandContext, input.serializedProps ?? '{}')
+  return renderIslandContext(isolated, islandContext, [...stack, islandKey])
+}
+
+function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandContext, serializedProps: string): H3Event {
+  const search = new URLSearchParams()
+  if (serializedProps && serializedProps !== '{}') {
+    search.set('props', serializedProps)
+  }
+  if (islandContext.url && islandContext.url !== '/') {
+    search.set('url', islandContext.url)
+  }
+  const query = search.toString()
+  const path = `${ISLAND_PATH_PREFIX}${islandContext.name}_${islandContext.id}.json${query ? `?${query}` : ''}`
+  const headers: Record<string, string | string[] | undefined> = { accept: 'application/json' }
+  for (const [name, value] of Object.entries(parent.node.req.headers)) {
+    if (!UNFORWARDED_HEADERS.has(name.toLowerCase())) {
+      headers[name] = value
+    }
+  }
+  const resHeaders = new Map<string, string | string[]>()
+  const mockReq = {
+    method: 'GET',
+    url: path,
+    headers,
+    socket: parent.node.req.socket,
+  } as unknown as IncomingMessage
+  const mockRes = {
+    statusCode: 200,
+    statusMessage: '',
+    getHeader: (name: string) => resHeaders.get(name.toLowerCase()),
+    hasHeader: (name: string) => resHeaders.has(name.toLowerCase()),
+    setHeader: (name: string, value: string | string[]) => { resHeaders.set(name.toLowerCase(), value) },
+    removeHeader: (name: string) => { resHeaders.delete(name.toLowerCase()) },
+    getHeaders: () => Object.fromEntries(resHeaders),
+  } as unknown as ServerResponse
+  const isolated = createEvent(mockReq, mockRes)
+  const { nuxt: _, ...parentContext } = parent.context
+  Object.assign(isolated.context, parentContext)
+  return isolated
 }
 
 function getInProcessIslandContext (input: NuxtIslandRequestInput): NuxtIslandContext {
@@ -185,7 +254,7 @@ function getInProcessIslandContext (input: NuxtIslandRequestInput): NuxtIslandCo
   }
 }
 
-async function renderIslandContext (event: H3Event, islandContext: NuxtIslandContext): Promise<IslandRenderResult> {
+async function renderIslandContext (event: H3Event, islandContext: NuxtIslandContext, stack: readonly string[] = []): Promise<IslandRenderResult> {
   const ssrContext = {
     ...createSSRContext(rendererInstance.options, toRequestEvent(event, { nodeResponse: NUXT_LEGACY_H3 })),
     islandContext,
@@ -193,8 +262,8 @@ async function renderIslandContext (event: H3Event, islandContext: NuxtIslandCon
     url: islandContext.url,
   }
 
-  if (!import.meta.prerender) {
-    ssrContext['~renderIsland'] = input => renderIslandInProcess(event, input)
+  if (!import.meta.prerender && islandInProcess) {
+    ssrContext['~renderIsland'] = input => renderIslandInProcess(event, input, stack)
   }
 
   // Render app

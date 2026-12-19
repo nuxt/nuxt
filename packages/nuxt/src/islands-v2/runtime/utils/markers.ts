@@ -25,7 +25,8 @@ export type IslandComponentMarker = [
   chunk: string,
   exportName?: string,
   slots?: Record<string, string>,
-  mount?: 1,
+  mount?: 0 | 1,
+  scopeId?: string,
 ]
 
 /**
@@ -64,6 +65,18 @@ interface FoundSlotMarker {
   end: number
 }
 
+interface FoundTeleportMarker {
+  marker: IslandTeleportMarker
+  /**
+   * Index right after the opening comment, before `<!--teleport start--><!--teleport end-->`.
+   */
+  commentEnd: number
+  /**
+   * Index right after `<!--teleport end-->`.
+   */
+  end: number
+}
+
 // Comment content of the anchors Vue renders around fragments and teleports.
 export const FRAGMENT_START = '['
 export const FRAGMENT_START_FALLBACK = '[!'
@@ -77,6 +90,7 @@ export const VNODE_RESERVED_PROPS: ReadonlySet<string> = /* @__PURE__ */ new Set
 export const RESERVED_SLOT_NAMES: ReadonlySet<string> = /* @__PURE__ */ new Set(['__proto__', 'constructor', 'prototype', '_', '_ctx', '$stable'])
 
 const COMMENT_END = '-->'
+const EMPTY_TELEPORT_ANCHORS = `<!--${TELEPORT_START}${COMMENT_END}<!--${TELEPORT_END}${COMMENT_END}`
 // Case-sensitive and without flags, so it holds no `lastIndex` state between comments.
 const MARKER_START_RE = /^i:([cst]):([A-Za-z0-9]+)\[/
 
@@ -99,13 +113,14 @@ export function findRegionEnd<T> (items: Iterable<T>, tokenOf: (item: T) => Regi
 
 export function isComponentMarker (value: unknown): value is IslandComponentMarker {
   if (!Array.isArray(value)) { return false }
-  const [props, chunk, exportName, slots, mount] = value as unknown[]
+  const [props, chunk, exportName, slots, mount, scopeId] = value as unknown[]
   return (
     typeof chunk === 'string' &&
     isMarkerProps(props) &&
-    (exportName === undefined || typeof exportName === 'string') &&
+    (exportName === undefined || (typeof exportName === 'string' && !PROTOTYPE_KEYS.has(exportName))) &&
     (slots === undefined || (isPlainObject(slots) && !hasKeyIn(slots, RESERVED_SLOT_NAMES) && Object.values(slots).every(isString))) &&
-    (mount === undefined || mount === 1)
+    (mount === undefined || mount === 0 || mount === 1) &&
+    (scopeId === undefined || (typeof scopeId === 'string' && isValidSlotScopeIds(scopeId)))
   )
 }
 
@@ -154,6 +169,27 @@ export function* findSlotMarkers (html: string, markers: MarkerSet): Generator<F
     const end = commentEnd + COMMENT_END.length
     const marker = html.startsWith(close, end) ? decodeSlotMarkerIn(html, start + open.length - 1, commentEnd) : undefined
     if (marker) { yield { marker, end } }
+  }
+}
+
+/**
+ * Find the enabled teleport markers of `markers` in HTML, with their decoded data.
+ * Example: `<!--i:t:NONCE["body",false,"<p>Hi</p>"]--><!--teleport start--><!--teleport end-->`.
+ */
+export function* findEnabledTeleportMarkers (html: string, markers: MarkerSet): Generator<FoundTeleportMarker> {
+  const open = `<!--${markers.teleport}[`
+  let start = html.indexOf(open)
+  if (start === -1) { return }
+  let commentClose = -1
+  for (; start !== -1; start = html.indexOf(open, start + open.length)) {
+    if (commentClose < start + open.length) { commentClose = html.indexOf(COMMENT_END, start + open.length) }
+    if (commentClose === -1) { return }
+    const commentEnd = commentClose + COMMENT_END.length
+    if (!html.startsWith(EMPTY_TELEPORT_ANCHORS, commentEnd)) { continue }
+    const marker = decodeTeleportMarkerIn(html, start + open.length - 1, commentClose)
+    if (marker && !marker[1]) {
+      yield { marker, commentEnd, end: commentEnd + EMPTY_TELEPORT_ANCHORS.length }
+    }
   }
 }
 
@@ -211,6 +247,12 @@ function hasKeyIn (record: object, keys: ReadonlySet<string>): boolean {
   return Object.keys(record).some(key => keys.has(key))
 }
 
+function isValidSlotScopeIds (value: string): boolean {
+  const trimmed = value.trim()
+  if (!trimmed) { return false }
+  return trimmed.split(/\s+/).every(id => VUE_SCOPE_ID_RE.test(id))
+}
+
 function isSlotMarker (value: unknown): value is IslandSlotMarker {
   if (!Array.isArray(value) || value.length !== 4) { return false }
   const [name, props, slotScopeId, fallback] = value as unknown[]
@@ -218,7 +260,7 @@ function isSlotMarker (value: unknown): value is IslandSlotMarker {
     typeof name === 'string' &&
     !PROTOTYPE_KEYS.has(name) &&
     isMarkerProps(props) &&
-    (slotScopeId === null || (typeof slotScopeId === 'string' && VUE_SCOPE_ID_RE.test(slotScopeId))) &&
+    (slotScopeId === null || (typeof slotScopeId === 'string' && isValidSlotScopeIds(slotScopeId))) &&
     typeof fallback === 'string'
   )
 }
@@ -249,4 +291,12 @@ function decodeSlotMarkerIn (html: string, dataStart: number, dataEnd: number): 
   if (tag !== -1 && tag < dataEnd) { return }
   const tuple = tryDecodeMarker(html.slice(dataStart, dataEnd))
   return isSlotMarker(tuple) ? tuple : undefined
+}
+
+function decodeTeleportMarkerIn (html: string, dataStart: number, dataEnd: number): IslandTeleportMarker | undefined {
+  if (html[dataEnd - 1] !== ']') { return }
+  const tag = html.indexOf('<', dataStart)
+  if (tag !== -1 && tag < dataEnd) { return }
+  const tuple = tryDecodeMarker(html.slice(dataStart, dataEnd))
+  return isTeleportMarker(tuple) ? tuple : undefined
 }
