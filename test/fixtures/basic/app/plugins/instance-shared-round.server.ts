@@ -17,6 +17,15 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     return
   }
 
+  if (url.searchParams.get('mode') === 'rejected') {
+    try {
+      await joinSharedRound(id, hops, true)
+    } catch {
+      nuxtApp.payload.data.rejected = { user: useRequestHeader('x-user'), route: useRoute().path }
+    }
+    return
+  }
+
   await joinSharedRound(id, hops)
   nuxtApp.payload.data.direct = { user: useRequestHeader('x-user'), route: useRoute().path }
 })

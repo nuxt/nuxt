@@ -1396,7 +1396,7 @@ describe('preserves current instance', () => {
   describe.skipIf(!oncePerContext)('with concurrent requests resuming from a shared promise', () => {
     let round = 0
 
-    async function race (mode: 'direct' | 'nested', componentHops: number, pluginHops: number) {
+    async function race (mode: 'direct' | 'rejected' | 'nested', componentHops: number, pluginHops: number) {
       const id = `${mode}-${componentHops}-${pluginHops}-${round++}`
       const component = $fetch<string>(`/instance/shared-component?id=${id}&hops=${componentHops}`, { headers: { 'x-user': `component-${id}` } })
       const plugin = $fetch<string>(`/instance/shared-plugin?id=${id}&hops=${pluginHops}&mode=${mode}`, { headers: { 'x-user': `plugin-${id}` } })
@@ -1417,6 +1417,17 @@ describe('preserves current instance', () => {
       expect(pluginHtml).not.toContain(`component-${id}`)
       expect(data).toMatchObject({
         direct: { user: `plugin-${id}`, route: '/instance/shared-plugin' },
+        sync: { user: `plugin-${id}`, scope: true },
+      })
+    })
+
+    it.each(cases)('should keep each request\'s context in plugins after a rejected await (component offset %i, plugin offset %i)', async (componentHops, pluginHops) => {
+      const { id, componentHtml, pluginHtml, data } = await race('rejected', componentHops, pluginHops)
+
+      expect(componentHtml).toContain(`<p id="user">component-${id}</p>`)
+      expect(pluginHtml).not.toContain(`component-${id}`)
+      expect(data).toMatchObject({
+        rejected: { user: `plugin-${id}`, route: '/instance/shared-plugin' },
         sync: { user: `plugin-${id}`, scope: true },
       })
     })
