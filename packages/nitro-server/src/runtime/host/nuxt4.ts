@@ -183,3 +183,11 @@ export function shouldIgnoreDevLog (caller: string | undefined, log: Pick<LogObj
   // records from the stack that flushes them, so match the record type as well
   return !!caller && VITE_NODE_ENTRY_RE.test(caller) && log.type === 'success'
 }
+
+export function attachIslandRenderState (_ssrContext: unknown): undefined {
+  return undefined
+}
+
+export function getIslandRenderStateResponse (_state: undefined): Record<string, never> {
+  return {}
+}

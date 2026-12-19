@@ -5,7 +5,7 @@ import type { H3Event } from 'nitro/h3'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
 import { getQuery as getURLQuery } from 'ufo'
 import { FastResponse } from 'srvx'
-import { ISLAND_NAME_RE, filterIslandProps, getIslandHash } from '#app/island-hash'
+import { filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
 import { mergeIslandHead } from '../utils/island-head'
@@ -15,10 +15,9 @@ import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 import { createSSRContext } from 'nuxt/internal/renderer/app'
-import { patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
+import { attachIslandRenderState, getIslandRenderStateResponse, patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
-import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { urlHash } from 'nuxt/internal/renderer/url'
 import { createEvent } from '../utils/base'
@@ -143,8 +142,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   // Render app
   const renderer = await rendererInstance.getSSRRenderer()
 
-  const islands = createIslandRenderState()
-  ssrContext.islands = islands
+  const islands = attachIslandRenderState(ssrContext)
 
   const renderResult = await (tracingChannelNuxt
     ? traceAsync('nuxt.island', { event, ssrContext, islandContext }, () => renderer.renderToString(ssrContext))
@@ -216,6 +214,8 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
 
   return islandResponse
 }
+
+const VALID_COMPONENT_NAME_RE = /^[a-z][\w.-]*$/i
 
 // Read a non-GET island body, refusing oversized or deeply nested input before the JSON
 // parse and hash run on it.
@@ -290,7 +290,7 @@ async function getIslandContext (event: H3Event): Promise<NuxtIslandContext> {
   const hashId = componentParts.length > 1 ? componentParts.pop() : undefined
   const componentName = componentParts.join('_')
 
-  if (!componentName || !ISLAND_NAME_RE.test(componentName)) {
+  if (!componentName || !VALID_COMPONENT_NAME_RE.test(componentName)) {
     throw new HTTPError({ status: 400, statusText: 'Invalid island component name' })
   }
 
