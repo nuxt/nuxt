@@ -1,4 +1,4 @@
-import { isNuxtPrepare, projectSuffix, withMatrix } from '../../matrix.ts'
+import { isNuxtPrepare, islandsV2, projectSuffix, withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
   css: ['~/global.css'],
@@ -7,9 +7,7 @@ export default withMatrix({
     '/redirected-server-page': { redirect: '/server-page' },
   },
   experimental: {
-    componentIslands: {
-      selectiveClient: 'deep',
-    },
+    componentIslands: islandsV2 ? { remoteIsland: true } : { version: 'v1', selectiveClient: 'deep', remoteIsland: true },
     runtimeBaseURL: true,
   },
   nitro: {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { filterIslandProps, getIslandHash, serializeIslandProps } from '#app/island-hash'
 import { findReservedRootIslandPropKey, findUnsafeIslandPropKey } from '#app/island-props'
@@ -122,6 +123,15 @@ describe('getIslandHash', () => {
     for (let i = 0; i < 20; i++) {
       const h = getIslandHash({ name: 'Comp', props: JSON.stringify({ i, salt: `${i}-${i}` }) })
       expect(h).not.toMatch(/[-_]/)
+    }
+  })
+
+  it('matches node:crypto SHA-256 base64url across boundary lengths and Unicode inputs', () => {
+    for (const value of ['', 'a', 'x'.repeat(55), 'x'.repeat(56), 'x'.repeat(64), 'x'.repeat(130), '日本語🎉🚀']) {
+      const actual = getIslandHash({ name: 'Comp', props: { value } })
+      const canonical = JSON.stringify(['Comp', { value }, {}, undefined])
+      const expected = createHash('sha256').update(canonical).digest('base64url').replace(/[-_]/g, '')
+      expect(actual).toBe(expected)
     }
   })
 })

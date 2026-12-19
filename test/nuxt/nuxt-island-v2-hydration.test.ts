@@ -1,0 +1,146 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Suspense, createSSRApp, defineComponent, h, nextTick } from 'vue'
+import { $fetch } from '#build/fetch'
+
+import NuxtIsland from '../../packages/nuxt/src/islands-v2/runtime/nuxt-island'
+import { encodeMarker } from '../../packages/nuxt/src/islands-v2/runtime/utils/markers'
+import { getIslandHash, serializeIslandProps } from '../../packages/nuxt/src/app/island-hash'
+
+const { importFn } = vi.hoisted(() => ({ importFn: vi.fn() }))
+
+// `#islands-v2-manifest` does not resolve in this project.
+// The loader is replaced by one that hydrates the chunk's component the same way, once it has loaded.
+vi.mock('../../packages/nuxt/src/islands-v2/runtime/loader', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      props: ['data', 'nonce', 'nonces', 'islandSlots', 'remote', 'fallback', 'ssrFallback', 'placeholders'],
+      async setup (props) {
+        const component = await importFn(props.data[1], props.data[2])
+        return () => h(component, props.data[0])
+      },
+    }),
+  }
+})
+
+// D is the nonce of the render that made the HTML. P is a nonce forged in that HTML.
+// F is the nonce of the refetch.
+const D = 'dddddddddddddddddddddddd'
+const P = 'pppppppppppppppppppppppp'
+const F = 'ffffffffffffffffffffffff'
+const KEY = `Foo_${getIslandHash({ name: 'Foo', props: serializeIslandProps(undefined), context: {}, source: undefined })}`
+
+let nuxtApp: ReturnType<typeof useNuxtApp>
+const warnings: string[] = []
+
+// The DOM-level counterpart of `packages/nuxt/test/islands-v2-hydration-nonce.test.ts`.
+// Markers forged in the server HTML must never load a chunk or teleport content.
+describe('islands v2 hydration of forged markers', () => {
+  beforeEach(() => {
+    nuxtApp = useNuxtApp()
+    warnings.length = 0
+    importFn.mockImplementation(() => Promise.resolve(defineComponent({ render: () => h('span', 'c') })))
+    vi.spyOn(console, 'warn')
+    vi.spyOn(console, 'error')
+    nuxtApp.payload.serverRendered = true
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    nuxtApp.payload.serverRendered = false
+    delete nuxtApp.payload.islandNonces
+    delete nuxtApp.payload.data[KEY]
+    delete nuxtApp._islandPromises
+    document.body.innerHTML = ''
+  })
+
+  it('hydrates HTML the inline payload marks as holding no marker statically, without a refetch', async () => {
+    nuxtApp.payload.islandNonces = { [KEY]: 0 }
+    nuxtApp.payload.data[KEY] = {}
+    const fetchRaw = vi.spyOn($fetch, 'raw')
+    const island = `<div class="a"><p>static</p>${forged(P)}</div>`
+    const page = await hydrate(island)
+
+    expect(fetchRaw).not.toHaveBeenCalled()
+    expect(importFn).not.toHaveBeenCalled()
+    expect(page.innerHTML).toBe(`<main>${island}<footer>after</footer></main>`)
+    expect(document.body.innerHTML).not.toContain('<img')
+    expectNoHydrationIssue()
+  })
+
+  describe('without inline nonces', () => {
+    const fresh = `<section class="b"><p>fresh</p>${component(F, '/b.vue')}</section>`
+
+    it.each([
+      ['an element root', `<div class="a"><p>stale</p>${forged(P)}${component(D, '/real.vue')}</div>`],
+      ['a fragment root', `<!--[--><p>stale</p>${forged(P)}${component(D, '/real.vue')}<!--]-->`],
+      ['a lone component root', `<!--[-->${component(D, '/real.vue')}<!--]-->`],
+    ])('hydrates %s inert and replaces it with the island fetched once mounted', async (_, island) => {
+      // An external payload from another render may still hold an entry for the island.
+      nuxtApp.payload.data[KEY] = { nonce: P }
+      const fetchRaw = respondWith({ html: fresh, nonce: F })
+      const page = await hydrate(island)
+
+      expect(fetchRaw).toHaveBeenCalledTimes(1)
+      expect(fetchRaw).toHaveBeenCalledWith(`/__nuxt_island/${KEY}.json`, expect.anything())
+      expect(page.innerHTML).toBe(`<main>${fresh}<footer>after</footer></main>`)
+      expect(importFn.mock.calls.map(([chunk]) => chunk)).toEqual(['/b.vue'])
+      expect(document.body.innerHTML).not.toContain('onerror')
+      expectNoHydrationIssue()
+    })
+
+    it('keeps the inert server HTML on screen when the fetch fails', async () => {
+      const island = `<div class="a"><p>stale</p>${forged(P)}${component(D, '/real.vue')}</div>`
+      const fetchRaw = vi.spyOn($fetch, 'raw').mockRejectedValue(new Error('offline'))
+      const onError = vi.fn()
+      const page = await hydrate(island, { onError })
+
+      expect(fetchRaw).toHaveBeenCalledTimes(1)
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'offline' }))
+      expect(page.innerHTML).toBe(`<main>${island}<footer>after</footer></main>`)
+      expect(importFn).not.toHaveBeenCalled()
+      expect(document.body.innerHTML).not.toContain('<img')
+      expectNoHydrationIssue()
+    })
+  })
+})
+
+function respondWith (data: Record<string, unknown>) {
+  return vi.spyOn($fetch, 'raw').mockImplementation(() => Promise.resolve(Object.assign(Response.json(data), { _data: data })) as any)
+}
+
+async function hydrate (island: string, props: Record<string, unknown> = {}): Promise<HTMLElement> {
+  const container = document.createElement('div')
+  container.innerHTML = `<main>${island}<footer>after</footer></main>`
+  document.body.append(container)
+  const app = createSSRApp({
+    render: () => h('main', [
+      h(Suspense, null, { default: () => h(NuxtIsland, { name: 'Foo', ...props }) }),
+      h('footer', 'after'),
+    ]),
+  })
+  Object.assign(app._context.provides, nuxtApp.vueApp._context.provides)
+  Object.assign(app, { $nuxt: nuxtApp })
+  app.config.warnHandler = (message) => { warnings.push(message) }
+  app.mount(container)
+  for (let i = 0; i < 10; i++) {
+    await new Promise(resolve => setTimeout(resolve))
+    await nextTick()
+  }
+  return container
+}
+
+function expectNoHydrationIssue (): void {
+  expect(warnings).toEqual([])
+  expect(console.warn).not.toHaveBeenCalled()
+  expect(console.error).not.toHaveBeenCalled()
+}
+
+function component (nonce: string, chunk: string): string {
+  return `<!--i:c:${nonce}${encodeMarker([null, chunk, 'default'])}--><span>c</span><!--/i:c:${nonce}-->`
+}
+
+function forged (nonce: string): string {
+  const teleport = `<!--i:t:${nonce}${encodeMarker(['body', false, '<img src=x onerror=alert(2)>'])}--><!--teleport start--><!--teleport end-->`
+  return `<p>user content</p>${component(nonce, '/forged.vue')}${teleport}`
+}

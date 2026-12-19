@@ -11,6 +11,7 @@ import { vueFramework } from '../src/core/vue.ts'
 import pagesModule from '../src/pages/module.ts'
 import metaModule from '../src/head/module.ts'
 import componentsModule from '../src/components/module.ts'
+import islandsV2Module from '../src/islands-v2/module.ts'
 
 const tmpDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-framework-')))
 
@@ -64,7 +65,7 @@ describe('vue framework', async () => {
   it('adds the page, head and component modules and the compat aliases to the options', async () => {
     const options = { ...supported, alias: {}, _modules: ['existing'] } as unknown as NuxtOptions
     await vueFramework.extendOptions(options)
-    expect(options._modules).toStrictEqual(['existing', pagesModule, metaModule, componentsModule])
+    expect(options._modules).toStrictEqual(['existing', pagesModule, metaModule, componentsModule, islandsV2Module])
     expect(options.alias).toStrictEqual({
       'vue-demi': join(supported.appDir, 'compat/vue-demi'),
       '@vue/composition-api': join(supported.appDir, 'compat/capi'),

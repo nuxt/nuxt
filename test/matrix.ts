@@ -12,6 +12,9 @@ export const isTestingAppManifest = process.env.TEST_MANIFEST !== 'manifest-off'
 
 export const asyncContext = process.env.TEST_CONTEXT === 'async'
 
+/** Whether the fixture matrix runs the islands suite against islands v2 (the Nuxt 5 default). */
+export const islandsV2 = process.env.TEST_ISLANDS !== 'v1'
+
 /** Whether to resolve template components with the build transform rather than in the template compiler. */
 export const legacyComponentResolution = process.env.TEST_COMPONENT_RESOLUTION === 'legacy'
 
@@ -32,6 +35,7 @@ export const projectSuffix = [
   process.env.TEST_ENV,
   process.env.TEST_CONTEXT,
   process.env.TEST_MANIFEST,
+  process.env.TEST_ISLANDS,
   process.env.TEST_COMPONENT_RESOLUTION,
   process.env.TEST_NITRO_MAJOR && `nitro${process.env.TEST_NITRO_MAJOR}`,
 ].filter(Boolean).join('-') || 'default'

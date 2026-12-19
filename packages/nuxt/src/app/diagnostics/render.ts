@@ -136,5 +136,40 @@ export const renderDiagnostics = !import.meta.dev
           fix: 'Fix the error thrown by the content of the boundary, or handle it with the `@error` event.',
           docs: false,
         },
+        NUXT_E4026: {
+          why: (p: { slot: string }) => `The content of the island's \`${p.slot}\` slot holds unbalanced fragment comments (\`<!--[-->\` or \`<!--]-->\`), so it is not hydrated.`,
+          fix: 'Check that the slot content does not hold raw `<!--[-->` or `<!--]-->` comments, such as ones from `v-html`.',
+          docs: false,
+        },
+        NUXT_E4027: {
+          why: (p: { src: string }) => `No loader is registered for the island chunk \`${p.src}\`.`,
+          fix: 'Mark the component with `v-load-client` in a `.vue` template so it is scanned at build time.',
+          docs: false,
+        },
+        NUXT_E4028: {
+          why: (p: { max: number }) => `Island HTML has more than ${p.max} slot placeholders for the page's slots, so the others render their fallback.`,
+          fix: 'Render fewer slot placeholders in the island, for example by paginating a `v-for` over a slot.',
+          docs: false,
+        },
+        NUXT_E4029: {
+          why: (p: { max: number }) => `Island HTML nests slots in slot fallbacks more than ${p.max} deep, so the deeper slots are not rendered.`,
+          fix: (p: { max: number }) => `Nest slots at most ${p.max} fallbacks deep in the island.`,
+          docs: false,
+        },
+        NUXT_E4030: {
+          why: (p: { name: string }) => `\`<${p.name} v-load-client>\` has no scanned client chunk, as with a \`<component :is>\` target, so it rendered inline without island markers and stays static on the client.`,
+          fix: 'Put `v-load-client` on the tag of a component imported in the file\'s `<script>` or auto-imported, so the build scans it.',
+          docs: false,
+        },
+        NUXT_E4031: {
+          why: (p: { slot: string, name: string }) => `Slot \`${p.slot}\` of \`<${p.name} v-load-client>\` was not rendered on the server and could not be rendered without slot props, so the client gets no content for it.`,
+          fix: 'Render the slot in the component on the server, or make the slot render without slot props.',
+          docs: false,
+        },
+        NUXT_E4032: {
+          why: (p: { name: string, islandKey: string }) => `\`<NuxtIsland name="${p.name}">\` has no valid marker nonces in the inline payload (\`islandNonces["${p.islandKey}"]\`), so it is fetched again instead of hydrated. This can happen when the page HTML was cached or changed after rendering.`,
+          fix: 'Serve the page HTML with the payload it was rendered with, and do not change it after rendering.',
+          docs: false,
+        },
       },
     })

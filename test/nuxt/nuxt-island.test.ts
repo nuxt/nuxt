@@ -486,6 +486,40 @@ describe('client components', () => {
 
     expectNoConsoleIssue()
   })
+
+  it('renders the right client component when ids collide across islands', async () => {
+    const componentId = 'v-0-0-0'
+    for (const name of ['a', 'b']) {
+      vi.doMock(`/colliding-${name}.js`, () => ({
+        default: defineComponent({
+          setup () {
+            return () => h('div', `client component ${name}`)
+          },
+        }),
+      }))
+    }
+
+    stubFetchRaw((url: string) => {
+      const name = url.includes('CollidingA') ? 'a' : 'b'
+      return Promise.resolve(islandResponse({
+        id: name,
+        html: `<div data-island-uid>island ${name}<div data-island-uid data-island-component="${componentId}"></div></div>`,
+        state: {},
+        head: { link: [], style: [] },
+        components: {
+          [componentId]: { html: '<div>fallback</div>', props: {}, chunk: `/colliding-${name}.js` },
+        },
+      }))
+    })
+
+    const first = await mountSuspended(NuxtIsland, { props: { name: 'CollidingA' }, attachTo: 'body' })
+    const second = await mountSuspended(NuxtIsland, { props: { name: 'CollidingB' }, attachTo: 'body' })
+
+    expect(first.html()).toContain('client component a')
+    expect(second.html()).toContain('client component b')
+    expect(second.html()).not.toContain('client component a')
+    expectNoConsoleIssue()
+  })
 })
 
 function removeDataIslandUid (html: string) {

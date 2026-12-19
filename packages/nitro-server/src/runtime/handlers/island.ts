@@ -15,7 +15,7 @@ import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 import { createSSRContext } from 'nuxt/internal/renderer/app'
-import { patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
+import { attachIslandRenderState, getIslandRenderStateResponse, patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
@@ -142,6 +142,8 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   // Render app
   const renderer = await rendererInstance.getSSRRenderer()
 
+  const islands = attachIslandRenderState(ssrContext)
+
   const renderResult = await (tracingChannelNuxt
     ? traceAsync('nuxt.island', { event, ssrContext, islandContext }, () => renderer.renderToString(ssrContext))
     : renderer.renderToString(ssrContext)
@@ -197,12 +199,15 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     }
   }
 
+  // Undefined fields are dropped from the JSON.
+  // Those are empty `components`, `slots` or `chunks`, and nonces without a render state.
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
     head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),
+    ...getIslandRenderStateResponse(islands),
   }
 
   await rendererInstance.hooks.callHook('render:island', islandResponse, { event, islandContext })
@@ -212,27 +217,11 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
 
 const VALID_COMPONENT_NAME_RE = /^[a-z][\w.-]*$/i
 
-async function drainBody (event: H3Event) {
-  if (!event.req.body) { return }
-  const reader = event.req.body.getReader()
-  try {
-    for (;;) {
-      const { done } = await reader.read()
-      if (done) { break }
-    }
-  } finally {
-    reader.releaseLock()
-  }
-}
-
 // Read a non-GET island body, refusing oversized or deeply nested input before the JSON
 // parse and hash run on it.
 async function readGuardedIslandBody (event: H3Event): Promise<NuxtIslandContext> {
   const contentLength = Number(event.req.headers.get('content-length'))
-  if (contentLength > MAX_ISLAND_BODY_BYTES) {
-    if (contentLength <= MAX_ISLAND_DRAIN_BYTES) {
-      await drainBody(event)
-    }
+  if (contentLength > MAX_ISLAND_DRAIN_BYTES) {
     throw new HTTPError({ status: 413, statusText: 'Island request body too large' })
   }
 
@@ -240,7 +229,8 @@ async function readGuardedIslandBody (event: H3Event): Promise<NuxtIslandContext
   // `content-length`, so the header check alone can't bound an unbounded body.
   let received = 0
   let raw = ''
-  let overflowed = false
+  // A body declared over the cap is still drained, without buffering any of it, before the 413.
+  let overflowed = contentLength > MAX_ISLAND_BODY_BYTES
   if (event.req.body) {
     const decoder = new TextDecoder()
     // Read through a reader rather than `for await`: async iteration of a `ReadableStream` is
@@ -251,7 +241,12 @@ async function readGuardedIslandBody (event: H3Event): Promise<NuxtIslandContext
         const { done, value } = await reader.read()
         if (done) { break }
         received += value.byteLength
-        if (received > MAX_ISLAND_BODY_BYTES) {
+        // A body without `content-length` is only drained up to the same cap as a declared one.
+        if (received > MAX_ISLAND_DRAIN_BYTES) {
+          await reader.cancel()
+          throw new HTTPError({ status: 413, statusText: 'Island request body too large' })
+        }
+        if (overflowed || received > MAX_ISLAND_BODY_BYTES) {
           // Stop buffering (memory stays bounded) but keep draining so the request is fully
           // consumed: bailing out mid-upload resets the socket and poisons connection reuse
           // for the next request on the same keep-alive connection.
