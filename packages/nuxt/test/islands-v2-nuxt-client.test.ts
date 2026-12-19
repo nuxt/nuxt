@@ -40,6 +40,26 @@ describe('islands v2 `nuxt-client` alias', () => {
     expect(compile('<div nuxt-client />', true)).toContain('nuxt-client')
   })
 
+  it('forwards _scopeId into _islandRenderClient when rewriting ssrRenderVNode inside a slot', () => {
+    const transform = createSsrLoadClientTransform(() => ({ chunk: 'counter', exportName: 'default' }))
+    const { code } = compileTemplate({
+      id: 'data-v-test',
+      filename: FILE,
+      source: '<Wrapper><component :is="Counter" v-load-client /></Wrapper>',
+      ssr: true,
+      scoped: true,
+      slotted: true,
+      ssrCssVars: [],
+      compilerOptions: {
+        scopeId: 'data-v-test',
+        nodeTransforms: [transform, ssrSlotFallbackTransform],
+      },
+    })
+    expect(code).toContain('_push(_islandRenderClient(_resolveDynamicComponent(_ctx.Counter), null, null, _parent, {')
+    expect(code).toContain('}, _scopeId))')
+    expect(code).not.toMatch(/_push\(_islandRenderClient\([\s\S]*?\), _scopeId\)/)
+  })
+
   it('scans the alias like the directive and warns once per file', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const alias = await scan('<Counter nuxt-client /><Counter :nuxt-client="enabled" /><div nuxt-client />')

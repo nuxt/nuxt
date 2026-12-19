@@ -202,8 +202,12 @@ function wrapSsrCall (entry: PendingBoundary, context: TransformContext): boolea
   if (callee === 'ssrRenderVNode') {
     const [push, vnode] = call.arguments as [string, CallExpression]
     const [component, props = 'null', slots = 'null'] = vnode.arguments
+    const inner = createCallExpression(RENDER_IDENTIFIER, [component!, props, slots, '_parent', options])
+    const args: CallExpression['arguments'] = [inner]
+    // Vue's `ssrProcessComponent` appends `_scopeId` to `ssrCodegenNode.arguments` after node transforms.
+    args.push = (...extra) => inner.arguments.push(...extra)
     call.callee = push
-    call.arguments = [createCallExpression(RENDER_IDENTIFIER, [component!, props, slots, '_parent', options])]
+    call.arguments = args
     return true
   }
   return false
