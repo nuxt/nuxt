@@ -90,6 +90,7 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     crossOriginPrefetch: false,
     speculationRules: true,
     deferPrefetchHints: true,
+    routeChunkHints: false,
     viewTransition: false,
     writeEarlyHints: false,
     localLayerAliases: true,

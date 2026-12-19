@@ -465,6 +465,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "prerenderErrorPages": false,
       "purgeCachedData": true,
       "restoreState": false,
+      "routeChunkHints": false,
       "runtimeBaseURL": false,
       "scanPageMeta": "after-resolve",
       "serverPathFallback": true,
