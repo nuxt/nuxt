@@ -16,6 +16,7 @@ import { islandCache, islandPropCache, prerenderRenderingURLs } from '../utils/c
 import { createSSRContext } from 'nuxt/internal/renderer/app'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
+import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { toRequestEvent } from '../utils/event'
 import { toH3Error } from '../utils/error'
@@ -139,6 +140,9 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
   // Render app
   const renderer = await rendererInstance.getSSRRenderer()
 
+  const islands = createIslandRenderState()
+  ssrContext.islands = islands
+
   const renderResult = await (tracingChannelNuxt
     ? traceAsync('nuxt.island', { event, ssrContext, islandContext }, () => renderer.renderToString(ssrContext))
     : renderer.renderToString(ssrContext)
@@ -203,6 +207,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),
+    ...getIslandRenderStateResponse(islands),
   }
 
   await rendererInstance.hooks.callHook('render:island', islandResponse, { event: ssrContext.event, islandContext })

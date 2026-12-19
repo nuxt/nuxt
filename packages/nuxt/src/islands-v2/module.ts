@@ -1,6 +1,6 @@
 import { resolve } from 'pathe'
 import { defineNuxtModule } from '@nuxt/kit'
-import { configDiagnostics, getNitroMajor, getServerBuilderMeta } from '@nuxt/kit/internal'
+import { configDiagnostics } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 import type { Api } from '@vitejs/plugin-vue'
@@ -21,12 +21,6 @@ export default defineNuxtModule({
 
     if (nuxt.options.builder !== '@nuxt/vite-builder') {
       throw configDiagnostics.NUXT_B5047({ builder: typeof nuxt.options.builder === 'string' ? nuxt.options.builder : 'a custom builder' }, { method: 'error' })
-    }
-
-    // The server builder is loaded before modules, so its meta covers every way it was selected.
-    const serverBuilderMeta = getServerBuilderMeta(nuxt)
-    if (serverBuilderMeta && getNitroMajor(serverBuilderMeta) === 2) {
-      throw configDiagnostics.NUXT_B5051({}, { method: 'error' })
     }
 
     const { IslandsV2Plugins, withIslandsV2NodeTransform } = await import('./plugins/index.ts')

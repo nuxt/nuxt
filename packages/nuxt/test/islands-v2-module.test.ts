@@ -10,8 +10,8 @@ const NITROPACK_SERVER: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nit
 
 describe('islands v2 module', () => {
   it.each([
-    ['v2 on nitropack-server', 'v2', '@nuxt/vite-builder', NITROPACK_SERVER, 'NUXT_B5051'],
-    ['v2 as an object on nitropack-server', { version: 'v2' }, '@nuxt/vite-builder', NITROPACK_SERVER, 'NUXT_B5051'],
+    ['v2 on nitropack-server', 'v2', '@nuxt/vite-builder', NITROPACK_SERVER, undefined],
+    ['v2 as an object on nitropack-server', { version: 'v2' }, '@nuxt/vite-builder', NITROPACK_SERVER, undefined],
     ['v2 on webpack', 'v2', '@nuxt/webpack-builder', NITRO_SERVER, 'NUXT_B5047'],
     ['v2 on nitro-server', 'v2', '@nuxt/vite-builder', NITRO_SERVER, undefined],
     ['v2 on a server builder without meta', 'v2', '@nuxt/vite-builder', undefined, undefined],
