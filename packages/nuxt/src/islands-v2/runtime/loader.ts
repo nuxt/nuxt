@@ -25,6 +25,7 @@ export default /* @__PURE__ */ defineComponent({
     islandSlots: Object as PropType<Slots>,
     remote: Object as PropType<RemoteIsland>,
     fallback: Object as PropType<VNode>,
+    ssrFallback: Function as PropType<() => VNode | undefined>,
     placeholders: Object as PropType<IslandPlaceholderBudgets>,
   },
   setup (props) {
@@ -42,17 +43,32 @@ export default /* @__PURE__ */ defineComponent({
     }
 
     const Loaded = shallowRef<Component>()
+    const preservedFallback = shallowRef<VNode>()
     let loadId = 0
     const load = async (chunk: string, exportName: string) => {
       const id = ++loadId
       const component = await loadComponent(chunk, exportName)
-      // A mounted component keeps showing its server HTML when its chunk fails to load.
-      if (id === loadId && !(component === LOAD_FAILED && props.fallback && !Loaded.value)) { Loaded.value = component }
+      if (id !== loadId) { return }
+      if (component === LOAD_FAILED) {
+        if (props.fallback && !Loaded.value) { return }
+        const ssr = props.ssrFallback?.()
+        if (ssr) {
+          preservedFallback.value = ssr
+          Loaded.value = undefined
+          return
+        }
+      } else {
+        preservedFallback.value = undefined
+      }
+      Loaded.value = component
     }
     const loaded = load(props.data[1], props.data[2] ?? 'default')
     watch([() => props.data[1], () => props.data[2]], ([chunk, exportName]) => load(chunk, exportName ?? 'default'))
 
-    const htmlSlots = new Map<string, VNode[]>()
+    let htmlSlots = new Map<string, VNode[]>()
+    watch([() => props.data[3], () => props.nonce, () => props.remote], () => {
+      htmlSlots = new Map()
+    })
     const renderHtmlSlot = (html: string): VNode[] => {
       let vnodes = htmlSlots.get(html)
       if (!vnodes) {
@@ -67,7 +83,7 @@ export default /* @__PURE__ */ defineComponent({
       ? h(Loaded.value, props.data[0], Object.fromEntries(
           Object.entries(props.data[3] ?? {}).map(([name, html]) => [name, () => renderHtmlSlot(html)]),
         ))
-      : fallback.value
+      : preservedFallback.value ?? fallback.value
     // Replacing the hydrated fallback mounts the component.
     // Otherwise setup suspends and hydrates it.
     return props.fallback ? render : loaded.then(() => render)

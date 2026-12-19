@@ -432,6 +432,7 @@ function handleMarkerComment (
     const closing = findClosingMarker(comment, marker, context, stop)
     if (!closing) { return }
     const fallback = mountFallback(comment, closing, marker.tuple, context)
+    const ssrFallback = fallback ? undefined : () => wrapRoot(walkSiblings(comment.nextSibling, closing, plainContextOf(context)))
     const reserved = claimPlaceholdersIn(comment.nextSibling, closing, context)
     const placeholders = { ...context.placeholders, inline: { count: MAX_SLOT_PLACEHOLDERS - reserved, next: context.placeholders.inline } }
     const { nonce, nonces, slots, remote } = context.options
@@ -440,7 +441,7 @@ function handleMarkerComment (
       vnodes: [
         createCommentVNode(comment.data),
         h(Suspense, null, {
-          default: () => h(loader, { data: marker.tuple, nonce, nonces, islandSlots: slots, remote, fallback, placeholders }),
+          default: () => h(loader, { data: marker.tuple, nonce, nonces, islandSlots: slots, remote, fallback, ssrFallback, placeholders }),
         }),
         createCommentVNode(marker.markers.componentEnd),
       ],
