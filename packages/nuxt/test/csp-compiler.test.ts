@@ -296,7 +296,7 @@ describe('compileCspRendererConfig', () => {
 
   it('pre-hashes static spaLoadingTemplate style and script blocks at build time', () => {
     const css = '.loader{color:green}'
-    const js = 'window.__loader=1'
+    const js = 'window.__loader="</scripture>";window.__ready=1'
     const html = `<style>${css}</style ><script data-src="/ignored" data-type="application/json">${js.replace('=', '=\r\n')}</script ><script type="application/json">{"x":1}</script><script src="/ext.js"></script>`
     const { scriptHashes, styleHashes } = extractStaticHtmlHashes(html, 'sha256')
     const expectedScript = `'sha256-${createHash('sha256').update(js.replace('=', '=\n')).digest('base64')}'`
@@ -337,7 +337,7 @@ describe('compileCspRendererConfig', () => {
     if (!resolved) { throw new Error('expected resolved CSP') }
     const policy = compileCspPolicy(resolved, { dev: false, https: false, cdnOrigin: 'https://build.cdn.test' })
     expect(policy.buildCdnOrigin).toBe('https://build.cdn.test')
-    expect(policy.runtimeCdnDirectives).toEqual(['style-src', 'img-src', 'connect-src'])
+    expect(policy.runtimeCdnDirectives).toEqual(['script-src', 'style-src', 'img-src', 'connect-src'])
   })
 
   it('inherits script-src rather than default-src when addCspSources creates script-src-elem', () => {

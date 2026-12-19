@@ -225,7 +225,7 @@ export async function getVueHash (nuxt: Nuxt) {
                 if (ssr && !ssr.isBuilt && serverBuild.canReuseSsrBuild) {
                   if (await serverBuild.canReuseSsrBuild(ssr)) {
                     ssr.isBuilt = true
-                    await restoreBuildOutputs(nuxt)
+                    await restoreBuildOutputs(nuxt, true)
                   } else {
                     ssrRebuilt = true
                   }
@@ -280,7 +280,7 @@ export async function getVueHash (nuxt: Nuxt) {
                   return undefined
                 }
                 if (environment.name === 'ssr') {
-                  await restoreBuildOutputs(nuxt)
+                  await restoreBuildOutputs(nuxt, true)
                 }
                 environment.isBuilt = true
                 serverRestored = true
@@ -574,12 +574,14 @@ async function persistBuildOutputs (nuxt: Nuxt) {
   await writeFile(resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE), JSON.stringify(outputs), 'utf8')
 }
 
-async function restoreBuildOutputs (nuxt: Nuxt) {
+async function restoreBuildOutputs (nuxt: Nuxt, hasClientBuild = false) {
   const file = resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE)
   if (!existsSync(file)) { return }
   const outputs = JSON.parse(await readFile(file, 'utf8')) as Record<keyof NuxtBuildOutputs, string>
   const references = getBuildDirReferences(nuxt)
   for (const key of Object.keys(outputs) as Array<keyof NuxtBuildOutputs>) {
+    // `sriHashes` is re-derived from the restored or rebuilt client build so `csp:sriHashes` hooks stay fresh
+    if (key === 'sriHashes' && hasClientBuild && nuxt._clientBuildState?.has('sri-hashes')) { continue }
     let code = outputs[key]
     for (const [reference, placeholder] of references) {
       code = code.replaceAll(placeholder, () => reference)

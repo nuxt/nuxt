@@ -440,7 +440,11 @@ export function withRuntimeCdnOrigin (
     const name = spaceIdx === -1 ? entry : entry.slice(0, spaceIdx)
     if (targets.has(name)) {
       seen.add(name)
-      if (!entry.split(/\s+/).slice(1).includes(origin)) {
+      const tokens = entry.split(/\s+/).slice(1)
+      if (name === 'script-src' && tokens.includes('\'strict-dynamic\'')) {
+        continue
+      }
+      if (!tokens.includes(origin)) {
         parts[i] = `${entry} ${origin}`
       }
     }
@@ -496,15 +500,20 @@ export function createCspRenderState (
   return state
 }
 
-function canWriteCspHeader (headers: Headers, headerName: string, event?: Pick<RendererEvent, 'context'>): boolean {
-  if (!headers.has(headerName)) { return true }
-  return Boolean((event?.context as { nuxt?: NuxtRequestState } | undefined)?.nuxt?.['~cspHeaderOwned'])
+function isNuxtWrittenHeader (headers: Headers, headerName: string, event?: Pick<RendererEvent, 'context'>): boolean {
+  const written = (event?.context as { nuxt?: NuxtRequestState } | undefined)?.nuxt?.['~cspHeaderWritten']
+  return !!written && written[0] === headerName && headers.get(headerName) === written[1]
 }
 
-function markCspHeaderOwned (event?: Pick<RendererEvent, 'context'>): void {
+function canWriteCspHeader (headers: Headers, headerName: string, event?: Pick<RendererEvent, 'context'>): boolean {
+  if (!headers.has(headerName)) { return true }
+  return isNuxtWrittenHeader(headers, headerName, event)
+}
+
+function recordCspHeaderWritten (event: Pick<RendererEvent, 'context'> | undefined, headerName: string, value: string): void {
   if (!event?.context) { return }
   const reqContext = event.context as { nuxt?: NuxtRequestState }
-  ;(reqContext.nuxt ||= {})['~cspHeaderOwned'] = true
+  ;(reqContext.nuxt ||= {})['~cspHeaderWritten'] = [headerName, value]
 }
 
 function setReportingEndpointsHeader (policy: CompiledCSPPolicy, headers: Headers): void {
@@ -524,8 +533,9 @@ export function applyCspHeader (state: CspRenderState | undefined, event: Render
     value = policy.staticHeader
   }
   if (value) {
-    event.res.headers.set(policy.headerName, withRuntimeCdnOrigin(value, state.runtimeCdnUrl, policy))
-    markCspHeaderOwned(event)
+    const finalValue = withRuntimeCdnOrigin(value, state.runtimeCdnUrl, policy)
+    event.res.headers.set(policy.headerName, finalValue)
+    recordCspHeaderWritten(event, policy.headerName, finalValue)
     setReportingEndpointsHeader(policy, event.res.headers)
   }
 }
@@ -570,7 +580,7 @@ export async function finalizeCspBuffered (
       if (!import.meta.prerender && NUXT_CSP_RUNTIME_HASH && !state.skipHeader && policy.hashHeaderTemplate && canWriteCspHeader(event.res.headers, policy.headerName, event)) {
         const value = withRuntimeCdnOrigin(renderHashTemplate(policy.hashHeaderTemplate, scriptHashes, styleHashes), state.runtimeCdnUrl, policy)
         event.res.headers.set(policy.headerName, value)
-        markCspHeaderOwned(event)
+        recordCspHeaderWritten(event, policy.headerName, value)
         setReportingEndpointsHeader(policy, event.res.headers)
       }
       return headTags
@@ -596,9 +606,10 @@ const STATIC_ERROR_STYLE_RE = /<style>([\s\S]*?)<\/style>/
 export async function applyCspToStaticError (html: string, headers: Headers, event?: Pick<RendererEvent, 'url' | 'context'>, routeOptions?: RendererRouteRules): Promise<string> {
   const policy = resolveRouteCspPolicy(routeOptions)
   if (!policy || import.meta.prerender) {
-    if (event && (event.context as { nuxt?: NuxtRequestState }).nuxt?.['~cspHeaderOwned']) {
-      headers.delete('content-security-policy')
-      headers.delete('content-security-policy-report-only')
+    for (const name of ['content-security-policy', 'content-security-policy-report-only'] as const) {
+      if (isNuxtWrittenHeader(headers, name, event)) {
+        headers.delete(name)
+      }
     }
     return html
   }
@@ -607,8 +618,9 @@ export async function applyCspToStaticError (html: string, headers: Headers, eve
   }
   if (NUXT_CSP_NONCE && policy.nonce && policy.nonceParts) {
     const nonce = generateCspNonce()
-    headers.set(policy.headerName, policy.nonceParts.join(nonce))
-    markCspHeaderOwned(event)
+    const value = policy.nonceParts.join(nonce)
+    headers.set(policy.headerName, value)
+    recordCspHeaderWritten(event, policy.headerName, value)
     setReportingEndpointsHeader(policy, headers)
     return html.replace('<style>', `<style nonce="${nonce}">`)
   }
@@ -617,14 +629,15 @@ export async function applyCspToStaticError (html: string, headers: Headers, eve
     const styleHashes = styleContent
       ? [await computeContentHash(styleContent, policy.hashAlgorithm, policy.hashPrefix)]
       : []
-    headers.set(policy.headerName, renderHashTemplate(policy.hashHeaderTemplate, [], styleHashes))
-    markCspHeaderOwned(event)
+    const value = renderHashTemplate(policy.hashHeaderTemplate, [], styleHashes)
+    headers.set(policy.headerName, value)
+    recordCspHeaderWritten(event, policy.headerName, value)
     setReportingEndpointsHeader(policy, headers)
     return html
   }
   if (policy.staticHeader) {
     headers.set(policy.headerName, policy.staticHeader)
-    markCspHeaderOwned(event)
+    recordCspHeaderWritten(event, policy.headerName, policy.staticHeader)
     setReportingEndpointsHeader(policy, headers)
   }
   return html

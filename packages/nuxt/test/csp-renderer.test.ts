@@ -312,7 +312,12 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     expect(withRuntimeCdnOrigin(baseHeader, 'https://build.cdn.test/assets', policy)).toBe(baseHeader)
 
     const expanded = withRuntimeCdnOrigin(baseHeader, 'https://runtime.cdn.test/static', policy)
+    expect(expanded).not.toMatch(/script-src[^;]*https:\/\/runtime\.cdn\.test/)
     expect(expanded).toContain('style-src \'self\' https://build.cdn.test \'nonce-N\' https://runtime.cdn.test')
+
+    const hashBase = renderHashTemplate(policy.hashHeaderTemplate!, ['\'sha256-AAA\''], [])
+    const hashExpanded = withRuntimeCdnOrigin(hashBase, 'https://runtime.cdn.test/static', policy)
+    expect(hashExpanded).toContain('script-src \'self\' https://build.cdn.test \'sha256-AAA\' https://runtime.cdn.test')
     expect(expanded).toContain('img-src \'self\' data: https://build.cdn.test https://runtime.cdn.test')
     expect(expanded).toContain('font-src \'self\' data: https://build.cdn.test https://runtime.cdn.test')
     expect(expanded).toContain('connect-src \'self\' https://build.cdn.test https://runtime.cdn.test')
@@ -386,16 +391,16 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
 
     // Replacing a Nuxt-owned header from a failed render updates the nonce to match the fallback
     const ownedHeaders = new Headers({ 'content-security-policy': 'script-src \'nonce-OLD\'' })
-    const ownedEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspHeaderOwned': true } } } as any
+    const ownedEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspHeaderWritten': ['content-security-policy', 'script-src \'nonce-OLD\''] } } } as any
     const replacedHtml = await applyCspToStaticError('<html><head><style>body{margin:0}</style></head></html>', ownedHeaders, ownedEvent)
     const replacedNonce = ownedHeaders.get('content-security-policy')!.match(/'nonce-([^']+)'/)?.[1]
     expect(replacedNonce).toBeTruthy()
     expect(replacedNonce).not.toBe('OLD')
     expect(replacedHtml).toContain(`<style nonce="${replacedNonce}">`)
 
-    // Preserving an app-owned CSP header leaves it untouched
+    // Preserving an app-owned CSP header (even after Nuxt previously wrote one) leaves it untouched
     const appHeaders = new Headers({ 'content-security-policy': 'default-src \'none\'' })
-    const appEvent = { url: new URL('http://localhost/'), context: {} } as any
+    const appEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspHeaderWritten': ['content-security-policy', 'script-src \'nonce-OLD\''] } } } as any
     await applyCspToStaticError('<html><head><style>body{margin:0}</style></head></html>', appHeaders, appEvent)
     expect(appHeaders.get('content-security-policy')).toBe('default-src \'none\'')
 

@@ -82,8 +82,8 @@ const JS_MIME_TYPES = new Set([
   'text/x-javascript',
 ])
 
-const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style[^>]*>/gi
-const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script[^>]*>/gi
+const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style(?:\s[^>]*)?>/gi
+const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script(?:\s[^>]*)?>/gi
 const SRC_ATTR_RE = /(?:^|\s)src\s*=/i
 const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 
@@ -550,9 +550,9 @@ export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileC
   let runtimeCdnDirectives: string[] | undefined
   if (options.preset === 'strict') {
     const eligible: string[] = []
-    for (const key of ['style-src', 'img-src', 'font-src', 'connect-src'] as const) {
+    for (const key of ['script-src', 'style-src', 'img-src', 'font-src', 'connect-src'] as const) {
       if (options.directives[key] === false) { continue }
-      const tokens = ssrDirectives.get(key)
+      const tokens = key === 'script-src' ? hashDirectives.get(key) : ssrDirectives.get(key)
       if (tokens === undefined || (Array.isArray(tokens) && !tokens.includes('\'none\''))) {
         eligible.push(key)
       }

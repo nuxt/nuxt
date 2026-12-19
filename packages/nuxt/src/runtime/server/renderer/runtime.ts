@@ -136,8 +136,8 @@ export interface NuxtRequestState {
   '~response-headers'?: Headers
   /** Per-request CSP nonce generated for an uncached SSR render. */
   '~cspNonce'?: string
-  /** Whether Nuxt's renderer wrote the CSP header currently on `event.res.headers`. */
-  '~cspHeaderOwned'?: boolean
+  /** Last CSP header `[name, value]` written by Nuxt's renderer on this event. */
+  '~cspHeaderWritten'?: [name: string, value: string]
   /** Full HTTP CSP header computed during prerender, including directives stripped from `<meta>`. */
   '~cspHeader'?: string
   /** Target CSP header name (`content-security-policy` or `content-security-policy-report-only`) during prerender. */
