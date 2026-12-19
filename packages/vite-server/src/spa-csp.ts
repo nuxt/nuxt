@@ -9,17 +9,15 @@ import type { CSPHashAlgorithm, CompiledHashTemplate, Nuxt } from '@nuxt/schema'
 
 const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
 const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
-const SCRIPT_TAG_OPEN_RE = /<script(\s[^>]*)?>/gi
-const LINK_TAG_RE = /<link(\s[^>]*)>/gi
-const STYLE_TAG_OPEN_RE = /<style(\s[^>]*)?>/gi
-const SRC_ATTR_RE = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const HREF_ATTR_RE = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const REL_ATTR_RE = /\brel\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const AS_ATTR_RE = /\bas\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const TYPE_ATTR_RE = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const INTEGRITY_ATTR_RE = /\bintegrity\s*=/i
-const CROSSORIGIN_ATTR_RE = /\bcrossorigin(?:\s*=|[\s>/])/i
-const NONCE_ATTR_RE = /\bnonce\s*=/i
+const SRC_ATTR_RE = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const HREF_ATTR_RE = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const REL_ATTR_RE = /(?:^|\s)rel\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const AS_ATTR_RE = /(?:^|\s)as\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const INTEGRITY_ATTR_RE = /(?:^|\s)integrity\s*=\s*(?:"([^"]*)"|'([^']*)')/i
+const CROSSORIGIN_ATTR_RE = /(?:^|\s)crossorigin(?:\s*=|[\s>/]|$)/i
+const NONCE_ATTR_RE = /(?:^|\s)nonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
+const PROPERTY_CSP_NONCE_RE = /(?:^|\s)property\s*=\s*(?:"csp-nonce"|'csp-nonce')/i
 
 const JS_MIME_TYPES = new Set([
   'application/ecmascript',
@@ -42,7 +40,7 @@ const JS_MIME_TYPES = new Set([
 
 const compiledSpaCspCache = new WeakMap<Nuxt, CompiledCspRendererConfig>()
 
-function getCompiledSpaCsp (nuxt: Nuxt): CompiledCspRendererConfig {
+export function getCompiledSpaCsp (nuxt: Nuxt): CompiledCspRendererConfig {
   let compiled = compiledSpaCspCache.get(nuxt)
   if (!compiled) {
     compiled = compileCspRendererConfig(nuxt)
@@ -122,6 +120,95 @@ function resolveAssetKey (url: string, basePrefix: string, cdnPrefix: string): s
   return rel.replace(/^(?:\.\/|\/)+/, '')
 }
 
+function collectIntegrityTokens (integrity: string, target: Set<string>): void {
+  for (const token of integrity.trim().split(/\s+/)) {
+    if (token) {
+      target.add(`'${token}'`)
+    }
+  }
+}
+
+/** Find the closing `>` of an opening tag starting at `start`, respecting quoted attribute values. */
+function findTagEnd (html: string, start: number): number {
+  let quote = 0
+  for (let i = start; i < html.length; i++) {
+    const c = html.charCodeAt(i)
+    if (quote) {
+      if (c === quote) { quote = 0 }
+    } else if (c === 34 || c === 39) {
+      quote = c
+    } else if (c === 62) {
+      return i
+    }
+  }
+  return -1
+}
+
+/**
+ * Transform `<script>`, `<style>`, `<link>`, and `<meta>` opening tags while skipping raw text
+ * inside `<script>...</script>`, `<style>...</style>`, and HTML comments so tag-like text inside
+ * inline scripts is never rewritten.
+ */
+function transformHtmlElements (
+  html: string,
+  transform: (tagName: 'script' | 'style' | 'link' | 'meta', fullTag: string, attrs: string) => string,
+): string {
+  let out = ''
+  let pos = 0
+  const len = html.length
+
+  while (pos < len) {
+    const lt = html.indexOf('<', pos)
+    if (lt === -1) {
+      out += html.slice(pos)
+      break
+    }
+    out += html.slice(pos, lt)
+
+    if (html.startsWith('<!--', lt)) {
+      const endComment = html.indexOf('-->', lt + 4)
+      const next = endComment === -1 ? len : endComment + 3
+      out += html.slice(lt, next)
+      pos = next
+      continue
+    }
+
+    const nameMatch = /^<(script|style|link|meta)(?=[\s>/])/i.exec(html.slice(lt, lt + 10))
+    if (!nameMatch) {
+      out += '<'
+      pos = lt + 1
+      continue
+    }
+
+    const tagName = nameMatch[1]!.toLowerCase() as 'script' | 'style' | 'link' | 'meta'
+    const tagEnd = findTagEnd(html, lt + 1 + tagName.length)
+    if (tagEnd === -1) {
+      out += html.slice(lt)
+      break
+    }
+
+    const fullTag = html.slice(lt, tagEnd + 1)
+    const attrs = html.slice(lt + 1 + tagName.length, tagEnd)
+    out += transform(tagName, fullTag, attrs)
+    pos = tagEnd + 1
+
+    if (tagName === 'script' || tagName === 'style') {
+      const closeRe = tagName === 'script' ? /<\/script[^>]*>/gi : /<\/style[^>]*>/gi
+      closeRe.lastIndex = pos
+      const closeMatch = closeRe.exec(html)
+      if (!closeMatch) {
+        out += html.slice(pos)
+        break
+      }
+      const afterClose = closeMatch.index + closeMatch[0].length
+      out += html.slice(pos, afterClose)
+      pos = afterClose
+    }
+  }
+
+  return out
+}
+
 export function applyStaticSpaCsp (
   html: string,
   nuxt: Nuxt,
@@ -136,37 +223,53 @@ export function applyStaticSpaCsp (
   const basePrefix = withoutTrailingSlash(withLeadingSlash(nuxt.options.app.baseURL || '/'))
   const cdnPrefix = nuxt.options.app.cdnURL ? withoutTrailingSlash(nuxt.options.app.cdnURL) : ''
   const externalScriptHashes = new Set<string>()
-  let result = html
+  const hasHashes = csp.hasSri && Object.keys(sriHashes).length > 0
 
-  if (csp.hasSri && Object.keys(sriHashes).length > 0) {
-    result = result.replace(SCRIPT_TAG_OPEN_RE, (full, attrs = '') => {
+  let result = transformHtmlElements(html, (tagName, fullTag, attrs) => {
+    if (tagName === 'script') {
+      const existingIntegrity = INTEGRITY_ATTR_RE.exec(attrs)
+      if (existingIntegrity) {
+        collectIntegrityTokens(existingIntegrity[1] ?? existingIntegrity[2] ?? '', externalScriptHashes)
+        return fullTag
+      }
+      if (!hasHashes) { return fullTag }
       const srcMatch = SRC_ATTR_RE.exec(attrs)
       const src = srcMatch?.[1] ?? srcMatch?.[2]
-      if (!src || INTEGRITY_ATTR_RE.test(attrs)) { return full }
+      if (!src) { return fullTag }
       const cleanSrc = src.split(/[?#]/, 1)[0]!
       const hash = sriHashes[cleanSrc] ?? sriHashes[resolveAssetKey(src, basePrefix, cdnPrefix)]
-      if (!hash) { return full }
+      if (!hash) { return fullTag }
       externalScriptHashes.add(`'${hash}'`)
       const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
       return `<script${attrs}${extra}>`
-    })
+    }
 
-    result = result.replace(LINK_TAG_RE, (full, attrs = '') => {
+    if (tagName === 'link') {
       const { eligible, isScript } = isEligibleLinkAttrs(attrs)
-      if (!eligible || INTEGRITY_ATTR_RE.test(attrs)) { return full }
+      if (!eligible) { return fullTag }
+      const existingIntegrity = INTEGRITY_ATTR_RE.exec(attrs)
+      if (existingIntegrity) {
+        if (isScript) {
+          collectIntegrityTokens(existingIntegrity[1] ?? existingIntegrity[2] ?? '', externalScriptHashes)
+        }
+        return fullTag
+      }
+      if (!hasHashes) { return fullTag }
       const hrefMatch = HREF_ATTR_RE.exec(attrs)
       const href = hrefMatch?.[1] ?? hrefMatch?.[2]
-      if (!href) { return full }
+      if (!href) { return fullTag }
       const cleanHref = href.split(/[?#]/, 1)[0]!
       const hash = sriHashes[cleanHref] ?? sriHashes[resolveAssetKey(href, basePrefix, cdnPrefix)]
-      if (!hash) { return full }
+      if (!hash) { return fullTag }
       if (isScript) {
         externalScriptHashes.add(`'${hash}'`)
       }
       const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
       return `<link${attrs}${extra}>`
-    })
-  }
+    }
+
+    return fullTag
+  })
 
   if (policy.ssgMeta && policy.metaTemplate) {
     const hashAlgorithm: CSPHashAlgorithm = (nuxt.options.csp && nuxt.options.csp.hashAlgorithm) || 'sha256'
@@ -204,20 +307,29 @@ export function applyDevSpaCsp (
 
   if (policy.nonce && policy.nonceParts) {
     const nonce = randomBytes(16).toString('base64')
-    let stamped = insertMetaTag(html, `<meta property="csp-nonce" nonce="${nonce}">`)
-    stamped = stamped.replace(SCRIPT_TAG_OPEN_RE, (full, attrs = '') => {
-      if (NONCE_ATTR_RE.test(attrs)) { return full }
-      const typeMatch = TYPE_ATTR_RE.exec(attrs)
-      const type = typeMatch?.[1] ?? typeMatch?.[2]
-      if (!isExecutableScriptType(type)) { return full }
-      return `<script${attrs} nonce="${nonce}">`
+    let stamped = transformHtmlElements(html, (tagName, fullTag, attrs) => {
+      if (tagName === 'meta' && PROPERTY_CSP_NONCE_RE.test(attrs)) {
+        return ''
+      }
+      if (tagName === 'script') {
+        const typeMatch = TYPE_ATTR_RE.exec(attrs)
+        const type = typeMatch?.[1] ?? typeMatch?.[2]
+        if (!isExecutableScriptType(type)) { return fullTag }
+        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '')
+        return `<script${cleanAttrs} nonce="${nonce}">`
+      }
+      if (tagName === 'style') {
+        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '')
+        return `<style${cleanAttrs} nonce="${nonce}">`
+      }
+      if (tagName === 'link') {
+        if (!isEligibleLinkAttrs(attrs).eligible) { return fullTag }
+        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '')
+        return `<link${cleanAttrs} nonce="${nonce}">`
+      }
+      return fullTag
     })
-    stamped = stamped.replace(STYLE_TAG_OPEN_RE, (full, attrs = '') =>
-      NONCE_ATTR_RE.test(attrs) ? full : `<style${attrs} nonce="${nonce}">`)
-    stamped = stamped.replace(LINK_TAG_RE, (full, attrs = '') => {
-      if (NONCE_ATTR_RE.test(attrs) || !isEligibleLinkAttrs(attrs).eligible) { return full }
-      return `<link${attrs} nonce="${nonce}">`
-    })
+    stamped = insertMetaTag(stamped, `<meta property="csp-nonce" nonce="${nonce}">`)
     setHeaders(policy.nonceParts.join(nonce))
     return { html: stamped, nonce }
   }
@@ -242,8 +354,8 @@ export function SpaCspPlugin (nuxt: Nuxt, getPublicDir: () => string): Plugin {
     apply: 'build',
     applyToEnvironment: env => env.name === 'client',
     async writeBundle (_options, bundle) {
-      const htmlEntry = Object.values(bundle).find(item => item.type === 'asset' && item.fileName.endsWith('.html'))
-      if (!htmlEntry) { return }
+      const htmlEntries = Object.values(bundle).filter(item => item.type === 'asset' && item.fileName.endsWith('.html'))
+      if (!htmlEntries.length) { return }
 
       const sriHashes: Record<string, string> = {}
       for (const item of Object.values(bundle)) {
@@ -253,12 +365,14 @@ export function SpaCspPlugin (nuxt: Nuxt, getPublicDir: () => string): Plugin {
       }
 
       await nuxt.callHook('csp:sriHashes', sriHashes)
-      const htmlPath = resolve(getPublicDir(), htmlEntry.fileName)
-      const current = await readFile(htmlPath, 'utf-8').catch(() => undefined)
-      if (!current) { return }
-      const updated = applyStaticSpaCsp(current, nuxt, sriHashes)
-      if (updated !== current) {
-        await writeFile(htmlPath, updated, 'utf-8')
+      for (const htmlEntry of htmlEntries) {
+        const htmlPath = resolve(getPublicDir(), htmlEntry.fileName)
+        const current = await readFile(htmlPath, 'utf-8').catch(() => undefined)
+        if (!current) { continue }
+        const updated = applyStaticSpaCsp(current, nuxt, sriHashes)
+        if (updated !== current) {
+          await writeFile(htmlPath, updated, 'utf-8')
+        }
       }
     },
   }

@@ -79,6 +79,14 @@ describe('vite-server static SPA CSP', () => {
     expect(cdnOut).toContain('<script type="module" src="https://cdn.example.com/_nuxt/entry.js" integrity="sha384-ENTRY" crossorigin></script>')
     expect(cdnOut).toContain('<link rel="stylesheet" href="https://cdn.example.com/_nuxt/app.css" integrity="sha384-CSS" crossorigin>')
     expect(cdnOut.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]).toContain('\'sha384-ENTRY\'')
+
+    const edgeHtml = '<html><head><meta charset="utf-8"><link rel="modulepreload" href="/_nuxt/pre.js" integrity="sha384-EXISTING"></head><body><script data-src="/_nuxt/entry.js" src="/_nuxt/chunk.js"></script><script src="/_nuxt/manual.js" integrity="sha384-MANUAL"></script><script>window.tpl="<style>.fake{}</style>"</script></body></html>'
+    const edgeOut = applyStaticSpaCsp(edgeHtml, mockNuxt(), sriHashes)
+    expect(edgeOut).toContain('<script data-src="/_nuxt/entry.js" src="/_nuxt/chunk.js" integrity="sha384-CHUNK" crossorigin>')
+    expect(edgeOut).toContain('window.tpl="<style>.fake{}</style>"')
+    const edgePolicy = edgeOut.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]
+    expect(edgePolicy).toContain('\'sha384-MANUAL\'')
+    expect(edgePolicy).toContain('\'sha384-EXISTING\'')
   })
 
   it('hashes emitted asset bytes and updates index.html in SpaCspPlugin writeBundle', async () => {
@@ -87,8 +95,8 @@ describe('vite-server static SPA CSP', () => {
       const html = '<html><head><meta charset="utf-8"><link rel="stylesheet" href="./app.css"></head><body><script type="module" src="./entry.js"></script></body></html>'
       const js = 'window.__built = true'
       const css = new TextEncoder().encode('body{color:green}')
-      await writeFile(join(dir, 'index.html'), html)
       const htmlWithPublic = html.replace('</body>', '<script src="/vendor.js"></script></body>')
+      await writeFile(join(dir, 'other.html'), html)
       await writeFile(join(dir, 'index.html'), htmlWithPublic)
       const nuxt = mockNuxt({ csp: resolveCsp({ sri: { algorithm: 'sha512' } }) })
       nuxt.callHook = ((name: string, hashes: Record<string, string>) => {
@@ -99,6 +107,7 @@ describe('vite-server static SPA CSP', () => {
       const plugin = SpaCspPlugin(nuxt, () => dir)
       const hook = plugin.writeBundle as (...args: any[]) => Promise<void>
       await hook({}, {
+        'other.html': { type: 'asset', fileName: 'other.html', source: html },
         'index.html': { type: 'asset', fileName: 'index.html', source: htmlWithPublic },
         'entry.js': { type: 'chunk', fileName: 'entry.js', code: js },
         'app.css': { type: 'asset', fileName: 'app.css', source: css },
@@ -139,5 +148,14 @@ describe('vite-server static SPA CSP', () => {
     const presetHeaders = new Headers({ 'content-security-policy': 'default-src \'none\'' })
     applyDevSpaCsp(html, nuxt, presetHeaders)
     expect(presetHeaders.get('content-security-policy')).toBe('default-src \'none\'')
+
+    const vitePreNonced = '<html><head><meta charset="utf-8"><meta property="csp-nonce" nonce="VITE_FIXED"><style nonce="VITE_FIXED">.a{}</style></head><body><script nonce="VITE_FIXED">window.tpl="<style>.x{}</style>"</script></body></html>'
+    const headers2 = new Headers()
+    const { html: out2, nonce: nonce2 } = applyDevSpaCsp(vitePreNonced, nuxt, headers2)
+    expect(nonce2).toBeTruthy()
+    expect(out2).not.toContain('VITE_FIXED')
+    expect(out2).toContain(`<meta property="csp-nonce" nonce="${nonce2}">`)
+    expect(out2).toContain(`<style nonce="${nonce2}">.a{}</style>`)
+    expect(out2).toContain(`<script nonce="${nonce2}">window.tpl="<style>.x{}</style>"</script>`)
   })
 })
