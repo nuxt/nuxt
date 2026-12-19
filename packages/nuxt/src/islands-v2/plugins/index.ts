@@ -13,7 +13,7 @@ import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 import { createSsrLoadClientTransform } from './compiler/ssr-load-client.ts'
 import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
 import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin } from './manifest.ts'
-import { type ComponentIndex, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
+import { type ComponentIndex, canonicalPath, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
 import { DEVICE_PREFIX_RE, type ServerOnlyFiles, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath } from './server-only.ts'
 
@@ -83,7 +83,7 @@ export function setupIslandsV2NonVite (nuxt: Nuxt): void {
       const chunk = nuxt.options.dev ? ref : hashChunkRef(ref)
       if (registry.targets.get(target.path) !== chunk) {
         for (const [file, other] of registry.targets) {
-          if (other === chunk && file !== target.path) {
+          if (other === chunk && file !== target.path && canonicalPath(file) !== canonicalPath(target.path)) {
             throw bundlerDiagnostics.NUXT_B7047({ chunk, files: [file, target.path] }, { method: 'error' })
           }
         }

@@ -1,7 +1,7 @@
 import type { Plugin, ResolvedConfig, Rollup } from 'vite'
 import { normalize } from 'pathe'
 import { bundlerDiagnostics } from '@nuxt/kit/internal'
-import { type ComponentIndex, type ScanSfcOptions, scanClientTargets, scanSfcSource } from './scan.ts'
+import { type ComponentIndex, type ScanSfcOptions, canonicalPath, scanClientTargets, scanSfcSource } from './scan.ts'
 import type { IslandsV2Registry } from './manifest.ts'
 import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 
@@ -43,7 +43,7 @@ export function islandsV2ScanPlugin (options: IslandsV2ScanPluginOptions): Plugi
       const chunk = dev ? ref : hashChunkRef(ref)
       if (registry.targets.get(target.path) !== chunk) {
         for (const [file, other] of registry.targets) {
-          if (other === chunk && file !== target.path) {
+          if (other === chunk && file !== target.path && canonicalPath(file) !== canonicalPath(target.path)) {
             throw bundlerDiagnostics.NUXT_B7047({ chunk, files: [file, target.path] }, { method: 'error' })
           }
         }

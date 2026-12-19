@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'pathe'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -34,16 +34,29 @@ describe('islands v2 chunk refs', () => {
     const files = { Counter: 'node_modules/pkg/Counter.vue', Other: 'node_modules/dep/node_modules/pkg/Counter.vue' }
     await expect(scan({ dev, files })).rejects.toThrow(/node_modules\/pkg\/Counter\.vue` and `.*\/node_modules\/dep\/node_modules\/pkg\/Counter\.vue` are both `v-load-client` targets with the chunk ref/)
   })
+
+  it.each([false, true])('shares a chunk ref between a symlink and the file it links to (dev: %s)', async (dev) => {
+    const files = { Counter: 'node_modules/.pnpm/pkg@1.0.0/node_modules/pkg/Counter.vue', Other: 'node_modules/pkg/Counter.vue' }
+    const { markerRefs } = await scan({ dev, files, symlinks: { 'node_modules/pkg': 'node_modules/.pnpm/pkg@1.0.0/node_modules/pkg' } })
+    expect(markerRefs[0]).toBeDefined()
+    expect(markerRefs[1]).toBe(markerRefs[0])
+  })
 })
 
-async function scan ({ dev, files = { Counter: 'components/Counter.vue', Other: 'components/Other.vue' } }: { dev: boolean, files?: Record<string, string> }) {
+async function scan ({ dev, files = { Counter: 'components/Counter.vue', Other: 'components/Other.vue' }, symlinks = {} }: { dev: boolean, files?: Record<string, string>, symlinks?: Record<string, string> }) {
   const root = mkdtempSync(join(tmpdir(), 'islands-v2-chunk-ref-'))
   roots.push(root)
   const page = join(root, 'pages/index.vue')
   const additionalImports = new Map(Object.entries(files).map(([name, file]) => [name, { path: join(root, file), export: 'default' }]))
+  const linked = new Set(Object.keys(symlinks))
   for (const file of [page, ...[...additionalImports.values()].map(target => target.path)]) {
+    if ([...linked].some(link => file.startsWith(join(root, link) + '/'))) { continue }
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, '')
+  }
+  for (const [link, target] of Object.entries(symlinks)) {
+    mkdirSync(dirname(join(root, link)), { recursive: true })
+    symlinkSync(join(root, target), join(root, link), 'junction')
   }
   writeFileSync(page, '<template><Counter v-load-client /><Other v-load-client /></template>')
 
