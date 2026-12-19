@@ -127,10 +127,7 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
   const streaming = nuxt.options.experimental.ssrStreaming
   const streamingEnabled = typeof streaming === 'object' && !!streaming.enabled
   let spaTemplateHtml: string | undefined
-  if (options.overrides?.spaTemplate && (
-    nuxt.options.ssr === false
-    || Object.values(nuxt.options.routeRules || {}).some(rule => rule && typeof rule === 'object' && (rule as { ssr?: boolean }).ssr === false)
-  )) {
+  if (options.overrides?.spaTemplate) {
     try {
       const parsed = JSON.parse(options.overrides.spaTemplate)
       if (typeof parsed === 'string' && parsed) {

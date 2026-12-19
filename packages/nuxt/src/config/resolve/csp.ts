@@ -32,7 +32,7 @@ const ARRAY_DIRECTIVES = new Set<keyof CSPDirectives>([
 ])
 
 const UNSAFE_CSP_TOKEN_RE = /[;\r\n]/
-const REPORTING_KEY_RE = /^[a-z*][\w.*:/-]*$/i
+const REPORTING_KEY_RE = /^[a-z*][a-z\d_.*-]*$/
 const UNSAFE_REPORTING_URL_RE = /["\r\n;]/
 
 function resolveReporting (path: string, value: unknown): Record<string, string> | undefined {

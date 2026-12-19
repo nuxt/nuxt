@@ -59,7 +59,7 @@ const HASH_PREFIXES: Record<CSPHashAlgorithm, CompiledCSPPolicy['hashPrefix']> =
 }
 
 const UNSAFE_CSP_TOKEN_RE = /[;\r\n]/
-const REPORTING_KEY_RE = /^[a-z*][\w.*:/-]*$/i
+const REPORTING_KEY_RE = /^[a-z*][a-z\d_.*-]*$/
 const UNSAFE_REPORTING_URL_RE = /["\r\n;]/
 
 const JS_MIME_TYPES = new Set([
@@ -83,8 +83,8 @@ const JS_MIME_TYPES = new Set([
 
 const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style[^>]*>/gi
 const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script[^>]*>/gi
-const SRC_ATTR_RE = /\bsrc\s*=/i
-const TYPE_ATTR_RE = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+const SRC_ATTR_RE = /(?:^|\s)src\s*=/i
+const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 
 type NormalizedDirectives = Map<keyof CSPDirectives, string[] | true>
 
@@ -142,7 +142,7 @@ export function extractStaticHtmlHashes (
   }
 
   for (const match of html.matchAll(STYLE_TAG_RE)) {
-    const content = match[1]
+    const content = match[1]?.replace(/\r\n?/g, '\n')
     if (!content) { continue }
     const token = `'${algorithm}-${createHash(algorithm).update(content, 'utf8').digest('base64')}'`
     if (!styleHashes.includes(token)) {
@@ -152,7 +152,7 @@ export function extractStaticHtmlHashes (
 
   for (const match of html.matchAll(SCRIPT_TAG_RE)) {
     const attrs = match[1] || ''
-    const content = match[2]
+    const content = match[2]?.replace(/\r\n?/g, '\n')
     if (!content || SRC_ATTR_RE.test(attrs)) { continue }
     const typeMatch = TYPE_ATTR_RE.exec(attrs)
     const type = typeMatch ? (typeMatch[1] ?? typeMatch[2] ?? typeMatch[3]) : undefined
@@ -371,13 +371,16 @@ function normalizeDirectives (
           }
         }
       } else if (existing === undefined) {
-        const parentKey = key === 'script-src-elem' || key === 'script-src-attr'
-          ? 'script-src'
-          : key === 'style-src-elem' || key === 'style-src-attr'
-            ? 'style-src'
-            : key === 'frame-src' || key === 'worker-src'
-              ? 'child-src'
-              : undefined
+        const fallbackKeys: CSPSourceDirective[] = key === 'worker-src'
+          ? ['child-src', 'script-src']
+          : key === 'frame-src'
+            ? ['child-src']
+            : key === 'script-src-elem' || key === 'script-src-attr'
+              ? ['script-src']
+              : key === 'style-src-elem' || key === 'style-src-attr'
+                ? ['style-src']
+                : []
+        const parentKey = fallbackKeys.find(fallbackKey => normalized.has(fallbackKey))
         const parent = parentKey ? normalized.get(parentKey) : undefined
         if (Array.isArray(parent) && parent.includes('\'none\'')) { continue }
         const next = Array.isArray(parent) ? [...parent] : inheritableDefault ? [...inheritableDefault] : []
@@ -630,6 +633,32 @@ function applyCspRuleStep (current: ResolvedCSPOptions | false, globalCsp: Resol
   }
 }
 
+function isWildcardRestSegment (seg: string): boolean {
+  return seg === '**' || seg.startsWith('**:')
+}
+
+function isDynamicSegment (seg: string): boolean {
+  return seg.includes('*') || seg.startsWith(':')
+}
+
+function canPatternSegmentsOverlap (a: readonly string[], b: readonly string[]): boolean {
+  const max = Math.max(a.length, b.length)
+  for (let i = 0; i < max; i++) {
+    const sa = a[i]
+    const sb = b[i]
+    if ((sa !== undefined && isWildcardRestSegment(sa)) || (sb !== undefined && isWildcardRestSegment(sb))) {
+      return true
+    }
+    if (sa === undefined || sb === undefined) {
+      return false
+    }
+    if (!isDynamicSegment(sa) && !isDynamicSegment(sb) && sa !== sb) {
+      return false
+    }
+  }
+  return true
+}
+
 function compileCspRouteMatcherCode (
   entries: Array<{ id: number, pattern: string }>,
   fold: boolean,
@@ -726,9 +755,14 @@ export function compileCspRendererConfig (
     const activeEntries = [...dedupedByKey.values()].map((entry, idx) => ({ ...entry, id: idx }))
     routeMatcherCode = compileCspRouteMatcherCode(activeEntries, fold)
 
-    // Pre-compile matched rule-ID sequences in specificity order. Only dynamic/wildcard patterns can
-    // overlap with another rule, so non-overlapping literal routes stay O(1) each.
+    // Pre-compile matched rule-ID sequences only for route patterns that can actually intersect,
+    // avoiding exponential subset growth across disjoint wildcard subtrees.
     const byId = new Map(activeEntries.map(e => [e.id, e]))
+    const segmentsById = new Map(activeEntries.map((e) => {
+      const norm = normalizeRouteRuleKey(parseRouteRulesRoute({ route: e.pattern, data: {} }).path, fold)
+      return [e.id, norm.split('/').filter(Boolean)] as const
+    }))
+    const overlaps = (aId: number, bId: number) => canPatternSegmentsOverlap(segmentsById.get(aId)!, segmentsById.get(bId)!)
     const dynamicIds = activeEntries.filter(e => e.dynamic).map(e => e.id)
     const sequences: number[][] = activeEntries.map(e => [e.id])
     const seenSeq = new Set(sequences.map(s => s.join(',')))
@@ -739,7 +773,7 @@ export function compileCspRendererConfig (
         const nextFrontier: number[][] = []
         for (const seq of frontier) {
           for (const dynId of dynamicIds) {
-            if (seq.includes(dynId)) { continue }
+            if (seq.includes(dynId) || !seq.every(id => overlaps(id, dynId))) { continue }
             for (const candidate of [[dynId, ...seq], [...seq, dynId]]) {
               const key = candidate.join(',')
               if (!seenSeq.has(key)) {

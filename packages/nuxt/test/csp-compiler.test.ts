@@ -294,9 +294,9 @@ describe('compileCspRendererConfig', () => {
   it('pre-hashes static spaLoadingTemplate style and script blocks at build time', () => {
     const css = '.loader{color:green}'
     const js = 'window.__loader=1'
-    const html = `<style>${css}</style><script>${js}</script><script type="application/json">{"x":1}</script><script src="/ext.js"></script>`
+    const html = `<style>${css}</style ><script data-src="/ignored" data-type="application/json">${js.replace('=', '=\r\n')}</script ><script type="application/json">{"x":1}</script><script src="/ext.js"></script>`
     const { scriptHashes, styleHashes } = extractStaticHtmlHashes(html, 'sha256')
-    const expectedScript = `'sha256-${createHash('sha256').update(js).digest('base64')}'`
+    const expectedScript = `'sha256-${createHash('sha256').update(js.replace('=', '=\n')).digest('base64')}'`
     const expectedStyle = `'sha256-${createHash('sha256').update(css).digest('base64')}'`
 
     expect(scriptHashes).toEqual([expectedScript])
@@ -371,5 +371,31 @@ describe('compileCspRendererConfig', () => {
     expect(compiled!.nonceParts!.join('N')).toContain('img-src \'none\'')
     expect(compiled!.reportingEndpoints).toContain('parent="https://reports.test/parent"')
     expect(compiled!.reportingEndpoints).toContain('child="https://reports.test/child"')
+  })
+
+  it('walks the full worker-src fallback chain (child-src -> script-src -> default-src)', () => {
+    const nuxt = mockNuxt({
+      csp: resolveCsp({
+        preset: 'none',
+        nonce: false,
+        directives: {
+          'default-src': ['\'none\''],
+          'script-src': ['\'self\''],
+        },
+      }),
+    })
+    addCspSources({ 'worker-src': 'blob:' }, nuxt)
+    const cfg = compileCspRendererConfig(nuxt)
+    const header = cfg.policy!.hashHeaderTemplate!.segments.join('')
+    expect(header).toContain('worker-src \'self\' blob:')
+  })
+
+  it('does not generate cross-product combinations for disjoint wildcard route rules', () => {
+    const routeRules: Record<string, any> = {}
+    for (let i = 0; i < 10; i++) {
+      routeRules[`/section-${i}/**`] = { csp: { directives: { 'img-src': [`https://s${i}.example.test`] } } }
+    }
+    const cfg = compileCspRendererConfig(mockNuxt({ csp: false, routeRules }))
+    expect(Object.keys(cfg.routePolicies || {})).toHaveLength(10)
   })
 })

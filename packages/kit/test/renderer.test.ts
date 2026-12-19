@@ -133,6 +133,7 @@ describe('getRendererConfig', () => {
     for (const rendering of [
       { ssr: false },
       { ssr: true, routeRules: { '/spa': { ssr: false } } },
+      { ssr: true },
     ]) {
       const code = getRendererConfig({ overrides: { spaTemplate: JSON.stringify(template) } }, nuxt({
         ...rendering,

@@ -122,7 +122,8 @@ describe('resolveCsp', () => {
     const resolved = resolveCsp({
       reporting: {
         'csp-endpoint': 'https://reports.example.com/csp',
-        'bad key!': 'https://reports.example.com/bad',
+        'CspEndpoint': 'https://reports.example.com/upper',
+        'bad:key': 'https://reports.example.com/colon',
         'bad-url': 'https://reports.example.com/"injected',
       },
     })
@@ -132,6 +133,6 @@ describe('resolveCsp', () => {
     expect(resolved.reporting).toEqual({
       'csp-endpoint': 'https://reports.example.com/csp',
     })
-    expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalledTimes(3)
   })
 })
