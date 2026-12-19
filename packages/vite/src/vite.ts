@@ -56,8 +56,6 @@ import { BuildReportPlugin } from './plugins/build-report.ts'
 import { isNavigationRequest, warmupViteServer } from './utils/warmup.ts'
 
 export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
-  const entry = await resolvePath(resolveAppEntry(nuxt))
-
   nuxt.options.modulesDir.push(distDir)
 
   const nitro = nuxt.options.dev ? tryUseNitro() : undefined
@@ -65,43 +63,48 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
     nitro.options.alias['#vite-node'] = resolve(distDir, 'vite-node')
   }
 
-  const allowDirs = removeNestedDirs([
-    nuxt.options.appDir,
-    nuxt.options.workspaceDir,
-    ...nuxt.options.modulesDir,
-    ...getAncestorModulesDirs(nuxt.options.rootDir),
-    ...getLayerDirectories(nuxt).map(d => d.root),
-    ...Object.values(nuxt.apps).flatMap(app => [
-      ...app.components.map(c => dirname(c.filePath)),
-      ...app.plugins.map(p => dirname(p.src)),
-      ...app.middleware.map(m => dirname(m.path)),
-      ...Object.values(app.layouts || {}).map(l => dirname(l.file)),
-      dirname(nuxt.apps.default!.rootComponent!),
-      dirname(nuxt.apps.default!.errorComponent!),
-    ]),
-  ]).filter(d => existsSync(d))
+  const allowDirs = nuxt.options.dev
+    ? removeNestedDirs([
+        nuxt.options.appDir,
+        nuxt.options.workspaceDir,
+        ...nuxt.options.modulesDir,
+        ...getAncestorModulesDirs(nuxt.options.rootDir),
+        ...getLayerDirectories(nuxt).map(d => d.root),
+        ...Object.values(nuxt.apps).flatMap(app => [
+          ...app.components.map(c => dirname(c.filePath)),
+          ...app.plugins.map(p => dirname(p.src)),
+          ...app.middleware.map(m => dirname(m.path)),
+          ...Object.values(app.layouts || {}).map(l => dirname(l.file)),
+          dirname(nuxt.apps.default!.rootComponent!),
+          dirname(nuxt.apps.default!.errorComponent!),
+        ]),
+      ]).filter(d => existsSync(d))
+    : []
 
   const { $client, $server, ...viteConfig } = nuxt.options.vite
-
-  let fsDeny: string[] | undefined
-  if (nuxt.options.dev) {
-    // a configured `server.fs.deny` replaces Vite's defaults
-    const defaultDeny = viteConfig.server?.fs?.deny ? [] : await resolveDefaultFsDeny(nuxt.options.rootDir)
-    fsDeny = [...defaultDeny, '**/app-secret', ...getServerOutputDeny(nuxt, nitro?.options.output)]
-  }
-
-  const mockEmpty = resolveModulePath('mocked-exports/empty', { from: import.meta.url })
 
   const vueDir = resolveVuePackages(nuxt).dirs.vue
   const compilerSfc = !viteConfig.vue?.compiler && vueDir
     ? resolveModulePath('vue/compiler-sfc', { from: vueDir + '/', try: true })
     : undefined
-  if (compilerSfc) {
-    viteConfig.vue = { ...viteConfig.vue, compiler: await import(pathToFileURL(compilerSfc).href) }
+
+  const [entry, compiler, css, fsDeny] = await Promise.all([
+    resolvePath(resolveAppEntry(nuxt)),
+    compilerSfc ? import(pathToFileURL(compilerSfc).href) : viteConfig.vue?.compiler,
+    resolveCSSOptions(nuxt),
+    nuxt.options.dev
+      ? (async () => {
+          // a configured `server.fs.deny` replaces Vite's defaults
+          const defaultDeny = viteConfig.server?.fs?.deny ? [] : await resolveDefaultFsDeny(nuxt.options.rootDir)
+          return [...defaultDeny, '**/app-secret', ...getServerOutputDeny(nuxt, nitro?.options.output)]
+        })()
+      : Promise.resolve(undefined),
+  ])
+  if (compiler) {
+    viteConfig.vue = { ...viteConfig.vue, compiler: cacheSfcParse(nuxt, compiler) }
   }
-  if (viteConfig.vue?.compiler) {
-    viteConfig.vue = { ...viteConfig.vue, compiler: cacheSfcParse(nuxt, viteConfig.vue.compiler) }
-  }
+
+  const mockEmpty = resolveModulePath('mocked-exports/empty', { from: import.meta.url })
 
   const helper = nuxt.options.nitro.imports !== false ? '' : 'globalThis.'
 
@@ -203,7 +206,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           'vue',
         ],
       },
-      css: await resolveCSSOptions(nuxt),
+      css,
       define: {
         __NUXT_VERSION__: JSON.stringify(nuxt._version),
         __NUXT_ASYNC_CONTEXT__: nuxt.options.experimental.asyncContext,

@@ -14,6 +14,16 @@ interface TypedRouterContext {
 export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
   const declarationFile = resolve(nuxt.options.buildDir, 'types/typed-router.d.ts')
 
+  nuxt.hook('prepare:types', ({ references }) => {
+    references.push({ path: declarationFile })
+  })
+
+  if (!nuxt.options.dev && !nuxt.options._prepare && !nuxt.options.typescript.typeCheck) {
+    return
+  }
+
+  const { createRoutesContext, resolveOptions } = await import('vue-router/unplugin')
+
   function addPage (parent: EditableTreeNode, page: NuxtPage) {
     let insertedPath = page.path
     if (page.path[0] === '/') {
@@ -79,11 +89,6 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     },
   }
 
-  nuxt.hook('prepare:types', ({ references }) => {
-    references.push({ path: declarationFile })
-  })
-
-  const { createRoutesContext, resolveOptions } = await import('vue-router/unplugin')
   const context = createRoutesContext(resolveOptions(typedRouterOptions))
 
   // Generate types/typed-router.d.ts once app pages are resolved, and again when they change

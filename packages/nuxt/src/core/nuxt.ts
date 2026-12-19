@@ -128,6 +128,8 @@ async function initNuxt (nuxt: Nuxt) {
     }
   }
 
+  const packageJSONPromise = readPackageJSON(nuxt.options.rootDir).catch(() => ({}) as PackageJson)
+
   if (nuxt.options.dev) {
     nuxt.hook('listen', (server) => {
       nuxt._devServerListener = server
@@ -153,7 +155,7 @@ async function initNuxt (nuxt: Nuxt) {
     }
   })
 
-  const packageJSON = await readPackageJSON(nuxt.options.rootDir).catch(() => ({}) as PackageJson)
+  const packageJSON = await packageJSONPromise
   nuxt._dependencies = new Set([...Object.keys(packageJSON.dependencies || {}), ...Object.keys(packageJSON.devDependencies || {})])
   nuxt['~runtimeDependencies'] = [...runtimeDependencies]
 

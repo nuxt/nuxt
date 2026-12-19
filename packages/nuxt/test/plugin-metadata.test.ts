@@ -5,6 +5,7 @@ import escapeStringRegexp from 'escape-string-regexp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { RemovePluginMetadataPlugin, extractMetadata, setPluginDependenciesForMode } from '../src/core/plugins/plugin-metadata.ts'
+import * as parseUtils from '../src/core/utils/parse.ts'
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from '../src/core/app.ts'
 import { clientPluginTemplate } from '../src/core/templates.ts'
 
@@ -577,6 +578,21 @@ describe('plugin capability probes', () => {
     const fallback = { _metaUnknown: true as const }
     for (const capability of capabilities) {
       expect(hasPluginCapability([fallback], capability), capability).toBe(true)
+    }
+  })
+
+  it('returns empty metadata without parsing when no plugin wrapper is present', () => {
+    const spy = vi.spyOn(parseUtils, 'parseModule')
+    try {
+      expect(extractMetadata('export default () => ({ ok: true })')).toEqual({})
+      expect(spy).not.toHaveBeenCalled()
+      expect(extractMetadata('export default defineNuxtPlugin({ name: "spy-check" })')).toMatchObject({ name: 'spy-check' })
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(extractMetadata(String.raw`import { define\u004EuxtPlugin as plugin } from '#app'
+export default plugin({ name: 'escaped', enforce: 'pre', setup () {} })`)).toMatchObject({ name: 'escaped', order: -20 })
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
     }
   })
 })

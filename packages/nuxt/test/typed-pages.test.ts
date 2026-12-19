@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join, normalize } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { buildNuxt } from '@nuxt/kit'
+import { buildNuxt, runWithNuxtContext, writeTypes } from '@nuxt/kit'
 import { loadNuxt } from '../src/index.ts'
 
 const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./pages-fixture', import.meta.url))))
@@ -42,5 +42,32 @@ describe('typed pages', () => {
     expect(dts).toContain(`'/'`)
     expect(dts).toContain(`'from-module'`)
     expect(pagesExtendCalls).toBe(1)
+  })
+
+  it('skips generating typed-router.d.ts during production builds without typeCheck while keeping type references', async () => {
+    const buildDir = mkdtempSync(join(tmpdir(), 'nuxt-typed-pages-prod-'))
+    onTestFinished(() => rmSync(buildDir, { recursive: true, force: true }))
+
+    const nuxt = await loadNuxt({
+      cwd: pagesFixtureDir,
+      ready: true,
+      overrides: {
+        dev: false,
+        _prepare: false,
+        buildDir,
+        typesDir: buildDir,
+        typescript: { typeCheck: false },
+        experimental: { typedPages: true },
+      },
+    })
+    onTestFinished(() => nuxt.close())
+
+    rmSync(buildDir, { recursive: true, force: true })
+    await runWithNuxtContext(nuxt, () => nuxt.callHook('app:templatesGenerated', {} as any, [], undefined))
+    await writeTypes(nuxt)
+
+    expect(existsSync(join(buildDir, 'types/typed-router.d.ts'))).toBe(false)
+    expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types/typed-router.d.ts')
+    expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types="vue-router/auto-routes"')
   })
 })
