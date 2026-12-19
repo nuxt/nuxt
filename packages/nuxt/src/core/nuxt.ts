@@ -394,7 +394,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Add core modules
   options._modules.push(compilerModule)
-  if ((options.csp && options.csp.enabled) || Object.values(options.routeRules || {}).some(rule => rule && typeof rule === 'object' && 'csp' in rule && rule.csp)) {
+  if ((options.csp && options.csp.enabled) || options.experimental.inlineRouteRules || Object.values(options.routeRules || {}).some(rule => rule && typeof rule === 'object' && 'csp' in rule && rule.csp)) {
     options._modules.push(cspModule)
   }
   if (options.experimental.webmcp) {

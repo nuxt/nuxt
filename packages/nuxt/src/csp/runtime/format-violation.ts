@@ -22,6 +22,9 @@ export function getCspViolationHint (violation: CspViolationDetail): string {
   if (blocked === 'eval') {
     return `Avoid \`eval()\`/\`new Function()\` or add \`"'unsafe-eval'"\` to \`csp.directives['${directive}']\` in \`nuxt.config.ts\`.`
   }
+  if (blocked === 'wasm-eval') {
+    return `Avoid runtime WebAssembly compilation or add \`"'wasm-unsafe-eval'"\` to \`csp.directives['${directive}']\` in \`nuxt.config.ts\`.`
+  }
   if (blocked === 'data' || blocked === 'blob' || blocked === 'data:' || blocked === 'blob:') {
     const scheme = blocked.endsWith(':') ? blocked : `${blocked}:`
     return `Add \`'${scheme}'\` to \`csp.directives['${directive}']\` in \`nuxt.config.ts\`.`

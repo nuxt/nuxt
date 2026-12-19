@@ -122,7 +122,7 @@ export function renderHashTemplate (
 export function getRenderedTagContent (tag: Pick<HeadTag, 'tag' | 'innerHTML' | 'textContent'>): string {
   const raw = tag.textContent ?? tag.innerHTML
   if (raw === undefined || raw === null) { return '' }
-  const content = String(raw)
+  const content = String(raw).replace(/\r\n?/g, '\n')
   if (!content.includes('</')) { return content }
   if (tag.tag === 'script') {
     return content.replace(CLOSE_SCRIPT_RE, '<\\/script')
@@ -219,12 +219,18 @@ function collectIntegrityTokens (integrity: string, target: Set<string>): void {
   }
 }
 
-function stampStreamInputNonce (input: unknown, nonce: string): unknown {
+function stampStreamInput (
+  input: unknown,
+  nonce: string | undefined,
+  enableSri: boolean,
+  assetsPrefix: string,
+  hashes: Record<string, string>,
+): unknown {
   if (!input || typeof input !== 'object') { return input }
   const record = input as Record<string, unknown>
   let cloned: Record<string, unknown> | undefined
 
-  if (Array.isArray(record.style)) {
+  if (nonce && Array.isArray(record.style)) {
     const next = record.style.map((item) => {
       if (typeof item === 'string') { return { innerHTML: item, nonce } }
       if (item && typeof item === 'object' && (item as Record<string, unknown>).nonce === undefined) {
@@ -237,27 +243,47 @@ function stampStreamInputNonce (input: unknown, nonce: string): unknown {
 
   if (Array.isArray(record.script)) {
     const next = record.script.map((item) => {
-      if (typeof item === 'string') { return { src: item, nonce } }
-      if (item && typeof item === 'object') {
-        const obj = item as Record<string, unknown>
-        if (obj.nonce === undefined && isExecutableScriptType(obj.type)) {
-          return { ...obj, nonce }
+      const obj: Record<string, unknown> | undefined = typeof item === 'string'
+        ? { src: item }
+        : (item && typeof item === 'object' ? item as Record<string, unknown> : undefined)
+      if (!obj) { return item }
+      let patched: Record<string, unknown> | undefined
+      if (enableSri && obj.src && !obj.integrity) {
+        const integrity = lookupSriHash(obj.src, assetsPrefix, hashes)
+        if (integrity) {
+          patched = { ...obj, integrity }
+          if (patched.crossorigin === undefined || patched.crossorigin === null || patched.crossorigin === false) {
+            patched.crossorigin = ''
+          }
         }
       }
-      return item
+      if (nonce && obj.nonce === undefined && isExecutableScriptType(obj.type)) {
+        patched = { ...(patched ?? obj), nonce }
+      }
+      return patched ?? item
     })
     ;(cloned ||= { ...record }).script = next
   }
 
   if (Array.isArray(record.link)) {
     const next = record.link.map((item) => {
-      if (item && typeof item === 'object') {
-        const obj = item as Record<string, unknown>
-        if (obj.nonce === undefined && isNonceableLinkTag(obj)) {
-          return { ...obj, nonce }
+      if (!item || typeof item !== 'object') { return item }
+      const obj = item as Record<string, unknown>
+      if (!isNonceableLinkTag(obj)) { return item }
+      let patched: Record<string, unknown> | undefined
+      if (enableSri && obj.href && !obj.integrity) {
+        const integrity = lookupSriHash(obj.href, assetsPrefix, hashes)
+        if (integrity) {
+          patched = { ...obj, integrity }
+          if (patched.crossorigin === undefined || patched.crossorigin === null || patched.crossorigin === false) {
+            patched.crossorigin = ''
+          }
         }
       }
-      return item
+      if (nonce && obj.nonce === undefined) {
+        patched = { ...(patched ?? obj), nonce }
+      }
+      return patched ?? item
     })
     ;(cloned ||= { ...record }).link = next
   }
@@ -278,15 +304,16 @@ export function attachCspHeadPlugin (
   head.use({
     key: 'nuxt:csp',
     hooks: {
-      ...(useNonce && nonce
+      ...((useNonce && nonce) || enableSri
         ? {
             'ssr:streamChunk' () {
+              const activeNonce = useNonce ? nonce : undefined
               for (const entry of head.entries.values()) {
                 const raw = entry.input
                 if (typeof raw === 'function') {
-                  entry.input = (() => stampStreamInputNonce((raw as () => unknown)(), nonce)) as typeof entry.input
+                  entry.input = (() => stampStreamInput((raw as () => unknown)(), activeNonce, enableSri, assetsPrefix, hashes)) as typeof entry.input
                 } else {
-                  const updated = stampStreamInputNonce(raw, nonce)
+                  const updated = stampStreamInput(raw, activeNonce, enableSri, assetsPrefix, hashes)
                   if (updated !== raw) {
                     entry.input = updated as typeof entry.input
                   }
@@ -462,6 +489,17 @@ export function createCspRenderState (
   return state
 }
 
+function canWriteCspHeader (headers: Headers, headerName: string, event?: Pick<RendererEvent, 'context'>): boolean {
+  if (!headers.has(headerName)) { return true }
+  return Boolean((event?.context as { nuxt?: NuxtRequestState } | undefined)?.nuxt?.['~cspHeaderOwned'])
+}
+
+function markCspHeaderOwned (event?: Pick<RendererEvent, 'context'>): void {
+  if (!event?.context) { return }
+  const reqContext = event.context as { nuxt?: NuxtRequestState }
+  ;(reqContext.nuxt ||= {})['~cspHeaderOwned'] = true
+}
+
 function setReportingEndpointsHeader (policy: CompiledCSPPolicy, headers: Headers): void {
   if (policy.reportingEndpoints && !headers.has('reporting-endpoints')) {
     headers.set('reporting-endpoints', policy.reportingEndpoints)
@@ -471,7 +509,7 @@ function setReportingEndpointsHeader (policy: CompiledCSPPolicy, headers: Header
 export function applyCspHeader (state: CspRenderState | undefined, event: RendererEvent): void {
   if (!state || import.meta.prerender || state.skipHeader) { return }
   const { policy, nonce } = state
-  if (event.res.headers.has(policy.headerName)) { return }
+  if (!canWriteCspHeader(event.res.headers, policy.headerName, event)) { return }
   let value: string | undefined
   if (NUXT_CSP_NONCE && state.useNonce && nonce && policy.nonceParts) {
     value = policy.nonceParts.join(nonce)
@@ -480,6 +518,7 @@ export function applyCspHeader (state: CspRenderState | undefined, event: Render
   }
   if (value) {
     event.res.headers.set(policy.headerName, withRuntimeCdnOrigin(value, state.runtimeCdnUrl, policy))
+    markCspHeaderOwned(event)
     setReportingEndpointsHeader(policy, event.res.headers)
   }
 }
@@ -521,9 +560,10 @@ export async function finalizeCspBuffered (
         return headTags
       }
 
-      if (!import.meta.prerender && NUXT_CSP_RUNTIME_HASH && !state.skipHeader && policy.hashHeaderTemplate && !event.res.headers.has(policy.headerName)) {
+      if (!import.meta.prerender && NUXT_CSP_RUNTIME_HASH && !state.skipHeader && policy.hashHeaderTemplate && canWriteCspHeader(event.res.headers, policy.headerName, event)) {
         const value = withRuntimeCdnOrigin(renderHashTemplate(policy.hashHeaderTemplate, scriptHashes, styleHashes), state.runtimeCdnUrl, policy)
         event.res.headers.set(policy.headerName, value)
+        markCspHeaderOwned(event)
         setReportingEndpointsHeader(policy, event.res.headers)
       }
       return headTags
@@ -546,28 +586,38 @@ export async function finalizeCspBuffered (
 
 const STATIC_ERROR_STYLE_RE = /<style>([\s\S]*?)<\/style>/
 
-export async function applyCspToStaticError (html: string, headers: Headers): Promise<string> {
-  const policy = NUXT_CSP_CONFIG
-  if (!policy || import.meta.prerender || headers.has(policy.headerName)) {
+export async function applyCspToStaticError (html: string, headers: Headers, event?: Pick<RendererEvent, 'url' | 'context'>): Promise<string> {
+  const policy = event ? resolveRouteCspPolicy(event.url.pathname) : NUXT_CSP_CONFIG
+  if (!policy || import.meta.prerender) {
+    if (event && (event.context as { nuxt?: NuxtRequestState }).nuxt?.['~cspHeaderOwned']) {
+      headers.delete('content-security-policy')
+      headers.delete('content-security-policy-report-only')
+    }
+    return html
+  }
+  if (!canWriteCspHeader(headers, policy.headerName, event)) {
     return html
   }
   if (NUXT_CSP_NONCE && policy.nonce && policy.nonceParts) {
     const nonce = generateCspNonce()
     headers.set(policy.headerName, policy.nonceParts.join(nonce))
+    markCspHeaderOwned(event)
     setReportingEndpointsHeader(policy, headers)
     return html.replace('<style>', `<style nonce="${nonce}">`)
   }
   if (NUXT_CSP_RUNTIME_HASH && policy.hashHeaderTemplate) {
-    const styleContent = STATIC_ERROR_STYLE_RE.exec(html)?.[1]
+    const styleContent = STATIC_ERROR_STYLE_RE.exec(html)?.[1]?.replace(/\r\n?/g, '\n')
     const styleHashes = styleContent
       ? [await computeContentHash(styleContent, policy.hashAlgorithm, policy.hashPrefix)]
       : []
     headers.set(policy.headerName, renderHashTemplate(policy.hashHeaderTemplate, [], styleHashes))
+    markCspHeaderOwned(event)
     setReportingEndpointsHeader(policy, headers)
     return html
   }
   if (policy.staticHeader) {
     headers.set(policy.headerName, policy.staticHeader)
+    markCspHeaderOwned(event)
     setReportingEndpointsHeader(policy, headers)
   }
   return html

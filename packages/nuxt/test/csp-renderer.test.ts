@@ -7,6 +7,7 @@ import {
   attachCspHeadPlugin,
   computeContentHash,
   generateCspNonce,
+  getRenderedTagContent,
   insertMetaCspTag,
   isExecutableScriptType,
   isNonceableLinkTag,
@@ -82,10 +83,11 @@ describe('CSP renderer utilities', () => {
       .toBe('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'"><title>No charset</title>')
   })
 
-  it('computes Web Crypto content hashes matching node:crypto', async () => {
+  it('computes Web Crypto content hashes matching node:crypto and normalizes CR/CRLF', async () => {
     const code = 'window.__NUXT__={};window.__NUXT__.config={}'
     const expected = `'sha256-${createHash('sha256').update(code, 'utf8').digest('base64')}'`
     expect(await computeContentHash(code, 'SHA-256', 'sha256-')).toBe(expected)
+    expect(getRenderedTagContent({ tag: 'script', innerHTML: 'a\r\nb\rc' })).toBe('a\nb\nc')
   })
 })
 
@@ -384,8 +386,48 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     expect(nonce).toBeTruthy()
     expect(html).toContain(`<style nonce="${nonce}">body{margin:0}</style>`)
 
+    // Replacing a Nuxt-owned header from a failed render updates the nonce to match the fallback
+    const ownedHeaders = new Headers({ 'content-security-policy': 'script-src \'nonce-OLD\'' })
+    const ownedEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspHeaderOwned': true } } } as any
+    const replacedHtml = await applyCspToStaticError('<html><head><style>body{margin:0}</style></head></html>', ownedHeaders, ownedEvent)
+    const replacedNonce = ownedHeaders.get('content-security-policy')!.match(/'nonce-([^']+)'/)?.[1]
+    expect(replacedNonce).toBeTruthy()
+    expect(replacedNonce).not.toBe('OLD')
+    expect(replacedHtml).toContain(`<style nonce="${replacedNonce}">`)
+
+    // Preserving an app-owned CSP header leaves it untouched
+    const appHeaders = new Headers({ 'content-security-policy': 'default-src \'none\'' })
+    const appEvent = { url: new URL('http://localhost/'), context: {} } as any
+    await applyCspToStaticError('<html><head><style>body{margin:0}</style></head></html>', appHeaders, appEvent)
+    expect(appHeaders.get('content-security-policy')).toBe('default-src \'none\'')
+
     vi.doUnmock('nuxt/internal/renderer-config')
     vi.doUnmock('nuxt/internal/sri-hashes')
+  })
+
+  it('stamps SRI integrity and nonce on late streamed scripts in ssr:streamChunk', async () => {
+    const { createStreamableHead, renderSSRHeadSuspenseChunk } = await import('unhead/stream/server')
+    const resolved = resolveCsp(true)
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false })
+    const { head } = createStreamableHead({ disableDefaults: true })
+    const state: CspRenderState = {
+      policy,
+      nonce: 'STREAMNONCE==',
+      useNonce: true,
+      needsHashes: false,
+      skipHeader: false,
+      inlineScripts: [],
+      inlineStyles: [],
+      externalScriptHashes: new Set(),
+    }
+    attachCspHeadPlugin(head as any, state, '/_nuxt/', { 'late.js': 'sha384-LATE' }, true)
+    head.push({
+      script: [{ src: '/_nuxt/late.js' }],
+    })
+    const chunk = renderSSRHeadSuspenseChunk(head)
+    expect(chunk).toContain('sha384-LATE')
+    expect(chunk).toContain('STREAMNONCE==')
   })
 
   it('formats actionable dev violation diagnostics for external, inline, eval, and scheme blocks', () => {
@@ -416,6 +458,11 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
       effectiveDirective: 'img-src',
       blockedURI: 'blob',
     })).toContain('Add `\'blob:\'` to `csp.directives[\'img-src\']`')
+
+    expect(formatCspViolation({
+      effectiveDirective: 'script-src',
+      blockedURI: 'wasm-eval',
+    })).toContain('\'wasm-unsafe-eval\'')
   })
 
   it('exposes getCspNonce and getPrerenderCspHeaders from nuxt/server', () => {
