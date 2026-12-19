@@ -20,7 +20,7 @@ export function executeAsync<T> (fn: () => Promise<T>): [Promise<T>, () => void]
     }
   }
   if (awaitable && typeof awaitable.then === 'function') {
-    return [awaitable.then(undefined, (error) => { rejection = { error } }) as Promise<T>, restore]
+    return [Promise.resolve(awaitable).then(undefined, (error) => { rejection = { error } }) as Promise<T>, restore]
   }
   return [awaitable, restore]
 }
