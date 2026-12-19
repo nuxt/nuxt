@@ -1,6 +1,6 @@
 import type { ComponentInternalInstance } from 'vue'
 import { toRaw } from 'vue'
-import { ssrRenderSlot as vueSsrRenderSlot } from 'vue/server-renderer'
+import { ssrRenderSlot as vueSsrRenderSlot, ssrRenderSlotInner as vueSsrRenderSlotInner } from 'vue/server-renderer'
 import { type IslandSlotMarker, writeSlotMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { markerProps, ssrContextOf } from './render-state'
@@ -26,14 +26,43 @@ export function ssrRenderSlot (
   parentComponent: ComponentInternalInstance,
   slotScopeId?: string,
 ): void {
-  const vueSlots = slots as Parameters<typeof vueSsrRenderSlot>[0]
+  if (!renderIslandPlaceholder(slots, slotName, slotProps, fallbackRenderFn, push, parentComponent, slotScopeId)) {
+    vueSsrRenderSlot(slots as Parameters<typeof vueSsrRenderSlot>[0], slotName, slotProps, fallbackRenderFn && (() => fallbackRenderFn(push)), push, parentComponent, slotScopeId)
+  }
+}
+
+/**
+ * Render a slot like Vue's `ssrRenderSlotInner`, which renders a `<slot>` that is the only child of a `<Transition>`.
+ * An island root `<slot>` becomes a placeholder as with `ssrRenderSlot`.
+ */
+export function ssrRenderSlotInner (
+  slots: SSRSlots,
+  slotName: string,
+  slotProps: Record<string, unknown>,
+  fallbackRenderFn: SlotFallback | null,
+  push: PushFn,
+  parentComponent: ComponentInternalInstance,
+  slotScopeId?: string,
+  transition?: boolean,
+): void {
+  if (!renderIslandPlaceholder(slots, slotName, slotProps, fallbackRenderFn, push, parentComponent, slotScopeId)) {
+    vueSsrRenderSlotInner(slots as Parameters<typeof vueSsrRenderSlotInner>[0], slotName, slotProps, fallbackRenderFn && (() => fallbackRenderFn(push)), push, parentComponent, slotScopeId, transition)
+  }
+}
+
+function renderIslandPlaceholder (
+  slots: SSRSlots,
+  slotName: string,
+  slotProps: Record<string, unknown>,
+  fallbackRenderFn: SlotFallback | null,
+  push: PushFn,
+  parentComponent: ComponentInternalInstance,
+  slotScopeId: string | undefined,
+): boolean {
   const islands = ssrContextOf(parentComponent)?.islands
   // A root `<slot>` placed in a child's slot content has the child as parent.
   // Compare against the root's slots object instead.
-  if (!islands || toRaw(slots) !== islands.root?.component?.slots) {
-    vueSsrRenderSlot(vueSlots, slotName, slotProps, fallbackRenderFn && (() => fallbackRenderFn(push)), push, parentComponent, slotScopeId)
-    return
-  }
+  if (!islands || toRaw(slots) !== islands.root?.component?.slots) { return false }
 
   // Buffer filled once the fallback HTML is known.
   // As an array, it also stops Vue from treating a slot holding only this placeholder as empty.
@@ -48,4 +77,5 @@ export function ssrRenderSlot (
     const tuple: IslandSlotMarker = [slotName, markerProps(slotProps), normalizedScopeId, html]
     return [writeSlotMarker(islands.markers, tuple)]
   }))
+  return true
 }

@@ -60,6 +60,14 @@ describe('islands v2 `nuxt-client` alias', () => {
     expect(code).not.toMatch(/_push\(_islandRenderClient\([\s\S]*?\), _scopeId\)/)
   })
 
+  it.each([
+    ['<slot>fallback</slot>', '_ssrRenderSlot('],
+    ['<Transition><slot>fallback</slot></Transition>', '_ssrRenderSlotInner('],
+  ])('gives the fallback of `%s` a push parameter', (template, helper) => {
+    const code = compile(template, true)
+    expect(code).toContain(`${helper}_ctx.$slots, "default", {}, (_push) => {`)
+  })
+
   it('scans the alias like the directive and warns once per file', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const alias = await scan('<Counter nuxt-client /><Counter :nuxt-client="enabled" /><div nuxt-client />')

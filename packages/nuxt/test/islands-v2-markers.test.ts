@@ -6,7 +6,7 @@ import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-re
 
 import type { IslandRenderState } from '../src/app/types.ts'
 import { findReservedRootIslandPropKey, pickDeclaredIslandProps } from '../src/app/island-props.ts'
-import { ssrRenderSlot as islandSsrRenderSlot } from '../src/islands-v2/runtime/ssr/slot.ts'
+import { ssrRenderSlot as islandSsrRenderSlot, ssrRenderSlotInner as islandSsrRenderSlotInner } from '../src/islands-v2/runtime/ssr/slot.ts'
 import { ssrRenderTeleport as islandSsrRenderTeleport } from '../src/islands-v2/runtime/ssr/teleport.ts'
 import { ssrRenderClientComponent } from '../src/islands-v2/runtime/ssr/client-component.ts'
 import { markerProps } from '../src/islands-v2/runtime/ssr/render-state.ts'
@@ -280,6 +280,17 @@ describe('ssrRenderSlot', () => {
       `<!--i:s:${nonce}${encodeMarker(['named', {}, null, ''])}--><!--/i:s:${nonce}-->`,
       '<!--]--></section></div>',
     ].join(''))
+  })
+
+  it('writes an island root placeholder for a slot inside `<Transition>`', async () => {
+    const InTransition = defineComponent({
+      ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+        islandSsrRenderSlotInner(ctx.$slots, 'default', {}, (fallbackPush: HtmlPush) => { fallbackPush('<i>fallback</i>') }, push as any, parent, undefined, true)
+      },
+    })
+    const { html, nonce } = await renderIsland(InTransition)
+    expect(html).toBe(`<!--i:s:${nonce}${encodeMarker(['default', {}, null, '<i>fallback</i>'])}--><!--/i:s:${nonce}-->`)
+    expect(await renderToString(createSSRApp(() => h(InTransition)))).toBe('<i>fallback</i>')
   })
 
   it('keeps placeholders nested in a fallback inside its tuple', async () => {
