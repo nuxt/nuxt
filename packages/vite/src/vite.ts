@@ -32,6 +32,7 @@ import { ReplacePlugin } from './plugins/replace.ts'
 import { OptimizeDepsPlugin } from './plugins/optimize-deps.ts'
 import { distDir } from './dirs.ts'
 import { SourcemapPreserverPlugin } from './plugins/sourcemap-preserver.ts'
+import { cacheSfcParse } from './utils/sfc-parse-cache.ts'
 import { DevStyleSSRPlugin } from './plugins/dev-style-ssr.ts'
 import { DecoratorsPlugin } from './plugins/decorators.ts'
 import { RuntimePathsPlugin } from './plugins/runtime-paths.ts'
@@ -97,6 +98,9 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
     : undefined
   if (compilerSfc) {
     viteConfig.vue = { ...viteConfig.vue, compiler: await import(pathToFileURL(compilerSfc).href) }
+  }
+  if (viteConfig.vue?.compiler) {
+    viteConfig.vue = { ...viteConfig.vue, compiler: cacheSfcParse(nuxt, viteConfig.vue.compiler) }
   }
 
   const helper = nuxt.options.nitro.imports !== false ? '' : 'globalThis.'
