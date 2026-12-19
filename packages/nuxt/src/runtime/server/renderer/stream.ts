@@ -11,6 +11,7 @@ import { entryFileName } from 'nuxt/internal/entry-chunk'
 import { callAppErrorHook } from '../../../app/internal/error-hook'
 
 import { APP_ROOT_CLOSE_TAG, APP_ROOT_OPEN_TAG } from './build-files'
+import { errorStatus } from './error'
 import { captureError, toPayloadError } from './error-page'
 import type { SSRError } from './error-page'
 import { holdRenderFrameUntil } from './render-context'
@@ -19,7 +20,7 @@ import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, 
 import { renderInlineStyles } from './inline-styles'
 import { renderPayloadJsonScript, renderPayloadScript } from './payload'
 import { renderStreamedIslandTeleports } from './islands'
-import { rendererDiagnostics } from './diagnostics'
+import { rendererDiagnostics, streamingDevDiagnostics } from './diagnostics'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { extractCspNonce } from './csp-nonce'
 import { appEvent } from './runtime'
@@ -263,6 +264,20 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
     : null
 
+  let sentStatus: number | undefined
+  let reportedDroppedError = false
+  const reportDroppedErrorStatus = (error: unknown): void => {
+    if (sentStatus === undefined || reportedDroppedError) { return }
+    try {
+      const status = errorStatus(error) ?? 500
+      if (status === sentStatus) { return }
+      reportedDroppedError = true
+      streamingDevDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed: sentStatus })
+    } catch {
+      // a diagnostic that throws must not take the closing markup with it
+    }
+  }
+
   // 7. Build the streaming response
   const encoder = new TextEncoder()
   let chunkIndex = 0
@@ -355,6 +370,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
           await callAppErrorHook(ssrContext.nuxt, ssrContext.payload.error)
           // the listener can clear the error, which leaves the app to render as usual
           if (ssrContext.payload.error) {
+            if (import.meta.dev) {
+              reportDroppedErrorStatus(ssrContext.payload.error)
+            }
             await maskPayloadError(ssrContext.payload.error)
           }
         }
@@ -421,6 +439,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
           await captureError(runtime, event, error, ['streaming'])
         }
         await callAppErrorHook(ssrContext.nuxt, error)
+        if (import.meta.dev) {
+          reportDroppedErrorStatus(ssrContext.payload?.error ?? error)
+        }
         try {
           await maskPayloadError(ssrContext.payload?.error ?? error)
           if (!NO_SCRIPTS) {
@@ -470,6 +491,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     },
   })
 
+  if (import.meta.dev) {
+    sentStatus = event.res.status || 200
+  }
   return {
     body: outputStream as unknown as RenderedResponse['body'],
   }
