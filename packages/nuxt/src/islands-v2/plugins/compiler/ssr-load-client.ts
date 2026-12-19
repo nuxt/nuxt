@@ -1,27 +1,44 @@
-import {
-  type AttributeNode,
-  type CallExpression,
-  type DirectiveNode,
-  type ElementNode,
+import type {
+  AttributeNode,
+  CallExpression,
+  ConstantTypes,
+  DirectiveNode,
+  ElementNode,
   ElementTypes,
-  type ExpressionNode,
-  type JSChildNode,
-  type NodeTransform,
+  ExpressionNode,
+  JSChildNode,
+  NodeTransform,
   NodeTypes,
-  type Property,
-  type RootNode,
-  type TemplateChildNode,
-  type TransformContext,
-  type VNodeCall,
-  createCallExpression,
-  createObjectExpression,
-  createObjectProperty,
-  createSimpleExpression,
-  helperNameMap,
-  processExpression,
-} from '@vue/compiler-dom'
+  ObjectExpression,
+  Property,
+  RootNode,
+  SimpleExpressionNode,
+  SourceLocation,
+  TemplateChildNode,
+  TransformContext,
+  VNodeCall,
+} from '@vue/compiler-core'
 import { genString } from 'knitwork'
 import { normalize } from 'pathe'
+
+const NODE_ROOT = 0 as NodeTypes.ROOT
+const NODE_ELEMENT = 1 as NodeTypes.ELEMENT
+const NODE_SIMPLE_EXPRESSION = 4 as NodeTypes.SIMPLE_EXPRESSION
+const NODE_ATTRIBUTE = 6 as NodeTypes.ATTRIBUTE
+const NODE_DIRECTIVE = 7 as NodeTypes.DIRECTIVE
+const NODE_VNODE_CALL = 13 as NodeTypes.VNODE_CALL
+const NODE_JS_CALL_EXPRESSION = 14 as NodeTypes.JS_CALL_EXPRESSION
+const NODE_JS_OBJECT_EXPRESSION = 15 as NodeTypes.JS_OBJECT_EXPRESSION
+const NODE_JS_PROPERTY = 16 as NodeTypes.JS_PROPERTY
+const ELEMENT_COMPONENT = 1 as ElementTypes.COMPONENT
+const CONST_NOT_CONSTANT = 0 as ConstantTypes.NOT_CONSTANT
+const CONST_CAN_STRINGIFY = 3 as ConstantTypes.CAN_STRINGIFY
+
+const LOC_STUB: SourceLocation = {
+  start: { line: 1, column: 1, offset: 0 },
+  end: { line: 1, column: 1, offset: 0 },
+  source: '',
+}
 
 /**
  * Client chunk a `v-load-client` tag of `file` loads, or `undefined` when the scan found none.
@@ -52,7 +69,7 @@ export type LoadClientPropKind = 'directive' | 'alias'
  * Prop marked as found in an SSR compile.
  * The mark survives Vue's copy of slot content into the vnode branch, which compiles with `ssr: false`.
  */
-type TaggedProp = (AttributeNode | DirectiveNode) & { __islandSsr?: true }
+type TaggedProp = (AttributeNode | DirectiveNode) & { __islandSsr?: true, __islandAlias?: true }
 
 const BOUNDARY_IDENTIFIER = '_islandClientBoundary'
 const RENDER_IDENTIFIER = '_islandRenderClient'
@@ -70,7 +87,7 @@ const PENDING = new WeakMap<RootNode, PendingBoundary[]>()
  */
 export function createSsrLoadClientTransform (lookup: ClientTargetLookup): NodeTransform {
   return (node, context) => {
-    if (node.type === NodeTypes.ROOT) {
+    if (node.type === NODE_ROOT) {
       const pending: PendingBoundary[] = []
       if (context.ssr) { tagSsrMarkers(node.children) }
       PENDING.set(node, pending)
@@ -79,17 +96,17 @@ export function createSsrLoadClientTransform (lookup: ClientTargetLookup): NodeT
       return () => finishRoot(pending, context)
     }
 
-    if (node.type !== NodeTypes.ELEMENT || node.tagType !== ElementTypes.COMPONENT) { return }
+    if (node.type !== NODE_ELEMENT || node.tagType !== ELEMENT_COMPONENT) { return }
     let directive: DirectiveNode | undefined
     let binding: DirectiveNode | undefined
-    let attribute: AttributeNode | undefined
+    let attribute: AttributeNode | DirectiveNode | undefined
     // Every marking prop is removed, so `nuxt-client` never renders as an attribute.
     for (let index = node.props.length - 1; index >= 0; index--) {
-      const prop = node.props[index]!
+      const prop = node.props[index]! as TaggedProp
       const kind = loadClientPropKind(prop)
       if (!kind) { continue }
       node.props.splice(index, 1)
-      if (kind === 'directive') { directive = prop as DirectiveNode } else if (prop.type === NodeTypes.DIRECTIVE) { binding = prop } else { attribute = prop }
+      if (prop.__islandAlias) { attribute = prop } else if (kind === 'directive') { directive = prop as DirectiveNode } else if (prop.type === NODE_DIRECTIVE) { binding = prop } else { attribute = prop }
     }
     // Legacy reads `:nuxt-client` first, then `nuxt-client`.
     const marker: TaggedProp | undefined = directive ?? binding ?? attribute
@@ -98,7 +115,7 @@ export function createSsrLoadClientTransform (lookup: ClientTargetLookup): NodeT
     if (!context.ssr && !marker.__islandSsr) { return }
     PENDING.get(context.root)?.push({
       node,
-      enabled: marker.type === NodeTypes.DIRECTIVE ? marker.exp : attributeCondition(marker, context),
+      enabled: marker.type === NODE_DIRECTIVE ? marker.exp : undefined,
       target: lookup(normalize(context.filename), node.tag),
       allSlots: !!directive?.modifiers.some(modifier => modifier.content === ALL_SLOTS_MODIFIER),
     })
@@ -110,32 +127,43 @@ export function createSsrLoadClientTransform (lookup: ClientTargetLookup): NodeT
  * It is `v-load-client` itself, or the deprecated `nuxt-client` attribute and `:nuxt-client` binding.
  */
 export function loadClientPropKind (prop: AttributeNode | DirectiveNode): LoadClientPropKind | undefined {
-  if (prop.type === NodeTypes.ATTRIBUTE) {
+  if (prop.type === NODE_ATTRIBUTE) {
     // `<Counter nuxt-client />`
     return prop.name === ALIAS_NAME ? 'alias' : undefined
   }
   if (prop.name === DIRECTIVE_NAME) { return 'directive' }
   // `<Counter :nuxt-client="enabled" />`
   const arg = prop.arg
-  if (prop.name === 'bind' && arg?.type === NodeTypes.SIMPLE_EXPRESSION && arg.isStatic && arg.content === ALIAS_NAME) {
+  if (prop.name === 'bind' && arg?.type === NODE_SIMPLE_EXPRESSION && arg.isStatic && arg.content === ALIAS_NAME) {
     return 'alias'
   }
 }
 
-// Legacy reads a non-empty value as an expression.
-// `<Counter nuxt-client="flag" />` is `v-load-client="flag"`.
-function attributeCondition (attribute: AttributeNode, context: TransformContext): ExpressionNode | undefined {
-  const value = attribute.value
-  if (!value?.content) { return }
-  // Prefixed as Vue prefixes a directive expression, so `flag` becomes `_ctx.flag`.
-  return processExpression(createSimpleExpression(value.content, false, value.loc), context)
-}
-
 function tagSsrMarkers (children: TemplateChildNode[]): void {
   for (const child of children) {
-    if (child.type !== NodeTypes.ELEMENT) { continue }
-    for (const prop of child.props) {
-      if (loadClientPropKind(prop)) { (prop as TaggedProp).__islandSsr = true }
+    if (child.type !== NODE_ELEMENT) { continue }
+    for (let index = 0; index < child.props.length; index++) {
+      const prop = child.props[index]!
+      const kind = loadClientPropKind(prop)
+      if (!kind) { continue }
+      // Normalize `<Counter nuxt-client="flag" />` into a directive before Vue's expression
+      // transform visits the element, so Vue processes the expression with the app's compiler.
+      if (child.tagType === ELEMENT_COMPONENT && prop.type === NODE_ATTRIBUTE && prop.value?.content) {
+        const converted: DirectiveNode & TaggedProp = {
+          type: NODE_DIRECTIVE,
+          name: DIRECTIVE_NAME,
+          rawName: `v-${DIRECTIVE_NAME}`,
+          exp: createSimpleExpression(prop.value.content, false, prop.value.loc),
+          arg: undefined,
+          modifiers: [],
+          loc: prop.loc,
+          __islandSsr: true,
+          __islandAlias: true,
+        }
+        child.props[index] = converted
+      } else {
+        (prop as TaggedProp).__islandSsr = true
+      }
     }
     tagSsrMarkers(child.children)
   }
@@ -144,7 +172,7 @@ function tagSsrMarkers (children: TemplateChildNode[]): void {
 function finishRoot (pending: PendingBoundary[], context: TransformContext): void {
   let used = false
   for (const entry of pending) {
-    used = (context.ssr ? wrapSsrCall(entry) : wrapVNodeCall(entry)) || used
+    used = (context.ssr ? wrapSsrCall(entry, context) : wrapVNodeCall(entry)) || used
   }
   // The vnode branch shares `imports` with the SSR pass, so the import is added only once.
   if (used && !context.imports.some(item => item.path === BOUNDARY_MODULE)) {
@@ -158,10 +186,10 @@ function finishRoot (pending: PendingBoundary[], context: TransformContext): voi
   }
 }
 
-function wrapSsrCall (entry: PendingBoundary): boolean {
+function wrapSsrCall (entry: PendingBoundary, context: TransformContext): boolean {
   const call = entry.node.ssrCodegenNode
-  if (!call || call.type !== NodeTypes.JS_CALL_EXPRESSION) { return false }
-  const callee = typeof call.callee === 'symbol' ? helperNameMap[call.callee] : call.callee
+  if (!call || call.type !== NODE_JS_CALL_EXPRESSION) { return false }
+  const callee = typeof call.callee === 'symbol' ? context.helperString(call.callee).slice(1) : call.callee
   const options = createObjectExpression(boundaryOptions(entry))
   // `_ssrRenderComponent(comp, props, slots, _parent)` becomes the helper call plus its options.
   if (callee === 'ssrRenderComponent') {
@@ -185,7 +213,7 @@ function wrapSsrCall (entry: PendingBoundary): boolean {
 // `_createVNode(_islandClientBoundary, { is: comp, props, ...options }, slots)`.
 function wrapVNodeCall (entry: PendingBoundary): boolean {
   const call = entry.node.codegenNode as VNodeCall | undefined
-  if (!call || call.type !== NodeTypes.VNODE_CALL) { return false }
+  if (!call || call.type !== NODE_VNODE_CALL) { return false }
   call.props = createObjectExpression([
     createObjectProperty('is', asNode(call.tag as JSChildNode | string)),
     createObjectProperty('props', asNode(call.props ?? 'null')),
@@ -213,4 +241,40 @@ function boundaryOptions ({ enabled, target, allSlots }: PendingBoundary): Prope
 
 function asNode (value: JSChildNode | string): JSChildNode {
   return typeof value === 'string' ? createSimpleExpression(value, false) : value
+}
+
+function createSimpleExpression (content: string, isStatic: boolean, loc: SourceLocation = LOC_STUB): SimpleExpressionNode {
+  return {
+    type: NODE_SIMPLE_EXPRESSION,
+    loc,
+    content,
+    isStatic,
+    constType: isStatic ? CONST_CAN_STRINGIFY : CONST_NOT_CONSTANT,
+  }
+}
+
+function createCallExpression (callee: CallExpression['callee'], args: CallExpression['arguments']): CallExpression {
+  return {
+    type: NODE_JS_CALL_EXPRESSION,
+    loc: LOC_STUB,
+    callee,
+    arguments: args,
+  }
+}
+
+function createObjectExpression (properties: Property[]): ObjectExpression {
+  return {
+    type: NODE_JS_OBJECT_EXPRESSION,
+    loc: LOC_STUB,
+    properties,
+  }
+}
+
+function createObjectProperty (key: string, value: JSChildNode): Property {
+  return {
+    type: NODE_JS_PROPERTY,
+    loc: LOC_STUB,
+    key: createSimpleExpression(key, true),
+    value,
+  }
 }

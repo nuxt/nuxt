@@ -2,11 +2,19 @@ import { promises as fs, realpathSync } from 'node:fs'
 import type { Component } from '@nuxt/schema'
 import { resolveFiles } from '@nuxt/kit'
 import { componentDiagnostics } from '@nuxt/kit/internal'
-import { type SFCScriptBlock, compileScript, parse as parseSfc } from '@vue/compiler-sfc'
-import { ElementTypes, NodeTypes, type TemplateChildNode, parse as parseTemplate } from '@vue/compiler-dom'
+import type { SFCScriptBlock } from 'vue/compiler-sfc'
+import type { ElementTypes, NodeTypes, TemplateChildNode } from '@vue/compiler-core'
 import { camelize, capitalize, hyphenate } from '@vue/shared'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
 import { loadClientPropKind } from './compiler/ssr-load-client.ts'
+
+const NODE_ELEMENT = 1 as NodeTypes.ELEMENT
+const ELEMENT_COMPONENT = 1 as ElementTypes.COMPONENT
+
+let compilerSfc: typeof import('vue/compiler-sfc') | undefined
+function getCompilerSfc () {
+  return compilerSfc ? Promise.resolve(compilerSfc) : import('vue/compiler-sfc').then(m => (compilerSfc = m))
+}
 
 /**
  * Module and export a `v-load-client` tag resolves to.
@@ -97,11 +105,12 @@ export async function collectSfcFiles (dirs: readonly string[]): Promise<Set<str
 export async function scanSfcSource (source: string, filePath: string, options: ScanSfcOptions): Promise<void> {
   if (!source.includes(MARKER) && !source.includes(ALIAS_MARKER)) { return }
 
+  const { parse: parseSfc, compileScript } = await getCompilerSfc()
   const { descriptor, errors } = parseSfc(source, { filename: filePath, sourceMap: false })
   // Malformed SFCs are reported by the Vue transform, not by the scan.
-  if (errors.length > 0 || !descriptor.template) { return }
+  if (errors.length > 0 || !descriptor.template?.ast) { return }
 
-  const { tags: marked, alias } = findMarkedTags(descriptor.template.content)
+  const { tags: marked, alias } = findMarkedTags(descriptor.template.ast.children)
   if (marked.length === 0) { return }
 
   const { root, additionalImports, serverOnlyFiles, resolveImport, registerTarget, warn } = options
@@ -191,21 +200,21 @@ function tagCasings (tag: string): [string, string, string, string] {
 }
 
 // `Counter` for `<Counter v-load-client="enabled" />`, and for `<Counter nuxt-client />`, which sets `alias`.
-function findMarkedTags (template: string): { tags: string[], alias: boolean } {
+function findMarkedTags (children: TemplateChildNode[]): { tags: string[], alias: boolean } {
   const tags: string[] = []
   let alias = false
   const visit = (nodes: TemplateChildNode[]): void => {
     for (const node of nodes) {
-      if (node.type !== NodeTypes.ELEMENT) { continue }
+      if (node.type !== NODE_ELEMENT) { continue }
       const kinds = node.props.map(loadClientPropKind)
       // Like the compiler transform, the alias only applies to components.
-      const hasAlias = node.tagType === ElementTypes.COMPONENT && kinds.includes('alias')
+      const hasAlias = node.tagType === ELEMENT_COMPONENT && kinds.includes('alias')
       if (kinds.includes('directive') || hasAlias) { tags.push(node.tag) }
       alias ||= hasAlias
       visit(node.children)
     }
   }
-  visit(parseTemplate(template).children)
+  visit(children)
   return { tags, alias }
 }
 

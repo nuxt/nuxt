@@ -117,7 +117,6 @@ catalogs:
     '@rsbuild/plugin-vue': ^2.0.1
     '@vitejs/plugin-vue': ^6.1.1
     # kept in lockstep with the vue override above
-    '@vue/compiler-dom': 3.5.47
     '@vue/compiler-sfc': 3.5.47
     rspack-vue-loader: ^17.7.2
     vue-component-type-helpers: ^3.4.1
