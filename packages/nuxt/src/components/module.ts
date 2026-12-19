@@ -241,7 +241,9 @@ export default defineNuxtModule<ComponentsOptions>({
 
     nuxt.hook('prepare:types', ({ tsConfig }) => {
       tsConfig.compilerOptions!.paths ||= {}
-      tsConfig.compilerOptions!.paths['#components'] = [resolve(nuxt.options.buildDir, 'components')]
+      tsConfig.compilerOptions!.paths['#components'] = [resolve(nuxt.options.buildDir, 'components.ts')]
+      tsConfig.include ||= []
+      tsConfig.include.push(resolve(nuxt.options.buildDir, 'components.ts'))
     })
 
     const compilerComponentResolution = nuxt.options.experimental.compilerComponentResolution
