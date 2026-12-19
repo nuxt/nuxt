@@ -27,7 +27,7 @@ export const MAX_SLOT_PLACEHOLDERS = 1024
 export const MAX_FALLBACK_DEPTH = 2
 
 // Null prototype, so a slot named after an inherited method such as `toString` finds nothing.
-const NO_SLOTS: Slots = Object.freeze(Object.create(null))
+const NO_SLOTS: Slots = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null))
 
 /**
  * Render island HTML on the server with the page's slots in the island's slot placeholders.

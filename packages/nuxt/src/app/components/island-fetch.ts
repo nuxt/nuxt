@@ -77,7 +77,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   const hashId = computed(() => getIslandHash({ name: props.name, props: serializedProps.value, context: props.context, source: props.source }))
   // A trusted remote response keeps its whole head and its chunks.
   // An untrusted instance must not share it, through the payload or a shared server fetch.
-  const islandKey = computed(() => `${props.name}_${hashId.value}${isGuarded() && props.dangerouslyLoadClientComponents ? TRUSTED_KEY_SUFFIX : ''}`)
+  const islandKey = computed(() => `${props.name}_${hashId.value}${remoteComponentIslands && isGuarded() && props.dangerouslyLoadClientComponents ? TRUSTED_KEY_SUFFIX : ''}`)
 
   let activeHead: ActiveHeadEntry<SerializableHead> | undefined
   onBeforeUnmount(() => { activeHead?.dispose() })
@@ -124,7 +124,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     const isRemote = !!(remoteComponentIslands && props.source)
     const requestKey = isRemote ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
     const url = isRemote ? joinURL(props.source!, `/__nuxt_island/${requestKey}.json`) : `/__nuxt_island/${requestKey}.json`
-    const guarded = isGuarded()
+    const guarded = remoteComponentIslands && isGuarded()
     if (import.meta.server && import.meta.prerender && !guarded) {
       nuxtApp.runWithContext(() => prerenderRoutes(url))
     }
@@ -247,7 +247,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
   // A low priority keeps the host's own tags when a filtered remote head duplicates them.
   function remoteHeadOptions () {
-    return isGuarded() && !props.dangerouslyLoadClientComponents ? { tagPriority: 'low' } as const : undefined
+    return remoteComponentIslands && isGuarded() && !props.dangerouslyLoadClientComponents ? { tagPriority: 'low' } as const : undefined
   }
 
   async function load (hydrate?: () => unknown): Promise<void> {

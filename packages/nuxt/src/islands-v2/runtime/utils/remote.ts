@@ -9,12 +9,12 @@ const CHUNK_PATH_DOT_SEGMENT_RE = /(?:^|\/)\.{1,2}(?:\/|$)/
 const ENCODED_SEPARATOR_RE = /%(?:2e|2f|5c)/i
 const REMOTE_LINK_ATTRS = ['rel', 'href', 'as', 'type', 'media', 'crossorigin', 'integrity', 'fetchpriority', 'hreflang', 'sizes', 'imagesrcset', 'imagesizes']
 const REMOTE_STYLE_ATTRS = ['textContent', 'innerHTML', 'media']
-const REMOTE_PRELOAD_TYPES: ReadonlySet<string> = new Set(['style', 'font', 'image'])
+const REMOTE_PRELOAD_TYPES: ReadonlySet<string> = /* @__PURE__ */ new Set(['style', 'font', 'image'])
 const REMOTE_MAX_BYTES = 5 * 1024 * 1024
 const REMOTE_MAX_HEAD_DEPTH = 32
 const REMOTE_MAX_NONCES = 256
 const REMOTE_MAX_NONCE_LENGTH = 64
-const HEAD_CONTENT_KEYS: ReadonlySet<string> = new Set(['textContent', 'innerHTML'])
+const HEAD_CONTENT_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['textContent', 'innerHTML'])
 
 /**
  * Read the response of a remote island fetch.

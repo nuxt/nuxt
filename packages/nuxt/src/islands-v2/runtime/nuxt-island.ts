@@ -44,8 +44,8 @@ type NuxtIslandSlots = SlotsType<{
 const ERROR_PAYLOAD_PREFIX = 'nuxt-island-error:'
 // Fresh nonce for each response nonce, per Nuxt app and island key. See `rebindMarkerNonces`.
 // Keying by island stops a response copying another island's public nonce from getting its fresh one.
-const REBOUND_NONCES = new WeakMap<NuxtApp, Map<string, Map<string, string>>>()
-const MISSING_NONCES_WARNED = new Set<string>()
+let REBOUND_NONCES: WeakMap<NuxtApp, Map<string, Map<string, string>>> | undefined
+let MISSING_NONCES_WARNED: Set<string> | undefined
 const MAX_CHECKED_NONCES = 2
 
 const NuxtIsland = defineComponent({
@@ -70,8 +70,8 @@ const NuxtIsland = defineComponent({
   async setup (props, { expose, emit, slots }) {
     const nuxtApp = useNuxtApp()
     const instance = getCurrentInstance()!
-    const serverIsland = shallowRef<{ html: string, markers: MarkerSet } | undefined>()
-    const tree = shallowRef<VNode | undefined>()
+    const serverIsland = import.meta.server ? shallowRef<{ html: string, markers: MarkerSet } | undefined>() : undefined
+    const tree = !import.meta.server ? shallowRef<VNode | undefined>() : undefined
     const id = useId()
     const errorKey = `${ERROR_PAYLOAD_PREFIX}${id}`
 
@@ -84,7 +84,7 @@ const NuxtIsland = defineComponent({
       // The build constant keeps the guard out of builds without remote islands.
       readRemoteResponse: remoteComponentIslands ? readRemoteResponse : undefined,
       toPayload: ({ html, chunks, nonce, nonces, ...rest }) => {
-        const data: Partial<NuxtIslandResponse> = chunks && remoteOf(props, { chunks })?.chunks ? { ...rest, chunks } : rest
+        const data: Partial<NuxtIslandResponse> = remoteComponentIslands && chunks && remoteOf(props, { chunks })?.chunks ? { ...rest, chunks } : rest
         const revive: Partial<NuxtIslandResponse> = {}
         if (data.head) { revive.head = data.head }
         if (data.chunks) { revive.chunks = data.chunks }
@@ -94,7 +94,7 @@ const NuxtIsland = defineComponent({
         if (typeof res.html !== 'string') {
           throw createError({ status: 500, statusText: `Island ${props.name} response has no HTML` })
         }
-        const remote = remoteOf(props, res)
+        const remote = remoteComponentIslands ? remoteOf(props, res) : undefined
         const markerNonces = readMarkerNonces(res, !!remote)
         if (!markerNonces) {
           throw createError({ status: 500, statusText: `Island ${props.name} response has no valid marker nonce` })
@@ -107,12 +107,12 @@ const NuxtIsland = defineComponent({
             for (const nonce of [bound.nonce, ...bound.nonces ?? []]) { islands.nested.add(nonce) }
             Object.assign(islands.chunks, res.chunks)
           }
-          serverIsland.value = { html: boundHtml, markers: createMarkerSet(bound.nonce) }
+          serverIsland!.value = { html: boundHtml, markers: createMarkerSet(bound.nonce) }
           // The only nonces the client hydrates this HTML with. See `islandNonces`.
           nuxtApp.payload.islandNonces ||= {}
           nuxtApp.payload.islandNonces[islandKey.value] = holdsNonces(boundHtml, markerNonces, bound) ? bound : 0
         } else {
-          tree.value = htmlToVNode(html, { ...markerNonces, previous: tree.value, slots, remote })
+          tree!.value = htmlToVNode(html, { ...markerNonces, previous: tree!.value, slots, remote })
           inert = false
         }
       },
@@ -122,7 +122,7 @@ const NuxtIsland = defineComponent({
     // That HTML is still a whole render of the island, so it stays on screen if the fetch fails.
     let inert = false
     if (import.meta.client) {
-      watch(error, (value) => { if (value && !inert) { tree.value = undefined } })
+      watch(error, (value) => { if (value && !inert) { tree!.value = undefined } })
       onMounted(() => { if (inert) { fetchComponent(true) } })
     }
 
@@ -130,32 +130,34 @@ const NuxtIsland = defineComponent({
       refresh: () => fetchComponent(true),
     })
 
-    await load(() => {
-      const serverError = toRaw(nuxtApp.payload.data[errorKey])
-      if (serverError) {
-        error.value = serverError
-        return
-      }
-      // Only the inline payload always comes from the render of this HTML.
-      const stored = toRaw(nuxtApp.payload.islandNonces)?.[islandKey.value]
-      // HTML without markers hydrates with a nonce no comment carries.
-      const markerNonces = stored === 0 ? { nonce: createMarkerNonce() } : readMarkerNonces(stored, false)
-      const entry = toRaw(nuxtApp.payload.data[islandKey.value])
-      if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, islandKey.value) }
-      const el = instance.vnode.el as Node
-      if (!markerNonces || !entry) {
-        // Hydrating a fetched tree would adopt the server DOM.
-        // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
-        tree.value = domToVNode(el, { nonce: createMarkerNonce() })
-        inert = true
-        return
-      }
-      // The entry is reused as a response when the island mounts again, with the HTML captured here.
-      entry.nonce = markerNonces.nonce
-      entry.nonces = markerNonces.nonces
-      entry.html = outerHTMLOf(el, markerNonces.nonce)
-      tree.value = domToVNode(el, { ...markerNonces, slots, remote: remoteOf(props, entry) })
-    })
+    await load(!import.meta.server
+      ? () => {
+          const serverError = toRaw(nuxtApp.payload.data[errorKey])
+          if (serverError) {
+            error.value = serverError
+            return
+          }
+          // Only the inline payload always comes from the render of this HTML.
+          const stored = toRaw(nuxtApp.payload.islandNonces)?.[islandKey.value]
+          // HTML without markers hydrates with a nonce no comment carries.
+          const markerNonces = stored === 0 ? { nonce: createMarkerNonce() } : readMarkerNonces(stored, false)
+          const entry = toRaw(nuxtApp.payload.data[islandKey.value])
+          if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, islandKey.value) }
+          const el = instance.vnode.el as Node
+          if (!markerNonces || !entry) {
+            // Hydrating a fetched tree would adopt the server DOM.
+            // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
+            tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
+            inert = true
+            return
+          }
+          // The entry is reused as a response when the island mounts again, with the HTML captured here.
+          entry.nonce = markerNonces.nonce
+          entry.nonces = markerNonces.nonces
+          entry.html = outerHTMLOf(el, markerNonces.nonce)
+          tree!.value = domToVNode(el, { ...markerNonces, slots, remote: remoteComponentIslands ? remoteOf(props, entry) : undefined })
+        }
+      : undefined)
 
     if (import.meta.server && error.value) {
       error.value = isNuxtError(error.value) ? error.value : createError({ status: 500 })
@@ -163,12 +165,11 @@ const NuxtIsland = defineComponent({
     }
 
     return () => {
-      const island = serverIsland.value
-      if (import.meta.server && island?.html && !error.value) {
-        return renderIslandSlots(island.html, island.markers, slots)
+      if (import.meta.server && serverIsland!.value?.html && !error.value) {
+        return renderIslandSlots(serverIsland!.value.html, serverIsland!.value.markers, slots)
       }
-      if (import.meta.client && tree.value && (!error.value || inert)) {
-        return tree.value
+      if (import.meta.client && tree!.value && (!error.value || inert)) {
+        return tree!.value
       }
       return slots.fallback?.({ error: error.value }) ?? null
     }
@@ -178,6 +179,7 @@ const NuxtIsland = defineComponent({
 export default NuxtIsland
 
 function warnMissingNonces (name: string, islandKey: string): void {
+  MISSING_NONCES_WARNED ??= new Set()
   if (MISSING_NONCES_WARNED.has(islandKey)) { return }
   MISSING_NONCES_WARNED.add(islandKey)
   renderDiagnostics.NUXT_E4032({ name, islandKey })
@@ -190,6 +192,7 @@ function holdsNonces (html: string, ...sets: MarkerNonces[]): boolean {
 }
 
 function reboundNoncesOf (nuxtApp: NuxtApp, islandKey: string): Map<string, string> {
+  REBOUND_NONCES ??= new WeakMap()
   let islands = REBOUND_NONCES.get(nuxtApp)
   if (!islands) { REBOUND_NONCES.set(nuxtApp, islands = new Map()) }
   let rebound = islands.get(islandKey)

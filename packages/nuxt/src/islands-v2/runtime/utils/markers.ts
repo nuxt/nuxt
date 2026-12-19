@@ -77,11 +77,11 @@ export const FRAGMENT_END = ']'
 export const TELEPORT_START = 'teleport start'
 export const TELEPORT_END = 'teleport end'
 // Keys that should not appear in marker data or component props.
-export const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
-export const VNODE_RESERVED_PROPS: ReadonlySet<string> = new Set(['key', 'ref', 'ref_for', 'ref_key'])
+export const PROTOTYPE_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['__proto__', 'constructor', 'prototype'])
+export const VNODE_RESERVED_PROPS: ReadonlySet<string> = /* @__PURE__ */ new Set(['key', 'ref', 'ref_for', 'ref_key'])
 // Slot names a component marker never carries.
 // The client passes its slots to `h()`, where Vue reads `_` as the compiled-slots flag.
-export const RESERVED_SLOT_NAMES: ReadonlySet<string> = new Set([...PROTOTYPE_KEYS, '_', '_ctx', '$stable'])
+export const RESERVED_SLOT_NAMES: ReadonlySet<string> = /* @__PURE__ */ new Set(['__proto__', 'constructor', 'prototype', '_', '_ctx', '$stable'])
 
 const MARKER_COMPONENT = 'i:c'
 const MARKER_COMPONENT_END = '/i:c'

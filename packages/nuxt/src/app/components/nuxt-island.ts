@@ -213,11 +213,13 @@ const NuxtIsland = defineComponent({
       refresh: () => fetchComponent(true),
     })
 
-    await load(() => {
-      if (selectiveClient && canLoadClientComponent.value) {
-        return loadComponents(props.source, payloads.components)
-      }
-    })
+    await load(import.meta.client
+      ? () => {
+          if (selectiveClient && canLoadClientComponent.value) {
+            return loadComponents(props.source, payloads.components)
+          }
+        }
+      : undefined)
 
     return (_ctx: any, _cache: any) => {
       if (!html.value || error.value) {
