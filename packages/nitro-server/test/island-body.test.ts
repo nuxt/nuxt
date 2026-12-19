@@ -49,6 +49,22 @@ describe('island handler request body', () => {
     expect(body.cancelled()).toBe(true)
     expect(body.pulled() * CHUNK_BYTES).toBeLessThanOrEqual(MAX_ISLAND_DRAIN_BYTES + 2 * CHUNK_BYTES)
   })
+
+  it('bounds draining when an oversized content-length understates the actual stream', async () => {
+    const chunks = Math.ceil(MAX_ISLAND_DRAIN_BYTES / CHUNK_BYTES) + 4
+    const body = countedStream(chunks)
+    const request = new Request(ISLAND_URL, {
+      method: 'POST',
+      body: body.stream,
+      headers: { 'content-length': String(MAX_ISLAND_BODY_BYTES + 1) },
+      duplex: 'half',
+    } as RequestInit)
+
+    await expect(callHandler(request)).rejects.toMatchObject({ status: 413 })
+    expect(body.cancelled()).toBe(true)
+    expect(body.pulled()).toBeLessThan(chunks)
+    expect(body.pulled() * CHUNK_BYTES).toBeLessThanOrEqual(MAX_ISLAND_DRAIN_BYTES + 2 * CHUNK_BYTES)
+  })
 })
 
 async function callHandler (request: Request): Promise<Response> {
