@@ -912,8 +912,15 @@ const DECLARATION_RE = /\.d\.[cm]?ts$/
 export const buildTypeTemplate: NuxtTemplate = {
   filename: 'types/build.d.ts',
   dependsOn: [],
-  getContents ({ app }) {
+  getContents ({ app, nuxt }) {
     let declarations = ''
+
+    if (nuxt.options.experimental.componentIslands) {
+      declarations += 'declare module "#build/island-slots";\ndeclare module "#build/island-ssr";\n'
+      if (isIslandsV2(nuxt.options.experimental.componentIslands)) {
+        declarations += 'declare module "#islands-v2-manifest";\n'
+      }
+    }
 
     for (const file of app.templates) {
       if (file.write || !file.filename || DECLARATION_RE.test(file.filename)) {

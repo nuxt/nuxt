@@ -384,8 +384,8 @@ describe('pages', () => {
     } else {
       expect(html).not.toContain('Dev-only with attributes')
     }
-    // should render server-only components
-    expect(html.replaceAll(/ data-island-uid="[^"]*"/g, '')).toContain('<div class="server-only" style="background-color:gray;"> server-only component <div> server-only component child (non-server-only) </div></div>')
+    // should render server-only components, dropping undeclared root props
+    expect(html.replaceAll(/ data-island-uid="[^"]*"/g, '')).toContain('<div> server-only component <div> server-only component child (non-server-only) </div></div>')
     // should register global components automatically
     expect(html).toContain('global component registered automatically')
     expect(html).toContain('global component via suffix')
