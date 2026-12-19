@@ -15,6 +15,7 @@ const DEFAULT_SERVER_BUILDER = '@nuxt/nitro-server'
 
 const configuredServerBuilders = new WeakMap<Nuxt, NonNullable<Nuxt['options']['server']['builder']>>()
 const consultedAppBuilders = new WeakMap<Nuxt, Nuxt['options']['builder']>()
+const serverBuilderPreloads = new WeakMap<Nuxt, Promise<unknown>>()
 const preparedWithoutServerBuilder = new WeakSet<NuxtOptions>()
 
 /**
@@ -81,6 +82,7 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
   if (preparedWithoutServerBuilder.has(nuxt.options)) {
     return
   }
+  let loaded: LoadedServerBuilder
   let buildsSeparately: boolean
   let meta: ResolvedServerBuilderMeta
   try {
@@ -88,9 +90,11 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
     const configured = nuxt.options.server.builder || DEFAULT_SERVER_BUILDER
     configuredServerBuilders.set(nuxt, configured)
     const name = typeof configured === 'string' ? configured : 'custom'
-    const { bundle, meta: declared, routeRulesMatching } = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured as LoadedServerBuilder
+    loaded = typeof configured === 'string' ? await importServerBuilder(nuxt, configured) : configured as LoadedServerBuilder
+    const { bundle, meta: declared, routeRulesMatching } = loaded
     nuxt._serverBuilder = { name, bundle, meta: declared, routeRulesMatching }
     nuxt._perf?.endPhase('server:import')
+    serverBuilderPreloads.delete(nuxt)
 
     if (declared) {
       await checkServerBuilderContract(nuxt, name, declared)
@@ -106,6 +110,17 @@ export async function loadServerBuilder (nuxt: Nuxt): Promise<void> {
     await nuxt.callHook('build:error', error)
 
     throw error
+  }
+
+  if ('preload' in loaded && typeof loaded.preload === 'function') {
+    let preloadPromise: Promise<unknown>
+    try {
+      preloadPromise = Promise.resolve(loaded.preload())
+    } catch (error) {
+      preloadPromise = Promise.reject(error)
+    }
+    preloadPromise.catch(() => {})
+    serverBuilderPreloads.set(nuxt, preloadPromise)
   }
 
   const serverBuild = useServerBuild(nuxt)
@@ -179,6 +194,7 @@ export async function bundleServer (nuxt: Nuxt) {
       }, { method: 'error' })
     }
     nuxt._perf?.startPhase('server:setup')
+    await serverBuilderPreloads.get(nuxt)
     await loaded.bundle(nuxt)
     nuxt._perf?.endPhase('server:setup')
   } catch (error: any) {
@@ -232,7 +248,7 @@ async function loadAppBuilderMeta (nuxt: Nuxt, required: boolean): Promise<NuxtB
   }
 }
 
-type LoadedServerBuilder = Omit<NonNullable<Nuxt['_serverBuilder']>, 'name'>
+type LoadedServerBuilder = Omit<NonNullable<Nuxt['_serverBuilder']>, 'name'> & { preload?: () => Promise<unknown> }
 
 async function importServerBuilder (nuxt: Nuxt, builder: string): Promise<LoadedServerBuilder> {
   // prefer our own dependency tree before walking up from rootDir

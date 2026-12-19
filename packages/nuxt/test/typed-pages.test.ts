@@ -81,6 +81,55 @@ describe('typed pages', () => {
     expect(dts).toContain(`'from-module'`)
     expect(pagesExtendCalls).toBe(1)
   })
+
+  it('skips generating typed-router.d.ts during production builds without typeCheck while keeping type references', async () => {
+    const buildDir = mkdtempSync(join(tmpdir(), 'nuxt-typed-pages-prod-'))
+    onTestFinished(() => rmSync(buildDir, { recursive: true, force: true }))
+
+    const nuxt = await loadNuxt({
+      cwd: pagesFixtureDir,
+      ready: true,
+      overrides: {
+        dev: false,
+        _prepare: false,
+        buildDir,
+        typesDir: buildDir,
+        typescript: { typeCheck: false },
+        experimental: { typedPages: true },
+      },
+    })
+    onTestFinished(() => nuxt.close())
+
+    rmSync(buildDir, { recursive: true, force: true })
+    await runWithNuxtContext(nuxt, () => nuxt.callHook('app:templatesGenerated', {} as any, [], undefined))
+    await writeTypes(nuxt)
+
+    expect(existsSync(join(buildDir, 'types/typed-router.d.ts'))).toBe(false)
+    expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types/typed-router.d.ts')
+    expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types="vue-router/auto-routes"')
+
+    const probeRoot = mkdtempSync(join(tmpdir(), 'nuxt-router-import-probe-'))
+    onTestFinished(() => rmSync(probeRoot, { recursive: true, force: true }))
+    const routerDir = join(probeRoot, 'node_modules/vue-router')
+    mkdirSync(routerDir, { recursive: true })
+    writeFileSync(join(routerDir, 'package.json'), JSON.stringify({
+      name: 'vue-router',
+      type: 'module',
+      exports: { './unplugin': './unplugin.mjs' },
+    }))
+    writeFileSync(join(routerDir, 'unplugin.mjs'), 'throw new Error("production evaluated vue-router/unplugin")\n')
+    const { setupTypedRouter } = await import('../src/pages/typed-router.ts')
+    const originalAppDir = nuxt.options.appDir
+    nuxt.options.appDir = probeRoot
+    try {
+      await expect(setupTypedRouter(nuxt, {
+        originalPagePaths: new WeakMap(),
+        resolvePages: () => Promise.reject(new Error('production scanned typed pages')),
+      })).resolves.toBe(true)
+    } finally {
+      nuxt.options.appDir = originalAppDir
+    }
+  })
 })
 
 describe('pages without a usable vue-router', () => {

@@ -10,6 +10,8 @@ import type { Import, Unimport } from 'unimport'
 import { createUnimport, scanDirExports } from 'unimport'
 import type { Plugin } from 'vite'
 import { registry as scriptRegistry } from '@nuxt/scripts/registry'
+import { runWithNuxtContext } from '@nuxt/kit'
+import { createApp } from '../src/core/app.ts'
 import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from '../src/imports/transform.ts'
 import { defaultPresets, removedImports, scriptsStubsPreset } from '../src/imports/presets.ts'
 import { loadNuxt } from '../src/index.ts'
@@ -555,5 +557,152 @@ describe('imports:signature', () => {
   ])('changes with %s', async (_, code) => {
     const signature = await signatureOf('export const useCounter = () => 1\n')
     expect(await signatureOf(code)).not.toBe(signature)
+  })
+})
+
+describe('imports regeneration', () => {
+  it('applies declaration-only changes made by imports:extend', async () => {
+    let dtsDisabled = false
+    let ctx: Unimport | undefined
+    const nuxt = await loadNuxt({
+      cwd: fileURLToPath(new URL('./imports-preset-fixture', import.meta.url)),
+      ready: false,
+      overrides: { dev: true, imports: { scan: false } },
+    })
+    onTestFinished(() => nuxt.close())
+    nuxt.hook('imports:context', (context) => { ctx = context })
+    nuxt.hook('imports:extend', (imports) => {
+      imports.push({ name: 'ref', as: 'declarationRefreshProbe', from: 'vue', dtsDisabled })
+    })
+    await nuxt.ready()
+    expect((await ctx!.getImports()).find(i => i.as === 'declarationRefreshProbe')?.dtsDisabled).toBe(false)
+    expect(await ctx!.generateTypeDeclarations()).toContain('declarationRefreshProbe')
+
+    const requests: unknown[] = []
+    nuxt.hook('builder:generateApp', (options) => { requests.push(options) })
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'unchanged-refresh-trigger.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(requests).toEqual([])
+    expect(await ctx!.generateTypeDeclarations()).toContain('declarationRefreshProbe')
+
+    dtsDisabled = true
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'declaration-refresh-trigger.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(requests).toHaveLength(1)
+    expect((await ctx!.getImports()).find(i => i.as === 'declarationRefreshProbe')?.dtsDisabled).toBe(true)
+    expect(await ctx!.generateTypeDeclarations()).not.toContain('declarationRefreshProbe')
+  })
+
+  it('keeps duplicate-import warnings across an unchanged regeneration', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-import-problems-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    await mkdir(join(root, 'composables'))
+    await writeFile(join(root, 'composables/a.ts'), 'export const useDuplicateProbe = () => 1\n')
+    await writeFile(join(root, 'composables/b.ts'), 'export const useDuplicateProbe = () => 2\n')
+    const warnings: string[] = []
+    const nuxt = await loadNuxt({
+      cwd: root,
+      ready: false,
+      overrides: {
+        srcDir: root,
+        dev: true,
+        devtools: { enabled: false },
+        imports: { warn: (message) => { warnings.push(message) } },
+      },
+    })
+    onTestFinished(() => nuxt.close())
+    const duplicates = () => warnings.filter(message => message.includes('useDuplicateProbe'))
+    await nuxt.ready()
+    expect(duplicates()).toHaveLength(1)
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'unchanged-imports-trigger.mjs', write: false }] as any,
+      undefined,
+    ))
+    await writeFile(join(root, 'composables/c.ts'), 'export const useUnrelatedProbe = () => 3\n')
+    await runWithNuxtContext(nuxt, () => nuxt.callHook('builder:watch', 'add', 'composables/c.ts'))
+    expect(duplicates()).toHaveLength(1)
+  })
+
+  it('retries publishing templates after a failed template update with the same imports', async () => {
+    let extra = false
+    let failNext = true
+    let publishAttempts = 0
+    let ctx: Unimport | undefined
+    const nuxt = await loadNuxt({
+      cwd: fileURLToPath(new URL('./imports-preset-fixture', import.meta.url)),
+      ready: false,
+      overrides: { dev: true, imports: { scan: false } },
+    })
+    onTestFinished(() => nuxt.close())
+    nuxt.hook('imports:context', (context) => { ctx = context })
+    nuxt.hook('imports:extend', (imports) => {
+      if (extra) {
+        imports.push({ name: 'ref', as: 'retryProbe', from: 'vue' })
+      }
+    })
+    await nuxt.ready()
+    nuxt.hook('builder:generateApp', () => {
+      publishAttempts++
+      if (failNext) {
+        failNext = false
+        throw new Error('template update failed')
+      }
+    })
+
+    extra = true
+    await expect(runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-1.mjs', write: false }] as any,
+      undefined,
+    ))).rejects.toThrow('template update failed')
+    expect(publishAttempts).toBe(1)
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-2.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(2)
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-3.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(2)
+
+    failNext = true
+    extra = false
+    await expect(runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'revert-trigger-1.mjs', write: false }] as any,
+      undefined,
+    ))).rejects.toThrow('template update failed')
+    expect(publishAttempts).toBe(3)
+
+    extra = true
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'revert-trigger-2.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(4)
+    expect((await ctx!.getImports()).some(i => i.as === 'retryProbe')).toBe(true)
   })
 })

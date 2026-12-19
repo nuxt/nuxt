@@ -50,41 +50,45 @@ import { BuildReportPlugin } from './plugins/build-report.ts'
 import { isNavigationRequest, warmupViteServer } from './utils/warmup.ts'
 
 export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
-  const entry = await resolvePath(resolveAppEntry(nuxt))
-
   nuxt.options.modulesDir.push(distDir)
 
   const nitro = nuxt.options.dev ? tryUseNitro() : undefined
 
-  const allowDirs = removeNestedDirs([
-    nuxt.options.appDir,
-    nuxt.options.workspaceDir,
-    ...nuxt.options.modulesDir,
-    ...getAncestorModulesDirs(nuxt.options.rootDir),
-    ...getLayerDirectories(nuxt).map(d => d.root),
-    ...Object.values(nuxt.apps).flatMap(app => [
-      ...app.components.map(c => dirname(c.filePath)),
-      ...app.plugins.map(p => dirname(p.src)),
-      ...app.middleware.map(m => dirname(m.path)),
-      ...Object.values(app.layouts || {}).map(l => dirname(l.file)),
-      dirname(nuxt.apps.default!.rootComponent!),
-      dirname(nuxt.apps.default!.errorComponent!),
-    ]),
-  ]).filter(d => existsSync(d))
+  const allowDirs = nuxt.options.dev
+    ? removeNestedDirs([
+        nuxt.options.appDir,
+        nuxt.options.workspaceDir,
+        ...nuxt.options.modulesDir,
+        ...getAncestorModulesDirs(nuxt.options.rootDir),
+        ...getLayerDirectories(nuxt).map(d => d.root),
+        ...Object.values(nuxt.apps).flatMap(app => [
+          ...app.components.map(c => dirname(c.filePath)),
+          ...app.plugins.map(p => dirname(p.src)),
+          ...app.middleware.map(m => dirname(m.path)),
+          ...Object.values(app.layouts || {}).map(l => dirname(l.file)),
+          dirname(nuxt.apps.default!.rootComponent!),
+          dirname(nuxt.apps.default!.errorComponent!),
+        ]),
+      ]).filter(d => existsSync(d))
+    : []
 
   const { $client, $server } = nuxt.options.vite
   const viteConfig = resolveViteOptions(nuxt)
 
-  let fsDeny: string[] | undefined
-  if (nuxt.options.dev) {
-    // a configured `server.fs.deny` replaces Vite's defaults
-    const defaultDeny = viteConfig.server?.fs?.deny ? [] : (await resolveConfig({ configFile: false, envDir: false, logLevel: 'silent' }, 'serve')).server.fs.deny
-    fsDeny = [...defaultDeny, '**/app-secret', ...getServerOutputDeny(nuxt, nitro?.options.output)]
-  }
+  const [entry, vue, postcssPlugins, fsDeny] = await Promise.all([
+    resolvePath(resolveAppEntry(nuxt)),
+    resolveVueIntegration(nuxt, viteConfig),
+    resolvePostcssPlugins<PostcssPlugin>(nuxt),
+    nuxt.options.dev
+      ? (async () => {
+          // a configured `server.fs.deny` replaces Vite's defaults
+          const defaultDeny = viteConfig.server?.fs?.deny ? [] : (await resolveConfig({ configFile: false, envDir: false, logLevel: 'silent' }, 'serve')).server.fs.deny
+          return [...defaultDeny, '**/app-secret', ...getServerOutputDeny(nuxt, nitro?.options.output)]
+        })()
+      : Promise.resolve(undefined),
+  ])
 
   const mockEmpty = resolveModulePath('mocked-exports/empty', { from: import.meta.url })
-
-  const vue = await resolveVueIntegration(nuxt, viteConfig)
 
   const helper = nuxt.options.nitro.imports !== false ? '' : 'globalThis.'
 
@@ -181,7 +185,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
       },
       css: {
         postcss: {
-          plugins: await resolvePostcssPlugins<PostcssPlugin>(nuxt),
+          plugins: postcssPlugins,
         },
       },
       define: {

@@ -130,6 +130,8 @@ async function initNuxt (nuxt: Nuxt) {
     }
   }
 
+  const packageJSONPromise = readPackageJSON(nuxt.options.rootDir).catch(() => ({}) as PackageJson)
+
   await loadServerBuilder(nuxt)
 
   if (nuxt.options.dev) {
@@ -155,7 +157,7 @@ async function initNuxt (nuxt: Nuxt) {
     }
   })
 
-  const packageJSON = await readPackageJSON(nuxt.options.rootDir).catch(() => ({}) as PackageJson)
+  const packageJSON = await packageJSONPromise
   nuxt._dependencies = new Set([...Object.keys(packageJSON.dependencies || {}), ...Object.keys(packageJSON.devDependencies || {})])
   nuxt['~runtimeDependencies'] = [...runtimeDependencies]
 

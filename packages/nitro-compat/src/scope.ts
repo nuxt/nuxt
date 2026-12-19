@@ -596,8 +596,8 @@ function resolveFile (specifier: string, options: ResolverOptions): string | und
  * of copied nitro internals, `useStorage` cache key layout, render-hook body replacement.
  *
  * Removal checklist: this package; the `nitroLegacy` option (`schema/types/nitro.ts`,
- * `nuxt/config/resolve/nitro.ts`); in `@nuxt/nitro-server`, the `createNitroCompat` calls in
- * `index.ts`, the `#nuxt-compat/runtime` virtual, the stub it falls back to and the
+ * `nuxt/config/resolve/nitro.ts`); in `@nuxt/nitro-server`, the `createNitroCompat` call in
+ * `bundle.ts`, the `#nuxt-compat/runtime` virtual, the stub it falls back to and the
  * `legacyCompat` branches reading it, the `render:before` and `render:response` hooks with
  * their types in `augments.ts` and `templates.ts`, and the `keep` argument of
  * `setupScanSuffixes`; the `nitro-legacy` and `nitro-module-compat` fixtures.
@@ -605,7 +605,7 @@ function resolveFile (specifier: string, options: ResolverOptions): string | und
  * Returns a callback that absorbs registrations made after the build config was assembled,
  * to call once the nitro instance exists, and whether the layer is installed.
  */
-export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, legacy: ResolvedNitroLegacyOptions, modulePresets: LegacyImportsPreset[], options: SetupNitroCompatOptions = {}): Promise<{ registerLateScope: (nitro: Pick<Nitro, 'options' | 'hooks'>) => void, isActive: () => boolean }> {
+export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, legacy: ResolvedNitroLegacyOptions, modulePresets: LegacyImportsPreset[] | (() => Promise<LegacyImportsPreset[]>), options: SetupNitroCompatOptions = {}): Promise<{ registerLateScope: (nitro: Pick<Nitro, 'options' | 'hooks'>) => void, isActive: () => boolean }> {
   const { installedModules = [], unusedVariants = [], migratedPlugins: v3Plugins = new Set() } = options
   previousParsedImports = parsedImports
   parsedImports = new Map()
@@ -1261,19 +1261,31 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     return `export const entryURL = ${entry ? JSON.stringify(entry) : 'import.meta.url'}\n`
   }
 
+  const resolveModulePresets = typeof modulePresets === 'function'
+    ? modulePresets
+    : () => Promise.resolve(modulePresets)
+
+  const renderBarrel = (presets: LegacyImportsPreset[]) => [
+    ...renderPresetReExports(presets),
+    ...nitroConfig.imports ? [`export * from '#imports'`] : [],
+  ].join('\n')
+
   // `#imports` in module code keeps resolving to the server auto-import registry, which no
   // longer carries the v2 names; those are exported first so they win over the portable ones
   const importsBarrel = '#nuxt-compat/imports'
-  nitroConfig.virtual[importsBarrel] = [
-    ...renderPresetReExports(modulePresets),
-    ...nitroConfig.imports ? [`export * from '#imports'`] : [],
-  ].join('\n')
+  nitroConfig.virtual[importsBarrel] = typeof modulePresets === 'function'
+    ? async () => renderBarrel(await resolveModulePresets())
+    : renderBarrel(modulePresets)
 
   // nitro's own auto-import pass skips `node_modules` and follows the `nitroLegacy`
   // toggles, while module code needs the v2 names either way; injecting from inside the
   // transform keeps late-registered scope working
-  const unimport = createUnimport({ presets: modulePresets })
-  await unimport.init()
+  let unimportPromise: Promise<Unimport> | undefined
+  const getUnimport = () => unimportPromise ??= resolveModulePresets().then(async (presets) => {
+    const instance = createUnimport({ presets })
+    await instance.init()
+    return instance
+  })
 
   const plugin = createLegacyResolvePlugin(
     id => active ? scopeFor(id) : undefined,
@@ -1283,7 +1295,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     },
     invalidateScopeCache,
     importsBarrel,
-    unimport,
+    getUnimport,
     nuxt.options.rootDir,
     id => [...v3Plugins].some(plugin => registrationPaths(plugin).includes(normalize(id.replace(/\?.*$/, '')))),
     id => virtualSources.get(id),
@@ -1376,7 +1388,7 @@ function createLegacyResolvePlugin (
   addFile: (id: string, scope: CompatScope) => void,
   invalidateScope: (id?: string) => void,
   importsBarrel: string,
-  unimport: Unimport,
+  getUnimport: () => Promise<Unimport>,
   rootDir: string,
   isV3PluginFile: (id: string) => boolean,
   virtualSource: (id: string) => string | undefined,
@@ -1509,7 +1521,7 @@ function createLegacyResolvePlugin (
       const wantsImports = scope.imports && !migrated
 
       // Unimport edits the same original offsets, so both passes share one `MagicString`
-      const injected = wantsImports && TRANSFORMABLE_RE.test(id) ? await unimport.injectImports(code, id) : undefined
+      const injected = wantsImports && TRANSFORMABLE_RE.test(id) ? await (await getUnimport()).injectImports(code, id) : undefined
       const source = injected?.s ?? new MagicString(code)
       let changed = !!injected?.imports.length
       for (const specifier of specifiers) {

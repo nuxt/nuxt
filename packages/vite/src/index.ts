@@ -1,8 +1,14 @@
 import type { NuxtBuilder, NuxtBuilderMeta, ViteConfig } from 'nuxt/schema'
 import type { EnvironmentOptions } from 'vite'
 
+let viteModule: Promise<typeof import('./vite.ts')> | undefined
+
+export const preload = (): Promise<unknown> => {
+  return viteModule ??= import('./vite.ts')
+}
+
 export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
-  const { bundle } = await import('./vite.ts')
+  const { bundle } = await (viteModule ??= import('./vite.ts'))
   return bundle(nuxt)
 }
 
