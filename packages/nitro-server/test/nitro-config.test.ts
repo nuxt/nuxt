@@ -873,6 +873,7 @@ describe('nitro config from nuxt options', () => {
     ['unrelated rules', { '/other/**': { headers: { 'x-test': 'other' } } }, true],
     ['all islands', { '/__nuxt_island/**': { headers: { 'x-test': 'island' } } }, false],
     ['one island URL', { '/__nuxt_island/Foo_abc.json': { headers: { 'x-test': 'specific' } } }, false],
+    ['custom module rule on islands', { '/__nuxt_island/**': { auth: true } as any }, false],
   ] as const)('sets `islandInProcess` appropriately with %s', async (_name, routeRules, enabled) => {
     await withNitro({ experimental: { componentIslands: 'v2' }, routeRules }, async (_nitro, config) => {
       const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
@@ -880,14 +881,33 @@ describe('nitro config from nuxt options', () => {
     })
   })
 
-  it('disables in-process islands when island middleware is registered', async () => {
+  it.each([
+    ['island middleware', [{ route: '/__nuxt_island/**', middleware: true }]],
+    ['wildcard root middleware', [{ route: '/*', middleware: true }]],
+    ['parameterized middleware', [{ route: '/:scope/**', middleware: true }]],
+    ['custom non-middleware island route handler', [{ route: '/__nuxt_island/**', middleware: false }]],
+  ] as const)('disables in-process islands when %s is registered', async (_name, entries) => {
     const dir = await mkdtemp(join(tmpdir(), 'island-middleware-'))
     onTestFinished(() => rm(dir, { recursive: true, force: true }))
-    const handler = join(dir, 'middleware.ts')
+    const handler = join(dir, 'handler.ts')
     writeFileSync(handler, 'export default () => undefined')
     await withNitro({
       experimental: { componentIslands: 'v2' },
-      serverHandlers: [{ route: '/__nuxt_island/**', middleware: true, handler }],
+      serverHandlers: entries.map(e => ({ ...e, handler })),
+    }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it('disables in-process islands when a user Nitro server plugin is registered', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'island-plugin-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const plugin = join(dir, 'auth.ts')
+    writeFileSync(plugin, 'export default () => {}')
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      nitro: { plugins: [plugin] },
     }, async (_nitro, config) => {
       const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
       expect(await generate()).toContain('export const islandInProcess = false')

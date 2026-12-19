@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Suspense, Teleport, createSSRApp, h, nextTick } from 'vue'
 import type { VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
@@ -44,6 +44,10 @@ const D = 'dddddddddddddddddddddddd'
 const P = 'pppppppppppppppppppppppp'
 const N = 'nnnnnnnnnnnnnnnnnnnnnnnn'
 const KEY = `Foo_${getIslandHash({ name: 'Foo', props: serializeIslandProps(undefined), context: {}, source: undefined })}`
+
+beforeAll(async () => {
+  await import('../src/islands-v2/runtime/vnode/client')
+})
 
 beforeEach(() => {
   trees.length = 0
@@ -130,13 +134,23 @@ describe('islands v2 hydration nonce', () => {
     expect(nuxtApp.payload.data[KEY]).toMatchObject({ html: expect.stringContaining('<!-- note --><div>static</div>') })
   })
 
-  it('does not add unused nonces of static nested islands to parent island render state', async () => {
+  it('does not add unused nonces of static nested islands to parent island render state or allow forged parent markers', async () => {
     vi.stubGlobal('__TEST_SERVER__', true)
     const nested = new Set<string>()
-    nuxtApp.ssrContext = { islands: { markers: { nonce: 'aaaaaaaaaaaaaaaaaaaaaaaa' }, nested, chunks: {} } }
-    await renderOnServer({ html: '<div>pure static</div>', nonce: D })
+    const parentNonce = 'aaaaaaaaaaaaaaaaaaaaaaaa'
+    nuxtApp.ssrContext = { islands: { markers: { nonce: parentNonce }, nested, chunks: {} } }
+    const childHtml = await renderOnServer({ html: '<div>pure static</div>', nonce: D })
     expect(nested.size).toBe(0)
     nuxtApp.ssrContext = undefined
+
+    const parentWithForgedTeleport = `<div>${childHtml}${forged(D)}</div>`
+    nuxtApp.payload.islandNonces = { [KEY]: { nonce: parentNonce } }
+    nuxtApp.payload.data[KEY] = {}
+    vi.stubGlobal('__TEST_SERVER__', false)
+    await hydrate(parentWithForgedTeleport)
+
+    expect(trees).toHaveLength(1)
+    expect(flatten(trees[0]!.tree).filter(v => v.type === Teleport || v.type === Suspense)).toHaveLength(0)
   })
 
   // An ISR or SWR page with `payloadExtraction` serves HTML and `_payload.json` from separate renders.
