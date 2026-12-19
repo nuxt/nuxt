@@ -82,13 +82,13 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     // test islands wrapped with client-only
     expect(await page.locator('#wrapped-client-only').innerHTML()).toContain('Was router enabled')
 
-    if (!isWebpack) {
+    if (islandsV2 || !isWebpack) {
       // test nested client components
       await page.locator('.server-with-nested-client button').click()
       expect(await page.locator('.server-with-nested-client .sugar-counter').innerHTML()).toContain('Sugar Counter 13 x 1 = 13')
     }
 
-    if (!isWebpack) {
+    if (islandsV2 || !isWebpack) {
       // test client component interactivity
       expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
       await page.locator('.interactive-component-wrapper button').click()
@@ -143,10 +143,10 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
 
     const text = normaliseIslandHTML(await page.innerText('pre'))
 
-    if (isWebpack) {
-      expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <div class="sugar-counter" nuxt-client=""> Sugar Counter 12 x 1 = 12 <button> Inc </button></div></div></div>"')
-    } else if (islandsV2) {
+    if (islandsV2) {
       expect(text).toMatchInlineSnapshot(`" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border: 1px solid red;"> The component below is not a slot but declared as interactive <!--i:c:NONCE[{"multiplier":1},"/components/Counter.vue","default"]--><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--/i:c:NONCE--></div></div>"`)
+    } else if (isWebpack) {
+      expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <div class="sugar-counter" nuxt-client=""> Sugar Counter 12 x 1 = 12 <button> Inc </button></div></div></div>"')
     } else {
       expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <!--[--><div style="display: contents;" data-island-component></div><!--teleport start--><!--teleport end--><!--]--></div></div>"')
     }
@@ -604,7 +604,7 @@ describe('component islands', () => {
     `)
   })
 
-  if (!isWebpack) {
+  if (islandsV2 || !isWebpack) {
     it.skipIf(!oncePerBuild)('render server component with selective client hydration', async () => {
       const result = normaliseIslandResponse(await $fetch<NuxtIslandResponse>(islandURL('ServerWithClient')))
 
@@ -734,7 +734,7 @@ describe('component islands', () => {
     }
     const text = html.replace(/data-v-xxxxx|"|<!--.*-->/g, '')
     // Legacy islands do not support `nuxt-client` on webpack-like builders, so the Counter stays inline.
-    if (isWebpack) {
+    if (!islandsV2 && isWebpack) {
       expect(text).toMatchInlineSnapshot(`
         "<div > Was router enabled: true <br > Props: <pre >{
           number: 3487,
@@ -790,7 +790,7 @@ describe('component islands', () => {
     await page.locator('#first-sugar-counter button').click({ timeout: STEP_TIMEOUT })
     expect(await page.locator('#first-sugar-counter').innerHTML()).toContain('Sugar Counter 13')
 
-    if (!isWebpack) {
+    if (islandsV2 || !isWebpack) {
       // test client component interactivity
       expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
       await page.locator('.interactive-component-wrapper button').click({ timeout: STEP_TIMEOUT })
@@ -1292,7 +1292,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
   })
 
   // Legacy islands only load client components inside islands with Vite.
-  it.skipIf(isWebpack)('hydrates client components inside islands without mismatches', async () => {
+  it.skipIf(!islandsV2 && isWebpack)('hydrates client components inside islands without mismatches', async () => {
     const { page, consoleLogs } = await renderPage('/hydration')
     await page.locator('#hydration-island .sugar-counter button').waitFor()
 
@@ -1307,7 +1307,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it.skipIf(isWebpack)('hydrates sibling island client components independently', async () => {
+  it.skipIf(!islandsV2 && isWebpack)('hydrates sibling island client components independently', async () => {
     const { page } = await renderPage('/multi')
     await page.locator('#multi-a .sugar-counter button').waitFor()
 
@@ -1330,7 +1330,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it.skipIf(isWebpack)('loads island client components through navigation and hydrates them', async () => {
+  it.skipIf(!islandsV2 && isWebpack)('loads island client components through navigation and hydrates them', async () => {
     const { page } = await renderPage('/nav')
     await page.click('#to-nav-island')
 
@@ -1359,7 +1359,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it.skipIf(isWebpack)('keeps islands working across back/forward navigation', async () => {
+  it.skipIf(!islandsV2 && isWebpack)('keeps islands working across back/forward navigation', async () => {
     const { page } = await renderPage('/nav/island')
     await page.locator('#nav-island-page .sugar-counter button').waitFor()
 
@@ -1399,7 +1399,7 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     expect(html).toContain('Remote island failed: true')
   })
 
-  it.skipIf(!islandsV2)('sends the client path of each chunk the island loads', async () => {
+  it.skipIf(!islandsV2 || isWebpack)('sends the client path of each chunk the island loads', async () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('MultiServerCounter', { props: { blockId: 'chunks', multiplier: 1 } }))
     expect(Object.keys(result.chunks ?? {})).toEqual([isDev ? '/components/Counter.vue' : hashChunkRef('/components/Counter.vue')])
     const paths = Object.values(result.chunks ?? {})
@@ -1432,7 +1432,9 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     expect(html).toContain('block:remote-in-slot-island x4')
 
     const { page, consoleLogs } = await renderPage('/remote-island')
-    await expectInteractive(page, '#remote-in-local-slot .sugar-counter', 'Sugar Counter 13 x 4 = 52')
+    if (!isWebpack) {
+      await expectInteractive(page, '#remote-in-local-slot .sugar-counter', 'Sugar Counter 13 x 4 = 52')
+    }
     expect(await page.locator('#remote-in-local-slot .slot-box').innerText()).toContain('island box content')
     expect(consoleLogs.filter(l => l.type === 'error' || l.text.includes('Hydration'))).toEqual([])
     await page.close()

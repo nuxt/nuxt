@@ -877,7 +877,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const hasParallelPlugins = ${pluginsUse('parallel')}`,
       `export const hasPluginHooks = ${pluginsUse('hasHooks')}`,
       `export const hasIslandOptOutPlugins = ${pluginsUse('hasEnv')}`,
-      `export const islandsV2Enabled = ${isIslandsV2(ctx.nuxt.options.experimental.componentIslands)}`,
+      `export const islandsV2Enabled = ${componentIslands && isIslandsV2(ctx.nuxt.options.experimental.componentIslands)}`,
     ].join('\n\n')
   },
 }

@@ -407,7 +407,7 @@ describe('template diagnostics in a Nuxt app', () => {
   })
 
   it('registers on `vue.compilerOptions` without writing to the builder options', async () => {
-    const { nuxt, compile, printed } = await loadApp(pages, { experimental: { compilerComponentResolution: false } })
+    const { nuxt, compile, printed } = await loadApp(pages, { experimental: { compilerComponentResolution: false, componentIslands: false } })
 
     expect(nuxt.options.vue.compilerOptions.nodeTransforms).toHaveLength(1)
     expect(nuxt.options.vite.vue.template.compilerOptions).toBeUndefined()
@@ -492,7 +492,7 @@ describe('template diagnostics in a Nuxt app', () => {
   })
 
   it('can be disabled', async () => {
-    const { nuxt } = await loadApp(pages, { experimental: { templateDiagnostics: false, compilerComponentResolution: false } })
+    const { nuxt } = await loadApp(pages, { experimental: { templateDiagnostics: false, compilerComponentResolution: false, componentIslands: false } })
     expect(nuxt.options.vue.compilerOptions.nodeTransforms).toBeUndefined()
     expect(nuxt.options.vite.vue.template.compilerOptions).toBeUndefined()
     expect(nuxt.options.webpack.loaders.vue.compilerOptions).toBeUndefined()

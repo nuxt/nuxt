@@ -12,8 +12,8 @@ export const isTestingAppManifest = process.env.TEST_MANIFEST !== 'manifest-off'
 
 export const asyncContext = process.env.TEST_CONTEXT === 'async'
 
-/** Whether the fixture matrix runs the islands suite against `experimental.componentIslands: 'v2'`. */
-export const islandsV2 = process.env.TEST_ISLANDS === 'v2'
+/** Whether the fixture matrix runs the islands suite against islands v2 (the Nuxt 5 default). */
+export const islandsV2 = process.env.TEST_ISLANDS !== 'v1'
 
 /** Whether to resolve template components with the build transform rather than in the template compiler. */
 export const legacyComponentResolution = process.env.TEST_COMPONENT_RESOLUTION === 'legacy'

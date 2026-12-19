@@ -73,7 +73,7 @@ interface FixtureMatrixEntry {
   builder: 'vite' | 'rsbuild' | 'rspack' | 'webpack'
   context: 'async' | 'default'
   manifest: 'manifest-on' | 'manifest-off'
-  islands?: 'v2'
+  islands?: 'v1' | 'v2'
   legacyComponentResolution?: boolean
   nitro?: 2
 }
@@ -92,10 +92,10 @@ const fixtureMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on' },
 ]
 
-// The same islands suite against the islands v2 fixture, on the builders that implementation supports.
-const islandsV2Matrix: FixtureMatrixEntry[] = [
-  { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', islands: 'v2' },
-  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', islands: 'v2' },
+// Re-runs the islands suite against legacy v1 while both implementations exist.
+const islandsV1Matrix: FixtureMatrixEntry[] = [
+  { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', islands: 'v1' },
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', islands: 'v1' },
 ]
 
 // re-runs the basic fixture with `experimental.compilerComponentResolution` disabled
@@ -226,7 +226,7 @@ export default defineConfig({
           benchmark: { include: ['test/bench/renderer.bench.ts'] },
         },
       },
-      ...[...fixtureMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix, ...islandsV2Matrix].map(entry => ({
+      ...[...fixtureMatrix, ...legacyComponentResolutionMatrix, ...nitropackMatrix, ...islandsV1Matrix].map(entry => ({
         plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)' })],
         test: {
           name: fixtureProjectName(entry),

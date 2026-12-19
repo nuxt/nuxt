@@ -70,7 +70,8 @@ describe('remote island response helpers', () => {
   it.each([
     ['the string form', 'v2', true],
     ['the object form', { version: 'v2', remoteIsland: true }, true],
-    ...[true, false, 'auto', { remoteIsland: true }, { selectiveClient: 'deep' }].map(value => [`${JSON.stringify(value)}`, value, false]),
+    ...[true, 'auto', 'local', 'local+remote', { remoteIsland: true }, { selectiveClient: 'deep' }].map(value => [`${JSON.stringify(value)}`, value, true]),
+    ...[false, 'v1', { version: 'v1' }, { version: 'v1', remoteIsland: true }].map(value => [`${JSON.stringify(value)}`, value, false]),
   ] as [string, Parameters<typeof isIslandsV2>[0], boolean][])('isIslandsV2 on %s', (_, value, expected) => {
     expect(isIslandsV2(value)).toBe(expected)
   })
