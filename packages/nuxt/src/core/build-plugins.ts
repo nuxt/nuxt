@@ -1,5 +1,4 @@
 import { join } from 'pathe'
-import { resolveModulePath } from 'exsolve'
 import { addBuildPlugin } from '@nuxt/kit'
 import type { Unimport } from 'unimport'
 import type { Nuxt } from 'nuxt/schema'
@@ -57,7 +56,7 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
       sourcemap: !!nuxt.options.sourcemap.server,
       transformerOptions: {
         ...nuxt.options.optimization.asyncTransforms,
-        helperModule: resolveModulePath('unctx', { from: import.meta.url, try: true }) ?? 'unctx',
+        helperModule: '#app/internal/execute-async',
       },
     }), { client: false })
 
