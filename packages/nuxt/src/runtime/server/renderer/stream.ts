@@ -244,6 +244,9 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     body: [],
     bodyAppend: [],
   }
+  if (NUXT_CSP && cspState) {
+    applyCspHeader(cspState, event)
+  }
   const hooks = instance.hooks
   const renderHtmlResult = hooks.callHook('render:html', shellContext, { event: hookEvent, streaming: true })
   if (renderHtmlResult instanceof Promise) { await renderHtmlResult }
@@ -262,10 +265,6 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     reader.cancel().catch(() => {})
     event.res.headers.delete('link')
     throw error
-  }
-
-  if (NUXT_CSP && cspState) {
-    applyCspHeader(cspState, event)
   }
 
   ssrContext['~headersSent'] = true

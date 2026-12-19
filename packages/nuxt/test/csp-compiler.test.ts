@@ -180,7 +180,7 @@ describe('compileCspRendererConfig', () => {
     expect(cfg.hasSri).toBe(true)
     expect(cfg.hasSsgMeta).toBe(true)
     expect(cfg.hasRouteRules).toBe(false)
-    expect(cfg.policy?.hashHeaderTemplate).toBeUndefined()
+    expect(cfg.policy?.hashHeaderTemplate).toBeDefined()
   })
 
   it('enables hasRuntimeHash when cached routes exist or nonce is false', () => {

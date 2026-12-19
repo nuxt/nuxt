@@ -346,6 +346,13 @@ export interface NuxtHooks {
    * @returns Promise
    */
   'build:manifest': (manifest: NuxtManifest) => HookResult
+  /**
+   * Called after build-time client Subresource Integrity digests have been computed,
+   * allowing modules to inspect or add integrity hashes (for example, for static files in `public/`).
+   * @param hashes Map of asset paths (relative to `buildAssetsDir`, root-relative `/...`, or full URLs) to SRI integrity strings
+   * @returns Promise
+   */
+  'csp:sriHashes': (hashes: Record<string, string>) => HookResult
 
   /**
    * Called in a production build when a bundle starts. Bundles may build concurrently, so

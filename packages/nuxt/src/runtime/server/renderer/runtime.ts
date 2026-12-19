@@ -134,6 +134,12 @@ export interface NuxtRequestState {
   '~response-headers'?: Headers
   /** Per-request CSP nonce generated for an uncached SSR render. */
   '~cspNonce'?: string
+  /** Full HTTP CSP header computed during prerender, including directives stripped from `<meta>`. */
+  '~cspHeader'?: string
+  /** Target CSP header name (`content-security-policy` or `content-security-policy-report-only`) during prerender. */
+  '~cspHeaderName'?: string
+  /** `Reporting-Endpoints` header value computed during prerender, when configured. */
+  '~cspReportingEndpoints'?: string
 }
 
 export function getRequestState (event: RendererEvent): NuxtRequestState | undefined {

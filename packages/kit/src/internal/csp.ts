@@ -774,18 +774,6 @@ export function compileCspRendererConfig (
   const hasSsgMeta = allPolicies.some(p => p.ssgMeta)
   const hasRouteRules = cspRuleEntries.length > 0
 
-  const stripUnused = (policy: CompiledCSPPolicy): CompiledCSPPolicy => {
-    if (hasRuntimeHash || !policy.hashHeaderTemplate) {
-      return policy
-    }
-    const { hashHeaderTemplate: _, ...rest } = policy
-    return rest
-  }
-
-  const trimmedRoutePolicies = Object.keys(routePolicies).length > 0
-    ? Object.fromEntries(Object.entries(routePolicies).map(([k, v]) => [k, stripUnused(v)]))
-    : undefined
-
   return {
     enabled: true,
     hasNonce,
@@ -793,7 +781,7 @@ export function compileCspRendererConfig (
     hasSri,
     hasSsgMeta,
     hasRouteRules,
-    policy: (globalPolicy && !hasFalseRouteCsp) ? stripUnused(globalPolicy) : undefined,
-    ...(trimmedRoutePolicies && { routePolicies: trimmedRoutePolicies }),
+    policy: (globalPolicy && !hasFalseRouteCsp) ? globalPolicy : undefined,
+    ...(Object.keys(routePolicies).length > 0 && { routePolicies }),
   }
 }

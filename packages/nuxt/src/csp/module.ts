@@ -78,6 +78,7 @@ export default defineNuxtModule({
       const BASE_RE = new RegExp(`^${escapeRE(buildAssetsDir)}`)
 
       let sriHashes: Record<string, string> = {}
+      let finalizedSriHashes: Promise<string> | undefined
 
       addClientBuildState<Record<string, string>>('sri-hashes', {
         save: () => sriHashes,
@@ -88,7 +89,10 @@ export default defineNuxtModule({
         },
       }, nuxt)
 
-      setBuildOutput('sriHashes', () => waitForClientBuild(nuxt).then(() => `export default ${JSON.stringify(sriHashes)}`), nuxt)
+      setBuildOutput('sriHashes', () => finalizedSriHashes ??= waitForClientBuild(nuxt).then(async () => {
+        await nuxt.callHook('csp:sriHashes', sriHashes)
+        return `export default ${JSON.stringify(sriHashes)}`
+      }), nuxt)
 
       if (nuxt.options.builder === '@nuxt/vite-builder') {
         addVitePlugin({

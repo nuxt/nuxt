@@ -9,6 +9,7 @@ import { SpaCspPlugin, applyDevSpaCsp, applyStaticSpaCsp } from '../src/spa-csp.
 
 function mockNuxt (options: Record<string, any> = {}): Nuxt {
   return {
+    callHook: async () => {},
     options: {
       dev: false,
       ssr: false,
@@ -87,10 +88,18 @@ describe('vite-server static SPA CSP', () => {
       const js = 'window.__built = true'
       const css = new TextEncoder().encode('body{color:green}')
       await writeFile(join(dir, 'index.html'), html)
-      const plugin = SpaCspPlugin(mockNuxt({ csp: resolveCsp({ sri: { algorithm: 'sha512' } }) }), () => dir)
+      const htmlWithPublic = html.replace('</body>', '<script src="/vendor.js"></script></body>')
+      await writeFile(join(dir, 'index.html'), htmlWithPublic)
+      const nuxt = mockNuxt({ csp: resolveCsp({ sri: { algorithm: 'sha512' } }) })
+      nuxt.callHook = ((name: string, hashes: Record<string, string>) => {
+        if (name === 'csp:sriHashes') {
+          hashes['/vendor.js'] = 'sha384-VENDOR'
+        }
+      }) as any
+      const plugin = SpaCspPlugin(nuxt, () => dir)
       const hook = plugin.writeBundle as (...args: any[]) => Promise<void>
       await hook({}, {
-        'index.html': { type: 'asset', fileName: 'index.html', source: html },
+        'index.html': { type: 'asset', fileName: 'index.html', source: htmlWithPublic },
         'entry.js': { type: 'chunk', fileName: 'entry.js', code: js },
         'app.css': { type: 'asset', fileName: 'app.css', source: css },
       })
@@ -98,8 +107,11 @@ describe('vite-server static SPA CSP', () => {
       const jsHash = `sha512-${createHash('sha512').update(js).digest('base64')}`
       const cssHash = `sha512-${createHash('sha512').update(css).digest('base64')}`
       expect(out).toContain(`<script type="module" src="./entry.js" integrity="${jsHash}" crossorigin>`)
+      expect(out).toContain(`<script src="/vendor.js" integrity="sha384-VENDOR" crossorigin>`)
       expect(out).toContain(`<link rel="stylesheet" href="./app.css" integrity="${cssHash}" crossorigin>`)
-      expect(out.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1]).toContain(`'${jsHash}'`)
+      const policy = out.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1]
+      expect(policy).toContain(`'${jsHash}'`)
+      expect(policy).toContain('\'sha384-VENDOR\'')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

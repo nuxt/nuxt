@@ -143,7 +143,8 @@ export function applyStaticSpaCsp (
       const srcMatch = SRC_ATTR_RE.exec(attrs)
       const src = srcMatch?.[1] ?? srcMatch?.[2]
       if (!src || INTEGRITY_ATTR_RE.test(attrs)) { return full }
-      const hash = sriHashes[resolveAssetKey(src, basePrefix, cdnPrefix)]
+      const cleanSrc = src.split(/[?#]/, 1)[0]!
+      const hash = sriHashes[cleanSrc] ?? sriHashes[resolveAssetKey(src, basePrefix, cdnPrefix)]
       if (!hash) { return full }
       externalScriptHashes.add(`'${hash}'`)
       const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
@@ -156,7 +157,8 @@ export function applyStaticSpaCsp (
       const hrefMatch = HREF_ATTR_RE.exec(attrs)
       const href = hrefMatch?.[1] ?? hrefMatch?.[2]
       if (!href) { return full }
-      const hash = sriHashes[resolveAssetKey(href, basePrefix, cdnPrefix)]
+      const cleanHref = href.split(/[?#]/, 1)[0]!
+      const hash = sriHashes[cleanHref] ?? sriHashes[resolveAssetKey(href, basePrefix, cdnPrefix)]
       if (!hash) { return full }
       if (isScript) {
         externalScriptHashes.add(`'${hash}'`)
@@ -250,6 +252,7 @@ export function SpaCspPlugin (nuxt: Nuxt, getPublicDir: () => string): Plugin {
         sriHashes[item.fileName] = `${algorithm}-${createHash(algorithm).update(content).digest('base64')}`
       }
 
+      await nuxt.callHook('csp:sriHashes', sriHashes)
       const htmlPath = resolve(getPublicDir(), htmlEntry.fileName)
       const current = await readFile(htmlPath, 'utf-8').catch(() => undefined)
       if (!current) { return }

@@ -59,9 +59,16 @@ describe('CSP renderer utilities', () => {
   })
 
   it('looks up SRI hashes across relative and CDN URLs', () => {
-    const hashes = { 'entry.abc.js': 'sha384-JS', 'entry.def.css': 'sha384-CSS' }
+    const hashes = {
+      'entry.abc.js': 'sha384-JS',
+      'entry.def.css': 'sha384-CSS',
+      '/vendor.js': 'sha384-VENDOR',
+      'https://external.example.com/sdk.js': 'sha384-SDK',
+    }
     expect(lookupSriHash('/_nuxt/entry.abc.js', '/_nuxt/', hashes)).toBe('sha384-JS')
     expect(lookupSriHash('https://cdn.example.com/_nuxt/entry.def.css?v=1', 'https://cdn.example.com/_nuxt/', hashes)).toBe('sha384-CSS')
+    expect(lookupSriHash('/vendor.js?v=2', '/_nuxt/', hashes)).toBe('sha384-VENDOR')
+    expect(lookupSriHash('https://external.example.com/sdk.js', '/_nuxt/', hashes)).toBe('sha384-SDK')
     expect(lookupSriHash('/other/external.js', '/_nuxt/', hashes)).toBeUndefined()
   })
 

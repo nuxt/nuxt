@@ -135,7 +135,10 @@ export function getRenderedTagContent (tag: Pick<HeadTag, 'tag' | 'innerHTML' | 
 export function lookupSriHash (url: unknown, assetsPrefix: string, hashes: Record<string, string>): string | undefined {
   if (typeof url !== 'string' || !url) { return undefined }
   const clean = url.split(/[?#]/, 1)[0]!
-  let key: string | undefined
+  if (hashes[clean]) {
+    return hashes[clean]
+  }
+  let key: string
   if (assetsPrefix && clean.startsWith(assetsPrefix)) {
     key = clean.slice(assetsPrefix.length)
   } else if (clean.startsWith('/')) {
@@ -436,7 +439,7 @@ export function createCspRenderState (
   const isCachedRoute = !!(routeOptions.cache || routeOptions.isr || (routeOptions as { swr?: unknown }).swr)
   const useNonce = NUXT_CSP_NONCE && !import.meta.prerender && !isCachedRoute && policy.nonce
   const needsHashes = !useNonce && (
-    (import.meta.prerender && NUXT_CSP_SSG_META && policy.ssgMeta && !!policy.metaTemplate)
+    (import.meta.prerender && Boolean(policy.metaTemplate || policy.hashHeaderTemplate))
     || (!import.meta.prerender && NUXT_CSP_RUNTIME_HASH && !!policy.hashHeaderTemplate)
   )
 
@@ -497,7 +500,7 @@ export async function finalizeCspBuffered (
   if (!state) { return headTags }
   const { policy } = state
 
-  if (NUXT_CSP_RUNTIME_HASH || (import.meta.prerender && NUXT_CSP_SSG_META)) {
+  if (NUXT_CSP_RUNTIME_HASH || import.meta.prerender) {
     if (state.needsHashes) {
       const [inlineScriptHashes, inlineStyleHashes] = await Promise.all([
         Promise.all(state.inlineScripts.map(code => computeContentHash(code, policy.hashAlgorithm, policy.hashPrefix))),
@@ -506,15 +509,40 @@ export async function finalizeCspBuffered (
       const scriptHashes = [...new Set([...inlineScriptHashes, ...state.externalScriptHashes])]
       const styleHashes = [...new Set(inlineStyleHashes)]
 
-      if (import.meta.prerender && NUXT_CSP_SSG_META && policy.ssgMeta && policy.metaTemplate) {
-        const metaPolicy = renderHashTemplate(policy.metaTemplate, scriptHashes, styleHashes)
-        return insertMetaCspTag(headTags, metaPolicy)
+      if (import.meta.prerender) {
+        const httpPolicy = policy.hashHeaderTemplate
+          ? renderHashTemplate(policy.hashHeaderTemplate, scriptHashes, styleHashes)
+          : policy.staticHeader
+        if (httpPolicy) {
+          const reqContext = event.context as { nuxt?: NuxtRequestState }
+          const nuxtState = (reqContext.nuxt ||= {})
+          nuxtState['~cspHeader'] = httpPolicy
+          nuxtState['~cspHeaderName'] = policy.headerName
+          if (policy.reportingEndpoints) {
+            nuxtState['~cspReportingEndpoints'] = policy.reportingEndpoints
+          }
+        }
+        if (NUXT_CSP_SSG_META && policy.ssgMeta && policy.metaTemplate) {
+          const metaPolicy = renderHashTemplate(policy.metaTemplate, scriptHashes, styleHashes)
+          return insertMetaCspTag(headTags, metaPolicy)
+        }
+        return headTags
       }
 
       if (!import.meta.prerender && NUXT_CSP_RUNTIME_HASH && !state.skipHeader && policy.hashHeaderTemplate && !event.res.headers.has(policy.headerName)) {
         const value = withRuntimeCdnOrigin(renderHashTemplate(policy.hashHeaderTemplate, scriptHashes, styleHashes), state.runtimeCdnUrl, policy)
         event.res.headers.set(policy.headerName, value)
         setReportingEndpointsHeader(policy, event.res.headers)
+      }
+      return headTags
+    }
+    if (import.meta.prerender && policy.staticHeader) {
+      const reqContext = event.context as { nuxt?: NuxtRequestState }
+      const nuxtState = (reqContext.nuxt ||= {})
+      nuxtState['~cspHeader'] = policy.staticHeader
+      nuxtState['~cspHeaderName'] = policy.headerName
+      if (policy.reportingEndpoints) {
+        nuxtState['~cspReportingEndpoints'] = policy.reportingEndpoints
       }
       return headTags
     }
