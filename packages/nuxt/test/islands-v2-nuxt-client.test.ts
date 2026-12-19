@@ -10,17 +10,17 @@ const COUNTER: ScannedImport = { path: '/app/components/Counter.vue', export: 'd
 describe('islands v2 `nuxt-client` alias', () => {
   it.each([
     ['<Counter nuxt-client :multiplier="2" />', '<Counter v-load-client :multiplier="2" />'],
-    ['<Counter :nuxt-client="enabled" />', '<Counter v-load-client="enabled" />'],
-    ['<Counter v-bind:nuxt-client="enabled" />', '<Counter v-load-client="enabled" />'],
+    ['<Counter :nuxt-client="enabled" />', '<Counter v-load-client="!!(enabled)" />'],
+    ['<Counter v-bind:nuxt-client="enabled" />', '<Counter v-load-client="!!(enabled)" />'],
     ['<Counter nuxt-client="" />', '<Counter v-load-client />'],
-    ['<Counter nuxt-client="false" />', '<Counter v-load-client="false" />'],
-    ['<Counter nuxt-client="someFlag" />', '<Counter v-load-client="someFlag" />'],
-    ['<Counter nuxt-client="a" :nuxt-client="b" />', '<Counter v-load-client="b" />'],
+    ['<Counter nuxt-client="false" />', '<Counter v-load-client="!!(false)" />'],
+    ['<Counter nuxt-client="someFlag" />', '<Counter v-load-client="!!(someFlag)" />'],
+    ['<Counter nuxt-client="a" :nuxt-client="b" />', '<Counter v-load-client="!!(b)" />'],
     ['<Counter nuxt-client v-load-client="enabled" />', '<Counter v-load-client="enabled" />'],
     ['<Wrapper><Counter nuxt-client /></Wrapper>', '<Wrapper><Counter v-load-client /></Wrapper>'],
-    ['<Wrapper><Counter :nuxt-client="enabled" /></Wrapper>', '<Wrapper><Counter v-load-client="enabled" /></Wrapper>'],
-    ['<Wrapper><Counter nuxt-client="false" /></Wrapper>', '<Wrapper><Counter v-load-client="false" /></Wrapper>'],
-    ['<Wrapper v-slot="{ on }"><Counter nuxt-client="on && someFlag" /></Wrapper>', '<Wrapper v-slot="{ on }"><Counter v-load-client="on && someFlag" /></Wrapper>'],
+    ['<Wrapper><Counter :nuxt-client="enabled" /></Wrapper>', '<Wrapper><Counter v-load-client="!!(enabled)" /></Wrapper>'],
+    ['<Wrapper><Counter nuxt-client="false" /></Wrapper>', '<Wrapper><Counter v-load-client="!!(false)" /></Wrapper>'],
+    ['<Wrapper v-slot="{ on }"><Counter nuxt-client="on && someFlag" /></Wrapper>', '<Wrapper v-slot="{ on }"><Counter v-load-client="!!(on && someFlag)" /></Wrapper>'],
   ])('compiles `%s` like `%s`', (alias, directive) => {
     for (const ssr of [true, false]) {
       const code = compile(alias, ssr)
@@ -33,7 +33,7 @@ describe('islands v2 `nuxt-client` alias', () => {
   })
 
   it('prefixes a static value like a directive expression', () => {
-    expect(compile('<Counter nuxt-client="someFlag" />', true)).toContain('enabled: _ctx.someFlag')
+    expect(compile('<Counter nuxt-client="someFlag" />', true)).toContain('enabled: !!(_ctx.someFlag)')
   })
 
   it('leaves the attribute on a plain element', () => {

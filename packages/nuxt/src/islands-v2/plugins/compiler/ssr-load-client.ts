@@ -1,6 +1,7 @@
 import type {
   AttributeNode,
   CallExpression,
+  CompoundExpressionNode,
   ConstantTypes,
   DirectiveNode,
   ElementNode,
@@ -26,6 +27,7 @@ const NODE_ELEMENT = 1 as NodeTypes.ELEMENT
 const NODE_SIMPLE_EXPRESSION = 4 as NodeTypes.SIMPLE_EXPRESSION
 const NODE_ATTRIBUTE = 6 as NodeTypes.ATTRIBUTE
 const NODE_DIRECTIVE = 7 as NodeTypes.DIRECTIVE
+const NODE_COMPOUND_EXPRESSION = 8 as NodeTypes.COMPOUND_EXPRESSION
 const NODE_VNODE_CALL = 13 as NodeTypes.VNODE_CALL
 const NODE_JS_CALL_EXPRESSION = 14 as NodeTypes.JS_CALL_EXPRESSION
 const NODE_JS_OBJECT_EXPRESSION = 15 as NodeTypes.JS_OBJECT_EXPRESSION
@@ -113,9 +115,11 @@ export function createSsrLoadClientTransform (lookup: ClientTargetLookup): NodeT
     if (!marker) { return }
     // A slot's vnode branch compiles with `ssr: false`. The mark tells it apart from a client build.
     if (!context.ssr && !marker.__islandSsr) { return }
+    const enabled = marker.type === NODE_DIRECTIVE ? marker.exp : undefined
     PENDING.get(context.root)?.push({
       node,
-      enabled: marker.type === NODE_DIRECTIVE ? marker.exp : undefined,
+      // A falsy `nuxt-client` value keeps the component static.
+      enabled: enabled && (marker !== directive || marker.__islandAlias) ? toBooleanExpression(enabled) : enabled,
       target: lookup(normalize(context.filename), node.tag),
       allSlots: !!directive?.modifiers.some(modifier => modifier.content === ALL_SLOTS_MODIFIER),
     })
@@ -227,6 +231,10 @@ function wrapVNodeCall (entry: PendingBoundary): boolean {
   call.patchFlag = undefined
   call.dynamicProps = undefined
   return true
+}
+
+function toBooleanExpression (exp: ExpressionNode): CompoundExpressionNode {
+  return { type: NODE_COMPOUND_EXPRESSION, loc: exp.loc, children: ['!!(', exp, ')'] }
 }
 
 function boundaryOptions ({ enabled, target, allSlots }: PendingBoundary): Property[] {
