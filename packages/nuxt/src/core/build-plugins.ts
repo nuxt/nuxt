@@ -1,5 +1,4 @@
 import { join } from 'pathe'
-import { resolveModulePath } from 'exsolve'
 import { addBuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin } from '@nuxt/kit'
 import { resolveVuePackages } from '@nuxt/kit/internal'
 import type { Unimport } from 'unimport'
@@ -86,7 +85,7 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
       sourcemap: !!nuxt.options.sourcemap.server,
       transformerOptions: {
         ...nuxt.options.optimization.asyncTransforms,
-        helperModule: resolveModulePath('unctx', { from: import.meta.url, try: true }) ?? 'unctx',
+        helperModule: '#app/internal/execute-async',
       },
     })
     // an environment-scoped vite plugin is appended to the server config, which lands after

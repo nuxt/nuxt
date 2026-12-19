@@ -58,8 +58,8 @@ function isScopeWithinInstance (instance: ComponentInternalInstance): boolean {
 
 /** @since 3.0.0 */
 export const useRoute: typeof _useRoute = (() => {
+  const nuxtApp = useNuxtApp()
   if (import.meta.dev && !getCurrentInstance() && isProcessingMiddleware()) {
-    const nuxtApp = useNuxtApp()
     if (!isInComponentSetup(nuxtApp)) {
       const middleware = nuxtApp._processingMiddleware
       const trace = getUserTrace().map(({ source, line, column }) => `at ${source}:${line}:${column}`).join('\n')
@@ -69,10 +69,10 @@ export const useRoute: typeof _useRoute = (() => {
   if (hasInjectionContext()) {
     const instance = getCurrentInstance()
     if (!instance || isScopeWithinInstance(instance)) {
-      return inject(PageRouteSymbol, useNuxtApp()._route)
+      return inject(PageRouteSymbol, nuxtApp._route)
     }
   }
-  return useNuxtApp()._route
+  return nuxtApp._route
 }) as unknown as typeof _useRoute
 
 /** @since 3.0.0 */

@@ -6,7 +6,8 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { createHooks } from 'hookable'
 import type { EventHandlerRequest, H3Event } from '@nuxt/nitro-server/h3'
 
-import { getContext } from './internal/context'
+import { getContext, hasAsyncContextInstance } from './internal/context'
+import { unsetForeignInstance } from './internal/vue-instance'
 import type { NuxtAppContext } from './internal/context'
 import type { DevServerLog, NuxtPayload, NuxtSSRContext, NuxtServerRuntimeHooks, PluginMeta } from './types'
 import type { RouteMiddleware } from './composables/router'
@@ -283,6 +284,9 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
       data: {},
     },
     runWithContext <T>(fn: () => T) {
+      if (import.meta.server) {
+        unsetForeignInstance(nuxtApp)
+      }
       if (nuxtApp._scope.active && !getCurrentScope()) {
         return nuxtApp._scope.run(() => callWithNuxt(nuxtApp, fn))
       }
@@ -565,6 +569,7 @@ export function callWithNuxt<T extends (...args: any[]) => any> (nuxt: NuxtApp |
   const fn: () => ReturnType<T> = () => args ? setup(...args) : setup()
   const nuxtAppCtx = getNuxtAppCtx(nuxt._id)
   if (import.meta.server) {
+    unsetForeignInstance(nuxt as NuxtApp)
     return nuxt.vueApp.runWithContext(() => nuxtAppCtx.callAsync(nuxt as NuxtApp, fn))
   } else {
     // In client side we could assume nuxt app is singleton
@@ -581,6 +586,17 @@ export function callWithNuxt<T extends (...args: any[]) => any> (nuxt: NuxtApp |
  */
 export function tryUseNuxtApp (): NuxtApp | null
 export function tryUseNuxtApp (id?: string): NuxtApp | null {
+  if (import.meta.server && __NUXT_ASYNC_CONTEXT__) {
+    const key = id || appId || 'nuxt-app'
+    if (hasAsyncContextInstance(key)) {
+      const nuxtApp = getNuxtAppCtx(key).tryUse()
+      if (nuxtApp) {
+        unsetForeignInstance(nuxtApp)
+        return nuxtApp
+      }
+    }
+  }
+
   let nuxtAppInstance
   if (hasInjectionContext()) {
     nuxtAppInstance = getCurrentInstance()?.appContext.app.$nuxt
