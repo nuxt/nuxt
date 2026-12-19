@@ -509,9 +509,6 @@ catalogs:
     '@types/babel__core':
       specifier: 7.20.5
       version: 7.20.5
-    '@types/estree':
-      specifier: 1.0.11
-      version: 1.0.11
     '@types/hash-sum':
       specifier: 1.0.2
       version: 1.0.2
@@ -1723,9 +1720,6 @@ importers:
       '@parcel/watcher':
         specifier: catalog:dev
         version: 2.6.0
-      '@types/estree':
-        specifier: catalog:dev
-        version: 1.0.11
       '@types/picomatch':
         specifier: catalog:dev
         version: 4.0.3

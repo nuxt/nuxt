@@ -12,6 +12,7 @@ import { generateApp as _generateApp, createApp, invalidateAppStructure } from '
 import { checkForExternalConfigurationFiles } from './external-config-files.ts'
 import { createChangedFileFilter } from './template-dependencies.ts'
 import { cleanupCaches, getVueHash } from './cache.ts'
+import { clearParseCache } from './utils/parse.ts'
 import type { Nuxt, NuxtBuilder, NuxtHooks } from 'nuxt/schema'
 
 export function build (nuxt: Nuxt): Promise<void> {
@@ -123,7 +124,13 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
   }
 
   nuxt._perf?.startPhase('build:bundle')
-  await builder?.bundle(nuxt)
+  try {
+    await builder?.bundle(nuxt)
+  } finally {
+    if (!nuxt.options.dev) {
+      clearParseCache()
+    }
+  }
   nuxt._perf?.endPhase('build:bundle')
 
   // release hooks that will never fire again.

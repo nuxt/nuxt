@@ -146,9 +146,14 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
           const result = await componentUnimport.injectImports(code, id, { autoImport: false, transformVirtualImports: true })
           if (!result) { return }
 
+          const env = (this as { environment?: { config?: { build?: { sourcemap?: unknown } } } } | undefined)?.environment
+          const needsSourcemap = env
+            ? Boolean(env.config?.build?.sourcemap)
+            : Boolean(nuxt.options.sourcemap.server || nuxt.options.sourcemap.client)
+
           return {
             code: result.code,
-            map: nuxt.options.sourcemap.server || nuxt.options.sourcemap.client
+            map: needsSourcemap
               ? result.s.generateMap({ hires: true })
               : undefined,
           }

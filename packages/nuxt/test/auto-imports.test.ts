@@ -76,6 +76,144 @@ describe('imports:transform', () => {
     const result = await (plugin.transform! as Function).call({ error: null, warn: null } as any, 'const a = ref(0)', id)
     expect(result?.code).toContain('import { ref } from \'vue\'')
   })
+
+  it('should inject Unicode-named composables', async () => {
+    const localCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'café', from: '/project/composables/cafe.ts' }] })
+    const plugin = TransformPlugin({ ctx: localCtx, options: { autoImport: true } }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const result = await plugin.transform.call({}, 'export const value = café()', '/project/entry.ts')
+    expect(result?.code).toContain('/project/composables/cafe.ts')
+  })
+
+  it('should not rewrite import-shaped JSX content when autoImport is disabled', async () => {
+    const localCtx = createUnimport({ parser: 'oxc', virtualImports: ['#imports'], imports: [{ name: 'ref', from: 'vue' }] })
+    const source = 'const ref = 1;\nexport const Example = () => <pre>\nimport { ref } from \'#imports\'\n</pre>;'
+    const plugin = TransformPlugin({ ctx: localCtx, options: { autoImport: false } }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const result = await plugin.transform.call({}, source, '/project/example.jsx')
+    expect(result?.code ?? source).toBe(source)
+  })
+
+  it('should keep production cached transforms separate by environment sourcemap setting', async () => {
+    const localCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'ref', from: 'vue' }] })
+    const plugin = TransformPlugin({
+      ctx: localCtx,
+      options: { autoImport: true },
+      sourcemap: true,
+      nuxt: { options: { dev: false } } as any,
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const source = 'export const value = ref(0)'
+    const run = (sourcemap: boolean) => plugin.transform.call(
+      { environment: { config: { build: { sourcemap } } } },
+      source,
+      '/project/entry.ts',
+    )
+    const withoutMap = await run(false)
+    const withMap = await run(true)
+    expect(withoutMap.code).toMatch(/import\s*\{\s*ref\s*\}\s*from\s*['"]vue['"]/)
+    expect(withoutMap.map).toBeUndefined()
+    expect(withMap.code).toBe(withoutMap.code)
+    expect(withMap.map?.mappings).toBeTruthy()
+    expect(await run(false)).toBe(withoutMap)
+    expect(await run(true)).toBe(withMap)
+
+    await localCtx.modifyDynamicImports((imports) => {
+      imports.push({ name: 'ref', from: 'vue-next', priority: 10 })
+    })
+    const updated = await run(false)
+    expect(updated.code).toMatch(/import\s*\{\s*ref\s*\}\s*from\s*['"]vue-next['"]/)
+
+    const resolveIdCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'ref', from: 'vue' }], resolveId: id => id })
+    const resolveIdPlugin = TransformPlugin({
+      ctx: resolveIdCtx,
+      options: { autoImport: true, resolveId: id => id },
+      nuxt: { options: { dev: false } } as any,
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    expect(await resolveIdPlugin.transform.call({}, 'export const v = lateAdded()', '/project/late.ts')).toBeUndefined()
+    await resolveIdCtx.modifyDynamicImports((imports) => {
+      imports.push({ name: 'lateAdded', from: 'late-pkg' })
+    })
+    expect((await resolveIdPlugin.transform.call({}, 'export const v = lateAdded()', '/project/late.ts'))?.code).toContain('late-pkg')
+  })
+
+  it('should handle empty virtualImports, CRLF continuations, escaped identifiers, and unimport options', async () => {
+    const emptyVirtualCtx = createUnimport({ parser: 'oxc', virtualImports: ['', '#imports'], imports: [{ name: 'ref', from: 'vue' }] })
+    const emptyVirtualPlugin = TransformPlugin({
+      ctx: emptyVirtualCtx,
+      options: { autoImport: false, virtualImports: ['', '#imports'] },
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const emptyVirtualResult = await emptyVirtualPlugin.transform.call({}, 'import { ref } from \'#imports\'\nexport const x = ref(0)', '/project/a.ts')
+    expect(emptyVirtualResult?.code).toContain('from \'vue\'')
+
+    const crlfSource = 'const s = "a\\\r\nimport { ref } from \'#imports\'\r\n"'
+    expect((await emptyVirtualPlugin.transform.call({}, crlfSource, '/project/crlf.ts'))?.code ?? crlfSource).toBe(crlfSource)
+
+    const escapedCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'ref', from: 'vue' }] })
+    const escapedPlugin = TransformPlugin({ ctx: escapedCtx, options: { autoImport: true } }).raw({}, { framework: 'rollup', versions: {} }) as any
+    expect((await escapedPlugin.transform.call({}, 'export const x = r\\u0065f(0)', '/project/esc.ts'))?.code).toContain('from \'vue\'')
+
+    const metaCtx = createUnimport({
+      parser: 'oxc',
+      virtualImports: ['#imports'],
+      imports: [{ name: 'ref', from: 'vue' }],
+      collectMeta: true,
+      resolveId: id => id === 'vue' ? 'vue-shim' : undefined,
+    })
+    const metaPlugin = TransformPlugin({
+      ctx: metaCtx,
+      options: { autoImport: false, collectMeta: true, resolveId: id => id === 'vue' ? 'vue-shim' : undefined },
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const metaRes = await metaPlugin.transform.call({}, 'import { ref } from \'#imports\'\nexport const x = ref(0)', '/project/meta.ts')
+    expect(metaRes?.code).toContain('vue-shim')
+    expect(metaCtx.getMetadata()?.injectionsUsageMap.get('ref')).toBeDefined()
+
+    const disabledSource = '// @imports-disable\nimport { ref } from \'#imports\'\nexport const x = ref(0)'
+    expect(await emptyVirtualPlugin.transform.call({}, disabledSource, '/project/disabled.ts')).toBeUndefined()
+
+    const attrSource = 'import { ref } from \'#imports\' with { type: \'json\' }\nexport const x = ref(0)'
+    const attrResult = await emptyVirtualPlugin.transform.call({}, attrSource, '/project/attr.ts')
+    expect(attrResult?.code ?? attrSource).not.toMatch(/^\s*with\s*\{/m)
+
+    const stickyPlugins = [TransformPlugin({
+      ctx: escapedCtx,
+      options: { autoImport: true, transform: { exclude: [/features/y] } },
+    }).raw({}, { framework: 'vite', versions: {} })].flat() as Array<{ transform: { filter: { id: { exclude: RegExp[] } } } }>
+    const exclude = stickyPlugins[0]!.transform.filter.id.exclude
+    expect(exclude.some(re => re.test('/app/features/page.ts'))).toBe(false)
+    expect(exclude.some(re => re.test('features/page.ts'))).toBe(true)
+  })
+
+  describe('vite split transform filters', () => {
+    it.each([
+      ['/project/entry.ts', 'export const value = ref(0)', {}],
+      ['/project/node_modules/pkg/entry.js', 'import { ref } from \'#imports\'; export const value = ref(0)', {}],
+      ['/project/entry.custom', 'export const value = ref(0)', { include: [/\.custom$/] }],
+    ])('should inject imports through Vite for %s', async (id, source, transform) => {
+      const { build } = await import('vite')
+      const localCtx = createUnimport({ parser: 'oxc', virtualImports: ['#imports'], imports: [{ name: 'ref', from: 'vue' }] })
+      const result = await build({
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [
+          {
+            name: 'test-entry',
+            resolveId: moduleId => moduleId === id ? id : undefined,
+            load: moduleId => moduleId === id ? source : undefined,
+          },
+          TransformPlugin({ ctx: localCtx, options: { autoImport: true, transform } }).vite({}),
+        ],
+        build: {
+          write: false,
+          minify: false,
+          lib: { entry: id, formats: ['es'] },
+          rolldownOptions: { external: ['vue'] },
+        },
+      })
+      const chunks = [result].flat().flatMap(output => 'output' in output ? output.output : [])
+      const code = chunks.filter(chunk => chunk.type === 'chunk').map(chunk => chunk.code).join('\n')
+      expect(code).toMatch(/import\s*\{[^}]*ref[^}]*\}\s*from\s*["']vue["']/)
+      expect(code).not.toContain('#imports')
+      expect(code).toContain('ref(0)')
+    })
+  })
 })
 
 describe('imports:options', () => {
@@ -252,17 +390,17 @@ describe('imports:nuxt/scripts', async () => {
 describe('imports:hot-update', () => {
   function setup () {
     const version = { current: 0 }
-    const plugin = TransformPlugin({
+    const [plugin] = [TransformPlugin({
       ctx: createUnimport({ imports: [] }),
       options: {},
       refreshImports: file => file.startsWith('/app/composables/') ? Promise.resolve() : undefined,
       getImportsVersion: () => version.current,
-    }).raw({}, { framework: 'vite', versions: {} }) as Plugin & { vite: { hotUpdate: { handler: (this: unknown, ctx: unknown) => Promise<void> } } }
+    }).raw({}, { framework: 'vite', versions: {} })].flat() as Array<Plugin & { vite: { hotUpdate: { handler: (this: unknown, ctx: unknown) => Promise<void> } } }>
     const invalidated: string[] = []
     const environment = (name: string) => ({ moduleGraph: { invalidateModule: (mod: { id: string }) => invalidated.push(`${name}:${mod.id}`) } })
     const environments = { client: environment('client'), ssr: environment('ssr') }
     const importer = { id: '/app/pages/index.vue' }
-    const hotUpdate = (file: string, env: keyof typeof environments = 'client') => plugin.vite.hotUpdate.handler.call({ environment: environments[env] }, { file, modules: [{ importers: new Set([importer]) }] })
+    const hotUpdate = (file: string, env: keyof typeof environments = 'client') => plugin!.vite.hotUpdate.handler.call({ environment: environments[env] }, { file, modules: [{ importers: new Set([importer]) }] })
     return { hotUpdate, invalidated, version }
   }
 
