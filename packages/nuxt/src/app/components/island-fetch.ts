@@ -45,7 +45,7 @@ export interface IslandFetchOptions {
    *
    * @remarks The head is kept whole when the island sets `dangerouslyLoadClientComponents`.
    */
-  readRemoteResponse?: (response: Response, name: string, trustHead: boolean) => Promise<NuxtIslandResponse | undefined>
+  readRemoteResponse?: (response: Response, name: string, trustHead: boolean, signal?: AbortSignal) => Promise<NuxtIslandResponse | undefined>
 }
 
 export interface IslandFetch {
@@ -121,29 +121,40 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
     // The serving app computes the hash without `source`, which it does not know.
     // Only the payload key includes it.
-    const requestKey = props.source ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
-    const url = remoteComponentIslands && props.source ? joinURL(props.source, `/__nuxt_island/${requestKey}.json`) : `/__nuxt_island/${requestKey}.json`
+    const isRemote = !!(remoteComponentIslands && props.source)
+    const requestKey = isRemote ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
+    const url = isRemote ? joinURL(props.source!, `/__nuxt_island/${requestKey}.json`) : `/__nuxt_island/${requestKey}.json`
     const guarded = isGuarded()
     if (import.meta.server && import.meta.prerender && !guarded) {
       nuxtApp.runWithContext(() => prerenderRoutes(url))
     }
-    // $fetch handles `app.baseURL` for relative URLs
-    const r = await islandFetch.raw<NuxtIslandResponse>(url, {
-      // custom island sources should not be resolved against `app.baseURL` (#23093)
-      ...(props.source ? { baseURL: '' } : {}),
-      query: {
-        ...props.context,
-        props: props.props ? serializedProps.value : undefined,
-      },
-      // A guarded body is read as a stream, so reading it can stop at the size cap.
-      ...remoteComponentIslands && guarded ? { redirect: 'manual', timeout: REMOTE_TIMEOUT_MS, retry: 0, responseType: 'stream' } as const : { responseType: 'json' } as const,
-      ignoreResponseError: true,
-    })
-    // The build constant drops this branch from builds without remote islands.
-    // The caller passes no reader there either.
-    if (remoteComponentIslands && guarded) {
-      r._data = await options.readRemoteResponse!(r, props.name, !!props.dangerouslyLoadClientComponents)
-    } else if (import.meta.server && import.meta.prerender) {
+    const controller = remoteComponentIslands && guarded ? new AbortController() : undefined
+    const timer = controller
+      ? setTimeout(() => controller.abort(createError({ status: 504, statusText: `Remote island ${props.name} timed out` })), REMOTE_TIMEOUT_MS)
+      : undefined
+    let r
+    try {
+      // $fetch handles `app.baseURL` for relative URLs
+      r = await islandFetch.raw<NuxtIslandResponse>(url, {
+        // custom island sources should not be resolved against `app.baseURL` (#23093)
+        ...(isRemote ? { baseURL: '' } : {}),
+        query: {
+          ...props.context,
+          props: props.props ? serializedProps.value : undefined,
+        },
+        // A guarded body is read as a stream, so reading it can stop at the size cap.
+        ...remoteComponentIslands && guarded ? { redirect: 'manual', signal: controller!.signal, retry: 0, responseType: 'stream' } as const : { responseType: 'json' } as const,
+        ignoreResponseError: true,
+      })
+      // The build constant drops this branch from builds without remote islands.
+      // The caller passes no reader there either.
+      if (remoteComponentIslands && guarded) {
+        r._data = await options.readRemoteResponse!(r, props.name, !!props.dangerouslyLoadClientComponents, controller!.signal)
+      }
+    } finally {
+      if (timer !== undefined) { clearTimeout(timer) }
+    }
+    if (!(remoteComponentIslands && guarded) && import.meta.server && import.meta.prerender) {
       // the island render is a separate request, so its hints only reach the page that
       // embedded it over the wire, including when the render failed part-way
       const hints = r.headers.get('x-nuxt-prerender')
@@ -166,10 +177,13 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     }
   }
 
-  async function guard (fn: () => unknown): Promise<void> {
+  let fetchSeq = 0
+
+  async function guard (fn: () => unknown, isCurrent?: () => boolean): Promise<void> {
     try {
       await fn()
     } catch (e) {
+      if (isCurrent && !isCurrent()) { return }
       error.value = e
       emit('error', e)
     }
@@ -179,15 +193,26 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     const promises = nuxtApp[PROMISES_KEY] ||= {}
     // A shared server fetch stays cached for the whole render, as the payload keeps no HTML to reuse.
     const shared = import.meta.server && !!options.shareServerFetch
-    const id = shared ? `${SHARED_PREFIX}${islandKey.value}` : uid.value
-    if (shared && force) { delete promises[id] }
-    const pending: Promise<NuxtIslandResponse> = promises[id] ||= _fetchComponent(force).finally(() => {
-      if (!shared) { delete promises[id] }
-    })
+    const key = islandKey.value
+    const id = shared ? `${SHARED_PREFIX}${key}` : `${uid.value}:${key}`
+    if (force) { delete promises[id] }
+    const seq = ++fetchSeq
+    const isCurrent = () => seq === fetchSeq
+    let pending: Promise<NuxtIslandResponse>
+    if (promises[id]) {
+      pending = promises[id]
+    } else {
+      pending = _fetchComponent(force).finally(() => {
+        if (!shared && promises[id] === pending) { delete promises[id] }
+      })
+      promises[id] = pending
+    }
     return guard(async () => {
       const res = await pending
+      if (!isCurrent()) { return }
       error.value = null
       await options.apply(res)
+      if (!isCurrent()) { return }
       if (res.head) {
         if (activeHead) {
           activeHead.patch(res.head)
@@ -195,7 +220,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
           activeHead = head.push(res.head, remoteHeadOptions())
         }
       }
-    })
+    }, isCurrent)
   }
 
   if (import.meta.hot) {

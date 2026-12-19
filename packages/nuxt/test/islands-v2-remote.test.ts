@@ -179,7 +179,7 @@ describe('guarded remote island fetch', () => {
 
   it('fetches without following redirects or retrying, bounded in time, as a stream', async () => {
     await fetchWith(Response.json({ html: 'x' }))
-    expect(raw).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/remote\.test\/__nuxt_island\/Remote_/), expect.objectContaining({ redirect: 'manual', timeout: 10_000, retry: 0, responseType: 'stream' }))
+    expect(raw).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/remote\.test\/__nuxt_island\/Remote_/), expect.objectContaining({ redirect: 'manual', signal: expect.any(AbortSignal), retry: 0, responseType: 'stream' }))
   })
 
   it.each<[string, () => Response, string]>([
@@ -483,6 +483,74 @@ describe('island payload reviver prefetch', () => {
     expect(fetch).not.toHaveBeenCalled()
     expect(nuxtApp.payload.data).not.toHaveProperty(KEY)
   })
+  it('aborts a stalled body stream when its signal aborts', async () => {
+    let cancelled = false
+    const stream = new ReadableStream<Uint8Array>({
+      start (controller) {
+        controller.enqueue(new TextEncoder().encode('{"html":"partial'))
+      },
+      cancel () {
+        cancelled = true
+      },
+    })
+    const controller = new AbortController()
+    const promise = readBoundedText(stream, 1024, controller.signal)
+    controller.abort(new Error('timed out'))
+    await expect(promise).rejects.toThrow('timed out')
+    expect(cancelled).toBe(true)
+  })
+
+  it('fetches updated props while a previous fetch is still in flight and ignores stale responses', async () => {
+    const { reactive } = await import('vue')
+    const first = deferred<Response>()
+    const second = deferred<Response>()
+    raw.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    const props = reactive({ name: 'Foo', props: { count: 1 } })
+    const { useIslandFetch } = await import('../src/app/components/island-fetch.ts')
+    const apply = vi.fn()
+    const island = useIslandFetch({
+      props,
+      emit: vi.fn(),
+      toPayload: ({ html, ...data }) => ({ revive: data, data: { ...data, html } }),
+      apply,
+    })
+
+    const req1 = island.fetchComponent()
+    props.props = { count: 2 }
+    const req2 = island.fetchComponent()
+
+    expect(raw).toHaveBeenCalledTimes(2)
+
+    second.resolve(respond('<div>second</div>'))
+    await req2
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ html: '<div>second</div>' }))
+
+    first.resolve(respond('<div>first</div>'))
+    await req1
+    expect(apply).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts a new client fetch when force is true while a previous fetch is in flight', async () => {
+    const first = deferred<Response>()
+    const second = deferred<Response>()
+    raw.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    const island = await createIsland({})
+    const req1 = island.fetchComponent()
+    const req2 = island.fetchComponent(true)
+
+    expect(raw).toHaveBeenCalledTimes(2)
+
+    second.resolve(respond('<div>forced</div>'))
+    await req2
+    first.resolve(respond('<div>stale</div>'))
+    await req1
+
+    expect(island.apply).toHaveBeenCalledTimes(1)
+    expect(island.apply).toHaveBeenLastCalledWith(expect.objectContaining({ html: '<div>forced</div>' }))
+  })
 })
 
 async function createIsland (options: Partial<IslandFetchOptions>, props: Record<string, unknown> = {}) {
@@ -532,4 +600,10 @@ function stubFetch (impl: (url: string, init?: RequestInit) => Promise<Response>
 
 function respond (html: string) {
   return Object.assign(Response.json({ html }), { _data: { html } })
+}
+
+function deferred<T> () {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => { resolve = r })
+  return { promise, resolve }
 }

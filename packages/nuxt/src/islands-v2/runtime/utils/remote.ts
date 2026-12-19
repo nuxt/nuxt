@@ -21,7 +21,7 @@ const HEAD_CONTENT_KEYS: ReadonlySet<string> = new Set(['textContent', 'innerHTM
  * Refuse redirects, oversized or malformed bodies, and heads that cannot be rendered.
  * Only the island keys are kept, with the head filtered unless `trustHead` is set.
  */
-export async function readRemoteResponse (r: Response, name: string, trustHead: boolean): Promise<NuxtIslandResponse | undefined> {
+export async function readRemoteResponse (r: Response, name: string, trustHead: boolean, signal?: AbortSignal): Promise<NuxtIslandResponse | undefined> {
   const refuse = (reason: string) => {
     r.body?.cancel().catch(() => {})
     return createError({ status: 502, statusText: `Remote island ${name} ${reason}` })
@@ -34,7 +34,7 @@ export async function readRemoteResponse (r: Response, name: string, trustHead: 
     r.body?.cancel().catch(() => {})
     return
   }
-  const text = Number(r.headers.get('content-length')) > REMOTE_MAX_BYTES ? undefined : await readBoundedText(r.body, REMOTE_MAX_BYTES)
+  const text = Number(r.headers.get('content-length')) > REMOTE_MAX_BYTES ? undefined : await readBoundedText(r.body, REMOTE_MAX_BYTES, signal)
   if (text === undefined) {
     throw refuse(`was refused: its response is larger than ${REMOTE_MAX_BYTES} bytes`)
   }
@@ -95,21 +95,35 @@ export function readRemoteHead (head: unknown): SerializableHead {
  * Read a response body as text, or `undefined` as soon as it grows past `maxBytes`.
  * The rest of the body is then not read.
  */
-export async function readBoundedText (body: ReadableStream<Uint8Array> | null | undefined, maxBytes: number): Promise<string | undefined> {
+export async function readBoundedText (body: ReadableStream<Uint8Array> | null | undefined, maxBytes: number, signal?: AbortSignal): Promise<string | undefined> {
+  if (signal?.aborted) {
+    body?.cancel(signal.reason).catch(() => {})
+    throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
+  }
   if (!body) { return '' }
   const reader = body.getReader()
+  const onAbort = () => { reader.cancel(signal?.reason).catch(() => {}) }
+  signal?.addEventListener('abort', onAbort, { once: true })
   const decoder = new TextDecoder()
   let size = 0
   let text = ''
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    size += chunk.value.byteLength
-    if (size > maxBytes) {
-      await reader.cancel()
-      return
+  try {
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      size += chunk.value.byteLength
+      if (size > maxBytes) {
+        await reader.cancel()
+        return
+      }
+      text += decoder.decode(chunk.value, { stream: true })
     }
-    text += decoder.decode(chunk.value, { stream: true })
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
+    }
+    return text + decoder.decode()
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+    reader.releaseLock()
   }
-  return text + decoder.decode()
 }
 
 export function isChunkPath (value: unknown): value is string {
