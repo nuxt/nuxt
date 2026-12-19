@@ -27,6 +27,7 @@ export const DEFAULT_JSX_FILE_EXTENSIONS: string[] = _DEFAULT_JSX_FILE_EXTENSION
 // Utils
 export { setGlobalHead } from './head.ts'
 export { addImports, addImportsDir, addImportsSources } from './imports.ts'
+export { addKeyedComposableFactoryFiles } from './compiler.ts'
 export { updateAppConfig } from './app-config.ts'
 export { updateRuntimeConfig, useRuntimeConfig } from './runtime-config.ts'
 export { addBuildPlugin, addVitePlugin, addRsbuildPlugin, addRspackPlugin, addWebpackPlugin, extendViteConfig, extendRsbuildConfig, extendRspackConfig, extendWebpackConfig, setBuildOutput } from './build.ts'
