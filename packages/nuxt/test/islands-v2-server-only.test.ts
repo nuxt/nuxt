@@ -68,7 +68,11 @@ describe('islandsV2ServerOnlyPlugin', () => {
     ['a style block', `${secret}?vue&type=style&index=0&lang.css`],
     ['a scoped style block', `${secret}?vue&type=style&index=1&scoped=7ba5bd90&lang.scss`],
     ['a direct style block', `${secret}?direct&vue&type=style&index=0&lang.css`],
+    ['a CSS module style block', `${secret}?vue&type=style&index=0&module=true&lang.module.css`],
+    ['a named scoped CSS module style block', `${secret}?vue&type=style&index=0&scoped=7ba5bd90&module=classes&lang.module.scss`],
+    ['a style block with a dev HMR timestamp and used flag', `${secret}?vue&type=style&index=0&scoped=7ba5bd90&lang.css&used&t=1700000000000`],
     ['a page meta block with the other attributes plugin-vue adds', `${serverPage}?macro=true&vue&type=script&setup=true&vapor&lang.ts`],
+    ['a page meta block with generic script setup', `${serverPage}?macro=true&vue&type=script&setup=true&generic=T%20extends%20string&lang.ts`],
     // As plugin-vue encodes it, and as the dev server decodes it.
     ['a style block with an encoded media attribute', `${secret}?vue&type=style&index=1&media=print%20and%20(min-width%3A%201px)&lang.css`],
     ['another file', counter],
@@ -119,6 +123,8 @@ describe('islandsV2ServerOnlyPlugin', () => {
     ['a style block with a second query', '?vue&type=style&index=0&lang.css?raw'],
     ['an encoded raw query', '?vue&type=style&index=0&lang.css&r%61w'],
     ['an encoded attribute key', '?vue&type=style&index=0&d%61ta&lang.css'],
+    ['a style block with a non-numeric timestamp', '?vue&type=style&index=0&lang.css&t=raw'],
+    ['a page meta block smuggling raw in generic', '?macro=true&vue&type=script&setup=true&generic=%26raw&lang.ts'],
     ['a script block outside page meta', '?vue&type=script&setup=true&lang.ts'],
   ])('refuses %s on a server component and a server page', async (_, query) => {
     const { load } = setup(APP)

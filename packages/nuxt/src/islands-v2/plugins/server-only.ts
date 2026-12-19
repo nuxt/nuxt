@@ -70,6 +70,7 @@ const SCRIPT_LANG_RE = /^lang\.(?:js|ts|jsx|tsx)$/
 const STYLE_LANG_RE = /^lang\.(?:module\.)?(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)$/
 const STYLE_INDEX_RE = /^(?:0|[1-9]\d*)$/
 const STYLE_SCOPE_RE = /^[\w-]+$/
+const HMR_TIMESTAMP_RE = /^\d+$/
 // plugin-vue adds the other attributes of a block to its query with `encodeURIComponent`.
 // The dev server decodes them with `decodeURI`, which keeps `&`, `=`, `?`, `#` and `+` encoded.
 const ATTRIBUTE_KEY_RE = /^[a-z_][\w-]*$/i
@@ -295,19 +296,25 @@ function isPageMacro (segments: Segment[]): boolean {
   if (macro![0] !== 'macro' || macro![1] !== 'true') { return false }
   // The page meta plugin moves the script block import of a page under `macro=true`.
   // It then strips that import down to the page meta.
-  return !block.length || isSfcBlock(block, 'script', SCRIPT_LANG_RE)
+  return !block.length || isSfcBlock(block, 'script', SCRIPT_LANG_RE, 2, true)
 }
 
 function isStyleBlock (segments: Segment[]): boolean {
-  // Vite adds `direct` in dev when a `<link>` asks for the style, and serves its CSS.
-  const block = segments.filter(segment => !(segment[0] === 'direct' && segment[1] === undefined))
-  const [index, scoped] = block.slice(2)
+  // Vite adds `direct` / `used` and a numeric HMR timestamp `t=<ms>` in dev.
+  const block = segments.filter(([key, value]) =>
+    !(key === 'direct' && value === undefined) &&
+    !(key === 'used' && value === undefined) &&
+    !(key === 't' && HMR_TIMESTAMP_RE.test(value ?? '')),
+  )
+  const index = block[2]
   if (index?.[0] !== 'index' || !STYLE_INDEX_RE.test(index[1] ?? '')) { return false }
-  const core = scoped?.[0] === 'scoped' && STYLE_SCOPE_RE.test(scoped[1] ?? '') ? 4 : 3
+  let core = 3
+  if (block[core]?.[0] === 'scoped' && STYLE_SCOPE_RE.test(block[core]![1] ?? '')) { core++ }
+  if (block[core]?.[0] === 'module' && (block[core]![1] === 'true' || IDENTIFIER_RE.test(block[core]![1] ?? ''))) { core++ }
   return isSfcBlock(block, 'style', STYLE_LANG_RE, core)
 }
 
-function isSfcBlock (segments: Segment[], type: string, lang: RegExp, core = 2): boolean {
+function isSfcBlock (segments: Segment[], type: string, lang: RegExp, core = 2, allowGeneric = false): boolean {
   // plugin-vue writes `vue&type=<type>`, the segments it reads itself, the attributes, then the lang.
   const [vue, blockType] = segments
   const last = segments.at(-1)!
@@ -317,7 +324,11 @@ function isSfcBlock (segments: Segment[], type: string, lang: RegExp, core = 2):
   if (!attributes.every(([key, value]) => ATTRIBUTE_KEY_RE.test(key) && (value === undefined || ATTRIBUTE_VALUE_RE.test(value)))) {
     return false
   }
-  const query = attributes.map(([key, value]) => value === undefined ? `&${key}` : `&${key}=${value}`).join('')
+  const query = attributes.map(([key, value]) => {
+    // Allow `<script setup generic="...">` while still scanning its value for smuggled reserved keys.
+    if (allowGeneric && key === 'generic') { return value === undefined ? '' : `=${value}` }
+    return value === undefined ? `&${key}` : `&${key}=${value}`
+  }).join('')
   // An attribute value may encode `&` and a reserved key for a reader that decodes before splitting.
   // Escapes of non-ASCII bytes never decode to `&` or `?`.
   const decoded = query.replace(ASCII_ESCAPE_RE, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
