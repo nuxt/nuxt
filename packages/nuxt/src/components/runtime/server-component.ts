@@ -8,8 +8,8 @@ import { useNuxtApp } from '#app/nuxt'
 import { usePrefetchScheduler } from '#app/internal/prefetch-scheduler'
 import type { NuxtApp } from '#app/nuxt'
 import { getIslandHash } from '#app/island-hash'
-import type { NuxtIslandResponse } from '#app/types'
-import { $fetch } from '#build/fetch'
+import { joinURL, withQuery } from 'ufo'
+import { baseURL } from '#internal/nuxt/paths'
 import { payloadExtraction } from '#build/nuxt.config.mjs'
 
 interface ServerComponentProps {
@@ -119,12 +119,14 @@ async function prefetchIslandPage (nuxtApp: NuxtApp, name: string, route: { path
     scope: 'app',
     run: async (signal) => {
       try {
-        const result = await $fetch<NuxtIslandResponse>(`/__nuxt_island/${key}.json`, {
-          query: { url },
-          responseType: 'json',
+        const response = await fetch(withQuery(joinURL(baseURL(), `/__nuxt_island/${key}.json`), { url }), {
+          headers: { accept: 'application/json' },
           signal,
         })
-        nuxtApp.payload.data[key] ||= result
+        if (!response.ok) {
+          throw createError({ status: response.status, statusText: response.statusText })
+        }
+        nuxtApp.payload.data[key] ||= await response.json()
       } catch {
         // a failed prefetch is not fatal; the island will be fetched again on mount
       }

@@ -1,12 +1,11 @@
 import type { SerializableHead } from '@unhead/vue'
 import type { NuxtIslandResponse } from '#app/types'
 import { createError } from '#app/composables/error'
-import { PROTOTYPE_KEYS, readMarkerNonces } from './markers'
+import { PROTOTYPE_KEYS, readMarkerNonces } from './marker-nonces'
+import { isChunkPath, readChunkPaths } from './chunk-paths'
 
-// A root-relative path, not protocol-relative (`//host`), without `\`, a query or a fragment.
-const CHUNK_PATH_RE = /^\/(?!\/)[\w\-.~@:+%/]*$/
-const CHUNK_PATH_DOT_SEGMENT_RE = /(?:^|\/)\.{1,2}(?:\/|$)/
-const ENCODED_SEPARATOR_RE = /%(?:2e|2f|5c)/i
+export { isChunkPath, readChunkPaths }
+
 const REMOTE_LINK_ATTRS = ['rel', 'href', 'as', 'type', 'media', 'crossorigin', 'integrity', 'fetchpriority', 'hreflang', 'sizes', 'imagesrcset', 'imagesizes']
 const REMOTE_STYLE_ATTRS = ['textContent', 'innerHTML', 'media']
 const REMOTE_PRELOAD_TYPES: ReadonlySet<string> = /* @__PURE__ */ new Set(['style', 'font', 'image'])
@@ -68,14 +67,6 @@ export async function readRemoteResponse (r: Response, name: string, trustHead: 
 }
 
 /**
- * Keep only the chunk paths of a remote island response that pass `isChunkPath`.
- */
-export function readChunkPaths (chunks: unknown): Record<string, string> | undefined {
-  if (!chunks || typeof chunks !== 'object') { return }
-  return Object.fromEntries(Object.entries(chunks).filter(([ref, path]) => !PROTOTYPE_KEYS.has(ref) && isChunkPath(path)))
-}
-
-/**
  * Return a safe subset of the remote head containing only non-executable entries.
  * Those are styles, and links that load a stylesheet or preload a style, font or image.
  */
@@ -124,15 +115,6 @@ export async function readBoundedText (body: ReadableStream<Uint8Array> | null |
     signal?.removeEventListener('abort', onAbort)
     reader.releaseLock()
   }
-}
-
-export function isChunkPath (value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    CHUNK_PATH_RE.test(value) &&
-    !CHUNK_PATH_DOT_SEGMENT_RE.test(value) &&
-    !ENCODED_SEPARATOR_RE.test(value)
-  )
 }
 
 function isRenderableHead (head: unknown): boolean {

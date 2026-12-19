@@ -52,7 +52,21 @@ export function getIslandHash (input: {
   source?: string
 }): string {
   const props = typeof input.props === 'string' ? parseSerializedProps(input.props) : (input.props ?? {})
-  return sha256Base64Url(canonicalJSON([input.name, props, input.context ?? {}, input.source])).replace(/[-_]/g, '')
+  const serialized = canonicalJSON([input.name, props, input.context ?? {}, input.source])
+  const digest = import.meta.server
+    ? (getNodeCrypto()?.hash('sha256', serialized, 'base64url') ?? sha256Base64Url(serialized))
+    : sha256Base64Url(serialized)
+  return digest.replace(/[-_]/g, '')
+}
+
+type NodeCrypto = typeof import('node:crypto')
+let nodeCrypto: NodeCrypto | null | undefined
+
+function getNodeCrypto (): NodeCrypto | undefined {
+  if (nodeCrypto === undefined) {
+    nodeCrypto = (globalThis as { process?: { getBuiltinModule?: (id: 'node:crypto') => NodeCrypto | undefined } }).process?.getBuiltinModule?.('node:crypto') ?? null
+  }
+  return nodeCrypto ?? undefined
 }
 
 const B64_URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'

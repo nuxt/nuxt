@@ -196,6 +196,8 @@ export interface NuxtSSRContext extends SSRContext {
   ['~lazyHydratedModules']?: Set<string>
   /** @internal */
   ['~neverHydratedModules']?: Set<string>
+  /** @internal */
+  ['~islandClientRuntime']?: boolean
   /**
    * State of the islands v2 render in progress, set by the island handler.
    *

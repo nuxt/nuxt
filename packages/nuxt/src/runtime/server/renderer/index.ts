@@ -17,6 +17,7 @@ import { renderSplitInlineStyles } from './inline-styles'
 import { createInlinedCSSFilter } from './inlined-css'
 import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
 import { replaceIslandTeleports } from './islands'
+import { addIslandClientRuntimeModuleIds } from './island-render-state'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { PAYLOAD_FILENAME, routeToPayloadURL } from './url'
 import { PAYLOAD_REQUESTS, PAYLOAD_URL_RE, extractsPayload, resolvePayloadRequest } from './payload-request'
@@ -283,6 +284,10 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   if (import.meta.dev) {
     await refreshDevClientCss(event, rendererContext)
+  }
+
+  if (componentIslandsActive && ssrContext['~islandClientRuntime']) {
+    addIslandClientRuntimeModuleIds(ssrContext, rendererContext)
   }
 
   const { styles, scripts } = getRequestDependencies(ssrContext, rendererContext)

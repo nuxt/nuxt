@@ -4,7 +4,6 @@ import { serve } from 'srvx/node'
 import type { ServerHandler } from 'srvx'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { getPort } from 'get-port-please'
-import { $fetch } from '#build/fetch'
 
 import { createServerComponent } from '../../packages/nuxt/src/components/runtime/server-component'
 import NuxtIsland from '../../packages/nuxt/src/app/components/nuxt-island'
@@ -85,25 +84,22 @@ function expectNoConsoleIssue () {
   expect(consoleWarn).not.toHaveBeenCalled()
 }
 
-function islandResponse (data: unknown) {
-  return {
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    _data: data,
-    headers: new Headers(),
-  }
+const TEST_NONCE = 'testnonce12345678'
+
+function islandResponse (data: Record<string, unknown>) {
+  return Response.json({ nonce: TEST_NONCE, ...data })
 }
 
-let fetchRawSpy: ReturnType<typeof vi.spyOn> | undefined
+let fetchRawSpy: ReturnType<typeof vi.fn> | undefined
 
 function stubFetchRaw (impl: (...args: any[]) => any) {
-  fetchRawSpy = vi.spyOn($fetch, 'raw').mockImplementation(impl)
+  fetchRawSpy = vi.fn(impl)
+  vi.stubGlobal('fetch', fetchRawSpy)
   return fetchRawSpy
 }
 
 afterEach(() => {
-  fetchRawSpy?.mockRestore()
+  vi.unstubAllGlobals()
   fetchRawSpy = undefined
 })
 

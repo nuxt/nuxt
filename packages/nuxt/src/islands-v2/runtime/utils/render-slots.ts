@@ -1,6 +1,6 @@
-import { Fragment, createElementVNode, createStaticVNode, renderSlot } from 'vue'
+import { renderSlot } from 'vue'
 import type { Slots, VNode } from 'vue'
-import { type IslandSlotMarker, type MarkerSet, findSlotMarkers } from './markers'
+import { type MarkerSet, findSlotMarkers } from './markers'
 import { renderDiagnostics } from '../../../app/diagnostics/render'
 
 export interface SlotPlaceholderBudget {
@@ -27,17 +27,7 @@ export const MAX_SLOT_PLACEHOLDERS = 1024
 export const MAX_FALLBACK_DEPTH = 2
 
 // Null prototype, so a slot named after an inherited method such as `toString` finds nothing.
-const NO_SLOTS: Slots = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null))
-
-/**
- * Render island HTML on the server with the page's slots in the island's slot placeholders.
- * The island HTML leaves those placeholders empty. See `IslandSlotMarker`.
- */
-export function renderIslandSlots (html: string, markers: MarkerSet, slots: Slots): VNode {
-  const vnodes = renderParts(html, markers, slots, { count: 0 }, 0)
-  // Several parts mean a placeholder, which is what `anchorsIslandRoot` finds without rendering.
-  return vnodes.length > 1 || startsWithLoneComment(html) ? createElementVNode(Fragment, null, vnodes) : vnodes[0]!
-}
+export const NO_SLOTS: Slots = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null))
 
 /**
  * Tell whether the server render wraps island HTML in fragment anchors of its own.
@@ -110,26 +100,6 @@ function isOwnSlot (slots: Slots, name: string): boolean {
 
 // Vue hydrates a component root as one node unless it starts with `<!--[-->`.
 // A root of several nodes, such as a lone `v-load-client` component or teleport, needs anchors.
-function startsWithLoneComment (html: string): boolean {
+export function startsWithLoneComment (html: string): boolean {
   return html.startsWith('<!--') && !html.startsWith('<!--[-->') && !html.startsWith('<!--[!-->')
-}
-
-function renderParts (html: string, markers: MarkerSet, slots: Slots | undefined, budget: SlotPlaceholderBudget, depth: number): VNode[] {
-  const vnodes: VNode[] = []
-  let from = 0
-  for (const { marker, end } of findSlotMarkers(html, markers)) {
-    vnodes.push(createStaticVNode(html.slice(from, end), 1), renderPlaceholder(marker, markers, slots, budget, depth))
-    from = end
-  }
-  vnodes.push(createStaticVNode(html.slice(from), 1))
-  return vnodes
-}
-
-function renderPlaceholder ([name, props, slotScopeId, fallback]: IslandSlotMarker, markers: MarkerSet, slots: Slots | undefined, budget: SlotPlaceholderBudget, depth: number): VNode {
-  const placeholderSlots = claimPlaceholderSlots(slots, name, budget)
-  const fallbackSlots = placeholderSlots ? undefined : slots
-  const renderFallback = () => expandsFallback(fallback, depth + 1, markers, budget)
-    ? renderParts(fallback, markers, fallbackSlots, budget, depth + 1)
-    : [createStaticVNode(fallback, 1)]
-  return renderScopedSlot(placeholderSlots ?? NO_SLOTS, name, props ?? {}, renderFallback, slotScopeId)
 }

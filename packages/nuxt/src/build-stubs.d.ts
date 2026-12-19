@@ -40,6 +40,13 @@ declare module '#build/middleware.mjs'
 declare module '#build/nitro.client.mjs'
 declare module '#build/nuxt-island'
 declare module '#build/nuxt-island.mjs'
+declare module '#build/island-slots' {
+  export const renderIslandSlots: typeof import('./islands-v2/runtime/utils/render-island-slots').renderIslandSlots
+}
+declare module '#build/island-ssr' {
+  export const prerenderRoutes: typeof import('./app/composables/ssr').prerenderRoutes
+  export const useRequestFetch: typeof import('./app/composables/ssr').useRequestFetch
+}
 declare module '#build/nuxt.config.mjs'
 declare module '#build/pages'
 declare module '#build/pages.mjs'

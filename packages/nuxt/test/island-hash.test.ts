@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { filterIslandProps, getIslandHash, serializeIslandProps } from '#app/island-hash'
 import { findReservedRootIslandPropKey, findUnsafeIslandPropKey } from '#app/island-props'
 
@@ -132,6 +132,17 @@ describe('getIslandHash', () => {
       const canonical = JSON.stringify(['Comp', { value }, {}, undefined])
       const expected = createHash('sha256').update(canonical).digest('base64url').replace(/[-_]/g, '')
       expect(actual).toBe(expected)
+    }
+  })
+
+  it('matches the JavaScript implementation when the server runtime has node:crypto', () => {
+    const input = { name: 'Comp', props: { value: '日本語🎉🚀' }, context: { url: '/a' } }
+    const fallback = getIslandHash(input)
+    vi.stubGlobal('__TEST_SERVER__', true)
+    try {
+      expect(getIslandHash(input)).toBe(fallback)
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 })

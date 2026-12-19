@@ -15,6 +15,7 @@ import { setPluginDependenciesForMode } from './plugins/plugin-metadata.ts'
 import { EXTENSION_RE } from './utils/index.ts'
 import { resolveNuxtIslandPath } from '../islands-v2/module.ts'
 import { isIslandsV2 } from '../islands-v2/options.ts'
+import { distDir } from '../dirs.ts'
 import type { Nuxt, NuxtApp, NuxtOptions, NuxtPage, NuxtTemplate } from 'nuxt/schema'
 
 const defuPath = resolveModulePath('defu', { try: true, from: import.meta.url }) ?? 'defu'
@@ -79,6 +80,30 @@ export const nuxtIslandTemplate: NuxtTemplate = {
   filename: 'nuxt-island.mjs',
   dependsOn: [],
   getContents: ctx => genExport(resolveNuxtIslandPath(ctx.nuxt), ['default']),
+}
+export const islandSlotsClientTemplate: NuxtTemplate = {
+  filename: 'island-slots.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export const renderIslandSlots = () => null',
+}
+export const islandSlotsServerTemplate: NuxtTemplate = {
+  filename: 'island-slots.server.mjs',
+  dependsOn: [],
+  getContents: ctx => ctx.nuxt.options.experimental.componentIslands
+    ? `export { renderIslandSlots } from ${JSON.stringify(resolve(distDir, 'islands-v2/runtime/utils/render-island-slots'))}`
+    : 'export const renderIslandSlots = () => null',
+}
+export const islandSsrClientTemplate: NuxtTemplate = {
+  filename: 'island-ssr.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export const prerenderRoutes = () => {}\nexport const useRequestFetch = () => undefined',
+}
+export const islandSsrServerTemplate: NuxtTemplate = {
+  filename: 'island-ssr.server.mjs',
+  dependsOn: [],
+  getContents: ctx => ctx.nuxt.options.experimental.componentIslands
+    ? `export { prerenderRoutes, useRequestFetch } from ${JSON.stringify(resolve(distDir, 'app/composables/ssr'))}`
+    : 'export const prerenderRoutes = () => {}\nexport const useRequestFetch = () => undefined',
 }
 // TODO: Use an alias
 export const testComponentWrapperTemplate: NuxtTemplate = {

@@ -1,19 +1,18 @@
 import type { ComputedRef, Ref } from 'vue'
 import { computed, getCurrentInstance, onBeforeUnmount, ref, toRaw, watch } from 'vue'
-import { debounce } from 'perfect-debounce'
 import type { ActiveHeadEntry, SerializableHead } from '@unhead/vue'
-import { joinURL } from 'ufo'
+import { joinURL, withQuery } from 'ufo'
 
 import type { NuxtIslandResponse } from '../types'
+import { baseURL } from '#internal/nuxt/paths'
 import { useNuxtApp } from '../nuxt'
 import { createError } from '../composables/error'
-import { prerenderRoutes, useRequestFetch } from '../composables/ssr'
+import { prerenderRoutes, useRequestFetch } from '#build/island-ssr'
 import { injectHead } from '../composables/head'
 import { ISLAND_NAME_RE, getIslandHash, serializeIslandProps } from '../island-hash'
 import { renderDiagnostics } from '../diagnostics/render'
 
 import { remoteComponentIslands } from '#build/nuxt.config.mjs'
-import { $fetch } from '#build/fetch'
 
 export interface IslandFetchProps {
   name: string
@@ -65,12 +64,39 @@ const TRUSTED_KEY_SUFFIX = '_trusted'
 let id = 1
 const getId = import.meta.client ? () => (id++).toString() : crypto.randomUUID.bind(crypto)
 
+interface IslandFetchResponse<T> extends Response { _data?: T }
+
+interface ClientFetchOptions {
+  query?: Record<string, any>
+  baseURL?: string
+  signal?: AbortSignal
+  redirect?: RequestRedirect
+  responseType?: 'json' | 'stream'
+  retry?: number
+  ignoreResponseError?: boolean
+}
+
+const clientFetch = {
+  async raw <T> (url: string, options: ClientFetchOptions): Promise<IslandFetchResponse<T>> {
+    const target = options.baseURL === '' ? url : joinURL(baseURL(), url)
+    const response = (await fetch(withQuery(target, options.query ?? {}), {
+      headers: { accept: 'application/json' },
+      signal: options.signal,
+      redirect: options.redirect,
+    })) as IslandFetchResponse<T>
+    if (options.responseType !== 'stream') {
+      response._data = await response.json().catch(() => undefined) as T | undefined
+    }
+    return response
+  },
+}
+
 export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   const { props, emit } = options
   const nuxtApp = useNuxtApp()
   const instance = getCurrentInstance()!
   const head = injectHead()
-  const islandFetch = import.meta.server ? useRequestFetch() : $fetch
+  const islandFetch = (import.meta.server ? useRequestFetch() : clientFetch) as typeof clientFetch
   const uid = ref<string>(options.uid || getId())
   const error = ref<unknown>(null)
   const serializedProps = computed(() => serializeIslandProps(props.props))
@@ -123,7 +149,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     // Only the payload key includes it.
     const isRemote = !!(remoteComponentIslands && props.source)
     const requestKey = isRemote ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
-    const url = isRemote ? joinURL(props.source!, `/__nuxt_island/${requestKey}.json`) : `/__nuxt_island/${requestKey}.json`
+    const path = `/__nuxt_island/${requestKey}.json`
+    const url = isRemote ? `${props.source!.replace(/\/+$/, '')}${path}` : path
     const guarded = remoteComponentIslands && isGuarded()
     if (import.meta.server && import.meta.prerender && !guarded) {
       nuxtApp.runWithContext(() => prerenderRoutes(url))
@@ -134,7 +161,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       : undefined
     let r
     try {
-      // $fetch handles `app.baseURL` for relative URLs
+      // The fetch instance handles `app.baseURL` for relative URLs
       r = await islandFetch.raw<NuxtIslandResponse>(url, {
         // custom island sources should not be resolved against `app.baseURL` (#23093)
         ...(isRemote ? { baseURL: '' } : {}),
@@ -229,8 +256,13 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     })
   }
 
+  let propsTimer: ReturnType<typeof setTimeout> | undefined
+  onBeforeUnmount(() => { clearTimeout(propsTimer) })
   if (import.meta.client) {
-    watch(props, debounce(() => fetchComponent(), 100), { deep: true })
+    watch(props, () => {
+      clearTimeout(propsTimer)
+      propsTimer = setTimeout(() => fetchComponent(), 100)
+    }, { deep: true })
   }
 
   // Restore head entries from SSR payload during hydration

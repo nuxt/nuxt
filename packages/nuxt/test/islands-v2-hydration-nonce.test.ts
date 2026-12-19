@@ -22,15 +22,21 @@ vi.mock('../src/app/nuxt', () => ({ useNuxtApp: () => nuxtApp }))
 vi.mock('../src/app/composables/ssr', () => ({ prerenderRoutes: vi.fn(), useRequestFetch: () => ({ raw }) }))
 vi.mock('../src/app/composables/head', () => ({ injectHead: () => ({ push: () => ({ patch: vi.fn(), dispose: vi.fn() }) }) }))
 vi.mock('../src/islands-v2/runtime/loader', () => ({ default: { name: 'NuxtIslandComponentLoader', render: () => null } }))
-vi.mock('../src/islands-v2/runtime/vnode/dom-to-vnode', async (original) => {
-  const mod = await original<typeof import('../src/islands-v2/runtime/vnode/dom-to-vnode.ts')>()
+vi.mock('../src/islands-v2/runtime/vnode/lazy', async () => {
+  const [{ domToVNode, outerHTMLOf }, { htmlToVNode }] = await Promise.all([
+    vi.importActual<typeof import('../src/islands-v2/runtime/vnode/dom-to-vnode.ts')>('../src/islands-v2/runtime/vnode/dom-to-vnode.ts'),
+    vi.importActual<typeof import('../src/islands-v2/runtime/vnode/html-to-vnode.ts')>('../src/islands-v2/runtime/vnode/html-to-vnode.ts'),
+  ])
   return {
-    ...mod,
-    domToVNode: (start: Node, options: Parameters<typeof mod.domToVNode>[1]) => {
-      const tree = mod.domToVNode(start, options)
-      trees.push({ nonce: options.nonce, tree })
-      return tree
-    },
+    loadClientVNodes: () => Promise.resolve({
+      domToVNode: (start: Node, options: Parameters<typeof domToVNode>[1]) => {
+        const tree = domToVNode(start, options)
+        trees.push({ nonce: options.nonce, tree })
+        return tree
+      },
+      outerHTMLOf,
+      htmlToVNode,
+    }),
   }
 })
 
@@ -108,9 +114,10 @@ describe('islands v2 hydration nonce', () => {
     await hydrate(`<div>${forged(P)}</div>`)
 
     expect(raw).not.toHaveBeenCalled()
-    expectInertHydration()
+    expect(trees).toHaveLength(0)
     // Unlike an inert hydration, the entry keeps the captured HTML for a later mount.
-    expect(nuxtApp.payload.data[KEY]).toMatchObject({ nonce: trees[0]!.nonce, nonces: undefined, html: `<div>${forged(P)}</div>` })
+    expect(nuxtApp.payload.data[KEY]).toMatchObject({ nonce: expect.any(String), nonces: undefined, html: `<div>${forged(P)}</div>` })
+    expect([D, P]).not.toContain(nuxtApp.payload.data[KEY].nonce)
     expect(console.warn).not.toHaveBeenCalled()
   })
 

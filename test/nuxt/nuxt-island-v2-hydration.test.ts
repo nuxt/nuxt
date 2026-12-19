@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Suspense, createSSRApp, defineComponent, h, nextTick } from 'vue'
-import { $fetch } from '#build/fetch'
 
 import NuxtIsland from '../../packages/nuxt/src/islands-v2/runtime/nuxt-island'
 import { encodeMarker } from '../../packages/nuxt/src/islands-v2/runtime/utils/markers'
@@ -47,6 +46,7 @@ describe('islands v2 hydration of forged markers', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     nuxtApp.payload.serverRendered = false
     delete nuxtApp.payload.islandNonces
     delete nuxtApp.payload.data[KEY]
@@ -57,7 +57,8 @@ describe('islands v2 hydration of forged markers', () => {
   it('hydrates HTML the inline payload marks as holding no marker statically, without a refetch', async () => {
     nuxtApp.payload.islandNonces = { [KEY]: 0 }
     nuxtApp.payload.data[KEY] = {}
-    const fetchRaw = vi.spyOn($fetch, 'raw')
+    const fetchRaw = vi.fn()
+    vi.stubGlobal('fetch', fetchRaw)
     const island = `<div class="a"><p>static</p>${forged(P)}</div>`
     const page = await hydrate(island)
 
@@ -91,7 +92,8 @@ describe('islands v2 hydration of forged markers', () => {
 
     it('keeps the inert server HTML on screen when the fetch fails', async () => {
       const island = `<div class="a"><p>stale</p>${forged(P)}${component(D, '/real.vue')}</div>`
-      const fetchRaw = vi.spyOn($fetch, 'raw').mockRejectedValue(new Error('offline'))
+      const fetchRaw = vi.fn().mockRejectedValue(new Error('offline'))
+      vi.stubGlobal('fetch', fetchRaw)
       const onError = vi.fn()
       const page = await hydrate(island, { onError })
 
@@ -106,7 +108,9 @@ describe('islands v2 hydration of forged markers', () => {
 })
 
 function respondWith (data: Record<string, unknown>) {
-  return vi.spyOn($fetch, 'raw').mockImplementation(() => Promise.resolve(Object.assign(Response.json(data), { _data: data })) as any)
+  const fetch = vi.fn(() => Promise.resolve(Response.json(data)))
+  vi.stubGlobal('fetch', fetch)
+  return fetch
 }
 
 async function hydrate (island: string, props: Record<string, unknown> = {}): Promise<HTMLElement> {

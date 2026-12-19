@@ -37,6 +37,7 @@ vi.mock('../src/app/composables/error', () => ({
   createError: (input: { status: number, statusText: string }) => Object.assign(new Error(input.statusText), input),
 }))
 
+let fetchMock: ReturnType<typeof vi.fn>
 const NONCE = 'abcdef0123456789abcdef01'
 const KEY = 'Foo_abc'
 const REMOTE = { name: 'Remote', source: 'https://remote.test' }
@@ -56,6 +57,8 @@ beforeEach(() => {
   delete nuxtApp._islandPromises
   tasks.length = 0
   raw.mockImplementation(() => Promise.resolve(respond('<div>fresh</div>')))
+  fetchMock = vi.fn(() => Promise.resolve(Response.json({ html: '<div>fresh</div>' })))
+  vi.stubGlobal('fetch', fetchMock)
   // `useIslandFetch` runs outside a component here, so Vue warns about `onBeforeUnmount`.
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -343,7 +346,7 @@ describe('payload entry of an island', () => {
     const island = await createIsland(V2)
     nuxtApp.payload.data[island.islandKey.value] = { html: '<div>prefetched</div>' }
     await island.fetchComponent()
-    expect(raw).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(island.apply).toHaveBeenCalledWith({ html: '<div>prefetched</div>' })
 
     nuxtApp.payload.data = {}
@@ -351,7 +354,7 @@ describe('payload entry of an island', () => {
     const revived = await createIsland(V2)
     nuxtApp.payload.data[revived.islandKey.value] = { html: '' }
     await revived.fetchComponent()
-    expect(raw).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it.each(SHAPES)('marks the entry of a remote island so the payload reviver does not ask this app for it, %s options', async (_, options) => {
@@ -368,7 +371,7 @@ describe('payload entry of an island', () => {
     try {
       const island = await createIsland(options, { source: 'https://remote.test' })
       await island.fetchComponent()
-      expect(raw).toHaveBeenLastCalledWith(expect.stringMatching(/^\/__nuxt_island\/Foo_/), expect.anything())
+      expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/^\/__nuxt_island\/Foo_/), expect.anything())
       expect(nuxtApp.payload.data[island.islandKey.value].__nuxt_island).not.toHaveProperty('remote')
     } finally {
       config.remoteComponentIslands = true
@@ -386,8 +389,8 @@ describe('island payload reviver prefetch', () => {
     await island.fetchComponent()
     tasks[0]!.run(new AbortController().signal)
     await promise
-    expect(fetch).not.toHaveBeenCalled()
-    expectFresh(island)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expectFresh(island, 1, '<div>prefetched</div>')
   })
 
   it('reuses the prefetch when the island mounts while it is in flight', async () => {
@@ -397,7 +400,6 @@ describe('island payload reviver prefetch', () => {
     tasks[0]!.run(new AbortController().signal)
     await island.fetchComponent()
     expect(fetch).toHaveBeenCalledTimes(1)
-    expect(raw).not.toHaveBeenCalled()
     expect(island.apply).toHaveBeenCalledWith({ html: '<div>prefetched</div>' })
     expect(nuxtApp.payload.data[island.islandKey.value]).toEqual({ html: '<div>prefetched</div>' })
   })
@@ -409,6 +411,8 @@ describe('island payload reviver prefetch', () => {
     }), (controller: AbortController) => controller.abort()],
   ])('fetches for itself when the prefetch in flight %s', async (_, impl, settle) => {
     const fetch = stubFetch(impl)
+    fetch.mockImplementationOnce(impl)
+    fetch.mockImplementation(() => Promise.resolve(Response.json({ html: '<div>fresh</div>' })))
     const island = await createIsland(V2)
     revive(island.islandKey.value)
     const controller = new AbortController()
@@ -416,8 +420,8 @@ describe('island payload reviver prefetch', () => {
     const fetching = island.fetchComponent()
     settle(controller)
     await fetching
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expectFresh(island)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expectFresh(island, 2)
   })
 
   it('still fetches on a forced refresh while the prefetch is in flight', async () => {
@@ -427,8 +431,8 @@ describe('island payload reviver prefetch', () => {
     tasks[0]!.run(new AbortController().signal)
     await island.fetchComponent(true)
     await promise
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expectFresh(island)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expectFresh(island, 2, '<div>prefetched</div>')
   })
 
   it('stores the prefetched response in place of its pending promise', async () => {
@@ -505,7 +509,7 @@ describe('island payload reviver prefetch', () => {
     const { reactive } = await import('vue')
     const first = deferred<Response>()
     const second = deferred<Response>()
-    raw.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    fetchMock.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
 
     const props = reactive({ name: 'Foo', props: { count: 1 } })
     const { useIslandFetch } = await import('../src/app/components/island-fetch.ts')
@@ -521,7 +525,7 @@ describe('island payload reviver prefetch', () => {
     props.props = { count: 2 }
     const req2 = island.fetchComponent()
 
-    expect(raw).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
 
     second.resolve(respond('<div>second</div>'))
     await req2
@@ -536,13 +540,13 @@ describe('island payload reviver prefetch', () => {
   it('starts a new client fetch when force is true while a previous fetch is in flight', async () => {
     const first = deferred<Response>()
     const second = deferred<Response>()
-    raw.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    fetchMock.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
 
     const island = await createIsland({})
     const req1 = island.fetchComponent()
     const req2 = island.fetchComponent(true)
 
-    expect(raw).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
 
     second.resolve(respond('<div>forced</div>'))
     await req2
@@ -581,11 +585,11 @@ async function fetchWith (response: Response, props: Record<string, unknown> = {
   return Object.assign(island.error() ?? {}, { apply: island.apply })
 }
 
-function expectFresh (island: Awaited<ReturnType<typeof createIsland>>): void {
+function expectFresh (island: Awaited<ReturnType<typeof createIsland>>, times = 1, html = '<div>fresh</div>'): void {
   expect(island.error()).toBeUndefined()
-  expect(raw).toHaveBeenCalledTimes(1)
-  expect(island.apply).toHaveBeenCalledWith(expect.objectContaining({ html: '<div>fresh</div>' }))
-  expect(nuxtApp.payload.data[island.islandKey.value]).toMatchObject({ html: '<div>fresh</div>' })
+  expect(fetchMock).toHaveBeenCalledTimes(times)
+  expect(island.apply).toHaveBeenCalledWith(expect.objectContaining({ html }))
+  expect(nuxtApp.payload.data[island.islandKey.value]).toMatchObject({ html })
 }
 
 function revive (key: string): Promise<unknown> {
@@ -594,9 +598,9 @@ function revive (key: string): Promise<unknown> {
 }
 
 function stubFetch (impl: (url: string, init?: RequestInit) => Promise<Response>) {
-  const fetch = vi.fn(impl)
-  vi.stubGlobal('fetch', fetch)
-  return fetch
+  fetchMock = vi.fn(impl)
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
 }
 
 function respond (html: string) {

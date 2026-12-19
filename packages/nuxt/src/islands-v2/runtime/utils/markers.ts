@@ -1,8 +1,11 @@
 import { isPlainObject, isString } from '@vue/shared'
 import type { MarkerSet } from '#app/types'
 import { VUE_SCOPE_ID_RE } from '#app/components/island-shared'
+import { PROTOTYPE_KEYS } from './marker-nonces'
 
 export type { MarkerSet }
+export { PROTOTYPE_KEYS, type MarkerNonces, createMarkerNonce, createMarkerSet, isMarkerNonce, readMarkerNonces } from './marker-nonces'
+export { rebindMarkerNonces, rebindMarkers } from './marker-rebind'
 
 /**
  * How a comment affects a region scan. It opens a nested region, closes one, or neither.
@@ -46,15 +49,6 @@ export type IslandSlotMarker = [
 ]
 
 /**
- * Nonces the client accepts in an island's markers.
- * The island's own comes first, then those of the nested islands rendered inside it.
- */
-export interface MarkerNonces {
-  nonce: string
-  nonces?: string[]
-}
-
-/**
  * Marker read from a comment by `decodeMarkerComment`, with the marker set of its nonce.
  */
 export type DecodedMarker =
@@ -77,22 +71,12 @@ export const FRAGMENT_END = ']'
 export const TELEPORT_START = 'teleport start'
 export const TELEPORT_END = 'teleport end'
 // Keys that should not appear in marker data or component props.
-export const PROTOTYPE_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['__proto__', 'constructor', 'prototype'])
 export const VNODE_RESERVED_PROPS: ReadonlySet<string> = /* @__PURE__ */ new Set(['key', 'ref', 'ref_for', 'ref_key'])
 // Slot names a component marker never carries.
 // The client passes its slots to `h()`, where Vue reads `_` as the compiled-slots flag.
 export const RESERVED_SLOT_NAMES: ReadonlySet<string> = /* @__PURE__ */ new Set(['__proto__', 'constructor', 'prototype', '_', '_ctx', '$stable'])
 
-const MARKER_COMPONENT = 'i:c'
-const MARKER_COMPONENT_END = '/i:c'
-const MARKER_TELEPORT = 'i:t'
-const MARKER_SLOT = 'i:s'
-const MARKER_SLOT_END = '/i:s'
 const COMMENT_END = '-->'
-const MARKER_NONCE_MIN_LENGTH = 16
-const MARKER_NONCE_RE = /^[A-Z0-9]+$/i
-// A marker prefix and its nonce, in a comment or inside the HTML that marker data carries.
-const MARKER_NONCE_TOKEN_RE = /(i:[cst]:)([a-z0-9]+)/gi
 // Case-sensitive and without flags, so it holds no `lastIndex` state between comments.
 const MARKER_START_RE = /^i:([cst]):([A-Za-z0-9]+)\[/
 
@@ -212,91 +196,11 @@ export function indexMarkerSets (markerSets: MarkerSet[]): Map<string, MarkerSet
 }
 
 /**
- * Whether a value is a valid marker nonce, a string of 16 or more alphanumeric characters.
- * Check any nonce read from a response or payload with it before using it.
- */
-export function isMarkerNonce (value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length >= MARKER_NONCE_MIN_LENGTH &&
-    MARKER_NONCE_RE.test(value)
-  )
-}
-
-/**
- * Read the marker nonces of an island response or payload entry, or `undefined` when any is invalid.
- * A remote island without valid nonces, such as one without islands v2, gets a fresh unused nonce.
- * Its HTML then stays static.
- */
-export function readMarkerNonces (data: { nonce?: unknown, nonces?: unknown } | undefined, remote: boolean): MarkerNonces | undefined {
-  if (!data) { return }
-  const { nonce, nonces } = data
-  if (!isMarkerNonce(nonce) || (nonces !== undefined && (!Array.isArray(nonces) || !nonces.every(isMarkerNonce)))) {
-    return remote ? { nonce: createMarkerNonce() } : undefined
-  }
-  return nonces === undefined ? { nonce } : { nonce, nonces }
-}
-
-/**
- * Build the marker prefixes of a render from its nonce.
- * HTML written before the nonce existed, such as `v-html` content, cannot forge a marker.
- * The nonce is not a secret and does not guard against injected script, which is already XSS.
- */
-export function createMarkerSet (nonce: string): MarkerSet {
-  if (!isMarkerNonce(nonce)) {
-    throw new Error(`[nuxt] [islands] A marker nonce must be at least ${MARKER_NONCE_MIN_LENGTH} alphanumeric characters.`)
-  }
-  return {
-    nonce,
-    component: `${MARKER_COMPONENT}:${nonce}`,
-    componentEnd: `${MARKER_COMPONENT_END}:${nonce}`,
-    teleport: `${MARKER_TELEPORT}:${nonce}`,
-    slot: `${MARKER_SLOT}:${nonce}`,
-    slotEnd: `${MARKER_SLOT_END}:${nonce}`,
-  }
-}
-
-/**
- * Map each nonce of an island response to a fresh one, created once and kept in `rebound`.
- * The response nonces are public. Without this, page content in the island HTML could forge markers.
- * A slot with `v-html` is one example.
- */
-export function rebindMarkerNonces ({ nonce, nonces }: MarkerNonces, rebound: Map<string, string>): MarkerNonces {
-  const rebind = (original: string): string => {
-    let fresh = rebound.get(original)
-    if (!fresh) { rebound.set(original, fresh = createMarkerNonce()) }
-    return fresh
-  }
-  return nonces ? { nonce: rebind(nonce), nonces: nonces.map(rebind) } : { nonce: rebind(nonce) }
-}
-
-/**
- * Rebind the markers in an island response's HTML to the fresh nonces of `rebindMarkerNonces`.
- * Only the response's own nonces are replaced.
- * A marker copying another island's nonce stays a plain comment.
- */
-export function rebindMarkers (html: string, nonces: MarkerNonces, rebound: Map<string, string>): { html: string } & MarkerNonces {
-  const own = new Set([nonces.nonce, ...nonces.nonces ?? []])
-  const bound = rebindMarkerNonces(nonces, rebound)
-  return {
-    ...bound,
-    html: html.replace(MARKER_NONCE_TOKEN_RE, (token, prefix: string, nonce: string) => own.has(nonce) ? prefix + rebound.get(nonce)! : token),
-  }
-}
-
-/**
  * Encode marker data as JSON that cannot end or start an HTML comment.
  * `--` and `<` are written as JSON escapes, which `JSON.parse` decodes on the client.
  */
 export function encodeMarker (value: unknown): string {
   return JSON.stringify(value).replaceAll('--', '-\\u002D').replaceAll('<', '\\u003C')
-}
-
-/**
- * Create a random nonce for one render. It is a UUID v4 without dashes, so 122 random bits as hex.
- */
-export function createMarkerNonce (): string {
-  return crypto.randomUUID().replaceAll('-', '')
 }
 
 function isMarkerProps (props: unknown): boolean {
