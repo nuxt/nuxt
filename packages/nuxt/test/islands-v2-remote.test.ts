@@ -266,6 +266,8 @@ describe('guarded remote island fetch', () => {
     ['nested too deeply', '{"script":[' + '{"a":'.repeat(100) + '1' + '}'.repeat(100) + ']}'],
     ['with a `__proto__` key in a tag', '{"script":[{"__proto__":{}}]}'],
     ['with an object in a body attribute array', '{"bodyAttrs":{"style":[{}]}}'],
+    ['with an attribute object that cannot become a string', '{"htmlAttrs":{"data-x":{"toString":1}}}'],
+    ['with a style value that cannot become a string', '{"link":[{"rel":"stylesheet","href":"/a.css","style":{"color":{"valueOf":1,"toString":1}}}]}'],
     ['that is an array', '[]'],
   ])('refuses a trusted head %s', async (_, head) => {
     expect(await fetchWith(new Response(`{"html":"x","head":${head}}`), TRUSTED)).toMatchObject({ status: 502, message: expect.stringContaining('cannot be rendered') })

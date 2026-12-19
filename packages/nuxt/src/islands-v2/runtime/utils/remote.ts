@@ -16,6 +16,7 @@ const REMOTE_MAX_HEAD_DEPTH = 32
 const REMOTE_MAX_NONCES = 256
 const REMOTE_MAX_NONCE_LENGTH = 64
 const HEAD_CONTENT_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['textContent', 'innerHTML'])
+const PRIMITIVE_CONVERSION_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['toString', 'valueOf'])
 const URL_SCHEME_RE = /^[a-z][a-z\d+\-.]*:/i
 
 /**
@@ -143,12 +144,13 @@ function isRenderableHead (head: unknown): boolean {
     !PROTOTYPE_KEYS.has(key) && (Array.isArray(tags) ? tags : [tags]).every(tag => isRenderableTag(tag, REMOTE_MAX_HEAD_DEPTH)))
 }
 
-// unhead throws on an attribute array holding objects, such as `class: [{}]`.
+// unhead throws on an attribute array holding objects, such as `class: [{}]`,
+// and on an object it cannot convert to a string, such as `{ toString: 1 }`.
 function isRenderableTag (value: unknown, depth: number): boolean {
   if (!value || typeof value !== 'object') { return true }
   if (Array.isArray(value)) { return value.every(item => !item || typeof item !== 'object') }
   return depth > 0 && Object.entries(value).every(([key, child]) =>
-    !PROTOTYPE_KEYS.has(key) && (HEAD_CONTENT_KEYS.has(key) ? isPlainJSON(child, depth - 1) : isRenderableTag(child, depth - 1)))
+    !PROTOTYPE_KEYS.has(key) && !PRIMITIVE_CONVERSION_KEYS.has(key) && (HEAD_CONTENT_KEYS.has(key) ? isPlainJSON(child, depth - 1) : isRenderableTag(child, depth - 1)))
 }
 
 // The payload serializer refuses `__proto__` keys and overflows the stack on deep nesting.
