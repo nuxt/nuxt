@@ -100,9 +100,22 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
     },
     configureServer (server) {
       registry.invalidate = () => {
+        const timestamp = Date.now()
         for (const environment of Object.values(server.environments)) {
           const mod = environment.moduleGraph.getModuleById(MANIFEST_RESOLVED_ID)
-          if (mod) { environment.moduleGraph.invalidateModule(mod) }
+          if (!mod) { continue }
+          environment.moduleGraph.invalidateModule(mod)
+          if (environment.config.consumer === 'client') {
+            environment.hot.send({
+              type: 'update',
+              updates: [{
+                type: 'js-update',
+                path: mod.url,
+                acceptedPath: mod.url,
+                timestamp,
+              }],
+            })
+          }
         }
       }
     },
@@ -112,6 +125,7 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
       sequential: true,
       handler () {
         if (!remote || remote.dev || this.environment.config.consumer !== 'client') { return }
+        emitted.clear()
         for (const [filePath, chunk] of registry.targets) {
           // `strict` keeps the module's exports as written, so a remote host can import them by name.
           emitted.set(chunk, this.emitFile({ type: 'chunk', id: filePath, preserveSignature: 'strict' }))
@@ -120,6 +134,7 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
     },
     generateBundle (_, bundle) {
       if (this.environment.config.consumer !== 'client' || !emitted.size) { return }
+      builtPaths.clear()
       const fileNames = new Set<string>()
       for (const [chunk, referenceId] of emitted) {
         const fileName = this.getFileName(referenceId)
@@ -138,12 +153,26 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
       }
       // Build `importFn` on first call. The app entry imports this module.
       // `createImportFn` may not be initialized yet when it loads.
-      return [
+      const lines = [
         genImport(IMPORT_FN_ID, [{ name: 'createImportFn', as: '__createImportFn' }]),
         `const __table = ${genObjectFromRawEntries([...registry.targets].map(([filePath, chunk]) => [chunk, genDynamicImport(filePath)]))}`,
         'let __importFn',
         'export const importFn = (src, exportName) => (__importFn ??= __createImportFn(__table))(src, exportName)',
-      ].join('\n')
+      ]
+      if (this.environment.mode === 'dev') {
+        lines.push(
+          'export { __table as __islandsV2Table }',
+          'if (import.meta.hot) {',
+          '  import.meta.hot.accept((mod) => {',
+          '    if (!mod?.__islandsV2Table) { return }',
+          '    for (const key of Object.keys(__table)) { delete __table[key] }',
+          '    Object.assign(__table, mod.__islandsV2Table)',
+          '    __importFn = undefined',
+          '  })',
+          '}',
+        )
+      }
+      return lines.join('\n')
     },
   }
 

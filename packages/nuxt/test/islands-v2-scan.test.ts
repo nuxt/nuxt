@@ -6,6 +6,7 @@ import type { Component, Nuxt } from '@nuxt/schema'
 
 import { indexComponents, scanSfcSource } from '../src/islands-v2/plugins/scan.ts'
 import { IslandsV2Plugins } from '../src/islands-v2/plugins/index.ts'
+import { type IslandsV2Registry, islandsV2ManifestPlugin } from '../src/islands-v2/plugins/manifest.ts'
 
 const tempDirs: string[] = []
 
@@ -133,5 +134,54 @@ import { Paired as AliasedPaired, OnlyServer } from '#components'
       '\0nuxt:islands-v2-manifest',
     )
     expect(clientCode).toContain(JSON.stringify(counterFile))
+  })
+
+  it('pushes a client HMR update and emits a self-accepting manifest in dev when targets change', async () => {
+    const registry: IslandsV2Registry = { targets: new Map([['/app/Counter.vue', '/Counter.vue']]), components: new Map() }
+    const plugin = islandsV2ManifestPlugin(registry)
+
+    const clientMod = { id: '\0nuxt:islands-v2-manifest', url: '/@id/__x00__nuxt:islands-v2-manifest' }
+    const serverMod = { id: '\0nuxt:islands-v2-manifest', url: '/@id/__x00__nuxt:islands-v2-manifest' }
+    const clientInvalidate = vi.fn()
+    const serverInvalidate = vi.fn()
+    const clientSend = vi.fn()
+    const serverSend = vi.fn()
+
+    ;(plugin.configureServer as (s: any) => void)({
+      environments: {
+        client: {
+          config: { consumer: 'client' },
+          moduleGraph: { getModuleById: () => clientMod, invalidateModule: clientInvalidate },
+          hot: { send: clientSend },
+        },
+        ssr: {
+          config: { consumer: 'server' },
+          moduleGraph: { getModuleById: () => serverMod, invalidateModule: serverInvalidate },
+          hot: { send: serverSend },
+        },
+      },
+    })
+
+    registry.invalidate?.()
+    expect(clientInvalidate).toHaveBeenCalledWith(clientMod)
+    expect(serverInvalidate).toHaveBeenCalledWith(serverMod)
+    expect(clientSend).toHaveBeenCalledWith({
+      type: 'update',
+      updates: [expect.objectContaining({ type: 'js-update', path: clientMod.url, acceptedPath: clientMod.url })],
+    })
+    expect(serverSend).not.toHaveBeenCalled()
+
+    const devCode = await (plugin.load as (id: string) => Promise<string>).call(
+      { environment: { mode: 'dev', config: { consumer: 'client' } } },
+      '\0nuxt:islands-v2-manifest',
+    )
+    expect(devCode).toContain('import.meta.hot.accept')
+    expect(devCode).toContain('__islandsV2Table')
+
+    const buildCode = await (plugin.load as (id: string) => Promise<string>).call(
+      { environment: { mode: 'build', config: { consumer: 'client' } } },
+      '\0nuxt:islands-v2-manifest',
+    )
+    expect(buildCode).not.toContain('import.meta.hot')
   })
 })
