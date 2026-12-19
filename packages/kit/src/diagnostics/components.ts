@@ -104,5 +104,10 @@ export const componentDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Replace `nuxt-client` with `v-load-client`, and `nuxt-client="condition"` or `:nuxt-client="condition"` with `v-load-client="condition"`.',
       docs: false,
     },
+    NUXT_B3020: {
+      why: (p: { component: string, prop: string, file: string }) => `The \`${p.prop}\` prop passed to the server component \`<${p.component}>\` in \`${p.file}\` is not declared by the component and will be dropped with islands v2.`,
+      fix: (p: { component: string, prop: string }) => `Declare \`${p.prop}\` with \`defineProps\` in \`${p.component}\`, or wrap \`<${p.component}>\` in a container element for HTML attributes like \`class\` or \`style\`.`,
+      docs: false,
+    },
   },
 })
