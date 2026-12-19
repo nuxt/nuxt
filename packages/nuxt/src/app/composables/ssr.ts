@@ -95,7 +95,11 @@ function createRequestFetch (event: NuxtRequestEvent): TypedFetch {
         }
         options = { ...options, headers }
       }
-      return (base.native as unknown as InProcessFetch)(request, options, { req: event.req, context: { ...event.context, nuxt: undefined } })
+      const renderingError = (event.context as { nuxt?: { '~rendering-error'?: boolean } }).nuxt?.['~rendering-error']
+      return (base.native as unknown as InProcessFetch)(request, options, {
+        req: event.req,
+        context: { ...event.context, nuxt: renderingError ? { '~rendering-error': true } : undefined },
+      })
     },
   }) as unknown as TypedFetch
 }

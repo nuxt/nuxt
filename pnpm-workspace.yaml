@@ -64,6 +64,9 @@ minimumReleaseAgeExclude:
   - unstorage
   - unwasm
 
+include:
+  ./pnpm-catalog.yaml: [catalog, catalog.unused]
+
 catalogs:
   # imported in the nuxt app runtime (packages/nuxt/src/app, head/runtime, pages/runtime)
   app-runtime:
@@ -305,10 +308,13 @@ catalogs:
     vue-tsc: 3.4.1
     zod: 4.6.7
 
-catalogPrune: true
 minimumReleaseAgeExcludePrune: true
 permissions:
   '@unhead/vue':
     skills: false
+  arktype:
+    skills: false
   nostics:
+    skills: false
+  tsdown:
     skills: false

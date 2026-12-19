@@ -277,7 +277,6 @@ export default defineConfig({
         resolve: {
           alias: {
             '#build/nuxt.config.mjs': resolve('./test/mocks/nuxt-config'),
-            '#build/fetch': resolve('./test/mocks/fetch'),
             '#build/router.options.mjs': resolve('./test/mocks/router-options'),
             '#build/route-rules.mjs': resolve('./test/mocks/route-rules'),
             '#build/unhead-client.mjs': resolve('./test/mocks/unhead-client'),
@@ -296,6 +295,7 @@ export default defineConfig({
             '#nuxt-compat/route-rules': resolve('./packages/nitro-server/src/runtime/utils/route-rules'),
             '#nuxt-compat/app-config': resolve('./packages/nitro-server/src/runtime/utils/app-config'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
+            '#build/fetch': resolve('./test/mocks/fetch'),
             '#app': resolve('./packages/nuxt/src/app'),
           },
         },
@@ -325,6 +325,7 @@ export default defineConfig({
             '#internal/nuxt/paths': resolve('./test/mocks/paths'),
             '#internal/nuxt/error-channel': resolve('./packages/nitropack-server/src/runtime/utils/error-channel'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
+            '#build/fetch': resolve('./test/mocks/fetch'),
             '#app': resolve('./packages/nuxt/src/app'),
           },
         },

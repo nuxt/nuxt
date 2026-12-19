@@ -2785,4 +2785,319 @@ describe('useAsyncData', () => {
     expect(data.value).toBe(`hello ${keyB}`)
     expect(handler).toHaveBeenCalledTimes(2)
   })
+
+  describe('scope disposal during parent render', () => {
+    it('should not cause recursive parent re-renders when a child with useAsyncData remounts', async () => {
+      const key = `remount-child-async-${++counter}`
+      const Child = defineComponent({
+        setup () {
+          useAsyncData(key, () => Promise.resolve('ok'))
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const count = ref(0)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', { 'data-count': count.value }, [
+              h(() => h(Child)),
+            ])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      count.value++
+      await nextTick()
+      await nextTick()
+
+      expect(parentRenders).toBe(2)
+    })
+
+    it('should not cause recursive parent re-renders when a child with an in-flight useAsyncData remounts', async () => {
+      const key = `remount-pending-async-${++counter}`
+      const aborted = ref(0)
+      const Child = defineComponent({
+        setup () {
+          useAsyncData(key, (_nuxtApp, { signal }) => new Promise<string>(() => {
+            signal.addEventListener('abort', () => {
+              aborted.value = aborted.value + 1
+            })
+          }))
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const count = ref(0)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', { 'data-count': count.value }, [
+              h(() => h(Child)),
+            ])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      count.value++
+      await nextTick()
+      await nextTick()
+
+      expect(parentRenders).toBe(2)
+      expect(aborted.value).toBe(1)
+    })
+
+    it('should not re-render parent after unmounting a child with useAsyncData', async () => {
+      const key = `unmount-child-async-${++counter}`
+      const Child = defineComponent({
+        setup () {
+          useAsyncData(key, () => Promise.resolve('ok'))
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const show = ref(true)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', show.value ? [h(Child)] : [])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      show.value = false
+      await flushPromises()
+
+      expect(parentRenders).toBe(2)
+    })
+
+    it('should not track reactive key or cause recursive parent re-renders when a child with reactive-key useAsyncData unmounts', async () => {
+      const nuxtApp = useNuxtApp()
+      const id = ref(1)
+      const keyPrefix = `remount-reactive-async-${++counter}`
+      const Child = defineComponent({
+        setup () {
+          useAsyncData(() => `${keyPrefix}-${id.value}`, () => Promise.resolve('ok'))
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const show = ref(true)
+      const count = ref(0)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', { 'data-count': count.value }, show.value ? [h(() => h(Child))] : [])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      count.value++
+      await flushPromises()
+      expect(parentRenders).toBe(2)
+
+      id.value = 2
+      await flushPromises()
+      expect(parentRenders).toBe(2)
+
+      show.value = false
+      await flushPromises()
+      expect(parentRenders).toBe(3)
+      expect(nuxtApp._asyncData[`${keyPrefix}-2`]).toBeUndefined()
+
+      id.value = 3
+      await flushPromises()
+      expect(parentRenders).toBe(3)
+    })
+
+    it('should not re-render parent when a child with useNuxtData unmounts', async () => {
+      const key = `dispose-nuxt-data-${++counter}`
+      const seedScope = effectScope()
+      seedScope.run(() => {
+        useAsyncData(key, () => Promise.resolve('ok'))
+      })
+      await flushPromises()
+
+      const Child = defineComponent({
+        setup () {
+          useNuxtData(key)
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const show = ref(true)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', show.value ? [h(Child)] : [])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      seedScope.stop()
+
+      show.value = false
+      await flushPromises()
+
+      expect(parentRenders).toBe(2)
+    })
+
+    it('should not re-render parent when a child with useNuxtData disposes while request is in flight', async () => {
+      const key = `dispose-pending-nuxt-data-${++counter}`
+      const seedScope = effectScope()
+      seedScope.run(() => {
+        useAsyncData(key, () => new Promise<string>(() => {}))
+      })
+
+      const Child = defineComponent({
+        setup () {
+          useNuxtData(key)
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const count = ref(0)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', { 'data-count': count.value }, [
+              h(() => h(Child)),
+            ])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      seedScope.stop()
+
+      count.value++
+      await flushPromises()
+
+      expect(parentRenders).toBe(2)
+    })
+
+    it('should not re-render parent when a child with useNuxtData is replaced by useAsyncData', async () => {
+      const key = `replace-nuxt-data-with-async-${++counter}`
+      const seedScope = effectScope()
+      seedScope.run(() => {
+        useAsyncData(key, () => Promise.resolve('ok'))
+      })
+      await flushPromises()
+
+      const NuxtDataChild = defineComponent({
+        setup () {
+          useNuxtData(key)
+          return () => h('p', 'nuxt-data')
+        },
+      })
+
+      const AsyncDataChild = defineComponent({
+        setup () {
+          useAsyncData(key, () => Promise.resolve('ok'))
+          return () => h('p', 'async-data')
+        },
+      })
+
+      let parentRenders = 0
+      const useAsync = ref(false)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', [
+              useAsync.value ? h(AsyncDataChild) : h(NuxtDataChild),
+            ])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      seedScope.stop()
+
+      useAsync.value = true
+      await flushPromises()
+
+      expect(parentRenders).toBe(2)
+    })
+  })
+
+  it('should preserve the active registration when getCachedData changes a reactive key', async () => {
+    const nuxtApp = useNuxtApp()
+    const prefix = `nested-key-change-${++counter}`
+    const keyRef = ref(`${prefix}-a`)
+    let resolveC!: (value: string) => void
+    const handler = vi.fn(() => {
+      if (keyRef.value === `${prefix}-c`) {
+        return new Promise<string>((resolve) => { resolveC = resolve })
+      }
+      return Promise.resolve(keyRef.value)
+    })
+
+    const scope = effectScope()
+    let res!: ReturnType<typeof useAsyncData>
+    scope.run(() => {
+      res = useAsyncData(keyRef, handler, {
+        getCachedData (key) {
+          if (key === `${prefix}-b`) {
+            keyRef.value = `${prefix}-c`
+          }
+          return undefined
+        },
+      })
+    })
+    await flushPromises()
+    expect(res.data.value).toBe(`${prefix}-a`)
+
+    keyRef.value = `${prefix}-b`
+    expect(keyRef.value).toBe(`${prefix}-c`)
+    expect(res.status.value).toBe('pending')
+    expect(nuxtApp._asyncData[`${prefix}-c`]?._deps).toBe(1)
+
+    resolveC('from-c')
+    await flushPromises()
+    expect(res.status.value).toBe('success')
+    expect(res.data.value).toBe('from-c')
+
+    scope.stop()
+    await flushPromises()
+    expect(nuxtApp._asyncData[`${prefix}-c`]?._deps).toBe(0)
+  })
 })
