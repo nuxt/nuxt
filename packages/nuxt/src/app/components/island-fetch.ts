@@ -146,6 +146,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       }
     }
     if (!force && entry?.html) { return entry }
+    // A response is stored only under the key of the props it was fetched for.
+    const store = (result: NuxtIslandResponse) => {
+      if (islandKey.value === key && storesPayload(result)) { setPayload(key, result) }
+    }
 
     // The serving app computes the hash without `source`, which it does not know.
     // Only the payload key includes it.
@@ -178,10 +182,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
           throw createError({ status: result.raw.status, statusText: result.raw.statusText })
         }
         const data = await result.raw.json() as NuxtIslandResponse
-        if (storesPayload(data)) { setPayload(key, data) }
+        store(data)
         return data
       }
-      if (storesPayload(result)) { setPayload(key, result) }
+      store(result)
       return result
     }
 
@@ -233,7 +237,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       if (!result || typeof result !== 'object') {
         throw createError({ status: 502, statusText: `Island ${props.name} response is not valid JSON` })
       }
-      if (storesPayload(result)) { setPayload(key, result) }
+      store(result)
       return result
     } catch (e: any) {
       if (r.status !== 200) {
@@ -273,7 +277,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     const id = shared ? `${SHARED_PREFIX}${key}` : `${uid.value}:${key}`
     if (force) { delete promises[id] }
     const seq = ++fetchSeq
-    const isCurrent = () => seq === fetchSeq
+    // A response for props the island no longer has is dropped. The props watcher fetches again.
+    const isCurrent = () => seq === fetchSeq && islandKey.value === key
     let pending: Promise<NuxtIslandResponse>
     if (promises[id]) {
       pending = promises[id]

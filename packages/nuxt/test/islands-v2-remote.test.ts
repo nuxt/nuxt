@@ -568,6 +568,37 @@ describe('island payload reviver prefetch', () => {
     expect(apply).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['is granted client components', { dangerouslyLoadClientComponents: true }],
+    ['loses its remote source', { source: undefined }],
+  ])('drops a remote response when the island %s while it is fetched', async (_, change) => {
+    const { reactive } = await import('vue')
+    const head = { script: [{ innerHTML: 'trusted()' }] }
+    const pending = deferred<Response>()
+    fetchMock.mockReturnValueOnce(pending.promise)
+    const props = reactive<IslandFetchOptions['props']>({ ...REMOTE })
+    const { useIslandFetch } = await import('../src/app/components/island-fetch.ts')
+    const apply = vi.fn()
+    const island = useIslandFetch({
+      props,
+      emit: vi.fn(),
+      toPayload: ({ html, ...data }) => ({ revive: data, data: { ...data, html } }),
+      apply,
+      readRemoteResponse,
+    })
+    const key = island.islandKey.value
+
+    const fetched = island.fetchComponent()
+    Object.assign(props, change)
+    pending.resolve(Response.json({ html: '<div>remote</div>', head }))
+    await fetched
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(apply).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+    expect(nuxtApp.payload.data[key]).toBeUndefined()
+  })
+
   it('starts a new client fetch when force is true while a previous fetch is in flight', async () => {
     const first = deferred<Response>()
     const second = deferred<Response>()
