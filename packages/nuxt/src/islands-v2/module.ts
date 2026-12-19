@@ -33,13 +33,15 @@ export default defineNuxtModule({
 
     nuxt.hook('vite:extend', ({ config }) => {
       const plugins = config.plugins ||= []
-      const index = plugins.findIndex(plugin => !!plugin && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'vite:vue')
-      if (index === -1) {
+      // Builds can register one `vite:vue` per environment (client and server).
+      const vues = plugins.filter((plugin): plugin is Plugin & { api: Api } => !!plugin && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'vite:vue')
+      if (!vues.length) {
         throw new Error('[nuxt] [islands] islands v2 needs the `vite:vue` plugin of `@nuxt/vite-builder`.')
       }
-      const vue = plugins[index] as Plugin & { api: Api }
-      vue.api.options = withIslandsV2NodeTransform(nuxt, vue.api.options) as Api['options']
-      plugins.splice(index + 1, 0, ...IslandsV2Plugins(nuxt))
+      for (const vue of vues) {
+        vue.api.options = withIslandsV2NodeTransform(nuxt, vue.api.options) as Api['options']
+      }
+      plugins.splice(plugins.indexOf(vues.at(-1)!) + 1, 0, ...IslandsV2Plugins(nuxt))
     })
   },
 })
