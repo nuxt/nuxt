@@ -109,20 +109,6 @@ export function isNuxtMajorVersion (majorVersion: NuxtMajorVersion, nuxt: Nuxt =
   return version[0] === majorVersion.toString() && version[1] === '.'
 }
 
-/**
- * @deprecated Use `isNuxtMajorVersion(2, nuxt)` instead. This may be removed in \@nuxt/kit v5 or a future major version.
- */
-export function isNuxt2 (nuxt: Nuxt = useNuxt()): boolean {
-  return isNuxtMajorVersion(2, nuxt)
-}
-
-/**
- * @deprecated Use `isNuxtMajorVersion(3, nuxt)` instead. This may be removed in \@nuxt/kit v5 or a future major version.
- */
-export function isNuxt3 (nuxt: Nuxt = useNuxt()): boolean {
-  return isNuxtMajorVersion(3, nuxt)
-}
-
 const nitroVersionCache = new WeakMap<Nuxt, string | undefined>()
 
 function getNitroFullVersion (nuxt: Nuxt): string | undefined {
