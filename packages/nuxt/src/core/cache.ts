@@ -115,8 +115,14 @@ export async function getVueHash (nuxt: Nuxt) {
       if (!ssrRebuilt || !manifest) {
         return
       }
+      const ssrFiles = await hashBuildInputs(nuxt, ['ssr'], key.files)
+      for (const [file, digest] of Object.entries(ssrFiles)) {
+        if (file in manifest.files && manifest.files[file] !== digest) {
+          return
+        }
+      }
       const archive = await writeBuildDirArchive()
-      const files = { ...manifest.files, ...await hashBuildInputs(nuxt, ['ssr'], key.files) }
+      const files = { ...manifest.files, ...ssrFiles }
       await writeFileAtomic(manifestFile, JSON.stringify({ ...manifest, archive, files } satisfies VueCacheManifest))
     },
     async collectServerCache () {
