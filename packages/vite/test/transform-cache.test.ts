@@ -204,4 +204,33 @@ describe('transform cache', () => {
     expect(await buildWithNodeEnv('production')).not.toContain('app.vue')
     expect(await buildWithNodeEnv('development')).toContain('app.vue')
   }, 120_000)
+
+  it('invalidates cached import transforms when `imports.autoImport` changes', async () => {
+    await writeFiles(tmpDir, {
+      'app/helper.ts': 'export const getValue = () => ref("auto-imported-value").value',
+      'app/app.vue': '<script setup lang="ts">\nimport { getValue } from "./helper"\nconst value = getValue()\n</script>\n<template><div>{{ value }}</div></template>',
+    })
+
+    await buildFixture(tmpDir, {
+      experimental: { buildCache: true },
+      dev: false,
+      workspaceDir: tmpDir,
+      nitro: { preset: 'node-server' },
+      imports: { autoImport: false },
+    })
+
+    await rm(join(tmpDir, 'node_modules/.cache/nuxt/builds/vue'), { recursive: true, force: true })
+    await rm(join(tmpDir, 'node_modules/.cache/nuxt/builds/server'), { recursive: true, force: true })
+    await rm(join(tmpDir, '.output'), { recursive: true, force: true })
+
+    await buildFixture(tmpDir, {
+      experimental: { buildCache: true },
+      dev: false,
+      workspaceDir: tmpDir,
+      nitro: { preset: 'node-server' },
+      imports: { autoImport: true },
+    })
+
+    expect(await renderBuiltRoot(tmpDir)).toContain('auto-imported-value')
+  }, 120_000)
 })

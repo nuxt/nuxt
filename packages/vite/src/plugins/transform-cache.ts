@@ -271,6 +271,10 @@ export function TransformCachePlugin (nuxt: Nuxt): Plugin | undefined {
           pluginVersion: envVue?.version,
           compilerVersion: resolved?.compiler?.version,
         },
+        imports: {
+          autoImport: nuxt.options.imports.autoImport,
+          transform: nuxt.options.imports.transform,
+        },
         importsVfs: nuxt.vfs['#build/imports.mjs'] ?? '',
       }, buildDir, buildId)
       state = {
