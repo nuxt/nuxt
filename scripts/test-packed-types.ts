@@ -189,7 +189,7 @@ try {
     name: 'nuxt-packed-types',
     type: 'module',
     dependencies: {
-      'nitro': readPackage(join(repoRoot, 'packages/nitro-v3-server')).peerDependencies.nitro,
+      'nitro': installedVersion('nitro', 'packages/nitro-v3-server'),
       'nuxt': overrides.nuxt,
       'vue': installedVersion('vue', 'packages/nuxt'),
       'vue-router': installedVersion('vue-router', 'packages/nuxt'),
