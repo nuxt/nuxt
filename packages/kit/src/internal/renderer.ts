@@ -110,6 +110,16 @@ export interface RendererConfigOptions {
   prelude?: string
 }
 
+function parseSpaTemplateOverride (expression: string | undefined): string | undefined {
+  if (!expression) { return }
+  try {
+    const parsed = JSON.parse(expression)
+    return typeof parsed === 'string' && parsed ? parsed : undefined
+  } catch {
+    // non-literal override expression
+  }
+}
+
 /**
  * Generate the body of the `nuxt/internal/renderer-config` module the SSR renderer imports its
  * build-time configuration from.
@@ -121,22 +131,11 @@ export interface RendererConfigOptions {
  */
 export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nuxt = useNuxt()): string {
   const app = nuxt.options.app
+  const csp = compileCspRendererConfig(nuxt, { spaTemplate: parseSpaTemplateOverride(options.overrides?.spaTemplate) })
   const noScripts = nuxt.options.features.noScripts
   const payloadExtraction = nuxt.options.experimental.payloadExtraction
   const streaming = nuxt.options.experimental.ssrStreaming
   const streamingEnabled = typeof streaming === 'object' && !!streaming.enabled
-  let spaTemplateHtml: string | undefined
-  if (options.overrides?.spaTemplate) {
-    try {
-      const parsed = JSON.parse(options.overrides.spaTemplate)
-      if (typeof parsed === 'string' && parsed) {
-        spaTemplateHtml = parsed
-      }
-    } catch {
-      // non-literal override expression
-    }
-  }
-  const csp = compileCspRendererConfig(nuxt, { spaTemplate: spaTemplateHtml })
 
   // deprecated or absent depending on the Nuxt version
   const { inlineErrorRendering, parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { inlineErrorRendering?: boolean, parseErrorData?: boolean, renderJsonPayloads?: boolean }

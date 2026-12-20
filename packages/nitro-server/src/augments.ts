@@ -54,6 +54,9 @@ declare module 'h3/rules' {
   // configuration typed by nitro accepts them too
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   interface RouteRuleConfig extends RouteRuleConfigExtensions {}
+  interface RouteRules {
+    csp?: CSPRouteRule
+  }
   interface RouteRuleConfig {
     ssr?: boolean
     streaming?: boolean
@@ -63,7 +66,6 @@ declare module 'h3/rules' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    csp?: CSPRouteRule
     appMiddleware?: Record<string, boolean>
   }
 }

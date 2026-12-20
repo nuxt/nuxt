@@ -44,6 +44,9 @@ declare module 'nitro/types' {
 
 declare module 'h3/rules' {
   interface RouteRuleConfig extends RouteRuleConfigExtensions {}
+  interface RouteRules {
+    csp?: CSPRouteRule
+  }
   interface RouteRuleConfig {
     ssr?: boolean
     streaming?: boolean
@@ -53,7 +56,6 @@ declare module 'h3/rules' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    csp?: CSPRouteRule
     appMiddleware?: Record<string, boolean>
     appLayout?: string | false
   }
