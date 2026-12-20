@@ -96,12 +96,12 @@ describe('island handler request body', () => {
     let child: H3Event | undefined
     const runtimeConfig = vi.spyOn(rendererInstance.options, 'runtimeConfig').mockReturnValue({ public: {}, app: {} } as any)
     const renderer = vi.spyOn(rendererInstance, 'getSSRRenderer').mockResolvedValue({
-      renderToString: async (context: any) => {
+      renderToString: (context: any) => {
         child = context.event
         child!.res.headers.set('x-island', 'private')
         child!.res.status = 201
         child!.context.nuxt = { noSSR: true }
-        throw stop
+        return Promise.reject(stop)
       },
     } as any)
     try {

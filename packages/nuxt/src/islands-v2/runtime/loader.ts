@@ -115,7 +115,7 @@ export default /* @__PURE__ */ defineComponent({
         const ids = data[5].split(' ')
         const slotIds: string[] = []
         for (const id of ids) {
-          if (id.endsWith('-s')) { slotIds.push(id) } else if (!vnode.scopeId) { vnode.scopeId = id }
+          if (id.endsWith('-s')) { slotIds.push(id) } else { vnode.scopeId ||= id }
         }
         if (loaderVNode) { loaderVNode.slotScopeIds = slotIds.length ? slotIds : null }
       } else if (loaderVNode) {

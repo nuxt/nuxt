@@ -18,6 +18,8 @@ import { islandsV2ScanPlugin } from './scan-plugin.ts'
 import { DEVICE_PREFIX_RE, type ServerOnlyFiles, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath } from './server-only.ts'
 
 const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
+const STYLE_QUERY_RE = /[?&]type=style/
+const MACRO_QUERY_RE = /[?&]macro=true/
 const REGISTRIES = new WeakMap<Nuxt, IslandsV2Registry>()
 const COMPILER_TRANSFORMS = new WeakMap<Nuxt, ReturnType<typeof createSsrLoadClientTransform>>()
 
@@ -198,28 +200,28 @@ export function setupIslandsV2NonVite (nuxt: Nuxt): void {
           throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, match.file) }, { method: 'error' })
         }
       },
-      transformInclude (id) {
-        return /[?&]type=style/.test(id)
-      },
-      transform (code, id) {
-        if (noCodeQuery(id) === 'style' && findServerOnly(idPaths(id))) {
-          return { code, map: { version: 3, sources: [], names: [], mappings: ';' } }
-        }
+      transform: {
+        filter: { id: STYLE_QUERY_RE },
+        handler (code, id) {
+          if (noCodeQuery(id) === 'style' && findServerOnly(idPaths(id))) {
+            return { code, map: { version: 3, sources: [], names: [], mappings: ';' } }
+          }
+        },
       },
     },
     {
       name: 'nuxt:islands-v2-server-only-macro',
       enforce: 'post',
-      transformInclude (id) {
-        return /[?&]macro=true/.test(id)
-      },
-      transform (code, id) {
-        const match = noCodeQuery(id) === 'macro' ? findServerOnly(idPaths(id)) : undefined
-        if (!match?.page) { return }
-        if (!isPageMetaModule(parseModule(code, id).program as unknown as Parameters<typeof isPageMetaModule>[0])) {
-          throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, match.file) }, { method: 'error' })
-        }
-        return { code, map: { version: 3, sources: [], names: [], mappings: ';' } }
+      transform: {
+        filter: { id: MACRO_QUERY_RE },
+        handler (code, id) {
+          const match = noCodeQuery(id) === 'macro' ? findServerOnly(idPaths(id)) : undefined
+          if (!match?.page) { return }
+          if (!isPageMetaModule(parseModule(code, id).program as unknown as Parameters<typeof isPageMetaModule>[0])) {
+            throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, match.file) }, { method: 'error' })
+          }
+          return { code, map: { version: 3, sources: [], names: [], mappings: ';' } }
+        },
       },
     },
   ]), { server: false })
