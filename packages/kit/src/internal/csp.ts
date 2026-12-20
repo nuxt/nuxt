@@ -90,6 +90,7 @@ const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 type NormalizedDirectives = Map<keyof CSPDirectives, string[] | true>
 
 const moduleCspSources = new WeakMap<Nuxt, Map<CSPSourceDirective, Set<string>>>()
+const stableCspRuleIds = new WeakMap<Nuxt, Map<string, number>>()
 
 /**
  * Record CSP sources contributed by a Nuxt module for build-time policy compilation.
@@ -674,6 +675,7 @@ function methodPrecedence (method: string): number {
 
 interface IndexedCspRouteRule {
   id: number
+  rank: number
   pattern: string
   method: string
   normalizedPath: string
@@ -715,21 +717,26 @@ function collectSortedCspRouteRules (nuxt: Nuxt, overrideRouteRules?: Record<str
   for (const entry of raw) {
     deduped.set(`${entry.method} ${entry.normalizedPath}`, entry)
   }
+  let idMap = stableCspRuleIds.get(nuxt)
+  if (!idMap) {
+    idMap = new Map()
+    stableCspRuleIds.set(nuxt, idMap)
+  }
   const unique = [...deduped.values()]
   const ranks = rankRouteRulePatterns([...new Set(unique.map(e => e.normalizedPath))], compareRoutes, 'any')
 
-  unique.sort((a, b) => {
-    const rankDiff = (ranks.get(a.normalizedPath) ?? 0) - (ranks.get(b.normalizedPath) ?? 0)
-    if (rankDiff !== 0) { return rankDiff }
-    const methodDiff = methodPrecedence(a.method) - methodPrecedence(b.method)
-    if (methodDiff !== 0) { return methodDiff }
-    return a.order - b.order
-  })
-
-  const entries: IndexedCspRouteRule[] = unique.map((e, id) => {
+  const entries: IndexedCspRouteRule[] = unique.map((e) => {
+    const key = `${e.method} ${e.normalizedPath}`
+    let id = idMap.get(key)
+    if (id === undefined) {
+      id = idMap.size
+      idMap.set(key, id)
+    }
+    const rank = (ranks.get(e.normalizedPath) ?? 0) * 4 + methodPrecedence(e.method) + 1
     const segments = e.normalizedPath.split('/').filter(Boolean)
     return {
       id,
+      rank,
       pattern: e.pattern,
       method: e.method,
       normalizedPath: e.normalizedPath,
@@ -739,6 +746,8 @@ function collectSortedCspRouteRules (nuxt: Nuxt, overrideRouteRules?: Record<str
       dynamic: segments.some(isDynamicSegment),
     }
   })
+
+  entries.sort((a, b) => (a.rank - b.rank) || (a.id - b.id))
 
   return { entries, hasCachedRoutes, hasTruthyRouteCsp }
 }
@@ -761,7 +770,7 @@ export function assignCspRouteRuleIds (nuxt: Nuxt, targetRouteRules?: Record<str
     }
   }
   for (const entry of entries) {
-    entry.ruleObj['~cspRules'] = { [String(entry.id)]: 1 }
+    entry.ruleObj['~cspRules'] = { [String(entry.id)]: entry.rank }
   }
 }
 
@@ -817,16 +826,17 @@ export function compileCspRendererConfig (
       return canMethodsOverlap(a.method, b.method) && canPatternSegmentsOverlap(a.segments, b.segments)
     }
 
-    // IDs are already sorted by (specificity rank, method precedence, declaration order),
-    // so runtime only ever looks up strictly ascending ID sequences.
+    // Entries are sorted by (rank, id), matching the exact order runtime sorts matched rule IDs.
+    const positionById = new Map(activeEntries.map((e, pos) => [e.id, pos]))
     const sequences: number[][] = activeEntries.map(e => [e.id])
     if (activeEntries.length > 1) {
       let frontier = [...sequences]
       while (frontier.length > 0) {
         const nextFrontier: number[][] = []
         for (const seq of frontier) {
-          const lastId = seq[seq.length - 1]!
-          for (let nextId = lastId + 1; nextId < activeEntries.length; nextId++) {
+          const lastPos = positionById.get(seq[seq.length - 1]!)!
+          for (let nextPos = lastPos + 1; nextPos < activeEntries.length; nextPos++) {
+            const nextId = activeEntries[nextPos]!.id
             if (!seq.every(id => overlaps(id, nextId))) { continue }
             const candidate = [...seq, nextId]
             sequences.push(candidate)

@@ -445,6 +445,7 @@ describe('compileCspRendererConfig', () => {
       routing: { sync: () => {} },
     }
     assignCspRouteRuleIds(nuxt, nitroRouteRules)
+    const initialProtectedId = Object.keys(nitroRouteRules['/protected']['~cspRules'])[0]!
     await writeRouteRules(nuxt, 'app', {
       '/aaa': { csp: true },
     })
@@ -452,6 +453,7 @@ describe('compileCspRendererConfig', () => {
     const liveRules = nuxt._nitro.options.routeRules
     const aaaId = Object.keys(liveRules['/aaa']['~cspRules'])[0]!
     const protectedId = Object.keys(liveRules['/protected']['~cspRules'])[0]!
+    expect(protectedId).toBe(initialProtectedId)
     expect(aaaId).not.toBe(protectedId)
 
     const cfg = compileCspRendererConfig(nuxt)

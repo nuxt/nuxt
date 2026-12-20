@@ -190,7 +190,7 @@ export function resolveRouteCspPolicy (routeOptions?: RendererRouteRules): Compi
   if (!matched) {
     return NUXT_CSP_CONFIG
   }
-  const ids = Object.keys(matched).map(Number).filter(Number.isInteger).sort((a, b) => a - b)
+  const ids = Object.keys(matched).map(Number).filter(Number.isInteger).sort((a, b) => ((matched[String(a)] ?? 0) - (matched[String(b)] ?? 0)) || (a - b))
   if (!ids.length) {
     return NUXT_CSP_CONFIG
   }
