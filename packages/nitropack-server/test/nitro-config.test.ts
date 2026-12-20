@@ -976,7 +976,7 @@ describe('nitro config', () => {
       expect(renderVirtual()).toContain('defineEventHandler(() => {})')
 
       nuxt.apps.default.pages![0]!.children![0]!.mode = 'server'
-      expect(renderVirtual()).toContain('export { default } from ')
+      expect(renderVirtual()).toContain('export { default, renderIslandInProcess } from ')
     })
   })
 })
