@@ -233,4 +233,39 @@ describe('transform cache', () => {
 
     expect(await renderBuiltRoot(tmpDir)).toContain('auto-imported-value')
   }, 120_000)
+
+  it('invalidates cached SFC transforms when a component directory switches to `island: true`', async () => {
+    const secretDir = join(tmpDir, 'app/components/secret')
+    await writeFiles(tmpDir, {
+      'nuxt.config.ts': 'export default defineNuxtConfig({ components: [{ path: "~/components/secret", pathPrefix: false }] })',
+      'app/components/secret/SecretCard.vue': '<template><div>public-v1</div></template>',
+      'app/app.vue': '<script setup lang="ts">\nconst label = "parent"\n</script>\n<template><div>{{ label }}<SecretCard /></div></template>',
+    })
+
+    const clientCode = async () => {
+      const dir = join(tmpDir, '.output/public/_nuxt')
+      const names = await readdir(dir)
+      return (await Promise.all(names.filter(n => n.endsWith('.js')).map(n => readFile(join(dir, n), 'utf8')))).join('\n')
+    }
+
+    await buildFixture(tmpDir, {
+      experimental: { buildCache: true, componentIslands: true },
+      dev: false,
+      workspaceDir: tmpDir,
+      nitro: { preset: 'node-server' },
+    })
+    expect(await clientCode()).toContain('public-v1')
+
+    await writeFile(join(tmpDir, 'nuxt.config.ts'), 'export default defineNuxtConfig({ components: [{ path: "~/components/secret", pathPrefix: false, island: true }] })')
+    await writeFile(join(secretDir, 'SecretCard.vue'), '<template><div>TOP_SECRET_SERVER_DATA</div></template>')
+    await rm(join(tmpDir, '.output'), { recursive: true, force: true })
+
+    await buildFixture(tmpDir, {
+      experimental: { buildCache: true, componentIslands: true },
+      dev: false,
+      workspaceDir: tmpDir,
+      nitro: { preset: 'node-server' },
+    })
+    expect(await clientCode()).not.toContain('TOP_SECRET_SERVER_DATA')
+  }, 120_000)
 })
