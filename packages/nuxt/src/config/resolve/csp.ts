@@ -79,6 +79,17 @@ function validateToken (path: string, value: unknown): string | undefined {
   return trimmed
 }
 
+function validateTokens (path: string, values: unknown[]): string[] {
+  const tokens: string[] = []
+  for (let i = 0; i < values.length; i++) {
+    const token = validateToken(`${path}[${i}]`, values[i])
+    if (token) {
+      tokens.push(token)
+    }
+  }
+  return tokens
+}
+
 function resolveDirectives (path: string, value: unknown): CSPDirectives {
   if (value == null) {
     return {}
@@ -107,14 +118,7 @@ function resolveDirectives (path: string, value: unknown): CSPDirectives {
       if (typeof raw === 'boolean') {
         directives.sandbox = raw
       } else if (Array.isArray(raw)) {
-        const tokens: string[] = []
-        for (let i = 0; i < raw.length; i++) {
-          const token = validateToken(`${fieldPath}[${i}]`, raw[i])
-          if (token) {
-            tokens.push(token)
-          }
-        }
-        directives.sandbox = tokens
+        directives.sandbox = validateTokens(fieldPath, raw)
       } else {
         warnInvalid(fieldPath, raw, 'a boolean or an array of sandbox tokens')
       }
@@ -142,14 +146,7 @@ function resolveDirectives (path: string, value: unknown): CSPDirectives {
           directives['report-uri'] = token
         }
       } else if (Array.isArray(raw)) {
-        const tokens: string[] = []
-        for (let i = 0; i < raw.length; i++) {
-          const token = validateToken(`${fieldPath}[${i}]`, raw[i])
-          if (token) {
-            tokens.push(token)
-          }
-        }
-        directives['report-uri'] = tokens
+        directives['report-uri'] = validateTokens(fieldPath, raw)
       } else {
         warnInvalid(fieldPath, raw, '`false`, a string, or an array of strings')
       }
@@ -160,14 +157,7 @@ function resolveDirectives (path: string, value: unknown): CSPDirectives {
       if (raw === false) {
         (directives as Record<string, unknown>)[key] = false
       } else if (Array.isArray(raw)) {
-        const tokens: string[] = []
-        for (let i = 0; i < raw.length; i++) {
-          const token = validateToken(`${fieldPath}[${i}]`, raw[i])
-          if (token) {
-            tokens.push(token)
-          }
-        }
-        ;(directives as Record<string, unknown>)[key] = tokens
+        (directives as Record<string, unknown>)[key] = validateTokens(fieldPath, raw)
       } else {
         warnInvalid(fieldPath, raw, '`false` or an array of strings')
       }
@@ -233,24 +223,10 @@ export function resolveCsp (value: unknown): false | ResolvedCSPOptions {
     return false
   }
 
-  if (value === true) {
+  if (value === true || typeof value === 'string') {
     return {
       enabled: true,
-      preset: 'strict',
-      reportOnly: false,
-      directives: {},
-      nonce: {},
-      sri: { algorithm: 'sha384' },
-      hashAlgorithm: 'sha256',
-      ssgMeta: true,
-    }
-  }
-
-  if (typeof value === 'string') {
-    const preset = oneOf('csp', value, CSP_PRESETS, 'strict')
-    return {
-      enabled: true,
-      preset,
+      preset: value === true ? 'strict' : oneOf('csp', value, CSP_PRESETS, 'strict'),
       reportOnly: false,
       directives: {},
       nonce: {},

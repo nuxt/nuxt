@@ -196,11 +196,10 @@ export interface CompiledCSPPolicy {
   reportOnly: boolean
   nonce: boolean
   ssgMeta: boolean
-  hashAlgorithm: 'SHA-256' | 'SHA-384' | 'SHA-512'
-  hashPrefix: 'sha256-' | 'sha384-' | 'sha512-'
+  hashAlgorithm: CSPHashAlgorithm
   /** Segments joined with the per-request nonce (`nonceParts.join(nonce)`). */
   nonceParts?: readonly string[]
-  /** Static header string when neither nonces nor runtime hashes are injected. */
+  /** Header value without nonces or hashes, set when the policy has no hash targets. */
   staticHeader?: string
   /** Hash-mode HTTP header template (cached SSR routes or `nonce: false` with hashes). */
   hashHeaderTemplate?: CompiledHashTemplate

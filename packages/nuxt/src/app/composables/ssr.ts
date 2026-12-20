@@ -9,6 +9,7 @@ import { useNuxtApp } from '../nuxt'
 import { toArray } from '../utils'
 import { appDiagnostics } from '../diagnostics/core'
 import { useHead } from './head'
+import { readCspNonceMeta } from '../../csp/runtime/tags'
 
 /** The request event in the shape the configured `server.builder` provides (`H3Event` under `@nuxt/nitro-server`). */
 export type { NuxtRequestEvent } from '@nuxt/schema'
@@ -28,13 +29,9 @@ export function useRequestEvent (nuxtApp?: NuxtApp): NuxtRequestEvent | undefine
  */
 export function useCspNonce (nuxtApp?: NuxtApp): string | undefined {
   if (import.meta.client) {
-    const meta = typeof document !== 'undefined'
-      ? document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')
-      : null
-    return meta?.nonce || meta?.getAttribute('nonce') || undefined
+    return readCspNonceMeta()
   }
-  nuxtApp ||= useNuxtApp()
-  return nuxtApp.ssrContext?.['~cspNonce']
+  return (nuxtApp || useNuxtApp()).ssrContext?.['~cspNonce']
 }
 
 /**

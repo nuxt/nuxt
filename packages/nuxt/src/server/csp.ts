@@ -18,9 +18,7 @@ export interface PrerenderCspHeaders {
 interface CspRequestContext {
   nuxt?: {
     '~cspNonce'?: string
-    '~cspHeader'?: string
-    '~cspHeaderName'?: 'content-security-policy' | 'content-security-policy-report-only'
-    '~cspReportingEndpoints'?: string
+    '~cspPrerender'?: PrerenderCspHeaders
   }
 }
 
@@ -44,13 +42,5 @@ export function getCspNonce (event: Pick<RequestEvent, 'context'>): string | und
  * @since 5.0.0
  */
 export function getPrerenderCspHeaders (event: Pick<RequestEvent, 'context'>): PrerenderCspHeaders | undefined {
-  const nuxt = (event.context as CspRequestContext | undefined)?.nuxt
-  if (!nuxt?.['~cspHeader'] || !nuxt['~cspHeaderName']) {
-    return undefined
-  }
-  return {
-    headerName: nuxt['~cspHeaderName'],
-    headerValue: nuxt['~cspHeader'],
-    ...(nuxt['~cspReportingEndpoints'] && { reportingEndpoints: nuxt['~cspReportingEndpoints'] }),
-  }
+  return (event.context as CspRequestContext | undefined)?.nuxt?.['~cspPrerender']
 }

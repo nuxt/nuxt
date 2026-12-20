@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import process from 'node:process'
 import { createHead, renderSSRHead } from 'unhead/server'
 import { describe, expect, it, vi } from 'vitest'
 import { compileCspPolicy } from '@nuxt/kit/internal'
@@ -9,23 +10,23 @@ import {
   generateCspNonce,
   getRenderedTagContent,
   insertMetaCspTag,
-  isExecutableScriptType,
-  isNonceableLinkTag,
   lookupSriHash,
   renderHashTemplate,
   withRuntimeCdnOrigin,
 } from '../src/runtime/server/renderer/csp.ts'
 import type { CspRenderState } from '../src/runtime/server/renderer/csp.ts'
+import { getNonceableLinkKind, isExecutableScriptType } from '../src/csp/runtime/tags.ts'
 import { formatCspViolation } from '../src/csp/runtime/format-violation.ts'
 import { getCspNonce, getPrerenderCspHeaders } from '../src/server/csp.ts'
 
 describe('CSP renderer utilities', () => {
   it('generates unique 128-bit base64 nonces', () => {
-    const a = generateCspNonce()
-    const b = generateCspNonce()
-    expect(a).not.toBe(b)
-    expect(a).toMatch(/^[a-z0-9+/]{22}==$/i)
-    expect(Buffer.from(a, 'base64').byteLength).toBe(16)
+    const nonces = Array.from({ length: 600 }, () => generateCspNonce())
+    expect(new Set(nonces).size).toBe(nonces.length)
+    for (const nonce of nonces) {
+      expect(nonce).toMatch(/^[a-z0-9+/]{22}==$/i)
+      expect(Buffer.from(nonce, 'base64').toString('base64')).toBe(nonce)
+    }
   })
 
   it('classifies executable script types accurately', () => {
@@ -44,20 +45,20 @@ describe('CSP renderer utilities', () => {
   })
 
   it('classifies nonceable link tags accurately', () => {
-    expect(isNonceableLinkTag({ rel: 'stylesheet' })).toBe(true)
-    expect(isNonceableLinkTag({ rel: 'alternate stylesheet' })).toBe(true)
-    expect(isNonceableLinkTag({ rel: 'modulepreload' })).toBe(true)
-    expect(isNonceableLinkTag({ rel: 'preload', as: 'script' })).toBe(true)
-    expect(isNonceableLinkTag({ rel: 'preload', as: 'style' })).toBe(true)
+    expect(getNonceableLinkKind({ rel: 'stylesheet' })).toBe('style')
+    expect(getNonceableLinkKind({ rel: 'alternate stylesheet' })).toBe('style')
+    expect(getNonceableLinkKind({ rel: 'modulepreload' })).toBe('script')
+    expect(getNonceableLinkKind({ rel: 'preload', as: 'script' })).toBe('script')
+    expect(getNonceableLinkKind({ rel: 'preload', as: 'style' })).toBe('style')
 
-    expect(isNonceableLinkTag({ rel: 'canonical' })).toBe(false)
-    expect(isNonceableLinkTag({ rel: 'icon' })).toBe(false)
-    expect(isNonceableLinkTag({ rel: 'preconnect' })).toBe(false)
-    expect(isNonceableLinkTag({ rel: 'dns-prefetch' })).toBe(false)
-    expect(isNonceableLinkTag({ rel: 'prefetch', as: 'script' })).toBe(false)
-    expect(isNonceableLinkTag({ rel: 'preload', as: 'fetch' })).toBe(false)
-    expect(isNonceableLinkTag({ rel: 'preload', as: 'font' })).toBe(false)
-    expect(isNonceableLinkTag({ rel: 'preload', as: 'image' })).toBe(false)
+    expect(getNonceableLinkKind({ rel: 'canonical' })).toBeUndefined()
+    expect(getNonceableLinkKind({ rel: 'icon' })).toBeUndefined()
+    expect(getNonceableLinkKind({ rel: 'preconnect' })).toBeUndefined()
+    expect(getNonceableLinkKind({ rel: 'dns-prefetch' })).toBeUndefined()
+    expect(getNonceableLinkKind({ rel: 'prefetch', as: 'script' })).toBeUndefined()
+    expect(getNonceableLinkKind({ rel: 'preload', as: 'fetch' })).toBeUndefined()
+    expect(getNonceableLinkKind({ rel: 'preload', as: 'font' })).toBeUndefined()
+    expect(getNonceableLinkKind({ rel: 'preload', as: 'image' })).toBeUndefined()
   })
 
   it('looks up SRI hashes across relative and CDN URLs', () => {
@@ -83,11 +84,26 @@ describe('CSP renderer utilities', () => {
       .toBe('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'"><title>No charset</title>')
   })
 
-  it('computes Web Crypto content hashes matching node:crypto and normalizes CR/CRLF', async () => {
-    const code = 'window.__NUXT__={};window.__NUXT__.config={}'
-    const expected = `'sha256-${createHash('sha256').update(code, 'utf8').digest('base64')}'`
-    expect(await computeContentHash(code, 'SHA-256', 'sha256-')).toBe(expected)
+  it('computes content hashes and normalizes CR/CRLF', () => {
+    const code = 'window.__NUXT__={};window.__NUXT__.config={"→":1}'
+    for (const algorithm of ['sha256', 'sha384', 'sha512'] as const) {
+      expect(computeContentHash(code, algorithm)).toBe(`'${algorithm}-${createHash(algorithm).update(code, 'utf8').digest('base64')}'`)
+    }
     expect(getRenderedTagContent({ tag: 'script', innerHTML: 'a\r\nb\rc' })).toBe('a\nb\nc')
+  })
+
+  it('falls back to Web Crypto hashing without node:crypto', async () => {
+    vi.resetModules()
+    vi.spyOn(process, 'getBuiltinModule').mockReturnValue(undefined)
+    const { computeContentHash } = await import('../src/runtime/server/renderer/csp.ts')
+    vi.restoreAllMocks()
+    for (const algorithm of ['sha256', 'sha384', 'sha512'] as const) {
+      for (const code of ['', 'window.__NUXT__={"→":1}']) {
+        const hash = computeContentHash(code, algorithm)
+        expect(hash).toBeInstanceOf(Promise)
+        expect(await hash).toBe(`'${algorithm}-${createHash(algorithm).update(code, 'utf8').digest('base64')}'`)
+      }
+    }
   })
 })
 
@@ -210,8 +226,8 @@ describe('attachCspHeadPlugin', () => {
     expect(state.inlineStyles).toEqual(['.a{color:blue}'])
     expect([...state.externalScriptHashes].sort()).toEqual(['\'sha384-CHUNK\'', '\'sha384-ENTRY\''])
 
-    const inlineHashes = await Promise.all(state.inlineScripts.map(s => computeContentHash(s, policy.hashAlgorithm, policy.hashPrefix)))
-    const styleHashes = await Promise.all(state.inlineStyles.map(s => computeContentHash(s, policy.hashAlgorithm, policy.hashPrefix)))
+    const inlineHashes = await Promise.all(state.inlineScripts.map(s => computeContentHash(s, policy.hashAlgorithm)))
+    const styleHashes = await Promise.all(state.inlineStyles.map(s => computeContentHash(s, policy.hashAlgorithm)))
     const meta = renderHashTemplate(policy.metaTemplate!, [...inlineHashes, ...state.externalScriptHashes], styleHashes)
     expect(meta).toContain('\'sha384-ENTRY\'')
     expect(meta).toContain('\'sha384-CHUNK\'')
@@ -221,6 +237,23 @@ describe('attachCspHeadPlugin', () => {
 })
 
 describe('applyCspHeader & finalizeCspBuffered', () => {
+  it('falls back to the static header on cached routes when a nonce policy has no hash targets', async () => {
+    const resolved = resolveCsp({
+      preset: 'none',
+      nonce: { directives: ['script-src'] },
+      directives: { 'default-src': ['\'self\''], 'script-src': ['\'unsafe-inline\''] },
+    })
+    if (!resolved) { throw new Error('expected resolved CSP') }
+    const policy = compileCspPolicy(resolved, { dev: false, https: false })
+    expect(policy.nonceParts).toBeDefined()
+    expect(policy.hashHeaderTemplate).toBeUndefined()
+
+    const { applyCspHeader } = await import('../src/runtime/server/renderer/csp.ts')
+    const event = { res: { headers: new Headers() } } as any
+    applyCspHeader({ policy, useNonce: false, needsHashes: false, skipHeader: false, inlineScripts: [], inlineStyles: [], externalScriptHashes: new Set() }, event)
+    expect(event.res.headers.get('content-security-policy')).toBe('default-src \'self\'; script-src \'unsafe-inline\'')
+  })
+
   it('sets staticHeader and respects an existing CSP header on the response', async () => {
     const resolved = resolveCsp({
       preset: 'none',
@@ -476,9 +509,11 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     expect(getPrerenderCspHeaders({
       context: {
         nuxt: {
-          '~cspHeader': 'default-src \'self\'; frame-ancestors \'none\'',
-          '~cspHeaderName': 'content-security-policy',
-          '~cspReportingEndpoints': 'default="/api/csp"',
+          '~cspPrerender': {
+            headerName: 'content-security-policy',
+            headerValue: 'default-src \'self\'; frame-ancestors \'none\'',
+            reportingEndpoints: 'default="/api/csp"',
+          },
         },
       } as any,
     })).toEqual({

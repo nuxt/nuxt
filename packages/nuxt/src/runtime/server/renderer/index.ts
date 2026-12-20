@@ -404,7 +404,11 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   const { headTags, bodyTags, bodyTagsOpen, htmlAttrs, bodyAttrs } = renderSSRHead(ssrContext.head, renderSSRHeadOptions)
 
-  const finalHeadTags = NUXT_CSP && cspState ? await finalizeCspBuffered(cspState, event, headTags) : headTags
+  let finalHeadTags = headTags
+  if (NUXT_CSP && cspState) {
+    const finalized = finalizeCspBuffered(cspState, event, headTags)
+    finalHeadTags = typeof finalized === 'string' ? finalized : await finalized
+  }
   const headNonce = import.meta.dev ? ((NUXT_CSP ? cspState?.nonce : undefined) ?? extractCspNonce(finalHeadTags)) : undefined
   const devBadge = import.meta.dev ? await renderDevBadge(runtime, event, NO_SCRIPTS, headNonce) : undefined
   const htmlContext: NuxtRenderHTMLContext = {

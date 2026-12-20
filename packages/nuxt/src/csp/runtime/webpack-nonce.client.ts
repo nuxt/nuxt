@@ -1,14 +1,12 @@
 import { defineNuxtPlugin } from '#app/nuxt'
+import { readCspNonceMeta } from './tags'
 
 declare let __webpack_nonce__: string
 
-if (typeof document !== 'undefined') {
-  const meta = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')
-  const nonce = meta?.nonce || meta?.getAttribute('nonce')
-  if (nonce) {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    __webpack_nonce__ = nonce
-  }
+const nonce = readCspNonceMeta()
+if (nonce) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  __webpack_nonce__ = nonce
 }
 
 export default defineNuxtPlugin({

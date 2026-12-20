@@ -39,12 +39,15 @@ export function getCspViolationHint (violation: CspViolationDetail): string {
   return `Add \`'${source}'\` to \`csp.directives['${directive}']\` in \`nuxt.config.ts\`.`
 }
 
+export function getCspViolationLocation (violation: CspViolationDetail): string | undefined {
+  if (!violation.sourceFile) { return }
+  return `${violation.sourceFile}${violation.lineNumber ? `:${violation.lineNumber}${violation.columnNumber ? `:${violation.columnNumber}` : ''}` : ''}`
+}
+
 export function formatCspViolation (violation: CspViolationDetail): string {
   const directive = violation.effectiveDirective || 'default-src'
   const blocked = violation.blockedURI || 'inline'
-  const location = violation.sourceFile
-    ? ` (${violation.sourceFile}${violation.lineNumber ? `:${violation.lineNumber}${violation.columnNumber ? `:${violation.columnNumber}` : ''}` : ''})`
-    : ''
+  const location = getCspViolationLocation(violation)
   const mode = violation.disposition === 'report' ? ' [report-only]' : ''
-  return `[nuxt:csp]${mode} Blocked by \`${directive}\`: ${blocked}${location}. ${getCspViolationHint(violation)}`
+  return `[nuxt:csp]${mode} Blocked by \`${directive}\`: ${blocked}${location ? ` (${location})` : ''}. ${getCspViolationHint(violation)}`
 }

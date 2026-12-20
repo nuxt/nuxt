@@ -47,40 +47,11 @@ const DIRECTIVE_ORDER: readonly (keyof CSPDirectives)[] = [
   'report-uri',
 ]
 
-const SUBTLE_ALGORITHMS: Record<CSPHashAlgorithm, CompiledCSPPolicy['hashAlgorithm']> = {
-  sha256: 'SHA-256',
-  sha384: 'SHA-384',
-  sha512: 'SHA-512',
-}
-
-const HASH_PREFIXES: Record<CSPHashAlgorithm, CompiledCSPPolicy['hashPrefix']> = {
-  sha256: 'sha256-',
-  sha384: 'sha384-',
-  sha512: 'sha512-',
-}
-
 const UNSAFE_CSP_TOKEN_RE = /[;\r\n]/
 const REPORTING_KEY_RE = /^[a-z*][a-z\d_.*-]*$/
 const UNSAFE_REPORTING_URL_RE = /["\r\n;]/
 
-const JS_MIME_TYPES = new Set([
-  'application/ecmascript',
-  'application/javascript',
-  'application/x-ecmascript',
-  'application/x-javascript',
-  'text/ecmascript',
-  'text/javascript',
-  'text/javascript1.0',
-  'text/javascript1.1',
-  'text/javascript1.2',
-  'text/javascript1.3',
-  'text/javascript1.4',
-  'text/javascript1.5',
-  'text/jscript',
-  'text/livescript',
-  'text/x-ecmascript',
-  'text/x-javascript',
-])
+const JS_MIME_RE = /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/
 
 const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style(?:[\s/][^>]*)?>/gi
 const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/gi
@@ -88,6 +59,17 @@ const SRC_ATTR_RE = /(?:^|\s)src\s*=/i
 const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 
 type NormalizedDirectives = Map<keyof CSPDirectives, string[] | true>
+
+const DEV_CONNECT_SOURCES = ['ws:', 'wss:']
+
+const FALLBACK_DIRECTIVES: Partial<Record<CSPSourceDirective, CSPSourceDirective[]>> = {
+  'worker-src': ['child-src', 'script-src'],
+  'frame-src': ['child-src'],
+  'script-src-elem': ['script-src'],
+  'script-src-attr': ['script-src'],
+  'style-src-elem': ['style-src'],
+  'style-src-attr': ['style-src'],
+}
 
 const moduleCspSources = new WeakMap<Nuxt, Map<CSPSourceDirective, Set<string>>>()
 const stableCspRuleIds = new WeakMap<Nuxt, Map<string, number>>()
@@ -118,14 +100,38 @@ export function registerModuleCspSources (sources: CSPSourceMap, nuxt: Nuxt): vo
   }
 }
 
-function isExecutableScriptType (type: string | undefined): boolean {
+/**
+ * Whether a `<script>` with this `type` attribute executes, and so needs a nonce or hash.
+ * @internal
+ */
+export function isExecutableScriptType (type: string | undefined): boolean {
   if (!type) { return true }
-  const normalized = type.trim().toLowerCase().split(';')[0]!.trim()
-  return normalized === ''
-    || normalized === 'module'
-    || normalized === 'importmap'
-    || normalized === 'speculationrules'
-    || JS_MIME_TYPES.has(normalized)
+  const essence = type.split(';', 1)[0]!.trim().toLowerCase()
+  return !essence
+    || essence === 'module'
+    || essence === 'importmap'
+    || essence === 'speculationrules'
+    || JS_MIME_RE.test(essence)
+}
+
+/**
+ * Fill the script and style hash slots of a compiled hash template.
+ * @internal
+ */
+export function renderHashTemplate (
+  template: CompiledHashTemplate,
+  scriptHashes: readonly string[],
+  styleHashes: readonly string[],
+): string {
+  let out = template.segments[0]!
+  for (let i = 0; i < template.slots.length; i++) {
+    const hashes = template.slots[i] === 0 ? scriptHashes : styleHashes
+    if (hashes.length) {
+      out += ` ${hashes.join(' ')}`
+    }
+    out += template.segments[i + 1]!
+  }
+  return out
 }
 
 /**
@@ -137,35 +143,26 @@ export function extractStaticHtmlHashes (
   html: string,
   algorithm: CSPHashAlgorithm,
 ): { scriptHashes: string[], styleHashes: string[] } {
-  const scriptHashes: string[] = []
-  const styleHashes: string[] = []
-  if (!html) {
-    return { scriptHashes, styleHashes }
-  }
+  const scriptHashes = new Set<string>()
+  const styleHashes = new Set<string>()
+  const hash = (content: string) => `'${algorithm}-${createHash(algorithm).update(content.replace(/\r\n?/g, '\n')).digest('base64')}'`
 
   for (const match of html.matchAll(STYLE_TAG_RE)) {
-    const content = match[1]?.replace(/\r\n?/g, '\n')
-    if (!content) { continue }
-    const token = `'${algorithm}-${createHash(algorithm).update(content, 'utf8').digest('base64')}'`
-    if (!styleHashes.includes(token)) {
-      styleHashes.push(token)
+    if (match[1]) {
+      styleHashes.add(hash(match[1]))
     }
   }
 
   for (const match of html.matchAll(SCRIPT_TAG_RE)) {
     const attrs = match[1] || ''
-    const content = match[2]?.replace(/\r\n?/g, '\n')
-    if (!content || SRC_ATTR_RE.test(attrs)) { continue }
+    if (!match[2] || SRC_ATTR_RE.test(attrs)) { continue }
     const typeMatch = TYPE_ATTR_RE.exec(attrs)
-    const type = typeMatch ? (typeMatch[1] ?? typeMatch[2] ?? typeMatch[3]) : undefined
-    if (!isExecutableScriptType(type)) { continue }
-    const token = `'${algorithm}-${createHash(algorithm).update(content, 'utf8').digest('base64')}'`
-    if (!scriptHashes.includes(token)) {
-      scriptHashes.push(token)
+    if (isExecutableScriptType(typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3])) {
+      scriptHashes.add(hash(match[2]))
     }
   }
 
-  return { scriptHashes, styleHashes }
+  return { scriptHashes: [...scriptHashes], styleHashes: [...styleHashes] }
 }
 
 function serializeReportingEndpoints (reporting: Record<string, string> | undefined): { header?: string, defaultGroup?: string } {
@@ -325,105 +322,73 @@ function normalizeDirectives (
       ? (['script-src', 'style-src', 'img-src', 'font-src'] as const)
       : (['style-src', 'img-src', 'font-src'] as const)
     for (const key of cdnTargets) {
-      const tokens = normalized.get(key)
-      if (Array.isArray(tokens) && !tokens.includes('\'none\'') && !tokens.includes(context.cdnOrigin)) {
-        tokens.push(context.cdnOrigin)
-      }
+      appendSources(normalized.get(key), [context.cdnOrigin])
     }
-    if (!normalized.has('connect-src') && userDirectives['connect-src'] !== false) {
-      normalized.set('connect-src', ['\'self\'', context.cdnOrigin])
-    } else {
-      const connectTokens = normalized.get('connect-src')
-      if (Array.isArray(connectTokens) && !connectTokens.includes('\'none\'') && !connectTokens.includes(context.cdnOrigin)) {
-        connectTokens.push(context.cdnOrigin)
+    if (!normalized.has('connect-src')) {
+      if (userDirectives['connect-src'] !== false) {
+        normalized.set('connect-src', ['\'self\'', context.cdnOrigin])
       }
+    } else {
+      appendSources(normalized.get('connect-src'), [context.cdnOrigin])
     }
   }
 
   if (context.dev && userDirectives['connect-src'] !== false) {
-    const existingConnect = normalized.get('connect-src')
-    if (Array.isArray(existingConnect)) {
-      if (!existingConnect.includes('\'none\'')) {
-        if (!existingConnect.includes('ws:')) { existingConnect.push('ws:') }
-        if (!existingConnect.includes('wss:')) { existingConnect.push('wss:') }
-      }
-    } else if (normalized.has('default-src')) {
-      const defaultTokens = normalized.get('default-src')
-      if (Array.isArray(defaultTokens) && !defaultTokens.includes('\'none\'')) {
-        const connectTokens = [...defaultTokens]
-        if (!connectTokens.includes('ws:')) { connectTokens.push('ws:') }
-        if (!connectTokens.includes('wss:')) { connectTokens.push('wss:') }
-        normalized.set('connect-src', connectTokens)
-      }
+    const defaultTokens = normalized.get('default-src')
+    if (normalized.has('connect-src')) {
+      appendSources(normalized.get('connect-src'), DEV_CONNECT_SOURCES)
+    } else if (allowsSources(defaultTokens)) {
+      const connectTokens = [...defaultTokens]
+      appendSources(connectTokens, DEV_CONNECT_SOURCES)
+      normalized.set('connect-src', connectTokens)
     }
   }
 
   if (context.moduleSources?.size) {
     const defaultTokens = normalized.get('default-src')
-    const inheritableDefault = Array.isArray(defaultTokens) && !defaultTokens.includes('\'none\'') ? defaultTokens : undefined
+    const inheritableDefault = allowsSources(defaultTokens) ? defaultTokens : undefined
     for (const [key, sources] of context.moduleSources) {
       if (userDirectives[key] === false) { continue }
       const existing = normalized.get(key)
-      if (Array.isArray(existing)) {
-        if (existing.includes('\'none\'')) { continue }
-        for (const token of sources) {
-          if (!existing.includes(token)) {
-            existing.push(token)
-          }
-        }
-      } else if (existing === undefined) {
-        const fallbackKeys: CSPSourceDirective[] = key === 'worker-src'
-          ? ['child-src', 'script-src']
-          : key === 'frame-src'
-            ? ['child-src']
-            : key === 'script-src-elem' || key === 'script-src-attr'
-              ? ['script-src']
-              : key === 'style-src-elem' || key === 'style-src-attr'
-                ? ['style-src']
-                : []
-        const parentKey = fallbackKeys.find(fallbackKey => normalized.has(fallbackKey))
-        const parent = parentKey ? normalized.get(parentKey) : undefined
-        if (Array.isArray(parent) && parent.includes('\'none\'')) { continue }
-        const next = Array.isArray(parent) ? [...parent] : inheritableDefault ? [...inheritableDefault] : []
-        for (const token of sources) {
-          if (!next.includes(token)) {
-            next.push(token)
-          }
-        }
-        if (next.length) {
-          normalized.set(key, next)
-        }
+      if (existing) {
+        appendSources(existing, sources)
+        continue
       }
+      const parentKey = FALLBACK_DIRECTIVES[key]?.find(fallbackKey => normalized.has(fallbackKey))
+      const parent = parentKey ? normalized.get(parentKey) : inheritableDefault
+      if (parentKey && !allowsSources(parent)) { continue }
+      const next = Array.isArray(parent) ? [...parent] : []
+      appendSources(next, sources)
+      normalized.set(key, next)
     }
   }
 
-  if (context.staticScriptHashes?.length) {
-    for (const key of ['script-src', 'script-src-elem'] as const) {
-      const tokens = normalized.get(key)
-      if (Array.isArray(tokens) && canInjectTokenInto(tokens)) {
-        for (const hash of context.staticScriptHashes) {
-          if (!tokens.includes(hash)) {
-            tokens.push(hash)
-          }
-        }
-      }
-    }
-  }
-
-  if (context.staticStyleHashes?.length) {
-    for (const key of ['style-src', 'style-src-elem'] as const) {
-      const tokens = normalized.get(key)
-      if (Array.isArray(tokens) && canInjectTokenInto(tokens)) {
-        for (const hash of context.staticStyleHashes) {
-          if (!tokens.includes(hash)) {
-            tokens.push(hash)
-          }
-        }
-      }
+  for (const [key, hashes] of [
+    ['script-src', context.staticScriptHashes],
+    ['script-src-elem', context.staticScriptHashes],
+    ['style-src', context.staticStyleHashes],
+    ['style-src-elem', context.staticStyleHashes],
+  ] as const) {
+    const tokens = normalized.get(key)
+    if (hashes?.length && Array.isArray(tokens) && canInjectTokenInto(tokens)) {
+      appendSources(tokens, hashes)
     }
   }
 
   return normalized
+}
+
+function allowsSources (tokens: string[] | true | undefined): tokens is string[] {
+  return Array.isArray(tokens) && !tokens.includes('\'none\'')
+}
+
+function appendSources (tokens: string[] | true | undefined, sources: Iterable<string>): void {
+  if (!allowsSources(tokens)) { return }
+  for (const token of sources) {
+    if (!tokens.includes(token)) {
+      tokens.push(token)
+    }
+  }
 }
 
 function canInjectTokenInto (tokens: string[]): boolean {
@@ -568,10 +533,9 @@ export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileC
     reportOnly: options.reportOnly,
     nonce: !!nonceParts,
     ssgMeta: emitMeta,
-    hashAlgorithm: SUBTLE_ALGORITHMS[options.hashAlgorithm],
-    hashPrefix: HASH_PREFIXES[options.hashAlgorithm],
+    hashAlgorithm: options.hashAlgorithm,
     ...nonceParts && { nonceParts },
-    ...(!nonceParts && !hashHeaderTemplate) && { staticHeader },
+    ...!hashHeaderTemplate && { staticHeader },
     ...hashHeaderTemplate && { hashHeaderTemplate },
     ...metaTemplate && { metaTemplate },
     ...reportingEndpoints && { reportingEndpoints },

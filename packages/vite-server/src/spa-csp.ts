@@ -3,9 +3,9 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, normalize, resolve } from 'pathe'
 import { withLeadingSlash, withoutTrailingSlash } from 'ufo'
 import type { Plugin } from 'vite'
-import { compileCspRendererConfig, extractStaticHtmlHashes } from '@nuxt/kit/internal'
+import { compileCspRendererConfig, extractStaticHtmlHashes, isExecutableScriptType, renderHashTemplate } from '@nuxt/kit/internal'
 import type { CompiledCspRendererConfig } from '@nuxt/kit/internal'
-import type { CSPHashAlgorithm, CompiledHashTemplate, Nuxt } from '@nuxt/schema'
+import type { CSPHashAlgorithm, Nuxt } from '@nuxt/schema'
 
 const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
 const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
@@ -19,25 +19,6 @@ const CROSSORIGIN_ATTR_RE = /(?:^|\s)crossorigin(?:\s*=|[\s>/]|$)/i
 const NONCE_ATTR_RE = /(?:^|\s)nonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
 const PROPERTY_CSP_NONCE_RE = /(?:^|\s)property\s*=\s*(?:"csp-nonce"|'csp-nonce')/i
 
-const JS_MIME_TYPES = new Set([
-  'application/ecmascript',
-  'application/javascript',
-  'application/x-ecmascript',
-  'application/x-javascript',
-  'text/ecmascript',
-  'text/javascript',
-  'text/javascript1.0',
-  'text/javascript1.1',
-  'text/javascript1.2',
-  'text/javascript1.3',
-  'text/javascript1.4',
-  'text/javascript1.5',
-  'text/jscript',
-  'text/livescript',
-  'text/x-ecmascript',
-  'text/x-javascript',
-])
-
 const compiledSpaCspCache = new WeakMap<Nuxt, CompiledCspRendererConfig>()
 
 export function getCompiledSpaCsp (nuxt: Nuxt): CompiledCspRendererConfig {
@@ -47,32 +28,6 @@ export function getCompiledSpaCsp (nuxt: Nuxt): CompiledCspRendererConfig {
     compiledSpaCspCache.set(nuxt, compiled)
   }
   return compiled
-}
-
-function isExecutableScriptType (type: string | undefined): boolean {
-  if (!type) { return true }
-  const normalized = type.trim().toLowerCase().split(';')[0]!.trim()
-  return normalized === ''
-    || normalized === 'module'
-    || normalized === 'importmap'
-    || normalized === 'speculationrules'
-    || JS_MIME_TYPES.has(normalized)
-}
-
-function renderHashTemplate (
-  template: CompiledHashTemplate,
-  scriptHashes: readonly string[],
-  styleHashes: readonly string[],
-): string {
-  let out = template.segments[0]!
-  for (let i = 0; i < template.slots.length; i++) {
-    const hashes = template.slots[i] === 0 ? scriptHashes : styleHashes
-    if (hashes.length) {
-      out += ` ${hashes.join(' ')}`
-    }
-    out += template.segments[i + 1]!
-  }
-  return out
 }
 
 function insertMetaTag (html: string, tag: string): string {
@@ -279,8 +234,7 @@ export function applyStaticSpaCsp (
   })
 
   if (policy.ssgMeta && policy.metaTemplate) {
-    const hashAlgorithm: CSPHashAlgorithm = (nuxt.options.csp && nuxt.options.csp.hashAlgorithm) || 'sha256'
-    const { scriptHashes: inlineScripts, styleHashes } = extractStaticHtmlHashes(result, hashAlgorithm)
+    const { scriptHashes: inlineScripts, styleHashes } = extractStaticHtmlHashes(result, policy.hashAlgorithm)
     const allScriptHashes = [...new Set([...inlineScripts, ...externalScriptHashes])]
     const metaPolicy = renderHashTemplate(policy.metaTemplate, allScriptHashes, styleHashes)
     if (metaPolicy) {
@@ -344,8 +298,7 @@ export function applyDevSpaCsp (
   if (policy.staticHeader) {
     setHeaders(policy.staticHeader)
   } else if (policy.hashHeaderTemplate) {
-    const hashAlgorithm: CSPHashAlgorithm = (nuxt.options.csp && nuxt.options.csp.hashAlgorithm) || 'sha256'
-    const { scriptHashes, styleHashes } = extractStaticHtmlHashes(html, hashAlgorithm)
+    const { scriptHashes, styleHashes } = extractStaticHtmlHashes(html, policy.hashAlgorithm)
     setHeaders(renderHashTemplate(policy.hashHeaderTemplate, scriptHashes, styleHashes))
   }
   return { html }
@@ -365,8 +318,9 @@ export function SpaCspPlugin (nuxt: Nuxt, getPublicDir: () => string): Plugin {
       if (!htmlEntries.length) { return }
 
       const sriHashes: Record<string, string> = {}
+      const { hasSri } = getCompiledSpaCsp(nuxt)
       for (const item of Object.values(bundle)) {
-        if (!SRI_ASSET_RE.test(item.fileName)) { continue }
+        if (!hasSri || !SRI_ASSET_RE.test(item.fileName)) { continue }
         const content = item.type === 'chunk' ? item.code : item.source
         sriHashes[item.fileName] = `${algorithm}-${createHash(algorithm).update(content).digest('base64')}`
       }

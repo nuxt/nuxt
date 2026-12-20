@@ -2,6 +2,7 @@ import type { CSPRouteRule, NuxtRequestEvent, RequestEvent } from '@nuxt/schema'
 import type { DevErrorObserveOptions, DevErrorReport } from '../dev-error'
 import type { NuxtIslandRequestInput, NuxtIslandResponse, NuxtSSRContext } from '#app/types'
 import type { NuxtServerRendererHooks, ServerHookable } from '../../../server/hooks'
+import type { PrerenderCspHeaders } from '../../../server/csp'
 
 /**
  * The request event the renderer reads. A server runtime whose own event has another
@@ -138,12 +139,8 @@ export interface NuxtRequestState {
   '~cspNonce'?: string
   /** Last CSP header `[name, value]` written by Nuxt's renderer on this event. */
   '~cspHeaderWritten'?: [name: string, value: string]
-  /** Full HTTP CSP header computed during prerender, including directives stripped from `<meta>`. */
-  '~cspHeader'?: string
-  /** Target CSP header name (`content-security-policy` or `content-security-policy-report-only`) during prerender. */
-  '~cspHeaderName'?: string
-  /** `Reporting-Endpoints` header value computed during prerender, when configured. */
-  '~cspReportingEndpoints'?: string
+  /** Full HTTP CSP headers computed during prerender, including directives stripped from `<meta>`. */
+  '~cspPrerender'?: PrerenderCspHeaders
 }
 
 export function getRequestState (event: RendererEvent): NuxtRequestState | undefined {
