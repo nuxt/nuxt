@@ -25,7 +25,6 @@ import type { DevServerHandler, NitroConfig, Nuxt, NuxtHooks, NuxtOptions, Serve
 import { installNuxtModule } from './features.ts'
 import importsModule from '../imports/module.ts'
 import compilerModule from '../compiler/module.ts'
-import cspModule, { ensureCspSetup } from '../csp/module.ts'
 import webmcpModule from '../webmcp/module.ts'
 
 import { resolveDevAppSecret } from './app-secret.ts'
@@ -284,7 +283,6 @@ async function initNuxt (nuxt: Nuxt) {
     }
   }
 
-  ensureCspSetup(nuxt)
   addBuiltinsAfterModules(nuxt)
   await framework.afterModules(nuxt)
 
@@ -395,9 +393,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Add core modules
   options._modules.push(compilerModule)
-  if ((options.csp && options.csp.enabled) || options.experimental.inlineRouteRules || Object.values(options.routeRules || {}).some(rule => rule && typeof rule === 'object' && 'csp' in rule && rule.csp)) {
-    options._modules.push(cspModule)
-  }
   if (options.experimental.webmcp) {
     options._modules.push(webmcpModule)
   }

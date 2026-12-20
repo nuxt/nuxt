@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { resolve } from 'pathe'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
-import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, defineNuxtModule, setBuildOutput } from '@nuxt/kit'
+import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, setBuildOutput } from '@nuxt/kit'
 import { addClientBuildState, assignCspRouteRuleIds, buildDiagnostics, compileCspRendererConfig, waitForClientBuild } from '@nuxt/kit/internal'
+import type { CompiledCspRendererConfig } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, Nuxt } from '@nuxt/schema'
 
 import { distDir } from '../dirs.ts'
@@ -16,38 +17,30 @@ function hashAsset (algorithm: CSPHashAlgorithm, content: string | Uint8Array): 
   return `${algorithm}-${createHash(algorithm).update(content).digest('base64')}`
 }
 
-const initializedCsp = new WeakSet<Nuxt>()
-
-/** Register CSP build plugins and route-rule marker hooks once CSP is enabled for `nuxt`. */
-export function ensureCspSetup (nuxt: Nuxt): boolean {
-  if (initializedCsp.has(nuxt)) { return true }
+/**
+ * Configure built-in CSP, SRI, and route-rule markers after modules have resolved.
+ * Registers nothing when CSP is disabled (unless `experimental.inlineRouteRules` may enable it per page).
+ */
+export function setupCsp (nuxt: Nuxt): void {
   const csp = compileCspRendererConfig(nuxt)
-  if (!csp.enabled) {
-    return false
+  if (csp.enabled) {
+    registerCsp(nuxt, csp)
+    return
   }
-  initializedCsp.add(nuxt)
-  setupCsp(nuxt, csp)
-  return true
+  if (nuxt.options.experimental.inlineRouteRules) {
+    nuxt.hooks.hookOnce('build:before', () => {
+      const resolved = compileCspRendererConfig(nuxt)
+      if (resolved.enabled) {
+        registerCsp(nuxt, resolved)
+      }
+    })
+  }
 }
 
-export default defineNuxtModule({
-  meta: {
-    name: 'nuxt:csp',
-  },
-  setup (_, nuxt) {
-    if (!ensureCspSetup(nuxt) && nuxt.options.experimental.inlineRouteRules) {
-      nuxt.hook('build:before', () => { ensureCspSetup(nuxt) })
-    }
-  },
-})
-
-function setupCsp (nuxt: Nuxt, csp: ReturnType<typeof compileCspRendererConfig>): void {
+function registerCsp (nuxt: Nuxt, csp: CompiledCspRendererConfig): void {
   const runtimeDir = resolve(distDir, 'csp/runtime')
 
   assignCspRouteRuleIds(nuxt)
-  nuxt.hook('modules:done', () => {
-    assignCspRouteRuleIds(nuxt)
-  })
   nuxt.hook('nitro:init', (nitro) => {
     const rules = (nitro.options as { routeRules?: Record<string, Record<string, any>> }).routeRules
     if (rules) {

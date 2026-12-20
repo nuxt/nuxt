@@ -465,7 +465,7 @@ describe('compileCspRendererConfig', () => {
   it('registers CSP when a module adds a CSP route rule during setup and stamps late nitro:config additions in nitro:init', async () => {
     const { createHooks } = await import('hookable')
     const { runWithNuxtContext } = await import('@nuxt/kit')
-    const { ensureCspSetup } = await import('../src/csp/module.ts')
+    const { setupCsp } = await import('../src/csp/setup.ts')
     const hooks = createHooks()
     const nitroRouteRules: Record<string, any> = {
       '/module-route': { csp: true },
@@ -484,7 +484,7 @@ describe('compileCspRendererConfig', () => {
       buildOutputs: {},
     } as any
 
-    expect(runWithNuxtContext(nuxt, () => ensureCspSetup(nuxt))).toBe(true)
+    runWithNuxtContext(nuxt, () => setupCsp(nuxt))
     expect((nuxt.options.routeRules['/module-route'] as any)['~cspRules']).toBeDefined()
 
     // Simulate a late nitro:config callback adding a second CSP route directly to Nitro
