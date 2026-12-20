@@ -428,4 +428,35 @@ describe('compileCspRendererConfig', () => {
     expect(cfg.routePolicies?.[disabledId]).toBeNull()
     expect(cfg.routePolicies?.[overrideId]?.nonceParts?.join('N')).toContain('img-src https://inline.test')
   })
+
+  it('keeps Nitro markers and compiled policies synchronized when inline CSP rules are written after Nitro init', async () => {
+    const nitroRouteRules: Record<string, any> = {
+      '/protected': { csp: true },
+    }
+    const nuxt = mockNuxt({
+      csp: false,
+      routeRules: { '/protected': { csp: true } },
+    }) as any
+    nuxt._nitro = {
+      options: { routeRules: nitroRouteRules },
+      updateConfig: ({ routeRules }: { routeRules: Record<string, any> }) => {
+        nuxt._nitro.options.routeRules = routeRules
+      },
+      routing: { sync: () => {} },
+    }
+    assignCspRouteRuleIds(nuxt, nitroRouteRules)
+    await writeRouteRules(nuxt, 'app', {
+      '/aaa': { csp: true },
+    })
+
+    const liveRules = nuxt._nitro.options.routeRules
+    const aaaId = Object.keys(liveRules['/aaa']['~cspRules'])[0]!
+    const protectedId = Object.keys(liveRules['/protected']['~cspRules'])[0]!
+    expect(aaaId).not.toBe(protectedId)
+
+    const cfg = compileCspRendererConfig(nuxt)
+    expect(cfg.enabled).toBe(true)
+    expect(cfg.routePolicies?.[aaaId]?.nonceParts?.join('N')).toContain('frame-ancestors \'none\'')
+    expect(cfg.routePolicies?.[protectedId]?.nonceParts?.join('N')).toContain('frame-ancestors \'none\'')
+  })
 })

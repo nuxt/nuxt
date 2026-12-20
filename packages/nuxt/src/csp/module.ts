@@ -45,6 +45,11 @@ function setupCsp (nuxt: Nuxt, csp: ReturnType<typeof compileCspRendererConfig>)
   nuxt.hook('modules:done', () => {
     assignCspRouteRuleIds(nuxt)
   })
+  nuxt.hook('nitro:config', (nitroConfig) => {
+    if (nitroConfig.routeRules) {
+      assignCspRouteRuleIds(nuxt, nitroConfig.routeRules as Record<string, Record<string, any>>)
+    }
+  })
 
   if (nuxt.options.dev && !nuxt.options.test) {
     addPlugin({ src: resolve(runtimeDir, 'dev-violations.client'), _skipTypes: true })

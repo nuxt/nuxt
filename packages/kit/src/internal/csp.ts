@@ -684,7 +684,8 @@ interface IndexedCspRouteRule {
 }
 
 function collectSortedCspRouteRules (nuxt: Nuxt, overrideRouteRules?: Record<string, Record<string, any>>): { entries: IndexedCspRouteRule[], hasCachedRoutes: boolean, hasTruthyRouteCsp: boolean } {
-  const routeRules = overrideRouteRules ?? {
+  const nitroRouteRules = (nuxt as { _nitro?: { options?: { routeRules?: Record<string, Record<string, any>> } } })._nitro?.options?.routeRules
+  const routeRules = overrideRouteRules ?? nitroRouteRules ?? {
     ...(nuxt.options.routeRules as Record<string, Record<string, any>> | undefined),
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     ...(nuxt.options.nitro?.routeRules as Record<string, Record<string, any>> | undefined),
