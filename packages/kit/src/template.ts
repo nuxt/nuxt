@@ -771,7 +771,8 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const serverReferences: TSReference[] = []
 
   // This adds types of all modules
-  const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (id) => {
+  const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (module) => {
+    const id = Array.isArray(module) ? module[0] : module
     if (typeof id !== 'string') { return }
 
     const resolvedId = resolveAlias(id, nuxt.options.alias)
