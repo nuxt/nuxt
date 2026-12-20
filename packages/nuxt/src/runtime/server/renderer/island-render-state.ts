@@ -1,4 +1,4 @@
-import type { IslandRenderState, NuxtIslandResponse, NuxtSSRContext } from '#app/types'
+import type { IslandRenderState, NuxtIslandResponse } from '#app/types'
 import { islandsV2Enabled } from '#internal/nuxt.config.mjs'
 import { createMarkerNonce, createMarkerSet } from '../../../islands-v2/runtime/utils/markers'
 
@@ -19,28 +19,5 @@ export function getIslandRenderStateResponse (state: IslandRenderState | undefin
     nonce: state?.markers.nonce,
     nonces: state?.nested.size ? [...state.nested] : undefined,
     chunks: state && Object.keys(state.chunks).length ? state.chunks : undefined,
-  }
-}
-
-const ISLAND_RUNTIME_MODULE_RE = /(?:^|[\\/])islands-v2[\\/]runtime[\\/]vnode[\\/]client\.(?:[cm]?js|ts)(?:\?.*)?$/
-const islandRuntimeModuleIds = new WeakMap<object, string[]>()
-
-/**
- * Preload the client island runtime on a page that rendered island markers.
- */
-export function addIslandClientRuntimeModuleIds (
-  ssrContext: Pick<NuxtSSRContext, 'modules'>,
-  rendererContext: { manifest?: Record<string, unknown>, precomputed?: { modules?: Record<string, unknown> } },
-): void {
-  const modules = rendererContext.manifest ?? rendererContext.precomputed?.modules
-  if (!modules) { return }
-  let ids = islandRuntimeModuleIds.get(modules)
-  if (!ids) {
-    ids = Object.keys(modules).filter(id => ISLAND_RUNTIME_MODULE_RE.test(id.replaceAll('\\', '/')))
-    islandRuntimeModuleIds.set(modules, ids)
-  }
-  ssrContext.modules ||= new Set()
-  for (const id of ids) {
-    ssrContext.modules.add(id)
   }
 }

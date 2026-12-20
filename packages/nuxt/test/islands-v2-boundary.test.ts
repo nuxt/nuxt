@@ -17,8 +17,12 @@ const SHARED_SOURCES = [
   'packages/rspack/src',
   'packages/rsbuild/src',
 ].map(dir => `${dir}/**/*.{ts,mts,vue}`)
-// The one bridge the island handlers call to create the islands v2 render state.
-const ALLOWED_FILES = new Set(['packages/nuxt/src/runtime/server/renderer/island-render-state.ts'])
+// The bridge the island handlers call to create the islands v2 render state,
+// and the renderer helper that preloads the islands v2 client runtime.
+const ALLOWED_FILES = new Set([
+  'packages/nuxt/src/runtime/server/renderer/island-render-state.ts',
+  'packages/nuxt/src/runtime/server/renderer/island-modules.ts',
+])
 const ISLANDS_V2_RE = /islands-?v2/i
 
 it('keeps islands v2 out of the app runtime, the server renderer, kit and the builders', async () => {
