@@ -1435,11 +1435,23 @@ export interface ConfigSchema {
     /**
      * Experimental component islands support with `<NuxtIsland>` and `.island.vue` files.
      *
-     * By default it is set to 'auto', which means it will be enabled only when there are islands, server components or server pages in your app.
+     * By default it is set to `'auto'`, which enables component islands only when there are islands, server components or server pages in your app.
+     *
+     * Islands use the `<Teleport>` implementation (v1) by default, and islands v2 with `future.compatibilityVersion: 5`.
+     * Islands v2 wraps each `v-load-client` component in comment markers that the client hydrates.
+     * Set `'v2'` or `{ version: 'v2' }` to opt in to islands v2, or `'v1'` or `{ version: 'v1' }` to keep v1 with `compatibilityVersion: 5`.
+     * Use `{ remoteIsland: true }` or `'local+remote'` to also enable remote islands.
      *
      * @default 'auto'
      */
-    componentIslands: true | 'auto' | 'local' | 'local+remote' | Partial<{ remoteIsland: boolean, selectiveClient: boolean | 'deep' }> | false
+    componentIslands: true | 'auto' | 'local' | 'local+remote' | 'v1' | 'v2' | Partial<{
+      remoteIsland: boolean
+      selectiveClient: boolean | 'deep'
+      /**
+       * Islands implementation to use. Defaults to `'v2'` with `future.compatibilityVersion: 5`, and to `'v1'` otherwise.
+       */
+      version: 'v1' | 'v2'
+    }> | false
 
     /**
      * Resolve `~`, `~~`, `@` and `@@` aliases located within layers with respect to their layer source and root directories.
