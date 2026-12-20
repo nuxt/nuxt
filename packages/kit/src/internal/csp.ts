@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { compareRoutes } from 'rou3'
+import { compareRoutes, routesOverlap } from 'rou3'
 import type { CSPDirectives, CSPHashAlgorithm, CSPNonceDirective, CSPPreset, CSPRouteRule, CSPSourceDirective, CSPSourceMap, CompiledCSPPolicy, CompiledHashTemplate, Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
 
 import { buildDiagnostics } from '../diagnostics/build.ts'
@@ -643,11 +643,13 @@ function applyCspRuleStep (current: ResolvedCSPOptions | false, globalCsp: Resol
  * Returns `false` only when two disjoint literal prefixes cannot match the same request.
  */
 function canPatternSegmentsOverlap (a: readonly string[], b: readonly string[]): boolean {
+  // `routeRuleKeySegments` writes an escaped character as `~`, which cannot be compared with a literal
+  const isOpen = (segment: string | undefined) => segment !== undefined && (isDynamicRouteRuleSegment(segment) || segment.includes('~'))
   const max = Math.max(a.length, b.length)
   for (let i = 0; i < max; i++) {
     const sa = a[i]
     const sb = b[i]
-    if ((sa !== undefined && isDynamicRouteRuleSegment(sa)) || (sb !== undefined && isDynamicRouteRuleSegment(sb))) {
+    if (isOpen(sa) || isOpen(sb)) {
       return true
     }
     if (sa === undefined || sb === undefined) {
@@ -658,6 +660,14 @@ function canPatternSegmentsOverlap (a: readonly string[], b: readonly string[]):
     }
   }
   return true
+}
+
+function patternsOverlap (a: string, b: string): boolean {
+  try {
+    return routesOverlap(a, b)
+  } catch {
+    return true
+  }
 }
 
 function canMethodsOverlap (a: string, b: string): boolean {
@@ -827,7 +837,7 @@ export function compileCspRendererConfig (
     const overlaps = (aId: number, bId: number) => {
       const a = byId.get(aId)!
       const b = byId.get(bId)!
-      return canMethodsOverlap(a.method, b.method) && canPatternSegmentsOverlap(a.segments, b.segments)
+      return canMethodsOverlap(a.method, b.method) && (canPatternSegmentsOverlap(a.segments, b.segments) || patternsOverlap(a.normalizedPath, b.normalizedPath))
     }
 
     // Entries are sorted by (rank, id), matching the exact order runtime sorts matched rule IDs.

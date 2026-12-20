@@ -264,6 +264,24 @@ describe('compileCspRendererConfig', () => {
     expect(header).toContain('img-src \'self\' https://img.test')
   })
 
+  it('compiles the combined policy for an escaped-character parent rule and its literal child', () => {
+    const nuxt = mockNuxt({
+      csp: resolveCsp({ reportOnly: true }),
+      routeRules: {
+        '/docs/c\\+\\+/**': { csp: { reportOnly: false } },
+        '/docs/c++/guide': { csp: { directives: { 'img-src': ['\'self\'', 'https://img.test'] } } },
+      },
+    })
+    assignCspRouteRuleIds(nuxt)
+    const cfg = compileCspRendererConfig(nuxt)
+    const idOf = (pattern: string) => Object.keys((nuxt.options.routeRules[pattern] as any)['~cspRules'])[0]
+
+    const policy = cfg.routePolicies?.[`${idOf('/docs/c\\+\\+/**')},${idOf('/docs/c++/guide')}`]
+    expect(policy).toBeDefined()
+    expect(policy!.headerName).toBe('content-security-policy')
+    expect(policy!.nonceParts!.join('N')).toContain('img-src \'self\' https://img.test')
+  })
+
   it('preserves empty source-list directives as deny-all instead of dropping them', () => {
     const resolved = resolveCsp({
       preset: 'none',
