@@ -65,6 +65,7 @@ interface FixtureMatrixEntry {
   manifest: 'manifest-on' | 'manifest-off'
   payload: 'json' | 'js'
   inlineErrors?: boolean
+  islands?: 'v2' | 'v2-explicit' | 'v1-compat5'
   legacyComponentResolution?: boolean
   nitro?: 3
   serverBuilder?: string
@@ -99,6 +100,18 @@ const inlineErrorMatrix: FixtureMatrixEntry[] = [
 
 const inlineErrorInclude = ['test/basic.test.ts', 'test/server-components.test.ts', 'test/static-routes.test.ts', 'test/vite-server-dev-error.test.ts', 'test/dev-error-*.test.ts']
 
+// The matrix above runs islands v1, the default below compatibility version 5. These re-run the
+// islands suite with islands v2, turned on by `compatibilityVersion: 5` or by `{ version: 'v2' }`,
+// and with v1 kept by `{ version: 'v1' }` under `compatibilityVersion: 5`.
+const islandsMatrix: FixtureMatrixEntry[] = [
+  { env: 'dev', builder: 'vite', context: 'default', manifest: 'manifest-on', payload: 'json', islands: 'v2' },
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', payload: 'json', islands: 'v2' },
+  { env: 'built', builder: 'webpack', context: 'default', manifest: 'manifest-on', payload: 'json', islands: 'v2' },
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', payload: 'json', islands: 'v2', nitro: 3 },
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', payload: 'json', islands: 'v2-explicit' },
+  { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', payload: 'json', islands: 'v1-compat5' },
+]
+
 // re-runs the basic fixture with `experimental.compilerComponentResolution` disabled
 const legacyComponentResolutionMatrix: FixtureMatrixEntry[] = [
   { env: 'built', builder: 'vite', context: 'default', manifest: 'manifest-on', payload: 'json', legacyComponentResolution: true },
@@ -121,12 +134,13 @@ const nitropackServerMatrix: FixtureMatrixEntry[] = [
 function fixtureProjectInclude (entry: FixtureMatrixEntry) {
   if (entry.inlineErrors) { return inlineErrorInclude }
   if (entry.legacyComponentResolution) { return ['test/basic.test.ts'] }
+  if (entry.islands) { return ['test/server-components.test.ts'] }
   if (entry.nitro) { return ['test/*.test.ts', '!test/vite-server-*.test.ts'] }
   return ['test/*.test.ts']
 }
 
 function fixtureProjectName (entry: FixtureMatrixEntry) {
-  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}-${entry.payload}${entry.inlineErrors ? '-inline-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}${entry.serverBuilder ? `-${entry.serverBuilder.replace(/^@[^/]+\//, '')}` : ''}`
+  return `fixtures:${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.env}-${entry.context}-${entry.manifest}-${entry.payload}${entry.inlineErrors ? '-inline-errors' : ''}${entry.legacyComponentResolution ? '-legacy-component-resolution' : ''}${entry.serverBuilder ? `-${entry.serverBuilder.replace(/^@[^/]+\//, '')}` : ''}${entry.islands ? `-islands-${entry.islands}` : ''}`
 }
 
 function fixtureProjectEnv (entry: FixtureMatrixEntry) {
@@ -137,6 +151,7 @@ function fixtureProjectEnv (entry: FixtureMatrixEntry) {
     TEST_MANIFEST: entry.manifest,
     TEST_PAYLOAD: entry.payload,
     ...entry.inlineErrors ? { TEST_ERROR_RENDERING: 'inline-errors' } : {},
+    ...entry.islands ? { TEST_ISLANDS: entry.islands } : {},
     ...entry.legacyComponentResolution ? { TEST_COMPONENT_RESOLUTION: 'legacy' } : {},
     ...entry.nitro ? { TEST_NITRO_MAJOR: String(entry.nitro) } : {},
     ...entry.serverBuilder ? { TEST_SERVER_BUILDER: entry.serverBuilder } : {},
@@ -233,7 +248,7 @@ export default defineConfig({
           benchmark: { include: ['test/bench/renderer.bench.ts'] },
         },
       },
-      ...[...fixtureMatrix, ...inlineErrorMatrix, ...legacyComponentResolutionMatrix, ...nitroV3Matrix, ...nitropackServerMatrix].map(entry => ({
+      ...[...fixtureMatrix, ...inlineErrorMatrix, ...legacyComponentResolutionMatrix, ...nitroV3Matrix, ...nitropackServerMatrix, ...islandsMatrix].map(entry => ({
         plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)' })],
         test: {
           name: fixtureProjectName(entry),
@@ -282,7 +297,7 @@ export default defineConfig({
       {
         plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)', server: '(globalThis.__TEST_SERVER__ ?? false)', test: '(globalThis.__TEST_TEST__ ?? false)', prerender: '(globalThis.__TEST_PRERENDER__ ?? false)', hot: '(globalThis.__TEST_HOT__ ?? undefined)' })],
         resolve: {
-          alias: {
+          alias: Object.entries({
             '#build/nuxt.config.mjs': resolve('./test/mocks/nuxt-config'),
             '#build/router.options.mjs': resolve('./test/mocks/router-options'),
             '#build/route-rules.mjs': resolve('./test/mocks/route-rules'),
@@ -299,8 +314,11 @@ export default defineConfig({
             '#internal/nuxt/error-channel': resolve('./packages/nitropack-server/src/runtime/utils/error-channel'),
             '#nuxt-compat/host': resolve('./packages/nitro-v3-server/src/runtime/host/nuxt4'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
+            '#islands-v2-manifest': resolve('./test/mocks/islands-v2-manifest'),
+            '#build/island-slots': resolve('./packages/nuxt/src/islands-v2/runtime/utils/render-island-slots'),
+            '#build/island-ssr': resolve('./packages/nuxt/src/app/composables/ssr'),
             '#app': resolve('./packages/nuxt/src/app'),
-          },
+          }).map(([find, replacement]) => ({ find, replacement })),
         },
         test: {
           name: 'unit',
@@ -336,6 +354,9 @@ export default defineConfig({
             '#nuxt-compat/app-config': resolve('./packages/nitro-v3-server/src/runtime/utils/app-config'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
             '#build/fetch': resolve('./test/mocks/fetch'),
+            '#islands-v2-manifest': resolve('./test/mocks/islands-v2-manifest'),
+            '#build/island-slots': resolve('./packages/nuxt/src/islands-v2/runtime/utils/render-island-slots'),
+            '#build/island-ssr': resolve('./packages/nuxt/src/app/composables/ssr'),
             '#app': resolve('./packages/nuxt/src/app'),
           },
         },

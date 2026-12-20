@@ -18,6 +18,17 @@ export const asyncContext = process.env.TEST_CONTEXT === 'async'
 export const inlineErrorRendering = process.env.TEST_ERROR_RENDERING === 'inline-errors'
 
 export const isRenderingJson = process.env.TEST_PAYLOAD !== 'js'
+
+/**
+ * How the islands suite selects its implementation: unset for the v1 default, `v2` through
+ * `future.compatibilityVersion: 5`, `v2-explicit` through `componentIslands: { version: 'v2' }`,
+ * and `v1-compat5` through `{ version: 'v1' }` under `future.compatibilityVersion: 5`.
+ */
+export const islandsMode = process.env.TEST_ISLANDS as 'v2' | 'v2-explicit' | 'v1-compat5' | undefined
+
+/** Whether the fixture matrix runs the islands suite against islands v2. */
+export const islandsV2 = islandsMode === 'v2' || islandsMode === 'v2-explicit'
+
 /** Whether to resolve template components with the build transform rather than in the template compiler. */
 export const legacyComponentResolution = process.env.TEST_COMPONENT_RESOLUTION === 'legacy'
 
@@ -43,6 +54,7 @@ export const projectSuffix = [
   process.env.TEST_MANIFEST,
   process.env.TEST_PAYLOAD,
   process.env.TEST_ERROR_RENDERING,
+  process.env.TEST_ISLANDS,
   process.env.TEST_COMPONENT_RESOLUTION,
   process.env.TEST_NITRO_MAJOR && `nitro${process.env.TEST_NITRO_MAJOR}`,
   serverBuilder && serverBuilder.replace(/^@[^/]+\//, ''),
