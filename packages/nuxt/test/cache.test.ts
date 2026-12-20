@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { mkdir, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
@@ -6,9 +7,12 @@ import process from 'node:process'
 import { getRandomPort } from 'get-port-please'
 import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
-import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
+import { addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
+import { defu } from 'defu'
+import { packTar } from 'modern-tar'
+import type { Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
 
 import { cleanupCaches } from '../src/core/cache.ts'
 
@@ -22,6 +26,10 @@ async function resolveBuildOutputs (nuxt: Nuxt) {
 
 /** Boot a built server and return the HTML it renders for `/`. */
 async function renderIndex (outputDir: string) {
+  return (await fetchFromBuild(outputDir, '/')).text
+}
+
+async function fetchFromBuild (outputDir: string, path: string) {
   const port = await getRandomPort('127.0.0.1')
   const server = spawn(process.execPath, [join(outputDir, 'server/index.mjs')], {
     env: { ...process.env, PORT: String(port), HOST: '127.0.0.1' },
@@ -30,9 +38,9 @@ async function renderIndex (outputDir: string) {
   try {
     const deadline = Date.now() + 30_000
     while (Date.now() < deadline) {
-      const html = await fetch(`http://127.0.0.1:${port}/`).then(r => r.text()).catch(() => undefined)
-      if (html) {
-        return html
+      const response = await fetch(`http://127.0.0.1:${port}${path}`).catch(() => undefined)
+      if (response) {
+        return { headers: response.headers, text: await response.text() }
       }
       await new Promise(resolve => setTimeout(resolve, 100))
     }
@@ -214,6 +222,72 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
 
     // the preset changes the ssr resolve conditions, but not the cache key
     expect(await buildEnvironments('cloudflare-module')).toContain('ssr')
+    await rm(buildDir, { recursive: true, force: true })
+    expect(await buildEnvironments('cloudflare-module')).not.toContain('ssr')
+  })
+
+  it('should reuse and render ssr after buildDir moves from .nuxt to node_modules/.cache', async () => {
+    const rootDir = join(tmpDir, 'project')
+    async function buildOnce () {
+      const built: string[] = []
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        overrides: {
+          experimental: { buildCache: true },
+          dev: false,
+          workspaceDir: tmpDir,
+          nitro: { preset: 'node-server' },
+          vite: { plugins: [{ name: 'record-relocated-builds', buildStart () { built.push(this.environment.name) } }] },
+        },
+      })
+      const buildDir = nuxt.options.buildDir
+      await build(nuxt)
+      return { buildDir, built }
+    }
+
+    const cold = await buildOnce()
+    expect(cold.built).toContain('ssr')
+    const coldNitroInfo = JSON.parse(await readFile(join(rootDir, '.output/nitro.json'), 'utf-8'))
+    expect(coldNitroInfo.serverEntry).toBeTruthy()
+    await rm(join(rootDir, '.output'), { recursive: true, force: true })
+
+    const cached = await buildOnce()
+    expect(cached.buildDir).not.toBe(cold.buildDir)
+    expect(cached.built).not.toContain('client')
+    expect(cached.built).not.toContain('ssr')
+    expect(cached.built).not.toContain('nitro')
+    const cachedNitroInfo = JSON.parse(await readFile(join(rootDir, '.output/nitro.json'), 'utf-8'))
+    expect(cachedNitroInfo.serverEntry).toBe(coldNitroInfo.serverEntry)
+    expect(await renderIndex(join(rootDir, '.output'))).toContain('hello')
+  })
+
+  it('should still run nitro and regenerate prerendered html on a warm build with prerender routes', async () => {
+    const rootDir = join(tmpDir, 'project')
+    const outputDir = join(rootDir, '.output')
+    async function buildOnce () {
+      const built: string[] = []
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        overrides: {
+          experimental: { buildCache: true },
+          dev: false,
+          workspaceDir: tmpDir,
+          nitro: { preset: 'node-server', prerender: { routes: ['/'] } },
+          vite: { plugins: [{ name: 'record-prerender-cache-builds', buildStart () { built.push(this.environment.name) } }] },
+        },
+      })
+      await build(nuxt)
+      return built
+    }
+
+    await buildOnce()
+    expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('hello')
+    await rm(outputDir, { recursive: true, force: true })
+
+    const warmBuilt = await buildOnce()
+    expect(warmBuilt).not.toContain('client')
+    expect(warmBuilt).toContain('nitro')
+    expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('hello')
   })
 
   it('should restore build outputs on cache hit', async () => {
@@ -387,9 +461,9 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
   })
 
   it.each([
-    ['unreadable', '{"ssr-styles":'],
-    ['from another nuxt version', JSON.stringify({ version: '0.0.0', state: { 'ssr-styles': {} } })],
-  ])('should rebuild the client when its cached state is %s', { timeout: 300_000 }, async (_, contents) => {
+    ['unreadable', /\.client\.json$/, () => '{"ssr-styles":', 'client-state-1'],
+    ['from another nuxt version', /^[\w-]+\.json$/, (manifest: string) => JSON.stringify({ ...JSON.parse(manifest), version: '0.0.0' }), 'client-state-2'],
+  ])('should rebuild the client when its cached state is %s', { timeout: 300_000 }, async (_, pattern, transform, buildId) => {
     const rootDir = join(tmpDir, 'project')
     const outputDir = join(rootDir, '.output')
 
@@ -405,13 +479,14 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     await build(nuxt1)
     const expectedHtml = await renderIndex(outputDir)
 
-    const cacheDir = join(tmpDir, 'node_modules')
-    const stateFiles = (await readdir(cacheDir, { recursive: true })).filter(file => file.endsWith('.client.json'))
+    const cacheDir = join(tmpDir, 'node_modules/.cache/nuxt/builds/vue')
+    const stateFiles = (await readdir(cacheDir)).filter(file => pattern.test(file))
     expect(stateFiles).toHaveLength(1)
-    await writeFile(join(cacheDir, stateFiles[0]!), contents)
+    await writeFile(join(cacheDir, stateFiles[0]!), transform(await readFile(join(cacheDir, stateFiles[0]!), 'utf-8')))
 
     await rm(outputDir, { recursive: true, force: true })
 
+    const built: string[] = []
     const nuxt2 = await loadNuxt({
       cwd: rootDir,
       overrides: {
@@ -421,9 +496,14 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
         workspaceDir: tmpDir,
       },
     })
+    // registered outside the options, which are part of the cache key
+    nuxt2.hook('vite:extendConfig', (config) => {
+      config.plugins!.push({ name: 'record-builds', buildStart () { built.push(this.environment.name) } })
+    })
     await build(nuxt2)
 
-    expect(await renderIndex(outputDir)).toBe(expectedHtml)
+    expect(built).toContain('client')
+    expect(await renderIndex(outputDir)).toBe(expectedHtml.replaceAll('client-state-1', buildId))
   })
 
   it('should hit the cache when only an ignored file changes', async () => {
@@ -531,13 +611,439 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     })
 
     // buildId should NOT be restored to 'build-1' because the sources changed
-    // (different hash means the .buildid file from the first build doesn't match)
     expect(nuxt2.options.buildId).toBe('build-2')
     await build(nuxt2)
 
     // Verify manifest uses the new buildId
     const latestJson = JSON.parse(await readFile(join(nuxt2.options.buildDir, 'manifest', 'latest.json'), 'utf-8'))
     expect(latestJson.id).toBe('build-2')
+  })
+})
+
+describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, async () => {
+  const workspaceDir = await findWorkspaceDir()
+  const tmpDir = join(workspaceDir, '.test/build-cache-invalidation')
+  const rootDir = join(tmpDir, 'project')
+  const outputDir = join(rootDir, '.output')
+
+  beforeEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+    await mkdir(join(tmpDir, 'node_modules'), { recursive: true })
+    await mkdir(join(rootDir, 'node_modules'), { recursive: true })
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>hello</div></template>')
+    // as after `nuxt prepare`, so that every build uses the same `buildDir`
+    await mkdir(join(rootDir, '.nuxt'))
+  })
+
+  afterAll(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  async function buildOnce (overrides: NuxtConfig = {}) {
+    const built: string[] = []
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      overrides: defu(overrides, {
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+        vite: { plugins: [{ name: 'record-builds', buildStart () { built.push(this.environment.name) } }] },
+      } satisfies NuxtConfig),
+    })
+    await build(nuxt)
+    return { built, nuxt }
+  }
+
+  async function clientCode () {
+    const files = await readdir(join(outputDir, 'public/_nuxt'))
+    return (await Promise.all(files.filter(f => f.endsWith('.js')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+  }
+
+  it('should hit the cache on warm builds when `nitro.output.dir` is inside the project root', async () => {
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server', output: { dir: 'dist' } } }
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+  })
+
+  it('should reflect source edits made between `loadNuxt({ ready: false })` and `ready()`', async () => {
+    const baseOverrides: NuxtConfig = {
+      experimental: { buildCache: true },
+      dev: false,
+      workspaceDir: tmpDir,
+    }
+    const runBuild = async (beforeReady?: () => Promise<void>) => {
+      const built: string[] = []
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        ready: false,
+        overrides: baseOverrides,
+      })
+      nuxt.hook('vite:extendConfig', (config) => {
+        config.plugins!.push({ name: 'record-builds', buildStart () { built.push(this.environment.name) } })
+      })
+      await beforeReady?.()
+      await nuxt.ready()
+      await build(nuxt)
+      return built
+    }
+
+    expect(await runBuild()).toContain('client')
+    expect(await runBuild()).not.toContain('client')
+    expect(await runBuild(async () => {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      await writeFile(join(rootDir, 'app.vue'), '<template><div>deferred-edit</div></template>')
+    })).toContain('client')
+    expect(await renderIndex(outputDir)).toContain('deferred-edit')
+  })
+
+  it('should miss the cache when options passed to `loadNuxt` change', async () => {
+    await buildOnce({ app: { head: { title: 'first-title' } } })
+    expect((await buildOnce({ app: { head: { title: 'first-title' } } })).built).not.toContain('client')
+
+    const { built } = await buildOnce({ app: { head: { title: 'second-title' } } })
+    expect(built).toContain('client')
+    expect(await clientCode()).toContain('second-title')
+  })
+
+  it('should miss the cache when an environment variable that Vite inlines changes', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ marker }}</div></template><script setup>const marker = import.meta.env.VITE_BUILD_CACHE_MARKER</script>')
+    vi.stubEnv('VITE_BUILD_CACHE_MARKER', 'env-marker-1')
+    try {
+      await buildOnce()
+      vi.stubEnv('VITE_BUILD_CACHE_MARKER', 'env-marker-2')
+      expect((await buildOnce()).built).toContain('client')
+      expect(await clientCode()).toContain('env-marker-2')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('should miss the cache when a file outside the project that the app imports changes', async () => {
+    await mkdir(join(tmpDir, 'external'), { recursive: true })
+    await writeFile(join(tmpDir, 'external/marker.ts'), 'export const marker = "external-marker-1"')
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ marker }}</div></template><script setup>import { marker } from "../external/marker"</script>')
+
+    await buildOnce({ buildId: 'external-1' })
+    expect((await buildOnce({ buildId: 'external-2' })).nuxt.options.buildId).toBe('external-1')
+
+    await writeFile(join(tmpDir, 'external/marker.ts'), 'export const marker = "external-marker-2"')
+    const { built, nuxt } = await buildOnce({ buildId: 'external-3' })
+    expect(built).toContain('client')
+    expect(nuxt.options.buildId).toBe('external-3')
+    expect(await clientCode()).toContain('external-marker-2')
+  })
+
+  it('should miss the cache when a template a module generates changes', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ marker }}</div></template><script setup>import { marker } from "#build/marker.mjs"</script>')
+    const markerModule = defineNuxtModule({
+      setup () {
+        addTemplate({ filename: 'marker.mjs', getContents: () => `export const marker = ${JSON.stringify(process.env.BUILD_CACHE_MODULE_MARKER)}` })
+      },
+    })
+    vi.stubEnv('BUILD_CACHE_MODULE_MARKER', 'module-marker-1')
+    try {
+      await buildOnce({ modules: [markerModule] })
+      vi.stubEnv('BUILD_CACHE_MODULE_MARKER', 'module-marker-2')
+      expect((await buildOnce({ modules: [markerModule] })).built).toContain('client')
+      expect(await clientCode()).toContain('module-marker-2')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('should miss the cache when a type outside the project that a component compiles with changes', async () => {
+    await mkdir(join(tmpDir, 'external'), { recursive: true })
+    await writeFile(join(tmpDir, 'external/types.ts'), 'export interface Props { label: string }')
+    await mkdir(join(rootDir, 'components'), { recursive: true })
+    await writeFile(join(rootDir, 'components/Badge.vue'), '<script setup lang="ts">\nimport type { Props } from "../../external/types"\ndefineProps<Props>()\n</script>\n<template><span>{{ label }}</span></template>')
+    await writeFile(join(rootDir, 'app.vue'), '<template><Badge label="v1" extra="type-marker" /></template>')
+
+    await buildOnce()
+    // so that `Badge.vue` comes from the transform cache
+    await writeFile(join(rootDir, 'app.vue'), '<template><Badge label="v2" extra="type-marker" /></template>')
+    await buildOnce()
+    expect(await renderIndex(outputDir)).toContain('extra="type-marker"')
+
+    await writeFile(join(tmpDir, 'external/types.ts'), 'export interface Props { label: string, extra?: string }')
+    expect((await buildOnce()).built).toContain('client')
+    const html = await renderIndex(outputDir)
+    expect(html).toContain('<span>v2</span>')
+    expect(html).not.toContain('extra="type-marker"')
+  })
+
+  it('should miss the cache when an external file registered via `addWatchFile` changes', async () => {
+    const loadInput = join(tmpDir, 'watch-load-marker.txt')
+    const bundleInput = join(tmpDir, 'watch-bundle-marker.txt')
+    await writeFile(join(rootDir, 'app.vue'), '<script setup>import marker from "virtual:watch-marker"</script><template><div>{{ marker }}</div></template>')
+    const watchOverrides: NuxtConfig = {
+      vite: {
+        plugins: [{
+          name: 'test-watch-input',
+          resolveId (id) { if (id === 'virtual:watch-marker') { return '\0watch-marker' } },
+          async load (id) {
+            if (id !== '\0watch-marker') { return }
+            this.addWatchFile(loadInput)
+            return `export default ${JSON.stringify(await readFile(loadInput, 'utf8'))}`
+          },
+          async generateBundle () {
+            if (this.environment.name !== 'client') { return }
+            this.addWatchFile(bundleInput)
+            this.emitFile({ type: 'asset', fileName: 'watch-output.txt', source: await readFile(bundleInput, 'utf8') })
+          },
+        }],
+      },
+    }
+
+    await writeFile(loadInput, 'watch-marker-1')
+    await writeFile(bundleInput, 'bundle-marker-1')
+    await buildOnce(watchOverrides)
+    expect(await clientCode()).toContain('watch-marker-1')
+    expect(await readFile(join(outputDir, 'public/watch-output.txt'), 'utf8')).toBe('bundle-marker-1')
+
+    await writeFile(loadInput, 'watch-marker-2')
+    await rm(outputDir, { recursive: true, force: true })
+    expect((await buildOnce(watchOverrides)).built).toContain('client')
+    expect(await clientCode()).toContain('watch-marker-2')
+
+    await writeFile(bundleInput, 'bundle-marker-2')
+    await rm(outputDir, { recursive: true, force: true })
+    expect((await buildOnce(watchOverrides)).built).toContain('client')
+    expect(await readFile(join(outputDir, 'public/watch-output.txt'), 'utf8')).toBe('bundle-marker-2')
+  })
+
+  it('should retain external inputs discovered during an SSR-only rebuild', async () => {
+    const external = join(tmpDir, 'external-ssr-refresh.ts')
+    await writeFile(join(rootDir, 'renderer.ts'), 'import marker from "#refresh-marker"\nexport default ({ hooks }) => { hooks.hook("render:html", html => { html.head.push(`<meta name="refresh" content="${marker}">`) }) }')
+    await writeFile(external, 'export default "external-refresh-before"')
+    const refreshModule = defineNuxtModule({
+      setup () {
+        addServerTemplate({
+          filename: '#refresh-marker',
+          getContents: () => process.env.BUILD_CACHE_SSR_REFRESH === 'external'
+            ? `export { default } from ${JSON.stringify(external)}`
+            : 'export default "initial-refresh-marker"',
+        })
+        addRendererPlugin(join(rootDir, 'renderer.ts'))
+      },
+    })
+    const serverCode = async () => {
+      const files = await readdir(join(outputDir, 'server'), { recursive: true })
+      return (await Promise.all(files.filter(f => f.endsWith('.mjs')).map(f => readFile(join(outputDir, 'server', f), 'utf8')))).join('\n')
+    }
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server' }, modules: [refreshModule] }
+
+    vi.stubEnv('BUILD_CACHE_SSR_REFRESH', 'initial')
+    try {
+      await buildOnce(overrides)
+      expect(await serverCode()).toContain('initial-refresh-marker')
+
+      vi.stubEnv('BUILD_CACHE_SSR_REFRESH', 'external')
+      await rm(outputDir, { recursive: true, force: true })
+      await buildOnce(overrides)
+      expect(await serverCode()).toContain('external-refresh-before')
+
+      await writeFile(external, 'export default "external-refresh-after"')
+      await rm(outputDir, { recursive: true, force: true })
+      await buildOnce(overrides)
+      expect(await serverCode()).toContain('external-refresh-after')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('should restore the client chunks of components that islands render when the ssr build runs again', async () => {
+    await mkdir(join(rootDir, 'components'), { recursive: true })
+    await writeFile(join(rootDir, 'components/SelectiveCounter.vue'), '<template><button>count</button></template>')
+    await writeFile(join(rootDir, 'components/Island.server.vue'), '<template><div><SelectiveCounter nuxt-client /></div></template>')
+    await writeFile(join(rootDir, 'app.vue'), '<template><Island /></template>')
+    const islands = (preset: string): NuxtConfig => ({ experimental: { componentIslands: { selectiveClient: true } }, nitro: { preset } })
+    const serverCode = async (buildDir: string) => {
+      const dir = join(buildDir, 'vite/services/ssr')
+      const files = await readdir(dir, { recursive: true })
+      return (await Promise.all(files.filter(f => /\.m?js$/.test(f)).map(f => readFile(join(dir, f), 'utf-8')))).join('\n')
+    }
+
+    const cold = await buildOnce(islands('node-server'))
+    expect(await serverCode(cold.nuxt.options.buildDir)).toMatch(/SelectiveCounter:\s*"\/_nuxt\//)
+    // the preset changes the ssr build, but not the client build
+    const { built, nuxt } = await buildOnce(islands('cloudflare-module'))
+    expect(built).toContain('ssr')
+    expect(built).not.toContain('client')
+    expect(await serverCode(nuxt.options.buildDir)).toMatch(/SelectiveCounter:\s*"\/_nuxt\//)
+  })
+
+  it('should miss the cache when the workspace lockfile changes', async () => {
+    await writeFile(join(tmpDir, 'pnpm-lock.yaml'), 'lockfileVersion: 1')
+    await buildOnce()
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(tmpDir, 'pnpm-lock.yaml'), 'lockfileVersion: 2')
+    expect((await buildOnce()).built).toContain('client')
+  })
+
+  it('should not use the cache when analyzing the build', async () => {
+    await buildOnce()
+    const overrides: NuxtConfig = { build: { analyze: { enabled: true } } }
+    expect((await buildOnce(overrides)).built).toContain('client')
+    await rm(outputDir, { recursive: true, force: true })
+    expect((await buildOnce(overrides)).built).toContain('client')
+  })
+
+  it('should overwrite a newer same-size artifact whose contents differ from the cache', async () => {
+    const cold = await buildOnce()
+    const file = join(cold.nuxt.options.buildDir, 'build-outputs.json')
+    const original = await readFile(file, 'utf-8')
+    expect(original).toContain('export')
+    const changed = original.replace('export', 'xxxxxx')
+    expect(Buffer.byteLength(changed)).toBe(Buffer.byteLength(original))
+    await writeFile(file, changed)
+    const future = new Date(Date.now() + 60_000)
+    await utimes(file, future, future)
+    await rm(outputDir, { recursive: true, force: true })
+
+    const warm = await buildOnce()
+    expect(warm.built).not.toContain('client')
+    expect(await readFile(join(warm.nuxt.options.buildDir, 'build-outputs.json'), 'utf-8')).toBe(original)
+    expect(await renderIndex(outputDir)).toContain('hello')
+  })
+
+  it('should build when a cached archive is corrupt', async () => {
+    await buildOnce()
+    const cacheDir = join(tmpDir, 'node_modules/.cache/nuxt/builds/vue')
+    for (const file of await readdir(cacheDir)) {
+      if (file.endsWith('.tar')) {
+        await writeFile(join(cacheDir, file), 'not a tar archive')
+      }
+    }
+    await rm(outputDir, { recursive: true, force: true })
+
+    expect((await buildOnce()).built).toContain('client')
+    expect(await renderIndex(outputDir)).toContain('hello')
+  })
+
+  it('should rebuild the server when restoring a server archive entry fails', async () => {
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server' } }
+    await buildOnce(overrides)
+
+    const serverCacheDir = join(tmpDir, 'node_modules/.cache/nuxt/builds/server')
+    for (const file of await readdir(serverCacheDir)) {
+      if (file.endsWith('.tar')) {
+        await writeFile(join(serverCacheDir, file), await packTar([{ header: { name: '../escape.mjs', size: 1 }, body: new Uint8Array([0]) }]))
+      }
+    }
+    await rm(outputDir, { recursive: true, force: true })
+
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    expect(await renderIndex(outputDir)).toContain('hello')
+  })
+
+  it('should build when the cache cannot be written', async () => {
+    await mkdir(join(tmpDir, 'node_modules/.cache/nuxt'), { recursive: true })
+    // a file where the cache directory belongs
+    await writeFile(join(tmpDir, 'node_modules/.cache/nuxt/builds'), '')
+
+    await buildOnce()
+    expect(await renderIndex(outputDir)).toContain('hello')
+  })
+
+  it('should restore the server build until a public asset changes', async () => {
+    await mkdir(join(rootDir, 'public'), { recursive: true })
+    await writeFile(join(rootDir, 'public/asset.txt'), 'asset-1')
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server' } }
+
+    expect((await buildOnce(overrides)).built).toContain('nitro')
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+
+    await writeFile(join(rootDir, 'public/asset.txt'), 'asset-two')
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    const asset = await fetchFromBuild(outputDir, '/asset.txt')
+    expect(asset.headers.get('content-length')).toBe('9')
+    expect(asset.text).toBe('asset-two')
+  })
+
+  it('should rebuild the server when a file outside the project that it imports changes', async () => {
+    await mkdir(join(rootDir, 'server/api'), { recursive: true })
+    await mkdir(join(tmpDir, 'external'), { recursive: true })
+    await writeFile(join(tmpDir, 'external/server-marker.ts'), 'export const marker = "server-marker-1"')
+    await writeFile(join(rootDir, 'server/api/marker.ts'), 'import { marker } from "../../../external/server-marker"\nexport default () => marker')
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server' } }
+
+    await buildOnce(overrides)
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+
+    await writeFile(join(tmpDir, 'external/server-marker.ts'), 'export const marker = "server-marker-2"')
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    const server = await readdir(join(outputDir, 'server'), { recursive: true })
+    const code = await Promise.all(server.filter(f => f.endsWith('.mjs')).map(f => readFile(join(outputDir, 'server', f), 'utf-8')))
+    expect(code.join('\n')).toContain('server-marker-2')
+  })
+})
+
+describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 120_000 }, async () => {
+  const workspaceDir = await findWorkspaceDir()
+  const tmpDir = join(workspaceDir, '.test/build-cache-vite-server')
+  const rootDir = join(tmpDir, 'project')
+  const outputDir = join(rootDir, '.output')
+
+  beforeEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+    await mkdir(join(tmpDir, 'node_modules'), { recursive: true })
+    await mkdir(join(rootDir, 'node_modules'), { recursive: true })
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ useRuntimeConfig().public.greeting }}</div></template>')
+    await writeFile(join(rootDir, 'renderer.ts'), 'import { marker } from "#build-cache-marker"\nexport default ({ hooks }) => { hooks.hook("render:html", html => { html.head.push(`<meta name="marker" content="${marker}">`) }) }')
+    await mkdir(join(rootDir, '.nuxt'))
+  })
+
+  afterAll(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  async function buildOnce ({ greeting = 'hello', marker = 'marker-1', ssr = true } = {}) {
+    const built: string[] = []
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        experimental: { buildCache: true },
+        dev: false,
+        ssr,
+        workspaceDir: tmpDir,
+        server: { builder: 'vite' },
+        runtimeConfig: { public: { greeting } },
+        modules: [defineNuxtModule({
+          setup () {
+            addServerTemplate({ filename: '#build-cache-marker', getContents: () => `export const marker = ${JSON.stringify(marker)}` })
+            addRendererPlugin(join(rootDir, 'renderer.ts'))
+          },
+        })],
+        vite: { plugins: [{ name: 'record-builds', buildStart () { built.push(this.environment.name) } }] },
+      },
+    })
+    await build(nuxt)
+    return { built, nuxt }
+  }
+
+  it('should restore the client and server builds', async () => {
+    const cold = await buildOnce()
+    expect(cold.built).toStrictEqual(expect.arrayContaining(['client', 'ssr']))
+    await rm(outputDir, { recursive: true, force: true })
+
+    const warm = await buildOnce()
+    expect(warm.built).toStrictEqual([])
+    expect(await resolveBuildOutputs(warm.nuxt)).toStrictEqual(await resolveBuildOutputs(cold.nuxt))
+    expect(await readdir(join(outputDir, 'public/_nuxt'))).not.toHaveLength(0)
+    expect(await renderIndex(outputDir)).toContain('<div>hello</div>')
+  })
+
+  it('should rebuild the server when a server template changes', async () => {
+    await buildOnce()
+    expect((await buildOnce({ marker: 'marker-2' })).built).toStrictEqual(['ssr'])
+    expect(await renderIndex(outputDir)).toContain('<meta name="marker" content="marker-2">')
+  })
+
+  it('should rebuild the client when the public runtime config changes', async () => {
+    await buildOnce({ ssr: false })
+    expect((await buildOnce({ ssr: false, greeting: 'changed' })).built).toContain('client')
+    expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('changed')
   })
 })
 
@@ -548,20 +1054,25 @@ describe('cleanupCaches', () => {
     await rm(workspaceDir, { recursive: true, force: true })
     await mkdir(cacheDir, { recursive: true })
 
-    const extensions = ['.tar', '.client.tar', '.client.json', '.buildid']
+    const entryFiles = (i: number) => [`entry${i}.json`, `entry${i}.a.tar`, `entry${i}.a.client.tar`, `entry${i}.a.client.json`]
     for (let i = 0; i < 12; i++) {
       const time = new Date(Date.UTC(2024, 0, i + 1))
-      for (const ext of extensions) {
-        const file = join(cacheDir, `entry${i}${ext}`)
-        await writeFile(file, '')
-        await utimes(file, time, time)
+      const [manifest, archive, clientArchive, clientState] = entryFiles(i)
+      await writeFile(join(cacheDir, manifest!), JSON.stringify({ archive, client: { archive: clientArchive, state: clientState } }))
+      for (const file of [...entryFiles(i), `entry${i}.stale.tar`]) {
+        if (file !== manifest) {
+          await writeFile(join(cacheDir, file), '')
+        }
+        await utimes(join(cacheDir, file), time, time)
       }
     }
+    // written by a build that has yet to write its manifest
+    await writeFile(join(cacheDir, 'entry11.pending.tar'), '')
 
     try {
       await cleanupCaches({ options: { workspaceDir, modulesDir: [] } } as unknown as Nuxt)
       const remaining = (await readdir(cacheDir)).sort()
-      const expected = Array.from({ length: 10 }, (_, i) => extensions.map(ext => `entry${i + 2}${ext}`)).flat().sort()
+      const expected = [...Array.from({ length: 10 }, (_, i) => entryFiles(i + 2)).flat(), 'entry11.pending.tar'].sort()
       expect(remaining).toStrictEqual(expected)
     } finally {
       await rm(workspaceDir, { recursive: true, force: true })

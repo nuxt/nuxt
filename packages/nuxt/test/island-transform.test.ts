@@ -652,6 +652,7 @@ describe('components chunk', () => {
     const plugins = ComponentsChunkPlugin({
       dev: false,
       getComponents: () => [{ filePath: '/app/components/Counter.vue', mode: 'all', pascalName: 'Counter' } as Component],
+      paths: new Map(),
       waitForClientBuild,
     })
     const client = plugins.find(p => p.name === 'nuxt:components-chunk:client')!

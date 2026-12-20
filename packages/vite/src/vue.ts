@@ -1,14 +1,35 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import type * as vite from 'vite'
 import type { Nuxt } from '@nuxt/schema'
 import vuePlugin from '@vitejs/plugin-vue'
 import { resolveModulePath } from 'exsolve'
-import { resolveVuePackages } from '@nuxt/kit/internal'
+import { isBuildCacheEnabled, resolveVuePackages } from '@nuxt/kit/internal'
 
 import type { ProblemSink } from './dev-errors.ts'
 import type { resolveViteOptions } from './utils/options.ts'
 import { InlinedVuePlugin } from './plugins/inlined-vue.ts'
 import { VueJsxPlugin } from './plugins/vue-jsx.ts'
+
+const vueScriptDepTracker = new AsyncLocalStorage<Set<string>>()
+const typeCacheInvalidators = new Set<(file: string) => void>()
+
+export function withVueScriptDepTracker<T> (deps: Set<string>, fn: () => T): T {
+  return vueScriptDepTracker.run(deps, fn)
+}
+
+export function invalidateVueTypeCache (file: string): void {
+  for (const invalidate of typeCacheInvalidators) {
+    invalidate(file)
+  }
+}
+
+const defaultSfcFs = {
+  fileExists: (file: string) => existsSync(file),
+  readFile: (file: string) => existsSync(file) ? readFileSync(file, 'utf-8') : undefined,
+  realpath: (file: string) => realpathSync(file),
+}
 
 export interface VueIntegration {
   /** Plugins that resolve and compile Vue files. */
@@ -100,14 +121,16 @@ export async function resolveVueIntegration (nuxt: Nuxt, options: VuePluginOptio
 /** The options for `@vitejs/plugin-vue`, compiling with the copy of Vue the app is built with. */
 async function resolveVuePluginOptions (nuxt: Nuxt, options: VuePluginOptions['vue']) {
   const wrapCompiler = (compiler: any) => {
-    if (nuxt.options.dev || !compiler?.parse) {
+    const wrapParse = !nuxt.options.dev && !!compiler?.parse
+    const wrapScript = isBuildCacheEnabled(nuxt) && !!compiler?.compileScript
+    if (!wrapParse && !wrapScript) {
       return compiler
     }
-    const parseCache = new Map<string, { templateParseOptions: unknown, customCompiler: unknown, result: unknown }>()
-    nuxt.hook('build:done', () => { parseCache.clear() })
-    return {
-      ...compiler,
-      parse (source: string, parseOptions?: Record<string, unknown>) {
+    const wrapped: Record<string, unknown> = { ...compiler }
+    if (wrapParse) {
+      const parseCache = new Map<string, { templateParseOptions: unknown, customCompiler: unknown, result: unknown }>()
+      nuxt.hook('build:done', () => { parseCache.clear() })
+      wrapped.parse = (source: string, parseOptions?: Record<string, unknown>) => {
         const filename = typeof parseOptions?.filename === 'string' ? parseOptions.filename : 'anonymous.vue'
         const sourceMap = parseOptions?.sourceMap === false ? 0 : 1
         const pad = parseOptions?.pad ?? false
@@ -125,8 +148,44 @@ async function resolveVuePluginOptions (nuxt: Nuxt, options: VuePluginOptions['v
           result,
         })
         return result
-      },
+      }
     }
+    if (wrapScript) {
+      if (typeof compiler.invalidateTypeCache === 'function') {
+        typeCacheInvalidators.add(compiler.invalidateTypeCache)
+      }
+      wrapped.compileScript = (descriptor: any, scriptOptions: any) => {
+        const collector = vueScriptDepTracker.getStore()
+        if (!collector) {
+          return compiler.compileScript(descriptor, scriptOptions)
+        }
+        const baseFs = scriptOptions?.fs ?? defaultSfcFs
+        const trackedFs = {
+          fileExists (file: string) {
+            collector.add(file)
+            return baseFs.fileExists(file)
+          },
+          readFile (file: string) {
+            collector.add(file)
+            return baseFs.readFile(file)
+          },
+          realpath: baseFs.realpath
+            ? (file: string) => {
+                collector.add(file)
+                return baseFs.realpath(file)
+              }
+            : undefined,
+        }
+        const result = compiler.compileScript(descriptor, { ...scriptOptions, fs: trackedFs })
+        if (Array.isArray(result?.deps)) {
+          for (const dep of result.deps) {
+            collector.add(dep)
+          }
+        }
+        return result
+      }
+    }
+    return wrapped
   }
 
   if (options?.compiler) {

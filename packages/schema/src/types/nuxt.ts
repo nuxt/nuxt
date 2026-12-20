@@ -172,6 +172,11 @@ export interface NuxtServerBuildOutput {
    * without a trailing slash.
    */
   publicDir: () => string
+  /**
+   * Absolute path to the directory of built server artifacts within the output,
+   * without a trailing slash.
+   */
+  serverDir?: () => string
 }
 
 /**
@@ -326,6 +331,11 @@ export interface NuxtServerBuild {
    * When omitted, or when it resolves to `false`, the `ssr` environment builds again.
    */
   canReuseSsrBuild?: (environment: BuildEnvironment) => Promise<boolean>
+  /**
+   * Cache key for the server build output when it can be safely restored without re-bundling
+   * (e.g. non-static builds without prerendering). Returns `undefined` to bypass server output caching.
+   */
+  getServerBuildCacheKey?: (environment: BuildEnvironment) => Promise<string | undefined>
 }
 
 export interface Nuxt {
@@ -385,6 +395,16 @@ export interface Nuxt {
    * @internal
    */
   '_clientBuild'?: Promise<void>
+  /**
+   * Files read by the build that the build cache validates before it reuses the build, by environment name.
+   * @internal
+   */
+  '_buildInputs'?: Map<string, Set<string>>
+  /**
+   * When the build started, as recorded in the app manifest. A build cache hit restores it with the build id.
+   * @internal
+   */
+  '_buildTimestamp'?: number
 
   /**
    * The configured server builder, loaded before modules are installed. `name` is the
