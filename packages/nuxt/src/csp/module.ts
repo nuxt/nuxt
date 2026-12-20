@@ -16,25 +16,27 @@ function hashAsset (algorithm: CSPHashAlgorithm, content: string | Uint8Array): 
   return `${algorithm}-${createHash(algorithm).update(content).digest('base64')}`
 }
 
+const initializedCsp = new WeakSet<Nuxt>()
+
+/** Register CSP build plugins and route-rule marker hooks once CSP is enabled for `nuxt`. */
+export function ensureCspSetup (nuxt: Nuxt): boolean {
+  if (initializedCsp.has(nuxt)) { return true }
+  const csp = compileCspRendererConfig(nuxt)
+  if (!csp.enabled) {
+    return false
+  }
+  initializedCsp.add(nuxt)
+  setupCsp(nuxt, csp)
+  return true
+}
+
 export default defineNuxtModule({
   meta: {
     name: 'nuxt:csp',
   },
   setup (_, nuxt) {
-    let registered = false
-    const register = () => {
-      if (registered) { return }
-      const csp = compileCspRendererConfig(nuxt)
-      if (!csp.enabled) {
-        return
-      }
-      registered = true
-      setupCsp(nuxt, csp)
-    }
-
-    register()
-    if (!registered && nuxt.options.experimental.inlineRouteRules) {
-      nuxt.hook('build:before', register)
+    if (!ensureCspSetup(nuxt) && nuxt.options.experimental.inlineRouteRules) {
+      nuxt.hook('build:before', () => { ensureCspSetup(nuxt) })
     }
   },
 })
@@ -42,12 +44,15 @@ export default defineNuxtModule({
 function setupCsp (nuxt: Nuxt, csp: ReturnType<typeof compileCspRendererConfig>): void {
   const runtimeDir = resolve(distDir, 'csp/runtime')
 
+  assignCspRouteRuleIds(nuxt)
   nuxt.hook('modules:done', () => {
     assignCspRouteRuleIds(nuxt)
   })
-  nuxt.hook('nitro:config', (nitroConfig) => {
-    if (nitroConfig.routeRules) {
-      assignCspRouteRuleIds(nuxt, nitroConfig.routeRules as Record<string, Record<string, any>>)
+  nuxt.hook('nitro:init', (nitro) => {
+    const rules = (nitro.options as { routeRules?: Record<string, Record<string, any>> }).routeRules
+    if (rules) {
+      assignCspRouteRuleIds(nuxt, rules)
+      ;(nitro as { routing?: { sync?: () => void } }).routing?.sync?.()
     }
   })
 

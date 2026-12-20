@@ -461,4 +461,41 @@ describe('compileCspRendererConfig', () => {
     expect(cfg.routePolicies?.[aaaId]?.nonceParts?.join('N')).toContain('frame-ancestors \'none\'')
     expect(cfg.routePolicies?.[protectedId]?.nonceParts?.join('N')).toContain('frame-ancestors \'none\'')
   })
+
+  it('registers CSP when a module adds a CSP route rule during setup and stamps late nitro:config additions in nitro:init', async () => {
+    const { createHooks } = await import('hookable')
+    const { runWithNuxtContext } = await import('@nuxt/kit')
+    const { ensureCspSetup } = await import('../src/csp/module.ts')
+    const hooks = createHooks()
+    const nitroRouteRules: Record<string, any> = {
+      '/module-route': { csp: true },
+    }
+    const nuxt = {
+      ...mockNuxt({ csp: false, routeRules: { '/module-route': { csp: true } } }),
+      options: {
+        ...mockNuxt({ csp: false, routeRules: { '/module-route': { csp: true } } }).options,
+        builder: '@nuxt/vite-builder',
+        app: { buildAssetsDir: '/_nuxt/', cdnURL: '' },
+        experimental: {},
+      },
+      hooks,
+      hook: hooks.hook.bind(hooks),
+      callHook: hooks.callHook.bind(hooks),
+      buildOutputs: {},
+    } as any
+
+    expect(runWithNuxtContext(nuxt, () => ensureCspSetup(nuxt))).toBe(true)
+    expect((nuxt.options.routeRules['/module-route'] as any)['~cspRules']).toBeDefined()
+
+    // Simulate a late nitro:config callback adding a second CSP route directly to Nitro
+    nitroRouteRules['/late-nitro'] = { csp: false }
+    let synced = false
+    await hooks.callHook('nitro:init', {
+      options: { routeRules: nitroRouteRules },
+      routing: { sync: () => { synced = true } },
+    })
+    expect(synced).toBe(true)
+    expect(nitroRouteRules['/late-nitro']['~cspRules']).toBeDefined()
+    expect(nitroRouteRules['/module-route']['~cspRules']).toBeDefined()
+  })
 })

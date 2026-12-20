@@ -25,7 +25,7 @@ import type { DevServerHandler, NitroConfig, Nuxt, NuxtHooks, NuxtOptions, Serve
 import { installNuxtModule } from './features.ts'
 import importsModule from '../imports/module.ts'
 import compilerModule from '../compiler/module.ts'
-import cspModule from '../csp/module.ts'
+import cspModule, { ensureCspSetup } from '../csp/module.ts'
 import webmcpModule from '../webmcp/module.ts'
 
 import { resolveDevAppSecret } from './app-secret.ts'
@@ -284,6 +284,7 @@ async function initNuxt (nuxt: Nuxt) {
     }
   }
 
+  ensureCspSetup(nuxt)
   addBuiltinsAfterModules(nuxt)
   await framework.afterModules(nuxt)
 
