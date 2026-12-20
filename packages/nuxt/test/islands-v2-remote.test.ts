@@ -1,7 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stringify } from 'devalue'
 import { createHead } from 'unhead/server'
-import { isIslandsV2 } from '../src/islands-v2/options.ts'
 
 import type { IslandFetchOptions } from '../src/app/components/island-fetch.ts'
 import { createImportFn, createRemoteImportFn } from '../src/islands-v2/runtime/utils/import-fn.ts'
@@ -42,8 +41,7 @@ const NONCE = 'abcdef0123456789abcdef01'
 const KEY = 'Foo_abc'
 const REMOTE = { name: 'Remote', source: 'https://remote.test' }
 const TRUSTED = { dangerouslyLoadClientComponents: true }
-const V2: Partial<IslandFetchOptions> = { shareServerFetch: true, readRemoteResponse }
-const SHAPES: [string, Partial<IslandFetchOptions>][] = [['legacy', {}], ['islands v2', V2]]
+const V2: Partial<IslandFetchOptions> = { readRemoteResponse }
 
 beforeAll(async () => {
   vi.stubGlobal('window', {})
@@ -55,6 +53,7 @@ beforeAll(async () => {
 beforeEach(() => {
   nuxtApp.payload.data = {}
   delete nuxtApp._islandPromises
+  delete nuxtApp._islandHeadKeys
   tasks.length = 0
   raw.mockImplementation(() => Promise.resolve(respond('<div>fresh</div>')))
   fetchMock = vi.fn(() => Promise.resolve(Response.json({ html: '<div>fresh</div>' })))
@@ -70,15 +69,6 @@ afterEach(() => {
 })
 
 describe('remote island response helpers', () => {
-  it.each([
-    ['the string form', 'v2', true],
-    ['the object form', { version: 'v2', remoteIsland: true }, true],
-    ...[true, 'auto', 'local', 'local+remote', { remoteIsland: true }, { selectiveClient: 'deep' }].map(value => [`${JSON.stringify(value)}`, value, true]),
-    ...[false, 'v1', { version: 'v1' }, { version: 'v1', remoteIsland: true }].map(value => [`${JSON.stringify(value)}`, value, false]),
-  ] as [string, Parameters<typeof isIslandsV2>[0], boolean][])('isIslandsV2 on %s', (_, value, expected) => {
-    expect(isIslandsV2(value)).toBe(expected)
-  })
-
   it.each([
     ['a build chunk', '/_nuxt/abc.js', true],
     ['a dev file chunk', '/_nuxt/@fs/D:/repo/app/Counter.vue', true],
@@ -260,8 +250,10 @@ describe('guarded remote island fetch', () => {
     expect(() => stringify(nuxtApp.payload.data)).not.toThrow()
 
     nuxtApp.payload.data = {}
+    delete nuxtApp._islandPromises
     expect((await fetchWith(Response.json({ html: 'x', nonce: NONCE, nonces: [NONCE] }))).apply.mock.calls[0]![0]).toMatchObject({ nonce: NONCE, nonces: [NONCE] })
     nuxtApp.payload.data = {}
+    delete nuxtApp._islandPromises
     expect((await fetchWith(Response.json({ html: 'x', nonce: NONCE, nonces: Array.from({ length: 300 }, () => NONCE) }))).apply.mock.calls[0]![0]).not.toHaveProperty('nonces')
   })
 
@@ -302,8 +294,8 @@ describe('guarded remote island fetch', () => {
 
   it('never shares a trusted response with an untrusted instance of the same island', async () => {
     const head = { script: [{ innerHTML: 'trusted()' }] }
-    const trusted = await fetchWith(Response.json({ html: 'x', head }), TRUSTED, { shareServerFetch: true })
-    const untrusted = await fetchWith(Response.json({ html: 'x', head }), {}, { shareServerFetch: true })
+    const trusted = await fetchWith(Response.json({ html: 'x', head }), TRUSTED)
+    const untrusted = await fetchWith(Response.json({ html: 'x', head }), {})
     // The remote is asked for the same island either way.
     expect(raw.mock.calls.map(([url]) => url)).toEqual([raw.mock.calls[0]![0], raw.mock.calls[0]![0]])
     expect(trusted.apply.mock.calls[0]![0].head).toEqual(head)
@@ -329,8 +321,8 @@ describe('guarded remote island fetch', () => {
     expect(prerenderRoutes).toHaveBeenCalledWith(['/a'])
   })
 
-  it.each(['../admin', 'a/b', 'a?x=1', 'a%2F', ''])('refuses the island name %j before any request, for remote, local and legacy islands', async (name) => {
-    for (const [props, options] of [[{}, {}], [{ source: undefined }, {}], [{ source: undefined }, { readRemoteResponse: undefined }]] as const) {
+  it.each(['../admin', 'a/b', 'a?x=1', 'a%2F', ''])('refuses the island name %j before any request, for remote and local islands', async (name) => {
+    for (const [props, options] of [[{}, {}], [{ source: undefined }, {}]] as const) {
       raw.mockClear()
       const error = await fetchWith(Response.json({ html: 'x' }), { ...props, name }, options)
       expect(error).toMatchObject({ status: 400, message: 'Invalid island component name' })
@@ -391,19 +383,19 @@ describe('payload entry of an island', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it.each(SHAPES)('marks the entry of a remote island so the payload reviver does not ask this app for it, %s options', async (_, options) => {
-    const remote = await createIsland(options, { source: 'https://remote.test' })
+  it('marks the entry of a remote island so the payload reviver does not ask this app for it', async () => {
+    const remote = await createIsland(V2, { source: 'https://remote.test' })
     await remote.fetchComponent()
-    const local = await createIsland(options)
+    const local = await createIsland(V2)
     await local.fetchComponent()
     expect(nuxtApp.payload.data[remote.islandKey.value].__nuxt_island).toMatchObject({ remote: true })
     expect(nuxtApp.payload.data[local.islandKey.value].__nuxt_island).not.toHaveProperty('remote')
   })
 
-  it.each(SHAPES)('leaves the entry unmarked when remote islands are disabled, %s options', async (_, options) => {
+  it('leaves the entry unmarked when remote islands are disabled', async () => {
     config.remoteComponentIslands = false
     try {
-      const island = await createIsland(options, { source: 'https://remote.test' })
+      const island = await createIsland({}, { source: 'https://remote.test' })
       await island.fetchComponent()
       expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/^\/__nuxt_island\/Foo_/), expect.anything())
       expect(nuxtApp.payload.data[island.islandKey.value].__nuxt_island).not.toHaveProperty('remote')

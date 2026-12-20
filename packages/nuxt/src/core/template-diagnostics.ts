@@ -7,7 +7,6 @@ import type { ErrorReport } from 'my-bad'
 import type { Component, Nuxt } from 'nuxt/schema'
 import { getLayerDirectories } from '@nuxt/kit'
 import { isWithinDir } from '@nuxt/kit/internal'
-import { isIslandsV2 } from '../islands-v2/options.ts'
 import { createFsAccessCheck, createReportFsLoader, openErrorBroadcast } from '../runtime/server/dev-error/index.ts'
 import type { ErrorChannelMessage } from '../runtime/server/dev-error/index.ts'
 import { createTemplateDiagnostics, readDeclaredComponentProps } from './plugins/template-diagnostics.ts'
@@ -47,7 +46,7 @@ export function setupTemplateDiagnostics (nuxt: Nuxt): void {
     getRouteMatcher: () => routeMatchers.get(nuxt),
     getServerComponents: () => getServerComponentMap(),
     getServerComponentProps: (tag) => {
-      if (!isIslandsV2(nuxt.options.experimental.componentIslands)) {
+      if (!nuxt.options.experimental.componentIslands) {
         return
       }
       const filePath = getServerComponentMap()?.get(tag)
