@@ -29,7 +29,7 @@ import webmcpModule from '../webmcp/module.ts'
 
 import { resolveDevAppSecret } from './app-secret.ts'
 import { assertAppConfigWithoutSchemas, assertRuntimeConfigWithoutSchemas, checkRuntimeConfig } from './runtime-config.ts'
-import { prepareVueBuildKey, restoreCachedBuildId } from './cache.ts'
+import { restoreCachedBuildId } from './cache.ts'
 import { distDir, pkgDir } from '../dirs.ts'
 import { runtimeDependencies } from '../../meta.js'
 import pkg from '../../package.json' with { type: 'json' }
@@ -499,7 +499,6 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   // Restore cached buildId before modules are initialised so that the nitro
   // module (which captures buildId at init time) uses the correct value.
   if (isBuildCacheEnabled(nuxt)) {
-    prepareVueBuildKey(nuxt)
     nuxt.hooks.hookOnce('modules:before', () => restoreCachedBuildId(nuxt).catch(() => {}))
   }
 

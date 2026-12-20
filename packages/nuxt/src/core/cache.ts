@@ -699,29 +699,12 @@ async function computeVueBuildKey (nuxt: Nuxt): Promise<VueBuildKey> {
     .filter(([name]) => name === 'NODE_ENV' || envPrefix.some(prefix => name.startsWith(prefix)))
     .sort(([a], [b]) => a < b ? -1 : 1)
 
-  const [{ layers, files }, dependencies] = await Promise.all([prepareVueBuildKey(nuxt), getDependencyHash(nuxt)])
+  const [{ layers, files }, dependencies] = await Promise.all([hashLayers(nuxt), getDependencyHash(nuxt)])
   const hash = hashValue({ format: CACHE_FORMAT_VERSION, version: nuxt._version, options, dependencies, env, layers })
 
   consola.debug(`Computed \`vue\` build hash in \`${Date.now() - start}ms\`.`)
 
   return { hash, files }
-}
-
-const layerHashes = new WeakMap<Nuxt, Promise<{ layers: unknown[], files: Set<string> }>>()
-
-/**
- * Start hashing the files of each local layer, which only depends on the layers and the ignore
- * options, so that it runs while modules load.
- */
-export function prepareVueBuildKey (nuxt: Nuxt) {
-  let hashes = layerHashes.get(nuxt)
-  if (!hashes) {
-    hashes = hashLayers(nuxt)
-    hashes.catch(() => {})
-    getDependencyHash(nuxt).catch(() => {})
-    layerHashes.set(nuxt, hashes)
-  }
-  return hashes
 }
 
 async function hashLayers (nuxt: Nuxt) {

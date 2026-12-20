@@ -665,6 +665,29 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect((await buildOnce(overrides)).built).toStrictEqual([])
   })
 
+  it('should reflect source edits made between `loadNuxt({ ready: false })` and `ready()`', async () => {
+    await buildOnce()
+
+    const built: string[] = []
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      ready: false,
+      overrides: {
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+        vite: { plugins: [{ name: 'record-deferred-builds', buildStart () { built.push(this.environment.name) } }] },
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>deferred-edit</div></template>')
+    await nuxt.ready()
+    await build(nuxt)
+
+    expect(built).toContain('client')
+    expect(await renderIndex(outputDir)).toContain('deferred-edit')
+  })
+
   it('should miss the cache when options passed to `loadNuxt` change', async () => {
     await buildOnce({ app: { head: { title: 'first-title' } } })
     expect((await buildOnce({ app: { head: { title: 'first-title' } } })).built).not.toContain('client')
