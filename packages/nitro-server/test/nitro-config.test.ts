@@ -913,4 +913,15 @@ describe('nitro config from nuxt options', () => {
       expect(await generate()).toContain('export const islandInProcess = false')
     })
   })
+
+  it('keeps in-process islands with the server plugins of the Nitro v2 compatibility layer', async () => {
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      nitroLegacy: true,
+    }, async (nitro, config) => {
+      expect(nitro.options.plugins.some(plugin => plugin.includes('nitro-compat'))).toBe(true)
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = true')
+    })
+  })
 })

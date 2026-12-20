@@ -238,9 +238,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // TODO: remove the Nitro virtual template context fallback before Nuxt 5 is released
   wrapNitroVirtualTemplates(nuxt, nuxt.options.nitro.virtual)
 
-  const builtInRuntimeDir = withTrailingSlash(resolve(distDir, 'runtime'))
+  const builtInRuntimeDirs = [distDir, compat.distDir].map(dir => withTrailingSlash(resolve(dir, 'runtime')))
   const PAGE_ONLY_ROUTE_RULES = new Set(['ssr', 'streaming', 'appLayout', 'appMiddleware', 'noScripts', 'prerender'])
-  const isBuiltInServerPath = (path: string | undefined) => !!path && (isWithinDir(path, builtInRuntimeDir) || path === '#internal/nuxt/dev-assets-404')
+  const isBuiltInServerPath = (path: string | undefined) => !!path && (builtInRuntimeDirs.some(dir => isWithinDir(path, dir)) || path === '#internal/nuxt/dev-assets-404')
   const routeCouldMatchIsland = (route: string | undefined, baseURL: string, fold: boolean) => {
     if (!route || route === '/' || route === '/**' || route === '/*') { return true }
     const folded = fold ? foldRouteCase(route) : route

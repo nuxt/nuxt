@@ -13,8 +13,9 @@ import { mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { getRequestState } from 'nuxt/internal/renderer/runtime'
 import type { NuxtRendererOptions, RendererEvent } from 'nuxt/internal/renderer/runtime'
 import { createRuntimeConfig as createCoreRuntimeConfig } from 'nuxt/internal/runtime-config'
+import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
 import type { RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
-import type { NuxtPayload, SerializedErrorCause } from '#app/types'
+import type { IslandRenderState, NuxtPayload, NuxtSSRContext, SerializedErrorCause } from '#app/types'
 
 import { withBaseURL } from '../utils/base'
 
@@ -184,10 +185,10 @@ export function shouldIgnoreDevLog (caller: string | undefined, log: Pick<LogObj
   return !!caller && VITE_NODE_ENTRY_RE.test(caller) && log.type === 'success'
 }
 
-export function attachIslandRenderState (_ssrContext: unknown): undefined {
-  return undefined
-}
+export { getIslandRenderStateResponse }
 
-export function getIslandRenderStateResponse (_state: undefined): Record<string, never> {
-  return {}
+export function attachIslandRenderState (ssrContext: NuxtSSRContext): IslandRenderState | undefined {
+  const islands = createIslandRenderState()
+  ssrContext.islands = islands
+  return islands
 }
