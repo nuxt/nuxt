@@ -907,7 +907,7 @@ async function restoreEntries (cwd: string, files: TarEntries): Promise<boolean>
       const existingStats = await stat(filePath).catch(() => null)
       const needsExec = mode !== undefined && (mode & 0o111) !== 0
       if (existingStats?.isFile() && existingStats.size === data.byteLength && Buffer.from(data).equals(await readFile(filePath))) {
-        if (needsExec && (existingStats.mode & 0o111) === 0) {
+        if (mode !== undefined && (existingStats.mode & 0o111) !== (mode & 0o111)) {
           await chmod(filePath, mode & 0o777)
         }
         return
