@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 import { addCspSources } from '@nuxt/kit'
-import { assignCspRouteRuleIds, compileCspPolicy, compileCspRendererConfig, extractStaticHtmlHashes, writeRouteRules } from '@nuxt/kit/internal'
+import { assignCspRouteRuleIds, buildDiagnostics, compileCspPolicy, compileCspRendererConfig, extractStaticHtmlHashes, writeRouteRules } from '@nuxt/kit/internal'
 import { resolveCsp } from '../src/config/resolve/csp.ts'
 import { renderHashTemplate } from '../src/runtime/server/renderer/csp.ts'
 
@@ -292,6 +292,36 @@ describe('compileCspRendererConfig', () => {
     expect(header).toContain('object-src \'none\'')
     expect(header).not.toContain('https://blocked.example.com')
     expect(header).not.toContain('font-src')
+  })
+
+  it('warns once for each unsafe value it drops from module sources, route rules, and reporting endpoints', () => {
+    const warn = vi.spyOn(buildDiagnostics, 'NUXT_B1043').mockImplementation(() => ({}) as any)
+    const nuxt = mockNuxt({
+      csp: resolveCsp(true),
+      routeRules: {
+        '/embed/**': {
+          csp: {
+            directives: { 'img-src': ['\'self\'', 'https://ok.example', 'https://a.example; script-src *'] },
+            reporting: { 'csp-endpoint': 'https://reports.example/"x' },
+          },
+        },
+      },
+    })
+    addCspSources({ 'script-src': ['https://cdn.example', 'https://b.example\nscript-src *'] }, nuxt)
+
+    const cfg = compileCspRendererConfig(nuxt)
+    compileCspRendererConfig(nuxt)
+
+    expect(warn.mock.calls.map(([params]) => params.source)).toEqual([
+      '`addCspSources()` for `script-src`',
+      '`routeRules[\'/embed/**\'].csp.directives[\'img-src\']`',
+      '`routeRules[\'/embed/**\'].csp.reporting[\'csp-endpoint\']`',
+    ])
+    const policies = JSON.stringify(cfg)
+    expect(policies).toContain('https://ok.example')
+    expect(policies).not.toContain('a.example')
+    expect(policies).not.toContain('b.example')
+    warn.mockRestore()
   })
 
   it('pre-hashes static spaLoadingTemplate style and script blocks at build time', () => {

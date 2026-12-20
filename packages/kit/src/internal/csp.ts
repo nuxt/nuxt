@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { compareRoutes } from 'rou3'
 import type { CSPDirectives, CSPHashAlgorithm, CSPNonceDirective, CSPPreset, CSPRouteRule, CSPSourceDirective, CSPSourceMap, CompiledCSPPolicy, CompiledHashTemplate, Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
 
+import { buildDiagnostics } from '../diagnostics/build.ts'
 import { normalizeRouteRuleKey, parseRouteRulesRoute, rankRouteRulePatterns } from './route-rules.ts'
 
 const META_FORBIDDEN_DIRECTIVES = new Set(['frame-ancestors', 'report-uri', 'sandbox'])
@@ -71,8 +72,38 @@ const FALLBACK_DIRECTIVES: Partial<Record<CSPSourceDirective, CSPSourceDirective
   'style-src-attr': ['style-src'],
 }
 
+const TOKEN_EXPECTED = 'Pass each CSP source as its own string, without `;`, `\\r` or `\\n`.'
+const REPORTING_EXPECTED = 'Map an endpoint name made of lowercase letters, digits, `_`, `.`, `*` or `-` to a URL string without `"`, `;`, `\\r` or `\\n`.'
+
 const moduleCspSources = new WeakMap<Nuxt, Map<CSPSourceDirective, Set<string>>>()
 const stableCspRuleIds = new WeakMap<Nuxt, Map<string, number>>()
+const warnedCspValues = new WeakMap<Nuxt, Set<string>>()
+
+function warnDroppedCspValue (nuxt: Nuxt, source: string, value: unknown, expected: string): void {
+  let warned = warnedCspValues.get(nuxt)
+  if (!warned) {
+    warned = new Set()
+    warnedCspValues.set(nuxt, warned)
+  }
+  const formatted = JSON.stringify(value) ?? String(value)
+  const key = `${source}\0${formatted}`
+  if (warned.has(key)) { return }
+  warned.add(key)
+  buildDiagnostics.NUXT_B1043({ source, value: `\`${formatted}\``, expected })
+}
+
+function warnUnsafeCspOptions (nuxt: Nuxt, source: string, options: { directives?: CSPDirectives, reporting?: Record<string, string> }): void {
+  for (const [key, value] of Object.entries(options.directives ?? {})) {
+    if (typeof value === 'string' || Array.isArray(value)) {
+      sanitizeTokens(typeof value === 'string' ? [value] : value, dropped => warnDroppedCspValue(nuxt, `\`${source}.directives['${key}']\``, dropped, TOKEN_EXPECTED))
+    }
+  }
+  for (const [key, url] of Object.entries(options.reporting ?? {})) {
+    if (!REPORTING_KEY_RE.test(key) || typeof url !== 'string' || UNSAFE_REPORTING_URL_RE.test(url)) {
+      warnDroppedCspValue(nuxt, `\`${source}.reporting['${key}']\``, url, REPORTING_EXPECTED)
+    }
+  }
+}
 
 /**
  * Record CSP sources contributed by a Nuxt module for build-time policy compilation.
@@ -87,7 +118,7 @@ export function registerModuleCspSources (sources: CSPSourceMap, nuxt: Nuxt): vo
   for (const [key, raw] of Object.entries(sources) as Array<[CSPSourceDirective, string | readonly string[] | undefined]>) {
     if (!raw) { continue }
     const list = Array.isArray(raw) ? raw : [raw]
-    const tokens = sanitizeTokens(list)
+    const tokens = sanitizeTokens(list, dropped => warnDroppedCspValue(nuxt, `\`addCspSources()\` for \`${key}\``, dropped, TOKEN_EXPECTED))
     if (!tokens.length) { continue }
     let set = map.get(key)
     if (!set) {
@@ -216,12 +247,19 @@ function parseOrigin (url: string | undefined): string | undefined {
   return undefined
 }
 
-function sanitizeTokens (values: readonly string[]): string[] {
+function sanitizeTokens (values: readonly unknown[], onDrop?: (value: unknown) => void): string[] {
   const out: string[] = []
   for (const raw of values) {
-    if (typeof raw !== 'string') { continue }
+    if (typeof raw !== 'string') {
+      onDrop?.(raw)
+      continue
+    }
     const token = raw.trim()
-    if (!token || UNSAFE_CSP_TOKEN_RE.test(token)) { continue }
+    if (!token) { continue }
+    if (UNSAFE_CSP_TOKEN_RE.test(token)) {
+      onDrop?.(raw)
+      continue
+    }
     if (!out.includes(token)) {
       out.push(token)
     }
@@ -758,6 +796,15 @@ export function compileCspRendererConfig (
       hasSri: false,
       hasSsgMeta: false,
       hasRouteRules: false,
+    }
+  }
+
+  if (globalCsp) {
+    warnUnsafeCspOptions(nuxt, 'csp', globalCsp)
+  }
+  for (const entry of activeEntries) {
+    if (entry.rule && typeof entry.rule === 'object') {
+      warnUnsafeCspOptions(nuxt, `routeRules['${entry.pattern}'].csp`, entry.rule)
     }
   }
 

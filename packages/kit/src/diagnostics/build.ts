@@ -239,5 +239,10 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { hint: string }) => p.hint,
       docs: false,
     },
+    NUXT_B1043: {
+      why: (p: { source: string, value: string }) => `Content Security Policy value ${p.value} from ${p.source} was dropped because it is unsafe to emit.`,
+      fix: (p: { expected: string }) => p.expected,
+      docs: false,
+    },
   },
 })
