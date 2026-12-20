@@ -8,7 +8,10 @@
  * `#` starts a comment) are reverted from the mirrored files, so a change on `main` can be held
  * back from 4.x while the mirror moves past it. Each must be an ancestor of the recorded commit.
  * An entry whose second field is `[fuzz]` reverts with reduced context, for a commit that a later
- * one on `main` has since added lines next to.
+ * one on `main` has since added lines next to. An entry marked `[moved <from>=<to>]` reverts the
+ * commit's hunks for `from` against `to`, for a file a later commit on `main` has moved. It only
+ * takes effect once `to` exists at the commit being synced, so an entry stays valid at an earlier
+ * pin, e.g. `[moved packages/nitro-server/src/index.ts=packages/nitro-server/src/bundle.ts]`.
  *
  * Usage:
  *   node scripts/sync-nitro-v3-server.ts [ref]          copy from `ref` (default `origin/main`) and record it
@@ -219,6 +222,25 @@ function listFiles (dir: string, root = dir): string[] {
   })
 }
 
+/** Rewrites a deferred commit's patch file headers for paths a later commit on `main` has moved. */
+function remapPatchPaths (patch: string, moved: ReadonlyMap<string, string>): string {
+  if (!moved.size) { return patch }
+  const remapHeader = (header: string, prefix: string) => {
+    const target = moved.get(header.slice(prefix.length))
+    return target ? `${prefix}${target}` : header
+  }
+  return patch.split('\n').map((line) => {
+    if (line.startsWith('--- a/')) { return remapHeader(line, '--- a/') }
+    if (line.startsWith('+++ b/')) { return remapHeader(line, '+++ b/') }
+    if (line.startsWith('diff --git a/')) {
+      const separator = line.lastIndexOf(' b/')
+      if (separator === -1) { return line }
+      return `${remapHeader(line.slice(0, separator), 'diff --git a/')} ${remapHeader(line.slice(separator + 1), 'b/')}`
+    }
+    return line
+  }).join('\n')
+}
+
 export function syncNitroV3Server (options: SyncOptions = {}): { commit: string, drift: number } {
   const repoRoot = options.repoRoot ?? resolve(import.meta.dirname, '..')
   const mirrors = options.mirrors ?? MIRRORS
@@ -247,12 +269,23 @@ export function syncNitroV3Server (options: SyncOptions = {}): { commit: string,
     return recorded
   }
 
-  function readDeferred (): { sha: string, fuzz: boolean }[] {
+  function readDeferred (): { sha: string, fuzz: boolean, moved: Map<string, string> }[] {
     const file = resolve(repoRoot, BUILDER, DEFERRED_FILE)
     if (!existsSync(file)) { return [] }
     const entries = readFileSync(file, 'utf8').split('\n').map((line) => {
-      const fields = line.replace(/#.*$/, '').trim().split(/\s+/).filter(Boolean)
-      return { sha: fields[0]!, fuzz: fields[1] === '[fuzz]' }
+      const text = line.replace(/#.*$/, '').trim()
+      const fields = text.split(/\s+/).filter(Boolean)
+      const moved = new Map<string, string>()
+      for (const marker of text.matchAll(/\[moved ([^\]]+)\]/g)) {
+        for (const pair of marker[1]!.split(/\s+/).filter(Boolean)) {
+          const [from, to] = pair.split('=')
+          if (!from || !to) {
+            throw new Error(`${BUILDER}/${DEFERRED_FILE} has a malformed \`[moved]\` marker: ${marker[0]}`)
+          }
+          moved.set(from, to)
+        }
+      }
+      return { sha: fields[0]!, fuzz: fields.includes('[fuzz]'), moved }
     }).filter(entry => entry.sha)
     const abbreviated = entries.map(entry => entry.sha).filter(sha => !/^[0-9a-f]{40}$/.test(sha))
     if (abbreviated.length) {
@@ -274,10 +307,23 @@ export function syncNitroV3Server (options: SyncOptions = {}): { commit: string,
     }))]
     const dir = mkdtempSync(join(tmpdir(), 'nitro-v3-deferred-'))
     try {
-      const patches = deferred.map(({ sha, fuzz }) => {
+      const filesAtRef = new Set(git('ls-tree', '-r', '--name-only', ref, '--', ...sources).toString().split('\n').filter(Boolean))
+      const patches = deferred.map(({ sha, fuzz, moved }) => {
         ensureCommit(sha, 2)
-        const paths = git('diff', '--name-only', '--no-renames', `${sha}^`, sha, '--', ...sources).toString().split('\n').filter(Boolean)
-        return { sha, fuzz, paths, patch: git('diff', '--binary', '--no-renames', `${sha}^`, sha, '--', ...sources) }
+        const changed = git('diff', '--name-only', '--no-renames', `${sha}^`, sha, '--', ...sources).toString().split('\n').filter(Boolean)
+        const current = new Map<string, string>()
+        for (const [from, to] of moved) {
+          if (!changed.includes(from)) {
+            throw new Error(`${BUILDER}/${DEFERRED_FILE} moves \`${from}\` for ${sha.slice(0, 10)}, which does not change that file.`)
+          }
+          // `main` has not made the move at this commit yet
+          if (filesAtRef.has(to)) {
+            current.set(from, to)
+          }
+        }
+        const paths = changed.map(path => current.get(path) ?? path)
+        const patch = remapPatchPaths(git('diff', '--binary', '--no-renames', `${sha}^`, sha, '--', ...sources).toString(), current)
+        return { sha, fuzz, paths, patch }
       })
       const paths = new Set(patches.flatMap(entry => entry.paths))
       for (const path of paths) {

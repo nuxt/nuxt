@@ -507,6 +507,51 @@ describe('syncNitroV3Server', () => {
     expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/index.ts'), 'utf8')).not.toContain('inserted')
   })
 
+  it('reverts a deferred commit into the file main has since moved its hunks to', () => {
+    const { repo, commitOnMain } = createFixtureRepo()
+    const removed = commitOnMain('add the legacy option', {
+      'packages/nitro-server/src/index.ts': 'export const version = 1\nexport const legacy = false\n',
+    })
+    const followUp = commitOnMain('move index into bundle', {
+      'packages/nitro-server/src/index.ts': 'export const version = 1\n',
+      'packages/nitro-server/src/bundle.ts': 'export const version = 1\nexport const legacy = false\n',
+    })
+    writeFiles(repo, {
+      'packages/nitro-v3-server/.main-deferred': `${removed} [moved packages/nitro-server/src/index.ts=packages/nitro-server/src/bundle.ts]\n`,
+    })
+
+    const synced = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: followUp, check: false, log: () => {} })
+    expect(synced).toStrictEqual({ commit: followUp, drift: 1 })
+    expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/bundle.ts'), 'utf8')).toBe('export const version = 1\n')
+  })
+
+  it('keeps reverting against the original file until the moved-to file exists at the synced commit', () => {
+    const { repo, commitOnMain } = createFixtureRepo()
+    const removed = commitOnMain('add the legacy option', {
+      'packages/nitro-server/src/index.ts': 'export const version = 1\nexport const legacy = false\n',
+    })
+    writeFiles(repo, {
+      'packages/nitro-v3-server/.main-deferred': `${removed} [moved packages/nitro-server/src/index.ts=packages/nitro-server/src/bundle.ts]\n`,
+    })
+
+    const synced = syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: removed, check: false, log: () => {} })
+    expect(synced).toStrictEqual({ commit: removed, drift: 0 })
+    expect(readFileSync(join(repo, 'packages/nitro-v3-server/src/index.ts'), 'utf8')).toBe('export const version = 1\n')
+  })
+
+  it('fails when a [moved] marker names a file the deferred commit does not change', () => {
+    const { repo, commitOnMain } = createFixtureRepo()
+    const next = commitOnMain('update kit', {
+      'packages/kit/src/index.ts': 'export const kit = 2\n',
+    })
+    writeFiles(repo, {
+      'packages/nitro-v3-server/.main-deferred': `${next} [moved packages/nitro-server/src/index.ts=packages/nitro-server/src/bundle.ts]\n`,
+    })
+
+    expect(() => syncNitroV3Server({ repoRoot: repo, mirrors: BASE_MIRRORS, ref: next, check: false, log: () => {} }))
+      .toThrow(/moves `packages\/nitro-server\/src\/index\.ts`/)
+  })
+
   it('reverts a subpath mirror manifest when a deferred commit changes kit dependencies', () => {
     const { repo, commitOnMain } = createFixtureRepo()
     const kitDepCommit = commitOnMain('add kit-helper dep to kit', {

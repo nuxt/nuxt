@@ -1,4 +1,5 @@
 # `[fuzz]` as the second field reverts the entry with reduced context, for a commit main has since added lines next to
+# `[moved <from>=<to>]` reverts the entry's hunks for `from` against `to`, for a file main has since moved
 # a Nuxt 5 type break rather than a 4.8 feature: a 4.x module may still pass an untyped `schema`
 b445440ad6b7a4d81b09a754070b2ef7224e635e feat(kit,schema)!: reject untyped module schemas in types
 
@@ -9,13 +10,13 @@ b445440ad6b7a4d81b09a754070b2ef7224e635e feat(kit,schema)!: reject untyped modul
 2f71e4ba2273a86e4c6c6dd994cfbfe3d35afd30 fix(nitro,nitropack)!: remove deprecated `experimentalNoScripts` route rule (#37578)
 
 # breaking Nuxt 5 change: removes deprecated `experimental.serverAppConfig`
-74bcafdafcfa6e6ad61a966d76c702d86140f1bf fix(nuxt,schema)!: remove deprecated `experimental.serverAppConfig` (#37566)
+74bcafdafcfa6e6ad61a966d76c702d86140f1bf [moved packages/nitro-server/src/index.ts=packages/nitro-server/src/bundle.ts] fix(nuxt,schema)!: remove deprecated `experimental.serverAppConfig` (#37566)
 
 # breaking Nuxt 5 change: publishes runtime modules as `.mjs`/`.d.mts`
-c4d6eb751cc787a377ec9d1df35f71aa1fbe89d6 build(nuxt)!: publish runtime modules and declarations as `.mjs` and `.d.mts` (#37572)
+c4d6eb751cc787a377ec9d1df35f71aa1fbe89d6 [moved packages/nitro-server/src/index.ts=packages/nitro-server/src/bundle.ts] build(nuxt)!: publish runtime modules and declarations as `.mjs` and `.d.mts` (#37572)
 
 # breaking Nuxt 5 change: removes `experimental.inlineErrorRendering` option
-7c9c1379709c69a340f6e6d81b36ed64410b801b feat(nuxt,schema)!: always enable `inlineErrorRendering` in v5 (#37576)
+7c9c1379709c69a340f6e6d81b36ed64410b801b [moved packages/nitro-server/src/index.ts=packages/nitro-server/src/bundle.ts] feat(nuxt,schema)!: always enable `inlineErrorRendering` in v5 (#37576)
 
 # breaking Nuxt 5 change: removes deprecated plugin `ssr` option
 7d5d3d3dcf4547deee45d8cb14d13ce611fcb622 fix(kit,schema)!: remove deprecated plugin `ssr` option (#37581)
