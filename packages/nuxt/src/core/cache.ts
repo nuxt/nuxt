@@ -644,12 +644,22 @@ function getLayerSourceDirs (layer: NuxtConfigLayer) {
 }
 
 function getLayerIgnorePatterns (nuxt: Nuxt, layer: NuxtConfigLayer, dir: string) {
+  const outputDirs = [
+    nuxt.options.nitro.output?.dir,
+    nuxt.options.nitro.output?.publicDir,
+    nuxt.options.nitro.output?.serverDir,
+  ].filter((d): d is string => typeof d === 'string' && d.length > 0)
+    .map(d => relative(dir, resolve(nuxt.options.rootDir, d)))
+    .filter(rel => rel && !rel.startsWith('..'))
+    .map(rel => `${rel}/**`)
+
   const ignore = [
     '**/node_modules/**',
     `${relative(dir, layer.config.serverDir || join(layer.cwd, 'server'))}/**`,
     `${relative(dir, resolve(layer.cwd, layer.config.dir?.public || 'public'))}/**`,
     `${relative(dir, nuxt.options.buildDir)}/**`,
     `${relative(dir, nuxt.options.typesDir || nuxt.options.buildDir)}/**`,
+    ...outputDirs,
     // negated patterns are applied once the files are listed
     ...nuxt.runWithContext(() => resolveIgnorePatterns(dir)).filter(pattern => pattern && pattern[0] !== '!'),
   ]

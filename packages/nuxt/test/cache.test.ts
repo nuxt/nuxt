@@ -659,6 +659,12 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     return (await Promise.all(files.filter(f => f.endsWith('.js')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
   }
 
+  it('should hit the cache on warm builds when `nitro.output.dir` is inside the project root', async () => {
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server', output: { dir: 'dist' } } }
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+  })
+
   it('should miss the cache when options passed to `loadNuxt` change', async () => {
     await buildOnce({ app: { head: { title: 'first-title' } } })
     expect((await buildOnce({ app: { head: { title: 'first-title' } } })).built).not.toContain('client')
