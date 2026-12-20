@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { stripVTControlCharacters } from 'node:util'
 import { resolve } from 'pathe'
-import { addServerTemplate, defineNuxtModule, loadNuxt, tryUseNuxt, useNuxt } from '@nuxt/kit'
+import { addServerTemplate, defineNuxtModule, loadNuxt, nuxtCtx, tryUseNuxt, useNuxt } from '@nuxt/kit'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { Nitro, NitroConfig } from 'nitro/types'
 
@@ -27,10 +27,23 @@ async function withNitro<T> (overrides: NuxtConfig, fn: (nitro: Nitro, nitroConf
       },
     },
   })
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  const globalNuxt = nuxtCtx.tryUse()
   try {
+    if (globalNuxt) {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      nuxtCtx.unset()
+    }
     return await fn(nitro!, nitroConfig!, nuxt)
   } finally {
-    await nuxt.close()
+    try {
+      await nuxt.close()
+    } finally {
+      if (globalNuxt && globalNuxt !== nuxt) {
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
+        nuxtCtx.set(globalNuxt, true)
+      }
+    }
   }
 }
 

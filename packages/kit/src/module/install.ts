@@ -569,12 +569,17 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   }
 
   nuxt.options._installedModules ||= []
-  nuxt.options._installedModules.push({
+  const installedModule: NuxtOptions['_installedModules'][number] = {
     meta: options.meta,
     module: nuxtModule,
     timings: options.meta.disabled ? undefined : timings,
     entryPath,
-  })
+  }
+  // the file installation loaded, so a module that a parent module installed keeps the copy that
+  // resolution picked for it. Set rather than declared: this source is synced into the 4.x line,
+  // whose schema does not carry the field.
+  ;(installedModule as { resolvedPath?: string }).resolvedPath = modulePath
+  nuxt.options._installedModules.push(installedModule)
 
   await nuxt.callHook('module:done', { ...moduleInfo, entryPath, timings })
 }

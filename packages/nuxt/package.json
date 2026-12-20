@@ -142,7 +142,6 @@
   "devDependencies": {
     "@nuxt/scripts": "catalog:dev",
     "@parcel/watcher": "catalog:dev",
-    "@types/estree": "catalog:dev",
     "@types/picomatch": "catalog:dev",
     "@vitejs/plugin-vue": "catalog:vue",
     "@vitejs/plugin-vue-jsx": "catalog:dev",

@@ -152,5 +152,10 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Pass the `nuxt` instance from `setup()` to the template instead of calling `useNuxt()` from it. Nuxt falls back to rendering the template in the Nuxt context, which will be removed before Nuxt 5 is released. Report it to the module author if the module is not your own.',
       docs: false,
     },
+    NUXT_B8029: {
+      why: (p: { builder: string }) => `This project's server builder (\`${p.builder}\`) does not run Nitro, so \`useNitro()\` has no instance to return.`,
+      fix: 'Use `tryUseNitro()` and skip the Nitro-specific work when it returns nothing, or configure a `server.builder` backed by Nitro.',
+      docs: false,
+    },
   },
 })

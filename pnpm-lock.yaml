@@ -506,9 +506,6 @@ catalogs:
     '@types/babel__core':
       specifier: 7.20.5
       version: 7.20.5
-    '@types/estree':
-      specifier: 1.0.11
-      version: 1.0.11
     '@types/hash-sum':
       specifier: 1.0.2
       version: 1.0.2
@@ -1690,9 +1687,6 @@ importers:
       '@parcel/watcher':
         specifier: catalog:dev
         version: 2.6.0
-      '@types/estree':
-        specifier: catalog:dev
-        version: 1.0.11
       '@types/picomatch':
         specifier: catalog:dev
         version: 4.0.3
@@ -2533,6 +2527,12 @@ importers:
       typescript:
         specifier: catalog:dev
         version: 6.0.3
+
+  test/fixtures/clear-error:
+    dependencies:
+      nuxt:
+        specifier: workspace:*
+        version: link:../../../packages/nuxt
 
   test/fixtures/dev-error-client:
     dependencies:
@@ -11256,8 +11256,8 @@ packages:
     resolution: {integrity: sha512-i6W3epmp98tibZ2rycV6YP4FhSJvvui9JnJm7SicSC1fXzkPBGSS1g9BNZLGUqVGM6opWEq/Aw2uzD3Q0pnQOg==}
     peerDependencies:
       '@rspack/core': ^1.0.0 || ^2.0.0
-      '@vue/compiler-sfc': '*'
-      vue: '*'
+      '@vue/compiler-sfc': 3.5.47
+      vue: 3.5.47
     peerDependenciesMeta:
       '@rspack/core':
         optional: true
@@ -12466,8 +12466,8 @@ packages:
   vue-loader@17.4.2:
     resolution: {integrity: sha512-yTKOA4R/VN4jqjw4y5HrynFL8AK0Z3/Jt7eOJXEitsm0GMRHDBjCfCiuTiLP7OESvsZYo2pATCWhDqxC5ZrM6w==}
     peerDependencies:
-      '@vue/compiler-sfc': '*'
-      vue: '*'
+      '@vue/compiler-sfc': 3.5.47
+      vue: 3.5.47
       webpack: ^4.1.0 || ^5.0.0-0
     peerDependenciesMeta:
       '@vue/compiler-sfc':

@@ -8,10 +8,13 @@ import type { NuxtPayload, NuxtRenderHTMLContext, NuxtSSRContext } from '#app/ty
 import { NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS_PROD, iifeChunkFileName, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
+import { callAppErrorHook } from '../../../app/internal/error-hook'
 
 import { APP_ROOT_CLOSE_TAG, APP_ROOT_OPEN_TAG } from './build-files'
+import { errorStatus } from './error'
 import type { SSRError } from './error'
 import { captureError, toPayloadError } from './error-page'
+import { holdRenderFrameUntil } from './render-context'
 import { returnRenderResponse } from './app'
 import { applyRenderOptions, joinTags, normalizeChunks, renderAppTeleports, renderDevBadge, renderDocumentOpen, stampDevBadgeNonce } from './document'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
@@ -19,7 +22,7 @@ import { refreshDevClientCss } from './dev-css'
 import { renderInlineStyles } from './inline-styles'
 import { renderPayloadJsonScript } from './payload'
 import { renderStreamedIslandTeleports } from './islands'
-import { rendererDiagnostics } from './diagnostics'
+import { rendererDiagnostics, streamingDevDiagnostics } from './diagnostics'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { extractCspNonce } from './csp-nonce'
 import { appEvent } from './runtime'
@@ -101,12 +104,14 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
 
   const writeCookies = () => ssrContext.nuxt?._cookieWriters?.forEach(write => write())
 
-  let payloadErrorMasked = false
+  let maskedPayloadError: NuxtPayload['error']
   const maskPayloadError = async (error: unknown) => {
-    if (payloadErrorMasked) { return }
+    // the payload can carry the error of the render that failed, or one an `app:error` listener
+    // replaced it with - only the value masked here is already safe to serialise
+    if (ssrContext.payload?.error && ssrContext.payload.error === maskedPayloadError) { return }
     ssrContext.payload ||= {} as NuxtPayload
     ssrContext.payload.error = await toPayloadError(error, event)
-    payloadErrorMasked = true
+    maskedPayloadError = ssrContext.payload.error
   }
 
   // a response the app chose over the render needs none of the hints sent for the stream
@@ -128,7 +133,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     if (ssrContext['~renderResponse'] && error?.message === 'skipping render') {
       return renderResponse(ssrContext['~renderResponse'])
     }
-    await ssrContext.nuxt?.hooks.callHook('app:error', error)
+    await callAppErrorHook(ssrContext.nuxt, error)
     throw error
   }
   if (ssrContext['~renderResponse']) {
@@ -137,11 +142,14 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
 
   // 4. Create the Vue stream and pre-read the first chunk. The shell head is rendered
   // afterwards so `useHead` calls in setup land in it.
+  const checkpoints = new Set<Promise<void>>()
+  ssrContext['~renderCheckpoints'] = checkpoints
   const vueStream = renderToWebStream(vueApp, ssrContext)
   const reader = vueStream.getReader()
 
-  // Three things can surface in the first chunk that must short-circuit
-  // streaming, since once the shell is on the wire the status is committed:
+  // Three things can surface in the first chunk, or while the pages and layouts
+  // settle, that must short-circuit streaming, since once the shell is on the
+  // wire the status is committed:
   //   1. `navigateTo()` from a page `<script setup>` sets `~renderResponse`
   //      during Vue's setup phase - we must return that redirect instead.
   //   2. Fatal errors thrown during initial render - fall through to the
@@ -160,8 +168,17 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     }
     event.res.headers.delete('link')
     const _err = (!ssrError && ssrContext.payload?.error) || error
-    await ssrContext.nuxt?.hooks.callHook('app:error', _err)
+    await callAppErrorHook(ssrContext.nuxt, _err)
     throw _err
+  }
+
+  // The pages and layouts of the route decide the status, so the head is held until their
+  // async setup has settled. Components they render after that keep streaming.
+  const settled = !checkpoints.size || await settleRenderCheckpoints(checkpoints, event.req.signal)
+  ssrContext['~renderCheckpoints'] = undefined
+  if (!settled) {
+    reader.cancel(event.req.signal.reason).catch(() => {})
+    return runtime.createResponse(null, { status: 499, statusText: 'Client Closed Request' })
   }
 
   const response = ssrContext['~renderResponse'] as NuxtSSRContext['~renderResponse']
@@ -178,7 +195,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   }
 
   // 5. Render the shell head (atomically renders and clears every entry
-  // pushed so far, including those from the synchronous part of setup).
+  // pushed so far, including those from page and layout setup).
   const { headTags, bodyTags, bodyTagsOpen, htmlAttrs, bodyAttrs } = renderShell(ssrContext.head)
 
   // CSP nonce: streaming emits several inline `<script>`s that bypass unhead
@@ -245,6 +262,20 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
       }
     : null
 
+  let sentStatus: number | undefined
+  let reportedDroppedError = false
+  const reportDroppedErrorStatus = (error: unknown): void => {
+    if (sentStatus === undefined || reportedDroppedError) { return }
+    try {
+      const status = errorStatus(error) ?? 500
+      if (status === sentStatus) { return }
+      reportedDroppedError = true
+      streamingDevDiagnostics.NUXT_E8020({ path: event.url.pathname, status, committed: sentStatus })
+    } catch {
+      // a diagnostic that throws must not take the closing markup with it
+    }
+  }
+
   // 7. Build the streaming response
   const encoder = new TextEncoder()
   let chunkIndex = 0
@@ -297,6 +328,11 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     return tags
   }
 
+  let finishStream!: () => void
+  holdRenderFrameUntil(new Promise<void>((resolve) => {
+    finishStream = resolve
+  }))
+
   const outputStream = new ReadableStream<Uint8Array>({
     async start (controller) {
       try {
@@ -336,9 +372,12 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         // only reach the client via the payload - the client renders the
         // error page during hydration.
         if (ssrContext.payload?.error && !ssrError) {
-          await ssrContext.nuxt?.hooks.callHook('app:error', ssrContext.payload.error)
+          await callAppErrorHook(ssrContext.nuxt, ssrContext.payload.error)
           // the listener can clear the error, which leaves the app to render as usual
           if (ssrContext.payload.error) {
+            if (import.meta.dev) {
+              reportDroppedErrorStatus(ssrContext.payload.error)
+            }
             await maskPayloadError(ssrContext.payload.error)
           }
         }
@@ -405,7 +444,10 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         if (NUXT_INLINE_ERROR_RENDERING) {
           await captureError(runtime, event, error, ['streaming'])
         }
-        await Promise.resolve(ssrContext.nuxt?.hooks.callHook('app:error', error)).catch(() => {})
+        await callAppErrorHook(ssrContext.nuxt, error)
+        if (import.meta.dev) {
+          reportDroppedErrorStatus(ssrContext.payload?.error ?? error)
+        }
         try {
           await maskPayloadError(ssrContext.payload?.error ?? error)
           if (!NO_SCRIPTS) {
@@ -441,6 +483,8 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         }
         controller.enqueue(encoder.encode(APP_ROOT_CLOSE_TAG + '</body></html>'))
         controller.close()
+      } finally {
+        finishStream()
       }
     },
     cancel (reason) {
@@ -451,7 +495,29 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     },
   })
 
-  return runtime.createResponse(outputStream, event.res)
+  const streamed = runtime.createResponse(outputStream, event.res)
+  if (import.meta.dev) {
+    sentStatus = streamed.status
+  }
+  return streamed
+}
+
+/** Wait for the checkpoints, including those registered while waiting. Resolves `false` once the request is aborted. */
+async function settleRenderCheckpoints (checkpoints: Set<Promise<void>>, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) { return false }
+  let onAbort!: () => void
+  const aborted = new Promise<void>((resolve) => { onAbort = resolve })
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    while (checkpoints.size && !signal.aborted) {
+      const pending = Promise.all(checkpoints)
+      checkpoints.clear()
+      await Promise.race([pending, aborted])
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
+  return !signal.aborted
 }
 
 function serializeHeaders (headers: Headers): string {

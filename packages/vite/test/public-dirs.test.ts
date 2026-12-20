@@ -133,6 +133,19 @@ describe('PublicDirsPlugin', () => {
       expect(render(code)).toBe(code)
     })
 
+    it('only generates sourcemaps when outputOptions.sourcemap is enabled', () => {
+      const code = 'const a = "a{background:url(/logo.svg)}"'
+      const withoutMap = (renderChunk as any).call({}, code, chunk, { sourcemap: false }, {})
+      expect(withoutMap.code.toString()).toContain('publicAssetsURL("/logo.svg")')
+      expect(withoutMap.map).toBeNull()
+      const withMap = (renderChunk as any).call({}, code, chunk, { sourcemap: true }, {})
+      expect(withMap.code.toString()).toBe(withoutMap.code.toString())
+      const map = typeof withMap.map === 'string' ? JSON.parse(withMap.map) : withMap.map
+      expect(map).not.toBeNull()
+      expect(map.mappings.length).toBeGreaterThan(0)
+      expect(map.sources).toContain('chunk.js')
+    })
+
     it('uses the quote style of each enclosing string literal', () => {
       const code = [
         'const a = "a{background:url(/logo.svg)}"',

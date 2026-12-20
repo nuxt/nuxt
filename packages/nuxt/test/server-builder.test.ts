@@ -208,10 +208,12 @@ describe('loading the server builder', () => {
   it('calls `build:error` when the server builder cannot build with the app builder', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const onError = vi.fn()
+    const preload = vi.fn(() => Promise.resolve())
     const app: NuxtBuilder = { bundle: () => Promise.resolve() }
-    const server: NuxtServerBuilder = { bundle: () => Promise.resolve(), meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' } }
+    const server = { preload, bundle: () => Promise.resolve(), meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' } } as NuxtServerBuilder
     await expect(loadNuxt({ cwd: repoRoot, overrides: { builder: app, server: { builder: server }, hooks: { 'build:error': onError } } })).rejects.toMatchObject({ name: 'NUXT_B1033' })
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ name: 'NUXT_B1033' }))
+    expect(preload).not.toHaveBeenCalled()
   })
 
   it('fails when a module changes `server.builder` after it was loaded', async () => {
@@ -273,5 +275,62 @@ describe('loading the server builder', () => {
     failingImport.id = '@nuxt/webpack-builder'
     onTestFinished(() => { failingImport.id = undefined })
     await expect(loadNuxt({ cwd: repoRoot, overrides: { builder: 'webpack', server: { builder: server } } })).rejects.toMatchObject({ name: 'NUXT_B1017' })
+  })
+
+  it('overlaps server builder preload with module setup and finishes before bundling', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let preloadStarted = false
+    let preloadFinished = false
+    let moduleRan = false
+    let bundled = false
+    const server = {
+      meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'separate' },
+      async preload () {
+        preloadStarted = true
+        await gate
+        preloadFinished = true
+      },
+      bundle () {
+        expect(preloadFinished).toBe(true)
+        bundled = true
+        return Promise.resolve()
+      },
+    } as NuxtServerBuilder
+    const loading = loadNuxt({
+      cwd: repoRoot,
+      overrides: {
+        server: { builder: server },
+        modules: [() => {
+          expect(preloadStarted).toBe(true)
+          expect(preloadFinished).toBe(false)
+          moduleRan = true
+        }],
+      },
+    })
+    loading.catch(() => {})
+    try {
+      await vi.waitFor(() => expect(moduleRan).toBe(true))
+      expect(bundled).toBe(false)
+    } finally {
+      release()
+    }
+    const nuxt = await loading
+    onTestFinished(() => nuxt.close())
+    expect(bundled).toBe(true)
+  })
+
+  it('reports a server builder preload failure through build:error', async () => {
+    const failure = new Error('server preload failed')
+    const onError = vi.fn()
+    const bundle = vi.fn(() => Promise.resolve())
+    const server = {
+      meta: { contract: 1, serverApis: ['nuxt'], serverBuild: 'separate' },
+      preload: () => Promise.reject(failure),
+      bundle,
+    } as NuxtServerBuilder
+    await expect(loadNuxt({ cwd: repoRoot, overrides: { server: { builder: server }, hooks: { 'build:error': onError } } })).rejects.toThrow('server preload failed')
+    expect(onError).toHaveBeenCalledWith(failure)
+    expect(bundle).not.toHaveBeenCalled()
   })
 })
