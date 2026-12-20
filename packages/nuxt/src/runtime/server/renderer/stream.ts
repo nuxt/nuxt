@@ -5,7 +5,7 @@ import { streamingIifeCode } from '@unhead/vue/stream/iife'
 import type { Link } from '@unhead/vue/types'
 
 import type { NuxtPayload, NuxtRenderHTMLContext, NuxtSSRContext } from '#app/types'
-import { NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_JSON_PAYLOADS, NUXT_NO_SCRIPTS_PROD, iifeChunkFileName, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
+import { NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_JSON_PAYLOADS, NUXT_NO_SCRIPTS_PROD, componentIslandsActive, iifeChunkFileName, islandTeleports, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 import { callAppErrorHook } from '../../../app/internal/error-hook'
@@ -20,6 +20,7 @@ import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, 
 import { renderInlineStyles } from './inline-styles'
 import { renderPayloadJsonScript, renderPayloadScript } from './payload'
 import { renderStreamedIslandTeleports } from './islands'
+import { addIslandClientRuntimeModuleIds } from './island-modules'
 import { rendererDiagnostics, streamingDevDiagnostics } from './diagnostics'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { extractCspNonce } from './csp-nonce'
@@ -196,6 +197,17 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     event.res.headers.delete('link')
     writeCookies()
     throw ssrContext.payload.error
+  }
+
+  if (componentIslandsActive && ssrContext['~islandClientRuntime'] && !NO_SCRIPTS) {
+    const islandModules = new Set<string>()
+    addIslandClientRuntimeModuleIds({ modules: islandModules }, rendererContext)
+    if (islandModules.size) {
+      const preload = getPreloadLinks({ modules: islandModules }, rendererContext)
+      if (preload.length) {
+        ssrContext.head.push({ link: preload as Link[] })
+      }
+    }
   }
 
   // 5. Render the shell head (atomically renders and clears every entry
@@ -399,7 +411,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
           + (ssrContext.teleports?.body || '')
           // island teleports cannot be stitched into the streamed body, so they are
           // relocated client-side before the deferred entry hydrates
-          + (NO_SCRIPTS ? '' : renderStreamedIslandTeleports(ssrContext, nonceAttr))
+          + (NO_SCRIPTS || !islandTeleports ? '' : renderStreamedIslandTeleports(ssrContext, nonceAttr))
           + joinTags(closeContext.bodyAppend)
           + '</body></html>'
 

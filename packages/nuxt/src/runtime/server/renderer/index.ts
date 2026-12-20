@@ -14,6 +14,7 @@ import { renderSplitInlineStyles } from './inline-styles'
 import { createInlinedCSSFilter } from './inlined-css'
 import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
 import { replaceIslandTeleports } from './islands'
+import { addIslandClientRuntimeModuleIds } from './island-modules'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { routeToPayloadURL, withRequestPath } from './url'
 import { PAYLOAD_FILENAME, PAYLOAD_REQUESTS, PAYLOAD_URL_RE, extractsPayload, resolvePayloadRequest } from './payload-request'
@@ -28,7 +29,7 @@ import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument
 import { extractCspNonce } from './csp-nonce'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { renderStreamedResponse } from './stream'
-import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_JSON_PAYLOADS, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
+import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_JSON_PAYLOADS, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, islandInProcess, islandTeleports, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
@@ -187,6 +188,10 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   const payloadURL = payloadExtraction ? buildPayloadURL(ssrContext, !import.meta.prerender && !!(routeOptions.isr || routeOptions.cache)) : undefined
 
+  if (!import.meta.prerender && !isRenderingPayload && componentIslands && islandInProcess && runtime.renderIslandInProcess) {
+    ssrContext['~renderIsland'] = input => runtime.renderIslandInProcess!(event, input)
+  }
+
   const renderer = await instance.getRenderer(ssrContext)
   const { rendererContext } = renderer
 
@@ -211,9 +216,9 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     && !ssrError
     && !isRenderingPayload
     && !import.meta.prerender
-    // Island teleports relocate client-side; without scripts there is no
-    // relocation, so island apps must fall back to buffered rendering.
-    && !(NUXT_NO_SCRIPTS && componentIslandsActive)
+    // Legacy island teleports relocate client-side; without scripts there is no
+    // relocation, so legacy island apps must fall back to buffered rendering.
+    && !(NUXT_NO_SCRIPTS && componentIslandsActive && islandTeleports)
     && !routeOptions.noScripts
     && !!routeOptions.streaming
     && !routeOptions.cache
@@ -298,6 +303,10 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   if (import.meta.dev && NUXT_NO_SCRIPTS_PROD && !NO_SCRIPTS && !ssrError) {
     warnNoScriptsClientReliance(ssrContext, event.url.pathname)
+  }
+
+  if (componentIslandsActive && ssrContext['~islandClientRuntime']) {
+    addIslandClientRuntimeModuleIds(ssrContext, rendererContext)
   }
 
   const { styles, scripts } = getRequestDependencies(ssrContext, rendererContext)
@@ -411,7 +420,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     bodyAttrs: bodyAttrs ? [bodyAttrs] : [],
     bodyPrepend: normalizeChunks([bodyTagsOpen, ssrContext.teleports?.body]),
     body: [
-      componentIslands ? replaceIslandTeleports(ssrContext, _rendered.html) : _rendered.html,
+      componentIslands && islandTeleports ? replaceIslandTeleports(ssrContext, _rendered.html) : _rendered.html,
       renderAppTeleports(ssrContext),
     ],
     bodyAppend: [bodyTags],

@@ -78,6 +78,10 @@ export const multiApp: boolean = false
 export const componentIslands: boolean = false
 /** Whether the app actually renders islands (server components or server pages). */
 export const componentIslandsActive: boolean = false
+/** Whether islands use legacy `<Teleport>` relocation during SSR. */
+export const islandTeleports: boolean = false
+/** Whether SSR page renders can execute local islands in process without bypassing route rules or middleware. */
+export const islandInProcess: boolean = false
 /** Whether Nuxt-owned `diagnostics_channel` tracing is enabled. */
 export const tracingChannelNuxt: boolean = false
 
