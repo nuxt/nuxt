@@ -824,6 +824,126 @@ describe('nitro v2 runtime hook bridge', () => {
     }
   })
 
+  it('tracks and rolls back `beforeResponse` listeners registered before `observeLegacyHooks` ran', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+
+    const hooks = createHooks()
+    let preRegisteredCalls = 0
+    const preRegistered = (event: any, response: any) => {
+      preRegisteredCalls++
+      response.body = 'replaced'
+      event.res.headers.set('content-encoding', 'br')
+      response.response.headers.set('x-direct-bad', '1')
+    }
+    const off = hooks.hook('beforeResponse', preRegistered)
+    plugin({ hooks } as any)
+
+    expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(true)
+
+    const validListener = (event: any) => {
+      event.res.headers.set('x-after-plugin', '1')
+    }
+    hooks.hook('beforeResponse', validListener)
+
+    const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+    const event = { res: { headers: new Headers() } }
+    await hooks.callHook('response', response, event)
+
+    expect(preRegisteredCalls).toBe(1)
+    expect(await response.text()).toBe('original')
+    expect(response.headers.get('content-encoding')).toBe(null)
+    expect(response.headers.get('x-direct-bad')).toBe(null)
+    expect(response.headers.get('x-after-plugin')).toBe('1')
+    expect(event.res.headers.get('content-encoding')).toBe(null)
+    expect(report).toHaveBeenCalledTimes(1)
+
+    off()
+    expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(true)
+    const secondResponse = new Response('original', { headers: { 'content-type': 'text/html' } })
+    await hooks.callHook('response', secondResponse, { res: { headers: new Headers() } })
+    expect(preRegisteredCalls).toBe(1)
+    expect(secondResponse.headers.get('x-after-plugin')).toBe('1')
+
+    hooks.removeHook('beforeResponse', validListener)
+    expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(false)
+  })
+
+  it('rolls back header writes when `beforeEach`, `afterEach`, or an unwrapped listener replaces `payload.body`', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+
+    // `beforeEach` and `afterEach` attempting body replacement around a valid listener
+    {
+      const hooks = createHooks()
+      plugin({ hooks } as any)
+
+      hooks.beforeEach((ctx) => {
+        if (ctx.name === 'beforeResponse') {
+          const ev = ctx.args[0] as { res: { headers: Headers } }
+          const arg = ctx.args[1] as { body: unknown, response: Response }
+          ev.res.headers.set('content-encoding', 'br')
+          arg.response.headers.set('x-before-each-bad', '1')
+          arg.body = 'replaced-before'
+        }
+      })
+      hooks.afterEach((ctx) => {
+        if (ctx.name === 'beforeResponse') {
+          const ev = ctx.args[0] as { res: { headers: Headers } }
+          const arg = ctx.args[1] as { body: unknown, response: Response }
+          ev.res.headers.delete('x-valid')
+          ev.res.headers.set('x-after-each-bad', '1')
+          arg.response.headers.set('content-encoding', 'gzip')
+          arg.body = 'replaced-after'
+        }
+      })
+      hooks.hook('beforeResponse', (event: any, response: any) => {
+        expect(response.body).toBe('original')
+        expect(event.res.headers.get('content-encoding')).toBe(null)
+        event.res.headers.set('x-valid', '1')
+      })
+
+      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+      const event = { res: { headers: new Headers() } }
+      await hooks.callHook('response', response, event)
+
+      expect(response.headers.get('content-encoding')).toBe(null)
+      expect(response.headers.get('x-before-each-bad')).toBe(null)
+      expect(response.headers.get('x-after-each-bad')).toBe(null)
+      expect(response.headers.get('x-valid')).toBe('1')
+      expect(event.res.headers.get('x-valid')).toBe('1')
+      expect(event.res.headers.get('x-after-each-bad')).toBe(null)
+    }
+
+    // unwrapped listener bypassing `hooks.hook` directly against the outer payload, including throw
+    {
+      let responseHandler: ((response: Response, event: unknown) => Promise<void>) | undefined
+      const hooks: any = {
+        hook (name: string, fn: any) {
+          if (name === 'response') {
+            responseHandler = fn
+          }
+          return () => {}
+        },
+        callHook (_name: string, event: any, payload: any) {
+          event.res.headers.set('content-encoding', 'br')
+          payload.response.headers.set('x-unwrapped', '1')
+          payload.body = 'replaced'
+          throw new Error('unwrapped-boom')
+        },
+      }
+      plugin({ hooks } as any)
+      hooks.hook('beforeResponse', () => {})
+
+      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
+      const event = { res: { headers: new Headers() } }
+      await expect(responseHandler!(response, event)).rejects.toThrow('unwrapped-boom')
+      expect(response.headers.get('content-encoding')).toBe(null)
+      expect(response.headers.get('x-unwrapped')).toBe(null)
+      expect(event.res.headers.get('content-encoding')).toBe(null)
+    }
+  })
+
   it('exposes the v3 response for hooks that need the real thing', async () => {
     const { hooks, handlers } = createNitroApp()
     const response = new Response('ok', { headers: { 'content-length': '2' } })

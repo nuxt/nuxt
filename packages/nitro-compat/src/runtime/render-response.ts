@@ -1,5 +1,8 @@
 import type { H3Event } from 'nitro/h3'
 
+import { getNodeResponse, restoreHeaders, restoreNodeResponse, snapshotHeaders, snapshotNodeResponse } from './header-snapshot.ts'
+import { attachLegacyHookRunner } from './hook-registry.ts'
+
 interface LegacyHooks {
   callHook: (name: any, ...args: any[]) => unknown
 }
@@ -19,32 +22,154 @@ interface LegacyRenderResponse {
  * (`nuxt-security` sets `content-security-policy` with the nonce it injected during
  * `render:html`), so dropping it silently leaves markup claiming a nonce no header allows.
  *
- * Returns the replacement body a listener set, if any; streamed responses ignore replacements.
+ * Returns the replacement body a listener set, if any. When a replacement body cannot be
+ * applied (on a streamed response, or for a non-string value), that listener's header,
+ * status, and unsent Node response writes are rolled back so headers still match the body sent.
  */
 export async function applyLegacyRenderResponse (event: H3Event, hooks: LegacyHooks, body: Pick<RenderBody, 'html'> | undefined): Promise<string | undefined> {
-  const headers = createHeaderRecord(event.res.headers)
+  const nodeRes = getNodeResponse(event)
   let replacement: string | undefined
-  const response: LegacyRenderResponse = {
-    get body () { return replacement ?? body?.html },
-    set body (value: string | undefined) { replacement = value },
-    statusCode: event.res.status,
-    statusMessage: event.res.statusText,
-    headers,
+
+  interface EventStateSnapshot {
+    headers: ReturnType<typeof snapshotHeaders>
+    status: number | undefined
+    statusText: string | undefined
+    node: ReturnType<typeof snapshotNodeResponse> | undefined
   }
 
-  await hooks.callHook('render:response', response, { event })
+  const snapshotEventState = (): EventStateSnapshot => ({
+    headers: snapshotHeaders(event.res.headers),
+    status: event.res.status,
+    statusText: event.res.statusText,
+    node: nodeRes && !nodeRes.headersSent ? snapshotNodeResponse(nodeRes) : undefined,
+  })
 
-  if (response.headers && response.headers !== headers) {
-    for (const [name, value] of Object.entries(response.headers)) {
-      setHeader(event.res.headers, name, value)
+  const restoreEventState = (state: EventStateSnapshot) => {
+    restoreHeaders(state.headers, event.res.headers)
+    if (event.res.status !== state.status) {
+      event.res.status = state.status
+    }
+    if (event.res.statusText !== state.statusText) {
+      event.res.statusText = state.statusText
+    }
+    if (state.node && nodeRes && !nodeRes.headersSent) {
+      restoreNodeResponse(state.node, nodeRes)
     }
   }
 
-  if (response.statusCode !== undefined && response.statusCode !== event.res.status) {
-    event.res.status = response.statusCode
+  let beforePendingReplacement: EventStateSnapshot | undefined
+  let outerHeadersProxy = createHeaderRecord(event.res.headers)
+  let beforeCallState = snapshotEventState()
+  let outerReplacement: string | undefined
+  let outerBody: unknown = body?.html
+  let outerBodyDropped = false
+
+  const applyPayloadMetadata = (target: LegacyRenderResponse, proxy: Record<string, string>, beforeStatus: number | undefined, beforeStatusText: string | undefined) => {
+    if (target.headers && target.headers !== proxy) {
+      for (const [name, value] of Object.entries(target.headers)) {
+        setHeader(event.res.headers, name, value)
+      }
+    }
+    if (target.statusCode !== undefined && target.statusCode !== beforeStatus) {
+      event.res.status = target.statusCode
+    }
+    if (target.statusMessage !== undefined && target.statusMessage !== beforeStatusText) {
+      event.res.statusText = target.statusMessage
+    }
   }
-  if (response.statusMessage !== undefined && response.statusMessage !== event.res.statusText) {
-    event.res.statusText = response.statusMessage
+
+  const flushOuter = (commit: boolean) => {
+    if (!commit) {
+      if (beforePendingReplacement) {
+        restoreEventState(beforePendingReplacement)
+      } else if (outerBodyDropped || outerReplacement !== undefined) {
+        restoreEventState(beforeCallState)
+      }
+    } else if (outerBodyDropped) {
+      restoreEventState(beforeCallState)
+    } else {
+      if (outerReplacement !== undefined) {
+        beforePendingReplacement ??= beforeCallState
+        replacement = outerReplacement
+      }
+      applyPayloadMetadata(payload, outerHeadersProxy, beforeCallState.status, beforeCallState.statusText)
+    }
+    outerBodyDropped = false
+    outerReplacement = undefined
+    outerBody = replacement ?? body?.html
+  }
+
+  const refreshOuter = () => {
+    beforeCallState = snapshotEventState()
+    outerHeadersProxy = createHeaderRecord(event.res.headers)
+    payload.headers = outerHeadersProxy
+    payload.statusCode = beforeCallState.status
+    payload.statusMessage = beforeCallState.statusText
+    outerReplacement = undefined
+    outerBody = replacement ?? body?.html
+    outerBodyDropped = false
+  }
+
+  const payload = attachLegacyHookRunner<LegacyRenderResponse>({
+    get body () { return outerBody as string | undefined },
+    set body (value: string | undefined) {
+      outerBody = value
+      if (!outerBodyDropped && body !== undefined && typeof value === 'string') {
+        outerReplacement = value
+      } else {
+        outerBodyDropped = true
+      }
+    },
+    statusCode: beforeCallState.status,
+    statusMessage: beforeCallState.statusText,
+    headers: outerHeadersProxy,
+  }, async (listener) => {
+    flushOuter(true)
+
+    const beforeState = snapshotEventState()
+    const listenerHeaders = createHeaderRecord(event.res.headers)
+    let localReplacement: string | undefined
+    let localBody: unknown = replacement ?? body?.html
+    let bodyDropped = false
+    const legacyResponse: LegacyRenderResponse = {
+      get body () { return localBody as string | undefined },
+      set body (value: string | undefined) {
+        localBody = value
+        if (!bodyDropped && body !== undefined && typeof value === 'string') {
+          localReplacement = value
+        } else {
+          bodyDropped = true
+        }
+      },
+      statusCode: beforeState.status,
+      statusMessage: beforeState.statusText,
+      headers: listenerHeaders,
+    }
+
+    let succeeded = false
+    try {
+      await listener(legacyResponse, { event })
+      succeeded = true
+    } finally {
+      if (bodyDropped || (!succeeded && localReplacement !== undefined)) {
+        restoreEventState(beforeState)
+      } else if (succeeded) {
+        if (localReplacement !== undefined) {
+          beforePendingReplacement ??= beforeState
+          replacement = localReplacement
+        }
+        applyPayloadMetadata(legacyResponse, listenerHeaders, beforeState.status, beforeState.statusText)
+      }
+      refreshOuter()
+    }
+  })
+
+  try {
+    await hooks.callHook('render:response', payload, { event })
+    flushOuter(true)
+  } catch (error) {
+    flushOuter(false)
+    throw error
   }
 
   // a streamed response has no swappable body, so a replacement is ignored

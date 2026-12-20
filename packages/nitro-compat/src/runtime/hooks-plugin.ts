@@ -1,8 +1,9 @@
-import type { ServerResponse } from 'node:http'
 import { definePlugin } from 'nitro'
 
 import { nitroCompatServerDiagnostics } from './diagnostics.ts'
 import { hasUpstreamResponse } from './ended-response.ts'
+import { getNodeResponse, restoreHeaders, restoreNodeResponse, snapshotHeaders, snapshotNodeResponse } from './header-snapshot.ts'
+import type { HeaderSnapshot } from './header-snapshot.ts'
 import { LEGACY_RESPONSE_HOOKS, attachLegacyHookRunner, hasLegacyHookListener, markLegacyHookBridge, observeLegacyHooks } from './hook-registry.ts'
 import { isStreamedResponse } from './render-response.ts'
 
@@ -43,14 +44,14 @@ export default definePlugin((nitroApp) => {
 
     // the event's headers were drained into the response before this hook ran, so a v2
     // `removeResponseHeader` has nothing to remove until they are seeded back
-    const rawEventHeaders = (event as { res?: { headers?: Headers } } | undefined)?.res?.headers
+    const eventRes = (event as { res?: { headers?: Headers, status?: number, statusText?: string } } | undefined)?.res
+    const rawEventHeaders = eventRes?.headers
     const eventHeaders = rawEventHeaders && typeof rawEventHeaders.get === 'function' ? rawEventHeaders : undefined
     if (eventHeaders) {
       seedHeaders(response.headers, eventHeaders)
     }
 
-    const rawNodeRes = (event as { req?: { runtime?: { node?: { res?: ServerResponse } } } } | undefined)?.req?.runtime?.node?.res
-    const nodeRes = rawNodeRes && typeof rawNodeRes.getHeaders === 'function' && typeof rawNodeRes.setHeader === 'function' && typeof rawNodeRes.removeHeader === 'function' ? rawNodeRes : undefined
+    const nodeRes = getNodeResponse(event)
 
     // a streamed response is already being written, so its body cannot be read back: a
     // clone tees the source, and reading one branch to its end holds the response until
@@ -66,27 +67,69 @@ export default definePlugin((nitroApp) => {
 
     for (const hook of wanted) {
       let beforeCallEvent = eventHeaders ? snapshotHeaders(eventHeaders) : undefined
+      let beforeCallResponse = snapshotHeaders(response.headers)
+      let beforeCallNode = nodeRes && !nodeRes.headersSent ? snapshotNodeResponse(nodeRes) : undefined
+      let beforeCallStatus = eventRes?.status
+      let beforeCallStatusText = eventRes?.statusText
+      let outerBodyReplaced = false
+      let outerCurrentBody = body
+
+      const flushOuter = (applyChanges: boolean) => {
+        if (outerBodyReplaced) {
+          if (beforeCallEvent && eventHeaders) {
+            restoreHeaders(beforeCallEvent, eventHeaders)
+          }
+          restoreHeaders(beforeCallResponse, response.headers)
+          if (eventRes) {
+            if (eventRes.status !== beforeCallStatus) {
+              eventRes.status = beforeCallStatus
+            }
+            if (eventRes.statusText !== beforeCallStatusText) {
+              eventRes.statusText = beforeCallStatusText
+            }
+          }
+          if (beforeCallNode && nodeRes && !nodeRes.headersSent) {
+            restoreNodeResponse(beforeCallNode, nodeRes)
+          }
+        } else if (applyChanges && beforeCallEvent && eventHeaders) {
+          applyHeaderDelta(beforeCallEvent, eventHeaders, response.headers)
+          applyHeaderDelta(beforeCallResponse, response.headers, eventHeaders)
+        }
+        outerBodyReplaced = false
+        outerCurrentBody = body
+      }
+
+      const refreshOuter = () => {
+        beforeCallEvent = eventHeaders ? snapshotHeaders(eventHeaders) : undefined
+        beforeCallResponse = snapshotHeaders(response.headers)
+        beforeCallNode = nodeRes && !nodeRes.headersSent ? snapshotNodeResponse(nodeRes) : undefined
+        beforeCallStatus = eventRes?.status
+        beforeCallStatusText = eventRes?.statusText
+      }
+
       const payload = attachLegacyHookRunner({
         get body () {
           if (streamed) {
             report('NUXT_E8011', hook)
           }
-          return body
+          return outerCurrentBody
         },
         set body (value: unknown) {
-          if (streamed || value !== body) {
+          if (streamed || value !== outerCurrentBody) {
+            outerBodyReplaced = true
             report('NUXT_E8008', hook)
           }
+          outerCurrentBody = value
         },
         /** The Nitro v3 response, for hooks that need the real thing. */
         response,
       }, async (listener) => {
-        if (beforeCallEvent && eventHeaders) {
-          applyHeaderDelta(beforeCallEvent, eventHeaders, response.headers)
-        }
+        flushOuter(true)
         const beforeEvent = eventHeaders ? snapshotHeaders(eventHeaders) : undefined
         const beforeResponse = snapshotHeaders(response.headers)
-        const beforeNode = nodeRes && !nodeRes.headersSent ? snapshotNodeHeaders(nodeRes) : undefined
+        const beforeNode = nodeRes && !nodeRes.headersSent ? snapshotNodeResponse(nodeRes) : undefined
+        const beforeStatus = eventRes?.status
+        const beforeStatusText = eventRes?.statusText
         let bodyReplaced = false
         let currentBody = body
         const legacyResponse = {
@@ -117,19 +160,31 @@ export default definePlugin((nitroApp) => {
               restoreHeaders(beforeEvent, eventHeaders)
             }
             restoreHeaders(beforeResponse, response.headers)
+            if (eventRes) {
+              if (eventRes.status !== beforeStatus) {
+                eventRes.status = beforeStatus
+              }
+              if (eventRes.statusText !== beforeStatusText) {
+                eventRes.statusText = beforeStatusText
+              }
+            }
             if (beforeNode && nodeRes && !nodeRes.headersSent) {
-              restoreNodeHeaders(beforeNode, nodeRes)
+              restoreNodeResponse(beforeNode, nodeRes)
             }
           } else if (succeeded && beforeEvent && eventHeaders) {
             applyHeaderDelta(beforeEvent, eventHeaders, response.headers)
             applyHeaderDelta(beforeResponse, response.headers, eventHeaders)
           }
-          beforeCallEvent = eventHeaders ? snapshotHeaders(eventHeaders) : undefined
+          refreshOuter()
         }
       })
-      await hooks.callHook(hook, event, payload)
-      if (beforeCallEvent && eventHeaders) {
-        applyHeaderDelta(beforeCallEvent, eventHeaders, response.headers)
+
+      let callSucceeded = false
+      try {
+        await hooks.callHook(hook, event, payload)
+        callSucceeded = true
+      } finally {
+        flushOuter(callSucceeded)
       }
     }
   })
@@ -213,11 +268,6 @@ async function readBodyInHand (response: Response): Promise<string | undefined |
   }
 }
 
-interface HeaderSnapshot {
-  values: Map<string, string>
-  cookies: string[]
-}
-
 function seedHeaders (source: Headers, target: Headers): void {
   for (const [name, value] of source) {
     if (name !== 'set-cookie' && !target.has(name)) {
@@ -230,16 +280,6 @@ function seedHeaders (source: Headers, target: Headers): void {
       target.append('set-cookie', cookie)
     }
   }
-}
-
-function snapshotHeaders (headers: Headers): HeaderSnapshot {
-  const values = new Map<string, string>()
-  for (const [name, value] of headers) {
-    if (name !== 'set-cookie') {
-      values.set(name, value)
-    }
-  }
-  return { values, cookies: headers.getSetCookie?.() ?? [] }
 }
 
 /**
@@ -267,64 +307,4 @@ function applyHeaderDelta (before: HeaderSnapshot, headers: Headers, target: Hea
       target.append('set-cookie', cookie)
     }
   }
-}
-
-/**
- * Revert `Headers` back to a snapshot taken before a listener whose body replacement was
- * dropped, so its discarded header writes do not leak onto the response or later listeners.
- */
-function restoreHeaders (snapshot: HeaderSnapshot, target: Headers): void {
-  for (const name of [...target.keys()]) {
-    if (name !== 'set-cookie' && !snapshot.values.has(name)) {
-      target.delete(name)
-    }
-  }
-
-  for (const [name, value] of snapshot.values) {
-    if (target.get(name) !== value) {
-      target.set(name, value)
-    }
-  }
-
-  const currentCookies = target.getSetCookie?.() ?? []
-  if (currentCookies.join('\n') !== snapshot.cookies.join('\n')) {
-    target.delete('set-cookie')
-    for (const cookie of snapshot.cookies) {
-      target.append('set-cookie', cookie)
-    }
-  }
-}
-
-type NodeHeaderValue = number | string | string[]
-interface NodeHeaderSnapshot {
-  values: Map<string, NodeHeaderValue>
-  sendDate: boolean
-}
-
-function snapshotNodeHeaders (res: ServerResponse): NodeHeaderSnapshot {
-  const values = new Map<string, NodeHeaderValue>()
-  for (const [name, value] of Object.entries(res.getHeaders())) {
-    if (value !== undefined) {
-      values.set(name, Array.isArray(value) ? [...value] : value)
-    }
-  }
-  return { values, sendDate: res.sendDate }
-}
-
-/**
- * Revert an unsent Node `ServerResponse` back to its pre-listener header state, since
- * `event.node.res` mirrors writes directly onto it in addition to `event.res.headers`.
- */
-function restoreNodeHeaders (snapshot: NodeHeaderSnapshot, res: ServerResponse): void {
-  for (const name of Object.keys(res.getHeaders())) {
-    if (!snapshot.values.has(name)) {
-      res.removeHeader(name)
-    }
-  }
-
-  for (const [name, value] of snapshot.values) {
-    res.setHeader(name, Array.isArray(value) ? [...value] : value)
-  }
-
-  res.sendDate = snapshot.sendDate
 }

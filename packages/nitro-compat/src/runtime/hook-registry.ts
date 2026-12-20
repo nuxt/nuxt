@@ -10,6 +10,13 @@ interface Hooks {
 /** The Nitro v2 hook names the bridge emits from the v3 `response` hook. */
 export const LEGACY_RESPONSE_HOOKS = ['beforeResponse', 'afterResponse'] as const
 
+/** Hooks that can pass a per-listener runner on one of their arguments, mapped to its argument index. */
+const RUNNER_ARG_INDEX: Record<string, number> = {
+  'beforeResponse': 1,
+  'afterResponse': 1,
+  'render:response': 0,
+}
+
 // keyed on the hooks object rather than in module state: the renderer is bundled
 // separately from the plugins, so only the shared object can carry the answer across
 const kListening = Symbol.for('nuxt.compat.hook-listeners')
@@ -32,6 +39,20 @@ interface ObservedListener {
 
 type ObservedHooks = Hooks & { [kListening]?: Map<string, ObservedListener[]>, [kBridged]?: boolean }
 
+function wrapLegacyListener (name: string, fn: (...args: any[]) => any): (...args: any[]) => any {
+  const runnerIndex = RUNNER_ARG_INDEX[name]
+  if (runnerIndex === undefined) {
+    return fn
+  }
+  return (...args: any[]) => {
+    const runner = args[runnerIndex] as Partial<LegacyHookRunner> | undefined
+    if (runner && typeof runner[kRunLegacyListener] === 'function') {
+      return runner[kRunLegacyListener](fn)
+    }
+    return fn(...args)
+  }
+}
+
 /** Record that the v2 response hooks will be emitted, so a listener is not warned about. */
 export function markLegacyHookBridge (hooks: Hooks | undefined): void {
   if (hooks) {
@@ -52,21 +73,36 @@ export function observeLegacyHooks (hooks: Hooks | undefined): void {
   }
   const listeners = new Map<string, ObservedListener[]>()
   Object.defineProperty(hooks, kListening, { value: listeners, configurable: true })
+
+  // adopt listeners already registered before observation began so they are tracked and wrapped too
+  const existingHooks = (hooks as unknown as { _hooks?: Record<string, unknown[] | undefined> })._hooks
+  if (existingHooks && typeof existingHooks === 'object') {
+    for (const [name, fns] of Object.entries(existingHooks)) {
+      if (!Array.isArray(fns) || fns.length === 0) {
+        continue
+      }
+      const tracked: ObservedListener[] = []
+      for (let i = 0; i < fns.length; i++) {
+        const fn = fns[i]
+        if (typeof fn === 'function') {
+          const registered = wrapLegacyListener(name, fn as (...args: any[]) => any)
+          fns[i] = registered
+          tracked.push({ fn, registered })
+        }
+      }
+      if (tracked.length > 0) {
+        listeners.set(name, tracked)
+      }
+    }
+  }
+
   const register = hooks.hook.bind(hooks)
   const reported = new Set<string>()
   hooks.hook = (name: string, fn: (...args: any[]) => any) => {
     const isLegacyResponseHook = (LEGACY_RESPONSE_HOOKS as readonly string[]).includes(name)
     let registered: (...args: any[]) => any = fn
     if (typeof fn === 'function') {
-      if (isLegacyResponseHook) {
-        registered = (...args: any[]) => {
-          const runner = args[1] as Partial<LegacyHookRunner> | undefined
-          if (runner && typeof runner[kRunLegacyListener] === 'function') {
-            return runner[kRunLegacyListener](fn)
-          }
-          return fn(...args)
-        }
-      }
+      registered = wrapLegacyListener(name, fn)
       listeners.set(name, [...listeners.get(name) ?? [], { fn, registered }])
     }
     if (isLegacyResponseHook && !(hooks as ObservedHooks)[kBridged] && !reported.has(name)) {
