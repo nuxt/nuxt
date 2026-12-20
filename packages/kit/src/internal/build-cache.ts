@@ -37,8 +37,6 @@ export function isBuildCacheEnabled (nuxt: Nuxt): boolean {
   return !nuxt.options._prepare && !nuxt.options.dev && !!nuxt.options.experimental?.buildCache && !analyzing
 }
 
-const buildInputs = new WeakMap<Nuxt, Map<string, Set<string>>>()
-
 /**
  * Record files that an environment's build read, so that the build cache only reuses its output
  * while they are unchanged.
@@ -46,15 +44,11 @@ const buildInputs = new WeakMap<Nuxt, Map<string, Set<string>>>()
  * @internal
  */
 export function addBuildInputs (nuxt: Nuxt, environment: string, files: Iterable<string>): void {
-  let byEnv = buildInputs.get(nuxt)
-  if (!byEnv) {
-    byEnv = new Map()
-    buildInputs.set(nuxt, byEnv)
-  }
-  let inputs = byEnv.get(environment)
+  nuxt._buildInputs ??= new Map()
+  let inputs = nuxt._buildInputs.get(environment)
   if (!inputs) {
     inputs = new Set()
-    byEnv.set(environment, inputs)
+    nuxt._buildInputs.set(environment, inputs)
   }
   for (const id of files) {
     const file = id.replace(QUERY_RE, '')
@@ -62,15 +56,6 @@ export function addBuildInputs (nuxt: Nuxt, environment: string, files: Iterable
       inputs.add(file)
     }
   }
-}
-
-/**
- * Files recorded by {@link addBuildInputs} for the given environment.
- *
- * @internal
- */
-export function getBuildInputs (nuxt: Nuxt, environment: string): ReadonlySet<string> | undefined {
-  return buildInputs.get(nuxt)?.get(environment)
 }
 
 const QUERY_RE = /\?.*$/

@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { Buffer } from 'node:buffer'
 import { createIsIgnored, resolveIgnorePatterns, setBuildOutput } from '@nuxt/kit'
-import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getBuildInputs, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, setBuildTimestamp, useServerBuild } from '@nuxt/kit/internal'
+import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
@@ -432,7 +432,7 @@ async function emptyDir (dir: string) {
 async function hashBuildInputs (nuxt: Nuxt, environments: string[], covered: Set<string>): Promise<Record<string, string>> {
   const files = new Set<string>()
   for (const environment of environments) {
-    for (const file of getBuildInputs(nuxt, environment) ?? []) {
+    for (const file of nuxt._buildInputs?.get(environment) ?? []) {
       if (!covered.has(file) && !isInsideNodeModules(file) && !isWithinDir(file, nuxt.options.buildDir)) {
         files.add(file)
       }
@@ -547,7 +547,7 @@ export async function restoreCachedBuildId (nuxt: Nuxt) {
   nuxt.options.buildId = manifest.buildId
   nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: manifest.buildId }
   if (Number.isSafeInteger(manifest.timestamp)) {
-    setBuildTimestamp(nuxt, manifest.timestamp)
+    nuxt._buildTimestamp = manifest.timestamp
   }
   consola.debug(`Restored cached buildId: ${manifest.buildId}`)
 }
