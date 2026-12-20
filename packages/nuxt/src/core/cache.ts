@@ -813,14 +813,14 @@ type FileWithMeta = {
   }
 }
 
-async function readFileWithMeta (dir: string, fileName: string, count = 0): Promise<FileWithMeta | undefined> {
+async function readFileWithMeta (dir: string, fileName: string, count = 0): Promise<FileWithMeta | 'skip' | undefined> {
   let fd: FileHandle | undefined = undefined
 
   try {
     fd = await open(resolve(dir, fileName))
     const stats = await fd.stat()
 
-    if (!stats?.isFile()) { return }
+    if (!stats?.isFile()) { return 'skip' }
 
     const mtime = stats.mtime.getTime()
     const data = await fd.readFile()
@@ -922,7 +922,16 @@ async function packDir (dir: string, patterns: string[], dot: boolean): Promise<
 
 async function packFiles (dir: string, names: string[]): Promise<Uint8Array> {
   const files = await mapConcurrent(names, name => readFileWithMeta(dir, name))
-  return packTar(files.filter(file => !!file).map(({ name, data, attrs }) => ({
+  const entries: FileWithMeta[] = []
+  for (const file of files) {
+    if (!file) {
+      throw new Error('Failed to read all files for build cache archive.')
+    }
+    if (file !== 'skip') {
+      entries.push(file)
+    }
+  }
+  return packTar(entries.map(({ name, data, attrs }) => ({
     header: {
       name,
       size: data.byteLength,
