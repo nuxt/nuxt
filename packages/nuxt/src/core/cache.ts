@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdir, open, readFile, readdir, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, readdir, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
@@ -810,6 +810,7 @@ type FileWithMeta = {
   attrs: {
     mtime: number
     size: number
+    mode: number
   }
 }
 
@@ -842,6 +843,7 @@ async function readFileWithMeta (dir: string, fileName: string, count = 0): Prom
       attrs: {
         mtime,
         size: stats.size,
+        mode: stats.mode & 0o777,
       },
     }
   } catch (err) {
@@ -868,7 +870,7 @@ async function readTar (cacheFile: string): Promise<TarEntries | undefined> {
 
 async function restoreEntries (cwd: string, files: TarEntries): Promise<boolean> {
   const cwdWithSlash = resolve(cwd) + '/'
-  const validFiles: Array<{ name: string, filePath: string, data: Uint8Array, mtime: number }> = []
+  const validFiles: Array<{ name: string, filePath: string, data: Uint8Array, mtime: number, mode?: number }> = []
   const dirs = new Set<string>()
   let ok = true
 
@@ -886,23 +888,31 @@ async function restoreEntries (cwd: string, files: TarEntries): Promise<boolean>
       filePath,
       data: file.data ?? new Uint8Array(0),
       mtime: file.header.mtime?.getTime() ?? 0,
+      mode: file.header.mode,
     })
   }
 
   await Promise.all([...dirs].map(dir => mkdir(dir, { recursive: true })))
 
-  await mapConcurrent(validFiles, async ({ name, filePath, data, mtime }) => {
+  await mapConcurrent(validFiles, async ({ name, filePath, data, mtime, mode }) => {
     let fd: FileHandle | undefined
     try {
       // Stat before open('w') since it truncates the file
       const existingStats = await stat(filePath).catch(() => null)
+      const needsExec = mode !== undefined && (mode & 0o111) !== 0
       if (existingStats?.isFile() && existingStats.size === data.byteLength && Buffer.from(data).equals(await readFile(filePath))) {
+        if (needsExec && (existingStats.mode & 0o111) === 0) {
+          await chmod(filePath, mode & 0o777)
+        }
         return
       }
       fd = await open(filePath, 'w')
       await fd.writeFile(data)
       await fd.close()
       fd = undefined
+      if (needsExec) {
+        await chmod(filePath, mode & 0o777)
+      }
       if (mtime) {
         await utimes(filePath, new Date(mtime), new Date(mtime))
       }
@@ -936,6 +946,7 @@ async function packFiles (dir: string, names: string[]): Promise<Uint8Array> {
       name,
       size: data.byteLength,
       mtime: new Date(attrs.mtime),
+      mode: attrs.mode,
     },
     body: data,
   })))
