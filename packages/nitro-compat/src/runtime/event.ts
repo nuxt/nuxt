@@ -3,7 +3,8 @@ import { H3Event, HTTPResponse } from 'nitro/h3'
 import { useRequest } from 'nitro/context'
 import type { H3Event as H3EventType } from 'nitro/h3'
 
-import { endResponse, isResponseEnded, takeEndedResponse } from './ended-response.ts'
+import { endResponse, interceptNodeResponseWrite, isResponseEnded, takeEndedResponse } from './ended-response.ts'
+import { recordBridgedNodeAppend } from './header-snapshot.ts'
 
 export type RouteRulesResolver = (event: H3EventType) => Record<string, any>
 
@@ -212,12 +213,17 @@ function bridgeNodeResponse (event: H3EventType, res: ServerResponse): ServerRes
       return proxy
     },
     appendHeader (name: string, value: string | string[]) {
-      const existing = res.getHeader(name)
-      if (existing !== undefined && !web.hasHeader(name)) {
-        web.setHeader(name, existing as string | string[])
+      const val = Array.isArray(value) ? [...value] : value
+      const apply = () => {
+        const existing = res.getHeader(name)
+        if (existing !== undefined && !web.hasHeader(name)) {
+          web.setHeader(name, existing as string | string[])
+        }
+        const copy = Array.isArray(val) ? [...val] : val
+        res.appendHeader(name, copy)
+        web.appendHeader(name, copy)
       }
-      res.appendHeader(name, value)
-      web.appendHeader(name, value)
+      recordBridgedNodeAppend(event, apply)
       return proxy
     },
     setHeaders (entries: Headers | Map<string, string | string[] | number>) {
@@ -254,6 +260,15 @@ function bridgeNodeResponse (event: H3EventType, res: ServerResponse): ServerRes
       if (typeof value !== 'function' || prop === 'constructor') { return value }
       const writes = NODE_RESPONSE_WRITERS.has(prop)
       return (...args: unknown[]) => {
+        if (writes && interceptNodeResponseWrite(event)) {
+          if (prop === 'write' || prop === 'end') {
+            const done = (prop === 'write' ? [args[1], args[2]] : [args[0], args[1], args[2]]).find(arg => typeof arg === 'function')
+            if (done) {
+              queueMicrotask(done as () => void)
+            }
+          }
+          return prop === 'write' ? true : prop === 'flushHeaders' ? undefined : proxy
+        }
         if (writes) { flush() }
         const result = value.apply(target, args)
         return result === target ? proxy : result
@@ -284,6 +299,13 @@ function createNodeResponseBridge (event: H3EventType) {
 
   return {
     write (chunk: unknown, encoding?: unknown, callback?: unknown) {
+      if (interceptNodeResponseWrite(event)) {
+        const done = typeof encoding === 'function' ? encoding : callback
+        if (typeof done === 'function') {
+          queueMicrotask(done as () => void)
+        }
+        return true
+      }
       sent = true
       if (!isResponseEnded(event)) {
         push(chunk, encoding)
@@ -295,6 +317,13 @@ function createNodeResponseBridge (event: H3EventType) {
       return true
     },
     end (chunk?: unknown, encoding?: unknown, callback?: unknown) {
+      if (interceptNodeResponseWrite(event)) {
+        const done = [chunk, encoding, callback].find(arg => typeof arg === 'function')
+        if (done) {
+          queueMicrotask(done as () => void)
+        }
+        return this
+      }
       if (!isResponseEnded(event)) {
         push(chunk, encoding)
         endResponse(event, Buffer.concat(chunks))
@@ -361,6 +390,9 @@ function createNodeResponseBridge (event: H3EventType) {
       event.res.headers.delete(name)
     },
     writeHead (status: number, arg1?: string | Record<string, string | string[] | number>, arg2?: Record<string, string | string[] | number>) {
+      if (interceptNodeResponseWrite(event)) {
+        return this
+      }
       sent = true
       event.res.status = status
       if (typeof arg1 === 'string') {

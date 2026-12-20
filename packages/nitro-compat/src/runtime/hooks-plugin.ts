@@ -1,10 +1,11 @@
 import { definePlugin } from 'nitro'
 
 import { nitroCompatServerDiagnostics } from './diagnostics.ts'
-import { hasUpstreamResponse } from './ended-response.ts'
+import { hasNewEndedResponse, hasUpstreamResponse, installResponseWriteInterceptor, restoreEndedResponse, snapshotEndedResponse } from './ended-response.ts'
 import { getNodeResponse, restoreHeaders, restoreNodeResponse, snapshotHeaders, snapshotNodeResponse } from './header-snapshot.ts'
 import type { HeaderSnapshot } from './header-snapshot.ts'
 import { LEGACY_RESPONSE_HOOKS, attachLegacyHookRunner, hasLegacyHookListener, markLegacyHookBridge, observeLegacyHooks } from './hook-registry.ts'
+import type { HookLifecycleContext } from './hook-registry.ts'
 import { isStreamedResponse } from './render-response.ts'
 
 /**
@@ -71,11 +72,18 @@ export default definePlugin((nitroApp) => {
       let beforeCallNode = nodeRes && !nodeRes.headersSent ? snapshotNodeResponse(nodeRes) : undefined
       let beforeCallStatus = eventRes?.status
       let beforeCallStatusText = eventRes?.statusText
+      let beforeCallEnded = snapshotEndedResponse(event)
       let outerBodyReplaced = false
+      let outerWriteIntercepted = false
       let outerCurrentBody = body
 
       const flushOuter = (applyChanges: boolean) => {
-        if (outerBodyReplaced) {
+        const endedDuringOuter = outerWriteIntercepted || hasNewEndedResponse(beforeCallEnded, event)
+        if (endedDuringOuter) {
+          report('NUXT_E8008', hook)
+        }
+        if (outerBodyReplaced || endedDuringOuter) {
+          restoreEndedResponse(beforeCallEnded, event)
           if (beforeCallEvent && eventHeaders) {
             restoreHeaders(beforeCallEvent, eventHeaders)
           }
@@ -96,6 +104,7 @@ export default definePlugin((nitroApp) => {
           applyHeaderDelta(beforeCallResponse, response.headers, eventHeaders)
         }
         outerBodyReplaced = false
+        outerWriteIntercepted = false
         outerCurrentBody = body
       }
 
@@ -105,33 +114,23 @@ export default definePlugin((nitroApp) => {
         beforeCallNode = nodeRes && !nodeRes.headersSent ? snapshotNodeResponse(nodeRes) : undefined
         beforeCallStatus = eventRes?.status
         beforeCallStatusText = eventRes?.statusText
+        beforeCallEnded = snapshotEndedResponse(event)
       }
 
-      const payload = attachLegacyHookRunner({
-        get body () {
-          if (streamed) {
-            report('NUXT_E8011', hook)
-          }
-          return outerCurrentBody
-        },
-        set body (value: unknown) {
-          if (streamed || value !== outerCurrentBody) {
-            outerBodyReplaced = true
-            report('NUXT_E8008', hook)
-          }
-          outerCurrentBody = value
-        },
-        /** The Nitro v3 response, for hooks that need the real thing. */
-        response,
-      }, async (listener) => {
+      const beginIsolatedAttempt = () => {
         flushOuter(true)
         const beforeEvent = eventHeaders ? snapshotHeaders(eventHeaders) : undefined
         const beforeResponse = snapshotHeaders(response.headers)
         const beforeNode = nodeRes && !nodeRes.headersSent ? snapshotNodeResponse(nodeRes) : undefined
         const beforeStatus = eventRes?.status
         const beforeStatusText = eventRes?.statusText
+        const beforeEnded = snapshotEndedResponse(event)
         let bodyReplaced = false
+        let writeIntercepted = false
         let currentBody = body
+        const uninstallInterceptor = installResponseWriteInterceptor(event, () => {
+          writeIntercepted = true
+        })
         const legacyResponse = {
           get body () {
             if (streamed) {
@@ -150,12 +149,14 @@ export default definePlugin((nitroApp) => {
           response,
         }
 
-        let succeeded = false
-        try {
-          await listener(event, legacyResponse)
-          succeeded = true
-        } finally {
-          if (bodyReplaced) {
+        const finish = (succeeded: boolean) => {
+          uninstallInterceptor()
+          const endedDuringRun = writeIntercepted || hasNewEndedResponse(beforeEnded, event)
+          if (endedDuringRun) {
+            report('NUXT_E8008', hook)
+          }
+          if (bodyReplaced || endedDuringRun) {
+            restoreEndedResponse(beforeEnded, event)
             if (beforeEvent && eventHeaders) {
               restoreHeaders(beforeEvent, eventHeaders)
             }
@@ -177,13 +178,57 @@ export default definePlugin((nitroApp) => {
           }
           refreshOuter()
         }
+
+        return { legacyResponse, finish }
+      }
+
+      const payload = attachLegacyHookRunner({
+        get body () {
+          if (streamed) {
+            report('NUXT_E8011', hook)
+          }
+          return outerCurrentBody
+        },
+        set body (value: unknown) {
+          if (streamed || value !== outerCurrentBody) {
+            outerBodyReplaced = true
+            report('NUXT_E8008', hook)
+          }
+          outerCurrentBody = value
+        },
+        /** The Nitro v3 response, for hooks that need the real thing. */
+        response,
+      }, async (listener) => {
+        const { legacyResponse, finish } = beginIsolatedAttempt()
+        let succeeded = false
+        try {
+          await listener(event, legacyResponse)
+          succeeded = true
+        } finally {
+          finish(succeeded)
+        }
+      }, (callback: (ctx: HookLifecycleContext) => void, ctx: HookLifecycleContext) => {
+        const { legacyResponse, finish } = beginIsolatedAttempt()
+        const args = [...ctx.args]
+        args[1] = legacyResponse
+        let succeeded = false
+        try {
+          callback({ ...ctx, args })
+          succeeded = true
+        } finally {
+          finish(succeeded)
+        }
       })
 
+      const uninstallOuterInterceptor = installResponseWriteInterceptor(event, () => {
+        outerWriteIntercepted = true
+      })
       let callSucceeded = false
       try {
         await hooks.callHook(hook, event, payload)
         callSucceeded = true
       } finally {
+        uninstallOuterInterceptor()
         flushOuter(callSucceeded)
       }
     }

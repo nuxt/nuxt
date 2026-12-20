@@ -1,5 +1,11 @@
 import { nitroCompatServerDiagnostics } from './diagnostics.ts'
 
+export interface HookLifecycleContext {
+  name: string
+  args: any[]
+  context: Record<string, any>
+}
+
 interface Hooks {
   hook: (name: any, fn: any) => () => void
   removeHook?: (name: any, fn: any) => void
@@ -22,13 +28,22 @@ const RUNNER_ARG_INDEX: Record<string, number> = {
 const kListening = Symbol.for('nuxt.compat.hook-listeners')
 const kBridged = Symbol.for('nuxt.compat.hook-bridge')
 const kRunLegacyListener = Symbol.for('nuxt.compat.run-legacy-listener')
+const kRunLegacyLifecycle = Symbol.for('nuxt.compat.run-legacy-lifecycle')
 
 export interface LegacyHookRunner {
   [kRunLegacyListener]: (listener: (...args: any[]) => unknown) => unknown
+  [kRunLegacyLifecycle]?: (callback: (ctx: HookLifecycleContext) => void, ctx: HookLifecycleContext) => void
 }
 
-export function attachLegacyHookRunner<T extends object> (target: T, run: (listener: (...args: any[]) => unknown) => unknown): T & LegacyHookRunner {
+export function attachLegacyHookRunner<T extends object> (
+  target: T,
+  run: (listener: (...args: any[]) => unknown) => unknown,
+  runLifecycle?: (callback: (ctx: HookLifecycleContext) => void, ctx: HookLifecycleContext) => void,
+): T & LegacyHookRunner {
   Object.defineProperty(target, kRunLegacyListener, { value: run, configurable: true })
+  if (runLifecycle) {
+    Object.defineProperty(target, kRunLegacyLifecycle, { value: runLifecycle, configurable: true })
+  }
   return target as T & LegacyHookRunner
 }
 
@@ -74,10 +89,16 @@ export function observeLegacyHooks (hooks: Hooks | undefined): void {
   const listeners = new Map<string, ObservedListener[]>()
   Object.defineProperty(hooks, kListening, { value: listeners, configurable: true })
 
-  // adopt listeners already registered before observation began so they are tracked and wrapped too
-  const existingHooks = (hooks as unknown as { _hooks?: Record<string, unknown[] | undefined> })._hooks
-  if (existingHooks && typeof existingHooks === 'object') {
-    for (const [name, fns] of Object.entries(existingHooks)) {
+  // adopt listeners already registered before observation began; lifecycle callbacks are
+  // isolated at invocation time in `callHookWith` so their unregister identities stay intact
+  const internalHooks = hooks as unknown as {
+    _hooks?: Record<string, unknown[] | undefined>
+    _before?: Array<(ctx: HookLifecycleContext) => void>
+    _after?: Array<(ctx: HookLifecycleContext) => void>
+    callHookWith?: (caller: (...args: any[]) => any, name: string, args: any[]) => any
+  }
+  if (internalHooks._hooks && typeof internalHooks._hooks === 'object') {
+    for (const [name, fns] of Object.entries(internalHooks._hooks)) {
       if (!Array.isArray(fns) || fns.length === 0) {
         continue
       }
@@ -93,6 +114,39 @@ export function observeLegacyHooks (hooks: Hooks | undefined): void {
       if (tracked.length > 0) {
         listeners.set(name, tracked)
       }
+    }
+  }
+
+  const callHookWith = internalHooks.callHookWith?.bind(hooks)
+  if (callHookWith) {
+    internalHooks.callHookWith = (caller, name, args) => {
+      const runnerIndex = RUNNER_ARG_INDEX[name]
+      const runner = runnerIndex !== undefined ? args[runnerIndex] as Partial<LegacyHookRunner> | undefined : undefined
+      const runLifecycle = runner && typeof runner[kRunLegacyLifecycle] === 'function'
+        ? runner[kRunLegacyLifecycle]
+        : undefined
+      if (!runLifecycle || !internalHooks._hooks || (!internalHooks._before && !internalHooks._after)) {
+        return callHookWith(caller, name, args)
+      }
+      const ctx: HookLifecycleContext = { name, args, context: {} }
+      const runList = (callbacks: Array<(ctx: HookLifecycleContext) => void> | undefined) => {
+        if (!callbacks) {
+          return
+        }
+        for (const callback of [...callbacks]) {
+          if (typeof callback === 'function') {
+            runLifecycle(callback, ctx)
+          }
+        }
+      }
+      runList(internalHooks._before)
+      const fns = internalHooks._hooks[name]
+      const result = caller(Array.isArray(fns) ? [...fns] : [], args, name)
+      if (result && typeof result.then === 'function') {
+        return Promise.resolve(result).finally(() => runList(internalHooks._after))
+      }
+      runList(internalHooks._after)
+      return result
     }
   }
 
