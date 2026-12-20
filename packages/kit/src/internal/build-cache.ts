@@ -32,10 +32,12 @@ export function getBuildCacheDir (nuxt: Nuxt): string {
  * @internal
  */
 export function isBuildCacheEnabled (nuxt: Nuxt): boolean {
-  const analyze = nuxt.options.build.analyze
-  const analyzing = typeof analyze === 'object' ? !!analyze.enabled : !!analyze
-  return !nuxt.options._prepare && !nuxt.options.dev && !!nuxt.options.experimental.buildCache && !analyzing
+  const analyze = nuxt.options.build?.analyze
+  const analyzing = typeof analyze === 'object' ? !!analyze?.enabled : !!analyze
+  return !nuxt.options._prepare && !nuxt.options.dev && !!nuxt.options.experimental?.buildCache && !analyzing
 }
+
+const buildInputs = new WeakMap<Nuxt, Map<string, Set<string>>>()
 
 /**
  * Record files that an environment's build read, so that the build cache only reuses its output
@@ -44,11 +46,15 @@ export function isBuildCacheEnabled (nuxt: Nuxt): boolean {
  * @internal
  */
 export function addBuildInputs (nuxt: Nuxt, environment: string, files: Iterable<string>): void {
-  nuxt._buildInputs ??= new Map()
-  let inputs = nuxt._buildInputs.get(environment)
+  let byEnv = buildInputs.get(nuxt)
+  if (!byEnv) {
+    byEnv = new Map()
+    buildInputs.set(nuxt, byEnv)
+  }
+  let inputs = byEnv.get(environment)
   if (!inputs) {
     inputs = new Set()
-    nuxt._buildInputs.set(environment, inputs)
+    byEnv.set(environment, inputs)
   }
   for (const id of files) {
     const file = id.replace(QUERY_RE, '')
@@ -56,6 +62,15 @@ export function addBuildInputs (nuxt: Nuxt, environment: string, files: Iterable
       inputs.add(file)
     }
   }
+}
+
+/**
+ * Files recorded by {@link addBuildInputs} for the given environment.
+ *
+ * @internal
+ */
+export function getBuildInputs (nuxt: Nuxt, environment: string): ReadonlySet<string> | undefined {
+  return buildInputs.get(nuxt)?.get(environment)
 }
 
 const QUERY_RE = /\?.*$/

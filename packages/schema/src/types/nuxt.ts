@@ -395,16 +395,6 @@ export interface Nuxt {
    * @internal
    */
   '_clientBuild'?: Promise<void>
-  /**
-   * Files read by the build that the build cache validates before it reuses the build, by environment name.
-   * @internal
-   */
-  '_buildInputs'?: Map<string, Set<string>>
-  /**
-   * When the build started, as recorded in the app manifest. A build cache hit restores it with the build id.
-   * @internal
-   */
-  '_buildTimestamp'?: number
 
   /**
    * The configured server builder, loaded before modules are installed. `name` is the

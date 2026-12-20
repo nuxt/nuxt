@@ -866,10 +866,21 @@ export function resolveBuildId (nuxt: Nuxt): string {
   return nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
 }
 
+const buildTimestamps = new WeakMap<Nuxt, number>()
+
 /** When the build with the id {@link resolveBuildId} returns started, for the app manifest. */
 export function resolveBuildTimestamp (nuxt: Nuxt): number {
-  nuxt._buildTimestamp ??= Date.now()
-  return nuxt._buildTimestamp
+  let timestamp = buildTimestamps.get(nuxt)
+  if (timestamp === undefined) {
+    timestamp = Date.now()
+    buildTimestamps.set(nuxt, timestamp)
+  }
+  return timestamp
+}
+
+/** Restore the build timestamp recorded for a cached build. */
+export function setBuildTimestamp (nuxt: Nuxt, timestamp: number): void {
+  buildTimestamps.set(nuxt, timestamp)
 }
 
 /** The values the build gives the paths in `getBuildTimeRuntimeConfigPaths`. */

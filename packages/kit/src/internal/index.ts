@@ -36,7 +36,7 @@ export { resolvePackageDeclaration } from './package-declaration.ts'
 export { hasOwnSubpathImport } from './subpath-imports.ts'
 
 export { isInsideNodeModules, isWithinDir } from './paths.ts'
-export { addBuildInputs, getBuildCacheDir, getDependencyHash, hashBuildValue, isBuildCacheEnabled } from './build-cache.ts'
+export { addBuildInputs, getBuildCacheDir, getBuildInputs, getDependencyHash, hashBuildValue, isBuildCacheEnabled } from './build-cache.ts'
 export { resolveTypeImportSpecifier } from './type-specifier.ts'
 
 export { resolveAppEntry } from './app-entry.ts'
@@ -92,5 +92,5 @@ export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 
-export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveBuildId, resolveBuildTimestamp, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
+export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveBuildId, resolveBuildTimestamp, resolveRuntimeConfig, runtimeConfigSchemaToType, setBuildTimestamp } from './runtime-config.ts'
 export type { NuxtServerRuntime, NuxtServerRuntimeModule, RendererConfigName, ServerRuntimeOptions } from './renderer.ts'

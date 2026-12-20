@@ -11,8 +11,9 @@ import { useNuxt } from '../context.ts'
 
 type PartialServerBuild = Partial<Omit<NuxtServerBuild, 'input' | 'output' | 'capabilities' | 'buildsSeparately'>> & {
   input?: Partial<NuxtServerBuild['input']>
-  output?: Partial<NuxtServerBuild['output']>
+  output?: Partial<NuxtServerBuild['output']> & { serverDir?: () => string }
   capabilities?: Partial<NuxtServerBuild['capabilities']>
+  getServerBuildCacheKey?: (environment: Parameters<NonNullable<NuxtServerBuild['canReuseSsrBuild']>>[0]) => Promise<string | undefined>
 }
 
 /**
