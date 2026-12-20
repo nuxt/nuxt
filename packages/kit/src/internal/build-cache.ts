@@ -84,7 +84,10 @@ function stableStringify (value: unknown, seen: WeakSet<object>): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value)
   }
-  if (value instanceof RegExp || value instanceof URL || value instanceof Date) {
+  if (value instanceof Date) {
+    return JSON.stringify(Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString())
+  }
+  if (value instanceof RegExp || value instanceof URL) {
     return JSON.stringify(value.toString())
   }
   if (seen.has(value)) {
