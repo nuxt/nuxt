@@ -2,6 +2,7 @@ import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
 import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
+import { isIslandsV2 } from '../islands-v2/options.ts'
 import type { Component, ComponentMeta, NuxtApp, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
@@ -35,6 +36,12 @@ export default defineNuxtPlugin({
   name: 'nuxt:global-components',
 })
 `
+
+const emptyComponentsIslands = [
+  'export const islandComponents = Object.create(null)',
+  'export const pageIslandRoutes = Object.create(null)',
+  'export const providePageIslandDepth = () => {}',
+].join('\n')
 
 export const componentsPluginTemplate: NuxtPluginTemplate = {
   filename: 'components.plugin.mjs',
@@ -89,11 +96,11 @@ export const componentNamesTemplate: NuxtTemplate = {
 }
 
 export const componentsIslandsTemplate: NuxtTemplate = {
-  filename: 'components.islands.mjs',
+  filename: 'components.islands.server.mjs',
   dependsOn: [],
   getContents ({ app, nuxt }) {
     if (!nuxt.options.experimental.componentIslands) {
-      return 'export const islandComponents = Object.create(null)\nexport const pageIslandRoutes = Object.create(null)\nexport const providePageIslandDepth = () => {}'
+      return emptyComponentsIslands
     }
 
     const components = app.components
@@ -139,6 +146,22 @@ export const componentsIslandsTemplate: NuxtTemplate = {
         : 'export const providePageIslandDepth = () => {}',
     ].join('\n')
   },
+}
+
+// Legacy islands keep the server entries in the client so Vite builds their dev module graph.
+// See nuxt/nuxt#24584. Islands v2 refuses those loads on the client, so it gets an empty module.
+export const componentsIslandsClientTemplate: NuxtTemplate = {
+  filename: 'components.islands.client.mjs',
+  dependsOn: [],
+  getContents: ctx => isIslandsV2(ctx.nuxt.options)
+    ? emptyComponentsIslands
+    : componentsIslandsTemplate.getContents!(ctx),
+}
+
+export const componentsIslandsCompatTemplate: NuxtTemplate = {
+  filename: 'components.islands.mjs',
+  dependsOn: [],
+  getContents: () => 'export * from \'#build/components.islands\'\n',
 }
 
 const NON_VUE_RE = /\b\.(?!vue)\w+$/g

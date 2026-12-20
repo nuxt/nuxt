@@ -18,6 +18,9 @@ import { VALID_MANIFEST_KEYS, getRouteRulesMatching, reportChangedRouteRuleKeys 
 import type { RouteRulesRouter } from './utils/route-rules.ts'
 import { findRouterOptionsFileDefining } from '../pages/router-options.ts'
 import { resolveServerBuilderPackage } from './server.ts'
+import { resolveNuxtIslandPath } from '../islands-v2/module.ts'
+import { isIslandsV2 } from '../islands-v2/options.ts'
+import { distDir } from '../dirs.ts'
 import type { Nuxt, NuxtApp, NuxtOptions, NuxtTemplate } from 'nuxt/schema'
 
 const defuPath = resolveModulePath('defu', { try: true, from: import.meta.url }) ?? 'defu'
@@ -53,7 +56,7 @@ export const rootComponentTemplate: NuxtTemplate = {
   dependsOn: [],
   // TODO: fix upstream in vite - this ensures that vite generates a module graph for islands
   // but should not be necessary (and has a warmup performance cost). See https://github.com/nuxt/nuxt/pull/24584.
-  getContents: ctx => (ctx.nuxt.options.dev ? 'import \'#build/components.islands.mjs\';\n' : '') + genExport(ctx.app.rootComponent!, ['default']),
+  getContents: ctx => (ctx.nuxt.options.dev ? 'import \'#build/components.islands\';\n' : '') + genExport(ctx.app.rootComponent!, ['default']),
 }
 // TODO: Use an alias
 export const errorComponentTemplate: NuxtTemplate = {
@@ -76,6 +79,35 @@ export const islandRendererTemplate: NuxtTemplate = {
       'export default IslandRenderer',
     ].join('\n')
   },
+}
+export const nuxtIslandTemplate: NuxtTemplate = {
+  filename: 'nuxt-island.mjs',
+  dependsOn: [],
+  getContents: ctx => genExport(resolveNuxtIslandPath(ctx.nuxt), ['default']),
+}
+export const islandSlotsClientTemplate: NuxtTemplate = {
+  filename: 'island-slots.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export const renderIslandSlots = () => null',
+}
+export const islandSlotsServerTemplate: NuxtTemplate = {
+  filename: 'island-slots.server.mjs',
+  dependsOn: [],
+  getContents: ctx => ctx.nuxt.options.experimental.componentIslands
+    ? genExport(resolve(distDir, 'islands-v2/runtime/utils/render-island-slots'), ['renderIslandSlots'])
+    : 'export const renderIslandSlots = () => null',
+}
+export const islandSsrClientTemplate: NuxtTemplate = {
+  filename: 'island-ssr.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export const prerenderRoutes = () => {}\nexport const useRequestFetch = () => undefined',
+}
+export const islandSsrServerTemplate: NuxtTemplate = {
+  filename: 'island-ssr.server.mjs',
+  dependsOn: [],
+  getContents: ctx => ctx.nuxt.options.experimental.componentIslands
+    ? genExport(resolve(distDir, 'app/composables/ssr'), ['prerenderRoutes', 'useRequestFetch'])
+    : 'export const prerenderRoutes = () => {}\nexport const useRequestFetch = () => undefined',
 }
 // TODO: Use an alias
 export const testComponentWrapperTemplate: NuxtTemplate = {
@@ -785,7 +817,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const appManifest = ${!!ctx.nuxt.options.experimental.appManifest}`,
       `export const serverPathFallback = ${!!ctx.nuxt.options.experimental.serverPathFallback}`,
       `export const remoteComponentIslands = ${typeof ctx.nuxt.options.experimental.componentIslands === 'object' && ctx.nuxt.options.experimental.componentIslands.remoteIsland}`,
-      `export const selectiveClient = ${typeof ctx.nuxt.options.experimental.componentIslands === 'object' && Boolean(ctx.nuxt.options.experimental.componentIslands.selectiveClient)}`,
+      `export const selectiveClient = ${typeof ctx.nuxt.options.experimental.componentIslands === 'object' && !isIslandsV2(ctx.nuxt.options) && Boolean(ctx.nuxt.options.experimental.componentIslands.selectiveClient)}`,
       `export const devPagesDir = ${ctx.nuxt.options.dev ? JSON.stringify(ctx.nuxt.options.dir.pages) : 'null'}`,
       `export const devRootDir = ${ctx.nuxt.options.dev ? JSON.stringify(ctx.nuxt.options.rootDir) : 'null'}`,
       `export const nuxtLinkDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.nuxtLink)}`,
@@ -820,6 +852,8 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const hasParallelPlugins = ${pluginsUse('parallel')}`,
       `export const hasPluginHooks = ${pluginsUse('hasHooks')}`,
       `export const hasIslandOptOutPlugins = ${pluginsUse('hasEnv')}`,
+      `export const islandsV2Enabled = ${componentIslands && isIslandsV2(ctx.nuxt.options)}`,
+      `export const islandTeleports = ${componentIslands && !isIslandsV2(ctx.nuxt.options)}`,
     ].join('\n\n')
   },
 }
@@ -829,8 +863,15 @@ const DECLARATION_RE = /\.d\.[cm]?ts$/
 export const buildTypeTemplate: NuxtTemplate = {
   filename: 'types/build.d.ts',
   dependsOn: [],
-  getContents ({ app }) {
+  getContents ({ app, nuxt }) {
     let declarations = ''
+
+    if (nuxt.options.experimental.componentIslands) {
+      declarations += 'declare module "#build/island-slots";\ndeclare module "#build/island-ssr";\n'
+      if (isIslandsV2(nuxt.options)) {
+        declarations += 'declare module "#islands-v2-manifest";\n'
+      }
+    }
 
     for (const file of app.templates) {
       if (file.write || !file.filename || DECLARATION_RE.test(file.filename)) {

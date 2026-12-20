@@ -10,6 +10,58 @@ import { toArray } from '../utils'
 import type { NuxtApp } from '../nuxt'
 import { START_LOCATION } from '#build/pages'
 import { rawVaporSlotKey } from '#build/nuxt.config.mjs'
+import { VUE_SCOPE_ID_RE } from './island-shared'
+
+// Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.
+const ISLAND_SCOPE_ID_RE = /^<[a-z][\w:-]*/i
+
+/**
+ * Add the parent's scope id to an island's root tag, reporting an invalid one in dev.
+ * A root comment, such as a fragment or a marker, is left untouched as it has no tag.
+ */
+export function withIslandScopeId (html: string, scopeId: string | null | undefined): string {
+  if (!scopeId) { return html }
+  if (!VUE_SCOPE_ID_RE.test(scopeId)) {
+    if (import.meta.dev) {
+      renderDiagnostics.NUXT_E4019({ scopeId })
+    }
+    return html
+  }
+  if (!html.startsWith('<') || html.startsWith('<!--')) { return html }
+  return html.replace(ISLAND_SCOPE_ID_RE, full => full + ' ' + scopeId)
+}
+
+/**
+ * Remove a parent's scope id from an island's root opening tag before caching the HTML across instances.
+ */
+const HTML_ATTR_RE = /(\s+)([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g
+
+export function stripIslandScopeId (html: string, scopeId: string | null | undefined): string {
+  if (!scopeId || !VUE_SCOPE_ID_RE.test(scopeId) || !html.startsWith('<') || html.startsWith('<!--')) {
+    return html
+  }
+  const tagEnd = openTagEnd(html)
+  if (tagEnd === -1) { return html }
+  const openTag = html.slice(0, tagEnd + 1)
+  const stripped = openTag.replace(HTML_ATTR_RE, (attribute, _space, name: string) => name === scopeId ? '' : attribute)
+  return stripped === openTag ? html : stripped + html.slice(tagEnd + 1)
+}
+
+// The `>` closing the opening tag, skipping any inside a quoted attribute value.
+function openTagEnd (html: string): number {
+  let quote: string | undefined
+  for (let i = 1; i < html.length; i++) {
+    const char = html[i]
+    if (quote) {
+      if (char === quote) { quote = undefined }
+    } else if (char === '"' || char === '\'') {
+      quote = char
+    } else if (char === '>') {
+      return i
+    }
+  }
+  return -1
+}
 
 /**
  * Internal utility
