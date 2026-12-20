@@ -82,8 +82,8 @@ const JS_MIME_TYPES = new Set([
   'text/x-javascript',
 ])
 
-const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style(?:\s[^>]*)?>/gi
-const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script(?:\s[^>]*)?>/gi
+const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style(?:[\s/][^>]*)?>/gi
+const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/gi
 const SRC_ATTR_RE = /(?:^|\s)src\s*=/i
 const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 

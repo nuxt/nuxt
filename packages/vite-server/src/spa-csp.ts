@@ -199,7 +199,7 @@ function transformHtmlElements (
     pos = tagEnd + 1
 
     if (tagName === 'script' || tagName === 'style') {
-      const closeRe = tagName === 'script' ? /<\/script(?:\s[^>]*)?>/gi : /<\/style(?:\s[^>]*)?>/gi
+      const closeRe = tagName === 'script' ? /<\/script(?:[\s/][^>]*)?>/gi : /<\/style(?:[\s/][^>]*)?>/gi
       closeRe.lastIndex = pos
       const closeMatch = closeRe.exec(html)
       if (!closeMatch) {

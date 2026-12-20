@@ -163,5 +163,10 @@ describe('vite-server static SPA CSP', () => {
     expect(out2).toContain(`<meta property="csp-nonce" nonce="${nonce2}">`)
     expect(out2).toContain(`<style nonce="${nonce2}">.a{}</style>`)
     expect(out2).toContain(`<script nonce="${nonce2}">window.tpl="<style>.x{}</style>"</script>`)
+
+    const slashHtml = '<html><head><meta charset="utf-8"></head><body><script type="application/json">{}</script/><script type="module" src="/entry.js"></script></body></html>'
+    const headers3 = new Headers()
+    const { html: out3, nonce: nonce3 } = applyDevSpaCsp(slashHtml, nuxt, headers3)
+    expect(out3).toContain(`<script type="module" src="/entry.js" nonce="${nonce3}"></script>`)
   })
 })

@@ -305,6 +305,10 @@ describe('compileCspRendererConfig', () => {
     expect(scriptHashes).toEqual([expectedScript])
     expect(styleHashes).toEqual([expectedStyle])
 
+    const slashClosed = extractStaticHtmlHashes('<style>a{}</style/><script>window.a=1</script/><script>window.b=1</script>', 'sha256')
+    expect(slashClosed.styleHashes).toHaveLength(1)
+    expect(slashClosed.scriptHashes).toHaveLength(2)
+
     const cfg = compileCspRendererConfig(mockNuxt({ csp: resolveCsp(true) }), { spaTemplate: html })
     const header = cfg.policy!.nonceParts!.join('N')
     expect(header).toContain(`script-src 'strict-dynamic' ${expectedScript} 'nonce-N'`)
