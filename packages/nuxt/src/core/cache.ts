@@ -906,8 +906,9 @@ async function restoreEntries (cwd: string, files: TarEntries): Promise<boolean>
       // Stat before open('w') since it truncates the file
       const existingStats = await stat(filePath).catch(() => null)
       const needsExec = mode !== undefined && (mode & 0o111) !== 0
+      const modeChanged = mode !== undefined && existingStats !== null && (existingStats.mode & 0o111) !== (mode & 0o111)
       if (existingStats?.isFile() && existingStats.size === data.byteLength && Buffer.from(data).equals(await readFile(filePath))) {
-        if (mode !== undefined && (existingStats.mode & 0o111) !== (mode & 0o111)) {
+        if (modeChanged) {
           await chmod(filePath, mode & 0o777)
         }
         return
@@ -916,7 +917,7 @@ async function restoreEntries (cwd: string, files: TarEntries): Promise<boolean>
       await fd.writeFile(data)
       await fd.close()
       fd = undefined
-      if (needsExec) {
+      if (mode !== undefined && (needsExec || modeChanged)) {
         await chmod(filePath, mode & 0o777)
       }
       if (mtime) {
