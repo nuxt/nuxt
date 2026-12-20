@@ -246,6 +246,8 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
 
     const cold = await buildOnce()
     expect(cold.built).toContain('ssr')
+    const coldNitroInfo = JSON.parse(await readFile(join(rootDir, '.output/nitro.json'), 'utf-8'))
+    expect(coldNitroInfo.serverEntry).toBeTruthy()
     await rm(join(rootDir, '.output'), { recursive: true, force: true })
 
     const cached = await buildOnce()
@@ -253,6 +255,8 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     expect(cached.built).not.toContain('client')
     expect(cached.built).not.toContain('ssr')
     expect(cached.built).not.toContain('nitro')
+    const cachedNitroInfo = JSON.parse(await readFile(join(rootDir, '.output/nitro.json'), 'utf-8'))
+    expect(cachedNitroInfo.serverEntry).toBe(coldNitroInfo.serverEntry)
     expect(await renderIndex(join(rootDir, '.output'))).toContain('hello')
   })
 

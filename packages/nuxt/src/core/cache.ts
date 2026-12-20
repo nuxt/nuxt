@@ -32,6 +32,17 @@ interface CacheManifest {
   archive: string
 }
 
+interface CachedEntryChunk {
+  type: 'chunk'
+  isEntry: true
+  fileName: string
+  facadeModuleId?: string | null
+}
+
+interface ServerCacheManifest extends CacheManifest {
+  entries?: CachedEntryChunk[]
+}
+
 interface VueCacheManifest extends CacheManifest {
   buildId: string
   timestamp: number
@@ -63,6 +74,7 @@ export async function getVueHash (nuxt: Nuxt) {
   let serverCache: { key: string, environment: string } | undefined
   let serverRestored = false
   let serverArchive: Promise<Uint8Array | undefined> | undefined
+  let serverEntryChunks: CachedEntryChunk[] | undefined
   let ssrRebuilt = false
 
   async function writeBuildDirArchive () {
@@ -119,7 +131,8 @@ export async function getVueHash (nuxt: Nuxt) {
         version: nuxt._version,
         files: await hashBuildInputs(nuxt, [serverCache.environment], key.files),
         archive,
-      } satisfies CacheManifest))
+        entries: serverEntryChunks,
+      } satisfies ServerCacheManifest))
       consola.debug(`Cached server build in \`${Date.now() - start}ms\`.`)
     },
     async restoreCache () {
@@ -206,8 +219,9 @@ export async function getVueHash (nuxt: Nuxt) {
                 if (options.restore) {
                   await restoreClient()
                 }
-                if (await restoreServerBuild(environment)) {
-                  return { output: [] } as unknown as Awaited<ReturnType<typeof build>>
+                const restoredOutput = await restoreServerBuild(environment)
+                if (restoredOutput) {
+                  return restoredOutput as unknown as Awaited<ReturnType<typeof build>>
                 }
                 // Snapshot the client output as soon as it is built, with whatever plugins wrote
                 // beside the bundle, alongside the server build, and before the server builder
@@ -223,6 +237,7 @@ export async function getVueHash (nuxt: Nuxt) {
                 const output = await build(environment)
                 const serverOutputDir = serverBuild.output.serverDir?.()
                 if (serverCache?.environment === environment.name && serverOutputDir) {
+                  serverEntryChunks = extractEntryChunks(output)
                   serverArchive = packDir(serverOutputDir, ['**/*'], true).catch(() => undefined)
                 }
                 await waitForClientSnapshot()
@@ -233,13 +248,13 @@ export async function getVueHash (nuxt: Nuxt) {
                 const serverOutputDir = serverBuild.output.serverDir?.()
                 const serverKey = serverOutputDir && environment.name !== 'client' && await serverBuild.getServerBuildCacheKey?.(environment)
                 if (!serverOutputDir || !serverKey) {
-                  return false
+                  return undefined
                 }
                 serverCache = { key: hashValue([hash, templates, serverKey]), environment: environment.name }
-                const serverManifest = options.restore ? await readValidManifest(nuxt, join(serverDir, serverCache.key + '.json')) : undefined
+                const serverManifest = options.restore ? await readValidManifest<ServerCacheManifest>(nuxt, join(serverDir, serverCache.key + '.json')) : undefined
                 const entries = serverManifest && await readTar(join(serverDir, serverManifest.archive))
                 if (!entries) {
-                  return false
+                  return undefined
                 }
                 const start = Date.now()
                 await emptyDir(serverOutputDir)
@@ -250,7 +265,7 @@ export async function getVueHash (nuxt: Nuxt) {
                 environment.isBuilt = true
                 serverRestored = true
                 consola.success(`Restored server build from cache in \`${Date.now() - start}ms\`.`)
-                return true
+                return { output: serverManifest.entries ?? [] }
               }
             },
           },
@@ -378,6 +393,25 @@ export function recordBundlerInputs (nuxt: Nuxt) {
   nuxt.hook('webpack:compiled', record)
   nuxt.hook('rspack:compiled', record)
   nuxt.hook('rsbuild:compiled', record)
+}
+
+function extractEntryChunks (output: unknown): CachedEntryChunk[] {
+  const outputs = Array.isArray(output) ? output : [output]
+  const chunks: CachedEntryChunk[] = []
+  for (const item of outputs) {
+    if (!item || typeof item !== 'object' || !('output' in item) || !Array.isArray(item.output)) { continue }
+    for (const chunk of item.output) {
+      if (chunk?.type === 'chunk' && chunk.isEntry && typeof chunk.fileName === 'string') {
+        chunks.push({
+          type: 'chunk',
+          isEntry: true,
+          fileName: chunk.fileName,
+          ...(chunk.facadeModuleId !== undefined ? { facadeModuleId: chunk.facadeModuleId } : {}),
+        })
+      }
+    }
+  }
+  return chunks
 }
 
 async function emptyDir (dir: string) {
