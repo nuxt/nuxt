@@ -612,6 +612,31 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should only reference the types of a module registered by name that resolves outside the project root', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      'packages/linked-module/package.json': { name: 'linked-module', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
+      'packages/linked-module/dist/module.mjs': 'export default {}',
+      'packages/linked-module/dist/module.d.mts': 'export {}\n',
+      'packages/linked-module/dist/module.d.cts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      await fsp.mkdir(join(rootDir, 'node_modules'))
+      await fsp.symlink(join(dir, 'packages/linked-module'), join(rootDir, 'node_modules/linked-module'), 'junction')
+      const { tsConfig, legacyTsConfig, declaration } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(rootDir, 'node_modules')],
+        modules: ['linked-module'],
+        _installedModules: [{ meta: { name: 'linked-module' }, entryPath: 'linked-module', timings: {} }],
+      }))
+      expect(tsConfig.files).toBeUndefined()
+      expect(legacyTsConfig.files).toBeUndefined()
+      expect(declaration).toContain('/// <reference types="linked-module" />')
+    })
+  })
+
   it('should resolve an installed module from the modules directories of the nuxt instance', async () => {
     await withTempDir({
       'app/package.json': '{}',
