@@ -156,7 +156,9 @@ export async function getVueHash (nuxt: Nuxt) {
       if (!entries) {
         return false
       }
-      await restoreEntries(nuxt.options.buildDir, entries)
+      if (!await restoreEntries(nuxt.options.buildDir, entries)) {
+        return false
+      }
       // otherwise the ssr build may still run, and has to provide the outputs derived from it
       if (!cachesClientAssets) {
         await restoreBuildOutputs(nuxt)
@@ -177,7 +179,9 @@ export async function getVueHash (nuxt: Nuxt) {
           if (emptyPublicDir) {
             await emptyDir(publicDir)
           }
-          await restoreEntries(publicDir, clientEntries!)
+          if (!await restoreEntries(publicDir, clientEntries!)) {
+            throw new Error('Failed to restore cached client build output.')
+          }
         })()
         return clientRestore
       }
@@ -258,7 +262,9 @@ export async function getVueHash (nuxt: Nuxt) {
                 }
                 const start = Date.now()
                 await emptyDir(serverOutputDir)
-                await restoreEntries(serverOutputDir, entries)
+                if (!await restoreEntries(serverOutputDir, entries)) {
+                  return undefined
+                }
                 if (environment.name === 'ssr') {
                   await restoreBuildOutputs(nuxt)
                 }
@@ -867,16 +873,18 @@ async function readTar (cacheFile: string): Promise<TarEntries | undefined> {
   }
 }
 
-async function restoreEntries (cwd: string, files: TarEntries) {
+async function restoreEntries (cwd: string, files: TarEntries): Promise<boolean> {
   const cwdWithSlash = resolve(cwd) + '/'
   const validFiles: Array<{ name: string, filePath: string, data: Uint8Array, mtime: number }> = []
   const dirs = new Set<string>()
+  let ok = true
 
   for (const file of files) {
     const name = file.header.name
     const filePath = resolve(cwd, name)
     if (!filePath.startsWith(cwdWithSlash)) {
       buildDiagnostics.NUXT_B1012({ path: name })
+      ok = false
       continue
     }
     dirs.add(dirname(filePath))
@@ -906,11 +914,13 @@ async function restoreEntries (cwd: string, files: TarEntries) {
         await utimes(filePath, new Date(mtime), new Date(mtime))
       }
     } catch (err) {
+      ok = false
       buildDiagnostics.NUXT_B1013({ file: name, cause: err })
     } finally {
       await fd?.close()
     }
   }, 32)
+  return ok
 }
 
 async function packDir (dir: string, patterns: string[], dot: boolean): Promise<Uint8Array> {

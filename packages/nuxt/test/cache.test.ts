@@ -11,6 +11,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
 import { addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
 import { defu } from 'defu'
+import { packTar } from 'modern-tar'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
 
 import { cleanupCaches } from '../src/core/cache.ts'
@@ -880,6 +881,22 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     await rm(outputDir, { recursive: true, force: true })
 
     expect((await buildOnce()).built).toContain('client')
+    expect(await renderIndex(outputDir)).toContain('hello')
+  })
+
+  it('should rebuild the server when restoring a server archive entry fails', async () => {
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server' } }
+    await buildOnce(overrides)
+
+    const serverCacheDir = join(tmpDir, 'node_modules/.cache/nuxt/builds/server')
+    for (const file of await readdir(serverCacheDir)) {
+      if (file.endsWith('.tar')) {
+        await writeFile(join(serverCacheDir, file), await packTar([{ header: { name: '../escape.mjs', size: 1 }, body: new Uint8Array([0]) }]))
+      }
+    }
+    await rm(outputDir, { recursive: true, force: true })
+
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
     expect(await renderIndex(outputDir)).toContain('hello')
   })
 
