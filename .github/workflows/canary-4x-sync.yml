@@ -5,8 +5,9 @@ name: canary-4x-sync
 # nothing tells `main` when a change here will break `4.x` at its next sync. This job syncs `main`
 # into a `4.x` tree and typechecks and tests the result.
 #
-# Runs on a schedule from the default branch, where `schedule` triggers run. On pull requests it
-# runs the sync and the typecheck only, without the fixture legs, and it is not part of `ci-ok`.
+# Runs on a schedule from the default branch, where `schedule` triggers run. A pull request that
+# changes this workflow or its script runs the sync and the typecheck only, without the fixture
+# legs. It is not part of `ci-ok`.
 #
 # `main` is checked out into `main/` and `4.x` into a sibling directory, because the `4.x` suites
 # take the outermost `pnpm-workspace.yaml` above them as the repository root.
@@ -22,9 +23,6 @@ on:
         default: '4.x'
   pull_request:
     paths:
-      - 'packages/kit/src/**'
-      - 'packages/nitro-server/**'
-      - 'packages/nitro-compat/**'
       - 'scripts/canary-4x-sync.ts'
       - '.github/workflows/canary-4x-sync.yml'
 
