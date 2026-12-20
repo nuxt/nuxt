@@ -651,10 +651,14 @@ function normalizeBuildDirValue (value: unknown, replacements: PathReplacements,
     let source = value.source
     for (const [path, replacement] of replacements) {
       const escaped = escapeRE(path)
-      if (source.includes(escaped)) {
-        source = source.replaceAll(escaped, replacement)
+      const regexEscaped = escaped.replaceAll('/', '\\/')
+      const regexReplacement = replacement.replaceAll('/', '\\/')
+      if (source.includes(regexEscaped)) {
+        source = source.replaceAll(regexEscaped, regexReplacement)
+      } else if (source.includes(escaped)) {
+        source = source.replaceAll(escaped, regexReplacement)
       } else if (source.includes(path)) {
-        source = source.replaceAll(path, replacement)
+        source = source.replaceAll(path, regexReplacement)
       }
     }
     return source === value.source ? value : new RegExp(source, value.flags)
@@ -914,9 +918,17 @@ export async function getNitroBuildCacheKey (nuxt: Nuxt, nitro: Nitro, environme
     publicFiles = await hashDirectoryFiles(publicDir, publicDir, isClientAsset)
   }
 
+  const serverAssetFiles: Array<[string, Array<[string, string]>]> = []
+  for (const asset of nitro.options.serverAssets ?? []) {
+    if (!asset?.dir) { continue }
+    const assetDir = resolve(nitro.options.rootDir || nuxt.options.rootDir, asset.dir)
+    serverAssetFiles.push([asset.baseName, await hashDirectoryFiles(assetDir, assetDir, () => false)])
+  }
+
   return hash({
     format: 2,
     publicFiles,
+    serverAssetFiles,
     serveStatic: nitro.options.serveStatic,
     baseURL: nitro.options.baseURL,
     publicAssets: normalizeBuildDirValue(nitro.options.publicAssets, replacements),

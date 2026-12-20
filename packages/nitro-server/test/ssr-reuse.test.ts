@@ -158,4 +158,53 @@ describe('canReuseSsrBuild', () => {
     expect(before).toBeDefined()
     expect(after).not.toBe(before)
   })
+
+  it('should normalise RegExp sources with escaped directory separators when buildDir moves', () => {
+    const first = {
+      root: '/app',
+      define: {},
+      resolve: { noExternal: [/^\/app\/\.nuxt\//] },
+      build: { outDir: '/app/.nuxt/vite/services/ssr' },
+    } as unknown as ResolvedConfig
+    const moved = {
+      root: '/app',
+      define: {},
+      resolve: { noExternal: [/^\/app\/node_modules\/\.cache\/nuxt\/\.nuxt\//] },
+      build: { outDir: '/app/node_modules/.cache/nuxt/.nuxt/vite/services/ssr' },
+    } as unknown as ResolvedConfig
+
+    expect(hashEnvironmentConfig(moved, '/app/node_modules/.cache/nuxt/.nuxt', '/app/.nuxt'))
+      .toBe(hashEnvironmentConfig(first, '/app/.nuxt', '/app/.nuxt'))
+  })
+
+  it('should change the Nitro build cache key when files are added to a serverAssets directory', async () => {
+    await writeSsrOutput('index.mjs')
+    const assetsDir = join(buildDir, 'external-assets')
+    await mkdir(assetsDir, { recursive: true })
+    await writeFile(join(assetsDir, 'a.txt'), 'first')
+    const nuxt = {
+      _version: 'test',
+      options: { rootDir: buildDir, buildId: 'fixed', _layers: [] },
+    } as unknown as Nuxt
+    const nitroWithAssets = {
+      options: {
+        rootDir: buildDir,
+        buildDir,
+        virtual: {},
+        preset: 'node-server',
+        serverAssets: [{ baseName: 'docs', dir: assetsDir }],
+        output: { dir: join(buildDir, '.output'), serverDir: join(buildDir, '.output/server') },
+      },
+    } as unknown as Nitro
+    const env = {
+      name: 'nitro',
+      config: { root: buildDir, define: {}, resolve: {}, build: {} },
+    } as unknown as BuildEnvironment
+
+    const before = await getNitroBuildCacheKey(nuxt, nitroWithAssets, env)
+    await writeFile(join(assetsDir, 'b.txt'), 'second')
+    const after = await getNitroBuildCacheKey(nuxt, nitroWithAssets, env)
+    expect(before).toBeDefined()
+    expect(after).not.toBe(before)
+  })
 })
