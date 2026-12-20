@@ -666,25 +666,33 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
   })
 
   it('should reflect source edits made between `loadNuxt({ ready: false })` and `ready()`', async () => {
-    await buildOnce()
+    const baseOverrides: NuxtConfig = {
+      experimental: { buildCache: true },
+      dev: false,
+      workspaceDir: tmpDir,
+    }
+    const runBuild = async (beforeReady?: () => Promise<void>) => {
+      const built: string[] = []
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        ready: false,
+        overrides: baseOverrides,
+      })
+      nuxt.hook('vite:extendConfig', (config) => {
+        config.plugins!.push({ name: 'record-builds', buildStart () { built.push(this.environment.name) } })
+      })
+      await beforeReady?.()
+      await nuxt.ready()
+      await build(nuxt)
+      return built
+    }
 
-    const built: string[] = []
-    const nuxt = await loadNuxt({
-      cwd: rootDir,
-      ready: false,
-      overrides: {
-        experimental: { buildCache: true },
-        dev: false,
-        workspaceDir: tmpDir,
-        vite: { plugins: [{ name: 'record-deferred-builds', buildStart () { built.push(this.environment.name) } }] },
-      },
-    })
-    await new Promise(resolve => setTimeout(resolve, 50))
-    await writeFile(join(rootDir, 'app.vue'), '<template><div>deferred-edit</div></template>')
-    await nuxt.ready()
-    await build(nuxt)
-
-    expect(built).toContain('client')
+    expect(await runBuild()).toContain('client')
+    expect(await runBuild()).not.toContain('client')
+    expect(await runBuild(async () => {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      await writeFile(join(rootDir, 'app.vue'), '<template><div>deferred-edit</div></template>')
+    })).toContain('client')
     expect(await renderIndex(outputDir)).toContain('deferred-edit')
   })
 
