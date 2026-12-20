@@ -534,6 +534,25 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should add type references for modules registered with options', async () => {
+    const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+      modules: [
+        ['delayed-module-0', { flag: true }],
+        ['@scope/module', { flag: true }],
+        ['./modules/local', { flag: true }],
+        ['~/modules/aliased', { flag: true }],
+        ['/my-app/modules/absolute', { flag: true }],
+        [() => {}, { flag: true }],
+      ],
+    }))
+    for (const contents of [declaration, nodeDeclaration]) {
+      expect(contents.match(/\/\/\/ <reference types="[^"]*" \/>/g)).toEqual([
+        '/// <reference types="delayed-module-0" />',
+        '/// <reference types="@scope/module" />',
+      ])
+    }
+  })
+
   it('should add the declarations of a module registered by a path outside the project root', async () => {
     await withTempDir({
       'shared/module.mjs': 'export default {}',
