@@ -13,7 +13,7 @@ import { rawVaporSlotKey } from '#build/nuxt.config.mjs'
 import { VUE_SCOPE_ID_RE } from './island-shared'
 
 // Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.
-const ISLAND_SCOPE_ID_RE = /^<[a-zA-Z][\w:-]*/
+const ISLAND_SCOPE_ID_RE = /^<[a-z][\w:-]*/i
 
 /**
  * Add the parent's scope id to an island's root tag, reporting an invalid one in dev.
