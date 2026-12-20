@@ -6,7 +6,7 @@ import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { runWithNuxtContext, tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, pageDiagnostics, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRuntimeConfigSchema, isBuildCacheEnabled, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 import type { Nitro } from 'nitropack/types'
 import { resolveModulePath } from 'exsolve'
 
@@ -127,7 +127,10 @@ function createPluginTemplate (mode: 'client' | 'server'): NuxtTemplate {
       const exports: string[] = []
       const imports: string[] = []
       for (const plugin of plugins) {
-        const path = relative(nuxt.options.rootDir, plugin.src)
+        // `buildDir` can move between builds, which must not rename a plugin the build cache compares
+        const path = isBuildCacheEnabled(nuxt) && isWithinDir(plugin.src, nuxt.options.buildDir)
+          ? '#build/' + relative(nuxt.options.buildDir, plugin.src)
+          : relative(nuxt.options.rootDir, plugin.src)
         const variable = genSafeVariableName(filename(plugin.src) || path).replace(PLUGIN_TEMPLATE_RE, '_') + '_' + hash(path).replace(/-/g, '_')
         exports.push(variable)
         imports.push(genImport(plugin.src, variable))

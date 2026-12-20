@@ -10,7 +10,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, nuxtCtx, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, installModules, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, installModules, isBuildCacheEnabled, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -485,8 +485,8 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Restore cached buildId before modules are initialised so that the nitro
   // module (which captures buildId at init time) uses the correct value.
-  if (!nuxt.options._prepare && !nuxt.options.dev && nuxt.options.experimental.buildCache) {
-    nuxt.hooks.hookOnce('modules:before', () => restoreCachedBuildId(nuxt))
+  if (isBuildCacheEnabled(nuxt)) {
+    nuxt.hooks.hookOnce('modules:before', () => restoreCachedBuildId(nuxt).catch(() => {}))
   }
 
   if (opts.ready !== false) {

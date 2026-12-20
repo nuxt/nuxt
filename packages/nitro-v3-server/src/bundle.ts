@@ -24,7 +24,7 @@ import nitroBuilder from '../package.json' with { type: 'json' }
 import { NON_JS_FILE_RE, PATHS_SPECIFIER, distDir, getLayerNodeModulesExcludePattern, getServerReplacements, getSsrResolveConditions, nitroImplicitDependencies, relativeWithDot, sortAliasesByPrecedence, timePluginHooks, toArray, toFsDriverIgnorePatterns, toModulePackageDir, toTranspileNoExternal, usesNitroViteEnvironment, withoutServerDirDeny, withoutWasmConditions } from './utils.ts'
 import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
-import { canReuseSsrBuild, setupNitroViteEnvironment } from './vite.ts'
+import { canReuseSsrBuild, getNitroBuildCacheKey, setupNitroViteEnvironment } from './vite.ts'
 import { addRoute as addRou3Route, createRouter as createRou3Router, findAllRoutes, routeNodeKeys, routeToRegExp } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 // TODO: figure out a good way to share this
@@ -867,6 +867,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     output: {
       dir: () => withoutTrailingSlash(nitro.options.output.dir),
       publicDir: () => withoutTrailingSlash(nitro.options.output.publicDir),
+      serverDir: () => withoutTrailingSlash(nitro.options.output.serverDir),
     },
     capabilities: { server: true, dev: true },
     imports: () => autoImports.getImports(),
@@ -880,7 +881,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     },
     preview: { command: () => nitro.options.commands.preview },
     deploy: { command: () => resolveNitroDeployCommand(nitro.options.commands.deploy, nitro.options) },
-    canReuseSsrBuild: environment => canReuseSsrBuild(nitro, environment),
+    canReuseSsrBuild: environment => canReuseSsrBuild(nitro, environment, nuxt.options.typesDir),
+    getServerBuildCacheKey: environment => getNitroBuildCacheKey(nuxt, nitro, environment),
   }, nuxt)
   await nuxt.callHook('nitro:init', nitro)
 

@@ -4,7 +4,7 @@ import { join, resolve } from 'pathe'
 import { joinURL } from 'ufo'
 import type { NitroConfig } from 'nitropack/types'
 import { addTemplate } from '@nuxt/kit'
-import { isDynamicRouteRuleKey, normalizeRouteRuleKey, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
+import { isDynamicRouteRuleKey, normalizeRouteRuleKey, resolveBuildTimestamp, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { compareRoutes } from 'rou3'
 
@@ -18,7 +18,7 @@ import { relativeWithDot } from './utils.ts'
 export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options: { baseURL: string, typesDir: string }): void {
   const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
   nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
-  const buildTimestamp = Date.now()
+  const buildTimestamp = resolveBuildTimestamp(nuxt)
 
   const manifestPrefix = joinURL(nuxt.options.app.buildAssetsDir, 'builds')
   const tempDir = join(nuxt.options.buildDir, 'manifest')

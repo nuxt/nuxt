@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'pathe'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, getLayerDirectories, logger } from '@nuxt/kit'
-import { assertSupportedRouteRuleKey, bundlerDiagnostics, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
+import { assertSupportedRouteRuleKey, bundlerDiagnostics, hashBuildValue, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import { joinURL } from 'ufo'
@@ -61,7 +61,7 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     label: ssr ? 'Vite server' : 'Vite SPA',
     target: () => deployTarget?.target(),
     targetLabel: 'deploy target',
-    output: { dir: () => outputDir, publicDir: () => publicDir },
+    output: { dir: () => outputDir, publicDir: () => publicDir, serverDir: () => resolve(outputDir, 'server') },
     capabilities: { server: ssr && !prerender, dev: true },
     // `nitropack/runtime` does not resolve in a build without nitro
     runtime: {
@@ -76,6 +76,25 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     preview: {
       command: () => handler && existsSync(handler) ? 'node ./server/index.mjs' : undefined,
       staticDir: () => publicDir,
+    },
+    // the server output is the ssr environment's own, unless a deploy target builds it
+    getServerBuildCacheKey: async (environment) => {
+      if (environment.name !== 'ssr' || !handler || useServerBuild(nuxt).runtime.handler === undefined) {
+        return undefined
+      }
+      const { define, resolve, build } = environment.config
+      const { plugins: _plugins, ...rolldownOptions } = build.rolldownOptions
+      const serverTemplates: Array<[string, string]> = []
+      for (const id of Object.keys(nuxt.options._serverTemplates).sort()) {
+        const template = nuxt.options._serverTemplates[id]!
+        serverTemplates.push([id, typeof template === 'function' ? await template() : template])
+      }
+      return hashBuildValue({
+        environment: { define, resolve, build: { ...build, rolldownOptions } },
+        runtimeConfig: nuxt.options.runtimeConfig,
+        serverTemplates,
+        prerender,
+      }, nuxt.options.buildDir)
     },
   }, nuxt)
   useServerBuild(nuxt).buildsSeparately = false
