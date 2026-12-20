@@ -45,11 +45,6 @@ function setupCsp (nuxt: Nuxt, csp: ReturnType<typeof compileCspRendererConfig>)
   nuxt.hook('modules:done', () => {
     assignCspRouteRuleIds(nuxt)
   })
-  if (nuxt.options.experimental.inlineRouteRules) {
-    nuxt.hook('pages:resolved', () => {
-      assignCspRouteRuleIds(nuxt)
-    })
-  }
 
   if (nuxt.options.dev && !nuxt.options.test) {
     addPlugin({ src: resolve(runtimeDir, 'dev-violations.client'), _skipTypes: true })

@@ -683,8 +683,8 @@ interface IndexedCspRouteRule {
   dynamic: boolean
 }
 
-function collectSortedCspRouteRules (nuxt: Nuxt): { entries: IndexedCspRouteRule[], hasCachedRoutes: boolean, hasTruthyRouteCsp: boolean } {
-  const routeRules = {
+function collectSortedCspRouteRules (nuxt: Nuxt, overrideRouteRules?: Record<string, Record<string, any>>): { entries: IndexedCspRouteRule[], hasCachedRoutes: boolean, hasTruthyRouteCsp: boolean } {
+  const routeRules = overrideRouteRules ?? {
     ...(nuxt.options.routeRules as Record<string, Record<string, any>> | undefined),
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     ...(nuxt.options.nitro?.routeRules as Record<string, Record<string, any>> | undefined),
@@ -748,8 +748,17 @@ function collectSortedCspRouteRules (nuxt: Nuxt): { entries: IndexedCspRouteRule
  * merges the exact matched rule IDs without directive-merge drift.
  * @internal
  */
-export function assignCspRouteRuleIds (nuxt: Nuxt): void {
-  const { entries } = collectSortedCspRouteRules(nuxt)
+export function assignCspRouteRuleIds (nuxt: Nuxt, targetRouteRules?: Record<string, Record<string, any>>): void {
+  const { entries } = collectSortedCspRouteRules(nuxt, targetRouteRules)
+  const active = new Set(entries.map(e => e.ruleObj))
+  const allRules = targetRouteRules ?? (nuxt.options.routeRules as Record<string, Record<string, any>> | undefined)
+  if (allRules) {
+    for (const ruleObj of Object.values(allRules)) {
+      if (ruleObj && typeof ruleObj === 'object' && '~cspRules' in ruleObj && !active.has(ruleObj)) {
+        delete ruleObj['~cspRules']
+      }
+    }
+  }
   for (const entry of entries) {
     entry.ruleObj['~cspRules'] = { [String(entry.id)]: 1 }
   }

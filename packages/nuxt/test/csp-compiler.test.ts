@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 import { addCspSources } from '@nuxt/kit'
-import { assignCspRouteRuleIds, compileCspPolicy, compileCspRendererConfig, extractStaticHtmlHashes } from '@nuxt/kit/internal'
+import { assignCspRouteRuleIds, compileCspPolicy, compileCspRendererConfig, extractStaticHtmlHashes, writeRouteRules } from '@nuxt/kit/internal'
 import { resolveCsp } from '../src/config/resolve/csp.ts'
 import { renderHashTemplate } from '../src/runtime/server/renderer/csp.ts'
 
@@ -408,5 +408,24 @@ describe('compileCspRendererConfig', () => {
     routeRules['POST /method-test'] = { csp: { directives: { 'frame-ancestors': ['\'none\''] } } }
     const cfg = compileCspRendererConfig(mockNuxt({ csp: false, routeRules }))
     expect(Object.keys(cfg.routePolicies || {})).toHaveLength(12)
+  })
+
+  it('stamps ~cspRules markers when writeRouteRules commits inline page rules', () => {
+    const nuxt = mockNuxt({
+      csp: resolveCsp(true),
+      routeRules: {},
+    })
+    writeRouteRules(nuxt, 'app', {
+      '/inline-disabled': { csp: false },
+      '/inline-override': { csp: { directives: { 'img-src': ['https://inline.test'] } } },
+    })
+    const rules = nuxt.options.routeRules as Record<string, any>
+    expect(rules['/inline-disabled']['~cspRules']).toBeDefined()
+    expect(rules['/inline-override']['~cspRules']).toBeDefined()
+    const cfg = compileCspRendererConfig(nuxt)
+    const disabledId = Object.keys(rules['/inline-disabled']['~cspRules'])[0]!
+    const overrideId = Object.keys(rules['/inline-override']['~cspRules'])[0]!
+    expect(cfg.routePolicies?.[disabledId]).toBeNull()
+    expect(cfg.routePolicies?.[overrideId]?.nonceParts?.join('N')).toContain('img-src https://inline.test')
   })
 })
