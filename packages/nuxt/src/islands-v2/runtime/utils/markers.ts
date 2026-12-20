@@ -1,6 +1,6 @@
 import { isPlainObject, isString } from '@vue/shared'
 import type { MarkerSet } from '#app/types'
-import { VUE_SCOPE_ID_RE } from '#app/components/island-shared'
+import { VUE_SCOPE_ID_RE } from '../../../app/components/island-shared'
 import { PROTOTYPE_KEYS } from './marker-nonces'
 
 export type { MarkerSet }
