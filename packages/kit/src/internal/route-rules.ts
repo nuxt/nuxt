@@ -246,7 +246,13 @@ function assertTrailingStarRouteRuleKey (key: string): void {
   }
 }
 
-function routeRuleKeySegments (pattern: string): string[] {
+/**
+ * The segments of a route rule key, with each regex constraint written as `()` and each escaped
+ * character as `~`.
+ *
+ * @internal
+ */
+export function routeRuleKeySegments (pattern: string): string[] {
   return splitRouteConstraints(pattern)
     .map(({ text, constraint }) => constraint ? '()' : text.replace(ESCAPED_CHAR_RE, '~'))
     .join('')
@@ -600,11 +606,20 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): { routes: RouteRulesRoute[
 
 const DYNAMIC_SEGMENT_RE = /[:*(]/
 
+/**
+ * Whether a segment from {@link routeRuleKeySegments} has a param, constraint or wildcard anywhere in it.
+ *
+ * @internal
+ */
+export function isDynamicRouteRuleSegment (segment: string): boolean {
+  return DYNAMIC_SEGMENT_RE.test(segment)
+}
+
 function patternSegmentKinds (pattern: string, star: 'segment' | 'any'): Array<[kind: number, text: string]> {
   return routeRuleKeySegments(pattern).map((segment) => {
     if (SEGMENT_RES[star].catchAll.test(segment)) { return [0, ''] }
     if (star === 'any' && segment === '*') { return [1, ''] }
-    return DYNAMIC_SEGMENT_RE.test(segment) ? [2, ''] : [3, segment]
+    return isDynamicRouteRuleSegment(segment) ? [2, ''] : [3, segment]
   })
 }
 

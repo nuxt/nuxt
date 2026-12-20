@@ -244,6 +244,26 @@ describe('compileCspRendererConfig', () => {
     expect(cfg.routePolicies?.[String(idDisabled)]).toBeNull()
   })
 
+  it('compiles the combined policy for overlapping rules whose segments mix literals and params', () => {
+    const nuxt = mockNuxt({
+      csp: resolveCsp({ reportOnly: true }),
+      routeRules: {
+        '/account-:id': { csp: { reportOnly: false } },
+        '/account-settings': { csp: { directives: { 'img-src': ['\'self\'', 'https://img.test'] } } },
+      },
+    })
+    assignCspRouteRuleIds(nuxt)
+    const cfg = compileCspRendererConfig(nuxt)
+    const idOf = (pattern: string) => Object.keys((nuxt.options.routeRules[pattern] as any)['~cspRules'])[0]
+
+    const policy = cfg.routePolicies?.[`${idOf('/account-:id')},${idOf('/account-settings')}`]
+    expect(policy).toBeDefined()
+    expect(policy!.headerName).toBe('content-security-policy')
+    const header = policy!.nonceParts!.join('N')
+    expect(header).toContain('frame-ancestors \'none\'')
+    expect(header).toContain('img-src \'self\' https://img.test')
+  })
+
   it('preserves empty source-list directives as deny-all instead of dropping them', () => {
     const resolved = resolveCsp({
       preset: 'none',

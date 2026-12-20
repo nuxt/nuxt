@@ -3,7 +3,7 @@ import { compareRoutes } from 'rou3'
 import type { CSPDirectives, CSPHashAlgorithm, CSPNonceDirective, CSPPreset, CSPRouteRule, CSPSourceDirective, CSPSourceMap, CompiledCSPPolicy, CompiledHashTemplate, Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
 
 import { buildDiagnostics } from '../diagnostics/build.ts'
-import { normalizeRouteRuleKey, parseRouteRulesRoute, rankRouteRulePatterns } from './route-rules.ts'
+import { isDynamicRouteRuleSegment, normalizeRouteRuleKey, parseRouteRulesRoute, rankRouteRulePatterns, routeRuleKeySegments } from './route-rules.ts'
 
 const META_FORBIDDEN_DIRECTIVES = new Set(['frame-ancestors', 'report-uri', 'sandbox'])
 
@@ -636,10 +636,6 @@ function applyCspRuleStep (current: ResolvedCSPOptions | false, globalCsp: Resol
   }
 }
 
-function isDynamicSegment (seg: string): boolean {
-  return seg.includes('*') || seg.startsWith(':') || seg.endsWith('?') || seg.endsWith('+') || seg.includes('(')
-}
-
 /**
  * Conservative segment overlap check across all supported route-rule syntaxes
  * (including `**`, named catch-alls `:path*`/`:path+`, optional `:id?`, and encoded-slash
@@ -651,7 +647,7 @@ function canPatternSegmentsOverlap (a: readonly string[], b: readonly string[]):
   for (let i = 0; i < max; i++) {
     const sa = a[i]
     const sb = b[i]
-    if ((sa !== undefined && isDynamicSegment(sa)) || (sb !== undefined && isDynamicSegment(sb))) {
+    if ((sa !== undefined && isDynamicRouteRuleSegment(sa)) || (sb !== undefined && isDynamicRouteRuleSegment(sb))) {
       return true
     }
     if (sa === undefined || sb === undefined) {
@@ -684,7 +680,6 @@ interface IndexedCspRouteRule {
   segments: string[]
   rule: CSPRouteRule
   ruleObj: Record<string, any>
-  dynamic: boolean
 }
 
 function collectSortedCspRouteRules (nuxt: Nuxt, overrideRouteRules?: Record<string, Record<string, any>>): { entries: IndexedCspRouteRule[], hasCachedRoutes: boolean, hasTruthyRouteCsp: boolean } {
@@ -735,17 +730,15 @@ function collectSortedCspRouteRules (nuxt: Nuxt, overrideRouteRules?: Record<str
       idMap.set(key, id)
     }
     const rank = (ranks.get(e.normalizedPath) ?? 0) * 4 + methodPrecedence(e.method) + 1
-    const segments = e.normalizedPath.split('/').filter(Boolean)
     return {
       id,
       rank,
       pattern: e.pattern,
       method: e.method,
       normalizedPath: e.normalizedPath,
-      segments,
+      segments: routeRuleKeySegments(e.normalizedPath),
       rule: e.rule,
       ruleObj: e.ruleObj,
-      dynamic: segments.some(isDynamicSegment),
     }
   })
 
