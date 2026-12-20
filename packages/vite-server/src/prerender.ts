@@ -178,15 +178,6 @@ export async function prerenderRoutes (nuxt: Nuxt, options: { publicDir: string,
 function seedRoutes (nuxt: Nuxt, config: ResolvedPrerenderConfig): Set<string> {
   const routes = new Set<string>(config.routes)
 
-  const errorPageOption = nuxt.options.experimental.prerenderErrorPages
-  const errorPages = errorPageOption === true ? [404] : errorPageOption || []
-  for (const route of ['/200.html', '/404.html']) {
-    routes.add(route)
-  }
-  for (const status of errorPages) {
-    routes.add(`/${status}.html`)
-  }
-
   const rules = nuxt.options.routeRules || {}
   for (const path in rules) {
     if (rules[path]?.prerender && !path.includes('*')) {
@@ -206,6 +197,15 @@ function seedRoutes (nuxt: Nuxt, config: ResolvedPrerenderConfig): Set<string> {
 
   if (!routes.size && config.crawlLinks) {
     routes.add('/')
+  }
+
+  const errorPageOption = nuxt.options.experimental.prerenderErrorPages
+  const errorPages = errorPageOption === true ? [404] : errorPageOption || []
+  for (const route of ['/200.html', '/404.html']) {
+    routes.add(route)
+  }
+  for (const status of errorPages) {
+    routes.add(`/${status}.html`)
   }
 
   return routes

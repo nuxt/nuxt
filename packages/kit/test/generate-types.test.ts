@@ -545,6 +545,25 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should add type references for modules registered with options', async () => {
+    const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+      modules: [
+        ['delayed-module-0', { flag: true }],
+        ['@scope/module', { flag: true }],
+        ['./modules/local', { flag: true }],
+        ['~/modules/aliased', { flag: true }],
+        ['/my-app/modules/absolute', { flag: true }],
+        [() => {}, { flag: true }],
+      ],
+    }))
+    for (const contents of [declaration, nodeDeclaration]) {
+      expect(contents.match(/\/\/\/ <reference types="[^"]*" \/>/g)).toEqual([
+        '/// <reference types="delayed-module-0" />',
+        '/// <reference types="@scope/module" />',
+      ])
+    }
+  })
+
   it('should add the declarations of a module registered by a path outside the project root', async () => {
     await withTempDir({
       'shared/module.mjs': 'export default {}',
@@ -620,6 +639,31 @@ describe('tsConfig generation', () => {
         }))
         expect(tsConfig.files).toEqual(['./nuxt.d.ts', join(moduleDir, 'module.d.mts')])
       }
+    })
+  })
+
+  it('should only reference the types of a module registered by name that resolves outside the project root', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      'packages/linked-module/package.json': { name: 'linked-module', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
+      'packages/linked-module/dist/module.mjs': 'export default {}',
+      'packages/linked-module/dist/module.d.mts': 'export {}\n',
+      'packages/linked-module/dist/module.d.cts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      await fsp.mkdir(join(rootDir, 'node_modules'))
+      await fsp.symlink(join(dir, 'packages/linked-module'), join(rootDir, 'node_modules/linked-module'), 'junction')
+      const { tsConfig, legacyTsConfig, declaration } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(rootDir, 'node_modules')],
+        modules: ['linked-module'],
+        _installedModules: [{ meta: { name: 'linked-module' }, entryPath: 'linked-module', timings: {} }],
+      }))
+      expect(tsConfig.files).toBeUndefined()
+      expect(legacyTsConfig.files).toBeUndefined()
+      expect(declaration).toContain('/// <reference types="linked-module" />')
     })
   })
 

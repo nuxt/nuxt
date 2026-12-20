@@ -475,6 +475,8 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
 
     // no include reaches a module registered by a path outside the project root, so the declarations
     // named after its entry are listed as files instead
+    const resolvedPath = resolveAlias(path, nuxt.options.alias)
+    if (resolvedPath[0] !== '.' && !isAbsolute(resolvedPath)) { continue }
     const entry = resolveModuleEntryPath(m.entryPath || path, nuxt)
     if (entry.includes('node_modules') || entry.startsWith(rootDirWithSlash)) { continue }
     const { dir: entryDir, name } = parse(entry)
@@ -771,7 +773,8 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const serverReferences: TSReference[] = []
 
   // This adds types of all modules
-  const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (id) => {
+  const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (module) => {
+    const id = Array.isArray(module) ? module[0] : module
     if (typeof id !== 'string') { return }
 
     const resolvedId = resolveAlias(id, nuxt.options.alias)
