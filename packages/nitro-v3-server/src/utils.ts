@@ -70,7 +70,7 @@ export const nitroImplicitDependencies = ['nitro', 'h3', 'srvx', 'defu', 'consol
 
 export const GLOB_SUFFIX_RE = /\/[^/*]*\*[\s\S]*$/
 
-const GLOB_SPECIAL_CHARS_RE = /[\\*?[\]{}()!+@|]/g
+const GLOB_UNESCAPE_RE = /\\(.)/g
 
 /**
  * Drop the `server.fs.deny` pattern for Nitro's dev output, which dev error reports
@@ -80,8 +80,8 @@ export function withoutServerDirDeny (deny: string[], serverDir: string | undefi
   if (!serverDir) {
     return deny
   }
-  const pattern = `${resolve(serverDir).replace(GLOB_SPECIAL_CHARS_RE, '\\$&')}/**`
-  return deny.filter(entry => entry !== pattern)
+  const target = resolve(serverDir)
+  return deny.filter(entry => !(entry.endsWith('/**') && entry.slice(0, -3).replace(GLOB_UNESCAPE_RE, '$1') === target))
 }
 
 /** Nitro v3 resolves aliases in insertion order, so a prefix must never precede a longer key. */
