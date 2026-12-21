@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, reactive } from 'vue'
+import { createApp, defineComponent, h, nextTick, reactive } from 'vue'
 import { injectHead } from '@unhead/vue'
 
 import { useIslandFetch } from '../../packages/nuxt/src/app/components/island-fetch'
@@ -59,6 +59,18 @@ function mountIsland (props: IslandFetchOptions['props']) {
 }
 
 describe('island fetch head entries', () => {
+  it('removes a whole remote head as soon as the grant is withdrawn, before the next fetch', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ html: '<div>x</div>', head: { script: [{ innerHTML: 'trusted()' }] } }))))
+    const props = reactive<IslandFetchOptions['props']>({ name: 'Remote', source: 'https://remote.test', dangerouslyLoadClientComponents: true })
+    const { entries, fetchComponent } = mountIsland(props)
+    await fetchComponent()
+    expect(entries).toHaveLength(1)
+
+    props.dangerouslyLoadClientComponents = false
+    await nextTick()
+    expect(entries[0]!.dispose).toHaveBeenCalledTimes(1)
+  })
+
   it('pushes no head for a response that settles after the island unmounts', async () => {
     const response = deferred<Response>()
     vi.stubGlobal('fetch', vi.fn(() => response.promise))

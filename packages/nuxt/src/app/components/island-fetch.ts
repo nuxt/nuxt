@@ -344,6 +344,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   onBeforeUnmount(() => { clearTimeout(propsTimer) })
   if (import.meta.client) {
     watch(props, () => {
+      removeUngrantedHead()
       clearTimeout(propsTimer)
       propsTimer = setTimeout(() => fetchComponent(), 100)
     }, { deep: true })
