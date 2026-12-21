@@ -1,4 +1,5 @@
 import { readdir, rm } from 'node:fs/promises'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -182,11 +183,17 @@ describe('top-level vite build.sourcemap for shared-config builds', () => {
     const dev = await inspectConfig({ sourcemap: { server: true, client: true } }, { dev: true })
     expect(dev.extended.top).toBeUndefined()
 
+    const consoleLog = console.log
+    const stdoutWrite = process.stdout.write
+    const stderrWrite = process.stderr.write
     const separate = await inspectConfig({
       server: { builder: '@nuxt/nitropack-server' },
       sourcemap: { server: true, client: false },
     })
     expect(separate.extended).toEqual({ top: undefined, client: false, ssr: true })
+    expect(console.log).toBe(consoleLog)
+    expect(process.stdout.write).toBe(stdoutWrite)
+    expect(process.stderr.write).toBe(stderrWrite)
   }, 60_000)
 
   it.each([[false, true], [true, false]] as const)('scopes Vue transform sourcemaps per environment for client=%s, server=%s', async (client, server) => {
