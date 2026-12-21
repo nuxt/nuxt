@@ -12,7 +12,7 @@ import { setupSSR } from './ssr.ts'
 import { SERVER_ONLY_RULES } from './route-rules.ts'
 import { setupDevServer } from './dev.ts'
 import { BuildEnvironmentsPlugin, DocumentPlugin, EntryImportMapPlugin, documentPath } from './document.ts'
-import { unservedServerHandlers } from './handlers.ts'
+import { servedDevServerHandlers, unservedServerHandlers } from './handlers.ts'
 import { finishStaticOutput, writeStaticOutput } from './output.ts'
 import { RUNTIME_CONFIG_ID, RuntimeConfigPlugin } from './runtime-config.ts'
 import { SpaDocumentPlugins, rendersSpaDocument } from './spa-document.ts'
@@ -274,9 +274,7 @@ function warnExperimental (nuxt: Nuxt, build: { ssr: boolean, unsupported: strin
   if (!isPrerendering(nuxt) && wantsPrerender) {
     unsupported.push('prerendering (run `nuxt generate` for a prerendered build)')
   }
-  // @todo serve these in dev: they are h3 handlers, so it needs an h3 app in front of
-  // the vite middlewares rather than the plain node listener used today
-  if (nuxt.options.dev && nuxt.options.devServerHandlers.length) {
+  if (nuxt.options.dev && nuxt.options.devServerHandlers.length > servedDevServerHandlers(nuxt).length) {
     unsupported.push('dev server handlers')
   }
 

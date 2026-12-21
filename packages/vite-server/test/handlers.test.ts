@@ -6,11 +6,13 @@ import { addServerHandler, runWithNuxtContext } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 
 import { meta } from '../src/index.ts'
-import { compileServerHandlers, servedServerHandlers } from '../src/handlers.ts'
+import { compileServerHandlers, createDevServerHandlerMatcher, servedServerHandlers } from '../src/handlers.ts'
+import { createRequestEvent } from '../src/runtime/event.ts'
+import { callServerHandler } from '../src/runtime/handlers.ts'
+import type { FindServerHandler } from '../src/runtime/handlers.ts'
 import { createFetchHandler } from '../src/runtime/renderer.ts'
 import type { MatchRouteRules, NuxtRenderer } from '../src/runtime/renderer.ts'
 import { createServerHelpers } from '../src/runtime/server.ts'
-import type { FindServerHandler } from '../src/runtime/handlers.ts'
 
 const handlerFiles = {
   'hello.mjs': `export default event => ({ hello: 'world', params: event.context.params })`,
@@ -254,5 +256,31 @@ describe('server handlers on the vite server', () => {
     expect(routes({ dev: true })).toEqual(['/dev'])
     expect(routes({ dev: false })).toEqual(['/prod'])
     expect(routes({ dev: false, nitro: { static: true } })).toEqual(['/prod', '/prerender'])
+  })
+
+  it('chains portable catch-all dev server handlers and falls through when all are unanswered', async () => {
+    const seen: string[] = []
+    const find = createDevServerHandlerMatcher([
+      { route: '/**', handler: () => { seen.push('first') } },
+      { route: '/**', handler: () => { seen.push('second'); return new Response(null, { status: 404 }) } },
+      {
+        route: '/**',
+        handler: (event: { url: URL }) => {
+          seen.push('third')
+          if (event.url.pathname === '/handled') { return 'handled' }
+        },
+      },
+    ])!
+
+    const handled = createRequestEvent(new Request('http://localhost/handled'))
+    const response = await callServerHandler(find, handled, handled.url.pathname, {})
+    expect(response?.status).toBe(200)
+    expect(await response?.text()).toBe('handled')
+    expect(seen).toEqual(['first', 'second', 'third'])
+
+    seen.length = 0
+    const unanswered = createRequestEvent(new Request('http://localhost/page'))
+    expect(await callServerHandler(find, unanswered, unanswered.url.pathname, {})).toBeUndefined()
+    expect(seen).toEqual(['first', 'second', 'third'])
   })
 })
