@@ -508,6 +508,8 @@ describe('undeclared server component props (NUXT_B3020)', () => {
     expect([...readDeclaredComponentProps('<script setup lang="ts">interface Props { label: string }\nwithDefaults(defineProps<Props>(), { label: "x" })</script>', 'E.server.vue')!]).toEqual(['label'])
     expect([...readDeclaredComponentProps('<script setup lang="ts">defineModel()\ndefineModel("custom-name")</script>', 'F.server.vue')!]).toEqual(['modelValue', 'customName'])
     expect([...readDeclaredComponentProps('<script>export default defineComponent({ props: { title: String } })</script>', 'G.server.vue')!]).toEqual(['title'])
+    expect([...readDeclaredComponentProps('<script>export default { [\'props\']: [\'title\'], [`name`]: \'Card\' }</script>', 'G2.server.vue')!]).toEqual(['title'])
+    expect(readDeclaredComponentProps('<script>export default { [key]: [\'title\'] }</script>', 'G3.server.vue')).toBeUndefined()
 
     expect(readDeclaredComponentProps('<script setup lang="ts">import type { Ext } from "./types"\ndefineProps<Ext>()</script>', 'H.server.vue')).toBeUndefined()
     expect(readDeclaredComponentProps('<script>export default { mixins: [Base], props: { a: String } }</script>', 'I.server.vue')).toBeUndefined()

@@ -411,7 +411,9 @@ function collectOptionsProps (code: string, filename: string, props: Set<string>
     if (decl.type !== 'ObjectExpression') { return false }
     for (const property of decl.properties || []) {
       if (property.type === 'SpreadElement') { return false }
-      const key = property.computed ? undefined : property.key?.name ?? property.key?.value
+      const key = property.computed ? staticStringOf(property.key) : property.key?.name ?? property.key?.value
+      // A computed key that is not a static string may be `props`.
+      if (property.computed && key === undefined) { return false }
       if (key === 'extends' || key === 'mixins') { return false }
       if (key === 'props') {
         if (!collectRuntimePropsNode(property.value, props)) { return false }
@@ -419,6 +421,11 @@ function collectOptionsProps (code: string, filename: string, props: Set<string>
     }
   }
   return true
+}
+
+function staticStringOf (node: any): string | undefined {
+  if (node?.type === 'Literal' && typeof node.value === 'string') { return node.value }
+  if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) { return node.quasis[0]?.value.cooked }
 }
 
 function collectSetupProps (code: string, filename: string, props: Set<string>): boolean {
