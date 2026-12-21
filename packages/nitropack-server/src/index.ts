@@ -206,23 +206,22 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   const builtInRouteRuleKeys = new Set<string>()
 
+  const islandHandlerPath = JSON.stringify(resolve(distDir, 'runtime/handlers/island'))
+  const h3Path = JSON.stringify(resolve(distDir, 'h3'))
+  const hasServerPage = (pages?: NuxtPage[]): boolean => {
+    return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
+  }
+  // The page renderer resolves this specifier whether or not islands are enabled.
+  nuxt.options.nitro.virtual ||= {}
+  nuxt.options.nitro.virtual['#internal/nuxt/island-renderer.mjs'] = () => {
+    // sync conditions with /packages/nuxt/src/core/templates.ts#L539
+    if (nuxt.options.experimental.componentIslands && (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')))) {
+      return `export { default, renderIslandInProcess } from ${islandHandlerPath}`
+    }
+    return `import { defineEventHandler } from ${h3Path}; export default defineEventHandler(() => {}); export const renderIslandInProcess = undefined`
+  }
+
   if (nuxt.options.experimental.componentIslands) {
-    const islandHandlerPath = JSON.stringify(resolve(distDir, 'runtime/handlers/island'))
-    const h3Path = JSON.stringify(resolve(distDir, 'h3'))
-    const ISLAND_RENDERER_KEY = '#internal/nuxt/island-renderer.mjs'
-
-    const hasServerPage = (pages?: NuxtPage[]): boolean => {
-      return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
-    }
-
-    nuxt.options.nitro.virtual ||= {}
-    nuxt.options.nitro.virtual[ISLAND_RENDERER_KEY] = () => {
-      // sync conditions with /packages/nuxt/src/core/templates.ts#L539
-      if (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client'))) {
-        return `export { default, renderIslandInProcess } from ${islandHandlerPath}`
-      }
-      return `import { defineEventHandler } from ${h3Path}; export default defineEventHandler(() => {}); export const renderIslandInProcess = undefined`
-    }
     nuxt.options.serverHandlers.push({
       route: '/__nuxt_island/**',
       handler: resolve(distDir, 'runtime/handlers/island-renderer'),

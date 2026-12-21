@@ -979,4 +979,11 @@ describe('nitro config', () => {
       expect(renderVirtual()).toContain('export { default, renderIslandInProcess } from ')
     })
   })
+
+  it('provides an island renderer stub when islands are disabled', async () => {
+    await withNitro({ dev: false, experimental: { componentIslands: false } }, (nitro) => {
+      const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as (() => string) | undefined
+      expect(renderVirtual?.()).toContain('export const renderIslandInProcess = undefined')
+    })
+  })
 })
