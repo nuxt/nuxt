@@ -655,11 +655,12 @@ describe('nitro config', () => {
   })
 
   it('lets dev error reports read the server bundle the vite dev server denies', async () => {
-    const buildDir = await mkdtemp(join(tmpdir(), 'nuxt-[dev](x)@-'))
+    const buildDir = await mkdtemp(join(tmpdir(), 'nuxt-[dev](x)$a,b@-'))
     onTestFinished(() => rm(buildDir, { recursive: true, force: true }))
     await withNitro({ dev: true, buildDir }, async (nitro, _nitroConfig, nuxt) => {
-      const outputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
-      const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', outputPattern], strict: true }
+      const nuxtOutputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
+      const nitroOutputPattern = `${resolve(nitro.options.output.serverDir).replace(/[*?[\]{}()!+@|"'^$,\\]/g, '\\$&')}/**`
+      const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', nuxtOutputPattern, nitroOutputPattern], strict: true }
       const viteServer = { config: { server: { fs, allowedHosts: [] } }, middlewares: { use: () => {} } }
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       await nuxt.callHook('vite:serverCreated', viteServer as any, { isClient: true, isServer: true })
