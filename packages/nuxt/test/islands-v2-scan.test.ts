@@ -64,6 +64,24 @@ export default { components: { Counter: Actual } }
     expect(registerTarget).toHaveBeenCalledWith('/app/Island.server.vue', tag, expect.objectContaining({ path: '/app/A.vue' }))
   })
 
+  it('resolves a tag in a normal <script> to the component Vue renders, not an unregistered import of that name', async () => {
+    const registerTarget = vi.fn()
+    await scanSfcSource(`<script>
+import Counter from './secret-helper.ts'
+export default { setup: () => ({ count: Counter() }) }
+</script>
+<template><Counter v-load-client /></template>`, '/app/Island.server.vue', {
+      root: '/app',
+      additionalImports: new Map([['Counter', { path: '/app/components/Counter.vue', export: 'default' }]]),
+      serverOnlyFiles: new Set(),
+      resolveImport: (id: string) => Promise.resolve(join('/app', id)),
+      registerTarget,
+      warn: vi.fn(),
+    })
+    expect(registerTarget).toHaveBeenCalledTimes(1)
+    expect(registerTarget).toHaveBeenCalledWith('/app/Island.server.vue', 'Counter', expect.objectContaining({ path: '/app/components/Counter.vue' }))
+  })
+
   it('resolves #components imports to component targets, preserves mount, and rejects server-only targets', async () => {
     const components: Component[] = [
       { pascalName: 'Paired', kebabName: 'paired', filePath: '/app/Paired.server.vue', mode: 'server', export: 'default' } as Component,
