@@ -108,7 +108,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   const islandKey = computed(() => `${props.name}_${hashId.value}${remoteComponentIslands && isGuarded() && props.dangerouslyLoadClientComponents ? TRUSTED_KEY_SUFFIX : ''}`)
 
   let activeHead: ActiveHeadEntry<SerializableHead> | undefined
-  let activeHeadTrusted = false
+  // The source whose whole head is applied, under the grant of `dangerouslyLoadClientComponents`.
+  let activeHeadTrustedSource: string | undefined
   let activeHeadPriority: 'low' | undefined
   onBeforeUnmount(() => { activeHead?.dispose() })
 
@@ -274,11 +275,11 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   }
 
   function fetchComponent (force = false): Promise<void> {
-    // A whole remote head stays only while its grant does, even if this fetch then fails.
-    if (activeHeadTrusted && !isTrusted()) {
+    // A whole remote head stays only while its grant and source do, even if this fetch then fails.
+    if (activeHeadTrustedSource !== undefined && activeHeadTrustedSource !== trustedSource()) {
       activeHead?.dispose()
       activeHead = undefined
-      activeHeadTrusted = false
+      activeHeadTrustedSource = undefined
     }
     const promises = nuxtApp[PROMISES_KEY] ||= {}
     // A shared server fetch stays cached for the whole render, as the payload keeps no HTML to reuse.
@@ -318,7 +319,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
           activeHead?.dispose()
           activeHead = head.push(res.head, remoteHeadOptions())
         }
-        activeHeadTrusted = isTrusted()
+        activeHeadTrustedSource = trustedSource()
         activeHeadPriority = remoteHeadOptions()?.tagPriority
       }
     }, isCurrent)
@@ -345,7 +346,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     const headData = toRaw(nuxtApp.payload.data[islandKey.value])?.head
     if (headData) {
       activeHead = head.push(headData, remoteHeadOptions())
-      activeHeadTrusted = isTrusted()
+      activeHeadTrustedSource = trustedSource()
       activeHeadPriority = remoteHeadOptions()?.tagPriority
     }
   }
@@ -354,8 +355,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     return !!(options.readRemoteResponse && remoteComponentIslands && props.source)
   }
 
-  function isTrusted (): boolean {
-    return !!(remoteComponentIslands && isGuarded() && props.dangerouslyLoadClientComponents)
+  function trustedSource (): string | undefined {
+    return remoteComponentIslands && isGuarded() && props.dangerouslyLoadClientComponents ? props.source : undefined
   }
 
   // A low priority keeps the host's own tags when a filtered remote head duplicates them.

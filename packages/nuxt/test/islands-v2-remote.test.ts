@@ -602,7 +602,10 @@ describe('island payload reviver prefetch', () => {
     expect(nuxtApp.payload.data[key]).toBeUndefined()
   })
 
-  it('removes a whole remote head once the grant it was applied under is withdrawn', async () => {
+  it.each([
+    ['the grant it was applied under is withdrawn', { dangerouslyLoadClientComponents: false }],
+    ['the island moves to another trusted source', { source: 'https://other.test' }],
+  ])('removes a whole remote head once %s', async (_, change) => {
     const { reactive } = await import('vue')
     fetchMock.mockReturnValueOnce(Promise.resolve(Response.json({ html: '<div>remote</div>', head: { script: [{ innerHTML: 'trusted()' }] } })))
     const props = reactive<IslandFetchOptions['props']>({ ...REMOTE, ...TRUSTED })
@@ -618,7 +621,7 @@ describe('island payload reviver prefetch', () => {
     const entry = push.mock.results.at(-1)!.value as { dispose: ReturnType<typeof vi.fn> }
     expect(entry.dispose).not.toHaveBeenCalled()
 
-    props.dangerouslyLoadClientComponents = false
+    Object.assign(props, change)
     fetchMock.mockReturnValueOnce(Promise.resolve(new Response('nope', { status: 500 })))
     await island.fetchComponent()
     expect(entry.dispose).toHaveBeenCalledTimes(1)
