@@ -4,7 +4,7 @@
   "concurrency": "4",
   "globalDependencies": ["scripts/tsdown-plugins.ts", "tsconfig.json"],
   "globalEnv": ["CI", "RUNNER_OS", "RUNNER_ARCH"],
-  "globalPassThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "FLAKINESS_*"],
+  "globalPassThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "FLAKINESS_*", "NODE_OPTIONS"],
   "tasks": {
     "build": {
       "outputs": ["dist/**"]
@@ -67,7 +67,7 @@
       "outputs": ["test/fixtures/*/.nuxt/**"]
     },
     "//#lint": {
-      "tags": ["ci"]
+      "tags": ["ci", "ci:cpus:4"]
     },
     "//#lint:docs": {
       "tags": ["ci"]
