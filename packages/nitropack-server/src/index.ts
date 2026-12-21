@@ -272,7 +272,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const routeCouldMatchIsland = (route: string | undefined, baseURL: string, fold: boolean) => {
     if (!route || route === '/' || route === '/**' || route === '/*') { return true }
     const folded = normalizeRouteRulePath(route, fold)
-    const base = baseURL && baseURL !== '/' ? withoutTrailingSlash(fold ? foldRouteCase(baseURL) : baseURL) : ''
+    const base = baseURL && baseURL !== '/' ? withoutTrailingSlash(normalizeRouteRulePath(baseURL, fold)) : ''
     const stripped = base && (folded === base || folded.startsWith(base + '/')) ? (folded.slice(base.length) || '/') : folded
     if (stripped === '/' || stripped === '/**' || stripped === '/*' || stripped.startsWith('/__nuxt_island')) { return true }
     const firstSegment = stripped.slice(1).split('/', 1)[0] ?? ''
