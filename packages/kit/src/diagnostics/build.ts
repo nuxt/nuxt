@@ -228,5 +228,10 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Update these modules to versions that support Nuxt 5, or add `@nuxt/kit@^4.7.2` to your project so their `^4.6.x` range resolves to a copy that recognises this server builder.',
       docs: false,
     },
+    NUXT_B1041: {
+      why: '`chokidar` is not installed, so file watching could not be started.',
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it, or use \`experimental.watcher: 'builder'\` with Vite.`,
+      docs: false,
+    },
   },
 })

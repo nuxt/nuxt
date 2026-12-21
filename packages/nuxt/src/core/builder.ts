@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import type { EventType } from '@parcel/watcher'
 import type { FSWatcher } from 'chokidar'
-import { createIsIgnored, directoryToURL, getAddDependencyCommand, getLayerDirectories, importModule, recoverThrottledChanges, writeTypes } from '@nuxt/kit'
+import { createIsIgnored, directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, importModule, recoverThrottledChanges, writeTypes } from '@nuxt/kit'
 import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics, isBuildCacheEnabled, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
 import { consola } from 'consola'
 import { debounce } from 'perfect-debounce'
@@ -61,14 +61,6 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
 
   if (nuxt.options.dev) {
     const generateApp = debounce(() => _generateApp(nuxt, app), undefined, { leading: true })
-    if (nuxt.options.experimental.watcher === 'builder' && builder?.setupWatcher) {
-      await builder.setupWatcher(nuxt)
-    } else {
-      if (nuxt.options.experimental.watcher === 'builder') {
-        buildDiagnostics.NUXT_B1020()
-      }
-      watch(nuxt)
-    }
     nuxt.hook('close', async () => {
       closing = true
       generateApp.cancel()
@@ -112,6 +104,14 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
       invalidateAppStructure(nuxt)
       return track(() => generateApp())
     })
+    if (nuxt.options.experimental.watcher === 'builder' && builder?.setupWatcher) {
+      await builder.setupWatcher(nuxt)
+    } else {
+      if (nuxt.options.experimental.watcher === 'builder') {
+        buildDiagnostics.NUXT_B1020()
+      }
+      await watch(nuxt)
+    }
   }
 
   const cache = isBuildCacheEnabled(nuxt)
@@ -234,7 +234,19 @@ async function watch (nuxt: Nuxt) {
     if (success) { return }
   }
 
+  if (!await ensureDependencyInstalled('chokidar', {
+    rootDir: nuxt.options.rootDir,
+    searchPaths: nuxt.options.modulesDir,
+    from: import.meta.url,
+  })) {
+    buildDiagnostics.NUXT_B1041({ installCommand: await getAddDependencyCommand('chokidar', nuxt.options.rootDir, { dev: true }) })
+    return
+  }
+
   const { watch: chokidarWatch } = await import('chokidar')
+    .catch(() => importModule<typeof import('chokidar')>('chokidar', {
+      url: [nuxt.options.rootDir, ...nuxt.options.modulesDir].map(d => directoryToURL(d)),
+    }))
   if (nuxt.options.experimental.watcher === 'chokidar') {
     return createWatcher(nuxt, chokidarWatch)
   }

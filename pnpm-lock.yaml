@@ -1542,9 +1542,6 @@ importers:
       '@vue/shared':
         specifier: catalog:app-runtime
         version: 3.5.47
-      chokidar:
-        specifier: catalog:build
-        version: 6.0.1
       clickable-path:
         specifier: catalog:build
         version: 0.1.1
@@ -1702,6 +1699,9 @@ importers:
       '@vue/compiler-sfc':
         specifier: 3.5.47
         version: 3.5.47
+      chokidar:
+        specifier: catalog:build
+        version: 6.0.1
       jiti:
         specifier: catalog:build
         version: 2.7.0
