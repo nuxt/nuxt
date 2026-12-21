@@ -591,7 +591,8 @@ jobs:
           flakiness-project: nuxt/nuxt
 
       - name: Test (fixtures)
-        run: pnpm exec vitest run ${{ matrix.projects }}
+        # Windows runners OOM when the default worker count starts several fixture servers at once
+        run: pnpm exec vitest run ${{ matrix.projects }} ${{ runner.os == 'Windows' && '--maxWorkers=2' || '' }}
 
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         if: github.event_name != 'push' && runner.os == 'Linux'
