@@ -7,6 +7,8 @@ const MARKER_COMPONENT_END = '/i:c'
 const MARKER_TELEPORT = 'i:t'
 const MARKER_SLOT = 'i:s'
 const MARKER_SLOT_END = '/i:s'
+const MARKER_SLOT_CALL = 'i:v'
+const MARKER_SLOT_CALL_END = '/i:v'
 
 /**
  * Nonces the client accepts in an island's markers.
@@ -69,5 +71,7 @@ export function createMarkerSet (nonce: string): MarkerSet {
     teleport: `${MARKER_TELEPORT}:${nonce}`,
     slot: `${MARKER_SLOT}:${nonce}`,
     slotEnd: `${MARKER_SLOT_END}:${nonce}`,
+    slotCall: `${MARKER_SLOT_CALL}:${nonce}`,
+    slotCallEnd: `${MARKER_SLOT_CALL_END}:${nonce}`,
   }
 }

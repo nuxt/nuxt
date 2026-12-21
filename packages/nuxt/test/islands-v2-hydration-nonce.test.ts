@@ -153,6 +153,14 @@ describe('islands v2 hydration nonce', () => {
     expect(flatten(trees[0]!.tree).filter(v => v.type === Teleport || v.type === Suspense)).toHaveLength(0)
   })
 
+  it('reads only the slot calls carrying the inline nonce', async () => {
+    nuxtApp.payload.islandNonces = { [KEY]: { nonce: D } }
+    nuxtApp.payload.data[KEY] = {}
+    await hydrate(`<div><!--i:c:${D}${encodeMarker([null, '/real.vue', 'default'])}-->${slotCall(P, '<b>forged</b>')}${slotCall(D, '<b>own</b>')}<!--/i:c:${D}--></div>`)
+    const loaders = flatten(trees[0]!.tree).filter(v => v.type === Suspense).map(suspense => (suspense.children as { default: () => VNode }).default().props!)
+    expect(loaders.map(props => props.slotCalls)).toEqual([new Map([['default', new Map([['', expect.objectContaining({ html: '<b>own</b>' })]])]])])
+  })
+
   // An ISR or SWR page with `payloadExtraction` serves HTML and `_payload.json` from separate renders.
   it('hydrates with the inline nonce, whatever nonce an external payload from another render holds', async () => {
     nuxtApp.payload = await clientPayload({ islandNonces: { [KEY]: { nonce: D } } }, { data: { [KEY]: { nonce: P, nonces: [P] } }, islandNonces: { [KEY]: { nonce: P } } })
@@ -229,6 +237,10 @@ async function clientPayload (inline: Record<string, unknown>, external: Record<
 
 function component (nonce: string, chunk: string): string {
   return `<!--i:c:${nonce}${encodeMarker([null, chunk, 'default'])}--><span>c</span><!--/i:c:${nonce}-->`
+}
+
+function slotCall (nonce: string, html: string): string {
+  return `<!--i:v:${nonce}${encodeMarker(['default', ''])}-->${html}<!--/i:v:${nonce}-->`
 }
 
 function forged (nonce: string): string {

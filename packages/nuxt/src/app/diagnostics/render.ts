@@ -171,5 +171,10 @@ export const renderDiagnostics = !import.meta.dev
           fix: 'Serve the page HTML with the payload it was rendered with, and do not change it after rendering.',
           docs: false,
         },
+        NUXT_E4033: {
+          why: (p: { slot: string, name: string }) => `Slot \`${p.slot}\` of \`<${p.name} v-load-client>\` was called on the client with slot props the server did not render it with, so it renders the slot's fallback content.`,
+          fix: 'The slot content only exists for the slot props the server rendered. Render client-driven content inside the client component, or pass the data as props.',
+          docs: false,
+        },
       },
     })

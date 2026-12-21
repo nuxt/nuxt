@@ -9,6 +9,7 @@ import { findReservedRootIslandPropKey, pickDeclaredIslandProps } from '../src/a
 import { ssrRenderSlot as islandSsrRenderSlot, ssrRenderSlotInner as islandSsrRenderSlotInner } from '../src/islands-v2/runtime/ssr/slot.ts'
 import { ssrRenderTeleport as islandSsrRenderTeleport } from '../src/islands-v2/runtime/ssr/teleport.ts'
 import { ssrRenderClientComponent } from '../src/islands-v2/runtime/ssr/client-component.ts'
+import { slotCallKey } from '../src/islands-v2/runtime/utils/slot-call-key.ts'
 import { markerProps } from '../src/islands-v2/runtime/ssr/render-state.ts'
 import { stripIslandScopeId, withIslandScopeId } from '../src/app/components/utils.ts'
 import { staticIslandOf } from '../src/islands-v2/runtime/vnode/static-island.ts'
@@ -80,6 +81,10 @@ describe('marker encoding and validation', () => {
     ['a numeric mount flag', [null, '/c.vue', 'default', {}, 1], true],
     ['a boolean mount flag', [null, '/c.vue', 'default', {}, true], false],
     ['a string mount flag', [null, '/c.vue', 'default', {}, '1'], false],
+    ['empty slot calls', [null, '/c.vue', 'default', {}, 0, null, { item: ['', 'k1'] }], true],
+    ['empty slot calls with a non-string key', [null, '/c.vue', 'default', {}, 0, null, { item: [1] }], false],
+    ['empty slot calls with a key past the hash length', [null, '/c.vue', 'default', {}, 0, null, { item: ['k'.repeat(17)] }], false],
+    ['empty slot calls of a reserved slot name', [null, '/c.vue', 'default', {}, 0, null, JSON.parse('{"__proto__":[""]}')], false],
     ['a slot named like a harmless prototype key', [null, '/c.vue', 'default', { default: '', toString: '' }], true],
     ...['_', '_ctx', '$stable', 'constructor', '__proto__'].map(name => [
       `a slot named ${name}`,
@@ -153,14 +158,14 @@ describe('ssrRenderClientComponent', () => {
 
   it('wraps the component in markers bound to the render nonce, without handlers or reserved props', async () => {
     const { html, nonce, tuple } = await renderIsland(client(Child, props, slots))
-    expect(html).toContain(`<span>hi</span><!--[--><b>slot</b><!--]--><!--/i:c:${nonce}-->`)
-    expect(tuple).toEqual([{ msg: 'hi' }, CHUNK, 'default', { default: '<b>slot</b>' }])
+    expect(html).toContain(`<span>hi</span><!--[-->${slotCall('<b>slot</b>', nonce)}<!--]--><!--/i:c:${nonce}-->`)
+    expect(tuple).toEqual([{ msg: 'hi' }, CHUNK, 'default'])
   })
 
   it('flags a mounted target in the tuple and wraps its HTML in fragment anchors', async () => {
     const mounted = await renderIsland(client(Child, props, slots, { chunk: CHUNK, mount: true }))
-    expect(mounted.html).toContain(`--><!--[--><span>hi</span><!--[--><b>slot</b><!--]--><!--]--><!--/i:c:${mounted.nonce}-->`)
-    expect(mounted.tuple).toEqual([{ msg: 'hi' }, CHUNK, 'default', { default: '<b>slot</b>' }, 1])
+    expect(mounted.html).toContain(`--><!--[--><span>hi</span><!--[-->${slotCall('<b>slot</b>', mounted.nonce)}<!--]--><!--]--><!--/i:c:${mounted.nonce}-->`)
+    expect(mounted.tuple).toEqual([{ msg: 'hi' }, CHUNK, 'default', {}, 1])
     expect((await renderIsland(client(Child, { msg: 'x' }, null, { chunk: CHUNK, mount: true }))).tuple).toEqual([{ msg: 'x' }, CHUNK, 'default', {}, 1])
   })
 
@@ -190,10 +195,67 @@ describe('ssrRenderClientComponent', () => {
         for (const name of names) { ssrRenderSlot(ctx.$slots, name, {}, null, push as any, parent) }
       },
     })
-    const { html, tuple } = await renderIsland(client(Target, null, Object.fromEntries(names.map(name => [name, slot(`<b>${name}</b>`)]))))
-    expect(html).toContain('<b>constructor</b>')
-    expect(tuple).toEqual([null, CHUNK, 'default', { default: '<b>default</b>', toString: '<b>toString</b>' }])
+    const { html, nonce, tuple } = await renderIsland(client(Target, null, Object.fromEntries(names.map(name => [name, slot(`<b>${name}</b>`)]))))
+    expect(html).toContain(`<!--[--><b>constructor</b><!--]-->`)
+    expect(html).toContain(slotCall('<b>toString</b>', nonce, 'toString'))
+    expect(tuple).toEqual([null, CHUNK, 'default'])
     expect(isComponentMarker(tuple)).toBe(true)
+  })
+})
+
+describe('slots called with different slot props', () => {
+  const List = defineComponent({
+    ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+      for (const item of ['A', 'B']) { ssrRenderSlot(ctx.$slots, 'item', { item }, null, push as any, parent) }
+    },
+  })
+  const RenderList = defineComponent({ setup: (_, { slots }) => () => ['A', 'B'].map(item => slots.item!({ item })) })
+  let setups = 0
+  const Row = defineComponent({
+    props: ['item'],
+    setup: (props: { item: string }) => { setups++; return () => h('b', props.item) },
+  })
+  const row: SlotFn = (props, push, parent) => push ? push(ssrRenderComponent(Row, { item: props.item }, null, parent)) : [h(Row, { item: props.item })]
+
+  // The render function row also checks that the vnodes it gets from a slot render once.
+  it.each([
+    ['ssrRender', List],
+    ['render function', RenderList],
+  ])('wraps each call from a %s in its own slot call comments, leaving the marker without slot HTML', async (_, target) => {
+    setups = 0
+    const { html, nonce, tuple } = await renderIsland(client(target, null, { item: row }))
+    const calls = ['A', 'B'].map(item => `<!--[-->${slotCall(`<b>${item}</b>`, nonce, 'item', { item })}<!--]-->`)
+    expect(html).toContain(calls.join(''))
+    expect(tuple).toEqual([null, CHUNK, 'default'])
+    expect(setups).toBe(2)
+  })
+
+  it('keys calls by their slot props, never throwing', () => {
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+    expect(slotCallKey({ item: 'A' })).not.toBe(slotCallKey({ item: 'B' }))
+    for (const props of [null, {}, { onClick: () => {} }, { circular }, { big: 1n }]) { expect(slotCallKey(props)).toBe('') }
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a date', { at: new Date(0) }],
+    ['undefined members', { item: { a: undefined, b: 1 }, list: [undefined, 2], gone: undefined }],
+    // eslint-disable-next-line no-sparse-arrays
+    ['a sparse array', { list: [, 1, , 2] }],
+  ])('gives a value with %s the key of its JSON round trip', (_, props) => {
+    expect(slotCallKey(props)).toBe(slotCallKey(JSON.parse(JSON.stringify(props))))
+  })
+
+  it('writes no slot call comments for a `<slot>` alone in a `<Transition>`, keeping its HTML in the marker', async () => {
+    const Fade = defineComponent({
+      ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+        islandSsrRenderSlotInner(ctx.$slots, 'default', {}, null, push as any, parent, undefined, true)
+        ssrRenderSlot(ctx.$slots, 'after', {}, null, push as any, parent)
+      },
+    })
+    const { html, nonce, tuple } = await renderIsland(client(Fade, null, { default: slot('<p>in</p>'), after: slot('<i>after</i>') }))
+    expect(html).toContain(`--><p>in</p><!--[-->${slotCall('<i>after</i>', nonce, 'after')}<!--]-->`)
+    expect(tuple).toEqual([null, CHUNK, 'default', { default: '<p>in</p>' }])
   })
 })
 
@@ -208,7 +270,8 @@ describe('slots the server render did not call', () => {
     })
     const gated = await renderIsland(client(Gate, { allowed: false }, { default: slot('<b>SECRET</b>'), shown: slot('<i>shown</i>') }))
     expect(gated.html).not.toContain('SECRET')
-    expect(gated.tuple).toEqual([{ allowed: false }, CHUNK, 'default', { shown: '<i>shown</i>' }])
+    expect(gated.html).toContain(slotCall('<i>shown</i>', gated.nonce, 'shown'))
+    expect(gated.tuple).toEqual([{ allowed: false }, CHUNK, 'default'])
 
     const pair = await renderIsland(client(Skeleton, null, { default: slot('<b>SECRET</b>') }, { chunk: CHUNK, mount: true }))
     expect(pair.html).not.toContain('SECRET')
@@ -217,11 +280,12 @@ describe('slots the server render did not call', () => {
 
   it('captures a slot an ordinary target leaves closed with `.slots`, rendering each slot once', async () => {
     const calls: string[] = []
-    const { html, tuple } = await renderIsland(client(Child, null, {
+    const { html, nonce, tuple } = await renderIsland(client(Child, null, {
       default: (_, push) => { calls.push('default'); push('<b>d</b>') },
       closed: (_, push) => { calls.push('closed'); push('<i>c</i>') },
     }, { chunk: CHUNK, allSlots: true }))
-    expect(tuple![3]).toEqual({ default: '<b>d</b>', closed: '<i>c</i>' })
+    expect(tuple![3]).toEqual({ closed: '<i>c</i>' })
+    expect(html).toContain(slotCall('<b>d</b>', nonce))
     expect(calls).toEqual(['default', 'closed'])
     expect(html.replace(/<!--i:c:.*?-->/, '')).not.toContain('<i>c</i>')
   })
@@ -524,7 +588,7 @@ describe('hostile marker data', () => {
 
   it('rebinds the response\'s own markers, those in marker tuples included, and nothing else', () => {
     const tuple = [null, '/c.vue', 'default', { default: slotRegion(NESTED_NONCE) + component([null, '/d.vue']) }]
-    const html = `${component(tuple)}<p>i:c:${OTHER_NONCE}</p>${componentEnd()}${slotRegion(OTHER_NONCE)}`
+    const html = `${component(tuple)}<p>i:c:${OTHER_NONCE}</p>${slotCall('<b>x</b>')}${slotCall('<b>y</b>', OTHER_NONCE)}${componentEnd()}${slotRegion(OTHER_NONCE)}`
     const rebound = new Map<string, string>()
     const nonces = rebindMarkerNonces({ nonce: NONCE, nonces: [NESTED_NONCE] }, rebound)
     const result = rebindMarkers(html, { nonce: NONCE, nonces: [NESTED_NONCE] }, rebound)
@@ -532,6 +596,34 @@ describe('hostile marker data', () => {
     expect(result).toMatchObject(nonces)
     expect(result.html).toBe(html.replaceAll(NONCE, nonces.nonce).replaceAll(NESTED_NONCE, nonces.nonces![0]!))
     expect(rebindMarkerNonces({ nonce: NONCE }, rebound)).toEqual({ nonce: nonces.nonce })
+  })
+})
+
+describe('slot calls read from a client component region', () => {
+  const LIST = component([null, '/list.vue'])
+  const read = (name: string, props: Record<string, unknown>, html: string, nonce = NONCE) => {
+    const open = `i:v:${nonce}${encodeMarker([name, slotCallKey(props)])}`
+    return [slotCallKey(props), { open, close: `/i:v:${nonce}`, html }] as const
+  }
+  const slotCallsOf = (html: string, options: MarkerNonces = { nonce: NONCE }) => collect(htmlToVNode(html, options))
+    .filter(vnode => vnode.type === Suspense)
+    .map(vnode => (vnode.children as { default: () => VNode }).default().props!.slotCalls)
+
+  it('reads each call by slot name and key, leaving nested component regions to their own loader', () => {
+    const nested = `${component([null, '/n.vue'])}${slotCall('<u>n</u>')}${componentEnd()}`
+    const html = `<section>${LIST}<div>${nested}</div><ul>${slotCall('<b>A</b>', NONCE, 'item', { item: 'A' })}${slotCall(`<b>B</b>${nested}`, NONCE, 'item', { item: 'B' })}${slotCall('<b>A2</b>', NONCE, 'item', { item: 'A' })}</ul>${componentEnd()}</section>`
+    expect(slotCallsOf(html)).toEqual([new Map([['item', new Map([
+      read('item', { item: 'A' }, '<b>A</b>'),
+      read('item', { item: 'B' }, `<b>B</b>${nested}`),
+    ])]])])
+    expect(slotCallsOf(nested)).toEqual([new Map([['default', new Map([read('default', {}, '<u>n</u>')])]])])
+  })
+
+  it('ignores slot call comments of another nonce, outside a component region, or without a closing comment', () => {
+    const html = `${LIST}${slotCall('<b>x</b>', OTHER_NONCE)}${slotCall('<b>y</b>', NESTED_NONCE)}${componentEnd()}${slotCall('<i>z</i>')}`
+    expect(slotCallsOf(html, { nonce: NONCE, nonces: [NESTED_NONCE] })).toEqual([undefined])
+    expect(types(htmlToVNode(html, { nonce: NONCE }))).toEqual([Comment, Suspense, Comment, Comment, Static, Comment])
+    expect(slotCallsOf(`${LIST}<!--i:v:${NONCE}["item",""]--><b>x</b>${componentEnd()}`)).toEqual([undefined])
   })
 })
 
@@ -589,6 +681,9 @@ describe('decodeMarkerComment', () => {
     ['a nested slot marker', `i:s:${NESTED_NONCE}${SLOT}`, null],
     ['a component end marker', `/i:c:${NONCE}${COMPONENT}`, null],
     ['a slot end marker', `/i:s:${NONCE}${SLOT}`, null],
+    ['an own slot call marker', `i:v:${NONCE}["item","k1"]`, 'slotCall'],
+    ['a slot call marker with a reserved slot name', `i:v:${NONCE}["_",""]`, null],
+    ['a slot call marker without a key', `i:v:${NONCE}["item"]`, null],
     ['an upper-case prefix', `I:C:${NONCE}${COMPONENT}`, null],
     ['an upper-case nonce', `i:c:${NONCE.toUpperCase()}${COMPONENT}`, null],
     ['leading whitespace', ` i:c:${NONCE}${COMPONENT}`, null],
@@ -704,6 +799,10 @@ function componentEnd (nonce = NONCE): string {
 
 function teleport (tuple: unknown[], nonce = NONCE): string {
   return `<!--i:t:${nonce}${encodeMarker(tuple)}-->`
+}
+
+function slotCall (html: string, nonce = NONCE, name = 'default', props: Record<string, unknown> = {}): string {
+  return `<!--i:v:${nonce}${encodeMarker([name, slotCallKey(props)])}-->${html}<!--/i:v:${nonce}-->`
 }
 
 function slotRegion (nonce = NONCE, tuple: unknown[] = ['default', null, null, '']): string {

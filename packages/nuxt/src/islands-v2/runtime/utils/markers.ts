@@ -16,7 +16,11 @@ export type RegionToken = 'open' | 'close' | undefined
  * Data of the comment pair written around each `v-load-client` component.
  * Example: `<!--i:c:NONCE[props,"KptxnoxqrR","default"]-->…<!--/i:c:NONCE-->`.
  * The chunk ref is a hash of the source path in production, and the path itself in dev.
- * The client hydrates the HTML in between with that chunk export, passing `slots` as its slot HTML.
+ * The client hydrates the HTML in between with that chunk export.
+ * It reads the slot calls in that HTML, see `IslandSlotCallMarker`.
+ * `slots` holds the HTML of slots the server did not render, captured with `v-load-client.slots`.
+ * `emptyCalls` lists by slot name the keys of calls that left no slot call in the HTML.
+ * Example: `[null,"/Card.vue","default",{},0,null,{"actions":[""]}]` for an `actions` slot rendered empty.
  *
  * @remarks `mount: 1` marks `.server.vue` HTML, so the client mounts the `.client.vue` half
  */
@@ -26,7 +30,8 @@ export type IslandComponentMarker = [
   exportName?: string,
   slots?: Record<string, string>,
   mount?: 0 | 1,
-  scopeId?: string,
+  scopeId?: string | null,
+  emptyCalls?: Record<string, string[]>,
 ]
 
 /**
@@ -50,12 +55,20 @@ export type IslandSlotMarker = [
 ]
 
 /**
+ * Data of the comment pair written around each call of a slot passed to a `v-load-client` component.
+ * Example: `<!--i:v:NONCE["item","1x2y3z"]--><b>A</b><!--/i:v:NONCE-->`.
+ * The key comes from `slotCallKey`, so the client finds the HTML rendered for the slot props it passes.
+ */
+export type IslandSlotCallMarker = [name: string, key: string]
+
+/**
  * Marker read from a comment by `decodeMarkerComment`, with the marker set of its nonce.
  */
 export type DecodedMarker =
   | { kind: 'component', tuple: IslandComponentMarker, markers: MarkerSet }
   | { kind: 'teleport', tuple: IslandTeleportMarker, markers: MarkerSet }
   | { kind: 'slot', tuple: IslandSlotMarker, markers: MarkerSet }
+  | { kind: 'slotCall', tuple: IslandSlotCallMarker, markers: MarkerSet }
 
 interface FoundSlotMarker {
   marker: IslandSlotMarker
@@ -89,10 +102,12 @@ export const VNODE_RESERVED_PROPS: ReadonlySet<string> = /* @__PURE__ */ new Set
 // The client passes its slots to `h()`, where Vue reads `_` as the compiled-slots flag.
 export const RESERVED_SLOT_NAMES: ReadonlySet<string> = /* @__PURE__ */ new Set(['__proto__', 'constructor', 'prototype', '_', '_ctx', '$stable'])
 
+// A `slotCallKey` hash has at most 11 characters.
+const MAX_SLOT_CALL_KEY_LENGTH = 16
 const COMMENT_END = '-->'
 const EMPTY_TELEPORT_ANCHORS = `<!--${TELEPORT_START}${COMMENT_END}<!--${TELEPORT_END}${COMMENT_END}`
 // Case-sensitive and without flags, so it holds no `lastIndex` state between comments.
-const MARKER_START_RE = /^i:([cst]):([A-Za-z0-9]+)\[/
+const MARKER_START_RE = /^i:([cstv]):([A-Za-z0-9]+)\[/
 
 /**
  * Find the item that closes the region opened just before `items`, skipping regions nested in it.
@@ -113,14 +128,15 @@ export function findRegionEnd<T> (items: Iterable<T>, tokenOf: (item: T) => Regi
 
 export function isComponentMarker (value: unknown): value is IslandComponentMarker {
   if (!Array.isArray(value)) { return false }
-  const [props, chunk, exportName, slots, mount, scopeId] = value as unknown[]
+  const [props, chunk, exportName, slots, mount, scopeId, emptyCalls] = value as unknown[]
   return (
     typeof chunk === 'string' &&
     isMarkerProps(props) &&
     (exportName === undefined || (typeof exportName === 'string' && !PROTOTYPE_KEYS.has(exportName))) &&
     (slots === undefined || (isPlainObject(slots) && !hasKeyIn(slots, RESERVED_SLOT_NAMES) && Object.values(slots).every(isString))) &&
     (mount === undefined || mount === 0 || mount === 1) &&
-    (scopeId === undefined || (typeof scopeId === 'string' && isValidSlotScopeIds(scopeId)))
+    (scopeId === undefined || (emptyCalls !== undefined && scopeId === null) || (typeof scopeId === 'string' && isValidSlotScopeIds(scopeId))) &&
+    (emptyCalls === undefined || (isPlainObject(emptyCalls) && !hasKeyIn(emptyCalls, RESERVED_SLOT_NAMES) && Object.values(emptyCalls).every(isSlotCallKeys)))
   )
 }
 
@@ -213,6 +229,8 @@ export function decodeMarkerComment (data: string, markersByNonce: ReadonlyMap<s
       // Only the island's own slot placeholders are filled.
       // A nested island's slot markers stay plain comments.
       return markers === markersByNonce.values().next().value && isSlotMarker(tuple) ? { kind: 'slot', tuple, markers } : null
+    case 'v':
+      return isSlotCallMarker(tuple) ? { kind: 'slotCall', tuple, markers } : null
     default:
       // A remote island's teleport markers are ignored.
       // Otherwise its server could place content anywhere in the host page.
@@ -263,6 +281,20 @@ function isSlotMarker (value: unknown): value is IslandSlotMarker {
     (slotScopeId === null || (typeof slotScopeId === 'string' && isValidSlotScopeIds(slotScopeId))) &&
     typeof fallback === 'string'
   )
+}
+
+function isSlotCallMarker (value: unknown): value is IslandSlotCallMarker {
+  if (!Array.isArray(value) || value.length !== 2) { return false }
+  const [name, key] = value as unknown[]
+  return typeof name === 'string' && !RESERVED_SLOT_NAMES.has(name) && isSlotCallKey(key)
+}
+
+function isSlotCallKey (value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_SLOT_CALL_KEY_LENGTH
+}
+
+function isSlotCallKeys (value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isSlotCallKey)
 }
 
 function isTeleportMarker (value: unknown): value is IslandTeleportMarker {

@@ -4,6 +4,9 @@ import { isOn } from '@vue/shared'
 import { PROTOTYPE_KEYS, VNODE_RESERVED_PROPS } from '../utils/markers'
 import type { NuxtSSRContext } from '#app/types'
 
+// Slot that a `<slot>` alone in a `<Transition>` is calling. Vue calls it synchronously.
+let transitionSlot: unknown
+
 export function ssrContextOf (parent: ComponentInternalInstance): NuxtSSRContext | undefined {
   return parent.appContext.provides[ssrContextKey]
 }
@@ -34,6 +37,28 @@ export function markerProps (
     }
   }
   return result
+}
+
+/**
+ * Run `render` while `slot` is the slot of a `<slot>` alone in a `<Transition>`.
+ * The client `<Transition>` renders only one element of it, so such a slot gets no slot call comments.
+ */
+export function renderTransitionSlot<T> (slot: unknown, render: () => T): T {
+  transitionSlot = slot
+  try {
+    return render()
+  } finally {
+    transitionSlot = undefined
+  }
+}
+
+/**
+ * Tell whether `slot` is called by a `<slot>` alone in a `<Transition>`, and clear that state.
+ */
+export function takeTransitionSlot (slot: unknown): boolean {
+  if (transitionSlot !== slot) { return false }
+  transitionSlot = undefined
+  return true
 }
 
 function isJsonSerializable (value: unknown): boolean {

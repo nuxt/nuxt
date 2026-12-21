@@ -96,6 +96,29 @@ export interface RemoteIsland {
   chunks?: Record<string, string>
 }
 
+/**
+ * Server HTML of one slot call of a `v-load-client` component, read from its slot call comments.
+ */
+export interface IslandSlotCall {
+  /**
+   * Data of the opening comment, rendered again before the content so hydration matches.
+   */
+  open: string
+  /**
+   * Data of the closing comment, rendered again after the content.
+   */
+  close: string
+  /**
+   * Content between the two comments, serialized from the DOM.
+   */
+  html: string
+}
+
+/**
+ * Slot calls of a `v-load-client` component by slot name, then by `slotCallKey`. The first call of a key is kept.
+ */
+export type IslandSlotCalls = Map<string, Map<string, IslandSlotCall>>
+
 export interface WalkContext {
   adopt: boolean
   /**
@@ -265,7 +288,9 @@ export function collectMarkerAncestors (
   const treeWalker = ownerDocument.createTreeWalker(scopeRoot, NodeFilter.SHOW_COMMENT)
 
   for (let current = treeWalker.nextNode(); current; current = treeWalker.nextNode()) {
-    if (!readMarker(current as Comment, context)) { continue }
+    // Slot call comments are read by their component, never by the walk.
+    const marker = readMarker(current as Comment, context)
+    if (!marker || marker.kind === 'slotCall') { continue }
 
     for (let ancestor = current.parentNode; ancestor && ancestor !== islandParent;) {
       // An ancestor already listed had all of its own ancestors listed with it.
@@ -445,10 +470,14 @@ function handleMarkerComment (
   if (marker.kind === 'slot') {
     return handleSlotMarker(comment, marker, context, stop)
   }
+  // Outside the region of its component, a slot call comment stays a plain comment.
+  if (marker.kind === 'slotCall') { return }
 
   if (marker.kind === 'component') {
     const closing = findClosingMarker(comment, marker, context, stop)
     if (!closing) { return }
+    // Read before hydration, which may change the DOM of the region.
+    const slotCalls = collectSlotCalls(comment, closing, marker.markers, context)
     const fallback = mountFallback(comment, closing, marker.tuple, context)
     const ssrFallback = fallback ? undefined : createSsrFallback(comment, closing, context)
     const reserved = claimPlaceholdersIn(comment.nextSibling, closing, context)
@@ -460,7 +489,7 @@ function handleMarkerComment (
       vnodes: [
         createCommentVNode(comment.data),
         h(Suspense, null, {
-          default: () => h(loader, { data: marker.tuple, nonce, nonces, islandSlots: slots, remote, fallback, ssrFallback, placeholders, namespace: parentNs }),
+          default: () => h(loader, { data: marker.tuple, slotCalls, nonce, nonces, islandSlots: slots, remote, fallback, ssrFallback, placeholders, namespace: parentNs }),
         }),
         createCommentVNode(marker.markers.componentEnd),
       ],
@@ -573,6 +602,31 @@ function plainContextOf (context: WalkContext): WalkContext {
   }
 }
 
+// Read the slot calls of the component region, skipping call content and nested regions.
+// Example: `<!--i:c:N[…]--><ul><!--i:v:N["item","k1"]--><b>A</b><!--/i:v:N--></ul><!--/i:c:N-->`.
+function collectSlotCalls (open: Comment, closing: Comment, owner: MarkerSet, context: WalkContext): IslandSlotCalls | undefined {
+  let calls: IslandSlotCalls | undefined
+  const walker = (open.ownerDocument ?? document).createTreeWalker(open.parentNode!, NodeFilter.SHOW_COMMENT)
+  walker.currentNode = open
+  for (let node = walker.nextNode(); node && node !== closing; node = walker.nextNode()) {
+    const marker = readMarker(node as Comment, context)
+    if (marker?.kind !== 'component' && (marker?.kind !== 'slotCall' || marker.markers !== owner)) { continue }
+    // Positions only compare siblings, so a region inside an element ends within it.
+    const end = findClosingMarker(node as Comment, marker, context, node.parentNode === closing.parentNode ? closing : null)
+    if (!end) { continue }
+    walker.currentNode = end
+    if (marker.kind !== 'slotCall') { continue }
+    const [name, key] = marker.tuple
+    let byKey = (calls ??= new Map()).get(name)
+    if (!byKey) { calls.set(name, byKey = new Map()) }
+    if (byKey.has(key)) { continue }
+    let html = ''
+    for (const child of siblingsAfter(node, end)) { html += serializeNode(child) }
+    byKey.set(key, { open: (node as Comment).data, close: end.data, html })
+  }
+  return calls
+}
+
 function createSsrFallback (open: Comment, closing: Comment, context: WalkContext): ((release?: boolean) => VNode | undefined) {
   let state: { open: Comment, closing: Comment, context: WalkContext } | undefined = {
     open,
@@ -598,7 +652,7 @@ function namespaceOf (node: Node | null): 'svg' | 'mathml' | undefined {
 }
 
 function findClosingMarker (start: Comment, open: DecodedMarker, context: WalkContext, stop: Node | null): Comment | undefined {
-  const end = open.kind === 'slot' ? open.markers.slotEnd : open.markers.componentEnd
+  const end = open.kind === 'slot' ? open.markers.slotEnd : open.kind === 'slotCall' ? open.markers.slotCallEnd : open.markers.componentEnd
   return findCachedRegionEnd(start, (node) => {
     if (node.nodeType !== Node.COMMENT_NODE) { return }
     if ((node as Comment).data === end) { return 'close' }
@@ -770,7 +824,7 @@ function mountFallback (open: Comment, closing: Comment, tuple: IslandComponentM
   const start = open.nextSibling
   if (tuple[4] !== 1 || !start || !isFragmentStart(start) || findFragmentEnd(start, closing)?.nextSibling !== closing) { return }
   // Markers inside belong to the server half's HTML.
-  // The client half gets its slots from the marker data.
+  // The client half gets its slots from the slot calls read in it.
   return walkNode(start, plainContextOf(context), closing).vnodes[0]
 }
 

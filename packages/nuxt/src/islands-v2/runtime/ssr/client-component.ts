@@ -1,12 +1,13 @@
 import type { Component, ComponentInternalInstance, VNode } from 'vue'
-import { createVNode, defineComponent, popScopeId, pushScopeId } from 'vue'
+import { createCommentVNode, createVNode, defineComponent, popScopeId, pushScopeId } from 'vue'
 import { ssrRenderComponent, ssrRenderVNode } from 'vue/server-renderer'
 import { isPromise } from '@vue/shared'
 import { chunkPaths } from '#islands-v2-manifest'
-import { type IslandComponentMarker, RESERVED_SLOT_NAMES, writeComponentMarkerEnd, writeMarker } from '../utils/markers'
+import { type IslandComponentMarker, type IslandSlotCallMarker, type MarkerSet, RESERVED_SLOT_NAMES, encodeMarker, writeComponentMarkerEnd, writeMarker } from '../utils/markers'
+import { slotCallKey } from '../utils/slot-call-key'
 import { renderDiagnostics } from '../../../app/diagnostics/render'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
-import { markerProps, ssrContextOf } from './render-state'
+import { markerProps, ssrContextOf, takeTransitionSlot } from './render-state'
 import {
   type MaybePromise,
   type PushFn,
@@ -60,6 +61,21 @@ interface ClientBoundaryProps {
 
 type ClientRenderOptions = Omit<ClientBoundaryProps, 'is' | 'props'>
 
+interface CapturedSlotCalls {
+  /**
+   * Names of the slots the component called.
+   */
+  rendered: Set<string>
+  /**
+   * Calls that write slot call comments, by the data of their opening comment.
+   */
+  calls: Map<string, IslandSlotCallMarker>
+  /**
+   * HTML of the slots rendered alone in a `<Transition>`, which have no slot call comments.
+   */
+  captured: Record<string, SSRBuffer>
+}
+
 // VNodes of the `v-load-client` components rendered with markers.
 // Teleports inside get no marker, as the client renders those components and their teleports itself.
 const CLIENT_VNODES = new WeakSet<VNode>()
@@ -99,25 +115,29 @@ export function ssrRenderClientComponent (
   if (Object.hasOwn(chunkPaths, chunk)) { islands.chunks[chunk] = chunkPaths[chunk]! }
   const markers = islands.markers
 
+  const rendered = new Set<string>()
+  const calls = new Map<string, IslandSlotCallMarker>()
   // No prototype, so a slot named like an `Object.prototype` key is still captured.
   const captured: Record<string, SSRBuffer> = Object.create(null)
   // Built by hand, unlike in `ssrRenderComponent`, so the vnode can be recorded in `CLIENT_VNODES`.
-  const vnode = createVNode(is, props, captureSlots(slots, captured, parent))
+  const vnode = createVNode(is, props, captureSlots(slots, { rendered, calls, captured }, markers, parent))
   CLIENT_VNODES.add(vnode)
   const buffer: SSRBuffer = []
   ssrRenderVNode(item => buffer.push(item), vnode, parent, slotScopeId)
 
   return chain(unroll(buffer), html =>
     // Slots the component did not render could hold content it hides, so they are sent only on request.
-    chain(allSlots ? captureUnrenderedSlots(slots, captured, vnode.component ?? parent, is) : undefined, unrendered =>
-      chain(unrollRecord(captured), (rendered): SSRBuffer => {
-        const slotHtml = rendered || unrendered ? { ...unrendered, ...rendered } : undefined
+    chain(allSlots ? captureUnrenderedSlots(slots, rendered, vnode.component ?? parent, is) : undefined, unrendered =>
+      chain(unrollRecord(captured), (inTransition): SSRBuffer => {
+        const slotHtml = inTransition || unrendered ? { ...unrendered, ...inTransition } : undefined
         // Vue gives a vnode the scope id of the template it is created in, which a slot parent does not have.
         const scopeIds = [vnode.scopeId, ...(slotScopeId ? slotScopeId.trim().split(/\s+/) : [])].filter(Boolean).join(' ')
+        const emptyCalls = emptySlotCalls(html, calls, markers)
         const tuple: IslandComponentMarker = [markerProps(props), chunk, exportName]
-        if (slotHtml || mount || scopeIds) { tuple.push(slotHtml ?? {}) }
-        if (mount || scopeIds) { tuple.push(mount ? 1 : 0) }
-        if (scopeIds) { tuple.push(scopeIds) }
+        if (slotHtml || mount || scopeIds || emptyCalls) { tuple.push(slotHtml ?? {}) }
+        if (mount || scopeIds || emptyCalls) { tuple.push(mount ? 1 : 0) }
+        if (scopeIds || emptyCalls) { tuple.push(scopeIds || null) }
+        if (emptyCalls) { tuple.push(emptyCalls) }
         return [
           writeMarker(markers, 'component', tuple),
           // Fragment anchors let the client hydrate this HTML as one fragment and later replace it.
@@ -180,7 +200,7 @@ function nameOf (component: Component): string {
 
 function captureUnrenderedSlots (
   slots: SSRSlots | null | undefined,
-  rendered: Record<string, SSRBuffer>,
+  rendered: Set<string>,
   parent: ComponentInternalInstance,
   component: Component,
 ): MaybePromise<Record<string, string> | undefined> {
@@ -189,7 +209,7 @@ function captureUnrenderedSlots (
   let pending: Promise<void>[] | undefined
   for (const name of Object.keys(slots)) {
     const slot = slots[name]
-    if (RESERVED_SLOT_NAMES.has(name) || name in rendered || typeof slot !== 'function') { continue }
+    if (RESERVED_SLOT_NAMES.has(name) || rendered.has(name) || typeof slot !== 'function') { continue }
     let failure: unknown
     const skip = (error: unknown): void => {
       if (import.meta.dev) {
@@ -231,9 +251,38 @@ function errorTrap (parent: ComponentInternalInstance, onError: (error: unknown)
   return trap
 }
 
+// Keys of the calls whose comments are not in the component's own HTML, by slot name.
+// Vue drops a slot output holding only comments, and a render function may not render a slot it called.
+function emptySlotCalls (html: string, calls: Map<string, IslandSlotCallMarker>, markers: MarkerSet): Record<string, string[]> | undefined {
+  if (calls.size === 0) { return }
+  const { nonce } = markers
+  const present = new Set<string>()
+  let depth = 0
+  for (let at = html.indexOf(nonce); at !== -1; at = html.indexOf(nonce, at + nonce.length)) {
+    const start = (prefix: string) => at + nonce.length - prefix.length
+    const isAt = (prefix: string) => html.startsWith(`<!--${prefix}`, start(prefix) - 4)
+    // The regions of nested components hold their own slot calls.
+    if (isAt(markers.component)) {
+      depth++
+    } else if (isAt(markers.componentEnd)) {
+      depth--
+    } else if (depth === 0 && isAt(markers.slotCall)) {
+      present.add(html.slice(start(markers.slotCall), html.indexOf('-->', at)))
+    }
+  }
+  let empty: Record<string, string[]> | undefined
+  for (const [open, [name, key]] of calls) {
+    if (!present.has(open)) { ((empty ??= Object.create(null) as Record<string, string[]>)[name] ??= []).push(key) }
+  }
+  return empty
+}
+
+// Each call of a captured slot is wrapped in slot call comments, read back by the client.
+// Example: `<!--i:v:NONCE["item","1x2y3z"]--><b>A</b><!--/i:v:NONCE-->`.
 function captureSlots (
   slots: SSRSlots | null | undefined,
-  captured: Record<string, SSRBuffer>,
+  { rendered, calls, captured }: CapturedSlotCalls,
+  markers: MarkerSet,
   boundary: ComponentInternalInstance,
 ): SSRSlots | null {
   if (!slots) { return null }
@@ -247,20 +296,32 @@ function captureSlots (
       wrapped[name] = slot
       continue
     }
-    wrapped[name] = (...args: Parameters<SSRSlot>) => {
+    const capture = (...args: Parameters<SSRSlot>) => {
       const [slotProps, push, parent = boundary, scopeId = null] = args
-      // Render functions call slots without `push` and get vnodes back, rendered again for the marker.
+      rendered.add(name)
+      // The client `<Transition>` renders one element, so the comments would not hydrate.
+      // The client gets the HTML of the first such call from the marker instead.
+      if (push && takeTransitionSlot(capture)) {
+        const buffer = renderSlotToBuffer(slot, slotProps, parent, scopeId)
+        if (!(name in captured)) { captured[name] = buffer }
+        for (const item of buffer) { push(item) }
+        return
+      }
+      const call: IslandSlotCallMarker = [name, slotCallKey(slotProps)]
+      const open = markers.slotCall + encodeMarker(call)
+      calls.set(open, call)
+      // Render functions call slots without `push` and get vnodes back.
       if (!push) {
         const result = slot(slotProps, undefined, parent, scopeId)
-        if (!(name in captured)) {
-          captured[name] = Array.isArray(result) ? renderVNodesToBuffer(result, parent, scopeId) : []
-        }
-        return result
+        const vnodes = Array.isArray(result) ? result : result == null ? [] : [result]
+        return [createCommentVNode(open), ...vnodes, createCommentVNode(markers.slotCallEnd)]
       }
       const buffer = renderSlotToBuffer(slot, slotProps, parent, scopeId)
-      if (!(name in captured)) { captured[name] = buffer }
+      push(`<!--${open}-->`)
       for (const item of buffer) { push(item) }
+      push(`<!--${markers.slotCallEnd}-->`)
     }
+    wrapped[name] = capture
   }
   return Object.assign(wrapped, {
     // Compiled slot objects carry `_: 1` so Vue hands them to the child untouched.

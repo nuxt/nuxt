@@ -321,7 +321,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
   it.skipIf(!islandsV2)('renders page slots interactively at the island\'s own slot placeholders', async () => {
     // The island response has no page slots, so it only holds markers and fallbacks.
     const island = await $fetch<NuxtIslandResponse>(islandURL('ServerSlots'))
-    expect(normaliseIslandHTML(island.html!)).toMatchInlineSnapshot(`"<div class="server-slots"><div class="slot-box"><!--[--><p class="box-content"> island box content </p><!--]--></div><!--i:s:NONCE["default",{},null,"\\u003Cp class=\\"default-fallback\\"> default fallback \\u003C/p>"]--><!--/i:s:NONCE--><!--i:c:NONCE[null,"/components/SlotEcho.vue","default",{"default":"\\u003C!-\\u002Di:s:NONCE[\\"in-client\\",{},null,\\"\\"]-\\u002D>\\u003C!-\\u002D/i:s:NONCE-\\u002D>"}]--><div class="slot-echo"><button class="slot-echo-inc"> echo 0</button><!--[--><!--i:s:NONCE["in-client",{},null,""]--><!--/i:s:NONCE--><!--]--></div><!--/i:c:NONCE--><!--i:s:NONCE["unused",{},null,"\\u003Cp class=\\"unused-fallback\\"> unused fallback \\u003C/p>"]--><!--/i:s:NONCE--></div>"`)
+    expect(normaliseIslandHTML(island.html!)).toMatchInlineSnapshot(`"<div class="server-slots"><div class="slot-box"><!--[--><p class="box-content"> island box content </p><!--]--></div><!--i:s:NONCE["default",{},null,"\\u003Cp class=\\"default-fallback\\"> default fallback \\u003C/p>"]--><!--/i:s:NONCE--><!--i:c:NONCE[null,"/components/SlotEcho.vue","default"]--><div class="slot-echo"><button class="slot-echo-inc"> echo 0</button><!--[--><!--i:v:NONCE["default",""]--><!--i:s:NONCE["in-client",{},null,""]--><!--/i:s:NONCE--><!--/i:v:NONCE--><!--]--></div><!--/i:c:NONCE--><!--i:s:NONCE["unused",{},null,"\\u003Cp class=\\"unused-fallback\\"> unused fallback \\u003C/p>"]--><!--/i:s:NONCE--></div>"`)
 
     const html = await $fetch<string>('/island-slots')
     expect(html).toContain('id="island-slot-default"')
@@ -1523,7 +1523,7 @@ function normaliseIslandHTML (html: string): string {
   const normalised = html
     .replaceAll(/ data-island-uid(?:="[^"]*")?/g, '')
     .replaceAll(/ data-island-component="[^"]*"/g, ' data-island-component')
-    .replaceAll(/(\/?i:[cst]:)[a-z0-9]{16,}/gi, '$1NONCE')
+    .replaceAll(/(\/?i:[cstv]:)[a-z0-9]{16,}/gi, '$1NONCE')
   if (isDev) { return normalised }
   return normalised.replaceAll(/"([\w-]+)"/g, (match, ref) => {
     const path = BUILT_CHUNK_REFS.get(ref)

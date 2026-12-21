@@ -13,7 +13,7 @@ vi.mock('../../packages/nuxt/src/islands-v2/runtime/loader', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      props: ['data', 'nonce', 'nonces', 'islandSlots', 'remote', 'fallback', 'ssrFallback', 'placeholders'],
+      props: ['data', 'slotCalls', 'nonce', 'nonces', 'islandSlots', 'remote', 'fallback', 'ssrFallback', 'placeholders'],
       async setup (props) {
         const component = await importFn(props.data[1], props.data[2])
         return () => h(component, props.data[0])

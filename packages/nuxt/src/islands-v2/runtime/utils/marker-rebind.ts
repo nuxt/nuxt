@@ -1,6 +1,6 @@
 import { type MarkerNonces, createMarkerNonce } from './marker-nonces'
 
-const MARKER_NONCE_TOKEN_RE = /(i:[cst]:)([a-z0-9]+)/gi
+const MARKER_NONCE_TOKEN_RE = /(i:[cstv]:)([a-z0-9]+)/gi
 
 /**
  * Map each nonce of an island response to a fresh one, created once and kept in `rebound`.

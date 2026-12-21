@@ -39,6 +39,8 @@ const STRAY_PLACEHOLDER = `${OPEN}<!--[--><!--[--><!--]-->${CLOSE}`
 const COMPONENT_OPEN = `<!--${MARKERS.component}${encodeMarker([null, '/a.vue'])}-->`
 // A closed marker at the end makes the walk enter the section instead of keeping it static.
 const CLOSED_COMPONENT = `<!--${MARKERS.component}${encodeMarker([null, '/b.vue'])}--><!--${MARKERS.componentEnd}-->`
+const SLOT_CALL_OPEN = `<!--${MARKERS.slotCall}${encodeMarker(['item', ''])}-->`
+const SLOT_CALL = `${SLOT_CALL_OPEN}<b>x</b><!--${MARKERS.slotCallEnd}-->`
 const DISABLED_TELEPORT = `<!--${MARKERS.teleport}${encodeMarker(['body', true, ''])}-->`
 const SIZE = 1024 * 1024
 // DOM reads the walk makes on twice the input, relative to the input.
@@ -224,6 +226,9 @@ describe('linear work on hostile island HTML', () => {
       const root = parse(`<!--[-->${STRAY_PLACEHOLDER.repeat(n)}<!--]-->`)
       return () => outerHTMLOf(root, NONCE)
     }, 500],
+    // A region holds as many slot calls as its HTML, so they need no budget of their own.
+    ['reading the slot calls of one `v-load-client` region, with nested regions', n => walk(`<section>${COMPONENT_OPEN}<ul>${`${SLOT_CALL}${CLOSED_COMPONENT}`.repeat(n)}</ul><!--${MARKERS.componentEnd}--></section>`)],
+    ['reading slot call openers without a closing comment', n => walk(`<section>${COMPONENT_OPEN}${SLOT_CALL_OPEN.repeat(n)}<div>${`${SLOT_CALL_OPEN}${COMPONENT_OPEN}`.repeat(n)}</div><!--${MARKERS.componentEnd}--></section>`)],
     ['walking one `v-load-client` region holding placeholders with a stray fragment start', n => walk(`<section>${COMPONENT_OPEN}${STRAY_PLACEHOLDER.repeat(n)}<!--${MARKERS.componentEnd}--></section>`, true), 500],
     ['walking disabled teleports holding a placeholder with a stray fragment start', n => walk(`<section>${`${DISABLED_TELEPORT}<!--teleport start-->${STRAY_PLACEHOLDER}<!--teleport end-->`.repeat(n)}</section>`, true), 500],
     ['walking slot placeholder openers followed by a fragment start, without any end', n => walk(`<section>${`${OPEN}<!--[-->`.repeat(n)}</section>`, true), 500],

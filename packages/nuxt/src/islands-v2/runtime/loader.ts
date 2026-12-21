@@ -1,14 +1,18 @@
-import { ErrorCodes, computed, defineComponent, getCurrentInstance, h, handleError, shallowRef, watch } from 'vue'
+import { ErrorCodes, computed, createCommentVNode, defineComponent, getCurrentInstance, h, handleError, shallowRef, watch } from 'vue'
 import type { Component, FunctionalComponent, PropType, Slots, VNode } from 'vue'
 import { importFn as localImportFn } from '#islands-v2-manifest'
 import type { IslandComponentMarker } from './utils/markers'
-import { type IslandPlaceholderBudgets, type RemoteIsland, cloneVNodes } from './vnode/dom-walker'
+import { slotCallKey } from './utils/slot-call-key'
+import { type IslandPlaceholderBudgets, type IslandSlotCalls, type RemoteIsland, cloneVNodes } from './vnode/dom-walker'
 import { htmlToVNodes } from './vnode/html-to-vnode'
 import { createRemoteImportFn } from './utils/import-fn'
+import { renderDiagnostics } from '../../app/diagnostics/render'
 
 import { remoteComponentIslands } from '#build/nuxt.config.mjs'
 
 const LOAD_FAILED: FunctionalComponent = () => null
+// Slots of each loaded component already warned about, see `NUXT_E4033`.
+const UNSEEN_PROPS_WARNED = new WeakMap<Component, Set<string>>()
 
 export default /* @__PURE__ */ defineComponent({
   name: 'NuxtIslandComponentLoader',
@@ -17,6 +21,7 @@ export default /* @__PURE__ */ defineComponent({
       type: Array as unknown as PropType<IslandComponentMarker>,
       required: true,
     },
+    slotCalls: Object as PropType<IslandSlotCalls>,
     nonce: {
       type: String,
       required: true,
@@ -51,6 +56,7 @@ export default /* @__PURE__ */ defineComponent({
 
     const Loaded = shallowRef<Component>()
     const activeData = shallowRef<IslandComponentMarker>(props.data)
+    const activeSlotCalls = shallowRef(props.slotCalls)
     const preservedFallback = shallowRef<VNode>()
     let loadId = 0
     let requestedKey = importKey(props.data)
@@ -73,6 +79,7 @@ export default /* @__PURE__ */ defineComponent({
         props.ssrFallback?.(true)
       }
       activeData.value = props.data
+      activeSlotCalls.value = props.slotCalls
       activeKey = key
       Loaded.value = component
     }
@@ -84,12 +91,13 @@ export default /* @__PURE__ */ defineComponent({
         load(next[1], next[2] ?? 'default')
       } else if (key === activeKey) {
         activeData.value = next
+        activeSlotCalls.value = props.slotCalls
         if (Loaded.value) { props.ssrFallback?.(true) }
       }
     })
 
     let htmlSlots = new Map<string, VNode[]>()
-    watch([() => activeData.value[3], () => props.nonce, () => props.nonces, () => props.remote], () => {
+    watch([() => activeData.value[3], activeSlotCalls, () => props.nonce, () => props.nonces, () => props.remote], () => {
       htmlSlots = new Map()
     })
     const renderHtmlSlot = (html: string): VNode[] => {
@@ -100,6 +108,18 @@ export default /* @__PURE__ */ defineComponent({
       }
       return cloneVNodes(vnodes)
     }
+    const emptyCalls = computed(() => new Map(Object.entries(activeData.value[6] ?? {}).map(([name, keys]) => [name, new Set(keys)])))
+    // The HTML the server rendered for these slot props, between the comments of that call.
+    // Otherwise the slot's HTML from the marker, or nothing so that Vue renders the slot's fallback.
+    const renderSlot = (component: Component, name: string, slotProps: Record<string, unknown> | undefined): VNode[] => {
+      const key = slotCallKey(slotProps)
+      const call = activeSlotCalls.value?.get(name)?.get(key)
+      if (call) { return [createCommentVNode(call.open), ...renderHtmlSlot(call.html), createCommentVNode(call.close)] }
+      const html = activeData.value[3]
+      if (html && Object.hasOwn(html, name)) { return renderHtmlSlot(html[name]!) }
+      if (import.meta.dev && !emptyCalls.value.get(name)?.has(key)) { warnUnseenProps(component, name) }
+      return []
+    }
     const fallback = computed(() => props.fallback && cloneVNodes([props.fallback])[0])
 
     const render = () => {
@@ -107,8 +127,11 @@ export default /* @__PURE__ */ defineComponent({
         return preservedFallback.value ?? fallback.value
       }
       const data = activeData.value
-      const vnode = h(Loaded.value, data[0], Object.fromEntries(
-        Object.entries(data[3] ?? {}).map(([name, html]) => [name, () => renderHtmlSlot(html)]),
+      const component = Loaded.value
+      // Each slot the server called exists, even when none of its calls left HTML.
+      const names = new Set([...Object.keys(data[3] ?? {}), ...activeSlotCalls.value?.keys() ?? [], ...Object.keys(data[6] ?? {})])
+      const vnode = h(component, data[0], Object.fromEntries(
+        [...names].map(name => [name, (slotProps?: Record<string, unknown>) => renderSlot(component, name, slotProps)]),
       )) as VNode & { scopeId?: string | null, slotScopeIds?: string[] | null }
       const loaderVNode = instance?.vnode as (VNode & { slotScopeIds?: string[] | null }) | undefined
       if (data[5]) {
@@ -128,3 +151,12 @@ export default /* @__PURE__ */ defineComponent({
     return props.fallback ? render : loaded.then(() => render)
   },
 })
+
+function warnUnseenProps (component: Component, slot: string): void {
+  let warned = UNSEEN_PROPS_WARNED.get(component)
+  if (warned?.has(slot)) { return }
+  if (!warned) { UNSEEN_PROPS_WARNED.set(component, warned = new Set()) }
+  warned.add(slot)
+  const name = (component as { __name?: string }).__name ?? (component as { name?: string }).name ?? 'anonymous component'
+  renderDiagnostics.NUXT_E4033({ slot, name })
+}

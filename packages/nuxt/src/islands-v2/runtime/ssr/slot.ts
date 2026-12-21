@@ -3,7 +3,7 @@ import { toRaw } from 'vue'
 import { ssrRenderSlot as vueSsrRenderSlot, ssrRenderSlotInner as vueSsrRenderSlotInner } from 'vue/server-renderer'
 import { type IslandSlotMarker, writeSlotMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
-import { markerProps, ssrContextOf } from './render-state'
+import { markerProps, renderTransitionSlot, ssrContextOf } from './render-state'
 import { type PushFn, type SSRSlots, chain, unroll } from './buffer'
 
 /**
@@ -46,7 +46,8 @@ export function ssrRenderSlotInner (
   transition?: boolean,
 ): void {
   if (!renderIslandPlaceholder(slots, slotName, slotProps, fallbackRenderFn, push, parentComponent, slotScopeId)) {
-    vueSsrRenderSlotInner(slots as Parameters<typeof vueSsrRenderSlotInner>[0], slotName, slotProps, fallbackRenderFn && (() => fallbackRenderFn(push)), push, parentComponent, slotScopeId, transition)
+    const render = () => vueSsrRenderSlotInner(slots as Parameters<typeof vueSsrRenderSlotInner>[0], slotName, slotProps, fallbackRenderFn && (() => fallbackRenderFn(push)), push, parentComponent, slotScopeId, transition)
+    if (transition) { renderTransitionSlot(slots[slotName], render) } else { render() }
   }
 }
 

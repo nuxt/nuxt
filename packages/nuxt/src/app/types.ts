@@ -219,6 +219,8 @@ export interface MarkerSet {
   teleport: string
   slot: string
   slotEnd: string
+  slotCall: string
+  slotCallEnd: string
 }
 
 export interface IslandRenderState {
