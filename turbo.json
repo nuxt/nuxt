@@ -38,7 +38,7 @@
       "tags": ["ci"]
     },
     "@nuxt/ui-templates#build": {
-      "outputs": ["dist/**"],
+      "cache": false,
       "tags": ["ci"]
     },
     "@nuxt/vite-builder#build": {
