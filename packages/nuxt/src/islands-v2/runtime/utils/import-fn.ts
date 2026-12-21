@@ -36,7 +36,7 @@ export function createRemoteImportFn (source: string, paths: Record<string, stri
       .filter(([chunk, path]) => !PROTOTYPE_KEYS.has(chunk) && isChunkPath(path))
       .map(([chunk, path]) => [
         chunk,
-        () => import(/* @vite-ignore */ joinURL(normalizedSource, path)),
+        () => import(/* webpackIgnore: true */ /* @vite-ignore */ joinURL(normalizedSource, path)),
       ]),
   ))
 }
