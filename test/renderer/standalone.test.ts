@@ -4,6 +4,7 @@ import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/rende
 import { renderPayloadJsonScript } from '../../packages/nuxt/src/runtime/server/renderer/payload.ts'
 import type { NuxtSSRContext } from '../../packages/nuxt/src/app/types.ts'
 
+import { withDiagnosticsAsync } from '../capture-console.ts'
 import { BUILD_ASSETS_DIR, createEvent, options, render } from './harness'
 
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
@@ -303,7 +304,7 @@ describe('cookies in a streamed render', () => {
   })
 
   it('reports a cookie that cannot be serialized', async () => {
-    const { response, captureError } = await streamed('/invalid-cookie')
+    const { response, captureError } = await withDiagnosticsAsync(() => streamed('/invalid-cookie'), 'NUXT_E7011')
 
     expect(response.status).toBe(500)
     expect(response.headers.getSetCookie()).toEqual([])

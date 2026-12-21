@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { withDiagnosticsAsync } from '../capture-console.ts'
 import { render } from './harness'
 
 describe('server composables', () => {
@@ -90,7 +91,7 @@ describe('server composables', () => {
   })
 
   it('reports a cookie that cannot be serialized', async () => {
-    const { response, captureError } = await render('/invalid-cookie')
+    const { response, captureError } = await withDiagnosticsAsync(() => render('/invalid-cookie'), 'NUXT_E7011')
 
     expect(response.status).toBe(500)
     expect(response.headers.getSetCookie()).toEqual([])

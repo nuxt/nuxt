@@ -4,6 +4,7 @@ import type { NuxtSSRContext } from '../../packages/nuxt/src/app/types.ts'
 import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/renderer/index.ts'
 import { createRendererInstance } from '../../packages/nuxt/src/runtime/server/renderer/instance.ts'
 
+import { captureConsole } from '../capture-console.ts'
 import { createEvent, options, payloadError, render } from './harness'
 
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
@@ -256,38 +257,44 @@ describe('an error thrown after the shell has streamed', () => {
   })
 
   it('keeps the render frame active when a streamed response is cancelled while a closing hook is pending', async () => {
-    let hookEntered!: () => void
-    const entered = new Promise<void>((r) => { hookEntered = r })
-    let resumeHook!: () => void
-    const allowContinue = new Promise<void>((r) => { resumeHook = r })
-    let nestedStatus: number | undefined
-    let hookDone!: () => void
-    const finished = new Promise<void>((r) => { hookDone = r })
-    const browserInit = { headers: { 'user-agent': 'Mozilla/5.0' } }
-    let closeHooks = 0
+    const logs = captureConsole()
+    try {
+      let hookEntered!: () => void
+      const entered = new Promise<void>((r) => { hookEntered = r })
+      let resumeHook!: () => void
+      const allowContinue = new Promise<void>((r) => { resumeHook = r })
+      let nestedStatus: number | undefined
+      let hookDone!: () => void
+      const finished = new Promise<void>((r) => { hookDone = r })
+      const browserInit = { headers: { 'user-agent': 'Mozilla/5.0' } }
+      let closeHooks = 0
 
-    const renderer = createNuxtRenderer({
-      ...options,
-      getRouteRules: () => ({ ssr: true, streaming: true }),
-      hooks: () => ({
-        callHook: async (name, ..._args) => {
-          if (name === 'render:html:close' && ++closeHooks === 1) {
-            hookEntered()
-            await allowContinue
-            const sub = await renderer.fetch(createEvent('/', browserInit))
-            nestedStatus = sub.status
-            hookDone()
-          }
-        },
-      }),
-    })
+      const renderer = createNuxtRenderer({
+        ...options,
+        getRouteRules: () => ({ ssr: true, streaming: true }),
+        hooks: () => ({
+          callHook: async (name, ..._args) => {
+            if (name === 'render:html:close' && ++closeHooks === 1) {
+              hookEntered()
+              await allowContinue
+              const sub = await renderer.fetch(createEvent('/', browserInit))
+              nestedStatus = sub.status
+              hookDone()
+            }
+          },
+        }),
+      })
 
-    const response = await renderer.fetch(createEvent('/', browserInit))
-    await entered
-    await response.body!.cancel()
-    resumeHook()
-    await finished
+      const response = await renderer.fetch(createEvent('/', browserInit))
+      await entered
+      await response.body!.cancel()
+      resumeHook()
+      await finished
 
-    expect(nestedStatus).toBe(508)
+      expect(nestedStatus).toBe(508)
+      await vi.waitFor(() => expect(logs.codes()).toEqual(['NUXT_E8009']))
+    } finally {
+      logs.restore()
+    }
   })
 })
