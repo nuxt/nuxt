@@ -13,7 +13,7 @@
     "build:kit": "TURBO_TELEMETRY_DISABLED=1 turbo run build --filter=@nuxt/kit",
     "dev": "pnpm play",
     "dev:prepare": "nuxt prepare",
-    "lint": "pnpm dev:prepare && eslint . --cache",
+    "lint": "pnpm dev:prepare && NODE_OPTIONS=\"--max-old-space-size=6144 $NODE_OPTIONS\" eslint . --cache",
     "lint:docs": "markdownlint --ignore-path=.gitignore ./docs && case-police 'docs/**/*.md' *.md && node scripts/check-docs-links.mjs && eslint docs --cache",
     "lint:docs:fix": "markdownlint --ignore-path=.gitignore ./docs --fix && case-police 'docs/**/*.md' *.md --fix && eslint docs --cache --fix",
     "lint:knip": "knip",
@@ -35,7 +35,7 @@
     "test:e2e": "playwright test",
     "test:engines": "installed-check --no-include-workspace-root --ignore-dev --workspace-ignore='test/**' --workspace-ignore='playground' --workspace-ignore='packages/schema' -i cssnano -i my-bad -i rollup-plugin-visualizer -i unctx",
     "typecheck": "vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.nitropack.json",
-    "typecheck:docs": "DOCS_TYPECHECK=true pnpm nuxt prepare && nuxt-content-twoslash verify --content-dir docs --languages html"
+    "typecheck:docs": "DOCS_TYPECHECK=true pnpm nuxt prepare && NODE_OPTIONS=\"--max-old-space-size=6144 $NODE_OPTIONS\" nuxt-content-twoslash verify --content-dir docs --languages html"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:dev",
