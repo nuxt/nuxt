@@ -100,16 +100,12 @@ export default { setup: () => ({ count: Counter() }) }
     expect(registerTarget).toHaveBeenCalledWith('/app/Island.server.vue', 'Counter', expect.objectContaining({ path: '/app/A.vue' }))
   })
 
-  it('takes no registrations from options the module changes after declaring them', async () => {
+  it.each([
+    ['directly', 'options.components.Counter = Actual'],
+    ['from a default parameter of a function with a same-named variable', 'function mutate (value = (options.components.Counter = Actual)) { var options }\nmutate()'],
+  ])('takes no registrations from options the module changes after declaring them, %s', async (_, change) => {
     const registerTarget = vi.fn()
-    await scanSfcSource(`<script>
-import Counter from './A.vue'
-import Actual from './B.vue'
-const options = { components: { Counter } }
-options.components.Counter = Actual
-export default options
-</script>
-<template><Counter v-load-client /></template>`, '/app/Island.server.vue', {
+    await scanSfcSource(`<script>\nimport Counter from './A.vue'\nimport Actual from './B.vue'\nconst options = { components: { Counter } }\n${change}\nexport default options\n</script>\n<template><Counter v-load-client /></template>`, '/app/Island.server.vue', {
       root: '/app',
       additionalImports: new Map(),
       serverOnlyFiles: new Set(),

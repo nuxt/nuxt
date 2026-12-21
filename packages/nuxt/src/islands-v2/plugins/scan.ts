@@ -356,7 +356,9 @@ function findConstInit (program: any, name: string): any {
     scopeTracker,
     enter (node, parent) {
       if (node.type !== 'Identifier' || !chain.has(node.name) || !isReferenceIdentifier(node, parent)) { return }
-      if (scopeTracker.getDeclaration(node.name)?.node !== consts.get(node.name).id) { return }
+      // Only a parameter is trusted to shadow the binding. A same-named variable in a function body
+      // can be credited with references from that function's default parameters, which read the module binding.
+      if (scopeTracker.getDeclaration(node.name)?.type === 'FunctionParam') { return }
       references.set(node.name, (references.get(node.name) ?? 0) + 1)
     },
   })
