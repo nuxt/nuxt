@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ErrorReport } from 'my-bad'
 import { createDevErrorReporter, renderDevBadge, setErrorChannelForwarding, useErrorChannel } from '../src/runtime/server/dev-error/index'
 
@@ -30,6 +30,12 @@ describe('dev error reporter', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  afterAll(async () => {
+    const store = globalThis as Record<symbol, Promise<{ close: () => void }> | undefined>
+    ;(await store[Symbol.for('nuxt:dev:error-channel')])?.close()
+    delete store[Symbol.for('nuxt:dev:error-channel')]
   })
 
   it('builds the report on the error as raised, then maps its stack', async () => {
