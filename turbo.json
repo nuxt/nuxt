@@ -64,7 +64,8 @@
       "outputs": [".nuxt/**"]
     },
     "//#test:prepare": {
-      "outputs": ["test/fixtures/*/.nuxt/**"]
+      "outputs": ["test/fixtures/*/.nuxt/**"],
+      "tags": ["ci:cpus:4"]
     },
     "//#lint": {
       "tags": ["ci", "ci:cpus:4"]
@@ -86,11 +87,11 @@
     },
     "//#test:unit": {
       "dependsOn": ["//#dev:prepare", "//#test:prepare"],
-      "tags": ["ci"]
+      "tags": ["ci", "ci:cpus:8"]
     },
     "//#test:runtime": {
       "dependsOn": ["//#dev:prepare", "//#test:prepare"],
-      "tags": ["ci"]
+      "tags": ["ci", "ci:cpus:4"]
     },
     "//#test:no-jiti": {
       "dependsOn": ["//#dev:prepare", "//#test:prepare", "@nuxt/kit#build"],
