@@ -228,5 +228,10 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Update these modules to versions that support Nuxt 5, or add `@nuxt/kit@^4.7.2` to your project so their `^4.6.x` range resolves to a copy that recognises this server builder.',
       docs: false,
     },
+    NUXT_B1041: {
+      why: (p: { file: string }) => `\`${p.file}\` was registered to be scanned for keyed composable factories, but only JavaScript and TypeScript files can be scanned. Ignoring it.`,
+      fix: 'Register the JavaScript or TypeScript file that exports the composable instead.',
+      docs: false,
+    },
   },
 })

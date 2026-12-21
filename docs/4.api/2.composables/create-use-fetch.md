@@ -12,7 +12,7 @@ links:
 `createUseFetch` creates a custom [`useFetch`](/docs/api/composables/use-fetch) composable with pre-defined options. The resulting composable is fully typed and works exactly like `useFetch`, but with your defaults baked in.
 
 ::note
-`createUseFetch` is a compiler macro. It must be used as an **exported** declaration in the `composables/` directory (or any directory scanned by the Nuxt compiler). Nuxt automatically injects de-duplication keys at build time.
+`createUseFetch` is a compiler macro. It must be used as an **exported** declaration in the `composables/` directory (or any directory scanned by the Nuxt compiler), or in a file registered by a module with [`addKeyedComposableFactoryFiles`](/docs/api/kit/autoimports#addkeyedcomposablefactoryfiles). Nuxt automatically injects de-duplication keys at build time.
 ::
 
 ## Usage
