@@ -6,7 +6,8 @@ import { toRaw } from 'vue'
  * Example: `{ item: 'A' }` gives a short hash, and no props give `''`.
  */
 export function slotCallKey (props: Record<string, unknown> | null | undefined): string {
-  let json: string
+  // `undefined` for props whose `toJSON` returns nothing.
+  let json: string | undefined
   try {
     // Raw values are read, so a client render does not track the slot props through the key.
     json = JSON.stringify(props ?? {}, (_, value) => toRaw(value))
@@ -14,7 +15,7 @@ export function slotCallKey (props: Record<string, unknown> | null | undefined):
     // Props with a cycle or a bigint share the key of a call without props.
     return ''
   }
-  return json === '{}' ? '' : hash(json)
+  return json === undefined || json === '{}' ? '' : hash(json)
 }
 
 // 53-bit hash (cyrb53), so each call adds a few bytes to the HTML instead of its props.

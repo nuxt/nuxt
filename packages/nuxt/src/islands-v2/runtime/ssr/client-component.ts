@@ -1,5 +1,5 @@
 import type { Component, ComponentInternalInstance, VNode } from 'vue'
-import { createCommentVNode, createVNode, defineComponent, popScopeId, pushScopeId } from 'vue'
+import { Comment, Fragment, cloneVNode, createCommentVNode, createVNode, defineComponent, getCurrentInstance, isVNode, popScopeId, pushScopeId } from 'vue'
 import { ssrRenderComponent, ssrRenderVNode } from 'vue/server-renderer'
 import { isPromise } from '@vue/shared'
 import { chunkPaths } from '#islands-v2-manifest'
@@ -16,7 +16,6 @@ import {
   chain,
   renderVNodesToBuffer,
   unroll,
-  unrollRecord,
 } from './buffer'
 
 /**
@@ -61,20 +60,40 @@ interface ClientBoundaryProps {
 
 type ClientRenderOptions = Omit<ClientBoundaryProps, 'is' | 'props'>
 
-interface CapturedSlotCalls {
+interface CapturedSlotCall {
+  marker: IslandSlotCallMarker
   /**
-   * Names of the slots the component called.
+   * Content a compiled template rendered.
    */
-  rendered: Set<string>
+  buffer?: SSRBuffer
   /**
-   * Calls that write slot call comments, by the data of their opening comment.
+   * What render functions got, for each call with the same key.
    */
-  calls: Map<string, IslandSlotCallMarker>
-  /**
-   * HTML of the slots rendered alone in a `<Transition>`, which have no slot call comments.
-   */
-  captured: Record<string, SSRBuffer>
+  results: TrackedVNode[][]
 }
+
+interface TrackedVNode {
+  source: unknown
+  /**
+   * Copy the component gets in place of `source`.
+   */
+  tracked: unknown
+  /**
+   * The copy Vue rendered, if any.
+   */
+  rendered?: VNode
+  /**
+   * Children of a fragment, which the component may render without the fragment.
+   */
+  children: TrackedVNode[]
+}
+
+type InternalVNode = VNode & { ctx: ComponentInternalInstance | null, ssContent: VNode | null }
+
+/**
+ * Slot calls of a component, by the data of their opening comment.
+ */
+type CapturedSlotCalls = Map<string, CapturedSlotCall>
 
 // VNodes of the `v-load-client` components rendered with markers.
 // Teleports inside get no marker, as the client renders those components and their teleports itself.
@@ -100,7 +119,9 @@ export function ssrRenderClientComponent (
     return buffer
   }
 
-  const islands = enabled === false ? undefined : ssrContextOf(parent)?.islands
+  let islands = enabled === false ? undefined : ssrContextOf(parent)?.islands
+  // The client component whose template holds this one renders it itself, so it gets no marker.
+  if (islands && insideClientComponent(parent.type === IslandClientBoundary ? ownerOf(parent) : getCurrentInstance())) { islands = undefined }
   if (islands && chunk === undefined && import.meta.dev) { warnUnscanned(is) }
   if (!islands || chunk === undefined) {
     return ssrRenderComponent(
@@ -115,29 +136,29 @@ export function ssrRenderClientComponent (
   if (Object.hasOwn(chunkPaths, chunk)) { islands.chunks[chunk] = chunkPaths[chunk]! }
   const markers = islands.markers
 
-  const rendered = new Set<string>()
-  const calls = new Map<string, IslandSlotCallMarker>()
-  // No prototype, so a slot named like an `Object.prototype` key is still captured.
-  const captured: Record<string, SSRBuffer> = Object.create(null)
+  const calls: CapturedSlotCalls = new Map()
   // Built by hand, unlike in `ssrRenderComponent`, so the vnode can be recorded in `CLIENT_VNODES`.
-  const vnode = createVNode(is, props, captureSlots(slots, { rendered, calls, captured }, markers, parent))
+  const vnode = createVNode(is, props, captureSlots(slots, calls, markers, parent))
   CLIENT_VNODES.add(vnode)
   const buffer: SSRBuffer = []
   ssrRenderVNode(item => buffer.push(item), vnode, parent, slotScopeId)
 
-  return chain(unroll(buffer), html =>
+  return chain(unroll(buffer), (html) => {
+    const inline = inlineSlotCalls(html, markers)
+    const rendered = new Set<string>()
+    for (const [open, { marker, buffer, results }] of calls) {
+      if (inline.has(open) || buffer || results.flat().some(isRendered)) { rendered.add(marker[0]) }
+    }
     // Slots the component did not render could hold content it hides, so they are sent only on request.
-    chain(allSlots ? captureUnrenderedSlots(slots, rendered, vnode.component ?? parent, is) : undefined, unrendered =>
-      chain(unrollRecord(captured), (inTransition): SSRBuffer => {
-        const slotHtml = inTransition || unrendered ? { ...unrendered, ...inTransition } : undefined
+    return chain(allSlots ? captureUnrenderedSlots(slots, rendered, vnode.component ?? parent, is) : undefined, slotHtml =>
+      chain(renderOutOfLineCalls(calls, inline, slotHtml, vnode.component ?? parent), (outOfLineCalls): SSRBuffer => {
         // Vue gives a vnode the scope id of the template it is created in, which a slot parent does not have.
         const scopeIds = [vnode.scopeId, ...(slotScopeId ? slotScopeId.trim().split(/\s+/) : [])].filter(Boolean).join(' ')
-        const emptyCalls = emptySlotCalls(html, calls, markers)
         const tuple: IslandComponentMarker = [markerProps(props), chunk, exportName]
-        if (slotHtml || mount || scopeIds || emptyCalls) { tuple.push(slotHtml ?? {}) }
-        if (mount || scopeIds || emptyCalls) { tuple.push(mount ? 1 : 0) }
-        if (scopeIds || emptyCalls) { tuple.push(scopeIds || null) }
-        if (emptyCalls) { tuple.push(emptyCalls) }
+        if (slotHtml || mount || scopeIds || outOfLineCalls) { tuple.push(slotHtml ?? {}) }
+        if (mount || scopeIds || outOfLineCalls) { tuple.push(mount ? 1 : 0) }
+        if (scopeIds || outOfLineCalls) { tuple.push(scopeIds || null) }
+        if (outOfLineCalls) { tuple.push(outOfLineCalls) }
         return [
           writeMarker(markers, 'component', tuple),
           // Fragment anchors let the client hydrate this HTML as one fragment and later replace it.
@@ -145,8 +166,8 @@ export function ssrRenderClientComponent (
           writeComponentMarkerEnd(markers),
         ]
       }),
-    ),
-  )
+    )
+  })
 }
 
 export const IslandClientBoundary = /* @__PURE__ */ defineComponent({
@@ -181,11 +202,20 @@ export const IslandClientBoundary = /* @__PURE__ */ defineComponent({
   },
 })
 
+/**
+ * Tell whether a client component renders the template of `owner` itself on the client.
+ * A component in slot content belongs to the template that wrote the slot, not to its parent.
+ */
 export function insideClientComponent (owner: ComponentInternalInstance | null): boolean {
-  for (let current = owner; current; current = current.parent) {
+  for (let current = owner; current; current = ownerOf(current)) {
     if (CLIENT_VNODES.has(current.vnode)) { return true }
   }
   return false
+}
+
+// Component whose template holds the tag of `instance`, even in slot content.
+function ownerOf (instance: ComponentInternalInstance): ComponentInternalInstance | null {
+  return (instance.vnode as InternalVNode).ctx
 }
 
 function warnUnscanned (component: Component): void {
@@ -210,27 +240,35 @@ function captureUnrenderedSlots (
   for (const name of Object.keys(slots)) {
     const slot = slots[name]
     if (RESERVED_SLOT_NAMES.has(name) || rendered.has(name) || typeof slot !== 'function') { continue }
-    let failure: unknown
-    const skip = (error: unknown): void => {
-      if (import.meta.dev) {
-        renderDiagnostics.NUXT_E4031({ slot: name, name: nameOf(component), cause: error })
-      }
-    }
-    const settle = (html: string): void => {
-      if (failure === undefined) { (result ??= {})[name] = html } else { skip(failure) }
-    }
-    try {
-      const html = renderSlotHtml(slot, errorTrap(parent, (error) => { failure ??= error }))
-      if (isPromise(html)) { (pending ??= []).push(html.then(settle, skip)) } else { settle(html) }
-    } catch (error) {
-      skip(error)
-    }
+    const settled = renderTrapped(
+      onError => renderSlotToBuffer(slot, {}, errorTrap(parent, onError), null),
+      (html) => { (result ??= {})[name] = html },
+      (error) => {
+        if (import.meta.dev) {
+          renderDiagnostics.NUXT_E4031({ slot: name, name: nameOf(component), cause: error })
+        }
+      },
+    )
+    if (settled) { (pending ??= []).push(settled) }
   }
   return pending ? Promise.all(pending).then(() => result) : result
 }
 
-function renderSlotHtml (slot: SSRSlot, parent: ComponentInternalInstance): MaybePromise<string> {
-  return unroll(renderSlotToBuffer(slot, {}, parent, null))
+// Render HTML the page does not show, so an error in it never fails the island render.
+function renderTrapped (
+  render: (onError: (error: unknown) => void) => SSRBuffer,
+  done: (html: string) => void,
+  skip: (error: unknown) => void,
+): Promise<void> | void {
+  let failure: unknown
+  const settle = (html: string): void => { if (failure === undefined) { done(html) } else { skip(failure) } }
+  try {
+    const html = unroll(render((error) => { failure ??= error }))
+    if (isPromise(html)) { return html.then(settle, skip) }
+    settle(html)
+  } catch (error) {
+    skip(error)
+  }
 }
 
 function renderSlotToBuffer (slot: SSRSlot, props: Record<string, unknown>, parent: ComponentInternalInstance, scopeId: string | null): SSRBuffer {
@@ -251,12 +289,11 @@ function errorTrap (parent: ComponentInternalInstance, onError: (error: unknown)
   return trap
 }
 
-// Keys of the calls whose comments are not in the component's own HTML, by slot name.
-// Vue drops a slot output holding only comments, and a render function may not render a slot it called.
-function emptySlotCalls (html: string, calls: Map<string, IslandSlotCallMarker>, markers: MarkerSet): Record<string, string[]> | undefined {
-  if (calls.size === 0) { return }
+// Opening comments of the slot calls the component's own HTML holds with their closing comment.
+function inlineSlotCalls (html: string, markers: MarkerSet): Set<string> {
   const { nonce } = markers
-  const present = new Set<string>()
+  const inline = new Set<string>()
+  const opened: string[] = []
   let depth = 0
   for (let at = html.indexOf(nonce); at !== -1; at = html.indexOf(nonce, at + nonce.length)) {
     const start = (prefix: string) => at + nonce.length - prefix.length
@@ -267,21 +304,103 @@ function emptySlotCalls (html: string, calls: Map<string, IslandSlotCallMarker>,
     } else if (isAt(markers.componentEnd)) {
       depth--
     } else if (depth === 0 && isAt(markers.slotCall)) {
-      present.add(html.slice(start(markers.slotCall), html.indexOf('-->', at)))
+      opened.push(html.slice(start(markers.slotCall), html.indexOf('-->', at)))
+    } else if (depth === 0 && opened.length > 0 && isAt(markers.slotCallEnd)) {
+      inline.add(opened.pop()!)
     }
   }
-  let empty: Record<string, string[]> | undefined
-  for (const [open, [name, key]] of calls) {
-    if (!present.has(open)) { ((empty ??= Object.create(null) as Record<string, string[]>)[name] ??= []).push(key) }
+  return inline
+}
+
+// HTML of the calls that are not inline, by slot name and key.
+// Example: a slot in an enabled `<Teleport>` or a `<Transition>`, or one whose output is only comments.
+function renderOutOfLineCalls (
+  calls: CapturedSlotCalls,
+  inline: Set<string>,
+  slotHtml: Record<string, string> | undefined,
+  parent: ComponentInternalInstance,
+): MaybePromise<Record<string, Record<string, string>> | undefined> {
+  let result: Record<string, Record<string, string>> | undefined
+  let pending: Promise<void>[] | undefined
+  for (const [open, { marker: [name, key], buffer, results }] of calls) {
+    // `slotHtml` holds the slots `.slots` asks for although the component did not render them.
+    if (inline.has(open) || (slotHtml && Object.hasOwn(slotHtml, name))) { continue }
+    // No prototype, so a slot named like an `Object.prototype` key is still captured.
+    const byKey = (result ??= Object.create(null) as Record<string, Record<string, string>>)[name] ??= {}
+    // Content the component got but did not render may be hidden on purpose, so it is sent as empty.
+    const render = (onError: (error: unknown) => void) => buffer ?? (results.flat().some(isRendered) ? renderResults(results, parent, onError) : [])
+    const settled = renderTrapped(render, (callHtml) => { byKey[key] = callHtml }, () => {})
+    if (settled) { (pending ??= []).push(settled) }
   }
-  return empty
+  return pending ? Promise.all(pending).then(() => result) : result
+}
+
+// Vue reads `getSSRProps` of a vnode's directives when it renders the vnode, whatever its type.
+// The directive stays on the copies `<Transition>` makes, and adds no attribute.
+function trackVNode (source: unknown): TrackedVNode {
+  if (!isVNode(source)) { return { source, tracked: source, children: [] } }
+  const tracked = cloneVNode(source)
+  const entry: TrackedVNode = { source, tracked, children: [] }
+  const dir = {
+    getSSRProps: (_: unknown, current: VNode) => {
+      entry.rendered = current
+      // Vue warns about a directive left on a component without an element root.
+      const dirs = current.dirs!.filter(binding => binding.dir !== dir)
+      current.dirs = dirs.length > 0 ? dirs : null
+    },
+  }
+  tracked.dirs = [...tracked.dirs ?? [], { dir } as unknown as NonNullable<VNode['dirs']>[number]]
+  // `<Transition>` renders the children of a fragment without the fragment.
+  if (tracked.type === Fragment && Array.isArray(tracked.children)) {
+    entry.children = tracked.children.map(trackVNode)
+    tracked.children = entry.children.map(child => child.tracked) as VNode[]
+  }
+  return entry
+}
+
+function isRendered (entry: TrackedVNode): boolean {
+  return !!entry.rendered || entry.children.some(isRendered)
+}
+
+// Render what calls with the same key rendered, each vnode at its position in the slot.
+// Example: `<template></template><b>two</b>` when only the second vnode of the slot was rendered.
+function renderResults (results: TrackedVNode[][], parent: ComponentInternalInstance, onError: (error: unknown) => void): SSRBuffer {
+  const buffer: SSRBuffer = []
+  const length = Math.max(...results.map(result => result.length))
+  for (let index = 0; index < length; index++) {
+    const entries = results.map(result => result[index]).filter(entry => entry !== undefined)
+    const entry = entries.find(entry => entry.rendered) ?? entries.find(isRendered)
+    if (entry?.rendered) {
+      buffer.push(renderVNodesToBuffer([entry.source], errorTrap(renderedParent(entry.rendered) ?? parent, onError), null))
+    } else if (entry) {
+      buffer.push('<!--[-->', renderResults(entries.map(entry => entry.children), parent, onError), '<!--]-->')
+    } else {
+      const { source } = entries[0]!
+      buffer.push(isVNode(source) && source.type === Comment ? '<!---->' : '<template></template>')
+    }
+  }
+  return buffer
+}
+
+// Parent the first component in the vnode rendered with.
+// Without a component, the parent does not change the HTML.
+function renderedParent (node: unknown): ComponentInternalInstance | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const parent = renderedParent(child)
+      if (parent) { return parent }
+    }
+    return
+  }
+  if (!isVNode(node)) { return }
+  return node.component?.parent ?? renderedParent((node as InternalVNode).ssContent ?? node.children)
 }
 
 // Each call of a captured slot is wrapped in slot call comments, read back by the client.
 // Example: `<!--i:v:NONCE["item","1x2y3z"]--><b>A</b><!--/i:v:NONCE-->`.
 function captureSlots (
   slots: SSRSlots | null | undefined,
-  { rendered, calls, captured }: CapturedSlotCalls,
+  calls: CapturedSlotCalls,
   markers: MarkerSet,
   boundary: ComponentInternalInstance,
 ): SSRSlots | null {
@@ -298,28 +417,25 @@ function captureSlots (
     }
     const capture = (...args: Parameters<SSRSlot>) => {
       const [slotProps, push, parent = boundary, scopeId = null] = args
-      rendered.add(name)
-      // The client `<Transition>` renders one element, so the comments would not hydrate.
-      // The client gets the HTML of the first such call from the marker instead.
-      if (push && takeTransitionSlot(capture)) {
-        const buffer = renderSlotToBuffer(slot, slotProps, parent, scopeId)
-        if (!(name in captured)) { captured[name] = buffer }
-        for (const item of buffer) { push(item) }
-        return
-      }
-      const call: IslandSlotCallMarker = [name, slotCallKey(slotProps)]
-      const open = markers.slotCall + encodeMarker(call)
-      calls.set(open, call)
+      const marker: IslandSlotCallMarker = [name, slotCallKey(slotProps)]
+      const open = markers.slotCall + encodeMarker(marker)
+      let call = calls.get(open)
+      if (!call) { calls.set(open, call = { marker, results: [] }) }
       // Render functions call slots without `push` and get vnodes back.
       if (!push) {
         const result = slot(slotProps, undefined, parent, scopeId)
-        const vnodes = Array.isArray(result) ? result : result == null ? [] : [result]
-        return [createCommentVNode(open), ...vnodes, createCommentVNode(markers.slotCallEnd)]
+        const vnodes: unknown[] = Array.isArray(result) ? result : result == null ? [] : [result]
+        const entries = vnodes.map(trackVNode)
+        call.results.push(entries)
+        return [createCommentVNode(open), ...entries.map(entry => entry.tracked as VNode), createCommentVNode(markers.slotCallEnd)]
       }
+      // The client `<Transition>` renders one element, so the comments would not hydrate.
+      const inTransition = takeTransitionSlot(capture)
       const buffer = renderSlotToBuffer(slot, slotProps, parent, scopeId)
-      push(`<!--${open}-->`)
+      call.buffer ??= buffer
+      if (!inTransition) { push(`<!--${open}-->`) }
       for (const item of buffer) { push(item) }
-      push(`<!--${markers.slotCallEnd}-->`)
+      if (!inTransition) { push(`<!--${markers.slotCallEnd}-->`) }
     }
     wrapped[name] = capture
   }

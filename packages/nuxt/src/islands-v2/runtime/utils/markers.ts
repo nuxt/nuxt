@@ -19,8 +19,9 @@ export type RegionToken = 'open' | 'close' | undefined
  * The client hydrates the HTML in between with that chunk export.
  * It reads the slot calls in that HTML, see `IslandSlotCallMarker`.
  * `slots` holds the HTML of slots the server did not render, captured with `v-load-client.slots`.
- * `emptyCalls` lists by slot name the keys of calls that left no slot call in the HTML.
- * Example: `[null,"/Card.vue","default",{},0,null,{"actions":[""]}]` for an `actions` slot rendered empty.
+ * `outOfLineCalls` holds by slot name, then by key, the HTML of calls that left no slot call in the HTML.
+ * Example: `[null,"/Modal.vue","default",{},0,null,{"default":{"":"<p>Hi</p>"}}]` for a slot in a teleport.
+ * A vnode the component did not render is an empty element, such as `<template></template><b>two</b>`.
  *
  * @remarks `mount: 1` marks `.server.vue` HTML, so the client mounts the `.client.vue` half
  */
@@ -31,7 +32,7 @@ export type IslandComponentMarker = [
   slots?: Record<string, string>,
   mount?: 0 | 1,
   scopeId?: string | null,
-  emptyCalls?: Record<string, string[]>,
+  outOfLineCalls?: Record<string, Record<string, string>>,
 ]
 
 /**
@@ -128,15 +129,15 @@ export function findRegionEnd<T> (items: Iterable<T>, tokenOf: (item: T) => Regi
 
 export function isComponentMarker (value: unknown): value is IslandComponentMarker {
   if (!Array.isArray(value)) { return false }
-  const [props, chunk, exportName, slots, mount, scopeId, emptyCalls] = value as unknown[]
+  const [props, chunk, exportName, slots, mount, scopeId, outOfLineCalls] = value as unknown[]
   return (
     typeof chunk === 'string' &&
     isMarkerProps(props) &&
     (exportName === undefined || (typeof exportName === 'string' && !PROTOTYPE_KEYS.has(exportName))) &&
-    (slots === undefined || (isPlainObject(slots) && !hasKeyIn(slots, RESERVED_SLOT_NAMES) && Object.values(slots).every(isString))) &&
+    (slots === undefined || isSlotRecord(slots, isString)) &&
     (mount === undefined || mount === 0 || mount === 1) &&
-    (scopeId === undefined || (emptyCalls !== undefined && scopeId === null) || (typeof scopeId === 'string' && isValidSlotScopeIds(scopeId))) &&
-    (emptyCalls === undefined || (isPlainObject(emptyCalls) && !hasKeyIn(emptyCalls, RESERVED_SLOT_NAMES) && Object.values(emptyCalls).every(isSlotCallKeys)))
+    (scopeId === undefined || (outOfLineCalls !== undefined && scopeId === null) || (typeof scopeId === 'string' && isValidSlotScopeIds(scopeId))) &&
+    (outOfLineCalls === undefined || isSlotRecord(outOfLineCalls, isSlotCallHtml))
   )
 }
 
@@ -293,8 +294,12 @@ function isSlotCallKey (value: unknown): value is string {
   return typeof value === 'string' && value.length <= MAX_SLOT_CALL_KEY_LENGTH
 }
 
-function isSlotCallKeys (value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(isSlotCallKey)
+function isSlotRecord (value: unknown, isValid: (entry: unknown) => boolean): boolean {
+  return isPlainObject(value) && !hasKeyIn(value, RESERVED_SLOT_NAMES) && Object.values(value).every(isValid)
+}
+
+function isSlotCallHtml (value: unknown): boolean {
+  return isSlotRecord(value, isString) && Object.keys(value as object).every(isSlotCallKey)
 }
 
 function isTeleportMarker (value: unknown): value is IslandTeleportMarker {

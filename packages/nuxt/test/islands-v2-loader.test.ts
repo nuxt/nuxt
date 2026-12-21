@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Suspense, Transition, TransitionGroup, createApp, createCommentVNode, createSSRApp, defineComponent, h, nextTick, reactive, renderSlot, shallowRef } from 'vue'
+import { Comment, Suspense, Teleport, Transition, TransitionGroup, createApp, createCommentVNode, createSSRApp, defineComponent, h, nextTick, onMounted, reactive, renderSlot, shallowRef, withCtx } from 'vue'
 import type { Component, ComponentInternalInstance, Slots } from 'vue'
-import { renderToString, ssrRenderSlot } from 'vue/server-renderer'
+import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
 import { type IslandComponentMarker, createMarkerSet, encodeMarker } from '../src/islands-v2/runtime/utils/markers.ts'
 import { ssrRenderClientComponent } from '../src/islands-v2/runtime/ssr/client-component.ts'
 import { ssrRenderSlotInner as islandSsrRenderSlotInner } from '../src/islands-v2/runtime/ssr/slot.ts'
+import { ssrRenderTeleport as islandSsrRenderTeleport } from '../src/islands-v2/runtime/ssr/teleport.ts'
 import { slotCallKey } from '../src/islands-v2/runtime/utils/slot-call-key.ts'
 import type { RemoteIsland } from '../src/islands-v2/runtime/vnode/dom-walker.ts'
+import loader from '../src/islands-v2/runtime/loader.ts'
 import { domToVNode } from '../src/islands-v2/runtime/vnode/dom-to-vnode.ts'
 import { htmlToVNode } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
 
@@ -226,7 +228,7 @@ describe('islands v2 loader fallback and slot cache', () => {
 
 describe('islands v2 loader slot calls', () => {
   type Push = (item: unknown) => void
-  type IslandSlot = (props: any, push?: Push) => unknown
+  type IslandSlot = (props: any, push?: Push, parent?: ComponentInternalInstance) => unknown
   const order = shallowRef<string[]>([])
   const List = defineComponent({
     name: 'List',
@@ -252,7 +254,7 @@ describe('islands v2 loader slot calls', () => {
     vi.stubGlobal('__TEST_DEV__', true)
     order.value = ['A', 'B', 'E']
     const { html, tuple } = await serverIsland(List, { item: (props, push) => push!(props.item === 'E' ? '<!---->' : `<b>${props.item}</b>`) })
-    expect(tuple).toEqual([null, '/T.vue', 'default', {}, 0, null, { item: [slotCallKey({ item: 'E' })] }])
+    expect(tuple).toEqual([null, '/T.vue', 'default', {}, 0, null, { item: { [slotCallKey({ item: 'E' })]: '<!---->' } }])
     const { container, warnings, app, nodes } = await hydrate(html)
     const ul = container.querySelector('ul')!
     expect(warnings).toEqual([])
@@ -288,8 +290,8 @@ describe('islands v2 loader slot calls', () => {
     app.unmount()
   })
 
-  // Each slot the server called exists on the client, even when no call left HTML.
-  it.each<[string, Component, Record<string, IslandSlot>]>([
+  // Each slot the server called exists on the client, even when no call left its comments.
+  it.each<[string, Component, Record<string, IslandSlot>, string]>([
     ['`v-if` empty content checked with `$slots`', defineComponent({
       ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
         push('<div>')
@@ -302,16 +304,22 @@ describe('islands v2 loader slot calls', () => {
       render () {
         return h('div', this.$slots.x ? [h('p', 'has'), renderSlot(this.$slots, 'x')] : [])
       },
-    }), { x: (_, push) => push ? push('<!---->') : [createCommentVNode('v-if')] }],
+    }), { x: (_, push) => push ? push('<!---->') : [createCommentVNode('v-if')] }, '<!---->'],
     ['a render function calling a slot without rendering it', defineComponent({
       render () {
         this.$slots.x?.()
         return h('p', this.$slots.x ? 'has' : 'none')
       },
-    }), { x: () => [h('b', 'x')] }],
-  ])('keeps a slot whose only call left no HTML, for %s', async (_, target, slots) => {
+    }), { x: () => [h('b', 'x')] }, ''],
+    ['a render function calling an empty slot without rendering it', defineComponent({
+      render () {
+        this.$slots.x?.()
+        return h('p', this.$slots.x ? 'has' : 'none')
+      },
+    }), { x: () => [] }, ''],
+  ])('keeps a slot whose only call is not in the HTML, for %s', async (_, target, slots, slotHtml) => {
     const { html, tuple } = await serverIsland(target, slots)
-    expect(tuple).toEqual([null, '/T.vue', 'default', {}, 0, null, { x: [''] }])
+    expect(tuple).toEqual([null, '/T.vue', 'default', {}, 0, null, { x: { '': slotHtml } }])
     const { container, warnings, app } = await hydrate(html, target)
     expect(warnings).toEqual([])
     expect(container.querySelector('.wrap')!.textContent).toBe('has')
@@ -334,12 +342,160 @@ describe('islands v2 loader slot calls', () => {
       },
     })
     const { html, tuple } = await serverIsland(Target, { default: (_, push) => push!('<p>in</p>') })
-    expect(tuple).toEqual([null, '/T.vue', 'default', { default: '<p>in</p>' }])
+    expect(tuple).toEqual([null, '/T.vue', 'default', {}, 0, null, { default: { '': '<p>in</p>' } }])
     expect(html).not.toContain('i:v:')
     const { container, warnings, app } = await hydrate(html, Target)
     // Slot HTML renders as static nodes, which `<Transition>` warns it cannot animate.
     expect(warnings.filter(message => /hydration/i.test(message))).toEqual([])
     expect(container.querySelector('p')!.textContent).toBe('in')
+    app.unmount()
+  })
+
+  // `<Teleport to="body"><div class="modal"><slot /></div></Teleport>`
+  const Modal = defineComponent({
+    ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+      islandSsrRenderTeleport(push as any, (teleportPush) => {
+        teleportPush('<div class="modal">')
+        ssrRenderSlot(ctx.$slots, 'default', {}, null, teleportPush as any, parent)
+        teleportPush('</div>')
+      }, 'body', false, parent)
+    },
+    render () {
+      return h(Teleport, { to: 'body' }, [h('div', { class: 'modal' }, [renderSlot(this.$slots, 'default')])])
+    },
+  })
+  const Fade = defineComponent({ setup: (_, { slots }) => () => h(Transition, null, () => slots.default?.()) })
+  // `<section><Box v-load-client><slot /></Box></section>`
+  const Outer = defineComponent({
+    ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+      push('<section>')
+      push(ssrRenderClientComponent(Box, null, { default: withCtx(() => [renderSlot(ctx.$slots, 'default')]), _: 3 } as any, parent, { chunk: '/Box.vue' }))
+      push('</section>')
+    },
+    render () {
+      return h('section', [h(Box, null, { default: () => [renderSlot(this.$slots, 'default')] })])
+    },
+  })
+  const Hello = defineComponent({
+    async setup () {
+      await Promise.resolve()
+      return () => h('p', { class: 'hello' }, 'Hello')
+    },
+  })
+  const hello: IslandSlot = (_, push, parent) => push ? push(ssrRenderComponent(Hello, null, null, parent)) : [h(Hello)]
+
+  // Vue mounts an enabled teleport the server HTML has no content for, and warns with or without a slot.
+  it.each<[string, Component, string[]]>([
+    ['an enabled `<Teleport>`', Modal, ['Hydration children mismatch on<body>']],
+    ['a render function `<Transition>`', Fade, []],
+    ['a nested `v-load-client` component', Outer, []],
+  ])('keeps the content of a slot rendered in %s', async (_, target, mismatches) => {
+    vi.stubGlobal('__TEST_DEV__', true)
+    for (const slots of [{ default: hello }, {}] as Record<string, IslandSlot>[]) {
+      const { html } = await serverIsland(target, slots)
+      const { warnings, app } = await hydrate(html, target)
+      expect(document.body.querySelector('.hello')?.textContent).toBe(slots.default && 'Hello')
+      expect(unseenProps).not.toHaveBeenCalled()
+      expect(warnings.filter(message => /hydration/i.test(message)).map(message => message.match(/^.*?(?:>|$)/)![0])).toEqual(mismatches)
+      app.unmount()
+      document.body.innerHTML = ''
+    }
+  })
+
+  it('hydrates a `v-load-client` component in the marker HTML of a slot', async () => {
+    const { html, tuple } = await serverIsland(Modal, {
+      default: (_, push, parent) => push!(ssrRenderClientComponent(Box, null, null, parent!, { chunk: '/Box.vue' })),
+    })
+    expect(JSON.stringify(tuple[6])).toContain(`i:c:${NONCE}`)
+    const { app } = await hydrate(html, Modal, defineComponent({ render: () => h('em', 'client') }))
+    expect(document.body.querySelector('.modal em')?.textContent).toBe('client')
+    app.unmount()
+  })
+
+  // A slot called once the component in the teleport resolved registers after the marker is written.
+  it.todo('keeps the content of a slot in `<Teleport><AsyncChild><slot /></AsyncChild></Teleport>`')
+
+  // `<Card v-load-client><ServerThing /></Card>`, where the template of `ServerThing` holds the content.
+  it.each<[string, Component]>([
+    ['a compiled', defineComponent({
+      ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+        push('<section>')
+        ssrRenderSlot(ctx.$slots, 'default', {}, null, push as any, parent)
+        push('</section>')
+      },
+      render () {
+        return h('section', [renderSlot(this.$slots, 'default')])
+      },
+    })],
+    ['a render function', Box],
+  ])('keeps the markers of a server component in the slot of %s client component', async (_, card) => {
+    const ServerThing = defineComponent({
+      ssrRender (_ctx: unknown, push: Push, parent: ComponentInternalInstance) {
+        push('<div>')
+        push(ssrRenderClientComponent({ ssrRender: (_: unknown, push: Push) => { push('<em>x</em>') } } as Component, null, null, parent, { chunk: '/Box.vue' }))
+        islandSsrRenderTeleport(push as any, teleportPush => teleportPush('<i class="tele">tele</i>'), 'body', false, parent)
+        push('</div>')
+      },
+    })
+    const { html } = await serverIsland(card, { default: (_, push, parent) => push ? push(ssrRenderComponent(ServerThing, null, null, parent)) : [h(ServerThing)] })
+    expect(html).toContain(`<!--i:c:${NONCE}[null,"/Box.vue","default"]--><em>x</em>`)
+    const mounted = vi.fn()
+    const { warnings, app } = await hydrate(html, card, defineComponent({ setup: () => { onMounted(mounted); return () => h('em', 'x') } }))
+    expect(mounted).toHaveBeenCalledOnce()
+    expect(document.body.querySelector('.tele')?.textContent).toBe('tele')
+    expect(warnings.filter(message => /hydration node/i.test(message))).toEqual([])
+    app.unmount()
+  })
+
+  const withoutComments = (slots: Slots, index: number) => slots.default!().filter(vnode => vnode.type !== Comment).slice(index, index + 1)
+  // The first vnode of a call is its opening comment.
+  const byIndex = (slots: Slots, index: number) => slots.default!().slice(index + 1, index + 2)
+  it.each<[string, typeof byIndex, number[], string]>([
+    ['two calls that each render a part, without comments', withoutComments, [0, 1], '<b>one</b><b>two</b>'],
+    ['two calls that each render a part, by index', byIndex, [0, 1], '<b>one</b><b>two</b>'],
+    ['a call that renders its second vnode, without comments', withoutComments, [1], '<template></template><b>two</b>'],
+    ['a call that renders its second vnode, by index', byIndex, [1], '<template></template><b>two</b>'],
+  ])('hydrates %s', async (_, pick, indexes, slotHtml) => {
+    const Target = defineComponent({ setup: (_, { slots }) => () => h('div', indexes.map(index => h('p', [h(Transition, null, () => pick(slots, index))]))) })
+    const { html, tuple } = await serverIsland(Target, { default: () => [h('b', 'one'), h('b', 'two')] })
+    expect.soft(tuple[6]).toEqual({ default: { '': slotHtml } })
+    const { container, warnings, app } = await hydrate(html, Target)
+    expect.soft(warnings.filter(message => /hydration/i.test(message))).toEqual([])
+    expect(container.querySelector('.wrap')!.textContent).toBe(indexes.map(index => ['one', 'two'][index]).join(''))
+    app.unmount()
+  })
+
+  it('hydrates a slot called inline and in a `<Transition>` with the same props', async () => {
+    const Both = defineComponent({ setup: (_, { slots }) => () => h('div', [h(Transition, null, () => slots.default?.()), h('section', slots.default?.())]) })
+    const { html, tuple } = await serverIsland(Both, { default: () => [h('p', 'in')] })
+    expect(tuple).toEqual([null, '/T.vue', 'default'])
+    const { container, warnings, app } = await hydrate(html, Both)
+    expect(warnings.filter(message => /hydration/i.test(message))).toEqual([])
+    expect(container.querySelector('.wrap')!.textContent).toBe('inin')
+    app.unmount()
+  })
+
+  it('gives a mounted client half the slot calls in the marker', async () => {
+    const ServerHalf = defineComponent({ setup: (_, { slots }) => () => h('ol', [h(Transition, null, () => slots.default?.())]) })
+    const { html, tuple } = await serverIsland(ServerHalf, { default: hello }, { mount: true })
+    expect(tuple.slice(3)).toEqual([{}, 1, null, { default: { '': '<p class="hello">Hello</p>' } }])
+    const { app } = await hydrate(html, Fade)
+    expect(document.body.querySelector('ol')).toBeNull()
+    expect(document.body.querySelector('.hello')?.textContent).toBe('Hello')
+    app.unmount()
+  })
+
+  it('renders the new HTML after a refetch that only changes the calls in the marker', async () => {
+    importFn.mockResolvedValue(Box)
+    const data = shallowRef<IslandComponentMarker>([null, '/Box.vue', 'default', {}, 0, null, { default: { '': '<b>old</b>' } }])
+    const container = document.createElement('div')
+    const app = createApp({ render: () => h(Suspense, null, { default: () => h(loader, { data: data.value, nonce: NONCE }) }) })
+    app.mount(container)
+    await flush()
+    expect(container.textContent).toBe('old')
+    data.value = [null, '/Box.vue', 'default', {}, 0, null, { default: { '': '<b>new</b>' } }]
+    await flush()
+    expect(container.textContent).toBe('new')
     app.unmount()
   })
 
@@ -364,12 +520,14 @@ describe('islands v2 loader slot calls', () => {
     return `<!--i:v:${NONCE}${encodeMarker([name, slotCallKey(props)])}-->${html}<!--/i:v:${NONCE}-->`
   }
 
-  async function serverIsland (target: Component, slots: Record<string, IslandSlot>) {
+  async function serverIsland (target: Component, slots: Record<string, IslandSlot>, options: { mount?: boolean } = {}) {
     const islands = { markers: createMarkerSet(NONCE), nested: new Set<string>(), chunks: {} }
     const Root = defineComponent({
       ssrRender (_ctx: unknown, push: Push, parent: ComponentInternalInstance) {
         push('<div class="wrap">')
-        push(ssrRenderClientComponent(target, null, { ...slots, _: 1 } as any, parent, { chunk: '/T.vue' }))
+        // Compiled slots run with the island as the rendering instance.
+        const compiled = Object.fromEntries(Object.entries(slots).map(([name, slot]) => [name, withCtx(slot)]))
+        push(ssrRenderClientComponent(target, null, { ...compiled, _: 1 } as any, parent, { chunk: '/T.vue', ...options }))
         push('</div>')
       },
     })
@@ -377,9 +535,8 @@ describe('islands v2 loader slot calls', () => {
     return { html, tuple: JSON.parse(html.match(new RegExp(`<!--i:c:${NONCE}(.*?)-->`))![1]!) as unknown[] }
   }
 
-  async function hydrate (html: string, target?: Component) {
-    // Without a target, `/Box.vue` loads `Box` and any other chunk loads `List`.
-    importFn.mockImplementation((chunk: string) => Promise.resolve(target ?? (chunk === '/Box.vue' ? Box : List)))
+  async function hydrate (html: string, target: Component = List, box: Component = Box) {
+    importFn.mockImplementation((chunk: string) => Promise.resolve(chunk === '/Box.vue' ? box : target))
     const container = document.createElement('div')
     container.innerHTML = html
     document.body.append(container)

@@ -46,22 +46,6 @@ export function unroll (buffer: SSRBuffer): MaybePromise<string> {
   return html
 }
 
-export function unrollRecord (
-  buffers: Record<string, SSRBuffer>,
-): MaybePromise<Record<string, string> | undefined> {
-  const names = Object.keys(buffers)
-  if (names.length === 0) { return undefined }
-  const result: Record<string, string> = {}
-  let pending: Promise<void>[] | undefined
-  for (const name of names) {
-    const assigned = chain(unroll(buffers[name]!), (html) => {
-      result[name] = html
-    })
-    if (isPromise(assigned)) { (pending ??= []).push(assigned) }
-  }
-  return pending ? Promise.all(pending).then(() => result) : result
-}
-
 export function chain<T, R> (
   value: MaybePromise<T>,
   fn: (value: T) => MaybePromise<R>,

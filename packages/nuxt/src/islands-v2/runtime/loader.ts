@@ -97,7 +97,7 @@ export default /* @__PURE__ */ defineComponent({
     })
 
     let htmlSlots = new Map<string, VNode[]>()
-    watch([() => activeData.value[3], activeSlotCalls, () => props.nonce, () => props.nonces, () => props.remote], () => {
+    watch([activeData, activeSlotCalls, () => props.nonce, () => props.nonces, () => props.remote], () => {
       htmlSlots = new Map()
     })
     const renderHtmlSlot = (html: string): VNode[] => {
@@ -108,16 +108,19 @@ export default /* @__PURE__ */ defineComponent({
       }
       return cloneVNodes(vnodes)
     }
-    const emptyCalls = computed(() => new Map(Object.entries(activeData.value[6] ?? {}).map(([name, keys]) => [name, new Set(keys)])))
-    // The HTML the server rendered for these slot props, between the comments of that call.
-    // Otherwise the slot's HTML from the marker, or nothing so that Vue renders the slot's fallback.
+    const outOfLineCalls = computed(() => new Map(Object.entries(activeData.value[6] ?? {}).map(([name, calls]) => [name, new Map(Object.entries(calls))])))
+    // HTML of the call from the DOM, with its comments, else from the marker, else the slot's.
+    // Vue renders the slot's fallback when nothing is found.
     const renderSlot = (component: Component, name: string, slotProps: Record<string, unknown> | undefined): VNode[] => {
       const key = slotCallKey(slotProps)
       const call = activeSlotCalls.value?.get(name)?.get(key)
       if (call) { return [createCommentVNode(call.open), ...renderHtmlSlot(call.html), createCommentVNode(call.close)] }
+      const outOfLine = outOfLineCalls.value.get(name)?.get(key)
+      // The server call had comments too, so each vnode keeps its position in the array.
+      if (outOfLine !== undefined) { return [createCommentVNode(), ...renderHtmlSlot(outOfLine), createCommentVNode()] }
       const html = activeData.value[3]
       if (html && Object.hasOwn(html, name)) { return renderHtmlSlot(html[name]!) }
-      if (import.meta.dev && !emptyCalls.value.get(name)?.has(key)) { warnUnseenProps(component, name) }
+      if (import.meta.dev) { warnUnseenProps(component, name) }
       return []
     }
     const fallback = computed(() => props.fallback && cloneVNodes([props.fallback])[0])
