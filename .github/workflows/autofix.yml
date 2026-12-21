@@ -30,7 +30,7 @@ jobs:
         continue-on-error: true
 
       - name: Prepare
-        run: pnpm run dev:prepare
+        run: pnpm run dev:prepare && pnpm run test:prepare
 
       - name: Regenerate ui-templates output
         working-directory: packages/ui-templates
