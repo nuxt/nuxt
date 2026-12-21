@@ -188,6 +188,10 @@ function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandC
   }
   headers.set('accept', 'application/json')
   const req = new Request(url, { method: 'GET', headers }) as ServerRequest
+  // What the server adapter attached to the page request, such as Cloudflare bindings.
+  req.runtime = parent.req.runtime
+  req.ip = parent.req.ip
+  req.waitUntil = parent.req.waitUntil?.bind(parent.req)
   const { nuxt: _, ...parentContext } = parent.context
   return new H3Event(req, { ...parentContext }, parent.app)
 }

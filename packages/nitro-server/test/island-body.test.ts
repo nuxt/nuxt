@@ -90,6 +90,9 @@ describe('island handler request body', () => {
     }))
     parent.context.nuxt = { noSSR: false }
     parent.context.tenant = 'tenant-a'
+    const runtime = { name: 'cloudflare', cloudflare: { env: { DB: 'binding' } } } as any
+    const waitUntil = vi.fn()
+    Object.assign(parent.req, { runtime, ip: '203.0.113.1', waitUntil })
     parent.res.headers.set('x-page', 'kept')
     const parentState = parent.context.nuxt
     const stop = new Error('stop after observing render event')
@@ -123,6 +126,11 @@ describe('island handler request body', () => {
       expect(child!.req.headers.get('cookie')).toBe('session=abc')
       expect(child!.req.headers.get('authorization')).toBe('Bearer token')
       expect(child!.context.tenant).toBe('tenant-a')
+      expect(child!.req.runtime).toBe(runtime)
+      expect(child!.req.ip).toBe('203.0.113.1')
+      const pending = Promise.resolve()
+      child!.req.waitUntil!(pending)
+      expect(waitUntil).toHaveBeenCalledWith(pending)
       expect(parent.context.nuxt).toBe(parentState)
       expect(parent.context.nuxt.noSSR).toBe(false)
       expect(parent.res.headers.get('x-page')).toBe('kept')
