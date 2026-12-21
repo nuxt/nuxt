@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 import { glob } from 'tinyglobby'
@@ -28,8 +29,14 @@ async function prepareFixture (dir: string, retries = 2) {
   }
 }
 
-export function prepareFixtures (dirs: string[]) {
-  return Promise.all(dirs.map(dir => prepareFixture(dir)))
+export async function prepareFixtures (dirs: string[]) {
+  const queue = [...dirs]
+  const workers = Array.from({ length: Math.min(availableParallelism(), 8) }, async () => {
+    for (let dir = queue.shift(); dir; dir = queue.shift()) {
+      await prepareFixture(dir)
+    }
+  })
+  await Promise.all(workers)
 }
 
 let prepared: Promise<unknown> | undefined
