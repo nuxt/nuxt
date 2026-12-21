@@ -6,7 +6,7 @@ import type { SFCScriptBlock } from 'vue/compiler-sfc'
 import type { ElementTypes, NodeTypes, TemplateChildNode } from '@vue/compiler-core'
 import { camelize, capitalize, hyphenate } from '@vue/shared'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
-import { isReferenceIdentifier, walk } from 'oxc-walker'
+import { ScopeTracker, isReferenceIdentifier, walk } from 'oxc-walker'
 import { parseModule } from '../../core/utils/parse.ts'
 import { loadClientPropKind } from './compiler/ssr-load-client.ts'
 
@@ -348,12 +348,16 @@ function findConstInit (program: any, name: string): any {
     init = consts.get(init.name).init
   }
   // Each binding in the chain is read once: by the next alias, or by `export default`.
+  const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
+  walk(program, { scopeTracker })
+  scopeTracker.freeze()
   const references = new Map<string, number>()
   walk(program, {
+    scopeTracker,
     enter (node, parent) {
-      if (node.type === 'Identifier' && chain.has(node.name) && isReferenceIdentifier(node, parent)) {
-        references.set(node.name, (references.get(node.name) ?? 0) + 1)
-      }
+      if (node.type !== 'Identifier' || !chain.has(node.name) || !isReferenceIdentifier(node, parent)) { return }
+      if (scopeTracker.getDeclaration(node.name)?.node !== consts.get(node.name).id) { return }
+      references.set(node.name, (references.get(node.name) ?? 0) + 1)
     },
   })
   for (const binding of chain) {

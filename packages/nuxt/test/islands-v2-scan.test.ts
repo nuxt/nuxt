@@ -86,6 +86,7 @@ export default { setup: () => ({ count: Counter() }) }
     ['a default-exported const', 'const options = defineComponent({ components: { Counter } })\nexport default options'],
     ['an exported const', 'export const options = { components: { Counter } }\nexport default options'],
     ['a const alias', 'const base = { components: { Counter } }\nconst options = base\nexport default options'],
+    ['a const whose name a function parameter shadows', 'const options = { components: { Counter } }\nfunction label (options) { return options.label }\nexport default options'],
   ])('reads the components registered by %s in a normal <script>', async (_, body) => {
     const registerTarget = vi.fn()
     await scanSfcSource(`<script>\nimport Counter from './A.vue'\n${body}\n</script>\n<template><Counter v-load-client /></template>`, '/app/Island.server.vue', {
