@@ -75,11 +75,11 @@
     },
     "//#lint:knip": {
       "dependsOn": ["//#dev:prepare", "//#test:prepare"],
-      "tags": ["ci"]
+      "tags": ["ci", "ci:cpus:4"]
     },
     "//#lint:knip:production": {
       "dependsOn": ["//#dev:prepare", "//#test:prepare"],
-      "tags": ["ci"]
+      "tags": ["ci", "ci:cpus:4"]
     },
     "//#lint:monorepo": {
       "tags": ["ci"]
