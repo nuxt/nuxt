@@ -602,6 +602,28 @@ describe('island payload reviver prefetch', () => {
     expect(nuxtApp.payload.data[key]).toBeUndefined()
   })
 
+  it('removes a whole remote head once the grant it was applied under is withdrawn', async () => {
+    const { reactive } = await import('vue')
+    fetchMock.mockReturnValueOnce(Promise.resolve(Response.json({ html: '<div>remote</div>', head: { script: [{ innerHTML: 'trusted()' }] } })))
+    const props = reactive<IslandFetchOptions['props']>({ ...REMOTE, ...TRUSTED })
+    const { useIslandFetch } = await import('../src/app/components/island-fetch.ts')
+    const island = useIslandFetch({
+      props,
+      emit: vi.fn(),
+      toPayload: ({ html, ...data }) => ({ revive: data, data: { ...data, html } }),
+      apply: vi.fn(),
+      readRemoteResponse,
+    })
+    await island.fetchComponent()
+    const entry = push.mock.results.at(-1)!.value as { dispose: ReturnType<typeof vi.fn> }
+    expect(entry.dispose).not.toHaveBeenCalled()
+
+    props.dangerouslyLoadClientComponents = false
+    fetchMock.mockReturnValueOnce(Promise.resolve(new Response('nope', { status: 500 })))
+    await island.fetchComponent()
+    expect(entry.dispose).toHaveBeenCalledTimes(1)
+  })
+
   it('reads a remote response under the grant the request started with', async () => {
     const { reactive } = await import('vue')
     const head = { script: [{ innerHTML: 'trusted()' }] }
