@@ -90,3 +90,33 @@ export async function withDiagnosticsAsync<T> (fn: () => Promise<T>, codes: stri
   logs.expectDiagnostics(codes)
   return result
 }
+
+/** Run `fn` with console captured, then assert every message matches one of `patterns`. */
+export function withAllowedLogs<T> (fn: () => T, patterns: RegExp[]): T {
+  const logs = captureConsole()
+  let result: T
+  try {
+    result = fn()
+  } catch (error) {
+    logs.restore()
+    throw error
+  }
+  logs.restore()
+  logs.expectOnly(patterns)
+  return result
+}
+
+/** Run `fn` with console captured, then assert every message matches one of `patterns`. */
+export async function withAllowedLogsAsync<T> (fn: () => Promise<T>, patterns: RegExp[]): Promise<T> {
+  const logs = captureConsole()
+  let result: T
+  try {
+    result = await fn()
+  } catch (error) {
+    logs.restore()
+    throw error
+  }
+  logs.restore()
+  logs.expectOnly(patterns)
+  return result
+}
