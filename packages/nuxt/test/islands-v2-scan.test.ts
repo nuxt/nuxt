@@ -6,7 +6,7 @@ import type { Component, Nuxt } from '@nuxt/schema'
 
 import { indexComponents, scanSfcSource } from '../src/islands-v2/plugins/scan.ts'
 import { IslandsV2Plugins } from '../src/islands-v2/plugins/index.ts'
-import { type IslandsV2Registry, islandsV2ManifestPlugin } from '../src/islands-v2/plugins/manifest.ts'
+import { type IslandsV2Registry, genClientManifest, islandsV2ManifestPlugin } from '../src/islands-v2/plugins/manifest.ts'
 
 const tempDirs: string[] = []
 
@@ -161,6 +161,27 @@ import { Paired as AliasedPaired, OnlyServer } from '#components'
     expect(clientCode).toContain(JSON.stringify(counterFile))
   })
 
+  it('keeps the dev manifest table of the first evaluation up to date across HMR updates', () => {
+    // The test build replaces `import.meta.hot` in the generated code with `globalThis.__TEST_HOT__`.
+    const hot = { data: {} as Record<string, unknown>, accept: vi.fn() }
+    vi.stubGlobal('__TEST_HOT__', hot)
+    const evaluate = (targets: [string, string][]) => {
+      const code = genClientManifest({ targets: new Map(targets), components: new Map() }, true)
+        .replace(/^import .*$/m, '')
+        .replace('export const importFn =', 'exports.importFn =')
+      const exports: { importFn?: (src: string) => boolean } = {}
+      new Function('exports', '__createImportFn', code)(exports, (table: Record<string, unknown>) => (src: string) => Object.hasOwn(table, src))
+      return exports.importFn!
+    }
+    const first = evaluate([['/app/A.vue', '/A.vue']])
+    expect(first('/A.vue')).toBe(true)
+    evaluate([['/app/A.vue', '/A.vue'], ['/app/B.vue', '/B.vue']])
+    evaluate([['/app/A.vue', '/A.vue'], ['/app/B.vue', '/B.vue'], ['/app/C.vue', '/C.vue']])
+    expect(['/A.vue', '/B.vue', '/C.vue'].map(first)).toEqual([true, true, true])
+    expect(hot.accept).toHaveBeenCalledTimes(3)
+    vi.unstubAllGlobals()
+  })
+
   it('pushes a client HMR update and emits a self-accepting manifest in dev when targets change', async () => {
     const registry: IslandsV2Registry = { targets: new Map([['/app/Counter.vue', '/Counter.vue']]), components: new Map() }
     const plugin = islandsV2ManifestPlugin(registry)
@@ -201,7 +222,6 @@ import { Paired as AliasedPaired, OnlyServer } from '#components'
       '\0nuxt:islands-v2-manifest',
     )
     expect(devCode).toContain('import.meta.hot.accept')
-    expect(devCode).toContain('__islandsV2Table')
 
     const buildCode = await (plugin.load as (id: string) => Promise<string>).call(
       { environment: { mode: 'build', config: { consumer: 'client' } } },

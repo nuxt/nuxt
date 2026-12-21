@@ -177,24 +177,27 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
 export function genClientManifest (registry: IslandsV2Registry, dev: boolean): string {
   // Build `importFn` on first call. The app entry imports this module.
   // `createImportFn` may not be initialized yet when it loads.
-  const lines = [
-    genImport(IMPORT_FN_ID, [{ name: 'createImportFn', as: '__createImportFn' }]),
-    `const __table = ${genObjectFromRawEntries([...registry.targets].map(([filePath, chunk]) => [chunk, genDynamicImport(filePath)]))}`,
-    'let __importFn',
-    'export const importFn = (src, exportName) => (__importFn ??= __createImportFn(__table))(src, exportName)',
-  ]
+  const table = genObjectFromRawEntries([...registry.targets].map(([filePath, chunk]) => [chunk, genDynamicImport(filePath)]))
+  const lines = [genImport(IMPORT_FN_ID, [{ name: 'createImportFn', as: '__createImportFn' }])]
   if (dev) {
+    // Every evaluation of this module updates one table, which the `importFn` of the first evaluation also reads.
     lines.push(
-      'export { __table as __islandsV2Table }',
-      'if (import.meta.hot) {',
-      '  import.meta.hot.accept((mod) => {',
-      '    if (!mod?.__islandsV2Table) { return }',
-      '    for (const key of Object.keys(__table)) { delete __table[key] }',
-      '    Object.assign(__table, mod.__islandsV2Table)',
-      '    __importFn = undefined',
-      '  })',
+      `const __entries = ${table}`,
+      'const __table = import.meta.hot ? (import.meta.hot.data.islandsV2Table ??= {}) : __entries',
+      'if (__table !== __entries) {',
+      '  for (const key of Object.keys(__table)) { delete __table[key] }',
+      '  Object.assign(__table, __entries)',
       '}',
     )
+  } else {
+    lines.push(`const __table = ${table}`)
+  }
+  lines.push(
+    'let __importFn',
+    'export const importFn = (src, exportName) => (__importFn ??= __createImportFn(__table))(src, exportName)',
+  )
+  if (dev) {
+    lines.push('if (import.meta.hot) { import.meta.hot.accept() }')
   }
   return lines.join('\n')
 }
