@@ -182,12 +182,14 @@ const NuxtIsland = defineComponent({
           inert = true
           return
         }
+        // Read before the import, so a source changed meanwhile cannot give the server HTML another policy.
+        const remote = remoteComponentIslands ? remoteOf(props, entry) : undefined
         const { domToVNode, outerHTMLOf } = await import('./vnode/client')
         // The entry is reused as a response when the island mounts again, with the HTML captured here.
         entry.nonce = markerNonces.nonce
         entry.nonces = markerNonces.nonces
         entry.html = stripIslandScopeId(outerHTMLOf(el, markerNonces.nonce), props.scopeId)
-        tree!.value = domToVNode(el, { ...markerNonces, slots, remote: remoteComponentIslands ? remoteOf(props, entry) : undefined })
+        tree!.value = domToVNode(el, { ...markerNonces, slots, remote })
       }
       : undefined)
 
