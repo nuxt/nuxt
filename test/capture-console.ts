@@ -11,9 +11,12 @@ export interface ConsoleCapture {
   /** Everything logged through `console.warn`, `console.error` and `console.log` since the capture started. */
   entries: () => CapturedConsoleEntry[]
   messages: () => string[]
+  /** The diagnostic code of every entry, or its message when it has none. */
   codes: () => string[]
   clear: () => void
   restore: () => void
+  /** Restore the console and print everything captured, so a failing test does not hide its output. */
+  replay: () => void
   /** Assert that the only output is the given diagnostics, in order. */
   expectDiagnostics: (codes: string | string[]) => void
   expectNoLogs: () => void
@@ -40,16 +43,23 @@ export function captureConsole (): ConsoleCapture {
   ]
 
   const messages = () => entries.map(entry => entry.message)
+  const codes = () => entries.map(entry => entry.code ?? entry.message)
   const unexpected = (patterns: RegExp[]) => entries.filter(entry => !patterns.some(pattern => pattern.test(entry.message))).map(entry => entry.message)
+
+  const restore = () => { for (const spy of spies) { spy.mockRestore() } }
 
   return {
     entries: () => entries,
     messages,
-    codes: () => entries.flatMap(entry => entry.code ? [entry.code] : []),
+    codes,
     clear: () => { entries.length = 0 },
-    restore: () => { for (const spy of spies) { spy.mockRestore() } },
-    expectDiagnostics: (codes) => {
-      expect(entries.map(entry => entry.code)).toEqual(Array.isArray(codes) ? codes : [codes])
+    restore,
+    replay: () => {
+      restore()
+      for (const { method, message } of entries) { console[method](message) }
+    },
+    expectDiagnostics: (expected) => {
+      expect(codes()).toEqual(Array.isArray(expected) ? expected : [expected])
     },
     expectNoLogs: () => {
       expect(messages()).toEqual([])
@@ -68,7 +78,7 @@ export function withDiagnostics<T> (fn: () => T, codes: string | string[]): T {
   try {
     result = fn()
   } catch (error) {
-    logs.restore()
+    logs.replay()
     throw error
   }
   logs.restore()
@@ -83,7 +93,7 @@ export async function withDiagnosticsAsync<T> (fn: () => Promise<T>, codes: stri
   try {
     result = await fn()
   } catch (error) {
-    logs.restore()
+    logs.replay()
     throw error
   }
   logs.restore()
@@ -98,7 +108,7 @@ export function withAllowedLogs<T> (fn: () => T, patterns: RegExp[]): T {
   try {
     result = fn()
   } catch (error) {
-    logs.restore()
+    logs.replay()
     throw error
   }
   logs.restore()
@@ -113,7 +123,7 @@ export async function withAllowedLogsAsync<T> (fn: () => Promise<T>, patterns: R
   try {
     result = await fn()
   } catch (error) {
-    logs.restore()
+    logs.replay()
     throw error
   }
   logs.restore()

@@ -19,8 +19,8 @@ beforeEach(() => {
   logs = captureConsole()
 })
 afterEach(() => {
-  logs.expectOnly([/^\[NUXT_B7022\]/m])
   logs.restore()
+  logs.expectOnly([/^\[NUXT_B7022\]/m])
 })
 
 const state = vi.hoisted(() => ({

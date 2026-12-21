@@ -386,8 +386,8 @@ describe('cold build type generation', { timeout: 60_000 }, () => {
     logs = captureConsole()
   })
   afterEach(() => {
-    logs.expectNoLogs()
     logs.restore()
+    logs.expectNoLogs()
   })
 
   it('overlaps cold type generation with templates and finishes writing tsconfigs before bundling', async () => {

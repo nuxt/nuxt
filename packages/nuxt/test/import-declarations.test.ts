@@ -19,8 +19,8 @@ describe('generated auto import declarations', () => {
     logs = captureConsole()
   })
   afterEach(() => {
-    logs.expectNoLogs()
     logs.restore()
+    logs.expectNoLogs()
   })
 
   it('names the declaration of an extensionless alias that only holds `.mjs` and `.d.mts`', async () => {

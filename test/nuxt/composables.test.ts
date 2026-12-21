@@ -1793,8 +1793,8 @@ describe('routing utilities: `useRoute`', () => {
 
   afterEach(() => {
     router.clearRoutes()
-    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
     logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
   })
 
   it('should provide a route', async () => {
@@ -1914,8 +1914,8 @@ describe('routing utilities: `abortNavigation`', () => {
     logs = captureConsole()
   })
   afterEach(() => {
-    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
     logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
   })
 
   it('should throw an error if one is provided', () => {
@@ -1990,8 +1990,8 @@ describe('routing utilities: `setPageLayout`', () => {
     logs = captureConsole()
   })
   afterEach(() => {
-    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
     logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
   })
 
   it('should set layout on page metadata if run outside middleware', () => {
@@ -2086,8 +2086,8 @@ describe('callOnce', () => {
     logs = captureConsole()
   })
   afterEach(() => {
-    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
     logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
   })
 
   describe.each([

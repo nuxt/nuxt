@@ -20,8 +20,8 @@ describe('components dir watching', { concurrent: false }, async () => {
   })
 
   afterEach(() => {
-    logs.expectNoLogs()
     logs.restore()
+    logs.expectNoLogs()
   })
 
   afterAll(async () => {

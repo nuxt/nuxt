@@ -292,7 +292,7 @@ describe('an error thrown after the shell has streamed', () => {
       await finished
 
       expect(nestedStatus).toBe(508)
-      await vi.waitFor(() => expect(logs.codes()).toEqual(['NUXT_E8009']))
+      await vi.waitFor(() => logs.expectDiagnostics('NUXT_E8009'))
     } finally {
       logs.restore()
     }

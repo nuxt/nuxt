@@ -25,12 +25,15 @@ beforeAll(() => {
   logs = captureConsole()
 })
 afterEach(() => {
-  logs.expectOnly([
-    /^\[NUXT_B40(?:2[267]|3[0-6])\]/m,
-    /^\[NUXT_B7022\]/m,
-    /^\[h3\] rules:/m,
-  ])
-  logs.clear()
+  try {
+    logs.expectOnly([
+      /^\[NUXT_B40(?:2[267]|3[0-6])\]/m,
+      /^\[NUXT_B7022\]/m,
+      /^\[h3\] rules:/m,
+    ])
+  } finally {
+    logs.clear()
+  }
 })
 afterAll(() => {
   logs.restore()
