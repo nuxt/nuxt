@@ -180,9 +180,11 @@ const NuxtIsland = defineComponent({
         if (!markerNonces || !entry) {
           // Hydrating a fetched tree would adopt the server DOM.
           // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
+          const key = islandKey.value
           const { domToVNode } = await import('./vnode/client')
           tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
-          inert = true
+          // The server HTML is kept on a failed fetch only for the props it was rendered with.
+          inert = islandKey.value === key
           return
         }
         // Read before the import, so a source changed meanwhile cannot give the server HTML another policy.
