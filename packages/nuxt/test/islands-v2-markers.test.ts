@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { Comment, Fragment, Static, Suspense, Teleport, createSSRApp, createStaticVNode, defineComponent, h, render } from 'vue'
+import { Comment, Fragment, Static, Suspense, Teleport, createSSRApp, createStaticVNode, defineComponent, h, render, withCtx } from 'vue'
 import type { Component, ComponentInternalInstance, Slots, VNode } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
@@ -126,6 +126,30 @@ describe('marker encoding and validation', () => {
 describe('ssrRenderClientComponent', () => {
   const props = { msg: 'hi', onClick: () => {}, onUpdateValue: () => {}, key: 'k', ref: 'r', ref_for: true, ref_key: 'r' }
   const slots = { default: slot('<b>slot</b>') }
+
+  it('records the scope id of the component whose template holds the tag, not of the slot parent', async () => {
+    const Box = defineComponent({
+      __scopeId: 'data-v-box',
+      ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+        push('<section>')
+        ssrRenderSlot(ctx.$slots, 'default', {}, null, push as any, parent)
+        push('</section>')
+      },
+    })
+    const Owner = defineComponent({
+      __scopeId: 'data-v-owner',
+      ssrRender (_ctx: unknown, push: Push, parent: ComponentInternalInstance) {
+        push(ssrRenderComponent(Box, null, {
+          default: withCtx((_: unknown, slotPush: Push, slotParent: ComponentInternalInstance) => {
+            slotPush(ssrRenderClientComponent(Child, { msg: 'hi' }, null, slotParent, { chunk: CHUNK }))
+          }),
+          _: 1,
+        } as any, parent))
+      },
+    })
+    const { tuple } = await renderIsland(Owner)
+    expect(tuple![5]).toBe('data-v-owner')
+  })
 
   it('wraps the component in markers bound to the render nonce, without handlers or reserved props', async () => {
     const { html, nonce, tuple } = await renderIsland(client(Child, props, slots))

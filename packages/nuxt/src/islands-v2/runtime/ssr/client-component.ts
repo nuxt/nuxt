@@ -112,8 +112,8 @@ export function ssrRenderClientComponent (
     chain(allSlots ? captureUnrenderedSlots(slots, captured, vnode.component ?? parent, is) : undefined, unrendered =>
       chain(unrollRecord(captured), (rendered): SSRBuffer => {
         const slotHtml = rendered || unrendered ? { ...unrendered, ...rendered } : undefined
-        const parentScopeId = (parent.type as { __scopeId?: string } | undefined)?.__scopeId
-        const scopeIds = [parentScopeId, ...(slotScopeId ? slotScopeId.trim().split(/\s+/) : [])].filter(Boolean).join(' ')
+        // Vue gives a vnode the scope id of the template it is created in, which a slot parent does not have.
+        const scopeIds = [vnode.scopeId, ...(slotScopeId ? slotScopeId.trim().split(/\s+/) : [])].filter(Boolean).join(' ')
         const tuple: IslandComponentMarker = [markerProps(props), chunk, exportName]
         if (slotHtml || mount || scopeIds) { tuple.push(slotHtml ?? {}) }
         if (mount || scopeIds) { tuple.push(mount ? 1 : 0) }
