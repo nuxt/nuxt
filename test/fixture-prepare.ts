@@ -1,15 +1,11 @@
 import { existsSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { basename } from 'pathe'
 
 import { glob } from 'tinyglobby'
 import { exec } from 'tinyexec'
 
 export const fixturesDir = fileURLToPath(new URL('./fixtures', import.meta.url))
-
-// Built by their own global setup, whose output a concurrent `nuxt prepare` would wipe.
-const SELF_BUILT_FIXTURES = new Set(['standalone-renderer', 'bench-renderer'])
 
 export function getFixtureDirs () {
   return glob(['*'], {
@@ -46,6 +42,6 @@ export async function prepareFixtures (dirs: string[]) {
 let prepared: Promise<unknown> | undefined
 
 export function ensureFixturesPrepared () {
-  prepared ??= getFixtureDirs().then(dirs => prepareFixtures(dirs.filter(dir => !SELF_BUILT_FIXTURES.has(basename(dir)) && !existsSync(`${dir}/.nuxt/tsconfig.json`))))
+  prepared ??= getFixtureDirs().then(dirs => prepareFixtures(dirs.filter(dir => !existsSync(`${dir}/.nuxt/tsconfig.json`))))
   return prepared
 }
