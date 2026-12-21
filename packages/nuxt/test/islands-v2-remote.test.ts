@@ -599,6 +599,36 @@ describe('island payload reviver prefetch', () => {
     expect(nuxtApp.payload.data[key]).toBeUndefined()
   })
 
+  it('reads a remote response under the grant the request started with', async () => {
+    const { reactive } = await import('vue')
+    const head = { script: [{ innerHTML: 'trusted()' }] }
+    const pending = deferred<Response>()
+    fetchMock.mockReturnValueOnce(pending.promise)
+    const props = reactive<IslandFetchOptions['props']>({ ...REMOTE })
+    const { useIslandFetch } = await import('../src/app/components/island-fetch.ts')
+    const apply = vi.fn()
+    const island = useIslandFetch({
+      props,
+      emit: vi.fn(),
+      toPayload: ({ html, ...data }) => ({ revive: data, data: { ...data, html } }),
+      apply,
+      readRemoteResponse: (...args: Parameters<typeof readRemoteResponse>) => {
+        props.dangerouslyLoadClientComponents = false
+        return readRemoteResponse(...args)
+      },
+    })
+    const key = island.islandKey.value
+
+    const fetched = island.fetchComponent()
+    props.dangerouslyLoadClientComponents = true
+    pending.resolve(Response.json({ html: '<div>remote</div>', head }))
+    await fetched
+
+    expect(island.islandKey.value).toBe(key)
+    expect(nuxtApp.payload.data[key]?.head ?? {}).not.toHaveProperty('script')
+    expect(apply.mock.calls[0]?.[0]?.head ?? {}).not.toHaveProperty('script')
+  })
+
   it('starts a new client fetch when force is true while a previous fetch is in flight', async () => {
     const first = deferred<Response>()
     const second = deferred<Response>()

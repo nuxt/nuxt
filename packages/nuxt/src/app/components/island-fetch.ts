@@ -133,6 +133,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     }
 
     const key = islandKey.value
+    // The grant the key stands for, which the response is read under even if it changes meanwhile.
+    const trustHead = !!props.dangerouslyLoadClientComponents
 
     let entry = nuxtApp.payload.data[key]
     // A prefetch the payload reviver left here is reused while in flight, unless it fails.
@@ -216,7 +218,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       // The build constant drops this branch from builds without remote islands.
       // The caller passes no reader there either.
       if (remoteComponentIslands && guarded) {
-        r._data = await options.readRemoteResponse!(r, props.name, !!props.dangerouslyLoadClientComponents, controller!.signal, normalizedSource)
+        r._data = await options.readRemoteResponse!(r, props.name, trustHead, controller!.signal, normalizedSource)
       }
     } finally {
       if (timer !== undefined) { clearTimeout(timer) }
