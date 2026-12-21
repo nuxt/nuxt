@@ -299,6 +299,7 @@ catalogs:
     simple-git-hooks: 2.14.0
     tinyexec: 1.5.1
     tsdown: 0.23.7
+    turbo: 2.11.17
     typescript: 6.0.3
     unocss: 66.14.0
     valibot: 1.6.0
