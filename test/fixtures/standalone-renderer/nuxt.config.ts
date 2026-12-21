@@ -15,7 +15,7 @@ export default defineNuxtConfig({
     },
   },
   // the renderer test resolves the build artifacts through fixed paths
-  buildDir: '.nuxt',
+  buildDir: process.env.NUXT_RENDERER_BUILD_DIR || '.nuxt',
   sourcemap: false,
   experimental: {
     writeEarlyHints: true,

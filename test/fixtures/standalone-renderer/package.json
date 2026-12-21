@@ -6,7 +6,7 @@
     "build": "nuxt build"
   },
   "imports": {
-    "#internal/nuxt/paths": "./.nuxt/paths.mjs"
+    "#internal/nuxt/paths": "./.nuxt-renderer/paths.mjs"
   },
   "dependencies": {
     "nuxt": "workspace:*"

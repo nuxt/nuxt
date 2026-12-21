@@ -10,7 +10,7 @@ export default defineNuxtConfig({
     },
   },
   // the renderer benchmark resolves the build artifacts through fixed paths
-  buildDir: '.nuxt',
+  buildDir: process.env.NUXT_RENDERER_BUILD_DIR || '.nuxt',
   sourcemap: false,
   compatibilityDate: 'latest',
   server: {
