@@ -67,8 +67,10 @@
       "outputs": ["test/fixtures/*/.nuxt/**"],
       "tags": ["ci:cpus:4"]
     },
-    "//#lint": {
-      "tags": ["ci", "ci:cpus:4"]
+    "//#lint": {},
+    "//#lint:ci": {
+      "dependsOn": ["//#dev:prepare"],
+      "tags": ["ci", "ci:cpus:8"]
     },
     "//#lint:docs": {
       "tags": ["ci"]
