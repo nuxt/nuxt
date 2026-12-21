@@ -20,3 +20,6 @@ c4d6eb751cc787a377ec9d1df35f71aa1fbe89d6 [moved packages/nitro-server/src/index.
 
 # breaking Nuxt 5 change: removes deprecated plugin `ssr` option
 7d5d3d3dcf4547deee45d8cb14d13ce611fcb622 fix(kit,schema)!: remove deprecated plugin `ssr` option (#37581)
+
+# changes what a project has to install: 4.x keeps `chokidar` as a dependency of `nuxt`, as its default watcher uses it
+ea9faa71507589ba24286bcaa902b8b2b9e886af refactor(nuxt): make chokidar an optional peer dependency (#37658)
