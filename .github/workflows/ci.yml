@@ -105,10 +105,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
-          run-install: false
+          runtime: node@lts
+          install: false
 
       - name: Wait for the merge queue
         id: gate
@@ -131,19 +131,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - name: Typecheck
-        run: vp run typecheck
+        run: pnpm run typecheck
 
       - name: Build and check packages
-        run: vp run build
+        run: pnpm run build
 
       - name: Check public API type surface
-        run: vp run test:public-api
+        run: pnpm run test:public-api
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -165,9 +165,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: 22.22.0
+          runtime: node@22.22.0
           cache: true
 
   ui-templates-generated:
@@ -184,14 +184,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: 22.22.0
+          runtime: node@22.22.0
           cache: true
 
       - name: Regenerate ui-templates output
         working-directory: packages/ui-templates
-        run: vp run build
+        run: pnpm run build
 
       - name: Fail if committed output is stale
         run: |
@@ -267,17 +267,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - parallel:
           - name: Test (types)
-            run: vp run test:types
+            run: pnpm run test:types
 
           - name: Typecheck (docs)
-            run: vp run typecheck:docs
+            run: pnpm run typecheck:docs
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -300,32 +300,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - name: Prepare
-        run: vp run dev:prepare && vp run test:prepare && vp run build:kit
+        run: pnpm run dev:prepare && pnpm run test:prepare && pnpm run build:kit
 
       - parallel:
           - name: Lint
-            run: vp run lint
+            run: pnpm run lint
 
           - name: Test (nuxt runtime)
-            run: vp run test:runtime
+            run: pnpm run test:runtime
             env:
               FLAKINESS_OUTPUT_DIR: flakiness-report/runtime
               FLAKINESS_TITLE: Nuxt runtime
 
           - name: Test (unit)
-            run: vp run test:unit
+            run: pnpm run test:unit
             env:
               FLAKINESS_OUTPUT_DIR: flakiness-report/unit
               FLAKINESS_TITLE: Unit
 
           - name: Test (no jiti)
-            run: vp run test:no-jiti
+            run: pnpm run test:no-jiti
             env:
               FLAKINESS_OUTPUT_DIR: flakiness-report/no-jiti
               FLAKINESS_TITLE: No jiti
@@ -353,10 +353,10 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
-          run-install: false
+          runtime: node@lts
+          install: false
 
       - name: Check diagnostic codes against the other release line
         run: |
@@ -383,19 +383,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - name: Prepare
-        run: vp run dev:prepare
+        run: pnpm run dev:prepare
 
       - name: Lint (docs)
-        run: vp run lint:docs
+        run: pnpm run lint:docs
 
       - name: Typecheck (docs)
-        run: vp run typecheck:docs
+        run: pnpm run typecheck:docs
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -417,17 +417,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - parallel:
           - name: Lint monorepo
-            run: vp exec sherif -r multiple-dependency-versions
+            run: pnpm exec sherif -r multiple-dependency-versions
 
           - name: Check engine ranges, peer dependency ranges and installed versions
-            run: vp run test:engines
+            run: pnpm run test:engines
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -450,20 +450,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - name: Prepare
-        run: vp run dev:prepare && vp run test:prepare
+        run: pnpm run dev:prepare && pnpm run test:prepare
 
       - parallel:
           - name: Knip
-            run: vp run lint:knip
+            run: pnpm run lint:knip
 
           - name: Knip (production)
-            run: vp run lint:knip:production
+            run: pnpm run lint:knip:production
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -485,9 +485,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - uses: flakiness/authenticate-fork-prs@b84c39fb86796b063a9152bdec3020b71c870477 # v1.2.0
@@ -495,7 +495,7 @@ jobs:
           flakiness-project: nuxt/nuxt
 
       - name: Check bundle size
-        run: vp run test:bundle
+        run: pnpm run test:bundle
 
       - name: Cancel workflow on failure
         if: failure() && github.event_name == 'merge_group'
@@ -512,13 +512,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - name: Prepare test fixtures
-        run: vp run test:prepare
+        run: pnpm run test:prepare
 
       - name: Build benchmark fixtures
         run: node test/bench/setup-renderer.ts
@@ -528,7 +528,7 @@ jobs:
         env:
           NUXT_BENCH_PREBUILT: 'true'
         with:
-          run: vp exec vitest bench
+          run: pnpm exec vitest bench
           token: ${{ secrets.CODSPEED_TOKEN }}
           mode: simulation
 
@@ -569,9 +569,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: 22.22.0
+          runtime: node@22.22.0
           cache: true
 
       - name: Cache Playwright browsers
@@ -581,17 +581,17 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ needs.changes.outputs.playwright }}
 
       - name: Install Playwright
-        run: vp exec playwright-core install chromium
+        run: pnpm exec playwright-core install chromium
 
       - name: Prepare test fixtures
-        run: vp run test:prepare
+        run: pnpm run test:prepare
 
       - uses: flakiness/authenticate-fork-prs@b84c39fb86796b063a9152bdec3020b71c870477 # v1.2.0
         with:
           flakiness-project: nuxt/nuxt
 
       - name: Test (fixtures)
-        run: vp exec vitest run ${{ matrix.projects }}
+        run: pnpm exec vitest run ${{ matrix.projects }}
 
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         if: github.event_name != 'push' && runner.os == 'Linux'
@@ -637,9 +637,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: 22.22.0
+          runtime: node@22.22.0
           cache: true
 
       - name: Cache Playwright browsers
@@ -649,17 +649,17 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ needs.changes.outputs.playwright }}
 
       - name: Install Playwright
-        run: vp exec playwright-core install chromium
+        run: pnpm exec playwright-core install chromium
 
       - name: Prepare test fixtures
-        run: vp run test:prepare
+        run: pnpm run test:prepare
 
       - uses: flakiness/authenticate-fork-prs@b84c39fb86796b063a9152bdec3020b71c870477 # v1.2.0
         with:
           flakiness-project: nuxt/nuxt
 
       - name: Test (e2e)
-        run: vp run test:e2e ${{ matrix.shard }}
+        run: pnpm run test:e2e ${{ matrix.shard }}
 
       - name: Upload e2e failure context
         if: always()
@@ -693,19 +693,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: 22.22.0
+          runtime: node@22.22.0
           cache: true
-          cache-save: false
-          run-install: false
+          save-cache: false
+          install: false
 
       - name: Install with the latest vue release candidate
         run: |
-          version="$(vp pm view vue@rc version)"
-          overrides="$(vp pm config get --location project overrides | jq -c --arg v "$version" '.vue = $v | .["@vue/compiler-sfc"] = $v')"
-          vp pm config set --location project --json overrides "$overrides"
-          vp install --no-frozen-lockfile
+          version="$(pnpm view vue@rc version)"
+          overrides="$(pnpm config get --location project overrides | jq -c --arg v "$version" '.vue = $v | .["@vue/compiler-sfc"] = $v')"
+          pnpm config set --location project --json overrides "$overrides"
+          pnpm install --no-frozen-lockfile
           test "$(node -p "require('vue/package.json').version")" = "$version"
 
       - name: Cache Playwright browsers
@@ -715,13 +715,13 @@ jobs:
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ needs.changes.outputs.playwright }}
 
       - name: Install Playwright
-        run: vp exec playwright-core install chromium
+        run: pnpm exec playwright-core install chromium
 
       - name: Prepare test fixtures
-        run: vp run test:prepare
+        run: pnpm run test:prepare
 
       - name: Test (vapor e2e)
-        run: vp run test:e2e vapor.test.ts vapor-islands-v2.test.ts --project 'e2e-vite-*'
+        run: pnpm run test:e2e vapor.test.ts vapor-islands-v2.test.ts --project 'e2e-vite-*'
 
   ci-ok:
     # This job is the single required check for merge queues and branch protection.
@@ -775,9 +775,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: latest
+          runtime: node@latest
           cache: true
 
       - name: Pack nightly
@@ -824,9 +824,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
-      - run: vp exec pkg-pr-new publish --compact --pnpm --packageManager=pnpm,npm,yarn './packages/kit' './packages/nitro-compat' './packages/nitro-server' './packages/nitropack-server' './packages/nuxt' './packages/rsbuild' './packages/rspack' './packages/schema' './packages/vite' './packages/vite-server' './packages/webpack' # zizmor: ignore[use-trusted-publishing] pkg-pr-new uses GitHub OIDC trusted publishing internally; no npm token is required in this step
+      - run: pnpm exec pkg-pr-new publish --compact --pnpm --packageManager=pnpm,npm,yarn './packages/kit' './packages/nitro-compat' './packages/nitro-server' './packages/nitropack-server' './packages/nuxt' './packages/rsbuild' './packages/rspack' './packages/schema' './packages/vite' './packages/vite-server' './packages/webpack' # zizmor: ignore[use-trusted-publishing] pkg-pr-new uses GitHub OIDC trusted publishing internally; no npm token is required in this step
