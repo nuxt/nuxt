@@ -133,6 +133,7 @@ describe('remote island response helpers', () => {
     expect(readRemoteHead({
       link: [
         { rel: 'stylesheet', href: '/_nuxt/a.css' },
+        { rel: 'stylesheet', href: '/app/_nuxt/e.css' },
         { rel: 'stylesheet', href: 'assets/b.css' },
         { rel: 'stylesheet', href: 'https://cdn.example/c.css' },
         { rel: 'stylesheet', href: '//evil.test/d.css' },
@@ -142,6 +143,7 @@ describe('remote island response helpers', () => {
     }, 'https://remote.test/app')).toEqual({
       link: [
         { rel: 'stylesheet', href: 'https://remote.test/app/_nuxt/a.css' },
+        { rel: 'stylesheet', href: 'https://remote.test/app/_nuxt/e.css' },
         { rel: 'stylesheet', href: 'https://remote.test/app/assets/b.css' },
         { rel: 'stylesheet', href: 'https://cdn.example/c.css' },
       ],

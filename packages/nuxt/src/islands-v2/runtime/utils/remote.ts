@@ -18,6 +18,7 @@ const REMOTE_MAX_NONCE_LENGTH = 64
 const HEAD_CONTENT_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['textContent', 'innerHTML'])
 const PRIMITIVE_CONVERSION_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['toString', 'valueOf'])
 const URL_SCHEME_RE = /^[a-z][a-z\d+\-.]*:/i
+const TRAILING_SLASHES_RE = /\/+$/
 
 /**
  * Read the response of a remote island fetch.
@@ -192,7 +193,12 @@ function sanitizeRemoteHref (raw: string, source: string | undefined): string | 
     }
   }
   if (!source) { return href }
-  if (href.startsWith('/')) { return joinURL(source, href) }
+  if (href.startsWith('/')) {
+    // The remote app's own asset URLs already start with its base path, which `source` ends with.
+    const { origin, pathname } = new URL(source)
+    const base = pathname.replace(TRAILING_SLASHES_RE, '')
+    return base && (href === base || href.startsWith(`${base}/`)) ? origin + href : joinURL(source, href)
+  }
   try {
     const resolved = new URL(href, `${source}/`)
     return resolved.protocol === 'http:' || resolved.protocol === 'https:' ? resolved.href : undefined
