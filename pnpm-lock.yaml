@@ -719,6 +719,9 @@ catalogs:
     oxc-walker:
       specifier: ^1.1.1
       version: 1.1.1
+    rolldown:
+      specifier: ~1.3.2
+      version: 1.3.3
     rolldown-string:
       specifier: ^0.3.1
       version: 0.3.1
@@ -806,12 +809,13 @@ catalogs:
 overrides:
   '@nuxt/kit': workspace:*
   '@nuxt/schema': workspace:*
+  '@oxc-project/types': 0.159.0
   '@types/node': 24.19.5
   '@vue/compiler-sfc': 3.5.47
   fork-ts-checker-webpack-plugin>minimatch: ^11.0.13
   nuxt: workspace:*
   oxc-parser: 0.159.0
-  rolldown: 1.3.3
+  rolldown@: 1.3.3
   vite: 8.4.0
   vue: 3.5.47
 
@@ -1168,7 +1172,7 @@ importers:
         specifier: 1.1.2
         version: 1.1.2
       rolldown:
-        specifier: 1.3.3
+        specifier: catalog:vite
         version: 1.3.3
       tsdown:
         specifier: catalog:dev
@@ -1229,7 +1233,7 @@ importers:
         specifier: catalog:nitro-runtime
         version: 3.0.261211-rc
       rolldown:
-        specifier: 1.3.3
+        specifier: catalog:vite
         version: 1.3.3
       tsdown:
         specifier: catalog:dev
@@ -1359,7 +1363,7 @@ importers:
         specifier: workspace:*
         version: link:../nuxt
       rolldown:
-        specifier: 1.3.3
+        specifier: catalog:vite
         version: 1.3.3
       tsdown:
         specifier: catalog:dev
@@ -1709,7 +1713,7 @@ importers:
         specifier: catalog:dev
         version: 3.0.4
       rolldown:
-        specifier: 1.3.3
+        specifier: catalog:vite
         version: 1.3.3
       rou3:
         specifier: catalog:build
@@ -2202,7 +2206,7 @@ importers:
         specifier: catalog:build
         version: 8.5.35
       rolldown:
-        specifier: 1.3.3
+        specifier: catalog:vite
         version: 1.3.3
       rollup:
         specifier: catalog:dev
@@ -10392,7 +10396,7 @@ packages:
   oxc-walker@1.1.1:
     resolution: {integrity: sha512-Hwd7dq28zu/Er99+bpWp16CGwFrhyalJh0W3JOB7XpPvgWo3MqMi2ksWGKuzzA9zt50mJ2pIUwR5lpAdZ9ACNQ==}
     peerDependencies:
-      '@oxc-project/types': '>=0.98.0'
+      '@oxc-project/types': 0.159.0
       oxc-parser: 0.159.0
       rolldown: 1.3.3
     peerDependenciesMeta:
