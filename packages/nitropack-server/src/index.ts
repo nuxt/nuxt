@@ -274,8 +274,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     const folded = normalizeRouteRulePath(route, fold)
     const base = baseURL && baseURL !== '/' ? withoutTrailingSlash(normalizeRouteRulePath(baseURL, fold)) : ''
     const stripped = base && (folded === base || folded.startsWith(base + '/')) ? (folded.slice(base.length) || '/') : folded
-    if (stripped === '/' || stripped === '/**' || stripped === '/*' || stripped.startsWith('/__nuxt_island')) { return true }
-    const firstSegment = stripped.slice(1).split('/', 1)[0] ?? ''
+    // A key that starts with the base may also name an island path whose first segment is the base.
+    return pathCouldMatchIsland(stripped) || pathCouldMatchIsland(folded)
+  }
+  const pathCouldMatchIsland = (path: string) => {
+    if (path === '/' || path === '/**' || path === '/*' || path.startsWith('/__nuxt_island')) { return true }
+    const firstSegment = path.slice(1).split('/', 1)[0] ?? ''
     return firstSegment.includes('*') || firstSegment.includes(':')
   }
   const serverRuntime = getServerRuntime({

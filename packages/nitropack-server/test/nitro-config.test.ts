@@ -997,6 +997,13 @@ describe('nitro config', () => {
     })
   })
 
+  it('renders islands over HTTP with a rule on an island URL that starts with the base URL', async () => {
+    await withNitro({ app: { baseURL: '/__nuxt_island/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/__nuxt_island/Foo_abc.json': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  })
+
   it('provides an island renderer stub when islands are disabled', async () => {
     await withNitro({ dev: false, experimental: { componentIslands: false } }, (nitro) => {
       const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as (() => string) | undefined

@@ -881,6 +881,13 @@ describe('nitro config from nuxt options', () => {
     })
   })
 
+  it('sets `islandInProcess` to false with a rule on an island URL that starts with the base URL', async () => {
+    await withNitro({ app: { baseURL: '/__nuxt_island/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/__nuxt_island/Foo_abc.json': { redirect: '/elsewhere' } } }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
+    })
+  })
+
   it.each([
     ['island middleware', [{ route: '/__nuxt_island/**', middleware: true }]],
     ['wildcard root middleware', [{ route: '/*', middleware: true }]],
