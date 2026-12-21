@@ -30,7 +30,7 @@ jobs:
         continue-on-error: true
 
       - name: Prepare
-        run: vp run dev:prepare
+        run: vp run dev:prepare && vp run test:prepare
 
       - name: Regenerate ui-templates output
         working-directory: packages/ui-templates
