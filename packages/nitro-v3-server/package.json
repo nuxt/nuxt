@@ -61,7 +61,6 @@
     "ofetch": "catalog:nitro",
     "ohash": "catalog:app-runtime",
     "pathe": "catalog:app-runtime",
-    "rolldown": "catalog:vite",
     "rou3": "catalog:nitro",
     "srvx": "catalog:nitro",
     "std-env": "catalog:build",
@@ -79,7 +78,8 @@
     "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
     "nitro": "*",
-    "nuxt": "workspace:^"
+    "nuxt": "workspace:^",
+    "rolldown": "^1.1.5"
   },
   "peerDependenciesMeta": {
     "@babel/plugin-proposal-decorators": {
@@ -104,6 +104,7 @@
     "hookable": "catalog:app-runtime",
     "nitro": "catalog:nitro-runtime",
     "nuxt": "workspace:*",
+    "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
     "vitest": "catalog:dev"

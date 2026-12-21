@@ -1199,9 +1199,6 @@ importers:
       pathe:
         specifier: catalog:app-runtime
         version: 2.0.3
-      rolldown:
-        specifier: 1.3.4
-        version: 1.3.4
       srvx:
         specifier: catalog:nitro
         version: 1.0.11
@@ -1224,6 +1221,9 @@ importers:
       nitro:
         specifier: catalog:nitro-runtime
         version: 3.0.261221-rc
+      rolldown:
+        specifier: 1.3.4
+        version: 1.3.4
       tsdown:
         specifier: catalog:dev
         version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.25.0)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
@@ -1315,9 +1315,6 @@ importers:
       pathe:
         specifier: catalog:app-runtime
         version: 2.0.3
-      rolldown:
-        specifier: 1.3.4
-        version: 1.3.4
       rou3:
         specifier: catalog:nitro
         version: 1.0.0
@@ -1376,6 +1373,9 @@ importers:
       nuxt:
         specifier: workspace:*
         version: link:../nuxt
+      rolldown:
+        specifier: 1.3.4
+        version: 1.3.4
       tsdown:
         specifier: catalog:dev
         version: 0.23.7(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.8.3)(@volar/typescript@2.4.32(typescript@6.0.3))(@vue/language-core@3.4.0)(oxc-resolver@11.25.0)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.0(typescript@6.0.3))
@@ -8623,9 +8623,6 @@ packages:
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
-
-  exsolve@1.2.0:
-    resolution: {integrity: sha512-h1pQPR9XoeSMdntRNCjyTznaume4UpfXrULBnlkZ2CUM/G5eSa+pBByGldO5uR8dxbPC+OuJXsPPNf+JZ81ADg==}
 
   exsolve@1.3.1:
     resolution: {integrity: sha512-txD0+e6e5uj8ZIKtTgH4wl1ZuNgENMTx/LYtdUDZHUj0juUDGBJHG4NGL3hwoNNj362VGP6gI5KjkVniSqkm5g==}
@@ -18786,8 +18783,6 @@ snapshots:
 
   expect-type@1.4.0: {}
 
-  exsolve@1.2.0: {}
-
   exsolve@1.3.1: {}
 
   extend@3.0.2: {}
@@ -23186,7 +23181,7 @@ snapshots:
 
   unwasm@0.6.3:
     dependencies:
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       magic-string: 1.4.5
 
   update-browserslist-db@1.4.0(browserslist@4.29.6):
