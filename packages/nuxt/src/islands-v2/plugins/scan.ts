@@ -349,16 +349,24 @@ function findConstInit (program: any, name: string): any {
   }
   // Each binding in the chain is read once: by the next alias, or by `export default`.
   const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
-  walk(program, { scopeTracker })
+  const paramRanges: [start: number, end: number][] = []
+  walk(program, {
+    scopeTracker,
+    enter (node) {
+      const params = (node as { params?: { start: number, end: number }[] }).params
+      if (params?.length) { paramRanges.push([params[0]!.start, params.at(-1)!.end]) }
+    },
+  })
   scopeTracker.freeze()
   const references = new Map<string, number>()
   walk(program, {
     scopeTracker,
     enter (node, parent) {
       if (node.type !== 'Identifier' || !chain.has(node.name) || !isReferenceIdentifier(node, parent)) { return }
-      // Only a parameter is trusted to shadow the binding. A same-named variable in a function body
-      // can be credited with references from that function's default parameters, which read the module binding.
-      if (scopeTracker.getDeclaration(node.name)?.type === 'FunctionParam') { return }
+      // A read in a parameter list always counts: the scope tracker can credit a default value
+      // with a same-named variable from the function body, while it reads the module binding.
+      const inParams = paramRanges.some(([start, end]) => node.start >= start && node.end <= end)
+      if (!inParams && scopeTracker.getDeclaration(node.name)?.node !== consts.get(node.name).id) { return }
       references.set(node.name, (references.get(node.name) ?? 0) + 1)
     },
   })
