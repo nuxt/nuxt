@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Component } from '@nuxt/schema'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { ComponentsChunkPlugin, IslandsTransformPlugin } from '../src/components/plugins/islands-transform.ts'
 import { normalizeLineEndings } from './utils.ts'
 
@@ -398,7 +399,7 @@ const fields: any[] = []
       })
 
       it('should not transform if disabled', async () => {
-        const result = await viteTransform(`<template>
+        const result = await withDiagnosticsAsync(() => viteTransform(`<template>
         <div>
           <HelloWorld />
           <HelloWorld :nuxt-client="nuxtClient" />
@@ -410,7 +411,7 @@ const fields: any[] = []
 
       const nuxtClient = false
       </script>
-      `, 'hello.server.vue', false)
+      `, 'hello.server.vue', false), 'NUXT_B3007')
 
         expect(normalizeLineEndings(result)).toMatchInlineSnapshot(`
           "<template>
@@ -510,7 +511,7 @@ const fields: any[] = []
 
     describe('webpack', () => {
       it('test transform with webpack', async () => {
-        const spyOnWarn = vi.spyOn(console, 'warn')
+        const spyOnWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
         const result = await webpackTransform(`<template>
         <div>
           <!-- should not be wrapped by NuxtTeleportIslandComponent -->
@@ -552,6 +553,7 @@ const fields: any[] = []
 
         expect(spyOnWarn).toHaveBeenCalledWith(expect.stringContaining('only supported with the Vite builder'))
         expect(spyOnWarn).toHaveBeenCalledWith(expect.stringContaining('hello.server.vue'))
+        spyOnWarn.mockRestore()
       })
 
       it('warns about nuxt-client once per file source, however many requests transform it', async () => {

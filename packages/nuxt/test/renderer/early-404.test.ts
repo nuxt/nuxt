@@ -8,6 +8,7 @@ import { HTTPError } from 'nitro/h3'
 import type { H3Event } from 'nitro/h3'
 import type { NuxtPage } from 'nuxt/schema'
 
+import { captureConsole } from '../../../../test/capture-console.ts'
 import { collectRou3PagePatterns } from '../../src/pages/route-patterns.ts'
 import { encodeRoutePath, foldRouteCase, normalizeRouteRulePath } from '@nuxt/kit/internal'
 import { throwIfUnmatchedPagePath } from '../../src/runtime/server/renderer/early-404.ts'
@@ -196,6 +197,7 @@ function compileMatcher (patterns: string[]) {
 
 describe('early 404 matching', () => {
   it('should let through every URL a page route can match', () => {
+    const logs = captureConsole()
     try {
       fc.assert(fc.property(fc.array(page, { minLength: 1, maxLength: 3 }), (pages) => {
         const patterns = collectRou3PagePatterns(pages)
@@ -212,6 +214,8 @@ describe('early 404 matching', () => {
       }), { numRuns: 500 })
     } finally {
       matcher = knownMatcher
+      logs.restore()
     }
+    logs.expectOnly([/^\[VUE_ROUTER_R(?:0090|0102|0104)\]/m])
   })
 })

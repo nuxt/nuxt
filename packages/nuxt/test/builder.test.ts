@@ -6,9 +6,12 @@ import type { FSWatcher } from 'vite'
 import type { Nuxt, ResolvedNuxtTemplate } from 'nuxt/schema'
 import { join, relative, resolve } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
 
+import { captureConsole } from '../../../test/capture-console.ts'
+import type { ConsoleCapture } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 import { resolvePathsToWatch } from '../src/core/builder.ts'
 
 describe('builder:watch', { concurrent: false, timeout: 60_000 }, async () => {
@@ -275,15 +278,19 @@ describe('builder:watch', { concurrent: false, timeout: 60_000 }, async () => {
 
 describe('plugin dependencies', { timeout: 60_000 }, async () => {
   const rootDir = join(await findWorkspaceDir(), '.test/plugin-dependencies/project')
+  let logs: ConsoleCapture
   beforeEach(async () => {
     await rm(rootDir, { recursive: true, force: true })
     await mkdir(join(rootDir, 'node_modules'), { recursive: true })
     await mkdir(join(rootDir, 'app/plugins'), { recursive: true })
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    logs = captureConsole()
+  })
+
+  afterEach(() => {
+    logs.restore()
   })
 
   afterAll(async () => {
-    vi.restoreAllMocks()
     await rm(resolve(rootDir, '..'), { recursive: true, force: true, maxRetries: 3 })
   })
 
@@ -306,6 +313,7 @@ describe('plugin dependencies', { timeout: 60_000 }, async () => {
 
   it('fails a production build when plugins depend on each other in a cycle', async () => {
     await buildWith(cycle, false, result => expect(result).rejects.toThrow(/Circular dependency detected in plugins: a -> b -> a\./))
+    logs.expectDiagnostics('NUXT_B2009')
   })
 
   it('ignores the dependency that closes a cycle in `nuxt prepare`', async () => {
@@ -315,14 +323,14 @@ describe('plugin dependencies', { timeout: 60_000 }, async () => {
       expect(contents.indexOf('/plugins/b.ts')).toBeGreaterThan(-1)
       expect(contents.indexOf('/plugins/b.ts')).toBeLessThan(contents.indexOf('/plugins/a.ts'))
     })
+    logs.expectDiagnostics(['NUXT_B2009', 'NUXT_B2009'])
   })
 
   it('builds for production with a warning when plugin metadata cannot be statically analysed', async () => {
-    const warn = vi.mocked(console.warn)
     await buildWith({
       'dynamic.ts': 'const createPlugin = (name: string) => ({ name, setup () {} })\nexport default defineNuxtPlugin(createPlugin(\'dynamic\'))\n',
     }, false, result => expect(result).resolves.toBeUndefined())
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[NUXT_B2013\] The plugin passed to `defineNuxtPlugin` is a `CallExpression`[\s\S]*sources: \S*dynamic\.ts$/))
+    expect(logs.messages()).toEqual([expect.stringMatching(/^\[NUXT_B2013\] The plugin passed to `defineNuxtPlugin` is a `CallExpression`[\s\S]*sources: \S*dynamic\.ts$/)])
   })
 })
 
@@ -373,8 +381,18 @@ describe('resolvePathsToWatch', () => {
 })
 
 describe('cold build type generation', { timeout: 60_000 }, () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.expectNoLogs()
+    logs.restore()
+  })
+
   it('overlaps cold type generation with templates and finishes writing tsconfigs before bundling', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nuxt-types-overlap-'))
+    await linkWorkspacePackages(root)
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
     let templatesStarted = false
@@ -427,6 +445,7 @@ describe('cold build type generation', { timeout: 60_000 }, () => {
 
   it('overlaps builder preload with templates before bundling', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nuxt-builder-preload-'))
+    await linkWorkspacePackages(root)
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
     let started = false
@@ -478,6 +497,7 @@ describe('cold build type generation', { timeout: 60_000 }, () => {
 
   it('reports a builder preload failure through build:error', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nuxt-preload-error-'))
+    await linkWorkspacePackages(root)
     const failure = new Error('implementation import failed')
     const errors: unknown[] = []
     const nuxt = await loadNuxt({
@@ -506,6 +526,7 @@ describe('cold build type generation', { timeout: 60_000 }, () => {
 
   it('waits for pending cold type generation to settle before rejecting when app generation fails', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nuxt-types-error-settle-'))
+    await linkWorkspacePackages(root)
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
     let typesStarted = false
