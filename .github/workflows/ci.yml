@@ -864,7 +864,7 @@ jobs:
         run: |
           deadline=$((SECONDS + 2400))
           while true; do
-            status=$(timeout 30 gh api "repos/$REPO/commits/$SHA/statuses?per_page=100" --jq '[.[] | select(.context == "Vercel CI" and .creator.login == "vercel[bot]")][0] // {} | "\(.state // "") \(.target_url // "")"') || status=""
+            status=$(timeout 30 gh api --paginate --slurp "repos/$REPO/commits/$SHA/statuses?per_page=100" | jq -r '[.[][] | select(.context == "Vercel CI" and .creator.login == "vercel[bot]")][0] // {} | "\(.state // "") \(.target_url // "")"') || status=""
             read -r state url <<< "$status"
             case "$state" in
               success) echo "Vercel CI passed: $url"; break ;;
