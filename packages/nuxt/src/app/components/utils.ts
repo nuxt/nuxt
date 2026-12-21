@@ -40,11 +40,27 @@ export function stripIslandScopeId (html: string, scopeId: string | null | undef
   if (!scopeId || !VUE_SCOPE_ID_RE.test(scopeId) || !html.startsWith('<') || html.startsWith('<!--')) {
     return html
   }
-  const tagEnd = html.indexOf('>')
+  const tagEnd = openTagEnd(html)
   if (tagEnd === -1) { return html }
   const openTag = html.slice(0, tagEnd + 1)
   const stripped = openTag.replace(HTML_ATTR_RE, (attribute, _space, name: string) => name === scopeId ? '' : attribute)
   return stripped === openTag ? html : stripped + html.slice(tagEnd + 1)
+}
+
+// The `>` closing the opening tag, skipping any inside a quoted attribute value.
+function openTagEnd (html: string): number {
+  let quote: string | undefined
+  for (let i = 1; i < html.length; i++) {
+    const char = html[i]
+    if (quote) {
+      if (char === quote) { quote = undefined }
+    } else if (char === '"' || char === '\'') {
+      quote = char
+    } else if (char === '>') {
+      return i
+    }
+  }
+  return -1
 }
 
 /**

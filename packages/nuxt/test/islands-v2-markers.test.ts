@@ -800,6 +800,7 @@ describe('scoped slots, teleports, markerProps, scopeId, and staticIslandOf regr
     expect(stripIslandScopeId('<div data-v-abc="" class="x">hi</div>', 'data-v-abc')).toBe('<div class="x">hi</div>')
     expect(stripIslandScopeId('<div data-v-abc class="x">hi</div>', 'data-v-abc')).toBe('<div class="x">hi</div>')
     expect(stripIslandScopeId('<div data-v-abc="" data-v-abc-s="">hi</div>', 'data-v-abc')).toBe('<div data-v-abc-s="">hi</div>')
+    expect(stripIslandScopeId('<div title="a > b" data-x=\'c > d\' data-v-abc="">hi</div>', 'data-v-abc')).toBe('<div title="a > b" data-x=\'c > d\'>hi</div>')
   })
 
   it('hydrates static fragment roots and removes both anchors on unmount', () => {
