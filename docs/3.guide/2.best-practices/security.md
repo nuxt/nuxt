@@ -4,7 +4,7 @@ title: Security and Content Security Policy
 description: Enable built-in Content Security Policy (CSP), per-request nonces, Subresource Integrity (SRI), and SSG CSP in Nuxt.
 ---
 
-Nuxt includes built-in Content Security Policy (CSP), Subresource Integrity (SRI), and static-site `<meta>` CSP support. It is opt-in (`csp: false` by default) and compiles policies at build time so disabled apps ship zero CSP runtime code.
+Nuxt includes built-in Content Security Policy (CSP), Subresource Integrity (SRI), and static-site `<meta>` CSP support. It is opt-in (`csp: false` by default), and apps that leave it disabled ship no CSP runtime code.
 
 ## Enabling CSP
 

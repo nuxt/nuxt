@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { normalize, resolve } from 'pathe'
 import { addBuildPlugin, addComponent, addPlugin, addTemplate, addVitePlugin, defineNuxtModule, directoryToURL } from '@nuxt/kit'
-import { compileCspRendererConfig, headDiagnostics, useServerBuild } from '@nuxt/kit/internal'
+import { headDiagnostics, resolveCspRendererConfig, useServerBuild } from '@nuxt/kit/internal'
 import type { NuxtApp, NuxtOptions } from '@nuxt/schema'
 import type { SerializableHead } from '@unhead/vue/types'
 import type { Unimport } from 'unimport'
@@ -194,7 +194,7 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       dependsOn: [],
       getContents () {
         const client = JSON.stringify(resolveNuxtUnhead('@unhead/vue/client'))
-        const csp = compileCspRendererConfig(nuxt)
+        const csp = resolveCspRendererConfig(nuxt)
         const cspImports = csp.hasNonce
           ? [`import { cspClientNoncePlugin } from ${JSON.stringify(resolve(distDir, 'csp/runtime/client-nonce.client'))};`]
           : []

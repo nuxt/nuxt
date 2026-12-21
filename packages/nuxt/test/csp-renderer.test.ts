@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import process from 'node:process'
 import { createHead, renderSSRHead } from 'unhead/server'
 import { describe, expect, it, vi } from 'vitest'
-import { compileCspPolicy } from '@nuxt/kit/internal'
 import { resolveCsp } from '../src/config/resolve/csp.ts'
 import {
   attachCspHeadPlugin,
@@ -11,9 +10,9 @@ import {
   getRenderedTagContent,
   insertMetaCspTag,
   lookupSriHash,
-  renderHashTemplate,
   withRuntimeCdnOrigin,
 } from '../src/runtime/server/renderer/csp.ts'
+import { compileCspPolicy, renderHashTemplate } from '../src/runtime/server/renderer/csp-compiler.ts'
 import type { CspRenderState } from '../src/runtime/server/renderer/csp.ts'
 import { getNonceableLinkKind, isExecutableScriptType } from '../src/csp/runtime/tags.ts'
 import { formatCspViolation } from '../src/csp/runtime/format-violation.ts'
@@ -291,13 +290,8 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     vi.resetModules()
     vi.doMock('nuxt/internal/renderer-config', () => ({
       NUXT_CSP: true,
-      NUXT_CSP_NONCE: true,
-      NUXT_CSP_RUNTIME_HASH: true,
       NUXT_CSP_SRI: true,
-      NUXT_CSP_SSG_META: false,
-      NUXT_CSP_HAS_ROUTE_RULES: false,
-      NUXT_CSP_CONFIG: undefined,
-      NUXT_CSP_ROUTE_POLICIES: undefined,
+      NUXT_CSP_INPUT: undefined,
     }))
     vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
 
@@ -398,17 +392,11 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     vi.resetModules()
     const resolved = resolveCsp(true)
     if (!resolved) { throw new Error('expected resolved CSP') }
-    const policy = compileCspPolicy(resolved, { dev: false, https: false })
 
     vi.doMock('nuxt/internal/renderer-config', () => ({
       NUXT_CSP: true,
-      NUXT_CSP_NONCE: true,
-      NUXT_CSP_RUNTIME_HASH: false,
       NUXT_CSP_SRI: false,
-      NUXT_CSP_SSG_META: false,
-      NUXT_CSP_HAS_ROUTE_RULES: false,
-      NUXT_CSP_CONFIG: policy,
-      NUXT_CSP_ROUTE_POLICIES: undefined,
+      NUXT_CSP_INPUT: { global: resolved, context: { dev: false, https: false } },
     }))
     vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
 

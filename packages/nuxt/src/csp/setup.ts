@@ -3,8 +3,8 @@ import { resolve } from 'pathe'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
 import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, setBuildOutput } from '@nuxt/kit'
-import { addClientBuildState, assignCspRouteRuleIds, buildDiagnostics, compileCspRendererConfig, waitForClientBuild } from '@nuxt/kit/internal'
-import type { CompiledCspRendererConfig } from '@nuxt/kit/internal'
+import { addClientBuildState, assignCspRouteRuleIds, buildDiagnostics, resolveCspRendererConfig, waitForClientBuild } from '@nuxt/kit/internal'
+import type { CspRendererConfig } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, Nuxt } from '@nuxt/schema'
 
 import { distDir } from '../dirs.ts'
@@ -18,14 +18,14 @@ const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
  * Registers nothing when CSP is disabled (unless `experimental.inlineRouteRules` may enable it per page).
  */
 export function setupCsp (nuxt: Nuxt): void {
-  const csp = compileCspRendererConfig(nuxt)
+  const csp = resolveCspRendererConfig(nuxt)
   if (csp.enabled) {
     registerCsp(nuxt, csp)
     return
   }
   if (nuxt.options.experimental.inlineRouteRules) {
     nuxt.hooks.hookOnce('build:before', () => {
-      const resolved = compileCspRendererConfig(nuxt)
+      const resolved = resolveCspRendererConfig(nuxt)
       if (resolved.enabled) {
         registerCsp(nuxt, resolved)
       }
@@ -33,7 +33,7 @@ export function setupCsp (nuxt: Nuxt): void {
   }
 }
 
-function registerCsp (nuxt: Nuxt, csp: CompiledCspRendererConfig): void {
+function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): void {
   const runtimeDir = resolve(distDir, 'csp/runtime')
 
   assignCspRouteRuleIds(nuxt)

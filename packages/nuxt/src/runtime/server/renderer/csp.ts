@@ -1,17 +1,10 @@
-import type { CSPHashAlgorithm, CompiledCSPPolicy, CompiledHashTemplate } from '@nuxt/schema'
+import type { CSPHashAlgorithm, CompiledCSPPolicy } from '@nuxt/schema'
 import type { HeadTag } from 'unhead/types'
 import type { NuxtSSRContext } from '#app/types'
-import {
-  NUXT_CSP_CONFIG,
-  NUXT_CSP_HAS_ROUTE_RULES,
-  NUXT_CSP_NONCE,
-  NUXT_CSP_ROUTE_POLICIES,
-  NUXT_CSP_RUNTIME_HASH,
-  NUXT_CSP_SRI,
-  NUXT_CSP_SSG_META,
-} from 'nuxt/internal/renderer-config'
+import { NUXT_CSP_INPUT, NUXT_CSP_SRI } from 'nuxt/internal/renderer-config'
 import sriHashes from 'nuxt/internal/sri-hashes'
 import { getNonceableLinkKind, isExecutableScriptType } from '../../../csp/runtime/tags'
+import { createCspPolicyResolver, renderHashTemplate } from './csp-compiler'
 import type { NuxtRequestState, RendererEvent, RendererRouteRules } from './runtime'
 
 const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
@@ -71,22 +64,6 @@ export function computeContentHash (content: string, algorithm: CSPHashAlgorithm
     .then(digest => `'${algorithm}-${toBase64(new Uint8Array(digest))}'`)
 }
 
-export function renderHashTemplate (
-  template: CompiledHashTemplate,
-  scriptHashes: readonly string[],
-  styleHashes: readonly string[],
-): string {
-  let out = template.segments[0]!
-  for (let i = 0; i < template.slots.length; i++) {
-    const hashes = template.slots[i] === 0 ? scriptHashes : styleHashes
-    if (hashes.length) {
-      out += ` ${hashes.join(' ')}`
-    }
-    out += template.segments[i + 1]!
-  }
-  return out
-}
-
 export function getRenderedTagContent (tag: Pick<HeadTag, 'tag' | 'innerHTML' | 'textContent'>): string {
   const raw = tag.textContent ?? tag.innerHTML
   if (raw === undefined || raw === null) { return '' }
@@ -144,19 +121,12 @@ export function insertMetaCspTag (headTags: string, policy: string): string {
   return `${metaTag}${headTags}`
 }
 
+let resolvePolicy: ReturnType<typeof createCspPolicyResolver> | undefined
+
 export function resolveRouteCspPolicy (routeOptions?: RendererRouteRules): CompiledCSPPolicy | undefined {
-  const matched = NUXT_CSP_HAS_ROUTE_RULES ? routeOptions?.['~cspRules'] : undefined
-  if (!matched || !NUXT_CSP_ROUTE_POLICIES) {
-    return NUXT_CSP_CONFIG
-  }
-  const ids = Object.keys(matched).map(Number).filter(Number.isInteger).sort((a, b) => ((matched[a] ?? 0) - (matched[b] ?? 0)) || (a - b))
-  for (let start = 0; start < ids.length; start++) {
-    const key = ids.slice(start).join(',')
-    if (key in NUXT_CSP_ROUTE_POLICIES) {
-      return NUXT_CSP_ROUTE_POLICIES[key] ?? undefined
-    }
-  }
-  return NUXT_CSP_CONFIG
+  if (!NUXT_CSP_INPUT) { return undefined }
+  resolvePolicy ||= createCspPolicyResolver(NUXT_CSP_INPUT)
+  return resolvePolicy(routeOptions?.['~cspRules'])
 }
 
 function routeHasHeader (routeOptions: RendererRouteRules, headerName: string): boolean {
@@ -337,10 +307,10 @@ export function createCspRenderState (
   }
 
   const isCachedRoute = !!(routeOptions.cache || routeOptions.isr || (routeOptions as { swr?: unknown }).swr)
-  const useNonce = NUXT_CSP_NONCE && !import.meta.prerender && !isCachedRoute && policy.nonce
+  const useNonce = !import.meta.prerender && !isCachedRoute && policy.nonce
   const needsHashes = !useNonce && (import.meta.prerender
     ? !!(policy.metaTemplate || policy.hashHeaderTemplate)
-    : NUXT_CSP_RUNTIME_HASH && !!policy.hashHeaderTemplate)
+    : !!policy.hashHeaderTemplate)
 
   const state: CspRenderState = {
     policy,
@@ -353,7 +323,7 @@ export function createCspRenderState (
     externalScriptHashes: new Set(),
   }
 
-  if (NUXT_CSP_NONCE && useNonce) {
+  if (useNonce) {
     const nonce = generateCspNonce()
     state.nonce = nonce
     ssrContext['~cspNonce'] = nonce
@@ -394,7 +364,7 @@ function storePrerenderHeader (event: RendererEvent, policy: CompiledCSPPolicy, 
 export function applyCspHeader (state: CspRenderState | undefined, event: RendererEvent): void {
   if (!state || import.meta.prerender || state.skipHeader) { return }
   const { policy, nonce } = state
-  const value = NUXT_CSP_NONCE && state.useNonce && nonce && policy.nonceParts
+  const value = state.useNonce && nonce && policy.nonceParts
     ? policy.nonceParts.join(nonce)
     : policy.staticHeader
   if (value && canWriteCspHeader(event.res.headers, policy.headerName, event)) {
@@ -408,7 +378,7 @@ export function finalizeCspBuffered (
   headTags: string,
 ): string | Promise<string> {
   const { policy } = state
-  if (!state.needsHashes || !(NUXT_CSP_RUNTIME_HASH || import.meta.prerender)) {
+  if (!state.needsHashes) {
     if (import.meta.prerender) {
       if (policy.staticHeader) {
         storePrerenderHeader(event, policy, policy.staticHeader)
@@ -434,7 +404,7 @@ export function finalizeCspBuffered (
       if (httpPolicy) {
         storePrerenderHeader(event, policy, httpPolicy)
       }
-      return NUXT_CSP_SSG_META && policy.ssgMeta && policy.metaTemplate
+      return policy.ssgMeta && policy.metaTemplate
         ? insertMetaCspTag(headTags, renderHashTemplate(policy.metaTemplate, scriptHashes, styleHashes))
         : headTags
     }
@@ -459,12 +429,12 @@ export async function applyCspToStaticError (html: string, headers: Headers, eve
   if (!canWriteCspHeader(headers, policy.headerName, event)) {
     return html
   }
-  if (NUXT_CSP_NONCE && policy.nonce && policy.nonceParts) {
+  if (policy.nonce && policy.nonceParts) {
     const nonce = generateCspNonce()
     writeCspHeader(headers, event, policy, policy.nonceParts.join(nonce))
     return html.replace('<style>', `<style nonce="${nonce}">`)
   }
-  if (NUXT_CSP_RUNTIME_HASH && policy.hashHeaderTemplate) {
+  if (policy.hashHeaderTemplate) {
     const styleContent = STATIC_ERROR_STYLE_RE.exec(html)?.[1]?.replace(NEWLINE_RE, '\n')
     const styleHashes = styleContent ? [await computeContentHash(styleContent, policy.hashAlgorithm)] : []
     writeCspHeader(headers, event, policy, renderHashTemplate(policy.hashHeaderTemplate, [], styleHashes))

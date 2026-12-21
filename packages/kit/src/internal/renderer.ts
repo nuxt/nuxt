@@ -5,7 +5,7 @@ import { isNuxtMajorVersion } from '../compatibility.ts'
 import { useNuxt } from '../context.ts'
 import { resolveAlias } from '../resolve.ts'
 import { directoryToURL } from './esm.ts'
-import { compileCspRendererConfig } from './csp.ts'
+import { resolveCspRendererConfig } from './csp.ts'
 import { resolveSourceDateEpoch } from './runtime-config.ts'
 import { useServerBuild } from './server-build.ts'
 
@@ -75,13 +75,8 @@ export type RendererConfigName =
   | 'NUXT_SSR_STREAMING_BOT_RE'
   | 'NUXT_DEFER_PREFETCH_HINTS'
   | 'NUXT_CSP'
-  | 'NUXT_CSP_NONCE'
-  | 'NUXT_CSP_RUNTIME_HASH'
   | 'NUXT_CSP_SRI'
-  | 'NUXT_CSP_SSG_META'
-  | 'NUXT_CSP_HAS_ROUTE_RULES'
-  | 'NUXT_CSP_CONFIG'
-  | 'NUXT_CSP_ROUTE_POLICIES'
+  | 'NUXT_CSP_INPUT'
   | 'appHead'
   | 'appRootTag'
   | 'appRootAttrs'
@@ -131,7 +126,7 @@ function parseSpaTemplateOverride (expression: string | undefined): string | und
  */
 export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nuxt = useNuxt()): string {
   const app = nuxt.options.app
-  const csp = compileCspRendererConfig(nuxt, { spaTemplate: parseSpaTemplateOverride(options.overrides?.spaTemplate) })
+  const csp = resolveCspRendererConfig(nuxt, { spaTemplate: parseSpaTemplateOverride(options.overrides?.spaTemplate) })
   const noScripts = nuxt.options.features.noScripts
   const payloadExtraction = nuxt.options.experimental.payloadExtraction
   const streaming = nuxt.options.experimental.ssrStreaming
@@ -168,13 +163,8 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_SSR_STREAMING_BOT_RE: streamingEnabled && streaming.botRegex instanceof RegExp ? String(streaming.botRegex) : '/^$/',
     NUXT_DEFER_PREFETCH_HINTS: String(!!nuxt.options.experimental.deferPrefetchHints),
     NUXT_CSP: String(csp.enabled),
-    NUXT_CSP_NONCE: String(csp.hasNonce),
-    NUXT_CSP_RUNTIME_HASH: String(csp.hasRuntimeHash),
     NUXT_CSP_SRI: String(csp.hasSri),
-    NUXT_CSP_SSG_META: String(csp.hasSsgMeta),
-    NUXT_CSP_HAS_ROUTE_RULES: String(csp.hasRouteRules),
-    NUXT_CSP_CONFIG: csp.policy ? JSON.stringify(csp.policy) : 'undefined',
-    NUXT_CSP_ROUTE_POLICIES: csp.routePolicies ? JSON.stringify(csp.routePolicies) : 'undefined',
+    NUXT_CSP_INPUT: csp.input ? JSON.stringify(csp.input) : 'undefined',
     appHead: JSON.stringify(app.head),
     appRootTag: JSON.stringify(app.rootTag),
     appRootAttrs: JSON.stringify(app.rootAttrs),

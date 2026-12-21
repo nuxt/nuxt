@@ -122,9 +122,10 @@ describe('getRendererConfig', () => {
     expect(getRendererConfig({ unheadOptions: '#custom', headConfig: '#custom-config' }, nuxt())).toContain(`from "#custom-config"`)
   })
 
-  it('bakes spaLoadingTemplate hashes into NUXT_CSP_CONFIG for SPA renders', async () => {
+  it('bakes spaLoadingTemplate hashes into NUXT_CSP_INPUT for SPA renders', async () => {
     const { createHash } = await import('node:crypto')
     const { resolveCsp } = await import('../../nuxt/src/config/resolve/csp.ts')
+    const { createCspPolicyResolver } = await import('../../nuxt/src/runtime/server/renderer/csp-compiler.ts')
     const css = '.loader{color:green}'
     const js = 'window.__loader=1'
     const template = `<style>${css}</style><script>${js}</script>`
@@ -139,10 +140,9 @@ describe('getRendererConfig', () => {
         ...rendering,
         csp: resolveCsp(true),
       }))
-      const match = code.match(/^export const NUXT_CSP_CONFIG = (.+)$/m)
+      const match = code.match(/^export const NUXT_CSP_INPUT = (.+)$/m)
       expect(match).not.toBeNull()
-      const policy = JSON.parse(match![1]!)
-      const header = policy.nonceParts.join('N')
+      const header = createCspPolicyResolver(JSON.parse(match![1]!))()!.nonceParts!.join('N')
       expect(header.split('; ').find((entry: string) => entry.startsWith('script-src '))).toContain(scriptHash)
       expect(header.split('; ').find((entry: string) => entry.startsWith('style-src '))).toContain(styleHash)
     }

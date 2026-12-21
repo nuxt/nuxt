@@ -188,7 +188,32 @@ export interface CompiledHashTemplate {
 }
 
 /**
- * Build-time compiled CSP policy consumed directly by the SSR renderer.
+ * Build environment a CSP policy is compiled for.
+ * @internal
+ */
+export interface CompileCspContext {
+  dev: boolean
+  https: boolean
+  cdnOrigin?: string
+  /** Sources registered with `addCspSources()`, by directive. */
+  moduleSources?: Partial<Record<CSPSourceDirective, string[]>>
+  staticScriptHashes?: readonly string[]
+  staticStyleHashes?: readonly string[]
+}
+
+/**
+ * The CSP configuration the SSR renderer compiles its policies from.
+ * @internal
+ */
+export interface CspRendererInput {
+  global?: ResolvedCSPOptions
+  /** CSP route rules by the ID that `~cspRules` route-rule markers refer to. */
+  rules?: Record<string, CSPRouteRule>
+  context: CompileCspContext
+}
+
+/**
+ * Compiled CSP policy consumed directly by the SSR renderer.
  * @internal
  */
 export interface CompiledCSPPolicy {

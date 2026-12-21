@@ -3,9 +3,9 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, normalize, resolve } from 'pathe'
 import { withLeadingSlash, withoutTrailingSlash } from 'ufo'
 import type { Plugin } from 'vite'
-import { compileCspRendererConfig, extractStaticHtmlHashes, isExecutableScriptType, renderHashTemplate } from '@nuxt/kit/internal'
-import type { CompiledCspRendererConfig } from '@nuxt/kit/internal'
-import type { CSPHashAlgorithm, Nuxt } from '@nuxt/schema'
+import { extractStaticHtmlHashes, isExecutableScriptType, resolveCspRendererConfig } from '@nuxt/kit/internal'
+import type { CSPHashAlgorithm, CompiledCSPPolicy, Nuxt } from '@nuxt/schema'
+import { compileCspPolicy, renderHashTemplate } from 'nuxt/internal/renderer/csp-compiler'
 
 const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
 const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
@@ -19,12 +19,19 @@ const CROSSORIGIN_ATTR_RE = /(?:^|\s)crossorigin(?:\s*=|[\s>/]|$)/i
 const NONCE_ATTR_RE = /(?:^|\s)nonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
 const PROPERTY_CSP_NONCE_RE = /(?:^|\s)property\s*=\s*(?:"csp-nonce"|'csp-nonce')/i
 
-const compiledSpaCspCache = new WeakMap<Nuxt, CompiledCspRendererConfig>()
+interface CompiledSpaCsp {
+  enabled: boolean
+  hasSri: boolean
+  policy?: CompiledCSPPolicy
+}
 
-export function getCompiledSpaCsp (nuxt: Nuxt): CompiledCspRendererConfig {
+const compiledSpaCspCache = new WeakMap<Nuxt, CompiledSpaCsp>()
+
+export function getCompiledSpaCsp (nuxt: Nuxt): CompiledSpaCsp {
   let compiled = compiledSpaCspCache.get(nuxt)
   if (!compiled) {
-    compiled = compileCspRendererConfig(nuxt)
+    const { enabled, hasSri, input } = resolveCspRendererConfig(nuxt)
+    compiled = { enabled, hasSri, policy: input?.global && compileCspPolicy(input.global, input.context) }
     compiledSpaCspCache.set(nuxt, compiled)
   }
   return compiled
