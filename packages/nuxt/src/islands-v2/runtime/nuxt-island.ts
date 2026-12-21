@@ -116,12 +116,13 @@ const NuxtIsland = defineComponent({
           }
         } else {
           const applied = ++appliedResponses
+          const key = islandKey.value
           if (!holdsNonces(html, markerNonces)) {
             tree!.value = createStaticVNode(html, 1)
           } else {
             const { htmlToVNode } = await import('./vnode/client')
-            // A response applied while this one waited for the import is newer.
-            if (applied !== appliedResponses) { return }
+            // A response applied meanwhile is newer, and one for props the island no longer has is stale.
+            if (applied !== appliedResponses || islandKey.value !== key) { return }
             tree!.value = htmlToVNode(html, { ...markerNonces, previous: tree!.value, slots, remote })
           }
           inert = false
