@@ -21,11 +21,13 @@ const TEXT_ENCODER = new TextEncoder()
 const nodeHash = ((globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.('node:crypto') as Partial<typeof import('node:crypto')> | undefined)?.hash
 
 export interface CspRenderState {
-  policy: CompiledCSPPolicy
+  /** The policies to enforce together: one, or one for each reading of an ambiguous request path. */
+  policies: CompiledCSPPolicy[]
   nonce?: string
   useNonce: boolean
   needsHashes: boolean
-  skipHeader: boolean
+  /** CSP header names that a `headers` route rule sets itself. */
+  skipHeaders: string[]
   runtimeCdnUrl?: string
   inlineScripts: string[]
   inlineStyles: string[]
@@ -123,10 +125,21 @@ export function insertMetaCspTag (headTags: string, policy: string): string {
 
 let resolvePolicy: ReturnType<typeof createCspPolicyResolver> | undefined
 
-export function resolveRouteCspPolicy (routeOptions?: RendererRouteRules): CompiledCSPPolicy | undefined {
-  if (!NUXT_CSP_INPUT) { return undefined }
+/**
+ * The policies for a request: the one its matched CSP rules resolve to or, when the readings of its
+ * path match different CSP rules, the policy of each reading that has CSP enabled.
+ */
+export function resolveRouteCspPolicies (routeOptions?: RendererRouteRules): CompiledCSPPolicy[] {
+  if (!NUXT_CSP_INPUT) { return [] }
   resolvePolicy ||= createCspPolicyResolver(NUXT_CSP_INPUT)
-  return resolvePolicy(routeOptions?.['~cspRules'])
+  const policies: CompiledCSPPolicy[] = []
+  for (const matched of routeOptions?.['~cspReadings'] ?? [routeOptions?.['~cspRules']]) {
+    const policy = resolvePolicy(matched)
+    if (policy && !policies.includes(policy)) {
+      policies.push(policy)
+    }
+  }
+  return policies
 }
 
 function routeHasHeader (routeOptions: RendererRouteRules, headerName: string): boolean {
@@ -301,22 +314,19 @@ export function createCspRenderState (
   routeOptions: RendererRouteRules,
   buildAssetsURL: (...path: string[]) => string,
 ): CspRenderState | undefined {
-  const policy = resolveRouteCspPolicy(routeOptions)
-  if (!policy) {
+  const policies = resolveRouteCspPolicies(routeOptions)
+  if (!policies.length) {
     return undefined
   }
 
   const isCachedRoute = !!(routeOptions.cache || routeOptions.isr || (routeOptions as { swr?: unknown }).swr)
-  const useNonce = !import.meta.prerender && !isCachedRoute && policy.nonce
-  const needsHashes = !useNonce && (import.meta.prerender
-    ? !!(policy.metaTemplate || policy.hashHeaderTemplate)
-    : !!policy.hashHeaderTemplate)
+  const useNonce = !import.meta.prerender && !isCachedRoute && policies.some(policy => policy.nonce)
 
   const state: CspRenderState = {
-    policy,
+    policies,
     useNonce,
-    needsHashes,
-    skipHeader: routeHasHeader(routeOptions, policy.headerName),
+    needsHashes: policies.some(policy => needsHashes(policy, useNonce)),
+    skipHeaders: policies.map(policy => policy.headerName).filter(name => routeHasHeader(routeOptions, name)),
     runtimeCdnUrl: ssrContext.runtimeConfig.app?.cdnURL || undefined,
     inlineScripts: [],
     inlineStyles: [],
@@ -330,46 +340,81 @@ export function createCspRenderState (
     ;((event.context as { nuxt?: NuxtRequestState }).nuxt ||= {})['~cspNonce'] = nonce
   }
 
-  if (useNonce || needsHashes || NUXT_CSP_SRI) {
+  if (useNonce || state.needsHashes || NUXT_CSP_SRI) {
     attachCspHeadPlugin(ssrContext.head, state, NUXT_CSP_SRI ? buildAssetsURL('') : '', NUXT_CSP_SRI ? sriHashes : {})
   }
 
   return state
 }
 
-function canWriteCspHeader (headers: Headers, headerName: string, event?: Pick<RendererEvent, 'context'>): boolean {
-  if (!headers.has(headerName)) { return true }
-  const written = (event?.context as { nuxt?: NuxtRequestState } | undefined)?.nuxt?.['~cspHeaderWritten']
-  return !!written && written[0] === headerName && headers.get(headerName) === written[1]
+/** Whether `policy` lists the hashes of inline tags, rather than the request nonce. */
+function needsHashes (policy: CompiledCSPPolicy, useNonce: boolean): boolean {
+  if (useNonce && policy.nonce) { return false }
+  return import.meta.prerender ? !!(policy.metaTemplate || policy.hashHeaderTemplate) : !!policy.hashHeaderTemplate
 }
 
-function writeCspHeader (headers: Headers, event: Pick<RendererEvent, 'context'> | undefined, policy: CompiledCSPPolicy, value: string): void {
-  headers.set(policy.headerName, value)
-  if (event?.context) {
-    ((event.context as { nuxt?: NuxtRequestState }).nuxt ||= {})['~cspHeaderWritten'] = [policy.headerName, value]
+/** Script and style hash sources, by hash algorithm. */
+type TagHashes = Map<CSPHashAlgorithm, [scripts: string[], styles: string[]]>
+
+function renderPolicyHeader (policy: CompiledCSPPolicy, nonce: string | undefined, hashes?: TagHashes): string | undefined {
+  if (nonce && policy.nonceParts) {
+    return policy.nonceParts.join(nonce)
   }
-  if (policy.reportingEndpoints && !headers.has('reporting-endpoints')) {
-    headers.set('reporting-endpoints', policy.reportingEndpoints)
+  if (policy.hashHeaderTemplate) {
+    const tagHashes = hashes?.get(policy.hashAlgorithm)
+    return tagHashes && renderHashTemplate(policy.hashHeaderTemplate, ...tagHashes)
+  }
+  return policy.staticHeader
+}
+
+/** The value of each CSP header for `policies`, with the policies for one header joined as a list, which a browser enforces together. */
+function collectCspHeaders (policies: CompiledCSPPolicy[], render: (policy: CompiledCSPPolicy) => string | undefined, runtimeCdnUrl?: string, skipHeaders: string[] = []): { values: Map<string, string>, reportingEndpoints?: string } {
+  const values = new Map<string, string>()
+  const endpoints = new Set<string>()
+  for (const policy of policies) {
+    const value = !skipHeaders.includes(policy.headerName) && render(policy)
+    if (!value) { continue }
+    const header = withRuntimeCdnOrigin(value, runtimeCdnUrl, policy)
+    const previous = values.get(policy.headerName)
+    values.set(policy.headerName, previous ? `${previous}, ${header}` : header)
+    if (policy.reportingEndpoints) {
+      endpoints.add(policy.reportingEndpoints)
+    }
+  }
+  return { values, ...endpoints.size && { reportingEndpoints: [...endpoints].join(', ') } }
+}
+
+function writeCspHeaders (headers: Headers, event: Pick<RendererEvent, 'context'> | undefined, csp: ReturnType<typeof collectCspHeaders>): void {
+  const nuxt = event?.context ? ((event.context as { nuxt?: NuxtRequestState }).nuxt ||= {}) : undefined
+  let written = false
+  for (const [name, value] of csp.values) {
+    if (headers.has(name) && nuxt?.['~cspHeaderWritten']?.[name] !== headers.get(name)) { continue }
+    headers.set(name, value)
+    if (nuxt) {
+      (nuxt['~cspHeaderWritten'] ||= {})[name] = value
+    }
+    written = true
+  }
+  if (written && csp.reportingEndpoints && !headers.has('reporting-endpoints')) {
+    headers.set('reporting-endpoints', csp.reportingEndpoints)
   }
 }
 
-function storePrerenderHeader (event: RendererEvent, policy: CompiledCSPPolicy, headerValue: string): void {
-  ((event.context as { nuxt?: NuxtRequestState }).nuxt ||= {})['~cspPrerender'] = {
-    headerName: policy.headerName,
-    headerValue,
-    ...(policy.reportingEndpoints && { reportingEndpoints: policy.reportingEndpoints }),
+function storePrerenderHeaders (event: RendererEvent, csp: ReturnType<typeof collectCspHeaders>): void {
+  const [entry] = csp.values
+  if (entry) {
+    ((event.context as { nuxt?: NuxtRequestState }).nuxt ||= {})['~cspPrerender'] = {
+      headerName: entry[0] as 'content-security-policy' | 'content-security-policy-report-only',
+      headerValue: entry[1],
+      ...(csp.reportingEndpoints && { reportingEndpoints: csp.reportingEndpoints }),
+    }
   }
 }
 
-export function applyCspHeader (state: CspRenderState | undefined, event: RendererEvent): void {
-  if (!state || import.meta.prerender || state.skipHeader) { return }
-  const { policy, nonce } = state
-  const value = state.useNonce && nonce && policy.nonceParts
-    ? policy.nonceParts.join(nonce)
-    : policy.staticHeader
-  if (value && canWriteCspHeader(event.res.headers, policy.headerName, event)) {
-    writeCspHeader(event.res.headers, event, policy, withRuntimeCdnOrigin(value, state.runtimeCdnUrl, policy))
-  }
+export function applyCspHeader (state: CspRenderState | undefined, event: RendererEvent, hashes?: TagHashes): void {
+  if (!state || import.meta.prerender) { return }
+  const nonce = state.useNonce ? state.nonce : undefined
+  writeCspHeaders(event.res.headers, event, collectCspHeaders(state.policies, policy => renderPolicyHeader(policy, policy.nonce ? nonce : undefined, hashes), state.runtimeCdnUrl, state.skipHeaders))
 }
 
 export function finalizeCspBuffered (
@@ -377,69 +422,60 @@ export function finalizeCspBuffered (
   event: RendererEvent,
   headTags: string,
 ): string | Promise<string> {
-  const { policy } = state
   if (!state.needsHashes) {
     if (import.meta.prerender) {
-      if (policy.staticHeader) {
-        storePrerenderHeader(event, policy, policy.staticHeader)
-      }
+      storePrerenderHeaders(event, collectCspHeaders(state.policies, policy => policy.staticHeader))
     } else {
       applyCspHeader(state, event)
     }
     return headTags
   }
 
-  const hashes = [
-    ...state.inlineScripts.map(code => computeContentHash(code, policy.hashAlgorithm)),
-    ...state.inlineStyles.map(css => computeContentHash(css, policy.hashAlgorithm)),
-  ]
+  const algorithms = [...new Set(state.policies.filter(policy => needsHashes(policy, state.useNonce)).map(policy => policy.hashAlgorithm))]
+  const pending = algorithms.flatMap(algorithm => [...state.inlineScripts, ...state.inlineStyles].map(content => computeContentHash(content, algorithm)))
   const finalize = (resolved: string[]): string => {
-    const scriptHashes = [...new Set([...resolved.slice(0, state.inlineScripts.length), ...state.externalScriptHashes])]
-    const styleHashes = [...new Set(resolved.slice(state.inlineScripts.length))]
+    const perAlgorithm = state.inlineScripts.length + state.inlineStyles.length
+    const hashes: TagHashes = new Map(algorithms.map((algorithm, i) => {
+      const own = resolved.slice(i * perAlgorithm, (i + 1) * perAlgorithm)
+      return [algorithm, [[...new Set([...own.slice(0, state.inlineScripts.length), ...state.externalScriptHashes])], [...new Set(own.slice(state.inlineScripts.length))]]]
+    }))
 
-    if (import.meta.prerender) {
-      const httpPolicy = policy.hashHeaderTemplate
-        ? renderHashTemplate(policy.hashHeaderTemplate, scriptHashes, styleHashes)
-        : policy.staticHeader
-      if (httpPolicy) {
-        storePrerenderHeader(event, policy, httpPolicy)
+    if (!import.meta.prerender) {
+      applyCspHeader(state, event, hashes)
+      return headTags
+    }
+    storePrerenderHeaders(event, collectCspHeaders(state.policies, policy => renderPolicyHeader(policy, undefined, hashes)))
+    let tags = headTags
+    for (const policy of state.policies) {
+      const tagHashes = hashes.get(policy.hashAlgorithm)
+      if (policy.ssgMeta && policy.metaTemplate && tagHashes) {
+        tags = insertMetaCspTag(tags, renderHashTemplate(policy.metaTemplate, ...tagHashes))
       }
-      return policy.ssgMeta && policy.metaTemplate
-        ? insertMetaCspTag(headTags, renderHashTemplate(policy.metaTemplate, scriptHashes, styleHashes))
-        : headTags
     }
-
-    if (!state.skipHeader && policy.hashHeaderTemplate && canWriteCspHeader(event.res.headers, policy.headerName, event)) {
-      writeCspHeader(event.res.headers, event, policy, withRuntimeCdnOrigin(renderHashTemplate(policy.hashHeaderTemplate, scriptHashes, styleHashes), state.runtimeCdnUrl, policy))
-    }
-    return headTags
+    return tags
   }
-  return nodeHash ? finalize(hashes as string[]) : Promise.all(hashes).then(finalize)
+  return nodeHash ? finalize(pending as string[]) : Promise.all(pending).then(finalize)
 }
 
 export async function applyCspToStaticError (html: string, headers: Headers, event?: Pick<RendererEvent, 'url' | 'context'>, routeOptions?: RendererRouteRules): Promise<string> {
-  const policy = resolveRouteCspPolicy(routeOptions)
-  if (!policy || import.meta.prerender) {
+  const policies = resolveRouteCspPolicies(routeOptions)
+  if (!policies.length || import.meta.prerender) {
     const written = (event?.context as { nuxt?: NuxtRequestState } | undefined)?.nuxt?.['~cspHeaderWritten']
-    if (written && headers.get(written[0]) === written[1]) {
-      headers.delete(written[0])
+    for (const name in written) {
+      if (headers.get(name) === written[name]) {
+        headers.delete(name)
+      }
     }
     return html
   }
-  if (!canWriteCspHeader(headers, policy.headerName, event)) {
-    return html
+  const nonce = policies.some(policy => policy.nonce) ? generateCspNonce() : undefined
+  const styleContent = STATIC_ERROR_STYLE_RE.exec(html)?.[1]?.replace(NEWLINE_RE, '\n')
+  const hashes: TagHashes = new Map()
+  for (const policy of policies) {
+    if (!policy.nonce && policy.hashHeaderTemplate && !hashes.has(policy.hashAlgorithm)) {
+      hashes.set(policy.hashAlgorithm, [[], styleContent ? [await computeContentHash(styleContent, policy.hashAlgorithm)] : []])
+    }
   }
-  if (policy.nonce && policy.nonceParts) {
-    const nonce = generateCspNonce()
-    writeCspHeader(headers, event, policy, policy.nonceParts.join(nonce))
-    return html.replace('<style>', `<style nonce="${nonce}">`)
-  }
-  if (policy.hashHeaderTemplate) {
-    const styleContent = STATIC_ERROR_STYLE_RE.exec(html)?.[1]?.replace(NEWLINE_RE, '\n')
-    const styleHashes = styleContent ? [await computeContentHash(styleContent, policy.hashAlgorithm)] : []
-    writeCspHeader(headers, event, policy, renderHashTemplate(policy.hashHeaderTemplate, [], styleHashes))
-  } else if (policy.staticHeader) {
-    writeCspHeader(headers, event, policy, policy.staticHeader)
-  }
-  return html
+  writeCspHeaders(headers, event, collectCspHeaders(policies, policy => renderPolicyHeader(policy, policy.nonce ? nonce : undefined, hashes)))
+  return nonce ? html.replace('<style>', `<style nonce="${nonce}">`) : html
 }

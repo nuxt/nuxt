@@ -13,6 +13,7 @@ import {
   withRuntimeCdnOrigin,
 } from '../src/runtime/server/renderer/csp.ts'
 import { compileCspPolicy, renderHashTemplate } from '../src/runtime/server/renderer/csp-compiler.ts'
+import type { ResolvedCSPOptions } from '@nuxt/schema'
 import type { CspRenderState } from '../src/runtime/server/renderer/csp.ts'
 import { getNonceableLinkKind, isExecutableScriptType } from '../src/csp/runtime/tags.ts'
 import { formatCspViolation } from '../src/csp/runtime/format-violation.ts'
@@ -113,11 +114,11 @@ describe('attachCspHeadPlugin', () => {
     const policy = compileCspPolicy(resolved, { dev: false, https: false })
     const head = createHead({ disableDefaults: true })
     const state: CspRenderState = {
-      policy,
+      policies: [policy],
       nonce: 'TESTNONCE==',
       useNonce: true,
       needsHashes: false,
-      skipHeader: false,
+      skipHeaders: [],
       inlineScripts: [],
       inlineStyles: [],
       externalScriptHashes: new Set(),
@@ -183,10 +184,10 @@ describe('attachCspHeadPlugin', () => {
     const policy = compileCspPolicy(resolved, { dev: false, https: false })
     const head = createHead({ disableDefaults: true })
     const state: CspRenderState = {
-      policy,
+      policies: [policy],
       useNonce: false,
       needsHashes: true,
-      skipHeader: false,
+      skipHeaders: [],
       inlineScripts: [],
       inlineStyles: [],
       externalScriptHashes: new Set(),
@@ -236,6 +237,67 @@ describe('attachCspHeadPlugin', () => {
 })
 
 describe('applyCspHeader & finalizeCspBuffered', () => {
+  it('enforces the policy of every reading of an ambiguous request path', async () => {
+    vi.resetModules()
+    const global = resolveCsp(true)
+    if (!global) { throw new Error('expected resolved CSP') }
+    vi.doMock('nuxt/internal/renderer-config', () => ({
+      NUXT_CSP: true,
+      NUXT_CSP_SRI: false,
+      NUXT_CSP_INPUT: {
+        global,
+        rules: {
+          0: { directives: { 'img-src': ['https://protected.test'] } },
+          1: false,
+          2: { reportOnly: true, directives: { 'img-src': ['https://report.test'] } },
+          3: { directives: { 'img-src': ['https://other.test'] } },
+        },
+        context: { dev: false, https: false },
+      },
+    }))
+    vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
+    const { applyCspHeader, finalizeCspBuffered, resolveRouteCspPolicies } = await import('../src/runtime/server/renderer/csp.ts')
+
+    expect(resolveRouteCspPolicies({ '~cspRules': { 0: 1, 1: 5 } })).toEqual([])
+    const [protectedPolicy, ...rest] = resolveRouteCspPolicies({ '~cspRules': { 0: 1, 1: 5 }, '~cspReadings': [{ 0: 1 }, { 1: 5 }] })
+    expect(rest).toEqual([])
+    expect(protectedPolicy!.nonceParts!.join('N')).toContain('img-src https://protected.test')
+
+    const policies = resolveRouteCspPolicies({ '~cspReadings': [{ 0: 1 }, { 2: 5 }, { 3: 5 }] })
+    const event = { res: { headers: new Headers() }, context: {} } as any
+    applyCspHeader({ policies, nonce: 'N', useNonce: true, needsHashes: false, skipHeaders: [], inlineScripts: [], inlineStyles: [], externalScriptHashes: new Set() }, event)
+    const enforced = event.res.headers.get('content-security-policy')!.split(', ')
+    expect(enforced).toHaveLength(2)
+    expect(enforced[0]).toContain('img-src https://protected.test')
+    expect(enforced[1]).toContain('img-src https://other.test')
+    expect(event.res.headers.get('content-security-policy-report-only')).toContain('img-src https://report.test')
+
+    const sha256Policy = compileCspPolicy(resolveCsp({ nonce: false, hashAlgorithm: 'sha256' }) as ResolvedCSPOptions, { dev: false, https: false })
+    const sha384Policy = compileCspPolicy(resolveCsp({ nonce: false, hashAlgorithm: 'sha384' }) as ResolvedCSPOptions, { dev: false, https: false })
+    const hashedEvent = { res: { headers: new Headers() }, context: {} } as any
+    await finalizeCspBuffered({
+      policies: [protectedPolicy!, sha256Policy, sha384Policy],
+      nonce: 'N',
+      useNonce: true,
+      needsHashes: true,
+      skipHeaders: [],
+      inlineScripts: ['window.__A__=1'],
+      inlineStyles: ['body{color:red}'],
+      externalScriptHashes: new Set(['\'sha384-EXT\'']),
+    }, hashedEvent, '')
+    const combined = hashedEvent.res.headers.get('content-security-policy')!.split(', ')
+    expect(combined).toHaveLength(3)
+    expect(combined[0]).toContain('\'nonce-N\'')
+    for (const [header, algorithm] of [[combined[1]!, 'sha256'], [combined[2]!, 'sha384']] as const) {
+      expect(header).toContain(`'${algorithm}-${createHash(algorithm).update('window.__A__=1').digest('base64')}' 'sha384-EXT'`)
+      expect(header).toContain(`'${algorithm}-${createHash(algorithm).update('body{color:red}').digest('base64')}'`)
+      expect(header).not.toContain('nonce-')
+    }
+
+    vi.doUnmock('nuxt/internal/renderer-config')
+    vi.doUnmock('nuxt/internal/sri-hashes')
+  })
+
   it('falls back to the static header on cached routes when a nonce policy has no hash targets', async () => {
     const resolved = resolveCsp({
       preset: 'none',
@@ -249,7 +311,7 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
 
     const { applyCspHeader } = await import('../src/runtime/server/renderer/csp.ts')
     const event = { res: { headers: new Headers() } } as any
-    applyCspHeader({ policy, useNonce: false, needsHashes: false, skipHeader: false, inlineScripts: [], inlineStyles: [], externalScriptHashes: new Set() }, event)
+    applyCspHeader({ policies: [policy], useNonce: false, needsHashes: false, skipHeaders: [], inlineScripts: [], inlineStyles: [], externalScriptHashes: new Set() }, event)
     expect(event.res.headers.get('content-security-policy')).toBe('default-src \'self\'; script-src \'unsafe-inline\'')
   })
 
@@ -262,10 +324,10 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     if (!resolved) { throw new Error('expected resolved CSP') }
     const policy = compileCspPolicy(resolved, { dev: false, https: false })
     const state: CspRenderState = {
-      policy,
+      policies: [policy],
       useNonce: false,
       needsHashes: false,
-      skipHeader: false,
+      skipHeaders: [],
       inlineScripts: [],
       inlineStyles: [],
       externalScriptHashes: new Set(),
@@ -282,7 +344,7 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     expect(event2.res.headers.get('content-security-policy')).toBe('default-src \'none\'')
 
     const event3 = { res: { headers: new Headers() } } as any
-    applyCspHeader({ ...state, skipHeader: true }, event3)
+    applyCspHeader({ ...state, skipHeaders: ['content-security-policy'] }, event3)
     expect(event3.res.headers.get('content-security-policy')).toBeNull()
   })
 
@@ -300,10 +362,10 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     if (!resolved) { throw new Error('expected resolved CSP') }
     const policy = compileCspPolicy(resolved, { dev: false, https: false })
     const state: CspRenderState = {
-      policy,
+      policies: [policy],
       useNonce: false,
       needsHashes: true,
-      skipHeader: false,
+      skipHeaders: [],
       inlineScripts: ['window.__OK__=1'],
       inlineStyles: ['body{margin:0}'],
       externalScriptHashes: new Set(['\'sha384-EXT\'']),
@@ -367,10 +429,10 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     if (!resolved) { throw new Error('expected resolved CSP') }
     const policy = compileCspPolicy(resolved, { dev: false, https: false })
     const state: CspRenderState = {
-      policy,
+      policies: [policy],
       useNonce: false,
       needsHashes: false,
-      skipHeader: false,
+      skipHeaders: [],
       inlineScripts: [],
       inlineStyles: [],
       externalScriptHashes: new Set(),
@@ -412,7 +474,7 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
 
     // Replacing a Nuxt-owned header from a failed render updates the nonce to match the fallback
     const ownedHeaders = new Headers({ 'content-security-policy': 'script-src \'nonce-OLD\'' })
-    const ownedEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspHeaderWritten': ['content-security-policy', 'script-src \'nonce-OLD\''] } } } as any
+    const ownedEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspHeaderWritten': { 'content-security-policy': 'script-src \'nonce-OLD\'' } } } } as any
     const replacedHtml = await applyCspToStaticError('<html><head><style>body{margin:0}</style></head></html>', ownedHeaders, ownedEvent)
     const replacedNonce = ownedHeaders.get('content-security-policy')!.match(/'nonce-([^']+)'/)?.[1]
     expect(replacedNonce).toBeTruthy()
@@ -421,7 +483,7 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
 
     // Preserving an app-owned CSP header (even after Nuxt previously wrote one) leaves it untouched
     const appHeaders = new Headers({ 'content-security-policy': 'default-src \'none\'' })
-    const appEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspHeaderWritten': ['content-security-policy', 'script-src \'nonce-OLD\''] } } } as any
+    const appEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspHeaderWritten': { 'content-security-policy': 'script-src \'nonce-OLD\'' } } } } as any
     await applyCspToStaticError('<html><head><style>body{margin:0}</style></head></html>', appHeaders, appEvent)
     expect(appHeaders.get('content-security-policy')).toBe('default-src \'none\'')
 
@@ -436,11 +498,11 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     const policy = compileCspPolicy(resolved, { dev: false, https: false })
     const { head } = createStreamableHead({ disableDefaults: true })
     const state: CspRenderState = {
-      policy,
+      policies: [policy],
       nonce: 'STREAMNONCE==',
       useNonce: true,
       needsHashes: false,
-      skipHeader: false,
+      skipHeaders: [],
       inlineScripts: [],
       inlineStyles: [],
       externalScriptHashes: new Set(),

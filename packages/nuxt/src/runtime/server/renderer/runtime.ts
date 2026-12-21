@@ -39,6 +39,8 @@ export interface RendererRouteRules {
   csp?: CSPRouteRule
   /** Internal CSP route-rule markers mapping stable rule IDs to positive specificity ranks. */
   ['~cspRules']?: Record<string, number>
+  /** The `~cspRules` of each reading of the request path, when the readings match different CSP rules. */
+  ['~cspReadings']?: Array<Record<string, number>>
   prerender?: boolean
   redirect?: unknown
   isr?: number | boolean | object
@@ -137,8 +139,8 @@ export interface NuxtRequestState {
   '~response-headers'?: Headers
   /** Per-request CSP nonce generated for an uncached SSR render. */
   '~cspNonce'?: string
-  /** Last CSP header `[name, value]` written by Nuxt's renderer on this event. */
-  '~cspHeaderWritten'?: [name: string, value: string]
+  /** The CSP headers, by name, that Nuxt's renderer last wrote on this event. */
+  '~cspHeaderWritten'?: Record<string, string>
   /** Full HTTP CSP headers computed during prerender, including directives stripped from `<meta>`. */
   '~cspPrerender'?: PrerenderCspHeaders
 }
