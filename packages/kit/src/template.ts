@@ -8,7 +8,8 @@ import type { Nuxt, NuxtOptions, NuxtServerTemplate, NuxtTemplate, NuxtTypeTempl
 import { defu } from 'defu'
 import type { TSConfig } from 'pkg-types'
 import { isGreaterThanOrEqual } from 'verkit'
-import { readPackageJSON } from './internal/package-json.ts'
+import { readPackageJSON, resolvePackageJSON } from './internal/package-json.ts'
+import { resolvePackageDeclaration } from './internal/package-declaration.ts'
 import { resolveModulePath } from 'exsolve'
 import { captureStackTrace } from 'errx'
 
@@ -772,6 +773,8 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const sharedReferences: TSReference[] = []
   const serverReferences: TSReference[] = []
 
+  const layerModulesDirs = new Set(layerDirs.map(dirs => join(dirs.root, 'node_modules/')))
+
   // This adds types of all modules
   const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (module) => {
     const id = Array.isArray(module) ? module[0] : module
@@ -786,16 +789,24 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       // an aliased module id does not resolve as a package, so look its package up from the path it resolves to
       const pkg = await readPackageJSON(isPath ? resolvedId : id, { parent }).catch(() => null)
       if (pkg?.name) {
-        return pkg.name
+        // a package that only a layer depends on (e.g. with strict pnpm) is not resolvable by name from
+        // the types directory, so it is referenced by the path of its declaration file instead
+        if (!isPath && layerModulesDirs.has(parent) && !resolvePackageJSON(pkg.name, { parent: withTrailingSlash(typesDir), try: true })) {
+          const declaration = await resolvePackageDeclaration(pkg.name, parent)
+          if (declaration) {
+            return { path: declaration } satisfies TSReference
+          }
+        }
+        return { types: pkg.name } satisfies TSReference
       }
     }
 
-    if (!isPath) { return id }
+    if (!isPath) { return { types: id } satisfies TSReference }
   }))
-  for (const types of moduleTypes) {
-    if (types) {
-      nodeReferences.push({ types })
-      references.push({ types })
+  for (const reference of moduleTypes) {
+    if (reference) {
+      nodeReferences.push(reference)
+      references.push(reference)
     }
   }
 

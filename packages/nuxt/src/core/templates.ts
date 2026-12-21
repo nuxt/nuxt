@@ -1,13 +1,13 @@
 import { existsSync } from 'node:fs'
 import { genArrayFromRaw, genDynamicImport, genExport, genImport, genObjectFromRawEntries, genSafeVariableName, genString } from 'knitwork'
-import { isAbsolute, join, relative, resolve } from 'pathe'
+import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import escapeRE from 'escape-string-regexp'
 import { resolveModulePath } from 'exsolve'
 import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { runWithNuxtContext, tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, isWithinDir, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, isWithinDir, resolveAppBaseURL, resolveBuildId, resolvePackageDeclaration, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
@@ -207,6 +207,7 @@ export { }
 }
 
 const IMPORT_NAME_RE = /\.\w+$/
+const BARE_PACKAGE_NAME_RE = /^(?:@[^/.][^/]*\/)?[^/.][^/]*$/
 
 /** Module config keys that Nuxt itself resolves, so `NuxtOptions` already declares their type. */
 const RESOLVED_MODULE_CONFIG_KEYS = new Set(['devtools', 'telemetry'])
@@ -241,8 +242,9 @@ export const schemaTemplate: NuxtTemplate = {
 export const schemaNodeTemplate: NuxtTemplate = {
   filename: 'types/modules.d.ts',
   dependsOn: [],
-  getContents: ({ nuxt }) => {
-    const relativeRoot = relative(resolve(nuxt.options.buildDir, 'types'), nuxt.options.rootDir)
+  getContents: async ({ nuxt }) => {
+    const typesDir = resolve(nuxt.options.buildDir, 'types')
+    const relativeRoot = relative(typesDir, nuxt.options.rootDir)
     // The `node` environment resolves as `nodenext`, which will not retry extensions for
     // a path that does not name a file, so a module's own entry has to be named in full.
     const moduleExtensions = [...nuxt.options.extensions, '.mjs', '.cjs']
@@ -264,6 +266,24 @@ export const schemaNodeTemplate: NuxtTemplate = {
       return specifier
     }
 
+    // a package that only a layer depends on (e.g. with strict pnpm) is not resolvable by name from
+    // the types directory, so it is imported by the path of the declaration file next to where it was loaded
+    const getLayerModuleImportName = async (m: NuxtOptions['_installedModules'][number]) => {
+      const name = m.entryPath || m.meta.name!
+      const resolvedPath = (m as { resolvedPath?: string }).resolvedPath
+      if (!resolvedPath || !isAbsolute(resolvedPath) || !BARE_PACKAGE_NAME_RE.test(name)) {
+        return
+      }
+      if (await resolvePackageDeclaration(name, typesDir)) {
+        return
+      }
+      const declaration = await resolvePackageDeclaration(name, dirname(resolvedPath))
+      if (declaration) {
+        const path = relative(typesDir, declaration)
+        return path[0] === '.' ? path : './' + path
+      }
+    }
+
     const modules: [string, string, NuxtOptions['_installedModules'][number]][] = []
     for (const m of nuxt.options._installedModules) {
       if (!m.meta || !m.meta.configKey || !m.meta.name) {
@@ -272,7 +292,7 @@ export const schemaNodeTemplate: NuxtTemplate = {
       if (m.meta.name.startsWith('nuxt:') || m.meta.name === 'nuxt-config-schema') {
         continue
       }
-      modules.push([genString(m.meta.configKey), getImportName(m.entryPath || m.meta.name), m])
+      modules.push([genString(m.meta.configKey), await getLayerModuleImportName(m) ?? getImportName(m.entryPath || m.meta.name), m])
     }
 
     // `defineNuxtModule` passes the input type of a module schema as `'~input'` in the defaults type argument

@@ -667,6 +667,37 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should reference the declaration file of a module that only resolves from a layer', async () => {
+    const layerOnly = { name: 'layer-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }
+    await withTempDir({
+      'app/package.json': '{}',
+      'base/node_modules/layer-only/package.json': layerOnly,
+      'base/node_modules/layer-only/dist/module.mjs': 'export default {}',
+      'base/node_modules/layer-only/dist/module.d.mts': 'export {}\n',
+      ...Object.fromEntries(Object.entries(fakePackage('root-module', 'export default {}', { types: './index.d.ts' })).map(([path, contents]) => [join('app', path), contents])),
+      'app/node_modules/root-module/index.d.ts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const nuxt = mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(rootDir, 'node_modules'), join(dir, 'base/node_modules')],
+        modules: ['root-module', 'layer-only'],
+      })
+      nuxt.options._layers = [
+        { config: { rootDir, srcDir: rootDir }, cwd: rootDir, configFile: join(rootDir, 'nuxt.config.ts') },
+        { config: { rootDir: join(dir, 'base'), srcDir: join(dir, 'base') }, cwd: join(dir, 'base'), configFile: join(dir, 'base/nuxt.config.ts') },
+      ]
+      const { declaration, nodeDeclaration } = await _generateTypes(nuxt)
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference types="root-module" />')
+        expect(contents).toContain('/// <reference path="../../base/node_modules/layer-only/dist/module.d.mts" />')
+        expect(contents).not.toContain('/// <reference types="layer-only" />')
+      }
+    })
+  })
+
   it('should resolve an installed module from the modules directories of the nuxt instance', async () => {
     await withTempDir({
       'app/package.json': '{}',

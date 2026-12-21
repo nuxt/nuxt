@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { relative, resolve } from 'pathe'
+import { join, relative, resolve } from 'pathe'
 import ts from 'typescript'
 
 // `templates.ts` re-imports `./app.ts`, which reads `defaultTemplates.*` at
@@ -460,6 +462,32 @@ describe('schemaNodeTemplate', () => {
     expect(block('NuxtOptions')).toContain('["myModule"]: ')
     expect(block('NuxtConfig')).toContain('["devtools"]?: ')
     expect(block('NuxtConfig')).toContain('["telemetry"]?: ')
+  })
+
+  it('imports a module that only resolves from a layer by a path relative to the types directory', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-layer-module-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    const moduleDir = join(rootDir, 'layers/base/node_modules/layer-only')
+    await mkdir(join(moduleDir, 'dist'), { recursive: true })
+    await writeFile(join(moduleDir, 'package.json'), JSON.stringify({ name: 'layer-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }))
+    await writeFile(join(moduleDir, 'dist/module.mjs'), 'export default {}')
+    await writeFile(join(moduleDir, 'dist/module.d.mts'), 'export {}\n')
+    await mkdir(join(rootDir, 'node_modules/root-module'), { recursive: true })
+    await writeFile(join(rootDir, 'node_modules/root-module/package.json'), JSON.stringify({ name: 'root-module', type: 'module', exports: './index.js' }))
+    await writeFile(join(rootDir, 'node_modules/root-module/index.js'), 'export default {}')
+
+    const _installedModules = [
+      { meta: { name: 'layer-only', configKey: 'layerOnly' }, entryPath: 'layer-only', resolvedPath: join(moduleDir, 'dist/module.mjs') },
+      { meta: { name: 'root-module', configKey: 'rootModule' }, entryPath: 'root-module', resolvedPath: join(rootDir, 'node_modules/root-module/index.js') },
+    ]
+    const contents = await schemaNodeTemplate.getContents!({
+      nuxt: makeNuxt({ rootDir, buildDir: join(rootDir, '.nuxt'), extensions: ['.ts'], _installedModules } as unknown as Partial<Nuxt['options']>),
+      app: makeApp(),
+      options: {},
+    })
+    expect(contents).toContain('typeof import("../../layers/base/node_modules/layer-only/dist/module.d.mts")')
+    expect(contents).not.toContain('typeof import("layer-only")')
+    expect(contents).toContain('typeof import("root-module")')
   })
 
   it('compiles with `skipLibCheck: false` and infers options for classic and `.with()` modules', async () => {
