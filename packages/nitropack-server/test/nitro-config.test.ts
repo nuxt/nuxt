@@ -980,6 +980,16 @@ describe('nitro config', () => {
     })
   })
 
+  it.each([
+    ['one island URL', '/__nuxt_island/Foo_abc.json'],
+    ['one percent-encoded island URL', '/%5F%5Fnuxt_island/Foo_abc.json'],
+  ])('renders islands over HTTP with a redirect rule on %s', async (_, route) => {
+    await withNitro({ experimental: { componentIslands: 'v2' }, routeRules: { [route]: { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  })
+
   it('provides an island renderer stub when islands are disabled', async () => {
     await withNitro({ dev: false, experimental: { componentIslands: false } }, (nitro) => {
       const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as (() => string) | undefined

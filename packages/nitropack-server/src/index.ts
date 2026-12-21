@@ -34,7 +34,7 @@ import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
 import { ROUTE_RULES_ID, getRouteRulesModule, routeRulesMatching } from './route-rules-matching.ts'
-import { createNormalizedRouteRulesRouter, resolveRouteRules } from './route-rules-utils.ts'
+import { createNormalizedRouteRulesRouter, normalizeRouteRulePath, resolveRouteRules } from './route-rules-utils.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
@@ -271,7 +271,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const isBuiltInServerPath = (path: string | undefined) => !!path && isWithinDir(path, builtInRuntimeDir)
   const routeCouldMatchIsland = (route: string | undefined, baseURL: string, fold: boolean) => {
     if (!route || route === '/' || route === '/**' || route === '/*') { return true }
-    const folded = fold ? foldRouteCase(route) : route
+    const folded = normalizeRouteRulePath(route, fold)
     const base = baseURL && baseURL !== '/' ? withoutTrailingSlash(fold ? foldRouteCase(baseURL) : baseURL) : ''
     const stripped = base && (folded === base || folded.startsWith(base + '/')) ? (folded.slice(base.length) || '/') : folded
     if (stripped === '/' || stripped === '/**' || stripped === '/*' || stripped.startsWith('/__nuxt_island')) { return true }
