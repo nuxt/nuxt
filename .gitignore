@@ -17,6 +17,7 @@ docs/LICENSE
 .temp
 .tmp
 .cache
+.turbo
 
 # Lychee cache
 .lycheecache

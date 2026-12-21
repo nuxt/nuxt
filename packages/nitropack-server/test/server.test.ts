@@ -269,6 +269,16 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     expect([portable.url.href, portable.req.url]).toEqual(['http://nuxt.com/api?a=1', 'http://nuxt.com/api?a=1'])
   })
 
+  it('exposes the peer address on `req.ip` of the portable event', () => {
+    const e = event('/api')
+    ;(e.node.req as { socket?: { remoteAddress?: string } }).socket = { remoteAddress: '127.0.0.1' }
+    expect((toPortableEvent(e).req as Request & { ip?: string }).ip).toBe('127.0.0.1')
+
+    const withContext = event('/api', { method: 'POST' })
+    withContext.context.clientAddress = '::1'
+    expect((toPortableEvent(withContext).req as Request & { ip?: string }).ip).toBe('::1')
+  })
+
   it('parses every cookie the same way as the shipped implementation', () => {
     const cookie = 'a=1; b=%20; a=2'
     expect(delegate.parseCookies(event('/', { headers: { cookie } }))).toEqual(shipped.parseCookies(webEvent('https://nuxt.com/', { cookie })))

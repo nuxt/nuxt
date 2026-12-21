@@ -2,10 +2,17 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { buildNuxt, loadNuxt, logger } from '@nuxt/kit'
 
+/**
+ * The build directory renderer fixtures are built into. It is kept apart from `.nuxt`, which
+ * `nuxt prepare` clears whenever another test run prepares the fixtures.
+ */
+export const rendererBuildDir = '.nuxt-renderer'
+
 /** Build a fixture that a renderer test or benchmark renders from. */
 export async function buildRendererFixture (rootDir: string): Promise<void> {
   // the test resolves the build artifacts through fixed aliases, so pin the build directory
-  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { ssr: true, buildDir: join(rootDir, '.nuxt') } })
+  const buildDir = join(rootDir, rendererBuildDir)
+  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { ssr: true, buildDir, typesDir: buildDir } })
   try {
     await buildNuxt(nuxt)
   } finally {

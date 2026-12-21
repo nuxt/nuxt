@@ -1,8 +1,7 @@
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { existsSync, promises as fsp, mkdirSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import process from 'node:process'
 import type { Nuxt, NuxtOptions, NuxtPage, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
 import { addRoute, createRouter as createRou3Router, routeNodeKeys } from 'rou3'
@@ -14,10 +13,10 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, logger, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, toDevAllowedHosts, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
-import { defineEventHandler, dynamicEventHandler, handleCors, setHeader, setResponseStatus } from 'h3'
+import { defineEventHandler, dynamicEventHandler, handleCors, setHeader } from 'h3'
 import type { EventHandler } from 'h3'
 import { isWindows } from 'std-env'
 import { ImpoundPlugin } from 'impound'
@@ -28,7 +27,7 @@ import nitroBuilder from '../package.json' with { type: 'json' }
 import { distDir, getLayerNodeModulesExcludePattern, isNuxtDistId, linkStaticDist, relativeWithDot, resolveNitroCommand, timePluginHooks, toArray, toFsDriverIgnorePatterns, toTranspileNoExternal } from './utils.ts'
 import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
-import { isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer } from './dev-request.ts'
+import { vouchForLoopbackPeer } from './dev-request.ts'
 import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 // TODO: figure out a good way to share this
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
@@ -1068,40 +1067,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     handler: resolve(distDir, 'runtime/handlers/renderer'),
   })
 
-  // TODO: refactor into a module when this is more full-featured
-  // add Chrome devtools integration
-  if (nuxt.options.experimental.chromeDevtoolsProjectSettings) {
-    const cacheDir = resolve(nuxt.options.rootDir, 'node_modules/.cache/nuxt')
-    let projectConfiguration = await readFile(join(cacheDir, 'chrome-workspace.json'), 'utf-8')
-      .then(r => JSON.parse(r))
-      .catch(() => null)
-
-    if (!projectConfiguration) {
-      projectConfiguration = { uuid: randomUUID() }
-      await mkdir(cacheDir, { recursive: true })
-      await writeFile(join(cacheDir, 'chrome-workspace.json'), JSON.stringify(projectConfiguration), 'utf-8')
-    }
-
-    nitro.options.devHandlers.push({
-      route: '/.well-known/appspecific/com.chrome.devtools.json',
-      handler: defineEventHandler((event) => {
-        // The response discloses the absolute project root and a stable workspace UUID, so
-        // require a genuine loopback peer: `isLocalDevRequest` alone is forgeable by a
-        // non-browser LAN client sending `Host: localhost`.
-        if (!isLoopbackPeer(event) || !isLocalDevRequest(event, getDevHandlerAllowedHosts(nuxt))) {
-          setResponseStatus(event, 403)
-          return 'Forbidden'
-        }
-        return {
-          workspace: {
-            ...projectConfiguration,
-            root: nuxt.options.rootDir,
-          },
-        }
-      }),
-    })
-  }
-
   if (!nuxt.options.dev && nuxt.options.experimental.noVueServer) {
     nitro.hooks.hook('rollup:before', (nitro) => {
       if (nitro.options.preset === 'nitro-prerender') {
@@ -1350,10 +1315,6 @@ function unifyRuntimeRouteRules (nitro: Nitro) {
       },
     })
   })
-}
-
-function getDevHandlerAllowedHosts (nuxt: Nuxt): ReadonlySet<string> | true {
-  return toDevAllowedHosts(resolveAllowedHosts(nuxt.options))
 }
 
 /**

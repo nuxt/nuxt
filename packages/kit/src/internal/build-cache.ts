@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { isAbsolute, join, relative } from 'pathe'
+import { basename, dirname, isAbsolute, join, normalize, relative } from 'pathe'
 import type { Nuxt } from '@nuxt/schema'
 
-import { isInsideNodeModules } from './paths.ts'
+import { isInsideNodeModules, isWithinDir } from './paths.ts'
 
 const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'bun.lock', 'bun.lockb', 'deno.lock']
 
@@ -14,14 +14,35 @@ const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnp
  * @internal
  */
 export function getBuildCacheDir (nuxt: Nuxt): string {
-  let cacheDir = join(nuxt.options.workspaceDir, 'node_modules')
+  const workspaceDir = normalize(nuxt.options.workspaceDir)
+  let cacheDir = join(workspaceDir, 'node_modules')
   if (!existsSync(cacheDir)) {
-    for (const dir of nuxt.options.modulesDir.toSorted((a, b) => a.length - b.length)) {
-      if (existsSync(dir)) {
-        cacheDir = dir
-        break
+    const rootDir = nuxt.options.rootDir ? normalize(nuxt.options.rootDir) : undefined
+    let ancestorMatch: string | undefined
+    let projectMatch: string | undefined
+
+    for (const dir of nuxt.options.modulesDir || []) {
+      if (!dir) { continue }
+      const normalized = normalize(dir).replace(/\/+$/, '')
+      if (basename(normalized) !== 'node_modules') {
+        continue
+      }
+      const parent = dirname(normalized)
+      if (isInsideNodeModules(parent)) {
+        continue
+      }
+      if (isWithinDir(workspaceDir, parent)) {
+        if ((!ancestorMatch || normalized.length > ancestorMatch.length) && existsSync(normalized)) {
+          ancestorMatch = normalized
+        }
+      } else if (rootDir && isWithinDir(parent, workspaceDir) && isWithinDir(rootDir, parent)) {
+        if ((!projectMatch || normalized.length < projectMatch.length) && existsSync(normalized)) {
+          projectMatch = normalized
+        }
       }
     }
+
+    cacheDir = ancestorMatch || projectMatch || cacheDir
   }
   return join(cacheDir, '.cache/nuxt/builds')
 }

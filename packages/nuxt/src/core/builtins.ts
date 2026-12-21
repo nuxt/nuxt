@@ -8,6 +8,7 @@ import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/b
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
 import { resolveNuxtIslandPath } from '../islands-v2/module.ts'
 import { isIslandsV2 } from '../islands-v2/options.ts'
+import { setupChromeDevtools } from './chrome-devtools.ts'
 
 type BuiltinComponent = [name: string, file: string, options?: Partial<AddComponentOptions>]
 
@@ -149,6 +150,10 @@ export function addBuiltinsAfterModules (nuxt: Nuxt) {
 
   if (experimental.navigationRepaint) {
     addAppPlugin(nuxt, 'navigation-repaint.client')
+  }
+
+  if (nuxt.options.dev && experimental.chromeDevtoolsProjectSettings) {
+    setupChromeDevtools(nuxt)
   }
 }
 

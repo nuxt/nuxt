@@ -155,8 +155,6 @@ describe.skipIf(!runsOncePerEnvInMatrix || isBuilt)('nitro/vite environment dev 
   }, 120 * 1000)
 
   it('handles websocket upgrades for nitro routes', async () => {
-    // TODO: remove after upgrading past nitro 3.0.260903-beta (https://github.com/nitrojs/nitro/pull/4711)
-    await fetch(`http://127.0.0.1:${port}/api/string-literals`).then(res => res.arrayBuffer())
     const ws = new WebSocket(`ws://127.0.0.1:${port}/api/ws`)
     try {
       await new Promise((resolve, reject) => {

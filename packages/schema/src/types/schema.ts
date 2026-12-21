@@ -2151,8 +2151,9 @@ export interface ConfigSchema {
    *
    * Each handler accepts the same `route`, `method` and `middleware` options as `serverHandlers`, with the handler function itself as `handler`.
    * With Nitro v2 (`@nuxt/nitropack-server`), each handler is mounted on its `route` as a
-   * prefix, and `method` and `middleware` are ignored. `@nuxt/vite-server` does not serve
-   * development handlers.
+   * prefix, and `method` and `middleware` are ignored. `@nuxt/vite-server` only serves route
+   * handlers that modules register with `addDevServerHandler()` for the `nuxt` server API. It
+   * does not serve entries set here, or middleware handlers.
    */
   devServerHandlers: DevServerHandler[]
 
