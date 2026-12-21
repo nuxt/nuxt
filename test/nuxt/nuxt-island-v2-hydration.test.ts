@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Suspense, createSSRApp, defineComponent, h, nextTick } from 'vue'
+import { Suspense, createSSRApp, defineComponent, h, nextTick, reactive } from 'vue'
 
 import NuxtIsland from '../../packages/nuxt/src/islands-v2/runtime/nuxt-island'
 import { encodeMarker } from '../../packages/nuxt/src/islands-v2/runtime/utils/markers'
@@ -110,6 +110,22 @@ describe('islands v2 hydration of forged markers', () => {
       expect(importFn).not.toHaveBeenCalled()
       expect(document.body.innerHTML).not.toContain('<img')
       expectNoHydrationIssue()
+    })
+
+    it('stops showing the inert server HTML once a fetch for other props fails', async () => {
+      const island = `<div class="a"><p>stale</p>${component(D, '/real.vue')}</div>`
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+      const props = reactive<Record<string, unknown>>({ onError: () => {} })
+      const page = await hydrate(island, props)
+      expect(page.innerHTML).toContain('stale')
+
+      props.props = { other: true }
+      await new Promise(resolve => setTimeout(resolve, 150))
+      for (let i = 0; i < 5; i++) {
+        await new Promise(resolve => setTimeout(resolve))
+        await nextTick()
+      }
+      expect(page.innerHTML).not.toContain('stale')
     })
   })
 })

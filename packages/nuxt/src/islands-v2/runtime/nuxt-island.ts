@@ -131,10 +131,12 @@ const NuxtIsland = defineComponent({
     })
 
     // Set while the tree is the server HTML hydrated inert, which is fetched again once mounted.
-    // That HTML is still a whole render of the island, so it stays on screen if the fetch fails.
+    // That HTML is still a whole render of the island, so it stays on screen if the fetch fails,
+    // but only for as long as the island has the props it was rendered with.
     let inert = false
     let appliedResponses = 0
     if (import.meta.client) {
+      watch(islandKey, () => { inert = false })
       watch(error, (value) => { if (value && !inert) { tree!.value = undefined } })
       onMounted(() => { if (inert) { fetchComponent(true) } })
     }
