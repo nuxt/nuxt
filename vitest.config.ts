@@ -133,7 +133,7 @@ const fixtureExclude = [...configDefaults.exclude, 'test/e2e/**', 'e2e/**', 'nux
 
 // stands in for the defines and aliases a server builder applies in its own bundle
 function rendererProject (name: string, include: string[], rendererConfig: string, fixtureDir = './test/fixtures/standalone-renderer') {
-  const artifact = (path: string) => resolve(fixtureDir, '.nuxt', path)
+  const artifact = (path: string) => resolve(fixtureDir, '.nuxt-renderer', path)
   return {
     define: {
       'import.meta.dev': 'false',
@@ -168,13 +168,13 @@ function rendererProject (name: string, include: string[], rendererConfig: strin
 
 const rendererProjects = [
   {
-    ...rendererProject('renderer', ['test/renderer/*.test.ts', '!test/renderer/legacy-errors.test.ts'], './test/fixtures/standalone-renderer/.nuxt/renderer/renderer-config.mjs'),
+    ...rendererProject('renderer', ['test/renderer/*.test.ts', '!test/renderer/legacy-errors.test.ts'], './test/fixtures/standalone-renderer/.nuxt-renderer/renderer/renderer-config.mjs'),
     plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)', prerender: '(globalThis.__TEST_PRERENDER__ ?? false)' })],
   },
   rendererProject('renderer-legacy-errors', ['test/renderer/legacy-errors.test.ts'], './test/fixtures/standalone-renderer/renderer-config-legacy-errors.mjs'),
 ]
 
-const benchmarkRendererProject = rendererProject('benchmark-renderer', [], './test/fixtures/bench-renderer/.nuxt/renderer/renderer-config.mjs', './test/fixtures/bench-renderer')
+const benchmarkRendererProject = rendererProject('benchmark-renderer', [], './test/fixtures/bench-renderer/.nuxt-renderer/renderer/renderer-config.mjs', './test/fixtures/bench-renderer')
 
 export default defineConfig({
   test: {
