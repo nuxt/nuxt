@@ -353,6 +353,7 @@ function collectNormalScriptImports (script: SFCScriptBlock, filePath: string): 
       }
     }
   }
+  const rawImports = { ...imports }
   for (const statement of program.body) {
     if (statement.type !== 'ExportDefaultDeclaration') { continue }
     let decl: any = statement.declaration
@@ -366,8 +367,9 @@ function collectNormalScriptImports (script: SFCScriptBlock, filePath: string): 
       for (const compProp of prop.value.properties || []) {
         if (compProp.type !== 'Property' || compProp.computed || compProp.value?.type !== 'Identifier') { continue }
         const alias = compProp.key?.name ?? compProp.key?.value
-        const target = imports[compProp.value.name]
-        if (typeof alias === 'string' && target && !imports[alias]) {
+        // A registered name is what the template resolves, even where an import has the same name.
+        const target = rawImports[compProp.value.name]
+        if (typeof alias === 'string' && target) {
           imports[alias] = { ...target, local: alias }
         }
       }

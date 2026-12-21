@@ -45,6 +45,12 @@ import MyCounter from './B.vue'
 import myCounter from './A.vue'
 </script>
 <template><my-counter v-load-client /></template>`, 'my-counter'],
+    ['an Options API registration over an import of the same name', `<script>
+import Counter from './B.vue'
+import Actual from './A.vue'
+export default { components: { Counter: Actual } }
+</script>
+<template><Counter v-load-client /></template>`, 'Counter'],
   ])('resolves %s, as Vue does', async (_, source, tag) => {
     const registerTarget = vi.fn()
     await scanSfcSource(source, '/app/Island.server.vue', {
