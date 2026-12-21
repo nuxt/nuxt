@@ -6,6 +6,7 @@ import type { SFCScriptBlock } from 'vue/compiler-sfc'
 import type { ElementTypes, NodeTypes, TemplateChildNode } from '@vue/compiler-core'
 import { camelize, capitalize, hyphenate } from '@vue/shared'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
+import { isReferenceIdentifier, walk } from 'oxc-walker'
 import { parseModule } from '../../core/utils/parse.ts'
 import { loadClientPropKind } from './compiler/ssr-load-client.ts'
 
@@ -328,13 +329,37 @@ function lookupAdditionalImport (additionalImports: ReadonlyMap<string, ScannedI
   }
 }
 
-function findConstInit (body: any[], name: string): any {
-  for (const statement of body) {
-    if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') { continue }
-    for (const declarator of statement.declarations) {
-      if (declarator.id?.type === 'Identifier' && declarator.id.name === name) { return declarator.init }
+// The initializer behind `name` through `const` aliases. It is `undefined` when the module
+// references one of those bindings anywhere else, as code could then change the registrations.
+function findConstInit (program: any, name: string): any {
+  const consts = new Map<string, any>()
+  for (const statement of program.body) {
+    const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+    if (declaration?.type !== 'VariableDeclaration' || declaration.kind !== 'const') { continue }
+    for (const declarator of declaration.declarations) {
+      if (declarator.id?.type === 'Identifier') { consts.set(declarator.id.name, declarator) }
     }
   }
+  const chain = new Set<string>()
+  let init: any = { type: 'Identifier', name }
+  while (init?.type === 'Identifier') {
+    if (chain.has(init.name) || !consts.has(init.name)) { return }
+    chain.add(init.name)
+    init = consts.get(init.name).init
+  }
+  // Each binding in the chain is read once: by the next alias, or by `export default`.
+  const references = new Map<string, number>()
+  walk(program, {
+    enter (node, parent) {
+      if (node.type === 'Identifier' && chain.has(node.name) && isReferenceIdentifier(node, parent)) {
+        references.set(node.name, (references.get(node.name) ?? 0) + 1)
+      }
+    },
+  })
+  for (const binding of chain) {
+    if (references.get(binding) !== 1) { return }
+  }
+  return init
 }
 
 function collectNormalScriptImports (script: SFCScriptBlock, filePath: string): ScriptImports {
@@ -368,7 +393,7 @@ function collectNormalScriptImports (script: SFCScriptBlock, filePath: string): 
     if (statement.type !== 'ExportDefaultDeclaration') { continue }
     let decl: any = statement.declaration
     // `export default options`, with `const options = { ... }` in the module.
-    if (decl.type === 'Identifier') { decl = findConstInit(program.body, decl.name) }
+    if (decl.type === 'Identifier') { decl = findConstInit(program, decl.name) }
     if (decl?.type === 'CallExpression' && decl.callee?.type === 'Identifier' && (decl.callee.name === 'defineComponent' || decl.callee.name === 'defineNuxtComponent')) {
       decl = decl.arguments[0]
     }

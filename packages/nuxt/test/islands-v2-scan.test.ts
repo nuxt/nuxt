@@ -82,11 +82,30 @@ export default { setup: () => ({ count: Counter() }) }
     expect(registerTarget).toHaveBeenCalledWith('/app/Island.server.vue', 'Counter', expect.objectContaining({ path: '/app/components/Counter.vue' }))
   })
 
-  it('reads the components registered by a default-exported const in a normal <script>', async () => {
+  it.each([
+    ['a default-exported const', 'const options = defineComponent({ components: { Counter } })\nexport default options'],
+    ['an exported const', 'export const options = { components: { Counter } }\nexport default options'],
+    ['a const alias', 'const base = { components: { Counter } }\nconst options = base\nexport default options'],
+  ])('reads the components registered by %s in a normal <script>', async (_, body) => {
+    const registerTarget = vi.fn()
+    await scanSfcSource(`<script>\nimport Counter from './A.vue'\n${body}\n</script>\n<template><Counter v-load-client /></template>`, '/app/Island.server.vue', {
+      root: '/app',
+      additionalImports: new Map(),
+      serverOnlyFiles: new Set(),
+      resolveImport: (id: string) => Promise.resolve(join('/app', id)),
+      registerTarget,
+      warn: vi.fn(),
+    })
+    expect(registerTarget).toHaveBeenCalledWith('/app/Island.server.vue', 'Counter', expect.objectContaining({ path: '/app/A.vue' }))
+  })
+
+  it('takes no registrations from options the module changes after declaring them', async () => {
     const registerTarget = vi.fn()
     await scanSfcSource(`<script>
 import Counter from './A.vue'
-const options = defineComponent({ components: { Counter } })
+import Actual from './B.vue'
+const options = { components: { Counter } }
+options.components.Counter = Actual
 export default options
 </script>
 <template><Counter v-load-client /></template>`, '/app/Island.server.vue', {
@@ -97,7 +116,7 @@ export default options
       registerTarget,
       warn: vi.fn(),
     })
-    expect(registerTarget).toHaveBeenCalledWith('/app/Island.server.vue', 'Counter', expect.objectContaining({ path: '/app/A.vue' }))
+    expect(registerTarget).not.toHaveBeenCalled()
   })
 
   it('resolves #components imports to component targets, preserves mount, and rejects server-only targets', async () => {
