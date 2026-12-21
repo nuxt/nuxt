@@ -39,6 +39,25 @@ import myCounter from './LocalCounter.vue'
     )
   })
 
+  it.each([
+    ['a camelCase setup binding before a PascalCase one', `<script setup>
+import MyCounter from './B.vue'
+import myCounter from './A.vue'
+</script>
+<template><my-counter v-load-client /></template>`, 'my-counter'],
+  ])('resolves %s, as Vue does', async (_, source, tag) => {
+    const registerTarget = vi.fn()
+    await scanSfcSource(source, '/app/Island.server.vue', {
+      root: '/app',
+      additionalImports: new Map(),
+      serverOnlyFiles: new Set(),
+      resolveImport: (id: string) => Promise.resolve(join('/app', id)),
+      registerTarget,
+      warn: vi.fn(),
+    })
+    expect(registerTarget).toHaveBeenCalledWith('/app/Island.server.vue', tag, expect.objectContaining({ path: '/app/A.vue' }))
+  })
+
   it('resolves #components imports to component targets, preserves mount, and rejects server-only targets', async () => {
     const components: Component[] = [
       { pascalName: 'Paired', kebabName: 'paired', filePath: '/app/Paired.server.vue', mode: 'server', export: 'default' } as Component,

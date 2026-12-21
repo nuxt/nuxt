@@ -214,10 +214,10 @@ export function canonicalPath (path: string): string {
   }
 }
 
-// The casings Vue's `resolveComponent` tries for a template tag.
+// The casings Vue tries for a template tag, in its order.
 function tagCasings (tag: string): [string, string, string, string] {
   const camel = camelize(tag)
-  return [tag, capitalize(camel), camel, hyphenate(tag)]
+  return [tag, camel, capitalize(camel), hyphenate(tag)]
 }
 
 // `Counter` for `<Counter v-load-client="enabled" />`, and for `<Counter nuxt-client />`, which sets `alias`.
