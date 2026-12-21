@@ -135,10 +135,18 @@ const NuxtIsland = defineComponent({
     // but only for as long as the island has the props it was rendered with.
     let inert = false
     let appliedResponses = 0
+    let newerTree: VNode | undefined
     if (import.meta.client) {
       watch(islandKey, () => { inert = false })
       watch(error, (value) => { if (value && !inert) { tree!.value = undefined } })
-      onMounted(() => { if (inert) { fetchComponent(true) } })
+      onMounted(() => {
+        if (newerTree) {
+          tree!.value = newerTree
+          newerTree = undefined
+        } else if (inert) {
+          fetchComponent(true)
+        }
+      })
     }
 
     expose({
@@ -159,6 +167,15 @@ const NuxtIsland = defineComponent({
         let entry = toRaw(nuxtApp.payload.data[islandKey.value])
         if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, islandKey.value) }
         const el = instance.vnode.el as Node
+        // A response applied while the client runtime loads is newer than the server HTML.
+        // The server HTML still hydrates, inert, and the newer tree replaces it once mounted.
+        const applied = appliedResponses
+        const deferNewer = (domToVNode: typeof import('./vnode/client')['domToVNode']) => {
+          if (applied === appliedResponses) { return false }
+          newerTree = tree!.value
+          tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
+          return true
+        }
         if (stored === 0) {
           const staticIsland = staticIslandOf(el)
           if (staticIsland) {
@@ -170,6 +187,7 @@ const NuxtIsland = defineComponent({
             return
           }
           const { domToVNode, outerHTMLOf } = await import('./vnode/client')
+          if (deferNewer(domToVNode)) { return }
           entry ||= nuxtApp.payload.data[islandKey.value] = {}
           entry.nonce = markerNonces!.nonce
           entry.nonces = undefined
@@ -182,6 +200,7 @@ const NuxtIsland = defineComponent({
           // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
           const key = islandKey.value
           const { domToVNode } = await import('./vnode/client')
+          if (deferNewer(domToVNode)) { return }
           tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
           // The server HTML is kept on a failed fetch only for the props it was rendered with.
           inert = islandKey.value === key
@@ -190,6 +209,7 @@ const NuxtIsland = defineComponent({
         // Read before the import, so a source changed meanwhile cannot give the server HTML another policy.
         const remote = remoteComponentIslands ? remoteOf(props, entry) : undefined
         const { domToVNode, outerHTMLOf } = await import('./vnode/client')
+        if (deferNewer(domToVNode)) { return }
         // The entry is reused as a response when the island mounts again, with the HTML captured here.
         entry.nonce = markerNonces.nonce
         entry.nonces = markerNonces.nonces
