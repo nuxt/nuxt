@@ -66,6 +66,21 @@ describe('application secret', () => {
       await startServer()
     }
   })
+  it.skipIf(!oncePerEnv || !isDev)('serves chrome devtools workspace settings to local requests and refuses cross-site requests', async () => {
+    const local = await fetch('/.well-known/appspecific/com.chrome.devtools.json')
+    expect(local.status).toBe(200)
+    expect(await local.json()).toEqual({
+      workspace: {
+        uuid: expect.stringMatching(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/),
+        root: expect.any(String),
+      },
+    })
+
+    const crossSite = await fetch('/.well-known/appspecific/com.chrome.devtools.json', {
+      headers: { 'sec-fetch-site': 'cross-site' },
+    })
+    expect(crossSite.status).toBe(403)
+  })
 })
 
 describe.skipIf(!once)('server api', () => {

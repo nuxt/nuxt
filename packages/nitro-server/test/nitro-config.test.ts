@@ -670,6 +670,15 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it('disables nitro built-in devtools json unless explicitly configured', async () => {
+    await withNitro({}, (nitro) => {
+      expect(nitro.options.devServer.devtoolsJson).toBe(false)
+    })
+    await withNitro({ nitro: { devServer: { devtoolsJson: true } } }, (nitro) => {
+      expect(nitro.options.devServer.devtoolsJson).toBe(true)
+    })
+  }, 60_000)
+
   it.each([
     [{ dev: false, logLevel: 'info' }, 1],
     [{ dev: false, logLevel: 'verbose' }, 1],
