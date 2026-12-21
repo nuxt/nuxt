@@ -6,7 +6,7 @@ import type { Component, Nuxt } from '@nuxt/schema'
 
 import { indexComponents, scanSfcSource } from '../src/islands-v2/plugins/scan.ts'
 import { IslandsV2Plugins } from '../src/islands-v2/plugins/index.ts'
-import { type IslandsV2Registry, genClientManifest, islandsV2ManifestPlugin } from '../src/islands-v2/plugins/manifest.ts'
+import { type IslandsV2Registry, genClientManifest, islandsV2ManifestPlugin, pruneTargets } from '../src/islands-v2/plugins/manifest.ts'
 
 const tempDirs: string[] = []
 
@@ -159,6 +159,16 @@ import { Paired as AliasedPaired, OnlyServer } from '#components'
       '\0nuxt:islands-v2-manifest',
     )
     expect(clientCode).toContain(JSON.stringify(counterFile))
+  })
+
+  it('prunes targets that no scanned SFC uses any more', () => {
+    const registry: IslandsV2Registry = {
+      targets: new Map([['/app/A.vue', '/A.vue'], ['/app/B.vue', '/B.vue']]),
+      components: new Map([['/app/Island.server.vue', new Map([['A', { chunk: '/A.vue', exportName: 'default' }]])]]),
+    }
+    expect(pruneTargets(registry)).toBe(true)
+    expect([...registry.targets.keys()]).toEqual(['/app/A.vue'])
+    expect(pruneTargets(registry)).toBe(false)
   })
 
   it('keeps the dev manifest table of the first evaluation up to date across HMR updates', () => {

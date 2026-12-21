@@ -174,6 +174,24 @@ export function islandsV2ManifestPlugin (registry: IslandsV2Registry, options: I
   }
 }
 
+/**
+ * Remove the targets whose chunk no scanned SFC uses any more, and tell whether any were removed.
+ */
+export function pruneTargets (registry: IslandsV2Registry): boolean {
+  const used = new Set<string>()
+  for (const tags of registry.components.values()) {
+    for (const { chunk } of tags.values()) { used.add(chunk) }
+  }
+  let pruned = false
+  for (const [file, chunk] of registry.targets) {
+    if (!used.has(chunk)) {
+      registry.targets.delete(file)
+      pruned = true
+    }
+  }
+  return pruned
+}
+
 export function genClientManifest (registry: IslandsV2Registry, dev: boolean): string {
   // Build `importFn` on first call. The app entry imports this module.
   // `createImportFn` may not be initialized yet when it loads.

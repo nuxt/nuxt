@@ -12,7 +12,7 @@ import { parseModule } from '../../core/utils/parse.ts'
 import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 import { createSsrLoadClientTransform } from './compiler/ssr-load-client.ts'
 import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
-import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin } from './manifest.ts'
+import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin, pruneTargets } from './manifest.ts'
 import { type ComponentIndex, canonicalPath, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
 import { DEVICE_PREFIX_RE, type ServerOnlyFiles, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath } from './server-only.ts'
@@ -109,7 +109,9 @@ export function setupIslandsV2NonVite (nuxt: Nuxt): void {
     const files = await collectFiles()
     const scanned: IslandsV2Registry['components'] = new Map()
     await scanClientTargets(files, makeScanOptions(scanned))
+    registry.components.clear()
     for (const [file, tags] of scanned) { registry.components.set(file, tags) }
+    pruneTargets(registry)
   }
 
   let pendingManifestUpdate = false
@@ -130,13 +132,17 @@ export function setupIslandsV2NonVite (nuxt: Nuxt): void {
 
   if (nuxt.options.dev) {
     nuxt.hook('builder:watch', async (event, relativePath) => {
-      if (event === 'unlink' || !relativePath.endsWith('.vue')) { return }
+      if (!relativePath.endsWith('.vue')) { return }
       const file = normalize(resolve(nuxt.options.srcDir, relativePath))
-      const code = await readFile(file, 'utf8').catch(() => undefined)
-      if (code === undefined) { return }
-      const scanned: IslandsV2Registry['components'] = new Map()
-      await scanSfcSource(code, file, makeScanOptions(scanned))
-      registry.components.set(file, scanned.get(file) ?? new Map())
+      const code = event === 'unlink' ? undefined : await readFile(file, 'utf8').catch(() => undefined)
+      if (code === undefined) {
+        registry.components.delete(file)
+      } else {
+        const scanned: IslandsV2Registry['components'] = new Map()
+        await scanSfcSource(code, file, makeScanOptions(scanned))
+        registry.components.set(file, scanned.get(file) ?? new Map())
+      }
+      if (pruneTargets(registry)) { pendingManifestUpdate = true }
       if (pendingManifestUpdate) {
         pendingManifestUpdate = false
         await updateTemplates({ filter: t => t.filename === 'islands-v2-manifest.mjs' })
