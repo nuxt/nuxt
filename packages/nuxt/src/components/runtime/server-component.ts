@@ -126,7 +126,8 @@ async function prefetchIslandPage (nuxtApp: NuxtApp, name: string, route: { path
         if (!response.ok) {
           throw createError({ status: response.status, statusText: response.statusText })
         }
-        nuxtApp.payload.data[key] ||= await response.json()
+        const result = await response.json()
+        nuxtApp.payload.data[key] ||= result
       } catch {
         // a failed prefetch is not fatal; the island will be fetched again on mount
       }
