@@ -5,7 +5,7 @@ import { relative, resolve } from 'pathe'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
 import escapeRE from 'escape-string-regexp'
 import { normalizeViteManifest, precomputeDependencies } from 'vue-bundle-renderer'
-import { serialize } from 'seroval'
+import { uneval } from 'devalue'
 import type { Manifest as RendererManifest } from 'vue-bundle-renderer'
 import type { Plugin, Manifest as ViteClientManifest } from 'vite'
 import { setBuildOutput } from '@nuxt/kit'
@@ -62,7 +62,7 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
     // in dev there is no client bundle to read, and the server build bundles the renderer
     // itself, so the manifest it renders against is the dev one
     if (serverBundlesApp && nuxt.options.dev) {
-      return 'export default ' + serialize(normalizeViteManifest(buildDevClientManifest()))
+      return 'export default ' + uneval(normalizeViteManifest(buildDevClientManifest()))
     }
     if (serverBundlesApp) { await finalize() }
     return manifestCode
@@ -168,8 +168,8 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
     const manifest = normalizeViteManifest(clientManifest)
     await nuxt.callHook('build:manifest', manifest)
 
-    precomputedCode = 'export default ' + serialize(precomputeDependencies(manifest))
-    manifestCode = 'export default ' + serialize(manifest)
+    precomputedCode = 'export default ' + uneval(precomputeDependencies(manifest))
+    manifestCode = 'export default ' + uneval(manifest)
 
     if (!nuxt.options.dev) {
       await rm(manifestFile, { force: true })
