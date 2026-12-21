@@ -328,6 +328,15 @@ function lookupAdditionalImport (additionalImports: ReadonlyMap<string, ScannedI
   }
 }
 
+function findConstInit (body: any[], name: string): any {
+  for (const statement of body) {
+    if (statement.type !== 'VariableDeclaration' || statement.kind !== 'const') { continue }
+    for (const declarator of statement.declarations) {
+      if (declarator.id?.type === 'Identifier' && declarator.id.name === name) { return declarator.init }
+    }
+  }
+}
+
 function collectNormalScriptImports (script: SFCScriptBlock, filePath: string): ScriptImports {
   const imports: ScriptImports = {}
   const lang = (script.lang === 'ts' || script.lang === 'tsx' || script.lang === 'jsx' ? script.lang : 'js')
@@ -358,7 +367,9 @@ function collectNormalScriptImports (script: SFCScriptBlock, filePath: string): 
   for (const statement of program.body) {
     if (statement.type !== 'ExportDefaultDeclaration') { continue }
     let decl: any = statement.declaration
-    if (decl.type === 'CallExpression' && decl.callee?.type === 'Identifier' && (decl.callee.name === 'defineComponent' || decl.callee.name === 'defineNuxtComponent')) {
+    // `export default options`, with `const options = { ... }` in the module.
+    if (decl.type === 'Identifier') { decl = findConstInit(program.body, decl.name) }
+    if (decl?.type === 'CallExpression' && decl.callee?.type === 'Identifier' && (decl.callee.name === 'defineComponent' || decl.callee.name === 'defineNuxtComponent')) {
       decl = decl.arguments[0]
     }
     if (decl?.type !== 'ObjectExpression') { continue }
