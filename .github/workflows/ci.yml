@@ -46,8 +46,9 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       deps: ${{ steps.filter.outputs.deps }}
       playwright: ${{ steps.playwright.outputs.version }}
-      # Vercel CI runs the `ci`-tagged turbo tasks for same-repo pull requests and merge queue runs against main
-      vercel: ${{ ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main')) && 'true' || 'false' }}
+      # Vercel CI runs the `ci`-tagged turbo tasks for same-repo pull requests and merge queue runs against main.
+      # Set the `DISABLE_VERCEL_CI` repository variable to `true` to run every check in GitHub Actions instead.
+      vercel: ${{ vars.DISABLE_VERCEL_CI != 'true' && ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main')) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
