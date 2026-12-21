@@ -625,7 +625,9 @@ jobs:
           - os: ubuntu-26.04-arm
             projects: '--project "fixtures:webpack-*" --project "fixtures:rspack-*" --project "fixtures:rsbuild-*"'
           - os: ubuntu-26.04-arm
-            projects: '--project "fixtures:nitro2-*"'
+            projects: '--project "fixtures:nitro2-vite-*"'
+          - os: ubuntu-26.04-arm
+            projects: '--project "fixtures:nitro2-webpack-*" --project "fixtures:nitro2-rspack-*" --project "fixtures:nitro2-rsbuild-*"'
         exclude:
           - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
@@ -699,9 +701,11 @@ jobs:
         shard: ['--shard=1/3', '--shard=2/3', '--shard=3/3']
         include:
           - os: ubuntu-26.04-arm
-            shard: '--shard=1/2'
+            shard: '--shard=1/3'
           - os: ubuntu-26.04-arm
-            shard: '--shard=2/2'
+            shard: '--shard=2/3'
+          - os: ubuntu-26.04-arm
+            shard: '--shard=3/3'
         exclude:
           - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
