@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 
 import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
+import { captureConsole, withDiagnostics } from '../../../test/capture-console.ts'
 import { runWithNuxtContext } from '../src/context.ts'
 import { decodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, mergeAllRouteRules } from '../src/internal/route-path.ts'
 import { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSupportedRouteRuleKey, createNormalizedRouteRulesRouter, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, resolveRouteRulesRoutes, toPayloadPageRouteRuleKey, toPayloadRouteRuleEntries, toPayloadRouteRuleKeys } from '../src/internal/route-rules.ts'
@@ -448,8 +449,10 @@ describe('findCaseDependentRouteRuleKeyPart', () => {
 
 describe('assertCaseIndependentRouteRuleKey', () => {
   it('should throw on a key with a constraint that depends on letter case', () => {
-    expect(() => assertCaseIndependentRouteRuleKey('/X/:id([a-z]+)/:rest((?:FOO|bar))')).toThrow('The route rule `/X/:id([a-z]+)/:rest((?:FOO|bar))` has a regex constraint that depends on letter case (`F`)')
-    expect(() => assertCaseIndependentRouteRuleKey('/X/:id([A-z]+)/Y')).not.toThrow()
+    withDiagnostics(() => {
+      expect(() => assertCaseIndependentRouteRuleKey('/X/:id([a-z]+)/:rest((?:FOO|bar))')).toThrow('The route rule `/X/:id([a-z]+)/:rest((?:FOO|bar))` has a regex constraint that depends on letter case (`F`)')
+      expect(() => assertCaseIndependentRouteRuleKey('/X/:id([A-z]+)/Y')).not.toThrow()
+    }, 'NUXT_B4022')
   })
 })
 
@@ -480,9 +483,11 @@ describe('findEncodingDependentConstraint', () => {
   })
 
   it('should throw on a key with a constraint that depends on percent-encoding', () => {
-    expect(() => assertEncodingIndependentRouteRuleKey('/café/:id([a-z]+)/:rest([^/])')).toThrow('The route rule `/café/:id([a-z]+)/:rest([^/])` has a regex constraint that depends on percent-encoding (`[^/]`)')
-    expect(() => assertEncodingIndependentRouteRuleKey('/é:slug(\\bfoo)')).toThrow('The route rule `/é:slug(\\bfoo)` has a regex constraint that depends on percent-encoding (`\\b`)')
-    expect(() => assertEncodingIndependentRouteRuleKey('/café/:id([a-z]+)')).not.toThrow()
+    withDiagnostics(() => {
+      expect(() => assertEncodingIndependentRouteRuleKey('/café/:id([a-z]+)/:rest([^/])')).toThrow('The route rule `/café/:id([a-z]+)/:rest([^/])` has a regex constraint that depends on percent-encoding (`[^/]`)')
+      expect(() => assertEncodingIndependentRouteRuleKey('/é:slug(\\bfoo)')).toThrow('The route rule `/é:slug(\\bfoo)` has a regex constraint that depends on percent-encoding (`\\b`)')
+      expect(() => assertEncodingIndependentRouteRuleKey('/café/:id([a-z]+)')).not.toThrow()
+    }, ['NUXT_B4026', 'NUXT_B4026'])
   })
 })
 
@@ -538,73 +543,95 @@ describe('assertSupportedRouteRuleKey', () => {
       '/a/\\*/**',
       '/a/:x\\*/**',
     ]
-    for (const key of keys) {
-      let routerError: unknown
-      try {
-        addRoute(createRouter(), '', key, {})
-      } catch (error) {
-        routerError = error
+    const logs = captureConsole()
+    let rejected = 0
+    try {
+      for (const key of keys) {
+        let routerError: unknown
+        try {
+          addRoute(createRouter(), '', key, {})
+        } catch (error) {
+          routerError = error
+        }
+        if (routerError) {
+          rejected++
+          expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4027', key))
+        } else {
+          expect(() => assertSupportedRouteRuleKey(key, 'any'), key).not.toThrow(expect.objectContaining({ name: 'NUXT_B4027' }))
+        }
       }
-      if (routerError) {
-        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4027', key))
-      } else {
-        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).not.toThrow(expect.objectContaining({ name: 'NUXT_B4027' }))
-      }
+    } finally {
+      logs.restore()
     }
+    logs.expectDiagnostics(Array(rejected).fill('NUXT_B4027'))
   })
 
   it('rejects a `*` before the end of a key read by Nitro v3', () => {
-    for (const key of ['/*/comments', '/a/*/b', '/a/x*/b', 'GET /*/a', '/a/:p\\x*/b', '/a/\\x*/b']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4030', key))
-      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
-    }
+    withDiagnostics(() => {
+      for (const key of ['/*/comments', '/a/*/b', '/a/x*/b', 'GET /*/a', '/a/:p\\x*/b', '/a/\\x*/b']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4030', key))
+        expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
+      }
+    }, Array(6).fill('NUXT_B4030'))
   })
 
   it('rejects a group', () => {
-    for (const key of ['/book{s}?', '/users{/:id}?/posts', '/a/{b}', '/a/(\\d+)', '/a/x(\\d+)', 'GET /a/{b}']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4031', key))
-      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4031', key))
-    }
+    withDiagnostics(() => {
+      for (const key of ['/book{s}?', '/users{/:id}?/posts', '/a/{b}', '/a/(\\d+)', '/a/x(\\d+)', 'GET /a/{b}']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4031', key))
+        expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4031', key))
+      }
+    }, Array(12).fill('NUXT_B4031'))
   })
 
   it('rejects an optional param that is not a last segment of its own', () => {
-    for (const key of ['/a/:id?/b', '/:id?/b/', '/a/:id(\\d+)?/b', '/files/report-:id?', '/a/:id?x']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4032', key))
-      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4032', key))
-    }
+    withDiagnostics(() => {
+      for (const key of ['/a/:id?/b', '/:id?/b/', '/a/:id(\\d+)?/b', '/files/report-:id?', '/a/:id?x']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4032', key))
+        expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4032', key))
+      }
+    }, Array(10).fill('NUXT_B4032'))
   })
 
   it('rejects a catch-all before the last segment', () => {
-    for (const key of ['/a/**/b', '/**/b', '/a/**:rest/b', '/a/:p+/b', '/a/:p*/b']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4033', key))
-    }
-    for (const key of ['/a/**/b', '/**/b', '/a/:p+/b']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4033', key))
-    }
+    withDiagnostics(() => {
+      for (const key of ['/a/**/b', '/**/b', '/a/**:rest/b', '/a/:p+/b', '/a/:p*/b']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4033', key))
+      }
+      for (const key of ['/a/**/b', '/**/b', '/a/:p+/b']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4033', key))
+      }
+    }, Array(8).fill('NUXT_B4033'))
   })
 
   it('rejects a `*` in a last segment with other characters in a key read by Nitro v3', () => {
-    for (const key of ['/a/x*', '/a/x**', '/a/**x']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4034', key))
-    }
-    expect(() => assertSupportedRouteRuleKey('/a/x*', 'segment')).not.toThrow()
+    withDiagnostics(() => {
+      for (const key of ['/a/x*', '/a/x**', '/a/**x']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4034', key))
+      }
+      expect(() => assertSupportedRouteRuleKey('/a/x*', 'segment')).not.toThrow()
+    }, Array(3).fill('NUXT_B4034'))
   })
 
   it('rejects a `(.*)` constraint in a key read by Nitro v3', () => {
-    for (const key of ['/a/:p(.*)', '/:p(.*)', 'GET /a/:p(.*)', '/a/:p(.*)/b', '/a/:p(.*)x', '/a/:p(.*)?', '/a/:p(.*)+', '/a/:p(.*)/**']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4036', key))
-      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
-    }
-    for (const key of ['/a/:p(.+)', '/a/:p(.*x)', '/a/:p(x.*)', '/a/:p(\\.*)']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).not.toThrow()
-    }
+    withDiagnostics(() => {
+      for (const key of ['/a/:p(.*)', '/:p(.*)', 'GET /a/:p(.*)', '/a/:p(.*)/b', '/a/:p(.*)x', '/a/:p(.*)?', '/a/:p(.*)+', '/a/:p(.*)/**']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4036', key))
+        expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
+      }
+      for (const key of ['/a/:p(.+)', '/a/:p(.*x)', '/a/:p(x.*)', '/a/:p(\\.*)']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).not.toThrow()
+      }
+    }, Array(8).fill('NUXT_B4036'))
   })
 
   it('rejects a percent-encoded reserved or pattern character', () => {
-    for (const key of ['/a/%3Aid', '/a/%3aid', '/a/%7Bb%7D', '/a/%28x%29', '/a/%2A', '/a/%5Cb', '/a/%253A', '/a/%2B', '/a/%40']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4035', key))
-      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4035', key))
-    }
+    withDiagnostics(() => {
+      for (const key of ['/a/%3Aid', '/a/%3aid', '/a/%7Bb%7D', '/a/%28x%29', '/a/%2A', '/a/%5Cb', '/a/%253A', '/a/%2B', '/a/%40']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'any'), key).toThrow(message('B4035', key))
+        expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).toThrow(message('B4035', key))
+      }
+    }, Array(18).fill('NUXT_B4035'))
   })
 
   it('accepts the key shapes the route-rule matchers support', () => {
@@ -646,12 +673,14 @@ describe('assertSupportedRouteRuleKey', () => {
   })
 
   it('reads a hyphen as part of a param name only in a key read by nitropack', () => {
-    for (const key of ['/foo/:user-id(\\d+)', '/foo/:user-id?', '/foo/:user-id+', '/foo/**:user-id']) {
-      expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
-    }
-    expect(() => assertSupportedRouteRuleKey('/foo/:user-id(\\d+)', 'any')).toThrow(message('B4031', '/foo/:user-id(\\d+)'))
-    expect(() => assertSupportedRouteRuleKey('/foo/:user-id?', 'any')).toThrow(message('B4032', '/foo/:user-id?'))
-    expect(() => assertSupportedRouteRuleKey('/foo/:user-id+/b', 'segment')).toThrow(message('B4033', '/foo/:user-id+/b'))
+    withDiagnostics(() => {
+      for (const key of ['/foo/:user-id(\\d+)', '/foo/:user-id?', '/foo/:user-id+', '/foo/**:user-id']) {
+        expect(() => assertSupportedRouteRuleKey(key, 'segment'), key).not.toThrow()
+      }
+      expect(() => assertSupportedRouteRuleKey('/foo/:user-id(\\d+)', 'any')).toThrow(message('B4031', '/foo/:user-id(\\d+)'))
+      expect(() => assertSupportedRouteRuleKey('/foo/:user-id?', 'any')).toThrow(message('B4032', '/foo/:user-id?'))
+      expect(() => assertSupportedRouteRuleKey('/foo/:user-id+/b', 'segment')).toThrow(message('B4033', '/foo/:user-id+/b'))
+    }, ['NUXT_B4031', 'NUXT_B4032', 'NUXT_B4033'])
   })
 })
 
