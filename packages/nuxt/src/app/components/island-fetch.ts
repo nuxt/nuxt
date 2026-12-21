@@ -111,7 +111,20 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   // The source whose whole head is applied, under the grant of `dangerouslyLoadClientComponents`.
   let activeHeadTrustedSource: string | undefined
   let activeHeadPriority: 'low' | undefined
-  onBeforeUnmount(() => { activeHead?.dispose() })
+  let unmounted = false
+  onBeforeUnmount(() => {
+    unmounted = true
+    activeHead?.dispose()
+  })
+
+  // A whole remote head stays only while its grant and source do.
+  function removeUngrantedHead () {
+    if (activeHeadTrustedSource !== undefined && activeHeadTrustedSource !== trustedSource()) {
+      activeHead?.dispose()
+      activeHead = undefined
+      activeHeadTrustedSource = undefined
+    }
+  }
 
   function setPayload (key: string, result: NuxtIslandResponse) {
     const { revive, data } = options.toPayload(result)
@@ -275,12 +288,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   }
 
   function fetchComponent (force = false): Promise<void> {
-    // A whole remote head stays only while its grant and source do, even if this fetch then fails.
-    if (activeHeadTrustedSource !== undefined && activeHeadTrustedSource !== trustedSource()) {
-      activeHead?.dispose()
-      activeHead = undefined
-      activeHeadTrustedSource = undefined
-    }
+    removeUngrantedHead()
     const promises = nuxtApp[PROMISES_KEY] ||= {}
     // A shared server fetch stays cached for the whole render, as the payload keeps no HTML to reuse.
     const shared = import.meta.server && !!options.shareServerFetch
@@ -288,8 +296,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     const id = shared ? `${SHARED_PREFIX}${key}` : `${uid.value}:${key}`
     if (force) { delete promises[id] }
     const seq = ++fetchSeq
-    // A response for props the island no longer has is dropped. The props watcher fetches again.
-    const isCurrent = () => seq === fetchSeq && islandKey.value === key
+    // A response for an unmounted island, or for props it no longer has, is dropped. The props watcher fetches again.
+    const isCurrent = () => !unmounted && seq === fetchSeq && islandKey.value === key
     let pending: Promise<NuxtIslandResponse>
     if (promises[id]) {
       pending = promises[id]

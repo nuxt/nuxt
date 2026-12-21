@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp, defineComponent, h, reactive } from 'vue'
+import { injectHead } from '@unhead/vue'
+
+import { useIslandFetch } from '../../packages/nuxt/src/app/components/island-fetch'
+import type { IslandFetchOptions } from '../../packages/nuxt/src/app/components/island-fetch'
+import { readRemoteResponse } from '../../packages/nuxt/src/islands-v2/runtime/utils/remote'
+
+vi.mock('#build/nuxt.config.mjs', async importOriginal => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  remoteComponentIslands: true,
+}))
+
+let mounted: ReturnType<typeof createApp> | undefined
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = undefined
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function deferred<T> () {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => { resolve = r })
+  return { promise, resolve }
+}
+
+// Mounts a component that fetches an island with `props`, and spies on the head entries it pushes.
+function mountIsland (props: IslandFetchOptions['props']) {
+  const nuxtApp = useNuxtApp()
+  const entries: { dispose: ReturnType<typeof vi.fn> }[] = []
+  let fetchComponent!: () => Promise<void>
+  const app = createApp(defineComponent({
+    setup () {
+      const head = injectHead()
+      const push = head.push.bind(head)
+      vi.spyOn(head, 'push').mockImplementation((...args: Parameters<typeof push>) => {
+        const entry = push(...args)
+        entries.push(entry as unknown as { dispose: ReturnType<typeof vi.fn> })
+        vi.spyOn(entry, 'dispose')
+        return entry
+      })
+      ;({ fetchComponent } = useIslandFetch({
+        props,
+        emit: () => {},
+        toPayload: ({ html, ...data }) => ({ revive: data, data: { ...data, html } }),
+        apply: () => {},
+        readRemoteResponse,
+      }))
+      return () => h('div')
+    },
+  }))
+  Object.assign(app._context.provides, nuxtApp.vueApp._context.provides)
+  Object.assign(app, { $nuxt: nuxtApp })
+  app.mount(document.createElement('div'))
+  mounted = app
+  return { app, entries, fetchComponent: () => fetchComponent() }
+}
+
+describe('island fetch head entries', () => {
+  it('pushes no head for a response that settles after the island unmounts', async () => {
+    const response = deferred<Response>()
+    vi.stubGlobal('fetch', vi.fn(() => response.promise))
+    const props = reactive<IslandFetchOptions['props']>({ name: 'Foo' })
+    const { app, entries, fetchComponent } = mountIsland(props)
+    const fetched = fetchComponent()
+    app.unmount()
+    mounted = undefined
+    response.resolve(Response.json({ html: '<div>x</div>', head: { style: [{ textContent: 'a {}' }] } }))
+    await fetched
+    expect(entries).toHaveLength(0)
+  })
+})
