@@ -126,7 +126,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     }
   }
 
-  async function _fetchComponent (force: boolean): Promise<NuxtIslandResponse> {
+  async function _fetchComponent (force: boolean, isLatest: () => boolean): Promise<NuxtIslandResponse> {
     const name = props.name
     if (typeof name !== 'string' || !ISLAND_NAME_RE.test(name)) {
       throw createError({ status: 400, statusText: 'Invalid island component name' })
@@ -148,9 +148,9 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       }
     }
     if (!force && entry?.html) { return entry }
-    // A response is stored only under the key of the props it was fetched for.
+    // A response is stored only under the key of the props it was fetched for, and not once a forced refresh replaced its request.
     const store = (result: NuxtIslandResponse) => {
-      if (islandKey.value === key && storesPayload(result)) { setPayload(key, result) }
+      if (islandKey.value === key && isLatest() && storesPayload(result)) { setPayload(key, result) }
     }
 
     // The serving app computes the hash without `source`, which it does not know.
@@ -285,7 +285,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     if (promises[id]) {
       pending = promises[id]
     } else {
-      pending = _fetchComponent(force).finally(() => {
+      pending = _fetchComponent(force, () => promises[id] === pending).finally(() => {
         if (!shared && promises[id] === pending) { delete promises[id] }
       })
       promises[id] = pending

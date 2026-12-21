@@ -647,6 +647,7 @@ describe('island payload reviver prefetch', () => {
 
     expect(island.apply).toHaveBeenCalledTimes(1)
     expect(island.apply).toHaveBeenLastCalledWith(expect.objectContaining({ html: '<div>forced</div>' }))
+    expect(nuxtApp.payload.data[island.islandKey.value]).toMatchObject({ html: '<div>forced</div>' })
   })
 })
 
