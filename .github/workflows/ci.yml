@@ -859,7 +859,7 @@ jobs:
         run: |
           deadline=$((SECONDS + 2400))
           while true; do
-            status=$(gh api "repos/$REPO/commits/$SHA/status" --jq '[.statuses[] | select(.context == "Vercel CI")][0] // {} | "\(.state // "") \(.target_url // "")"')
+            status=$(gh api "repos/$REPO/commits/$SHA/status" --jq '[.statuses[] | select(.context == "Vercel CI")][0] // {} | "\(.state // "") \(.target_url // "")"') || status=""
             read -r state url <<< "$status"
             case "$state" in
               success) echo "Vercel CI passed: $url"; break ;;
