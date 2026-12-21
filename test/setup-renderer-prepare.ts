@@ -24,9 +24,6 @@ export async function buildRendererFixture (rootDir: string): Promise<void> {
           rolldownOptions: {
             onLog (level, log, defaultHandler) {
               if (level === 'warn') {
-                if (log.code === 'INEFFECTIVE_DYNAMIC_IMPORT' && /packages[\\/]nuxt[\\/]src[\\/]app[\\/]composables[\\/]head\.ts/.test(log.message)) {
-                  return
-                }
                 throw new Error(`Unexpected warning while building the renderer fixture: ${log.message}`)
               }
               defaultHandler(level, log)
