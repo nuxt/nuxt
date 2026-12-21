@@ -1,7 +1,7 @@
 import { PROTOTYPE_KEYS } from './marker-nonces'
 
 // A root-relative path, not protocol-relative (`//host`), without `\`, a query or a fragment.
-const CHUNK_PATH_RE = /^\/(?!\/)[\w\-.~@:+%/ ()[\]]*$/
+const CHUNK_PATH_RE = /^\/(?!\/)[\w\-.~@:+%/ ()[\]$]*$/
 const CHUNK_PATH_DOT_SEGMENT_RE = /(?:^|\/)\.{1,2}(?:\/|$)/
 const ENCODED_SEPARATOR_RE = /%(?:2e|2f|5c)/i
 

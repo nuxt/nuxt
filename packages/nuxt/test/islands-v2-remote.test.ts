@@ -83,6 +83,7 @@ describe('remote island response helpers', () => {
     ['a build chunk', '/_nuxt/abc.js', true],
     ['a dev file chunk', '/_nuxt/@fs/D:/repo/app/Counter.vue', true],
     ['a dev file chunk with spaces and brackets', '/_nuxt/@fs/Users/dev/My App/pages/[id]/(group)/Counter.vue', true],
+    ['a dev file chunk with a dollar sign', '/_nuxt/components/Price$.vue', true],
     ['an absolute URL', 'https://evil.test/x.js', false],
     ['a protocol-relative URL', '//evil.test/x.js', false],
     ['a backslash', '/\\evil.test/x.js', false],
