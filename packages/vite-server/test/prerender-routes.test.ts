@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'pathe'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import type { Nuxt, NuxtPage } from '@nuxt/schema'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { prerenderRoutes } from '../src/prerender.ts'
 
 function createProject () {
@@ -42,12 +43,10 @@ function createNuxt (options: CreateNuxtOptions = {}) {
 
 describe('prerenderRoutes', () => {
   it('throws a diagnostic naming the routes that failed to prerender', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-
-    await expect(prerenderRoutes(createNuxt({ prerender: { routes: ['/broken'], crawlLinks: false } }), createProject())).rejects.toMatchObject({
+    await withDiagnosticsAsync(() => expect(prerenderRoutes(createNuxt({ prerender: { routes: ['/broken'], crawlLinks: false } }), createProject())).rejects.toMatchObject({
       code: 'NUXT_B1024',
       message: '1 route failed to prerender: `/broken` (500).',
-    })
+    }), 'NUXT_B1024')
   })
 
   it('finishes when failOnError is disabled', async () => {

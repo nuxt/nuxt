@@ -75,10 +75,12 @@ describe('client chunks', () => {
   it('leaves chunking to `manualChunks` when it is set', async () => {
     const { chunks, chunkOf } = await build(app, {
       vite: {
-        build: {
-          rolldownOptions: {
-            output: {
-              manualChunks: id => id.includes('AppHeader') ? 'header' : undefined,
+        $client: {
+          build: {
+            rolldownOptions: {
+              output: {
+                manualChunks: id => id.includes('AppHeader') ? 'header' : undefined,
+              },
             },
           },
         },
