@@ -106,7 +106,7 @@ describe('island handler request body', () => {
     } as any)
     try {
       await expect(renderIslandInProcess(parent, {
-        name: 'Foo', id: 'abc', serializedProps: '{"n":1}', context: { url: '/island-view' },
+        name: 'Foo', id: 'abc', serializedProps: '{"n":1}', context: { url: '/island-view', locale: 'fr', props: 'ignored' },
       })).rejects.toBe(stop)
       expect(child).toBeDefined()
       expect(child).not.toBe(parent)
@@ -114,6 +114,7 @@ describe('island handler request body', () => {
       expect(child!.url.pathname).toBe('/__nuxt_island/Foo_abc.json')
       expect(child!.url.searchParams.get('props')).toBe('{"n":1}')
       expect(child!.url.searchParams.get('url')).toBe('/island-view')
+      expect(child!.url.searchParams.get('locale')).toBe('fr')
       expect(child!.url.searchParams.has('secret')).toBe(false)
       expect(child!.req.headers.get('accept')).toBe('application/json')
       for (const name of ['content-type', 'content-length', 'if-none-match']) {

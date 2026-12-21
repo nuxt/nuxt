@@ -4,7 +4,7 @@ import type { EventHandler, H3Event } from 'h3'
 import { createError, createEvent, defineEventHandler, getQuery, getRequestHeader, getRequestWebStream, setResponseHeaders, setResponseStatus } from 'h3'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
-import { getQuery as getURLQuery } from 'ufo'
+import { getQuery as getURLQuery, withQuery } from 'ufo'
 import { filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
@@ -160,25 +160,21 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
  * Render an island for a page request without an HTTP round trip.
  */
 export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestInput, stack: readonly string[] = []): Promise<IslandRenderResult> {
-  const islandContext = getInProcessIslandContext(input)
+  const [islandContext, clientContext] = getInProcessIslandContext(input)
   const islandKey = `${islandContext.name}_${islandContext.id}`
   if (stack.includes(islandKey) || stack.length >= MAX_ISLAND_NESTING_DEPTH) {
     throw createError({ statusCode: 508, statusMessage: 'Loop Detected' })
   }
-  const isolated = createInProcessIslandEvent(event, islandContext, input.serializedProps ?? '{}')
+  const isolated = createInProcessIslandEvent(event, islandContext, clientContext, input.serializedProps ?? '{}')
   return renderIslandContext(isolated, islandContext, [...stack, islandKey])
 }
 
-function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandContext, serializedProps: string): H3Event {
-  const search = new URLSearchParams()
-  if (serializedProps && serializedProps !== '{}') {
-    search.set('props', serializedProps)
-  }
-  if (islandContext.url && islandContext.url !== '/') {
-    search.set('url', islandContext.url)
-  }
-  const query = search.toString()
-  const path = `${ISLAND_PATH_PREFIX}${islandContext.name}_${islandContext.id}.json${query ? `?${query}` : ''}`
+// The query of the request a client sends for the island, so the island reads the same request either way.
+function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandContext, clientContext: Record<string, any>, serializedProps: string): H3Event {
+  const path = withQuery(`${ISLAND_PATH_PREFIX}${islandContext.name}_${islandContext.id}.json`, {
+    ...clientContext,
+    props: serializedProps && serializedProps !== '{}' ? serializedProps : undefined,
+  })
   const headers: Record<string, string | string[] | undefined> = { accept: 'application/json' }
   for (const [name, value] of Object.entries(parent.node.req.headers)) {
     if (!UNFORWARDED_HEADERS.has(name.toLowerCase())) {
@@ -207,7 +203,7 @@ function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandC
   return isolated
 }
 
-function getInProcessIslandContext (input: NuxtIslandRequestInput): NuxtIslandContext {
+function getInProcessIslandContext (input: NuxtIslandRequestInput): [NuxtIslandContext, Record<string, any>] {
   if (!VALID_COMPONENT_NAME_RE.test(input.name)) {
     throw createError({ statusCode: 400, statusMessage: 'Invalid island component name' })
   }
@@ -244,14 +240,14 @@ function getInProcessIslandContext (input: NuxtIslandRequestInput): NuxtIslandCo
     throw createError({ statusCode: 400, statusMessage: 'Invalid island request url' })
   }
 
-  return {
+  return [{
     url: renderURL,
     id: input.id ?? getIslandHash({ name: input.name, props, context: clientContext }),
     name: input.name,
     props,
     slots: {},
     components: {},
-  }
+  }, clientContext]
 }
 
 async function renderIslandContext (event: H3Event, islandContext: NuxtIslandContext, stack: readonly string[] = []): Promise<IslandRenderResult> {
