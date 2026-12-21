@@ -115,10 +115,13 @@ const NuxtIsland = defineComponent({
             nuxtApp.ssrContext['~islandClientRuntime'] = true
           }
         } else {
+          const applied = ++appliedResponses
           if (!holdsNonces(html, markerNonces)) {
             tree!.value = createStaticVNode(html, 1)
           } else {
             const { htmlToVNode } = await import('./vnode/client')
+            // A response applied while this one waited for the import is newer.
+            if (applied !== appliedResponses) { return }
             tree!.value = htmlToVNode(html, { ...markerNonces, previous: tree!.value, slots, remote })
           }
           inert = false
@@ -129,6 +132,7 @@ const NuxtIsland = defineComponent({
     // Set while the tree is the server HTML hydrated inert, which is fetched again once mounted.
     // That HTML is still a whole render of the island, so it stays on screen if the fetch fails.
     let inert = false
+    let appliedResponses = 0
     if (import.meta.client) {
       watch(error, (value) => { if (value && !inert) { tree!.value = undefined } })
       onMounted(() => { if (inert) { fetchComponent(true) } })
