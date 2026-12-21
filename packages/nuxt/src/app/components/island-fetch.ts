@@ -109,6 +109,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
 
   let activeHead: ActiveHeadEntry<SerializableHead> | undefined
   let activeHeadTrusted = false
+  let activeHeadPriority: 'low' | undefined
   onBeforeUnmount(() => { activeHead?.dispose() })
 
   function setPayload (key: string, result: NuxtIslandResponse) {
@@ -310,12 +311,15 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
             pushed.add(key)
             activeHead = head.push(res.head, remoteHeadOptions())
           }
-        } else if (activeHead) {
+        } else if (activeHead && activeHeadPriority === remoteHeadOptions()?.tagPriority) {
           activeHead.patch(res.head)
         } else {
+          // An entry keeps the priority it was pushed with, so a new one replaces it when that changes.
+          activeHead?.dispose()
           activeHead = head.push(res.head, remoteHeadOptions())
         }
         activeHeadTrusted = isTrusted()
+        activeHeadPriority = remoteHeadOptions()?.tagPriority
       }
     }, isCurrent)
   }
@@ -342,6 +346,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     if (headData) {
       activeHead = head.push(headData, remoteHeadOptions())
       activeHeadTrusted = isTrusted()
+      activeHeadPriority = remoteHeadOptions()?.tagPriority
     }
   }
 

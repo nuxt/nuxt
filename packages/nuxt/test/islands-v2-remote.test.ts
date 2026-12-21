@@ -624,6 +624,29 @@ describe('island payload reviver prefetch', () => {
     expect(entry.dispose).toHaveBeenCalledTimes(1)
   })
 
+  it('pushes a remote head with a low priority when a local island switches to a remote source', async () => {
+    const { reactive } = await import('vue')
+    const response = () => Promise.resolve(Response.json({ html: '<div>x</div>', head: { style: [{ textContent: 'a {}' }] } }))
+    fetchMock.mockImplementationOnce(response).mockImplementationOnce(response)
+    const props = reactive<IslandFetchOptions['props']>({ name: 'Remote' })
+    const { useIslandFetch } = await import('../src/app/components/island-fetch.ts')
+    const island = useIslandFetch({
+      props,
+      emit: vi.fn(),
+      toPayload: ({ html, ...data }) => ({ revive: data, data: { ...data, html } }),
+      apply: vi.fn(),
+      readRemoteResponse,
+    })
+    await island.fetchComponent()
+    expect(push).toHaveBeenLastCalledWith({ style: [{ textContent: 'a {}' }] }, undefined)
+    const local = push.mock.results.at(-1)!.value as { dispose: ReturnType<typeof vi.fn> }
+
+    props.source = REMOTE.source
+    await island.fetchComponent()
+    expect(local.dispose).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenLastCalledWith({ style: [{ textContent: 'a {}' }] }, { tagPriority: 'low' })
+  })
+
   it('reads a remote response under the grant the request started with', async () => {
     const { reactive } = await import('vue')
     const head = { script: [{ innerHTML: 'trusted()' }] }
