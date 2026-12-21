@@ -46,6 +46,9 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       deps: ${{ steps.filter.outputs.deps }}
       playwright: ${{ steps.playwright.outputs.version }}
+      # Vercel CI runs the `ci`-tagged turbo tasks for same-repo pull requests and merge queue runs against main.
+      # Set the `DISABLE_VERCEL_CI` repository variable to `true` to run every check in GitHub Actions instead.
+      vercel: ${{ vars.DISABLE_VERCEL_CI != 'true' && ((github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main')) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,7 +125,7 @@ jobs:
 
   build:
     needs: [changes, gate]
-    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && needs.changes.outputs.vercel != 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:
@@ -259,7 +262,7 @@ jobs:
   typecheck:
     # skip on push to main (already tested in merge queue) but run on push to maintenance branches
     needs: [changes, gate]
-    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || (needs.gate.outputs.full == 'true' && needs.changes.outputs.vercel != 'true')) && (github.event_name != 'push' || github.ref_name != 'main') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     permissions:
@@ -269,7 +272,8 @@ jobs:
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        os: [ubuntu-26.04-arm, windows-latest]
+        # Vercel CI covers the Linux leg when it runs
+        os: ${{ fromJSON(needs.changes.outputs.vercel == 'true' && '["windows-latest"]' || '["ubuntu-26.04-arm", "windows-latest"]') }}
         exclude:
           # only run ubuntu in merge queue
           - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
@@ -306,7 +310,7 @@ jobs:
   lint-and-test:
     # autofix workflow will be triggered instead for PRs; run in merge queue and on push to maintenance branches
     needs: [changes, gate]
-    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (needs.gate.outputs.full == 'true' || (github.event_name == 'push' && github.ref_name != 'main')) }}
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && needs.changes.outputs.vercel != 'true' && (needs.gate.outputs.full == 'true' || (github.event_name == 'push' && github.ref_name != 'main')) }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     permissions:
@@ -397,7 +401,7 @@ jobs:
   lint-docs:
     # autofix workflow will be triggered instead for PRs; run in merge queue and on push to maintenance branches
     needs: [changes, gate]
-    if: ${{ !cancelled() && needs.changes.outputs.docs == 'true' && (needs.gate.outputs.full == 'true' || (github.event_name == 'push' && github.ref_name != 'main')) }}
+    if: ${{ !cancelled() && needs.changes.outputs.docs == 'true' && needs.changes.outputs.vercel != 'true' && (needs.gate.outputs.full == 'true' || (github.event_name == 'push' && github.ref_name != 'main')) }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:
@@ -439,7 +443,7 @@ jobs:
   lint-monorepo:
     # skip on push to main (already tested in merge queue) but run on push to maintenance branches
     needs: [changes, gate]
-    if: ${{ !cancelled() && needs.changes.outputs.deps == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
+    if: ${{ !cancelled() && needs.changes.outputs.deps == 'true' && needs.changes.outputs.vercel != 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:
@@ -465,7 +469,7 @@ jobs:
 
       - parallel:
           - name: Lint monorepo
-            run: pnpm exec sherif -r multiple-dependency-versions
+            run: pnpm exec turbo run lint:monorepo
 
           - name: Check engine ranges, peer dependency ranges and installed versions
             run: pnpm exec turbo run test:engines
@@ -480,7 +484,7 @@ jobs:
   # before the merge queue.
   knip:
     needs: [changes, gate]
-    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') }}
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && needs.changes.outputs.vercel != 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') }}
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     permissions:
@@ -523,7 +527,7 @@ jobs:
   test-size:
     # skip on push to main (already tested in merge queue) but run on push to maintenance branches
     needs: [changes, gate]
-    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
+    if: ${{ !cancelled() && needs.changes.outputs.src == 'true' && needs.changes.outputs.vercel != 'true' && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true') && (github.event_name != 'push' || github.ref_name != 'main') }}
     runs-on: ubuntu-26.04-arm
     permissions:
       actions: write
@@ -621,7 +625,9 @@ jobs:
           - os: ubuntu-26.04-arm
             projects: '--project "fixtures:webpack-*" --project "fixtures:rspack-*" --project "fixtures:rsbuild-*"'
           - os: ubuntu-26.04-arm
-            projects: '--project "fixtures:nitro2-*"'
+            projects: '--project "fixtures:nitro2-vite-*"'
+          - os: ubuntu-26.04-arm
+            projects: '--project "fixtures:nitro2-webpack-*" --project "fixtures:nitro2-rspack-*" --project "fixtures:nitro2-rsbuild-*"'
         exclude:
           - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
@@ -695,9 +701,11 @@ jobs:
         shard: ['--shard=1/3', '--shard=2/3', '--shard=3/3']
         include:
           - os: ubuntu-26.04-arm
-            shard: '--shard=1/2'
+            shard: '--shard=1/3'
           - os: ubuntu-26.04-arm
-            shard: '--shard=2/2'
+            shard: '--shard=2/3'
+          - os: ubuntu-26.04-arm
+            shard: '--shard=3/3'
         exclude:
           - os: ${{ github.event_name == 'merge_group' && 'windows-latest' || '' }}
 
@@ -831,6 +839,8 @@ jobs:
       - test-fixtures
       - test-e2e
       - ui-templates-generated
+    permissions:
+      statuses: read
     steps:
       - name: Check required jobs
         env:
@@ -844,6 +854,28 @@ jobs:
             fi
           done
           echo "All required jobs passed or were skipped."
+
+      - name: Wait for Vercel CI
+        if: needs.changes.outputs.vercel == 'true' && (needs.changes.outputs.src == 'true' || needs.changes.outputs.docs == 'true' || needs.changes.outputs.deps == 'true') && (github.event_name != 'merge_group' || needs.gate.outputs.full == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+        run: |
+          deadline=$((SECONDS + 2400))
+          while true; do
+            status=$(timeout 30 gh api --paginate --slurp "repos/$REPO/commits/$SHA/statuses?per_page=100" | jq -r '[.[][] | select(.context == "Vercel CI" and .creator.login == "vercel[bot]")][0] // {} | "\(.state // "") \(.target_url // "")"') || status=""
+            read -r state url <<< "$status"
+            case "$state" in
+              success) echo "Vercel CI passed: $url"; break ;;
+              failure|error) echo "::error::Vercel CI failed: $url"; exit 1 ;;
+            esac
+            if (( SECONDS > deadline )); then
+              echo "::error::Timed out waiting for the Vercel CI status on $SHA"
+              exit 1
+            fi
+            sleep 20
+          done
 
   pack-nightly:
     permissions:

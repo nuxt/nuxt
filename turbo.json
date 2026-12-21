@@ -67,17 +67,24 @@
       "outputs": ["test/fixtures/*/.nuxt/**"],
       "tags": ["ci:cpus:4"]
     },
-    "//#lint": {
-      "tags": ["ci", "ci:cpus:4"]
+    "//#lint": {},
+    "//#lint:ci": {
+      "dependsOn": ["//#dev:prepare"],
+      "tags": ["ci", "ci:cpus:8"]
     },
     "//#lint:docs": {
       "tags": ["ci"]
     },
     "//#lint:knip": {
-      "dependsOn": ["//#dev:prepare", "//#test:prepare"]
+      "dependsOn": ["//#dev:prepare", "//#test:prepare"],
+      "tags": ["ci", "ci:cpus:4"]
     },
     "//#lint:knip:production": {
-      "dependsOn": ["//#dev:prepare", "//#test:prepare"]
+      "dependsOn": ["//#dev:prepare", "//#test:prepare"],
+      "tags": ["ci", "ci:cpus:4"]
+    },
+    "//#lint:monorepo": {
+      "tags": ["ci"]
     },
     "//#typecheck": {
       "tags": ["ci", "ci:cpus:4"]
@@ -102,6 +109,10 @@
       "tags": ["ci"]
     },
     "//#test:engines": {
+      "tags": ["ci"]
+    },
+    "//#check:public-api": {
+      "dependsOn": ["@nuxt/kit#build", "@nuxt/schema#build", "nuxt#build"],
       "tags": ["ci"]
     }
   }
