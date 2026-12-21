@@ -135,14 +135,15 @@ const NuxtIsland = defineComponent({
     // but only for as long as the island has the props it was rendered with.
     let inert = false
     let appliedResponses = 0
-    let newerTree: VNode | undefined
+    // A response applied during hydration, shown once mounted unless a later one or other props replace it.
+    let deferred: { tree: VNode | undefined, applied: number, key: string } | undefined
     if (import.meta.client) {
       watch(islandKey, () => { inert = false })
       watch(error, (value) => { if (value && !inert) { tree!.value = undefined } })
       onMounted(() => {
-        if (newerTree) {
-          tree!.value = newerTree
-          newerTree = undefined
+        if (deferred) {
+          if (deferred.applied === appliedResponses && deferred.key === islandKey.value) { tree!.value = deferred.tree }
+          deferred = undefined
         } else if (inert) {
           fetchComponent(true)
         }
@@ -172,7 +173,7 @@ const NuxtIsland = defineComponent({
         const applied = appliedResponses
         const deferNewer = (domToVNode: typeof import('./vnode/client')['domToVNode']) => {
           if (applied === appliedResponses) { return false }
-          newerTree = tree!.value
+          deferred = { tree: tree!.value, applied: appliedResponses, key: islandKey.value }
           tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
           return true
         }
