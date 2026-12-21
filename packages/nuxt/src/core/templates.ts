@@ -90,7 +90,7 @@ export const islandSlotsServerTemplate: NuxtTemplate = {
   filename: 'island-slots.server.mjs',
   dependsOn: [],
   getContents: ctx => ctx.nuxt.options.experimental.componentIslands
-    ? `export { renderIslandSlots } from ${JSON.stringify(resolve(distDir, 'islands-v2/runtime/utils/render-island-slots'))}`
+    ? genExport(resolve(distDir, 'islands-v2/runtime/utils/render-island-slots'), ['renderIslandSlots'])
     : 'export const renderIslandSlots = () => null',
 }
 export const islandSsrClientTemplate: NuxtTemplate = {
@@ -102,7 +102,7 @@ export const islandSsrServerTemplate: NuxtTemplate = {
   filename: 'island-ssr.server.mjs',
   dependsOn: [],
   getContents: ctx => ctx.nuxt.options.experimental.componentIslands
-    ? `export { prerenderRoutes, useRequestFetch } from ${JSON.stringify(resolve(distDir, 'app/composables/ssr'))}`
+    ? genExport(resolve(distDir, 'app/composables/ssr'), ['prerenderRoutes', 'useRequestFetch'])
     : 'export const prerenderRoutes = () => {}\nexport const useRequestFetch = () => undefined',
 }
 // TODO: Use an alias
