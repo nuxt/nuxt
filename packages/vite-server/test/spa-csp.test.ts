@@ -232,6 +232,13 @@ describe('vite-server static SPA CSP', () => {
     expect(out2).toContain(`<style nonce="${nonce2}">.a{}</style>`)
     expect(out2).toContain(`<script nonce="${nonce2}">window.tpl="<style>.x{}</style>"</script>`)
 
+    const existing = ['nonce src="/a.js"', 'src="/a.js" nonce', 'nonce="a"src="/a.js"', 'nonce = a src="/a.js"']
+    for (const attrs of existing) {
+      const { html: replaced, nonce: fresh } = applyDevSpaCsp(`<script ${attrs}></script>`, nuxt, new Headers())
+      expect(replaced.match(/<script[^>]*>/)![0].replace(/\s+/g, ' ')).toBe(`<script src="/a.js" nonce="${fresh}">`)
+    }
+    expect(applyDevSpaCsp('<script nonce-id="a" src="/a.js"></script>', nuxt, new Headers()).html).toContain('nonce-id="a" src="/a.js" nonce=')
+
     const slashHtml = '<html><head><meta charset="utf-8"></head><body><script type="application/json">{}</script/><script type="module" src="/entry.js"></script></body></html>'
     const headers3 = new Headers()
     const { html: out3, nonce: nonce3 } = applyDevSpaCsp(slashHtml, nuxt, headers3)

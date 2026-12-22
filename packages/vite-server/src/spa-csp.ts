@@ -9,7 +9,7 @@ import { collectIntegrityTokens, compileCspPolicy, renderHashTemplate } from 'nu
 
 const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
 // also matches quoted values, so that text inside one is kept when `$1` replaces each match
-const NONCE_ATTR_RE = /("[^"]*"|'[^']*')|\snonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
+const NONCE_ATTR_RE = /("[^"]*"|'[^']*')|(?<=\s)nonce(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)|(?=[\s/]|$))/gi
 
 interface CompiledSpaCsp {
   enabled: boolean
@@ -188,21 +188,10 @@ export function applyDevSpaCsp (
       if (tagName === 'meta' && parsed.get('property') === 'csp-nonce') {
         return ''
       }
-      if (tagName === 'script') {
-        if (!isExecutableScriptType(parsed.get('type'))) { return fullTag }
-        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '$1')
-        return `<script${cleanAttrs} nonce="${nonce}">`
-      }
-      if (tagName === 'style') {
-        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '$1')
-        return `<style${cleanAttrs} nonce="${nonce}">`
-      }
-      if (tagName === 'link') {
-        if (!isEligibleLinkAttrs(parsed).eligible) { return fullTag }
-        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '$1')
-        return `<link${cleanAttrs} nonce="${nonce}">`
-      }
-      return fullTag
+      const needsNonce = tagName === 'style'
+        || (tagName === 'script' && isExecutableScriptType(parsed.get('type')))
+        || (tagName === 'link' && isEligibleLinkAttrs(parsed).eligible)
+      return needsNonce ? `<${tagName}${attrs.replace(NONCE_ATTR_RE, '$1').trimEnd()} nonce="${nonce}">` : fullTag
     })
     stamped = insertMetaTag(stamped, `<meta property="csp-nonce" nonce="${nonce}">`)
     setHeaders(policy.nonceParts.join(nonce))
