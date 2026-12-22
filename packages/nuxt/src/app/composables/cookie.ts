@@ -1,10 +1,8 @@
 import type { Ref, WatchHandle } from 'vue'
-import { customRef, getCurrentScope, onScopeDispose, ref, unref, watch } from 'vue'
+import { customRef, getCurrentScope, onScopeDispose, ref, toRaw, unref, watch } from 'vue'
 import { parse, parseSetCookie, serialize } from 'cookie-es'
 import type { CookieSerializeOptions } from '../types/cookie'
 import type { NuxtRequestEvent } from '@nuxt/schema'
-import { isEqual } from 'ohash'
-import { klona } from 'klona'
 import type { NuxtApp } from '../nuxt'
 import { tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { useRequestEvent } from './ssr'
@@ -317,6 +315,68 @@ function resolveCookieOptions<T> (name: string, _opts?: UseCookieOptions<T>) {
   return opts
 }
 
+const UNENCODED = /* @__PURE__ */ Symbol('unencoded')
+const ENCODE_ERROR = /* @__PURE__ */ Symbol('encode-error')
+const RAW_VALUE = /* @__PURE__ */ Symbol('raw-value')
+
+type EncodedValue = string | undefined | typeof ENCODE_ERROR
+
+interface EncodedSnapshot {
+  value: unknown
+  encoded: EncodedValue | typeof UNENCODED
+}
+
+function encodeValue (encode: CookieEncoder<any>, value: unknown): string | undefined {
+  return value === null || value === undefined ? undefined : encode(value)
+}
+
+function tryEncodeValue (encode: CookieEncoder<any>, value: unknown): EncodedValue {
+  try {
+    return encodeValue(encode, value)
+  } catch {
+    return ENCODE_ERROR
+  }
+}
+
+function isPrimitive (value: unknown): boolean {
+  return (typeof value !== 'object' && typeof value !== 'function') || value === null
+}
+
+function createSnapshot (value: unknown, encode: CookieEncoder<any>, encoded?: EncodedValue): EncodedSnapshot {
+  if (encoded !== undefined) {
+    return { value, encoded }
+  }
+  if (value === null || value === undefined) {
+    return { value, encoded: undefined }
+  }
+  return {
+    value,
+    encoded: isPrimitive(value) ? UNENCODED : tryEncodeValue(encode, value),
+  }
+}
+
+function resolveSnapshotEncoded (snapshot: EncodedSnapshot, encode: CookieEncoder<any>): EncodedValue {
+  if (snapshot.encoded === UNENCODED) {
+    snapshot.encoded = tryEncodeValue(encode, snapshot.value)
+  }
+  return snapshot.encoded
+}
+
+function isSnapshotEqual (snapshot: EncodedSnapshot, current: unknown, encode: CookieEncoder<any>): boolean {
+  if (isPrimitive(current) && (
+    Object.is(current, snapshot.value)
+    || ((current === null || current === undefined) && (snapshot.value === null || snapshot.value === undefined))
+  )) {
+    return true
+  }
+  const previousEncoded = resolveSnapshotEncoded(snapshot, encode)
+  const currentEncoded = tryEncodeValue(encode, current)
+  if (previousEncoded === ENCODE_ERROR && currentEncoded === ENCODE_ERROR) {
+    return Object.is(toRaw(current), toRaw(snapshot.value))
+  }
+  return previousEncoded !== ENCODE_ERROR && currentEncoded !== ENCODE_ERROR && previousEncoded === currentEncoded
+}
+
 function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCookie<T> {
   let opts = resolveCookieOptions(name, _opts)
   let instance: $Cookie<any> = (opts.$cookie as $Cookie<any>) ?? $cookie
@@ -332,20 +392,25 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
 
   const readInitialValue = () => {
     const hasCookie = opts.filter!(name) && instance.has(name)
+    const raw = hasCookie ? readCookieJar()[name] : undefined
     const decoded = hasCookie ? instance.get(name, { ...opts, default: undefined } as any) : undefined
     const delay = getDelay()
     const hasExpired = delay !== undefined && delay <= 0
-    const value = klona(hasExpired ? undefined : decoded ?? opts.default?.())
+    const value = hasExpired ? undefined : decoded ?? unref(opts.default?.())
     const shouldWrite = import.meta.client && !opts.readonly && (
       hasCookie
         ? hasExpired || decoded === undefined || decoded === null
-        : hasExpired ? opts.default !== undefined : unref(value) !== undefined && unref(value) !== null
+        : hasExpired ? opts.default !== undefined : value !== undefined && value !== null
     )
-    return { hasCookie, decoded, delay, hasExpired, value, shouldWrite }
+    return { hasCookie, raw, decoded, delay, hasExpired, value, shouldWrite }
   }
 
-  const { hasCookie, decoded, delay, hasExpired, value: cookieValue, shouldWrite: shouldSetInitialClientCookie } = readInitialValue()
-  const cookies: Record<string, unknown> = { [name]: decoded }
+  const { hasCookie, raw, decoded, delay, hasExpired, value: cookieValue, shouldWrite: shouldSetInitialClientCookie } = readInitialValue()
+  const initialSnapshot = opts.readonly
+    ? undefined
+    : hasCookie && decoded === null
+      ? { value: RAW_VALUE, encoded: raw }
+      : createSnapshot(decoded, opts.encode)
   let sync: CreatedCookie<T>['sync'] = () => {}
 
   let assignedSinceWrite = false
@@ -353,7 +418,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   const serverKey = import.meta.server ? cookieKey(name, opts) : ''
   const initialImperativeSeq = import.meta.server ? getImperativeServerWriteSeq(nuxtApp, serverKey) : 0
   let lastImperativeSeq = initialImperativeSeq
-  let valueAtLastServerTouch: unknown = klona(cookieValue)
+  let serverTouchSnapshot: EncodedSnapshot | undefined
 
   const isExpiring = import.meta.client && !!(opts.expires || (delay && !hasExpired))
 
@@ -361,21 +426,28 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   const cookie = isExpiring
     ? cookieRef<T | undefined>(cookieValue, delay, getDelay, opts.watch && opts.watch !== 'shallow')
     : import.meta.server
-      ? cookieServerRef<T | undefined>(name, cookieValue, opts, nuxtApp, (newValue) => {
+      ? cookieServerRef<T | undefined>(name, cookieValue, opts, nuxtApp, (newValue, encoded) => {
           assignedSinceWrite = true
           const seq = getImperativeServerWriteSeq(nuxtApp, serverKey)
           if (seq > initialImperativeSeq) {
             assignedAfterImperative = true
           }
           lastImperativeSeq = seq
-          valueAtLastServerTouch = klona(newValue)
+          if (!opts.readonly) {
+            serverTouchSnapshot = createSnapshot(newValue, opts.encode, encoded)
+          }
         })
       : ref<T | undefined>(cookieValue)
 
-  if (import.meta.server && !opts.readonly && !hasCookie) {
-    const initialValue = cookie.value
-    if (initialValue !== undefined && initialValue !== null) {
-      updateServerCookieJar(nuxtApp, name, opts.encode(initialValue as T))
+  if (import.meta.server && !opts.readonly) {
+    if (!hasCookie && cookieValue !== undefined && cookieValue !== null) {
+      const encoded = encodeValue(opts.encode, cookieValue)
+      updateServerCookieJar(nuxtApp, name, encoded)
+      serverTouchSnapshot = createSnapshot(cookieValue, opts.encode, encoded)
+    } else if (hasCookie && !hasExpired && decoded !== undefined && decoded !== null) {
+      serverTouchSnapshot = initialSnapshot
+    } else {
+      serverTouchSnapshot = createSnapshot(cookieValue, opts.encode)
     }
   }
 
@@ -385,10 +457,26 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
 
   if (import.meta.client) {
     let skipRefresh = false
+    let lastSnapshot = initialSnapshot
+    let lastRaw = raw
+    let lastRawValue: unknown = cookie.value
     const broadcastSource = `${broadcastTabId}:${++nextBroadcastSourceId}`
+    const isDecodeOnly = () => opts.readonly || (opts.encode === stringCookieSerializer.encode && opts.decode !== stringCookieSerializer.decode)
+
+    const isValueUnchanged = (nextValue: unknown, nextRaw: string | undefined, sameDecode = true) => {
+      if (Object.is(nextValue, cookie.value)) { return true }
+      if (!sameDecode) { return false }
+      if (isDecodeOnly()) {
+        return nextRaw !== undefined && nextRaw === lastRaw && Object.is(cookie.value, lastRawValue)
+      }
+      const nextEncoded = tryEncodeValue(opts.encode, nextValue)
+      const currentEncoded = tryEncodeValue(opts.encode, cookie.value)
+      return nextEncoded !== ENCODE_ERROR && nextEncoded === currentEncoded
+    }
+
     const callback = (force = false) => {
       if (!force) {
-        if (opts.readonly || isEqual(cookie.value, cookies[name])) { return }
+        if (opts.readonly || isSnapshotEqual(lastSnapshot!, cookie.value, opts.encode)) { return }
       }
       const previousSource = activeBroadcastSource
       activeBroadcastSource = broadcastSource
@@ -397,25 +485,43 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       } finally {
         activeBroadcastSource = previousSource
       }
-      cookies[name] = klona(cookie.value)
+      lastSnapshot = createSnapshot(cookie.value, opts.encode)
+      if (isDecodeOnly()) {
+        lastRaw = isExpiredWrite(opts) ? undefined : encodeValue(opts.encode, cookie.value)
+        lastRawValue = cookie.value
+      }
     }
 
     let cookieWatcher: WatchHandle | undefined
+    let incomingRaw: string | undefined
 
     const handleChange = (value: T | undefined) => {
-      if (!opts.filter!(name)) { value = undefined }
-      if (!isExpiring && isEqual(value, cookie.value)) { return }
+      const matchesFilter = opts.filter!(name)
+      const nextRaw = matchesFilter ? incomingRaw : undefined
+      incomingRaw = undefined
+      if (!matchesFilter) { value = undefined }
+      if (!isExpiring && isValueUnchanged(value, nextRaw)) { return }
       if (cookieWatcher && (isExpiring || !Object.is(value, cookie.value))) {
         skipRefresh = true
       }
       cookie.value = value
-      cookies[name] = klona(value)
+      lastRaw = nextRaw
+      lastRawValue = cookie.value
+      if (!opts.readonly) {
+        lastSnapshot = createSnapshot(value, opts.encode)
+      }
     }
 
     const previousListenerSource = activeBroadcastSource
     activeBroadcastSource = broadcastSource
     try {
-      instance.onChange(name, handleChange, { decode: raw => opts.decode(raw) })
+      instance.onChange(name, handleChange, {
+        decode: (raw) => {
+          const decoded = opts.decode(raw)
+          incomingRaw = raw ?? undefined
+          return decoded
+        },
+      })
     } finally {
       activeBroadcastSource = previousListenerSource
     }
@@ -443,62 +549,68 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
 
     if (shouldSetInitialClientCookie) {
       callback(shouldSetInitialClientCookie)
-    } else if (!hasCookie) {
-      cookies[name] = klona(cookie.value)
+    } else if (!hasCookie && !opts.readonly) {
+      lastSnapshot = createSnapshot(cookie.value, opts.encode)
     }
 
     sync = (nextOpts) => {
-      const unsaved = !opts.readonly && !isEqual(cookie.value, cookies[name])
+      const unsaved = !opts.readonly && !isSnapshotEqual(lastSnapshot!, cookie.value, opts.encode)
       // a nested change that the watcher will not write is kept instead of overwritten
       const keepLocal = unsaved && opts.watch !== true
       if (unsaved && !keepLocal) { callback() }
+      const prevDecode = opts.decode
+      const prevEncode = opts.encode
       opts = resolveCookieOptions(name, nextOpts)
       instance = (opts.$cookie as $Cookie<any>) ?? $cookie
+      if (lastSnapshot && opts.encode !== prevEncode) {
+        resolveSnapshotEncoded(lastSnapshot, prevEncode)
+      }
       if (keepLocal || !opts.filter!(name) || !isWriteVisibleToDocument(opts)) { return }
       const next = readInitialValue()
-      const nextValue = unref(next.value)
+      const nextValue = next.value
       // the setter is what restarts the expiration timer, so a cookie that has to be written back
       // goes through it even when the value has not changed
-      if (!isEqual(cookie.value, nextValue) || next.shouldWrite) {
+      if (!isValueUnchanged(nextValue, next.raw, prevDecode === opts.decode) || next.shouldWrite) {
         if (cookieWatcher && (isExpiring || !Object.is(nextValue, cookie.value))) {
           skipRefresh = true
         }
         cookie.value = nextValue
       }
+      lastRaw = next.raw
+      lastRawValue = cookie.value
       if (next.shouldWrite) {
         callback(true)
-      } else {
-        cookies[name] = klona(!next.hasCookie ? cookie.value : next.decoded)
+      } else if (!opts.readonly) {
+        lastSnapshot = createSnapshot(!next.hasCookie ? cookie.value : next.decoded, opts.encode)
       }
     }
   } else if (import.meta.server) {
     const writeCookieValue = () => {
-      const valueIsSame = isEqual(cookie.value, cookies[name])
+      if (opts.readonly) { return }
+      const valueIsSame = isSnapshotEqual(initialSnapshot!, cookie.value, opts.encode)
 
-      if (
-        opts.readonly
-        || (valueIsSame && !opts.refresh && !assignedAfterImperative)
-      ) { return }
+      if (valueIsSame && !opts.refresh && !assignedAfterImperative) { return }
 
       nuxtApp._cookiesChanged ||= {}
       if (valueIsSame && opts.refresh && !assignedAfterImperative && !nuxtApp._cookiesChanged[serverKey]) {
         return
       }
 
-      if (getImperativeServerWriteSeq(nuxtApp, serverKey) > lastImperativeSeq && isEqual(cookie.value, valueAtLastServerTouch)) {
+      if (getImperativeServerWriteSeq(nuxtApp, serverKey) > lastImperativeSeq && isSnapshotEqual(serverTouchSnapshot!, cookie.value, opts.encode)) {
         return
       }
 
+      const encoded = encodeValue(opts.encode, cookie.value)
       nuxtApp._cookies ||= {}
       if (serverKey in nuxtApp._cookies) {
+        const previous = nuxtApp._cookies[serverKey]
         // do not append a second `set-cookie` header
-        if (isEqual(cookie.value, nuxtApp._cookies[serverKey])) { return }
+        if (encoded === previous) { return }
         // warn in dev mode
         if (import.meta.dev) {
-          stateDiagnostics.NUXT_E7006({ name, previous: opts.encode(nuxtApp._cookies[serverKey] as any), next: opts.encode(cookie.value as any) })
+          stateDiagnostics.NUXT_E7006({ name, previous: String(previous), next: String(encoded) })
         }
       }
-      nuxtApp._cookies[serverKey] = cookie.value
       const previousNuxtApp = activeServerNuxtApp
       activeServerNuxtApp = nuxtApp
       internalServerWrite = true
@@ -508,17 +620,18 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
         internalServerWrite = false
         activeServerNuxtApp = previousNuxtApp
       }
+      nuxtApp._cookies[serverKey] = encoded
     }
 
-    let valueAtLastWrite = cookies[name]
+    let lastWriteSnapshot = initialSnapshot
     const writeFinalCookieValue = () => {
       if (!nuxtApp.ssrContext?.['~headersSent']) {
         writeCookieValue()
-      } else if (import.meta.dev && !opts.readonly && (!isEqual(cookie.value ?? null, valueAtLastWrite ?? null) || (opts.refresh && assignedSinceWrite))) {
+      } else if (import.meta.dev && !opts.readonly && (!isSnapshotEqual(lastWriteSnapshot!, cookie.value, opts.encode) || (opts.refresh && assignedSinceWrite))) {
         stateDiagnostics.NUXT_E7012({ name })
       }
-      if (import.meta.dev) {
-        valueAtLastWrite = klona(cookie.value)
+      if (import.meta.dev && !opts.readonly) {
+        lastWriteSnapshot = createSnapshot(cookie.value, opts.encode)
       }
       assignedSinceWrite = false
     }
@@ -848,7 +961,7 @@ function cookieRef<T> (value: T | undefined, initialDelay: number | undefined, g
  * This is required for the `refresh` option to ensure the cookie is
  * re-written on SSR even when the value remains unchanged.
  */
-function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookieOptions<any> & { encode: (value: any) => string }, nuxtApp: NuxtApp, onAssign: (value: unknown) => void) {
+function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookieOptions<any> & { encode: (value: any) => string }, nuxtApp: NuxtApp, onAssign: (value: unknown, encoded: string | undefined) => void) {
   const internalRef = ref(value)
 
   return customRef((track, trigger) => {
@@ -858,11 +971,13 @@ function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookie
         return internalRef.value
       },
       set (newValue) {
+        let encoded: string | undefined
         if (!opts.readonly) {
-          updateServerCookieJar(nuxtApp, name, newValue === null || newValue === undefined ? undefined : opts.encode(newValue))
+          encoded = encodeValue(opts.encode, newValue)
+          updateServerCookieJar(nuxtApp, name, encoded)
         }
 
-        onAssign(newValue)
+        onAssign(newValue, encoded)
         nuxtApp._cookiesChanged ||= {}
         nuxtApp._cookiesChanged[cookieKey(name, opts)] = true
         internalRef.value = newValue
@@ -967,7 +1082,7 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
   const write = (name: string, value: unknown, opts?: CookieMethodOptions) => {
     const { encode } = resolveCodec(defaults, opts)
     const { serializer: _serializer, encode: _encode, decode: _decode, default: _default, ...options } = { ...defaults, ...opts }
-    const encoded = value === null || value === undefined ? undefined : encode(value)
+    const encoded = encodeValue(encode, value)
     const expires = resolveExpires(options.expires)
     const writeOpts = { path: baseCookieOptions.path, ...options, expires }
     const expired = isExpiredWrite(writeOpts)
