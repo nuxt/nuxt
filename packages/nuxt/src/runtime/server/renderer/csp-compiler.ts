@@ -412,7 +412,13 @@ function buildHashTemplate (
 /** Compile resolved CSP options into a flat, pre-serialized policy. */
 export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileCspContext): CompiledCSPPolicy {
   const { header: reportingEndpoints, defaultGroup: defaultReportGroup } = serializeReportingEndpoints(options.reporting)
-  const nonceTargets = options.nonce === false ? undefined : options.nonce.directives
+  // module sources can split `script-src-elem` from `script-src`, which then applies to `<script>` in its place
+  const nonceTargets = options.nonce === false
+    ? undefined
+    : options.nonce.directives?.flatMap((key) => {
+        const split = `${key}-elem` as CSPNonceDirective
+        return FALLBACK_DIRECTIVES[split] && options.directives[split] === undefined ? [key, split] : [key]
+      })
   const ssrDirectives = normalizeDirectives(options.preset, options.directives, context, { defaultReportGroup, nonceTargets })
   const hashDirectives = normalizeDirectives(options.preset, options.directives, context, { forHashMode: true, defaultReportGroup, nonceTargets })
 
