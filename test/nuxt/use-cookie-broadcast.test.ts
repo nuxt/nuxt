@@ -116,4 +116,28 @@ describe('useCookie without cookieStore', () => {
 
     expect(cookie.value).toEqual({ score: 1 })
   })
+
+  it('updates a readonly cookie with decode-only object values via BroadcastChannel', async () => {
+    const name = 'broadcast-readonly-decode-only'
+    scope = effectScope()
+    const reader = scope.run(() => useCookie(name, {
+      readonly: true,
+      decode: value => value ? { raw: value } : undefined,
+    }))!
+
+    const first = nextBroadcast(name)
+    $cookie.set(name, 'first')
+    await first
+    expect(reader.value).toEqual({ raw: 'first' })
+
+    const second = nextBroadcast(name)
+    $cookie.set(name, 'second')
+    await second
+    expect(reader.value).toEqual({ raw: 'second' })
+
+    const removed = nextBroadcast(name)
+    $cookie.remove(name)
+    await removed
+    expect(reader.value).toBeUndefined()
+  })
 })

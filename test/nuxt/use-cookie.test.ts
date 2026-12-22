@@ -429,6 +429,82 @@ describe('useCookie', () => {
       vi.useRealTimers()
     }
   })
+
+  it('should support custom class instances with a custom serializer', async () => {
+    const encode = vi.fn((value: Intl.Locale) => value.toString())
+    const serializer = {
+      decode: (value: string | null | undefined) => new Intl.Locale(value!),
+      encode,
+    }
+
+    const withDefault = useCookie<Intl.Locale | undefined>('class-locale-default', {
+      serializer,
+      default: () => new Intl.Locale('de-DE'),
+    })
+    expect(withDefault.value).toBeInstanceOf(Intl.Locale)
+    expect(withDefault.value?.toString()).toBe('de-DE')
+    expect(document.cookie).toContain('class-locale-default=de-DE')
+
+    withDefault.value = new Intl.Locale('fr-FR')
+    await nextTick()
+    expect(withDefault.value).toBeInstanceOf(Intl.Locale)
+    expect(withDefault.value?.toString()).toBe('fr-FR')
+    expect(document.cookie).toContain('class-locale-default=fr-FR')
+
+    withDefault.value = undefined
+    await vi.waitFor(() => expect(document.cookie).not.toContain('class-locale-default='))
+    expect(encode.mock.calls.every(([value]) => value instanceof Intl.Locale)).toBe(true)
+
+    document.cookie = 'class-date-read=2026-01-02T03%3A04%3A05.000Z'
+    await nextTick()
+    const fromCookie = useCookie('class-date-read', {
+      decode: value => new Date(decodeURIComponent(value!)),
+      encode: value => encodeURIComponent(value.toISOString()),
+    })
+    expect(fromCookie.value).toBeInstanceOf(Date)
+    expect(fromCookie.value?.toISOString()).toBe('2026-01-02T03:04:05.000Z')
+
+    fromCookie.value = new Date('2027-06-07T08:09:10.000Z')
+    await nextTick()
+    expect(fromCookie.value).toBeInstanceOf(Date)
+    expect(document.cookie).toContain('class-date-read=' + encodeURIComponent('2027-06-07T08:09:10.000Z'))
+  })
+
+  it('should update a readonly cookie with decode-only object and class values via CookieStore', async () => {
+    const name = 'readonly-decode-only-cookiestore'
+    document.cookie = `${name}=first`
+    const className = 'readonly-class-cookiestore'
+    document.cookie = `${className}=de-DE`
+    await nextTick()
+
+    const scope = effectScope()
+    const [cookie, locale] = scope.run(() => [
+      useCookie(name, {
+        readonly: true,
+        decode: value => value ? { raw: value } : undefined,
+      }),
+      useCookie(className, {
+        readonly: true,
+        decode: value => value ? new Intl.Locale(value) : undefined,
+      }),
+    ])!
+    onTestFinished(() => scope.stop())
+
+    expect(cookie.value).toEqual({ raw: 'first' })
+    expect(locale.value).toBeInstanceOf(Intl.Locale)
+    expect(locale.value?.toString()).toBe('de-DE')
+
+    cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [{ name, value: 'second' }], deleted: [] }))
+    expect(cookie.value).toEqual({ raw: 'second' })
+
+    cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [{ name: className, value: 'fr-FR' }], deleted: [] }))
+    expect(locale.value).toBeInstanceOf(Intl.Locale)
+    expect(locale.value?.toString()).toBe('fr-FR')
+
+    cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [], deleted: [{ name }, { name: className }] }))
+    expect(cookie.value).toBeUndefined()
+    expect(locale.value).toBeUndefined()
+  })
 })
 
 describe('useCookie expiration timeout', () => {
@@ -934,5 +1010,41 @@ describe('useCookie outside components', () => {
     expect(liveCookieListeners()).toBe(2)
     scope.stop()
     expect(liveCookieListeners()).toBe(0)
+  })
+
+  it('should update a readonly cookie with decode-only object values on sync', async () => {
+    const name = 'outside-component-readonly-decode-only'
+    const decode = (value: string | null | undefined) => value ? { raw: value } : undefined
+    document.cookie = `${name}=first`
+    await nextTick()
+
+    const cookie = useCookie(name, { readonly: true, decode })
+    expect(cookie.value).toEqual({ raw: 'first' })
+
+    await nextTick()
+    document.cookie = `${name}=second`
+    expect(useCookie(name, { readonly: true, decode })).toBe(cookie)
+    expect(cookie.value).toEqual({ raw: 'second' })
+
+    await nextTick()
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+    expect(useCookie(name, { readonly: true, decode })).toBe(cookie)
+    expect(cookie.value).toBeUndefined()
+  })
+
+  it('should apply a changed decoder on sync even when the encoded value matches', async () => {
+    const name = 'outside-component-codec-sync'
+    document.cookie = `${name}=1`
+    await nextTick()
+
+    const first = useCookie(name)
+    expect(first.value).toBe('1')
+
+    const numeric = useCookie(name, {
+      decode: value => Number(value),
+      encode: String,
+    })
+    expect(numeric).toBe(first)
+    expect(numeric.value).toBe(1)
   })
 })

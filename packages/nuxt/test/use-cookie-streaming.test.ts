@@ -250,4 +250,92 @@ describe('useCookie in a streamed render', () => {
 
     expect(setCookies()).toEqual(['shared=; Max-Age=0; Path=/'])
   })
+
+  it('supports custom class instances with a custom serializer on the server', async () => {
+    nuxtApp.ssrContext.event.req = new Request('http://localhost/', {
+      headers: { cookie: 'locale-unchanged=de-DE; locale-updated=de-DE; locale-cleared=de-DE' },
+    })
+
+    const encode = vi.fn((value: Intl.Locale) => value.toString())
+    const serializer = {
+      decode: (value: string | null | undefined) => new Intl.Locale(value!),
+      encode,
+    }
+
+    const unchanged = useCookie('locale-unchanged', { serializer })
+    expect(unchanged.value).toBeInstanceOf(Intl.Locale)
+    expect(unchanged.value?.toString()).toBe('de-DE')
+
+    const updated = useCookie('locale-updated', { serializer })
+    const duplicate = useCookie('locale-updated', { serializer })
+    updated.value = new Intl.Locale('fr-FR')
+    duplicate.value = new Intl.Locale('fr-FR')
+
+    const withDefault = useCookie('locale-default', {
+      serializer,
+      default: () => new Intl.Locale('en-US'),
+    })
+    expect(withDefault.value).toBeInstanceOf(Intl.Locale)
+
+    const cleared = useCookie('locale-cleared', { serializer })
+    cleared.value = undefined
+
+    await finishRender()
+
+    expect(setCookies().sort()).toEqual([
+      'locale-cleared=; Max-Age=0; Path=/',
+      'locale-default=en-US; Path=/',
+      'locale-updated=fr-FR; Path=/',
+    ])
+    expect(warn.mock.calls.filter(args => args.join(' ').includes('NUXT_E7006'))).toHaveLength(0)
+    expect(encode.mock.calls.every(([value]) => value instanceof Intl.Locale)).toBe(true)
+  })
+
+  it('does not rewrite decoded values whose serialized representation is unchanged', async () => {
+    nuxtApp.ssrContext.event.req = new Request('http://localhost/', {
+      headers: { cookie: 'projected=one' },
+    })
+    const serializer = {
+      decode: (value: string | null | undefined) => ({ stored: value!, local: 0 }),
+      encode: (value: { stored: string, local: number }) => value.stored,
+    }
+
+    const cookie = useCookie('projected', { serializer })
+    cookie.value = { stored: 'one', local: 1 }
+
+    await finishRender()
+
+    expect(cookie.value).toEqual({ stored: 'one', local: 1 })
+    expect(setCookies()).toEqual([])
+    expect(lateWrites()).toBe(0)
+  })
+
+  it('reports NUXT_E7006 with encoded strings when conflicting class instances are written', async () => {
+    const serializer = {
+      decode: (value: string | null | undefined) => new Intl.Locale(value!),
+      encode: (value: Intl.Locale) => value.toString(),
+    }
+
+    const first = useCookie('locale-conflict', { serializer })
+    const second = useCookie('locale-conflict', { serializer })
+    first.value = new Intl.Locale('de-DE')
+    second.value = new Intl.Locale('fr-FR')
+
+    await finishRender()
+
+    const conflictWarnings = warn.mock.calls.filter(args => args.join(' ').includes('NUXT_E7006'))
+    expect(conflictWarnings).toHaveLength(1)
+    expect(conflictWarnings[0]!.join(' ')).toContain('`de-DE`')
+    expect(conflictWarnings[0]!.join(' ')).toContain('`fr-FR`')
+  })
+
+  it('reports NUXT_E7012 without throwing when an object cookie becomes unencodable after headers are sent', async () => {
+    const cookie = useCookie<Record<string, any>>('circular', { serializer: 'json' })
+    cookie.value = { count: 1 }
+    sendHeaders()
+    cookie.value!.self = cookie.value
+
+    await finishRender()
+    expect(lateWrites()).toBe(1)
+  })
 })
