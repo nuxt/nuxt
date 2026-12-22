@@ -5,7 +5,7 @@ import { withLeadingSlash, withTrailingSlash, withoutLeadingSlash, withoutTraili
 import type { Plugin } from 'vite'
 import { extractStaticHtmlHashes, isExecutableScriptType, isWithinDir, resolveCspRendererConfig } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, CompiledCSPPolicy, Nuxt } from '@nuxt/schema'
-import { compileCspPolicy, renderHashTemplate } from 'nuxt/internal/renderer/csp-compiler'
+import { collectIntegrityTokens, compileCspPolicy, renderHashTemplate } from 'nuxt/internal/renderer/csp-compiler'
 
 const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
 const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
@@ -53,9 +53,7 @@ function insertMetaTag (html: string, tag: string): string {
 
 function isEligibleLinkAttrs (attrs: string): { eligible: boolean, isScript: boolean } {
   const relMatch = REL_ATTR_RE.exec(attrs)
-  const rel = (relMatch?.[1] ?? relMatch?.[2] ?? '').trim().toLowerCase()
-  if (!rel) { return { eligible: false, isScript: false } }
-  const tokens = rel.split(/\s+/)
+  const tokens = (relMatch?.[1] ?? relMatch?.[2] ?? '').toLowerCase().split(/[\t\n\f\r ]+/)
   if (tokens.includes('modulepreload')) {
     return { eligible: true, isScript: true }
   }
@@ -92,14 +90,6 @@ function resolveAssetKey (url: string, basePrefix: string, cdnPrefix: string, do
 function buildAssetsKey (nuxt: Nuxt, file: string): string {
   const buildAssetsDir = withTrailingSlash(withoutLeadingSlash(nuxt.options.app.buildAssetsDir || '/_nuxt/'))
   return isWithinDir(file, buildAssetsDir) ? file.slice(buildAssetsDir.length) : file
-}
-
-function collectIntegrityTokens (integrity: string, target: Set<string>): void {
-  for (const token of integrity.trim().split(/\s+/)) {
-    if (token) {
-      target.add(`'${token}'`)
-    }
-  }
 }
 
 /** Find the closing `>` of an opening tag starting at `start`, respecting quoted attribute values. */
@@ -217,7 +207,7 @@ export function applyStaticSpaCsp (
       if (!src) { return fullTag }
       const hash = lookup(src)
       if (!hash) { return fullTag }
-      externalScriptHashes.add(`'${hash}'`)
+      collectIntegrityTokens(hash, externalScriptHashes)
       const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
       return `<script${attrs}${extra}>`
     }
@@ -239,7 +229,7 @@ export function applyStaticSpaCsp (
       const hash = lookup(href)
       if (!hash) { return fullTag }
       if (isScript) {
-        externalScriptHashes.add(`'${hash}'`)
+        collectIntegrityTokens(hash, externalScriptHashes)
       }
       const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
       return `<link${attrs}${extra}>`

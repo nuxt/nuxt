@@ -74,6 +74,20 @@ const DEFAULT_RESOLVED_CSP: ResolvedCSPOptions = {
   ssgMeta: true,
 }
 
+const ASCII_WHITESPACE_RE = /[\t\n\f\r ]+/
+const INTEGRITY_TOKEN_RE = /^(sha(?:256|384|512)-[\w+/-]+={0,2})(?:\?|$)/i
+
+/** Add each valid digest of an `integrity` attribute to `target` as a CSP hash source. */
+export function collectIntegrityTokens (integrity: unknown, target: Set<string>): void {
+  if (typeof integrity !== 'string') { return }
+  for (const token of integrity.split(ASCII_WHITESPACE_RE)) {
+    const digest = INTEGRITY_TOKEN_RE.exec(token)?.[1]
+    if (digest) {
+      target.add(`'${digest}'`)
+    }
+  }
+}
+
 export function renderHashTemplate (
   template: CompiledHashTemplate,
   scriptHashes: readonly string[],

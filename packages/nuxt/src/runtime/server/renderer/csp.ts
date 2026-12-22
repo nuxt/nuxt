@@ -4,7 +4,7 @@ import type { NuxtSSRContext } from '#app/types'
 import { NUXT_CSP_INPUT, NUXT_CSP_SRI } from 'nuxt/internal/renderer-config'
 import sriHashes from 'nuxt/internal/sri-hashes'
 import { getNonceableLinkKind, isExecutableScriptType } from '../../../csp/runtime/tags'
-import { createCspPolicyResolver, renderHashTemplate } from './csp-compiler'
+import { collectIntegrityTokens, createCspPolicyResolver, renderHashTemplate } from './csp-compiler'
 import type { NuxtRequestState, RendererEvent, RendererRouteRules } from './runtime'
 
 const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
@@ -175,15 +175,6 @@ function routeHasHeader (routeOptions: RendererRouteRules, headerName: string): 
     }
   }
   return false
-}
-
-function collectIntegrityTokens (integrity: unknown, target: Set<string>): void {
-  if (typeof integrity !== 'string') { return }
-  for (const token of integrity.split(WHITESPACE_RE)) {
-    if (token) {
-      target.add(`'${token}'`)
-    }
-  }
 }
 
 function stampProps (tag: string, props: Record<string, any>, nonce: string | undefined, sri: SriLookup | undefined): boolean {

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import process from 'node:process'
+import { useHead, useHeadSafe } from 'unhead'
 import { createHead, renderSSRHead } from 'unhead/server'
 import { describe, expect, it, vi } from 'vitest'
 import { resolveCsp } from '../src/config/resolve/csp.ts'
@@ -579,6 +580,33 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
       effectiveDirective: 'script-src',
       blockedURI: 'wasm-eval',
     })).toContain('\'wasm-unsafe-eval\'')
+  })
+
+  it('only adds script hashes from links and integrity values a browser would use', () => {
+    const policy = compileCspPolicy(resolveCsp({ nonce: false }) as ResolvedCSPOptions, { dev: false, https: false })
+    const collect = (integrity: string, push: (head: any, input: any) => unknown, rel = 'modulepreload') => {
+      const head = createHead({ disableDefaults: true })
+      const state: CspRenderState = {
+        policies: [policy],
+        useNonce: false,
+        needsHashes: true,
+        skipHeaders: [],
+        inlineScripts: [],
+        inlineStyles: [],
+        externalScriptHashes: new Set(),
+      }
+      attachCspHeadPlugin(head as any, state, '/_nuxt/', {}, true)
+      push(head, { link: [{ rel, href: '/a.js', integrity }] })
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      renderSSRHead(head)
+      return [...state.externalScriptHashes]
+    }
+
+    expect(collect('sha384-abc+/=?opt \n sha512-def', useHead)).toEqual(['\'sha384-abc+/=\'', '\'sha512-def\''])
+    expect(collect('sha384-\u{1F600} sha384-a\';script-src-attr sha384-a,b md5-abc unsafe-inline', useHead)).toEqual([])
+    expect(collect('sha384-abc', useHeadSafe, 'x\u00A0modulepreload')).toEqual([])
+    expect(getNonceableLinkKind({ rel: 'x\u00A0modulepreload' })).toBeUndefined()
+    expect(getNonceableLinkKind({ rel: 'x\tmodulepreload' })).toBe('script')
   })
 
   it('exposes getCspNonce and getPrerenderCspHeaders from nuxt/server', () => {
