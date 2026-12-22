@@ -57,12 +57,12 @@ jobs:
         env:
           FOUR_X_REF: ${{ inputs.ref || '4.x' }}
 
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           working-directory: canary-4x
           cache: true
-          run-install: false
+          install: false
 
       - name: Sync, typecheck and test
         run: node main/scripts/canary-4x-sync.ts "$CANARY_DIR" --main-ref "$MAIN_REF" --checks "$CHECKS"

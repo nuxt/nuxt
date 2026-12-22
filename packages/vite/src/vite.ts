@@ -47,6 +47,7 @@ import { ResolveExternalsPlugin } from './plugins/resolved-externals.ts'
 import { SSRExternalResolvePlugin } from './plugins/ssr-external-resolve.ts'
 import { PerfPlugin } from './plugins/perf.ts'
 import { BuildReportPlugin } from './plugins/build-report.ts'
+import { TransformCachePlugin } from './plugins/transform-cache.ts'
 import { isNavigationRequest, warmupViteServer } from './utils/warmup.ts'
 
 export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
@@ -259,6 +260,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         ClientChunksPlugin(nuxt),
         AnalyzePlugin(nuxt),
         OptimizeDepsHintPlugin(nuxt),
+        TransformCachePlugin(nuxt),
         ParallelBuildPlugin(nuxt),
       ],
       appType: 'custom',

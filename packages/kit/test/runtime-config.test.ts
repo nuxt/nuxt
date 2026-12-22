@@ -4,7 +4,7 @@ import { snakeCase } from 'scule'
 import { z } from 'zod'
 import * as context from '../src/context.ts'
 import { updateRuntimeConfig, useRuntimeConfig } from '../src/runtime-config.ts'
-import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, resolveRuntimeConfig } from '../src/internal/runtime-config.ts'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, resolveBuildTimestamp, resolveRuntimeConfig } from '../src/internal/runtime-config.ts'
 
 const { mockKlona } = vi.hoisted(() => ({
   mockKlona: vi.fn(),
@@ -481,5 +481,34 @@ describe('updateRuntimeConfig', () => {
     updateRuntimeConfig({ example: { foo: 'bar' } })
 
     expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveBuildTimestamp', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
+  })
+
+  it('should use the current time without SOURCE_DATE_EPOCH', () => {
+    vi.stubEnv('SOURCE_DATE_EPOCH', undefined)
+    vi.useFakeTimers({ now: 1_700_000_000_123 })
+    expect(resolveBuildTimestamp({} as any)).toBe(1_700_000_000_123)
+  })
+
+  it('should use SOURCE_DATE_EPOCH in seconds', () => {
+    vi.stubEnv('SOURCE_DATE_EPOCH', '1700000000')
+    expect(resolveBuildTimestamp({} as any)).toBe(1_700_000_000_000)
+  })
+
+  it.each(['', 'abc', '-1', '1.5', '1e9', '99999999999999999999'])('should ignore an invalid SOURCE_DATE_EPOCH %j', (value) => {
+    vi.stubEnv('SOURCE_DATE_EPOCH', value)
+    vi.useFakeTimers({ now: 1_700_000_000_123 })
+    expect(resolveBuildTimestamp({} as any)).toBe(1_700_000_000_123)
+  })
+
+  it('should keep the timestamp a build already resolved', () => {
+    vi.stubEnv('SOURCE_DATE_EPOCH', '1700000000')
+    expect(resolveBuildTimestamp({ _buildTimestamp: 42 } as any)).toBe(42)
   })
 })

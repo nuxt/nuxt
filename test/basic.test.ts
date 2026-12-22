@@ -27,18 +27,20 @@ await setupFixture('basic', runsInProject, {
   env: {
     NUXT_APP_SECRET: appSecret,
   },
-  nuxtConfig: {
-    hooks: {
-      'modules:done' () {
-        // TODO: investigate whether to upstream a fix to vite-plugin-vue or nuxt/test-utils
-        // Vite reads its `isProduction` value from NODE_ENV and passes this to some plugins
-        // like vite-plugin-vue
-        if (!isDev) {
-          process.env.NODE_ENV = 'production'
-        }
+  ...isDev
+    ? {}
+    : {
+        nuxtConfig: {
+          hooks: {
+            'modules:done' () {
+              // TODO: investigate whether to upstream a fix to vite-plugin-vue or nuxt/test-utils
+              // Vite reads its `isProduction` value from NODE_ENV and passes this to some plugins
+              // like vite-plugin-vue
+              process.env.NODE_ENV = 'production'
+            },
+          },
+        },
       },
-    },
-  },
 })
 
 describe('application secret', () => {
@@ -65,6 +67,21 @@ describe('application secret', () => {
     } finally {
       await startServer()
     }
+  })
+  it.skipIf(!oncePerEnv || !isDev)('serves chrome devtools workspace settings to local requests and refuses cross-site requests', async () => {
+    const local = await fetch('/.well-known/appspecific/com.chrome.devtools.json')
+    expect(local.status).toBe(200)
+    expect(await local.json()).toEqual({
+      workspace: {
+        uuid: expect.stringMatching(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/),
+        root: expect.any(String),
+      },
+    })
+
+    const crossSite = await fetch('/.well-known/appspecific/com.chrome.devtools.json', {
+      headers: { 'sec-fetch-site': 'cross-site' },
+    })
+    expect(crossSite.status).toBe(403)
   })
 })
 

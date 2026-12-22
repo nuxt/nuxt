@@ -2,8 +2,7 @@ import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { existsSync, promises as fsp, statSync } from 'node:fs'
 import { cpus } from 'node:os'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import type { Nuxt, NuxtBuildOutputs, NuxtOptions, NuxtPage, ServerApi, ServerImportsOptions, ServerRouteSegment } from '@nuxt/schema'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL, withTrailingSlash, withoutTrailingSlash } from 'ufo'
@@ -11,7 +10,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { createNitro } from 'nitro/builder'
 import type { Nitro, NitroConfig, NormalizedRouteRules } from 'nitro/types'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, isNuxtMajorVersion, packageName, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, buildDiagnostics, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, toDevAllowedHosts, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, buildDiagnostics, bundlerDiagnostics, encodeRoutePath, foldRouteCase, getServerRuntime, hasDecoratorSyntax, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
@@ -24,7 +23,7 @@ import nitroBuilder from '../package.json' with { type: 'json' }
 import { NON_JS_FILE_RE, PATHS_SPECIFIER, distDir, getLayerNodeModulesExcludePattern, getServerReplacements, getSsrResolveConditions, nitroImplicitDependencies, relativeWithDot, sortAliasesByPrecedence, timePluginHooks, toArray, toFsDriverIgnorePatterns, toModulePackageDir, toTranspileNoExternal, usesNitroViteEnvironment, withoutServerDirDeny, withoutWasmConditions } from './utils.ts'
 import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
-import { canReuseSsrBuild, setupNitroViteEnvironment } from './vite.ts'
+import { canReuseSsrBuild, getNitroBuildCacheKey, setupNitroViteEnvironment } from './vite.ts'
 import { addRoute as addRou3Route, createRouter as createRou3Router, findAllRoutes, routeNodeKeys, routeToRegExp } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 // TODO: figure out a good way to share this
@@ -307,6 +306,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     devServer: {
       // long enough for in-flight renders to finish, short enough that open sockets reconnect to new code
       drain: { timeout: 10_000 },
+      devtoolsJson: false,
     },
     buildDir: nuxt.options.buildDir,
     experimental: {
@@ -866,6 +866,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     output: {
       dir: () => withoutTrailingSlash(nitro.options.output.dir),
       publicDir: () => withoutTrailingSlash(nitro.options.output.publicDir),
+      serverDir: () => withoutTrailingSlash(nitro.options.output.serverDir),
     },
     capabilities: { server: true, dev: true },
     imports: () => autoImports.getImports(),
@@ -879,7 +880,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     },
     preview: { command: () => nitro.options.commands.preview },
     deploy: { command: () => resolveNitroDeployCommand(nitro.options.commands.deploy, nitro.options) },
-    canReuseSsrBuild: environment => canReuseSsrBuild(nitro, environment),
+    canReuseSsrBuild: environment => canReuseSsrBuild(nitro, environment, nuxt.options.typesDir),
+    getServerBuildCacheKey: environment => getNitroBuildCacheKey(nuxt, nitro, environment),
   }, nuxt)
   await nuxt.callHook('nitro:init', nitro)
 
@@ -1060,44 +1062,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       route: '/__nuxt_error',
       lazy: true,
       handler: resolve(distDir, 'runtime/handlers/renderer'),
-    })
-  }
-
-  // TODO: refactor into a module when this is more full-featured
-  // add Chrome devtools integration
-  if (nuxt.options.experimental.chromeDevtoolsProjectSettings) {
-    const [{ defineEventHandler }, { isLocalDevRequest, isLoopbackPeer }] = await Promise.all([
-      import('nitro/h3'),
-      import('./dev-request.ts'),
-    ])
-    const cacheDir = resolve(nuxt.options.rootDir, 'node_modules/.cache/nuxt')
-    let projectConfiguration = await readFile(join(cacheDir, 'chrome-workspace.json'), 'utf-8')
-      .then(r => JSON.parse(r))
-      .catch(() => null)
-
-    if (!projectConfiguration) {
-      projectConfiguration = { uuid: randomUUID() }
-      await mkdir(cacheDir, { recursive: true })
-      await writeFile(join(cacheDir, 'chrome-workspace.json'), JSON.stringify(projectConfiguration), 'utf-8')
-    }
-
-    nitro.options.devHandlers.push({
-      route: '/.well-known/appspecific/com.chrome.devtools.json',
-      handler: defineEventHandler((event) => {
-        // The response discloses the absolute project root and a stable workspace UUID, so
-        // require a genuine loopback peer: `isLocalDevRequest` alone is forgeable by a
-        // non-browser LAN client sending `Host: localhost`.
-        if (!isLoopbackPeer(event) || !isLocalDevRequest(event, getDevHandlerAllowedHosts(nuxt))) {
-          event.res.status = 403
-          return 'Forbidden'
-        }
-        return {
-          workspace: {
-            ...projectConfiguration,
-            root: nuxt.options.rootDir,
-          },
-        }
-      }),
     })
   }
 
@@ -1314,10 +1278,6 @@ function resolveAppBuilderDependency (nuxt: Nuxt, id: string): string | undefine
     try: true,
   })
   return builderPath && resolveModulePath(id, { from: builderPath, try: true })
-}
-
-function getDevHandlerAllowedHosts (nuxt: Nuxt): ReadonlySet<string> | true {
-  return toDevAllowedHosts(resolveAllowedHosts(nuxt.options))
 }
 
 /**

@@ -93,7 +93,6 @@
     "@nuxt/vite-server": "workspace:*",
     "@unhead/vue": "catalog:app-runtime",
     "@vue/shared": "catalog:app-runtime",
-    "chokidar": "catalog:build",
     "clickable-path": "catalog:build",
     "compatx": "catalog:build",
     "consola": "catalog:app-runtime",
@@ -147,6 +146,7 @@
     "@vitejs/plugin-vue-jsx": "catalog:dev",
     "@vue/compiler-core": "catalog:dev",
     "@vue/compiler-sfc": "catalog:vue",
+    "chokidar": "catalog:build",
     "jiti": "catalog:build",
     "nitro": "catalog:nitro-runtime",
     "pug": "catalog:dev",
@@ -164,6 +164,7 @@
   "peerDependencies": {
     "@parcel/watcher": "^2.1.0",
     "@types/node": ">=18.12.0",
+    "chokidar": "^4.0.0 || ^5.0.0 || ^6.0.0",
     "jiti": "^2.7.0",
     "nitro": "*",
     "nitropack": "catalog:nitropack",
@@ -176,6 +177,9 @@
       "optional": true
     },
     "@types/node": {
+      "optional": true
+    },
+    "chokidar": {
       "optional": true
     },
     "jiti": {

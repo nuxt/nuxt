@@ -6,7 +6,7 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { hasProtocol } from 'ufo'
 import { flushPromises } from '@vue/test-utils'
 import { NavigationFailureType, isNavigationFailure } from 'vue-router'
-import { createApp, inject } from 'vue'
+import { createApp, effectScope, inject } from 'vue'
 import { headSymbol } from '@unhead/vue'
 
 import * as composables from '#app/composables'
@@ -30,6 +30,8 @@ import { loadPayload, preloadPayload, shouldLoadPayload } from '#app/composables
 import { NuxtPage } from '#components'
 import routerOptions from '#build/router.options.mjs'
 import { navigateToDefaults } from '#build/nuxt.config.mjs'
+import { captureConsole, withAllowedLogs, withDiagnostics } from '../capture-console.ts'
+import type { ConsoleCapture } from '../capture-console.ts'
 
 import { isTestingAppManifest } from '../matrix'
 
@@ -1269,12 +1271,14 @@ describe('compiled route rules', () => {
 
 describe('useRuntimeHook', () => {
   it('types work', () => {
-    // @ts-expect-error should not allow unknown hooks
-    useRuntimeHook('test', () => {})
-    useRuntimeHook('app:beforeMount', (_app) => {
-      // @ts-expect-error argument should be typed
-      _app = 'test'
-    })
+    withAllowedLogs(() => effectScope().run(() => {
+      // @ts-expect-error should not allow unknown hooks
+      useRuntimeHook('test', () => {})
+      useRuntimeHook('app:beforeMount', (_app) => {
+        // @ts-expect-error argument should be typed
+        _app = 'test'
+      })
+    }), [])
   })
 
   it('should call hooks', async () => {
@@ -1317,35 +1321,41 @@ describe('routing utilities: `navigateTo`', () => {
   })
 
   it('navigateTo should disallow navigation to external URLs by default', () => {
-    expect(() => navigateTo('https://test.com')).toThrowErrorMatchingInlineSnapshot(`[NUXT_E2001: https://nuxt.com/docs/5.x/errors/e2001]`)
-    expect(() => navigateTo('https://test.com', { external: true })).not.toThrow()
-    expect(() => navigateTo('/\t/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
-    expect(() => navigateTo('/\n\\test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
-    expect(() => navigateTo('https:test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
-    expect(() => navigateTo('https:/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    withDiagnostics(() => {
+      expect(() => navigateTo('https://test.com')).toThrowErrorMatchingInlineSnapshot(`[NUXT_E2001: https://nuxt.com/docs/5.x/errors/e2001]`)
+      expect(() => navigateTo('https://test.com', { external: true })).not.toThrow()
+      expect(() => navigateTo('/\t/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      expect(() => navigateTo('/\n\\test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      expect(() => navigateTo('https:test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      expect(() => navigateTo('https:/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    }, Array(5).fill('NUXT_E2001'))
   })
   it('navigateTo should disallow navigation to data/script URLs', () => {
-    const urls = [
-      ['data:alert("hi")', 'data'],
-      ['\0data:alert("hi")', 'data'],
-    ]
-    for (const [url] of urls) {
-      expect(() => navigateTo(url, { external: true })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
-    }
+    withDiagnostics(() => {
+      const urls = [
+        ['data:alert("hi")', 'data'],
+        ['\0data:alert("hi")', 'data'],
+      ]
+      for (const [url] of urls) {
+        expect(() => navigateTo(url, { external: true })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
+      }
+    }, ['NUXT_E2002', 'NUXT_E2002'])
   })
   it('navigateTo should disallow opening data/script URLs via the `open` option', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      const urls = [
-        'javascript:alert("hi")',
-        'data:alert("hi")',
-        'vbscript:alert("hi")',
-        '\0javascript:alert("hi")',
-      ]
-      for (const url of urls) {
-        expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
-      }
-      expect(open).not.toHaveBeenCalled()
+      withDiagnostics(() => {
+        const urls = [
+          'javascript:alert("hi")',
+          'data:alert("hi")',
+          'vbscript:alert("hi")',
+          '\0javascript:alert("hi")',
+        ]
+        for (const url of urls) {
+          expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
+        }
+        expect(open).not.toHaveBeenCalled()
+      }, Array(4).fill('NUXT_E2002'))
     } finally {
       open.mockRestore()
     }
@@ -1363,12 +1373,14 @@ describe('routing utilities: `navigateTo`', () => {
   it('navigateTo should require `external` to open an external URL', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      for (const url of ['https://example.com', '//example.com', '\\\\example.com', 'mailto:test@example.com']) {
-        expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
-      }
-      expect(open).not.toHaveBeenCalled()
-      navigateTo('/relative', { open: { target: '_blank' } })
-      expect(open).toHaveBeenCalledWith('/relative', '_blank', 'noopener=true')
+      withDiagnostics(() => {
+        for (const url of ['https://example.com', '//example.com', '\\\\example.com', 'mailto:test@example.com']) {
+          expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+        }
+        expect(open).not.toHaveBeenCalled()
+        navigateTo('/relative', { open: { target: '_blank' } })
+        expect(open).toHaveBeenCalledWith('/relative', '_blank', 'noopener=true')
+      }, Array(4).fill('NUXT_E2001'))
     } finally {
       open.mockRestore()
     }
@@ -1425,25 +1437,29 @@ describe('routing utilities: `navigateTo`', () => {
   })
 
   it('reloadNuxtApp should disallow paths with data/script URLs', () => {
-    const urls = [
-      'javascript:alert("hi")',
-      'data:alert("hi")',
-      '\0data:alert("hi")',
-    ]
-    for (const url of urls) {
-      expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
-    }
+    withDiagnostics(() => {
+      const urls = [
+        'javascript:alert("hi")',
+        'data:alert("hi")',
+        '\0data:alert("hi")',
+      ]
+      for (const url of urls) {
+        expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
+      }
+    }, Array(3).fill('NUXT_E2010'))
   })
   it('reloadNuxtApp should disallow cross-origin paths', () => {
-    const urls = [
-      '//evil.com',
-      'https://evil.com',
-      '\\\\evil.com',
-      `${window.location.protocol === 'https:' ? 'http:' : 'https:'}//${window.location.host}/legit/path`,
-    ]
-    for (const url of urls) {
-      expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
-    }
+    withDiagnostics(() => {
+      const urls = [
+        '//evil.com',
+        'https://evil.com',
+        '\\\\evil.com',
+        `${window.location.protocol === 'https:' ? 'http:' : 'https:'}//${window.location.host}/legit/path`,
+      ]
+      for (const url of urls) {
+        expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
+      }
+    }, Array(4).fill('NUXT_E2010'))
   })
   it('reloadNuxtApp should allow same-origin paths', () => {
     expect(() => reloadNuxtApp({ path: '/legit/path' })).not.toThrow()
@@ -1763,8 +1779,10 @@ describe('routing utilities: `navigateTo` path encoding', () => {
 describe('routing utilities: `useRoute`', () => {
   let nuxtApp: ReturnType<typeof useNuxtApp>
   let router: ReturnType<typeof useRouter>
+  let logs: ConsoleCapture
 
   beforeEach(() => {
+    logs = captureConsole()
     nuxtApp = useNuxtApp()
     router = useRouter()
   })
@@ -1775,6 +1793,8 @@ describe('routing utilities: `useRoute`', () => {
 
   afterEach(() => {
     router.clearRoutes()
+    logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
   })
 
   it('should provide a route', async () => {
@@ -1889,6 +1909,15 @@ describe('routing utilities: `useRoute`', () => {
 })
 
 describe('routing utilities: `abortNavigation`', () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
+  })
+
   it('should throw an error if one is provided', () => {
     const error = useError()
     expect(() => abortNavigation({ message: 'Page not found' })).toThrowErrorMatchingInlineSnapshot('[HTTPError: Page not found]')
@@ -1956,6 +1985,15 @@ describe('routing utilities: `abortNavigation`', () => {
 })
 
 describe('routing utilities: `setPageLayout`', () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
+  })
+
   it('should set layout on page metadata if run outside middleware', () => {
     const route = useRoute()
     expect(route.meta.layout).toBeUndefined()
@@ -2043,6 +2081,15 @@ describe('routing utilities: `setPageLayout`', () => {
 })
 
 describe('callOnce', () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
+  })
+
   describe.each([
     ['without options', undefined],
     ['with "render" option', { mode: 'render' as const }],
@@ -2261,7 +2308,9 @@ describe('namespace access to useNuxtApp', () => {
   })
 
   it('should throw an error when used with wrong appId', () => {
-    expect(() => useNuxtApp('nuxt-app-unknown')).toThrow()
+    withDiagnostics(() => {
+      expect(() => useNuxtApp('nuxt-app-unknown')).toThrow()
+    }, 'NUXT_E1001')
   })
 })
 

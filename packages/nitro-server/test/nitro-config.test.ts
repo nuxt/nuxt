@@ -11,6 +11,7 @@ import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { Nitro, NitroConfig } from 'nitro/types'
 import { resolveModulePath } from 'exsolve'
 import { defu } from 'defu'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID } from '../src/runtime-config.ts'
 import { distDir } from '../src/utils.ts'
@@ -203,11 +204,16 @@ describe('nitro config', () => {
   }, 60_000)
 
   it.for([
-    { renderJsonPayloads: undefined, files: ['_payload.json'] },
-    { renderJsonPayloads: false, files: ['_payload.json', '_payload.js'] },
-  ])('applies the rules of a route to its payload urls (renderJsonPayloads: $renderJsonPayloads)', async ({ renderJsonPayloads, files }) => {
+    { renderJsonPayloads: undefined, files: ['_payload.json'], nuxt4: false },
+    { renderJsonPayloads: false, files: ['_payload.json'], nuxt4: false },
+    { renderJsonPayloads: false, files: ['_payload.json', '_payload.js'], nuxt4: true },
+  ])('applies the rules of a route to its payload urls (renderJsonPayloads: $renderJsonPayloads, nuxt4: $nuxt4)', async ({ renderJsonPayloads, files, nuxt4 }) => {
     const experimental = (renderJsonPayloads === undefined ? {} : { renderJsonPayloads }) as NuxtConfig['experimental']
-    await withNitro({ experimental, routeRules: { '/**': { isr: 60 }, '/account': { isr: false }, '/admin': { redirect: '/login' } } }, async (nitro) => {
+    await withDiagnosticsAsync(() => withNitro({
+      experimental,
+      modules: nuxt4 ? [asNuxtMajor(4)] : [],
+      routeRules: { '/**': { isr: 60 }, '/account': { isr: false }, '/admin': { redirect: '/login' } },
+    }, async (nitro) => {
       await nitro.hooks.callHook('build:before', nitro)
       for (const page of ['account', 'admin']) {
         expect(Object.keys(nitro.options.routeRules).filter(key => key.startsWith(`/${page}/`)).sort()).toEqual(files.map(file => `/${page}/${file}`).sort())
@@ -216,7 +222,7 @@ describe('nitro config', () => {
         expect(nitro.options.routeRules[`/account/${file}`]).toMatchObject({ isr: false })
         expect(nitro.options.routeRules[`/admin/${file}`]).toMatchObject({ redirect: { to: '/login' } })
       }
-    })
+    }), renderJsonPayloads === false ? 'NUXT_B5030' : [])
   })
 
   it('passes the server replacements to nitro as `replace` with a separate server build', async () => {
@@ -509,9 +515,9 @@ describe('nitro config', () => {
     [5, false, false],
   ] as const)('keeps the arrival request for the error handler on a Nuxt %i host with `inlineErrorRendering: %s`: %s', async ([major, inlineErrorRendering, expected]) => {
     const experimental = { inlineErrorRendering } as NuxtConfig['experimental']
-    await withNitro({ modules: [asNuxtMajor(major)], experimental }, (_nitro, nitroConfig) => {
+    await withDiagnosticsAsync(() => withNitro({ modules: [asNuxtMajor(major)], experimental }, (_nitro, nitroConfig) => {
       expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]arrival-request$/.test(plugin))).toBe(expected)
-    })
+    }), 'NUXT_B5030')
   })
 
   it.for([
@@ -655,11 +661,12 @@ describe('nitro config', () => {
   })
 
   it('lets dev error reports read the server bundle the vite dev server denies', async () => {
-    const buildDir = await mkdtemp(join(tmpdir(), 'nuxt-[dev](x)@-'))
+    const buildDir = await mkdtemp(join(tmpdir(), 'nuxt-[dev](x)$a,b@-'))
     onTestFinished(() => rm(buildDir, { recursive: true, force: true }))
     await withNitro({ dev: true, buildDir }, async (nitro, _nitroConfig, nuxt) => {
-      const outputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
-      const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', outputPattern], strict: true }
+      const nuxtOutputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
+      const nitroOutputPattern = `${resolve(nitro.options.output.serverDir).replace(/[*?[\]{}()!+@|"'^$,\\]/g, '\\$&')}/**`
+      const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', nuxtOutputPattern, nitroOutputPattern], strict: true }
       const viteServer = { config: { server: { fs, allowedHosts: [] } }, middlewares: { use: () => {} } }
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       await nuxt.callHook('vite:serverCreated', viteServer as any, { isClient: true, isServer: true })
@@ -667,6 +674,15 @@ describe('nitro config', () => {
       const options = await (nitro.options.virtual['#internal/dev-server-logs-options'] as () => string)()
       const reportFs = JSON.parse(/^export const reportFs = (.+);$/m.exec(options)![1]!)
       expect(reportFs).toEqual({ ...fs, deny: ['.env', '**/app-secret'] })
+    })
+  }, 60_000)
+
+  it('disables nitro built-in devtools json unless explicitly configured', async () => {
+    await withNitro({}, (nitro) => {
+      expect(nitro.options.devServer.devtoolsJson).toBe(false)
+    })
+    await withNitro({ nitro: { devServer: { devtoolsJson: true } } }, (nitro) => {
+      expect(nitro.options.devServer.devtoolsJson).toBe(true)
     })
   }, 60_000)
 
@@ -760,7 +776,7 @@ describe('nitro config from nuxt options', () => {
   })
 
   it('folds `nitro.routeRules` and `nitro.prerender` into the top-level options', async () => {
-    await withNitro({
+    await withDiagnosticsAsync(() => withNitro({
       routeRules: { '/a': { ssr: false }, '/c': { swr: 60 } },
       prerender: { routes: ['/a'], crawlLinks: true },
       nitro: { routeRules: { '/b': { prerender: true }, '/c': { cache: false } }, prerender: { routes: ['/b', '/a'] } } as NuxtConfig['nitro'],
@@ -770,7 +786,7 @@ describe('nitro config from nuxt options', () => {
       expect(nitro.options.prerender.routes).toEqual(['/a', '/b'])
       expect(nitroConfig.routeRules!['/c']).toEqual({ cache: false })
       expect(nitroConfig.prerender).toMatchObject({ routes: ['/a', '/b'], crawlLinks: true })
-    })
+    }), 'NUXT_B5042')
   })
 
   it('derives the runtime config Nitro receives after the `nitro:config` hook', async () => {

@@ -3,6 +3,7 @@ import * as mlly from 'mlly'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'pathe'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { interopDefault } from '../src/internal/interop.ts'
 import { lookupNodeModuleSubpath, parseNodeModulePath } from '../src/internal/node-module.ts'
 import { resolveModuleExportNames } from '../src/internal/exports.ts'
@@ -113,7 +114,7 @@ describe('resolveModuleExportNames', () => {
     })
 
     it('should throw a diagnostic when no parser is available', async () => {
-      await expect(importWithout(parsers)).rejects.toThrow(/needs a parser/)
+      await withDiagnosticsAsync(() => expect(importWithout(parsers)).rejects.toThrow(/needs a parser/), 'NUXT_B8022')
     })
   })
 })
