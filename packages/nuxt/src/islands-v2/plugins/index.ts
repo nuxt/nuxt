@@ -5,7 +5,7 @@ import { type NativeBuildContext, type UnpluginBuildContext, type UnpluginOption
 import type { Plugin } from 'vite'
 import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
-import { addBuildPlugin, addTemplate, directoryToURL, getLayerDirectories, resolveAlias, resolvePath, runWithNuxtContext, updateTemplates } from '@nuxt/kit'
+import { addBuildPlugin, addTemplate, getLayerDirectories, resolveAlias, resolvePath, runWithNuxtContext, updateTemplates } from '@nuxt/kit'
 import { addClientBuildState, bundlerDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
 import { isIslandsV2 } from '../options.ts'
 import { parseModule } from '../../core/utils/parse.ts'
@@ -389,8 +389,8 @@ function collectServerOnlyFiles (nuxt: Nuxt, components: Component[], pages: Arr
   }
   for (const file of [...files]) {
     if (isAbsolute(file)) { continue }
-    const from = [nuxt.options.rootDir, ...nuxt.options.modulesDir].map(directoryToURL)
-    for (const target of resolveExportFiles(resolveAlias(file, nuxt.options.alias), from)) { files.add(target) }
+    const dirs = [nuxt.options.rootDir, ...nuxt.options.modulesDir]
+    for (const target of resolveExportFiles(resolveAlias(file, nuxt.options.alias), dirs)) { files.add(target) }
   }
   return { files, pages: serverPages, clientFiles }
 }

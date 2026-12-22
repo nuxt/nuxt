@@ -2,8 +2,9 @@ import { Buffer } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
-import { getPackageScope, resolveModulePath } from 'exsolve'
+import { type PackageScope, getPackageScope, resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, relative } from 'pathe'
+import { directoryToURL } from '@nuxt/kit'
 import { bundlerDiagnostics } from '@nuxt/kit/internal'
 import type { DevEnvironment, Plugin, Rollup } from 'vite'
 import type { IslandsV2Registry } from './manifest.ts'
@@ -55,8 +56,6 @@ const MACRO_REFUSAL = 'its page meta module still holds the page itself instead 
 const ASSET_REFUSAL = 'the client build holds its source as an asset, which happens when `new URL(..., import.meta.url)` or a CSS `url()` refers to it'
 // An `import` and a `require()` match other conditions of a package export.
 const IMPORT_KINDS = ['import-statement', 'require-call'] as const
-// Any of them can select the server's target of a package export, depending on the deployment platform.
-const EXPORT_CONDITIONS = ['node', 'import', 'require', 'workerd', 'worker', 'edge-light', 'deno', 'bun', 'netlify', 'browser', 'production', 'development']
 const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
 const MAX_SHOWN_ID_LENGTH = 200
 const DATA_URL_RE = /;base64,([\w+/]+=*)/g
@@ -219,9 +218,10 @@ export async function canonicalize (source: ServerOnlyFiles, resolvers: Array<(i
       : Promise.all(resolvers.map(resolveId => resolveId(file).catch(() => undefined)))))
     return new Set(paths.flat().filter(path => typeof path === 'string').map(path => realPath(absolutePath(path))))
   }
-  // Without a specifier, no file of `clientFiles` is in `files`.
-  const clientFiles = [...source.files].every(isAbsolute) ? undefined : source.clientFiles
-  const [files, pages, client] = await Promise.all([source.files, source.pages, clientFiles ?? new Set<string>()].map(canonicalFiles))
+  const clientFiles = source.clientFiles ?? new Set<string>()
+  // Between absolute paths, no file of `clientFiles` is in `files`.
+  const mayOverlap = [...source.files, ...clientFiles].some(file => !isAbsolute(file))
+  const [files, pages, client] = await Promise.all([source.files, source.pages, mayOverlap ? clientFiles : new Set<string>()].map(canonicalFiles))
   for (const file of client!) {
     files!.delete(file)
     pages!.delete(file)
@@ -230,41 +230,57 @@ export async function canonicalize (source: ServerOnlyFiles, resolvers: Array<(i
 }
 
 /**
- * List every file that the package export of a specifier can resolve to, on any platform.
- * The server and client builds can each use a different one.
+ * List every file that a specifier imported from one of `dirs` can resolve to, on any platform.
+ * The server and client builds can each use a different target of the same package export.
  */
-export function resolveExportFiles (id: string, from: URL[]): string[] {
-  const path = resolveModulePath(id, { from, conditions: EXPORT_CONDITIONS, try: true })
-  if (!path) { return [] }
-  if (isAbsolute(id) || id.startsWith('.')) { return [path] }
-  let scope = getPackageScope(path)
-  // A nested `package.json` can hold only a `type`.
-  while (scope && !scope.name && !scope.exports && !scope.imports) { scope = getPackageScope(`${dirname(scope.dir)}/`) }
-  if (!scope) { return [path] }
-  const { dir } = scope
-  const targets = id.startsWith('#') ? selectTargets(scope.imports, id) : selectTargets(scope.exports, id.replace(PACKAGE_NAME_RE, '.'))
-  return [path, ...targets.map(target => join(dir, target))]
+export function resolveExportFiles (id: string, dirs: string[]): string[] {
+  const path = resolveModulePath(id, { from: dirs.map(directoryToURL), try: true })
+  const files = path ? [path] : []
+  if (isAbsolute(id) || id.startsWith('.')) { return files }
+  for (const dir of dirs) {
+    const isImport = id.startsWith('#')
+    // The package that declares the specifier, which the resolved file may not belong to.
+    const scope = isImport ? getPackageScope(`${dir}/`) : findPackage(PACKAGE_NAME_RE.exec(id)![0], dir)
+    if (!scope) { continue }
+    for (const target of isImport ? selectTargets(scope.imports, id) : selectTargets(scope.exports, id.replace(PACKAGE_NAME_RE, '.'))) {
+      if (target.startsWith('./')) {
+        files.push(join(scope.dir, target))
+      } else if (isImport && !target.startsWith('#')) {
+        files.push(...resolveExportFiles(target, [scope.dir]))
+      }
+    }
+  }
+  return files
 }
 
-// Selects the entry of a subpath as Node does: its own key, else the pattern with the longest start.
+function findPackage (name: string, dir: string): PackageScope | undefined {
+  // A package can import its own exports by name.
+  const self = getPackageScope(`${dir}/`)
+  if (self?.name === name && self.exports) { return self }
+  for (let current = dir; ; current = dirname(current)) {
+    const scope = getPackageScope(`${join(current, 'node_modules', name)}/`)
+    if (scope || current === dirname(current)) { return scope }
+  }
+}
+
+// Selects the entry of a subpath as Node does: its own key, else the pattern with the longest start, then the longest key.
 function selectTargets (field: unknown, subpath: string): string[] {
   // `exports` can also be the entry of the package root itself.
   const entries: Record<string, unknown> = field && typeof field === 'object' && Object.keys(field).every(key => /^[.#]/.test(key)) ? { ...field } : { '.': field }
-  if (Object.hasOwn(entries, subpath)) { return exportTargets(entries[subpath]) }
-  let selected: { start: string, match: string, entry: unknown } | undefined
-  for (const [key, entry] of Object.entries(entries)) {
-    const [start, end] = key.split('*') as [string, string | undefined]
-    if (end === undefined || (selected && start.length <= selected.start.length)) { continue }
-    if (subpath.length > start.length + end.length && subpath.startsWith(start) && subpath.endsWith(end)) {
-      selected = { start, match: subpath.slice(start.length, subpath.length - end.length), entry }
-    }
+  if (Object.hasOwn(entries, subpath)) { return entryTargets(entries[subpath]) }
+  const patterns = Object.keys(entries).filter(key => key.includes('*')).sort((a, b) => b.indexOf('*') - a.indexOf('*') || b.length - a.length)
+  for (const key of patterns) {
+    const [start, end] = key.split('*') as [string, string]
+    if (subpath.length < key.length || !subpath.startsWith(start) || !subpath.endsWith(end)) { continue }
+    const match = subpath.slice(start.length, subpath.length - end.length)
+    return entryTargets(entries[key]).map(target => target.replaceAll('*', () => match))
   }
-  return selected ? exportTargets(selected.entry).map(target => target.replaceAll('*', () => selected.match)) : []
+  return []
 }
 
-function exportTargets (entry: unknown): string[] {
-  if (typeof entry === 'string') { return entry.startsWith('./') ? [entry] : [] }
-  return entry && typeof entry === 'object' ? Object.values(entry).flatMap(exportTargets) : []
+function entryTargets (entry: unknown): string[] {
+  if (typeof entry === 'string') { return [entry] }
+  return entry && typeof entry === 'object' ? Object.values(entry).flatMap(entryTargets) : []
 }
 
 export function idPaths (id: string): string[] {

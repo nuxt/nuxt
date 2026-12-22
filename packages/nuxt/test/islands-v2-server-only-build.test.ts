@@ -110,6 +110,10 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
     expect(await load('Secret.server.vue')).toEqual([expect.stringContaining(REFUSED)])
   })
 
+  it('loads a file registered by its path for the server and by a specifier for the client', async () => {
+    expect(await build(join(rootDir, 'node_modules/secret-pkg/Secret.server.vue'), 'import value from "secret-pkg/Secret.server.vue"; console.log(value)', ['secret-pkg/Secret.server.vue'])).toEqual([])
+  })
+
   it('refuses a package export that only has an import condition', async () => {
     expect(await build('secret-pkg/import-only', 'import value from "secret-pkg/import-only"; console.log(value)')).toEqual([expect.stringContaining(REFUSED)])
   })

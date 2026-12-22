@@ -390,14 +390,22 @@ describe('IslandsV2Plugins server-only files', () => {
           './shared': { browser: './Browser.vue', default: './Shared.vue' },
           './parts/deep/*': './deep/*.vue',
           './parts/*': { browser: './parts/*.browser.vue', default: './parts/*.node.vue' },
-          './*': './*',
+          './*': { browser: './Browser.vue', default: './*' },
+          './*.ce': { browser: './browser/*.vue', default: './server/*.vue' },
+          './named': { browser: './named/Browser.vue', default: './named/Node.vue' },
         },
       }))
+      writeFileSync(join(root, 'package.json'), JSON.stringify({
+        name: 'app',
+        exports: { './self': { browser: './self/Browser.vue', default: './self/Node.vue' } },
+        imports: { '#forwarded': 'split-pkg/secret', '#loop': '#loop', '#own/*': { browser: './own/*.browser.vue', node: 'split-pkg/server', default: './own/*.vue' } },
+      }))
       writeFileSync(join(pkg, 'dist/package.json'), '{"type":"module"}')
-      for (const dir of ['parts', 'deep']) { mkdirSync(join(pkg, dir), { recursive: true }) }
-      for (const file of ['Node', 'Browser', 'Edge', 'Require', 'Other', 'Shared', 'dist/Nested', 'deep/a', 'parts/a.browser', 'parts/a.node', 'parts/b.node']) {
+      for (const dir of ['parts', 'deep', 'browser', 'server', 'named']) { mkdirSync(join(pkg, dir), { recursive: true }) }
+      for (const file of ['Node', 'Browser', 'Edge', 'Require', 'Other', 'Shared', 'dist/Nested', 'deep/a', 'browser/a', 'server/a', 'named/Browser', 'named/Node', 'parts/a.browser', 'parts/a.node', 'parts/b.node']) {
         writeFileSync(join(pkg, `${file}.vue`), SECRET_SOURCE)
       }
+      writeFileSync(join(pkg, 'named/package.json'), '{"name":"named"}')
     })
 
     it.each([
@@ -410,11 +418,17 @@ describe('IslandsV2Plugins server-only files', () => {
       ['split-pkg/parts/a', ['parts/a.node.vue', 'parts/a.browser.vue']],
       ['split-pkg/parts/deep/a', ['deep/a.vue']],
       ['~/node_modules/split-pkg/Node.vue', ['Node.vue']],
+      ['split-pkg/a.ce', ['server/a.vue', 'browser/a.vue']],
+      ['split-pkg/named', ['named/Node.vue', 'named/Browser.vue']],
+      ['#forwarded', ['Node.vue', 'Browser.vue']],
+      ['#own/a', ['Node.vue', '../../own/a.vue', '../../own/a.browser.vue']],
+      ['app/self', ['../../self/Node.vue', '../../self/Browser.vue']],
+      ['#loop', []],
     ])('refuses every file that `%s` can resolve to', async (filePath, files) => {
       const { load } = createNuxt(true, [component('Split', filePath, { mode: 'server' })])
       for (const file of files) { await expect(load(join(pkg, file)), file).rejects.toThrow(REFUSED) }
-      // `Shared.vue` belongs to an export with the same browser target.
-      for (const file of ['Shared.vue', 'Other.vue', 'parts/b.node.vue']) { await expect(load(join(pkg, file)), file).resolves.toBeUndefined() }
+      // `Shared.vue` belongs to an export with the same browser target, and `a.ce` to a less specific pattern.
+      for (const file of ['Shared.vue', 'Other.vue', 'parts/b.node.vue', 'a.ce']) { await expect(load(join(pkg, file)), file).resolves.toBeUndefined() }
     })
 
     it('leaves out a target also registered for the client', async () => {
