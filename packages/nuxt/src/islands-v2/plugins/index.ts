@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, normalize, relative, resolve } from 'pathe'
-import { type UnpluginOptions, createUnplugin } from 'unplugin'
+import { type NativeBuildContext, type UnpluginBuildContext, type UnpluginOptions, createUnplugin } from 'unplugin'
 import type { Plugin } from 'vite'
 import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
@@ -161,17 +161,20 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
   let cachedCanonical: { source: ServerOnlyFiles, canonical: Promise<{ files: Set<string>, pages: Set<string> }> } | undefined
   const realPaths = new Map<string, string>()
   // A component registered by an alias or a package specifier is compared once resolved.
-  const canonicalFiles = async (files: ReadonlySet<string>) => {
+  // Only the bundler's resolver applies its aliases, export conditions and module directories.
+  const canonicalFiles = async (ctx: UnpluginBuildContext, files: ReadonlySet<string>) => {
+    const { loaderContext } = ctx.getNativeBuildContext!() as Extract<NativeBuildContext, { framework: 'webpack' }>
+    const resolveId = loaderContext!.getResolve({ dependencyType: 'esm' })
     const resolved = await Promise.all([...files].map(file => isAbsolute(file)
       ? file
-      : runWithNuxtContext(nuxt, () => resolvePath(file, { alias: nuxt.options.alias, cwd: nuxt.options.rootDir, fallbackToOriginal: true }))))
-    return new Set(resolved.filter(isAbsolute).map(realPath))
+      : resolveId(nuxt.options.rootDir, file).catch(() => undefined)))
+    return new Set(resolved.filter(file => typeof file === 'string').map(realPath))
   }
-  const getCanonical = () => {
+  const getCanonical = (ctx: UnpluginBuildContext) => {
     const source = serverOnlyFiles()
     if (cachedCanonical?.source !== source) {
       realPaths.clear()
-      const canonical = Promise.all([canonicalFiles(source.files), canonicalFiles(source.pages)]).then(([files, pages]) => ({ files, pages }))
+      const canonical = Promise.all([canonicalFiles(ctx, source.files), canonicalFiles(ctx, source.pages)]).then(([files, pages]) => ({ files, pages }))
       cachedCanonical = { source, canonical }
       canonical.catch(() => { if (cachedCanonical?.canonical === canonical) { cachedCanonical = undefined } })
     }
@@ -185,8 +188,8 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
     }
     return real
   }
-  const findServerOnly = async (candidates: string[]) => {
-    const { files, pages } = await getCanonical()
+  const findServerOnly = async (ctx: UnpluginBuildContext, candidates: string[]) => {
+    const { files, pages } = await getCanonical(ctx)
     if (!files.size) { return }
     for (const candidate of candidates) {
       if (!isAbsolute(candidate)) { continue }
@@ -209,12 +212,12 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
         }
         const query = noCodeQuery(id)
         const [path, ...reads] = idPaths(id)
-        const cut = await findServerOnly(reads)
+        const cut = await findServerOnly(this, reads)
         if (cut) {
           throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, cut.file) }, { method: 'error' })
         }
         if (query === 'wrapper' || query === 'style') { return }
-        const match = path ? await findServerOnly([path]) : undefined
+        const match = path ? await findServerOnly(this, [path]) : undefined
         if (match && !(query === 'macro' && match.page)) {
           throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, match.file) }, { method: 'error' })
         }
@@ -222,7 +225,7 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
       transform: {
         filter: { id: STYLE_QUERY_RE },
         async handler (code, id) {
-          if (noCodeQuery(id) === 'style' && await findServerOnly(idPaths(id))) {
+          if (noCodeQuery(id) === 'style' && await findServerOnly(this, idPaths(id))) {
             return { code, map: { version: 3, sources: [], names: [], mappings: ';' } }
           }
         },
@@ -234,7 +237,7 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
       transform: {
         filter: { id: MACRO_QUERY_RE },
         async handler (code, id) {
-          const match = noCodeQuery(id) === 'macro' ? await findServerOnly(idPaths(id)) : undefined
+          const match = noCodeQuery(id) === 'macro' ? await findServerOnly(this, idPaths(id)) : undefined
           if (!match?.page) { return }
           if (!isPageMetaModule(parseModule(code, id).program as unknown as Parameters<typeof isPageMetaModule>[0])) {
             throw bundlerDiagnostics.NUXT_B7044({ file: relative(root, match.file) }, { method: 'error' })
