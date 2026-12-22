@@ -1045,6 +1045,19 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect(await clientCode()).toContain('in-build-dir')
   })
 
+  it('should miss the cache when a custom `typesDir` and an alias into it change', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ marker }}</div></template><script setup>import { marker } from "#marker"</script>')
+    const makeOverrides = async (name: string): Promise<NuxtConfig> => {
+      const typesDir = join(tmpDir, name)
+      await mkdir(typesDir, { recursive: true })
+      await writeFile(join(typesDir, 'marker.mjs'), `export const marker = "in-${name}"`)
+      return { typesDir, alias: { '#marker': join(typesDir, 'marker.mjs') }, nitro: { preset: 'node-server' } }
+    }
+    await buildOnce(await makeOverrides('types-a'))
+    expect((await buildOnce(await makeOverrides('types-b'))).built).toContain('client')
+    expect(await clientCode()).toContain('in-types-b')
+  })
+
   it('should build when the cached `buildDir` cannot be restored', async () => {
     const overrides: NuxtConfig = {
       nitro: { preset: 'node-server' },
