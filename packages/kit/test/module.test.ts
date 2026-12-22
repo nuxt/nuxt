@@ -70,8 +70,9 @@ beforeAll(async () => {
     ...kitModule('incompatible-module', '^2.0.0'),
     ...fakePackage('function-module', `
 import { hasNuxtCompatibility } from ${JSON.stringify(kitEntry)}
-export default Object.assign(async () => { await hasNuxtCompatibility({ nuxt: '^2.0.0' }) }, {
-  getMeta: () => ({ name: 'function-module', compatibility: { nuxt: '^2.0.0' } })
+const compatibility = { nuxt: '^2.0.0' }
+export default Object.assign(async () => { await hasNuxtCompatibility(compatibility) }, {
+  getMeta: () => ({ name: 'function-module', compatibility })
 })`),
     ...fakePackage('some-module', `
 export default Object.assign((options) => {

@@ -508,7 +508,8 @@ function getModuleName (nuxtModule: NuxtModule<any, Partial<any>, false>, meta: 
  *
  * A module runs the check with its own copy of `@nuxt/kit`, so the result is read from the
  * `kit:compatibility` hook. The return value is not enough: a plain function module returns
- * `undefined` after it has run, and so does `defineNuxtModule` before kit 3.3.
+ * `undefined` after it has run, and so does `defineNuxtModule` before kit 3.3. Only `defineNuxtModule`
+ * skips setup, and it always attaches `getOptions`.
  */
 async function runModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, meta: ModuleMeta, run: () => ReturnType<typeof nuxtModule>) {
   const compatibility = (await nuxtModule.getMeta?.())?.compatibility
@@ -520,7 +521,7 @@ async function runModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, 
   })
   try {
     const res = await run()
-    if (res === undefined && issues?.length) {
+    if (nuxtModule.getOptions && res === undefined && issues?.length) {
       meta.disabled = true
       return false
     }
