@@ -9,7 +9,7 @@ import type { AppConfig, AppConfigInput, NuxtConfig as NuxtConfigFromAt, NuxtHoo
 import type { AppConfigInput as AppConfigInputFromNuxt, NuxtConfig as NuxtConfigFromNuxt, NuxtHooks as NuxtHooksFromNuxt } from 'nuxt/schema'
 import { defineNuxtConfig } from 'nuxt/config'
 import { callWithNuxt, isVue3 } from '#app'
-import type { CookieRef, CookieSerializer, NuxtError, NuxtRequestEvent, NuxtSSRContext, PageMeta } from '#app'
+import type { CookieOptions, CookieRef, CookieSerializer, NuxtError, NuxtRequestEvent, NuxtSSRContext, PageMeta, UseCookieOptions } from '#app'
 import type { NavigateToOptions } from '#app/composables/router'
 import { LazyWithTypes, NuxtIsland, NuxtLayout, NuxtLink, NuxtPage, ServerComponent, WithTypes } from '#components'
 import type { IslandComponent, LazyComponent } from '#components'
@@ -931,6 +931,16 @@ describe('composables', () => {
     expectTypeOf(useCookie('test', { $cookie: listCookie, readonly: true })).toEqualTypeOf<Readonly<CookieRef<string[] | undefined>>>()
     expectTypeOf(createUseCookie({ $cookie: listCookie })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
     expectTypeOf(createUseCookie({ $cookie: listCookie })('test', { default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+
+    const stringCookieOpts: CookieOptions<string> = {}
+    const stringUseCookieOpts: UseCookieOptions<string> = {}
+    expectTypeOf($cookie.get('test', stringCookieOpts)).toEqualTypeOf<string | undefined>()
+    expectTypeOf($cookie.getAll(stringCookieOpts)).toEqualTypeOf<Record<string, string | undefined>>()
+    $cookie.set('test', 'val', stringCookieOpts)
+    $cookie.onChange('test', value => expectTypeOf(value).toEqualTypeOf<string | undefined>(), stringCookieOpts)
+    expectTypeOf($cookie.create(stringCookieOpts).get('test')).toEqualTypeOf<string | undefined>()
+    expectTypeOf(useCookie('test', stringUseCookieOpts)).toEqualTypeOf<CookieRef<string | undefined>>()
+    expectTypeOf(createUseCookie(stringUseCookieOpts)('test')).toEqualTypeOf<CookieRef<string | undefined>>()
 
     expectTypeOf(useAsyncData('test', () => Promise.resolve(500), { default: () => ref(500) }).data).toEqualTypeOf<Ref<number>>()
     expectTypeOf(useAsyncData('test', () => Promise.resolve(500), { default: () => 500 }).data).toEqualTypeOf<Ref<number>>()
