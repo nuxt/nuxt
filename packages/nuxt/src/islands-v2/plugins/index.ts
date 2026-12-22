@@ -5,7 +5,7 @@ import { type NativeBuildContext, type UnpluginBuildContext, type UnpluginOption
 import type { Plugin } from 'vite'
 import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
-import { addBuildPlugin, addTemplate, getLayerDirectories, resolvePath, runWithNuxtContext, updateTemplates } from '@nuxt/kit'
+import { addBuildPlugin, addTemplate, directoryToURL, getLayerDirectories, resolveAlias, resolvePath, runWithNuxtContext, updateTemplates } from '@nuxt/kit'
 import { addClientBuildState, bundlerDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
 import { isIslandsV2 } from '../options.ts'
 import { parseModule } from '../../core/utils/parse.ts'
@@ -15,7 +15,7 @@ import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
 import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin, pruneTargets } from './manifest.ts'
 import { type ComponentIndex, canonicalPath, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
-import { DEVICE_PREFIX_RE, type ServerOnlyFiles, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath } from './server-only.ts'
+import { DEVICE_PREFIX_RE, type ServerOnlyFiles, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath, resolveExportFiles } from './server-only.ts'
 
 const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const STYLE_QUERY_RE = /[?&]type=style/
@@ -266,8 +266,7 @@ function createScanState (nuxt: Nuxt) {
   const serverOnlyFiles = () => {
     if (serverOnly?.components !== components || pagesChanged(nuxt, serverOnly.pages)) {
       const pages = Object.values(nuxt.apps).map(app => app.pages)
-      // The pages module registers the page meta plugin only when it is on.
-      serverOnly = { components, pages, files: collectServerOnlyFiles(components, pages, nuxt.options.pages?.enabled === true) }
+      serverOnly = { components, pages, files: collectServerOnlyFiles(nuxt, components, pages) }
     }
     return serverOnly.files
   }
@@ -367,7 +366,9 @@ function pagesChanged (nuxt: Nuxt, pages: Array<NuxtPage[] | undefined>): boolea
   return index !== pages.length
 }
 
-function collectServerOnlyFiles (components: Component[], pages: Array<NuxtPage[] | undefined>, pagesEnabled: boolean): ServerOnlyFiles {
+function collectServerOnlyFiles (nuxt: Nuxt, components: Component[], pages: Array<NuxtPage[] | undefined>): ServerOnlyFiles {
+  // The pages module registers the page meta plugin only when it is on.
+  const pagesEnabled = nuxt.options.pages?.enabled === true
   const files = new Set<string>()
   const serverPages = new Set<string>()
   // A file also registered in a client or universal mode is legitimately imported on the client.
@@ -391,6 +392,11 @@ function collectServerOnlyFiles (components: Component[], pages: Array<NuxtPage[
   for (const file of clientFiles) {
     files.delete(file)
     serverPages.delete(file)
+  }
+  for (const file of [...files]) {
+    if (isAbsolute(file)) { continue }
+    const from = [nuxt.options.rootDir, ...nuxt.options.modulesDir].map(directoryToURL)
+    for (const target of resolveExportFiles(resolveAlias(file, nuxt.options.alias), from)) { files.add(target) }
   }
   return { files, pages: serverPages }
 }

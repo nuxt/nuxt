@@ -343,11 +343,11 @@ describe('islandsV2ServerOnlyPlugin', () => {
 
 describe('IslandsV2Plugins server-only files', () => {
   const component = (pascalName: string, filePath: string, extra: Partial<Component> = {}) => ({ pascalName, filePath, mode: 'all', export: 'default', ...extra }) as Component
-  const createNuxt = (pagesEnabled: boolean) => {
+  const createNuxt = (pagesEnabled: boolean, registered: Component[] = []) => {
     const hooks: Record<string, () => void> = {}
     const pages: NuxtPage[] = [{ path: '/', file: join(root, 'pages/index.vue'), children: [{ path: 'admin', file: serverPage, mode: 'server' }] }]
     const nuxt = {
-      options: { experimental: { componentIslands: 'v2' }, dev: false, app: { buildAssetsDir: '/_nuxt/' }, pages: { enabled: pagesEnabled }, _layers: [] },
+      options: { experimental: { componentIslands: 'v2' }, dev: false, app: { buildAssetsDir: '/_nuxt/' }, pages: { enabled: pagesEnabled }, _layers: [], rootDir: root, modulesDir: [join(root, 'node_modules')], alias: { '#split': 'split-pkg' } },
       apps: {
         default: {
           pages,
@@ -357,6 +357,7 @@ describe('IslandsV2Plugins server-only files', () => {
             component('OnlyClient', join(components, 'server-placeholder.js'), { mode: 'server', _raw: true }),
             component('Dual', dual, { mode: 'server' }),
             component('Dual', dual, { mode: 'client' }),
+            ...registered,
           ],
         },
       },
@@ -378,6 +379,45 @@ describe('IslandsV2Plugins server-only files', () => {
   it('leaves out islands without server mode, client placeholders and files also registered in a client mode', async () => {
     const { load } = createNuxt(true)
     for (const id of [islandAll, join(components, 'server-placeholder.js'), dual]) { await expect(load(id)).resolves.toBeUndefined() }
+  })
+
+  describe('components registered by a package export', () => {
+    const pkg = join(root, 'node_modules/split-pkg')
+
+    beforeAll(() => {
+      mkdirSync(join(pkg, 'dist'), { recursive: true })
+      writeFileSync(join(pkg, 'package.json'), JSON.stringify({
+        name: 'split-pkg',
+        exports: {
+          '.': { node: './Node.vue', default: './Browser.vue' },
+          './secret': { browser: './Browser.vue', default: './Node.vue' },
+          './edge': { workerd: './Edge.vue', default: { require: './Require.vue', import: './Browser.vue' } },
+          './server': { node: './Node.vue' },
+          './nested': { browser: './Browser.vue', default: './dist/Nested.vue' },
+          './parts/*': { browser: './parts/*.browser.vue', default: './parts/*.node.vue' },
+          './*': './*',
+        },
+      }))
+      writeFileSync(join(pkg, 'dist/package.json'), '{"type":"module"}')
+      mkdirSync(join(pkg, 'parts'), { recursive: true })
+      for (const file of ['Node', 'Browser', 'Edge', 'Require', 'Other', 'dist/Nested', 'parts/a.browser', 'parts/a.node', 'parts/b.node']) {
+        writeFileSync(join(pkg, `${file}.vue`), SECRET_SOURCE)
+      }
+    })
+
+    it.each([
+      ['split-pkg', ['Node.vue', 'Browser.vue']],
+      ['split-pkg/secret', ['Node.vue', 'Browser.vue']],
+      ['#split/secret', ['Node.vue', 'Browser.vue']],
+      ['split-pkg/edge', ['Edge.vue', 'Require.vue', 'Browser.vue']],
+      ['split-pkg/server', ['Node.vue']],
+      ['split-pkg/nested', ['dist/Nested.vue', 'Browser.vue']],
+      ['split-pkg/parts/a', ['parts/a.node.vue', 'parts/a.browser.vue']],
+    ])('refuses every file that `%s` can resolve to', async (filePath, files) => {
+      const { load } = createNuxt(true, [component('Split', filePath, { mode: 'server' })])
+      for (const file of files) { await expect(load(join(pkg, file)), file).rejects.toThrow(REFUSED) }
+      for (const file of ['Other.vue', 'parts/b.node.vue']) { await expect(load(join(pkg, file)), file).resolves.toBeUndefined() }
+    })
   })
 
   it('sees pages changed in place once Nuxt regenerates the app', async () => {
