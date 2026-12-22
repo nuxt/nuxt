@@ -378,6 +378,21 @@ describe('portable event body', () => {
     await reader.cancel()
   })
 
+  it('returns a non-writable, non-configurable function property unbound', () => {
+    const nodeReq = Object.assign(Readable.from(['hello']), {
+      method: 'POST',
+      url: '/',
+      headers: { 'host': '127.0.0.1', 'content-length': '5' },
+      socket: {},
+    }) as unknown as IncomingMessage
+    const nodeRes = { once () {}, writableFinished: false } as unknown as ServerResponse
+    const request = toPortableEvent(createEvent(nodeReq, nodeRes)).req as Request & { waitUntil: (promise: Promise<unknown>) => void }
+    const waitUntil = (_promise: Promise<unknown>) => {}
+    Object.defineProperty(request, 'waitUntil', { value: waitUntil, writable: false, configurable: false })
+
+    expect(request.waitUntil).toBe(waitUntil)
+  })
+
   it('settles cancel() while a read is pending on a stalled stream', async () => {
     const stalled = new Readable({ read () {} })
     const nodeReq = Object.assign(stalled, {
