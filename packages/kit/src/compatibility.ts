@@ -16,7 +16,7 @@ export function normalizeSemanticVersion (version: string): string {
  * Check a version against a constraint, counting a prerelease as the release it leads up to
  * unless the constraint names a prerelease of that same release.
  */
-function satisfiesConstraint (version: string, constraint: string): boolean {
+export function satisfiesConstraint (version: string, constraint: string): boolean {
   const current = normalizeSemanticVersion(version)
   const release = truncate(current, 'patch')
   const range = tryParseRange(constraint, { includePrerelease: true })

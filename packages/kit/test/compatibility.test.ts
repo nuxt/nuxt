@@ -2,6 +2,7 @@ import type { Nuxt, NuxtCompatibility } from '@nuxt/schema'
 import { describe, expect, it } from 'vitest'
 
 import { checkNuxtCompatibility } from '../src/compatibility.ts'
+import { hasNuxtModuleCompatibility } from '../src/module/compatibility.ts'
 import { fakePackage, withTempDir } from './utils.ts'
 
 interface MockVersions {
@@ -91,5 +92,21 @@ describe('checkNuxtCompatibility', () => {
     await withTempDir(fakePackage('@nuxt/vite-builder', '', { version }), async (rootDir) => {
       expect(await isCompatible({ builder: { vite: constraint } }, { rootDir })).toBe(compatible)
     })
+  })
+})
+
+describe('hasNuxtModuleCompatibility', () => {
+  it.each<Row>([
+    ['4.0.0-alpha.8', '>=4.0.0', true],
+    ['4.0.0-alpha.8', '^4', true],
+    ['4.0.0-alpha.8', '>=4.0.0-0', true],
+    ['4.0.0-alpha.8', '>=4.0.0-alpha.8', true],
+    ['4.0.0-alpha.7', '>=4.0.0-alpha.8', false],
+    ['4.0.0-alpha.8', '^3', false],
+    ['3.6.0-beta.1', '<3.6.0', false],
+    ['3.5.0', '<3.6.0', true],
+  ])('should check module %s against %s', async (version, constraint, compatible) => {
+    const nuxt = { options: { _installedModules: [{ meta: { name: 'mod', version } }], modules: [] } } as unknown as Nuxt
+    expect(await hasNuxtModuleCompatibility('mod', constraint, nuxt)).toBe(compatible)
   })
 })
