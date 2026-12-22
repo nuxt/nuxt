@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { dirname, join, resolve } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { createUnplugin } from 'unplugin'
-import { build as viteBuild } from 'vite'
+import { type InlineConfig, createBuilder, createServer, build as viteBuild } from 'vite'
 import { type Compiler, webpack } from 'webpack'
 import { rspack } from '@rspack/core'
 import type { Nuxt } from '@nuxt/schema'
@@ -37,6 +37,10 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
           './dual': { import: './Secret.server.vue', require: './Browser.server.vue', default: './Node.server.vue' },
         },
       }),
+      'node_modules/legacy-pkg/package.json': JSON.stringify({ name: 'legacy-pkg', version: '1.0.0', main: 'Main.vue', module: './Module.vue', browser: './Browser.vue' }),
+      'node_modules/legacy-pkg/Main.vue': 'export default "main"',
+      'node_modules/legacy-pkg/Module.vue': 'export default "module"',
+      'node_modules/legacy-pkg/Browser.vue': 'export default "browser"',
       'node_modules/secret-pkg/Secret.server.vue': secret,
       'node_modules/secret-pkg/Browser.server.vue': secret,
       'node_modules/secret-pkg/Node.server.vue': secret,
@@ -123,6 +127,87 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
 
   it('refuses a package export that only has an import condition', async () => {
     expect(await build('secret-pkg/import-only', 'import value from "secret-pkg/import-only"; console.log(value)')).toEqual([expect.stringContaining(REFUSED)])
+  })
+
+  it.each(['Main.vue', 'Module.vue', 'Browser.vue'])('refuses `%s` of a package without exports', async (file) => {
+    expect(await build('legacy-pkg', `import value from "legacy-pkg/${file}"; console.log(value)`)).toEqual([expect.stringContaining(REFUSED)])
+  })
+
+  describe.runIf(bundler === 'vite')('with a plugin that resolves a specifier to another file for the server', () => {
+    const NODE = 'node_modules/secret-pkg/Node.server.vue'
+    const IMPORT = 'import value from "secret-pkg/Node.server.vue"; console.log(value)'
+
+    function config (clientFiles: string[] = [], pages: string[] = []): InlineConfig {
+      const files = { files: new Set(['virtual-secret']), pages: new Set(pages), clientFiles: new Set(clientFiles) }
+      return {
+        root: rootDir,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [
+          {
+            name: 'resolver',
+            resolveId (id) {
+              if (id === 'virtual-secret') { return join(rootDir, this.environment.config.consumer === 'client' ? 'node_modules/secret-pkg/Browser.server.vue' : NODE) }
+            },
+            transform (code, id) {
+              // Stands in for the page meta plugin.
+              if (pages.length && id.endsWith('?macro=true')) { return 'const __nuxt_page_meta = {}\nexport default __nuxt_page_meta' }
+            },
+          },
+          ...islandsV2ServerOnlyPlugin({ registry: { targets: new Map(), components: new Map() }, serverOnlyFiles: () => files }),
+        ],
+      }
+    }
+
+    async function buildApp (code: string, order: string[], clientFiles?: string[], pages?: string[]): Promise<string[]> {
+      await writeFile(join(rootDir, 'app/entry.js'), code)
+      await writeFile(join(rootDir, 'app/server.js'), 'export default 1')
+      const builder = await createBuilder({
+        ...config(clientFiles, pages),
+        build: { write: false },
+        environments: {
+          client: { build: { rolldownOptions: { input: join(rootDir, 'app/entry.js') } } },
+          ssr: { build: { rolldownOptions: { input: join(rootDir, 'app/server.js') } } },
+        },
+      })
+      try {
+        for (const name of order) { await builder.build(builder.environments[name]!) }
+        return []
+      } catch (error) {
+        return [(error as Error).message]
+      }
+    }
+
+    it.each([
+      ['an import', IMPORT],
+      ['an import with a fragment', IMPORT.replace('.vue', '.vue#x')],
+      ['a page meta import of a component', IMPORT.replace('.vue', '.vue?macro=true')],
+      ['a URL', 'console.log(new URL("secret-pkg/Node.server.vue", import.meta.url))'],
+    ])('refuses the server file through %s, whichever build runs first', async (_, code) => {
+      expect(await buildApp(code, ['client', 'ssr'])).toEqual([expect.stringContaining(REFUSED)])
+      expect(await buildApp(code, ['ssr', 'client'])).toEqual([expect.stringContaining(REFUSED)])
+    })
+
+    it.each([[['client', 'ssr']], [['ssr', 'client']]])('loads the page meta of a server page, but not the page, in the order %s', async (order) => {
+      expect(await buildApp(IMPORT.replace('.vue', '.vue?macro=true'), order, [], ['virtual-secret'])).toEqual([])
+      expect(await buildApp(IMPORT, order, [], ['virtual-secret'])).toEqual([expect.stringContaining(REFUSED)])
+    })
+
+    it.each([[['client', 'ssr']], [['ssr', 'client']]])('builds other components, and the server file once it is registered for the client, in the order %s', async (order) => {
+      expect(await buildApp('import value from "./components/Counter.vue"; console.log(value)', order)).toEqual([])
+      expect(await buildApp(IMPORT, order, [join(rootDir, NODE)])).toEqual([])
+    })
+
+    it('refuses the server file in development', async () => {
+      const server = await createServer({ ...config(), server: { middlewareMode: true, ws: false }, optimizeDeps: { noDiscovery: true } })
+      try {
+        const { client } = server.environments
+        await expect(client.transformRequest(`/@fs/${join(rootDir, NODE)}`)).rejects.toThrow(REFUSED)
+        await expect(client.transformRequest(`/@fs/${join(rootDir, 'app/components/Counter.vue')}`)).resolves.toBeTruthy()
+      } finally {
+        await server.close()
+      }
+    })
   })
 
   it.each(['#secret/Secret.server.vue', 'secret-pkg/import-only', 'secret-pkg/require-only', 'secret-pkg/node-only', 'missing-pkg/Secret.vue'])('loads other components when `%s` is registered', async (registered) => {

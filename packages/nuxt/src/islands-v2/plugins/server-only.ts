@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
@@ -6,7 +7,7 @@ import { type PackageScope, getPackageScope, resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, relative } from 'pathe'
 import { directoryToURL } from '@nuxt/kit'
 import { bundlerDiagnostics } from '@nuxt/kit/internal'
-import type { Alias, DevEnvironment, Plugin, Rollup } from 'vite'
+import type { Alias, DevEnvironment, Plugin, Rollup, ViteDevServer } from 'vite'
 import type { IslandsV2Registry } from './manifest.ts'
 import { canonicalPath } from './scan.ts'
 
@@ -37,6 +38,7 @@ type SpecifierResolver = (id: string) => Promise<unknown>
 interface CanonicalFiles {
   files: Set<string>
   pages: Set<string>
+  client: Set<string>
 }
 
 interface Sources {
@@ -61,6 +63,7 @@ const MACRO_REFUSAL = 'its page meta module still holds the page itself instead 
 const ASSET_REFUSAL = 'the client build holds its source as an asset, which happens when `new URL(..., import.meta.url)` or a CSS `url()` refers to it'
 // An `import` and a `require()` match other conditions of a package export.
 const IMPORT_KINDS = ['import-statement', 'require-call'] as const
+const ENTRY_FIELDS = ['main', 'module', 'jsnext:main', 'jsnext', 'browser']
 const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
 const MAX_SHOWN_ID_LENGTH = 200
 const DATA_URL_RE = /;base64,([\w+/]+=*)/g
@@ -110,24 +113,41 @@ export function islandsV2ServerOnlyPlugin (options: {
   // Real path of each module path.
   // A short name, a symlink or a junction is another name of a file.
   const realPaths = new Map<string, string>()
+  let devServer: ViteDevServer | undefined
+  // Files that the plugins of the server build resolve specifiers to, and whether each is a page.
+  // When the client build runs first, its loads and output are checked against them afterwards.
+  const serverBuildFiles = new Map<string, boolean>()
+  const clientLoads = new Set<string>()
+  const clientOutputs: Array<string | Uint8Array> = []
 
   const canonicalFiles = (ctx: Rollup.PluginContext) => {
     const source = serverOnlyFiles()
     if (canonical?.source !== source) {
       realPaths.clear()
       const { root, resolve: { alias } } = ctx.environment.config
-      canonical = {
+      const files = canonicalize(
         source,
-        files: canonicalize(
-          source,
-          IMPORT_KINDS.map(kind => async id => (await ctx.resolve(id, undefined, { kind }))?.id),
+        IMPORT_KINDS.map(kind => async id => (await ctx.resolve(id, undefined, { kind }))?.id),
+        [
           // Vite's own aliases also apply to the server build.
-          [id => Promise.resolve(resolveExportFiles(applyAlias(id, alias), [root]))],
-        ),
-      }
+          id => Promise.resolve(resolveExportFiles(applyAlias(id, alias), [root])),
+          async id => (await devServer?.environments.ssr?.pluginContainer.resolveId(id))?.id,
+        ],
+      )
+      canonical = { source, files: files.then(addServerBuildFiles) }
     }
     return canonical.files
   }
+  const addServerBuildFiles = (canonical: CanonicalFiles) => {
+    for (const [file, isPage] of serverBuildFiles) {
+      if (canonical.client.has(file)) { continue }
+      canonical.files.add(file)
+      if (isPage) { canonical.pages.add(file) }
+    }
+    return canonical
+  }
+  // Whether the server build may still add files to the guarded ones.
+  const awaitsServerBuild = (ctx: Rollup.PluginContext) => ctx.environment.mode === 'build' && [...serverOnlyFiles().files].some(file => !isAbsolute(file))
   const findServerOnlyFile = async (ctx: Rollup.PluginContext, candidates: string[]) => {
     const paths = candidates.filter(isAbsolute)
     if (!paths.length) { return }
@@ -149,6 +169,9 @@ export function islandsV2ServerOnlyPlugin (options: {
       name: 'nuxt:islands-v2-server-only',
       enforce: 'pre',
       applyToEnvironment,
+      configureServer (server) {
+        devServer = server
+      },
       watchChange () {
         realPaths.clear()
       },
@@ -161,6 +184,10 @@ export function islandsV2ServerOnlyPlugin (options: {
           }
           const query = noCodeQuery(id)
           const [path, ...reads] = idPaths(id)
+          if (awaitsServerBuild(this)) {
+            // The transform below records a page meta module that still holds the page.
+            for (const read of query ? reads : [path!, ...reads]) { clientLoads.add(realPath(read)) }
+          }
           // A no-code query only holds for the file of the whole path.
           // Vite still reads the file cut at `#` when the plugin meant to take the query skips it.
           const cut = await findServerOnlyFile(this, reads)
@@ -178,10 +205,14 @@ export function islandsV2ServerOnlyPlugin (options: {
         order: 'post',
         filter: { id: /[?&]macro=true/ },
         async handler (code, id) {
-          const match = noCodeQuery(id) === 'macro' ? await findServerOnlyFile(this, idPaths(id)) : undefined
-          if (!match?.page) { return }
+          if (noCodeQuery(id) !== 'macro') { return }
+          const match = await findServerOnlyFile(this, idPaths(id))
+          const mayBePage = match ? match.page : awaitsServerBuild(this)
+          if (!mayBePage) { return }
           if (!isPageMetaModule(this.parse(code))) {
-            throw refusal(this, id, match.file, registry.targets, MACRO_REFUSAL)
+            if (match) { throw refusal(this, id, match.file, registry.targets, MACRO_REFUSAL) }
+            clientLoads.add(realPath(idPaths(id)[0]!))
+            return
           }
           // The map of a page compiled before the page meta plugin, like a `.tsx` one, carries the page.
           return { code, map: { mappings: '' } }
@@ -192,13 +223,10 @@ export function islandsV2ServerOnlyPlugin (options: {
         // It inlines it as a base64 data URL or emits it as is. Runs after the CSS is emitted.
         order: 'post',
         async handler (_, bundle) {
-          const sources = await readSources(await canonicalFiles(this))
-          if (!sources.files.size) { return }
-          for (const output of Object.values(bundle)) {
-            const source = output.type === 'chunk' ? output.code : output.source
-            const file = (typeof source === 'string' ? findDataUrl(source, sources) : undefined) ?? findSource(source, sources)
-            if (file) { throw refusal(this, file, file, registry.targets, ASSET_REFUSAL) }
-          }
+          const outputs = Object.values(bundle).map(output => output.type === 'chunk' ? output.code : output.source)
+          if (awaitsServerBuild(this)) { clientOutputs.push(...outputs) }
+          const file = findInOutputs(outputs, await readSources(await canonicalFiles(this)))
+          if (file) { throw refusal(this, file, file, registry.targets, ASSET_REFUSAL) }
         },
       },
     },
@@ -216,6 +244,24 @@ export function islandsV2ServerOnlyPlugin (options: {
             return { code, map: { mappings: '' } }
           }
         },
+      },
+    },
+    {
+      name: 'nuxt:islands-v2-server-only-resolve',
+      applyToEnvironment: environment => environment.config.consumer === 'server',
+      async buildStart () {
+        if (!awaitsServerBuild(this)) { return }
+        const source = serverOnlyFiles()
+        for (const id of source.files) {
+          const path = isAbsolute(id) ? undefined : (await this.resolve(id).catch(() => undefined))?.id
+          if (path && isAbsolute(path)) { serverBuildFiles.set(realPath(path), source.pages.has(id)) }
+        }
+        if (!canonical) { return }
+        const { files } = addServerBuildFiles(await canonical.files)
+        const loaded = [...files].find(file => clientLoads.has(file))
+        if (loaded) { throw refusal(this, loaded, loaded, registry.targets) }
+        const written = findInOutputs(clientOutputs, await readSources({ files }))
+        if (written) { throw refusal(this, written, written, registry.targets, ASSET_REFUSAL) }
       },
     },
   ]
@@ -245,7 +291,7 @@ export async function canonicalize (source: ServerOnlyFiles, clientResolvers: Sp
     files.delete(file)
     pages.delete(file)
   }
-  return { files, pages }
+  return { files, pages, client }
 }
 
 function applyAlias (id: string, aliases: readonly Alias[]): string {
@@ -266,7 +312,11 @@ export function resolveExportFiles (id: string, dirs: string[]): string[] {
     // The package that declares the specifier, which the resolved file may not belong to.
     const scope = isImport ? getPackageScope(`${dir}/`) : findPackage(PACKAGE_NAME_RE.exec(id)![0], dir)
     if (!scope) { continue }
-    for (const target of isImport ? selectTargets(scope.imports, id) : selectTargets(scope.exports, id.replace(PACKAGE_NAME_RE, '.'))) {
+    const subpath = id.replace(PACKAGE_NAME_RE, '.')
+    const targets = isImport
+      ? selectTargets(scope.imports, id)
+      : scope.exports ? selectTargets(scope.exports, subpath) : subpath === '.' ? readEntryFields(scope) : []
+    for (const target of targets) {
       if (target.startsWith('./')) {
         files.push(join(scope.dir, target))
       } else if (isImport && !target.startsWith('#')) {
@@ -275,6 +325,12 @@ export function resolveExportFiles (id: string, dirs: string[]): string[] {
     }
   }
   return files
+}
+
+// Server and client builds read these fields in a different order.
+function readEntryFields ({ packageJSONPath }: PackageScope): string[] {
+  const manifest = JSON.parse(readFileSync(packageJSONPath, 'utf8')) as Record<string, unknown>
+  return ENTRY_FIELDS.map(field => manifest[field]).filter(value => typeof value === 'string').map(value => value.replace(/^(?:\.\/)?/, './'))
 }
 
 function findPackage (name: string, dir: string): PackageScope | undefined {
@@ -331,7 +387,7 @@ function win32Path (path: string): string {
     .join('/')
 }
 
-async function readSources ({ files }: CanonicalFiles): Promise<Sources> {
+async function readSources ({ files }: Pick<CanonicalFiles, 'files'>): Promise<Sources> {
   const sources: Sources = { files: new Map(), sizes: new Set() }
   await Promise.all([...files].map(async (file) => {
     // A missing file or an unresolved specifier has nothing to leak.
@@ -342,6 +398,14 @@ async function readSources ({ files }: CanonicalFiles): Promise<Sources> {
     }
   }))
   return sources
+}
+
+function findInOutputs (outputs: Array<string | Uint8Array>, sources: Sources): string | undefined {
+  if (!sources.files.size) { return }
+  for (const output of outputs) {
+    const file = (typeof output === 'string' ? findDataUrl(output, sources) : undefined) ?? findSource(output, sources)
+    if (file) { return file }
+  }
 }
 
 function findDataUrl (code: string, sources: Sources): string | undefined {

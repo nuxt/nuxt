@@ -325,12 +325,13 @@ describe('islandsV2ServerOnlyPlugin', () => {
     })).resolves.toBeUndefined()
   })
 
-  it('only applies to client environments', () => {
-    for (const plugin of islandsV2ServerOnlyPlugin({ registry: registry([]), serverOnlyFiles: () => ({ files: new Set(), pages: new Set() }) })) {
-      const applies = plugin.applyToEnvironment as (environment: { config: { consumer: string } }) => boolean
-      expect(applies({ config: { consumer: 'client' } })).toBe(true)
-      expect(applies({ config: { consumer: 'server' } })).toBe(false)
-    }
+  it('only guards client environments', () => {
+    const plugins = islandsV2ServerOnlyPlugin({ registry: registry([]), serverOnlyFiles: () => ({ files: new Set(), pages: new Set() }) })
+    const appliedTo = (consumer: string) => plugins
+      .filter(plugin => (plugin.applyToEnvironment as (environment: { config: { consumer: string } }) => boolean)({ config: { consumer } }))
+      .map(plugin => plugin.name)
+    expect(appliedTo('client')).toEqual(['nuxt:islands-v2-server-only', 'nuxt:islands-v2-server-only-style-maps'])
+    expect(appliedTo('server')).toEqual(['nuxt:islands-v2-server-only-resolve'])
   })
 })
 
