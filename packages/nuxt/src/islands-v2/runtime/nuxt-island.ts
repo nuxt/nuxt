@@ -63,7 +63,7 @@ const NuxtIsland = defineComponent({
   async setup (props, { expose, emit, slots }) {
     const nuxtApp = useNuxtApp()
     const instance = getCurrentInstance()!
-    const serverIsland = import.meta.server ? shallowRef<{ html: string, markers: MarkerSet } | undefined>() : undefined
+    const serverIsland = import.meta.server ? shallowRef<{ html: string, markers: MarkerSet | undefined } | undefined>() : undefined
     const tree = !import.meta.server ? shallowRef<VNode | undefined>() : undefined
     const id = useId()
     const errorKey = `${ERROR_PAYLOAD_PREFIX}${id}`
@@ -107,7 +107,7 @@ const NuxtIsland = defineComponent({
             for (const nonce of [bound.nonce, ...bound.nonces ?? []]) { islands.nested.add(nonce) }
             Object.assign(islands.chunks, res.chunks)
           }
-          serverIsland!.value = { html: boundHtml, markers: createMarkerSet(bound.nonce) }
+          serverIsland!.value = { html: boundHtml, markers: hasMarkers ? createMarkerSet(bound.nonce) : undefined }
           // The only nonces the client hydrates this HTML with. See `islandNonces`.
           nuxtApp.payload.islandNonces ||= {}
           nuxtApp.payload.islandNonces[islandKey.value] = hasMarkers ? bound : 0

@@ -66,6 +66,9 @@ const TRUSTED_KEY_SUFFIX = '_trusted'
 let id = 1
 const getId = import.meta.client ? () => (id++).toString() : crypto.randomUUID.bind(crypto)
 
+// Vue runs a computed again on almost every read during SSR, where an island's props never change.
+const derive = <T>(getter: () => T): ComputedRef<T> => import.meta.server ? { value: getter() } as ComputedRef<T> : computed(getter)
+
 interface IslandFetchResponse<T> extends Response { _data?: T }
 
 interface ClientFetchOptions {
@@ -101,11 +104,11 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   const islandFetch = (import.meta.server ? useRequestFetch() : clientFetch) as typeof clientFetch
   const uid = ref<string>(options.uid || getId())
   const error = ref<unknown>(null)
-  const serializedProps = computed(() => serializeIslandProps(props.props))
-  const hashId = computed(() => getIslandHash({ name: props.name, props: serializedProps.value, context: props.context, source: props.source }))
+  const serializedProps = derive(() => serializeIslandProps(props.props))
+  const hashId = derive(() => getIslandHash({ name: props.name, props: serializedProps.value, context: props.context, source: props.source }))
   // A trusted remote response keeps its whole head and its chunks.
   // An untrusted instance must not share it, through the payload or a shared server fetch.
-  const islandKey = computed(() => `${props.name}_${hashId.value}${remoteComponentIslands && isGuarded() && props.dangerouslyLoadClientComponents ? TRUSTED_KEY_SUFFIX : ''}`)
+  const islandKey = derive(() => `${props.name}_${hashId.value}${remoteComponentIslands && isGuarded() && props.dangerouslyLoadClientComponents ? TRUSTED_KEY_SUFFIX : ''}`)
 
   let activeHead: ActiveHeadEntry<SerializableHead> | undefined
   // The source whose whole head is applied, under the grant of `dangerouslyLoadClientComponents`.

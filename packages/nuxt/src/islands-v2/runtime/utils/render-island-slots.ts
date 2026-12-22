@@ -8,11 +8,10 @@ import { NO_SLOTS, type SlotPlaceholderBudget, claimPlaceholderSlots, expandsFal
  * Render island HTML on the server with the page's slots in the island's slot placeholders
  * and enabled island teleports mounted into the page's SSR teleport targets.
  * The island HTML leaves slot placeholders empty. See `IslandSlotMarker` and `IslandTeleportMarker`.
+ * Without `markers`, the HTML is known to hold none.
  */
-export function renderIslandSlots (html: string, markers: MarkerSet, slots: Slots, remote = false): VNode {
-  const hasSlots = html.includes(markers.slot)
-  const hasTeleports = !remote && html.includes(markers.teleport)
-  if (!hasSlots && !hasTeleports) {
+export function renderIslandSlots (html: string, markers: MarkerSet | undefined, slots: Slots, remote = false): VNode {
+  if (!markers || (!html.includes(markers.slot) && (remote || !html.includes(markers.teleport)))) {
     return startsWithLoneComment(html)
       ? createElementVNode(Fragment, null, [createStaticVNode(html, 1)])
       : createStaticVNode(html, 1)

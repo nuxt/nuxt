@@ -1,5 +1,6 @@
 import { createError, getRequestURL, writeEarlyHints } from 'h3'
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
+import { lazyCachedFunction } from 'nuxt/internal/renderer/cache'
 import { createRendererInstance } from 'nuxt/internal/renderer/instance'
 import type { NuxtRendererInstance } from 'nuxt/internal/renderer/instance'
 import { appEvent } from 'nuxt/internal/renderer/runtime'
@@ -20,6 +21,9 @@ import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 globalThis.__buildAssetsURL = buildAssetsURL
 // @ts-expect-error private property consumed by vite-generated url helpers
 globalThis.__publicAssetsURL = publicAssetsURL
+
+// Pages call it once per island, and each `import()` of a loaded module still has a cost.
+const loadIslandRenderer = lazyCachedFunction(() => import('#internal/nuxt/island-renderer.mjs'))
 
 /** The capabilities a nitropack v2 host provides to the Nuxt renderer. */
 export const rendererOptions: NuxtRendererOptions = {
@@ -42,7 +46,7 @@ export const rendererOptions: NuxtRendererOptions = {
     data: init.data,
   })), { name: 'HTTPError' }, 'data' in init && { data: init.data }, init.headers && { headers: init.headers }),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints.link),
-  renderIslandInProcess: (event, input) => import('#internal/nuxt/island-renderer.mjs').then(r => r.renderIslandInProcess?.(appEvent(event), input)),
+  renderIslandInProcess: (event, input) => loadIslandRenderer().then(r => r.renderIslandInProcess?.(appEvent(event), input)),
   onRenderSuccess: import.meta.dev
     ? (event) => {
         import('#internal/nuxt/error-channel').then(({ clearErrorReport }) => clearErrorReport(event.url)).catch(() => {})

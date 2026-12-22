@@ -179,7 +179,6 @@ function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandC
     ...clientContext,
     props: serializedProps && serializedProps !== '{}' ? serializedProps : undefined,
   })
-  const url = new URL(path, parent.url.origin)
   const headers = new Headers()
   for (const [name, value] of parent.req.headers) {
     if (!UNFORWARDED_HEADERS.has(name)) {
@@ -187,7 +186,7 @@ function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandC
     }
   }
   headers.set('accept', 'application/json')
-  const req = new Request(url, { method: 'GET', headers }) as ServerRequest
+  const req = new Request(parent.url.origin + path, { method: 'GET', headers }) as ServerRequest
   // What the server adapter attached to the page request, such as Cloudflare bindings.
   req.runtime = parent.req.runtime
   req.ip = parent.req.ip
