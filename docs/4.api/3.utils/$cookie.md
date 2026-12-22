@@ -37,7 +37,7 @@ const stop = $cookie.onChange('session', (newValue) => {
 
 | Method | Description |
 |--------|-------------|
-| `get(name, opts?)` | Read and decode a cookie. Returns `undefined` (or `opts.default()`) if absent. |
+| `get(name, opts?)` | Read and decode a cookie. Returns `undefined` (or `opts.default()`) if absent. Return a new object or array from `default` on each call: the value is not cloned, so on the server a shared object carries one request's changes into the next. |
 | `getAll(opts?)` | Read and decode all cookies visible to the current request (server) or document (client). |
 | `has(name)` | Return `true` if a cookie with `name` is present in the jar. |
 | `set(name, value, opts?)` | Encode and write a cookie immediately. Passing `null` or `undefined` removes it. |
