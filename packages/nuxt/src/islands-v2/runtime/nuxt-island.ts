@@ -161,60 +161,44 @@ const NuxtIsland = defineComponent({
           error.value = serverError
           return
         }
+        const key = islandKey.value
         // Only the inline payload always comes from the render of this HTML.
-        const stored = toRaw(nuxtApp.payload.islandNonces)?.[islandKey.value]
+        const stored = toRaw(nuxtApp.payload.islandNonces)?.[key]
         // HTML without markers hydrates with a nonce no comment carries.
         const markerNonces = stored === 0 ? { nonce: createMarkerNonce() } : readMarkerNonces(stored, false)
-        let entry = toRaw(nuxtApp.payload.data[islandKey.value])
-        if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, islandKey.value) }
-        const el = instance.vnode.el as Node
-        // A response applied while the client runtime loads is newer than the server HTML.
-        // The server HTML still hydrates, inert, and the newer tree replaces it once mounted.
-        const applied = appliedResponses
-        const deferNewer = (domToVNode: typeof import('./vnode/client')['domToVNode']) => {
-          if (applied === appliedResponses) { return false }
-          deferred = { tree: tree!.value, applied: appliedResponses, key: islandKey.value }
-          tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
-          return true
-        }
-        if (stored === 0) {
-          const staticIsland = staticIslandOf(el)
-          if (staticIsland) {
-            entry ||= nuxtApp.payload.data[islandKey.value] = {}
-            entry.nonce = markerNonces!.nonce
-            entry.nonces = undefined
-            entry.html = stripIslandScopeId(staticIsland.html, props.scopeId)
-            tree!.value = staticIsland.vnode
-            return
-          }
-          const { domToVNode, outerHTMLOf } = await import('./vnode/client')
-          if (deferNewer(domToVNode)) { return }
-          entry ||= nuxtApp.payload.data[islandKey.value] = {}
+        if (import.meta.dev && !markerNonces) { warnMissingNonces(props.name, key) }
+        let entry = toRaw(nuxtApp.payload.data[key])
+        // The entry is reused as a response when the island mounts again, with the HTML captured here.
+        const capture = (html: string) => {
+          entry ||= nuxtApp.payload.data[key] = {}
           entry.nonce = markerNonces!.nonce
-          entry.nonces = undefined
-          entry.html = stripIslandScopeId(outerHTMLOf(el, markerNonces!.nonce), props.scopeId)
-          tree!.value = domToVNode(el, { nonce: markerNonces!.nonce })
+          entry.nonces = markerNonces!.nonces
+          entry.html = stripIslandScopeId(html, props.scopeId)
+        }
+        const el = instance.vnode.el as Node
+        const staticIsland = stored === 0 ? staticIslandOf(el) : undefined
+        if (staticIsland) {
+          capture(staticIsland.html)
+          tree!.value = staticIsland.vnode
           return
         }
-        if (!markerNonces || !entry) {
-          // Hydrating a fetched tree would adopt the server DOM.
-          // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
-          const key = islandKey.value
-          const { domToVNode } = await import('./vnode/client')
-          if (deferNewer(domToVNode)) { return }
-          tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
-          // The server HTML is kept on a failed fetch only for the props it was rendered with.
-          inert = islandKey.value === key
-          return
-        }
+        const applied = appliedResponses
         // Read before the import, so a source changed meanwhile cannot give the server HTML another policy.
         const remote = remoteComponentIslands ? remoteOf(props, entry) : undefined
         const { domToVNode, outerHTMLOf } = await import('./vnode/client')
-        if (deferNewer(domToVNode)) { return }
-        // The entry is reused as a response when the island mounts again, with the HTML captured here.
-        entry.nonce = markerNonces.nonce
-        entry.nonces = markerNonces.nonces
-        entry.html = stripIslandScopeId(outerHTMLOf(el, markerNonces.nonce), props.scopeId)
+        // A response applied meanwhile is newer than the server HTML.
+        // The server HTML still hydrates, inert, and the newer tree replaces it once mounted.
+        const newer = applied !== appliedResponses
+        if (newer) { deferred = { tree: tree!.value, applied: appliedResponses, key: islandKey.value } }
+        if (newer || !markerNonces || (stored !== 0 && !entry)) {
+          // Hydrating a fetched tree would adopt the server DOM.
+          // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
+          tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
+          // The server HTML is kept on a failed fetch only for the props it was rendered with.
+          inert = !newer && islandKey.value === key
+          return
+        }
+        capture(outerHTMLOf(el, markerNonces.nonce))
         tree!.value = domToVNode(el, { ...markerNonces, slots, remote })
       }
       : undefined)
@@ -245,10 +229,10 @@ function warnMissingNonces (name: string, islandKey: string): void {
   renderDiagnostics.NUXT_E4032({ name, islandKey })
 }
 
-// HTML without any nonce of its response, as sent or rebound, can hold no marker.
+// HTML without any nonce of its response can hold no marker.
 // Past a few nonces, the check costs more than the payload it saves.
-function holdsNonces (html: string, ...sets: MarkerNonces[]): boolean {
-  return sets.some(({ nonce, nonces = [] }) => 1 + nonces.length > MAX_CHECKED_NONCES || html.includes(nonce) || nonces.some(n => html.includes(n)))
+function holdsNonces (html: string, { nonce, nonces = [] }: MarkerNonces): boolean {
+  return nonces.length >= MAX_CHECKED_NONCES || html.includes(nonce) || nonces.some(n => html.includes(n))
 }
 
 function reboundNoncesOf (nuxtApp: NuxtApp, islandKey: string): Map<string, string> {
