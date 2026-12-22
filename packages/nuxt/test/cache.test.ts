@@ -1077,6 +1077,198 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect(await renderIndex(outputDir)).toContain('hello')
   })
 
+  it('should miss the cache when a public file referenced by CSS is added', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/pic.svg") }</style>')
+    const overrides: NuxtConfig = {
+      app: { cdnURL: 'https://cdn.example.com' },
+      nitro: { preset: 'node-server' },
+    }
+    const readCss = async () => {
+      const files = await readdir(join(outputDir, 'public/_nuxt'))
+      return (await Promise.all(files.filter(f => f.endsWith('.css')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+    }
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+    expect(await readCss()).toContain('url(/pic.svg)')
+    expect(await renderIndex(outputDir)).toContain('url(/pic.svg)')
+
+    await mkdir(join(rootDir, 'public'), { recursive: true })
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v1</svg>')
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(../pic.svg)')
+    expect(await renderIndex(outputDir)).toContain('url(https://cdn.example.com/pic.svg)')
+
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v2-updated</svg>')
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    expect((await fetchFromBuild(outputDir, '/pic.svg')).text).toBe('<svg xmlns="http://www.w3.org/2000/svg">v2-updated</svg>')
+  })
+
+  it('should miss the cache when a public file referenced by CSS is removed', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/pic.svg") }</style>')
+    await mkdir(join(rootDir, 'public'), { recursive: true })
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v1</svg>')
+    const overrides: NuxtConfig = {
+      app: { cdnURL: 'https://cdn.example.com' },
+      nitro: { preset: 'node-server' },
+    }
+    const readCss = async () => {
+      const files = await readdir(join(outputDir, 'public/_nuxt'))
+      return (await Promise.all(files.filter(f => f.endsWith('.css')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+    }
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(../pic.svg)')
+    expect(await renderIndex(outputDir)).toContain('url(https://cdn.example.com/pic.svg)')
+
+    await rm(join(rootDir, 'public/pic.svg'))
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(/pic.svg)')
+    expect(await renderIndex(outputDir)).toContain('url(/pic.svg)')
+  })
+
+  it('should miss the cache with webpack when a public file referenced by CSS is added or removed', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/pic.svg") }</style>')
+    const runWebpackBuild = async () => {
+      let compiled = false
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        overrides: {
+          builder: 'webpack',
+          app: { cdnURL: 'https://cdn.example.com' },
+          experimental: { buildCache: true },
+          dev: false,
+          workspaceDir: tmpDir,
+          nitro: { preset: 'node-server' },
+          hooks: { 'webpack:compiled': () => { compiled = true } },
+        },
+      })
+      await build(nuxt)
+      return { compiled, html: await renderIndex(outputDir) }
+    }
+
+    const initial = await runWebpackBuild()
+    expect(initial.compiled).toBe(true)
+    expect(initial.html).toContain('url(/pic.svg)')
+
+    await mkdir(join(rootDir, 'public'), { recursive: true })
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v1</svg>')
+    const afterAdd = await runWebpackBuild()
+    expect(afterAdd.compiled).toBe(true)
+    expect(afterAdd.html).toContain('url(https://cdn.example.com/pic.svg)')
+
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v2</svg>')
+    const afterEdit = await runWebpackBuild()
+    expect(afterEdit.compiled).toBe(false)
+    expect((await fetchFromBuild(outputDir, '/pic.svg')).text).toBe('<svg xmlns="http://www.w3.org/2000/svg">v2</svg>')
+
+    await rm(join(rootDir, 'public/pic.svg'))
+    const afterRemove = await runWebpackBuild()
+    expect(afterRemove.html).toContain('url(/pic.svg)')
+
+    await rm(join(tmpDir, 'node_modules/.cache/nuxt/builds'), { recursive: true, force: true })
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v3</svg>')
+    const withFile = await runWebpackBuild()
+    expect(withFile.compiled).toBe(true)
+    expect(withFile.html).toContain('url(https://cdn.example.com/pic.svg)')
+
+    await rm(join(rootDir, 'public/pic.svg'))
+    const afterColdRemove = await runWebpackBuild()
+    expect(afterColdRemove.compiled).toBe(true)
+    expect(afterColdRemove.html).toContain('url(/pic.svg)')
+  })
+
+  it('should miss the cache when a file in a layer `public/` directory is added', async () => {
+    const layerDir = join(rootDir, 'layers/theme')
+    await mkdir(layerDir, { recursive: true })
+    await writeFile(join(layerDir, 'nuxt.config.ts'), 'export default {}')
+    await writeFile(join(rootDir, 'nuxt.config.ts'), 'export default {}')
+    await rm(join(rootDir, 'app.vue'))
+    await mkdir(join(rootDir, 'app'), { recursive: true })
+    await writeFile(join(rootDir, 'app/app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/layer-pic.svg") }</style>')
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server' } }
+    const readCss = async () => {
+      const files = await readdir(join(outputDir, 'public/_nuxt'))
+      return (await Promise.all(files.filter(f => f.endsWith('.css')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+    }
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(/layer-pic.svg)')
+
+    await mkdir(join(layerDir, 'public'), { recursive: true })
+    await writeFile(join(layerDir, 'public/layer-pic.svg'), '<svg>v1</svg>')
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(../layer-pic.svg)')
+
+    await writeFile(join(layerDir, 'public/layer-pic.svg'), '<svg>v2</svg>')
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    expect((await fetchFromBuild(outputDir, '/layer-pic.svg')).text).toBe('<svg>v2</svg>')
+  })
+
+  it('should hit the cache when a module populates a `nitro.publicAssets` directory outside `buildDir` during build', async () => {
+    const generatedDir = join(tmpDir, 'node_modules/.cache/nuxt/generated-fonts')
+    const fontModule = defineNuxtModule({
+      setup (_options, nuxt) {
+        nuxt.hook('nitro:config', (config) => {
+          config.publicAssets ||= []
+          config.publicAssets.push({ dir: generatedDir, baseURL: '/_fonts' })
+        })
+      },
+    })
+    const makeOverrides = (): NuxtConfig => ({
+      nitro: { preset: 'node-server' },
+      modules: [fontModule],
+      vite: {
+        plugins: [{
+          name: 'generate-font-asset',
+          async buildStart () {
+            if (this.environment.name !== 'client') { return }
+            await mkdir(generatedDir, { recursive: true })
+            await writeFile(join(generatedDir, 'font.woff2'), 'font-bytes')
+          },
+        }],
+      },
+    })
+
+    expect((await buildOnce(makeOverrides())).built).toContain('client')
+    expect((await fetchFromBuild(outputDir, '/_fonts/font.woff2')).text).toBe('font-bytes')
+
+    expect((await buildOnce(makeOverrides())).built).toStrictEqual([])
+    expect((await fetchFromBuild(outputDir, '/_fonts/font.woff2')).text).toBe('font-bytes')
+
+    await rm(generatedDir, { recursive: true, force: true })
+    expect((await buildOnce(makeOverrides())).built).toContain('client')
+    expect((await fetchFromBuild(outputDir, '/_fonts/font.woff2')).text).toBe('font-bytes')
+  })
+
+  it('should miss the cache when a file in a configured `nitro.publicAssets` directory is added or removed', async () => {
+    const extraPublicDir = join(tmpDir, 'extra-public')
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/assets/pic.svg") }</style>')
+    const overrides: NuxtConfig = {
+      nitro: { preset: 'node-server', publicAssets: [{ dir: extraPublicDir, baseURL: '/assets' }] },
+    }
+    const readCss = async () => {
+      const files = await readdir(join(outputDir, 'public/_nuxt'))
+      return (await Promise.all(files.filter(f => f.endsWith('.css')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+    }
+
+    await mkdir(extraPublicDir, { recursive: true })
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(/assets/pic.svg)')
+
+    await writeFile(join(extraPublicDir, 'pic.svg'), '<svg>v1</svg>')
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(../assets/pic.svg)')
+
+    await writeFile(join(extraPublicDir, 'pic.svg'), '<svg>v2</svg>')
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    expect((await fetchFromBuild(outputDir, '/assets/pic.svg')).text).toBe('<svg>v2</svg>')
+
+    await rm(join(extraPublicDir, 'pic.svg'))
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(/assets/pic.svg)')
+  })
+
   it('should restore the server build until a public asset changes', async () => {
     await mkdir(join(rootDir, 'public'), { recursive: true })
     await writeFile(join(rootDir, 'public/asset.txt'), 'asset-1')
