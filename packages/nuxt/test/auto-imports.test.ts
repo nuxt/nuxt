@@ -545,6 +545,7 @@ describe('imports:scan', () => {
     await writeFile(join(rootDir, 'shared/types/private.d.ts'), 'export interface PrivateDeclaration { a: string }\n')
     await writeFile(join(rootDir, '.nuxtignore'), 'shared/types/private.d.ts\n')
     await writeFile(join(rootDir, 'shared/types/module.d.mts'), 'export interface ModuleDeclaration { a: string }\n')
+    await linkWorkspacePackages(rootDir)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
     onTestFinished(() => nuxt.close())
@@ -559,6 +560,25 @@ describe('imports:scan', () => {
       .sort((a, b) => a.name.localeCompare(b.name))
     expect(declarations(await ctx!.getImports())).toEqual(expected)
     expect(declarations(await useServerBuild(nuxt).imports!())).toEqual(expected)
+  })
+
+  it('keeps an ignore rule for every declaration file', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-dts-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await mkdir(join(rootDir, 'shared/types'), { recursive: true })
+    await writeFile(join(rootDir, 'shared/types/index.d.ts'), 'export interface SharedDeclaration { a: string }\n')
+    await writeFile(join(rootDir, '.nuxtignore'), '**/*.d.ts\n')
+    await linkWorkspacePackages(rootDir)
+
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
+    onTestFinished(() => nuxt.close())
+    let ctx: Unimport | undefined
+    nuxt.hook('imports:context', (c) => { ctx = c })
+    await nuxt.ready()
+
+    const names = async (imports: Import[] | Promise<Import[]>) => (await imports).map(i => i.name)
+    expect(await names(ctx!.getImports())).not.toContain('SharedDeclaration')
+    expect(await names(useServerBuild(nuxt).imports!())).not.toContain('SharedDeclaration')
   })
 })
 

@@ -11,7 +11,10 @@ const DTS_RE = /\.d\.ts$/
  */
 export function createIsScanIgnored (nuxt: Nuxt): (file: string) => boolean {
   const isIgnored = createIsIgnored(nuxt)
-  const dtsMatcher = ignore(nuxt.options.ignoreOptions).add(resolveIgnorePatterns().filter(p => p !== '**/*.d.ts'))
+  const patterns = resolveIgnorePatterns()
+  // only the default pattern, which comes first: the same pattern set by the user still applies
+  const defaultIndex = patterns.indexOf('**/*.d.ts')
+  const dtsMatcher = ignore(nuxt.options.ignoreOptions).add(patterns.filter((_, index) => index !== defaultIndex))
   return file => DTS_RE.test(file) ? matchesIgnore(nuxt, dtsMatcher, file) : isIgnored(file)
 }
 
