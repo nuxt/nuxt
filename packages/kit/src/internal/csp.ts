@@ -12,8 +12,8 @@ const UNSAFE_REPORTING_URL_RE = /[^\x21-\x7E]|["\\;]/
 
 const JS_MIME_RE = /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/
 
-const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style(?:[\s/][^>]*)?>/gi
-const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/gi
+// comments, `<textarea>` and `<title>` are matched so that tags in their text are not
+const RAW_TEXT_RE = /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title)((?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?)>([\s\S]*?)<\/\1(?:[\s/][^>]*)?>/gi
 const HTML_ATTR_RE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>][^\s>]*)))?/g
 
 const TOKEN_EXPECTED = 'Pass each CSP source as its own string of printable ASCII characters, without spaces, `;` or `,`.'
@@ -130,17 +130,16 @@ export function extractStaticHtmlHashes (
   const styleHashes = new Set<string>()
   const hash = (content: string) => `'${algorithm}-${createHash(algorithm).update(content.replace(/\r\n?/g, '\n')).digest('base64')}'`
 
-  for (const match of html.matchAll(STYLE_TAG_RE)) {
-    if (match[1]) {
-      styleHashes.add(hash(match[1]))
-    }
-  }
-
-  for (const match of html.matchAll(SCRIPT_TAG_RE)) {
-    const attrs = parseHtmlAttributes(match[1] || '')
-    if (!match[2] || attrs.has('src')) { continue }
-    if (isExecutableScriptType(attrs.get('type'))) {
-      scriptHashes.add(hash(match[2]))
+  for (const [, tag, attrs, content] of html.matchAll(RAW_TEXT_RE)) {
+    const tagName = tag?.toLowerCase()
+    if (!content) { continue }
+    if (tagName === 'style') {
+      styleHashes.add(hash(content))
+    } else if (tagName === 'script') {
+      const parsed = parseHtmlAttributes(attrs!)
+      if (!parsed.has('src') && isExecutableScriptType(parsed.get('type'))) {
+        scriptHashes.add(hash(content))
+      }
     }
   }
 

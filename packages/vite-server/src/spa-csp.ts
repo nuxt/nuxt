@@ -98,8 +98,8 @@ function findTagEnd (html: string, start: number): number {
 
 /**
  * Transform `<script>`, `<style>`, `<link>`, and `<meta>` opening tags while skipping raw text
- * inside `<script>...</script>`, `<style>...</style>`, and HTML comments so tag-like text inside
- * inline scripts is never rewritten.
+ * inside `<script>`, `<style>`, `<textarea>`, `<title>`, and HTML comments so tag-like text inside
+ * them is never rewritten.
  */
 function transformHtmlElements (
   html: string,
@@ -125,14 +125,14 @@ function transformHtmlElements (
       continue
     }
 
-    const nameMatch = /^<(script|style|link|meta)(?=[\s>/])/i.exec(html.slice(lt, lt + 10))
+    const nameMatch = /^<(script|style|link|meta|textarea|title)(?=[\s>/])/i.exec(html.slice(lt, lt + 10))
     if (!nameMatch) {
       out += '<'
       pos = lt + 1
       continue
     }
 
-    const tagName = nameMatch[1]!.toLowerCase() as 'script' | 'style' | 'link' | 'meta'
+    const tagName = nameMatch[1]!.toLowerCase() as 'script' | 'style' | 'link' | 'meta' | 'textarea' | 'title'
     const tagEnd = findTagEnd(html, lt + 1 + tagName.length)
     if (tagEnd === -1) {
       out += html.slice(lt)
@@ -141,11 +141,11 @@ function transformHtmlElements (
 
     const fullTag = html.slice(lt, tagEnd + 1)
     const attrs = html.slice(lt + 1 + tagName.length, tagEnd)
-    out += transform(tagName, fullTag, attrs)
+    out += tagName === 'textarea' || tagName === 'title' ? fullTag : transform(tagName, fullTag, attrs)
     pos = tagEnd + 1
 
-    if (tagName === 'script' || tagName === 'style') {
-      const closeRe = tagName === 'script' ? /<\/script(?:[\s/][^>]*)?>/gi : /<\/style(?:[\s/][^>]*)?>/gi
+    if (tagName !== 'link' && tagName !== 'meta') {
+      const closeRe = new RegExp(`</${tagName}(?:[\\s/][^>]*)?>`, 'gi')
       closeRe.lastIndex = pos
       const closeMatch = closeRe.exec(html)
       if (!closeMatch) {

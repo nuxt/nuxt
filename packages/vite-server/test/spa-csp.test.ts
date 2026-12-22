@@ -178,6 +178,18 @@ describe('vite-server static SPA CSP', () => {
     expect(dev).toContain(script.replace('>', ` nonce="${nonce}">`))
   })
 
+  it('treats tags in `<title>`, `<textarea>` and comments as text', () => {
+    const hashes = { 'entry.js': 'sha384-ENTRY' }
+    const text = '<title>how <script> works</title><!-- <style> --><textarea><script src="/_nuxt/entry.js"></textarea>'
+    const inline = 'window.a=1'
+    const out = applyStaticSpaCsp(`<html><head><meta charset="utf-8"></head><body>${text}<script>${inline}</script><script src="/_nuxt/entry.js"></script></body></html>`, mockNuxt(), hashes)
+
+    expect(out).toContain(text)
+    expect(out).toContain('<script src="/_nuxt/entry.js" integrity="sha384-ENTRY" crossorigin></script>')
+    const scriptSrc = out.match(/script-src ([^;]*)/)?.[1]
+    expect(scriptSrc).toBe(`'self' 'sha256-${createHash('sha256').update(inline).digest('base64')}' 'sha384-ENTRY'`)
+  })
+
   it('stamps per-request nonces and sets CSP and Reporting-Endpoints headers in dev SPA HTML', () => {
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>.a{}</style><link rel="canonical" href="/"></head><body><script type="text/template">tpl</script><script type="module" src="/@vite/client"></script></body></html>'
     const headers = new Headers()
