@@ -1,16 +1,16 @@
-import { readFile, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink } from 'node:fs/promises'
 import { appendFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import type { Nuxt, NuxtCompatibilityIssues, NuxtConfig, NuxtModule } from '@nuxt/schema'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { join } from 'pathe'
+import { dirname, join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { read as readRc, write as writeRc } from 'rc9'
 
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { defineNuxtModule, getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility, installModule, loadNuxt, loadNuxtModuleInstance, tryUseNuxt } from '../src/index.ts'
-import { fakePackage, writeFiles } from './utils.ts'
+import { createTempDir, fakePackage, writeFiles } from './utils.ts'
 
 // inside the workspace, so that `loadNuxt` can resolve `nuxt`
 const tempDir = join(await findWorkspaceDir(), 'node_modules/.temp/kit-module')
@@ -577,6 +577,68 @@ describe('module install hooks', { concurrent: false }, () => {
     await installModule('named-module', {}, nuxt)
 
     expect(names).toEqual(['named-module'])
+  })
+})
+
+describe('module entry path', { concurrent: false }, () => {
+  const packages: Record<string, Record<string, unknown>> = {
+    'library': { exports: { '.': './index.js', './nuxt': './nuxt.js' } },
+    '@scope/library': { exports: { '.': './index.js', './nuxt': { import: './nuxt.js' } } },
+    'extension-library': { exports: { '.': './index.js', './nuxt.js': './nuxt.js' } },
+    'main-library': { main: './index.js' },
+    'root-module': { exports: { '.': './nuxt.js' } },
+    'root-and-subpath-module': { exports: { '.': './nuxt.js', './nuxt': './nuxt.js' } },
+    'main-module': { main: './nuxt.js' },
+  }
+  const installedDir = join(tempDir, 'entry-path/installed')
+  const linkedDir = join(tempDir, 'entry-path/linked')
+  let sourceDir: string
+
+  beforeAll(async () => {
+    sourceDir = await createTempDir()
+    for (const [name, pkg] of Object.entries(packages)) {
+      const files = {
+        'package.json': { name, version: '1.0.0', type: 'module', ...pkg },
+        'index.js': 'export const library = true\n',
+        'nuxt.js': NOOP,
+      }
+      await writeFiles(join(installedDir, 'node_modules', name), files)
+      await writeFiles(join(sourceDir, name), files)
+      const link = join(linkedDir, 'node_modules', name)
+      await mkdir(dirname(link), { recursive: true })
+      await symlink(join(sourceDir, name), link, 'junction')
+    }
+  })
+
+  afterAll(() => rm(sourceDir, { recursive: true, force: true }))
+
+  async function install (cwd: string, id: string) {
+    nuxt = await loadNuxt({ cwd, overrides: { modules: [id] } })
+    const installed = nuxt.options._installedModules.find(m => m.meta.rawPath === id || m.entryPath === id)
+    return { entryPath: installed?.entryPath, rawPath: installed?.meta.rawPath }
+  }
+
+  it.each([
+    ['library', { entryPath: 'library/nuxt', rawPath: 'library' }],
+    ['library/nuxt', { entryPath: 'library/nuxt', rawPath: undefined }],
+    ['@scope/library', { entryPath: '@scope/library/nuxt', rawPath: '@scope/library' }],
+    ['extension-library', { entryPath: 'extension-library/nuxt.js', rawPath: 'extension-library' }],
+    ['main-library', { entryPath: 'main-library/nuxt.js', rawPath: 'main-library' }],
+    ['root-module', { entryPath: 'root-module', rawPath: undefined }],
+    ['root-and-subpath-module', { entryPath: 'root-and-subpath-module', rawPath: undefined }],
+  ])('is the same for `%s` when installed and when linked', async (id, expected) => {
+    expect(await install(installedDir, id)).toEqual(expected)
+    await nuxt?.close()
+    expect(await install(linkedDir, id)).toEqual(expected)
+  })
+
+  it('is the package root for a linked package whose `main` is the module', async () => {
+    expect(await install(linkedDir, 'main-module')).toEqual({ entryPath: 'main-module', rawPath: undefined })
+  })
+
+  it('is the path for a module registered by path', async () => {
+    const path = join(sourceDir, 'library')
+    expect(await install(linkedDir, path)).toEqual({ entryPath: path, rawPath: undefined })
   })
 })
 

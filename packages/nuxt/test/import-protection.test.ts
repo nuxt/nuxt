@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'pathe'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runWithNuxtContext } from '@nuxt/kit'
+import { installModules } from '@nuxt/kit/internal'
 import { ImpoundPlugin } from 'impound'
 import { addImportProtectionPlugins, createImportProtectionIdFilter, createImportProtectionPatterns } from '../src/core/plugins/import-protection.ts'
 import type { Nuxt, NuxtOptions } from '../schema.ts'
@@ -132,15 +136,63 @@ describe('import protection', () => {
   })
 })
 
-const transformWithImportProtection = (id: string, importer: string, context: 'nitro-app' | 'nuxt-app' | 'shared', errors: string[] = []) => {
+describe('import protection of a linked module', () => {
+  let dir: string
+  let installedModules: NuxtOptions['_installedModules']
+
+  beforeAll(async () => {
+    dir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-import-protection-')))
+    const packages = {
+      'linked-library': { '.': './index.mjs', './nuxt': './module.mjs' },
+      'linked-module': { '.': './module.mjs', './runtime': './index.mjs' },
+    }
+    await mkdir(join(dir, 'app/node_modules'), { recursive: true })
+    for (const [name, exports] of Object.entries(packages)) {
+      await mkdir(join(dir, name))
+      await writeFile(join(dir, name, 'package.json'), JSON.stringify({ name, exports }))
+      await writeFile(join(dir, name, 'index.mjs'), 'export const library = true\n')
+      await writeFile(join(dir, name, 'module.mjs'), 'export default () => {}\n')
+      await symlink(join(dir, name), join(dir, 'app/node_modules', name), 'junction')
+    }
+
+    const nuxt = {
+      hook: () => () => {},
+      callHook: () => Promise.resolve(),
+      options: {
+        rootDir: join(dir, 'app'),
+        alias: {},
+        build: { transpile: [] },
+        modulesDir: [join(dir, 'app/node_modules')],
+        _layers: [],
+        _installedModules: [],
+      },
+    } as unknown as Nuxt
+    await installModules(new Map(Object.keys(packages).map(name => [name, {}])), new Set(), nuxt)
+    installedModules = nuxt.options._installedModules
+  })
+
+  afterAll(() => rm(dir, { recursive: true, force: true }))
+
+  it.each([
+    ['linked-library', false],
+    ['linked-library/nuxt', true],
+    ['linked-module', true],
+    ['linked-module/runtime', false],
+  ])('should handle an import of %s (protected: %s)', async (id, isProtected) => {
+    const result = await transformWithImportProtection(id, 'components/Component.vue', 'nuxt-app', [], installedModules)
+    expect(!!result).toBe(isProtected)
+  })
+})
+
+// @ts-expect-error an incomplete module
+const someNuxtModule: NuxtOptions['_installedModules'][number] = { entryPath: 'some-nuxt-module' }
+
+const transformWithImportProtection = (id: string, importer: string, context: 'nitro-app' | 'nuxt-app' | 'shared', errors: string[] = [], installedModules = [someNuxtModule]) => {
   const plugin = ImpoundPlugin.rollup({
     cwd: '/root',
     patterns: createImportProtectionPatterns({
       options: {
-        _installedModules: [
-          // @ts-expect-error an incomplete module
-          { entryPath: 'some-nuxt-module' },
-        ],
+        _installedModules: installedModules,
         rootDir: '/root',
         srcDir: '/root/src/',
         serverDir: '/root/src/server',
