@@ -286,6 +286,18 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
+  it('refreshes an island whose context holds values other than strings', async () => {
+    const { page } = await renderPage('/island-context')
+    try {
+      expect(await page.textContent('body')).toContain('Route: /island-context')
+      const refreshed = page.waitForResponse(response => response.url().includes('/__nuxt_island/RouteComponent'))
+      await page.locator('#island-context-refresh').click()
+      expect((await refreshed).status()).toBe(200)
+    } finally {
+      await page.close()
+    }
+  })
+
   it('refuses an island that sets a status without content while rendering', async () => {
     const response = await fetch('/island-status')
     expect(response.status).toBe(200)

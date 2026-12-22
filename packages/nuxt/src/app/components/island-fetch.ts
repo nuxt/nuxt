@@ -1,7 +1,7 @@
 import type { ComputedRef, Ref } from 'vue'
 import { computed, getCurrentInstance, onBeforeUnmount, ref, toRaw, watch } from 'vue'
 import type { ActiveHeadEntry, SerializableHead } from '@unhead/vue'
-import { joinURL, withQuery } from 'ufo'
+import { joinURL, parseQuery, stringifyQuery, withQuery } from 'ufo'
 
 import type { NuxtIslandResponse } from '../types'
 import { baseURL } from '#internal/nuxt/paths'
@@ -105,7 +105,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   const uid = ref<string>(options.uid || getId())
   const error = ref<unknown>(null)
   const serializedProps = derive(() => serializeIslandProps(props.props))
-  const hashId = derive(() => getIslandHash({ name: props.name, props: serializedProps.value, context: props.context, source: props.source }))
+  // The context as the island handler reads it from the query, which holds only strings.
+  // The handler refuses a request whose hash was computed from other values.
+  const context = derive(() => parseQuery(stringifyQuery(props.context ?? {})))
+  const hashId = derive(() => getIslandHash({ name: props.name, props: serializedProps.value, context: context.value, source: props.source }))
   // A trusted remote response keeps its whole head and its chunks.
   // An untrusted instance must not share it, through the payload or a shared server fetch.
   const islandKey = derive(() => `${props.name}_${hashId.value}${remoteComponentIslands && isGuarded() && props.dangerouslyLoadClientComponents ? TRUSTED_KEY_SUFFIX : ''}`)
@@ -152,8 +155,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     }
 
     const key = islandKey.value
-    // Copied before any wait, as the page may change its `context` object in place.
-    const params = { ...props.context, props: props.props ? serializedProps.value : undefined }
+    // Read before any wait, as the page may change its `context` object in place.
+    const params = { ...context.value, props: props.props ? serializedProps.value : undefined }
     // The grant the key stands for, which the response is read under even if it changes meanwhile.
     const trustHead = !!props.dangerouslyLoadClientComponents
 
@@ -190,7 +193,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
           name,
           id: hashId.value,
           serializedProps: serializedProps.value,
-          context: props.context,
+          context: context.value,
         })
       } catch (error: any) {
         const status = error?.status ?? error?.statusCode
@@ -212,7 +215,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       return result
     }
 
-    const requestKey = isRemote ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: props.context })}` : key
+    const requestKey = isRemote ? `${name}_${getIslandHash({ name, props: serializedProps.value, context: context.value })}` : key
     const path = `/__nuxt_island/${requestKey}.json`
     const url = isRemote ? `${normalizedSource}${path}` : path
     if (import.meta.server && import.meta.prerender && !guarded) {
