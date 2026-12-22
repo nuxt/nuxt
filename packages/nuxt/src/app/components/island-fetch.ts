@@ -129,14 +129,14 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     }
   }
 
-  function setPayload (key: string, result: NuxtIslandResponse) {
+  function setPayload (key: string, params: Record<string, any>, result: NuxtIslandResponse) {
     const { revive, data } = options.toPayload(result)
     nuxtApp.payload.data[key] = {
       __nuxt_island: {
         key,
         ...(import.meta.server && import.meta.prerender)
           ? {}
-          : { params: { ...props.context, props: props.props ? serializedProps.value : undefined } },
+          : { params },
         // A remote island's key includes its `source`, so this app cannot serve that key.
         ...remoteComponentIslands && props.source ? { remote: true } : {},
         result: revive,
@@ -152,6 +152,8 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     }
 
     const key = islandKey.value
+    // Copied before any wait, as the page may change its `context` object in place.
+    const params = { ...props.context, props: props.props ? serializedProps.value : undefined }
     // The grant the key stands for, which the response is read under even if it changes meanwhile.
     const trustHead = !!props.dangerouslyLoadClientComponents
 
@@ -169,7 +171,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     if (!force && entry?.html) { return entry }
     // A response is stored only under the key of the props it was fetched for, and not once a forced refresh replaced its request.
     const store = (result: NuxtIslandResponse) => {
-      if (islandKey.value === key && isLatest() && storesPayload(result)) { setPayload(key, result) }
+      if (islandKey.value === key && isLatest() && storesPayload(result)) { setPayload(key, params, result) }
     }
 
     // The serving app computes the hash without `source`, which it does not know.
@@ -226,10 +228,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       r = await islandFetch.raw<NuxtIslandResponse>(url, {
         // custom island sources should not be resolved against `app.baseURL` (#23093)
         ...(isRemote ? { baseURL: '' } : {}),
-        query: {
-          ...props.context,
-          props: props.props ? serializedProps.value : undefined,
-        },
+        query: params,
         // A guarded body is read as a stream, so reading it can stop at the size cap.
         ...remoteComponentIslands && guarded ? { redirect: 'manual', signal: controller!.signal, retry: 0, responseType: 'stream' } as const : { responseType: 'json' } as const,
         ignoreResponseError: true,

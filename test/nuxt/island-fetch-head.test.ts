@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h, nextTick, reactive } from 'vue'
+import { createApp, defineComponent, h, nextTick, reactive, shallowReactive } from 'vue'
 import { injectHead } from '@unhead/vue'
 
 import { useIslandFetch } from '../../packages/nuxt/src/app/components/island-fetch'
@@ -82,5 +82,26 @@ describe('island fetch head entries', () => {
     response.resolve(Response.json({ html: '<div>x</div>', head: { style: [{ textContent: 'a {}' }] } }))
     await fetched
     expect(entries).toHaveLength(0)
+  })
+})
+
+describe('island fetch payload', () => {
+  it('stores the context the island was requested with', async () => {
+    const response = deferred<Response>()
+    const fetch = vi.fn((_url: string) => response.promise)
+    vi.stubGlobal('fetch', fetch)
+    const { payload } = useNuxtApp()
+    const existing = Object.keys(payload.data)
+    const context = { mode: 'requested' }
+    const { fetchComponent } = mountIsland(shallowReactive({ name: 'Contextual', context }))
+    const fetched = fetchComponent()
+    context.mode = 'changed'
+    response.resolve(Response.json({ html: '<div>x</div>' }))
+    await fetched
+
+    expect(fetch.mock.calls[0]![0]).toContain('mode=requested')
+    const [key] = Object.keys(payload.data).filter(key => !existing.includes(key))
+    expect(payload.data[key!].__nuxt_island.params).toEqual({ mode: 'requested' })
+    delete payload.data[key!]
   })
 })
