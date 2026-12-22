@@ -9,7 +9,7 @@ links:
     size: xs
 ---
 
-`createUseAsyncData` creates a custom [`useAsyncData`](/docs/api/composables/use-async-data) composable with pre-defined options. The resulting composable is fully typed and works exactly like `useAsyncData`, but with your defaults baked in.
+`createUseAsyncData` creates a custom [`useAsyncData`](/docs/api/composables/use-async-data) composable with pre-defined options. The resulting composable is fully typed and works exactly like `useAsyncData`. The options you configured apply on every call (see [Default vs Override Mode](#default-vs-override-mode)).
 
 ::note
 `createUseAsyncData` is a compiler macro. It must be used as an **exported** declaration in the `composables/` directory (or any directory scanned by the Nuxt compiler). Nuxt automatically injects de-duplication keys at build time.
@@ -34,7 +34,7 @@ const { data: mountains } = await useCachedData(
 </script>
 ```
 
-The resulting composable has the same signature and return type as [`useAsyncData`](/docs/api/composables/use-async-data), with all options available for the caller to use or override.
+The resulting composable has the same signature and return type as [`useAsyncData`](/docs/api/composables/use-async-data).
 
 ## Type
 
@@ -59,19 +59,31 @@ function createUseAsyncData<
 ): UseAsyncData<FResT, FDataT, FPickKeys, FDefaultT>
 ```
 
-The returned composable's signature includes any custom options and return-value extensions contributed by the [addons](#addons).
+The returned composable's signature includes custom options and return-value extensions from the [addons](#addons).
 
-## Options
+## Parameters
 
-`createUseAsyncData` accepts all the same options as [`useAsyncData`](/docs/api/composables/use-async-data#parameters), including `server`, `lazy`, `immediate`, `default`, `transform`, `pick`, `getCachedData`, `deep`, `dedupe`, `timeout`, and `watch`.
+`createUseAsyncData` accepts the same options as [`useAsyncData`](/docs/api/composables/use-async-data#parameters), plus [`addons`](#addons), and uses them as the factory options.
 
-See the full list of options in the [`useAsyncData` documentation](/docs/api/composables/use-async-data#parameters).
+## Return Values
+
+The created composable returns the same awaitable object as [`useAsyncData`](/docs/api/composables/use-async-data#return-values), plus whatever the [addons](#addons) contribute:
+
+| Name | Type | Description |
+|---|---|---|
+| `data` | `Ref<DataT \| undefined>` | The result of the handler. |
+| `pending` | `Ref<boolean>` | `true` while a request is in flight. |
+| `error` | `Ref<ErrorT \| undefined>` | The error thrown by the handler, if any. |
+| `status` | `Ref<'idle' \| 'pending' \| 'success' \| 'error'>` | The request state. |
+| `refresh` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Re-runs the handler. |
+| `execute` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Alias for `refresh`. |
+| `clear` | `() => void` | Resets data and error, sets status to `idle`, and cancels pending calls. |
 
 ## Default vs Override Mode
 
 ### Default Mode (plain object)
 
-When you pass a plain object, the factory options act as **defaults**. Callers can override any option:
+When you pass a plain object, the factory options act as **defaults**. You can override any option:
 
 ```ts [app/composables/useLazyData.ts]
 export const useLazyData = createUseAsyncData({
@@ -82,10 +94,10 @@ export const useLazyData = createUseAsyncData({
 
 ```ts
 // Uses the defaults (lazy: true, server: false)
-const { data } = await useLazyData('key', () => fetchSomeData())
+const { data: lazyData } = await useLazyData('lazy-mountains', () => $fetch('https://api.nuxtjs.dev/mountains'))
 
 // Caller overrides server to true
-const { data } = await useLazyData('key', () => fetchSomeData(), { server: true })
+const { data: serverData } = await useLazyData('server-mountains', () => $fetch('https://api.nuxtjs.dev/mountains'), { server: true })
 ```
 
 ### Override Mode (function)
@@ -103,43 +115,6 @@ export const useStrictData = createUseAsyncData(callerOptions => ({
 
 In addition to `useAsyncData` options, `createUseAsyncData` accepts an `addons` array :badge[v4.6]{color="info" size="xs" class="align-middle"}. Addons are reusable units of behavior defined with [`defineUseAsyncDataAddon`](/docs/api/utils/define-use-async-data-addon). They can declare custom call-site options, run middleware around the handler, extend the returned object, and attach custom logic to the composable.
 
-For example, an addon that refreshes the data whenever the window regains focus, gated behind a custom `refreshOnFocus` option, so callers opt in per call:
-
-```ts [app/composables/useCustomAsyncData.ts]
-import { useWindowFocus } from '@vueuse/core'
-
-const refreshOnFocus = defineUseAsyncDataAddon({
-  // augment the call-site options for the custom useAsyncData instance 👇
-  setup: (options: UseAsyncDataAddonOptions<{ refreshOnFocus?: boolean }>) => {
-    // 👈 run code *before* creating the `useAsyncData` instance
-    if (import.meta.server || !options.refreshOnFocus) { return }
-
-    return (asyncData) => {
-      // 👈 run code *after* creating the `useAsyncData` instance
-      const focused = useWindowFocus()
-      watch(focused, (focused) => {
-        if (focused) { asyncData.refresh() }
-      })
-
-      return { focused } // 👈 extend the returned object with a new property
-    }
-  },
-})
-
-export const useCustomAsyncData = createUseAsyncData({ addons: [refreshOnFocus] })
-```
-
-```vue [app/pages/index.vue]
-<script setup lang="ts">
-// `refreshOnFocus` is typed on the created composable
-const { data } = await useCustomAsyncData(
-  'mountains',
-  () => $fetch('https://api.nuxtjs.dev/mountains'),
-  { refreshOnFocus: true },
-)
-</script>
-```
-
 :read-more{to="/docs/api/utils/define-use-async-data-addon"}
 
-:read-more{to="/docs/guide/recipes/custom-usefetch"}
+:read-more{to="/docs/api/utils/define-use-fetch-addon"}

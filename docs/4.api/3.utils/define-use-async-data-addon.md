@@ -48,6 +48,47 @@ const { data } = await usePolledAsyncData(
 Addons run in the order of the `addons` array, with middleware from the first addon as the outermost wrapper. Listing the same addon object more than once runs it only once.
 ::
 
+## Extending the Return Value
+
+If `setup` returns a function, that function is called with the async data instance. Any object it returns is merged into the composable's return value.
+
+For example, an addon that refreshes the data whenever the window regains focus, gated behind a custom `refreshOnFocus` option, and exposes the focus state to the caller:
+
+```ts [app/composables/useCustomAsyncData.ts]
+import { useWindowFocus } from '@vueuse/core'
+
+const refreshOnFocus = defineUseAsyncDataAddon({
+  // augment the call-site options for the custom useAsyncData instance 👇
+  setup: (options: UseAsyncDataAddonOptions<{ refreshOnFocus?: boolean }>) => {
+    // 👈 run code *before* creating the `useAsyncData` instance
+    if (import.meta.server || !options.refreshOnFocus) { return }
+
+    return (asyncData) => {
+      // 👈 run code *after* creating the `useAsyncData` instance
+      const focused = useWindowFocus()
+      watch(focused, (focused) => {
+        if (focused) { asyncData.refresh() }
+      })
+
+      return { focused } // 👈 extend the returned object with a new property
+    }
+  },
+})
+
+export const useCustomAsyncData = createUseAsyncData({ addons: [refreshOnFocus] })
+```
+
+```vue [app/pages/index.vue]
+<script setup lang="ts">
+// `refreshOnFocus` is typed on the created composable
+const { data, focused } = await useCustomAsyncData(
+  'mountains',
+  () => $fetch('https://api.nuxtjs.dev/mountains'),
+  { refreshOnFocus: true },
+)
+</script>
+```
+
 ## Type
 
 ```ts [Signature]
