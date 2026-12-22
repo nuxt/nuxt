@@ -31,6 +31,9 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
         exports: {
           './*': './*',
           './conditional': { browser: './Browser.server.vue', default: './Node.server.vue' },
+          './import-only': { import: './Secret.server.vue' },
+          './require-only': { require: './Secret.server.vue' },
+          './node-only': { node: './Secret.server.vue' },
           './dual': { import: './Secret.server.vue', require: './Browser.server.vue', default: './Node.server.vue' },
         },
       }),
@@ -98,7 +101,11 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
     expect(await build(registered, code)).toEqual([expect.stringContaining(REFUSED)])
   })
 
-  it('loads other components', async () => {
-    expect(await build('#secret/Secret.server.vue', 'import value from "./components/Counter.vue"; console.log(value)')).toEqual([])
+  it('refuses a package export that only has an import condition', async () => {
+    expect(await build('secret-pkg/import-only', 'import value from "secret-pkg/import-only"; console.log(value)')).toEqual([expect.stringContaining(REFUSED)])
+  })
+
+  it.each(['#secret/Secret.server.vue', 'secret-pkg/import-only', 'secret-pkg/require-only', 'secret-pkg/node-only', 'missing-pkg/Secret.vue'])('loads other components when `%s` is registered', async (registered) => {
+    expect(await build(registered, 'import value from "./components/Counter.vue"; console.log(value)')).toEqual([])
   })
 })

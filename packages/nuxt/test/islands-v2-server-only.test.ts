@@ -257,14 +257,6 @@ describe('islandsV2ServerOnlyPlugin', () => {
 
   it('compares components registered by a specifier once the bundler resolves them', async () => {
     await expect(setup({ serverOnly: ['pkg/Secret.server.vue'], resolve: { 'pkg/Secret.server.vue': secret } }).load(secret)).rejects.toThrow(REFUSED)
-    const source = { files: new Set(['pkg/Secret.server.vue']), pages: new Set<string>() }
-    const [plugin] = islandsV2ServerOnlyPlugin({ registry: registry([]), serverOnlyFiles: () => source })
-    let fail = true
-    const ctx = { ...context({}, {}, false), resolve: () => fail ? Promise.reject(new Error('resolve failed')) : Promise.resolve({ id: secret }) }
-    await expect(callHook(plugin!, 'load', ctx, secret)).rejects.toThrow('resolve failed')
-    fail = false
-    await expect(callHook(plugin!, 'load', ctx, secret)).rejects.toThrow(REFUSED)
-    await expect(callHook(plugin!, 'load', ctx, counter)).resolves.toBeUndefined()
   })
 
   it('matches a server-only file imported with another case on a case-insensitive file system', async ({ skip }) => {

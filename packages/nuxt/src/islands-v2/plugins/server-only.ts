@@ -106,10 +106,7 @@ export function islandsV2ServerOnlyPlugin (options: {
     const source = serverOnlyFiles()
     if (canonical?.source !== source) {
       realPaths.clear()
-      const files = canonicalize(ctx, source)
-      canonical = { source, files }
-      // A failed resolve fails the loads waiting for it, and the next load tries again.
-      files.catch(() => { if (canonical?.files === files) { canonical = undefined } })
+      canonical = { source, files: canonicalize(source, IMPORT_KINDS.map(kind => async id => (await ctx.resolve(id, undefined, { kind }))?.id)) }
     }
     return canonical.files
   }
@@ -206,18 +203,16 @@ export function islandsV2ServerOnlyPlugin (options: {
   ]
 }
 
-async function canonicalize (ctx: Rollup.PluginContext, source: ServerOnlyFiles): Promise<CanonicalFiles> {
+/**
+ * Resolve server-only files to real paths, with each of the bundler's `resolvers` for a specifier.
+ */
+export async function canonicalize (source: ServerOnlyFiles, resolvers: Array<(id: string) => Promise<unknown>>): Promise<CanonicalFiles> {
   const canonicalFiles = async (files: ReadonlySet<string>) => {
-    const canonical = new Set<string>()
-    await Promise.all([...files].map(async (file) => {
-      const paths = isAbsolute(absolutePath(file))
-        ? [file]
-        : await Promise.all(IMPORT_KINDS.map(async kind => (await ctx.resolve(file, undefined, { kind }))?.id))
-      for (const path of paths) {
-        if (path) { canonical.add(realPath(absolutePath(path))) }
-      }
-    }))
-    return canonical
+    const paths = await Promise.all([...files].map(file => isAbsolute(absolutePath(file))
+      ? [file]
+      // An import that the bundler cannot resolve fails the build by itself.
+      : Promise.all(resolvers.map(resolveId => resolveId(file).catch(() => undefined)))))
+    return new Set(paths.flat().filter(path => typeof path === 'string').map(path => realPath(absolutePath(path))))
   }
   const [files, pages] = await Promise.all([canonicalFiles(source.files), canonicalFiles(source.pages)])
   return { files, pages }

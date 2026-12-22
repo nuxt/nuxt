@@ -15,7 +15,7 @@ import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
 import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin, pruneTargets } from './manifest.ts'
 import { type ComponentIndex, canonicalPath, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
-import { DEVICE_PREFIX_RE, type ServerOnlyFiles, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath, resolveExportFiles } from './server-only.ts'
+import { DEVICE_PREFIX_RE, type ServerOnlyFiles, canonicalize, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath, resolveExportFiles } from './server-only.ts'
 
 const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const STYLE_QUERY_RE = /[?&]type=style/
@@ -160,25 +160,19 @@ export function setupIslandsV2NonVite (nuxt: Nuxt): void {
  */
 export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: () => ServerOnlyFiles): UnpluginOptions[] {
   const root = nuxt.options.srcDir
-  let cachedCanonical: { source: ServerOnlyFiles, canonical: Promise<{ files: Set<string>, pages: Set<string> }> } | undefined
+  let cachedCanonical: { source: ServerOnlyFiles, canonical: ReturnType<typeof canonicalize> } | undefined
   const realPaths = new Map<string, string>()
-  // A component registered by an alias or a package specifier is compared once resolved.
-  // Only the bundler's resolver applies its aliases, export conditions and module directories.
-  const canonicalFiles = async (ctx: UnpluginBuildContext, files: ReadonlySet<string>) => {
-    const { loaderContext } = ctx.getNativeBuildContext!() as Extract<NativeBuildContext, { framework: 'webpack' }>
-    const resolvers = DEPENDENCY_TYPES.map(dependencyType => loaderContext!.getResolve({ dependencyType }))
-    const resolved = await Promise.all([...files].map(file => isAbsolute(file)
-      ? [file]
-      : Promise.all(resolvers.map(resolveId => resolveId(nuxt.options.rootDir, file).catch(() => undefined)))))
-    return new Set(resolved.flat().filter(file => typeof file === 'string').map(realPath))
-  }
   const getCanonical = (ctx: UnpluginBuildContext) => {
     const source = serverOnlyFiles()
     if (cachedCanonical?.source !== source) {
       realPaths.clear()
-      const canonical = Promise.all([canonicalFiles(ctx, source.files), canonicalFiles(ctx, source.pages)]).then(([files, pages]) => ({ files, pages }))
-      cachedCanonical = { source, canonical }
-      canonical.catch(() => { if (cachedCanonical?.canonical === canonical) { cachedCanonical = undefined } })
+      // Only the bundler's resolver applies its aliases, export conditions and module directories.
+      const { loaderContext } = ctx.getNativeBuildContext!() as Extract<NativeBuildContext, { framework: 'webpack' }>
+      const resolvers = DEPENDENCY_TYPES.map((dependencyType) => {
+        const resolveId = loaderContext!.getResolve({ dependencyType })
+        return (id: string) => resolveId(nuxt.options.rootDir, id)
+      })
+      cachedCanonical = { source, canonical: canonicalize(source, resolvers) }
     }
     return cachedCanonical.canonical
   }
