@@ -405,7 +405,11 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   }
 
   const { hasCookie, raw, decoded, delay, hasExpired, value: cookieValue, shouldWrite: shouldSetInitialClientCookie } = readInitialValue()
-  const initialSnapshot = opts.readonly ? undefined : createSnapshot(decoded, opts.encode)
+  const initialSnapshot = opts.readonly
+    ? undefined
+    : hasCookie && (decoded === null || decoded === undefined)
+      ? { value: raw, encoded: raw }
+      : createSnapshot(decoded, opts.encode)
   let sync: CreatedCookie<T>['sync'] = () => {}
 
   let assignedSinceWrite = false

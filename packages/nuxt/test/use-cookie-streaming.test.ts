@@ -352,4 +352,20 @@ describe('useCookie in a streamed render', () => {
     await finishRender()
     expect(setCookies()).toEqual([])
   })
+
+  it('deletes an existing JSON-null cookie on the server while keeping absent null defaults as no-ops', async () => {
+    nuxtApp.ssrContext.event.req = new Request('http://localhost/', {
+      headers: { cookie: 'present-null=null' },
+    })
+
+    const present = useCookie('present-null', { serializer: 'json' })
+    const absent = useCookie('absent-null', { serializer: 'json', default: () => null })
+
+    expect(present.value).toBeUndefined()
+    expect(absent.value).toBeNull()
+
+    await finishRender()
+
+    expect(setCookies()).toEqual(['present-null=; Max-Age=0; Path=/'])
+  })
 })
