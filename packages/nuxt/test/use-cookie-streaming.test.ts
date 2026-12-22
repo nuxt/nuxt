@@ -338,4 +338,18 @@ describe('useCookie in a streamed render', () => {
     await finishRender()
     expect(lateWrites()).toBe(1)
   })
+
+  it('does not throw when an untouched decoded object fails encoding on the server', async () => {
+    nuxtApp.ssrContext.event.req = new Request('http://localhost/', {
+      headers: { cookie: 'unencodable=1' },
+    })
+    const cookie = useCookie('unencodable', {
+      decode: () => ({ id: 1n }),
+      encode: value => JSON.stringify(value),
+    })
+
+    expect(cookie.value).toEqual({ id: 1n })
+    await finishRender()
+    expect(setCookies()).toEqual([])
+  })
 })

@@ -1,5 +1,5 @@
 import type { Ref, WatchHandle } from 'vue'
-import { customRef, getCurrentScope, onScopeDispose, ref, unref, watch } from 'vue'
+import { customRef, getCurrentScope, onScopeDispose, ref, toRaw, unref, watch } from 'vue'
 import { parse, parseSetCookie, serialize } from 'cookie-es'
 import type { CookieSerializeOptions } from '../types/cookie'
 import type { NuxtRequestEvent } from '@nuxt/schema'
@@ -371,7 +371,7 @@ function isSnapshotEqual (snapshot: EncodedSnapshot, current: unknown, encode: C
   const previousEncoded = resolveSnapshotEncoded(snapshot, encode)
   const currentEncoded = tryEncodeValue(encode, current)
   if (previousEncoded === ENCODE_ERROR && currentEncoded === ENCODE_ERROR) {
-    return Object.is(current, snapshot.value)
+    return Object.is(toRaw(current), toRaw(snapshot.value))
   }
   return previousEncoded !== ENCODE_ERROR && currentEncoded !== ENCODE_ERROR && previousEncoded === currentEncoded
 }
