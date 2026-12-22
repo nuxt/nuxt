@@ -384,6 +384,9 @@ describe('resolveCspRendererConfig', () => {
     expect(slashClosed.styleHashes).toHaveLength(1)
     expect(slashClosed.scriptHashes).toHaveLength(2)
 
+    expect(extractStaticHtmlHashes('<script data-note="x src=\'/a.js\' type=\'text/plain\'">window.a=1</script>', 'sha256').scriptHashes).toHaveLength(1)
+    expect(extractStaticHtmlHashes('<script async src>window.a=1</script>', 'sha256').scriptHashes).toHaveLength(0)
+
     const header = compileForRoutes(mockNuxt({ csp: resolveCsp(true) }), {}, { spaTemplate: html }).policy!.nonceParts!.join('N')
     expect(header).toContain(`script-src 'strict-dynamic' ${expectedScript} 'nonce-N'`)
     expect(header).toContain(`style-src 'self' ${expectedStyle} 'nonce-N'`)

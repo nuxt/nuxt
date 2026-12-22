@@ -14,8 +14,7 @@ const JS_MIME_RE = /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(
 
 const STYLE_TAG_RE = /<style(?:\s[^>]*)?>([\s\S]*?)<\/style(?:[\s/][^>]*)?>/gi
 const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/gi
-const SRC_ATTR_RE = /(?:^|\s)src\s*=/i
-const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
+const HTML_ATTR_RE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>][^\s>]*)))?/g
 
 const TOKEN_EXPECTED = 'Pass each CSP source as its own string of printable ASCII characters, without spaces, `;` or `,`.'
 const REPORTING_EXPECTED = 'Map an endpoint name made of lowercase letters, digits, `_`, `.`, `*` or `-` to a URL of printable ASCII characters, without spaces, `"`, `\\` or `;`.'
@@ -106,6 +105,18 @@ export function isExecutableScriptType (type: string | undefined): boolean {
     || JS_MIME_RE.test(essence)
 }
 
+/** Parse the attributes of an HTML opening tag, by lowercase name. An attribute without a value is an empty string. */
+export function parseHtmlAttributes (attrs: string): Map<string, string> {
+  const parsed = new Map<string, string>()
+  for (const [, name, double, single, unquoted] of attrs.matchAll(HTML_ATTR_RE)) {
+    const key = name!.toLowerCase()
+    if (!parsed.has(key)) {
+      parsed.set(key, double ?? single ?? unquoted ?? '')
+    }
+  }
+  return parsed
+}
+
 /**
  * Pre-hash inline `<style>` and executable inline `<script>` tags inside static build-time HTML
  * such as `spaLoadingTemplate`.
@@ -126,10 +137,9 @@ export function extractStaticHtmlHashes (
   }
 
   for (const match of html.matchAll(SCRIPT_TAG_RE)) {
-    const attrs = match[1] || ''
-    if (!match[2] || SRC_ATTR_RE.test(attrs)) { continue }
-    const typeMatch = TYPE_ATTR_RE.exec(attrs)
-    if (isExecutableScriptType(typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3])) {
+    const attrs = parseHtmlAttributes(match[1] || '')
+    if (!match[2] || attrs.has('src')) { continue }
+    if (isExecutableScriptType(attrs.get('type'))) {
       scriptHashes.add(hash(match[2]))
     }
   }

@@ -3,21 +3,14 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'pathe'
 import { withTrailingSlash } from 'ufo'
 import type { Plugin } from 'vite'
-import { extractStaticHtmlHashes, isExecutableScriptType, isWithinDir, resolveCspRendererConfig, resolveSriHashKey } from '@nuxt/kit/internal'
+import { extractStaticHtmlHashes, isExecutableScriptType, isWithinDir, parseHtmlAttributes, resolveCspRendererConfig, resolveSriHashKey } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, CompiledCSPPolicy, Nuxt } from '@nuxt/schema'
 import { collectIntegrityTokens, compileCspPolicy, renderHashTemplate } from 'nuxt/internal/renderer/csp-compiler'
 
 const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
 const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
-const SRC_ATTR_RE = /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const HREF_ATTR_RE = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const REL_ATTR_RE = /(?:^|\s)rel\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const AS_ATTR_RE = /(?:^|\s)as\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)')/i
-const INTEGRITY_ATTR_RE = /(?:^|\s)integrity\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
-const CROSSORIGIN_ATTR_RE = /(?:^|\s)crossorigin(?:\s*=|[\s>/]|$)/i
-const NONCE_ATTR_RE = /(?:^|\s)nonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
-const PROPERTY_CSP_NONCE_RE = /(?:^|\s)property\s*=\s*(?:"csp-nonce"|'csp-nonce')/i
+// also matches quoted values, so that text inside one is kept when `$1` replaces each match
+const NONCE_ATTR_RE = /("[^"]*"|'[^']*')|\snonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
 
 interface CompiledSpaCsp {
   enabled: boolean
@@ -51,9 +44,8 @@ function insertMetaTag (html: string, tag: string): string {
   return `${tag}${html}`
 }
 
-function isEligibleLinkAttrs (attrs: string): { eligible: boolean, isScript: boolean } {
-  const relMatch = REL_ATTR_RE.exec(attrs)
-  const tokens = (relMatch?.[1] ?? relMatch?.[2] ?? '').toLowerCase().split(/[\t\n\f\r ]+/)
+function isEligibleLinkAttrs (attrs: Map<string, string>): { eligible: boolean, isScript: boolean } {
+  const tokens = (attrs.get('rel') ?? '').toLowerCase().split(/[\t\n\f\r ]+/)
   if (tokens.includes('modulepreload')) {
     return { eligible: true, isScript: true }
   }
@@ -61,8 +53,7 @@ function isEligibleLinkAttrs (attrs: string): { eligible: boolean, isScript: boo
     return { eligible: true, isScript: false }
   }
   if (tokens.includes('preload')) {
-    const asMatch = AS_ATTR_RE.exec(attrs)
-    const asAttr = (asMatch?.[1] ?? asMatch?.[2] ?? '').trim().toLowerCase()
+    const asAttr = (attrs.get('as') ?? '').trim().toLowerCase()
     if (asAttr === 'script') { return { eligible: true, isScript: true } }
     if (asAttr === 'style') { return { eligible: true, isScript: false } }
   }
@@ -186,43 +177,40 @@ export function applyStaticSpaCsp (
   const hasHashes = csp.hasSri && Object.keys(sriHashes).length > 0
 
   let result = transformHtmlElements(html, (tagName, fullTag, attrs) => {
+    const parsed = parseHtmlAttributes(attrs)
     if (tagName === 'script') {
-      const existingIntegrity = INTEGRITY_ATTR_RE.exec(attrs)
-      if (existingIntegrity) {
-        collectIntegrityTokens(existingIntegrity[1] ?? existingIntegrity[2] ?? existingIntegrity[3] ?? '', externalScriptHashes)
+      if (parsed.has('integrity')) {
+        collectIntegrityTokens(parsed.get('integrity'), externalScriptHashes)
         return fullTag
       }
       if (!hasHashes) { return fullTag }
-      const srcMatch = SRC_ATTR_RE.exec(attrs)
-      const src = srcMatch?.[1] ?? srcMatch?.[2]
+      const src = parsed.get('src')
       if (!src) { return fullTag }
       const hash = lookupSriHash(nuxt, sriHashes, src, docDir)
       if (!hash) { return fullTag }
       collectIntegrityTokens(hash, externalScriptHashes)
-      const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
+      const extra = ` integrity="${hash}"${parsed.has('crossorigin') ? '' : ' crossorigin'}`
       return `<script${attrs}${extra}>`
     }
 
     if (tagName === 'link') {
-      const { eligible, isScript } = isEligibleLinkAttrs(attrs)
+      const { eligible, isScript } = isEligibleLinkAttrs(parsed)
       if (!eligible) { return fullTag }
-      const existingIntegrity = INTEGRITY_ATTR_RE.exec(attrs)
-      if (existingIntegrity) {
+      if (parsed.has('integrity')) {
         if (isScript) {
-          collectIntegrityTokens(existingIntegrity[1] ?? existingIntegrity[2] ?? existingIntegrity[3] ?? '', externalScriptHashes)
+          collectIntegrityTokens(parsed.get('integrity'), externalScriptHashes)
         }
         return fullTag
       }
       if (!hasHashes) { return fullTag }
-      const hrefMatch = HREF_ATTR_RE.exec(attrs)
-      const href = hrefMatch?.[1] ?? hrefMatch?.[2]
+      const href = parsed.get('href')
       if (!href) { return fullTag }
       const hash = lookupSriHash(nuxt, sriHashes, href, docDir)
       if (!hash) { return fullTag }
       if (isScript) {
         collectIntegrityTokens(hash, externalScriptHashes)
       }
-      const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
+      const extra = ` integrity="${hash}"${parsed.has('crossorigin') ? '' : ' crossorigin'}`
       return `<link${attrs}${extra}>`
     }
 
@@ -265,23 +253,22 @@ export function applyDevSpaCsp (
   if (policy.nonce && policy.nonceParts) {
     const nonce = randomBytes(16).toString('base64')
     let stamped = transformHtmlElements(html, (tagName, fullTag, attrs) => {
-      if (tagName === 'meta' && PROPERTY_CSP_NONCE_RE.test(attrs)) {
+      const parsed = parseHtmlAttributes(attrs)
+      if (tagName === 'meta' && parsed.get('property') === 'csp-nonce') {
         return ''
       }
       if (tagName === 'script') {
-        const typeMatch = TYPE_ATTR_RE.exec(attrs)
-        const type = typeMatch?.[1] ?? typeMatch?.[2]
-        if (!isExecutableScriptType(type)) { return fullTag }
-        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '')
+        if (!isExecutableScriptType(parsed.get('type'))) { return fullTag }
+        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '$1')
         return `<script${cleanAttrs} nonce="${nonce}">`
       }
       if (tagName === 'style') {
-        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '')
+        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '$1')
         return `<style${cleanAttrs} nonce="${nonce}">`
       }
       if (tagName === 'link') {
-        if (!isEligibleLinkAttrs(attrs).eligible) { return fullTag }
-        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '')
+        if (!isEligibleLinkAttrs(parsed).eligible) { return fullTag }
+        const cleanAttrs = attrs.replace(NONCE_ATTR_RE, '$1')
         return `<link${cleanAttrs} nonce="${nonce}">`
       }
       return fullTag

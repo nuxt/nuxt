@@ -163,6 +163,21 @@ describe('vite-server static SPA CSP', () => {
     expect(integrityOf('/widget.js', { buildAssetsDir: '/' })).toBe('sha384-BUILD')
   })
 
+  it('ignores attribute-like text inside other attribute values', () => {
+    const hashes = { 'a.js': 'sha384-AAA', 'b.js': 'sha384-BBB' }
+    const script = `<script data-note="x src='/_nuxt/b.js' integrity='sha384-X' nonce='y'" src="/_nuxt/a.js">`
+    const link = `<link title="x href='/_nuxt/b.js' rel='icon'" rel=modulepreload href=/_nuxt/a.js>`
+    const html = `<html><head><meta charset="utf-8">${link}</head><body>${script}</script></body></html>`
+
+    const out = applyStaticSpaCsp(html, mockNuxt(), hashes)
+    expect(out).toContain(script.replace('>', ' integrity="sha384-AAA" crossorigin>'))
+    expect(out).toContain(link.replace('>', ' integrity="sha384-AAA" crossorigin>'))
+    expect(out).not.toContain('sha384-BBB')
+
+    const { html: dev, nonce } = applyDevSpaCsp(html, mockNuxt({ dev: true }), new Headers())
+    expect(dev).toContain(script.replace('>', ` nonce="${nonce}">`))
+  })
+
   it('stamps per-request nonces and sets CSP and Reporting-Endpoints headers in dev SPA HTML', () => {
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>.a{}</style><link rel="canonical" href="/"></head><body><script type="text/template">tpl</script><script type="module" src="/@vite/client"></script></body></html>'
     const headers = new Headers()
