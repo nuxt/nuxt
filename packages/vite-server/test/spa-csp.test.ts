@@ -40,9 +40,9 @@ describe('vite-server static SPA CSP', () => {
     ].join('')
 
     const sriHashes = {
-      '_nuxt/entry.js': 'sha384-ENTRY',
-      '_nuxt/chunk.js': 'sha384-CHUNK',
-      '_nuxt/app.css': 'sha384-CSS',
+      'entry.js': 'sha384-ENTRY',
+      'chunk.js': 'sha384-CHUNK',
+      'app.css': 'sha384-CSS',
     }
 
     const out = applyStaticSpaCsp(html, mockNuxt(), sriHashes)
@@ -101,13 +101,16 @@ describe('vite-server static SPA CSP', () => {
       const html = '<html><head><meta charset="utf-8"><link rel="stylesheet" href="./app.css"></head><body><script type="module" src="./entry.js"></script></body></html>'
       const js = 'window.__built = true'
       const css = new TextEncoder().encode('body{color:green}')
-      const htmlWithPublic = html.replace('</body>', '<script src="/vendor.js"></script></body>')
+      const htmlWithPublic = html.replace('</body>', '<script src="/vendor.js"></script><script src="/_nuxt/lazy.js"></script></body>')
+      let hookKeys: string[] = []
       await writeFile(join(dir, 'other.html'), html)
       await writeFile(join(dir, 'index.html'), htmlWithPublic)
       const nuxt = mockNuxt({ csp: resolveCsp({ sri: { algorithm: 'sha512' } }) })
       nuxt.callHook = ((name: string, hashes: Record<string, string>) => {
         if (name === 'csp:sriHashes') {
+          hookKeys = Object.keys(hashes)
           hashes['/vendor.js'] = 'sha384-VENDOR'
+          hashes['lazy.js'] = 'sha384-LAZY'
         }
       }) as any
       const plugin = SpaCspPlugin(nuxt, () => dir)
@@ -117,12 +120,15 @@ describe('vite-server static SPA CSP', () => {
         'index.html': { type: 'asset', fileName: 'index.html', source: htmlWithPublic },
         'entry.js': { type: 'chunk', fileName: 'entry.js', code: js },
         'app.css': { type: 'asset', fileName: 'app.css', source: css },
+        '_nuxt/lazy.js': { type: 'chunk', fileName: '_nuxt/lazy.js', code: js },
       })
+      expect(hookKeys).toEqual(['entry.js', 'app.css', 'lazy.js'])
       const out = await readFile(join(dir, 'index.html'), 'utf8')
       const jsHash = `sha512-${createHash('sha512').update(js).digest('base64')}`
       const cssHash = `sha512-${createHash('sha512').update(css).digest('base64')}`
       expect(out).toContain(`<script type="module" src="./entry.js" integrity="${jsHash}" crossorigin>`)
       expect(out).toContain(`<script src="/vendor.js" integrity="sha384-VENDOR" crossorigin>`)
+      expect(out).toContain(`<script src="/_nuxt/lazy.js" integrity="sha384-LAZY" crossorigin>`)
       expect(out).toContain(`<link rel="stylesheet" href="./app.css" integrity="${cssHash}" crossorigin>`)
       const policy = out.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1]
       expect(policy).toContain(`'${jsHash}'`)

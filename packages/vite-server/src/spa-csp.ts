@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, normalize, resolve } from 'pathe'
-import { withLeadingSlash, withoutTrailingSlash } from 'ufo'
+import { withLeadingSlash, withTrailingSlash, withoutLeadingSlash, withoutTrailingSlash } from 'ufo'
 import type { Plugin } from 'vite'
-import { extractStaticHtmlHashes, isExecutableScriptType, resolveCspRendererConfig } from '@nuxt/kit/internal'
+import { extractStaticHtmlHashes, isExecutableScriptType, isWithinDir, resolveCspRendererConfig } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, CompiledCSPPolicy, Nuxt } from '@nuxt/schema'
 import { compileCspPolicy, renderHashTemplate } from 'nuxt/internal/renderer/csp-compiler'
 
@@ -86,6 +86,12 @@ function resolveAssetKey (url: string, basePrefix: string, cdnPrefix: string, do
     rel = rel.slice(basePrefix.length)
   }
   return rel.replace(/^(?:\.\/|\/)+/, '')
+}
+
+// `csp:sriHashes` keys a file under `buildAssetsDir` relative to it, as for SSR
+function buildAssetsKey (nuxt: Nuxt, file: string): string {
+  const buildAssetsDir = withTrailingSlash(withoutLeadingSlash(nuxt.options.app.buildAssetsDir || '/_nuxt/'))
+  return isWithinDir(file, buildAssetsDir) ? file.slice(buildAssetsDir.length) : file
 }
 
 function collectIntegrityTokens (integrity: string, target: Set<string>): void {
@@ -193,6 +199,10 @@ export function applyStaticSpaCsp (
   const cdnPrefix = nuxt.options.app.cdnURL ? withoutTrailingSlash(nuxt.options.app.cdnURL) : ''
   const externalScriptHashes = new Set<string>()
   const hasHashes = csp.hasSri && Object.keys(sriHashes).length > 0
+  const lookup = (url: string) => {
+    const key = resolveAssetKey(url, basePrefix, cdnPrefix, docDir)
+    return sriHashes[url.split(/[?#]/, 1)[0]!] ?? sriHashes[buildAssetsKey(nuxt, key)] ?? sriHashes[key]
+  }
 
   let result = transformHtmlElements(html, (tagName, fullTag, attrs) => {
     if (tagName === 'script') {
@@ -205,8 +215,7 @@ export function applyStaticSpaCsp (
       const srcMatch = SRC_ATTR_RE.exec(attrs)
       const src = srcMatch?.[1] ?? srcMatch?.[2]
       if (!src) { return fullTag }
-      const cleanSrc = src.split(/[?#]/, 1)[0]!
-      const hash = sriHashes[cleanSrc] ?? sriHashes[resolveAssetKey(src, basePrefix, cdnPrefix, docDir)]
+      const hash = lookup(src)
       if (!hash) { return fullTag }
       externalScriptHashes.add(`'${hash}'`)
       const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
@@ -227,8 +236,7 @@ export function applyStaticSpaCsp (
       const hrefMatch = HREF_ATTR_RE.exec(attrs)
       const href = hrefMatch?.[1] ?? hrefMatch?.[2]
       if (!href) { return fullTag }
-      const cleanHref = href.split(/[?#]/, 1)[0]!
-      const hash = sriHashes[cleanHref] ?? sriHashes[resolveAssetKey(href, basePrefix, cdnPrefix, docDir)]
+      const hash = lookup(href)
       if (!hash) { return fullTag }
       if (isScript) {
         externalScriptHashes.add(`'${hash}'`)
@@ -329,7 +337,7 @@ export function SpaCspPlugin (nuxt: Nuxt, getPublicDir: () => string): Plugin {
       for (const item of Object.values(bundle)) {
         if (!hasSri || !SRI_ASSET_RE.test(item.fileName)) { continue }
         const content = item.type === 'chunk' ? item.code : item.source
-        sriHashes[item.fileName] = `${algorithm}-${createHash(algorithm).update(content).digest('base64')}`
+        sriHashes[buildAssetsKey(nuxt, item.fileName)] = `${algorithm}-${createHash(algorithm).update(content).digest('base64')}`
       }
 
       await nuxt.callHook('csp:sriHashes', sriHashes)
