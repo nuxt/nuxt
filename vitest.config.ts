@@ -303,9 +303,10 @@ export default defineConfig({
         },
         test: {
           name: 'unit',
+          isolate: false,
           benchmark: { include: [] },
           globalSetup: ['./test/setup-prepare.ts'],
-          setupFiles: ['./test/setup-env.ts'],
+          setupFiles: ['./test/setup-unit.ts'],
           include: ['packages/**/*.{test,spec}.ts', 'scripts/*.test.ts'],
           testTimeout: isWindows ? 60000 : 10000,
           // Excluded plugin because it should throw an error when accidentally loaded via Nuxt
@@ -335,9 +336,10 @@ export default defineConfig({
         },
         test: {
           name: 'unit-nitropack',
+          isolate: false,
           benchmark: { include: [] },
           globalSetup: ['./test/setup-prepare.ts'],
-          setupFiles: ['./test/setup-env.ts'],
+          setupFiles: ['./test/setup-unit.ts'],
           include: ['packages/nitropack-server/**/*.{test,spec}.ts'],
           testTimeout: isWindows ? 60000 : 10000,
           exclude: fixtureExclude,

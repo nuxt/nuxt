@@ -702,7 +702,7 @@ async function computeVueBuildKey (nuxt: Nuxt): Promise<VueBuildKey> {
   const options = hashValue(getHashedOptions(nuxt))
   const envPrefix = [nuxt.options.vite?.envPrefix ?? 'VITE_'].flat().filter(Boolean) as string[]
   const env = Object.entries(process.env)
-    .filter(([name]) => name === 'NODE_ENV' || envPrefix.some(prefix => name.startsWith(prefix)))
+    .filter(([name]) => name === 'NODE_ENV' || name === 'SOURCE_DATE_EPOCH' || envPrefix.some(prefix => name.startsWith(prefix)))
     .sort(([a], [b]) => a < b ? -1 : 1)
 
   const [{ layers, files }, dependencies] = await Promise.all([hashLayers(nuxt), getDependencyHash(nuxt)])
