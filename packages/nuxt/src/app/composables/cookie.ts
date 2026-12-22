@@ -269,6 +269,9 @@ function getCookieInstanceId (instance: CookieInstance | undefined) {
 const serverImperativeWrites = /* @__PURE__ */ new WeakMap<NuxtApp, Record<string, number>>()
 let internalServerWrite = false
 let activeServerNuxtApp: NuxtApp | undefined
+const broadcastTabId = import.meta.client ? /* @__PURE__ */ Math.random().toString(36).slice(2) : ''
+let nextBroadcastSourceId = 0
+let activeBroadcastSource: string | undefined
 
 function recordImperativeServerWrite (nuxtApp: NuxtApp, key: string) {
   let seqs = serverImperativeWrites.get(nuxtApp)
@@ -382,11 +385,18 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
 
   if (import.meta.client) {
     let skipRefresh = false
+    const broadcastSource = `${broadcastTabId}:${++nextBroadcastSourceId}`
     const callback = (force = false) => {
       if (!force) {
         if (opts.readonly || isEqual(cookie.value, cookies[name])) { return }
       }
-      instance.set(name, cookie.value, opts as any)
+      const previousSource = activeBroadcastSource
+      activeBroadcastSource = broadcastSource
+      try {
+        instance.set(name, cookie.value, opts as any)
+      } finally {
+        activeBroadcastSource = previousSource
+      }
       cookies[name] = klona(cookie.value)
     }
 
@@ -402,7 +412,13 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       cookies[name] = klona(value)
     }
 
-    instance.onChange(name, handleChange, { decode: raw => opts.decode(raw) })
+    const previousListenerSource = activeBroadcastSource
+    activeBroadcastSource = broadcastSource
+    try {
+      instance.onChange(name, handleChange, { decode: raw => opts.decode(raw) })
+    } finally {
+      activeBroadcastSource = previousListenerSource
+    }
     const hasScope = !!getCurrentScope()
 
     if (hasScope) {
@@ -547,7 +563,7 @@ export function refreshCookie (name: string): void {
   broadcastCookie(name, { refresh: true })
 }
 
-function broadcastCookie (name: string, data: { value?: string, refresh?: boolean }) {
+function broadcastCookie (name: string, data: { value?: string, refresh?: boolean, source?: string }) {
   if (store || typeof BroadcastChannel === 'undefined') { return }
 
   try {
@@ -900,8 +916,9 @@ function readCookieJar (): Record<string, string | undefined> {
   return import.meta.client ? readClientCookieJar() : readServerCookieJar(activeServerNuxtApp ?? useNuxtApp())
 }
 
-function listen (name: string, callback: (value: any) => void, decode: CookieDecoder<any>) {
-  const handleChange = (data: { value?: string | null, refresh?: boolean }) => {
+function listen (name: string, callback: (value: any) => void, decode: CookieDecoder<any>, source?: string) {
+  const handleChange = (data: { value?: string | null, refresh?: boolean, source?: string }) => {
+    if (source && data.source === source) { return }
     if (data.refresh) { invalidateClientCookieJar() }
     const raw = data.refresh ? readClientCookieJar()[name] : data.value
     callback(raw === undefined || raw === null ? undefined : decode(raw))
@@ -961,7 +978,7 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
 
     if (import.meta.client) {
       writeClientCookie(name, encoded, writeOpts)
-      broadcastCookie(name, { value: expired ? undefined : encoded })
+      broadcastCookie(name, { value: expired ? undefined : encoded, source: activeBroadcastSource })
     } else {
       const nuxtApp = activeServerNuxtApp ?? useNuxtApp()
       if (nuxtApp.ssrContext?.['~headersSent']) {
@@ -997,7 +1014,7 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
       if (!import.meta.client || opts?.signal?.aborted) { return () => {} }
       const { signal, ...options } = opts ?? {}
       const { decode } = resolveCodec(defaults, options)
-      const unlisten = listen(name, callback, decode)
+      const unlisten = listen(name, callback, decode, activeBroadcastSource)
       const stop = () => {
         unlisten()
         signal?.removeEventListener('abort', stop)

@@ -99,4 +99,21 @@ describe('useCookie without cookieStore', () => {
       vi.useRealTimers()
     }
   })
+
+  it.each([false, 'shallow'] as const)('does not overwrite local mutations from its own initial default broadcast (watch: %s)', async (watch) => {
+    const name = `broadcast-local-${String(watch)}`
+    scope = effectScope()
+    const initial = nextBroadcast(name)
+    const cookie = scope.run(() => useCookie(name, {
+      serializer: 'json',
+      default: () => ({ score: 0 }),
+      watch,
+    }))!
+
+    cookie.value.score++
+    await initial
+    await nextTick()
+
+    expect(cookie.value).toEqual({ score: 1 })
+  })
 })
