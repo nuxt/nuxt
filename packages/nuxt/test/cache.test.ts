@@ -13,7 +13,7 @@ import { build, loadNuxt } from 'nuxt'
 import { addCspSources, addRendererPlugin, addServerTemplate, addTemplate, addVitePlugin, defineNuxtModule, extendViteConfig, useNuxt } from '@nuxt/kit'
 import { defu } from 'defu'
 import { packTar } from 'modern-tar'
-import type { CSPKeyword, Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
+import type { CSPKeyword, Nuxt, NuxtBuildOutputs, NuxtConfig, ViteConfig } from '@nuxt/schema'
 
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { cleanupCaches } from '../src/core/cache.ts'
@@ -979,6 +979,26 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     const moved = await buildOnce(overrides)
     expect(moved.nuxt.options.buildDir).not.toBe(cold.nuxt.options.buildDir)
     expect(moved.built).toStrictEqual([])
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+  })
+
+  it.each<[string, (config: ViteConfig) => void]>([
+    ['experimental.renderBuiltUrl', (config) => { config.experimental = { renderBuiltUrl: () => ({ relative: true }) } }],
+    ['assetsInclude', (config) => { config.assetsInclude = ['**/*.custom'] }],
+    ['worker', (config) => { config.worker = { format: 'es', rolldownOptions: { output: { entryFileNames: 'custom/[name].js' } } } }],
+  ])('should miss the cache when a module changes `%s` with `extendViteConfig`', async (_, changeConfig) => {
+    let changed = false
+    const overrides: NuxtConfig = {
+      nitro: { preset: 'node-server' },
+      modules: [defineNuxtModule({
+        setup () { extendViteConfig((config) => { if (changed) { changeConfig(config) } }) },
+      })],
+    }
+    await buildOnce(overrides)
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+
+    changed = true
+    expect((await buildOnce(overrides)).built).toContain('client')
     expect((await buildOnce(overrides)).built).toStrictEqual([])
   })
 

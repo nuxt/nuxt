@@ -939,7 +939,12 @@ function hashClientConfig (nuxt: Nuxt, config: ViteResolvedConfig): string {
     css: config.css,
     json: config.json,
     oxc: config.oxc,
-    assetsInclude: config.assetsInclude,
+    env: config.env,
+    html: config.html,
+    worker: config.worker,
+    experimental: config.experimental,
+    // `assetsInclude` is resolved to a function that closes over these patterns
+    assetsInclude: config.rawAssetsInclude,
     // `rollupOptions` is an alias of `rolldownOptions`
     build: { ...build, rolldownOptions: { ...build.rolldownOptions, plugins: undefined }, rollupOptions: undefined },
     plugins: config.plugins.map(plugin => plugin.name),
