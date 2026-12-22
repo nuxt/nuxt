@@ -725,6 +725,22 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     }
   })
 
+  it('should miss the cache when `SOURCE_DATE_EPOCH` changes', async () => {
+    const latestTimestamp = async (nuxt: Nuxt) => JSON.parse(await readFile(join(nuxt.options.buildDir, 'manifest/latest.json'), 'utf-8')).timestamp
+    vi.stubEnv('SOURCE_DATE_EPOCH', '1700000000')
+    try {
+      expect(await latestTimestamp((await buildOnce()).nuxt)).toBe(1_700_000_000_000)
+      expect((await buildOnce()).built).not.toContain('client')
+
+      vi.stubEnv('SOURCE_DATE_EPOCH', '1800000000')
+      const { built, nuxt } = await buildOnce()
+      expect(built).toContain('client')
+      expect(await latestTimestamp(nuxt)).toBe(1_800_000_000_000)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('should miss the cache when a file outside the project that the app imports changes', async () => {
     await mkdir(join(tmpDir, 'external'), { recursive: true })
     await writeFile(join(tmpDir, 'external/marker.ts'), 'export const marker = "external-marker-1"')
