@@ -24,6 +24,7 @@ import nitroBuilder from '../package.json' with { type: 'json' }
 import { NON_JS_FILE_RE, PATHS_SPECIFIER, distDir, getLayerNodeModulesExcludePattern, getServerReplacements, getSsrResolveConditions, nitroImplicitDependencies, relativeWithDot, sortAliasesByPrecedence, timePluginHooks, toArray, toFsDriverIgnorePatterns, toModulePackageDir, toTranspileNoExternal, usesNitroViteEnvironment, withoutServerDirDeny, withoutWasmConditions } from './utils.ts'
 import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
+import { canRenderIslandsInProcess } from './islands.ts'
 import { canReuseSsrBuild, getNitroBuildCacheKey, setupNitroViteEnvironment } from './vite.ts'
 import { addRoute as addRou3Route, createRouter as createRou3Router, findAllRoutes, routeNodeKeys, routeToRegExp } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
@@ -215,9 +216,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nuxt.options.nitro.virtual['#internal/nuxt/island-renderer.mjs'] = () => {
     // sync conditions with /packages/nuxt/src/core/templates.ts#L539
     if (nuxt.options.experimental.componentIslands && (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')))) {
-      return `export { default } from ${islandHandlerPath}`
+      return `export { default, renderIslandInProcess } from ${islandHandlerPath}`
     }
-    return `export default { fetch: () => undefined }`
+    return `export default { fetch: () => undefined }\nexport const renderIslandInProcess = undefined`
   }
 
   // islands need a server renderer, so a client-only app is switched to `ssr: true` with a
@@ -238,11 +239,12 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // TODO: remove the Nitro virtual template context fallback before Nuxt 5 is released
   wrapNitroVirtualTemplates(nuxt, nuxt.options.nitro.virtual)
 
+  const builtInRuntimeDirs = [distDir, compat.distDir].map(dir => withTrailingSlash(resolve(dir, 'runtime')))
   const serverRuntime = getServerRuntime({
     unheadOptions: '#internal/unhead-options.mjs',
     headConfig: '#internal/unhead.config.mjs',
     // islands depend on the resolved app, which only the app build knows
-    prelude: `import { componentIslands as _componentIslands, componentIslandsActive as _componentIslandsActive } from '#internal/nuxt.config.mjs'`,
+    prelude: `import { componentIslands as _componentIslands, componentIslandsActive as _componentIslandsActive, islandTeleports as _islandTeleports } from '#internal/nuxt.config.mjs'`,
     overrides: async () => {
       // `href_matches` patterns (URLPattern syntax) for routes served under a
       // `noScripts` route rule, so scripted documents can speculatively
@@ -279,6 +281,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
         componentIslandsActive: '_componentIslandsActive',
+        islandTeleports: '_islandTeleports',
+        islandInProcess: String(canRenderIslandsInProcess(nuxt, nitro, builtInRuntimeDirs)),
       }
     },
   }, nuxt)
