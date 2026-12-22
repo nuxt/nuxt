@@ -204,11 +204,16 @@ describe('nitro config', () => {
   }, 60_000)
 
   it.for([
-    { renderJsonPayloads: undefined, files: ['_payload.json'] },
-    { renderJsonPayloads: false, files: ['_payload.json', '_payload.js'] },
-  ])('applies the rules of a route to its payload urls (renderJsonPayloads: $renderJsonPayloads)', async ({ renderJsonPayloads, files }) => {
+    { renderJsonPayloads: undefined, files: ['_payload.json'], nuxt4: false },
+    { renderJsonPayloads: false, files: ['_payload.json'], nuxt4: false },
+    { renderJsonPayloads: false, files: ['_payload.json', '_payload.js'], nuxt4: true },
+  ])('applies the rules of a route to its payload urls (renderJsonPayloads: $renderJsonPayloads, nuxt4: $nuxt4)', async ({ renderJsonPayloads, files, nuxt4 }) => {
     const experimental = (renderJsonPayloads === undefined ? {} : { renderJsonPayloads }) as NuxtConfig['experimental']
-    await withDiagnosticsAsync(() => withNitro({ experimental, routeRules: { '/**': { isr: 60 }, '/account': { isr: false }, '/admin': { redirect: '/login' } } }, async (nitro) => {
+    await withDiagnosticsAsync(() => withNitro({
+      experimental,
+      modules: nuxt4 ? [asNuxtMajor(4)] : [],
+      routeRules: { '/**': { isr: 60 }, '/account': { isr: false }, '/admin': { redirect: '/login' } },
+    }, async (nitro) => {
       await nitro.hooks.callHook('build:before', nitro)
       for (const page of ['account', 'admin']) {
         expect(Object.keys(nitro.options.routeRules).filter(key => key.startsWith(`/${page}/`)).sort()).toEqual(files.map(file => `/${page}/${file}`).sort())

@@ -146,7 +146,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt, options: { nuxt4Host?: boole
       const generatedKeys: string[] = []
       const contributions: Array<[payloadKey: string, dynamic: boolean, defaults: Record<string, any>]> = []
       const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
-      const payloadSuffixes = (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? ['/_payload.json', '/_payload.js'] : ['/_payload.json']
+      const payloadSuffixes = options.nuxt4Host && (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? ['/_payload.json', '/_payload.js'] : ['/_payload.json']
       const fold = !nuxt.options.router.options.sensitive
       const routes = mergeMethodRouteRulesRoutes(nitro.routing.routeRules.routes)
       const matcher = createNormalizedRouteRulesRouter(routes, '', fold)
