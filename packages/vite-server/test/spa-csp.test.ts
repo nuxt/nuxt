@@ -190,6 +190,16 @@ describe('vite-server static SPA CSP', () => {
     expect(scriptSrc).toBe(`'self' 'sha256-${createHash('sha256').update(inline).digest('base64')}' 'sha384-ENTRY'`)
   })
 
+  it('places the meta CSP after the real charset or `<head>`', () => {
+    const place = (head: string) => applyStaticSpaCsp(`<!-- <head> --><html><head>${head}</head></html>`, mockNuxt(), {})
+      .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '[CSP]')
+
+    expect(place('<!-- <meta charset="utf-8"> --><meta charset="utf-8"><title>a</title>')).toContain('--><meta charset="utf-8">[CSP]<title>')
+    expect(place('<meta name="x" content="<meta charset=a>"><meta charset=utf-8>')).toContain('<meta charset=utf-8>[CSP]')
+    expect(place('<meta http-equiv="Content-Type" content="text/html; charset=utf-8">')).toContain('charset=utf-8">[CSP]')
+    expect(place('<title>a</title>')).toContain('<!-- <head> --><html><head>[CSP]<title>')
+  })
+
   it('stamps per-request nonces and sets CSP and Reporting-Endpoints headers in dev SPA HTML', () => {
     const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>.a{}</style><link rel="canonical" href="/"></head><body><script type="text/template">tpl</script><script type="module" src="/@vite/client"></script></body></html>'
     const headers = new Headers()

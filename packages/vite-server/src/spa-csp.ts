@@ -8,7 +8,6 @@ import type { CSPHashAlgorithm, CompiledCSPPolicy, Nuxt } from '@nuxt/schema'
 import { collectIntegrityTokens, compileCspPolicy, renderHashTemplate } from 'nuxt/internal/renderer/csp-compiler'
 
 const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
-const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
 // also matches quoted values, so that text inside one is kept when `$1` replaces each match
 const NONCE_ATTR_RE = /("[^"]*"|'[^']*')|\snonce\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
 
@@ -31,17 +30,19 @@ export function getCompiledSpaCsp (nuxt: Nuxt): CompiledSpaCsp {
 }
 
 function insertMetaTag (html: string, tag: string): string {
-  const match = CHARSET_META_RE.exec(html)
-  if (match) {
-    const idx = match.index + match[0].length
-    return `${html.slice(0, idx)}${tag}${html.slice(idx)}`
+  let index = 0
+  for (const { tagName, attrs, end } of scanHtmlElements(html)) {
+    if (tagName === 'head') {
+      index ||= end
+    } else if (tagName === 'meta') {
+      const parsed = parseHtmlAttributes(attrs)
+      if (parsed.has('charset') || parsed.get('http-equiv')?.toLowerCase() === 'content-type') {
+        index = end
+        break
+      }
+    }
   }
-  const headMatch = /<head(?:\s[^>]*)?>/i.exec(html)
-  if (headMatch) {
-    const idx = headMatch.index + headMatch[0].length
-    return `${html.slice(0, idx)}${tag}${html.slice(idx)}`
-  }
-  return `${tag}${html}`
+  return `${html.slice(0, index)}${tag}${html.slice(index)}`
 }
 
 function isEligibleLinkAttrs (attrs: Map<string, string>): { eligible: boolean, isScript: boolean } {
