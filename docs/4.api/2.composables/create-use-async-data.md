@@ -9,7 +9,7 @@ links:
     size: xs
 ---
 
-`createUseAsyncData` creates a custom [`useAsyncData`](/docs/api/composables/use-async-data) composable with pre-defined options. The resulting composable is fully typed and works exactly like `useAsyncData`. The options you configure apply on every call (see [Default vs Override Mode](#default-vs-override-mode)).
+`createUseAsyncData` creates a custom [`useAsyncData`](/docs/api/composables/use-async-data) composable with pre-defined options. The resulting composable is fully typed and works exactly like `useAsyncData`, applying your factory options as defaults or overrides on each call (see [Default vs Override Mode](#default-vs-override-mode)).
 
 ::note
 `createUseAsyncData` is a compiler macro. It must be used as an **exported** declaration in the `composables/` directory (or any directory scanned by the Nuxt compiler). Nuxt automatically injects de-duplication keys at build time.
