@@ -1,7 +1,7 @@
 import { resolve } from 'pathe'
 import * as vite from 'vite'
 import vuePlugin from '@vitejs/plugin-vue'
-import { logger, recoverThrottledChanges, resolvePath } from '@nuxt/kit'
+import { recoverThrottledChanges, resolvePath } from '@nuxt/kit'
 import { joinURL } from 'ufo'
 import type { Nuxt, ViteConfig } from '@nuxt/schema'
 import { getPort } from 'get-port-please'
@@ -85,12 +85,7 @@ export async function buildServer (nuxt: Nuxt, ctx: ViteBuildContext) {
 
   // Production build
   if (!nuxt.options.dev) {
-    logger.restoreAll()
-    try {
-      await vite.build(serverConfig)
-    } finally {
-      logger.wrapAll()
-    }
+    await vite.build(serverConfig)
     // Write production client manifest
     await writeManifest(ctx)
     await nuxt.callHook('vite:compiled')

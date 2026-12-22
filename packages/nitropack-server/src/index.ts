@@ -14,7 +14,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { resolveDevAllowedHosts } from 'nuxt/internal/dev-error'
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
-import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, logger, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
+import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
 import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, reportNitroPrerender, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
@@ -1305,16 +1305,11 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
       await prerender(nitro)
 
-      logger.restoreAll()
-      try {
-        const report = nitro.options.static
-          ? undefined
-          : await startBuildEnvironment({ name: 'nitro', consumer: 'server', builder: 'rollup' }, nuxt)
-        await build(nitro)
-        await report?.done(nitro.options.output.serverDir)
-      } finally {
-        logger.wrapAll()
-      }
+      const report = nitro.options.static
+        ? undefined
+        : await startBuildEnvironment({ name: 'nitro', consumer: 'server', builder: 'rollup' }, nuxt)
+      await build(nitro)
+      await report?.done(nitro.options.output.serverDir)
 
       await symlinkDist()
     } finally {

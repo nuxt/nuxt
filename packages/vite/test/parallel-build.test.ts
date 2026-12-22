@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
@@ -27,6 +28,9 @@ describe('parallel build', () => {
     await writeFiles(tmpDir, { 'app/app.vue': '<template><div>hello</div></template>' })
     let clientBuilt = false
     let ssrStartedBeforeClientBuilt: boolean | undefined
+    const consoleLog = console.log
+    const stdoutWrite = process.stdout.write
+    const stderrWrite = process.stderr.write
     await buildFixture(tmpDir, {
       experimental,
       vite: {
@@ -46,6 +50,9 @@ describe('parallel build', () => {
       },
     })
     expect(ssrStartedBeforeClientBuilt).toBe(concurrent)
+    expect(console.log).toBe(consoleLog)
+    expect(process.stdout.write).toBe(stdoutWrite)
+    expect(process.stderr.write).toBe(stderrWrite)
   }, 240 * 1000)
 
   it('should wait for the client build to settle before rejecting with a server build error', async () => {

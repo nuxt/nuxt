@@ -1,7 +1,7 @@
 import { resolve } from 'pathe'
 import * as vite from 'vite'
 import vuePlugin from '@vitejs/plugin-vue'
-import { logger, recoverThrottledChanges } from '@nuxt/kit'
+import { recoverThrottledChanges } from '@nuxt/kit'
 import { joinURL } from 'ufo'
 import type { Nuxt, ViteConfig } from '@nuxt/schema'
 
@@ -115,12 +115,7 @@ export async function buildClient (nuxt: Nuxt, ctx: ViteBuildContext) {
     await nuxt.callHook('vite:serverCreated', viteServer, { isClient: true, isServer: false })
   } else {
     // Build
-    logger.restoreAll()
-    try {
-      await vite.build(clientConfig)
-    } finally {
-      logger.wrapAll()
-    }
+    await vite.build(clientConfig)
     await nuxt.callHook('vite:compiled')
   }
 }

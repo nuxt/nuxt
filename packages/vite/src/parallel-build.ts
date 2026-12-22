@@ -1,4 +1,3 @@
-import { logger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 import type { BuildEnvironment, ViteBuilder } from 'vite'
 
@@ -16,7 +15,6 @@ export function needsBuild (environment: BuildEnvironment): boolean {
  * client build state wait for it with `waitForClientBuild()`.
  */
 export async function buildConcurrently (nuxt: Nuxt, builder: ViteBuilder, client: BuildEnvironment, ssr: BuildEnvironment): Promise<void> {
-  logger.restoreAll()
   const clientBuild = builder.build(client)
   const clientBuilt = clientBuild.then(() => {})
   clientBuilt.catch(() => {})
@@ -28,7 +26,6 @@ export async function buildConcurrently (nuxt: Nuxt, builder: ViteBuilder, clien
     }
   } finally {
     nuxt._clientBuild = undefined
-    logger.wrapAll()
   }
   // once per environment, as when they are built one after the other
   await nuxt.callHook('vite:compiled')

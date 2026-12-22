@@ -162,12 +162,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
                 const environments = Object.values(builder.environments)
                 for (const environment of environments) {
                   if (!needsBuild(environment)) { continue }
-                  logger.restoreAll()
-                  try {
-                    await builder.build(environment)
-                  } finally {
-                    logger.wrapAll()
-                  }
+                  await builder.build(environment)
                   await nuxt.callHook('vite:compiled')
                 }
               },
