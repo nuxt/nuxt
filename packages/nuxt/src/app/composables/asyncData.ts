@@ -1,7 +1,8 @@
-import { ReactiveEffect, computed, effectScope, getCurrentInstance, getCurrentScope, inject, isRef, isShallow, nextTick, onBeforeMount, onScopeDispose, onServerPrefetch, onUnmounted, queuePostFlushCb, ref, shallowRef, toRaw, toRef, toValue, unref, watch } from 'vue'
+import { computed, getCurrentInstance, getCurrentScope, inject, isRef, isShallow, nextTick, onBeforeMount, onScopeDispose, onServerPrefetch, onUnmounted, queuePostFlushCb, ref, shallowRef, toRaw, toRef, toValue, unref, watch } from 'vue'
 import type { ComponentInternalInstance, ComputedRef, MaybeRefOrGetter, MultiWatchSources, Ref } from 'vue'
 import { hashFunction, hashKey } from '../utils/hash'
 import { debounceTick } from '../utils/debounce-tick'
+import { untrack } from '../utils/untrack'
 import type { NuxtApp } from '../nuxt'
 import { useNuxtApp } from '../nuxt'
 import { getUserCaller, toArray } from '../utils'
@@ -851,16 +852,6 @@ export function clearNuxtData (keys?: string | string[] | ((key: string) => bool
 
   for (const key of _keys) {
     clearNuxtDataByKey(nuxtApp, key)
-  }
-}
-
-function untrack<T> (fn: () => T): T {
-  const scope = effectScope(true)
-  const effect = scope.run(() => new ReactiveEffect(fn))!
-  try {
-    return effect.run()
-  } finally {
-    scope.stop()
   }
 }
 
