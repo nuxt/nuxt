@@ -1245,6 +1245,24 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       await buildWith(change, 1)
       await expect(buildWith(change, 2)).rejects.toThrow('cannot compile')
     })
+
+    it('should keep an entry that another build wrote', async () => {
+      const change: LateChange = (value, nuxt) => {
+        changeTemplate(value, nuxt)
+        nuxt.options.vite.define = { ...nuxt.options.vite.define, __MODULE_ID__: JSON.stringify(nuxt.options.buildId) }
+      }
+      await buildWith(change, 1)
+      const cacheDir = join(tmpDir, 'node_modules/.cache/nuxt/builds/vue')
+      const file = join(cacheDir, (await readdir(cacheDir)).find(name => /^[\w-]+\.json$/.test(name))!)
+      const entry = JSON.stringify({ ...JSON.parse(await readFile(file, 'utf-8')), archive: 'other.tar' })
+
+      const { built } = await buildWith((value, nuxt) => {
+        change(value, nuxt)
+        nuxt.hook('build:before', () => writeFile(file, entry))
+      }, 2)
+      expect(built).toContain('client')
+      expect(await readFile(file, 'utf-8')).toBe(entry)
+    })
   })
 
   it('should keep the generated files of a moved `buildDir` when the client is built again', async () => {

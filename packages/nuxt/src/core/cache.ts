@@ -170,7 +170,10 @@ export async function getVueHash (nuxt: Nuxt) {
     isClientRebuilt: () => clientRebuilt,
     async collectCache () {
       if (hasStaleBuildId()) {
-        await unlink(manifestFile).catch(() => {})
+        // another build may have written an entry since
+        if ((await readJson<VueCacheManifest>(manifestFile))?.archive === manifest?.archive) {
+          await unlink(manifestFile).catch(() => {})
+        }
         return
       }
       const start = Date.now()
