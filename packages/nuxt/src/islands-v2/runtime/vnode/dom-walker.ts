@@ -70,6 +70,7 @@ export interface DomToVNodeOptions {
 export interface IslandPlaceholderBudgets {
   /**
    * Placeholders in the island's HTML. The server render counts them too.
+   * One that took a page slot stays counted after the page removes that slot.
    */
   inline: SlotPlaceholderBudget
   /**
