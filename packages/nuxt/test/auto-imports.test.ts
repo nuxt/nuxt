@@ -14,6 +14,8 @@ import { runWithNuxtContext } from '@nuxt/kit'
 import { createApp } from '../src/core/app.ts'
 import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from '../src/imports/transform.ts'
 import { defaultPresets, removedImports, scriptsStubsPreset } from '../src/imports/presets.ts'
+import { captureConsole } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 import { loadNuxt } from '../src/index.ts'
 
 describe('imports:transform', () => {
@@ -510,10 +512,13 @@ describe('imports:rescan', () => {
   it('drops the exports of a deleted barrel file', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-rescan-'))
     onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
     await mkdir(join(rootDir, 'composables'))
     await mkdir(join(rootDir, 'internal'))
     await writeFile(join(rootDir, 'internal/foo.ts'), 'export const useFoo = () => 1\n')
     await writeFile(join(rootDir, 'composables/index.ts'), 'export * from \'../internal/foo\'\n')
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
     onTestFinished(() => nuxt.close())
@@ -526,6 +531,7 @@ describe('imports:rescan', () => {
     await rm(join(rootDir, 'composables/index.ts'))
     await nuxt.callHook('builder:watch', 'unlink', 'composables/index.ts')
     expect(await names()).not.toContain('useFoo')
+    logs.expectNoLogs()
   })
 })
 
@@ -604,9 +610,12 @@ describe('imports regeneration', () => {
   it('keeps duplicate-import warnings across an unchanged regeneration', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nuxt-import-problems-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
+    await linkWorkspacePackages(root)
     await mkdir(join(root, 'composables'))
     await writeFile(join(root, 'composables/a.ts'), 'export const useDuplicateProbe = () => 1\n')
     await writeFile(join(root, 'composables/b.ts'), 'export const useDuplicateProbe = () => 2\n')
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
     const warnings: string[] = []
     const nuxt = await loadNuxt({
       cwd: root,
@@ -632,6 +641,7 @@ describe('imports regeneration', () => {
     await writeFile(join(root, 'composables/c.ts'), 'export const useUnrelatedProbe = () => 3\n')
     await runWithNuxtContext(nuxt, () => nuxt.callHook('builder:watch', 'add', 'composables/c.ts'))
     expect(duplicates()).toHaveLength(1)
+    logs.expectNoLogs()
   })
 
   it('retries publishing templates after a failed template update with the same imports', async () => {

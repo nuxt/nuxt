@@ -7,16 +7,21 @@ import { preloadComponents } from '#app/composables/preload'
 import { useNuxtApp } from '#app/nuxt'
 import { useAsyncData } from '#app/composables/asyncData'
 import { defineKeyedFunctionFactory } from '../../../packages/nuxt/src/compiler/runtime'
+import { withDiagnostics } from '../../capture-console.ts'
 
 describe('navigation diagnostics (dev)', () => {
   it('reports a full message when navigating to an external URL by default', () => {
-    expect(() => navigateTo('https://test.com')).toThrowErrorMatchingInlineSnapshot('[NUXT_E2001: Navigating to external URL `https://test.com` is not allowed by default.]')
+    withDiagnostics(() => {
+      expect(() => navigateTo('https://test.com')).toThrowErrorMatchingInlineSnapshot('[NUXT_E2001: Navigating to external URL `https://test.com` is not allowed by default.]')
+    }, 'NUXT_E2001')
   })
 
   it('reports a full message when navigating to script/data URLs', () => {
-    for (const url of ['data:alert("hi")', '\0data:alert("hi")']) {
-      expect(() => navigateTo(url, { external: true })).toThrow('with `data:` protocol.')
-    }
+    withDiagnostics(() => {
+      for (const url of ['data:alert("hi")', '\0data:alert("hi")']) {
+        expect(() => navigateTo(url, { external: true })).toThrow('with `data:` protocol.')
+      }
+    }, ['NUXT_E2002', 'NUXT_E2002'])
   })
 })
 
@@ -43,7 +48,9 @@ describe('useAsyncData diagnostics (dev)', () => {
   }
 
   it('reports a full message when the key is empty', () => {
-    expect(() => useAsyncData('', () => Promise.resolve('test'))).toThrowErrorMatchingInlineSnapshot('[NUXT_E3008: `useAsyncData` key must be a non-empty string.]')
+    withDiagnostics(() => {
+      expect(() => useAsyncData('', () => Promise.resolve('test'))).toThrowErrorMatchingInlineSnapshot('[NUXT_E3008: `useAsyncData` key must be a non-empty string.]')
+    }, 'NUXT_E3008')
   })
 
   it('warns when incompatible options are detected for the same key', async () => {
@@ -143,7 +150,9 @@ describe('compiler macro diagnostics (dev)', () => {
       factory: (a: string, b: number): string => `${a}-${b}`,
     })
 
-    expect(() => factory('a', 1)).toThrowErrorMatchingInlineSnapshot(`[NUXT_E1007: \`createUseFetch\` is a compiler macro or compiler-hint helper and cannot be called at runtime. Its arguments are meant to be compiled away.]`)
+    withDiagnostics(() => {
+      expect(() => factory('a', 1)).toThrowErrorMatchingInlineSnapshot(`[NUXT_E1007: \`createUseFetch\` is a compiler macro or compiler-hint helper and cannot be called at runtime. Its arguments are meant to be compiled away.]`)
+    }, 'NUXT_E1007')
   })
 })
 

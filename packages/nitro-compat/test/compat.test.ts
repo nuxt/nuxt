@@ -152,6 +152,7 @@ describe('setupNitroCompat', () => {
   })
 
   it('gives a v2 middleware handler without a route a v3 route', async () => {
+    const report = silence('NUXT_B9002')
     const nitroConfig: NitroConfig = {
       handlers: [declared({ handler: '/modules/middleware.ts' }, 'nitro2')],
     }
@@ -159,6 +160,7 @@ describe('setupNitroCompat', () => {
     await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
 
     expect(nitroConfig.handlers![0]).toMatchObject({ route: '/**', middleware: true })
+    expect(report).toHaveBeenCalledWith({ count: 1, handlers: '`/modules/middleware.ts`' })
   })
 
   it('registers route-less portable and nitro v3 handlers as global middleware without reporting them', async () => {
@@ -599,6 +601,7 @@ describe('setupNitroCompat', () => {
   })
 
   it('scopes a handler registered through a server-only alias', async () => {
+    const report = silence('NUXT_B9003')
     const dir = mkdtempSync(join(tmpdir(), 'nitro-compat-alias-'))
     writeFileSync(join(dir, 'handler.ts'), `import { getQuery } from 'h3'\nexport default (event: any) => getQuery(event)`)
 
@@ -612,6 +615,7 @@ describe('setupNitroCompat', () => {
     const context = { resolve: () => Promise.resolve(null) }
     await expect(plugin.resolveId.handler.call(context, 'h3', join(dir, 'handler.ts'))).resolves.toMatch(/runtime[\\/]h3-v1/)
     expect(nitroConfig.plugins!.map(String)).toEqual([expect.stringMatching(/runtime[\\/]event-plugin/), expect.stringMatching(/runtime[\\/]hooks-plugin/)])
+    expect(report).toHaveBeenCalledWith({ count: 1, modules: expect.stringContaining(dir) })
   })
 
   it('scopes and scans a virtual handler and a server template', async () => {
@@ -1810,6 +1814,8 @@ export default defineCachedHandler(() => createError({ statusCode: 404 }))`)
   })
 
   it('wraps a v2 module virtual by its id rather than a file its id would alias to', async () => {
+    const reportScope = silence('NUXT_B9003')
+    const reportMiddleware = silence('NUXT_B9004')
     const dir = mkdtempSync(join(tmpdir(), 'nitro-compat-virtual-handler-alias-'))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     writeFileSync(join(dir, 'nitro.ts'), '')
@@ -1827,6 +1833,8 @@ export default defineCachedHandler(() => createError({ statusCode: 404 }))`)
       const wrapper = (nitroConfig.virtual![entry.handler as string] as () => string)()
       expect(wrapper).toContain('import _handler from "#meta/nitro"')
     }
+    expect(reportScope).toHaveBeenCalledWith({ count: 1, modules: expect.stringContaining('`#meta/nitro`') })
+    expect(reportMiddleware).toHaveBeenCalledTimes(2)
   })
 })
 

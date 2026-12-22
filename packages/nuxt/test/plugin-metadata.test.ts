@@ -4,6 +4,7 @@ import { dirname, join } from 'pathe'
 import escapeStringRegexp from 'escape-string-regexp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { withDiagnostics, withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { RemovePluginMetadataPlugin, extractMetadata, setPluginDependenciesForMode } from '../src/core/plugins/plugin-metadata.ts'
 import * as parseUtils from '../src/core/utils/parse.ts'
 import { annotatePlugins, assertNoCircularPluginDependencies, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from '../src/core/app.ts'
@@ -192,9 +193,11 @@ describe('plugin-metadata', () => {
     const invalidPlugins = [
       'export const plugin = {}',
     ]
-    for (const plugin of invalidPlugins) {
-      expect(transformPlugin.transform.handler(plugin, 'my-plugin.mjs').code).toBe('export default () => {}')
-    }
+    withDiagnostics(() => {
+      for (const plugin of invalidPlugins) {
+        expect(transformPlugin.transform.handler(plugin, 'my-plugin.mjs').code).toBe('export default () => {}')
+      }
+    }, 'NUXT_B2005')
   })
 
   it('should warn about an invalid plugin once across builds until it changes', () => {
@@ -331,7 +334,7 @@ describe('plugin-metadata', () => {
 
 describe('plugin sanity checking', () => {
   it('filters and warns about non-existent dependencies in development', () => {
-    vi.spyOn(console, 'warn')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const plugins = filterPluginDependencies([
       {
         name: 'A',
@@ -353,7 +356,7 @@ describe('plugin sanity checking', () => {
   })
 
   it('distinguishes dependencies unavailable in the build target from unregistered plugins', () => {
-    vi.spyOn(console, 'warn')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const allPlugins = [
       { name: 'client', src: '', mode: 'client' as const },
       { name: 'server', src: '', mode: 'server' as const },
@@ -372,7 +375,7 @@ describe('plugin sanity checking', () => {
   })
 
   it('filters non-existent dependencies without warning in production', () => {
-    vi.spyOn(console, 'warn')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const source = [
       { name: 'A', src: '' },
       { name: 'B', dependsOn: ['A', 'D'], src: '' },
@@ -394,7 +397,7 @@ describe('plugin sanity checking', () => {
   })
 
   it('warns about missing dependencies even when plugin metadata is unknown', () => {
-    vi.spyOn(console, 'warn')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const plugins = [
       { name: 'A', src: '', _metaUnknown: true },
       { name: 'B', dependsOn: ['A', 'D'], src: '' },
@@ -553,8 +556,7 @@ describe('plugin sanity checking', () => {
     })
 
     it.each(['client', 'server'] as const)('fail when plugins depend on each other in a cycle in the %s build', async (mode) => {
-      vi.spyOn(console, 'warn').mockImplementation(() => {})
-      await expect(assertNoCircularPluginDependencies(fakeNuxt, [{ src: '/app/plugins/a.ts' }, { src: '/app/plugins/b.server.ts', mode }])).rejects.toThrow('Circular dependency detected in plugins: a -> b -> a.')
+      await withDiagnosticsAsync(() => expect(assertNoCircularPluginDependencies(fakeNuxt, [{ src: '/app/plugins/a.ts' }, { src: '/app/plugins/b.server.ts', mode }])).rejects.toThrow('Circular dependency detected in plugins: a -> b -> a.'), 'NUXT_B2009')
       vi.restoreAllMocks()
     })
 

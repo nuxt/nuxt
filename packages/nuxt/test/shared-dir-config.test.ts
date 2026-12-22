@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { join } from 'pathe'
 import type { NuxtConfig } from '@nuxt/schema'
+import { captureConsole } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 import { findWorkspaceDir } from 'pkg-types'
 
@@ -74,39 +75,53 @@ async function getNitroImportDirs (overrides?: NuxtConfig) {
 async function getNitroImports (overrides?: NuxtConfig) {
   const dirs: unknown[] = []
   const presets: unknown[] = []
-  const nuxt = await loadNuxt({
-    cwd: fixtureDir,
-    ready: true,
-    overrides: {
-      ...overrides,
-      hooks: {
-        'nitro:config' (config) {
-          if (config.imports) {
-            dirs.push(...config.imports.dirs || [])
-            presets.push(...config.imports.presets || [])
-          }
+  const logs = captureConsole()
+  try {
+    const nuxt = await loadNuxt({
+      cwd: fixtureDir,
+      ready: true,
+      overrides: {
+        ...overrides,
+        experimental: { ...overrides?.experimental, clientFallback: false },
+        hooks: {
+          'nitro:config' (config) {
+            if (config.imports) {
+              dirs.push(...config.imports.dirs || [])
+              presets.push(...config.imports.presets || [])
+            }
+          },
         },
       },
-    },
-  })
-  await nuxt.close()
+    })
+    await nuxt.close()
+  } finally {
+    logs.restore()
+  }
+  logs.expectNoLogs()
   return { dirs, presets }
 }
 
 async function getAppImportDirs (overrides?: NuxtConfig) {
   let composablesDirs: unknown[] = []
-  const nuxt = await loadNuxt({
-    cwd: fixtureDir,
-    ready: true,
-    overrides: {
-      ...overrides,
-      hooks: {
-        'imports:dirs' (dirs) {
-          composablesDirs = [...dirs]
+  const logs = captureConsole()
+  try {
+    const nuxt = await loadNuxt({
+      cwd: fixtureDir,
+      ready: true,
+      overrides: {
+        ...overrides,
+        experimental: { ...overrides?.experimental, clientFallback: false },
+        hooks: {
+          'imports:dirs' (dirs) {
+            composablesDirs = [...dirs]
+          },
         },
       },
-    },
-  })
-  await nuxt.close()
+    })
+    await nuxt.close()
+  } finally {
+    logs.restore()
+  }
+  logs.expectNoLogs()
   return composablesDirs
 }

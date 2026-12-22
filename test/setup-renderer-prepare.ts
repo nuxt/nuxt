@@ -12,7 +12,30 @@ export const rendererBuildDir = '.nuxt-renderer'
 export async function buildRendererFixture (rootDir: string): Promise<void> {
   // the test resolves the build artifacts through fixed aliases, so pin the build directory
   const buildDir = join(rootDir, rendererBuildDir)
-  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { ssr: true, buildDir, typesDir: buildDir } })
+  const nuxt = await loadNuxt({
+    cwd: rootDir,
+    ready: true,
+    overrides: {
+      ssr: true,
+      buildDir,
+      typesDir: buildDir,
+      vite: {
+        build: {
+          rolldownOptions: {
+            onLog (level, log, defaultHandler) {
+              if (level === 'warn') {
+                if (log.code === 'INEFFECTIVE_DYNAMIC_IMPORT' && /packages[\\/]nuxt[\\/]src[\\/]app[\\/]composables[\\/]head\.ts/.test(log.message)) {
+                  return
+                }
+                throw new Error(`Unexpected warning while building the renderer fixture: ${log.message}`)
+              }
+              defaultHandler(level, log)
+            },
+          },
+        },
+      },
+    },
+  })
   try {
     await buildNuxt(nuxt)
   } finally {

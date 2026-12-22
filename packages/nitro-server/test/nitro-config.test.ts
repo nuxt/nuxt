@@ -11,6 +11,7 @@ import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { Nitro, NitroConfig } from 'nitro/types'
 import { resolveModulePath } from 'exsolve'
 import { defu } from 'defu'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID } from '../src/runtime-config.ts'
 import { distDir } from '../src/utils.ts'
@@ -207,7 +208,7 @@ describe('nitro config', () => {
     { renderJsonPayloads: false, files: ['_payload.json', '_payload.js'] },
   ])('applies the rules of a route to its payload urls (renderJsonPayloads: $renderJsonPayloads)', async ({ renderJsonPayloads, files }) => {
     const experimental = (renderJsonPayloads === undefined ? {} : { renderJsonPayloads }) as NuxtConfig['experimental']
-    await withNitro({ experimental, routeRules: { '/**': { isr: 60 }, '/account': { isr: false }, '/admin': { redirect: '/login' } } }, async (nitro) => {
+    await withDiagnosticsAsync(() => withNitro({ experimental, routeRules: { '/**': { isr: 60 }, '/account': { isr: false }, '/admin': { redirect: '/login' } } }, async (nitro) => {
       await nitro.hooks.callHook('build:before', nitro)
       for (const page of ['account', 'admin']) {
         expect(Object.keys(nitro.options.routeRules).filter(key => key.startsWith(`/${page}/`)).sort()).toEqual(files.map(file => `/${page}/${file}`).sort())
@@ -216,7 +217,7 @@ describe('nitro config', () => {
         expect(nitro.options.routeRules[`/account/${file}`]).toMatchObject({ isr: false })
         expect(nitro.options.routeRules[`/admin/${file}`]).toMatchObject({ redirect: { to: '/login' } })
       }
-    })
+    }), renderJsonPayloads === false ? 'NUXT_B5030' : [])
   })
 
   it('passes the server replacements to nitro as `replace` with a separate server build', async () => {
@@ -509,9 +510,9 @@ describe('nitro config', () => {
     [5, false, false],
   ] as const)('keeps the arrival request for the error handler on a Nuxt %i host with `inlineErrorRendering: %s`: %s', async ([major, inlineErrorRendering, expected]) => {
     const experimental = { inlineErrorRendering } as NuxtConfig['experimental']
-    await withNitro({ modules: [asNuxtMajor(major)], experimental }, (_nitro, nitroConfig) => {
+    await withDiagnosticsAsync(() => withNitro({ modules: [asNuxtMajor(major)], experimental }, (_nitro, nitroConfig) => {
       expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]arrival-request$/.test(plugin))).toBe(expected)
-    })
+    }), 'NUXT_B5030')
   })
 
   it.for([
@@ -770,7 +771,7 @@ describe('nitro config from nuxt options', () => {
   })
 
   it('folds `nitro.routeRules` and `nitro.prerender` into the top-level options', async () => {
-    await withNitro({
+    await withDiagnosticsAsync(() => withNitro({
       routeRules: { '/a': { ssr: false }, '/c': { swr: 60 } },
       prerender: { routes: ['/a'], crawlLinks: true },
       nitro: { routeRules: { '/b': { prerender: true }, '/c': { cache: false } }, prerender: { routes: ['/b', '/a'] } } as NuxtConfig['nitro'],
@@ -780,7 +781,7 @@ describe('nitro config from nuxt options', () => {
       expect(nitro.options.prerender.routes).toEqual(['/a', '/b'])
       expect(nitroConfig.routeRules!['/c']).toEqual({ cache: false })
       expect(nitroConfig.prerender).toMatchObject({ routes: ['/a', '/b'], crawlLinks: true })
-    })
+    }), 'NUXT_B5042')
   })
 
   it('derives the runtime config Nitro receives after the `nitro:config` hook', async () => {

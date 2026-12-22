@@ -15,6 +15,7 @@ import * as idleCallback from '#app/compat/idle-callback'
 import { clearNuxtData, refreshNuxtData, useAsyncData, useLazyAsyncData, useNuxtData } from '#app/composables/asyncData'
 import type { AsyncDataRefreshCause } from '#app/composables/asyncData'
 import { NuxtPage } from '#components'
+import { captureConsole, withDiagnostics } from '../capture-console.ts'
 
 registerEndpoint('/api/test', defineEventHandler(event => ({
   method: event.req.method,
@@ -116,7 +117,9 @@ describe('useAsyncData', () => {
   })
 
   it('should throw TypeError when key is empty', () => {
-    expect(() => useAsyncData('', () => Promise.resolve('test'))).toThrowErrorMatchingInlineSnapshot(`[NUXT_E3008: https://nuxt.com/docs/5.x/errors/e3008]`)
+    withDiagnostics(() => {
+      expect(() => useAsyncData('', () => Promise.resolve('test'))).toThrowErrorMatchingInlineSnapshot(`[NUXT_E3008: https://nuxt.com/docs/5.x/errors/e3008]`)
+    }, 'NUXT_E3008')
   })
 
   it('should keep promise methods after destructuring', async () => {
@@ -146,8 +149,8 @@ describe('useAsyncData', () => {
 
   it('should capture errors', async () => {
     vi.stubGlobal('__TEST_DEV__', true)
-
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const { data, error, status, pending } = await useAsyncData(uniqueKey, () => Promise.reject(new Error('test')), { default: () => 'default' })
     expect(data.value).toMatchInlineSnapshot('"default"')
@@ -162,6 +165,7 @@ describe('useAsyncData', () => {
     expect(syncedError.value).toBe(error.value)
     expect(syncedStatus.value).toBe(status.value)
     expect(syncedPending.value).toBe(false)
+    expect(logs.codes().sort()).toEqual(['NUXT_E3003', 'NUXT_E3003', 'NUXT_E3004'])
   })
 
   // https://github.com/nuxt/nuxt/issues/23411
@@ -1548,6 +1552,8 @@ describe('useAsyncData', () => {
     })
 
     it('should consult custom `getCachedData` for a late-hydrating subscriber on a settled shared key', async () => {
+      const logs = captureConsole()
+      onTestFinished(logs.restore)
       const nuxtApp = useNuxtApp()
       nuxtApp.isHydrating = false
       nuxtApp.payload.data[uniqueKey] = 'server'
@@ -1584,6 +1590,7 @@ describe('useAsyncData', () => {
       expect(getCachedData.mock.calls.length).toBeGreaterThan(callsAfterFirst)
       expect(promiseFn).toHaveBeenCalledTimes(2)
       expect(useNuxtData(uniqueKey).data.value).toBe('client-2')
+      logs.expectOnly([/^(?:\[Vue warn\]: Hydration|Hydration completed but contains mismatches\.)/])
     })
 
     it('should not overwrite pending status of an active shared request when a subscriber hydrates late', async () => {
