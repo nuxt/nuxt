@@ -10,10 +10,10 @@ import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
-import { addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
+import { addCspSources, addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
 import { defu } from 'defu'
 import { packTar } from 'modern-tar'
-import type { Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
+import type { CSPKeyword, Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
 
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { cleanupCaches } from '../src/core/cache.ts'
@@ -1389,7 +1389,7 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
     await rm(tmpDir, { recursive: true, force: true })
   })
 
-  async function buildOnce ({ greeting = 'hello', marker = 'marker-1', ssr = true, csp = false } = {}) {
+  async function buildOnce ({ greeting = 'hello', marker = 'marker-1', ssr = true, csp = false, cspSource = '' } = {}) {
     const built: string[] = []
     const nuxt = await loadNuxt({
       cwd: rootDir,
@@ -1405,6 +1405,7 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
           setup () {
             addServerTemplate({ filename: '#build-cache-marker', getContents: () => `export const marker = ${JSON.stringify(marker)}` })
             addRendererPlugin(join(rootDir, 'renderer.ts'))
+            if (cspSource) { addCspSources({ 'img-src': cspSource as CSPKeyword }) }
           },
         })],
         vite: { plugins: [{ name: 'record-builds', buildStart () { built.push(this.environment.name) } }] },
@@ -1436,6 +1437,21 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
     await buildOnce({ ssr: false })
     expect((await buildOnce({ ssr: false, greeting: 'changed' })).built).toContain('client')
     expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('changed')
+  })
+
+  it.each([{ ssr: true }, { ssr: false }])('should update the policy when a module changes its CSP sources (ssr: $ssr)', async ({ ssr }) => {
+    const policySources = async () => {
+      const dir = join(outputDir, ssr ? 'server' : 'public')
+      const files = (await readdir(dir, { recursive: true })).filter(file => /\.(?:mjs|html)$/.test(file))
+      const code = (await Promise.all(files.map(file => readFile(join(dir, file), 'utf-8')))).join('\n')
+      return [...new Set(code.match(/https:\/\/\w+\.module\.test/g))]
+    }
+    await buildOnce({ ssr, csp: true, cspSource: 'https://one.module.test' })
+    expect(await policySources()).toStrictEqual(['https://one.module.test'])
+    expect((await buildOnce({ ssr, csp: true, cspSource: 'https://one.module.test' })).built).not.toContain('client')
+
+    await buildOnce({ ssr, csp: true, cspSource: 'https://two.module.test' })
+    expect(await policySources()).toStrictEqual(['https://two.module.test'])
   })
 
   it('should rebuild the client when a public script that may have an SRI digest changes', async () => {
