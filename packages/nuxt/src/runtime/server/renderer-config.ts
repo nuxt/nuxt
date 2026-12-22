@@ -16,6 +16,8 @@ export const NUXT_NO_SSR: boolean = false
 export const NUXT_PRERENDER_ERROR_PAGES: number[] = []
 /** Prerendered routes written out as an empty SPA shell. */
 export const NUXT_PRERENDER_NO_SSR_ROUTES: string[] = []
+/** The `SOURCE_DATE_EPOCH` of the build in milliseconds, which replaces the current time in prerendered payloads. */
+export const NUXT_SOURCE_DATE_EPOCH: number | undefined = undefined
 /** Whether to send `103 Early Hints`. */
 export const NUXT_EARLY_HINTS: boolean = false
 /** Whether every route is served without scripts. */

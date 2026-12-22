@@ -2,7 +2,7 @@ import { createHead, prepareHeadInput } from '@unhead/vue/server'
 import type { CreateServerHeadOptions } from '@unhead/vue/server'
 import { createStreamableHead } from '@unhead/vue/stream/server'
 import type { NuxtPayload, NuxtSSRContext } from '#app/types'
-import { NUXT_NO_SSR, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SSR_STREAMING, appHead, unheadOptions } from 'nuxt/internal/renderer-config'
+import { NUXT_NO_SSR, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SOURCE_DATE_EPOCH, NUXT_SSR_STREAMING, appHead, unheadOptions } from 'nuxt/internal/renderer-config'
 import { appEvent, getRequestState } from './runtime'
 import type { NuxtRendererOptions, RenderedResponse, RendererEvent } from './runtime'
 import { urlHash } from './url'
@@ -46,7 +46,7 @@ export function createSSRContext (options: NuxtRendererOptions, event: RendererE
     if (sharedDataCache) {
       ssrContext['~sharedPrerenderCache'] = sharedDataCache
     }
-    ssrContext.payload.prerenderedAt = Date.now()
+    ssrContext.payload.prerenderedAt = NUXT_SOURCE_DATE_EPOCH ?? Date.now()
   }
 
   return ssrContext

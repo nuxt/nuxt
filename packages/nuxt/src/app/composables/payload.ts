@@ -290,7 +290,7 @@ export async function getNuxtClientPayload (): Promise<NuxtPayload | Partial<Nux
   // `prerenderedAt` is only set for build-time prerendered HTML - without it, the page
   // was rendered at runtime (`isr`/`swr`/`cache`) and the external payload must match
   // the HTML we were just served, so revalidate instead of trusting the browser cache
-  const externalData = el.dataset.src ? await _importPayload(el.dataset.src, inlineData.prerenderedAt ? 'force-cache' : 'no-cache') : undefined
+  const externalData = el.dataset.src ? await _importPayload(el.dataset.src, inlineData.prerenderedAt !== undefined ? 'force-cache' : 'no-cache') : undefined
 
   payloadCache = {
     ...inlineData,

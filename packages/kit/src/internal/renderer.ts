@@ -4,6 +4,7 @@ import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 import { useNuxt } from '../context.ts'
 import { resolveAlias } from '../resolve.ts'
 import { directoryToURL } from './esm.ts'
+import { resolveSourceDateEpoch } from './runtime-config.ts'
 import { useServerBuild } from './server-build.ts'
 
 // This surface is experimental for as long as `NuxtServerBuild` is, and will change without
@@ -48,6 +49,7 @@ export type RendererConfigName =
   | 'NUXT_NO_SSR'
   | 'NUXT_PRERENDER_ERROR_PAGES'
   | 'NUXT_PRERENDER_NO_SSR_ROUTES'
+  | 'NUXT_SOURCE_DATE_EPOCH'
   | 'NUXT_EARLY_HINTS'
   | 'NUXT_NO_SCRIPTS'
   | 'NUXT_HAS_NO_SCRIPTS_ROUTES'
@@ -118,6 +120,7 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_NO_SSR: String(nuxt.options.ssr === false),
     NUXT_PRERENDER_ERROR_PAGES: '[]',
     NUXT_PRERENDER_NO_SSR_ROUTES: '[]',
+    NUXT_SOURCE_DATE_EPOCH: String(resolveSourceDateEpoch()),
     NUXT_EARLY_HINTS: String(nuxt.options.experimental.writeEarlyHints !== false),
     NUXT_NO_SCRIPTS: String(noScripts === 'all' || (!!noScripts && !nuxt.options.dev)),
     NUXT_HAS_NO_SCRIPTS_ROUTES: 'false',
