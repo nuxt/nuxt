@@ -7,7 +7,7 @@ import { withDiagnostics } from '../capture-console.ts'
 const MAX_TIMEOUT_DELAY = 2_147_483_647
 
 describe('useCookie', () => {
-  it('should watch custom cookie refs', () => {
+  it('should watch custom cookie refs', async () => {
     const user = useCookie('userInfo', {
       serializer: 'json',
       default: () => ({ score: -1 }),
@@ -15,8 +15,12 @@ describe('useCookie', () => {
     })
     const computedVal = computed(() => user.value.score)
     expect(computedVal.value).toBe(-1)
+    await nextTick()
+    expect(document.cookie).toContain('userInfo=' + encodeURIComponent('{"score":-1}'))
     user.value.score++
     expect(computedVal.value).toBe(0)
+    await nextTick()
+    expect(document.cookie).toContain('userInfo=' + encodeURIComponent('{"score":0}'))
   })
 
   it('should not re-read `document.cookie` for every call', async () => {

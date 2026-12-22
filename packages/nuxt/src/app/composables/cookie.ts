@@ -168,12 +168,12 @@ type CookieOptionsWithoutSerializer<T> = Omit<CookieMethodOptions<T>, 'serialize
 
 type CookieOptionsWithoutCustomDecode<T, D> = Omit<CookieMethodOptions<T>, 'serializer' | 'decode'> & {
   decode?: CookieDecoder<NoInfer<D>>
-  serializer?: unknown extends D ? ('json' | CookieSerializer<any>) : ('string' | 'json' | CookieSerializer<NoInfer<D>>)
+  serializer?: unknown extends D ? ('json' | CookieSerializer<any>) : (([D] extends [CookieString] ? 'string' : never) | 'json' | CookieSerializer<NoInfer<D>>)
 }
 
 type UseCookieOptionsWithoutCustomDecode<T, D> = Omit<UseCookieOptions<T>, 'serializer' | 'decode' | '$cookie'> & {
   decode?: CookieDecoder<NoInfer<D>>
-  serializer?: unknown extends D ? ('json' | CookieSerializer<any>) : ('string' | 'json' | CookieSerializer<NoInfer<D>>)
+  serializer?: unknown extends D ? ('json' | CookieSerializer<any>) : (([D] extends [CookieString] ? 'string' : never) | 'json' | CookieSerializer<NoInfer<D>>)
 }
 
 type WithCustomSerializerWithDefault<T> =

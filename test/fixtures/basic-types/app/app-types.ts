@@ -971,6 +971,14 @@ describe('composables', () => {
     $cookie.create({ serializer: 'json' }).get('test', { serializer: 'string', default: () => 500 })
     // @ts-expect-error opting a json $cookie back to string rejects number write
     $cookie.create({ serializer: 'json' }).set('test', 500, { serializer: 'string' })
+    const numericCookie = $cookie.create({ decode: Number, encode: String })
+    // @ts-expect-error opting a numeric $cookie back to string rejects number read
+    numericCookie.get<number>('test', { serializer: 'string' })
+    // @ts-expect-error opting a numeric $cookie back to string rejects number write
+    numericCookie.set('test', 42, { serializer: 'string' })
+    const useNumericCookie = createUseCookie({ decode: Number, encode: String })
+    // @ts-expect-error opting a numeric composable back to string rejects number generic
+    useNumericCookie<number>('test', { serializer: 'string' })
 
     expectTypeOf(useCookie<'a' | 'b'>('test')).toEqualTypeOf<CookieRef<'a' | 'b' | undefined>>()
     expectTypeOf(useCookie('test', { default: () => '500', readonly: true })).toEqualTypeOf<Readonly<CookieRef<string>>>()
