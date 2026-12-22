@@ -25,7 +25,7 @@ const cookie = useCookie(name, options)
 ::
 
 ::important
-:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass `jsonCookieSerializer`, custom `encode` and `decode`, or a [`$cookie` instance](#json-values) that defines them.
+:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass `serializer: 'json'`, a custom `serializer` (or `encode` / `decode`), or a [`$cookie` instance](#json-values) that defines one.
 ::
 
 ## Type
@@ -34,7 +34,16 @@ const cookie = useCookie(name, options)
 import type { Ref } from 'vue'
 import type { CookieSerializeOptions } from 'cookie-es'
 
+export interface CookieSerializer<T = any> {
+  decode: (value: string | null | undefined) => T
+  encode: (value: T) => string
+}
+
 export interface CookieOptions<T = any> extends Omit<CookieSerializeOptions, 'encode'> {
+  /**
+   * @since 5.0.0
+   */
+  serializer?: 'string' | 'json' | CookieSerializer<T>
   decode?: (value: string | null | undefined) => T
   encode?: (value: T) => string
   default?: () => T | Ref<T>
@@ -81,6 +90,7 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 
 | Property      | Type                   | Default                                                        | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 |---------------|------------------------|----------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `serializer` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `'string' \| 'json' \| CookieSerializer<T>` | `'string'`                                                     | Built-in or custom serializer for encoding and decoding cookie values. `'string'` stores URI-encoded strings; `'json'` stores URI-encoded JSON; a `CookieSerializer` provides custom `encode` and `decode` functions. Inline `encode` / `decode` options override the serializer when both are passed. |
 | `decode`      | `(value: string \| null \| undefined) => T` | `decodeURIComponent`                                           | Custom function to decode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to decode a previously encoded cookie value into a JavaScript string or other object. <br/> **Note:** Errors thrown from this function are not caught.                                                                                                                                                                                                                                                                                                                                |
 | `encode`      | `(value: T) => string` | `encodeURIComponent`                                           | Custom function to encode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to encode a value into a string suited for a cookie's value.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `default`     | `() => T \| Ref<T>`    | `undefined`                                                    | Function returning the default value if the cookie does not exist.  The function can also return a `Ref`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -139,10 +149,10 @@ counter.value ||= Math.round(Math.random() * 1000)
 
 ### JSON Values
 
-Use the built-in `jsonCookieSerializer` with `$cookie.create()` (or `createUseCookie(jsonCookieSerializer)`), and pass the instance to `useCookie` with the `$cookie` option.
+Pass `serializer: 'json'` directly to `useCookie`, or create a reusable instance with `$cookie.create({ serializer: 'json' })` (or `createUseCookie({ serializer: 'json' })`) and pass it via the `$cookie` option.
 
 ```ts [app/utils/json-cookie.ts]
-export const $jsonCookie = $cookie.create(jsonCookieSerializer)
+export const $jsonCookie = $cookie.create({ serializer: 'json' })
 ```
 
 ### Readonly Cookies

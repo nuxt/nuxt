@@ -131,8 +131,6 @@ describe('composables', () => {
       'useLoadingIndicator',
       'useCookie',
       'createUseCookie',
-      'jsonCookieSerializer',
-      'legacyCookieSerializer',
       '$cookie',
       'clearNuxtState',
       'useState',

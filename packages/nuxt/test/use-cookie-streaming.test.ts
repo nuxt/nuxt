@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHooks } from 'hookable'
-import type { $cookie as DollarCookie, jsonCookieSerializer as JsonCookieSerializer, useCookie as UseCookie } from '../src/app/composables/cookie.ts'
+import type { $cookie as DollarCookie, useCookie as UseCookie } from '../src/app/composables/cookie.ts'
 
 const nuxtApp = vi.hoisted(() => ({} as Record<string, any>))
 
@@ -15,13 +15,12 @@ vi.mock('../src/app/composables/ssr', () => ({
 
 let useCookie: typeof UseCookie
 let $cookie: typeof DollarCookie
-let jsonCookieSerializer: typeof JsonCookieSerializer
 
 beforeAll(async () => {
   vi.stubGlobal('__TEST_SERVER__', true)
   vi.stubGlobal('__TEST_DEV__', true)
   vi.stubGlobal('__TEST_TEST__', true)
-  ;({ useCookie, $cookie, jsonCookieSerializer } = await import('../src/app/composables/cookie.ts'))
+  ;({ useCookie, $cookie } = await import('../src/app/composables/cookie.ts'))
 })
 
 afterAll(() => {
@@ -65,7 +64,7 @@ describe('useCookie in a streamed render', () => {
   })
 
   it('reports an object cookie mutated after the headers are sent', async () => {
-    const cookie = useCookie<{ count: number }>('object', jsonCookieSerializer)
+    const cookie = useCookie<{ count: number }>('object', { serializer: 'json' })
     cookie.value = { count: 1 }
     sendHeaders()
     cookie.value!.count = 2

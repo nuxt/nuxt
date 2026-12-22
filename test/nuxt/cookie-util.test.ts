@@ -2,7 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick } from 'vue'
-import { $cookie, jsonCookieSerializer } from '#app/composables/cookie'
+import { $cookie } from '#app/composables/cookie'
+import type { CookieSerializer } from '#app/composables/cookie'
 
 function clearCookies () {
   for (const name of Object.keys($cookie.getAll())) {
@@ -52,38 +53,46 @@ describe('$cookie', () => {
     writes.restore()
   })
 
-  it('should support jsonCookieSerializer', () => {
-    const json = $cookie.create(jsonCookieSerializer)
+  it('should support the built-in json serializer and string opt-out', () => {
+    const json = $cookie.create({ serializer: 'json' })
     json.set('util-json-obj', { a: 1, nested: [true, 0] })
     json.set('util-json-num', 42)
     json.set('util-json-bool', false)
-    json.set('util-json-str', '42')
+    json.set('util-json-str', 'hello')
 
+    expect($cookie.get('util-json-obj')).toBe('{"a":1,"nested":[true,0]}')
+    expect($cookie.get('util-json-str')).toBe('"hello"')
     expect(json.get('util-json-obj')).toEqual({ a: 1, nested: [true, 0] })
     expect(json.get('util-json-num')).toBe(42)
     expect(json.get('util-json-bool')).toBe(false)
-    expect(json.get('util-json-str')).toBe('42')
+    expect(json.get('util-json-str')).toBe('hello')
+    expect(json.get('util-json-obj', { serializer: 'string' })).toBe('{"a":1,"nested":[true,0]}')
+    expect(json.create({ serializer: 'string' }).get('util-json-obj')).toBe('{"a":1,"nested":[true,0]}')
 
     $cookie.set('util-json-invalid', 'not-json')
     expect(json.get('util-json-invalid')).toBeUndefined()
     expect(json.get('util-json-invalid', { default: () => ({ fallback: true }) })).toEqual({ fallback: true })
 
-    const useJsonCookie = createUseCookie(jsonCookieSerializer)
+    const useJsonCookie = createUseCookie({ serializer: 'json' })
     expect(useJsonCookie('util-json-obj').value).toEqual({ a: 1, nested: [true, 0] })
+    expect(useJsonCookie('util-json-obj', { serializer: 'string' }).value).toBe('{"a":1,"nested":[true,0]}')
+    expect(useJsonCookie('util-json-obj', { decode: v => v }).value).toBe('%7B%22a%22%3A1%2C%22nested%22%3A%5Btrue%2C0%5D%7D')
   })
 
-  it('should support the legacy JSON serializer', () => {
-    const legacy = $cookie.create(legacyCookieSerializer)
-    legacy.set('util-legacy', { a: 1 })
-    legacy.set('util-legacy-string', '42')
-    expect($cookie.get('util-legacy')).toBe('{"a":1}')
-    expect($cookie.get('util-legacy-string')).toBe('"42"')
-    expect(legacy.get('util-legacy')).toEqual({ a: 1 })
-    expect(legacy.get('util-legacy-string')).toBe('42')
+  it('should support custom CookieSerializer objects and override defaults', () => {
+    const csvSerializer: CookieSerializer<string[]> = {
+      encode: v => v.map(encodeURIComponent).join(','),
+      decode: v => v ? v.split(',').map(decodeURIComponent) : [],
+    }
+    const csv = $cookie.create({ serializer: csvSerializer })
+    csv.set('util-csv', ['a', 'b c'])
+    expect($cookie.get('util-csv')).toBe('a,b c')
+    expect(csv.get('util-csv')).toEqual(['a', 'b c'])
+    expect(useCookie('util-csv', { serializer: csvSerializer }).value).toEqual(['a', 'b c'])
 
-    const useLegacyCookie = createUseCookie(legacyCookieSerializer)
-    expect(useLegacyCookie('util-legacy').value).toEqual({ a: 1 })
-    expect(useLegacyCookie('util-legacy', { decode: v => v }).value).toBe('%7B%22a%22%3A1%7D')
+    const custom = $cookie.create({ encode: v => `x-${v}`, decode: v => v?.slice(2) })
+    custom.set('util-override', { ok: true }, { serializer: 'json' })
+    expect(custom.get('util-override', { serializer: 'json' })).toEqual({ ok: true })
   })
 
   it('should support default and custom encode/decode', () => {
@@ -156,7 +165,7 @@ describe('$cookie', () => {
 
   it('should decode onChange values with the instance options', () => {
     const values: unknown[] = []
-    const stop = $cookie.create(legacyCookieSerializer).onChange('util-change-json', value => values.push(value))
+    const stop = $cookie.create({ serializer: 'json' }).onChange('util-change-json', value => values.push(value))
     cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [{ name: 'util-change-json', value: '%7B%22a%22%3A1%7D' }], deleted: [] }))
     stop()
     expect(values).toEqual([{ a: 1 }])

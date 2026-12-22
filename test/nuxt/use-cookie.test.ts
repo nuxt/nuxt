@@ -9,7 +9,7 @@ const MAX_TIMEOUT_DELAY = 2_147_483_647
 describe('useCookie', () => {
   it('should watch custom cookie refs', () => {
     const user = useCookie('userInfo', {
-      ...jsonCookieSerializer,
+      serializer: 'json',
       default: () => ({ score: -1 }),
       maxAge: 60 * 60,
     })
@@ -136,7 +136,7 @@ describe('useCookie', () => {
   it('should not watch custom cookie refs when shallow', () => {
     for (const value of ['shallow', false] as const) {
       const user = useCookie('shallowUserInfo', {
-        ...legacyCookieSerializer,
+        serializer: 'json',
         default: () => ({ score: -1 }),
         maxAge: 60 * 60,
         watch: value,
@@ -199,7 +199,7 @@ describe('useCookie', () => {
       expect(writes).toEqual([])
 
       useCookie('present-expired', { maxAge: 0, default: () => 'value' })
-      useCookie('present-null', jsonCookieSerializer)
+      useCookie('present-null', { serializer: 'json' })
       useCookie('absent-expired-with-default', { maxAge: 0, default: () => 'value' })
       expect(writes).toEqual([
         'present-expired=; Max-Age=0; Path=/',
@@ -797,11 +797,11 @@ describe('useCookie outside components', () => {
   })
 
   it('should not write a nested change when `watch` is not deep', async () => {
-    const cookie = useCookie('outside-component-shallow', { ...jsonCookieSerializer, default: () => ({ count: 1 }), watch: 'shallow' })
+    const cookie = useCookie('outside-component-shallow', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow' })
     await nextTick()
     cookie.value.count++
 
-    useCookie('outside-component-shallow', { ...jsonCookieSerializer, default: () => ({ count: 1 }), watch: 'shallow' })
+    useCookie('outside-component-shallow', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow' })
     expect(cookie.value.count).toBe(2)
     expect(document.cookie).toContain('outside-component-shallow=' + encodeURIComponent(JSON.stringify({ count: 1 })))
   })
@@ -880,11 +880,11 @@ describe('useCookie outside components', () => {
     vi.useFakeTimers()
     onTestFinished(() => vi.useRealTimers())
 
-    const cookie = useCookie('outside-component-pending-options', { ...jsonCookieSerializer, default: () => ({ count: 1 }), watch: 'shallow', maxAge: 60 })
+    const cookie = useCookie('outside-component-pending-options', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow', maxAge: 60 })
     await nextTick()
     cookie.value.count++
 
-    expect(useCookie('outside-component-pending-options', { ...jsonCookieSerializer, default: () => ({ count: 1 }), watch: 'shallow', maxAge: 3600 })).toBe(cookie)
+    expect(useCookie('outside-component-pending-options', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow', maxAge: 3600 })).toBe(cookie)
 
     cookie.value = { ...cookie.value }
     vi.advanceTimersByTime(120_000)

@@ -7,7 +7,7 @@ if (import.meta.server) {
   results.value = {
     incoming: $cookie.get('util-incoming'),
     incomingJson: $cookie.get('util-incoming-json'),
-    incomingLegacyJson: $cookie.get('util-incoming-json', legacyCookieSerializer),
+    incomingParsedJson: $cookie.get('util-incoming-json', { serializer: 'json' }),
     hasIncoming: $cookie.has('util-incoming'),
     hasMissing: $cookie.has('util-missing'),
     missingDefault: $cookie.get('util-missing', { default: () => 'fallback' }),

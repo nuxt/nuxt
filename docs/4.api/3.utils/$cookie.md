@@ -48,16 +48,16 @@ const stop = $cookie.onChange('session', (newValue) => {
 
 ## `$cookie` factory
 
-Create an instance with shared options or serializers, such as `jsonCookieSerializer`:
+Create an instance with shared options or a `serializer` (`'string'`, `'json'`, or a custom `CookieSerializer`):
 
 ```ts twoslash
-import { $cookie, jsonCookieSerializer } from '#app'
+import { $cookie } from '#app'
 import type { CookieOptions } from '#app'
 
 const opts: CookieOptions = {}
 // ---cut---
 const $myCookie = $cookie.create(opts)
-const $jsonCookie = $cookie.create(jsonCookieSerializer)
+const $jsonCookie = $cookie.create({ serializer: 'json' })
 ```
 
 ## Examples

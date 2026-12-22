@@ -1017,7 +1017,7 @@ describe.skipIf(!once)('nuxt composables', () => {
     expect(results).toEqual({
       incoming: 'from-browser',
       incomingJson: '{"a":1}',
-      incomingLegacyJson: { a: 1 },
+      incomingParsedJson: { a: 1 },
       hasIncoming: true,
       hasMissing: false,
       missingDefault: 'fallback',
