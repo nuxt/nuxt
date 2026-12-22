@@ -132,7 +132,14 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   if (!nuxt.options.dev) {
     // runs after public assets are copied and routes are prerendered, and
     // before the public asset manifest is generated
-    nitro.hooks.hook('vite:compile:before', () => nuxt.callHook('nitro:build:public-assets', nitro))
+    nitro.hooks.hook('vite:compile:before', () => {
+      if (nuxt.options.experimental.noVueServer) {
+        // Nitro's Vite plugin registers the ssr service renderer when the Vite config resolves.
+        nitro.options.renderer = undefined
+        nitro.routing.sync()
+      }
+      return nuxt.callHook('nitro:build:public-assets', nitro)
+    })
     nitro.hooks.hook('compiled', async () => {
       if (nitro.options.static) {
         await linkStaticDist(nuxt.options.rootDir, nitro.options.output.publicDir)
