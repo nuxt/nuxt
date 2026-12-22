@@ -6,6 +6,7 @@ import { withoutTrailingSlash } from 'ufo'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { buildNuxt, runWithNuxtContext, writeTypes } from '@nuxt/kit'
 import { buildDiagnostics } from '@nuxt/kit/internal'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 import pkg from '../package.json' with { type: 'json' }
 
@@ -205,15 +206,13 @@ describe('pages without a usable vue-router', () => {
     [false, '4.6.4'],
   ])('fails with the install command outside of prepare (typedPages: %s, vue-router: %s)', async (typedPages, version) => {
     if (!version) { missingPackages.add('vue-router') }
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    onTestFinished(() => error.mockRestore())
 
-    await expect(loadNuxt({ cwd: createProject(version), ready: true, overrides: { experimental: { typedPages } } })).rejects.toMatchObject({
+    await withDiagnosticsAsync(() => expect(loadNuxt({ cwd: createProject(version), ready: true, overrides: { experimental: { typedPages } } })).rejects.toMatchObject({
       name: 'NUXT_B1038',
       message: version
         ? `Pages need \`vue-router@${range}\`, but the project has \`vue-router@${version}\` installed.`
         : `Pages need \`vue-router@${range}\`, which the project does not have installed.`,
       fix: 'Run `npm i vue-router` to install it.',
-    })
+    }), version ? ['NUXT_B1023', 'NUXT_B1038'] : 'NUXT_B1038')
   })
 })

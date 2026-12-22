@@ -169,6 +169,8 @@ describe('nitro v2 runtime hook bridge', () => {
   })
 
   it('leaves the body of a proxied response to stream', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
     const { hooks, handlers } = createNitroApp()
 
     const seen: unknown[] = []
@@ -181,6 +183,7 @@ describe('nitro v2 runtime hook bridge', () => {
 
     expect(seen).toEqual([undefined])
     expect(await response.text()).toBe('from upstream')
+    expect(report).toHaveBeenCalledWith({ hook: 'beforeResponse' })
   })
 
   it('does not read a body of declared length larger than it can buffer', async () => {
@@ -828,12 +831,15 @@ describe('nitro v2 plugin wrapper', () => {
   })
 
   it('registers and removes listeners on the hooks Nitro runs', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8010').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
     const listener = vi.fn()
     let off: (() => void) | undefined
     const { hooks } = runLegacyPlugin((nitroApp) => {
       off = nitroApp.hooks.hook('beforeResponse', listener)
     })
 
+    expect(report).toHaveBeenCalledWith({ hook: 'beforeResponse' })
     expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(true)
     await hooks.callHook('beforeResponse')
     expect(listener).toHaveBeenCalledTimes(1)

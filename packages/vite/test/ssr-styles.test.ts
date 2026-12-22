@@ -9,6 +9,7 @@ import type { Plugin } from 'vite'
 import type { NuxtConfig } from 'nuxt/schema'
 import { join } from 'pathe'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { SSRStylesPlugin } from '../src/plugins/ssr-styles.ts'
 import { buildFixture, writeFiles } from './utils.ts'
 
@@ -164,14 +165,14 @@ describe('ssr styles', () => {
     await rm(tmpDir, { recursive: true, force: true })
     await writeApp()
 
-    await expect(build({}, [{
+    await withDiagnosticsAsync(() => expect(build({}, [{
       name: 'test:client-waits-for-client-build',
       transform (code, id) {
         if (this.environment.name === 'client' && id.endsWith('app.vue')) {
           return `${code}\nimport ${JSON.stringify('\0nuxt:ssr-styles:client-build')}`
         }
       },
-    }])).rejects.toThrow('NUXT_B7038')
+    }])).rejects.toThrow('NUXT_B7038'), 'NUXT_B7038')
   }, 240 * 1000)
 
   it('fails when the server entry is not transformed while the client is building', async () => {
@@ -179,12 +180,12 @@ describe('ssr styles', () => {
     await writeApp()
     await writeFile(join(tmpDir, 'server-entry.mjs'), 'export default {}')
 
-    await expect(build({}, [{
+    await withDiagnosticsAsync(() => expect(build({}, [{
       name: 'test:replace-server-entry',
       configResolved (config) {
         config.environments.ssr!.build.rolldownOptions.input = join(tmpDir, 'server-entry.mjs')
       },
-    }])).rejects.toThrow('NUXT_B7039')
+    }])).rejects.toThrow('NUXT_B7039'), 'NUXT_B7039')
   }, 240 * 1000)
 
   it.each([false, true])('inlines global CSS when a module rewires the client entry (asyncEntry: %s)', async (asyncEntry) => {

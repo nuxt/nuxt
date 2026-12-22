@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os'
 import process from 'node:process'
 
 import { join } from 'pathe'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { loadNuxt } from 'nuxt'
 import type { NuxtOptions } from '@nuxt/schema'
 
+import { captureConsole } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 import { resolveDevAppSecret } from '../src/core/app-secret.ts'
 
 const buildDirs: string[] = []
@@ -109,7 +111,10 @@ describe('resolveDevAppSecret', () => {
   it('should be applied when loading Nuxt in development', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-app-secret-root-'))
     buildDirs.push(rootDir)
+    await linkWorkspacePackages(rootDir)
     await writeFile(join(rootDir, 'package.json'), JSON.stringify({ private: true, type: 'module', name: 'fixture-app-secret' }))
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: true } })
     const secret = nuxt.options.runtimeConfig.appSecret
@@ -119,18 +124,23 @@ describe('resolveDevAppSecret', () => {
 
     const restarted = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: true } })
     expect(restarted.options.runtimeConfig.appSecret).toBe(secret)
+    logs.expectNoLogs()
   })
 
   it('should not be applied when loading Nuxt for a build', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-app-secret-root-'))
     buildDirs.push(rootDir)
+    await linkWorkspacePackages(rootDir)
     await writeFile(join(rootDir, 'package.json'), JSON.stringify({ private: true, type: 'module', name: 'fixture-app-secret' }))
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: false } })
 
     expect(nuxt.options.runtimeConfig.appSecret).toBe('')
     expect(process.env.NUXT_APP_SECRET_GENERATED).toBeUndefined()
     expect(existsSync(join(nuxt.options.buildDir, 'app-secret'))).toBe(false)
+    logs.expectNoLogs()
   })
 
   it('should not warn when generating a secret', async () => {

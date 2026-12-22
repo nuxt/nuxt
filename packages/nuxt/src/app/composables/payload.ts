@@ -1,6 +1,5 @@
 import { hasProtocol, joinURL } from 'ufo'
 import { parse, unflatten } from 'devalue'
-import { defineLink } from '@unhead/vue'
 import { onServerPrefetch, reactive } from 'vue'
 import { isInComponentSetup, tryUseNuxtApp, useNuxtApp, useRuntimeConfig } from '../nuxt'
 import type { NuxtPayload } from '../nuxt'
@@ -104,9 +103,8 @@ export function preloadPayload (url: string, opts: LoadPayloadOptions = {}): Pro
     const rel = detectLinkRelType()
 
     if (import.meta.server) {
-      const link = defineLink({ rel, as: 'fetch', crossorigin: 'anonymous', href: payloadURL })
-      const { useHead } = await import('./head')
-      nuxtApp.runWithContext(() => useHead({ link: [link] }))
+      const { preloadPayloadLink } = await import('../internal/preload-payload-link')
+      nuxtApp.runWithContext(() => preloadPayloadLink(payloadURL, rel))
     } else {
       const existing = preloadedPayloads.get(payloadURL)
       if (existing) { return existing }

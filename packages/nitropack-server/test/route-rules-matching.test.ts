@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+
+import { withDiagnostics } from '../../../test/capture-console.ts'
 import { defu } from 'defu'
 import { getRouteRulesMatching } from '@nuxt/kit/internal'
 import type { RouteRulesMatching } from '@nuxt/kit/internal'
@@ -72,8 +74,10 @@ describe('nitropack route rule matching', () => {
   })
 
   it('rejects keys whose constraints depend on letter case', () => {
-    expect(() => routeRulesMatching.assertCaseIndependentRouteRuleKey('/foo/:id([A-Z]+)')).toThrow(/letter case/)
-    expect(() => routeRulesMatching.assertCaseIndependentRouteRuleKey('/foo/:id([a-z]+)')).not.toThrow()
+    withDiagnostics(() => {
+      expect(() => routeRulesMatching.assertCaseIndependentRouteRuleKey('/foo/:id([A-Z]+)')).toThrow(/letter case/)
+      expect(() => routeRulesMatching.assertCaseIndependentRouteRuleKey('/foo/:id([a-z]+)')).not.toThrow()
+    }, 'NUXT_B4022')
   })
 
   it('reads the rules nitropack resolved, with the base of a wildcard redirect', () => {

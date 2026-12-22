@@ -6,6 +6,7 @@ import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { read as readRc, write as writeRc } from 'rc9'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { defineNuxtModule, getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility, installModule, loadNuxt, loadNuxtModuleInstance, tryUseNuxt } from '../src/index.ts'
 import { fakePackage, writeFiles } from './utils.ts'
 
@@ -149,9 +150,11 @@ describe('module lifecycle hooks', { concurrent: false }, () => {
   })
 
   it('rejects when installed outside a nuxt context without an instance', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const result = installModule(defineNuxtModule({}))
-    await expect(result).rejects.toThrow('The active Nuxt instance is unavailable')
+    await withDiagnosticsAsync(async () => {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      const result = installModule(defineNuxtModule({}))
+      await expect(result).rejects.toThrow('The active Nuxt instance is unavailable')
+    }, 'NUXT_B8001')
   })
 })
 
@@ -455,24 +458,24 @@ describe('loadNuxtModuleInstance', { concurrent: false }, () => {
 
   afterAll(() => shared.close())
 
-  function loadError (module: string) {
-    return loadNuxtModuleInstance(module, shared).then(
+  function loadError (module: string, code: string) {
+    return withDiagnosticsAsync(() => loadNuxtModuleInstance(module, shared).then(
       () => { throw new Error(`expected \`${module}\` to fail loading`) },
       (error: Error & { cause?: unknown, fix?: string }) => error,
-    )
+    ), code)
   }
 
   const evaluations = async (log: string) => (await readFile(join(tempDir, log), 'utf8')).trim().split('\n')
 
   it('surfaces the real error when an installed module throws during evaluation', async () => {
-    const error = await loadError('throwing-module')
+    const error = await loadError('throwing-module', 'NUXT_B8018')
     expect(error.message).toMatch(/An error occurred while importing the module/)
     expect(error.message).not.toMatch(/may not be installed/)
     expect((error.cause as Error)?.message).toMatch(/boom from inside the module/)
   })
 
   it('reports the first error from a module that throws at its top level', async () => {
-    const error = await loadError('side-effect-module')
+    const error = await loadError('side-effect-module', 'NUXT_B8018')
     expect(error.message).toMatch(/boom after a side effect/)
     expect(error.message).not.toMatch(/jiti/)
     // a module is a function Nuxt calls later, so the retry repeats no work of the module's own
@@ -480,43 +483,43 @@ describe('loadNuxtModuleInstance', { concurrent: false }, () => {
   })
 
   it('reports the first error from a module that raises a runtime SyntaxError', async () => {
-    const error = await loadError('runtime-syntax-module')
+    const error = await loadError('runtime-syntax-module', 'NUXT_B8018')
     expect(error.cause).toBeInstanceOf(SyntaxError)
     expect(await evaluations('syntax-evaluations')).toHaveLength(2)
   })
 
   it('retries a module whose top-level dynamic import fails to resolve', async () => {
-    const error = await loadError('dynamic-import-module')
+    const error = await loadError('dynamic-import-module', 'NUXT_B8020')
     expect(error.message).toMatch(/this-dependency-does-not-exist/)
     expect(error.message).not.toMatch(/may not be installed/)
     expect(await evaluations('dynamic-evaluations')).toHaveLength(2)
   })
 
   it.each([
-    ['a missing sub-dependency', 'broken-dep-module', /this-dependency-does-not-exist/],
-    ['a non-exported dependency subpath', 'subpath-module', /An error occurred while importing the module/],
-  ])('surfaces %s rather than reporting the module as missing', async (_, module, message) => {
-    const error = await loadError(module)
+    ['a missing sub-dependency', 'broken-dep-module', /this-dependency-does-not-exist/, 'NUXT_B8020'],
+    ['a non-exported dependency subpath', 'subpath-module', /An error occurred while importing the module/, 'NUXT_B8018'],
+  ])('surfaces %s rather than reporting the module as missing', async (_, module, message, code) => {
+    const error = await loadError(module, code)
     expect(error.message).toMatch(message)
     expect(error.message).not.toMatch(/may not be installed/)
     expect(error.cause).toBeInstanceOf(Error)
   })
 
   it('reports a module whose default export is not a function', async () => {
-    const error = await loadError('non-function-module')
+    const error = await loadError('non-function-module', 'NUXT_B8016')
     expect(error.message).toMatch(/is not a function/)
     expect(error.message).not.toMatch(/may not be installed/)
   })
 
   it('reports a genuinely missing module as not installed, using the project package manager', async () => {
-    const error = await loadError('this-module-is-not-installed')
+    const error = await loadError('this-module-is-not-installed', 'NUXT_B8017')
     expect(error.message).toMatch(/may not be installed/)
     expect(error.fix).toBe('Run `pnpm add --ignore-workspace-root-check this-module-is-not-installed` to install it.')
     expect(error.cause).toBeInstanceOf(Error)
   })
 
   it('does not suggest an install command for a missing local module path', async () => {
-    const error = await loadError('./modules/does-not-exist')
+    const error = await loadError('./modules/does-not-exist', 'NUXT_B8017')
     expect(error.message).toMatch(/may not be installed/)
     expect(error.fix).toBe('Check that the module path exists and points to a valid Nuxt module.')
   })

@@ -7,6 +7,7 @@ import { updateAppConfig } from '@nuxt/kit'
 import { configDiagnostics } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtApp, NuxtConfig, NuxtJSONSchema } from 'nuxt/schema'
 import { z } from 'zod'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 import { appConfigTemplate } from '../src/core/templates.ts'
 
@@ -274,9 +275,9 @@ describe('app config schemas', () => {
 
   it('throws when a module assigns a schema to the app config directly', async () => {
     const rootDir = await createProject({ 'nuxt.config.ts': 'export default defineNuxtConfig({})' })
-    await expect(load(rootDir, {
+    await withDiagnosticsAsync(() => expect(load(rootDir, {
       modules: [(_options, nuxt) => { nuxt.options.appConfig.icon = z.string() }],
-    })).rejects.toMatchObject({ code: 'NUXT_B5046' })
+    })).rejects.toMatchObject({ code: 'NUXT_B5046' }), 'NUXT_B5046')
   })
 })
 

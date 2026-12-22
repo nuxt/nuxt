@@ -14,6 +14,7 @@ import { defu } from 'defu'
 import { packTar } from 'modern-tar'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { cleanupCaches } from '../src/core/cache.ts'
 
 async function resolveBuildOutputs (nuxt: Nuxt) {
@@ -955,7 +956,8 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     }
     await rm(outputDir, { recursive: true, force: true })
 
-    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    const built = await withDiagnosticsAsync(async () => (await buildOnce(overrides)).built, 'NUXT_B1012')
+    expect(built).toStrictEqual(['nitro'])
     expect(await renderIndex(outputDir)).toContain('hello')
   })
 

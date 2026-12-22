@@ -22,12 +22,18 @@ function withRejectingHook (ssrContext: NuxtSSRContext) {
 }
 
 let consoleError: ReturnType<typeof vi.spyOn>
+let consoleWarn: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 afterEach(() => {
   consoleError.mockRestore()
+  consoleWarn.mockRestore()
 })
+
+const setupWarning = expect.stringContaining('[Vue warn]: Unhandled error during execution of setup function')
+const warnings = () => consoleWarn.mock.calls.map((args: unknown[]) => String(args[0]))
 
 function renderWith (overrides: (instance: ReturnType<typeof createRendererInstance>) => void, streaming: boolean) {
   const instance = createRendererInstance({ ...options, getRouteRules: () => ({ ssr: true, streaming }) })
@@ -55,6 +61,7 @@ describe('a rejecting `app:error` hook', () => {
     expect(response.status).toBe(503)
     expect(await response.text()).toContain('the render failed')
     expect(consoleError).toHaveBeenCalledWith('[nuxt] Error in `app:error` hook', hookError)
+    expect(warnings()).toEqual([])
   })
 
   it('does not replace the error of a streamed app that fails to create', async () => {
@@ -68,6 +75,7 @@ describe('a rejecting `app:error` hook', () => {
     expect(response.status).toBe(503)
     expect(await response.text()).toContain('the render failed')
     expect(consoleError).toHaveBeenCalledWith('[nuxt] Error in `app:error` hook', hookError)
+    expect(warnings()).toEqual([])
   })
 
   it('does not replace the error of a streamed app that fails to render its shell', async () => {
@@ -81,6 +89,7 @@ describe('a rejecting `app:error` hook', () => {
     expect(response.status).toBe(503)
     expect(await response.text()).toContain('the render failed')
     expect(consoleError).toHaveBeenCalledWith('[nuxt] Error in `app:error` hook', hookError)
+    expect(warnings()).toEqual([setupWarning])
   })
 
   it('does not break a streamed response with an error raised after the shell', async () => {
@@ -101,6 +110,7 @@ describe('a rejecting `app:error` hook', () => {
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('</html>')
     expect(consoleError).toHaveBeenCalledWith('[nuxt] Error in `app:error` hook', hookError)
+    expect(warnings()).toEqual([])
   })
 
   it('does not break a streamed response with an error thrown after the shell', async () => {
@@ -120,5 +130,6 @@ describe('a rejecting `app:error` hook', () => {
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('</html>')
     expect(consoleError).toHaveBeenCalledWith('[nuxt] Error in `app:error` hook', hookError)
+    expect(warnings()).toEqual([setupWarning])
   })
 })

@@ -118,7 +118,14 @@ describe('imports preset resolution', () => {
   })
 
   it('warns when a preset `from` cannot be resolved', async () => {
-    const nuxt = await loadFixtureNuxt()
+    const nuxt = await loadFixtureNuxt({
+      imports: {
+        presets: [
+          { from: 'nuxt/dist/composables/router', imports: ['NavigateToOptions'], type: true },
+          { from: '~/utils/missing', imports: ['missingUtil'] },
+        ],
+      },
+    })
 
     await nuxt.ready()
     await buildNuxt(nuxt)

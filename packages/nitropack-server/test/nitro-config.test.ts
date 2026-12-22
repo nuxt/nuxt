@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { basename, dirname, isAbsolute, join, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 import { createHooks } from 'hookable'
@@ -16,6 +16,7 @@ import { loadNuxt } from '@nuxt/kit'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { getRollupConfig } from 'nitropack/rollup'
 import type { Nitro, NitroConfig } from 'nitropack/types'
+import { captureConsole } from '../../../test/capture-console.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID } from '../src/runtime-config.ts'
 import { setupVuePackage } from '../src/vue-package.ts'
@@ -505,6 +506,8 @@ describe('nitro config', () => {
   }, 60_000)
 
   it('bundles the `@vue/*` packages that vue depends on rather than hoisted copies', async () => {
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-vue-package-'))
     try {
       const vueDir = join(rootDir, 'node_modules/vue')
@@ -533,7 +536,7 @@ describe('nitro config', () => {
             resolveId (id, importer) {
               if (id === 'entry') { return id }
               if (!importer || id.startsWith('.') || id.startsWith('/')) { return }
-              const resolved = resolveModulePath(id, { from: importer, try: true })
+              const resolved = resolveModulePath(id, { from: importer === 'entry' ? join(rootDir, 'index.mjs') : importer, try: true })
               return resolved?.startsWith(rootDir) ? resolved : null
             },
             load: id => id === 'entry' ? `export { version } from 'vue'` : undefined,
@@ -549,6 +552,7 @@ describe('nitro config', () => {
         const pkg = output.find((file): file is OutputAsset => file.fileName === `node_modules/${name}/package.json`)
         expect(JSON.parse(pkg!.source as string)).toMatchObject({ version: '3.5.2' })
       }
+      logs.expectNoLogs()
     } finally {
       await rm(rootDir, { recursive: true, force: true })
     }
