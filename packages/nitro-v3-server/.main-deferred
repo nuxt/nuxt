@@ -23,3 +23,12 @@ c4d6eb751cc787a377ec9d1df35f71aa1fbe89d6 [moved packages/nitro-server/src/index.
 
 # changes what a project has to install: 4.x keeps `chokidar` as a dependency of `nuxt`, as its default watcher uses it
 ea9faa71507589ba24286bcaa902b8b2b9e886af refactor(nuxt): make chokidar an optional peer dependency (#37658)
+
+# moves the handler into a portable dev server handler, which `@nuxt/vite-server` does not serve on 4.x
+d5a06bb4829756bcff24272813d3996eba90883f refactor(nuxt,nitro,nitropack): portable chrome devtools workspace (#37666)
+
+# test only: asserts diagnostics for options that Nuxt 5 removed and 4.x still supports
+be79b5217665762c9c89699f5441c74678d9ed53 test: suppress/assert what logs we expect in tests (#37670)
+
+# only changes Nuxt 5 hosts, and its tests build on the commit above
+92236d26ab49b92ea245074042a7449da5a37975 fix(nitro): ignore `renderJsonPayloads` on Nuxt 5 hosts (#37671)
