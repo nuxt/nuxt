@@ -437,6 +437,17 @@ describe('resolveCspRendererConfig', () => {
     expect(elemDirective).not.toContain('\'self\'')
   })
 
+  it('inherits module sources a fallback directive receives whatever order modules register them in', () => {
+    const nuxt = mockNuxt({
+      csp: resolveCsp({ preset: 'none', nonce: false, directives: { 'default-src': ['\'self\''] } }),
+    })
+    addCspSources({ 'script-src-elem': 'https://elem.test', 'worker-src': 'blob:' }, nuxt)
+    addCspSources({ 'script-src': 'https://script.test', 'child-src': 'https://child.test' }, nuxt)
+    const directives = compileForRoutes(nuxt).policy!.hashHeaderTemplate!.segments.join('').split('; ')
+    expect(directives).toContain('script-src-elem \'self\' https://script.test https://elem.test')
+    expect(directives).toContain('worker-src \'self\' https://child.test blob:')
+  })
+
   it('deep-merges reporting endpoints when compiling overlapping CSP route rules', () => {
     const parent = { reporting: { parent: 'https://reports.test/parent' } }
     const child = { reporting: { child: 'https://reports.test/child' }, directives: { 'img-src': ['\'none\''] } }

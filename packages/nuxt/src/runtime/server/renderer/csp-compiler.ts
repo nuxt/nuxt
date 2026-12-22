@@ -262,7 +262,10 @@ function normalizeDirectives (
   if (context.moduleSources) {
     const defaultTokens = normalized.get('default-src')
     const inheritableDefault = allowsSources(defaultTokens) ? defaultTokens : undefined
-    for (const [key, sources] of Object.entries(context.moduleSources) as Array<[CSPSourceDirective, string[]]>) {
+    const entries = Object.entries(context.moduleSources) as Array<[CSPSourceDirective, string[]]>
+    // a directive created from its fallback copies the fallback's list, so fill fallbacks first
+    entries.sort(([a], [b]) => fallbackDepth(a) - fallbackDepth(b))
+    for (const [key, sources] of entries) {
       if (userDirectives[key] === false) { continue }
       const existing = normalized.get(key)
       if (existing) {
@@ -291,6 +294,10 @@ function normalizeDirectives (
   }
 
   return normalized
+}
+
+function fallbackDepth (key: CSPSourceDirective): number {
+  return key === 'default-src' ? 0 : FALLBACK_DIRECTIVES[key] ? 2 : 1
 }
 
 function getTargetDirectives (
