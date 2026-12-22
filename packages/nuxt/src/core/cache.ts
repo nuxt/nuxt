@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { Buffer } from 'node:buffer'
 import { createIsIgnored, directoryToURL, getLayerDirectories, resolveIgnorePatterns, setBuildOutput, tryUseNitro } from '@nuxt/kit'
-import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
+import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, resolveCspRendererConfig, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
@@ -67,7 +67,7 @@ export async function getVueHash (nuxt: Nuxt) {
   // When the server build runs as a Vite environment the client bundle is written to
   // `output.publicDir`, outside `buildDir`, so it needs its own cache entry.
   const cachesClientAssets = !useServerBuild(nuxt).buildsSeparately
-  const templates = hashTemplates(nuxt)
+  const templates = hashTemplates(nuxt, await hashPublicSriFiles(nuxt))
   let manifest: VueCacheManifest | undefined
   let clientBuild: Promise<unknown> | undefined
   let clientTar: Promise<Uint8Array | undefined> | undefined
@@ -507,11 +507,11 @@ const DECLARATION_RE = /\.d\.[cm]?ts$/
  * Hash of the generated app templates, which carry what modules contribute to the Vue build, and
  * of the runtime config the client can see, which a server builder may inline into the client.
  */
-function hashTemplates (nuxt: Nuxt): string {
+function hashTemplates (nuxt: Nuxt, publicSriFiles?: unknown): string {
   const digest = createHash('sha256')
   const buildDir = nuxt.options.buildDir
   const { buildId: _buildId, ...app } = nuxt.options.runtimeConfig.app ?? {}
-  digest.update(serialize({ app, public: nuxt.options.runtimeConfig.public })).update('\0')
+  digest.update(serialize({ app, public: nuxt.options.runtimeConfig.public, publicSriFiles })).update('\0')
   for (const key of Object.keys(nuxt.vfs).sort()) {
     // type declarations are not bundled, and they refer to files relative to `buildDir`
     if (!key.startsWith('#build/') || key.startsWith('#build/types/') || DECLARATION_RE.test(key)) { continue }
@@ -553,6 +553,12 @@ async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
     }
   }))
   return urls.size ? hashValue([...urls].sort()) : ''
+}
+
+/** Hashes of the public scripts and styles that `csp:sriHashes` hooks may add the digest of to the Vue build. */
+function hashPublicSriFiles (nuxt: Nuxt) {
+  const dirs = resolveCspRendererConfig(nuxt).hasSri ? getLayerDirectories(nuxt) : []
+  return Promise.all(dirs.map(dirs => hashFiles(nuxt, dirs.public, ['**/*.{js,mjs,cjs,css}'], [], undefined, new Set())))
 }
 
 /**
