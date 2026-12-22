@@ -789,7 +789,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       if (pkg?.name) {
         const specifier = isPath ? pkg.name : id
         if (!resolvePackageJSON(specifier, { parent: withTrailingSlash(typesDir), try: true })) {
-          const from = isPath ? dirname(resolve(nuxt.options.rootDir, resolvedId)) : parent
+          const from = isPath ? dirname(resolve(nuxt.options.rootDir, resolvedId)) : nuxt.options.modulesDir
           const declaration = await resolvePackageDeclaration(specifier, from)
             ?? (specifier !== pkg.name ? await resolvePackageDeclaration(pkg.name, from) : undefined)
           if (declaration) {

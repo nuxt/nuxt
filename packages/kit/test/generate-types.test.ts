@@ -713,6 +713,32 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should follow modulesDir order when resolving declarations for modules not resolvable from typesDir', async () => {
+    const manifest = { name: 'shared-layer-mod', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }
+    await withTempDir({
+      'app/package.json': '{}',
+      'z-layer/node_modules/shared-layer-mod/package.json': manifest,
+      'z-layer/node_modules/shared-layer-mod/dist/module.mjs': 'export default {}',
+      'z-layer/node_modules/shared-layer-mod/dist/module.d.mts': 'export {}\n',
+      'a-layer/node_modules/shared-layer-mod/package.json': manifest,
+      'a-layer/node_modules/shared-layer-mod/dist/module.mjs': 'export default {}',
+      'a-layer/node_modules/shared-layer-mod/dist/module.d.mts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(rootDir, 'node_modules'), join(dir, 'z-layer/node_modules'), join(dir, 'a-layer/node_modules')],
+        modules: ['shared-layer-mod'],
+      }))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference path="../../z-layer/node_modules/shared-layer-mod/dist/module.d.mts" />')
+        expect(contents).not.toContain('a-layer/node_modules/shared-layer-mod')
+      }
+    })
+  })
+
   it('should resolve an installed module from the modules directories of the nuxt instance', async () => {
     await withTempDir({
       'app/package.json': '{}',
