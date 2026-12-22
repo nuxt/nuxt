@@ -1,5 +1,5 @@
 import type { DefineSetupFnComponent, PropType, SlotsType, VNode } from 'vue'
-import { createStaticVNode, defineComponent, getCurrentInstance, onMounted, shallowRef, toRaw, useId, watch } from 'vue'
+import { createStaticVNode, defineComponent, getCurrentInstance, onBeforeMount, onMounted, shallowRef, toRaw, useId, watch } from 'vue'
 import type { MarkerSet, NuxtAppLiterals, NuxtIslandResponse } from '#app/types'
 import { type NuxtApp, useNuxtApp } from '#app/nuxt'
 import { createError, isNuxtError } from '#app/composables/error'
@@ -118,14 +118,13 @@ const NuxtIsland = defineComponent({
           const applied = ++appliedResponses
           const key = islandKey.value
           if (!holdsNonces(html, markerNonces)) {
-            tree!.value = createStaticVNode(html, 1)
+            show(createStaticVNode(html, 1))
           } else {
             const { htmlToVNode } = await import('./vnode/client')
             // A response applied meanwhile is newer, and one for props the island no longer has is stale.
             if (applied !== appliedResponses || islandKey.value !== key) { return }
-            tree!.value = htmlToVNode(html, { ...markerNonces, previous: tree!.value, slots, remote })
+            show(htmlToVNode(html, { ...markerNonces, previous: tree!.value, slots, remote }))
           }
-          inert = false
         }
       },
     })
@@ -135,15 +134,26 @@ const NuxtIsland = defineComponent({
     // but only for as long as the island has the props it was rendered with.
     let inert = false
     let appliedResponses = 0
-    // A response applied during hydration, shown once mounted unless a later one or other props replace it.
-    let deferred: { tree: VNode | undefined, applied: number, key: string } | undefined
+    // The server HTML has to hydrate before a newer tree can replace it.
+    // A response applied until then is shown once mounted, unless a later one or other props replace it.
+    let hydrating = false
+    let deferred: { tree: VNode | undefined, key: string } | undefined
+    const show = (next: VNode | undefined) => {
+      if (hydrating) {
+        deferred = { tree: next, key: islandKey.value }
+        return
+      }
+      deferred = undefined
+      inert = false
+      tree!.value = next
+    }
     if (import.meta.client) {
       watch(islandKey, () => { inert = false })
       watch(error, (value) => { if (value && !inert) { tree!.value = undefined } })
+      onBeforeMount(() => { hydrating = false })
       onMounted(() => {
-        if (deferred) {
-          if (deferred.applied === appliedResponses && deferred.key === islandKey.value) { tree!.value = deferred.tree }
-          deferred = undefined
+        if (deferred?.key === islandKey.value) {
+          show(deferred.tree)
         } else if (inert) {
           fetchComponent(true)
         }
@@ -182,20 +192,16 @@ const NuxtIsland = defineComponent({
           tree!.value = staticIsland.vnode
           return
         }
-        const applied = appliedResponses
+        hydrating = true
         // Read before the import, so a source changed meanwhile cannot give the server HTML another policy.
         const remote = remoteComponentIslands ? remoteOf(props, entry) : undefined
         const { domToVNode, outerHTMLOf } = await import('./vnode/client')
-        // A response applied meanwhile is newer than the server HTML.
-        // The server HTML still hydrates, inert, and the newer tree replaces it once mounted.
-        const newer = applied !== appliedResponses
-        if (newer) { deferred = { tree: tree!.value, applied: appliedResponses, key: islandKey.value } }
-        if (newer || !markerNonces || (stored !== 0 && !entry)) {
+        if (!markerNonces || (stored !== 0 && !entry)) {
           // Hydrating a fetched tree would adopt the server DOM.
           // The server HTML is hydrated inert with an unused nonce, and fetched again once mounted.
           tree!.value = domToVNode(el, { nonce: createMarkerNonce() })
           // The server HTML is kept on a failed fetch only for the props it was rendered with.
-          inert = !newer && islandKey.value === key
+          inert = islandKey.value === key
           return
         }
         capture(outerHTMLOf(el, markerNonces.nonce))
