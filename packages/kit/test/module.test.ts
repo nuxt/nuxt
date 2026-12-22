@@ -1,5 +1,6 @@
 import { readFile, rm } from 'node:fs/promises'
 import { appendFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'pathe'
@@ -42,6 +43,16 @@ export default Object.assign(() => {}, {
   })
 })`)
 
+const kitEntry = fileURLToPath(new URL('../src/index.ts', import.meta.url))
+
+// imported natively, so the module runs another copy of kit than the one installing it
+const kitModule = (name: string, compatibility: string) => fakePackage(name, `
+import { defineNuxtModule } from ${JSON.stringify(kitEntry)}
+export default defineNuxtModule({
+  meta: { name: '${name}', configKey: '${name}', compatibility: { nuxt: '${compatibility}' } },
+  setup () {}
+})`)
+
 function prefixed (prefix: string, files: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(files).map(([path, contents]) => [join(prefix, path), contents])) as Parameters<typeof writeFiles>[1]
 }
@@ -55,6 +66,13 @@ beforeAll(async () => {
     ...fakePackage('named-module', NOOP),
     ...fakePackage('versioned-module', NOOP),
     'node_modules/versioned-module/module.json': { version: '2.0.0' },
+    ...kitModule('compatible-module', '>=3.0.0'),
+    ...kitModule('incompatible-module', '^2.0.0'),
+    ...fakePackage('function-module', `
+import { hasNuxtCompatibility } from ${JSON.stringify(kitEntry)}
+export default Object.assign(async () => { await hasNuxtCompatibility({ nuxt: '^2.0.0' }) }, {
+  getMeta: () => ({ name: 'function-module', compatibility: { nuxt: '^2.0.0' } })
+})`),
     ...fakePackage('some-module', `
 export default Object.assign((options) => {
   globalThis.someModuleLoaded ||= 0
@@ -397,6 +415,49 @@ describe('module install hooks', { concurrent: false }, () => {
     expect(timings?.custom).toBe(5)
     expect(timings?.setup).not.toBe(9999)
     expect(nuxt.options._installedModules.find(m => m.meta.name === 'reports-timings')?.timings).toEqual(timings)
+  })
+
+  describe('installed state', () => {
+    async function install (name: string, codes: string[] = [], config: NuxtConfig = {}) {
+      const states: Array<Record<string, unknown>> = []
+      await withDiagnosticsAsync(() => loadWithHooks([name], (nuxt) => {
+        Object.assign(nuxt.options, config)
+        nuxt.hook('module:done', (module) => {
+          if (module.name !== name) { return }
+          const installed = nuxt.options._installedModules.find(m => m.meta.name === name)
+          states.push({
+            disabled: !!module.meta.disabled,
+            duration: module.timings.setup,
+            installed: !!installed,
+            timed: !!installed?.timings,
+            transpiled: nuxt.options.build.transpile.includes(name),
+            searched: nuxt.options.modulesDir.includes(join(tempDir, 'node_modules', name, 'node_modules')),
+            found: hasNuxtModule(name, nuxt),
+          })
+        })
+      }), codes)
+      return states
+    }
+
+    const duration = expect.any(Number)
+    const setUp = [{ disabled: false, duration, installed: true, timed: true, transpiled: true, searched: true, found: true }]
+    const notSetUp = [{ disabled: true, duration, installed: true, timed: false, transpiled: false, searched: false, found: true }]
+
+    it('records a module that sets up', async () => {
+      expect(await install('compatible-module')).toEqual(setUp)
+    })
+
+    it('records a function module that returns nothing', async () => {
+      expect(await install('function-module')).toEqual(setUp)
+    })
+
+    it('does not record an incompatible module as set up', async () => {
+      expect(await install('incompatible-module', ['NUXT_B8013'])).toEqual(notSetUp)
+    })
+
+    it('does not record a module the user disabled as set up', async () => {
+      expect(await install('compatible-module', [], { 'compatible-module': false } as NuxtConfig)).toEqual(notSetUp)
+    })
   })
 
   it('fires for modules installed via `installModule`', async () => {
