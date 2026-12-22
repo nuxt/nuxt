@@ -15,6 +15,9 @@ const QUERY_OR_HASH_RE = /[?#]/
 const WHITESPACE_RE = /\s+/
 const STATIC_ERROR_STYLE_RE = /<style>([\s\S]*?)<\/style>/
 const LINK_HEADER_ENTRY_RE = /<([^>]+)>([^,]*)/g
+const INLINE_TAG_RE = /<(script|style)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi
+const SRC_ATTR_RE = /\ssrc=/i
+const TYPE_ATTR_RE = /\stype="([^"]*)"/i
 const NONCE_BYTES = 16
 const TEXT_ENCODER = new TextEncoder()
 
@@ -64,6 +67,19 @@ export function computeContentHash (content: string, algorithm: CSPHashAlgorithm
   }
   return crypto.subtle.digest(`SHA-${algorithm.slice(3)}`, TEXT_ENCODER.encode(content))
     .then(digest => `'${algorithm}-${toBase64(new Uint8Array(digest))}'`)
+}
+
+/** Collect the inline scripts and styles of markup the renderer adds to the head itself, so that a hash-based policy lists them. */
+export function collectCspInlineContent (state: CspRenderState, html: string): void {
+  if (!state.needsHashes) { return }
+  for (const [, tag, attrs = '', content] of html.matchAll(INLINE_TAG_RE)) {
+    if (!content) { continue }
+    if (tag!.toLowerCase() === 'style') {
+      state.inlineStyles.push(content.replace(NEWLINE_RE, '\n'))
+    } else if (!SRC_ATTR_RE.test(attrs) && isExecutableScriptType(TYPE_ATTR_RE.exec(attrs)?.[1])) {
+      state.inlineScripts.push(content.replace(NEWLINE_RE, '\n'))
+    }
+  }
 }
 
 export function getRenderedTagContent (tag: Pick<HeadTag, 'tag' | 'innerHTML' | 'textContent'>): string {

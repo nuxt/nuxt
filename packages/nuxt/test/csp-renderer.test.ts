@@ -450,6 +450,23 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     expect(event2.res.headers.get('reporting-endpoints')).toBe('custom="https://other.test"')
   })
 
+  it('lists the dev badge bootstrap script in a hash-based policy', async () => {
+    const { renderDevBadge } = await import('../src/runtime/server/dev-error/report.ts')
+    const { collectCspInlineContent } = await import('../src/runtime/server/renderer/csp.ts')
+    const badge = await renderDevBadge({ channel: '/__nuxt_dev_error' })
+    const state = (needsHashes: boolean): CspRenderState => ({ policies: [], useNonce: false, needsHashes, skipHeaders: [], inlineScripts: [], inlineStyles: [], externalScriptHashes: new Set() })
+
+    const hashed = state(true)
+    collectCspInlineContent(hashed, `${badge}<style>.badge{color:red}</style>`)
+    expect(hashed.inlineScripts).toHaveLength(1)
+    expect(hashed.inlineScripts[0]).toContain('window.__NUXT_DEV_ERROR__=')
+    expect(hashed.inlineStyles).toEqual(['.badge{color:red}'])
+
+    const nonced = state(false)
+    collectCspInlineContent(nonced, badge)
+    expect(nonced.inlineScripts).toEqual([])
+  })
+
   it('applies nonce and CSP header to fallback static error page HTML', async () => {
     vi.resetModules()
     const resolved = resolveCsp(true)
