@@ -71,7 +71,12 @@ export function bufferRequestBody (event: H3Event): void {
         return () => copy().then(response => response[property as 'text']())
       }
       const value = Reflect.get(target, property, target)
-      return typeof value === 'function' ? value.bind(target) : value
+      if (typeof value !== 'function') {
+        return value
+      }
+      // A proxy must return a non-writable, non-configurable property as-is (srvx's Bun `waitUntil`).
+      const descriptor = Reflect.getOwnPropertyDescriptor(target, property)
+      return descriptor && !descriptor.configurable && !descriptor.writable ? value : value.bind(target)
     },
     has (target, property) {
       return property === BUFFERED || Reflect.has(target, property)

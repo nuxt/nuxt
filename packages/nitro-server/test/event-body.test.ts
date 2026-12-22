@@ -358,6 +358,18 @@ describe('buffering a request without a body', () => {
   })
 })
 
+describe('reading request properties through the buffered request', () => {
+  it('returns a non-writable, non-configurable function property unbound', () => {
+    const request = new Request('http://localhost/', { method: 'POST', body: 'hello' })
+    const waitUntil = (_promise: Promise<unknown>) => {}
+    Object.defineProperty(request, 'waitUntil', { value: waitUntil, writable: false, configurable: false })
+    const event = { req: request } as H3Event
+    bufferRequestBody(event)
+
+    expect((event.req as Request & { waitUntil: typeof waitUntil }).waitUntil).toBe(waitUntil)
+  })
+})
+
 describe('streaming without buffering', () => {
   it('passes the raw body stream through without retaining consumed chunks', async () => {
     const refs: WeakRef<Uint8Array>[] = []
