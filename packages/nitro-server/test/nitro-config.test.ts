@@ -889,6 +889,8 @@ describe('nitro config from nuxt options', () => {
     ['unrelated rules', { '/other/**': { headers: { 'x-test': 'other' } } }, true],
     ['all islands', { '/__nuxt_island/**': { headers: { 'x-test': 'island' } } }, false],
     ['one island URL', { '/__nuxt_island/Foo_abc.json': { headers: { 'x-test': 'specific' } } }, false],
+    ['a redirect on one percent-encoded island URL', { '/%5F%5Fnuxt_island/Foo_abc.json': { redirect: '/elsewhere' } }, false],
+    ['headers on one percent-encoded island URL', { '/%5F%5Fnuxt_island/Foo_abc.json': { headers: { 'x-test': 'specific' } } }, false],
     ['custom module rule on islands', { '/__nuxt_island/**': { auth: true } as any }, false],
   ] as const)('sets `islandInProcess` appropriately with %s', async (_name, routeRules, enabled) => {
     await withNitro({ experimental: { componentIslands: 'v2' }, routeRules }, async (_nitro, config) => {
