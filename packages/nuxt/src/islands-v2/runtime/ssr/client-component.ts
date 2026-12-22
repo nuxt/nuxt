@@ -371,7 +371,8 @@ function renderResults (results: TrackedVNode[][], parent: ComponentInternalInst
     const entries = results.map(result => result[index]).filter(entry => entry !== undefined)
     const entry = entries.find(entry => entry.rendered) ?? entries.find(isRendered)
     if (entry?.rendered) {
-      buffer.push(renderVNodesToBuffer([entry.source], errorTrap(renderedParent(entry.rendered) ?? parent, onError), null))
+      // The copy the component rendered, with any props or children it changed, such as ones it withholds.
+      buffer.push(renderVNodesToBuffer([cloneVNode(entry.rendered)], errorTrap(renderedParent(entry.rendered) ?? parent, onError), null))
     } else if (entry) {
       buffer.push('<!--[-->', renderResults(entries.map(entry => entry.children), parent, onError), '<!--]-->')
     } else {

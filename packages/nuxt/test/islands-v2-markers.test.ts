@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { Comment, Fragment, KeepAlive, Static, Suspense, Teleport, Transition, createCommentVNode, createSSRApp, createStaticVNode, createTextVNode, defineComponent, h, inject, provide, render, withCtx } from 'vue'
+import { Comment, Fragment, KeepAlive, Static, Suspense, Teleport, Transition, cloneVNode, createCommentVNode, createSSRApp, createStaticVNode, createTextVNode, defineComponent, h, inject, provide, render, withCtx } from 'vue'
 import type { Component, ComponentInternalInstance, Slots, VNode } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
@@ -348,6 +348,8 @@ describe('slots called by a render function', () => {
     ['a `<Teleport>`', setup(slot => h(Teleport, { to: 'body' }, slot())), () => [h('b', 'a')], '<b>a</b>'],
     ['an earlier call only checks the content', setup((slot) => { slot(); return h(Transition, null, () => slot()) }), () => [h('b', 'a')], '<b>a</b>'],
     ['only the vnodes the component picked', setup(slot => h('div', slot().filter(vnode => vnode.props?.id === 'on'))), () => [h('b', { id: 'on' }), h('b', { id: 'off' }, 'SECRET')], '<b id="on"></b><template></template>'],
+    ['the props the component gave a copy in a `<Transition>`', setup(slot => h(Transition, null, () => slot().map(vnode => cloneVNode(vnode, { title: 'redacted' })))), () => [h('b', { key: 1, title: 'SECRET' }, 'a')], '<b title="redacted">a</b>'],
+    ['the props the component gave a copy of a component in a `<Transition>`', setup(slot => h(Transition, null, () => slot().map(vnode => cloneVNode(vnode, { label: 'redacted' })))), () => [h(defineComponent({ props: ['label'], setup: (props: any) => () => h('i', props.label) }), { key: 1, label: 'SECRET' })], '<i>redacted</i>'],
   ])('sends the HTML of a call rendered without its comments, for %s', async (_, target, content, expected) => {
     const { html, sent } = await run(target, content)
     expect(sent).toEqual({ '': expected })
