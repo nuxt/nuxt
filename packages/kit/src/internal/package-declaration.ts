@@ -8,7 +8,8 @@ import { readPackageJSON, tryGetPackageScope } from './package-json.ts'
 const DECLARATION_RE = /\.d\.[cm]?ts$/
 const JS_EXTENSION_RE = /\.(m|c)?js$/
 const PACKAGE_SPECIFIER_RE = /^(?:@[^/.][^/]*\/)?[^/.][^/]*(?:\/(.+))?$/
-const ACTIVE_EXPORT_CONDITIONS = new Set(['types', 'import', 'require', 'node', 'default'])
+const RESOLVE_CONDITIONS = ['types', 'node', 'import', 'require']
+const ACTIVE_EXPORT_CONDITIONS = new Set([...RESOLVE_CONDITIONS, 'default'])
 
 function declaredDeclaration (value: unknown): string | undefined {
   if (typeof value === 'string') {
@@ -52,7 +53,7 @@ export async function resolvePackageDeclaration (id: string, from: string | URL 
   if (Array.isArray(from)) {
     for (const parent of from) {
       const parentURL = typeof parent === 'string' ? directoryToURL(parent) : parent
-      if (resolveModulePath(id, { from: parentURL, conditions: ['types', 'import', 'require'], try: true })) {
+      if (resolveModulePath(id, { from: parentURL, conditions: RESOLVE_CONDITIONS, try: true })) {
         return resolvePackageDeclaration(id, parentURL)
       }
     }
@@ -60,18 +61,20 @@ export async function resolvePackageDeclaration (id: string, from: string | URL 
   }
   const fromURL = typeof from === 'string' ? directoryToURL(from) : from
 
-  const typesEntry = resolveModulePath(id, {
-    from: fromURL,
-    conditions: ['types'],
-    try: true,
-  })
-  if (typesEntry && DECLARATION_RE.test(typesEntry)) {
-    return typesEntry
+  for (const conditions of [['types'], ['types', 'node']]) {
+    const typesEntry = resolveModulePath(id, {
+      from: fromURL,
+      conditions,
+      try: true,
+    })
+    if (typesEntry && DECLARATION_RE.test(typesEntry)) {
+      return typesEntry
+    }
   }
 
   const entry = resolveModulePath(id, {
     from: fromURL,
-    conditions: ['types', 'import', 'require'],
+    conditions: RESOLVE_CONDITIONS,
     try: true,
   })
   if (!entry) {

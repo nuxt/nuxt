@@ -122,4 +122,38 @@ describe('package declarations', () => {
       rmSync(otherDir, { recursive: true, force: true })
     }
   })
+
+  it('resolves declarations nested under the node export condition', async () => {
+    createPackage('node-nested-exports', {
+      exports: {
+        '.': {
+          node: { import: './dist/index.mjs', types: './types/node.d.mts' },
+        },
+      },
+    }, ['dist/index.mjs', 'types/node.d.mts'])
+    createPackage('node-only-sibling', {
+      exports: {
+        '.': {
+          node: './dist/index.mjs',
+        },
+      },
+    }, ['dist/index.mjs', 'dist/index.d.mts'])
+    createPackage('node-before-types', {
+      exports: {
+        '.': {
+          node: './dist/index.mjs',
+          types: './types/index.d.ts',
+        },
+      },
+    }, ['dist/index.mjs', 'types/index.d.ts'])
+
+    const nestedDecl = await resolvePackageDeclaration('node-nested-exports', [rootDir])
+    expect(nestedDecl && relative(join(rootDir, 'node_modules/node-nested-exports'), nestedDecl)).toBe('types/node.d.mts')
+
+    const siblingDecl = await resolvePackageDeclaration('node-only-sibling', rootDir)
+    expect(siblingDecl && relative(join(rootDir, 'node_modules/node-only-sibling'), siblingDecl)).toBe('dist/index.d.mts')
+
+    const typesDecl = await resolvePackageDeclaration('node-before-types', rootDir)
+    expect(typesDecl && relative(join(rootDir, 'node_modules/node-before-types'), typesDecl)).toBe('types/index.d.ts')
+  })
 })
