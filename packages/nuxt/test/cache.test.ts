@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { lstat, mkdir, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import process from 'node:process'
 
 import { getRandomPort } from 'get-port-please'
@@ -366,6 +367,39 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
 
     expect(expected.sriHashes).toContain('sha384-')
     expect(restored.sriHashes).toBe(expected.sriHashes)
+  })
+
+  it('should refresh `csp:sriHashes` digests in a separately built server when a public script changes', async () => {
+    const rootDir = join(tmpDir, 'project')
+    const vendor = join(rootDir, 'public/vendor.js')
+    await mkdir(join(rootDir, 'public'))
+    const digest = (code: string) => `sha384-${createHash('sha384').update(code).digest('base64')}`
+
+    async function buildWith (code: string) {
+      await writeFile(vendor, code)
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        overrides: {
+          csp: true,
+          server: { builder: '@nuxt/nitropack-server' },
+          experimental: { buildCache: true },
+          dev: false,
+          workspaceDir: tmpDir,
+        },
+      })
+      nuxt.hook('csp:sriHashes', async (hashes) => {
+        hashes['/vendor.js'] = digest(await readFile(vendor, 'utf-8'))
+      })
+      await build(nuxt)
+      const serverDir = join(rootDir, '.output/server')
+      const files = (await readdir(serverDir, { recursive: true })).filter(file => file.endsWith('.mjs') && !file.includes('node_modules'))
+      return (await Promise.all(files.map(file => readFile(join(serverDir, file), 'utf-8')))).join('\n')
+    }
+
+    expect(await buildWith('window.vendor = 1')).toContain(digest('window.vendor = 1'))
+    const server = await buildWith('window.vendor = 2')
+    expect(server).toContain(digest('window.vendor = 2'))
+    expect(server).not.toContain(digest('window.vendor = 1'))
   })
 
   it('should build nitro on cache hit', { timeout: 300_000 }, async () => {
