@@ -186,9 +186,6 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
 
     // Check if module should be disabled
     const isDisabled = configKey && !ignoredConfigKeys.has(configKey) && nuxt.options[configKey] === false
-    if (!isDisabled) {
-      await callLifecycleHooks(nuxtModule, meta, inlineOptions, nuxt)
-    }
     const path = typeof moduleToInstall === 'string' ? moduleToInstall : undefined
     await callModule(nuxt, nuxtModule, inlineOptions, {
       meta: defu({ disabled: isDisabled }, meta, buildTimeModuleMeta),
@@ -222,7 +219,6 @@ async function installModuleInContext (moduleToInstall: string | NuxtModule, { n
     }
   }
 
-  // module lifecycle hooks
   const meta = await nuxtModule.getMeta?.()
 
   // Apply options from moduleDependencies if available
@@ -242,9 +238,6 @@ async function installModuleInContext (moduleToInstall: string | NuxtModule, { n
   // Check if module should be disabled
   const isDisabled = configKey && !ignoredConfigKeys.has(configKey) && nuxt.options[configKey] === false
 
-  if (!isDisabled) {
-    await callLifecycleHooks(nuxtModule, meta, mergedOptions, nuxt)
-  }
   const path = typeof moduleToInstall === 'string' ? moduleToInstall : undefined
   await callModule(nuxt, nuxtModule, mergedOptions, {
     meta: defu({ disabled: isDisabled }, meta, buildTimeModuleMeta),
@@ -553,12 +546,45 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
     path: modulePath,
   }
 
+  const moduleMeta = await nuxtModule.getMeta?.()
+  const compatibility = moduleMeta?.compatibility
+  const runLifecycleHooks = () => callLifecycleHooks(nuxtModule, moduleMeta, moduleOptions, nuxt)
+  if (!options.meta.disabled && !compatibility) {
+    await runLifecycleHooks()
+  }
+
   // fired within `callModule` so modules installed as dependencies or via `installModule` are covered too
   await nuxt.callHook('module:before', moduleInfo)
 
   const start = performance.now()
-  const res = options.meta.disabled ? false : await runModule(nuxt, nuxtModule, options.meta, fn)
-  const duration = Math.round((performance.now() - start) * 100) / 100
+  let lifecycleDuration = 0
+  let res: Awaited<ReturnType<typeof fn>> = false
+  let compatibilityChecked = !compatibility
+  if (!options.meta.disabled) {
+    // a module checks its constraints with its own copy of `@nuxt/kit`, so its lifecycle hooks run
+    // from `kit:compatibility` to follow the result of that check and still run before its setup
+    const unregister = nuxt.hook('kit:compatibility', async (constraints, issues) => {
+      if (compatibilityChecked || constraints !== compatibility) {
+        return
+      }
+      compatibilityChecked = true
+      if (!issues.length) {
+        const lifecycleStart = performance.now()
+        await runLifecycleHooks()
+        lifecycleDuration = performance.now() - lifecycleStart
+      }
+    })
+    try {
+      res = await runModule(nuxt, nuxtModule, options.meta, fn)
+    } finally {
+      unregister()
+    }
+  }
+  const duration = Math.round((performance.now() - start - lifecycleDuration) * 100) / 100
+  // a module not created with `defineNuxtModule` may declare constraints without checking them
+  if (!compatibilityChecked && res !== false) {
+    await runLifecycleHooks()
+  }
   // our measurement of the whole invocation is authoritative for `setup`; extra keys a module reports are kept
   const timings = defu({ setup: duration }, (res || {}).timings)
 
