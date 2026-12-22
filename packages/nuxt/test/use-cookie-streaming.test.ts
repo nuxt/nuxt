@@ -156,6 +156,16 @@ describe('useCookie in a streamed render', () => {
     ])
   })
 
+  it('does not suppress a pending ref write when a later imperative write throws', async () => {
+    const cookie = useCookie('failed-imperative')
+    cookie.value = 'from-ref'
+    expect(() => $cookie.set('failed-imperative', 'bad', { maxAge: Number.NaN })).toThrow()
+
+    await finishRender()
+
+    expect(setCookies()).toEqual(['failed-imperative=from-ref; Path=/'])
+  })
+
   it('omits inherited expires when removing a cookie on the server', () => {
     const scoped = $cookie.create({ expires: new Date('2099-01-01T00:00:00.000Z') })
     scoped.remove('shared')
