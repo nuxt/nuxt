@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto'
 import { resolve } from 'pathe'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
-import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, setBuildOutput } from '@nuxt/kit'
+import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, resolvePath, setBuildOutput } from '@nuxt/kit'
 import { addClientBuildState, assignCspRouteRuleIds, buildDiagnostics, resolveCspRendererConfig, waitForClientBuild } from '@nuxt/kit/internal'
 import type { CspRendererConfig } from '@nuxt/kit/internal'
-import type { CSPHashAlgorithm, Nuxt } from '@nuxt/schema'
+import type { CSPHashAlgorithm, Nuxt, NuxtPlugin } from '@nuxt/schema'
 
 import { distDir } from '../dirs.ts'
 import { getCspViolationHint, getCspViolationLocation } from './runtime/format-violation.ts'
@@ -24,17 +24,21 @@ export function setupCsp (nuxt: Nuxt): void {
     return
   }
   if (nuxt.options.experimental.inlineRouteRules) {
-    nuxt.hooks.hookOnce('build:before', () => {
+    // inline route rules are known once pages are scanned, after the app has resolved its plugins
+    nuxt.hooks.hookOnce('app:templates', async (app) => {
       const resolved = resolveCspRendererConfig(nuxt)
       if (resolved.enabled) {
-        registerCsp(nuxt, resolved)
+        for (const plugin of registerCsp(nuxt, resolved)) {
+          app.plugins.push({ ...plugin, src: await resolvePath(plugin.src) })
+        }
       }
     })
   }
 }
 
-function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): void {
+function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): NuxtPlugin[] {
   const runtimeDir = resolve(distDir, 'csp/runtime')
+  const plugins: NuxtPlugin[] = []
 
   assignCspRouteRuleIds(nuxt)
   nuxt.hook('nitro:init', (nitro) => {
@@ -46,7 +50,7 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): void {
   })
 
   if (nuxt.options.dev && !nuxt.options.test) {
-    addPlugin({ src: resolve(runtimeDir, 'dev-violations.client'), _skipTypes: true })
+    plugins.push(addPlugin({ src: resolve(runtimeDir, 'dev-violations.client'), _skipTypes: true }))
     const seenServerViolations = new Set<string>()
     nuxt.hook('vite:serverCreated', (server) => {
       server.ws.on('nuxt:csp:violation', (data: unknown) => {
@@ -72,7 +76,7 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): void {
     || nuxt.options.builder === '@nuxt/rspack-builder'
     || nuxt.options.builder === '@nuxt/rsbuild-builder'
   )) {
-    addPlugin({ src: resolve(runtimeDir, 'webpack-nonce.client'), _skipTypes: true })
+    plugins.push(addPlugin({ src: resolve(runtimeDir, 'webpack-nonce.client'), _skipTypes: true }))
   }
 
   if (nuxt.options.dev) {
@@ -160,4 +164,6 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): void {
       addRspackPlugin(createWebpackSriPlugin(), { client: true, server: false, dev: false })
     }
   }
+
+  return plugins
 }

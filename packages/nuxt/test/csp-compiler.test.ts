@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import type { Nuxt } from '@nuxt/schema'
+import type { Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
 import { addCspSources } from '@nuxt/kit'
 import { assignCspRouteRuleIds, buildDiagnostics, extractStaticHtmlHashes, resolveCspRendererConfig, writeRouteRules } from '@nuxt/kit/internal'
 import { resolveCsp } from '../src/config/resolve/csp.ts'
@@ -271,14 +271,14 @@ describe('resolveCspRendererConfig', () => {
 
   it('keeps an empty or fully dropped `trusted-types` allowlist as `\'none\'`', () => {
     for (const list of [[], ['bad;name']]) {
-      const policy = compileCspPolicy({ ...resolveCsp({ preset: 'none', nonce: false })!, directives: { 'trusted-types': list } }, { dev: false, https: false })
+      const policy = compileCspPolicy({ ...resolveCsp({ preset: 'none', nonce: false }) as ResolvedCSPOptions, directives: { 'trusted-types': list } }, { dev: false, https: false })
       expect(policy.staticHeader).toBe('trusted-types \'none\'')
     }
   })
 
   it('drops sources and reporting URLs that cannot be written into a header', () => {
     const policy = compileCspPolicy({
-      ...resolveCsp({ preset: 'none', nonce: false })!,
+      ...resolveCsp({ preset: 'none', nonce: false }) as ResolvedCSPOptions,
       directives: { 'img-src': ['https://ok.test', 'https://报告.test', 'https://a.test, script-src *', 'https://b.test https://c.test'] },
       reporting: { ok: 'https://reports.test/ok', slash: 'https://reports.test/a\\b', wide: 'https://reports.test/报告' },
     }, { dev: false, https: false })
@@ -564,5 +564,28 @@ describe('resolveCspRendererConfig', () => {
     expect(synced).toBe(true)
     expect(nitroRouteRules['/late-nitro']['~cspRules']).toBeDefined()
     expect(nitroRouteRules['/module-route']['~cspRules']).toBeDefined()
+  })
+
+  it('adds its client plugins to the app when only an inline route rule enables CSP', async () => {
+    const { createHooks } = await import('hookable')
+    const { runWithNuxtContext } = await import('@nuxt/kit')
+    const { setupCsp } = await import('../src/csp/setup.ts')
+    const hooks = createHooks()
+    const base = mockNuxt({ csp: false })
+    const nuxt = {
+      ...base,
+      options: { ...base.options, builder: '@nuxt/webpack-builder', plugins: [], app: { buildAssetsDir: '/_nuxt/', cdnURL: '' }, experimental: { inlineRouteRules: true } },
+      hooks,
+      hook: hooks.hook.bind(hooks),
+      callHook: hooks.callHook.bind(hooks),
+      buildOutputs: {},
+    } as any
+
+    runWithNuxtContext(nuxt, () => setupCsp(nuxt))
+    nuxt.options.routeRules['/inline'] = { csp: true }
+    const app = { plugins: [] as Array<{ src: string }> }
+    await runWithNuxtContext(nuxt, () => hooks.callHook('app:templates', app))
+
+    expect(app.plugins.map(plugin => plugin.src)).toEqual([expect.stringMatching(/webpack-nonce\.client\.[cm]?[jt]s$/)])
   })
 })
