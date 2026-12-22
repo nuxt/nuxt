@@ -14,7 +14,7 @@ links:
 Use `$cookie` when you want to read, write, remove or listen to cookies without the overhead of a reactive `useCookie` ref.
 
 ::note
-On the server, `$cookie` requires the [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context). On the client, it can be called anywhere.
+On the server, `$cookie` requires the [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context), and writes (`$cookie.set()` / `$cookie.remove()`) must happen before response headers are sent (for example before the shell flushes under [`ssrStreaming`](/docs/guide/going-further/experimental-features#ssrstreaming)). On the client, it can be called anywhere.
 ::
 
 ```ts twoslash
