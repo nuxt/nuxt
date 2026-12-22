@@ -220,6 +220,8 @@ function normalizeDirectives (
         const tokens = sanitizeTokens(raw)
         if (tokens.length) {
           normalized.set(key, tokens)
+        } else if (key === 'trusted-types') {
+          normalized.set(key, ['\'none\''])
         }
       }
       continue

@@ -269,6 +269,13 @@ describe('resolveCspRendererConfig', () => {
     expect(recompiled).toEqual(initial)
   })
 
+  it('keeps an empty or fully dropped `trusted-types` allowlist as `\'none\'`', () => {
+    for (const list of [[], ['bad;name']]) {
+      const policy = compileCspPolicy({ ...resolveCsp({ preset: 'none', nonce: false })!, directives: { 'trusted-types': list } }, { dev: false, https: false })
+      expect(policy.staticHeader).toBe('trusted-types \'none\'')
+    }
+  })
+
   it('drops sources and reporting URLs that cannot be written into a header', () => {
     const policy = compileCspPolicy({
       ...resolveCsp({ preset: 'none', nonce: false })!,
