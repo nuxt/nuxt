@@ -65,9 +65,7 @@ const refreshOnFocus = defineUseAsyncDataAddon({
     // 👈 run code *before* creating the `useAsyncData` instance
     return (asyncData) => {
       // 👈 run code *after* creating the `useAsyncData` instance
-      const focused = import.meta.client && options.refreshOnFocus
-        ? useWindowFocus()
-        : shallowRef(false)
+      const focused = import.meta.client ? useWindowFocus() : shallowRef(false)
 
       if (import.meta.client && options.refreshOnFocus) {
         watch(focused, (isFocused) => {
