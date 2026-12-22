@@ -285,8 +285,6 @@ function normalizeDirectives (
   }
 
   if (context.moduleSources) {
-    const defaultTokens = normalized.get('default-src')
-    const inheritableDefault = allowsSources(defaultTokens) ? defaultTokens : undefined
     const entries = Object.entries(context.moduleSources) as Array<[CSPSourceDirective, string[]]>
     // a directive created from its fallback copies the fallback's list, so fill fallbacks first
     entries.sort(([a], [b]) => fallbackDepth(a) - fallbackDepth(b))
@@ -299,9 +297,9 @@ function normalizeDirectives (
         continue
       }
       const parentKey = FALLBACK_DIRECTIVES[key]?.find(fallbackKey => normalized.has(fallbackKey))
-      const parent = parentKey ? normalized.get(parentKey) : inheritableDefault
+      const parent = normalized.get(parentKey ?? 'default-src')
       if (parentKey && !allowsSources(parent)) { continue }
-      const next = Array.isArray(parent) ? [...withoutUnsafeInline(key, parent)] : []
+      const next = allowsSources(parent) ? [...withoutUnsafeInline(key, parent)] : []
       appendSources(next, sources)
       normalized.set(key, next)
     }

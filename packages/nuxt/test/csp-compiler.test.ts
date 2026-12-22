@@ -522,6 +522,12 @@ describe('resolveCspRendererConfig', () => {
     expect(directives).toContain('worker-src \'self\' https://child.test blob:')
   })
 
+  it('inherits a default-src that module sources create', () => {
+    const nuxt = mockNuxt({ csp: resolveCsp({ preset: 'none', nonce: false }) })
+    addCspSources({ 'img-src': 'https://img.test', 'default-src': '\'self\'' }, nuxt)
+    expect(compileForRoutes(nuxt).policy!.staticHeader).toBe('default-src \'self\'; img-src \'self\' https://img.test')
+  })
+
   it('deep-merges reporting endpoints when compiling overlapping CSP route rules', () => {
     const parent = { reporting: { parent: 'https://reports.test/parent' } }
     const child = { reporting: { child: 'https://reports.test/child' }, directives: { 'img-src': ['\'none\''] } }
