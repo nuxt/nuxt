@@ -523,17 +523,24 @@ function handleSlotMarker (
   const { closing, starts } = end
   if (end.unbalanced) { return renderUnbalancedPlaceholder(comment, marker, closing, starts!, context) }
   const [name, props, slotScopeId, fallback] = marker.tuple
-  const { slots } = context.options
+  // The placeholder keeps these options, so they must not hold on to the previous tree.
+  const options: DomToVNodeOptions = { ...context.options, previous: undefined }
   const budget = context.placeholders.inline
-  let islandSlots = claimPlaceholderSlots(slots, name, budget)
-  // A slot the page adds later is claimed when the placeholder renders again.
-  const pageSlots = () => islandSlots ??= claimPlaceholderSlots(slots, name, budget)
-  const fallbackOptions = islandSlots ? { ...context.options, slots: undefined } : context.options
   const fallbackPlaceholders = fallbackPlaceholdersOf(context.placeholders)
-  // A claimed placeholder only shows its fallback when the slot renders nothing. It does not warn.
-  const expand = islandSlots
-    ? fallbackPlaceholders.fallbackDepth <= MAX_FALLBACK_DEPTH
-    : expandsFallback(fallback, fallbackPlaceholders.fallbackDepth, marker.markers, context.placeholders.inline)
+  let islandSlots: Slots | undefined
+  // A slot the page adds later is claimed when the placeholder renders again.
+  const pageSlots = () => islandSlots ??= claimPlaceholderSlots(options.slots, name, budget)
+  const fallbacks: { filled?: VNode[], unfilled?: VNode[] } = {}
+  // Page slots fill the placeholders in a fallback only while its own placeholder has no page slot.
+  const fallbackOf = (filled: boolean) => {
+    if (filled) {
+      // This fallback only shows when the slot renders nothing. It does not warn.
+      return fallbacks.filled ??= parseVNodes(fallback, { ...options, slots: undefined }, fallbackPlaceholders, fallbackPlaceholders.fallbackDepth > MAX_FALLBACK_DEPTH)
+    }
+    return fallbacks.unfilled ??= parseVNodes(fallback, options, fallbackPlaceholders, !expandsFallback(fallback, fallbackPlaceholders.fallbackDepth, marker.markers, budget))
+  }
+  // The server claims placeholders in document order, so the ones in this fallback are claimed now.
+  fallbackOf(!!pageSlots())
   return {
     next: closing.nextSibling,
     vnodes: [
@@ -542,7 +549,7 @@ function handleSlotMarker (
         pageSlots,
         name,
         slotProps: props,
-        fallback: parseVNodes(fallback, fallbackOptions, fallbackPlaceholders, !expand),
+        fallback: fallbackOf,
         slotScopeId: slotScopeId ?? undefined,
       }),
       createCommentVNode(marker.markers.slotEnd),

@@ -23,21 +23,21 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-function placeholder (name: string): string {
-  return `<!--i:s:${NONCE}${encodeMarker([name, null, null, `<i>${name} fallback</i>`])}--><!--/i:s:${NONCE}-->`
+function placeholder (name: string, fallback = `<i>${name} fallback</i>`): string {
+  return `<!--i:s:${NONCE}${encodeMarker([name, null, null, fallback])}--><!--/i:s:${NONCE}-->`
 }
 
 function bold (text: string): Slot {
   return () => [h('b', text)]
 }
 
-async function mountIsland (html: string) {
+async function mountIsland (html: string, initial: Record<string, Slot> = {}) {
   const nuxtApp = useNuxtApp()
   const fetch = vi.fn(() => Promise.resolve(Response.json({ html: `<div class="island">${html}</div>`, nonce: NONCE })))
   vi.stubGlobal('fetch', fetch)
   const container = document.createElement('div')
   document.body.append(container)
-  const slots = shallowRef<Record<string, Slot>>({})
+  const slots = shallowRef(initial)
   const app = createApp({ render: () => h(Suspense, null, { default: () => h(NuxtIsland, { name: 'Late' }, slots.value) }) })
   Object.assign(app._context.provides, nuxtApp.vueApp._context.provides)
   Object.assign(app, { $nuxt: nuxtApp })
@@ -80,6 +80,30 @@ describe('islands v2 slots changed after mount', () => {
       await vi.waitFor(() => expect(container.querySelector('b')).toBeNull())
     }
     vi.restoreAllMocks()
+  })
+
+  it('fills a slot nested in the fallback of a removed slot', async () => {
+    const inner = bold('page inner')
+    const all = { outer: bold('page outer'), inner }
+    const { slots, text } = await mountIsland(placeholder('outer', `<p>static</p>${placeholder('inner')}`), all)
+    for (let round = 0; round < 2; round++) {
+      expect(text()).toBe('page outer')
+      slots.value = { inner }
+      await vi.waitFor(() => expect(text()).toBe('staticpage inner'))
+      slots.value = all
+      await vi.waitFor(() => expect(text()).toBe('page outer'))
+    }
+  })
+
+  it('fills no slot nested in the fallback of an added slot that renders nothing', async () => {
+    const inner = bold('page inner')
+    const { slots, text } = await mountIsland(placeholder('outer', `<p>static</p>${placeholder('inner')}`))
+    for (let round = 0; round < 2; round++) {
+      slots.value = { inner }
+      await vi.waitFor(() => expect(text()).toBe('staticpage inner'))
+      slots.value = { outer: () => [], inner }
+      await vi.waitFor(() => expect(text()).toBe('staticinner fallback'))
+    }
   })
 
   it('keeps the DOM around a slot that changes', async () => {
