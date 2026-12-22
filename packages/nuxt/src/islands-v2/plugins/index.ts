@@ -392,7 +392,7 @@ function collectServerOnlyFiles (nuxt: Nuxt, components: Component[], pages: Arr
     const from = [nuxt.options.rootDir, ...nuxt.options.modulesDir].map(directoryToURL)
     for (const target of resolveExportFiles(resolveAlias(file, nuxt.options.alias), from)) { files.add(target) }
   }
-  return { files, pages: serverPages }
+  return { files, pages: serverPages, clientFiles }
 }
 
 function registryOf (nuxt: Nuxt): IslandsV2Registry {

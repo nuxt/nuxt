@@ -22,6 +22,11 @@ export interface ServerOnlyFiles {
    * @remarks Empty when the pages module is off, as the page meta plugin is not registered then.
    */
   pages: ReadonlySet<string>
+  /**
+   * Files Nuxt imports on the client, in the same forms as `files`.
+   * They still load when a specifier in `files` resolves to one of them.
+   */
+  clientFiles?: ReadonlySet<string>
 }
 
 interface CanonicalFiles {
@@ -214,8 +219,14 @@ export async function canonicalize (source: ServerOnlyFiles, resolvers: Array<(i
       : Promise.all(resolvers.map(resolveId => resolveId(file).catch(() => undefined)))))
     return new Set(paths.flat().filter(path => typeof path === 'string').map(path => realPath(absolutePath(path))))
   }
-  const [files, pages] = await Promise.all([canonicalFiles(source.files), canonicalFiles(source.pages)])
-  return { files, pages }
+  // Without a specifier, no file of `clientFiles` is in `files`.
+  const clientFiles = [...source.files].every(isAbsolute) ? undefined : source.clientFiles
+  const [files, pages, client] = await Promise.all([source.files, source.pages, clientFiles ?? new Set<string>()].map(canonicalFiles))
+  for (const file of client!) {
+    files!.delete(file)
+    pages!.delete(file)
+  }
+  return { files: files!, pages: pages! }
 }
 
 /**

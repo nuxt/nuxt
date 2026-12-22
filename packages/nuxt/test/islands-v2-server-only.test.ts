@@ -410,6 +410,15 @@ describe('IslandsV2Plugins server-only files', () => {
       for (const file of files) { await expect(load(join(pkg, file)), file).rejects.toThrow(REFUSED) }
       for (const file of ['Other.vue', 'parts/b.node.vue']) { await expect(load(join(pkg, file)), file).resolves.toBeUndefined() }
     })
+
+    it('leaves out a target also registered for the client', async () => {
+      const { load } = createNuxt(true, [
+        component('Split', 'split-pkg/secret', { mode: 'server' }),
+        component('Shared', join(pkg, 'Browser.vue')),
+      ])
+      await expect(load(join(pkg, 'Node.vue'))).rejects.toThrow(REFUSED)
+      await expect(load(join(pkg, 'Browser.vue'))).resolves.toBeUndefined()
+    })
   })
 
   it('sees pages changed in place once Nuxt regenerates the app', async () => {

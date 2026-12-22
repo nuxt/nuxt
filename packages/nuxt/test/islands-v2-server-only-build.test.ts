@@ -53,10 +53,10 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
     await rm(rootDir, { recursive: true, force: true })
   })
 
-  async function build (registered: string, code: string): Promise<string[]> {
+  async function build (registered: string, code: string, clientFiles: string[] = []): Promise<string[]> {
     const entry = join(rootDir, 'app/entry.js')
     await writeFile(entry, code)
-    const files = { files: new Set([registered]), pages: new Set<string>() }
+    const files = { files: new Set([registered]), pages: new Set<string>(), clientFiles: new Set(clientFiles) }
     const alias = { '~': join(rootDir, 'app'), '#secret': 'secret-pkg', '#secret-file': 'secret-pkg/Secret.server.vue' }
     if (bundler === 'vite') {
       return viteBuild({
@@ -99,6 +99,15 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
     ['a package export loaded as a URL', 'secret-pkg/dual', 'console.log(new URL("secret-pkg/dual", import.meta.url))'],
   ])('refuses a component registered by %s', async (_, registered, code) => {
     expect(await build(registered, code)).toEqual([expect.stringContaining(REFUSED)])
+  })
+
+  it.each([
+    ['its path', () => join(rootDir, 'node_modules/secret-pkg/Browser.server.vue')],
+    ['a specifier', () => 'secret-pkg/Browser.server.vue'],
+  ])('loads a target of a server-only export that %s also registers for the client', async (_, clientFile) => {
+    const load = (file: string) => build('secret-pkg/dual', `console.log(require("secret-pkg/${file}"))`, [clientFile()])
+    expect(await load('Browser.server.vue')).toEqual([])
+    expect(await load('Secret.server.vue')).toEqual([expect.stringContaining(REFUSED)])
   })
 
   it('refuses a package export that only has an import condition', async () => {
