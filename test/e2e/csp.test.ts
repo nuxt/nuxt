@@ -226,6 +226,13 @@ test.describe('built-in CSP', () => {
     const noCspRes = await fetch('/no-csp')
     expect(noCspRes.headers.get('content-security-policy')).toBeNull()
     expect(noCspRes.headers.get('content-security-policy-report-only')).toBeNull()
+
+    const streamedNoCspRes = await fetch('/streaming-no-csp')
+    expect(streamedNoCspRes.headers.get('content-security-policy')).toBeNull()
+    const streamedNoCspHtml = await streamedNoCspRes.text()
+    expect(streamedNoCspHtml).toContain('window.__unhead__')
+    expect(streamedNoCspHtml).not.toContain('integrity=')
+    expect(streamedNoCspHtml).not.toContain('nonce=')
   })
 
   test('propagates nonces across client-side navigation, dynamic chunks, and client useHead tags', async ({ page, goto }) => {

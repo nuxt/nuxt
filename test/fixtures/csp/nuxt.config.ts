@@ -10,6 +10,7 @@ export default defineNuxtConfig({
     '/': { streaming: false },
     '/untrusted': { streaming: false },
     '/streaming': { streaming: true },
+    '/streaming-no-csp': { streaming: true, csp: false },
     '/static': { prerender: true },
     '/cached': { cache: { maxAge: 60 } },
     '/report-only': { streaming: false, csp: { reportOnly: true } },

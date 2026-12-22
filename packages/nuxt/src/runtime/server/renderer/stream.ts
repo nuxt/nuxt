@@ -230,7 +230,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   // `bodyAppend` are dropped, as the body is about to stream.
   let iifeScript = ''
   if (!NO_SCRIPTS) {
-    const iifeSri = NUXT_CSP_SRI && iifeChunkFileName ? getSriAttributes(iifeChunkFileName) : ''
+    const iifeSri = NUXT_CSP_SRI && cspState && iifeChunkFileName ? getSriAttributes(iifeChunkFileName) : ''
     iifeScript = !import.meta.dev && iifeChunkFileName
       ? `<script async${nonceAttr}${iifeSri} src="${runtime.buildAssetsURL(iifeChunkFileName)}"></script>`
       : `<script${nonceAttr}>${streamingIifeCode}</script>`
@@ -345,7 +345,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     for (const resource of Object.values(getRequestDependencies(ssrContext, rendererContext).styles)) {
       if (emittedStyles.has(resource.file) || isDevInlineStyle(resource.file)) { continue }
       emittedStyles.add(resource.file)
-      const sriAttr = NUXT_CSP_SRI ? getSriAttributes(resource.file) : ''
+      const sriAttr = NUXT_CSP_SRI && cspState ? getSriAttributes(resource.file) : ''
       tags += `<link rel="stylesheet"${nonceAttr}${sriAttr || ' crossorigin'} href="${rendererContext.buildAssetsURL(resource.file)}">`
     }
     return tags

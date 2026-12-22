@@ -1,4 +1,6 @@
 <script setup lang="ts">
+definePageMeta({ alias: '/streaming-no-csp' })
+
 const count = ref(0)
 const nonce = useCspNonce()
 </script>
