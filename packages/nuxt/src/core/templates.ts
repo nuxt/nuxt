@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs'
 import { genArrayFromRaw, genDynamicImport, genExport, genImport, genObjectFromRawEntries, genSafeVariableName, genString } from 'knitwork'
-import { isAbsolute, join, relative, resolve } from 'pathe'
+import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import escapeRE from 'escape-string-regexp'
 import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { runWithNuxtContext, tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRuntimeConfigSchema, isBuildCacheEnabled, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRuntimeConfigSchema, isBuildCacheEnabled, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, resolveBuildId, resolvePackageDeclaration, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 import type { Nitro } from 'nitropack/types'
 import { resolveModulePath } from 'exsolve'
 
@@ -277,8 +277,9 @@ export const schemaTemplate: NuxtTemplate = {
 export const schemaNodeTemplate: NuxtTemplate = {
   filename: 'types/modules.d.ts',
   dependsOn: [],
-  getContents: ({ nuxt }) => {
-    const relativeRoot = relative(resolve(nuxt.options.buildDir, 'types'), nuxt.options.rootDir)
+  getContents: async ({ nuxt }) => {
+    const typesDir = resolve(nuxt.options.buildDir, 'types')
+    const relativeRoot = relative(typesDir, nuxt.options.rootDir)
     // The `node` environment resolves as `nodenext` from v5, which will not retry extensions for
     // a path that does not name a file, so a module's own entry has to be named in full.
     const keepExtension = (nuxt.options.future?.compatibilityVersion ?? 4) >= 5
@@ -304,7 +305,27 @@ export const schemaNodeTemplate: NuxtTemplate = {
       return specifier
     }
 
-    const modules: [string, string, NuxtOptions['_installedModules'][number]][] = []
+    const getTypeImportName = async (m: NuxtOptions['_installedModules'][number]) => {
+      const name = m.entryPath || m.meta.name!
+      const resolvedPath = m.resolvedPath
+      if (!resolvedPath || !isAbsolute(resolvedPath) || name[0] === '.' || name[0] === '#' || isAbsolute(name)) {
+        return
+      }
+      if (await resolvePackageDeclaration(name, typesDir)) {
+        return
+      }
+      const from = [dirname(resolvedPath), ...(nuxt.options.modulesDir || [])]
+      const declaration = await resolvePackageDeclaration(name, from)
+        ?? (m.meta.rawPath && m.meta.rawPath !== name && m.meta.rawPath[0] !== '.' && m.meta.rawPath[0] !== '#' && !isAbsolute(m.meta.rawPath)
+          ? await resolvePackageDeclaration(m.meta.rawPath, from)
+          : undefined)
+      if (declaration) {
+        const path = relative(typesDir, declaration)
+        return isAbsolute(path) ? path : path[0] === '.' ? path : './' + path
+      }
+    }
+
+    const modules: [configKey: string, importName: string, typeImportName: string, mod: NuxtOptions['_installedModules'][number]][] = []
     for (const m of nuxt.options._installedModules) {
       if (!m.meta || !m.meta.configKey || !m.meta.name) {
         continue
@@ -312,11 +333,13 @@ export const schemaNodeTemplate: NuxtTemplate = {
       if (m.meta.name.startsWith('nuxt:') || m.meta.name === 'nuxt-config-schema') {
         continue
       }
-      modules.push([genString(m.meta.configKey), getImportName(m.entryPath || m.meta.name), m])
+      const importName = getImportName(m.entryPath || m.meta.name)
+      const typeImportName = await getTypeImportName(m) ?? importName
+      modules.push([genString(m.meta.configKey), importName, typeImportName, m])
     }
 
     const moduleOptionsInterface = (options: { addJSDocTags: boolean, unresolved: boolean }) => [
-      ...modules.flatMap(([configKey, importName, mod]) => {
+      ...modules.flatMap(([configKey, importName, typeImportName, mod]) => {
         let link: string | undefined
 
         // If it's not a local module, provide a link based on its name
@@ -347,14 +370,14 @@ export const schemaNodeTemplate: NuxtTemplate = {
           `     * Configuration for \`${importName}\``,
           ...options.addJSDocTags && link ? [`     * @see ${link}`] : [],
           `     */`,
-          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? ${options.unresolved ? 'Partial<O>' : 'O'} | false : Record<string, any> | false`,
+          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(typeImportName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? ${options.unresolved ? 'Partial<O>' : 'O'} | false : Record<string, any> | false`,
         ]
       }),
-      modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
+      modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, _typeImportName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
     ].filter(Boolean)
 
-    const moduleDependencies = modules.flatMap(([_configKey, importName, mod]) => [
-      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O> ? O | false : Record<string, unknown>> | false`,
+    const moduleDependencies = modules.flatMap(([_configKey, importName, typeImportName, mod]) => [
+      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(typeImportName, { wrapper: false })}.default extends NuxtModule<infer O> ? O | false : Record<string, unknown>> | false`,
     ]).join('\n')
 
     return [
