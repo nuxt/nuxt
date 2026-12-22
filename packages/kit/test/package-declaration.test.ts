@@ -167,4 +167,18 @@ describe('package declarations', () => {
     const declaration = await resolvePackageDeclaration('nested-dist-manifest', rootDir)
     expect(declaration && relative(join(rootDir, 'node_modules/nested-dist-manifest'), declaration)).toBe('types/index.d.ts')
   })
+
+  it('prefers the selected entry sibling over another export condition declaration', async () => {
+    createPackage('import-sibling-vs-require-types', {
+      exports: {
+        './nuxt': {
+          import: './dist/nuxt.mjs',
+          require: { types: './dist/nuxt.d.cts', default: './dist/nuxt.cjs' },
+        },
+      },
+    }, ['dist/nuxt.mjs', 'dist/nuxt.d.mts', 'dist/nuxt.cjs', 'dist/nuxt.d.cts'])
+
+    const declaration = await resolvePackageDeclaration('import-sibling-vs-require-types/nuxt', rootDir)
+    expect(declaration && relative(join(rootDir, 'node_modules/import-sibling-vs-require-types'), declaration)).toBe('dist/nuxt.d.mts')
+  })
 })

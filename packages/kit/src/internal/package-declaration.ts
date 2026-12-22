@@ -105,23 +105,14 @@ export async function resolvePackageDeclaration (id: string, from: string | URL 
   const subpath = match ? (match[1] ? `./${match[1]}` : '.') : undefined
   const scope = subpath ? resolvePackageRootScope(entry) : undefined
 
-  if (scope && subpath) {
-    if (subpath === '.') {
-      const pkg = await readPackageJSON(scope.packageJSONPath).catch(() => undefined)
-      for (const declared of [pkg?.types, pkg?.typings]) {
-        if (declared) {
-          const declaration = join(scope.dir, declared)
-          if (existsSync(declaration)) {
-            return declaration
-          }
+  if (scope && subpath === '.') {
+    const pkg = await readPackageJSON(scope.packageJSONPath).catch(() => undefined)
+    for (const declared of [pkg?.types, pkg?.typings]) {
+      if (declared) {
+        const declaration = join(scope.dir, declared)
+        if (existsSync(declaration)) {
+          return declaration
         }
-      }
-    }
-    const declared = declaredDeclaration(exportTarget(scope.exports, subpath))
-    if (declared) {
-      const declaration = join(scope.dir, declared)
-      if (existsSync(declaration)) {
-        return declaration
       }
     }
   }
@@ -134,6 +125,16 @@ export async function resolvePackageDeclaration (id: string, from: string | URL 
     const fallback = entry.replace(JS_EXTENSION_RE, '.d.ts')
     if (fallback !== sibling && existsSync(fallback)) {
       return fallback
+    }
+  }
+
+  if (scope && subpath) {
+    const declared = declaredDeclaration(exportTarget(scope.exports, subpath))
+    if (declared) {
+      const declaration = join(scope.dir, declared)
+      if (existsSync(declaration)) {
+        return declaration
+      }
     }
   }
   return undefined
