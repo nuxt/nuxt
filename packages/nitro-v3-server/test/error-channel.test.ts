@@ -24,11 +24,15 @@ const { ERROR_CHANNEL_BROADCAST, ERROR_CHANNEL_ENV, clearErrorReport, createErro
 
 const report = { id: 'abc', kind: 'error', name: 'Error', message: 'boom', frames: [], causes: [], sections: [], timestamp: 0 } as ErrorReport
 
-afterEach(() => {
+afterEach(async () => {
   paths.srcDir = '/app/app'
   delete nitroApp.ssrSourceMaps
   delete process.env[ERROR_CHANNEL_ENV]
-  delete (globalThis as Record<symbol, unknown>)[Symbol.for('nuxt:dev:error-channel')]
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('nuxt:dev:error-published')]
+  const store = globalThis as Record<symbol, Promise<{ close: () => void }> | undefined>
+  const channel = store[Symbol.for('nuxt:dev:error-channel')]
+  delete store[Symbol.for('nuxt:dev:error-channel')]
+  ;(await channel)?.close()
 })
 
 describe('module graph', () => {
@@ -144,7 +148,6 @@ describe('forwarding channel', () => {
     ])
 
     listener.close()
-    ;(await useErrorChannel()).close()
   })
 
   it('posts reports, paired with the request, to the owning dev server', async () => {
@@ -169,7 +172,6 @@ describe('forwarding channel', () => {
     expect(await channel.fetchHandler(new Request('http://localhost/__nuxt_dev__/error/events'))).toBeUndefined()
 
     listener.close()
-    channel.close()
   })
 
   it('retires only the reports published for a path once it renders', async () => {
@@ -193,7 +195,6 @@ describe('forwarding channel', () => {
     ])
 
     listener.close()
-    ;(await useErrorChannel()).close()
   })
 })
 
@@ -215,7 +216,6 @@ describe('warnings', () => {
     ]))
 
     listener.close()
-    channel.close()
   })
 
   it('retires a warning another thread published once it is fixed', async () => {
@@ -228,7 +228,6 @@ describe('warnings', () => {
     await vi.waitFor(() => expect(channel.history).toEqual([]))
 
     thread.close()
-    channel.close()
   })
 })
 
