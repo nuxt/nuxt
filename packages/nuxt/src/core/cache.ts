@@ -4,13 +4,14 @@ import type { FileHandle } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { Buffer } from 'node:buffer'
-import { createIsIgnored, directoryToURL, resolveIgnorePatterns, setBuildOutput } from '@nuxt/kit'
+import { createIsIgnored, directoryToURL, getLayerDirectories, resolveIgnorePatterns, setBuildOutput, tryUseNitro } from '@nuxt/kit'
 import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
 import { consola } from 'consola'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
+import { joinURL } from 'ufo'
 import { packTar, unpackTar } from 'modern-tar'
 import type { Plugin as VitePlugin } from 'vite'
 
@@ -48,6 +49,8 @@ interface VueCacheManifest extends CacheManifest {
   timestamp: number
   /** Hash of the generated templates the build was bundled with. */
   templates: string
+  /** Hash of the URL paths of non-layer `nitro.publicAssets` files outside `buildDir`. */
+  publicAssets: string
   /** Archive of the client build output and file holding its in-memory state, when it is written outside `buildDir`. */
   client?: { archive: string, state: string }
 }
@@ -96,12 +99,17 @@ export async function getVueHash (nuxt: Nuxt) {
         await writeFileAtomic(join(vueDir, client.archive), clientArchive)
         await writeFileAtomic(join(vueDir, client.state), JSON.stringify(saveClientBuildState(nuxt)))
       }
+      const [files, publicAssets] = await Promise.all([
+        hashBuildInputs(nuxt, VUE_ENVIRONMENTS, key.files),
+        hashExtraPublicAssets(nuxt),
+      ])
       await writeFileAtomic(manifestFile, JSON.stringify({
         version: nuxt._version,
         buildId: resolveBuildId(nuxt),
         timestamp: resolveBuildTimestamp(nuxt),
         templates,
-        files: await hashBuildInputs(nuxt, VUE_ENVIRONMENTS, key.files),
+        publicAssets,
+        files,
         archive,
         client,
       } satisfies VueCacheManifest))
@@ -144,7 +152,7 @@ export async function getVueHash (nuxt: Nuxt) {
     async restoreCache () {
       const start = Date.now()
       manifest = await readValidManifest<VueCacheManifest>(nuxt, manifestFile)
-      if (!manifest || manifest.templates !== templates) {
+      if (!manifest || manifest.templates !== templates || manifest.publicAssets !== await hashExtraPublicAssets(nuxt)) {
         return false
       }
       if (cachesClientAssets) {
@@ -512,6 +520,41 @@ function hashTemplates (nuxt: Nuxt): string {
   return digest.digest('base64url')
 }
 
+async function listPublicFiles (dir: string): Promise<string[]> {
+  return (await glob(['**/*'], { cwd: dir, dot: true }).catch(() => [])).sort()
+}
+
+/**
+ * Hash the URL paths of files in non-layer `nitro.publicAssets` directories outside `buildDir`.
+ * Snapshotted after a build and checked before restoring so directories populated during the
+ * build (such as `node_modules/.cache/nuxt/fonts`) match on the next build.
+ */
+async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
+  const nitro = nuxt.runWithContext(() => tryUseNitro())
+  if (!nitro?.options.publicAssets?.length) {
+    return ''
+  }
+  const buildDir = nuxt.options.buildDir
+  const localLayerPublicDirs = new Set(
+    getLayerDirectories(nuxt)
+      .filter((_, index) => !isInsideNodeModules(nuxt.options._layers[index]!.cwd))
+      .map(dirs => resolve(dirs.public)),
+  )
+  const urls = new Set<string>()
+  await Promise.all(nitro.options.publicAssets.map(async (asset) => {
+    if (!asset?.dir) { return }
+    const dir = resolve(nuxt.options.rootDir, asset.dir)
+    const baseURL = joinURL('/', asset.baseURL || '/')
+    if (isWithinDir(dir, buildDir) || (baseURL === '/' && localLayerPublicDirs.has(dir))) {
+      return
+    }
+    for (const file of await listPublicFiles(dir)) {
+      urls.add(joinURL(baseURL, file))
+    }
+  }))
+  return urls.size ? hashValue([...urls].sort()) : ''
+}
+
 /**
  * The bundler is skipped entirely on a cache hit, so the `nuxt/*` build outputs
  * it would normally provide are snapshotted into the cached build directory and
@@ -706,7 +749,7 @@ async function getStaticDistLinks (nuxt: Nuxt, layers: NuxtConfigLayer[]) {
   return links.filter((p): p is string => !!p)
 }
 
-function getLayerIgnorePatterns (nuxt: Nuxt, layer: NuxtConfigLayer, dir: string, distLinks: string[]) {
+function getLayerIgnorePatterns (nuxt: Nuxt, layer: NuxtConfigLayer, dir: string, distLinks: string[], publicDirs: string[]) {
   const outputDirs = [
     nuxt.options.nitro.output?.dir,
     nuxt.options.nitro.output?.publicDir,
@@ -721,7 +764,7 @@ function getLayerIgnorePatterns (nuxt: Nuxt, layer: NuxtConfigLayer, dir: string
   const ignore = [
     '**/node_modules/**',
     `${relative(dir, layer.config.serverDir || join(layer.cwd, 'server'))}/**`,
-    `${relative(dir, resolve(layer.cwd, layer.config.dir?.public || 'public'))}/**`,
+    ...publicDirs.map(p => `${relative(dir, p)}/**`),
     `${relative(dir, nuxt.options.buildDir)}/**`,
     `${relative(dir, nuxt.options.typesDir || nuxt.options.buildDir)}/**`,
     ...outputDirs,
@@ -774,17 +817,22 @@ async function computeVueBuildKey (nuxt: Nuxt): Promise<VueBuildKey> {
 
 async function hashLayers (nuxt: Nuxt) {
   const files = new Set<string>()
+  const layerDirs = getLayerDirectories(nuxt)
+  const allPublicDirs = layerDirs.map(dirs => resolve(dirs.public))
   // the glob already leaves out what the ignore patterns match, unless a pattern re-includes files
   const isIgnored = nuxt.runWithContext(() => resolveIgnorePatterns()).some(pattern => pattern.startsWith('!')) ? createIsIgnored(nuxt) : undefined
-  const localLayers = nuxt.options._layers.filter(layer => !isInsideNodeModules(layer.cwd))
-  const distLinks = await getStaticDistLinks(nuxt, localLayers)
-  const layers = await Promise.all(localLayers.map(async (layer) => {
+  const localLayers = nuxt.options._layers
+    .map((layer, index) => ({ layer, publicDir: allPublicDirs[index]! }))
+    .filter(({ layer }) => !isInsideNodeModules(layer.cwd))
+  const distLinks = await getStaticDistLinks(nuxt, localLayers.map(({ layer }) => layer))
+  const layers = await Promise.all(localLayers.map(async ({ layer, publicDir }) => {
     const rootDir = layer.config.rootDir || layer.cwd
-    const [src, root] = await Promise.all([
-      Promise.all(getLayerSourceDirs(layer).map(dir => hashFiles(nuxt, dir, ['**'], getLayerIgnorePatterns(nuxt, layer, dir, distLinks), isIgnored, files))),
+    const [src, root, publicFiles] = await Promise.all([
+      Promise.all(getLayerSourceDirs(layer).map(dir => hashFiles(nuxt, dir, ['**'], getLayerIgnorePatterns(nuxt, layer, dir, distLinks, allPublicDirs), isIgnored, files))),
       hashFiles(nuxt, rootDir, ROOT_FILES, [], undefined, files),
+      listPublicFiles(publicDir),
     ])
-    return { src: src.flat(), root }
+    return { src: src.flat(), root, publicFiles }
   }))
   return { layers, files }
 }
