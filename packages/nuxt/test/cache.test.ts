@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { mkdir, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import process from 'node:process'
@@ -664,6 +664,97 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     const overrides: NuxtConfig = { nitro: { preset: 'node-server', output: { dir: 'dist' } } }
     expect((await buildOnce(overrides)).built).toContain('client')
     expect((await buildOnce(overrides)).built).toStrictEqual([])
+  })
+
+  it.each([
+    ['static preset', { nitro: { preset: 'static' } }, join(outputDir, 'public/index.html')],
+    ['generate', { _generate: true, nitro: { static: true } }, join(outputDir, 'public/index.html')],
+    ['custom `nitro.output.publicDir`', { nitro: { preset: 'static', output: { publicDir: '../custom-public' } } }, join(tmpDir, 'custom-public/index.html')],
+  ] as const)('should hit the cache on warm static builds with a `dist` symlink (%s)', async (_, overrides, indexHtml) => {
+    const cold = await buildOnce(overrides)
+    expect(cold.built).toContain('client')
+    expect((await lstat(join(rootDir, 'dist'))).isSymbolicLink()).toBe(true)
+    expect(await readFile(indexHtml, 'utf-8')).toContain('hello')
+
+    const warm = await buildOnce(overrides)
+    expect(warm.built).not.toContain('client')
+    expect(warm.nuxt.options.buildId).toBe(cold.nuxt.options.buildId)
+    expect(await readFile(indexHtml, 'utf-8')).toContain('hello')
+  })
+
+  it.each([
+    ['static preset', { nitro: { preset: 'static' } }],
+    ['generate', { _generate: true, nitro: { static: true } }],
+  ] as const)('should reuse a fresh static build after buildDir relocates (%s)', async (_, overrides) => {
+    await rm(join(rootDir, '.nuxt'), { recursive: true, force: true })
+    const cold = await buildOnce(overrides)
+    expect(cold.built).toContain('client')
+    expect(cold.nuxt.options.buildDir).toBe(join(rootDir, '.nuxt'))
+    expect((await lstat(join(rootDir, 'dist'))).isSymbolicLink()).toBe(true)
+
+    const warm = await buildOnce(overrides)
+    expect(warm.nuxt.options.buildDir).not.toBe(cold.nuxt.options.buildDir)
+    expect(warm.built).not.toContain('client')
+    expect(warm.nuxt.options.buildId).toBe(cold.nuxt.options.buildId)
+    expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('hello')
+  })
+
+  it('should miss the cache when a file in a real `dist` directory changes', async () => {
+    await mkdir(join(rootDir, 'dist'), { recursive: true })
+    await writeFile(join(rootDir, 'dist/marker.ts'), 'export const marker = "real-dist-v1"')
+    await writeFile(join(rootDir, 'dist/hash-input.txt'), 'v1')
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ marker }}</div></template><script setup>import { marker } from "./dist/marker"</script>')
+
+    expect((await buildOnce()).built).toContain('client')
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(rootDir, 'dist/hash-input.txt'), 'v2')
+    expect((await buildOnce()).built).toContain('client')
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(rootDir, 'dist/marker.ts'), 'export const marker = "real-dist-v2"')
+    expect((await buildOnce()).built).toContain('client')
+    expect(await clientCode()).toContain('real-dist-v2')
+  })
+
+  it('should still hash a `dist` symlink pointing to real source', async () => {
+    const linkedSource = join(tmpDir, 'linked-source')
+    await mkdir(linkedSource, { recursive: true })
+    await writeFile(join(linkedSource, 'data.ts'), 'export const marker = "linked-v1"')
+    await symlink(linkedSource, join(rootDir, 'dist'), 'junction')
+
+    expect((await buildOnce()).built).toContain('client')
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(linkedSource, 'data.ts'), 'export const marker = "linked-v2"')
+    expect((await buildOnce()).built).toContain('client')
+  })
+
+  it('should still hash a source symlink into an ignored directory like `vendor`', async () => {
+    await mkdir(join(rootDir, 'vendor/data'), { recursive: true })
+    await writeFile(join(rootDir, 'vendor/data/one.ts'), 'export default "first-marker"')
+    await symlink(join(rootDir, 'vendor/data'), join(rootDir, 'linked'), 'junction')
+    await writeFile(join(rootDir, 'app.vue'), '<script setup>\nconst modules = import.meta.glob("./linked/*.ts", { eager: true, import: "default" })\n</script><template><div>{{ Object.values(modules).join(",") }}</div></template>')
+
+    expect((await buildOnce()).built).toContain('client')
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(rootDir, 'vendor/data/two.ts'), 'export default "second-marker"')
+    expect((await buildOnce()).built).toContain('client')
+    expect(await clientCode()).toContain('second-marker')
+  })
+
+  it('should ignore an output symlink inside a local layer root', async () => {
+    const layerDir = join(rootDir, 'layers/base')
+    await mkdir(join(layerDir, '.output/public'), { recursive: true })
+    await writeFile(join(layerDir, 'nuxt.config.ts'), 'export default {}')
+    await writeFile(join(layerDir, '.output/public/index.html'), '<html>v1</html>')
+    await symlink(join(layerDir, '.output/public'), join(layerDir, 'dist'), 'junction')
+    const overrides: NuxtConfig = { extends: ['./layers/base'] }
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    await writeFile(join(layerDir, '.output/public/index.html'), '<html>v2</html>')
+    expect((await buildOnce(overrides)).built).not.toContain('client')
   })
 
   it('should reflect source edits made between `loadNuxt({ ready: false })` and `ready()`', async () => {

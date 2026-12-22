@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { chmod, mkdir, open, readFile, readdir, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, readdir, readlink, realpath, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
@@ -10,7 +10,7 @@ import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
 import { consola } from 'consola'
-import { dirname, join, relative, resolve } from 'pathe'
+import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { packTar, unpackTar } from 'modern-tar'
 import type { Plugin as VitePlugin } from 'vite'
 
@@ -668,14 +668,54 @@ function getLayerSourceDirs (layer: NuxtConfigLayer) {
   return dirs
 }
 
-function getLayerIgnorePatterns (nuxt: Nuxt, layer: NuxtConfigLayer, dir: string) {
+function isInsideDotDir (path: string, root: string) {
+  const rel = relative(root, path)
+  return rel.startsWith('.') && rel !== '.' && rel !== '..' && !rel.startsWith('../')
+}
+
+async function getStaticDistLinks (nuxt: Nuxt, layers: NuxtConfigLayer[]) {
+  const roots = [...new Set([nuxt.options.rootDir, ...layers.map(layer => layer.config.rootDir || layer.cwd)].map(dir => resolve(dir)))]
+  const configuredOutputs = [
+    [nuxt.options.rootDir, nuxt.options.nitro.output] as const,
+    ...layers.map(layer => [layer.config.rootDir || layer.cwd, layer.config.nitro?.output] as const),
+  ].flatMap(([root, output]) =>
+    [output?.dir, output?.publicDir, output?.serverDir]
+      .filter((d): d is string => typeof d === 'string' && d.length > 0)
+      .map(d => resolve(root, d)),
+  ).filter(dir => !roots.some(root => isWithinDir(root, dir)))
+
+  const realOutputs = (await Promise.all(configuredOutputs.map(dir => realpath(dir).then(normalize, () => undefined)))).filter((d): d is string => !!d)
+  const outputDirs = [...new Set([...configuredOutputs, ...realOutputs])]
+
+  const links = await Promise.all(roots.map(async (root) => {
+    const dist = join(root, 'dist')
+    const raw = await readlink(dist).catch(() => undefined)
+    if (!raw) { return }
+    const [realRoot, realTarget] = await Promise.all([
+      realpath(root).then(normalize, () => undefined),
+      realpath(dist).then(normalize, () => undefined),
+    ])
+    const targets = [resolve(root, raw), ...(realTarget ? [realTarget] : [])]
+    const isOutput = targets.some(target =>
+      isInsideDotDir(target, root)
+      || (realRoot ? isInsideDotDir(target, realRoot) : false)
+      || outputDirs.some(dir => isWithinDir(target, dir)),
+    )
+    return isOutput ? dist : undefined
+  }))
+  return links.filter((p): p is string => !!p)
+}
+
+function getLayerIgnorePatterns (nuxt: Nuxt, layer: NuxtConfigLayer, dir: string, distLinks: string[]) {
   const outputDirs = [
     nuxt.options.nitro.output?.dir,
     nuxt.options.nitro.output?.publicDir,
     nuxt.options.nitro.output?.serverDir,
   ].filter((d): d is string => typeof d === 'string' && d.length > 0)
-    .map(d => relative(dir, resolve(nuxt.options.rootDir, d)))
-    .filter(rel => rel && !rel.startsWith('..'))
+    .map(d => resolve(nuxt.options.rootDir, d))
+    .concat(distLinks)
+    .map(d => relative(dir, d))
+    .filter(rel => rel && rel !== '..' && !rel.startsWith('../'))
     .map(rel => `${rel}/**`)
 
   const ignore = [
@@ -736,10 +776,12 @@ async function hashLayers (nuxt: Nuxt) {
   const files = new Set<string>()
   // the glob already leaves out what the ignore patterns match, unless a pattern re-includes files
   const isIgnored = nuxt.runWithContext(() => resolveIgnorePatterns()).some(pattern => pattern.startsWith('!')) ? createIsIgnored(nuxt) : undefined
-  const layers = await Promise.all(nuxt.options._layers.filter(layer => !isInsideNodeModules(layer.cwd)).map(async (layer) => {
+  const localLayers = nuxt.options._layers.filter(layer => !isInsideNodeModules(layer.cwd))
+  const distLinks = await getStaticDistLinks(nuxt, localLayers)
+  const layers = await Promise.all(localLayers.map(async (layer) => {
     const rootDir = layer.config.rootDir || layer.cwd
     const [src, root] = await Promise.all([
-      Promise.all(getLayerSourceDirs(layer).map(dir => hashFiles(nuxt, dir, ['**'], getLayerIgnorePatterns(nuxt, layer, dir), isIgnored, files))),
+      Promise.all(getLayerSourceDirs(layer).map(dir => hashFiles(nuxt, dir, ['**'], getLayerIgnorePatterns(nuxt, layer, dir, distLinks), isIgnored, files))),
       hashFiles(nuxt, rootDir, ROOT_FILES, [], undefined, files),
     ])
     return { src: src.flat(), root }
