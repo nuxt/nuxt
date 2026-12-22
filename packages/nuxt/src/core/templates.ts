@@ -207,7 +207,6 @@ export { }
 }
 
 const IMPORT_NAME_RE = /\.\w+$/
-const BARE_PACKAGE_NAME_RE = /^(?:@[^/.][^/]*\/)?[^/.][^/]*$/
 
 /** Module config keys that Nuxt itself resolves, so `NuxtOptions` already declares their type. */
 const RESOLVED_MODULE_CONFIG_KEYS = new Set(['devtools', 'telemetry'])
@@ -266,25 +265,27 @@ export const schemaNodeTemplate: NuxtTemplate = {
       return specifier
     }
 
-    // a package that only a layer depends on (e.g. with strict pnpm) is not resolvable by name from
-    // the types directory, so it is imported by the path of the declaration file next to where it was loaded
-    const getLayerModuleImportName = async (m: NuxtOptions['_installedModules'][number]) => {
+    const getTypeImportName = async (m: NuxtOptions['_installedModules'][number]) => {
       const name = m.entryPath || m.meta.name!
-      const resolvedPath = (m as { resolvedPath?: string }).resolvedPath
-      if (!resolvedPath || !isAbsolute(resolvedPath) || !BARE_PACKAGE_NAME_RE.test(name)) {
+      const resolvedPath = m.resolvedPath
+      if (!resolvedPath || !isAbsolute(resolvedPath) || name[0] === '.' || name[0] === '#' || isAbsolute(name)) {
         return
       }
       if (await resolvePackageDeclaration(name, typesDir)) {
         return
       }
-      const declaration = await resolvePackageDeclaration(name, dirname(resolvedPath))
+      const from = [dirname(resolvedPath), ...(nuxt.options.modulesDir || [])]
+      const declaration = await resolvePackageDeclaration(name, from)
+        ?? (m.meta.rawPath && m.meta.rawPath !== name && m.meta.rawPath[0] !== '.' && m.meta.rawPath[0] !== '#' && !isAbsolute(m.meta.rawPath)
+          ? await resolvePackageDeclaration(m.meta.rawPath, from)
+          : undefined)
       if (declaration) {
         const path = relative(typesDir, declaration)
-        return path[0] === '.' ? path : './' + path
+        return isAbsolute(path) ? path : path[0] === '.' ? path : './' + path
       }
     }
 
-    const modules: [string, string, NuxtOptions['_installedModules'][number]][] = []
+    const modules: [configKey: string, importName: string, typeImportName: string, mod: NuxtOptions['_installedModules'][number]][] = []
     for (const m of nuxt.options._installedModules) {
       if (!m.meta || !m.meta.configKey || !m.meta.name) {
         continue
@@ -292,14 +293,16 @@ export const schemaNodeTemplate: NuxtTemplate = {
       if (m.meta.name.startsWith('nuxt:') || m.meta.name === 'nuxt-config-schema') {
         continue
       }
-      modules.push([genString(m.meta.configKey), await getLayerModuleImportName(m) ?? getImportName(m.entryPath || m.meta.name), m])
+      const importName = getImportName(m.entryPath || m.meta.name)
+      const typeImportName = await getTypeImportName(m) ?? importName
+      modules.push([genString(m.meta.configKey), importName, typeImportName, m])
     }
 
     // `defineNuxtModule` passes the input type of a module schema as `'~input'` in the defaults type argument
     const moduleInputType = (importName: string, fallback = 'Partial<O>') => `typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<any, infer D, false> ? D extends { '~input': infer I } ? unknown extends I ? ${fallback} : I : ${fallback} : ${fallback}`
 
     const moduleOptionsInterface = (options: { addJSDocTags: boolean, unresolved: boolean }) => [
-      ...modules.flatMap(([configKey, importName, mod]) => {
+      ...modules.flatMap(([configKey, importName, typeImportName, mod]) => {
         if (!options.unresolved && RESOLVED_MODULE_CONFIG_KEYS.has(mod.meta.configKey ?? '')) {
           return []
         }
@@ -334,14 +337,14 @@ export const schemaNodeTemplate: NuxtTemplate = {
           `     * Configuration for \`${importName}\``,
           ...options.addJSDocTags && link ? [`     * @see ${link}`] : [],
           `     */`,
-          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? (${moduleInputType(importName, options.unresolved ? 'Partial<O>' : 'O')}) | false : Record<string, any> | false`,
+          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(typeImportName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? (${moduleInputType(typeImportName, options.unresolved ? 'Partial<O>' : 'O')}) | false : Record<string, any> | false`,
         ]
       }),
-      modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
+      modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, _typeImportName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
     ].filter(Boolean)
 
-    const moduleDependencies = modules.flatMap(([_configKey, importName, mod]) => [
-      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O> ? (${moduleInputType(importName)}) | false : Record<string, unknown>> | false`,
+    const moduleDependencies = modules.flatMap(([_configKey, importName, typeImportName, mod]) => [
+      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(typeImportName, { wrapper: false })}.default extends NuxtModule<infer O> ? (${moduleInputType(typeImportName)}) | false : Record<string, unknown>> | false`,
     ]).join('\n')
 
     return [

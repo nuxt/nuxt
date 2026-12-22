@@ -1,12 +1,14 @@
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'pathe'
+import { join } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 
 import { directoryToURL } from './esm.ts'
-import { readPackageJSON, resolvePackageJSON } from './package-json.ts'
+import { readPackageJSON, tryGetPackageScope } from './package-json.ts'
 
 const DECLARATION_RE = /\.d\.[cm]?ts$/
 const JS_EXTENSION_RE = /\.(m|c)?js$/
+const PACKAGE_SPECIFIER_RE = /^(?:@[^/.][^/]*\/)?[^/.][^/]*(?:\/(.+))?$/
+const ACTIVE_EXPORT_CONDITIONS = new Set(['types', 'import', 'require', 'node', 'default'])
 
 function declaredDeclaration (value: unknown): string | undefined {
   if (typeof value === 'string') {
@@ -16,17 +18,28 @@ function declaredDeclaration (value: unknown): string | undefined {
     return value.map(declaredDeclaration).find(Boolean)
   }
   if (value && typeof value === 'object') {
-    return Object.values(value as Record<string, unknown>).map(declaredDeclaration).find(Boolean)
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (!ACTIVE_EXPORT_CONDITIONS.has(key)) {
+        continue
+      }
+      const match = declaredDeclaration(entry)
+      if (match) {
+        return match
+      }
+    }
   }
   return undefined
 }
 
-function rootExport (exports: unknown): unknown {
+function exportTarget (exports: unknown, subpath: string): unknown {
   if (!exports || typeof exports !== 'object' || Array.isArray(exports)) {
-    return exports
+    return subpath === '.' ? exports : undefined
   }
   const entries = exports as Record<string, unknown>
-  return Object.keys(entries).some(key => key.startsWith('.')) ? entries['.'] : exports
+  if (Object.keys(entries).some(key => key.startsWith('.'))) {
+    return entries[subpath]
+  }
+  return subpath === '.' ? exports : undefined
 }
 
 /**
@@ -35,22 +48,29 @@ function rootExport (exports: unknown): unknown {
  * `types` reference to the package name is not the same question: TypeScript would resolve it
  * again, possibly in another mode or to another copy.
  */
-export async function resolvePackageDeclaration (id: string, from: string | URL): Promise<string | undefined> {
-  const pkgPath = resolvePackageJSON(id, { parent: from, try: true })
-  const pkg = pkgPath ? await readPackageJSON(pkgPath).catch(() => undefined) : undefined
-  const dir = pkgPath ? dirname(pkgPath) : undefined
-
-  for (const declared of [pkg?.types, pkg?.typings, declaredDeclaration(rootExport(pkg?.exports))]) {
-    if (dir && declared) {
-      const declaration = join(dir, declared)
-      if (existsSync(declaration)) {
-        return declaration
+export async function resolvePackageDeclaration (id: string, from: string | URL | Array<string | URL>): Promise<string | undefined> {
+  if (Array.isArray(from)) {
+    for (const parent of from) {
+      const parentURL = typeof parent === 'string' ? directoryToURL(parent) : parent
+      if (resolveModulePath(id, { from: parentURL, conditions: ['types', 'import', 'require'], try: true })) {
+        return resolvePackageDeclaration(id, parentURL)
       }
     }
+    return undefined
+  }
+  const fromURL = typeof from === 'string' ? directoryToURL(from) : from
+
+  const typesEntry = resolveModulePath(id, {
+    from: fromURL,
+    conditions: ['types'],
+    try: true,
+  })
+  if (typesEntry && DECLARATION_RE.test(typesEntry)) {
+    return typesEntry
   }
 
   const entry = resolveModulePath(id, {
-    from: typeof from === 'string' ? directoryToURL(from) : from,
+    from: fromURL,
     conditions: ['types', 'import', 'require'],
     try: true,
   })
@@ -60,6 +80,41 @@ export async function resolvePackageDeclaration (id: string, from: string | URL)
   if (DECLARATION_RE.test(entry)) {
     return entry
   }
-  const sibling = JS_EXTENSION_RE.test(entry) ? entry.replace(JS_EXTENSION_RE, '.d.$1ts') : ''
-  return sibling && existsSync(sibling) ? sibling : undefined
+
+  const match = id.match(PACKAGE_SPECIFIER_RE)
+  const subpath = match ? (match[1] ? `./${match[1]}` : '.') : undefined
+  const scope = subpath ? tryGetPackageScope(entry) : undefined
+
+  if (scope && subpath) {
+    if (subpath === '.') {
+      const pkg = await readPackageJSON(scope.packageJSONPath).catch(() => undefined)
+      for (const declared of [pkg?.types, pkg?.typings]) {
+        if (declared) {
+          const declaration = join(scope.dir, declared)
+          if (existsSync(declaration)) {
+            return declaration
+          }
+        }
+      }
+    }
+    const declared = declaredDeclaration(exportTarget(scope.exports, subpath))
+    if (declared) {
+      const declaration = join(scope.dir, declared)
+      if (existsSync(declaration)) {
+        return declaration
+      }
+    }
+  }
+
+  if (JS_EXTENSION_RE.test(entry)) {
+    const sibling = entry.replace(JS_EXTENSION_RE, '.d.$1ts')
+    if (existsSync(sibling)) {
+      return sibling
+    }
+    const fallback = entry.replace(JS_EXTENSION_RE, '.d.ts')
+    if (fallback !== sibling && existsSync(fallback)) {
+      return fallback
+    }
+  }
+  return undefined
 }

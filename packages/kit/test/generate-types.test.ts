@@ -667,13 +667,21 @@ describe('tsConfig generation', () => {
     })
   })
 
-  it('should reference the declaration file of a module that only resolves from a layer', async () => {
-    const layerOnly = { name: 'layer-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }
+  it('should reference the declaration file of modules not resolvable from typesDir', async () => {
     await withTempDir({
       'app/package.json': '{}',
-      'base/node_modules/layer-only/package.json': layerOnly,
+      'base/node_modules/layer-only/package.json': { name: 'layer-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
       'base/node_modules/layer-only/dist/module.mjs': 'export default {}',
       'base/node_modules/layer-only/dist/module.d.mts': 'export {}\n',
+      'base/node_modules/subpath-only/package.json': { name: 'subpath-only', type: 'module', exports: { './nuxt': { types: './dist/nuxt.d.mts', import: './dist/nuxt.mjs' } } },
+      'base/node_modules/subpath-only/dist/nuxt.mjs': 'export default {}',
+      'base/node_modules/subpath-only/dist/nuxt.d.mts': 'export {}\n',
+      'base/node_modules/aliased-only/package.json': { name: 'aliased-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
+      'base/node_modules/aliased-only/dist/module.mjs': 'export default {}',
+      'base/node_modules/aliased-only/dist/module.d.mts': 'export {}\n',
+      'dep/node_modules/dep-only/package.json': { name: 'dep-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
+      'dep/node_modules/dep-only/dist/module.mjs': 'export default {}',
+      'dep/node_modules/dep-only/dist/module.d.mts': 'export {}\n',
       ...Object.fromEntries(Object.entries(fakePackage('root-module', 'export default {}', { types: './index.d.ts' })).map(([path, contents]) => [join('app', path), contents])),
       'app/node_modules/root-module/index.d.ts': 'export {}\n',
     }, async (dir) => {
@@ -682,8 +690,9 @@ describe('tsConfig generation', () => {
         rootDir,
         srcDir: rootDir,
         buildDir: join(rootDir, '.nuxt'),
-        modulesDir: [join(rootDir, 'node_modules'), join(dir, 'base/node_modules')],
-        modules: ['root-module', 'layer-only'],
+        alias: { '#aliased-only': join(dir, 'base/node_modules/aliased-only/dist/module.mjs') },
+        modulesDir: [join(rootDir, 'node_modules'), join(dir, 'base/node_modules'), join(dir, 'dep/node_modules')],
+        modules: ['root-module', 'layer-only', 'subpath-only/nuxt', '#aliased-only', 'dep-only'],
       })
       nuxt.options._layers = [
         { config: { rootDir, srcDir: rootDir }, cwd: rootDir, configFile: join(rootDir, 'nuxt.config.ts') },
@@ -693,7 +702,13 @@ describe('tsConfig generation', () => {
       for (const contents of [declaration, nodeDeclaration]) {
         expect(contents).toContain('/// <reference types="root-module" />')
         expect(contents).toContain('/// <reference path="../../base/node_modules/layer-only/dist/module.d.mts" />')
+        expect(contents).toContain('/// <reference path="../../base/node_modules/subpath-only/dist/nuxt.d.mts" />')
+        expect(contents).toContain('/// <reference path="../../base/node_modules/aliased-only/dist/module.d.mts" />')
+        expect(contents).toContain('/// <reference path="../../dep/node_modules/dep-only/dist/module.d.mts" />')
         expect(contents).not.toContain('/// <reference types="layer-only" />')
+        expect(contents).not.toContain('/// <reference types="subpath-only" />')
+        expect(contents).not.toContain('/// <reference types="aliased-only" />')
+        expect(contents).not.toContain('/// <reference types="dep-only" />')
       }
     })
   })

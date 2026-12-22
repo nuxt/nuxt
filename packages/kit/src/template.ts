@@ -3,7 +3,7 @@ import { existsSync, promises as fsp, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { basename, isAbsolute, join, normalize, parse, relative, resolve } from 'pathe'
+import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve } from 'pathe'
 import type { Nuxt, NuxtOptions, NuxtServerTemplate, NuxtTemplate, NuxtTypeTemplate, ResolvedNuxtTemplate, TSReference } from '@nuxt/schema'
 import { defu } from 'defu'
 import type { TSConfig } from 'pkg-types'
@@ -773,8 +773,6 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const sharedReferences: TSReference[] = []
   const serverReferences: TSReference[] = []
 
-  const layerModulesDirs = new Set(layerDirs.map(dirs => join(dirs.root, 'node_modules/')))
-
   // This adds types of all modules
   const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (module) => {
     const id = Array.isArray(module) ? module[0] : module
@@ -789,10 +787,11 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       // an aliased module id does not resolve as a package, so look its package up from the path it resolves to
       const pkg = await readPackageJSON(isPath ? resolvedId : id, { parent }).catch(() => null)
       if (pkg?.name) {
-        // a package that only a layer depends on (e.g. with strict pnpm) is not resolvable by name from
-        // the types directory, so it is referenced by the path of its declaration file instead
-        if (!isPath && layerModulesDirs.has(parent) && !resolvePackageJSON(pkg.name, { parent: withTrailingSlash(typesDir), try: true })) {
-          const declaration = await resolvePackageDeclaration(pkg.name, parent)
+        const specifier = isPath ? pkg.name : id
+        if (!resolvePackageJSON(specifier, { parent: withTrailingSlash(typesDir), try: true })) {
+          const from = isPath ? dirname(resolve(nuxt.options.rootDir, resolvedId)) : parent
+          const declaration = await resolvePackageDeclaration(specifier, from)
+            ?? (specifier !== pkg.name ? await resolvePackageDeclaration(pkg.name, from) : undefined)
           if (declaration) {
             return { path: declaration } satisfies TSReference
           }

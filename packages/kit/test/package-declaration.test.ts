@@ -43,4 +43,83 @@ describe('package declarations', () => {
   it('ignores a package that is not installed', async () => {
     expect(await resolvePackageDeclaration('missing-package', rootDir)).toBeUndefined()
   })
+
+  it('resolves subpath exports and physical subpaths', async () => {
+    createPackage('subpath-exports', {
+      types: './root.d.ts',
+      exports: {
+        './nuxt': { import: './dist/runtime.mjs', types: './dist/nuxt.d.mts' },
+      },
+    }, ['root.d.ts', 'dist/runtime.mjs', 'dist/runtime.d.mts', 'dist/nuxt.d.mts'])
+    createPackage('physical-subpath', {
+      main: './dist/module.mjs',
+    }, ['dist/module.mjs', 'dist/module.d.ts'])
+
+    const subpathDecl = await resolvePackageDeclaration('subpath-exports/nuxt', rootDir)
+    expect(subpathDecl && relative(join(rootDir, 'node_modules/subpath-exports'), subpathDecl)).toBe('dist/nuxt.d.mts')
+
+    const physicalDecl = await resolvePackageDeclaration('physical-subpath/dist/module.mjs', rootDir)
+    expect(physicalDecl && relative(join(rootDir, 'node_modules/physical-subpath'), physicalDecl)).toBe('dist/module.d.ts')
+  })
+
+  it('ignores inactive export conditions when resolving declarations', async () => {
+    createPackage('conditional-subpath', {
+      exports: {
+        '.': './index.mjs',
+        './nuxt': {
+          browser: { types: './browser.d.mts', default: './browser.mjs' },
+          types: './node.d.mts',
+          import: './node.mjs',
+          default: './node.mjs',
+        },
+        './browser-only-types': {
+          browser: { types: './browser.d.mts', default: './browser.mjs' },
+          import: './index.mjs',
+        },
+      },
+    }, ['index.mjs', 'browser.mjs', 'browser.d.mts', 'node.mjs', 'node.d.mts'])
+
+    const declaration = await resolvePackageDeclaration('conditional-subpath/nuxt', rootDir)
+    expect(declaration && relative(join(rootDir, 'node_modules/conditional-subpath'), declaration)).toBe('node.d.mts')
+    expect(await resolvePackageDeclaration('conditional-subpath/browser-only-types', rootDir)).toBeUndefined()
+  })
+
+  it('resolves pattern export declarations independently of the import condition', async () => {
+    createPackage('pattern-exports', {
+      exports: {
+        './*': {
+          import: './dist/*.mjs',
+          types: './types/*.d.ts',
+        },
+      },
+    }, ['dist/nuxt.mjs', 'types/nuxt.d.ts'])
+
+    const declaration = await resolvePackageDeclaration('pattern-exports/nuxt', rootDir)
+    expect(declaration && relative(join(rootDir, 'node_modules/pattern-exports'), declaration)).toBe('types/nuxt.d.ts')
+  })
+
+  it('resolves from an array of search directories in order', async () => {
+    const otherDir = mkdtempSync(join(tmpdir(), 'nuxt-package-declaration-order-'))
+    try {
+      const fallbackDecl = await resolvePackageDeclaration('types-field', [otherDir, rootDir])
+      expect(fallbackDecl && relative(join(rootDir, 'node_modules/types-field'), fallbackDecl)).toBe('types/index.d.ts')
+
+      createPackage('ordered-copies', {
+        exports: { '.': { types: './root.d.mts', import: './index.mjs' } },
+      }, ['index.mjs', 'root.d.mts'])
+      const firstPkgDir = join(otherDir, 'node_modules/ordered-copies')
+      mkdirSync(firstPkgDir, { recursive: true })
+      writeFileSync(join(firstPkgDir, 'package.json'), JSON.stringify({
+        name: 'ordered-copies',
+        exports: { '.': { import: './index.mjs' } },
+      }))
+      writeFileSync(join(firstPkgDir, 'index.mjs'), '')
+      writeFileSync(join(firstPkgDir, 'index.d.mts'), '')
+
+      expect(await resolvePackageDeclaration('ordered-copies', [otherDir, rootDir])).toBe(join(firstPkgDir, 'index.d.mts'))
+      expect(await resolvePackageDeclaration('ordered-copies', [rootDir, otherDir])).toBe(join(rootDir, 'node_modules/ordered-copies/root.d.mts'))
+    } finally {
+      rmSync(otherDir, { recursive: true, force: true })
+    }
+  })
 })
