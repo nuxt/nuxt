@@ -1,5 +1,5 @@
-import type { DefineSetupFnComponent, PropType, SlotsType, VNode } from 'vue'
-import { createStaticVNode, defineComponent, getCurrentInstance, onBeforeMount, onMounted, shallowRef, toRaw, useId, watch } from 'vue'
+import type { DefineSetupFnComponent, PropType, Slot, SlotsType, VNode } from 'vue'
+import { createStaticVNode, defineComponent, getCurrentInstance, onBeforeMount, onBeforeUpdate, onMounted, shallowReactive, shallowRef, toRaw, useId, watch } from 'vue'
 import type { MarkerSet, NuxtAppLiterals, NuxtIslandResponse } from '#app/types'
 import { type NuxtApp, useNuxtApp } from '#app/nuxt'
 import { createError, isNuxtError } from '#app/composables/error'
@@ -65,6 +65,9 @@ const NuxtIsland = defineComponent({
     const instance = getCurrentInstance()!
     const serverIsland = import.meta.server ? shallowRef<{ html: string, markers: MarkerSet | undefined } | undefined>() : undefined
     const tree = !import.meta.server ? shallowRef<VNode | undefined>() : undefined
+    // Vue changes `slots` in place without triggering an update, and the tree is rendered as is.
+    // The placeholders in it read this copy, so each renders again when its slot changes.
+    const pageSlots: Record<string, Slot | undefined> = import.meta.client ? shallowReactive({ ...slots }) : slots
     const id = useId()
     const errorKey = `${ERROR_PAYLOAD_PREFIX}${id}`
 
@@ -123,7 +126,7 @@ const NuxtIsland = defineComponent({
             const { htmlToVNode } = await import('./vnode/client')
             // A response applied meanwhile is newer, and one for props the island no longer has is stale.
             if (applied !== appliedResponses || islandKey.value !== key) { return }
-            show(htmlToVNode(html, { ...markerNonces, previous: tree!.value, slots, remote }))
+            show(htmlToVNode(html, { ...markerNonces, previous: tree!.value, slots: pageSlots, remote }))
           }
         }
       },
@@ -148,6 +151,14 @@ const NuxtIsland = defineComponent({
       tree!.value = next
     }
     if (import.meta.client) {
+      const syncSlots = () => {
+        for (const name in pageSlots) {
+          if (!Object.hasOwn(slots, name)) { delete pageSlots[name] }
+        }
+        Object.assign(pageSlots, slots)
+      }
+      onBeforeMount(syncSlots)
+      onBeforeUpdate(syncSlots)
       watch(islandKey, () => { inert = false })
       watch(error, (value) => { if (value && !inert) { tree!.value = undefined } })
       onBeforeMount(() => { hydrating = false })
@@ -205,7 +216,7 @@ const NuxtIsland = defineComponent({
           return
         }
         capture(outerHTMLOf(el, markerNonces.nonce))
-        tree!.value = domToVNode(el, { ...markerNonces, slots, remote })
+        tree!.value = domToVNode(el, { ...markerNonces, slots: pageSlots, remote })
       }
       : undefined)
 

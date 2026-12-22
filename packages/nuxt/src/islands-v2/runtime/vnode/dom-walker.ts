@@ -523,7 +523,11 @@ function handleSlotMarker (
   const { closing, starts } = end
   if (end.unbalanced) { return renderUnbalancedPlaceholder(comment, marker, closing, starts!, context) }
   const [name, props, slotScopeId, fallback] = marker.tuple
-  const islandSlots = claimPlaceholderSlots(context.options.slots, name, context.placeholders.inline)
+  const { slots } = context.options
+  const budget = context.placeholders.inline
+  let islandSlots = claimPlaceholderSlots(slots, name, budget)
+  // A slot the page adds later is claimed when the placeholder renders again.
+  const pageSlots = () => islandSlots ??= claimPlaceholderSlots(slots, name, budget)
   const fallbackOptions = islandSlots ? { ...context.options, slots: undefined } : context.options
   const fallbackPlaceholders = fallbackPlaceholdersOf(context.placeholders)
   // A claimed placeholder only shows its fallback when the slot renders nothing. It does not warn.
@@ -535,7 +539,7 @@ function handleSlotMarker (
     vnodes: [
       createCommentVNode(comment.data),
       h(slotPlaceholder, {
-        islandSlots,
+        pageSlots,
         name,
         slotProps: props,
         fallback: parseVNodes(fallback, fallbackOptions, fallbackPlaceholders, !expand),

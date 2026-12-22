@@ -286,6 +286,29 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
+  it.skipIf(!islandsV2)('shows slots the page adds after an island has mounted, and removes them again', async () => {
+    const { page, consoleLogs, requests } = await renderPage('/island-late-slots')
+    try {
+      await page.waitForLoadState('networkidle')
+      const late = page.locator('#late-slot')
+      for (const count of [1, 2]) {
+        await page.locator('#late-slot-toggle').click()
+        await late.click()
+        await expect.poll(() => late.innerText()).toContain(`late ${count}`)
+        expect(await page.locator('#late-slot-count').innerText()).toContain(`page ${count}`)
+        expect(await page.locator('.unused-fallback').count()).toBe(0)
+        expect(await page.locator('.slot-echo #late-slot-in-client').innerText()).toContain(`late in client ${count}`)
+        await page.locator('#late-slot-toggle').click()
+        await expect.poll(() => late.count()).toBe(0)
+        expect(await page.locator('.unused-fallback').count()).toBe(1)
+      }
+      expect(requests.filter(url => url.includes('/__nuxt_island/'))).toEqual([])
+      expect(consoleLogs.filter(log => log.text.includes('Hydration'))).toEqual([])
+    } finally {
+      await page.close()
+    }
+  })
+
   it('refreshes an island whose context holds values other than strings', async () => {
     const { page } = await renderPage('/island-context')
     try {

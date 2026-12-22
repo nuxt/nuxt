@@ -8,7 +8,7 @@ import { cloneVNodes } from './vnode/dom-walker'
 export default /* @__PURE__ */ defineComponent({
   name: 'NuxtIslandSlotPlaceholder',
   props: {
-    islandSlots: Object as PropType<Slots>,
+    pageSlots: Function as PropType<() => Slots | undefined>,
     name: {
       type: String,
       required: true,
@@ -20,7 +20,7 @@ export default /* @__PURE__ */ defineComponent({
   setup (props) {
     return () => {
       const fallback = props.fallback
-      return renderScopedSlot(ownSlots(props.islandSlots, props.name), props.name, props.slotProps ?? {}, fallback && (() => cloneVNodes(fallback)), props.slotScopeId)
+      return renderScopedSlot(ownSlots(props.pageSlots?.(), props.name), props.name, props.slotProps ?? {}, fallback && (() => cloneVNodes(fallback)), props.slotScopeId)
     }
   },
 })
