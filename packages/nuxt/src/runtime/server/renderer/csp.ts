@@ -358,10 +358,11 @@ export function createCspRenderState (
   }
 
   if (useNonce) {
-    const nonce = generateCspNonce()
+    const requestState = ((event.context as { nuxt?: NuxtRequestState }).nuxt ||= {})
+    // an error page rendered on the same event keeps the nonce a policy already sent may carry
+    const nonce = requestState['~cspNonce'] ||= generateCspNonce()
     state.nonce = nonce
     ssrContext['~cspNonce'] = nonce
-    ;((event.context as { nuxt?: NuxtRequestState }).nuxt ||= {})['~cspNonce'] = nonce
   }
 
   if (useNonce || state.needsHashes || NUXT_CSP_SRI) {
@@ -492,7 +493,9 @@ export async function applyCspToStaticError (html: string, headers: Headers, eve
     }
     return html
   }
-  const nonce = policies.some(policy => policy.nonce) ? generateCspNonce() : undefined
+  const nonce = policies.some(policy => policy.nonce)
+    ? (event?.context as { nuxt?: NuxtRequestState } | undefined)?.nuxt?.['~cspNonce'] || generateCspNonce()
+    : undefined
   const styleContent = STATIC_ERROR_STYLE_RE.exec(html)?.[1]?.replace(NEWLINE_RE, '\n')
   const hashes: TagHashes = new Map()
   for (const policy of policies) {

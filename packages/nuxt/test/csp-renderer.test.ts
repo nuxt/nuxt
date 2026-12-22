@@ -504,6 +504,19 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     await applyCspToStaticError('<html><head><style>body{margin:0}</style></head></html>', appHeaders, appEvent)
     expect(appHeaders.get('content-security-policy')).toBe('default-src \'none\'')
 
+    // the fallback for a request that already has a nonce keeps it, so a policy a hook kept still authorises the page
+    const amendedPolicy = 'script-src \'nonce-KEEP\'; style-src \'nonce-KEEP\''
+    const amendedHeaders = new Headers({ 'content-security-policy': amendedPolicy })
+    const amendedEvent = { url: new URL('http://localhost/'), context: { nuxt: { '~cspNonce': 'KEEP', '~cspHeaderWritten': { 'content-security-policy': 'script-src \'nonce-KEEP\'' } } } } as any
+    const amendedHtml = await applyCspToStaticError('<html><head><style>body{margin:0}</style></head></html>', amendedHeaders, amendedEvent)
+    expect(amendedHeaders.get('content-security-policy')).toBe(amendedPolicy)
+    expect(amendedHtml).toContain('<style nonce="KEEP">')
+
+    const { createCspRenderState } = await import('../src/runtime/server/renderer/csp.ts')
+    const ssrContext = { head: createHead({ disableDefaults: true }), runtimeConfig: { app: {} } } as any
+    expect(createCspRenderState({ context: { nuxt: { '~cspNonce': 'KEEP' } } } as any, ssrContext, {}, () => '/')!.nonce).toBe('KEEP')
+    expect(ssrContext['~cspNonce']).toBe('KEEP')
+
     vi.doUnmock('nuxt/internal/renderer-config')
     vi.doUnmock('nuxt/internal/sri-hashes')
   })
