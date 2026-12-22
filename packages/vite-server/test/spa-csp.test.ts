@@ -122,7 +122,7 @@ describe('vite-server static SPA CSP', () => {
         'app.css': { type: 'asset', fileName: 'app.css', source: css },
         '_nuxt/lazy.js': { type: 'chunk', fileName: '_nuxt/lazy.js', code: js },
       })
-      expect(hookKeys).toEqual(['entry.js', 'app.css', 'lazy.js'])
+      expect(hookKeys).toEqual(['/entry.js', '/app.css', 'lazy.js'])
       const out = await readFile(join(dir, 'index.html'), 'utf8')
       const jsHash = `sha512-${createHash('sha512').update(js).digest('base64')}`
       const cssHash = `sha512-${createHash('sha512').update(css).digest('base64')}`
@@ -136,6 +136,25 @@ describe('vite-server static SPA CSP', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it('only matches a build asset digest to a URL inside `buildAssetsDir`', () => {
+    const integrityOf = (src: string, app: Record<string, string> = {}) => applyStaticSpaCsp(
+      `<html><head></head><body><script src="${src}"></script></body></html>`,
+      mockNuxt({ app: { baseURL: '/', cdnURL: '', ...app } }),
+      { 'widget.js': 'sha384-BUILD', '/public.js': 'sha384-PUBLIC', '/app/public.js': 'sha384-APP', 'https://sdk.test/a.js': 'sha384-SDK' },
+    ).match(/ integrity="([^"]+)"/)?.[1]
+
+    expect(integrityOf('/_nuxt/widget.js')).toBe('sha384-BUILD')
+    expect(integrityOf('/widget.js')).toBeUndefined()
+    expect(integrityOf('widget.js')).toBeUndefined()
+    expect(integrityOf('/public.js?v=1')).toBe('sha384-PUBLIC')
+    expect(integrityOf('https://sdk.test/a.js')).toBe('sha384-SDK')
+    expect(integrityOf('/app/_nuxt/widget.js', { baseURL: '/app/' })).toBe('sha384-BUILD')
+    expect(integrityOf('/app/public.js', { baseURL: '/app/' })).toBe('sha384-APP')
+    expect(integrityOf('https://cdn.test/public.js', { baseURL: '/app/', cdnURL: 'https://cdn.test' })).toBe('sha384-APP')
+    expect(integrityOf('/_nuxt/widget.js', { baseURL: '/app/' })).toBeUndefined()
+    expect(integrityOf('/widget.js', { buildAssetsDir: '/' })).toBe('sha384-BUILD')
   })
 
   it('stamps per-request nonces and sets CSP and Reporting-Endpoints headers in dev SPA HTML', () => {

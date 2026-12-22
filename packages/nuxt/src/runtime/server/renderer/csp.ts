@@ -12,6 +12,7 @@ const CLOSE_SCRIPT_RE = /<\/script/gi
 const CLOSE_STYLE_RE = /<\/style/gi
 const NEWLINE_RE = /\r\n?/g
 const QUERY_OR_HASH_RE = /[?#]/
+const URL_KEY_RE = /^(?:\/|[a-z][a-z\d+.-]*:)/i
 const WHITESPACE_RE = /\s+/
 const STATIC_ERROR_STYLE_RE = /<style>([\s\S]*?)<\/style>/
 const LINK_HEADER_ENTRY_RE = /<([^>]+)>([^,]*)/g
@@ -107,13 +108,11 @@ export function getRenderedTagContent (tag: Pick<HeadTag, 'tag' | 'innerHTML' | 
 export function lookupSriHash (url: unknown, assetsPrefix: string, hashes: Record<string, string>): string | undefined {
   if (typeof url !== 'string' || !url) { return undefined }
   const clean = url.split(QUERY_OR_HASH_RE, 1)[0]!
-  if (hashes[clean]) {
-    return hashes[clean]
+  if (assetsPrefix && clean.startsWith(assetsPrefix)) {
+    return hashes[clean.slice(assetsPrefix.length)] || hashes[clean] || undefined
   }
-  const key = assetsPrefix && clean.startsWith(assetsPrefix)
-    ? clean.slice(assetsPrefix.length)
-    : clean.startsWith('/') ? clean.slice(1) : clean
-  return hashes[key] || undefined
+  // a key that is not a URL names a file in `buildAssetsDir`
+  return URL_KEY_RE.test(clean) ? hashes[clean] || undefined : undefined
 }
 
 export function getSriAttributes (file: string): string {

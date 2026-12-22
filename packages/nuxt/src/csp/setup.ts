@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto'
 import { resolve } from 'pathe'
-import escapeRE from 'escape-string-regexp'
-import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
 import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, resolvePath, setBuildOutput } from '@nuxt/kit'
-import { addClientBuildState, assignCspRouteRuleIds, buildDiagnostics, resolveCspRendererConfig, waitForClientBuild } from '@nuxt/kit/internal'
+import { addClientBuildState, assignCspRouteRuleIds, buildDiagnostics, resolveCspRendererConfig, resolveSriHashKey, waitForClientBuild } from '@nuxt/kit/internal'
 import type { CspRendererConfig } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, Nuxt, NuxtPlugin } from '@nuxt/schema'
 
@@ -96,8 +94,6 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): NuxtPlugin[] {
     const algorithm: CSPHashAlgorithm = (nuxt.options.csp && nuxt.options.csp.sri)
       ? nuxt.options.csp.sri.algorithm
       : 'sha384'
-    const buildAssetsDir = withTrailingSlash(withoutLeadingSlash(nuxt.options.app.buildAssetsDir))
-    const BASE_RE = new RegExp(`^${escapeRE(buildAssetsDir)}`)
 
     let clientSriHashes: Record<string, string> = {}
     let finalizedSriHashes: Promise<string> | undefined
@@ -118,11 +114,11 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): NuxtPlugin[] {
       return `export default ${JSON.stringify(merged)}`
     }), nuxt)
 
-    const recordHashes = (assets: Iterable<{ name: string, content: () => string | Uint8Array }>) => {
+    const recordHashes = (assets: Iterable<{ key: string, content: () => string | Uint8Array }>) => {
       const hashes: Record<string, string> = {}
-      for (const { name, content } of assets) {
-        if (SRI_ASSET_RE.test(name)) {
-          hashes[name.replace(BASE_RE, '')] = `${algorithm}-${createHash(algorithm).update(content()).digest('base64')}`
+      for (const { key, content } of assets) {
+        if (SRI_ASSET_RE.test(key)) {
+          hashes[key] = `${algorithm}-${createHash(algorithm).update(content()).digest('base64')}`
         }
       }
       clientSriHashes = hashes
@@ -136,15 +132,16 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): NuxtPlugin[] {
         applyToEnvironment: env => env.name === 'client',
         // `writeBundle` runs after every `generateBundle` plugin has finished mutating chunk/asset bytes.
         writeBundle (_options, bundle) {
-          recordHashes(Object.values(bundle).map(item => ({ name: item.fileName, content: () => item.type === 'chunk' ? item.code : item.source })))
+          recordHashes(Object.values(bundle).map(item => ({ key: resolveSriHashKey(nuxt, item.fileName), content: () => item.type === 'chunk' ? item.code : item.source })))
         },
       })
+    // the other builders name client assets relative to `buildAssetsDir` already
     } else if (nuxt.options.builder === '@nuxt/rsbuild-builder') {
       addRsbuildPlugin({
         name: 'nuxt:csp-sri',
         setup (api) {
           api.processAssets({ stage: 'report', environments: ['client'] }, ({ assets }) => {
-            recordHashes(Object.entries(assets).map(([name, source]) => ({ name, content: sourceContent(source) })))
+            recordHashes(Object.entries(assets).map(([key, source]) => ({ key, content: sourceContent(source) })))
           })
         },
       })
@@ -155,7 +152,7 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): NuxtPlugin[] {
           compiler.hooks.thisCompilation.tap('nuxt:csp-sri', (compilation: any) => {
             const stage = compiler.webpack?.Compilation?.PROCESS_ASSETS_STAGE_REPORT ?? 5000
             compilation.hooks.processAssets.tap({ name: 'nuxt:csp-sri', stage }, () => {
-              recordHashes(compilation.getAssets().map((asset: any) => ({ name: asset.name, content: sourceContent(asset.source) })))
+              recordHashes(compilation.getAssets().map((asset: any) => ({ key: asset.name, content: sourceContent(asset.source) })))
             })
           })
         },

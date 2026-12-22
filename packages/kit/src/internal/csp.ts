@@ -3,6 +3,7 @@ import { compareRoutes } from 'rou3'
 import type { CSPDirectives, CSPHashAlgorithm, CSPRouteRule, CSPSourceDirective, CSPSourceMap, CspRendererInput, Nuxt } from '@nuxt/schema'
 
 import { buildDiagnostics } from '../diagnostics/build.ts'
+import { isWithinDir } from './paths.ts'
 import { normalizeRouteRuleKey, parseRouteRulesRoute, rankRouteRulePatterns } from './route-rules.ts'
 
 const UNSAFE_CSP_TOKEN_RE = /[^\x21-\x7E]|[;,]/
@@ -18,6 +19,8 @@ const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 
 const TOKEN_EXPECTED = 'Pass each CSP source as its own string of printable ASCII characters, without spaces, `;` or `,`.'
 const REPORTING_EXPECTED = 'Map an endpoint name made of lowercase letters, digits, `_`, `.`, `*` or `-` to a URL of printable ASCII characters, without spaces, `"`, `\\` or `;`.'
+
+const OUTER_SLASHES_RE = /^\.?\/+|\/+$/g
 
 const moduleCspSources = new WeakMap<Nuxt, Map<CSPSourceDirective, Set<string>>>()
 const stableCspRuleIds = new WeakMap<Nuxt, Map<string, number>>()
@@ -234,6 +237,20 @@ export function assignCspRouteRuleIds (nuxt: Nuxt, targetRouteRules?: Record<str
  * feature flags derived from it.
  * @internal
  */
+/**
+ * The `csp:sriHashes` key of a file in the public output: relative to `buildAssetsDir` when it is
+ * inside it, and its root-relative URL otherwise.
+ */
+export function resolveSriHashKey (nuxt: Nuxt, file: string): string {
+  const buildAssetsDir = (nuxt.options.app.buildAssetsDir || '/_nuxt/').replace(OUTER_SLASHES_RE, '')
+  if (!buildAssetsDir) { return file }
+  if (isWithinDir(file, buildAssetsDir)) {
+    return file.slice(buildAssetsDir.length + 1)
+  }
+  const baseURL = (nuxt.options.app.baseURL || '/').replace(OUTER_SLASHES_RE, '')
+  return `${baseURL && `/${baseURL}`}/${file}`
+}
+
 export function resolveCspRendererConfig (
   nuxt: Nuxt,
   extra: { spaTemplate?: string } = {},
