@@ -32,6 +32,7 @@ export { lookupNodeModuleSubpath, parseNodeModulePath } from './node-module.ts'
 export type { ParsedNodeModulePath } from './node-module.ts'
 
 export { resolvePackageDeclaration } from './package-declaration.ts'
+export { tryGetPackageScope } from './package-json.ts'
 
 export { hasOwnSubpathImport } from './subpath-imports.ts'
 
