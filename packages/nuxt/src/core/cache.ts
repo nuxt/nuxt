@@ -751,7 +751,7 @@ export async function replaceRestoredBuildId (nuxt: Nuxt): Promise<string | unde
   }
   // nitro copies the runtime config, and creates the prerenderer from the config it was given
   const nitro = nuxt.runWithContext(() => tryUseNitro())
-  for (const config of [nuxt.options.runtimeConfig, nitro?.options.runtimeConfig, nitro?.options._config.runtimeConfig]) {
+  for (const config of [nuxt.options.runtimeConfig, nitro?.options.runtimeConfig, nitro?.options._config?.runtimeConfig]) {
     if (config?.app?.buildId === restored) {
       config.app = { ...config.app, buildId: appBuildId }
     }
