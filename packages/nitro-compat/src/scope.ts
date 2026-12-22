@@ -577,9 +577,9 @@ function toRealPath (path: string): string {
   return resolved
 }
 
-/** The file a specifier resolves to, or `undefined` where it leads to none. */
+/** The file a specifier resolves to, a directory to its index as the bundler does, or `undefined` where it leads to none. */
 function resolveFile (specifier: string, options: ResolverOptions): string | undefined {
-  const file = resolveModulePath(specifier, { ...options, try: true })
+  const file = resolveModulePath(specifier, { ...options, suffixes: ['', '/index'], try: true })
   return file ? normalize(file) : undefined
 }
 
