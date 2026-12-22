@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs'
 import { resolveModulePath } from 'exsolve'
-import { resolvePackageDir } from './internal/package-json.ts'
+import { tryGetPackageScope } from './internal/package-json.ts'
 import { directoryToURL } from './internal/esm.ts'
 
 const TYPE_RESOLVE_OPTIONS = {
@@ -81,7 +81,7 @@ function resolveRoot (basePkg: string, from: Array<string | URL>, fromKey: strin
   const promise = Promise.resolve().then(() => {
     try {
       const r = resolveModulePath(basePkg, { from, ...TYPE_RESOLVE_OPTIONS })
-      return resolvePackageDir(r)
+      return tryGetPackageScope(r, { cache: true })?.dir
     } catch {
       return undefined
     }

@@ -308,8 +308,8 @@ catalogs:
       specifier: ^5.0.0
       version: 5.0.0
     exsolve:
-      specifier: ^1.2.0
-      version: 1.2.0
+      specifier: ^1.3.1
+      version: 1.3.1
     fetchdts:
       specifier: ^0.2.2
       version: 0.2.2
@@ -1077,7 +1077,7 @@ importers:
         version: 0.2.2
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       ignore:
         specifier: catalog:build
         version: 7.0.17
@@ -1183,7 +1183,7 @@ importers:
         version: 2.0.5
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       klona:
         specifier: catalog:app-runtime
         version: 2.0.6
@@ -1284,7 +1284,7 @@ importers:
         version: 5.0.0
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       flru:
         specifier: catalog:nitro-runtime
         version: 1.0.2
@@ -1414,7 +1414,7 @@ importers:
         version: 5.0.0
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       flru:
         specifier: catalog:nitro-runtime
         version: 1.0.2
@@ -1589,7 +1589,7 @@ importers:
         version: 5.0.0
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       fetchdts:
         specifier: catalog:build
         version: 0.2.2
@@ -1782,7 +1782,7 @@ importers:
         version: 5.0.0
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       knitwork:
         specifier: catalog:build
         version: 1.3.0
@@ -1867,7 +1867,7 @@ importers:
         version: 5.0.0
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       file-loader:
         specifier: catalog:webpack
         version: 6.2.0(webpack@5.113.0(cssnano@9.9.0(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.6(@types/node@24.19.4))(svgo@4.1.0))
@@ -2169,7 +2169,7 @@ importers:
         version: 5.0.0
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       generic-names:
         specifier: catalog:build
         version: 4.0.0
@@ -2272,7 +2272,7 @@ importers:
         version: 6.1.7
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       mocked-exports:
         specifier: catalog:build
         version: 0.1.1
@@ -2345,7 +2345,7 @@ importers:
         version: 5.0.0
       exsolve:
         specifier: catalog:build
-        version: 1.2.0
+        version: 1.3.1
       file-loader:
         specifier: catalog:webpack
         version: 6.2.0(webpack@5.113.0(cssnano@9.9.0(postcss@8.5.34))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.6(@types/node@24.19.4))(svgo@4.1.0))
@@ -8626,6 +8626,9 @@ packages:
 
   exsolve@1.2.0:
     resolution: {integrity: sha512-h1pQPR9XoeSMdntRNCjyTznaume4UpfXrULBnlkZ2CUM/G5eSa+pBByGldO5uR8dxbPC+OuJXsPPNf+JZ81ADg==}
+
+  exsolve@1.3.1:
+    resolution: {integrity: sha512-txD0+e6e5uj8ZIKtTgH4wl1ZuNgENMTx/LYtdUDZHUj0juUDGBJHG4NGL3hwoNNj362VGP6gI5KjkVniSqkm5g==}
 
   extend@3.0.2:
     resolution: {integrity: sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==}
@@ -14937,7 +14940,7 @@ snapshots:
       confbox: 0.3.2
       consola: 3.4.2
       defu: 6.1.7
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       fuzzysort: 4.0.2
       get-port-please: 3.2.0
       my-bad: 1.3.1(vite@8.4.0)
@@ -15174,7 +15177,7 @@ snapshots:
       '@nuxt/kit': link:packages/kit
       consola: 3.4.2
       defu: 6.1.7
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       fake-indexeddb: 6.2.8
       get-port-please: 3.2.0
       magic-string: 1.4.5
@@ -17557,7 +17560,7 @@ snapshots:
       confbox: 0.2.4
       defu: 6.1.7
       dotenv: 17.4.2
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       giget: 3.3.1
       jiti: 2.7.0
       ohash: 2.0.12
@@ -17572,7 +17575,7 @@ snapshots:
     dependencies:
       confbox: 0.3.2
       defu: 6.1.7
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       pathe: 2.0.3
       pkg-types: 2.4.0
       rc9: 3.1.0
@@ -18784,6 +18787,8 @@ snapshots:
   expect-type@1.4.0: {}
 
   exsolve@1.2.0: {}
+
+  exsolve@1.3.1: {}
 
   extend@3.0.2: {}
 
@@ -20765,7 +20770,7 @@ snapshots:
       esbuild: 0.28.2
       escape-string-regexp: 5.0.0
       etag: 1.8.1
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       globby: 16.2.4
       gzip-size: 7.0.0
       h3: 1.15.11
@@ -21296,7 +21301,7 @@ snapshots:
   pkg-types@2.4.0:
     dependencies:
       confbox: 0.3.2
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       pathe: 2.0.3
 
   playwright-core@1.65.2: {}
@@ -23172,7 +23177,7 @@ snapshots:
 
   unwasm@0.5.3:
     dependencies:
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       knitwork: 1.3.0
       magic-string: 0.30.21
       mlly: 1.8.2
@@ -23299,7 +23304,7 @@ snapshots:
   vite-plugin-vue-tracer@1.7.0(vite@8.4.0)(vue@3.5.47(typescript@6.0.3)):
     dependencies:
       estree-walker: 3.0.3
-      exsolve: 1.2.0
+      exsolve: 1.3.1
       magic-string: 1.4.5
       pathe: 2.0.3
       source-map-js: 1.2.4

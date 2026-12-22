@@ -5,7 +5,7 @@ import type { ModuleMeta, ModuleOptions, Nuxt, NuxtCompatibilityIssues, NuxtConf
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import { resolveModulePath, resolveModuleURL } from 'exsolve'
-import { readPackageJSON, resolvePackageDir } from '../internal/package-json.ts'
+import { readPackageJSON, tryGetPackageScope } from '../internal/package-json.ts'
 import { read as readRc, update as updateRc } from 'rc9'
 import { isGreaterThan, satisfies } from 'verkit'
 import { directoryToURL } from '../internal/esm.ts'
@@ -623,7 +623,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
     if (res !== false) {
       const moduleRoot = parsed.dir
         ? parsed.dir + parsed.name
-        : resolvePackageDir(modulePath, { try: true }) || modulePath
+        : tryGetPackageScope(modulePath)?.dir || modulePath
       nuxt.options.build.transpile.push(normalizeModuleTranspilePath(moduleRoot))
       if (moduleRoot !== nameOrPath && !localLayerModuleDirs.some(dir => isWithinDir(moduleRoot, dir))) {
         nuxt.options.modulesDir.push(join(moduleRoot, 'node_modules'))
