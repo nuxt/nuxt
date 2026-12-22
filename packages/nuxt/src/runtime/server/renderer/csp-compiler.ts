@@ -160,7 +160,7 @@ function normalizeDirectives (
   preset: CSPPreset,
   userDirectives: CSPDirectives,
   context: CompileCspContext,
-  options: { forHashMode?: boolean, defaultReportGroup?: string, nonceTargets?: CSPNonceDirective[] } = {},
+  options: { forHashMode?: boolean, defaultReportGroup?: string, nonceTargets?: Iterable<CSPNonceDirective> } = {},
 ): NormalizedDirectives {
   const merged: CSPDirectives = preset === 'strict' ? { ...STRICT_PRESET_DIRECTIVES } : {}
   const userSetScriptSrc = userDirectives['script-src'] !== undefined
@@ -247,10 +247,13 @@ function normalizeDirectives (
   }
 
   // browsers ignore `'unsafe-inline'` beside a nonce, but would apply it where a response has none, such as a cached one
-  for (const key of options.nonceTargets || []) {
-    const tokens = normalized.get(key)
+  const nonceTargets = new Set<string>(options.nonceTargets)
+  const withoutUnsafeInline = (key: string, tokens: string[]) => nonceTargets.has(key)
+    ? tokens.filter(token => token.toLowerCase() !== '\'unsafe-inline\'')
+    : tokens
+  for (const [key, tokens] of normalized) {
     if (Array.isArray(tokens)) {
-      normalized.set(key, tokens.filter(token => token.toLowerCase() !== '\'unsafe-inline\''))
+      normalized.set(key, withoutUnsafeInline(key, tokens))
     }
   }
 
@@ -287,8 +290,9 @@ function normalizeDirectives (
     const entries = Object.entries(context.moduleSources) as Array<[CSPSourceDirective, string[]]>
     // a directive created from its fallback copies the fallback's list, so fill fallbacks first
     entries.sort(([a], [b]) => fallbackDepth(a) - fallbackDepth(b))
-    for (const [key, sources] of entries) {
+    for (const [key, moduleSources] of entries) {
       if (userDirectives[key] === false) { continue }
+      const sources = withoutUnsafeInline(key, moduleSources)
       const existing = normalized.get(key)
       if (existing) {
         appendSources(existing, sources)
@@ -297,7 +301,7 @@ function normalizeDirectives (
       const parentKey = FALLBACK_DIRECTIVES[key]?.find(fallbackKey => normalized.has(fallbackKey))
       const parent = parentKey ? normalized.get(parentKey) : inheritableDefault
       if (parentKey && !allowsSources(parent)) { continue }
-      const next = Array.isArray(parent) ? [...parent] : []
+      const next = Array.isArray(parent) ? [...withoutUnsafeInline(key, parent)] : []
       appendSources(next, sources)
       normalized.set(key, next)
     }
@@ -420,11 +424,10 @@ export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileC
         return FALLBACK_DIRECTIVES[split] && options.directives[split] === undefined ? [key, split] : [key]
       })
   const ssrDirectives = normalizeDirectives(options.preset, options.directives, context, { defaultReportGroup, nonceTargets })
-  const hashDirectives = normalizeDirectives(options.preset, options.directives, context, { forHashMode: true, defaultReportGroup, nonceTargets })
+  const nonceDirectives = options.nonce === false ? new Set<CSPNonceDirective>() : getTargetDirectives(ssrDirectives, nonceTargets)
+  const hashDirectives = normalizeDirectives(options.preset, options.directives, context, { forHashMode: true, defaultReportGroup, nonceTargets: nonceDirectives })
 
-  const nonceParts = options.nonce === false
-    ? undefined
-    : buildNonceParts(ssrDirectives, getTargetDirectives(ssrDirectives, nonceTargets))
+  const nonceParts = buildNonceParts(ssrDirectives, nonceDirectives)
   const hashTargets = getTargetDirectives(hashDirectives)
   const hashHeaderTemplate = hashTargets.size > 0
     ? buildHashTemplate(hashDirectives, hashTargets, false)

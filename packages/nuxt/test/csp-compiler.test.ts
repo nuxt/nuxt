@@ -195,6 +195,44 @@ describe('compileCspPolicy', () => {
     expect(compile(['\'unsafe-inline\''], {}, true).staticHeader).toBe('script-src \'unsafe-inline\'')
   })
 
+  it('never allows unsafe-inline without a nonce in a directive that otherwise has one', () => {
+    const parse = (policy = '') => new Map(policy.split('; ').map((directive) => {
+      const [name, ...tokens] = directive.split(' ')
+      return [name!, tokens]
+    }))
+    const unsafe = '\'unsafe-inline\''
+    const directives: CSPOptions['directives'][] = [{}, { 'script-src': ['\'self\''] }, { 'script-src': [unsafe], 'style-src': [unsafe] }, { 'script-src': ['\'strict-dynamic\'', unsafe] }]
+    const moduleKeys = ['script-src', 'script-src-elem', 'script-src-attr', 'style-src', 'style-src-elem'] as const
+    let checked = 0
+
+    for (const preset of ['strict', 'none'] as const) {
+      for (const nonce of [true, { directives: ['script-src'] }, { directives: ['script-src-elem', 'style-src'] }] satisfies CSPOptions['nonce'][]) {
+        for (const own of directives) {
+          for (const key of moduleKeys) {
+            const policy = compileCspPolicy(resolveCsp({ preset, nonce, directives: own }) as ResolvedCSPOptions, {
+              dev: false,
+              https: false,
+              moduleSources: { [key]: [unsafe], 'script-src-attr': ['\'unsafe-hashes\'', ...key === 'script-src-attr' ? [unsafe] : []] },
+            })
+            const withoutNonce = [policy.hashHeaderTemplate, policy.metaTemplate].map(template => parse(template && renderHashTemplate(template, ['HASH'], ['HASH'])))
+            for (const [name, tokens] of parse(policy.nonceParts?.join('N'))) {
+              if (!tokens.includes('\'nonce-N\'')) { continue }
+              checked++
+              for (const cached of withoutNonce) {
+                expect(cached.get(name), `${name} of ${JSON.stringify({ preset, nonce, own, key })}`).toContain('HASH')
+                expect(cached.get(name)).not.toContain(unsafe)
+                if (name === 'script-src' && key !== 'script-src-attr') {
+                  expect(cached.get('script-src-attr') ?? []).not.toContain(unsafe)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(50)
+  })
+
   it('adds the nonce to a directive that module sources split from an explicit nonce target', () => {
     const compile = (directives: CSPOptions['directives']) => compileCspPolicy(
       resolveCsp({ preset: 'none', nonce: { directives: ['script-src'] }, directives }) as ResolvedCSPOptions,
