@@ -36,6 +36,7 @@ describe('dev error reporter', () => {
     const store = globalThis as Record<symbol, Promise<{ close: () => void }> | undefined>
     ;(await store[Symbol.for('nuxt:dev:error-channel')])?.close()
     delete store[Symbol.for('nuxt:dev:error-channel')]
+    delete store[Symbol.for('nuxt:dev:error-published')]
   })
 
   it('builds the report on the error as raised, then maps its stack', async () => {

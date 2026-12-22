@@ -29,6 +29,7 @@ afterEach(() => {
   delete nitroApp.ssrSourceMaps
   delete process.env[ERROR_CHANNEL_ENV]
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('nuxt:dev:error-channel')]
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('nuxt:dev:error-published')]
 })
 
 describe('module graph', () => {
