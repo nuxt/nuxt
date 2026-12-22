@@ -241,11 +241,6 @@ function useAppCookie<T> (nuxtApp: NuxtApp, name: string, _opts?: UseCookieOptio
   return created.cookie
 }
 
-/**
- * Calls share a ref when they refer to the same cookie and agree on how the ref itself behaves.
- * Every other option is taken from the most recent call. Expects resolved options, since a default
- * such as `watch` decides which ref is created.
- */
 let nextCookieInstanceId = 1
 const cookieInstanceIds = /* @__PURE__ */ new WeakMap<$Cookie<any>, number>()
 function getCookieInstanceId (instance: CookieInstance | undefined) {
@@ -261,19 +256,24 @@ function getCookieInstanceId (instance: CookieInstance | undefined) {
 const serverImperativeWrites = /* @__PURE__ */ new WeakMap<NuxtApp, Record<string, number>>()
 let internalServerWrite = false
 
-function recordImperativeServerWrite (nuxtApp: NuxtApp, name: string) {
+function recordImperativeServerWrite (nuxtApp: NuxtApp, key: string) {
   let seqs = serverImperativeWrites.get(nuxtApp)
   if (!seqs) {
     seqs = {}
     serverImperativeWrites.set(nuxtApp, seqs)
   }
-  seqs[name] = (seqs[name] ?? 0) + 1
+  seqs[key] = (seqs[key] ?? 0) + 1
 }
 
-function getImperativeServerWriteSeq (nuxtApp: NuxtApp, name: string) {
-  return serverImperativeWrites.get(nuxtApp)?.[name] ?? 0
+function getImperativeServerWriteSeq (nuxtApp: NuxtApp, key: string) {
+  return serverImperativeWrites.get(nuxtApp)?.[key] ?? 0
 }
 
+/**
+ * Calls share a ref when they refer to the same cookie and agree on how the ref itself behaves.
+ * Every other option is taken from the most recent call. Expects resolved options, since a default
+ * such as `watch` decides which ref is created.
+ */
 function sharedCookieKey (name: string, opts: UseCookieOptions<any>) {
   return [
     cookieKey(name, opts),
@@ -331,7 +331,8 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   let sync: CreatedCookie<T>['sync'] = () => {}
 
   let assignedSinceWrite = false
-  let lastImperativeSeq = import.meta.server ? getImperativeServerWriteSeq(nuxtApp, name) : 0
+  const serverKey = import.meta.server ? cookieKey(name, opts) : ''
+  let lastImperativeSeq = import.meta.server ? getImperativeServerWriteSeq(nuxtApp, serverKey) : 0
   let valueAtLastServerTouch: unknown = klona(cookieValue)
 
   const isExpiring = import.meta.client && !!(opts.expires || (delay && !hasExpired))
@@ -342,7 +343,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
     : import.meta.server
       ? cookieServerRef<T | undefined>(name, cookieValue, opts, nuxtApp, (newValue) => {
           assignedSinceWrite = true
-          lastImperativeSeq = getImperativeServerWriteSeq(nuxtApp, name)
+          lastImperativeSeq = getImperativeServerWriteSeq(nuxtApp, serverKey)
           valueAtLastServerTouch = klona(newValue)
         })
       : ref<T | undefined>(cookieValue)
@@ -447,7 +448,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
         return
       }
 
-      if (getImperativeServerWriteSeq(nuxtApp, name) > lastImperativeSeq && isEqual(cookie.value, valueAtLastServerTouch)) {
+      if (getImperativeServerWriteSeq(nuxtApp, serverKey) > lastImperativeSeq && isEqual(cookie.value, valueAtLastServerTouch)) {
         return
       }
 
@@ -934,7 +935,7 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
         return
       }
       if (!internalServerWrite) {
-        recordImperativeServerWrite(nuxtApp, name)
+        recordImperativeServerWrite(nuxtApp, cookieKey(name, writeOpts))
       }
       writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, writeOpts)
       updateServerCookieJar(nuxtApp, name, expired ? undefined : encoded)

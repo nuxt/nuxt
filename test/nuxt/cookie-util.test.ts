@@ -200,6 +200,11 @@ describe('$cookie', () => {
     expect(expires).toHaveBeenCalledTimes(1)
     expect(writes.at(-1)).toBe('util-exp=value; Path=/; Expires=Thu, 01 Jan 2099 00:00:00 GMT')
 
+    expires.mockReturnValue(new Date('2099-01-02T00:00:00.000Z'))
+    instance.set('util-exp', 'value')
+    expect(expires).toHaveBeenCalledTimes(2)
+    expect(writes.at(-1)).toBe('util-exp=value; Path=/; Expires=Fri, 02 Jan 2099 00:00:00 GMT')
+
     instance.remove('util-exp')
     expect(writes.at(-1)).toBe('util-exp=; Max-Age=0; Path=/')
     writes.restore()

@@ -133,14 +133,27 @@ describe('useCookie in a streamed render', () => {
     mutated.value = 'from-ref'
     $cookie.remove('override-mutated')
 
+    const finalRef = useCookie('util-then-ref')
+    finalRef.value = 'from-ref'
     $cookie.set('util-then-ref', 'from-util')
-    useCookie('util-then-ref').value = 'from-ref'
+    finalRef.value = 'from-ref'
 
     await finishRender()
 
     expect(setCookies()).toEqual([
       'override-default=from-util; Path=/',
       'util-then-ref=from-ref; Path=/',
+    ])
+  })
+
+  it('preserves pending SSR cookies at a different path when an imperative write shares the name', async () => {
+    useCookie('preference', { path: '/', default: () => 'root' })
+    $cookie.set('preference', 'scoped', { path: '/scoped' })
+    await finishRender()
+
+    expect(setCookies().sort()).toEqual([
+      'preference=root; Path=/',
+      'preference=scoped; Path=/scoped',
     ])
   })
 
