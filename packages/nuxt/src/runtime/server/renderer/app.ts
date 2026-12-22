@@ -9,6 +9,7 @@ import type { NuxtRendererOptions, NuxtRequestState, RendererEvent } from './run
 import { urlHash } from './url'
 import { mergeHeaders } from './headers'
 import { captureError } from './error-page'
+import { resolveSourceDateEpoch } from './source-date-epoch'
 
 const PRERENDER_NO_SSR_ROUTES = new Set<string>(NUXT_PRERENDER_NO_SSR_ROUTES)
 
@@ -48,7 +49,7 @@ export function createSSRContext (options: NuxtRendererOptions, event: RendererE
     if (sharedDataCache) {
       ssrContext['~sharedPrerenderCache'] = sharedDataCache
     }
-    ssrContext.payload.prerenderedAt = Date.now()
+    ssrContext.payload.prerenderedAt = resolveSourceDateEpoch() ?? Date.now()
   }
 
   return ssrContext
