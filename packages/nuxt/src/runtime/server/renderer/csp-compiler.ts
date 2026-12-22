@@ -443,6 +443,11 @@ export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileC
       const tokens = key === 'script-src' ? hashDirectives.get(key) : ssrDirectives.get(key)
       if (tokens === undefined || allowsSources(tokens)) {
         eligible.push(key)
+        // module sources can split `script-src-elem` from `script-src`, which then applies to `<script>` in its place
+        const split = `${key}-elem` as CSPSourceDirective
+        if (options.directives[split] === undefined && hashDirectives.has(split)) {
+          eligible.push(split)
+        }
       }
     }
     if (eligible.length) {

@@ -311,7 +311,7 @@ export function withRuntimeCdnOrigin (
     const name = tokens[0]!
     if (!targets.has(name)) { continue }
     hasConnectSrc ||= name === 'connect-src'
-    if ((name === 'script-src' && tokens.includes('\'strict-dynamic\'')) || tokens.includes(origin)) {
+    if ((name.startsWith('script-src') && tokens.includes('\'strict-dynamic\'')) || tokens.includes(origin)) {
       continue
     }
     parts[i] += ` ${origin}`

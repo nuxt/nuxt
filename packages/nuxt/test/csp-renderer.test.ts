@@ -429,6 +429,21 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     expect(expanded).toContain('font-src \'self\' data: https://build.cdn.test https://runtime.cdn.test')
     expect(expanded).toContain('connect-src \'self\' https://build.cdn.test https://runtime.cdn.test')
 
+    const tokensOf = (options: Parameters<typeof resolveCsp>[0], name: string) => {
+      const elemPolicy = compileCspPolicy(resolveCsp(options) as ResolvedCSPOptions, {
+        dev: false,
+        https: false,
+        moduleSources: { 'script-src-elem': ['https://module.test'], 'style-src-elem': ['https://module.test'] },
+      })
+      const header = elemPolicy.nonceParts?.join('N') ?? renderHashTemplate(elemPolicy.hashHeaderTemplate!, [], [])
+      return withRuntimeCdnOrigin(header, 'https://runtime.cdn.test', elemPolicy).split('; ').find(directive => directive.startsWith(`${name} `))
+    }
+    expect(tokensOf({ nonce: false }, 'script-src-elem')).toBe('script-src-elem \'self\' https://module.test https://runtime.cdn.test')
+    expect(tokensOf({ nonce: false }, 'style-src-elem')).toBe('style-src-elem \'self\' https://module.test https://runtime.cdn.test')
+    expect(tokensOf(true, 'script-src-elem')).toBe('script-src-elem \'strict-dynamic\' https://module.test \'nonce-N\'')
+    expect(tokensOf(true, 'style-src-elem')).toBe('style-src-elem \'self\' https://module.test \'nonce-N\' https://runtime.cdn.test')
+    expect(tokensOf({ nonce: false, directives: { 'script-src-elem': ['\'self\''] } }, 'script-src-elem')).toBe('script-src-elem \'self\' https://module.test')
+
     const prefixCollision = withRuntimeCdnOrigin(
       'img-src \'self\' https://cdn.example.com.evil.test',
       'https://cdn.example.com/assets',
