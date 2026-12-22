@@ -293,6 +293,8 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
       const refreshed = page.waitForResponse(response => response.url().includes('/__nuxt_island/RouteComponent'))
       await page.locator('#island-context-refresh').click()
       expect((await refreshed).status()).toBe(200)
+      await page.waitForLoadState('networkidle')
+      expect(await page.textContent('body')).toContain('Route: /island-context')
     } finally {
       await page.close()
     }
