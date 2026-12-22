@@ -1002,6 +1002,22 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect((await buildOnce(overrides)).built).toStrictEqual([])
   })
 
+  it('should keep files that a module writes to `buildDir` before the build on a cache hit', async () => {
+    let contents = 'first'
+    const overrides: NuxtConfig = {
+      nitro: { preset: 'node-server' },
+      hooks: {
+        'build:before': () => writeFile(join(useNuxt().options.buildDir, 'written.txt'), contents),
+      },
+    }
+    await buildOnce(overrides)
+
+    contents = 'second'
+    const { built, nuxt } = await buildOnce(overrides)
+    expect(built).not.toContain('client')
+    expect(await readFile(join(nuxt.options.buildDir, 'written.txt'), 'utf-8')).toBe('second')
+  })
+
   it('should build when the cached `buildDir` cannot be restored', async () => {
     const overrides: NuxtConfig = {
       nitro: { preset: 'node-server' },

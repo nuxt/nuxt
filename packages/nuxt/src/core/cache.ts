@@ -82,6 +82,7 @@ export async function getVueHash (nuxt: Nuxt) {
   let clientState: Record<string, unknown> | undefined
   let clientEntries: TarEntries | undefined
   let buildDirEntries: TarEntries | undefined
+  let buildDirStats: Map<string, string | undefined> | undefined
   let serverCache: { key: string, environment: string } | undefined
   let serverRestored = false
   let serverArchive: Promise<Uint8Array | undefined> | undefined
@@ -96,7 +97,12 @@ export async function getVueHash (nuxt: Nuxt) {
   }
 
   async function restoreBuildDir (start = Date.now()) {
-    if (!await restoreEntries(nuxt.options.buildDir, buildDirEntries!)) {
+    let entries = buildDirEntries!
+    if (buildDirStats) {
+      const stats = await statEntries(nuxt.options.buildDir, entries)
+      entries = entries.filter(({ header }) => stats.get(header.name) === buildDirStats!.get(header.name))
+    }
+    if (!await restoreEntries(nuxt.options.buildDir, entries)) {
       return false
     }
     consola.success(`Restored Vue client and server builds from cache in \`${Date.now() - start}ms\`.`)
@@ -190,14 +196,16 @@ export async function getVueHash (nuxt: Nuxt) {
       if (!buildDirEntries) {
         return false
       }
-      // otherwise nothing is restored until the resolved Vite config is known to match, and the ssr
-      // build may still run, and has to provide the outputs derived from it
-      if (!cachesClientAssets) {
-        if (!await restoreBuildDir(start)) {
-          return false
-        }
-        await restoreBuildOutputs(nuxt)
+      if (cachesClientAssets) {
+        // nothing is restored until the resolved Vite config is known to match, and files written
+        // before then, such as in `build:before`, take precedence over the cached ones
+        buildDirStats = await statEntries(nuxt.options.buildDir, buildDirEntries)
+        return true
       }
+      if (!await restoreBuildDir(start)) {
+        return false
+      }
+      await restoreBuildOutputs(nuxt)
       return true
     },
     /**
@@ -1081,6 +1089,14 @@ async function readTar (cacheFile: string): Promise<TarEntries | undefined> {
   } catch (err) {
     buildDiagnostics.NUXT_B1011({ file: cacheFile, cause: err })
   }
+}
+
+/** The size and modification time of the file at the path of each entry, if there is one. */
+async function statEntries (cwd: string, files: TarEntries): Promise<Map<string, string | undefined>> {
+  return new Map(await mapConcurrent(files, async ({ header }) => {
+    const stats = await stat(resolve(cwd, header.name)).catch(() => undefined)
+    return [header.name, stats && `${stats.mtimeMs}:${stats.size}`] as const
+  }))
 }
 
 async function restoreEntries (cwd: string, files: TarEntries): Promise<boolean> {
