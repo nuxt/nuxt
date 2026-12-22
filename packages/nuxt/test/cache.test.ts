@@ -1007,15 +1007,19 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     const overrides: NuxtConfig = {
       nitro: { preset: 'node-server' },
       hooks: {
-        'build:before': () => writeFile(join(useNuxt().options.buildDir, 'written.txt'), contents),
+        'build:before': async () => {
+          const file = join(useNuxt().options.buildDir, 'written.txt')
+          await writeFile(file, contents)
+          await utimes(file, 1700000000, 1700000000)
+        },
       },
     }
     await buildOnce(overrides)
 
-    contents = 'second'
+    contents = 'other'
     const { built, nuxt } = await buildOnce(overrides)
     expect(built).not.toContain('client')
-    expect(await readFile(join(nuxt.options.buildDir, 'written.txt'), 'utf-8')).toBe('second')
+    expect(await readFile(join(nuxt.options.buildDir, 'written.txt'), 'utf-8')).toBe('other')
   })
 
   it('should miss the cache when an alias moves from a custom `typesDir` to `buildDir`', async () => {

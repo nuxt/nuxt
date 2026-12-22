@@ -1091,11 +1091,11 @@ async function readTar (cacheFile: string): Promise<TarEntries | undefined> {
   }
 }
 
-/** The size and modification time of the file at the path of each entry, if there is one. */
+/** The size and change time (which cannot be set, unlike `mtime`) of the file at the path of each entry, if there is one. */
 async function statEntries (cwd: string, files: TarEntries): Promise<Map<string, string | undefined>> {
   return new Map(await mapConcurrent(files, async ({ header }) => {
     const stats = await stat(resolve(cwd, header.name)).catch(() => undefined)
-    return [header.name, stats && `${stats.mtimeMs}:${stats.size}`] as const
+    return [header.name, stats && `${stats.ctimeMs}:${stats.size}`] as const
   }))
 }
 
