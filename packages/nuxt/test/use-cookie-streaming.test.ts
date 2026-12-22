@@ -218,6 +218,16 @@ describe('useCookie in a streamed render', () => {
     expect($cookie.has('external')).toBe(true)
   })
 
+  it('scopes refresh tracking by path so assigning one ref does not refresh another path', async () => {
+    const root = useCookie('refreshed', { path: '/', refresh: true, maxAge: 60 })
+    useCookie('refreshed', { path: '/admin', refresh: true, maxAge: 60 })
+    root.value = 'A'
+
+    await finishRender()
+
+    expect(setCookies()).toEqual(['refreshed=A; Max-Age=60; Path=/'])
+  })
+
   it('omits inherited expires when removing a cookie on the server', () => {
     const scoped = $cookie.create({ expires: new Date('2099-01-01T00:00:00.000Z') })
     scoped.remove('shared')

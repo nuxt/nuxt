@@ -481,7 +481,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       ) { return }
 
       nuxtApp._cookiesChanged ||= {}
-      if (valueIsSame && opts.refresh && !assignedAfterImperative && !nuxtApp._cookiesChanged[name]) {
+      if (valueIsSame && opts.refresh && !assignedAfterImperative && !nuxtApp._cookiesChanged[serverKey]) {
         return
       }
 
@@ -864,7 +864,7 @@ function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookie
 
         onAssign(newValue)
         nuxtApp._cookiesChanged ||= {}
-        nuxtApp._cookiesChanged[name] = true
+        nuxtApp._cookiesChanged[cookieKey(name, opts)] = true
         internalRef.value = newValue
         trigger()
       },
