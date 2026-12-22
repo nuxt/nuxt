@@ -208,6 +208,16 @@ describe('useCookie in a streamed render', () => {
     ])
   })
 
+  it('does not miss an externally appended Set-Cookie header when replacing an earlier cookie', () => {
+    $cookie.set('first', '1')
+    nuxtApp.ssrContext.event.res.headers.append('set-cookie', 'external=from-middleware; Path=/')
+    $cookie.set('first', '2')
+
+    expect($cookie.get('first')).toBe('2')
+    expect($cookie.get('external')).toBe('from-middleware')
+    expect($cookie.has('external')).toBe(true)
+  })
+
   it('omits inherited expires when removing a cookie on the server', () => {
     const scoped = $cookie.create({ expires: new Date('2099-01-01T00:00:00.000Z') })
     scoped.remove('shared')

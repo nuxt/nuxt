@@ -970,6 +970,7 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
         }
         return
       }
+      readServerCookieJar(nuxtApp)
       writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, writeOpts)
       if (!internalServerWrite) {
         recordImperativeServerWrite(nuxtApp, cookieKey(name, writeOpts))
