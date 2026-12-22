@@ -51,21 +51,32 @@ const postTemplates = new Set([
   defaultTemplates.nuxtConfigTemplate.filename,
 ])
 
-export function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?: (template: ResolvedNuxtTemplate<any>) => boolean } = {}) {
+interface GenerateOptions {
+  filter?: (template: ResolvedNuxtTemplate<any>) => boolean
+  /** Set to `false` to compile the templates the app already has, without resolving the app again. */
+  resolve?: boolean
+}
+
+export function generateApp (nuxt: Nuxt, app: NuxtApp, options: GenerateOptions = {}) {
   return runWithNuxtContext(nuxt, () => generateAppInContext(nuxt, app, options))
 }
 
-async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, options: { filter?: (template: ResolvedNuxtTemplate<any>) => boolean }) {
+async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { resolve: shouldResolve = true, ...options }: GenerateOptions) {
   const generateStart = performance.now()
-  await resolveApp(nuxt, app)
-  const resolvedAt = performance.now()
+  let resolvedAt = generateStart
+  let scannedAt = generateStart
 
-  app.templates = Object.values(defaultTemplates).concat(nuxt.options.build.templates)
+  if (shouldResolve) {
+    await resolveApp(nuxt, app)
+    resolvedAt = performance.now()
 
-  await nuxt.callHook('app:templates', app)
-  const scannedAt = performance.now()
+    app.templates = Object.values(defaultTemplates).concat(nuxt.options.build.templates)
 
-  app.templates = app.templates.map(tmpl => normalizeTemplate(tmpl, nuxt.options.buildDir))
+    await nuxt.callHook('app:templates', app)
+    scannedAt = performance.now()
+
+    app.templates = app.templates.map(tmpl => normalizeTemplate(tmpl, nuxt.options.buildDir))
+  }
 
   // compile plugins first as they are needed within the nuxt.vfs
   // in order to annotate templated plugins
