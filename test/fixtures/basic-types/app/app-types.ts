@@ -850,26 +850,38 @@ describe('composables', () => {
     expectTypeOf(useState('test', () => ref('hello'))).toEqualTypeOf<Ref<string>>()
     expectTypeOf(useState('test', () => 'hello')).toEqualTypeOf<Ref<string>>()
 
-    expectTypeOf(useCookie('test', { default: () => ref(500) })).toEqualTypeOf<Ref<number>>()
-    expectTypeOf(useCookie('test', { default: () => 500 })).toEqualTypeOf<Ref<number>>()
-    useCookie<number | null>('test').value = null
+    expectTypeOf(useCookie('test', { default: () => ref('500') })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie('test', { default: () => '500' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => ref(500) })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { decode: Number })).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(useCookie('test', { ...jsonCookieSerializer, default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    useCookie<string | null>('test').value = null
 
     expectTypeOf(createUseCookie()('test')).toEqualTypeOf<CookieRef<string | null | undefined>>()
     expectTypeOf(createUseCookie(legacyCookieSerializer)('test')).toEqualTypeOf<CookieRef<any>>()
-    expectTypeOf(createUseCookie({ decode: v => v ? v.split(',') : [] })('test')).toEqualTypeOf<CookieRef<string[]>>()
+    expectTypeOf(createUseCookie(jsonCookieSerializer)('test', { default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(createUseCookie({ decode: v => v ? v.split(',') : [] })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(createUseCookie({ decode: v => v ? v.split(',') : [] })('test', { default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
     expectTypeOf(createUseCookie<unknown>(legacyCookieSerializer)('test')).toEqualTypeOf<CookieRef<unknown>>()
-    expectTypeOf(createUseCookie<unknown>(legacyCookieSerializer)<number>('test')).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(createUseCookie<unknown>(legacyCookieSerializer)<number>('test')).toEqualTypeOf<CookieRef<number | undefined>>()
     expectTypeOf(createUseCookie<unknown>(legacyCookieSerializer)('test', { default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
     expectTypeOf(createUseCookie<unknown>(legacyCookieSerializer)('test', { readonly: true })).toEqualTypeOf<Readonly<CookieRef<unknown>>>()
+    expectTypeOf(createUseCookie({ readonly: true })('test')).toEqualTypeOf<Readonly<CookieRef<string | null | undefined>>>()
+    expectTypeOf(createUseCookie({ readonly: true })('test', { readonly: false })).toEqualTypeOf<CookieRef<string | null | undefined>>()
 
     expectTypeOf($cookie.get('test')).toEqualTypeOf<string | null | undefined>()
-    expectTypeOf($cookie.get('test', { default: () => 500 })).toEqualTypeOf<number>()
+    expectTypeOf($cookie.get('test', { default: () => '500' })).toEqualTypeOf<string>()
+    expectTypeOf($cookie.get('test', { decode: Number, default: () => 500 })).toEqualTypeOf<number>()
+    expectTypeOf($cookie.get('test', { ...jsonCookieSerializer, default: () => ({ a: 1 }) })).toEqualTypeOf<{ a: number }>()
     expectTypeOf($cookie.create(legacyCookieSerializer).get('test')).toEqualTypeOf<any>()
+    expectTypeOf($cookie.create(jsonCookieSerializer).get('test')).toEqualTypeOf<any>()
     const listCookie = $cookie.create({ decode: v => v ? v.split(',') : [], encode: (v: string[]) => v.join(',') })
     expectTypeOf(listCookie.get('test')).toEqualTypeOf<string[] | undefined>()
     expectTypeOf(listCookie.getAll()).toEqualTypeOf<Record<string, string[] | undefined>>()
     expectTypeOf(listCookie.create({ maxAge: 60 }).get('test')).toEqualTypeOf<string[] | undefined>()
-    expectTypeOf(listCookie.get<number>('test')).toEqualTypeOf<number | undefined>()
+    // @ts-expect-error decodes to string[]
+    listCookie.get<number>('test')
     listCookie.onChange('test', value => expectTypeOf(value).toEqualTypeOf<string[] | undefined>())
     expectTypeOf($cookie.onChange('test', () => {})).toEqualTypeOf<() => void>()
     listCookie.set('test', ['a'])
@@ -878,15 +890,25 @@ describe('composables', () => {
     listCookie.set('test', 1)
     // @ts-expect-error not a string
     $cookie.set('test', 1)
+    // @ts-expect-error not a string without encode
     $cookie.set<number>('test', 1)
+    $cookie.set('test', 1, { encode: String })
     const typedCookie = $cookie.create<unknown>(legacyCookieSerializer)
     expectTypeOf(typedCookie.get('test')).toEqualTypeOf<unknown>()
 
+    const $prefs = $cookie.create({ maxAge: 60, expires: () => new Date() })
+    const $jsonCookie = $cookie.create(jsonCookieSerializer)
     expectTypeOf(useCookie('test', { $cookie })).toEqualTypeOf<CookieRef<string | null | undefined>>()
-    expectTypeOf(useCookie('test', { $cookie: listCookie })).toEqualTypeOf<CookieRef<string[]>>()
+    expectTypeOf(useCookie('test', { $cookie: $prefs, default: () => 'light' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie<'light' | 'dark'>('test', { $cookie: $prefs })).toEqualTypeOf<CookieRef<'light' | 'dark' | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: $prefs, encode: (v: number) => String(v), decode: v => Number(v), default: () => 0 })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { $cookie: $jsonCookie, default: () => ({ score: -1 }) })).toEqualTypeOf<CookieRef<{ score: number }>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie })).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie, default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
     expectTypeOf(useCookie('test', { $cookie: typedCookie })).toEqualTypeOf<CookieRef<unknown>>()
-    expectTypeOf(useCookie('test', { $cookie: listCookie, readonly: true })).toEqualTypeOf<Readonly<CookieRef<string[]>>>()
-    expectTypeOf(createUseCookie({ $cookie: listCookie })('test')).toEqualTypeOf<CookieRef<string[]>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie, readonly: true })).toEqualTypeOf<Readonly<CookieRef<string[] | undefined>>>()
+    expectTypeOf(createUseCookie({ $cookie: listCookie })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(createUseCookie({ $cookie: listCookie })('test', { default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
 
     expectTypeOf(useAsyncData('test', () => Promise.resolve(500), { default: () => ref(500) }).data).toEqualTypeOf<Ref<number>>()
     expectTypeOf(useAsyncData('test', () => Promise.resolve(500), { default: () => 500 }).data).toEqualTypeOf<Ref<number>>()
@@ -897,9 +919,53 @@ describe('composables', () => {
     expectTypeOf(useFetch('/api/hello', { default: () => 500 }).data).toEqualTypeOf<Ref<string | number>>()
   })
 
+  it('only allows non-string cookie values with a matching decoder', () => {
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => ref(500) })
+    // @ts-expect-error read back as a string
+    useCookie<number>('test')
+    // @ts-expect-error read back as a string
+    useCookie<{ a: number }>('test', { default: () => ({ a: 1 }) })
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => 500, readonly: true })
+    // @ts-expect-error read back as a string
+    useCookie('test', { encode: (value: number) => String(value), default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie('test', { $cookie: $cookie.create({ maxAge: 60 }), default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie<number>('test', { $cookie: $cookie.create({ maxAge: 60 }) })
+
+    expectTypeOf(useCookie<'a' | 'b'>('test')).toEqualTypeOf<CookieRef<'a' | 'b' | undefined>>()
+    expectTypeOf(useCookie('test', { default: () => '500', readonly: true })).toEqualTypeOf<Readonly<CookieRef<string>>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => 500, readonly: true })).toEqualTypeOf<Readonly<CookieRef<number>>>()
+    expectTypeOf(useCookie<number>('test', legacyCookieSerializer)).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(useCookie<{ a: number }>('test', { ...legacyCookieSerializer, default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(useCookie('test', { $cookie: $cookie.create({ decode: Number }), default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
+
+    // @ts-expect-error read back as a string
+    createUseCookie()('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    createUseCookie({ maxAge: 60 })<number>('test')
+    expectTypeOf(createUseCookie({ decode: Number })('test')).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(createUseCookie(legacyCookieSerializer)<number>('test')).toEqualTypeOf<CookieRef<number | undefined>>()
+
+    // @ts-expect-error read back as a string
+    $cookie.get('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    $cookie.get<number>('test')
+    // @ts-expect-error read back as a string
+    $cookie.create({ maxAge: 60 }).get('test', { default: () => 500 })
+    expectTypeOf($cookie.create({ decode: Number }).get('test', { default: () => 500 })).toEqualTypeOf<number>()
+    expectTypeOf($cookie.create(legacyCookieSerializer).get('test', { default: () => 500 })).toEqualTypeOf<number>()
+  })
+
   it('enforces readonly cookies', () => {
     // @ts-expect-error readonly cookie
     useCookie('test', { readonly: true }).value = 'thing'
+    // @ts-expect-error readonly cookie from factory
+    createUseCookie({ readonly: true })('test').value = 'thing'
   })
 
   it('correct types when using ResT type-assertion with default function', () => {

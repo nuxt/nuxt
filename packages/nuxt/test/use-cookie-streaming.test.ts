@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHooks } from 'hookable'
-import type { useCookie as UseCookie } from '../src/app/composables/cookie.ts'
+import type { $cookie as DollarCookie, jsonCookieSerializer as JsonCookieSerializer, useCookie as UseCookie } from '../src/app/composables/cookie.ts'
 
 const nuxtApp = vi.hoisted(() => ({} as Record<string, any>))
 
@@ -14,12 +14,14 @@ vi.mock('../src/app/composables/ssr', () => ({
 }))
 
 let useCookie: typeof UseCookie
+let $cookie: typeof DollarCookie
+let jsonCookieSerializer: typeof JsonCookieSerializer
 
 beforeAll(async () => {
   vi.stubGlobal('__TEST_SERVER__', true)
   vi.stubGlobal('__TEST_DEV__', true)
   vi.stubGlobal('__TEST_TEST__', true)
-  ;({ useCookie } = await import('../src/app/composables/cookie.ts'))
+  ;({ useCookie, $cookie, jsonCookieSerializer } = await import('../src/app/composables/cookie.ts'))
 })
 
 afterAll(() => {
@@ -42,6 +44,7 @@ describe('useCookie in a streamed render', () => {
     warn.mockClear()
     for (const key in nuxtApp) { delete nuxtApp[key] }
     nuxtApp.hooks = createHooks()
+    nuxtApp.runWithContext = (fn: () => any) => fn()
     nuxtApp.ssrContext = {
       event: {
         req: new Request('http://localhost/', { headers: { cookie: 'shared=A; refreshed=A' } }),
@@ -62,10 +65,10 @@ describe('useCookie in a streamed render', () => {
   })
 
   it('reports an object cookie mutated after the headers are sent', async () => {
-    const cookie = useCookie<{ count: number }>('object')
+    const cookie = useCookie<{ count: number }>('object', jsonCookieSerializer)
     cookie.value = { count: 1 }
     sendHeaders()
-    cookie.value.count = 2
+    cookie.value!.count = 2
     await finishRender()
 
     expect(setCookies()).toEqual([`object=${encodeURIComponent('{"count":1}')}; Path=/`])
@@ -100,5 +103,51 @@ describe('useCookie in a streamed render', () => {
     expect(unchanged.value).toBe('A')
     expect(setCookies()).toEqual(['shared=B; Path=/', 'refreshed=A; Path=/'])
     expect(lateWrites()).toBe(0)
+  })
+
+  it('reports imperative $cookie writes made after the headers are sent', () => {
+    sendHeaders()
+    $cookie.set('late-set', 'B')
+    $cookie.remove('shared')
+
+    expect(setCookies()).toEqual([])
+    expect(lateWrites()).toBe(2)
+    expect($cookie.has('late-set')).toBe(false)
+    expect($cookie.get('shared')).toBe('A')
+  })
+
+  it.each([{ maxAge: 0 }, { expires: new Date(0) }])('does not retain expired imperative writes in the server jar: %o', (options) => {
+    $cookie.set('expired-jar', 'live')
+    $cookie.set('expired-jar', 'expired', options)
+
+    expect($cookie.has('expired-jar')).toBe(false)
+    expect($cookie.get('expired-jar')).toBeUndefined()
+  })
+
+  it('does not let an earlier useCookie write overwrite a later $cookie.set or $cookie.remove', async () => {
+    const withDefault = useCookie('override-default', { default: () => 'default' })
+    expect(withDefault.value).toBe('default')
+    $cookie.set('override-default', 'from-util')
+
+    const mutated = useCookie('override-mutated')
+    mutated.value = 'from-ref'
+    $cookie.remove('override-mutated')
+
+    $cookie.set('util-then-ref', 'from-util')
+    useCookie('util-then-ref').value = 'from-ref'
+
+    await finishRender()
+
+    expect(setCookies()).toEqual([
+      'override-default=from-util; Path=/',
+      'util-then-ref=from-ref; Path=/',
+    ])
+  })
+
+  it('omits inherited expires when removing a cookie on the server', () => {
+    const scoped = $cookie.create({ expires: new Date('2099-01-01T00:00:00.000Z') })
+    scoped.remove('shared')
+
+    expect(setCookies()).toEqual(['shared=; Max-Age=0; Path=/'])
   })
 })

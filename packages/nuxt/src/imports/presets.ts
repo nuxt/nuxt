@@ -68,7 +68,7 @@ const granularAppPresets: InlinePreset[] = [
     from: '#build/fetch',
   },
   {
-    imports: ['useCookie', 'createUseCookie', 'refreshCookie', '$cookie', 'legacyCookieSerializer'],
+    imports: ['useCookie', 'createUseCookie', 'refreshCookie', '$cookie', 'jsonCookieSerializer', 'legacyCookieSerializer'],
     from: '#app/composables/cookie',
   },
   {

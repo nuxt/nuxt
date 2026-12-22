@@ -35,6 +35,11 @@ if (import.meta.server) {
   results.value.prefixedRef = useCookie('util-prefixed', { $cookie: prefixed }).value
   useCookie('util-prefixed-ref', { $cookie: prefixed }).value = 'from-ref'
 
+  $cookie.set('util-expired', 'live')
+  $cookie.set('util-expired', 'gone', { maxAge: 0 })
+  results.value.hasAfterExpired = $cookie.has('util-expired')
+  results.value.getAfterExpired = $cookie.get('util-expired') ?? 'empty'
+
   results.value.allKeys = Object.keys($cookie.getAll()).filter(key => key.startsWith('util-')).sort()
 }
 </script>

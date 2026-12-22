@@ -1,8 +1,8 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick } from 'vue'
-import { $cookie } from '#app/composables/cookie'
+import { $cookie, jsonCookieSerializer } from '#app/composables/cookie'
 
 function clearCookies () {
   for (const name of Object.keys($cookie.getAll())) {
@@ -39,17 +39,37 @@ describe('$cookie', () => {
     $cookie.set('util-shared', '"quoted"')
     expect(useCookie('util-shared').value).toBe('"quoted"')
 
-    $cookie.set<number>('util-shared-number', 42)
+    $cookie.set('util-shared-number', 42, { encode: String })
     expect(useCookie('util-shared-number').value).toBe('42')
   })
 
   it('should not serialize values as JSON by default', () => {
     const writes = captureCookieWrites()
     $cookie.set('util-plain', 'true')
-    $cookie.set<{ a: number }>('util-plain-object', { a: 1 })
+    $cookie.set('util-plain-object', { a: 1 } as any)
     expect([...writes]).toEqual(['util-plain=true; Path=/', 'util-plain-object=%5Bobject%20Object%5D; Path=/'])
     expect($cookie.get('util-plain')).toBe('true')
     writes.restore()
+  })
+
+  it('should support jsonCookieSerializer', () => {
+    const json = $cookie.create(jsonCookieSerializer)
+    json.set('util-json-obj', { a: 1, nested: [true, 0] })
+    json.set('util-json-num', 42)
+    json.set('util-json-bool', false)
+    json.set('util-json-str', '42')
+
+    expect(json.get('util-json-obj')).toEqual({ a: 1, nested: [true, 0] })
+    expect(json.get('util-json-num')).toBe(42)
+    expect(json.get('util-json-bool')).toBe(false)
+    expect(json.get('util-json-str')).toBe('42')
+
+    $cookie.set('util-json-invalid', 'not-json')
+    expect(json.get('util-json-invalid')).toBeUndefined()
+    expect(json.get('util-json-invalid', { default: () => ({ fallback: true }) })).toEqual({ fallback: true })
+
+    const useJsonCookie = createUseCookie(jsonCookieSerializer)
+    expect(useJsonCookie('util-json-obj').value).toEqual({ a: 1, nested: [true, 0] })
   })
 
   it('should support the legacy JSON serializer', () => {
@@ -85,7 +105,20 @@ describe('$cookie', () => {
     stop()
     dispatch([{ name: 'util-change', value: 'after-stop' }])
 
-    expect(values).toEqual(['a b', null])
+    expect(values).toEqual(['a b', undefined])
+  })
+
+  it('should pass undefined without invoking decode when a cookie is deleted', () => {
+    const decode = vi.fn((value: string | null | undefined) => Number(value))
+    const values: unknown[] = []
+    const stop = $cookie.onChange('util-change-number', value => values.push(value), { decode })
+
+    cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [{ name: 'util-change-number', value: '42' }], deleted: [] }))
+    cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [], deleted: [{ name: 'util-change-number' }] }))
+    stop()
+
+    expect(values).toEqual([42, undefined])
+    expect(decode).toHaveBeenCalledTimes(1)
   })
 
   it('should stop onChange listeners with the current effect scope', () => {
@@ -156,6 +189,20 @@ describe('$cookie', () => {
     expect(useCookie('util-ref', { $cookie: prefixed }).value).toBe('hi')
 
     expect(useCookie('util-ref', { $cookie: prefixed, decode: v => v }).value).toBe('x-hi')
+  })
+
+  it('should support dynamic expires getters on $cookie and omit expires on remove', () => {
+    const writes = captureCookieWrites()
+    const expires = vi.fn(() => new Date('2099-01-01T00:00:00.000Z'))
+    const instance = $cookie.create({ expires })
+
+    instance.set('util-exp', 'value')
+    expect(expires).toHaveBeenCalledTimes(1)
+    expect(writes.at(-1)).toBe('util-exp=value; Path=/; Expires=Thu, 01 Jan 2099 00:00:00 GMT')
+
+    instance.remove('util-exp')
+    expect(writes.at(-1)).toBe('util-exp=; Max-Age=0; Path=/')
+    writes.restore()
   })
 })
 

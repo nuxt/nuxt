@@ -1028,11 +1028,14 @@ describe.skipIf(!once)('nuxt composables', () => {
       prefixedRaw: 'x-hi',
       prefixedRead: 'hi',
       prefixedRef: 'hi',
+      hasAfterExpired: false,
+      getAfterExpired: 'empty',
       allKeys: ['util-incoming-json', 'util-prefixed', 'util-prefixed-ref', 'util-set', 'util-set-after-ref', 'util-set-twice'],
     })
 
     const setCookies = res.headers.getSetCookie().filter(c => c.startsWith('util-')).sort()
     expect(setCookies).toEqual([
+      'util-expired=gone; Max-Age=0; Path=/',
       'util-incoming=; Max-Age=0; Path=/',
       'util-prefixed-ref=x-from-ref; Path=/scoped',
       'util-prefixed=x-hi; Path=/scoped',

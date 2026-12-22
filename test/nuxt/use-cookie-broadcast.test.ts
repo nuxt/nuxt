@@ -50,5 +50,53 @@ describe('useCookie without cookieStore', () => {
     await broadcast
 
     expect(reader.value).toBe('written')
+
+    const updated = nextBroadcast('broadcast-scoped-sync')
+    $cookie.set('broadcast-scoped-sync', 'imperative', { path: '/elsewhere' })
+    await updated
+    expect(writer.value).toBe('imperative')
+    expect(reader.value).toBe('imperative')
+
+    const removed = nextBroadcast('broadcast-scoped-sync')
+    $cookie.remove('broadcast-scoped-sync', { path: '/elsewhere' })
+    await removed
+    expect(writer.value).toBeUndefined()
+    expect(reader.value).toBeUndefined()
+  })
+
+  it('resets the expiration timer on refreshCookie even when the value is unchanged', async () => {
+    const waitForMessage = (name: string) => new Promise<void>((resolve) => {
+      const probe = new BroadcastChannel(`nuxt:cookies:${name}`)
+      probe.onmessage = () => {
+        probe.close()
+        queueMicrotask(resolve)
+      }
+    })
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      scope = effectScope()
+      const cookie = scope.run(() => useCookie('broadcast-renew', { maxAge: 60 }))!
+
+      const initial = waitForMessage('broadcast-renew')
+      cookie.value = 'active'
+      await nextTick()
+      await initial
+
+      vi.advanceTimersByTime(40_000)
+      expect(cookie.value).toBe('active')
+
+      const refreshed = waitForMessage('broadcast-renew')
+      refreshCookie('broadcast-renew')
+      await refreshed
+
+      vi.advanceTimersByTime(40_000)
+      expect(cookie.value).toBe('active')
+
+      vi.advanceTimersByTime(20_000)
+      expect(cookie.value).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
