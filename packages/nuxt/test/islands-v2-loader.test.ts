@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Comment, Suspense, Teleport, Transition, TransitionGroup, createApp, createCommentVNode, createSSRApp, defineComponent, h, nextTick, onMounted, reactive, renderSlot, shallowRef, withCtx } from 'vue'
+import { Comment, Suspense, Teleport, Transition, TransitionGroup, createApp, createCommentVNode, createSSRApp, defineComponent, h, nextTick, onMounted, reactive, ref, renderSlot, shallowRef, withCtx } from 'vue'
 import type { Component, ComponentInternalInstance, Slots } from 'vue'
 import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 
@@ -95,6 +95,27 @@ describe('islands v2 loader fallback and slot cache', () => {
 
     expect(errors).toHaveLength(1)
     expect(container.querySelector('.ssr-text')?.textContent).toBe('Hello SSR')
+    app.unmount()
+  })
+
+  it('shows the server HTML of a newer response for the same chunk while the chunk fails to load', async () => {
+    importFn.mockRejectedValue(new Error('chunk 404'))
+    const text = ref('first')
+    const container = document.createElement('div')
+    document.body.append(container)
+    const app = createApp({
+      render: () => h(Suspense, null, {
+        default: () => htmlToVNode(islandHtml('/components/Missing.vue', `<span class="ssr-text">${text.value}</span>`), { nonce: NONCE }),
+      }),
+    })
+    app.config.errorHandler = () => {}
+    app.mount(container)
+    await flush()
+    expect(container.querySelector('.ssr-text')?.textContent).toBe('first')
+
+    text.value = 'second'
+    await flush()
+    expect(container.querySelector('.ssr-text')?.textContent).toBe('second')
     app.unmount()
   })
 

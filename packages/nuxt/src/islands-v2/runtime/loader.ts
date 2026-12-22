@@ -93,6 +93,9 @@ export default /* @__PURE__ */ defineComponent({
         activeData.value = next
         activeSlotCalls.value = props.slotCalls
         if (Loaded.value) { props.ssrFallback?.(true) }
+      } else if (!Loaded.value && preservedFallback.value) {
+        // The chunk still failed to load, so the server HTML of the newer response stands in for it.
+        preservedFallback.value = props.ssrFallback?.() ?? preservedFallback.value
       }
     })
 
