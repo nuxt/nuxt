@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { createUnplugin } from 'unplugin'
 import { build as viteBuild } from 'vite'
-import { webpack } from 'webpack'
+import { type Compiler, webpack } from 'webpack'
 import { rspack } from '@rspack/core'
 import type { Nuxt } from '@nuxt/schema'
 import { loadNuxt } from '../src/index.ts'
@@ -68,7 +68,7 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
         plugins: islandsV2ServerOnlyPlugin({ registry: { targets: new Map(), components: new Map() }, serverOnlyFiles: () => files }),
       }).then(() => [], (error: Error) => [error.message])
     }
-    const plugin = createUnplugin(() => islandsV2NonViteServerOnlyPlugins(nuxt, () => files))
+    const plugin = createUnplugin(() => islandsV2NonViteServerOnlyPlugins(nuxt, () => files, () => serverCompiler as unknown as Compiler))
     const config = {
       mode: 'development' as const,
       target: 'web' as const,
@@ -77,6 +77,8 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
       output: { path: join(rootDir, 'dist') },
       resolve: { alias },
     }
+    const serverConfig = { ...config, target: 'node' as const, resolve: { alias: { ...alias, '#server': 'secret-pkg/conditional' } } }
+    const serverCompiler = bundler === 'webpack' ? webpack(serverConfig) : rspack(serverConfig)
     const compiler = bundler === 'webpack'
       ? webpack({ ...config, plugins: [plugin.webpack()].flat() })
       : rspack({ ...config, plugins: [plugin.rspack()].flat() })
@@ -94,6 +96,7 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
     ['an alias of a package', '#secret/Secret.server.vue', 'import value from "secret-pkg/Secret.server.vue"; console.log(value)'],
     ['an alias of a package file', '#secret-file', 'import value from "secret-pkg/Secret.server.vue"; console.log(value)'],
     ['a package export with a browser condition', 'secret-pkg/conditional', 'import value from "secret-pkg/conditional"; console.log(value)'],
+    ['a package export behind an alias of the bundler, for its server file', '#secret/conditional', 'import value from "secret-pkg/Node.server.vue"; console.log(value)'],
     ['a package export with an import condition', 'secret-pkg/dual', 'import value from "secret-pkg/dual"; console.log(value)'],
     ['a package export with a require condition', 'secret-pkg/dual', 'console.log(require("secret-pkg/dual"))'],
     ['a package export loaded as a URL', 'secret-pkg/dual', 'console.log(new URL("secret-pkg/dual", import.meta.url))'],
@@ -108,6 +111,10 @@ describe.each(['vite', 'webpack', 'rspack'] as const)('islands v2 server-only gu
     const load = (file: string) => build('secret-pkg/dual', `console.log(require("secret-pkg/${file}"))`, [clientFile()])
     expect(await load('Browser.server.vue')).toEqual([])
     expect(await load('Secret.server.vue')).toEqual([expect.stringContaining(REFUSED)])
+  })
+
+  it.skipIf(bundler === 'vite')('refuses a component registered by an alias of the server build only', async () => {
+    expect(await build('#server', 'import value from "secret-pkg/Node.server.vue"; console.log(value)')).toEqual([expect.stringContaining(REFUSED)])
   })
 
   it('loads a file registered by its path for the server and by a specifier for the client', async () => {

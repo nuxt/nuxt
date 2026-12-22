@@ -6,7 +6,7 @@ import { type PackageScope, getPackageScope, resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, relative } from 'pathe'
 import { directoryToURL } from '@nuxt/kit'
 import { bundlerDiagnostics } from '@nuxt/kit/internal'
-import type { DevEnvironment, Plugin, Rollup } from 'vite'
+import type { Alias, DevEnvironment, Plugin, Rollup } from 'vite'
 import type { IslandsV2Registry } from './manifest.ts'
 import { canonicalPath } from './scan.ts'
 
@@ -28,6 +28,11 @@ export interface ServerOnlyFiles {
    */
   clientFiles?: ReadonlySet<string>
 }
+
+/**
+ * Resolves a specifier to a path, or to several.
+ */
+type SpecifierResolver = (id: string) => Promise<unknown>
 
 interface CanonicalFiles {
   files: Set<string>
@@ -110,7 +115,16 @@ export function islandsV2ServerOnlyPlugin (options: {
     const source = serverOnlyFiles()
     if (canonical?.source !== source) {
       realPaths.clear()
-      canonical = { source, files: canonicalize(source, IMPORT_KINDS.map(kind => async id => (await ctx.resolve(id, undefined, { kind }))?.id)) }
+      const { root, resolve: { alias } } = ctx.environment.config
+      canonical = {
+        source,
+        files: canonicalize(
+          source,
+          IMPORT_KINDS.map(kind => async id => (await ctx.resolve(id, undefined, { kind }))?.id),
+          // Vite's own aliases also apply to the server build.
+          [id => Promise.resolve(resolveExportFiles(applyAlias(id, alias), [root]))],
+        ),
+      }
     }
     return canonical.files
   }
@@ -208,25 +222,35 @@ export function islandsV2ServerOnlyPlugin (options: {
 }
 
 /**
- * Resolve server-only files to real paths, with each of the bundler's `resolvers` for a specifier.
+ * Resolve server-only files to real paths. A specifier is resolved as the client build and the server build do.
  */
-export async function canonicalize (source: ServerOnlyFiles, resolvers: Array<(id: string) => Promise<unknown>>): Promise<CanonicalFiles> {
-  const canonicalFiles = async (files: ReadonlySet<string>) => {
+export async function canonicalize (source: ServerOnlyFiles, clientResolvers: SpecifierResolver[], serverResolvers: SpecifierResolver[]): Promise<CanonicalFiles> {
+  const canonicalFiles = async (files: ReadonlySet<string>, resolvers: SpecifierResolver[]) => {
     const paths = await Promise.all([...files].map(file => isAbsolute(absolutePath(file))
       ? [file]
       // An import that the bundler cannot resolve fails the build by itself.
       : Promise.all(resolvers.map(resolveId => resolveId(file).catch(() => undefined)))))
-    return new Set(paths.flat().filter(path => typeof path === 'string').map(path => realPath(absolutePath(path))))
+    return new Set(paths.flat(2).filter(path => typeof path === 'string').map(path => realPath(absolutePath(path))))
   }
   const clientFiles = source.clientFiles ?? new Set<string>()
   // Between absolute paths, no file of `clientFiles` is in `files`.
   const mayOverlap = [...source.files, ...clientFiles].some(file => !isAbsolute(file))
-  const [files, pages, client] = await Promise.all([source.files, source.pages, mayOverlap ? clientFiles : new Set<string>()].map(canonicalFiles))
-  for (const file of client!) {
-    files!.delete(file)
-    pages!.delete(file)
+  const allResolvers = [...clientResolvers, ...serverResolvers]
+  const [files, pages, client] = await Promise.all([
+    canonicalFiles(source.files, allResolvers),
+    canonicalFiles(source.pages, allResolvers),
+    canonicalFiles(mayOverlap ? clientFiles : new Set(), clientResolvers),
+  ])
+  for (const file of client) {
+    files.delete(file)
+    pages.delete(file)
   }
-  return { files: files!, pages: pages! }
+  return { files, pages }
+}
+
+function applyAlias (id: string, aliases: readonly Alias[]): string {
+  const alias = aliases.find(({ find }) => typeof find === 'string' ? id === find || id.startsWith(`${find}/`) : id.search(find) !== -1)
+  return alias ? id.replace(alias.find, alias.replacement) : id
 }
 
 /**

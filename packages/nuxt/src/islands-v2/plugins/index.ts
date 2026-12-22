@@ -17,6 +17,9 @@ import { type ComponentIndex, canonicalPath, collectSfcFiles, indexComponents, s
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
 import { DEVICE_PREFIX_RE, type ServerOnlyFiles, canonicalize, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath, resolveExportFiles } from './server-only.ts'
 
+type WebpackBuildContext = Extract<NativeBuildContext, { framework: 'webpack' }>
+type WebpackCompiler = WebpackBuildContext['compiler']
+
 const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const STYLE_QUERY_RE = /[?&]type=style/
 const MACRO_QUERY_RE = /[?&]macro=true/
@@ -152,13 +155,16 @@ export function setupIslandsV2NonVite (nuxt: Nuxt): void {
     })
   }
 
-  addBuildPlugin(createUnplugin(() => islandsV2NonViteServerOnlyPlugins(nuxt, serverOnlyFiles)), { server: false })
+  let serverCompiler: WebpackCompiler | undefined
+  const captureCompiler = { apply (compiler: unknown) { serverCompiler = compiler as WebpackCompiler } }
+  addBuildPlugin({ webpack: () => captureCompiler, rspack: () => captureCompiler }, { client: false })
+  addBuildPlugin(createUnplugin(() => islandsV2NonViteServerOnlyPlugins(nuxt, serverOnlyFiles, () => serverCompiler)), { server: false })
 }
 
 /**
  * Refuse client loads of server-only files in builds without Vite.
  */
-export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: () => ServerOnlyFiles): UnpluginOptions[] {
+export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: () => ServerOnlyFiles, serverCompiler: () => WebpackCompiler | undefined): UnpluginOptions[] {
   const root = nuxt.options.srcDir
   let cachedCanonical: { source: ServerOnlyFiles, canonical: ReturnType<typeof canonicalize> } | undefined
   const realPaths = new Map<string, string>()
@@ -167,12 +173,19 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
     if (cachedCanonical?.source !== source) {
       realPaths.clear()
       // Only the bundler's resolver applies its aliases, export conditions and module directories.
-      const { loaderContext } = ctx.getNativeBuildContext!() as Extract<NativeBuildContext, { framework: 'webpack' }>
-      const resolvers = DEPENDENCY_TYPES.map((dependencyType) => {
+      const { loaderContext } = ctx.getNativeBuildContext!() as WebpackBuildContext
+      const clientResolvers = DEPENDENCY_TYPES.map((dependencyType) => {
         const resolveId = loaderContext!.getResolve({ dependencyType })
         return (id: string) => resolveId(nuxt.options.rootDir, id)
       })
-      cachedCanonical = { source, canonical: canonicalize(source, resolvers) }
+      const { resolverFactory } = serverCompiler() ?? {}
+      const serverResolvers = resolverFactory
+        ? DEPENDENCY_TYPES.map((dependencyType) => {
+            const resolver = resolverFactory.get('normal', { dependencyType })
+            return (id: string) => new Promise(resolve => resolver.resolve({}, nuxt.options.rootDir, id, {}, (_, path) => resolve(path)))
+          })
+        : []
+      cachedCanonical = { source, canonical: canonicalize(source, clientResolvers, serverResolvers) }
     }
     return cachedCanonical.canonical
   }

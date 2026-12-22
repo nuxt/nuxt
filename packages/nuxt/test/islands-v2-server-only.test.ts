@@ -3,6 +3,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sym
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { clearResolveCache } from 'exsolve'
 import { join, relative } from 'pathe'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
@@ -406,6 +407,7 @@ describe('IslandsV2Plugins server-only files', () => {
         writeFileSync(join(pkg, `${file}.vue`), SECRET_SOURCE)
       }
       writeFileSync(join(pkg, 'named/package.json'), '{"name":"named"}')
+      clearResolveCache()
     })
 
     it.each([
@@ -480,7 +482,7 @@ function context (graph: Graph, resolved: Record<string, string>, dev: boolean) 
   return {
     environment: {
       mode: dev ? 'dev' : 'build',
-      config: { consumer: 'client', root },
+      config: { consumer: 'client', root, resolve: { alias: [] } },
       moduleGraph: { getModuleById: (id: string) => ({ importers: new Set(importers(id).map(importer => ({ id: importer }))) }) },
     },
     resolve: (id: string) => Promise.resolve(resolved[id] ? { id: resolved[id] } : null),
