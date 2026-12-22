@@ -2,7 +2,6 @@ import { Buffer } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
-import escapeRE from 'escape-string-regexp'
 import { getPackageScope, resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, relative } from 'pathe'
 import { bundlerDiagnostics } from '@nuxt/kit/internal'
@@ -58,6 +57,7 @@ const ASSET_REFUSAL = 'the client build holds its source as an asset, which happ
 const IMPORT_KINDS = ['import-statement', 'require-call'] as const
 // Any of them can select the server's target of a package export, depending on the deployment platform.
 const EXPORT_CONDITIONS = ['node', 'import', 'require', 'workerd', 'worker', 'edge-light', 'deno', 'bun', 'netlify', 'browser', 'production', 'development']
+const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
 const MAX_SHOWN_ID_LENGTH = 200
 const DATA_URL_RE = /;base64,([\w+/]+=*)/g
 const DATA_URL_TEXT_RE = /data:[^'",\s]*,([^'"`\\\s)]+)/g
@@ -236,37 +236,35 @@ export async function canonicalize (source: ServerOnlyFiles, resolvers: Array<(i
 export function resolveExportFiles (id: string, from: URL[]): string[] {
   const path = resolveModulePath(id, { from, conditions: EXPORT_CONDITIONS, try: true })
   if (!path) { return [] }
+  if (isAbsolute(id) || id.startsWith('.')) { return [path] }
   let scope = getPackageScope(path)
   // A nested `package.json` can hold only a `type`.
-  while (scope && !scope.exports && !scope.imports) { scope = getPackageScope(`${dirname(scope.dir)}/`) }
+  while (scope && !scope.name && !scope.exports && !scope.imports) { scope = getPackageScope(`${dirname(scope.dir)}/`) }
   if (!scope) { return [path] }
   const { dir } = scope
-  const file = `./${relative(dir, path)}`
-  const files = new Set([path])
-  for (const targets of [...exportEntries(scope.exports), ...exportEntries(scope.imports)].map(exportTargets)) {
-    for (const target of targets) {
-      const match = file.match(targetPattern(target))
-      if (!match) { continue }
-      for (const sibling of targets) { files.add(join(dir, sibling.replaceAll('*', () => match[1] ?? '*'))) }
-    }
-  }
-  return [...files]
+  const targets = id.startsWith('#') ? selectTargets(scope.imports, id) : selectTargets(scope.exports, id.replace(PACKAGE_NAME_RE, '.'))
+  return [path, ...targets.map(target => join(dir, target))]
 }
 
-// `exports` holds one entry per subpath, or is itself the entry of the package root.
-function exportEntries (field: unknown): unknown[] {
-  return field && typeof field === 'object' && Object.keys(field).every(key => /^[.#]/.test(key)) ? Object.values(field) : [field]
+// Selects the entry of a subpath as Node does: its own key, else the pattern with the longest start.
+function selectTargets (field: unknown, subpath: string): string[] {
+  // `exports` can also be the entry of the package root itself.
+  const entries: Record<string, unknown> = field && typeof field === 'object' && Object.keys(field).every(key => /^[.#]/.test(key)) ? { ...field } : { '.': field }
+  if (Object.hasOwn(entries, subpath)) { return exportTargets(entries[subpath]) }
+  let selected: { start: string, match: string, entry: unknown } | undefined
+  for (const [key, entry] of Object.entries(entries)) {
+    const [start, end] = key.split('*') as [string, string | undefined]
+    if (end === undefined || (selected && start.length <= selected.start.length)) { continue }
+    if (subpath.length > start.length + end.length && subpath.startsWith(start) && subpath.endsWith(end)) {
+      selected = { start, match: subpath.slice(start.length, subpath.length - end.length), entry }
+    }
+  }
+  return selected ? exportTargets(selected.entry).map(target => target.replaceAll('*', () => selected.match)) : []
 }
 
 function exportTargets (entry: unknown): string[] {
   if (typeof entry === 'string') { return entry.startsWith('./') ? [entry] : [] }
   return entry && typeof entry === 'object' ? Object.values(entry).flatMap(exportTargets) : []
-}
-
-// Each `*` of a target stands for the same text.
-function targetPattern (target: string): RegExp {
-  const [start, ...rest] = target.split('*').map(part => escapeRE(part))
-  return new RegExp(`^${start}${rest.map((part, index) => (index ? '\\1' : '(.+)') + part).join('')}$`)
 }
 
 export function idPaths (id: string): string[] {
