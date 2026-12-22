@@ -178,9 +178,9 @@ describe('vite-server static SPA CSP', () => {
     expect(dev).toContain(script.replace('>', ` nonce="${nonce}">`))
   })
 
-  it('treats tags in `<title>`, `<textarea>` and comments as text', () => {
+  it('treats tags in `<title>`, `<textarea>`, comments and attribute values as text', () => {
     const hashes = { 'entry.js': 'sha384-ENTRY' }
-    const text = '<title>how <script> works</title><!-- <style> --><textarea><script src="/_nuxt/entry.js"></textarea>'
+    const text = '<title>how <script> works</title><!-- <style> --><textarea><script src="/_nuxt/entry.js"></textarea><div title="<title>" data-a=\'<script>\'></div><p title=it\'s>1 < 2</p>'
     const inline = 'window.a=1'
     const out = applyStaticSpaCsp(`<html><head><meta charset="utf-8"></head><body>${text}<script>${inline}</script><script src="/_nuxt/entry.js"></script></body></html>`, mockNuxt(), hashes)
 

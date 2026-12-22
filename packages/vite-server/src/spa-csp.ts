@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'pathe'
 import { withTrailingSlash } from 'ufo'
 import type { Plugin } from 'vite'
-import { extractStaticHtmlHashes, isExecutableScriptType, isWithinDir, parseHtmlAttributes, resolveCspRendererConfig, resolveSriHashKey } from '@nuxt/kit/internal'
+import { extractStaticHtmlHashes, isExecutableScriptType, isWithinDir, parseHtmlAttributes, resolveCspRendererConfig, resolveSriHashKey, scanHtmlElements } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, CompiledCSPPolicy, Nuxt } from '@nuxt/schema'
 import { collectIntegrityTokens, compileCspPolicy, renderHashTemplate } from 'nuxt/internal/renderer/csp-compiler'
 
@@ -80,85 +80,15 @@ function lookupSriHash (nuxt: Nuxt, sriHashes: Record<string, string>, url: stri
   }
 }
 
-/** Find the closing `>` of an opening tag starting at `start`, respecting quoted attribute values. */
-function findTagEnd (html: string, start: number): number {
-  let quote = 0
-  for (let i = start; i < html.length; i++) {
-    const c = html.charCodeAt(i)
-    if (quote) {
-      if (c === quote) { quote = 0 }
-    } else if (c === 34 || c === 39) {
-      quote = c
-    } else if (c === 62) {
-      return i
-    }
-  }
-  return -1
-}
-
-/**
- * Transform `<script>`, `<style>`, `<link>`, and `<meta>` opening tags while skipping raw text
- * inside `<script>`, `<style>`, `<textarea>`, `<title>`, and HTML comments so tag-like text inside
- * them is never rewritten.
- */
-function transformHtmlElements (
-  html: string,
-  transform: (tagName: 'script' | 'style' | 'link' | 'meta', fullTag: string, attrs: string) => string,
-): string {
+/** Replace each opening tag in `html` with the result of `transform`. */
+function transformHtmlElements (html: string, transform: (tagName: string, fullTag: string, attrs: string) => string): string {
   let out = ''
   let pos = 0
-  const len = html.length
-
-  while (pos < len) {
-    const lt = html.indexOf('<', pos)
-    if (lt === -1) {
-      out += html.slice(pos)
-      break
-    }
-    out += html.slice(pos, lt)
-
-    if (html.startsWith('<!--', lt)) {
-      const endComment = html.indexOf('-->', lt + 4)
-      const next = endComment === -1 ? len : endComment + 3
-      out += html.slice(lt, next)
-      pos = next
-      continue
-    }
-
-    const nameMatch = /^<(script|style|link|meta|textarea|title)(?=[\s>/])/i.exec(html.slice(lt, lt + 10))
-    if (!nameMatch) {
-      out += '<'
-      pos = lt + 1
-      continue
-    }
-
-    const tagName = nameMatch[1]!.toLowerCase() as 'script' | 'style' | 'link' | 'meta' | 'textarea' | 'title'
-    const tagEnd = findTagEnd(html, lt + 1 + tagName.length)
-    if (tagEnd === -1) {
-      out += html.slice(lt)
-      break
-    }
-
-    const fullTag = html.slice(lt, tagEnd + 1)
-    const attrs = html.slice(lt + 1 + tagName.length, tagEnd)
-    out += tagName === 'textarea' || tagName === 'title' ? fullTag : transform(tagName, fullTag, attrs)
-    pos = tagEnd + 1
-
-    if (tagName !== 'link' && tagName !== 'meta') {
-      const closeRe = new RegExp(`</${tagName}(?:[\\s/][^>]*)?>`, 'gi')
-      closeRe.lastIndex = pos
-      const closeMatch = closeRe.exec(html)
-      if (!closeMatch) {
-        out += html.slice(pos)
-        break
-      }
-      const afterClose = closeMatch.index + closeMatch[0].length
-      out += html.slice(pos, afterClose)
-      pos = afterClose
-    }
+  for (const { tagName, attrs, start, end } of scanHtmlElements(html)) {
+    out += html.slice(pos, start) + transform(tagName, html.slice(start, end), attrs)
+    pos = end
   }
-
-  return out
+  return out + html.slice(pos)
 }
 
 export function applyStaticSpaCsp (

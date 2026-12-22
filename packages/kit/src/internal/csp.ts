@@ -12,8 +12,9 @@ const UNSAFE_REPORTING_URL_RE = /[^\x21-\x7E]|["\\;]/
 
 const JS_MIME_RE = /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/
 
-// comments, `<textarea>` and `<title>` are matched so that tags in their text are not
-const RAW_TEXT_RE = /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title)((?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?)>([\s\S]*?)<\/\1(?:[\s/][^>]*)?>/gi
+// a comment, or an opening tag, in which only a quote after `=` starts a quoted value
+const HTML_TAG_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<([a-z][^\s/>]*)((?:[\s/](?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*)?)>/gi
+const RAW_TEXT_TAGS = new Set(['script', 'style', 'textarea', 'title'])
 const HTML_ATTR_RE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>][^\s>]*)))?/g
 
 const TOKEN_EXPECTED = 'Pass each CSP source as its own string of printable ASCII characters, without spaces, `;` or `,`.'
@@ -117,6 +118,34 @@ export function parseHtmlAttributes (attrs: string): Map<string, string> {
   return parsed
 }
 
+export interface HtmlElementTag {
+  /** Lowercase tag name. */
+  tagName: string
+  attrs: string
+  /** Offsets of the opening tag. */
+  start: number
+  end: number
+  /** Text of a closed `<script>`, `<style>`, `<textarea>` or `<title>`. */
+  content?: string
+}
+
+/** The opening tags in `html`, leaving out tag-like text in comments, attribute values and raw text elements. */
+export function* scanHtmlElements (html: string): Generator<HtmlElementTag> {
+  const tagRe = new RegExp(HTML_TAG_RE)
+  for (let match = tagRe.exec(html); match; match = tagRe.exec(html)) {
+    if (!match[1]) { continue }
+    const element: HtmlElementTag = { tagName: match[1].toLowerCase(), attrs: match[2]!, start: match.index, end: tagRe.lastIndex }
+    if (RAW_TEXT_TAGS.has(element.tagName)) {
+      const closeRe = new RegExp(`</${element.tagName}(?:[\\s/][^>]*)?>`, 'gi')
+      closeRe.lastIndex = element.end
+      const close = closeRe.exec(html)
+      element.content = close ? html.slice(element.end, close.index) : undefined
+      tagRe.lastIndex = close ? closeRe.lastIndex : html.length
+    }
+    yield element
+  }
+}
+
 /**
  * Pre-hash inline `<style>` and executable inline `<script>` tags inside static build-time HTML
  * such as `spaLoadingTemplate`.
@@ -130,13 +159,12 @@ export function extractStaticHtmlHashes (
   const styleHashes = new Set<string>()
   const hash = (content: string) => `'${algorithm}-${createHash(algorithm).update(content.replace(/\r\n?/g, '\n')).digest('base64')}'`
 
-  for (const [, tag, attrs, content] of html.matchAll(RAW_TEXT_RE)) {
-    const tagName = tag?.toLowerCase()
+  for (const { tagName, attrs, content } of scanHtmlElements(html)) {
     if (!content) { continue }
     if (tagName === 'style') {
       styleHashes.add(hash(content))
     } else if (tagName === 'script') {
-      const parsed = parseHtmlAttributes(attrs!)
+      const parsed = parseHtmlAttributes(attrs)
       if (!parsed.has('src') && isExecutableScriptType(parsed.get('type'))) {
         scriptHashes.add(hash(content))
       }
