@@ -12,7 +12,7 @@ export function sanitizeStatusCode (statusCode?: string | number, defaultStatusC
   if (typeof statusCode === 'string') {
     statusCode = Number(statusCode)
   }
-  if (Number.isNaN(statusCode) || statusCode < 100 || statusCode > 599) {
+  if (!Number.isInteger(statusCode) || statusCode < 100 || statusCode > 599) {
     return defaultStatusCode
   }
   return statusCode

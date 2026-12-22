@@ -63,6 +63,12 @@ describe('NuxtError / h3 interop', () => {
     expect(createError({ status: 'abc' as unknown as number }).status).toBe(500)
   })
 
+  it('should fall back to a 500 status for a non-integer status', () => {
+    expect(createError({ status: 200.5 }).status).toBe(500)
+    expect(createError({ status: '200.5' as unknown as number }).status).toBe(500)
+    expect(createError({ status: 418 }).status).toBe(418)
+  })
+
   it('should normalise headers', () => {
     const error = createError({ status: 400, headers: { 'x-test': '1' } })
     expect(error.headers).toBeInstanceOf(Headers)
