@@ -317,6 +317,7 @@ function resolveCookieOptions<T> (name: string, _opts?: UseCookieOptions<T>) {
 
 const UNENCODED = /* @__PURE__ */ Symbol('unencoded')
 const ENCODE_ERROR = /* @__PURE__ */ Symbol('encode-error')
+const RAW_VALUE = /* @__PURE__ */ Symbol('raw-value')
 
 type EncodedValue = string | undefined | typeof ENCODE_ERROR
 
@@ -407,8 +408,8 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   const { hasCookie, raw, decoded, delay, hasExpired, value: cookieValue, shouldWrite: shouldSetInitialClientCookie } = readInitialValue()
   const initialSnapshot = opts.readonly
     ? undefined
-    : hasCookie && (decoded === null || decoded === undefined)
-      ? { value: raw, encoded: raw }
+    : hasCookie && decoded === null
+      ? { value: RAW_VALUE, encoded: raw }
       : createSnapshot(decoded, opts.encode)
   let sync: CreatedCookie<T>['sync'] = () => {}
 

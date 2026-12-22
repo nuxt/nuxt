@@ -355,17 +355,38 @@ describe('useCookie in a streamed render', () => {
 
   it('deletes an existing JSON-null cookie on the server while keeping absent null defaults as no-ops', async () => {
     nuxtApp.ssrContext.event.req = new Request('http://localhost/', {
-      headers: { cookie: 'present-null=null' },
+      headers: { cookie: 'present-null=null; overwritten-null=null' },
     })
 
     const present = useCookie('present-null', { serializer: 'json' })
+    const overwritten = useCookie<string | undefined>('overwritten-null', { serializer: 'json' })
     const absent = useCookie('absent-null', { serializer: 'json', default: () => null })
 
     expect(present.value).toBeUndefined()
     expect(absent.value).toBeNull()
+    overwritten.value = 'null'
 
     await finishRender()
 
-    expect(setCookies()).toEqual(['present-null=; Max-Age=0; Path=/'])
+    expect(setCookies().sort()).toEqual([
+      `overwritten-null=${encodeURIComponent('"null"')}; Path=/`,
+      'present-null=; Max-Age=0; Path=/',
+    ])
+  })
+
+  it('does not let an untouched ref whose cookie decodes to undefined delete a sibling write', async () => {
+    nuxtApp.ssrContext.event.req = new Request('http://localhost/', {
+      headers: { cookie: 'legacy=not-json' },
+    })
+
+    const writer = useCookie<{ v: number } | undefined>('legacy', { serializer: 'json' })
+    const reader = useCookie<{ v: number } | undefined>('legacy', { serializer: 'json' })
+    writer.value = { v: 2 }
+
+    expect(reader.value).toBeUndefined()
+    await finishRender()
+
+    expect(setCookies()).toEqual([`legacy=${encodeURIComponent('{"v":2}')}; Path=/`])
+    expect(warn.mock.calls.filter(args => args.join(' ').includes('NUXT_E7006'))).toHaveLength(0)
   })
 })
