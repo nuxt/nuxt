@@ -79,6 +79,7 @@ describe('island handler request body', () => {
     [302, 'Found'],
     [403, 'Members only'],
     [503, 'Busy'],
+    [204, undefined],
   ])('only accepts a success status from an in-process island render, given %i', async (status, statusText) => {
     const { renderIslandInProcess } = await import('../src/runtime/handlers/island.ts')
     const { rendererInstance } = await import('../src/runtime/utils/renderer/options.ts')
@@ -96,7 +97,7 @@ describe('island handler request body', () => {
       if (status === 201) {
         await expect(rendered).resolves.toMatchObject({ html: '<p>content</p>' })
       } else {
-        await expect(rendered).rejects.toMatchObject({ status, statusText })
+        await expect(rendered).rejects.toMatchObject(status === 204 ? { status: 500 } : { status, statusText })
       }
       expect(parent.res.status).toBeUndefined()
     } finally {

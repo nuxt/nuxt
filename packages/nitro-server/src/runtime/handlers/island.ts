@@ -172,8 +172,12 @@ export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestI
   const isolated = createInProcessIslandEvent(event, islandContext, clientContext, input.serializedProps ?? '{}')
   return renderIslandContext(isolated, islandContext, [...stack, islandKey]).then((result) => {
     const { status = 200, statusText } = isolated.res
-    if (!('raw' in result) && (status < 200 || status > 299)) {
+    if ('raw' in result) { return result }
+    if (status < 200 || status > 299) {
       throw new HTTPError({ status, statusText })
+    }
+    if (isNullBodyStatus(status)) {
+      throw new HTTPError({ status: 500, statusText: 'Island response has no content' })
     }
     return result
   })
