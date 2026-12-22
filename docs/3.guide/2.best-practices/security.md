@@ -139,6 +139,10 @@ Sources are appended at build time only when CSP is enabled and never widen dire
 
 Modules can also register extra SRI digests (for example, static files in `public/`) through the `csp:sriHashes` build hook. Renderer plugins registered with `addRendererPlugin()` can import `getCspNonce(event)` and `getPrerenderCspHeaders(event)` from `nuxt/server` to read the request nonce or the full prerendered HTTP policy inside `render:html` (on both buffered and streamed renders).
 
+::warning
+Hashes are computed before `render:html` runs. On pages that use hashes (prerendered and cached routes, or with `nonce: false`), browsers block an inline script added in that hook. Add it with [`useHead`](/docs/api/composables/use-head) instead, for example in a Nuxt plugin.
+::
+
 ## Per-Route Overrides
 
 Override or disable CSP for specific routes with `routeRules`:
