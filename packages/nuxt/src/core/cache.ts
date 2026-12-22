@@ -917,8 +917,8 @@ function getPathReplacements (nuxt: Nuxt): Array<[string, string]> {
   const { buildDir, rootDir, typesDir } = nuxt.options
   return [
     [buildDir, '<buildDir>'],
-    // the same directory as `buildDir` until that moves
-    [typesDir || buildDir, '<buildDir>'],
+    // the default is the same directory as `buildDir` until that moves
+    [typesDir, typesDir === join(rootDir, '.nuxt') ? '<buildDir>' : '<typesDir>'],
     [relative(rootDir, buildDir), '<buildDir>'],
   ]
 }
