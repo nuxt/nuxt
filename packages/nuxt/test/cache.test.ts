@@ -10,7 +10,7 @@ import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
-import { addCspSources, addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
+import { addCspSources, addRendererPlugin, addServerTemplate, addTemplate, addVitePlugin, defineNuxtModule, extendViteConfig } from '@nuxt/kit'
 import { defu } from 'defu'
 import { packTar } from 'modern-tar'
 import type { CSPKeyword, Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
@@ -925,6 +925,80 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  const defineInOptions = (define: Record<string, string>, nuxt: Nuxt) => { nuxt.options.vite.define = { ...nuxt.options.vite.define, ...define } }
+  it.each<[string, string, (define: Record<string, string>, nuxt: Nuxt) => void]>([
+    ['in the options', '@nuxt/nitro-server', defineInOptions],
+    ['in the options', '@nuxt/nitropack-server', defineInOptions],
+    ['with `extendViteConfig`', '@nuxt/nitro-server', (define) => { extendViteConfig((config) => { Object.assign(config.define!, define) }) }],
+    ['in a plugin', '@nuxt/nitro-server', (define) => { addVitePlugin({ name: 'define-marker', config: () => ({ define }) }) }],
+  ])('should miss the cache when a value that a module defines %s changes, with `%s`', async (_, builder, addDefine) => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ marker }}</div></template><script setup>const marker = __MARKER__</script>')
+    const buildWithMarker = (marker: string) => buildOnce({
+      server: { builder },
+      nitro: { preset: 'node-server' },
+      modules: [defineNuxtModule({
+        setup (_options, nuxt) { addDefine({ __MARKER__: JSON.stringify(process.env.BUILD_CACHE_MODULE_MARKER) }, nuxt) },
+      })],
+      buildId: marker,
+    })
+    try {
+      for (const marker of ['define-marker-1', 'define-marker-2']) {
+        vi.stubEnv('BUILD_CACHE_MODULE_MARKER', marker)
+        expect((await buildWithMarker(marker)).built).toStrictEqual(expect.arrayContaining(['client', 'ssr']))
+        expect(await clientCode()).toContain(marker)
+        expect(await renderIndex(outputDir)).toContain(`<div>${marker}</div>`)
+
+        await rm(outputDir, { recursive: true, force: true })
+        expect((await buildWithMarker(marker)).built).toStrictEqual([])
+        expect(await clientCode()).toContain(marker)
+        expect(await renderIndex(outputDir)).toContain(`<div>${marker}</div>`)
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('should hit the cache when what modules contribute is unchanged and `buildDir` moves', async () => {
+    await rm(join(rootDir, '.nuxt'), { recursive: true })
+    const overrides: NuxtConfig = {
+      nitro: { preset: 'node-server' },
+      modules: [defineNuxtModule({
+        setup (_options, nuxt) {
+          const { dst } = addTemplate({ filename: 'marker.mjs', getContents: () => 'export const marker = 1' })
+          nuxt.options.alias['#marker'] = dst
+          nuxt.options.vite.plugins!.push({ name: 'exposes-nuxt', api: { nuxt, startedAt: new WeakMap() } })
+          extendViteConfig((config) => { config.define!.__MARKER_PATH__ = JSON.stringify(dst) })
+        },
+      })],
+    }
+    const cold = await buildOnce(overrides)
+    expect(cold.built).toContain('client')
+
+    const moved = await buildOnce(overrides)
+    expect(moved.nuxt.options.buildDir).not.toBe(cold.nuxt.options.buildDir)
+    expect(moved.built).toStrictEqual([])
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+  })
+
+  it('should keep the generated files of a moved `buildDir` when the client is built again', async () => {
+    await rm(join(rootDir, '.nuxt'), { recursive: true })
+    const makeOverrides = (flag: string): NuxtConfig => ({
+      nitro: { preset: 'node-server' },
+      modules: [defineNuxtModule({
+        setup (_options, nuxt) {
+          addTemplate({ filename: 'build-dir.mjs', write: true, getContents: () => `export default ${JSON.stringify(nuxt.options.buildDir)}` })
+          extendViteConfig((config) => { config.define!.__FLAG__ = JSON.stringify(flag) })
+        },
+      })],
+    })
+    const cold = await buildOnce(makeOverrides('flag-1'))
+
+    const { built, nuxt } = await buildOnce(makeOverrides('flag-2'))
+    expect(nuxt.options.buildDir).not.toBe(cold.nuxt.options.buildDir)
+    expect(built).toContain('client')
+    expect(await readFile(join(nuxt.options.buildDir, 'build-dir.mjs'), 'utf-8')).toBe(`export default ${JSON.stringify(nuxt.options.buildDir)}`)
   })
 
   it('should miss the cache when a type outside the project that a component compiles with changes', async () => {

@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { Buffer } from 'node:buffer'
 import { createIsIgnored, directoryToURL, getLayerDirectories, resolveIgnorePatterns, setBuildOutput, tryUseNitro } from '@nuxt/kit'
-import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, resolveCspRendererConfig, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
+import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, hashBuildValue, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, resolveCspRendererConfig, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
@@ -13,7 +13,7 @@ import { consola } from 'consola'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL } from 'ufo'
 import { packTar, unpackTar } from 'modern-tar'
-import type { Plugin as VitePlugin } from 'vite'
+import type { Plugin as VitePlugin, ResolvedConfig as ViteResolvedConfig } from 'vite'
 
 const VUE_ENVIRONMENTS = ['client', 'ssr']
 
@@ -51,6 +51,10 @@ interface VueCacheManifest extends CacheManifest {
   templates: string
   /** Hash of the URL paths of non-layer `nitro.publicAssets` files outside `buildDir`. */
   publicAssets: string
+  /** Hash of the options once modules have run. */
+  options: string
+  /** Hash of the resolved Vite config of the client environment, when a cache hit still resolves it. */
+  clientConfig?: string
   /** Archive of the client build output and file holding its in-memory state, when it is written outside `buildDir`. */
   client?: { archive: string, state: string }
 }
@@ -68,12 +72,16 @@ export async function getVueHash (nuxt: Nuxt) {
   // `output.publicDir`, outside `buildDir`, so it needs its own cache entry.
   const cachesClientAssets = !useServerBuild(nuxt).buildsSeparately
   const templates = hashTemplates(nuxt, await getCspBuildInputs(nuxt))
+  const options = hashModuleOptions(nuxt)
   let manifest: VueCacheManifest | undefined
   let clientBuild: Promise<unknown> | undefined
   let clientTar: Promise<Uint8Array | undefined> | undefined
   const waitForClientSnapshot = () => clientBuild?.then(() => clientTar, () => {})
+  let clientConfig: string | undefined
+  let clientRebuilt = false
   let clientState: Record<string, unknown> | undefined
   let clientEntries: TarEntries | undefined
+  let buildDirEntries: TarEntries | undefined
   let serverCache: { key: string, environment: string } | undefined
   let serverRestored = false
   let serverArchive: Promise<Uint8Array | undefined> | undefined
@@ -87,8 +95,18 @@ export async function getVueHash (nuxt: Nuxt) {
     return archive
   }
 
+  async function restoreBuildDir (start = Date.now()) {
+    if (!await restoreEntries(nuxt.options.buildDir, buildDirEntries!)) {
+      return false
+    }
+    consola.success(`Restored Vue client and server builds from cache in \`${Date.now() - start}ms\`.`)
+    return true
+  }
+
   return {
     hash,
+    /** Whether the client was built after `restoreCache` found an entry, as its resolved Vite config changed. */
+    isClientRebuilt: () => clientRebuilt,
     async collectCache () {
       const start = Date.now()
       const archive = await writeBuildDirArchive()
@@ -109,6 +127,8 @@ export async function getVueHash (nuxt: Nuxt) {
         timestamp: resolveBuildTimestamp(nuxt),
         templates,
         publicAssets,
+        options,
+        clientConfig,
         files,
         archive,
         client,
@@ -152,7 +172,7 @@ export async function getVueHash (nuxt: Nuxt) {
     async restoreCache () {
       const start = Date.now()
       manifest = await readValidManifest<VueCacheManifest>(nuxt, manifestFile)
-      if (!manifest || manifest.templates !== templates || manifest.publicAssets !== await hashExtraPublicAssets(nuxt)) {
+      if (!manifest || manifest.templates !== templates || manifest.options !== options || manifest.publicAssets !== await hashExtraPublicAssets(nuxt)) {
         return false
       }
       if (cachesClientAssets) {
@@ -166,25 +186,25 @@ export async function getVueHash (nuxt: Nuxt) {
           return false
         }
       }
-      const entries = await readTar(join(vueDir, manifest.archive))
-      if (!entries) {
+      buildDirEntries = await readTar(join(vueDir, manifest.archive))
+      if (!buildDirEntries) {
         return false
       }
-      if (!await restoreEntries(nuxt.options.buildDir, entries)) {
-        return false
-      }
-      // otherwise the ssr build may still run, and has to provide the outputs derived from it
+      // otherwise nothing is restored until the resolved Vite config is known to match, and the ssr
+      // build may still run, and has to provide the outputs derived from it
       if (!cachesClientAssets) {
+        if (!await restoreBuildDir(start)) {
+          return false
+        }
         await restoreBuildOutputs(nuxt)
       }
-      consola.success(`Restored Vue client and server builds from cache in \`${Date.now() - start}ms\`.`)
       return true
     },
     /**
      * Vite plugins that skip the client build on a cache hit, and that skip a server build whose
      * output is cached, for server builders that build as Vite environments.
      */
-    clientCachePlugins (options: { restore: boolean }): VitePlugin[] {
+    clientCachePlugins ({ restore }: { restore: boolean }): VitePlugin[] {
       let clientRestore: Promise<void> | undefined
       let emptyPublicDir = false
       const restoreClient = () => {
@@ -212,9 +232,15 @@ export async function getVueHash (nuxt: Nuxt) {
             order: 'pre',
             async handler (builder) {
               const serverBuild = useServerBuild(nuxt)
+              const client = builder.environments.client
+              clientConfig = client && hashClientConfig(nuxt, client.config)
 
-              if (options.restore) {
-                const client = builder.environments.client
+              if (restore) {
+                restore = manifest!.clientConfig === clientConfig && await restoreBuildDir()
+                clientRebuilt = !restore
+              }
+
+              if (restore) {
                 if (client) {
                   client.isBuilt = true
                   const outDir = resolve(client.config.root, client.config.build.outDir)
@@ -234,7 +260,7 @@ export async function getVueHash (nuxt: Nuxt) {
 
               const build = builder.build.bind(builder)
               builder.build = async (environment) => {
-                if (options.restore) {
+                if (restore) {
                   await restoreClient()
                 }
                 const restoredOutput = await restoreServerBuild(environment)
@@ -245,7 +271,7 @@ export async function getVueHash (nuxt: Nuxt) {
                 // beside the bundle, alongside the server build, and before the server builder
                 // adds public assets and prerendered pages to the same directory or moves files
                 // out of it.
-                if (environment.name === 'client' && !options.restore) {
+                if (environment.name === 'client' && !restore) {
                   const clientOutput = build(environment)
                   clientBuild = clientOutput
                   const output = await clientOutput
@@ -268,8 +294,8 @@ export async function getVueHash (nuxt: Nuxt) {
                 if (!serverOutputDir || !serverKey) {
                   return undefined
                 }
-                serverCache = { key: hashValue([hash, templates, serverKey]), environment: environment.name }
-                const serverManifest = options.restore ? await readValidManifest<ServerCacheManifest>(nuxt, join(serverDir, serverCache.key + '.json')) : undefined
+                serverCache = { key: hashValue([hash, templates, options, clientConfig, serverKey]), environment: environment.name }
+                const serverManifest = restore ? await readValidManifest<ServerCacheManifest>(nuxt, join(serverDir, serverCache.key + '.json')) : undefined
                 const entries = serverManifest && await readTar(join(serverDir, serverManifest.archive))
                 if (!entries) {
                   return undefined
@@ -295,7 +321,7 @@ export async function getVueHash (nuxt: Nuxt) {
           name: 'nuxt:build-cache:client-restore',
           sharedDuringBuild: true,
           async buildApp () {
-            if (options.restore) {
+            if (restore) {
               await restoreClient()
             }
           },
@@ -706,6 +732,23 @@ const IGNORED_OPTIONS = new Set([
   '_nuxtConfigFiles',
 ])
 
+/**
+ * Options left out once modules have run: records of the modules themselves, and options that only
+ * the server build reads, which is compared separately.
+ */
+const IGNORED_MODULE_OPTIONS = new Set([
+  ...IGNORED_OPTIONS,
+  'modules',
+  '_modules',
+  '_installedModules',
+  'prerender',
+  'routeRules',
+  'serverHandlers',
+  '_rendererPlugins',
+  '_serverPlugins',
+  '_serverTemplates',
+])
+
 const ROOT_FILES = ['.nuxtrc', '.npmrc', 'package.json', 'tsconfig.json', '.env', '.env.*']
 
 /**
@@ -806,9 +849,9 @@ function getVueBuildKey (nuxt: Nuxt): Promise<VueBuildKey> {
 /**
  * The cache key of the Vue build: the resolved options before modules are installed, the
  * installed dependencies, the environment variables Vite inlines, and the source files of
- * every local layer. What modules contribute is compared through the generated templates once
- * they have run, and files outside the source directories through a record of the files each
- * build read.
+ * every local layer. What modules contribute is compared through the options and the generated
+ * templates once they have run, and files outside the source directories through a record of the
+ * files each build read.
  */
 async function computeVueBuildKey (nuxt: Nuxt): Promise<VueBuildKey> {
   const start = Date.now()
@@ -849,18 +892,55 @@ async function hashLayers (nuxt: Nuxt) {
   return { layers, files }
 }
 
-function getHashedOptions (nuxt: Nuxt) {
+function getHashedOptions (nuxt: Nuxt, ignored = IGNORED_OPTIONS, seen?: WeakMap<object, unknown>) {
   const options: Record<string, unknown> = {}
   for (const key in nuxt.options) {
-    if (!IGNORED_OPTIONS.has(key)) {
+    if (!ignored.has(key)) {
       options[key] = nuxt.options[key as keyof typeof nuxt.options]
     }
   }
-  const buildDir = nuxt.options.buildDir
-  return normalizePaths(options, [
+  return normalizePaths(options, getPathReplacements(nuxt), seen)
+}
+
+function getPathReplacements (nuxt: Nuxt): Array<[string, string]> {
+  const { buildDir, rootDir, typesDir } = nuxt.options
+  return [
     [buildDir, '<buildDir>'],
-    [relative(nuxt.options.rootDir, buildDir), '<buildDir>'],
-  ])
+    // the same directory as `buildDir` until that moves
+    [typesDir || buildDir, '<buildDir>'],
+    [relative(rootDir, buildDir), '<buildDir>'],
+  ]
+}
+
+/**
+ * Hash of the options once modules have run. Functions are compared by their source, so values that
+ * a bundler plugin closes over are not covered.
+ */
+function hashModuleOptions (nuxt: Nuxt): string {
+  // a plugin can expose these instances, which hold state that differs in every build
+  const instances = [nuxt, tryUseNitro()].filter(instance => !!instance)
+  const seen = new WeakMap<object, unknown>(instances.map(instance => [instance, '<instance>']))
+  // the output of the templates is compared instead
+  seen.set(nuxt.options.build.templates, '<templates>')
+  return hashBuildValue(getHashedOptions(nuxt, IGNORED_MODULE_OPTIONS, seen), nuxt.options.buildDir)
+}
+
+/** Hash of the resolved Vite config that determines the client output, wherever that is written. */
+function hashClientConfig (nuxt: Nuxt, config: ViteResolvedConfig): string {
+  const { outDir: _outDir, emptyOutDir: _emptyOutDir, ...build } = config.build
+  return hashBuildValue(normalizePaths({
+    base: config.base,
+    mode: config.mode,
+    define: config.define,
+    resolve: config.resolve,
+    css: config.css,
+    json: config.json,
+    oxc: config.oxc,
+    assetsInclude: config.assetsInclude,
+    // `rollupOptions` is an alias of `rolldownOptions`
+    build: { ...build, rolldownOptions: { ...build.rolldownOptions, plugins: undefined }, rollupOptions: undefined },
+    plugins: config.plugins.map(plugin => plugin.name),
+  }, getPathReplacements(nuxt)), nuxt.options.buildDir)
 }
 
 /**

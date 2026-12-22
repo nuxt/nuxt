@@ -118,7 +118,7 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
     ? await getVueHash(nuxt).catch((error) => { consola.warn('Failed to read the build cache.', error) })
     : undefined
   if (cache) {
-    const { restoreCache, collectCache, collectServerCache, refreshSsrCache, clientCachePlugins } = cache
+    const { restoreCache, collectCache, collectServerCache, refreshSsrCache, isClientRebuilt, clientCachePlugins } = cache
     const hit = await restoreCache().catch((error) => {
       consola.warn('Failed to read the build cache.', error)
       return false
@@ -142,7 +142,7 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
 
     nuxt.hooks.hookOnce('build:done', async () => {
       try {
-        await Promise.all([hit ? refreshSsrCache() : collectCache(), collectServerCache()])
+        await Promise.all([hit && !isClientRebuilt() ? refreshSsrCache() : collectCache(), collectServerCache()])
       } catch (error) {
         consola.warn('Failed to write the build cache.', error)
       }
