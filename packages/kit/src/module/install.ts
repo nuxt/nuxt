@@ -1,7 +1,7 @@
 import { existsSync, promises as fsp, lstatSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { performance } from 'node:perf_hooks'
-import type { ModuleMeta, ModuleOptions, Nuxt, NuxtConfig, NuxtModule, NuxtOptions } from '@nuxt/schema'
+import type { ModuleMeta, ModuleOptions, Nuxt, NuxtCompatibilityIssues, NuxtConfig, NuxtModule, NuxtOptions } from '@nuxt/schema'
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import { resolveModulePath, resolveModuleURL } from 'exsolve'
@@ -503,6 +503,34 @@ function getModuleName (nuxtModule: NuxtModule<any, Partial<any>, false>, meta: 
   return nuxtModule.name || 'anonymous module'
 }
 
+/**
+ * Call a module, marking it as disabled if its `compatibility` constraints stopped its setup from running.
+ *
+ * A module runs the check with its own copy of `@nuxt/kit`, so the result is read from the
+ * `kit:compatibility` hook. The return value is not enough: a plain function module returns
+ * `undefined` after it has run, and so does `defineNuxtModule` before kit 3.3. Only `defineNuxtModule`
+ * skips setup, and it always attaches `getOptions`.
+ */
+async function runModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, meta: ModuleMeta, run: () => ReturnType<typeof nuxtModule>) {
+  const compatibility = (await nuxtModule.getMeta?.())?.compatibility
+  let issues: NuxtCompatibilityIssues | undefined
+  const unregister = nuxt.hook('kit:compatibility', (constraints, foundIssues) => {
+    if (constraints === compatibility) {
+      issues = foundIssues
+    }
+  })
+  try {
+    const res = await run()
+    if (nuxtModule.getOptions && res === undefined && issues?.length) {
+      meta.disabled = true
+      return false
+    }
+    return res
+  } finally {
+    unregister()
+  }
+}
+
 interface CallModuleOptions {
   meta: ModuleMeta
   modulePath?: string
@@ -529,7 +557,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   await nuxt.callHook('module:before', moduleInfo)
 
   const start = performance.now()
-  const res = options.meta.disabled ? false : await fn()
+  const res = options.meta.disabled ? false : await runModule(nuxt, nuxtModule, options.meta, fn)
   const duration = Math.round((performance.now() - start) * 100) / 100
   // our measurement of the whole invocation is authoritative for `setup`; extra keys a module reports are kept
   const timings = defu({ setup: duration }, (res || {}).timings)
