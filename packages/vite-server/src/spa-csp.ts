@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'pathe'
-import { withLeadingSlash, withTrailingSlash } from 'ufo'
+import { withTrailingSlash } from 'ufo'
 import type { Plugin } from 'vite'
 import { extractStaticHtmlHashes, isExecutableScriptType, isWithinDir, resolveCspRendererConfig, resolveSriHashKey } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, CompiledCSPPolicy, Nuxt } from '@nuxt/schema'
@@ -73,17 +73,18 @@ const SCHEME_RE = /^[a-z][a-z\d+.-]*:/i
 
 /** The digest for a URL in a document in `docDir`, preferring one registered for the URL itself. */
 function lookupSriHash (nuxt: Nuxt, sriHashes: Record<string, string>, url: string, docDir = ''): string | undefined {
-  const clean = url.split(/[?#]/, 1)[0]!
+  const { baseURL, cdnURL } = nuxt.options.app
+  const base = withTrailingSlash(join('/', baseURL || '/'))
+  let clean = url.split(/[?#]/, 1)[0]!
   if (!clean.startsWith('/') && !SCHEME_RE.test(clean)) {
-    return sriHashes[resolveSriHashKey(nuxt, join(docDir, clean))]
+    clean = join(base, docDir, clean)
   }
   if (sriHashes[clean]) {
     return sriHashes[clean]
   }
-  const { baseURL, cdnURL } = nuxt.options.app
-  for (const prefix of [cdnURL, withLeadingSlash(baseURL || '/')]) {
-    if (prefix && isWithinDir(clean, withTrailingSlash(prefix))) {
-      return sriHashes[resolveSriHashKey(nuxt, clean.slice(withTrailingSlash(prefix).length))]
+  for (const prefix of [cdnURL && withTrailingSlash(cdnURL), base]) {
+    if (prefix && isWithinDir(clean, prefix)) {
+      return sriHashes[resolveSriHashKey(nuxt, clean.slice(prefix.length))]
     }
   }
 }
