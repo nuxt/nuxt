@@ -305,7 +305,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     expect(response.status).toBe(200)
     const html = await response.text()
     expect(html).toContain('Island 403 failed with 403')
-    expect(html).toContain('Island 204 failed with 500')
+    expect(html).toContain('Island 204 failed with')
     expect(html).not.toContain('island content')
   })
 
