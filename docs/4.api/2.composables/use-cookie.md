@@ -149,7 +149,7 @@ counter.value ||= Math.round(Math.random() * 1000)
 
 ### JSON Values
 
-Pass `serializer: 'json'` directly to `useCookie`, or create a reusable instance with `$cookie.create({ serializer: 'json' })` (or `createUseCookie({ serializer: 'json' })`) and pass it via the `$cookie` option.
+Pass `serializer: 'json'` directly to `useCookie`, create a reusable composable with `createUseCookie({ serializer: 'json' })` and call it directly, or create a `$cookie` instance with `$cookie.create({ serializer: 'json' })` and pass it via the `$cookie` option.
 
 ```ts [app/utils/json-cookie.ts]
 export const $jsonCookie = $cookie.create({ serializer: 'json' })
