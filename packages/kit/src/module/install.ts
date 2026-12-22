@@ -301,6 +301,23 @@ export function resolveModuleEntryPath (id: string, nuxt: Nuxt): string {
   return resolveModulePath(normalised, { ...moduleResolveOptions(nuxt), try: true }) || normalised
 }
 
+function resolveModuleSpecifier (id: string, modulePath: string, nuxt: Nuxt): string {
+  if (id.startsWith('.') || isAbsolute(id)) {
+    return id
+  }
+  const { from, suffixes, extensions } = moduleResolveOptions(nuxt)
+  const path = normalize(modulePath)
+  // the package root comes first, as it may export the same file as a subpath
+  const specifiers = [id]
+  for (const suffix of suffixes) {
+    // an index file is imported by the id itself
+    if (suffix && suffix !== 'index') {
+      specifiers.push(...['', ...extensions].map(extension => `${id}/${suffix}${extension}`))
+    }
+  }
+  return specifiers.find(specifier => resolveModulePath(specifier, { from, try: true }) === path) || id
+}
+
 function moduleResolveOptions (nuxt: Nuxt) {
   return {
     from: nuxt.options.modulesDir.map(m => directoryToURL(m.replace(/\/node_modules\/?$/, '/'))),
@@ -615,7 +632,8 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   }
 
   if (nameOrPath) {
-    entryPath ||= resolveAlias(nameOrPath, nuxt.options.alias)
+    // a linked package resolves to a path outside `node_modules`, which does not carry its name
+    entryPath ||= resolveModuleSpecifier(resolveAlias(nameOrPath, nuxt.options.alias), modulePath || nameOrPath, nuxt)
 
     if (entryPath !== nameOrPath) {
       options.meta.rawPath = nameOrPath
