@@ -9,7 +9,7 @@ import { getIslandHash, serializeIslandProps } from '../packages/nuxt/src/app/is
 import { MAX_VFOR_LENGTH } from '../packages/nuxt/src/app/components/vfor'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES } from '../packages/nitropack-server/src/runtime/utils/island-props'
 
-import { inlineErrorRendering, isDev, isWebpack, nitroMajor, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerViteBuilderInMatrix as oncePerServer } from './matrix'
+import { inlineErrorRendering, isDev, isNitroV3, isWebpack, nitroMajor, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerViteBuilderInMatrix as oncePerServer } from './matrix'
 import { fixturePath, renderPage, setupFixture } from './utils'
 
 /** Projects asserting on error responses, including the inline error rendering variants. */
@@ -595,6 +595,37 @@ describe.skipIf(!oncePerServer)('denial-of-service protections', () => {
       body: JSON.stringify({ props }),
     })
     expect(res.status).toBe(413)
+  })
+
+  // The dev servers read the body before the island handler does.
+  // TODO: run on nitro v3 once the cap is synced from main to `packages/nitro-v3-server`
+  it.skipIf(isDev || isNitroV3)('stops reading a chunked body without an end', async () => {
+    const { hostname, port } = new URL(url('/'))
+    const chunk = `10000\r\n${'x'.repeat(0x10000)}\r\n`
+    const limit = 16 * MAX_ISLAND_DRAIN_BYTES
+    let received = ''
+    const sent = await new Promise<number>((resolve) => {
+      const socket = connect(Number(port), hostname)
+      let sent = 0
+      const write = () => {
+        while (!socket.destroyed && sent < limit) {
+          sent += chunk.length
+          if (!socket.write(chunk)) { return }
+        }
+        if (sent >= limit) { socket.destroy() }
+      }
+      socket.on('data', (data) => { received += data.toString() })
+      socket.on('drain', write)
+      socket.on('error', () => {})
+      socket.on('close', () => resolve(sent))
+      socket.on('connect', () => {
+        socket.write(`POST /__nuxt_island/PureComponent_deadbeef.json HTTP/1.1\r\nHost: ${hostname}:${port}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n`)
+        write()
+      })
+    })
+    expect(received).toContain('HTTP/1.1 413')
+    expect(sent).toBeLessThan(limit)
+    expect((await fetch('/')).status).toBe(200)
   })
 
   it('keeps the connection usable after rejecting an oversized body', async () => {
