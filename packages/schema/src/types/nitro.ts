@@ -338,6 +338,7 @@ export interface NitroInstanceOptionsFallback {
   node?: boolean
   baseURL?: string
   preset?: string
+  exportConditions?: string[]
   dev: boolean
   typescript?: NitroConfigFallback['typescript']
   _config?: Record<string, any>
