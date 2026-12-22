@@ -160,7 +160,7 @@ function normalizeDirectives (
   preset: CSPPreset,
   userDirectives: CSPDirectives,
   context: CompileCspContext,
-  options: { forHashMode?: boolean, defaultReportGroup?: string } = {},
+  options: { forHashMode?: boolean, defaultReportGroup?: string, nonceTargets?: CSPNonceDirective[] } = {},
 ): NormalizedDirectives {
   const merged: CSPDirectives = preset === 'strict' ? { ...STRICT_PRESET_DIRECTIVES } : {}
   const userSetScriptSrc = userDirectives['script-src'] !== undefined
@@ -243,6 +243,14 @@ function normalizeDirectives (
     if (Array.isArray(raw)) {
       const tokens = sanitizeTokens(raw)
       normalized.set(key, tokens.length ? tokens : ['\'none\''])
+    }
+  }
+
+  // browsers ignore `'unsafe-inline'` beside a nonce, but would apply it where a response has none, such as a cached one
+  for (const key of options.nonceTargets || []) {
+    const tokens = normalized.get(key)
+    if (Array.isArray(tokens)) {
+      normalized.set(key, tokens.filter(token => token.toLowerCase() !== '\'unsafe-inline\''))
     }
   }
 
@@ -351,7 +359,7 @@ function buildNonceParts (directives: NormalizedDirectives, targets: Set<CSPNonc
       continue
     }
     if (targets.has(key as CSPNonceDirective)) {
-      current += `${prefix}${key} ${value.join(' ')} 'nonce-`
+      current += `${prefix}${[key, ...value].join(' ')} 'nonce-`
       parts.push(current)
       current = '\''
     } else {
@@ -390,7 +398,7 @@ function buildHashTemplate (
       current += `${prefix}${key}`
       continue
     }
-    current += `${prefix}${key} ${value.join(' ')}`
+    current += prefix + [key, ...value].join(' ')
     if (targets.has(key as CSPNonceDirective)) {
       segments.push(current)
       slots.push(key === 'script-src' || key === 'script-src-elem' ? 0 : 1)
@@ -404,12 +412,13 @@ function buildHashTemplate (
 /** Compile resolved CSP options into a flat, pre-serialized policy. */
 export function compileCspPolicy (options: ResolvedCSPOptions, context: CompileCspContext): CompiledCSPPolicy {
   const { header: reportingEndpoints, defaultGroup: defaultReportGroup } = serializeReportingEndpoints(options.reporting)
-  const ssrDirectives = normalizeDirectives(options.preset, options.directives, context, { defaultReportGroup })
-  const hashDirectives = normalizeDirectives(options.preset, options.directives, context, { forHashMode: true, defaultReportGroup })
+  const nonceTargets = options.nonce === false ? undefined : options.nonce.directives
+  const ssrDirectives = normalizeDirectives(options.preset, options.directives, context, { defaultReportGroup, nonceTargets })
+  const hashDirectives = normalizeDirectives(options.preset, options.directives, context, { forHashMode: true, defaultReportGroup, nonceTargets })
 
   const nonceParts = options.nonce === false
     ? undefined
-    : buildNonceParts(ssrDirectives, getTargetDirectives(ssrDirectives, options.nonce.directives))
+    : buildNonceParts(ssrDirectives, getTargetDirectives(ssrDirectives, nonceTargets))
   const hashTargets = getTargetDirectives(hashDirectives)
   const hashHeaderTemplate = hashTargets.size > 0
     ? buildHashTemplate(hashDirectives, hashTargets, false)

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import type { Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
+import type { CSPKeyword, CSPOptions, CompileCspContext, Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
 import { addCspSources } from '@nuxt/kit'
 import { assignCspRouteRuleIds, buildDiagnostics, extractStaticHtmlHashes, resolveCspRendererConfig, writeRouteRules } from '@nuxt/kit/internal'
 import { resolveCsp } from '../src/config/resolve/csp.ts'
@@ -170,6 +170,39 @@ describe('compileCspPolicy', () => {
     expect(policy.nonceParts).toBeUndefined()
     expect(policy.staticHeader).toContain('style-src \'self\' \'unsafe-inline\'')
     expect(policy.staticHeader).toContain('script-src \'none\'')
+  })
+
+  it('drops unsafe-inline from explicit nonce targets in every mode', () => {
+    const compile = (scriptSrc: string[], context: Partial<CompileCspContext> = {}, nonce: CSPOptions['nonce'] = { directives: ['script-src'] }) => {
+      const policy = compileCspPolicy(resolveCsp({ preset: 'none', nonce, directives: { 'script-src': scriptSrc as CSPKeyword[] } }) as ResolvedCSPOptions, { dev: false, https: false, ...context })
+      const hashed = (hashes: string[]) => policy.hashHeaderTemplate && renderHashTemplate(policy.hashHeaderTemplate, hashes, [])
+      return { nonce: policy.nonceParts?.join('N'), hashed: hashed(['H']), unhashed: hashed([]), meta: policy.metaTemplate && renderHashTemplate(policy.metaTemplate, [], []), staticHeader: policy.staticHeader }
+    }
+
+    expect(compile(['\'self\'', '\'unsafe-inline\''])).toEqual({
+      nonce: 'script-src \'self\' \'nonce-N\'',
+      hashed: 'script-src \'self\' H',
+      unhashed: 'script-src \'self\'',
+      meta: 'script-src \'self\'',
+      staticHeader: undefined,
+    })
+    expect(compile(['\'unsafe-inline\''])).toMatchObject({ nonce: 'script-src \'nonce-N\'', hashed: 'script-src H', unhashed: 'script-src' })
+    expect(compile(['\'unsafe-inline\''], { staticScriptHashes: ['\'sha256-LOADER\''] })).toMatchObject({
+      nonce: 'script-src \'sha256-LOADER\' \'nonce-N\'',
+      unhashed: 'script-src \'sha256-LOADER\'',
+    })
+    expect(compile(['\'unsafe-inline\''], {}, false).staticHeader).toBe('script-src \'unsafe-inline\'')
+    expect(compile(['\'unsafe-inline\''], {}, true).staticHeader).toBe('script-src \'unsafe-inline\'')
+  })
+
+  it('adds the nonce to a directive that module sources split from an explicit nonce target', () => {
+    const compile = (directives: CSPOptions['directives']) => compileCspPolicy(
+      resolveCsp({ preset: 'none', nonce: { directives: ['script-src'] }, directives }) as ResolvedCSPOptions,
+      { dev: false, https: false, moduleSources: { 'script-src-elem': ['https://m.test'] } },
+    ).nonceParts!.join('N')
+
+    expect(compile({ 'script-src': ['\'self\''] })).toBe('script-src \'self\' \'nonce-N\'; script-src-elem \'self\' https://m.test \'nonce-N\'')
+    expect(compile({ 'script-src': ['\'self\''], 'script-src-elem': ['https://own.test'] })).toBe('script-src \'self\' \'nonce-N\'; script-src-elem https://own.test https://m.test')
   })
 })
 

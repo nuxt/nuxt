@@ -302,21 +302,35 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     vi.doUnmock('nuxt/internal/sri-hashes')
   })
 
-  it('falls back to the static header on cached routes when a nonce policy has no hash targets', async () => {
-    const resolved = resolveCsp({
+  it('hashes inline scripts on a cached route when an explicit nonce target allows unsafe-inline', async () => {
+    vi.resetModules()
+    const global = resolveCsp({
       preset: 'none',
       nonce: { directives: ['script-src'] },
       directives: { 'default-src': ['\'self\''], 'script-src': ['\'unsafe-inline\''] },
     })
-    if (!resolved) { throw new Error('expected resolved CSP') }
-    const policy = compileCspPolicy(resolved, { dev: false, https: false })
-    expect(policy.nonceParts).toBeDefined()
-    expect(policy.hashHeaderTemplate).toBeUndefined()
+    vi.doMock('nuxt/internal/renderer-config', () => ({
+      NUXT_CSP: true,
+      NUXT_CSP_SRI: false,
+      NUXT_CSP_INPUT: { global, context: { dev: false, https: false } },
+    }))
+    vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
+    const { computeContentHash, createCspRenderState, finalizeCspBuffered } = await import('../src/runtime/server/renderer/csp.ts')
 
-    const { applyCspHeader } = await import('../src/runtime/server/renderer/csp.ts')
-    const event = { res: { headers: new Headers() } } as any
-    applyCspHeader({ policies: [policy], useNonce: false, needsHashes: false, skipHeaders: [], inlineScripts: [], inlineStyles: [], externalScriptHashes: new Set() }, event)
-    expect(event.res.headers.get('content-security-policy')).toBe('default-src \'self\'; script-src \'unsafe-inline\'')
+    const render = async (script?: string) => {
+      const event = { res: { headers: new Headers() }, context: {} } as any
+      const ssrContext = { head: createHead({ disableDefaults: true }), runtimeConfig: { app: {} } } as any
+      const state = createCspRenderState(event, ssrContext, { swr: true } as any, () => '/')!
+      if (script) { ssrContext.head.push({ script: [{ innerHTML: script }] }) }
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await finalizeCspBuffered(state, event, renderSSRHead(ssrContext.head).headTags)
+      return event.res.headers.get('content-security-policy')
+    }
+    expect(await render()).toBe('default-src \'self\'; script-src')
+    expect(await render('window.a=1')).toBe(`default-src 'self'; script-src ${await computeContentHash('window.a=1', 'sha256')}`)
+
+    vi.doUnmock('nuxt/internal/renderer-config')
+    vi.doUnmock('nuxt/internal/sri-hashes')
   })
 
   it('sets staticHeader and respects an existing CSP header on the response', async () => {
