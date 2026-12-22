@@ -228,6 +228,22 @@ describe('useCookie in a streamed render', () => {
     expect(setCookies()).toEqual(['refreshed=A; Max-Age=60; Path=/'])
   })
 
+  it('invalidates server ref dedupe when an imperative write runs between flushes', async () => {
+    const first = useCookie('interleaved')
+    first.value = 'A'
+
+    const laterRefs: Array<ReturnType<typeof useCookie>> = []
+    nuxtApp.hooks.hookOnce('app:rendered', () => {
+      $cookie.remove('interleaved')
+      laterRefs[0]!.value = 'A'
+    })
+    laterRefs.push(useCookie('interleaved'))
+
+    await finishRender()
+
+    expect(setCookies()).toEqual(['interleaved=A; Path=/'])
+  })
+
   it('omits inherited expires when removing a cookie on the server', () => {
     const scoped = $cookie.create({ expires: new Date('2099-01-01T00:00:00.000Z') })
     scoped.remove('shared')

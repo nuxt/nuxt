@@ -990,7 +990,11 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
       readServerCookieJar(nuxtApp)
       writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, writeOpts)
       if (!internalServerWrite) {
-        recordImperativeServerWrite(nuxtApp, cookieKey(name, writeOpts))
+        const key = cookieKey(name, writeOpts)
+        recordImperativeServerWrite(nuxtApp, key)
+        if (nuxtApp._cookies) {
+          delete nuxtApp._cookies[key]
+        }
       }
       updateServerCookieJar(nuxtApp, name, expired ? undefined : encoded)
     }
