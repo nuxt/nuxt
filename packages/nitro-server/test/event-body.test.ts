@@ -368,6 +368,18 @@ describe('reading request properties through the buffered request', () => {
 
     expect((event.req as Request & { waitUntil: typeof waitUntil }).waitUntil).toBe(waitUntil)
   })
+
+  it('binds a function returned by a non-configurable accessor property to the underlying request', () => {
+    const request = new Request('http://localhost/', { method: 'POST', body: 'hello' })
+    function getThis (this: unknown) {
+      return this
+    }
+    Object.defineProperty(request, 'getThis', { get: () => getThis, configurable: false })
+    const event = { req: request } as H3Event
+    bufferRequestBody(event)
+
+    expect((event.req as Request & { getThis: () => unknown }).getThis()).toBe(request)
+  })
 })
 
 describe('streaming without buffering', () => {

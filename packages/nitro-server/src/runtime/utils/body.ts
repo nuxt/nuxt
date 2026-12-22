@@ -74,9 +74,9 @@ export function bufferRequestBody (event: H3Event): void {
       if (typeof value !== 'function') {
         return value
       }
-      // A proxy must return a non-writable, non-configurable property as-is (srvx's Bun `waitUntil`).
+      // Proxy invariant: a non-configurable, non-writable data property must be returned unchanged.
       const descriptor = Reflect.getOwnPropertyDescriptor(target, property)
-      return descriptor && !descriptor.configurable && !descriptor.writable ? value : value.bind(target)
+      return descriptor && !descriptor.configurable && descriptor.writable === false ? value : value.bind(target)
     },
     has (target, property) {
       return property === BUFFERED || Reflect.has(target, property)
