@@ -346,8 +346,10 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   let sync: CreatedCookie<T>['sync'] = () => {}
 
   let assignedSinceWrite = false
+  let assignedAfterImperative = false
   const serverKey = import.meta.server ? cookieKey(name, opts) : ''
-  let lastImperativeSeq = import.meta.server ? getImperativeServerWriteSeq(nuxtApp, serverKey) : 0
+  const initialImperativeSeq = import.meta.server ? getImperativeServerWriteSeq(nuxtApp, serverKey) : 0
+  let lastImperativeSeq = initialImperativeSeq
   let valueAtLastServerTouch: unknown = klona(cookieValue)
 
   const isExpiring = import.meta.client && !!(opts.expires || (delay && !hasExpired))
@@ -358,7 +360,11 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
     : import.meta.server
       ? cookieServerRef<T | undefined>(name, cookieValue, opts, nuxtApp, (newValue) => {
           assignedSinceWrite = true
-          lastImperativeSeq = getImperativeServerWriteSeq(nuxtApp, serverKey)
+          const seq = getImperativeServerWriteSeq(nuxtApp, serverKey)
+          if (seq > initialImperativeSeq) {
+            assignedAfterImperative = true
+          }
+          lastImperativeSeq = seq
           valueAtLastServerTouch = klona(newValue)
         })
       : ref<T | undefined>(cookieValue)
@@ -455,11 +461,11 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
 
       if (
         opts.readonly
-        || (valueIsSame && !opts.refresh)
+        || (valueIsSame && !opts.refresh && !assignedAfterImperative)
       ) { return }
 
       nuxtApp._cookiesChanged ||= {}
-      if (valueIsSame && opts.refresh && !nuxtApp._cookiesChanged[name]) {
+      if (valueIsSame && opts.refresh && !assignedAfterImperative && !nuxtApp._cookiesChanged[name]) {
         return
       }
 

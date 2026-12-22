@@ -166,6 +166,24 @@ describe('useCookie in a streamed render', () => {
     expect(setCookies()).toEqual(['failed-imperative=from-ref; Path=/'])
   })
 
+  it('writes a ref assignment that restores the initial value after an imperative write', async () => {
+    const cookie = useCookie('shared')
+    expect(cookie.value).toBe('A')
+    $cookie.set('shared', 'B')
+    cookie.value = 'A'
+
+    const untouched = useCookie('refreshed')
+    expect(untouched.value).toBe('A')
+    $cookie.set('refreshed', 'B')
+
+    await finishRender()
+
+    expect(setCookies()).toEqual([
+      'refreshed=B; Path=/',
+      'shared=A; Path=/',
+    ])
+  })
+
   it('omits inherited expires when removing a cookie on the server', () => {
     const scoped = $cookie.create({ expires: new Date('2099-01-01T00:00:00.000Z') })
     scoped.remove('shared')
