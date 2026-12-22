@@ -7,15 +7,20 @@ import { withDiagnostics } from '../capture-console.ts'
 const MAX_TIMEOUT_DELAY = 2_147_483_647
 
 describe('useCookie', () => {
-  it('should watch custom cookie refs', () => {
+  it('should watch custom cookie refs', async () => {
     const user = useCookie('userInfo', {
+      serializer: 'json',
       default: () => ({ score: -1 }),
       maxAge: 60 * 60,
     })
     const computedVal = computed(() => user.value.score)
     expect(computedVal.value).toBe(-1)
+    await nextTick()
+    expect(document.cookie).toContain('userInfo=' + encodeURIComponent('{"score":-1}'))
     user.value.score++
     expect(computedVal.value).toBe(0)
+    await nextTick()
+    expect(document.cookie).toContain('userInfo=' + encodeURIComponent('{"score":0}'))
   })
 
   it('should not re-read `document.cookie` for every call', async () => {
@@ -135,6 +140,7 @@ describe('useCookie', () => {
   it('should not watch custom cookie refs when shallow', () => {
     for (const value of ['shallow', false] as const) {
       const user = useCookie('shallowUserInfo', {
+        serializer: 'json',
         default: () => ({ score: -1 }),
         maxAge: 60 * 60,
         watch: value,
@@ -197,7 +203,7 @@ describe('useCookie', () => {
       expect(writes).toEqual([])
 
       useCookie('present-expired', { maxAge: 0, default: () => 'value' })
-      useCookie('present-null')
+      useCookie('present-null', { serializer: 'json' })
       useCookie('absent-expired-with-default', { maxAge: 0, default: () => 'value' })
       expect(writes).toEqual([
         'present-expired=; Max-Age=0; Path=/',
@@ -795,11 +801,11 @@ describe('useCookie outside components', () => {
   })
 
   it('should not write a nested change when `watch` is not deep', async () => {
-    const cookie = useCookie('outside-component-shallow', { default: () => ({ count: 1 }), watch: 'shallow' })
+    const cookie = useCookie('outside-component-shallow', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow' })
     await nextTick()
     cookie.value.count++
 
-    useCookie('outside-component-shallow', { default: () => ({ count: 1 }), watch: 'shallow' })
+    useCookie('outside-component-shallow', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow' })
     expect(cookie.value.count).toBe(2)
     expect(document.cookie).toContain('outside-component-shallow=' + encodeURIComponent(JSON.stringify({ count: 1 })))
   })
@@ -837,6 +843,11 @@ describe('useCookie outside components', () => {
     expect(useCookie('shared-behaviour-cookie', { readonly: true })).not.toBe(writable)
     expect(useCookie('shared-behaviour-cookie', { watch: false })).not.toBe(writable)
     expect(useCookie('shared-behaviour-cookie', { maxAge: 60 })).not.toBe(writable)
+    const customA = $cookie.create({ encode: v => `a-${v}`, decode: v => v?.slice(2) })
+    const customB = $cookie.create({ encode: v => `b-${v}`, decode: v => v?.slice(2) })
+    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).not.toBe(writable)
+    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).not.toBe(useCookie('shared-behaviour-cookie', { $cookie: customB }))
+    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).toBe(useCookie('shared-behaviour-cookie', { $cookie: customA }))
   })
 
   it('should not keep options a later call left out', async () => {
@@ -873,11 +884,11 @@ describe('useCookie outside components', () => {
     vi.useFakeTimers()
     onTestFinished(() => vi.useRealTimers())
 
-    const cookie = useCookie('outside-component-pending-options', { default: () => ({ count: 1 }), watch: 'shallow', maxAge: 60 })
+    const cookie = useCookie('outside-component-pending-options', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow', maxAge: 60 })
     await nextTick()
     cookie.value.count++
 
-    expect(useCookie('outside-component-pending-options', { default: () => ({ count: 1 }), watch: 'shallow', maxAge: 3600 })).toBe(cookie)
+    expect(useCookie('outside-component-pending-options', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow', maxAge: 3600 })).toBe(cookie)
 
     cookie.value = { ...cookie.value }
     vi.advanceTimersByTime(120_000)

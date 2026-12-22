@@ -130,6 +130,8 @@ describe('composables', () => {
       'useResponseHeader',
       'useLoadingIndicator',
       'useCookie',
+      'createUseCookie',
+      '$cookie',
       'clearNuxtState',
       'useState',
       'useRequestURL',
