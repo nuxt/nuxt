@@ -54,9 +54,9 @@ const FALLBACK_DIRECTIVES: Partial<Record<CSPSourceDirective, CSPSourceDirective
   'style-src-attr': ['style-src'],
 }
 
-const UNSAFE_CSP_TOKEN_RE = /[;\r\n]/
+const UNSAFE_CSP_TOKEN_RE = /[^\x21-\x7E]|[;,]/
 const REPORTING_KEY_RE = /^[a-z*][a-z\d_.*-]*$/
-const UNSAFE_REPORTING_URL_RE = /["\r\n;]/
+const UNSAFE_REPORTING_URL_RE = /[^\x21-\x7E]|["\\;]/
 
 /** Matched-rule combinations kept compiled; a miss recompiles. */
 const MAX_CACHED_POLICIES = 256

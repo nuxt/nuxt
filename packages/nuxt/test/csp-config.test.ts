@@ -82,7 +82,7 @@ describe('resolveCsp', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const resolved = resolveCsp({
       directives: {
-        'img-src': ['\'self\'', 'https://a.test; script-src *', 'https://b.test\r\nX-Injected: 1', 'https://ok.test'],
+        'img-src': ['\'self\'', 'https://a.test; script-src *', 'https://b.test\r\nX-Injected: 1', 'https://c.test, script-src *', 'https://d.test https://e.test', 'https://报告.test', 'https://ok.test'],
         'report-to': 'bad;token',
       },
     })
@@ -125,6 +125,9 @@ describe('resolveCsp', () => {
         'CspEndpoint': 'https://reports.example.com/upper',
         'bad:key': 'https://reports.example.com/colon',
         'bad-url': 'https://reports.example.com/"injected',
+        'backslash': 'https://reports.example.com/a\\b',
+        'non-ascii': 'https://reports.example/报告',
+        'padded': '  https://reports.example.com/padded  ',
       },
     })
 
@@ -132,7 +135,8 @@ describe('resolveCsp', () => {
     if (!resolved) { throw new Error('expected resolved CSP') }
     expect(resolved.reporting).toEqual({
       'csp-endpoint': 'https://reports.example.com/csp',
+      'padded': 'https://reports.example.com/padded',
     })
-    expect(warn).toHaveBeenCalledTimes(3)
+    expect(warn).toHaveBeenCalledTimes(5)
   })
 })

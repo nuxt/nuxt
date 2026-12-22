@@ -31,9 +31,11 @@ const ARRAY_DIRECTIVES = new Set<keyof CSPDirectives>([
   'trusted-types',
 ])
 
-const UNSAFE_CSP_TOKEN_RE = /[;\r\n]/
+// header values must be printable ASCII; `;` ends a directive and `,` starts another policy
+const UNSAFE_CSP_TOKEN_RE = /[^\x21-\x7E]|[;,]/
 const REPORTING_KEY_RE = /^[a-z*][a-z\d_.*-]*$/
-const UNSAFE_REPORTING_URL_RE = /["\r\n;]/
+// an RFC 8941 string cannot hold an unescaped `"` or `\`
+const UNSAFE_REPORTING_URL_RE = /[^\x21-\x7E]|["\\;]/
 
 function resolveReporting (path: string, value: unknown): Record<string, string> | undefined {
   if (value == null) {
@@ -53,8 +55,8 @@ function resolveReporting (path: string, value: unknown): Record<string, string>
       warnInvalid(`${path}.${key}`, key, 'a valid Reporting-Endpoints token name')
       continue
     }
-    if (typeof rawUrl !== 'string' || !rawUrl.trim() || UNSAFE_REPORTING_URL_RE.test(rawUrl)) {
-      warnInvalid(`${path}.${key}`, rawUrl, 'a URL string without `"`, `;`, `\\r`, or `\\n`')
+    if (typeof rawUrl !== 'string' || !rawUrl.trim() || UNSAFE_REPORTING_URL_RE.test(rawUrl.trim())) {
+      warnInvalid(`${path}.${key}`, rawUrl, 'a URL of printable ASCII characters, without spaces, `"`, `\\` or `;`')
       continue
     }
     endpoints[key] = rawUrl.trim()
@@ -73,7 +75,7 @@ function validateToken (path: string, value: unknown): string | undefined {
     return undefined
   }
   if (UNSAFE_CSP_TOKEN_RE.test(trimmed)) {
-    warnInvalid(path, value, 'a CSP token without `;`, `\\r`, or `\\n`')
+    warnInvalid(path, value, 'a CSP source of printable ASCII characters, without spaces, `;` or `,`')
     return undefined
   }
   return trimmed

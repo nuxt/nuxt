@@ -269,6 +269,18 @@ describe('resolveCspRendererConfig', () => {
     expect(recompiled).toEqual(initial)
   })
 
+  it('drops sources and reporting URLs that cannot be written into a header', () => {
+    const policy = compileCspPolicy({
+      ...resolveCsp({ preset: 'none', nonce: false })!,
+      directives: { 'img-src': ['https://ok.test', 'https://报告.test', 'https://a.test, script-src *', 'https://b.test https://c.test'] },
+      reporting: { ok: 'https://reports.test/ok', slash: 'https://reports.test/a\\b', wide: 'https://reports.test/报告' },
+    }, { dev: false, https: false })
+
+    expect(policy.staticHeader).toBe('img-src https://ok.test; report-to ok')
+    expect(policy.reportingEndpoints).toBe('ok="https://reports.test/ok"')
+    expect(() => new Headers({ 'reporting-endpoints': policy.reportingEndpoints!, 'content-security-policy': policy.staticHeader! })).not.toThrow()
+  })
+
   it('preserves empty source-list directives as deny-all instead of dropping them', () => {
     const resolved = resolveCsp({
       preset: 'none',

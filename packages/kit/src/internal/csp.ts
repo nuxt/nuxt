@@ -5,9 +5,9 @@ import type { CSPDirectives, CSPHashAlgorithm, CSPRouteRule, CSPSourceDirective,
 import { buildDiagnostics } from '../diagnostics/build.ts'
 import { normalizeRouteRuleKey, parseRouteRulesRoute, rankRouteRulePatterns } from './route-rules.ts'
 
-const UNSAFE_CSP_TOKEN_RE = /[;\r\n]/
+const UNSAFE_CSP_TOKEN_RE = /[^\x21-\x7E]|[;,]/
 const REPORTING_KEY_RE = /^[a-z*][a-z\d_.*-]*$/
-const UNSAFE_REPORTING_URL_RE = /["\r\n;]/
+const UNSAFE_REPORTING_URL_RE = /[^\x21-\x7E]|["\\;]/
 
 const JS_MIME_RE = /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/
 
@@ -16,8 +16,8 @@ const SCRIPT_TAG_RE = /<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/gi
 const SRC_ATTR_RE = /(?:^|\s)src\s*=/i
 const TYPE_ATTR_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i
 
-const TOKEN_EXPECTED = 'Pass each CSP source as its own string, without `;`, `\\r` or `\\n`.'
-const REPORTING_EXPECTED = 'Map an endpoint name made of lowercase letters, digits, `_`, `.`, `*` or `-` to a URL string without `"`, `;`, `\\r` or `\\n`.'
+const TOKEN_EXPECTED = 'Pass each CSP source as its own string of printable ASCII characters, without spaces, `;` or `,`.'
+const REPORTING_EXPECTED = 'Map an endpoint name made of lowercase letters, digits, `_`, `.`, `*` or `-` to a URL of printable ASCII characters, without spaces, `"`, `\\` or `;`.'
 
 const moduleCspSources = new WeakMap<Nuxt, Map<CSPSourceDirective, Set<string>>>()
 const stableCspRuleIds = new WeakMap<Nuxt, Map<string, number>>()
@@ -57,7 +57,7 @@ function warnUnsafeCspOptions (nuxt: Nuxt, source: string, options: { directives
     }
   }
   for (const [key, url] of Object.entries(options.reporting ?? {})) {
-    if (!REPORTING_KEY_RE.test(key) || typeof url !== 'string' || UNSAFE_REPORTING_URL_RE.test(url)) {
+    if (!REPORTING_KEY_RE.test(key) || typeof url !== 'string' || UNSAFE_REPORTING_URL_RE.test(url.trim())) {
       warnDroppedCspValue(nuxt, `\`${source}.reporting['${key}']\``, url, REPORTING_EXPECTED)
     }
   }
