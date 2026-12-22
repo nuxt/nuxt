@@ -184,6 +184,17 @@ describe('useCookie in a streamed render', () => {
     ])
   })
 
+  it('does not overwrite an imperative write when a later ref assignment throws during encoding', async () => {
+    const cookie = useCookie('shared')
+    $cookie.set('shared', 'B')
+    expect(() => { cookie.value = '\uD800' }).toThrow()
+
+    await finishRender()
+
+    expect(cookie.value).toBe('A')
+    expect(setCookies()).toEqual(['shared=B; Path=/'])
+  })
+
   it('omits inherited expires when removing a cookie on the server', () => {
     const scoped = $cookie.create({ expires: new Date('2099-01-01T00:00:00.000Z') })
     scoped.remove('shared')

@@ -842,14 +842,13 @@ function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookie
         return internalRef.value
       },
       set (newValue) {
-        onAssign(newValue)
-        nuxtApp._cookiesChanged ||= {}
-        nuxtApp._cookiesChanged[name] = true
-
         if (!opts.readonly) {
           updateServerCookieJar(nuxtApp, name, newValue === null || newValue === undefined ? undefined : opts.encode(newValue))
         }
 
+        onAssign(newValue)
+        nuxtApp._cookiesChanged ||= {}
+        nuxtApp._cookiesChanged[name] = true
         internalRef.value = newValue
         trigger()
       },
