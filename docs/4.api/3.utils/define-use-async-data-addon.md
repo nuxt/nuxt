@@ -63,14 +63,17 @@ const refreshOnFocus = defineUseAsyncDataAddon({
   // augment the call-site options for the custom useAsyncData instance 👇
   setup: (options: UseAsyncDataAddonOptions<{ refreshOnFocus?: boolean }>) => {
     // 👈 run code *before* creating the `useAsyncData` instance
-    if (import.meta.server || !options.refreshOnFocus) { return }
-
     return (asyncData) => {
       // 👈 run code *after* creating the `useAsyncData` instance
-      const focused = useWindowFocus()
-      watch(focused, (focused) => {
-        if (focused) { asyncData.refresh() }
-      })
+      const focused = import.meta.client && options.refreshOnFocus
+        ? useWindowFocus()
+        : shallowRef(false)
+
+      if (import.meta.client && options.refreshOnFocus) {
+        watch(focused, (isFocused) => {
+          if (isFocused) { asyncData.refresh() }
+        })
+      }
 
       return { focused } // 👈 extend the returned object with a new property
     }
@@ -90,6 +93,10 @@ const { data, focused } = await useCustomAsyncData(
 )
 </script>
 ```
+
+::note
+If `setup` returns early (returns `undefined`), any extension properties are omitted at runtime even though TypeScript infers them from the returned object. Always return the extension object if callers expect those properties to exist on every call, including during SSR.
+::
 
 ## Type
 
