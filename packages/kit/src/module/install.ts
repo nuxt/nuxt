@@ -556,7 +556,8 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   // fired within `callModule` so modules installed as dependencies or via `installModule` are covered too
   await nuxt.callHook('module:before', moduleInfo)
 
-  let start = performance.now()
+  const start = performance.now()
+  let lifecycleDuration = 0
   let res: Awaited<ReturnType<typeof fn>> = false
   let compatibilityChecked = !compatibility
   if (!options.meta.disabled) {
@@ -568,8 +569,9 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
       }
       compatibilityChecked = true
       if (!issues.length) {
+        const lifecycleStart = performance.now()
         await runLifecycleHooks()
-        start = performance.now()
+        lifecycleDuration = performance.now() - lifecycleStart
       }
     })
     try {
@@ -578,7 +580,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
       unregister()
     }
   }
-  const duration = Math.round((performance.now() - start) * 100) / 100
+  const duration = Math.round((performance.now() - start - lifecycleDuration) * 100) / 100
   // a module not created with `defineNuxtModule` may declare constraints without checking them
   if (!compatibilityChecked && res !== false) {
     await runLifecycleHooks()

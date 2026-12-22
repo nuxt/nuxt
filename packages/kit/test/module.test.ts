@@ -236,20 +236,22 @@ describe('module lifecycle hooks', { concurrent: false }, () => {
       await expect(start(module)).resolves.toEqual({ calls: ['setup', 'install'], setup: '1.0.0' })
     })
 
-    it('does not count onInstall in the setup time of a module', async () => {
+    it('counts the compatibility check but not onInstall in the setup time of a module', async () => {
       const now = performance.now.bind(performance)
       let elapsed = 0
       const spy = vi.spyOn(performance, 'now').mockImplementation(() => now() + elapsed)
       try {
         await start(defineNuxtModule({
           meta: { name: 'test-module', version: '1.0.0', compatibility: { nuxt: '>=3.0.0' } },
-          onInstall () { elapsed = 600_000 },
-        }))
+          onInstall () { elapsed += 600_000 },
+        }), { hooks: { 'kit:compatibility': () => { elapsed += 1_000 } } })
       } finally {
         spy.mockRestore()
       }
-      expect(elapsed).toBe(600_000)
-      expect(nuxt!.options._installedModules.find(m => m.meta.name === 'test-module')!.timings!.setup).toBeLessThan(600_000)
+      expect(elapsed).toBe(601_000)
+      const { setup } = nuxt!.options._installedModules.find(m => m.meta.name === 'test-module')!.timings!
+      expect(setup).toBeGreaterThanOrEqual(1_000)
+      expect(setup).toBeLessThan(600_000)
     })
   })
 
