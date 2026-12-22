@@ -76,6 +76,17 @@ describe('islands v2 hydration of forged markers', () => {
     expectNoHydrationIssue()
   })
 
+  it('hydrates on an insecure origin, where `crypto.randomUUID` does not exist', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    nuxtApp.payload.islandNonces = { [KEY]: 0 }
+    const island = '<div class="a"><p>static</p></div>'
+    const page = await hydrate(island)
+
+    expect(page.innerHTML).toBe(`<main>${island}<footer>after</footer></main>`)
+    expect(nuxtApp.payload.data[KEY]).toMatchObject({ html: island, nonce: expect.stringMatching(/^[0-9a-f]{32}$/) })
+    expectNoHydrationIssue()
+  })
+
   describe('without inline nonces', () => {
     const fresh = `<section class="b"><p>fresh</p>${component(F, '/b.vue')}</section>`
 

@@ -49,10 +49,13 @@ export function readMarkerNonces (data: { nonce?: unknown, nonces?: unknown } | 
 }
 
 /**
- * Create a random nonce for one render. It is a UUID v4 without dashes, so 122 random bits as hex.
+ * Create a random nonce for one render, as 32 hex characters.
  */
 export function createMarkerNonce (): string {
-  return crypto.randomUUID().replaceAll('-', '')
+  // Browsers only expose `crypto.randomUUID` on secure origins.
+  return import.meta.client
+    ? Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, '0')).join('')
+    : crypto.randomUUID().replaceAll('-', '')
 }
 
 /**
