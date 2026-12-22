@@ -1226,6 +1226,25 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       expect((await buildWith(change, 2)).built).toContain('client')
       expect((await buildWith(change, 2)).built).toStrictEqual([])
     })
+
+    it.each<[string, LateChange]>([
+      ['a template', changeTemplate],
+      ['the client config', changeClientConfig],
+    ])('should fail when a template cannot be compiled with the new id after %s changes', async (_, changeEntry) => {
+      const change: LateChange = (value, nuxt) => {
+        changeEntry(value, nuxt)
+        const { buildId } = nuxt.options
+        addTemplate({
+          filename: 'id.mjs',
+          getContents: ({ nuxt }) => {
+            if (nuxt.options.buildId !== buildId) { throw new Error('cannot compile') }
+            return `export default ${JSON.stringify(buildId)}`
+          },
+        })
+      }
+      await buildWith(change, 1)
+      await expect(buildWith(change, 2)).rejects.toThrow('cannot compile')
+    })
   })
 
   it('should keep the generated files of a moved `buildDir` when the client is built again', async () => {

@@ -757,7 +757,7 @@ export async function replaceRestoredBuildId (nuxt: Nuxt): Promise<string | unde
 
   await rm(join(nuxt.options.buildDir, 'manifest/meta', `${restored}.json`), { force: true })
   await generateApp(nuxt, nuxt.apps.default!, {
-    resolve: false,
+    recompile: true,
     filter: template => !!nuxt.vfs[`#build/${template.filename}`]?.includes(restored),
   })
   consola.debug(`Replaced restored buildId: ${restored}`)

@@ -53,20 +53,20 @@ const postTemplates = new Set([
 
 interface GenerateOptions {
   filter?: (template: ResolvedNuxtTemplate<any>) => boolean
-  /** Set to `false` to compile the templates the app already has, without resolving the app again. */
-  resolve?: boolean
+  /** Compile the templates the app already has without resolving it again, and throw if one cannot be compiled. */
+  recompile?: boolean
 }
 
 export function generateApp (nuxt: Nuxt, app: NuxtApp, options: GenerateOptions = {}) {
   return runWithNuxtContext(nuxt, () => generateAppInContext(nuxt, app, options))
 }
 
-async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { resolve: shouldResolve = true, ...options }: GenerateOptions) {
+async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { recompile = false, ...options }: GenerateOptions) {
   const generateStart = performance.now()
   let resolvedAt = generateStart
   let scannedAt = generateStart
 
-  if (shouldResolve) {
+  if (!recompile) {
     await resolveApp(nuxt, app)
     resolvedAt = performance.now()
 
@@ -96,6 +96,7 @@ async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { resolve: should
   const writes: Array<() => void> = []
   const dirs = new Set<string>()
   const changedTemplates: Array<ResolvedNuxtTemplate<any>> = []
+  const errors: unknown[] = []
   const FORWARD_SLASH_RE = /\//g
   const debugTemplates = !!(nuxt.options.debug && nuxt.options.debug.templates)
   async function processTemplate (template: ResolvedNuxtTemplate) {
@@ -146,16 +147,19 @@ async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { resolve: should
       if (debugTemplates) {
         // one at a time, so each reported time covers only that template
         for (const template of templates) {
-          await processTemplate(template).catch(() => {})
+          await processTemplate(template).catch(error => errors.push(error))
         }
       } else {
-        await Promise.allSettled(templates.map(processTemplate))
+        await Promise.all(templates.map(template => processTemplate(template).catch(error => errors.push(error))))
       }
     }
   } finally {
     if (nuxt.options.dev || nuxt.options._prepare) {
       pluginSourceCaches.delete(nuxt)
     }
+  }
+  if (recompile && errors.length) {
+    throw errors[0]
   }
   const compileTime = performance.now() - compileStart
 
