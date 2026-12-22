@@ -25,7 +25,7 @@ const cookie = useCookie(name, options)
 ::
 
 ::important
-:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass `encode` and `decode`, or a [`$cookie` instance](#json-values) that defines them.
+:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass `jsonCookieSerializer`, custom `encode` and `decode`, or a [`$cookie` instance](#json-values) that defines them.
 ::
 
 ## Type
@@ -34,10 +34,13 @@ const cookie = useCookie(name, options)
 import type { Ref } from 'vue'
 import type { CookieSerializeOptions } from 'cookie-es'
 
-export interface UseCookieOptions<T = any> extends Omit<CookieSerializeOptions, 'encode' | 'expires'> {
-  decode?(value: string | null | undefined): T
-  encode?(value: T): string
+export interface CookieOptions<T = any> extends Omit<CookieSerializeOptions, 'encode'> {
+  decode?: (value: string | null | undefined) => T
+  encode?: (value: T) => string
   default?: () => T | Ref<T>
+}
+
+export interface UseCookieOptions<T = any> extends Omit<CookieOptions<T>, 'expires'> {
   expires?: Date | (() => Date | undefined)
   watch?: boolean | 'shallow'
   readonly?: boolean
@@ -46,7 +49,7 @@ export interface UseCookieOptions<T = any> extends Omit<CookieSerializeOptions, 
   /**
    * @since 5.0.0
    */
-  $cookie?: $Cookie<T>
+  $cookie?: $Cookie<any>
 }
 
 export interface CookieRef<T> extends Ref<T> {}
@@ -93,7 +96,7 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 | `domain`      | `string`               | `undefined`                                                    | Sets the [`Domain` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.3). By default, no domain is set, and most clients will consider applying the cookie only to the current domain.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `path`        | `string`               | `'/'`                                                          | Sets the [`Path` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.4). By default, the path is considered the ["default path"](https://datatracker.ietf.org/doc/html/rfc6265#section-5.1.4).                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `sameSite`    | `boolean \| string`    | `undefined`                                                    | Sets the [`SameSite` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-03#section-4.1.2.7). <br/>- `true` will set the `SameSite` attribute to `Strict` for strict same-site enforcement.<br/>- `false` will not set the `SameSite` attribute.<br/>- `'lax'` will set the `SameSite` attribute to `Lax` for lax same-site enforcement.<br/>- `'none'` will set the `SameSite` attribute to `None` for an explicit cross-site cookie.<br/>- `'strict'` will set the `SameSite` attribute to `Strict` for strict same-site enforcement.                                                                    |
-| `$cookie` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `$Cookie<T>`           | `$cookie`                                                      | Sets the [`$cookie` instance](/docs/api/utils/$cookie) that's used under the hood. Its options are used as defaults for this cookie.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `$cookie` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `$Cookie<any>`         | `$cookie`                                                      | Sets the [`$cookie` instance](/docs/api/utils/$cookie) that's used under the hood. Its options are used as defaults for this cookie.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Return Values
 
@@ -136,22 +139,10 @@ counter.value ||= Math.round(Math.random() * 1000)
 
 ### JSON Values
 
-Create a `$cookie` instance that stores values as JSON, and pass it to `useCookie` with the `$cookie` option.
+Use the built-in `jsonCookieSerializer` with `$cookie.create()` (or `createUseCookie(jsonCookieSerializer)`), and pass the instance to `useCookie` with the `$cookie` option.
 
 ```ts [app/utils/json-cookie.ts]
-export const $jsonCookie = $cookie.create<any>({
-  encode: value => encodeURIComponent(JSON.stringify(value)),
-  decode: (value) => {
-    if (!value) {
-      return undefined
-    }
-    try {
-      return JSON.parse(decodeURIComponent(value))
-    } catch {
-      return undefined
-    }
-  },
-})
+export const $jsonCookie = $cookie.create(jsonCookieSerializer)
 ```
 
 ### Readonly Cookies

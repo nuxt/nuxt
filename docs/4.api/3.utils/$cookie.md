@@ -1,6 +1,6 @@
 ---
 title: "$cookie"
-description: ""
+description: "Read and write cookies imperatively without creating a reactive ref, on both server and client."
 minimalVersion: "5.0"
 links:
   - label: Source
@@ -11,39 +11,61 @@ links:
 
 ## Usage
 
-```ts twoslash
-import {$cookie} from '#app'
-import type {UseCookieOptions} from '#app'
+Use `$cookie` when you want to read, write, remove or listen to cookies without the overhead of a reactive `useCookie` ref.
 
-const opts: UseCookieOptions = {}
+::note
+On the server, `$cookie` requires the [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context). On the client, it can be called anywhere.
+::
+
+```ts twoslash
+import { $cookie } from '#app'
+import type { CookieOptions } from '#app'
+
+const opts: CookieOptions = {}
 // ---cut---
 $cookie.get('session', opts)
 $cookie.getAll(opts)
-$cookie.has('session', opts)
+$cookie.has('session')
 $cookie.set('session', 'value', opts)
-$cookie.remove('session')
+$cookie.remove('session', opts)
 const stop = $cookie.onChange('session', (newValue) => {
   console.log(newValue)
 }, opts)
 ```
 
+## Methods
+
+| Method | Description |
+|--------|-------------|
+| `get(name, opts?)` | Read and decode a cookie. Returns `undefined` (or `opts.default()`) if absent. |
+| `getAll(opts?)` | Read and decode all cookies visible to the current request (server) or document (client). |
+| `has(name)` | Return `true` if a cookie with `name` is present in the jar. |
+| `set(name, value, opts?)` | Encode and write a cookie immediately. Passing `null` or `undefined` removes it. |
+| `remove(name, opts?)` | Remove a cookie. Pass the same `path` and `domain` the cookie was set with. |
+| `onChange(name, callback, opts?)` | Call `callback` with the decoded value (or `undefined` on deletion) whenever the cookie changes, including in other tabs. Returns a stop function and auto-cleans up on effect scope disposal or `opts.signal` abort. Does nothing on the server. |
+| `create(defaults?)` | Create a new `$cookie` instance with merged default `CookieOptions`. |
+| `options` | Readonly object containing the default options the instance was created with. |
+
 ## `$cookie` factory
 
+Create an instance with shared options or serializers, such as `jsonCookieSerializer`:
+
 ```ts twoslash
-import {$cookie} from '#app'
-import type {CookieOptions} from '#app'
+import { $cookie, jsonCookieSerializer } from '#app'
+import type { CookieOptions } from '#app'
 
 const opts: CookieOptions = {}
 // ---cut---
 const $myCookie = $cookie.create(opts)
+const $jsonCookie = $cookie.create(jsonCookieSerializer)
 ```
 
 ## Examples
 
-It is better to use `$cookie.has()` than `useCookie().value`:
+Use `$cookie.has()` in route middleware instead of creating a reactive ref with `useCookie()`:
 
 ```ts twoslash [app/middleware/auth.global.ts]
-import {$cookie, defineNuxtRouteMiddleware, navigateTo} from '#app'
+import { $cookie, defineNuxtRouteMiddleware, navigateTo } from '#app'
 
 // ---cut---
 export default defineNuxtRouteMiddleware((to) => {
@@ -58,7 +80,7 @@ You can create your own `$cookie` instance and pass it to `useCookie()`.
 ::code-group
 
 ```ts twoslash [app/utils/preferences.ts]
-import {$cookie} from '#app'
+import { $cookie } from '#app'
 
 // ---cut---
 export const $preferences = $cookie.create({
@@ -66,19 +88,19 @@ export const $preferences = $cookie.create({
   sameSite: 'lax',
 })
 
-export function setLocale(locale: string) {
+export function setLocale (locale: string) {
   $preferences.set('locale', locale)
 }
 ```
 
 ```vue twoslash [app/components/ThemeSwitch.vue]
 <script setup lang="ts">
-  // ---cut-start---
-  import {$cookie} from '#app'
+// ---cut-start---
+import { $cookie, useCookie } from '#app'
 
-  const $preferences = $cookie.create()
-  // ---cut-end---
-  const theme = useCookie('theme', {$cookie: $preferences, default: () => 'light'})
+const $preferences = $cookie.create()
+// ---cut-end---
+const theme = useCookie('theme', { $cookie: $preferences, default: () => 'light' })
 </script>
 
 <template>
