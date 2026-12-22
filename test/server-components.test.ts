@@ -944,6 +944,36 @@ describe.skipIf(!oncePerEnv)('denial-of-service protections', () => {
     expect(res.status).toBe(413)
   })
 
+  // The dev servers read the body before the island handler does.
+  it.skipIf(isDev)('stops reading a chunked body without an end', async () => {
+    const { hostname, port } = new URL(url('/'))
+    const chunk = `10000\r\n${'x'.repeat(0x10000)}\r\n`
+    const limit = 16 * MAX_ISLAND_DRAIN_BYTES
+    let received = ''
+    const sent = await new Promise<number>((resolve) => {
+      const socket = connect(Number(port), hostname)
+      let sent = 0
+      const write = () => {
+        while (!socket.destroyed && sent < limit) {
+          sent += chunk.length
+          if (!socket.write(chunk)) { return }
+        }
+        if (sent >= limit) { socket.destroy() }
+      }
+      socket.on('data', (data) => { received += data.toString() })
+      socket.on('drain', write)
+      socket.on('error', () => {})
+      socket.on('close', () => resolve(sent))
+      socket.on('connect', () => {
+        socket.write(`POST /__nuxt_island/PureComponent_deadbeef.json HTTP/1.1\r\nHost: ${hostname}:${port}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n`)
+        write()
+      })
+    })
+    expect(received).toContain('HTTP/1.1 413')
+    expect(sent).toBeLessThan(limit)
+    expect((await fetch('/')).status).toBe(200)
+  })
+
   it('keeps the connection usable after rejecting an oversized body', async () => {
     const { hostname, port } = new URL(url('/'))
     const oversized = 'x'.repeat(MAX_ISLAND_DRAIN_BYTES)
