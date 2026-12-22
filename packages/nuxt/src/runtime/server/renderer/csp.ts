@@ -108,11 +108,11 @@ export function getRenderedTagContent (tag: Pick<HeadTag, 'tag' | 'innerHTML' | 
 export function lookupSriHash (url: unknown, assetsPrefix: string, hashes: Record<string, string>): string | undefined {
   if (typeof url !== 'string' || !url) { return undefined }
   const clean = url.split(QUERY_OR_HASH_RE, 1)[0]!
-  if (assetsPrefix && clean.startsWith(assetsPrefix)) {
-    return hashes[clean.slice(assetsPrefix.length)] || hashes[clean] || undefined
-  }
   // a key that is not a URL names a file in `buildAssetsDir`
-  return URL_KEY_RE.test(clean) ? hashes[clean] || undefined : undefined
+  if (URL_KEY_RE.test(clean) && hashes[clean]) {
+    return hashes[clean]
+  }
+  return assetsPrefix && clean.startsWith(assetsPrefix) ? hashes[clean.slice(assetsPrefix.length)] || undefined : undefined
 }
 
 export function getSriAttributes (file: string): string {

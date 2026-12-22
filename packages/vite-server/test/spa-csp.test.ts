@@ -142,7 +142,7 @@ describe('vite-server static SPA CSP', () => {
     const integrityOf = (src: string, app: Record<string, string> = {}) => applyStaticSpaCsp(
       `<html><head></head><body><script src="${src}"></script></body></html>`,
       mockNuxt({ app: { baseURL: '/', cdnURL: '', ...app } }),
-      { 'widget.js': 'sha384-BUILD', '/public.js': 'sha384-PUBLIC', '/app/public.js': 'sha384-APP', 'https://sdk.test/a.js': 'sha384-SDK' },
+      { 'widget.js': 'sha384-BUILD', '/public.js': 'sha384-PUBLIC', '/app/public.js': 'sha384-APP', 'https://sdk.test/a.js': 'sha384-SDK', 'https://cdn.test/sdk.js': 'sha384-CDN', '/_nuxt/override.js': 'sha384-OVERRIDE', 'override.js': 'sha384-BUILD' },
     ).match(/ integrity="([^"]+)"/)?.[1]
 
     expect(integrityOf('/_nuxt/widget.js')).toBe('sha384-BUILD')
@@ -153,6 +153,8 @@ describe('vite-server static SPA CSP', () => {
     expect(integrityOf('/app/_nuxt/widget.js', { baseURL: '/app/' })).toBe('sha384-BUILD')
     expect(integrityOf('/app/public.js', { baseURL: '/app/' })).toBe('sha384-APP')
     expect(integrityOf('https://cdn.test/public.js', { baseURL: '/app/', cdnURL: 'https://cdn.test' })).toBe('sha384-APP')
+    expect(integrityOf('https://cdn.test/sdk.js?v=1', { cdnURL: 'https://cdn.test' })).toBe('sha384-CDN')
+    expect(integrityOf('/_nuxt/override.js')).toBe('sha384-OVERRIDE')
     expect(integrityOf('/_nuxt/widget.js', { baseURL: '/app/' })).toBeUndefined()
     expect(integrityOf('/widget.js', { buildAssetsDir: '/' })).toBe('sha384-BUILD')
   })

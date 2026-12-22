@@ -74,6 +74,7 @@ describe('CSP renderer utilities', () => {
     expect(lookupSriHash('/vendor.js?v=2', '/_nuxt/', hashes)).toBe('sha384-VENDOR')
     expect(lookupSriHash('https://external.example.com/sdk.js', '/_nuxt/', hashes)).toBe('sha384-SDK')
     expect(lookupSriHash('/other/external.js', '/_nuxt/', hashes)).toBeUndefined()
+    expect(lookupSriHash('/_nuxt/entry.abc.js', '/_nuxt/', { ...hashes, '/_nuxt/entry.abc.js': 'sha384-OVERRIDE' })).toBe('sha384-OVERRIDE')
     expect(lookupSriHash('/entry.abc.js', '/_nuxt/', hashes)).toBeUndefined()
     expect(lookupSriHash('entry.abc.js', '/_nuxt/', hashes)).toBeUndefined()
   })

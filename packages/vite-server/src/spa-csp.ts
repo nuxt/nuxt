@@ -71,19 +71,21 @@ function isEligibleLinkAttrs (attrs: string): { eligible: boolean, isScript: boo
 
 const SCHEME_RE = /^[a-z][a-z\d+.-]*:/i
 
-/** The `csp:sriHashes` key for a URL in a document in `docDir`, which is the URL itself when it is outside the app. */
-function resolveSriKey (nuxt: Nuxt, url: string, docDir = ''): string {
+/** The digest for a URL in a document in `docDir`, preferring one registered for the URL itself. */
+function lookupSriHash (nuxt: Nuxt, sriHashes: Record<string, string>, url: string, docDir = ''): string | undefined {
   const clean = url.split(/[?#]/, 1)[0]!
   if (!clean.startsWith('/') && !SCHEME_RE.test(clean)) {
-    return resolveSriHashKey(nuxt, join(docDir, clean))
+    return sriHashes[resolveSriHashKey(nuxt, join(docDir, clean))]
+  }
+  if (sriHashes[clean]) {
+    return sriHashes[clean]
   }
   const { baseURL, cdnURL } = nuxt.options.app
   for (const prefix of [cdnURL, withLeadingSlash(baseURL || '/')]) {
     if (prefix && isWithinDir(clean, withTrailingSlash(prefix))) {
-      return resolveSriHashKey(nuxt, clean.slice(withTrailingSlash(prefix).length))
+      return sriHashes[resolveSriHashKey(nuxt, clean.slice(withTrailingSlash(prefix).length))]
     }
   }
-  return clean
 }
 
 /** Find the closing `>` of an opening tag starting at `start`, respecting quoted attribute values. */
@@ -193,7 +195,7 @@ export function applyStaticSpaCsp (
       const srcMatch = SRC_ATTR_RE.exec(attrs)
       const src = srcMatch?.[1] ?? srcMatch?.[2]
       if (!src) { return fullTag }
-      const hash = sriHashes[resolveSriKey(nuxt, src, docDir)]
+      const hash = lookupSriHash(nuxt, sriHashes, src, docDir)
       if (!hash) { return fullTag }
       collectIntegrityTokens(hash, externalScriptHashes)
       const extra = ` integrity="${hash}"${CROSSORIGIN_ATTR_RE.test(attrs) ? '' : ' crossorigin'}`
@@ -214,7 +216,7 @@ export function applyStaticSpaCsp (
       const hrefMatch = HREF_ATTR_RE.exec(attrs)
       const href = hrefMatch?.[1] ?? hrefMatch?.[2]
       if (!href) { return fullTag }
-      const hash = sriHashes[resolveSriKey(nuxt, href, docDir)]
+      const hash = lookupSriHash(nuxt, sriHashes, href, docDir)
       if (!hash) { return fullTag }
       if (isScript) {
         collectIntegrityTokens(hash, externalScriptHashes)
