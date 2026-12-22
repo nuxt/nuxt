@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { type PackageScope, getPackageScope, resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, relative } from 'pathe'
 import { directoryToURL } from '@nuxt/kit'
@@ -318,7 +319,7 @@ export function resolveExportFiles (id: string, dirs: string[]): string[] {
       : scope.exports ? selectTargets(scope.exports, subpath) : subpath === '.' ? readEntryFields(scope) : []
     for (const target of targets) {
       if (target.startsWith('./')) {
-        files.push(join(scope.dir, target))
+        files.push(...targetPaths(scope.dir, target))
       } else if (isImport && !target.startsWith('#')) {
         files.push(...resolveExportFiles(target, [scope.dir]))
       }
@@ -331,6 +332,18 @@ export function resolveExportFiles (id: string, dirs: string[]): string[] {
 function readEntryFields ({ packageJSONPath }: PackageScope): string[] {
   const manifest = JSON.parse(readFileSync(packageJSONPath, 'utf8')) as Record<string, unknown>
   return ENTRY_FIELDS.map(field => manifest[field]).filter(value => typeof value === 'string').map(value => value.replace(/^(?:\.\/)?/, './'))
+}
+
+// Node decodes a target as a URL, while a bundler can read it as a path.
+function targetPaths (dir: string, target: string): string[] {
+  const path = join(dir, target)
+  if (!target.includes('%')) { return [path] }
+  try {
+    return [path, normalize(fileURLToPath(new URL(target, directoryToURL(dir))))]
+  } catch {
+    // Node refuses a target with an invalid escape or an encoded separator.
+    return [path]
+  }
 }
 
 function findPackage (name: string, dir: string): PackageScope | undefined {

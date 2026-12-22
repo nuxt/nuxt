@@ -420,6 +420,8 @@ describe('IslandsV2Plugins server-only files', () => {
       ['split-pkg/nested', ['dist/Nested.vue', 'Browser.vue']],
       ['split-pkg/parts/a', ['parts/a.node.vue', 'parts/a.browser.vue']],
       ['split-pkg/parts/deep/a', ['deep/a.vue']],
+      ['split-pkg/parts/c%20d', ['parts/c d.node.vue', 'parts/c d.browser.vue', 'parts/c%20d.node.vue', 'parts/c%20d.browser.vue']],
+      ['split-pkg/parts/100%', ['parts/100%.node.vue', 'parts/100%.browser.vue']],
       ['~/node_modules/split-pkg/Node.vue', ['Node.vue']],
       ['split-pkg/a.ce', ['server/a.vue', 'browser/a.vue']],
       ['split-pkg/named', ['named/Node.vue', 'named/Browser.vue']],
