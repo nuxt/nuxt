@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 import type { NuxtServerBuildRuntime } from '@nuxt/schema/internal'
 
@@ -50,6 +50,20 @@ function exportedNames (code: string) {
 }
 
 describe('getRendererConfig', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it.each([
+    [undefined, 'undefined'],
+    ['abc', 'undefined'],
+    ['0', '0'],
+    ['1700000000', '1700000000000'],
+  ])('inlines a `SOURCE_DATE_EPOCH` of %j as %s', (value, expected) => {
+    vi.stubEnv('SOURCE_DATE_EPOCH', value)
+    expect(getRendererConfig({}, nuxt()).split('\n')).toContain(`export const NUXT_SOURCE_DATE_EPOCH = ${expected}`)
+  })
+
   it('provides every constant the renderer reads', () => {
     const stub = readFileSync(new URL('../../nuxt/src/runtime/server/renderer-config.ts', import.meta.url), 'utf-8')
     const expected = [...stub.matchAll(/^export const (\w+)/gm)].map(match => match[1])
