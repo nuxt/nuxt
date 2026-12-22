@@ -474,15 +474,15 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       }
 
       nuxtApp._cookies ||= {}
-      if (name in nuxtApp._cookies) {
+      if (serverKey in nuxtApp._cookies) {
         // do not append a second `set-cookie` header
-        if (isEqual(cookie.value, nuxtApp._cookies[name])) { return }
+        if (isEqual(cookie.value, nuxtApp._cookies[serverKey])) { return }
         // warn in dev mode
         if (import.meta.dev) {
-          stateDiagnostics.NUXT_E7006({ name, previous: opts.encode(nuxtApp._cookies[name] as any), next: opts.encode(cookie.value as any) })
+          stateDiagnostics.NUXT_E7006({ name, previous: opts.encode(nuxtApp._cookies[serverKey] as any), next: opts.encode(cookie.value as any) })
         }
       }
-      nuxtApp._cookies[name] = cookie.value
+      nuxtApp._cookies[serverKey] = cookie.value
       const previousNuxtApp = activeServerNuxtApp
       activeServerNuxtApp = nuxtApp
       internalServerWrite = true

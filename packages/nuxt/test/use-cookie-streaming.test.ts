@@ -195,6 +195,19 @@ describe('useCookie in a streamed render', () => {
     expect(setCookies()).toEqual(['shared=B; Path=/'])
   })
 
+  it('sends separate Set-Cookie headers for refs with the same name and different paths', async () => {
+    const root = useCookie('scoped-dedupe', { path: '/' })
+    const admin = useCookie('scoped-dedupe', { path: '/admin' })
+    root.value = 'same'
+    admin.value = 'same'
+    await finishRender()
+
+    expect(setCookies().sort()).toEqual([
+      'scoped-dedupe=same; Path=/',
+      'scoped-dedupe=same; Path=/admin',
+    ])
+  })
+
   it('omits inherited expires when removing a cookie on the server', () => {
     const scoped = $cookie.create({ expires: new Date('2099-01-01T00:00:00.000Z') })
     scoped.remove('shared')
