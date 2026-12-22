@@ -7,6 +7,7 @@ import { rollup } from 'rollup'
 import { build } from 'tsdown'
 import tsdownConfig from '../tsdown.config.ts'
 import { resolveModuleExportNames } from '@nuxt/kit/internal'
+import { captureConsole, withDiagnostics } from '../../../test/capture-console.ts'
 import fc from 'fast-check'
 import { createApp, createEvent, createRouter, eventHandler, toPlainHandler } from 'h3'
 import type { H3Event } from 'h3'
@@ -186,20 +187,26 @@ describe('the shape of what it reads off an h3 v1 event', () => {
     })
 
     it('reads the same params h3 matched for any path', async () => {
-      const segment = fc.array(fc.constantFrom('a', 'é', '%20', '%3F', '%3f', '%23', '%2F', '%25', '%253F', '%2525', '%C3%A9', '?', '#', ''), { maxLength: 4 }).map(parts => parts.join(''))
-      const prefix = fc.constantFrom('/api/auth/', '/api/users/', '/api/items/')
-      await fc.assert(fc.asyncProperty(prefix, fc.array(segment, { minLength: 1, maxLength: 4 }), async (prefix, segments) => {
-        const path = prefix + segments.join('/')
-        const response = await handle({ method: 'GET', path: base.slice(0, -1) + path, headers: {} })
-        if (response.status !== 200) {
-          return
-        }
-        const { matched, params, decoded } = JSON.parse(response.body as string)
-        expect(decoded).toEqual(shipped.getRouterParams({ context: { params: matched } }, { decode: true }))
-        for (const value of Object.values(params)) {
-          expect(path).toContain(value)
-        }
-      }))
+      const logs = captureConsole()
+      try {
+        const segment = fc.array(fc.constantFrom('a', 'é', '%20', '%3F', '%3f', '%23', '%2F', '%25', '%253F', '%2525', '%C3%A9', '?', '#', ''), { maxLength: 4 }).map(parts => parts.join(''))
+        const prefix = fc.constantFrom('/api/auth/', '/api/users/', '/api/items/')
+        await fc.assert(fc.asyncProperty(prefix, fc.array(segment, { minLength: 1, maxLength: 4 }), async (prefix, segments) => {
+          const path = prefix + segments.join('/')
+          const response = await handle({ method: 'GET', path: base.slice(0, -1) + path, headers: {} })
+          if (response.status !== 200) {
+            return
+          }
+          const { matched, params, decoded } = JSON.parse(response.body as string)
+          expect(decoded).toEqual(shipped.getRouterParams({ context: { params: matched } }, { decode: true }))
+          for (const value of Object.values(params)) {
+            expect(path).toContain(value)
+          }
+        }))
+      } finally {
+        logs.restore()
+      }
+      logs.expectOnly([/^\[h3\] Please prefer using `message`/])
     })
   })
 
@@ -267,6 +274,16 @@ describe('the shape of what it reads off an h3 v1 event', () => {
   it('ignores forwarded headers in the URL of the event it hands a handler', () => {
     const portable = toPortableEvent(event('/api?a=1', { headers: { 'x-forwarded-host': 'proxy.com', 'x-forwarded-proto': 'https' } }))
     expect([portable.url.href, portable.req.url]).toEqual(['http://nuxt.com/api?a=1', 'http://nuxt.com/api?a=1'])
+  })
+
+  it('exposes the peer address on `req.ip` of the portable event', () => {
+    const e = event('/api')
+    ;(e.node.req as { socket?: { remoteAddress?: string } }).socket = { remoteAddress: '127.0.0.1' }
+    expect((toPortableEvent(e).req as Request & { ip?: string }).ip).toBe('127.0.0.1')
+
+    const withContext = event('/api', { method: 'POST' })
+    withContext.context.clientAddress = '::1'
+    expect((toPortableEvent(withContext).req as Request & { ip?: string }).ip).toBe('::1')
   })
 
   it('parses every cookie the same way as the shipped implementation', () => {
@@ -433,9 +450,11 @@ describe('the shape of what it reads off an h3 v1 event', () => {
   it('explains when given the event of a handler defined with h3\'s `defineEventHandler`', () => {
     const e = event('/api/mixed?name=nuxt')
 
-    expect(() => delegate.getValidatedQuery(e as never, query => query)).toThrow(/NUXT_E8012.*getValidatedQuery.*import `defineHandler` from `nuxt\/server`/is)
-    expect(() => delegate.handleCors(e as never)).toThrow(expect.objectContaining({ statusCode: 500 }))
-    expect(() => delegate.useSession(e as never, { password: 'x'.repeat(32) })).toThrow(/NUXT_E8012/)
+    withDiagnostics(() => {
+      expect(() => delegate.getValidatedQuery(e as never, query => query)).toThrow(/NUXT_E8012.*getValidatedQuery.*import `defineHandler` from `nuxt\/server`/is)
+      expect(() => delegate.handleCors(e as never)).toThrow(expect.objectContaining({ statusCode: 500 }))
+      expect(() => delegate.useSession(e as never, { password: 'x'.repeat(32) })).toThrow(/NUXT_E8012/)
+    }, ['NUXT_E8012', 'NUXT_E8012', 'NUXT_E8012'])
   })
 
   it('throws NUXT_E8016 pointing to h3 when given an h3 handler object', () => {
@@ -445,8 +464,10 @@ describe('the shape of what it reads off an h3 v1 event', () => {
       message: expect.stringContaining('received `object`'),
       fix: expect.stringMatching(/import `defineEventHandler` from `h3`/),
     }
-    expect(() => delegate.defineHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
-    expect(() => delegate.defineEventHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
+    withDiagnostics(() => {
+      expect(() => delegate.defineHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
+      expect(() => delegate.defineEventHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
+    }, ['NUXT_E8016', 'NUXT_E8016'])
   })
 
   it('rejects a multipart body with a 415 and leaves it unread for `event.req.formData()`', async () => {

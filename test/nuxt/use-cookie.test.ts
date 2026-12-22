@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { computed, effectScope, nextTick, ref } from 'vue'
+import { withDiagnostics } from '../capture-console.ts'
 
 const MAX_TIMEOUT_DELAY = 2_147_483_647
 
@@ -394,13 +395,15 @@ describe('useCookie', () => {
   })
 
   it('should report a cookie that cannot be serialized', () => {
-    expect(() => useCookie('invalid name', { default: () => 'value' })).toThrow(expect.objectContaining({
-      code: 'NUXT_E7011',
-      cause: expect.any(TypeError),
-    }))
-    expect(() => useCookie('invalid-same-site', { default: () => 'value', sameSite: 'none' })).toThrow(expect.objectContaining({
-      code: 'NUXT_E7011',
-    }))
+    withDiagnostics(() => {
+      expect(() => useCookie('invalid name', { default: () => 'value' })).toThrow(expect.objectContaining({
+        code: 'NUXT_E7011',
+        cause: expect.any(TypeError),
+      }))
+      expect(() => useCookie('invalid-same-site', { default: () => 'value', sameSite: 'none' })).toThrow(expect.objectContaining({
+        code: 'NUXT_E7011',
+      }))
+    }, ['NUXT_E7011', 'NUXT_E7011'])
   })
 
   it('should keep session cookies without expires or maxAge as plain refs', async () => {

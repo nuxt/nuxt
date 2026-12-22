@@ -274,6 +274,37 @@ describe('createServerAutoImports', () => {
     expect(imports.map(i => i.name)).toEqual(['useTopLevelUtil'])
   })
 
+  it('scans root-relative and overlapping directories and discovers initially missing directories', async () => {
+    const nuxt = createNestedUtilsFixture()
+    const rootDir = nuxt.options.rootDir
+    const autoImports = createServerAutoImports(
+      nuxt,
+      {
+        autoImport: true,
+        presets: [],
+        dirs: [
+          'server/utils',
+          join(rootDir, 'server/utils'),
+          'server/utils/**',
+          'not-created-yet',
+        ],
+      },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+    )
+
+    const initial = (await autoImports.getImports()).filter(i => !i.type)
+    expect(initial.map(i => i.as ?? i.name).sort()).toEqual(['requireAdminSession', 'useTopLevelUtil'])
+
+    mkdirSync(join(rootDir, 'not-created-yet'), { recursive: true })
+    writeFileSync(join(rootDir, 'not-created-yet/late.ts'), 'export const useLateDirectory = () => 1\n')
+    expect((await autoImports.refresh()).runtimeChanged).toBe(true)
+    expect((await autoImports.getImports()).filter(i => !i.type).map(i => i.as ?? i.name).sort()).toEqual([
+      'requireAdminSession',
+      'useLateDirectory',
+      'useTopLevelUtil',
+    ])
+  })
+
   it('auto-imports server utils nested in subdirectories of each layer with `nestedUtils`', async () => {
     const nuxt = createNestedUtilsFixture()
 
@@ -419,6 +450,36 @@ describe('createServerAutoImports', () => {
     expect(report).not.toHaveBeenCalled()
     report.mockRestore()
     presetReport.mockRestore()
+  })
+
+  it.each([false, true])('retains global fetch diagnostics with deferred presets (nonempty: %s)', async (nonempty) => {
+    const typesDir = mkdtempSync(join(tmpdir(), 'server-deferred-presets-'))
+    onTestFinished(() => rmSync(typesDir, { recursive: true, force: true }))
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9011').mockImplementation(() => ({}) as any)
+    onTestFinished(() => report.mockRestore())
+    let loads = 0
+    const autoImports = createServerAutoImports(mockNuxt(), { autoImport: true }, typesDir, {
+      disabledPresets: () => {
+        loads++
+        return Promise.resolve(nonempty ? [nuxtServerImportsPreset, ...v2ImportsPreset] : [])
+      },
+      nitroV2CompatActive: () => false,
+    })
+    await autoImports.writeTypes()
+    expect(loads).toBe(0)
+    const code = 'export default () => $fetch(\'/api/probe\')'
+    const results = await Promise.all([
+      autoImports.injectImports(code, '/app/server/api/a.ts'),
+      autoImports.injectImports(code, '/app/server/api/b.ts'),
+    ])
+    expect(loads).toBe(1)
+    for (const result of results) {
+      expect(result?.s.toString()).toBe(code)
+    }
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith({
+      count: 2,
+      files: '`server/api/a.ts`\n  - `server/api/b.ts`',
+    }))
   })
 
   it.each([

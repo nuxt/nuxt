@@ -26,18 +26,20 @@ function islandURL (name: string, opts: { props?: Record<string, any>, context?:
 
 await setupFixture('server-components', oncePerBuild || oncePerEnv, {
   browser: true,
-  nuxtConfig: {
-    hooks: {
-      'modules:done' () {
-        // TODO: investigate whether to upstream a fix to vite-plugin-vue or nuxt/test-utils
-        // Vite reads its `isProduction` value from NODE_ENV and passes this to some plugins
-        // like vite-plugin-vue
-        if (!isDev) {
-          process.env.NODE_ENV = 'production'
-        }
+  ...isDev
+    ? {}
+    : {
+        nuxtConfig: {
+          hooks: {
+            'modules:done' () {
+              // TODO: investigate whether to upstream a fix to vite-plugin-vue or nuxt/test-utils
+              // Vite reads its `isProduction` value from NODE_ENV and passes this to some plugins
+              // like vite-plugin-vue
+              process.env.NODE_ENV = 'production'
+            },
+          },
+        },
       },
-    },
-  },
 })
 
 describe.skipIf(!oncePerBuild)('server components/islands', () => {

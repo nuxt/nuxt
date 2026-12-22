@@ -5,6 +5,7 @@ import { injectHead } from '#unhead/composables'
 
 import { NuxtTime } from '#components'
 import { getFormatter } from '../../packages/nuxt/src/app/components/nuxt-time-formatter'
+import { withAllowedLogsAsync } from '../capture-console.ts'
 
 describe('<NuxtTime>', () => {
   it('should not serialise data in the DOM in the client', async () => {
@@ -247,7 +248,7 @@ describe('<NuxtTime>', () => {
       )
     })
 
-    it('should fallback to current date when datetime is falsy', async () => {
+    it('should fallback to current date when datetime is falsy', () => withAllowedLogsAsync(async () => {
       // When datetime is falsy (null, undefined, empty string), it falls back to new Date()
       const beforeMount = Date.now()
       const thing = await mountSuspended(
@@ -270,7 +271,7 @@ describe('<NuxtTime>', () => {
       const renderedDate = new Date(datetimeMatch![1]!)
       expect(renderedDate.getTime()).toBeGreaterThanOrEqual(beforeMount)
       expect(renderedDate.getTime()).toBeLessThanOrEqual(afterMount)
-    })
+    }, [/^\[Vue warn\]: Invalid prop: type check failed for prop "datetime"\./]))
   })
 })
 

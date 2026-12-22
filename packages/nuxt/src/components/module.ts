@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { addBuildPlugin, addImportsSources, addPluginTemplate, addTemplate, addTypeTemplate, addVitePlugin, defineNuxtModule, findPath, getLayerDirectories, isIgnored, resolveAlias } from '@nuxt/kit'
-import { componentDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
+import { addClientBuildState, componentDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
 
 import { resolveModulePath } from 'exsolve'
 import picomatch from 'picomatch'
@@ -391,7 +391,15 @@ export default defineNuxtModule<ComponentsOptions>({
       addBuildPlugin(RenderListPlugin(), { client: false })
 
       if (selectiveClient && nuxt.options.builder === '@nuxt/vite-builder') {
-        addVitePlugin(() => ComponentsChunkPlugin({ dev: nuxt.options.dev, getComponents, waitForClientBuild: () => waitForClientBuild(nuxt) }))
+        const paths = new Map<string, string>()
+        addClientBuildState<Array<[string, string]>>('components-chunk', {
+          save: () => [...paths],
+          restore: (entries) => {
+            paths.clear()
+            for (const [name, path] of entries) { paths.set(name, path) }
+          },
+        }, nuxt)
+        addVitePlugin(() => ComponentsChunkPlugin({ dev: nuxt.options.dev, getComponents, paths, waitForClientBuild: () => waitForClientBuild(nuxt) }))
       } else {
         addTemplate({
           filename: 'component-chunk.mjs',

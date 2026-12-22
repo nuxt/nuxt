@@ -5,12 +5,13 @@ import { findWorkspaceDir } from 'pkg-types'
 import { createRouter as createRadix3Router } from 'radix3'
 import { addRoute, createRouter as createRou3Router, findRoute } from 'rou3'
 
+import { withDiagnostics, withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { checkNuxtCompatibility, getNitroVersion, isNuxtMajorVersion } from '../src/compatibility.ts'
 import { runWithNuxtContext } from '../src/context.ts'
 import { kitDiagnostics } from '../src/diagnostics/kit-api.ts'
 import { defineNuxtModule } from '../src/module/define.ts'
 
-import { addDevServerHandler, addNitroPlugin, addRendererPlugin, addServerHandler, addServerImports, addServerImportsDir, addServerPlugin, getHostServerApis, kServerApi, kUnusedVariants, resolveServerVariant } from '../src/nitro.ts'
+import { addDevServerHandler, addNitroPlugin, addRendererPlugin, addServerHandler, addServerImports, addServerImportsDir, addServerPlugin, getHostServerApis, kServerApi, kUnusedVariants, resolveServerVariant, useNitro } from '../src/nitro.ts'
 import { addServerTemplate } from '../src/template.ts'
 
 const serverApiOf = (entry: object) => (entry as Record<symbol, string | undefined>)[kServerApi]
@@ -202,6 +203,56 @@ describe('isNuxtMajorVersion', () => {
     expect(isNuxtMajorVersion(5, nuxt)).toBe(false)
     ;(nuxt as any)._version = '5.0.0-0'
     expect(isNuxtMajorVersion(5, nuxt)).toBe(true)
+  })
+})
+
+describe('useNitro', () => {
+  const nitroMeta: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nitro3', 'nuxt'], engine: { name: 'nitro', major: 3 }, serverBuild: 'separate' }
+  const noEngineMeta: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' }
+
+  const messageOf = (nuxt: Nuxt) => {
+    try {
+      runWithNuxtContext(nuxt, () => useNitro())
+    } catch (error) {
+      return (error as Error).message
+    }
+  }
+
+  it('names the server builder when it runs no nitro at all', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), '@nuxt/vite-server', noEngineMeta)
+    withDiagnostics(() => {
+      expect(messageOf(nuxt)).toContain('does not run Nitro')
+      expect(messageOf(nuxt)).toContain('@nuxt/vite-server')
+    }, ['NUXT_B8029', 'NUXT_B8029'])
+  })
+
+  it('names the server builder when its engine is not nitro', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), 'my-server', { contract: 1, serverApis: ['nuxt'], engine: { name: 'other', major: 3 }, serverBuild: 'separate' })
+    withDiagnostics(() => {
+      expect(messageOf(nuxt)).toContain('does not run Nitro')
+      expect(messageOf(nuxt)).toContain('my-server')
+    }, ['NUXT_B8029', 'NUXT_B8029'])
+  })
+
+  it('reports an initialization problem for a nitro-backed builder', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), '@nuxt/nitro-server', nitroMeta)
+    withDiagnostics(() => {
+      expect(messageOf(nuxt)).toContain('not initialized yet')
+    }, 'NUXT_B8003')
+  })
+
+  it('reports an initialization problem before the server builder has loaded', () => {
+    // `loadNuxt({ ready: false })` runs modules before `_serverBuilder` is set
+    const nuxt = createMockNuxt()
+    expect(nuxt._serverBuilder).toBeUndefined()
+    withDiagnostics(() => {
+      expect(messageOf(nuxt)).toContain('not initialized yet')
+    }, 'NUXT_B8003')
+  })
+
+  it('returns the nitro instance once it exists', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), '@nuxt/nitro-server', nitroMeta)
+    expect(runWithNuxtContext(nuxt, () => useNitro())).toBe((nuxt as { _nitro?: unknown })._nitro)
   })
 })
 
@@ -447,11 +498,13 @@ describe('addServerHandler', () => {
   it('rejects a variant key that is not a server API', () => {
     const nuxt = createMockNuxt('3.0.1')
     let error: (Error & { code?: string }) | undefined
-    try {
-      runWithNuxtContext(nuxt, () => addServerHandler({ route: '/test', handler: { nitro4: '/handlers/test.ts' } as any }))
-    } catch (e) {
-      error = e as Error
-    }
+    withDiagnostics(() => {
+      try {
+        runWithNuxtContext(nuxt, () => addServerHandler({ route: '/test', handler: { nitro4: '/handlers/test.ts' } as any }))
+      } catch (e) {
+        error = e as Error
+      }
+    }, 'NUXT_B8025')
     expect(error?.code).toBe('NUXT_B8025')
     expect(nuxt.options.serverHandlers).toEqual([])
   })
@@ -567,11 +620,13 @@ describe('addNitroPlugin', () => {
   it('has no portable variant, since there is no portable plugin surface', () => {
     const nuxt = createMockNuxt('3.0.1')
     let error: (Error & { code?: string }) | undefined
-    try {
-      runWithNuxtContext(nuxt, () => addNitroPlugin({ nuxt: '/plugins/test.ts' } as any))
-    } catch (e) {
-      error = e as Error
-    }
+    withDiagnostics(() => {
+      try {
+        runWithNuxtContext(nuxt, () => addNitroPlugin({ nuxt: '/plugins/test.ts' } as any))
+      } catch (e) {
+        error = e as Error
+      }
+    }, 'NUXT_B8025')
     expect(error?.code).toBe('NUXT_B8025')
     expect(nuxt.options._serverPlugins).toEqual([])
   })
@@ -733,7 +788,9 @@ describe('module-level nitro compatibility', () => {
 
   it('disables modules declaring an unsatisfied nitro constraint', async () => {
     const nuxt = createMockNuxt('2.11.0')
-    await installTestModule(nuxt, '^3.0.0')
+    await withDiagnosticsAsync(async () => {
+      await installTestModule(nuxt, '^3.0.0')
+    }, 'NUXT_B8013')
     expect(nuxt.options.serverHandlers).toEqual([])
   })
 })

@@ -1,0 +1,160 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "cacheDir": ".turbo/cache",
+  "concurrency": "4",
+  "globalDependencies": ["scripts/tsdown-plugins.ts", "tsconfig.json"],
+  "globalEnv": ["CI", "RUNNER_OS", "RUNNER_ARCH"],
+  "globalPassThroughEnv": ["ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "FLAKINESS_*", "NODE_OPTIONS"],
+  "tasks": {
+    "build": {
+      "outputs": ["dist/**"]
+    },
+    "@nuxt/kit#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/nitro-compat#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/nitro-server#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/nitropack-server#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/rsbuild-builder#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/rspack-builder#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/schema#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/ui-templates#build": {
+      "cache": false,
+      "tags": ["ci"]
+    },
+    "@nuxt/vite-builder#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/vite-server#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "@nuxt/webpack-builder#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "nuxt#build": {
+      "outputs": ["dist/**"],
+      "tags": ["ci"]
+    },
+    "test:types": {
+      "tags": ["ci"]
+    },
+    "//#dev:prepare": {
+      "outputs": [".nuxt/**"]
+    },
+    "//#test:prepare": {
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "outputs": ["test/fixtures/*/.nuxt/**"],
+      "tags": ["ci:cpus:4"]
+    },
+    "//#ci:browser": {
+      "inputs": ["scripts/ci-browser.sh", "pnpm-workspace.yaml"],
+      "outputs": [".ci-browser/**"],
+      "tags": ["ci:os:ubuntu"]
+    },
+    "//#ci:fixtures:vite": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#ci:fixtures:webpack": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:8"]
+    },
+    "//#ci:fixtures:nitro2-vite": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#ci:fixtures:nitro2-webpack": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:8"]
+    },
+    "//#ci:e2e:1": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#ci:e2e:2": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#ci:e2e:3": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#lint": {},
+    "//#lint:ci": {
+      "dependsOn": ["//#dev:prepare"],
+      "tags": ["ci", "ci:cpus:8"]
+    },
+    "//#lint:docs": {
+      "tags": ["ci"]
+    },
+    "//#lint:knip": {
+      "dependsOn": ["//#dev:prepare", "//#test:prepare"],
+      "tags": ["ci", "ci:cpus:4"]
+    },
+    "//#lint:knip:production": {
+      "dependsOn": ["//#dev:prepare", "//#test:prepare"],
+      "tags": ["ci", "ci:cpus:4"]
+    },
+    "//#lint:monorepo": {
+      "tags": ["ci"]
+    },
+    "//#typecheck": {
+      "tags": ["ci", "ci:cpus:4"]
+    },
+    "//#typecheck:docs": {
+      "tags": ["ci", "ci:cpus:4"]
+    },
+    "//#test:unit": {
+      "dependsOn": ["//#dev:prepare", "//#test:prepare"],
+      "tags": ["ci", "ci:cpus:8"]
+    },
+    "//#test:runtime": {
+      "dependsOn": ["//#dev:prepare", "//#test:prepare"],
+      "tags": ["ci", "ci:cpus:4"]
+    },
+    "//#test:no-jiti": {
+      "dependsOn": ["//#dev:prepare", "//#test:prepare", "@nuxt/kit#build"],
+      "tags": ["ci"]
+    },
+    "//#test:bundle": {
+      "dependsOn": ["//#dev:prepare", "//#test:prepare"],
+      "tags": ["ci"]
+    },
+    "//#test:engines": {
+      "tags": ["ci"]
+    },
+    "//#check:public-api": {
+      "dependsOn": ["@nuxt/kit#build", "@nuxt/schema#build", "nuxt#build"],
+      "tags": ["ci"]
+    }
+  }
+}
