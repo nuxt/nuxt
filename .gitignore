@@ -17,6 +17,8 @@ docs/LICENSE
 .temp
 .tmp
 .cache
+.turbo
+.ci-browser
 
 # Lychee cache
 .lycheecache

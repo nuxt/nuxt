@@ -9,7 +9,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isBuildCacheEnabled, isWithinDir } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -130,6 +130,8 @@ async function initNuxt (nuxt: Nuxt) {
     }
   }
 
+  const packageJSONPromise = readPackageJSON(nuxt.options.rootDir).catch(() => ({}) as PackageJson)
+
   await loadServerBuilder(nuxt)
 
   if (nuxt.options.dev) {
@@ -155,7 +157,7 @@ async function initNuxt (nuxt: Nuxt) {
     }
   })
 
-  const packageJSON = await readPackageJSON(nuxt.options.rootDir).catch(() => ({}) as PackageJson)
+  const packageJSON = await packageJSONPromise
   nuxt._dependencies = new Set([...Object.keys(packageJSON.dependencies || {}), ...Object.keys(packageJSON.devDependencies || {})])
   nuxt['~runtimeDependencies'] = [...runtimeDependencies]
 
@@ -496,8 +498,8 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Restore cached buildId before modules are initialised so that the nitro
   // module (which captures buildId at init time) uses the correct value.
-  if (!nuxt.options._prepare && !nuxt.options.dev && nuxt.options.experimental.buildCache) {
-    nuxt.hooks.hookOnce('modules:before', () => restoreCachedBuildId(nuxt))
+  if (isBuildCacheEnabled(nuxt)) {
+    nuxt.hooks.hookOnce('modules:before', () => restoreCachedBuildId(nuxt).catch(() => {}))
   }
 
   if (opts.ready !== false) {

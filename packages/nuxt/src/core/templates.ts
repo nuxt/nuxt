@@ -7,7 +7,7 @@ import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
 import { runWithNuxtContext, tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, isWithinDir, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
@@ -120,7 +120,10 @@ function createPluginTemplate (mode: 'client' | 'server'): NuxtTemplate {
       const exports: string[] = []
       const imports: string[] = []
       for (const plugin of plugins) {
-        const path = relative(nuxt.options.rootDir, plugin.src)
+        // `buildDir` can move between builds, which must not rename the plugin
+        const path = nuxt.options.buildDir && isWithinDir(plugin.src, nuxt.options.buildDir)
+          ? '#build/' + relative(nuxt.options.buildDir, plugin.src)
+          : relative(nuxt.options.rootDir, plugin.src)
         const variable = genSafeVariableName(filename(plugin.src) || path).replace(PLUGIN_TEMPLATE_RE, '_') + '_' + hash(path).replace(/-/g, '_')
         exports.push(variable)
         imports.push(genImport(plugin.src, variable))
@@ -748,6 +751,31 @@ export const dollarFetchSetupClientTemplate: NuxtTemplate = {
   filename: 'fetch-setup.client.mjs',
   dependsOn: [],
   getContents: () => 'export {}\n',
+}
+
+// `#build/render-checkpoint` wraps the page and layout that `<NuxtPage>` and `<NuxtLayout>` render
+// when SSR streaming is enabled, so the status of a streamed response can wait for their async setup.
+export const renderCheckpointServerTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.server.mjs',
+  dependsOn: [],
+  getContents ({ nuxt }) {
+    const ssrStreaming = nuxt.options.experimental.ssrStreaming
+    return typeof ssrStreaming === 'object' && ssrStreaming.enabled
+      ? genExport(resolve(nuxt.options.appDir, 'components/render-checkpoint'), [{ name: 'renderCheckpoint', as: 'default' }])
+      : 'export default undefined\n'
+  },
+}
+
+export const renderCheckpointClientTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export default undefined\n',
+}
+
+export const renderCheckpointTypeTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.d.ts',
+  dependsOn: [],
+  getContents: () => 'declare const renderCheckpoint: ((vnode: import(\'vue\').VNode) => import(\'vue\').VNode) | undefined\nexport default renderCheckpoint\n',
 }
 
 export const dollarFetchTypeTemplate: NuxtTemplate = {

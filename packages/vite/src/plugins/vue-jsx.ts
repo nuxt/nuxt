@@ -115,8 +115,8 @@ export function VueJsxPlugin (nuxt: Nuxt, options?: Options): Plugin[] {
           include: [VUE_JSX_VIRTUAL_RE],
         },
       },
-      async handler (id) {
-        return handlerOf(await loadPlugin(), 'load')?.call(this, id)
+      async handler (id, loadOptions) {
+        return handlerOf(await loadPlugin(), 'load')?.call(this, id, loadOptions)
       },
     },
   }

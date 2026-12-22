@@ -168,8 +168,9 @@ export function createNitroCompat (nuxt: Nuxt, options: NitroCompatOptions): Nit
       }
       // module runtime code is nitro v2 unless it says otherwise, so it always gets the v2
       // flavour of these; the global registry follows the `nitroLegacy` toggles
-      const modulePresets = await getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS, options.imports)
-      const setup = await setupNitroCompat(nuxt, nitroConfig, legacy, modulePresets, {
+      let modulePresetsPromise: Promise<LegacyImportsPreset[]> | undefined
+      const getModulePresets = () => modulePresetsPromise ??= getServerImportsPresets(ALL_NITRO_LEGACY_OPTIONS, options.imports)
+      const setup = await setupNitroCompat(nuxt, nitroConfig, legacy, getModulePresets, {
         installedModules,
         unusedVariants,
         migratedPlugins: options.migratedPlugins,

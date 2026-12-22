@@ -1,4 +1,4 @@
-import { computed, getCurrentInstance, getCurrentScope, inject, isRef, isShallow, nextTick, onBeforeMount, onScopeDispose, onServerPrefetch, onUnmounted, queuePostFlushCb, ref, shallowRef, toRef, toValue, unref, watch } from 'vue'
+import { ReactiveEffect, computed, effectScope, getCurrentInstance, getCurrentScope, inject, isRef, isShallow, nextTick, onBeforeMount, onScopeDispose, onServerPrefetch, onUnmounted, queuePostFlushCb, ref, shallowRef, toRaw, toRef, toValue, unref, watch } from 'vue'
 import type { ComponentInternalInstance, ComputedRef, MaybeRefOrGetter, MultiWatchSources, Ref } from 'vue'
 import { hashFunction, hashKey } from '../utils/hash'
 import { debounceTick } from '../utils/debounce-tick'
@@ -524,7 +524,8 @@ export function _createUseAsyncData<
       }
 
       const initialFetch = createInitialFetch()
-      const asyncData = nuxtApp._asyncData[key.value]!
+      let currentKey = key.value
+      const asyncData = nuxtApp._asyncData[currentKey]!
 
       registerAsyncData(asyncData)
 
@@ -598,12 +599,12 @@ export function _createUseAsyncData<
         }
 
         function unregister (key: string) {
-          const data = nuxtApp._asyncData[key]
+          const data = toRaw(nuxtApp._asyncData)[key]
           if (data?._deps) {
             data._deps--
             // clean up memory when it no longer is needed
             if (data._deps === 0) {
-              data?._off()
+              data._off()
             }
           }
         }
@@ -628,6 +629,9 @@ export function _createUseAsyncData<
                   // Resolve the new key's cached data before seeding the container, so getCachedData
                   // cannot see the previous key's display-only data as a cache hit for the new key.
                   const cachedData = getInitialCachedData(newKey)
+                  if (key.value !== newKey) {
+                    return
+                  }
                   initialFetchOptions.cachedData = cachedData
                   const initialValue = (oldKey && hadData && cachedData === undefined)
                     ? nuxtApp._asyncData[oldKey]!.data.value as NoInfer<DataT>
@@ -636,12 +640,14 @@ export function _createUseAsyncData<
                   nuxtApp._asyncData[newKey]!._initialCachedData = cachedData
                 }
 
+                const prevKey = currentKey
                 registerAsyncData(nuxtApp._asyncData[newKey])
                 lastEntry = nuxtApp._asyncData[newKey]
+                currentKey = newKey
 
                 // Now it's safe to drop the old container.
-                if (oldKey) {
-                  unregister(oldKey)
+                if (prevKey) {
+                  unregister(prevKey)
                 }
 
                 // Trigger the fetch for the new key if needed.
@@ -688,7 +694,7 @@ export function _createUseAsyncData<
             unsubKeyWatcher()
             unsubParamsWatcher()
             unsubEnabledWatcher()
-            unregister(key.value)
+            unregister(currentKey)
           })
         }
       }
@@ -786,15 +792,15 @@ export function _isAutoKeyNeeded (keyOrFetcher: string | MaybeRefOrGetter<string
 export function useNuxtData<DataT = any> (key: string): { data: Ref<DataT | undefined> } {
   const nuxtApp = useNuxtApp()
 
-  if (nuxtApp._asyncData[key]) {
-    const data = nuxtApp._asyncData[key]
+  const data = toRaw(nuxtApp._asyncData)[key]
+  if (data) {
     registerAsyncData(data)
     if (getCurrentScope()) {
       onScopeDispose(() => {
         data._deps--
         // clean up memory when it no longer is needed
         if (data._deps === 0) {
-          data?._off()
+          data._off()
         }
       })
     }
@@ -845,6 +851,16 @@ export function clearNuxtData (keys?: string | string[] | ((key: string) => bool
 
   for (const key of _keys) {
     clearNuxtDataByKey(nuxtApp, key)
+  }
+}
+
+function untrack<T> (fn: () => T): T {
+  const scope = effectScope(true)
+  const effect = scope.run(() => new ReactiveEffect(fn))!
+  try {
+    return effect.run()
+  } finally {
+    scope.stop()
   }
 }
 
@@ -1113,22 +1129,22 @@ function buildAsyncData<
       unsubRefreshAsyncData = undefined
       // a newer entry may already own this key, for example when `useNuxtData` kept this one
       // alive until after the next page registered the key again - leave that entry alone
-      if (nuxtApp._asyncData[key] !== asyncData) {
+      if (toRaw(nuxtApp._asyncData)[key] !== asyncData) {
         return
       }
-      if (nuxtApp._asyncData[key]?._init) {
-        nuxtApp._asyncData[key]._init = false
-      }
+      asyncData._init = false
       if (nuxtApp._asyncDataPromises[key]) {
-        asyncData._abortController?.abort(new DOMException('AsyncData request cancelled by unmount', 'AbortError'))
-        delete nuxtApp._asyncDataPromises[key]
-        // the rejection handler bails out once the promise is detached, so settle the state here
-        if (asyncData.status.value === 'pending') {
-          asyncData.status.value = 'idle'
-        }
-        if (pendingWhenIdle) {
-          asyncData.pending.value = false
-        }
+        untrack(() => {
+          asyncData._abortController?.abort(new DOMException('AsyncData request cancelled by unmount', 'AbortError'))
+          delete nuxtApp._asyncDataPromises[key]
+          // the rejection handler bails out once the promise is detached, so settle the state here
+          if (asyncData.status.value === 'pending') {
+            asyncData.status.value = 'idle'
+          }
+          if (pendingWhenIdle) {
+            asyncData.pending.value = false
+          }
+        })
       }
       // TODO: disable in v4 in favour of custom caching strategies
       if (purgeCachedData && !hasCustomGetCachedData) {
@@ -1137,7 +1153,7 @@ function buildAsyncData<
             return
           }
           asyncData.execute = () => Promise.resolve()
-          if (nuxtApp._asyncData[key] === asyncData) {
+          if (toRaw(nuxtApp._asyncData)[key] === asyncData) {
             clearNuxtDataByKey(nuxtApp, key)
             delete nuxtApp._asyncData[key]
           }

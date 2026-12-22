@@ -12,7 +12,10 @@ import { DEV_CLIENT_CSS_EVENT, DEV_CLIENT_CSS_SEED } from './runtime/dev-css.ts'
 import type { DevClientCssGetter } from './runtime/dev-css.ts'
 import type { DevErrorContext } from './runtime/dev-error.ts'
 import { withoutBaseURL } from './runtime/base.ts'
+import { createRequestEvent } from './runtime/event.ts'
+import { callServerHandler } from './runtime/handlers.ts'
 import { resolveDocument } from './document.ts'
+import { createDevServerHandlerMatcher, servedDevServerHandlers } from './handlers.ts'
 import { publicDirs } from './output.ts'
 
 /**
@@ -132,6 +135,12 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
         }
         // with no server entry, nothing else serves the channel
         const serveChannel = serverEntry ? undefined : serveErrorChannel(nuxt, server, errorChannel)
+        const findDevHandler = createDevServerHandlerMatcher(servedDevServerHandlers(nuxt))
+        const serveDevHandler = (request: Request) => {
+          if (!findDevHandler) { return }
+          const event = createRequestEvent(request)
+          return callServerHandler(findDevHandler, event, event.url.pathname, {})
+        }
         // ahead of other plugins' post middlewares, which may respond to every request
         return () => {
           server.middlewares.use(async function nuxtDevMiddleware (req: Connect.IncomingMessage, res, next) {
@@ -142,7 +151,9 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
                 return
               }
               const request = new NodeRequest({ req, res })
-              const response = await serveStatic(request) ?? (isDocumentRequest(req) ? await shell(url, request) : undefined)
+              const response = await serveDevHandler(request)
+                ?? await serveStatic(request)
+                ?? (isDocumentRequest(req) ? await shell(url, request) : undefined)
               if (response) {
                 return await sendNodeResponse(res, response)
               }
