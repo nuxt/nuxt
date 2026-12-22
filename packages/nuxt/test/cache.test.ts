@@ -1087,6 +1087,77 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
   })
 })
 
+describe('buildCache with a separate server build', { concurrent: false, timeout: 120_000 }, async () => {
+  const workspaceDir = await findWorkspaceDir()
+  const tmpDir = join(workspaceDir, '.test/build-cache-separate-server')
+  const rootDir = join(tmpDir, 'my $& prøject')
+  const outputDir = join(rootDir, '.output')
+
+  beforeEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+    await mkdir(join(tmpDir, 'node_modules'), { recursive: true })
+    await mkdir(join(rootDir, 'node_modules'), { recursive: true })
+    await writePage('page-one')
+  })
+
+  afterAll(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  function writePage (content: string) {
+    return writeFile(join(rootDir, 'app.vue'), `<template><div class="box">${content}</div></template><style scoped>.box { color: red }</style>`)
+  }
+
+  async function buildOnce (config: NuxtConfig) {
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      overrides: defu(config, {
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      } satisfies NuxtConfig),
+    })
+    let hit = true
+    nuxt.hook('build:before', () => { hit = false })
+    await build(nuxt)
+    return { hit, buildDir: nuxt.options.buildDir }
+  }
+
+  it.each<[string, NuxtConfig]>([
+    ['webpack', { builder: 'webpack' }],
+    ['rsbuild', { builder: 'rsbuild' }],
+    ['vite and nitropack', { builder: 'vite', server: { builder: '@nuxt/nitropack-server' } }],
+  ])('should render the restored build after `buildDir` moves with %s', async (_, config) => {
+    const cold = await buildOnce(config)
+    expect(cold.hit).toBe(false)
+    await rm(join(cold.buildDir, 'dist'), { recursive: true, force: true })
+    await rm(outputDir, { recursive: true, force: true })
+
+    const warm = await buildOnce(config)
+    expect(warm.hit).toBe(true)
+    expect(warm.buildDir).not.toBe(cold.buildDir)
+    const html = await renderIndex(outputDir)
+    expect(html).toContain('page-one')
+    expect(html).toMatch(INLINE_STYLE_RE)
+  })
+
+  it('should not render a later build left in the previous `buildDir`', async () => {
+    const config: NuxtConfig = { builder: 'webpack' }
+    await mkdir(join(rootDir, '.nuxt'))
+    const first = await buildOnce(config)
+    await writePage('page-two')
+    expect((await buildOnce(config)).hit).toBe(false)
+
+    await writePage('page-one')
+    await rm(join(rootDir, '.nuxt'), { recursive: true, force: true })
+    await rm(outputDir, { recursive: true, force: true })
+    const restored = await buildOnce(config)
+    expect(restored.hit).toBe(true)
+    expect(restored.buildDir).not.toBe(first.buildDir)
+    expect(await renderIndex(outputDir)).toContain('page-one')
+  })
+})
+
 describe('cleanupCaches', () => {
   it('should keep every file of the ten most recent cache entries', async () => {
     const workspaceDir = join(await findWorkspaceDir(), '.test/build-cache-cleanup')
