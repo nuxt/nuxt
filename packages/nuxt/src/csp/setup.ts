@@ -75,6 +75,19 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): void {
     addPlugin({ src: resolve(runtimeDir, 'webpack-nonce.client'), _skipTypes: true })
   }
 
+  if (nuxt.options.dev) {
+    // an `eval-*` devtool runs every module through `eval()`, which the policy blocks
+    const withoutEvalDevtool = (configs: Array<{ name?: string, devtool?: unknown }>) => {
+      for (const config of configs) {
+        if (config.name === 'client' && typeof config.devtool === 'string' && config.devtool.startsWith('eval-')) {
+          config.devtool = config.devtool.slice('eval-'.length)
+        }
+      }
+    }
+    nuxt.hook('webpack:config', withoutEvalDevtool)
+    nuxt.hook('rspack:config', withoutEvalDevtool)
+  }
+
   if (csp.hasSri) {
     const algorithm: CSPHashAlgorithm = (nuxt.options.csp && nuxt.options.csp.sri)
       ? nuxt.options.csp.sri.algorithm
