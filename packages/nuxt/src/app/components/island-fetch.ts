@@ -316,7 +316,13 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       const res = await pending
       if (!isCurrent()) { return }
       error.value = null
-      await options.apply(res)
+      try {
+        await options.apply(res)
+      } catch (error) {
+        // The next load then asks the server again.
+        if (isCurrent()) { delete nuxtApp.payload.data[key] }
+        throw error
+      }
       if (!isCurrent()) { return }
       if (res.head) {
         if (shared) {

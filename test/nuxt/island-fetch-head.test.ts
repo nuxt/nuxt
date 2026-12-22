@@ -27,7 +27,7 @@ function deferred<T> () {
 }
 
 // Mounts a component that fetches an island with `props`, and spies on the head entries it pushes.
-function mountIsland (props: IslandFetchOptions['props']) {
+function mountIsland (props: IslandFetchOptions['props'], apply: IslandFetchOptions['apply'] = () => {}) {
   const nuxtApp = useNuxtApp()
   const entries: { dispose: ReturnType<typeof vi.fn> }[] = []
   let fetchComponent!: () => Promise<void>
@@ -45,7 +45,7 @@ function mountIsland (props: IslandFetchOptions['props']) {
         props,
         emit: () => {},
         toPayload: ({ html, ...data }) => ({ revive: data, data: { ...data, html } }),
-        apply: () => {},
+        apply,
         readRemoteResponse,
       }))
       return () => h('div')
@@ -86,6 +86,19 @@ describe('island fetch head entries', () => {
 })
 
 describe('island fetch payload', () => {
+  it('fetches again after a response that could not be applied', async () => {
+    const fetch = vi.fn((_url: string) => Promise.resolve(Response.json({ html: '<div>x</div>' })))
+    vi.stubGlobal('fetch', fetch)
+    const apply = vi.fn(() => {}).mockImplementationOnce(() => { throw new Error('invalid') })
+    const { fetchComponent } = mountIsland({ name: 'Rejected' }, apply)
+    await fetchComponent()
+    await fetchComponent()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await fetchComponent()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(apply).toHaveBeenCalledTimes(3)
+  })
+
   it('stores the context the island was requested with', async () => {
     const response = deferred<Response>()
     const fetch = vi.fn((_url: string) => response.promise)
