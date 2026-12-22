@@ -259,7 +259,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     // prerendered payload).
     const hasDeferredRoute = import.meta.client
       && nuxtApp.isHydrating
-      && nuxtApp.payload.prerenderedAt
+      && nuxtApp.payload.prerenderedAt !== undefined
       && nuxtApp.payload.path
       && initialURL.replace(PATH_TRAILING_SLASH_RE, '') !== nuxtApp.payload.path.replace(PATH_TRAILING_SLASH_RE, '')
       && isSamePath(router.currentRoute.value.path, nuxtApp.payload.path)
