@@ -47,6 +47,8 @@ type Segment = [key: string, value: string | undefined]
 
 const MACRO_REFUSAL = 'its page meta module still holds the page itself instead of its page meta, which happens when the page mentions `__nuxt_page_meta` without calling `definePageMeta`, or re-exports another module as a whole'
 const ASSET_REFUSAL = 'the client build holds its source as an asset, which happens when `new URL(..., import.meta.url)` or a CSS `url()` refers to it'
+// An `import` and a `require()` match other conditions of a package export.
+const IMPORT_KINDS = ['import-statement', 'require-call'] as const
 const MAX_SHOWN_ID_LENGTH = 200
 const DATA_URL_RE = /;base64,([\w+/]+=*)/g
 const DATA_URL_TEXT_RE = /data:[^'",\s]*,([^'"`\\\s)]+)/g
@@ -204,9 +206,12 @@ async function canonicalize (ctx: Rollup.PluginContext, source: ServerOnlyFiles)
   const canonicalFiles = async (files: ReadonlySet<string>) => {
     const canonical = new Set<string>()
     await Promise.all([...files].map(async (file) => {
-      const resolved = isAbsolute(absolutePath(file)) ? file : (await ctx.resolve(file))?.id
-      const real = resolved && realPath(absolutePath(resolved))
-      if (real) { canonical.add(real) }
+      const paths = isAbsolute(absolutePath(file))
+        ? [file]
+        : await Promise.all(IMPORT_KINDS.map(async kind => (await ctx.resolve(file, undefined, { kind }))?.id))
+      for (const path of paths) {
+        if (path) { canonical.add(realPath(absolutePath(path))) }
+      }
     }))
     return canonical
   }

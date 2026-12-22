@@ -20,6 +20,8 @@ import { DEVICE_PREFIX_RE, type ServerOnlyFiles, deviceRefusal, idPaths, isPageM
 const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const STYLE_QUERY_RE = /[?&]type=style/
 const MACRO_QUERY_RE = /[?&]macro=true/
+// An `import`, a `require()` and a `new URL()` each match other conditions of a package export.
+const DEPENDENCY_TYPES = ['esm', 'commonjs', 'url']
 const REGISTRIES = new WeakMap<Nuxt, IslandsV2Registry>()
 const COMPILER_TRANSFORMS = new WeakMap<Nuxt, ReturnType<typeof createSsrLoadClientTransform>>()
 
@@ -164,11 +166,11 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
   // Only the bundler's resolver applies its aliases, export conditions and module directories.
   const canonicalFiles = async (ctx: UnpluginBuildContext, files: ReadonlySet<string>) => {
     const { loaderContext } = ctx.getNativeBuildContext!() as Extract<NativeBuildContext, { framework: 'webpack' }>
-    const resolveId = loaderContext!.getResolve({ dependencyType: 'esm' })
+    const resolvers = DEPENDENCY_TYPES.map(dependencyType => loaderContext!.getResolve({ dependencyType }))
     const resolved = await Promise.all([...files].map(file => isAbsolute(file)
-      ? file
-      : resolveId(nuxt.options.rootDir, file).catch(() => undefined)))
-    return new Set(resolved.filter(file => typeof file === 'string').map(realPath))
+      ? [file]
+      : Promise.all(resolvers.map(resolveId => resolveId(nuxt.options.rootDir, file).catch(() => undefined)))))
+    return new Set(resolved.flat().filter(file => typeof file === 'string').map(realPath))
   }
   const getCanonical = (ctx: UnpluginBuildContext) => {
     const source = serverOnlyFiles()
