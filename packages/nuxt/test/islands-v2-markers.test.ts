@@ -248,6 +248,18 @@ describe('slots called with different slot props', () => {
     expect(slotCallKey(props)).toBe(slotCallKey(JSON.parse(JSON.stringify(props))))
   })
 
+  it('sends the HTML of a call an async component in an enabled `<Teleport>` makes', async () => {
+    const AsyncSlot = defineComponent({
+      async setup (_, { slots }) {
+        await new Promise(resolve => setTimeout(resolve))
+        return () => h('div', slots.default?.())
+      },
+    })
+    const Modal = defineComponent({ setup: (_, { slots }) => () => h(Teleport, { to: 'body' }, [h(AsyncSlot, null, { default: () => slots.default?.() })]) })
+    const { tuple } = await renderIsland(client(Modal, null, { default: (() => [h('b', 'modal')]) as unknown as SlotFn }))
+    expect(tuple![6]).toEqual({ default: { '': '<b>modal</b>' } })
+  })
+
   it('keeps a call forwarded into a nested client component in its own HTML, as that component gets no marker', async () => {
     const Inner = defineComponent({
       ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {

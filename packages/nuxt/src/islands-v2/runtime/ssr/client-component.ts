@@ -6,7 +6,7 @@ import { chunkPaths } from '#islands-v2-manifest'
 import { type IslandComponentMarker, type IslandSlotCallMarker, type MarkerSet, RESERVED_SLOT_NAMES, encodeMarker, writeComponentMarkerEnd, writeMarker } from '../utils/markers'
 import { slotCallKey } from '../utils/slot-call-key'
 import { renderDiagnostics } from '../../../app/diagnostics/render'
-import type { SSRBuffer } from '#app/components/ssr-buffer'
+import { type SSRBuffer, captureTeleports } from '#app/components/ssr-buffer'
 import { markerProps, ssrContextOf, takeTransitionSlot } from './render-state'
 import {
   type MaybePromise,
@@ -141,9 +141,10 @@ export function ssrRenderClientComponent (
   const vnode = createVNode(is, props, captureSlots(slots, calls, markers, parent))
   CLIENT_VNODES.add(vnode)
   const buffer: SSRBuffer = []
-  ssrRenderVNode(item => buffer.push(item), vnode, parent, slotScopeId)
+  // An async component in a teleport can call a slot after the component's own HTML is done.
+  const teleported = captureTeleports(parent, () => ssrRenderVNode(item => buffer.push(item), vnode, parent, slotScopeId)).buffer
 
-  return chain(unroll(buffer), (html) => {
+  return chain(unroll(buffer), html => chain(unroll(teleported), () => {
     const inline = inlineSlotCalls(html, markers)
     const rendered = new Set<string>()
     for (const [open, { marker, buffer, results }] of calls) {
@@ -167,7 +168,7 @@ export function ssrRenderClientComponent (
         ]
       }),
     )
-  })
+  }))
 }
 
 export const IslandClientBoundary = /* @__PURE__ */ defineComponent({
