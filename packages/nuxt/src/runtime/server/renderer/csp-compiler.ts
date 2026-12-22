@@ -104,12 +104,16 @@ export function renderHashTemplate (
   return out
 }
 
+// keywords match in any case, unlike the value of a nonce or hash
+const CSP_KEYWORD_RE = /^'(?!nonce-)[a-z-]+'$/i
+
 function sanitizeTokens (values: readonly unknown[]): string[] {
   const out: string[] = []
   for (const raw of values) {
     if (typeof raw !== 'string') { continue }
-    const token = raw.trim()
-    if (!token || UNSAFE_CSP_TOKEN_RE.test(token)) { continue }
+    const trimmed = raw.trim()
+    if (!trimmed || UNSAFE_CSP_TOKEN_RE.test(trimmed)) { continue }
+    const token = CSP_KEYWORD_RE.test(trimmed) ? trimmed.toLowerCase() : trimmed
     if (!out.includes(token)) {
       out.push(token)
     }
@@ -249,7 +253,7 @@ function normalizeDirectives (
   // browsers ignore `'unsafe-inline'` beside a nonce, but would apply it where a response has none, such as a cached one
   const nonceTargets = new Set<string>(options.nonceTargets)
   const withoutUnsafeInline = (key: string, tokens: string[]) => nonceTargets.has(key)
-    ? tokens.filter(token => token.toLowerCase() !== '\'unsafe-inline\'')
+    ? tokens.filter(token => token !== '\'unsafe-inline\'')
     : tokens
   for (const [key, tokens] of normalized) {
     if (Array.isArray(tokens)) {
@@ -290,7 +294,7 @@ function normalizeDirectives (
     entries.sort(([a], [b]) => fallbackDepth(a) - fallbackDepth(b))
     for (const [key, moduleSources] of entries) {
       if (userDirectives[key] === false) { continue }
-      const sources = withoutUnsafeInline(key, moduleSources)
+      const sources = withoutUnsafeInline(key, sanitizeTokens(moduleSources))
       const existing = normalized.get(key)
       if (existing) {
         appendSources(existing, sources)

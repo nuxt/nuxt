@@ -172,6 +172,18 @@ describe('compileCspPolicy', () => {
     expect(policy.staticHeader).toContain('script-src \'none\'')
   })
 
+  it('matches keywords in any case', () => {
+    const compile = (directives: Record<string, string[]>, moduleSources: CompileCspContext['moduleSources'] = {}) => {
+      const policy = compileCspPolicy(resolveCsp({ preset: 'none', directives }) as ResolvedCSPOptions, { dev: false, https: false, moduleSources })
+      return policy.nonceParts?.join('N') ?? policy.staticHeader
+    }
+
+    expect(compile({ 'script-src': ['\'None\''], 'img-src': ['\'NONE\''] }, { 'img-src': ['https://module.test'] })).toBe('script-src \'none\'; img-src \'none\'')
+    expect(compile({ 'style-src': ['\'Self\'', '\'Unsafe-Inline\''] })).toBe('style-src \'self\' \'unsafe-inline\'')
+    expect(compile({ 'style-src': ['\'self\''] }, { 'style-src': ['\'Unsafe-Inline\''] })).toBe('style-src \'self\' \'unsafe-inline\'')
+    expect(compile({ 'img-src': ['\'nonce-AbC\'', '\'sha256-AbC\'', 'https://a.test/Path'] })).toBe('img-src \'nonce-AbC\' \'sha256-AbC\' https://a.test/Path')
+  })
+
   it('drops unsafe-inline from explicit nonce targets in every mode', () => {
     const compile = (scriptSrc: string[], context: Partial<CompileCspContext> = {}, nonce: CSPOptions['nonce'] = { directives: ['script-src'] }) => {
       const policy = compileCspPolicy(resolveCsp({ preset: 'none', nonce, directives: { 'script-src': scriptSrc as CSPKeyword[] } }) as ResolvedCSPOptions, { dev: false, https: false, ...context })
