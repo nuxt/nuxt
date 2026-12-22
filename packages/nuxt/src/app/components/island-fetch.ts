@@ -319,8 +319,10 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
       try {
         await options.apply(res)
       } catch (error) {
-        // The next load then asks the server again.
-        if (isCurrent()) { delete nuxtApp.payload.data[key] }
+        // The next load in the browser then asks the server again.
+        // Another instance may have stored a newer response there, but instances share one on the server.
+        const entry = nuxtApp.payload.data[key]
+        if (import.meta.server || (entry?.html === res.html && entry?.nonce === res.nonce)) { delete nuxtApp.payload.data[key] }
         throw error
       }
       if (!isCurrent()) { return }

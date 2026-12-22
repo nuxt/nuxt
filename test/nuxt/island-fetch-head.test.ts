@@ -99,6 +99,33 @@ describe('island fetch payload', () => {
     expect(apply).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps a response another instance stored when its own could not be applied', async () => {
+    const responses = [deferred<Response>(), deferred<Response>()]
+    const fetch = vi.fn((_url: string) => responses[fetch.mock.calls.length - 1]!.promise)
+    vi.stubGlobal('fetch', fetch)
+    const applying = deferred<void>()
+    const failing = mountIsland({ name: 'Shared' }, async () => {
+      await applying.promise
+      throw new Error('invalid')
+    })
+    const failed = failing.fetchComponent()
+    const other = mountIsland({ name: 'Shared' })
+    const fetched = other.fetchComponent()
+    responses[0]!.resolve(Response.json({ html: '<div>rejected</div>' }))
+    await nextTick()
+    responses[1]!.resolve(Response.json({ html: '<div>valid</div>' }))
+    await fetched
+    applying.resolve()
+    await failed
+
+    const remounted = vi.fn()
+    await mountIsland({ name: 'Shared' }, remounted).fetchComponent()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(remounted).toHaveBeenCalledWith(expect.objectContaining({ html: '<div>valid</div>' }))
+    failing.app.unmount()
+    other.app.unmount()
+  })
+
   it('stores the context the island was requested with', async () => {
     const response = deferred<Response>()
     const fetch = vi.fn((_url: string) => response.promise)
