@@ -52,6 +52,8 @@ Addons run in the order of the `addons` array, with middleware from the first ad
 
 If `setup` returns a function, that function is called with the async data instance. Any object it returns is merged into the composable's return value.
 
+The keys `then`, `catch` and `finally` are not merged. A function under one of these keys wraps the corresponding promise method. A non-function value, such as a string under `then`, is ignored and is not exposed on the composable. See [Wrapping `then`, `catch` and `finally`](/docs/api/utils/define-use-fetch-addon#wrapping-then-catch-and-finally).
+
 For example, an addon that refreshes the data whenever the window regains focus, gated behind a custom `refreshOnFocus` option, and exposes the focus state to the caller:
 
 ```ts [app/composables/useCustomAsyncData.ts]

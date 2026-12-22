@@ -19,11 +19,21 @@ links:
 
 ```ts [app/composables/useCachedData.ts]
 export const useCachedData = createUseAsyncData({
-  getCachedData (key, nuxtApp) {
-    return nuxtApp.payload.data[key] ?? nuxtApp.static.data[key]
+  getCachedData (key, nuxtApp, ctx) {
+    if (ctx.cause !== 'initial' && !nuxtApp.isHydrating) {
+      return undefined
+    }
+    if (Object.hasOwn(nuxtApp.payload.data, key)) {
+      return nuxtApp.payload.data[key]
+    }
+    if (Object.hasOwn(nuxtApp.static.data, key)) {
+      return nuxtApp.static.data[key]
+    }
   },
 })
 ```
+
+This wrapper reuses an own entry from `payload.data`, then from `static.data`, on the initial call and during hydration. Returning a cached value for `refresh:manual` or `watch` would skip the handler, because [`experimental.granularCachedData`](/docs/guide/going-further/experimental-features#granularcacheddata) is enabled by default.
 
 ```vue [app/pages/index.vue]
 <script setup lang="ts">
@@ -75,7 +85,7 @@ The created composable returns the same awaitable object as [`useAsyncData`](/do
 | `pending` | `Ref<boolean>` | `true` while a request is in flight. |
 | `error` | `Ref<ErrorT \| undefined>` | The error thrown by the handler, if any. |
 | `status` | `Ref<'idle' \| 'pending' \| 'success' \| 'error'>` | The request state. |
-| `refresh` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Re-runs the handler. |
+| `refresh` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Triggers an execution. The handler may not run when `enabled` is `false` or when `getCachedData` returns a cached value. |
 | `execute` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Alias for `refresh`. |
 | `clear` | `() => void` | Resets data and error, sets status to `idle`, and cancels pending calls. |
 
