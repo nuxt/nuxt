@@ -65,7 +65,7 @@ describe('client chunks', () => {
 
   it('does not merge the static graphs of several entries', async () => {
     const { chunkOf } = await build(app, {
-      experimental: { componentIslands: { selectiveClient: true } },
+      experimental: { componentIslands: { version: 'v1', selectiveClient: true } },
     })
 
     expect(chunkOf('app/components/nuxt-loading-indicator')).toBeDefined()

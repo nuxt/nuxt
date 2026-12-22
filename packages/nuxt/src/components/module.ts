@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { addBuildPlugin, addImportsSources, addPluginTemplate, addTemplate, addTypeTemplate, addVitePlugin, defineNuxtModule, findPath, getLayerDirectories, isIgnored, resolveAlias } from '@nuxt/kit'
 import { addClientBuildState, componentDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
+import { isIslandsV2 } from '../islands-v2/options.ts'
 
 import { resolveModulePath } from 'exsolve'
 import picomatch from 'picomatch'
@@ -10,7 +11,7 @@ import { hash } from 'ohash'
 import { distDir } from '../dirs.ts'
 import { DECLARATION_EXTENSIONS, isDirectorySync, linkToAlias, logger } from '../utils.ts'
 import { lazyHydrationMacroPreset } from '../imports/presets.ts'
-import { componentNamesTemplate, componentsDeclarationTemplate, componentsIslandsTemplate, componentsMetadataTemplate, componentsPluginTemplate, componentsTypeTemplate } from './templates.ts'
+import { componentNamesTemplate, componentsDeclarationTemplate, componentsIslandsClientTemplate, componentsIslandsCompatTemplate, componentsIslandsTemplate, componentsMetadataTemplate, componentsPluginTemplate, componentsTypeTemplate } from './templates.ts'
 import { scanComponents } from './scan.ts'
 import { getAppStructureVersion } from '../core/app.ts'
 import { createScanProblems } from '../core/scan-problems.ts'
@@ -139,6 +140,8 @@ export default defineNuxtModule<ComponentsOptions>({
     addPluginTemplate(componentsPluginTemplate)
     addTemplate(componentNamesTemplate)
     addTemplate(componentsIslandsTemplate)
+    addTemplate(componentsIslandsClientTemplate)
+    addTemplate(componentsIslandsCompatTemplate)
 
     if (moduleOptions.generateMetadata) {
       addTemplate(componentsMetadataTemplate)
@@ -354,7 +357,8 @@ export default defineNuxtModule<ComponentsOptions>({
     }
 
     if (nuxt.options.experimental.componentIslands) {
-      const selectiveClient = typeof nuxt.options.experimental.componentIslands === 'object' && nuxt.options.experimental.componentIslands.selectiveClient
+      const islandsV2 = isIslandsV2(nuxt.options.experimental.componentIslands)
+      const selectiveClient = !islandsV2 && typeof nuxt.options.experimental.componentIslands === 'object' && nuxt.options.experimental.componentIslands.selectiveClient
 
       addVitePlugin({
         name: 'nuxt-server-component-hmr',
@@ -387,7 +391,10 @@ export default defineNuxtModule<ComponentsOptions>({
         return paths
       }
 
-      addBuildPlugin(IslandsTransformPlugin({ getComponents, getServerPages, selectiveClient, nuxt }), { client: false, prepend: true })
+      // Islands v2 carries no slot or `nuxt-client` rewrites.
+      if (!islandsV2) {
+        addBuildPlugin(IslandsTransformPlugin({ getComponents, getServerPages, selectiveClient, nuxt }), { client: false, prepend: true })
+      }
       addBuildPlugin(RenderListPlugin(), { client: false })
 
       if (selectiveClient && nuxt.options.builder === '@nuxt/vite-builder') {

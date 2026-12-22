@@ -10,6 +10,7 @@ import type { Nuxt } from 'nuxt/schema'
 import pagesModule from '../pages/module.ts'
 import metaModule from '../head/module.ts'
 import componentsModule from '../components/module.ts'
+import islandsV2Module from '../islands-v2/module.ts'
 import { toArray } from '../utils.ts'
 import { addAppPlugin } from './builtins.ts'
 import type { NuxtFramework } from './framework.ts'
@@ -22,7 +23,7 @@ export const vueFramework: NuxtFramework = {
   async extendOptions (options) {
     await ensureDependencyInstalled('vue', { rootDir: options.rootDir, searchPaths: [], dev: false })
 
-    options._modules.push(pagesModule, metaModule, componentsModule)
+    options._modules.push(pagesModule, metaModule, componentsModule, islandsV2Module)
 
     options.alias['vue-demi'] = resolve(options.appDir, 'compat/vue-demi')
     options.alias['@vue/composition-api'] = resolve(options.appDir, 'compat/capi')

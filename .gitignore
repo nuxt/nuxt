@@ -98,3 +98,4 @@ temp
 
 packages/ui-templates/node-compile-cache/
 flakiness-report/
+.vite-hooks/

@@ -85,6 +85,8 @@ export type RendererConfigName =
   | 'multiApp'
   | 'componentIslands'
   | 'componentIslandsActive'
+  | 'islandTeleports'
+  | 'islandInProcess'
   | 'tracingChannelNuxt'
 
 export interface RendererConfigOptions {
@@ -157,6 +159,8 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     multiApp: String(!!nuxt.options.future.multiApp),
     componentIslands: 'false',
     componentIslandsActive: 'false',
+    islandTeleports: 'false',
+    islandInProcess: 'false',
     tracingChannelNuxt: String(!!(nuxt.options.tracingChannel && typeof nuxt.options.tracingChannel === 'object' && nuxt.options.tracingChannel.nuxt)),
   }
 

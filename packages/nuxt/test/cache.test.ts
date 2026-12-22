@@ -873,7 +873,7 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     await writeFile(join(rootDir, 'components/SelectiveCounter.vue'), '<template><button>count</button></template>')
     await writeFile(join(rootDir, 'components/Island.server.vue'), '<template><div><SelectiveCounter nuxt-client /></div></template>')
     await writeFile(join(rootDir, 'app.vue'), '<template><Island /></template>')
-    const islands = (preset: string): NuxtConfig => ({ experimental: { componentIslands: { selectiveClient: true } }, nitro: { preset } })
+    const islands = (preset: string): NuxtConfig => ({ experimental: { componentIslands: { version: 'v1', selectiveClient: true } }, nitro: { preset } })
     const serverCode = async (buildDir: string) => {
       const dir = join(buildDir, 'vite/services/ssr')
       const files = await readdir(dir, { recursive: true })
@@ -887,6 +887,28 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect(built).toContain('ssr')
     expect(built).not.toContain('client')
     expect(await serverCode(nuxt.options.buildDir)).toMatch(/SelectiveCounter:\s*"\/_nuxt\//)
+  })
+
+  it('should restore the client chunk paths of islands v2 targets when the ssr build runs again', async () => {
+    await mkdir(join(rootDir, 'components'), { recursive: true })
+    await writeFile(join(rootDir, 'components/SelectiveCounter.vue'), '<template><button>count</button></template>')
+    await writeFile(join(rootDir, 'components/Island.server.vue'), '<template><div><SelectiveCounter v-load-client /></div></template>')
+    await writeFile(join(rootDir, 'app.vue'), '<template><Island /></template>')
+    const islands = (preset: string): NuxtConfig => ({ experimental: { componentIslands: { remoteIsland: true } }, nitro: { preset } })
+    const chunkPaths = async (buildDir: string) => {
+      const dir = join(buildDir, 'vite/services/ssr')
+      const files = await readdir(dir, { recursive: true })
+      const code = (await Promise.all(files.filter(f => /\.m?js$/.test(f)).map(f => readFile(join(dir, f), 'utf-8')))).join('\n')
+      return code.match(/chunkPaths = (\{[^}]*\})/)?.[1]
+    }
+
+    const cold = await buildOnce(islands('node-server'))
+    const coldPaths = await chunkPaths(cold.nuxt.options.buildDir)
+    expect(coldPaths).toMatch(/"\/_nuxt\//)
+    const { built, nuxt } = await buildOnce(islands('cloudflare-module'))
+    expect(built).toContain('ssr')
+    expect(built).not.toContain('client')
+    expect(await chunkPaths(nuxt.options.buildDir)).toBe(coldPaths)
   })
 
   it('should miss the cache when the workspace lockfile changes', async () => {
