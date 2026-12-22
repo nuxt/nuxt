@@ -153,7 +153,7 @@ describe('islands v2 loader fallback and slot cache', () => {
     })
     importFn.mockResolvedValue(Button)
 
-    const html = `<div class="wrap"><!--i:c:${NONCE}${encodeMarker([null, '/components/Button.vue', 'default', {}, 0, 'data-v-parent data-v-slot-s'])}--><button class="scoped-btn">ok</button><!--/i:c:${NONCE}--></div>`
+    const html = `<div class="wrap"><!--i:c:${NONCE}${encodeMarker([null, '/components/Button.vue', 'default', {}, 0, ' data-v-parent\tdata-v-slot-s'])}--><button class="scoped-btn">ok</button><!--/i:c:${NONCE}--></div>`
     const container = document.createElement('div')
     document.body.append(container)
 

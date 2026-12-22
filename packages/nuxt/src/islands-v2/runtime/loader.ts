@@ -141,7 +141,7 @@ export default /* @__PURE__ */ defineComponent({
       )) as VNode & { scopeId?: string | null, slotScopeIds?: string[] | null }
       const loaderVNode = instance?.vnode as (VNode & { slotScopeIds?: string[] | null }) | undefined
       if (data[5]) {
-        const ids = data[5].split(' ')
+        const ids = data[5].trim().split(/\s+/)
         const slotIds: string[] = []
         for (const id of ids) {
           if (id.endsWith('-s')) { slotIds.push(id) } else { vnode.scopeId ||= id }
