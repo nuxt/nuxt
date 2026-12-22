@@ -268,6 +268,7 @@ function getCookieInstanceId (instance: CookieInstance | undefined) {
 
 const serverImperativeWrites = /* @__PURE__ */ new WeakMap<NuxtApp, Record<string, number>>()
 let internalServerWrite = false
+let activeServerNuxtApp: NuxtApp | undefined
 
 function recordImperativeServerWrite (nuxtApp: NuxtApp, key: string) {
   let seqs = serverImperativeWrites.get(nuxtApp)
@@ -476,14 +477,15 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
         }
       }
       nuxtApp._cookies[name] = cookie.value
-      nuxtApp.runWithContext(() => {
-        internalServerWrite = true
-        try {
-          instance.set(name, cookie.value, opts as any)
-        } finally {
-          internalServerWrite = false
-        }
-      })
+      const previousNuxtApp = activeServerNuxtApp
+      activeServerNuxtApp = nuxtApp
+      internalServerWrite = true
+      try {
+        instance.set(name, cookie.value, opts as any)
+      } finally {
+        internalServerWrite = false
+        activeServerNuxtApp = previousNuxtApp
+      }
     }
 
     let valueAtLastWrite = cookies[name]
@@ -890,7 +892,7 @@ export interface $Cookie<D = CookieString> {
 }
 
 function readCookieJar (): Record<string, string | undefined> {
-  return import.meta.client ? readClientCookieJar() : readServerCookieJar(useNuxtApp())
+  return import.meta.client ? readClientCookieJar() : readServerCookieJar(activeServerNuxtApp ?? useNuxtApp())
 }
 
 function listen (name: string, callback: (value: any) => void, decode: CookieDecoder<any>) {
@@ -956,7 +958,7 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
       writeClientCookie(name, encoded, writeOpts)
       broadcastCookie(name, { value: expired ? undefined : encoded })
     } else {
-      const nuxtApp = useNuxtApp()
+      const nuxtApp = activeServerNuxtApp ?? useNuxtApp()
       if (nuxtApp.ssrContext?.['~headersSent']) {
         if (import.meta.dev) {
           stateDiagnostics.NUXT_E7012({ name })
