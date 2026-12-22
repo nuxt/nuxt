@@ -774,7 +774,11 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const serverReferences: TSReference[] = []
 
   // This adds types of all modules
-  const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (module) => {
+  const moduleEntries = [
+    ...nuxt.options.modules.map(module => [module, false] as const),
+    ...nuxt.options._modules.map(module => [module, true] as const),
+  ]
+  const moduleTypes = await Promise.all(moduleEntries.map(async ([module, isInternal]) => {
     const id = Array.isArray(module) ? module[0] : module
     if (typeof id !== 'string') { return }
 
@@ -788,7 +792,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       const pkg = await readPackageJSON(isPath ? resolvedId : id, { parent }).catch(() => null)
       if (pkg?.name) {
         const specifier = isPath ? pkg.name : id
-        if (!resolvePackageJSON(specifier, { parent: withTrailingSlash(typesDir), try: true })) {
+        if (!isInternal && !resolvePackageJSON(specifier, { parent: withTrailingSlash(typesDir), try: true })) {
           const from = isPath ? dirname(resolve(nuxt.options.rootDir, resolvedId)) : nuxt.options.modulesDir
           const declaration = await resolvePackageDeclaration(specifier, from)
             ?? (specifier !== pkg.name ? await resolvePackageDeclaration(pkg.name, from) : undefined)

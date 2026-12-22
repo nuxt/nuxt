@@ -739,6 +739,28 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should not emit declaration path references for internal _modules not resolvable from typesDir', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      'nuxt-pkg/node_modules/internal-mod/package.json': { name: 'internal-mod', type: 'module', exports: { '.': { types: './dist/types.d.mts', import: './dist/module.mjs' } } },
+      'nuxt-pkg/node_modules/internal-mod/dist/module.mjs': 'export default {}',
+      'nuxt-pkg/node_modules/internal-mod/dist/types.d.mts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(rootDir, 'node_modules'), join(dir, 'nuxt-pkg/node_modules')],
+        _modules: ['internal-mod'],
+      }))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference types="internal-mod" />')
+        expect(contents).not.toContain('nuxt-pkg/node_modules/internal-mod')
+      }
+    })
+  })
+
   it('should resolve an installed module from the modules directories of the nuxt instance', async () => {
     await withTempDir({
       'app/package.json': '{}',
