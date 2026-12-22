@@ -170,7 +170,13 @@ export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestI
     throw new HTTPError({ status: 508, statusText: 'Loop Detected' })
   }
   const isolated = createInProcessIslandEvent(event, islandContext, clientContext, input.serializedProps ?? '{}')
-  return renderIslandContext(isolated, islandContext, [...stack, islandKey])
+  return renderIslandContext(isolated, islandContext, [...stack, islandKey]).then((result) => {
+    const { status = 200, statusText } = isolated.res
+    if (!('raw' in result) && (status < 200 || status > 299)) {
+      throw new HTTPError({ status, statusText })
+    }
+    return result
+  })
 }
 
 // The query of the request a client sends for the island, so the island reads the same request either way.

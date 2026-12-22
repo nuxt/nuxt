@@ -286,6 +286,14 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
+  it('refuses an island that sets an error status while rendering', async () => {
+    const response = await fetch('/island-status')
+    expect(response.status).toBe(200)
+    const html = await response.text()
+    expect(html).toContain('Island failed with 403')
+    expect(html).not.toContain('forbidden content')
+  })
+
   it('renders the fallback slot with the error when an island fails, until it recovers', async () => {
     const html = await $fetch<string>('/island-error')
     expect(html).toContain('Island failed with 404')

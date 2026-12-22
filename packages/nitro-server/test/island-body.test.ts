@@ -74,6 +74,38 @@ describe('island handler request body', () => {
     expect(() => renderIslandInProcess(pageEvent, { name: 'Foo', id: 'next' }, Array.from({ length: 32 }, (_, i) => `A_${i}`))).toThrow(/Loop Detected/)
   })
 
+  it.each<[number, string | undefined]>([
+    [201, undefined],
+    [302, 'Found'],
+    [403, 'Members only'],
+    [503, 'Busy'],
+  ])('only accepts a success status from an in-process island render, given %i', async (status, statusText) => {
+    const { renderIslandInProcess } = await import('../src/runtime/handlers/island.ts')
+    const { rendererInstance } = await import('../src/runtime/utils/renderer/options.ts')
+    const parent = new H3Event(new Request('http://localhost/page'))
+    const runtimeConfig = vi.spyOn(rendererInstance.options, 'runtimeConfig').mockReturnValue({ public: {}, app: {} } as any)
+    const callHook = vi.spyOn(rendererInstance.hooks, 'callHook').mockResolvedValue(undefined as never)
+    const renderer = vi.spyOn(rendererInstance, 'getSSRRenderer').mockResolvedValue({
+      renderToString: (context: any) => {
+        Object.assign(context.event.res, { status, statusText })
+        return Promise.resolve({ html: '<p>content</p>' })
+      },
+    } as any)
+    try {
+      const rendered = renderIslandInProcess(parent, { name: 'Foo', id: 'abc' })
+      if (status === 201) {
+        await expect(rendered).resolves.toMatchObject({ html: '<p>content</p>' })
+      } else {
+        await expect(rendered).rejects.toMatchObject({ status, statusText })
+      }
+      expect(parent.res.status).toBeUndefined()
+    } finally {
+      renderer.mockRestore()
+      callHook.mockRestore()
+      runtimeConfig.mockRestore()
+    }
+  })
+
   it('isolates an in-process island request and its response state from the parent event', async () => {
     const { renderIslandInProcess } = await import('../src/runtime/handlers/island.ts')
     const { rendererInstance } = await import('../src/runtime/utils/renderer/options.ts')
