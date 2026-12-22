@@ -105,7 +105,7 @@ export async function getVueHash (nuxt: Nuxt) {
 
   return {
     hash,
-    /** Whether the client was built after `restoreCache` found an entry, as its resolved Vite config changed. */
+    /** Whether the client was built although `restoreCache` found an entry. */
     isClientRebuilt: () => clientRebuilt,
     async collectCache () {
       const start = Date.now()
@@ -233,12 +233,15 @@ export async function getVueHash (nuxt: Nuxt) {
             async handler (builder) {
               const serverBuild = useServerBuild(nuxt)
               const client = builder.environments.client
-              clientConfig = client && hashClientConfig(nuxt, client.config)
-
-              if (restore) {
-                restore = manifest!.clientConfig === clientConfig && await restoreBuildDir()
-                clientRebuilt = !restore
+              const hit = restore
+              try {
+                clientConfig = client && hashClientConfig(nuxt, client.config)
+                restore = hit && !!clientConfig && manifest!.clientConfig === clientConfig && await restoreBuildDir()
+              } catch (error) {
+                consola.warn('Failed to read the build cache.', error)
+                restore = false
               }
+              clientRebuilt = hit && !restore
 
               if (restore) {
                 if (client) {

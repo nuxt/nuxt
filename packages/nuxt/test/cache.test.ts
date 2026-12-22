@@ -10,7 +10,7 @@ import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
-import { addCspSources, addRendererPlugin, addServerTemplate, addTemplate, addVitePlugin, defineNuxtModule, extendViteConfig } from '@nuxt/kit'
+import { addCspSources, addRendererPlugin, addServerTemplate, addTemplate, addVitePlugin, defineNuxtModule, extendViteConfig, useNuxt } from '@nuxt/kit'
 import { defu } from 'defu'
 import { packTar } from 'modern-tar'
 import type { CSPKeyword, Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
@@ -980,6 +980,28 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect(moved.nuxt.options.buildDir).not.toBe(cold.nuxt.options.buildDir)
     expect(moved.built).toStrictEqual([])
     expect((await buildOnce(overrides)).built).toStrictEqual([])
+  })
+
+  it('should build when the cached `buildDir` cannot be restored', async () => {
+    const overrides: NuxtConfig = {
+      nitro: { preset: 'node-server' },
+      hooks: {
+        'build:done': async () => {
+          const dir = join(useNuxt().options.buildDir, 'obsolete')
+          if (existsSync(dir)) { return }
+          await mkdir(dir)
+          await writeFile(join(dir, 'stamp.json'), '{}')
+        },
+      },
+    }
+    const { nuxt } = await buildOnce(overrides)
+    const dir = join(nuxt.options.buildDir, 'obsolete')
+    await rm(dir, { recursive: true })
+    await writeFile(dir, '')
+    await rm(outputDir, { recursive: true, force: true })
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await renderIndex(outputDir)).toContain('hello')
   })
 
   it('should keep the generated files of a moved `buildDir` when the client is built again', async () => {
