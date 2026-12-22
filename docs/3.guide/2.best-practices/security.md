@@ -164,5 +164,5 @@ export default defineNuxtConfig({
 If a route rule or server middleware already sets the target CSP header explicitly, Nuxt preserves the existing header.
 
 ::note
-With `@nuxt/vite-server` and `ssr: false`, every route shares one static `index.html`, so only the global `csp` options apply, in development as well as in production. Use your host's configuration to set headers for specific routes.
+With `@nuxt/vite-server` and `ssr: false`, every route shares one static `index.html`, so only the global `csp` options apply, in development as well as in production. Browsers enforce the `<meta>` policy together with any CSP header, so headers set by your host can only make it stricter. To allow more on specific routes, set `csp.ssgMeta` to `false` and send the full policy for every route from your host.
 ::
