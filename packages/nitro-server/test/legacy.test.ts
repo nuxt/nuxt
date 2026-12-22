@@ -76,22 +76,26 @@ describe('setupLegacyDevAndBuild', () => {
   })
 
   it('leaves console and stdio unwrapped after a production build', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-nitro-legacy-'))
     const consoleLog = console.log
     const stdoutWrite = process.stdout.write
     const stderrWrite = process.stderr.write
+    try {
+      const { nuxt } = setup({ dev: false, rootDir, nitro: { static: true, output: { serverDir: join(rootDir, '.output/server'), publicDir: join(rootDir, '.output/public') } } })
+      await nuxt.callHook('build:done')
 
-    const { nuxt } = setup({ dev: false, nitro: { static: true, output: { serverDir: '/server', publicDir: '/public' } } })
-    await nuxt.callHook('build:done')
+      expect(console.log).toBe(consoleLog)
+      expect(process.stdout.write).toBe(stdoutWrite)
+      expect(process.stderr.write).toBe(stderrWrite)
 
-    expect(console.log).toBe(consoleLog)
-    expect(process.stdout.write).toBe(stdoutWrite)
-    expect(process.stderr.write).toBe(stderrWrite)
+      vi.mocked(build).mockRejectedValueOnce(new Error('build failed'))
+      await expect(nuxt.callHook('build:done')).rejects.toThrow('build failed')
 
-    vi.mocked(build).mockRejectedValueOnce(new Error('build failed'))
-    await expect(nuxt.callHook('build:done')).rejects.toThrow('build failed')
-
-    expect(console.log).toBe(consoleLog)
-    expect(process.stdout.write).toBe(stdoutWrite)
-    expect(process.stderr.write).toBe(stderrWrite)
+      expect(console.log).toBe(consoleLog)
+      expect(process.stdout.write).toBe(stdoutWrite)
+      expect(process.stderr.write).toBe(stderrWrite)
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
   })
 })
