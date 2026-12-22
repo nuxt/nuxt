@@ -59,8 +59,7 @@ describe('islands v2 hydration with props changed while the client runtime loads
     props.props = { other: true }
     await wait(10)
     gate.open()
-    await wait(200)
-    expect(container.innerHTML).toContain('fresh')
+    await vi.waitFor(() => expect(container.innerHTML).toContain('fresh'))
     expect(container.innerHTML).not.toContain('stale')
     expect(nuxtApp.payload.data[key]?.html).toContain('stale')
   })

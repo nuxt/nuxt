@@ -65,13 +65,14 @@ describe('islands v2 hydration with a delayed mount', () => {
     await wait(10)
 
     props.props = { step: 1 }
-    await wait(150)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    await wait(10)
     gate.open()
     await wait(20)
     props.props = { step: 2 }
-    await wait(150)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await wait(10)
     sibling.open()
-    await wait(50)
-    expect(container.innerHTML).toContain('second')
+    await vi.waitFor(() => expect(container.innerHTML).toContain('second'))
   })
 })

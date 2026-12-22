@@ -54,10 +54,10 @@ describe('islands v2 hydration order', () => {
 
     // The props watcher fetches and applies the new response before the client runtime has loaded.
     props.props = { other: true }
-    await wait(150)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+    await wait(10)
     gate.open()
-    await wait(50)
-    expect(container.innerHTML).toContain('fresh')
+    await vi.waitFor(() => expect(container.innerHTML).toContain('fresh'))
     expect(container.innerHTML).not.toContain('stale')
   })
 })
