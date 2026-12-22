@@ -248,6 +248,30 @@ describe('slots called with different slot props', () => {
     expect(slotCallKey(props)).toBe(slotCallKey(JSON.parse(JSON.stringify(props))))
   })
 
+  it('keeps a call forwarded into a nested client component in its own HTML, as that component gets no marker', async () => {
+    const Inner = defineComponent({
+      ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+        push('<div>')
+        ssrRenderSlot(ctx.$slots, 'default', {}, null, push as any, parent)
+        push('</div>')
+      },
+    })
+    const Outer = defineComponent({
+      ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
+        push(ssrRenderClientComponent(Inner, null, {
+          default: (_: unknown, slotPush: Push, slotParent: ComponentInternalInstance) => {
+            ssrRenderSlot(ctx.$slots, 'default', {}, null, slotPush as any, slotParent)
+          },
+          _: 1,
+        } as any, parent, { chunk: '/inner.vue' }))
+      },
+    })
+    const { html, nonce, tuple } = await renderIsland(client(Outer, null, { default: slot('<b>outer</b>') }))
+    expect(html.match(/<!--i:c:/g)).toHaveLength(1)
+    expect(html).toContain(slotCall('<b>outer</b>', nonce))
+    expect(tuple).toEqual([null, CHUNK, 'default'])
+  })
+
   it('writes no slot call comments for a `<slot>` alone in a `<Transition>`, keeping its HTML in the marker', async () => {
     const Fade = defineComponent({
       ssrRender (ctx: any, push: Push, parent: ComponentInternalInstance) {
