@@ -1,7 +1,8 @@
 import { readFile, rm } from 'node:fs/promises'
 import { appendFileSync } from 'node:fs'
+import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
-import type { Nuxt, NuxtConfig } from '@nuxt/schema'
+import type { Nuxt, NuxtCompatibilityIssues, NuxtConfig, NuxtModule } from '@nuxt/schema'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
@@ -145,6 +146,113 @@ describe('module lifecycle hooks', { concurrent: false }, () => {
     ['runs onUpgrade when a module is upgraded', '0.1.0', ['upgrade']],
   ])('%s', async (_, previousVersion, logs) => {
     await expect(install(previousVersion)).resolves.toEqual({ logs, setup: '1.0.0' })
+  })
+
+  describe('with compatibility constraints', () => {
+    let calls: string[]
+
+    beforeEach(async () => {
+      calls = []
+      await rm(join(cwd, '.nuxtrc'), { force: true })
+    })
+
+    const readSetup = () => readRc({ dir: cwd, name: '.nuxtrc' }).setups?.['test-module']
+
+    const lifecycleHooks = {
+      onInstall () { calls.push('install') },
+      onUpgrade (_nuxt: Nuxt, _options: unknown, previousVersion: string) { calls.push(`upgrade from ${previousVersion}`) },
+    }
+
+    const defineModule = (constraint?: string, version = '1.0.0') => defineNuxtModule({
+      meta: { name: 'test-module', configKey: 'testModule', version, ...constraint && { compatibility: { nuxt: constraint } } },
+      ...lifecycleHooks,
+      setup () { calls.push('setup') },
+    })
+
+    async function start (module: NuxtModule, overrides: NuxtConfig = {}) {
+      calls = []
+      await nuxt?.close()
+      nuxt = await loadNuxt({ cwd, overrides })
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await installModule(module, {}, nuxt)
+      return { calls, setup: readSetup() }
+    }
+
+    it('runs onInstall only once the module is compatible', async () => {
+      const skipped = await withDiagnosticsAsync(() => start(defineModule('^3.0.0')), 'NUXT_B8013')
+      expect(skipped).toEqual({ calls: [], setup: undefined })
+
+      await expect(start(defineModule('>=3.0.0'))).resolves.toEqual({ calls: ['install', 'setup'], setup: '1.0.0' })
+      await expect(start(defineModule('>=3.0.0'))).resolves.toEqual({ calls: ['setup'], setup: '1.0.0' })
+    })
+
+    it('runs onUpgrade only once the module is compatible', async () => {
+      await start(defineModule('>=3.0.0'))
+
+      const skipped = await withDiagnosticsAsync(() => start(defineModule('^3.0.0', '2.0.0')), 'NUXT_B8013')
+      expect(skipped).toEqual({ calls: [], setup: '1.0.0' })
+
+      await expect(start(defineModule('>=3.0.0', '2.0.0'))).resolves.toEqual({ calls: ['upgrade from 1.0.0', 'setup'], setup: '2.0.0' })
+    })
+
+    it('does not run onInstall for modules installed from `modules`', async () => {
+      await withDiagnosticsAsync(async () => {
+        nuxt = await loadNuxt({ cwd, ready: true, overrides: { modules: [defineModule('^3.0.0')] } })
+      }, 'NUXT_B8013')
+      expect({ calls, setup: readSetup() }).toEqual({ calls: [], setup: undefined })
+    })
+
+    it('does not run onInstall when an incompatible module is fatal', async () => {
+      await expect(start(defineModule('^3.0.0'), { experimental: { enforceModuleCompatibility: true } })).rejects.toThrow('incompatibility issues')
+      expect({ calls, setup: readSetup() }).toEqual({ calls: [], setup: undefined })
+    })
+
+    it.each([undefined, '>=3.0.0'])('does not run onInstall for a disabled module with constraint %s', async (constraint) => {
+      await expect(start(defineModule(constraint), { testModule: false } as NuxtConfig)).resolves.toEqual({ calls: [], setup: undefined })
+    })
+
+    it('checks the constraints once, including issues added by `kit:compatibility` listeners', async () => {
+      const listener = vi.fn((_constraints: unknown, issues: NuxtCompatibilityIssues) => {
+        issues.push({ name: 'custom', message: 'custom issue' })
+      })
+      const skipped = await withDiagnosticsAsync(() => start(defineModule('>=3.0.0'), { hooks: { 'kit:compatibility': listener } }), 'NUXT_B8013')
+      expect(skipped).toEqual({ calls: [], setup: undefined })
+      expect(listener).toHaveBeenCalledTimes(1)
+    })
+
+    it('follows the check of a module that uses another version of kit', async () => {
+      const compatibility = { nuxt: '>=3.0.0' }
+      const module: NuxtModule = Object.assign(async (_options: unknown, nuxt: Nuxt) => {
+        await nuxt.callHook('kit:compatibility', compatibility, Object.assign([{ name: 'nuxt', message: 'unsupported' }], { toString: () => '' }))
+      }, { getMeta: () => Promise.resolve({ name: 'test-module', version: '1.0.0', compatibility }), ...lifecycleHooks })
+      await expect(start(module)).resolves.toEqual({ calls: [], setup: undefined })
+    })
+
+    it('runs onInstall for a module that does not check its own constraints', async () => {
+      const module: NuxtModule = Object.assign(() => { calls.push('setup') }, {
+        getMeta: () => Promise.resolve({ name: 'test-module', version: '1.0.0', compatibility: { nuxt: '>=3.0.0' } }),
+        ...lifecycleHooks,
+      })
+      await expect(start(module)).resolves.toEqual({ calls: ['setup', 'install'], setup: '1.0.0' })
+    })
+
+    it('counts the compatibility check but not onInstall in the setup time of a module', async () => {
+      const now = performance.now.bind(performance)
+      let elapsed = 0
+      const spy = vi.spyOn(performance, 'now').mockImplementation(() => now() + elapsed)
+      try {
+        await start(defineNuxtModule({
+          meta: { name: 'test-module', version: '1.0.0', compatibility: { nuxt: '>=3.0.0' } },
+          onInstall () { elapsed += 600_000 },
+        }), { hooks: { 'kit:compatibility': () => { elapsed += 1_000 } } })
+      } finally {
+        spy.mockRestore()
+      }
+      expect(elapsed).toBe(601_000)
+      const { setup } = nuxt!.options._installedModules.find(m => m.meta.name === 'test-module')!.timings!
+      expect(setup).toBeGreaterThanOrEqual(1_000)
+      expect(setup).toBeLessThan(600_000)
+    })
   })
 
   it('runs setup with the nuxt instance it is installed on', async () => {
