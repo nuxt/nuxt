@@ -218,6 +218,13 @@ describe('$cookie', () => {
     expect(writes.at(-1)).toBe('util-exp=; Max-Age=0; Path=/')
     writes.restore()
   })
+
+  it('should include __proto__ as an own property in getAll', () => {
+    $cookie.set('__proto__', 'safe')
+    const all = $cookie.getAll()
+    expect(Object.prototype.hasOwnProperty.call(all, '__proto__')).toBe(true)
+    expect(Object.getOwnPropertyDescriptor(all, '__proto__')?.value).toBe('safe')
+  })
 })
 
 function captureCookieWrites () {

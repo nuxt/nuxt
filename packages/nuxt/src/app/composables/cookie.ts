@@ -984,7 +984,7 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
     get: (name: string, opts?: CookieMethodOptions) => read(readCookieJar()[name], opts),
     getAll (opts?: CookieMethodOptions) {
       const jar = readCookieJar()
-      const result: Record<string, any> = {}
+      const result: Record<string, any> = Object.create(null)
       for (const name in jar) {
         result[name] = read(jar[name], opts)
       }
