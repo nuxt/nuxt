@@ -156,4 +156,15 @@ describe('package declarations', () => {
     const typesDecl = await resolvePackageDeclaration('node-before-types', rootDir)
     expect(typesDecl && relative(join(rootDir, 'node_modules/node-before-types'), typesDecl)).toBe('types/index.d.ts')
   })
+
+  it('reads root declaration metadata past a nested dist package.json', async () => {
+    createPackage('nested-dist-manifest', {
+      main: './dist/module.mjs',
+      types: './types/index.d.ts',
+    }, ['dist/module.mjs', 'types/index.d.ts'])
+    writeFileSync(join(rootDir, 'node_modules/nested-dist-manifest/dist/package.json'), JSON.stringify({ type: 'module' }))
+
+    const declaration = await resolvePackageDeclaration('nested-dist-manifest', rootDir)
+    expect(declaration && relative(join(rootDir, 'node_modules/nested-dist-manifest'), declaration)).toBe('types/index.d.ts')
+  })
 })

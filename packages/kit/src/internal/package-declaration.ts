@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { join } from 'pathe'
+import { dirname, join } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 
 import { directoryToURL } from './esm.ts'
@@ -41,6 +41,23 @@ function exportTarget (exports: unknown, subpath: string): unknown {
     return entries[subpath]
   }
   return subpath === '.' ? exports : undefined
+}
+
+function resolvePackageRootScope (entry: string) {
+  let scope = tryGetPackageScope(entry)
+  // A package's `dist/` may hold a bare `{ "type": "module" }` manifest; walk past unnamed scopes to the package root
+  while (scope && !scope.name) {
+    const parentDir = dirname(scope.dir)
+    if (parentDir === scope.dir) {
+      break
+    }
+    const parentScope = tryGetPackageScope(directoryToURL(parentDir))
+    if (!parentScope) {
+      break
+    }
+    scope = parentScope
+  }
+  return scope
 }
 
 /**
@@ -86,7 +103,7 @@ export async function resolvePackageDeclaration (id: string, from: string | URL 
 
   const match = id.match(PACKAGE_SPECIFIER_RE)
   const subpath = match ? (match[1] ? `./${match[1]}` : '.') : undefined
-  const scope = subpath ? tryGetPackageScope(entry) : undefined
+  const scope = subpath ? resolvePackageRootScope(entry) : undefined
 
   if (scope && subpath) {
     if (subpath === '.') {
