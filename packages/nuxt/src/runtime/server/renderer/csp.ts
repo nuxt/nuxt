@@ -19,9 +19,16 @@ const INLINE_TAG_RE = /<(script|style)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi
 const SRC_ATTR_RE = /\ssrc=/i
 const TYPE_ATTR_RE = /\stype="([^"]*)"/i
 const NONCE_BYTES = 16
-const TEXT_ENCODER = new TextEncoder()
+const NONCE_POOL_BYTES = NONCE_BYTES * 256
 
-const nodeHash = ((globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.('node:crypto') as Partial<typeof import('node:crypto')> | undefined)?.hash
+type NodeHash = typeof import('node:crypto').hash
+
+let nodeHash: NodeHash | null | undefined
+
+// resolved on first use, so that a bundle that never hashes has no module-level side effect
+function getNodeHash (): NodeHash | null {
+  return nodeHash ??= ((globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process?.getBuiltinModule?.('node:crypto') as Partial<typeof import('node:crypto')> | undefined)?.hash ?? null
+}
 
 export interface CspRenderState {
   /** The policies to enforce together: one, or one for each reading of an ambiguous request path. */
@@ -47,13 +54,13 @@ function toBase64 (bytes: Uint8Array): string {
   return btoa(String.fromCharCode.apply(null, bytes as unknown as number[]))
 }
 
-const noncePool = new Uint8Array(NONCE_BYTES * 256)
-let noncePoolOffset = noncePool.length
+let noncePool: Uint8Array<ArrayBuffer> | undefined
+let noncePoolOffset = NONCE_POOL_BYTES
 
 // `getRandomValues` has a high fixed cost per call, so nonces draw from a pool refilled 256 at a time
 export function generateCspNonce (): string {
-  if (noncePoolOffset === noncePool.length) {
-    crypto.getRandomValues(noncePool)
+  if (!noncePool || noncePoolOffset === NONCE_POOL_BYTES) {
+    crypto.getRandomValues(noncePool ||= new Uint8Array(NONCE_POOL_BYTES))
     noncePoolOffset = 0
   }
   const start = noncePoolOffset
@@ -62,10 +69,11 @@ export function generateCspNonce (): string {
 }
 
 export function computeContentHash (content: string, algorithm: CSPHashAlgorithm): string | Promise<string> {
-  if (nodeHash) {
-    return `'${algorithm}-${nodeHash(algorithm, content, 'base64')}'`
+  const hash = getNodeHash()
+  if (hash) {
+    return `'${algorithm}-${hash(algorithm, content, 'base64')}'`
   }
-  return crypto.subtle.digest(`SHA-${algorithm.slice(3)}`, TEXT_ENCODER.encode(content))
+  return crypto.subtle.digest(`SHA-${algorithm.slice(3)}`, new TextEncoder().encode(content))
     .then(digest => `'${algorithm}-${toBase64(new Uint8Array(digest))}'`)
 }
 
@@ -470,7 +478,7 @@ export function finalizeCspBuffered (
     }
     return tags
   }
-  return nodeHash ? finalize(pending as string[]) : Promise.all(pending).then(finalize)
+  return getNodeHash() ? finalize(pending as string[]) : Promise.all(pending).then(finalize)
 }
 
 export async function applyCspToStaticError (html: string, headers: Headers, event?: Pick<RendererEvent, 'url' | 'context'>, routeOptions?: RendererRouteRules): Promise<string> {

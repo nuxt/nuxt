@@ -96,7 +96,6 @@ describe('CSP renderer utilities', () => {
     vi.resetModules()
     vi.spyOn(process, 'getBuiltinModule').mockReturnValue(undefined)
     const { computeContentHash } = await import('../src/runtime/server/renderer/csp.ts')
-    vi.restoreAllMocks()
     for (const algorithm of ['sha256', 'sha384', 'sha512'] as const) {
       for (const code of ['', 'window.__NUXT__={"→":1}']) {
         const hash = computeContentHash(code, algorithm)
@@ -104,6 +103,7 @@ describe('CSP renderer utilities', () => {
         expect(await hash).toBe(`'${algorithm}-${createHash(algorithm).update(code, 'utf8').digest('base64')}'`)
       }
     }
+    vi.restoreAllMocks()
   })
 })
 
