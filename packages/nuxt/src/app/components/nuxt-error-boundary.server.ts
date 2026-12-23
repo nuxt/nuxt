@@ -1,8 +1,10 @@
 import { defineComponent, getCurrentInstance, onErrorCaptured, useId } from 'vue'
 import type { ComponentPublicInstance, DefineSetupFnComponent, SlotsType, VNode } from 'vue'
 import { ssrRenderSlot } from 'vue/server-renderer'
+import { stringify } from 'devalue'
 
 import { useNuxtApp } from '../nuxt'
+import type { NuxtApp } from '../nuxt'
 import { clearNuxtState, useState } from '../composables/state'
 import { _invokeAppErrorHandler, createError, isUntrustedError } from '../composables/error'
 import type { NuxtError } from '../composables/error'
@@ -42,11 +44,18 @@ type Push = (item: SSRBufferItem) => void
 
 const noop = () => {}
 
-function toPublicError (err: unknown): NuxtError {
-  if (import.meta.dev || !isUntrustedError(err)) {
-    return createError(err as Error)
+function toPublicError (err: unknown, nuxtApp: NuxtApp): NuxtError {
+  if (!import.meta.dev && isUntrustedError(err)) {
+    return createError({ status: 500, statusText: 'Internal Server Error' })
   }
-  return createError({ status: 500, statusText: 'Internal Server Error' })
+  const error = createError(err as Error)
+  try {
+    stringify([error.data, error.body], nuxtApp.ssrContext?.['~payloadReducers'])
+    return error
+  } catch {
+    const { status, statusText, message, fatal, stack } = error
+    return Object.assign(createError({ status, statusText, message, fatal }), { stack })
+  }
 }
 
 const NuxtErrorBoundaryServer = defineComponent({
@@ -78,7 +87,7 @@ const NuxtErrorBoundaryServer = defineComponent({
 
     function handleError (err: unknown, target: ComponentPublicInstance | null, info: string) {
       if (!error.value && !committed) {
-        error.value = toPublicError(err)
+        error.value = toPublicError(err, nuxtApp)
         if (import.meta.dev) {
           renderDiagnostics.NUXT_E4025({ cause: err })
         }
