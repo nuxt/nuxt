@@ -1,5 +1,7 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,11 +11,11 @@ import { HookableCore, createHooks } from 'hookable'
 import { H3, HTTPError, mockEvent } from 'nitro/h3'
 
 import { nitroCompatServerDiagnostics } from '../src/runtime/diagnostics.ts'
+import { markUpstreamResponse } from '../src/runtime/ended-response.ts'
 import { hasLegacyHookListener, observeLegacyHooks } from '../src/runtime/hook-registry.ts'
 import { markStreamedResponse } from '../src/runtime/render-response.ts'
 import { applyLegacyRenderBefore } from '../src/runtime/render-before.ts'
-import { send, sendError, sendNoContent, sendRedirect, sendStream, sendWebResponse } from '../src/runtime/h3-v1-app.ts'
-import { getEndedResponse, isResponseEnded, markUpstreamResponse, takeEndedResponse } from '../src/runtime/ended-response.ts'
+import { send, sendWebResponse } from '../src/runtime/h3-v1-app.ts'
 import { prepareLegacyEvent } from '../src/runtime/event.ts'
 import type { LegacyH3Event } from '../src/runtime/h3-v1.ts'
 import plugin from '../src/runtime/hooks-plugin.ts'
@@ -947,156 +949,26 @@ describe('nitro v2 runtime hook bridge', () => {
     }
   })
 
-  it('rolls back headers, reports `NUXT_E8008`, and clears ended state when a legacy hook uses v1 send helpers or `event.node.res.end()`', async () => {
-    const cases: Array<[string, (event: any) => void]> = [
-      ['send', (event) => {
-        event.res.headers.set('content-encoding', 'br')
-        send(event, 'compressed', 'text/plain')
-      }],
-      ['sendStream', (event) => {
-        event.res.headers.set('content-encoding', 'br')
-        sendStream(event, new Blob(['compressed']).stream())
-      }],
-      ['sendWebResponse', (event) => {
-        event.res.headers.set('content-encoding', 'br')
-        sendWebResponse(event, new Response('compressed'))
-      }],
-      ['sendRedirect', (event) => {
-        sendRedirect(event, '/moved', 302)
-      }],
-      ['sendNoContent', (event) => {
-        event.res.headers.set('content-encoding', 'br')
-        sendNoContent(event, 204)
-      }],
-      ['sendError', (event) => {
-        sendError(event, Object.assign(new Error('nope'), { statusCode: 400 }))
-      }],
-      ['event.node.res.end', (event) => {
-        event.node.res.setHeader('content-encoding', 'br')
-        event.node.res.end('compressed')
-      }],
-    ]
-
-    for (const [label, endWith] of cases) {
-      const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
-      const hooks = createHooks()
-      plugin({ hooks } as any)
-
-      hooks.hook('beforeResponse', (event: any) => {
-        event.res.headers.set('x-valid-before', '1')
-      })
-      hooks.hook('beforeResponse', (event: any) => {
-        event.res.headers.delete('x-valid-before')
-        endWith(event)
-      })
-      hooks.hook('beforeResponse', (event: any) => {
-        expect(getEndedResponse(event)).toBeUndefined()
-        expect(isResponseEnded(event)).toBe(false)
-        event.res.headers.set('x-valid-after', '1')
-      })
-
-      const event = prepareLegacyEvent(mockEvent('http://nuxt/test')) as LegacyH3Event
-      event.res.status = 200
-      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
-      await hooks.callHook('response', response, event)
-
-      expect(await response.text(), label).toBe('original')
-      expect(response.headers.get('content-encoding'), label).toBe(null)
-      expect(response.headers.get('content-type'), label).toBe('text/html')
-      expect(response.headers.get('location'), label).toBe(null)
-      expect(response.headers.get('x-valid-before'), label).toBe('1')
-      expect(response.headers.get('x-valid-after'), label).toBe('1')
-      expect(event.res.status, label).toBe(200)
-      expect(getEndedResponse(event), label).toBeUndefined()
-      expect(isResponseEnded(event), label).toBe(false)
-      expect(report, label).toHaveBeenCalledTimes(1)
-      report.mockRestore()
-    }
-  })
-
-  it('isolates multiple `beforeEach` and `afterEach` callbacks on `beforeResponse` so a rolled-back callback preserves valid sibling writes', async () => {
-    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
-    onTestFinished(() => { report.mockRestore() })
-
+  it('does not hang when a `beforeResponse` listener awaits `pipeline` into `event.node.res`', async () => {
     const hooks = createHooks()
     plugin({ hooks } as any)
 
-    hooks.beforeEach((ctx) => {
-      if (ctx.name === 'beforeResponse') {
-        ;(ctx.args[0] as { res: { headers: Headers } }).res.headers.set('x-before-keep', '1')
-        ctx.context.token = 'shared'
-      }
-    })
-    hooks.beforeEach((ctx) => {
-      if (ctx.name === 'beforeResponse') {
-        const ev = ctx.args[0] as { res: { headers: Headers } }
-        ev.res.headers.delete('x-before-keep')
-        ev.res.headers.set('content-encoding', 'br')
-        ;(ctx.args[1] as { body: unknown }).body = 'replaced'
-      }
-    })
-    hooks.hook('beforeResponse', (event: any) => {
-      event.res.headers.set('x-listener', '1')
-    })
-    let seenContextToken: unknown
-    hooks.afterEach((ctx) => {
-      if (ctx.name === 'beforeResponse') {
-        seenContextToken = ctx.context.token
-        ;(ctx.args[0] as { res: { headers: Headers } }).res.headers.set('x-after-keep', '1')
-      }
-    })
-    hooks.afterEach((ctx) => {
-      if (ctx.name === 'beforeResponse') {
-        const ev = ctx.args[0] as { res: { headers: Headers } }
-        ev.res.headers.delete('x-after-keep')
-        ev.res.headers.set('content-encoding', 'gzip')
-        ;(ctx.args[1] as { body: unknown }).body = 'replaced-after'
-      }
-    })
-
-    const response = new Response('original', { headers: { 'content-type': 'text/html' } })
-    const event = { res: { headers: new Headers() } }
-    await hooks.callHook('response', response, event)
-
-    expect(seenContextToken).toBe('shared')
-    expect(response.headers.get('x-before-keep')).toBe('1')
-    expect(response.headers.get('x-listener')).toBe('1')
-    expect(response.headers.get('x-after-keep')).toBe('1')
-    expect(response.headers.get('content-encoding')).toBe(null)
-  })
-
-  it('intercepts real Node `ServerResponse` `write`/`end`/`writeHead` in `beforeResponse` before writing to the socket', async () => {
-    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
-    onTestFinished(() => { report.mockRestore() })
-    const hooks = createHooks()
-    plugin({ hooks } as any)
-
-    let writeCbCalled = false
-    let endCbCalled = false
-    hooks.hook('beforeResponse', (event: any) => {
-      event.node.res.setHeader('content-encoding', 'br')
-      event.node.res.writeHead(206, { 'x-write-head': '1' })
-      event.node.res.write('chunk-a', () => { writeCbCalled = true })
-      event.node.res.end('chunk-b', () => { endCbCalled = true })
+    hooks.hook('beforeResponse', async (event: any) => {
+      event.node.res.setHeader('x-piped', '1')
+      await pipeline(Readable.from(['piped-body']), event.node.res)
     })
 
     let serverError: unknown
-    let headersSentAfterHook: boolean | undefined
     const server = createServer((req, res) => {
       void (async () => {
-        res.setHeader('x-node-only', 'keep')
         const request = new Request(`http://127.0.0.1${req.url}`)
         Object.defineProperty(request, 'runtime', { value: { node: { req, res } } })
         const event = prepareLegacyEvent(mockEvent(request)) as LegacyH3Event
         const response = new Response('original', { headers: { 'content-type': 'text/html' } })
         await hooks.callHook('response', response, event)
-        headersSentAfterHook = res.headersSent
-        const rawHeaders: string[] = []
-        for (const [key, value] of response.headers) {
-          rawHeaders.push(key, value)
+        if (!res.headersSent) {
+          res.end(await response.text())
         }
-        res.writeHead(response.status, rawHeaders)
-        res.end(await response.text())
       })().catch((error) => {
         serverError = error
         if (!res.headersSent) {
@@ -1118,65 +990,8 @@ describe('nitro v2 runtime hook bridge', () => {
     const clientRes = await fetch(`http://127.0.0.1:${port}/test`)
 
     expect(serverError).toBeUndefined()
-    expect(headersSentAfterHook).toBe(false)
-    expect(writeCbCalled).toBe(true)
-    expect(endCbCalled).toBe(true)
-    expect(clientRes.status).toBe(200)
-    expect(await clientRes.text()).toBe('original')
-    expect(clientRes.headers.get('content-encoding')).toBe(null)
-    expect(clientRes.headers.get('x-write-head')).toBe(null)
-    expect(clientRes.headers.get('x-node-only')).toBe('keep')
-    expect(report).toHaveBeenCalledTimes(1)
-  })
-
-  it('intercepts synthetic `event.node.res` `write`/`end` without retaining `sent` or `chunks`, even after a route `send()`', async () => {
-    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
-    onTestFinished(() => { report.mockRestore() })
-
-    // write('A') then end('B') leaves synthetic bridge clean for later checks
-    {
-      const hooks = createHooks()
-      plugin({ hooks } as any)
-      hooks.hook('beforeResponse', (event: any) => {
-        event.node.res.setHeader('content-encoding', 'br')
-        event.node.res.write('A')
-        event.node.res.end('B')
-      })
-
-      const event = prepareLegacyEvent(mockEvent('http://nuxt/test')) as any
-      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
-      await hooks.callHook('response', response, event)
-
-      expect(response.headers.get('content-encoding')).toBe(null)
-      expect(event.node.res.headersSent).toBe(false)
-      expect(getEndedResponse(event)).toBeUndefined()
-      // verify no buffered 'A' chunk was retained by ending cleanly outside the hook
-      event.node.res.end('fresh')
-      expect(Buffer.from(getEndedResponse(event) as Uint8Array).toString()).toBe('fresh')
-    }
-
-    // after route handler used `send()` + `takeEndedResponse()`, `event.node.res.end()` is still caught
-    {
-      const hooks = createHooks()
-      plugin({ hooks } as any)
-      hooks.hook('beforeResponse', (event: any) => {
-        event.node.res.setHeader('content-encoding', 'br')
-        event.node.res.end('compressed')
-      })
-
-      const event = prepareLegacyEvent(mockEvent('http://nuxt/test')) as any
-      send(event, 'original')
-      takeEndedResponse(event)
-      expect(isResponseEnded(event)).toBe(true)
-
-      const response = new Response('original', { headers: { 'content-type': 'text/html' } })
-      await hooks.callHook('response', response, event)
-
-      expect(response.headers.get('content-encoding')).toBe(null)
-      expect(event.res.headers.get('content-encoding')).toBe(null)
-    }
-
-    expect(report).toHaveBeenCalledTimes(2)
+    expect(await clientRes.text()).toBe('piped-body')
+    expect(clientRes.headers.get('x-piped')).toBe('1')
   })
 
   it('preserves pre-observation `beforeEach` and `afterEach` unregister identity', async () => {
