@@ -988,21 +988,21 @@ describe('nitro config', () => {
     ['one island URL', '/__nuxt_island/Foo_abc.json'],
     ['one percent-encoded island URL', '/%5F%5Fnuxt_island/Foo_abc.json'],
   ])('renders islands over HTTP with a redirect rule on %s', async (_, route) => {
-    await withNitro({ experimental: { componentIslands: 'v2' }, routeRules: { [route]: { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+    await withNitro({ experimental: { componentIslands: true }, routeRules: { [route]: { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
       const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
       expect(await rendererConfig()).toContain('export const islandInProcess = false')
     })
   })
 
   it('renders islands over HTTP with a rule on islands under a percent-encoded base URL', async () => {
-    await withNitro({ app: { baseURL: '/%61pp/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/%61pp/__nuxt_island/**': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+    await withNitro({ app: { baseURL: '/%61pp/' }, experimental: { componentIslands: true }, routeRules: { '/%61pp/__nuxt_island/**': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
       const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
       expect(await rendererConfig()).toContain('export const islandInProcess = false')
     })
   })
 
   it('renders islands over HTTP with a rule on an island URL that starts with the base URL', async () => {
-    await withNitro({ app: { baseURL: '/__nuxt_island/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/__nuxt_island/Foo_abc.json': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+    await withNitro({ app: { baseURL: '/__nuxt_island/' }, experimental: { componentIslands: true }, routeRules: { '/__nuxt_island/Foo_abc.json': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
       const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
       expect(await rendererConfig()).toContain('export const islandInProcess = false')
     })

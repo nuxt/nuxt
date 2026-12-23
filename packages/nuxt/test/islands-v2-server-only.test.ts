@@ -341,7 +341,7 @@ describe('IslandsV2Plugins server-only files', () => {
     const hooks: Record<string, () => void> = {}
     const pages: NuxtPage[] = [{ path: '/', file: join(root, 'pages/index.vue'), children: [{ path: 'admin', file: serverPage, mode: 'server' }] }]
     const nuxt = {
-      options: { experimental: { componentIslands: 'v2' }, dev: false, app: { buildAssetsDir: '/_nuxt/' }, pages: { enabled: pagesEnabled }, _layers: [], rootDir: root, modulesDir: [join(root, 'node_modules')], alias: { '~': root, '#split': 'split-pkg' } },
+      options: { experimental: { componentIslands: true }, dev: false, app: { buildAssetsDir: '/_nuxt/' }, pages: { enabled: pagesEnabled }, _layers: [], rootDir: root, modulesDir: [join(root, 'node_modules')], alias: { '~': root, '#split': 'split-pkg' } },
       apps: {
         default: {
           pages,

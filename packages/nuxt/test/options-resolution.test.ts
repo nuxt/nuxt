@@ -136,8 +136,6 @@ const cases: Record<string, NuxtConfig> = {
   'route chunk error legacy reload': { experimental: { emitRouteChunkError: 'reload' as never } },
   'component islands local': { experimental: { componentIslands: 'local' } },
   'component islands local and remote': { experimental: { componentIslands: 'local+remote' } },
-  'component islands v2': { experimental: { componentIslands: 'v2' } },
-  'component islands deprecated keys': { experimental: { componentIslands: { version: 'v2', selectiveClient: 'deep', remoteIsland: true } } },
   'payload extraction enabled': { experimental: { payloadExtraction: true } },
   'async context enabled': { features: { asyncContext: true } },
   'async context enabled in experimental': { experimental: { asyncContext: true } },

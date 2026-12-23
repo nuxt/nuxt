@@ -85,20 +85,6 @@ function resolveComponentIslands (value: unknown): NuxtOptions['experimental']['
   if (value === 'v1' || (isObject(value) && value.version === 'v1')) {
     throw optionsDiagnostics.NUXT_B5052({ value: value === 'v1' ? '\'v1\'' : '{ version: \'v1\' }' }, { method: 'error' })
   }
-  if (value === 'v2') {
-    optionsDiagnostics.NUXT_B5053({ option: '\'v2\'' })
-    return true
-  }
-  if (isObject(value) && ('version' in value || 'selectiveClient' in value)) {
-    const resolved = { ...value }
-    for (const option of ['version', 'selectiveClient']) {
-      if (option in resolved) {
-        optionsDiagnostics.NUXT_B5053({ option: `${option}: ${JSON.stringify(resolved[option])}` })
-        delete resolved[option]
-      }
-    }
-    return resolved
-  }
   if (value === 'local+remote') {
     return { remoteIsland: true }
   }
