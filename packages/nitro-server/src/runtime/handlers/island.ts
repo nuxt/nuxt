@@ -15,9 +15,9 @@ import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
 import { createSSRContext } from 'nuxt/internal/renderer/app'
-import { attachIslandRenderState, getIslandRenderStateResponse, patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
+import { attachIslandRenderState, createIslandContext, getIslandResponseFields, patchDevClientCss, rethrowWithResponseHeaders, returnRenderResponse, toRenderResponse } from '#internal/nuxt/host'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
-import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
+import { getServerComponentHTML } from 'nuxt/internal/renderer/islands'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { islandInProcess } from 'nuxt/internal/renderer-config'
 import { urlHash } from 'nuxt/internal/renderer/url'
@@ -246,14 +246,12 @@ function getInProcessIslandContext (input: NuxtIslandRequestInput): [NuxtIslandC
     throw new HTTPError({ status: 400, statusText: 'Invalid island request url' })
   }
 
-  return [{
+  return [createIslandContext({
     url: renderURL,
     id: input.id ?? getIslandHash({ name: input.name, props, context: clientContext }),
     name: input.name,
     props,
-    slots: {},
-    components: {},
-  }, clientContext]
+  }), clientContext]
 }
 
 async function renderIslandContext (event: H3Event, islandContext: NuxtIslandContext, stack: readonly string[] = []): Promise<IslandRenderResult> {
@@ -329,14 +327,12 @@ async function renderIslandContext (event: H3Event, islandContext: NuxtIslandCon
   }
 
   // Undefined fields are dropped from the JSON.
-  // Those are empty `components`, `slots` or `chunks`, and nonces without a render state.
+  // Those are empty `chunks` and nonces without a render state.
   const islandResponse: NuxtIslandResponse = {
     id: islandContext.id,
     head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
-    components: getClientIslandResponse(ssrContext),
-    slots: getSlotIslandResponse(ssrContext),
-    ...getIslandRenderStateResponse(islands),
+    ...getIslandResponseFields(ssrContext, islands),
   }
 
   await rendererInstance.hooks.callHook('render:island', islandResponse, { event, islandContext })
@@ -419,12 +415,10 @@ async function getIslandContext (event: H3Event): Promise<NuxtIslandContext> {
     throw new HTTPError({ status: 400, statusText: 'Invalid island request url' })
   }
 
-  return {
+  return createIslandContext({
     url: renderURL,
     id: hashId,
     name: componentName,
     props: parsedProps,
-    slots: {},
-    components: {},
-  }
+  })
 }

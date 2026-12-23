@@ -15,12 +15,21 @@ export { NUXT_ERROR_SIGNATURE } from 'nuxt/internal/renderer/error'
 export { rethrowWithResponseHeaders, returnRenderResponse } from 'nuxt/internal/renderer/app'
 export { patchDevClientCss } from 'nuxt/internal/renderer/dev-css'
 export { checkAppConfig, createRuntimeConfig } from 'nuxt/internal/runtime-config'
-export { getIslandRenderStateResponse }
 
 export function attachIslandRenderState (ssrContext: NuxtSSRContext): IslandRenderState | undefined {
   const islands = createIslandRenderState()
   ssrContext.islands = islands
   return islands
+}
+
+/** The context of an island render. */
+export function createIslandContext<T extends object> (context: T): T {
+  return context
+}
+
+/** The fields of an island response that depend on how the Nuxt version renders slots and client components. */
+export function getIslandResponseFields (_ssrContext: NuxtSSRContext, islands: IslandRenderState | undefined): ReturnType<typeof getIslandRenderStateResponse> {
+  return getIslandRenderStateResponse(islands)
 }
 
 export const docsVersion = '5.x'

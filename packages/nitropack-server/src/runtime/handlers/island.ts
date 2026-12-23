@@ -16,7 +16,7 @@ import { serverDiagnostics } from '../diagnostics'
 import { islandCache, islandPropCache, prerenderRenderingURLs } from '../utils/cache'
 import { createSSRContext } from 'nuxt/internal/renderer/app'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
-import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
+import { getServerComponentHTML } from 'nuxt/internal/renderer/islands'
 import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
 import { islandInProcess } from 'nuxt/internal/renderer-config'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
@@ -260,8 +260,6 @@ function getInProcessIslandContext (input: NuxtIslandRequestInput): [NuxtIslandC
     id: input.id ?? getIslandHash({ name: input.name, props, context: clientContext }),
     name: input.name,
     props,
-    slots: {},
-    components: {},
   }, clientContext]
 }
 
@@ -345,8 +343,6 @@ async function renderIslandContext (event: H3Event, islandContext: NuxtIslandCon
     id: islandContext.id,
     head: mergeIslandHead(ssrContext.head),
     html: getServerComponentHTML(renderResult.html),
-    components: getClientIslandResponse(ssrContext),
-    slots: getSlotIslandResponse(ssrContext),
     ...getIslandRenderStateResponse(islands),
   }
 
@@ -437,7 +433,5 @@ async function getIslandContext (event: H3Event): Promise<NuxtIslandContext> {
     id: hashId,
     name: componentName,
     props: parsedProps,
-    slots: {},
-    components: {},
   }
 }
