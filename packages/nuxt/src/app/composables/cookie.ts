@@ -147,6 +147,9 @@ type CookieMethodOptions<T = any> = Omit<CookieOptions<T>, 'expires'> & {
 type CookieInstance = {
   readonly options: Omit<CookieSerializeOptions, 'encode' | 'expires'> & { expires?: Date | (() => Date | undefined) }
   has (name: string): boolean
+  get (name: string, opts?: CookieMethodOptions): any
+  set (name: string, value: any, opts?: CookieMethodOptions): void
+  onChange (name: string, callback: (value: any) => void, opts?: CookieMethodOptions & { signal?: AbortSignal }): () => void
 }
 
 type CookieInstanceFor<T> = CookieInstance & {
