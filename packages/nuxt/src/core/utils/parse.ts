@@ -7,7 +7,7 @@ import { ScopeTracker, walk } from 'oxc-walker'
 
 const LANG_RE = /\.(?:c|m)?(jsx?|tsx?)$/
 
-type RawParseSync = (filename: string, code: string, options?: ParserOptions & { experimentalRawTransfer?: boolean }) => ParseResult
+type RawParseSync = (filename: string, code: string, options?: ParserOptions & { rawTransfer?: boolean }) => ParseResult
 
 let fastParseSync: RawParseSync | undefined
 let fastParseChecked = false
@@ -66,7 +66,7 @@ export function parseModule (code: string, filename: string, options?: ParserOpt
   const rawParse = getFastParseSync()
   if (rawParse) {
     try {
-      result = rawParse(cleanFilename, code, { sourceType: 'module', lang, ...options, experimentalRawTransfer: true })
+      result = rawParse(cleanFilename, code, { sourceType: 'module', lang, ...options, rawTransfer: true })
     } catch (error) {
       if (!(error instanceof RangeError)) { throw error }
       fastParseSync = undefined
