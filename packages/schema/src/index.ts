@@ -2,6 +2,7 @@
 export type { NuxtCompatibility, NuxtCompatibilityIssue, NuxtCompatibilityIssues } from './types/compatibility.ts'
 export type { Component, ComponentMeta, ComponentsDir, ComponentsOptions, ScanDir } from './types/components.ts'
 export type { NuxtCompilerOptions, KeyedFunction, KeyedFunctionFactory, CompilerScanDir } from './types/compiler.ts'
+export type { CSPConfig, CSPDirectiveValue, CSPDirectives, CSPHashAlgorithm, CSPKeyword, CSPNonceDirective, CSPOptions, CSPPreset, CSPRouteRule, CSPSandboxValue, CSPSourceDirective, CSPSourceMap, CompileCspContext, CompiledCSPPolicy, CompiledHashTemplate, CspRendererInput, ResolvedCSPOptions } from './types/csp.ts'
 export type { AppConfig, AppConfigInput, CustomAppConfig, DefineNuxtConfig, NuxtAppConfig, NuxtBuilder, NuxtBuilderMeta, NuxtConfig, NuxtConfigInput, NuxtJSONSchema, NuxtOptions, NuxtServerBuilder, NuxtServerBuilderMeta, PublicRuntimeConfig, RsbuildConfig, RsbuildOptions, RsbuildPlugin, RuntimeConfig, RuntimeConfigApp, RuntimeValue, SharedAppConfig, UpperSnakeCase, ViteConfig, VitePlugin, ViteOptions, WebpackConfig, WebpackPluginInstance, ViewTransitionOptions, ViewTransitionPageOptions } from './types/config.ts'
 // eslint-disable-next-line @typescript-eslint/no-deprecated
 export type { RuntimeConfigSchema } from './types/config.ts'

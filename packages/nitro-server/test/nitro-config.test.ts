@@ -877,10 +877,76 @@ describe('nitro config from nuxt options', () => {
         }],
       } as unknown as NonNullable<Nuxt['apps']['default']>
 
-      expect(renderVirtual()).toBe('export default { fetch: () => undefined }')
+      expect(renderVirtual()).toContain('export default { fetch: () => undefined }')
 
       nuxt.apps.default.pages![0]!.children![0]!.mode = 'server'
-      expect(renderVirtual()).toContain('export { default } from ')
+      expect(renderVirtual()).toContain('export { default, renderIslandInProcess } from ')
+    })
+  })
+
+  it.each([
+    ['no relevant rules', {}, true],
+    ['unrelated rules', { '/other/**': { headers: { 'x-test': 'other' } } }, true],
+    ['all islands', { '/__nuxt_island/**': { headers: { 'x-test': 'island' } } }, false],
+    ['one island URL', { '/__nuxt_island/Foo_abc.json': { headers: { 'x-test': 'specific' } } }, false],
+    ['a redirect on one percent-encoded island URL', { '/%5F%5Fnuxt_island/Foo_abc.json': { redirect: '/elsewhere' } }, false],
+    ['headers on one percent-encoded island URL', { '/%5F%5Fnuxt_island/Foo_abc.json': { headers: { 'x-test': 'specific' } } }, false],
+    ['custom module rule on islands', { '/__nuxt_island/**': { auth: true } as any }, false],
+  ] as const)('sets `islandInProcess` appropriately with %s', async (_name, routeRules, enabled) => {
+    await withNitro({ experimental: { componentIslands: 'v2' }, routeRules }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain(`export const islandInProcess = ${enabled}`)
+    })
+  })
+
+  it('sets `islandInProcess` to false with a rule on an island URL that starts with the base URL', async () => {
+    await withNitro({ app: { baseURL: '/__nuxt_island/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/__nuxt_island/Foo_abc.json': { redirect: '/elsewhere' } } }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it.each([
+    ['island middleware', [{ route: '/__nuxt_island/**', middleware: true }]],
+    ['wildcard root middleware', [{ route: '/*', middleware: true }]],
+    ['parameterized middleware', [{ route: '/:scope/**', middleware: true }]],
+    ['custom non-middleware island route handler', [{ route: '/__nuxt_island/**', middleware: false }]],
+  ] as const)('disables in-process islands when %s is registered', async (_name, entries) => {
+    const dir = await mkdtemp(join(tmpdir(), 'island-middleware-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const handler = join(dir, 'handler.ts')
+    writeFileSync(handler, 'export default () => undefined')
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      serverHandlers: entries.map(e => ({ ...e, handler })),
+    }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it('disables in-process islands when a user Nitro server plugin is registered', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'island-plugin-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const plugin = join(dir, 'auth.ts')
+    writeFileSync(plugin, 'export default () => {}')
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      nitro: { plugins: [plugin] },
+    }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it('keeps in-process islands with the server plugins of the Nitro v2 compatibility layer', async () => {
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      nitroLegacy: true,
+    }, async (nitro, config) => {
+      expect(nitro.options.plugins.some(plugin => plugin.includes('nitro-compat'))).toBe(true)
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = true')
     })
   })
 })

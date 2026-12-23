@@ -401,8 +401,8 @@ describe('pages', () => {
     } else {
       expect(html).not.toContain('Dev-only with attributes')
     }
-    // should render server-only components
-    expect(html.replaceAll(/ data-island-uid="[^"]*"/g, '')).toContain('<div class="server-only" style="background-color:gray;"> server-only component <div> server-only component child (non-server-only) </div></div>')
+    // should render server-only components, dropping undeclared root props
+    expect(html).toContain('<div> server-only component <div> server-only component child (non-server-only) </div></div>')
     // should register global components automatically
     expect(html).toContain('global component registered automatically')
     expect(html).toContain('global component via suffix')
@@ -469,7 +469,7 @@ describe('pages', () => {
   it.skipIf(!oncePerEnv)('validates routes', async () => {
     const { status, headers } = await fetch('/catchall/forbidden')
     expect(status).toEqual(404)
-    expect(headers.get('Set-Cookie')).toBe('set-in-plugin=%22true%22; Path=/')
+    expect(headers.get('Set-Cookie')).toBe('set-in-plugin=true; Path=/')
 
     const { page } = await renderPage('/navigate-to-forbidden')
 
@@ -988,7 +988,7 @@ describe.skipIf(!once)('nuxt composables', () => {
       },
     })
     const cookies = res.headers.get('set-cookie')
-    expect(cookies).toMatchInlineSnapshot('"set-in-plugin=%22true%22; Path=/, accessed-with-default-value=default; Path=/, set=set; Path=/, browser-set=set; Path=/, browser-set-to-null=; Max-Age=0; Path=/, browser-set-to-null-with-default=; Max-Age=0; Path=/, browser-object-default=%7B%22foo%22%3A%22bar%22%7D; Path=/, theCookie=show; Path=/"')
+    expect(cookies).toMatchInlineSnapshot('"set-in-plugin=true; Path=/, accessed-with-default-value=default; Path=/, set=set; Path=/, browser-set=set; Path=/, browser-set-to-null=; Max-Age=0; Path=/, browser-set-to-null-with-default=; Max-Age=0; Path=/, browser-object-default=%7B%22foo%22%3A%22bar%22%7D; Path=/, theCookie=show; Path=/"')
   })
   it('reads cookies written earlier in the same request on the server', async () => {
     const res = await fetch('/cookies-read-after-write')
@@ -1004,6 +1004,44 @@ describe.skipIf(!once)('nuxt composables', () => {
     const setCookies = res.headers.getSetCookie()
     expect(setCookies.filter(c => c.startsWith('set-via-h3-then-deleted='))).toEqual([
       expect.stringContaining('set-via-h3-then-deleted=; Max-Age=0'),
+    ])
+  })
+
+  it('reads and writes cookies with `$cookie` on the server', async () => {
+    const res = await fetch('/cookie-util', {
+      headers: { cookie: 'util-incoming=from-browser; util-incoming-json=%7B%22a%22%3A1%7D' },
+    })
+    const html = await res.text()
+    const results = JSON.parse(html.match(/<pre id="results">(.*?)<\/pre>/s)![1]!.replace(/&quot;/g, '"'))
+
+    expect(results).toEqual({
+      incoming: 'from-browser',
+      incomingJson: '{"a":1}',
+      incomingParsedJson: { a: 1 },
+      hasIncoming: true,
+      hasMissing: false,
+      missingDefault: 'fallback',
+      readAfterSet: 'a b',
+      useCookieAfterSet: 'a b',
+      hasAfterRemove: false,
+      useCookieAfterRemove: 'empty',
+      prefixedRaw: 'x-hi',
+      prefixedRead: 'hi',
+      prefixedRef: 'hi',
+      hasAfterExpired: false,
+      getAfterExpired: 'empty',
+      allKeys: ['util-incoming-json', 'util-prefixed', 'util-prefixed-ref', 'util-set', 'util-set-after-ref', 'util-set-twice'],
+    })
+
+    const setCookies = res.headers.getSetCookie().filter(c => c.startsWith('util-')).sort()
+    expect(setCookies).toEqual([
+      'util-expired=gone; Max-Age=0; Path=/',
+      'util-incoming=; Max-Age=0; Path=/',
+      'util-prefixed-ref=x-from-ref; Path=/scoped',
+      'util-prefixed=x-hi; Path=/scoped',
+      'util-set-after-ref=from-util; Path=/',
+      'util-set-twice=second; Path=/',
+      'util-set=a%20b; Max-Age=60; Path=/',
     ])
   })
 
@@ -1590,7 +1628,7 @@ describe.skipIf(!oncePerEnv)('errors', () => {
 
   it('should render a HTML error page', async () => {
     const res = await fetch('/error')
-    expect(res.headers.get('Set-Cookie')).toBe('set-in-plugin=%22true%22; Path=/, some-error=was%20set; Path=/')
+    expect(res.headers.get('Set-Cookie')).toBe('set-in-plugin=true; Path=/, some-error=was%20set; Path=/')
     expect(await res.text()).toContain('This is a custom error')
   })
 

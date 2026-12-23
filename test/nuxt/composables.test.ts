@@ -122,6 +122,7 @@ describe('composables', () => {
       'callOnce',
       'setResponseStatus',
       'prerenderRoutes',
+      'useCspNonce',
       'useRequestEvent',
       'useRequestFetch',
       'isPrerendered',
@@ -130,6 +131,8 @@ describe('composables', () => {
       'useResponseHeader',
       'useLoadingIndicator',
       'useCookie',
+      'createUseCookie',
+      '$cookie',
       'clearNuxtState',
       'useState',
       'useRequestURL',
@@ -168,6 +171,21 @@ describe('composables', () => {
       'useLayout',
     ]
     expect(Object.keys(composables).sort()).toEqual([...new Set([...testedComposables, ...skippedComposables])].sort())
+  })
+})
+
+describe('useCspNonce', () => {
+  it('reads the nonce from meta[property="csp-nonce"] on the client', () => {
+    expect(useCspNonce()).toBeUndefined()
+    const meta = document.createElement('meta')
+    meta.setAttribute('property', 'csp-nonce')
+    meta.setAttribute('nonce', 'RUNTIME_NONCE')
+    document.head.append(meta)
+    try {
+      expect(useCspNonce()).toBe('RUNTIME_NONCE')
+    } finally {
+      meta.remove()
+    }
   })
 })
 

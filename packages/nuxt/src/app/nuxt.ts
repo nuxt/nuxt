@@ -72,7 +72,7 @@ interface _NuxtApp {
   [key: string]: unknown
 
   /** @internal */
-  '_cookies'?: Record<string, unknown>
+  '_cookies'?: Record<string, string | undefined>
   /** @internal */
   '_cookieJar'?: Record<string, string | undefined>
   /** @internal */

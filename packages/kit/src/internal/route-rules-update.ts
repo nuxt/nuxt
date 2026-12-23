@@ -3,6 +3,7 @@ import { defu } from 'defu'
 import { getNitroVersion, readNuxtVersion } from '../compatibility.ts'
 import { bundlerDiagnostics } from '../diagnostics/bundler.ts'
 import type { NitroRouteConfig } from '../nitro-types.ts'
+import { assignCspRouteRuleIds } from './csp.ts'
 import { assertSupportedRouteRuleKey, normalizeAppMiddlewareRules } from './route-rules.ts'
 
 /**
@@ -100,6 +101,9 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
     for (const [route, rules] of Object.entries(updates)) {
       applied[route] = rules
     }
+    if (hasCspRuleEntries(applied)) {
+      assignCspRouteRuleIds(nuxt, applied as Record<string, Record<string, any>>)
+    }
     return
   }
 
@@ -111,10 +115,23 @@ export function writeRouteRules (nuxt: Nuxt, writer: RouteRuleWriter, routeRules
   for (const [route, rules] of Object.entries(updates)) {
     routeRulesToApply[route] = rules
   }
+  if (hasCspRuleEntries(routeRulesToApply)) {
+    assignCspRouteRuleIds(nuxt, routeRulesToApply as Record<string, Record<string, any>>)
+  }
   if (renamedStatusCodes.length) {
     warnRenamedStatusCodes(nuxt, renamedStatusCodes)
   }
   return applyToServer(nitro, routeRulesToApply)
+}
+
+function hasCspRuleEntries (rules: Record<string, NitroRouteConfig>): boolean {
+  for (const key in rules) {
+    const rule = rules[key] as Record<string, unknown> | undefined
+    if (rule && typeof rule === 'object' && ('csp' in rule || '~cspRules' in rule)) {
+      return true
+    }
+  }
+  return false
 }
 
 /**

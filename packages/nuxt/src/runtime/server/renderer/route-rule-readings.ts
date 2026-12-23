@@ -1,3 +1,5 @@
+import { NUXT_CSP } from 'nuxt/internal/renderer-config'
+
 const CACHE_RULE_NAMES = ['cache', 'swr', 'isr'] as const
 const UNCACHED = 'private, no-store'
 const AGREED_HEADER_RE = /^(?:cache-control$|access-control-)/i
@@ -13,7 +15,9 @@ export function matchesOtherRules<T> (served: T[], readings: T[][]): boolean {
  * The rules for a path whose readings match different rules: never cached, `ssr` off when any
  * reading turns it off, a `cors` rule and `cache-control` and `access-control-*` headers only
  * where every reading agrees, with `cache-control: private, no-store` otherwise or when `uncached` is set.
- * Of several spellings of a header, the last is the value a response gets.
+ * Of several spellings of a header, the last is the value a response gets. When the readings match
+ * different CSP rules, `~cspReadings` keeps the CSP rules of each reading, so that the renderer
+ * enforces the policy of every reading rather than one merged from all of them.
  */
 export function withoutSharedCaching<T extends RouteRules> (rules: T, readings: RouteRules[], uncached = false): T {
   const result: RouteRules = { ...rules }
@@ -21,6 +25,12 @@ export function withoutSharedCaching<T extends RouteRules> (rules: T, readings: 
     if (result[name]) { delete result[name] }
   }
   if (readings.some(reading => reading.ssr === false)) { result.ssr = false }
+  if (NUXT_CSP) {
+    const cspReadings = readings.map(reading => JSON.stringify(reading['~cspRules'] ?? {}))
+    if (cspReadings.some(reading => reading !== cspReadings[0])) {
+      result['~cspReadings'] = [...new Set(cspReadings)].map(reading => JSON.parse(reading))
+    }
+  }
   if (result.cors && readings.some(reading => JSON.stringify(reading.cors) !== JSON.stringify(result.cors))) { delete result.cors }
   const agreed = (name: string) => readings.every(reading => readRuleHeader(reading, name) === readRuleHeader(result, name))
   const headers = Object.entries((result.headers || {}) as Record<string, string>).filter(([name]) => {

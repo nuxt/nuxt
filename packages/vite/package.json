@@ -72,7 +72,7 @@
     "nuxt": "workspace:*",
     "rolldown": "^1.1.5",
     "rollup-plugin-visualizer": "^6.0.0 || ^7.0.1",
-    "vue": "^3.3.4"
+    "vue": "^3.5.0"
   },
   "peerDependenciesMeta": {
     "@babel/plugin-proposal-decorators": {

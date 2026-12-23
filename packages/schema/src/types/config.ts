@@ -15,6 +15,7 @@ import type { AppHeadMetaObject } from './head.ts'
 import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry } from './runtime-config.ts'
 import type { ComponentsOptions } from './components.ts'
 import type { NuxtCompilerOptions } from './compiler.ts'
+import type { ResolvedCSPOptions } from './csp.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
@@ -95,7 +96,7 @@ export interface RuntimeConfig extends RuntimeConfigNamespace {
 /**
  * User configuration in `nuxt.config` file
  */
-export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
+export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'csp' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'csp' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
   vue?: Omit<DeepPartial<ConfigSchema['vue']>, 'config'> & { config?: Partial<Filter<VueAppConfig, string | boolean>> }
   runtimeConfig?: Overrideable<RuntimeConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
   /**
@@ -250,7 +251,7 @@ interface ResolvedConfigSchema {
   features: { noScripts: Exclude<ConfigSchema['features']['noScripts'], true> }
   experimental: {
     payloadExtraction: Exclude<ConfigSchema['experimental']['payloadExtraction'], undefined>
-    componentIslands: Exclude<ConfigSchema['experimental']['componentIslands'], 'local' | 'local+remote'>
+    componentIslands: boolean | 'auto' | Partial<{ remoteIsland: boolean }>
     ssrStreaming: { enabled: boolean, botRegex: RegExp }
     parseErrorData: true
   }
@@ -260,6 +261,7 @@ interface ResolvedConfigSchema {
   unhead: { legacy: never }
   routeRules: Exclude<ConfigSchema['routeRules'], undefined>
   tracingChannel: Exclude<ConfigSchema['tracingChannel'], true>
+  csp: false | ResolvedCSPOptions
   nitroLegacy: ResolvedNitroLegacyOptions
   telemetry: { enabled?: boolean, [key: string]: any }
   devtools: { enabled: boolean, [key: string]: any }

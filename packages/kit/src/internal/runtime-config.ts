@@ -878,7 +878,8 @@ export function resolveBuildTimestamp (nuxt: Nuxt): number {
   return nuxt._buildTimestamp
 }
 
-function resolveSourceDateEpoch (): number | undefined {
+/** The `SOURCE_DATE_EPOCH` in milliseconds, or `undefined` when it is unset or invalid. */
+export function resolveSourceDateEpoch (): number | undefined {
   const value = process.env.SOURCE_DATE_EPOCH?.trim()
   if (!value || !SOURCE_DATE_EPOCH_RE.test(value)) {
     return

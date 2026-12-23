@@ -3,9 +3,11 @@
  * Resolved as `#internal/nuxt/host`.
  */
 import { SSR_ERROR_PARAM, encodeSSRError } from 'nuxt/internal/renderer/error'
+import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
 import type { RendererEvent } from 'nuxt/internal/renderer/runtime'
 import type { LogObject } from 'consola'
 import type { QueryObject } from 'ufo'
+import type { IslandRenderState, NuxtSSRContext } from '#app/types'
 
 import type { PageRenderer, SSRErrorInput } from './nuxt4'
 
@@ -13,6 +15,13 @@ export { NUXT_ERROR_SIGNATURE } from 'nuxt/internal/renderer/error'
 export { rethrowWithResponseHeaders, returnRenderResponse } from 'nuxt/internal/renderer/app'
 export { patchDevClientCss } from 'nuxt/internal/renderer/dev-css'
 export { checkAppConfig, createRuntimeConfig } from 'nuxt/internal/runtime-config'
+export { getIslandRenderStateResponse }
+
+export function attachIslandRenderState (ssrContext: NuxtSSRContext): IslandRenderState | undefined {
+  const islands = createIslandRenderState()
+  ssrContext.islands = islands
+  return islands
+}
 
 export const docsVersion = '5.x'
 
