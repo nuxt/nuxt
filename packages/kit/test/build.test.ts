@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { addAppServerEnvironment, addBuildPlugin, addRsbuildPlugin, addVitePlugin, extendRsbuildConfig, extendRspackConfig, extendViteConfig, extendWebpackConfig } from '../src/build.ts'
 import { runWithNuxtContext } from '../src/context.ts'
+import { kitDiagnostics } from '../src/diagnostics/kit-api.ts'
 
 function createMockNuxt (dev: boolean, build = false) {
   const hooks = createHooks()
@@ -124,11 +125,11 @@ describe('addVitePlugin', () => {
   })
 
   it('should refuse to declare the client environment as an app server environment', () => {
-    expect(() => addAppServerEnvironment('client', {}, createMockNuxt(true))).toThrow(TypeError)
+    expect(() => addAppServerEnvironment('client', {}, createMockNuxt(true))).toThrow(expect.objectContaining({ code: 'NUXT_B8030' }))
   })
 
   it('should refuse to turn off import protection for ssr', () => {
-    expect(() => addAppServerEnvironment('ssr', { importProtection: false }, createMockNuxt(true))).toThrow(TypeError)
+    expect(() => addAppServerEnvironment('ssr', { importProtection: false }, createMockNuxt(true))).toThrow(expect.objectContaining({ code: 'NUXT_B8031' }))
     expect(() => addAppServerEnvironment('ssr', {}, createMockNuxt(true))).not.toThrow()
   })
 
@@ -286,13 +287,13 @@ describe('addVitePlugin', () => {
       const nuxt = createMockNuxt(true)
       const config: ViteConfig = { plugins: [] }
       const plugin: VitePlugin = { name: 'named' }
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const report = vi.spyOn(kitDiagnostics, 'NUXT_B8032').mockImplementation(() => ({}) as any)
 
       runWithNuxtContext(nuxt, () => addVitePlugin([plugin], { env: ['ssr', 'og'] }))
       await nuxt.callHook('vite:extend', { config } as any)
       expect(config.plugins).toEqual([])
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('`og`'))
-      warn.mockRestore()
+      expect(report).toHaveBeenCalledWith({ environments: '`og`' })
+      report.mockRestore()
 
       const ssrConfig: NuxtViteConfig = { plugins: [] }
       await nuxt.callHook('vite:extendConfig', ssrConfig, { isServer: true, isClient: false })
@@ -402,6 +403,41 @@ describe('rsbuild build utilities', () => {
     expect((config.environments!.worker!.plugins as RsbuildPlugin[]).map(p => p.name)).toEqual(['server-only'])
     expect(config.environments!.client!.plugins).toBeUndefined()
     expect(config.environments!.ssr!.plugins).toBeUndefined()
+  })
+
+  it('uses the root Rsbuild target for environments that set none', async () => {
+    const nuxt = createMockNuxt(false, true)
+    runWithNuxtContext(nuxt, () => {
+      addRsbuildPlugin(plugin('client-only'), { env: 'worker', server: false })
+      addRsbuildPlugin(plugin('server-only'), { env: 'worker', client: false })
+    })
+
+    const config: RsbuildConfig = { output: { target: 'node' }, environments: { client: {}, ssr: {}, worker: {} } }
+    await nuxt.callHook('rsbuild:config', config)
+    expect((config.environments!.worker!.plugins as RsbuildPlugin[]).map(p => p.name)).toEqual(['server-only'])
+  })
+
+  it('keeps an Rsbuild environment named `server` apart from `ssr`', async () => {
+    const nuxt = createMockNuxt(false, true)
+    const seen: string[] = []
+    runWithNuxtContext(nuxt, () => {
+      extendRspackConfig((config) => { seen.push(`ssr:${config.name}`) }, { env: 'ssr' })
+      extendRspackConfig((config) => { seen.push(`server:${config.name}`) }, { env: 'server' })
+    })
+
+    await nuxt.callHook('rspack:config', [{ name: 'client' }, { name: 'ssr' }, { name: 'server', target: 'node' }] as any)
+    expect(seen).toEqual(['ssr:ssr', 'server:server'])
+  })
+
+  it('maps `env: ssr` to the server config of the rspack builder', async () => {
+    const nuxt = createMockNuxt(false, true)
+    const seen: string[] = []
+    runWithNuxtContext(nuxt, () => {
+      extendRspackConfig((config) => { seen.push(`named:${config.name}`) }, { env: 'ssr' })
+    })
+
+    await nuxt.callHook('rspack:config', [{ name: 'client' }, { name: 'server', target: 'node' }] as any)
+    expect(seen).toEqual(['named:server'])
   })
 
   it('applies server Rspack config to declared app server environments of the Rsbuild builder', async () => {

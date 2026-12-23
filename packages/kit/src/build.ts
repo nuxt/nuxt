@@ -3,6 +3,7 @@ import { useNuxt } from './context.ts'
 import { toArray } from './utils.ts'
 import { resolveAlias } from './resolve.ts'
 import { getUserCaller, warn } from './internal/trace.ts'
+import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
 type Arrayable<T> = T | T[]
 type Thenable<T> = T | Promise<T>
@@ -90,10 +91,11 @@ const extendWebpackCompatibleConfig = (builder: 'rspack' | 'webpack') => (fn: ((
   }
 
   const allows = createEnvironmentFilter(options, nuxt)
-  // webpack names its server build `server`, the other builders `ssr`
-  const environmentName = (name: string) => name === 'server' ? 'ssr' : name
-
   nuxt.hook(`${builder}:config`, async (configs) => {
+    // webpack and rspack name their server build `server`.
+    // Rsbuild names it `ssr`, and may also have an extra environment called `server`.
+    const aliasesServer = !configs.some(config => config.name === 'ssr')
+    const environmentName = (name: string) => aliasesServer && name === 'server' ? 'ssr' : name
     const selected = configs.filter(config => config.name && allows(environmentName(config.name), !isNodeTarget(config.target)))
     const client = selected.filter(config => config.name === 'client')
     for (const config of [...selected.filter(config => config.name !== 'client'), ...client]) {
@@ -207,7 +209,9 @@ export function addRsbuildPlugin (pluginOrGetter: PluginOrGetter<RsbuildPlugin>,
     }
 
     for (const [name, environmentConfig] of Object.entries(config.environments ?? {})) {
-      if (allows(name, environmentConfig.output?.target !== 'node')) {
+      // Rsbuild merges the root options into each environment after this hook runs
+      const target = environmentConfig.output?.target ?? config.output?.target
+      if (allows(name, target !== 'node')) {
         environmentConfig.plugins ||= []
         environmentConfig.plugins[method](...plugins)
       }
@@ -250,7 +254,7 @@ export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, optio
       if (options.env !== undefined) {
         const unsupported = toArray(options.env).filter(name => name !== 'client' && name !== 'ssr')
         if (unsupported.length) {
-          warn(`[@nuxt/kit] \`addVitePlugin\` was given environments that only exist with the Vite Environment API (${unsupported.map(name => `\`${name}\``).join(', ')}). The plugin is not installed in them.`)
+          kitDiagnostics.NUXT_B8032({ environments: unsupported.map(name => `\`${name}\``).join(', ') })
         }
         needsEnvInjection = inject.client || inject.server
       } else if (isIsomorphic) {
@@ -286,10 +290,10 @@ export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, optio
  */
 export function addAppServerEnvironment (name: string, options: AppServerEnvironmentOptions = {}, nuxt: Nuxt = useNuxt()): void {
   if (name === 'client') {
-    throw new TypeError('[@nuxt/kit] `client` is the app\'s browser environment and cannot be declared as an app server environment.')
+    throw kitDiagnostics.NUXT_B8030({}, { method: 'error' })
   }
   if (name === 'ssr' && options.importProtection === false) {
-    throw new TypeError('[@nuxt/kit] Import protection cannot be turned off for `ssr`, the app\'s own server environment.')
+    throw kitDiagnostics.NUXT_B8031({}, { method: 'error' })
   }
   (nuxt._appServerEnvironments ??= new Set()).add(name)
   // options left unset keep the value of an earlier declaration
