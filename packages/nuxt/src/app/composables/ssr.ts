@@ -9,6 +9,7 @@ import { useNuxtApp } from '../nuxt'
 import { toArray } from '../utils'
 import { appDiagnostics } from '../diagnostics/core'
 import { useHead } from './head'
+import { readCspNonceMeta } from '../../csp/runtime/tags'
 
 /** The request event in the shape the configured `server.builder` provides (`H3Event` under `@nuxt/nitro-server`). */
 export type { NuxtRequestEvent } from '@nuxt/schema'
@@ -18,6 +19,19 @@ export function useRequestEvent (nuxtApp?: NuxtApp): NuxtRequestEvent | undefine
   if (import.meta.client) { return }
   nuxtApp ||= useNuxtApp()
   return nuxtApp.ssrContext?.event
+}
+
+/**
+ * Returns the Content Security Policy nonce generated for the current SSR request,
+ * or reads it from `<meta property="csp-nonce">` on the client.
+ * Returns `undefined` when CSP nonces are disabled, on prerendered pages, or on cached routes.
+ * @since 5.0.0
+ */
+export function useCspNonce (nuxtApp?: NuxtApp): string | undefined {
+  if (import.meta.client) {
+    return readCspNonceMeta()
+  }
+  return (nuxtApp || useNuxtApp()).ssrContext?.['~cspNonce']
 }
 
 /**

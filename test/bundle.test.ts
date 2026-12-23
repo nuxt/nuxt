@@ -131,6 +131,20 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     expect(server).not.toContain('private, no-store')
   })
 
+  it('does not ship CSP runtime code when csp is disabled', async () => {
+    const serverDir = join(rootDir, '.output/server')
+    const server = (await Promise.all(
+      (await glob(['**/*.mjs'], { cwd: serverDir }))
+        .map(file => fsp.readFile(join(serverDir, file), 'utf8')),
+    )).join('\n')
+    const client = await readClientBundle(join(rootDir, '.output/public'))
+
+    for (const marker of ['Content-Security-Policy', 'csp-nonce', 'nuxt:csp', 'generateCspNonce']) {
+      expect(server).not.toContain(marker)
+      expect(client).not.toContain(marker)
+    }
+  })
+
   it('default server bundle size', async () => {
     const serverDir = join(rootDir, '.output/server')
 

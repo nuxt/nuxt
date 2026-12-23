@@ -5,12 +5,17 @@ import { mockEvent } from 'nitro/h3'
 import type { NitroApp } from 'nitro/types'
 
 import { getReadingRouteRules, getServedRouteRules } from '../src/runtime/utils/route-rule-readings.ts'
+import { getRouteRules } from '../src/runtime/utils/route-rules.ts'
 import { loadRouting } from './routing-module.ts'
 import type { RoutingModule } from './routing-module.ts'
 
 const state = vi.hoisted(() => ({ routing: undefined as RoutingModule | undefined }))
 
 vi.mock('nitro', () => ({ definePlugin: (plugin: unknown) => plugin }))
+vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
+  ...await importOriginal<typeof import('nuxt/internal/renderer-config')>(),
+  NUXT_CSP: true,
+}))
 vi.mock('nitro/app', async () => {
   const { createMatcherFromFind } = await import('h3/rules')
   return { getRouteRules: (method: string, path: string) => createMatcherFromFind(state.routing!.findRouteRules)(method, path) }
@@ -43,6 +48,8 @@ const routeRules: Record<string, Record<string, any>> = {
   '/e/**': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'e' } },
   '/e/é': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'e-accent' } },
   '/e/a b': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'e-space' } },
+  '/p/**': { 'csp': true, '~cspRules': { 0: 1 } },
+  '/p/:section/:id': { 'csp': false, '~cspRules': { 1: 5 } },
 }
 
 async function runMiddleware (path: string, cacheControl = 'public, max-age=600') {
@@ -141,6 +148,17 @@ describe('route rule readings plugin', () => {
   it('records nothing for a path whose readings match the same rules', async () => {
     for (const path of ['/h/a/b', '/h/a', '/h/a%2F', '/api/a', '/other//a', '/e/%C3%A9', '/e/a%20b']) {
       expect(getReadingRouteRules((await respond(path)).context), path).toBeUndefined()
+    }
+  })
+
+  it('records the CSP rules of each reading of a path whose readings match different CSP rules', async () => {
+    expect(getReadingRouteRules((await respond('/p/a/b')).context)).toBeUndefined()
+    for (const path of ['/p/a%2Fb', '/p/a//b', '/p/a/x/..%2Fb']) {
+      const { context } = await respond(path)
+      const readings = getReadingRouteRules(context)?.['~cspReadings']
+      expect(readings, path).toContainEqual({ 0: 1 })
+      expect(readings, path).toContainEqual({ 0: 1, 1: 5 })
+      expect(getRouteRules({ context, req: { method: 'GET' }, url: new URL(`http://nuxt${path}`) } as any)['~cspReadings' as never], path).toEqual(readings)
     }
   })
 })

@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { lstat, mkdir, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import process from 'node:process'
 
 import { getRandomPort } from 'get-port-please'
@@ -9,10 +10,10 @@ import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
-import { addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
+import { addCspSources, addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
 import { defu } from 'defu'
 import { packTar } from 'modern-tar'
-import type { Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
+import type { CSPKeyword, Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
 
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { cleanupCaches } from '../src/core/cache.ts'
@@ -332,6 +333,73 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     // its own chunk names rather than the cached ones
     expect(restored.ssrStyles).not.toBe('export default {}')
     expect(restored.entryIds).not.toBe('export default []')
+  })
+
+  it('should restore CSP sriHashes build output on cache hit', async () => {
+    const rootDir = join(tmpDir, 'project')
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="box">hello</div></template><style scoped>.box { color: red }</style>')
+
+    const nuxt1 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        buildId: 'csp-outputs-1',
+        csp: true,
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    await build(nuxt1)
+    const expected = await resolveBuildOutputs(nuxt1)
+
+    const nuxt2 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        buildId: 'csp-outputs-2',
+        csp: true,
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    await build(nuxt2)
+    const restored = await resolveBuildOutputs(nuxt2)
+
+    expect(expected.sriHashes).toContain('sha384-')
+    expect(restored.sriHashes).toBe(expected.sriHashes)
+  })
+
+  it('should refresh `csp:sriHashes` digests in a separately built server when a public script changes', async () => {
+    const rootDir = join(tmpDir, 'project')
+    const vendor = join(rootDir, 'public/vendor.js')
+    await mkdir(join(rootDir, 'public'))
+    const digest = (code: string) => `sha384-${createHash('sha384').update(code).digest('base64')}`
+
+    async function buildWith (code: string) {
+      await writeFile(vendor, code)
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        overrides: {
+          csp: true,
+          server: { builder: '@nuxt/nitropack-server' },
+          experimental: { buildCache: true },
+          dev: false,
+          workspaceDir: tmpDir,
+        },
+      })
+      nuxt.hook('csp:sriHashes', async (hashes) => {
+        hashes['/vendor.js'] = digest(await readFile(vendor, 'utf-8'))
+      })
+      await build(nuxt)
+      const serverDir = join(rootDir, '.output/server')
+      const files = (await readdir(serverDir, { recursive: true })).filter(file => file.endsWith('.mjs') && !file.includes('node_modules'))
+      return (await Promise.all(files.map(file => readFile(join(serverDir, file), 'utf-8')))).join('\n')
+    }
+
+    expect(await buildWith('window.vendor = 1')).toContain(digest('window.vendor = 1'))
+    const server = await buildWith('window.vendor = 2')
+    expect(server).toContain(digest('window.vendor = 2'))
+    expect(server).not.toContain(digest('window.vendor = 1'))
   })
 
   it('should build nitro on cache hit', { timeout: 300_000 }, async () => {
@@ -1321,7 +1389,7 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
     await rm(tmpDir, { recursive: true, force: true })
   })
 
-  async function buildOnce ({ greeting = 'hello', marker = 'marker-1', ssr = true } = {}) {
+  async function buildOnce ({ greeting = 'hello', marker = 'marker-1', ssr = true, csp = false, cspSource = '' } = {}) {
     const built: string[] = []
     const nuxt = await loadNuxt({
       cwd: rootDir,
@@ -1329,6 +1397,7 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
         experimental: { buildCache: true },
         dev: false,
         ssr,
+        csp,
         workspaceDir: tmpDir,
         server: { builder: 'vite' },
         runtimeConfig: { public: { greeting } },
@@ -1336,6 +1405,7 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
           setup () {
             addServerTemplate({ filename: '#build-cache-marker', getContents: () => `export const marker = ${JSON.stringify(marker)}` })
             addRendererPlugin(join(rootDir, 'renderer.ts'))
+            if (cspSource) { addCspSources({ 'img-src': cspSource as CSPKeyword }) }
           },
         })],
         vite: { plugins: [{ name: 'record-builds', buildStart () { built.push(this.environment.name) } }] },
@@ -1367,6 +1437,34 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
     await buildOnce({ ssr: false })
     expect((await buildOnce({ ssr: false, greeting: 'changed' })).built).toContain('client')
     expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('changed')
+  })
+
+  it.each([{ ssr: true }, { ssr: false }])('should update the policy when a module changes its CSP sources (ssr: $ssr)', async ({ ssr }) => {
+    const policySources = async () => {
+      const dir = join(outputDir, ssr ? 'server' : 'public')
+      const files = (await readdir(dir, { recursive: true })).filter(file => /\.(?:mjs|html)$/.test(file))
+      const code = (await Promise.all(files.map(file => readFile(join(dir, file), 'utf-8')))).join('\n')
+      return [...new Set(code.match(/https:\/\/\w+\.module\.test/g))]
+    }
+    await buildOnce({ ssr, csp: true, cspSource: 'https://one.module.test' })
+    expect(await policySources()).toStrictEqual(['https://one.module.test'])
+    expect((await buildOnce({ ssr, csp: true, cspSource: 'https://one.module.test' })).built).not.toContain('client')
+
+    await buildOnce({ ssr, csp: true, cspSource: 'https://two.module.test' })
+    expect(await policySources()).toStrictEqual(['https://two.module.test'])
+  })
+
+  it('should rebuild the client when a public script that may have an SRI digest changes', async () => {
+    await mkdir(join(rootDir, 'public'))
+    await writeFile(join(rootDir, 'public/vendor.js'), 'window.vendor = 1')
+    await writeFile(join(rootDir, 'public/robots.txt'), '')
+    await buildOnce({ ssr: false, csp: true })
+
+    await writeFile(join(rootDir, 'public/robots.txt'), 'User-agent: *')
+    expect((await buildOnce({ ssr: false, csp: true })).built).not.toContain('client')
+
+    await writeFile(join(rootDir, 'public/vendor.js'), 'window.vendor = 2')
+    expect((await buildOnce({ ssr: false, csp: true })).built).toContain('client')
   })
 })
 

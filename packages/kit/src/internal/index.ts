@@ -90,6 +90,8 @@ export { addClientBuildState, buildClientAndServer, restoreClientBuildState, sav
 export type { ClientBuildState } from './client-build-state.ts'
 
 export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
+export { assignCspRouteRuleIds, extractStaticHtmlHashes, isExecutableScriptType, parseHtmlAttributes, resolveCspRendererConfig, resolveSriHashKey, scanHtmlElements } from './csp.ts'
+export type { CspRendererConfig } from './csp.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 

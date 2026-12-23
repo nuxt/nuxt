@@ -5,6 +5,7 @@ import { isNuxtMajorVersion } from '../compatibility.ts'
 import { useNuxt } from '../context.ts'
 import { resolveAlias } from '../resolve.ts'
 import { directoryToURL } from './esm.ts'
+import { resolveCspRendererConfig } from './csp.ts'
 import { resolveSourceDateEpoch } from './runtime-config.ts'
 import { useServerBuild } from './server-build.ts'
 
@@ -43,6 +44,7 @@ const BUILD_OUTPUT_SPECIFIERS: Record<string, keyof NuxtBuildOutputs> = {
   'nuxt/internal/styles': 'ssrStyles',
   'nuxt/internal/entry-chunk': 'entryChunkName',
   'nuxt/internal/entry-ids': 'entryIds',
+  'nuxt/internal/sri-hashes': 'sriHashes',
 }
 
 /** Names of the constants `nuxt/internal/renderer-config` inlines, which documents what each one means. */
@@ -72,6 +74,9 @@ export type RendererConfigName =
   | 'NUXT_SSR_STREAMING'
   | 'NUXT_SSR_STREAMING_BOT_RE'
   | 'NUXT_DEFER_PREFETCH_HINTS'
+  | 'NUXT_CSP'
+  | 'NUXT_CSP_SRI'
+  | 'NUXT_CSP_INPUT'
   | 'appHead'
   | 'appRootTag'
   | 'appRootAttrs'
@@ -100,6 +105,16 @@ export interface RendererConfigOptions {
   prelude?: string
 }
 
+function parseSpaTemplateOverride (expression: string | undefined): string | undefined {
+  if (!expression) { return }
+  try {
+    const parsed = JSON.parse(expression)
+    return typeof parsed === 'string' && parsed ? parsed : undefined
+  } catch {
+    // non-literal override expression
+  }
+}
+
 /**
  * Generate the body of the `nuxt/internal/renderer-config` module the SSR renderer imports its
  * build-time configuration from.
@@ -111,6 +126,7 @@ export interface RendererConfigOptions {
  */
 export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nuxt = useNuxt()): string {
   const app = nuxt.options.app
+  const csp = resolveCspRendererConfig(nuxt, { spaTemplate: parseSpaTemplateOverride(options.overrides?.spaTemplate) })
   const noScripts = nuxt.options.features.noScripts
   const payloadExtraction = nuxt.options.experimental.payloadExtraction
   const streaming = nuxt.options.experimental.ssrStreaming
@@ -146,6 +162,9 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_SSR_STREAMING: String(streamingEnabled),
     NUXT_SSR_STREAMING_BOT_RE: streamingEnabled && streaming.botRegex instanceof RegExp ? String(streaming.botRegex) : '/^$/',
     NUXT_DEFER_PREFETCH_HINTS: String(!!nuxt.options.experimental.deferPrefetchHints),
+    NUXT_CSP: String(csp.enabled),
+    NUXT_CSP_SRI: String(csp.hasSri),
+    NUXT_CSP_INPUT: csp.input ? JSON.stringify(csp.input) : 'undefined',
     appHead: JSON.stringify(app.head),
     appRootTag: JSON.stringify(app.rootTag),
     appRootAttrs: JSON.stringify(app.rootAttrs),

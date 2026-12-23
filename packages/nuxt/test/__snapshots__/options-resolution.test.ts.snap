@@ -362,6 +362,7 @@ exports[`options resolution > resolves defaults 1`] = `
         "~/components",
       ],
     },
+    "csp": false,
     "css": [],
     "debug": false,
     "dev": false,

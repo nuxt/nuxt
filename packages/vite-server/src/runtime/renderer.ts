@@ -2,9 +2,10 @@ import { joinURL, withQuery } from 'ufo'
 import { SSR_ERROR_PARAM, appendVary, describeError, encodeSSRError, isExpectedError, isJsonRequest } from 'nuxt/internal/renderer/error'
 import type { DescribedError } from 'nuxt/internal/renderer/error'
 import { encodeDocument } from 'nuxt/internal/renderer/encode'
-import { mergeHeaders } from 'nuxt/internal/renderer/headers'
+import { appCspHeaders, mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { claimServerHooks } from 'nuxt/internal/server-default'
 import { createError } from 'nuxt/server'
+import type { CSPRouteRule } from '@nuxt/schema'
 import type { NuxtRendererOptions } from 'nuxt/internal/renderer/runtime'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 
@@ -26,6 +27,7 @@ export type MatchRouteRules = (path: string, method?: string) => {
   ssr?: boolean
   streaming?: boolean
   noScripts?: boolean
+  csp?: CSPRouteRule
   prerender?: boolean
   redirect?: { to: string, status?: number, base?: string } | false
   headers?: Record<string, string>
@@ -310,6 +312,9 @@ function errorResponseHeaders (event: ReturnType<typeof createRequestEvent>, des
   const headers = new Headers(event.res.headers)
   if (page) {
     mergeHeaders(headers, page)
+    for (const [name, value] of appCspHeaders(name => event.res.headers.get(name), event.context)) {
+      headers.set(name, value)
+    }
   }
   mergeHeaders(headers, described.headers)
   headers.set('content-type', contentType)

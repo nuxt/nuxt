@@ -143,6 +143,8 @@ export interface NuxtBuildOutputs {
   entryChunkName: () => string | Promise<string>
   /** Module body exporting the entry module IDs used for inline style extraction. */
   entryIds: () => string | Promise<string>
+  /** Module body exporting build-time Subresource Integrity hashes keyed by client asset file path. */
+  sriHashes: () => string | Promise<string>
 }
 
 /**

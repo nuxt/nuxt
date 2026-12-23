@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { Buffer } from 'node:buffer'
 import { createIsIgnored, directoryToURL, getLayerDirectories, resolveIgnorePatterns, setBuildOutput, tryUseNitro } from '@nuxt/kit'
-import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
+import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, resolveCspRendererConfig, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
@@ -67,7 +67,7 @@ export async function getVueHash (nuxt: Nuxt) {
   // When the server build runs as a Vite environment the client bundle is written to
   // `output.publicDir`, outside `buildDir`, so it needs its own cache entry.
   const cachesClientAssets = !useServerBuild(nuxt).buildsSeparately
-  const templates = hashTemplates(nuxt)
+  const templates = hashTemplates(nuxt, await getCspBuildInputs(nuxt))
   let manifest: VueCacheManifest | undefined
   let clientBuild: Promise<unknown> | undefined
   let clientTar: Promise<Uint8Array | undefined> | undefined
@@ -225,7 +225,7 @@ export async function getVueHash (nuxt: Nuxt) {
                 if (ssr && !ssr.isBuilt && serverBuild.canReuseSsrBuild) {
                   if (await serverBuild.canReuseSsrBuild(ssr)) {
                     ssr.isBuilt = true
-                    await restoreBuildOutputs(nuxt)
+                    await restoreBuildOutputs(nuxt, true)
                   } else {
                     ssrRebuilt = true
                   }
@@ -280,7 +280,7 @@ export async function getVueHash (nuxt: Nuxt) {
                   return undefined
                 }
                 if (environment.name === 'ssr') {
-                  await restoreBuildOutputs(nuxt)
+                  await restoreBuildOutputs(nuxt, true)
                 }
                 environment.isBuilt = true
                 serverRestored = true
@@ -507,11 +507,11 @@ const DECLARATION_RE = /\.d\.[cm]?ts$/
  * Hash of the generated app templates, which carry what modules contribute to the Vue build, and
  * of the runtime config the client can see, which a server builder may inline into the client.
  */
-function hashTemplates (nuxt: Nuxt): string {
+function hashTemplates (nuxt: Nuxt, csp?: unknown): string {
   const digest = createHash('sha256')
   const buildDir = nuxt.options.buildDir
   const { buildId: _buildId, ...app } = nuxt.options.runtimeConfig.app ?? {}
-  digest.update(serialize({ app, public: nuxt.options.runtimeConfig.public })).update('\0')
+  digest.update(serialize({ app, public: nuxt.options.runtimeConfig.public, csp })).update('\0')
   for (const key of Object.keys(nuxt.vfs).sort()) {
     // type declarations are not bundled, and they refer to files relative to `buildDir`
     if (!key.startsWith('#build/') || key.startsWith('#build/types/') || DECLARATION_RE.test(key)) { continue }
@@ -556,6 +556,16 @@ async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
 }
 
 /**
+ * The CSP config with what modules add to it, and hashes of the public scripts and styles that
+ * `csp:sriHashes` hooks may add the digest of. A build can contain a policy made from both.
+ */
+async function getCspBuildInputs (nuxt: Nuxt) {
+  const { hasSri, input } = resolveCspRendererConfig(nuxt)
+  const dirs = hasSri ? getLayerDirectories(nuxt) : []
+  return { input, files: await Promise.all(dirs.map(dirs => hashFiles(nuxt, dirs.public, ['**/*.{js,mjs,cjs,css}'], [], undefined, new Set()))) }
+}
+
+/**
  * The bundler is skipped entirely on a cache hit, so the `nuxt/*` build outputs
  * it would normally provide are snapshotted into the cached build directory and
  * replayed on restore. References to files in `buildDir` are stored as placeholders,
@@ -574,12 +584,14 @@ async function persistBuildOutputs (nuxt: Nuxt) {
   await writeFile(resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE), JSON.stringify(outputs), 'utf8')
 }
 
-async function restoreBuildOutputs (nuxt: Nuxt) {
+async function restoreBuildOutputs (nuxt: Nuxt, hasClientBuild = false) {
   const file = resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE)
   if (!existsSync(file)) { return }
   const outputs = JSON.parse(await readFile(file, 'utf8')) as Record<keyof NuxtBuildOutputs, string>
   const references = getBuildDirReferences(nuxt)
   for (const key of Object.keys(outputs) as Array<keyof NuxtBuildOutputs>) {
+    // `sriHashes` is re-derived from the restored or rebuilt client build so `csp:sriHashes` hooks stay fresh
+    if (key === 'sriHashes' && hasClientBuild && nuxt._clientBuildState?.has('sri-hashes')) { continue }
     let code = outputs[key]
     for (const [reference, placeholder] of references) {
       code = code.replaceAll(placeholder, () => reference)

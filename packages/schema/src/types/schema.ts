@@ -38,6 +38,7 @@ import type { NuxtAppConfig, NuxtBuilder, NuxtConfig, NuxtOptions, NuxtServerBui
 import type { NuxtIgnoreOptions } from './ignore.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { ComponentsOptions } from './components.ts'
+import type { CSPConfig } from './csp.ts'
 import type { KeyedFunction, KeyedFunctionFactory, NuxtCompilerOptions } from './compiler.ts'
 import type { DevServerHandler, NitroConfig, NitroLegacyOptions, PrerenderOptions, RendererPluginEntry, ResolveNuxtNitroConfig, RouteRuleConfig, ServerHandler, ServerPlugin, TracingChannelOptions } from './nitro.ts'
 
@@ -2191,6 +2192,18 @@ export interface ConfigSchema {
    * @see [Untracing naming registry](https://github.com/unjs/untracing)
    */
   tracingChannel: boolean | TracingChannelOptions
+
+  /**
+   * Built-in Content Security Policy (CSP), Subresource Integrity (SRI), and SSG `<meta>` CSP support.
+   *
+   * Pass `true` or `'strict'` for a strict nonce/hash-based policy, `'none'` to author all directives
+   * from scratch, or an options object to customise directives, reporting, nonces, SRI, and SSG meta output.
+   *
+   * Disabled by default (`false`) with zero runtime or bundle cost.
+   *
+   * @default false
+   */
+  csp: CSPConfig
 
   /**
    * Opt-in Nitro v2 compatibility for your own server code (the `server/` directory

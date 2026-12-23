@@ -1,0 +1,49 @@
+---
+title: "useCspNonce"
+description: "Use useCspNonce to read the Content Security Policy nonce for the current request."
+minimalVersion: "5.0"
+links:
+  - label: Source
+    icon: i-simple-icons-github
+    to: https://github.com/nuxt/nuxt/blob/main/packages/nuxt/src/app/composables/ssr.ts
+    size: xs
+---
+
+`useCspNonce` returns the cryptographic Content Security Policy nonce generated for the current SSR request, or reads it from `<meta property="csp-nonce">` on the client.
+
+```ts
+const nonce = useCspNonce()
+```
+
+It returns `undefined` when CSP nonces are disabled, on prerendered routes, or on cached SSR routes (`cache`, `isr`, `swr`).
+
+::note
+Tags registered with [`useHead`](/docs/api/composables/use-head) do not need a manual `nonce` attribute. Nuxt stamps eligible `<script>`, `<style>`, and `<link>` elements automatically.
+::
+
+## Type
+
+```ts
+function useCspNonce (nuxtApp?: NuxtApp): string | undefined
+```
+
+## Example
+
+Attach the request nonce when creating a DOM `<script>` or `<style>` element manually:
+
+```vue [app/components/DynamicWidget.vue]
+<script setup lang="ts">
+const nonce = useCspNonce()
+
+onMounted(() => {
+  const style = document.createElement('style')
+  if (nonce) {
+    style.setAttribute('nonce', nonce)
+  }
+  style.textContent = '.widget { color: green; }'
+  document.head.appendChild(style)
+})
+</script>
+```
+
+:read-more{to="/docs/guide/best-practices/security"}

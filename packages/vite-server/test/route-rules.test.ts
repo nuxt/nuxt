@@ -8,6 +8,11 @@ import { evaluateRouteRulesMatcher } from './route-rules-matcher.ts'
 
 const { templates } = vi.hoisted(() => ({ templates: [] as Array<{ getContents: (ctx: { nuxt: Nuxt }) => string }> }))
 
+vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
+  ...await importOriginal<typeof import('nuxt/internal/renderer-config')>(),
+  NUXT_CSP: true,
+}))
+
 vi.mock('@nuxt/kit', async importOriginal => ({
   ...await importOriginal<typeof import('@nuxt/kit')>(),
   tryUseNitro: () => undefined,
@@ -150,6 +155,16 @@ describe('vite server route rules matcher', () => {
     expect(match('/same/a%2Fb').headers).toEqual({ 'cache-control': 'public, max-age=60', 'Cache-Control': 'public, max-age=60', 'x-rule': 'same-detail' })
   })
 
+  it('keeps the CSP rules of each reading of a path whose readings match different CSP rules', () => {
+    const match = compileMatcher({
+      '/a/**': { 'csp': true, '~cspRules': { 0: 1 } },
+      '/a/b/**': { 'csp': false, '~cspRules': { 1: 5 } },
+    })
+
+    expect(match('/a/b/c')['~cspReadings']).toBeUndefined()
+    expect(match('/a/b%2Fc')['~cspReadings']).toEqual([{ 0: 1 }, { 0: 1, 1: 5 }])
+  })
+
   it('keeps `appMiddleware` that any reading of a path enables', () => {
     const match = compileMatcher({
       '/en/:page': { appMiddleware: { auth: false } },
@@ -226,6 +241,7 @@ describe('needsRouteRuleReadings', () => {
     ['ssr: false', { ssr: false }],
     ['a cache-control header', { headers: { 'Cache-Control': 'public, max-age=60' } }],
     ['an access-control-* header', { headers: { 'access-control-allow-origin': '*' } }],
+    ['csp', { csp: false }],
   ])('holds for %s', (_, rule) => {
     expect(needsRouteRuleReadings([{ redirect: '/elsewhere' }, rule])).toBe(true)
   })
