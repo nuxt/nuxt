@@ -28,7 +28,7 @@ function hashInlineTags (html: string, tag: 'script' | 'style'): string[] {
 }
 
 function httpOrigin (url: string | undefined): string | undefined {
-  return url && /^https?:/.test(url) && URL.canParse(url) ? new URL(url).origin : undefined
+  return url && /^https?:/i.test(url) && URL.canParse(url) ? new URL(url).origin : undefined
 }
 
 function serialize (directives: Map<string, string[]>): string {

@@ -133,6 +133,7 @@ describe('compileCsp', () => {
       'font-src': '\'none\'',
     })
     expect(parse(hash)['script-src']).toContain('\'self\' https://cdn.example.com')
+    expect(parse(compileCsp(createNuxt(true, { app: { cdnURL: 'HTTPS://CDN.example.com' } }))!.hash)['img-src']).toBe('\'self\' data: https://cdn.example.com')
     expect(compileCsp(createNuxt(true, { app: { cdnURL: './' } }))).toEqual(compileCsp(createNuxt(true)))
   })
 
