@@ -654,6 +654,11 @@ exports[`options resolution > resolves defaults 1`] = `
         },
         {
           "argumentLength": 3,
+          "name": "useAsyncRouteData",
+          "source": "#app/composables/asyncRouteData",
+        },
+        {
+          "argumentLength": 3,
           "name": "useLazyFetch",
           "source": "#app/composables/fetch",
         },
