@@ -7,6 +7,7 @@ import type { UseHeadInput, VueHeadClient } from '@unhead/vue/types'
 import type { SSRHeadPayload } from '@unhead/vue/server'
 import type { SSRContext, createRenderer } from 'vue-bundle-renderer/runtime'
 import type { NuxtHookRegistry, NuxtRequestEvent, RuntimeConfig } from '@nuxt/schema'
+import type { VNode } from 'vue'
 
 export type { NuxtLinkOptions } from '@nuxt/schema'
 export type { Serialize } from './types/serialize.js'
@@ -146,6 +147,15 @@ export interface NuxtPayload {
    * @internal
    */
   buildId?: string
+  /**
+   * Marker nonces of each islands v2 island in the HTML, by island key.
+   * Hydration trusts no other nonces.
+   * This stays in the inline payload, the only part always from the render of the HTML.
+   *
+   * @remarks `0` marks an island whose HTML holds no marker
+   * @internal
+   */
+  islandNonces?: Record<string, { nonce: string, nonces?: string[] } | 0>
   [key: string]: unknown
 }
 
@@ -167,6 +177,8 @@ export interface NuxtSSRContext extends SSRContext {
   ['~renderResponse']?: Response
   /** @internal */
   ['~headersSent']?: boolean
+  /** The pending async setup of the pages and layouts a streamed response holds its head for. @internal */
+  ['~renderCheckpoints']?: Set<Promise<void>>
   /** The app markup as rendered chunks, wrapped in the app root tags. @internal */
   ['~htmlChunks']?: string[]
   /** @internal */
@@ -184,6 +196,50 @@ export interface NuxtSSRContext extends SSRContext {
   ['~lazyHydratedModules']?: Set<string>
   /** @internal */
   ['~neverHydratedModules']?: Set<string>
+  /** Per-request CSP nonce generated for an uncached SSR render. @internal */
+  ['~cspNonce']?: string
+  /** @internal */
+  ['~islandClientRuntime']?: boolean
+  /** @internal */
+  ['~renderIsland']?: (input: NuxtIslandRequestInput) => Promise<NuxtIslandResponse | { raw: Response }>
+  /**
+   * State of the islands v2 render in progress, set by the island handler.
+   *
+   * @internal
+   */
+  islands?: IslandRenderState
+}
+
+/**
+ * Marker prefixes of one render, such as `i:c:NONCE`. Each render creates a random nonce.
+ * A comment only counts as a marker when its prefix holds a nonce the client accepts.
+ */
+export interface MarkerSet {
+  nonce: string
+  component: string
+  componentEnd: string
+  teleport: string
+  slot: string
+  slotEnd: string
+  slotCall: string
+  slotCallEnd: string
+}
+
+export interface IslandRenderState {
+  markers: MarkerSet
+  /**
+   * Nonces of the nested islands this render includes.
+   */
+  nested: Set<string>
+  /**
+   * Client path of each chunk the `v-load-client` components of this render load, by chunk ref.
+   * A remote host imports them from there.
+   */
+  chunks: Record<string, string>
+  /**
+   * VNode of the island component itself.
+   */
+  root?: VNode
 }
 
 export interface NuxtIslandSlotResponse {
@@ -209,9 +265,31 @@ export interface NuxtIslandContext {
   components: Record<string, Omit<NuxtIslandClientResponse, 'html'>>
 }
 
+/** @internal */
+export interface NuxtIslandRequestInput {
+  name: string
+  id?: string
+  /** Props serialized exactly as `serializeIslandProps` outputs them. */
+  serializedProps?: string
+  context?: Record<string, any>
+}
+
 export interface NuxtIslandResponse {
   id?: string
   html: string
+  /**
+   * Nonce of the islands v2 markers in `html`.
+   */
+  nonce?: string
+  /**
+   * Nonces of nested islands whose markers `html` includes, besides `nonce`.
+   */
+  nonces?: string[]
+  /**
+   * Client path of each chunk the islands v2 `v-load-client` components load, by chunk ref.
+   * Paths are relative to the app base URL. Only an app with `remoteIsland` enabled sends it.
+   */
+  chunks?: Record<string, string>
   head: SerializableHead
   props?: Record<string, Record<string, any>>
   components?: Record<string, NuxtIslandClientResponse>

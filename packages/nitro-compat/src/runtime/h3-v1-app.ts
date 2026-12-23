@@ -23,7 +23,7 @@ import { destr } from 'destr'
 
 import { createError, toLegacyError } from './error-shape.ts'
 import type { H3ErrorInput } from './error-shape.ts'
-import { endResponse, getEndedResponse } from './ended-response.ts'
+import { endResponse, getEndedResponse, markUpstreamResponse } from './ended-response.ts'
 
 export { createError, toLegacyError, withLegacyErrorShape } from './error-shape.ts'
 export type { H3ErrorInput } from './error-shape.ts'
@@ -97,7 +97,7 @@ export function readBody<T = any> (event: H3Event, options?: ReadBodyOptions): P
   const key = type || 'auto'
   if (!cache.has(key)) {
     const parsed = type
-      ? withReplayedBody(event).then(replayed => _readBody(replayed, { type } as any))
+      ? withReplayedBody(event).then(replayed => _readBody(replayed, { type }))
       : parseBody(event, options?.strict)
     cache.set(key, parsed)
     parsed.catch(() => {
@@ -112,7 +112,7 @@ export function readBody<T = any> (event: H3Event, options?: ReadBodyOptions): P
 async function parseBody (event: H3Event, strict?: boolean): Promise<any> {
   const contentType = (event.req.headers.get('content-type') || '').toLowerCase()
   if (contentType.startsWith('application/x-www-form-urlencoded')) {
-    return _readBody(await withReplayedBody(event), { type: 'urlencoded' } as any)
+    return _readBody(await withReplayedBody(event), { type: 'urlencoded' })
   }
   const text: string | undefined = await readRawBody(event)
   if (!text || contentType.startsWith('text/')) {
@@ -155,10 +155,10 @@ export async function readValidatedBody<T> (event: H3Event, validate: (data: unk
     throw methodError
   }
   if (options?.type) {
-    return _readValidatedBody(await withReplayedBody(event), validate as any, options as any) as Promise<T>
+    return _readValidatedBody(await withReplayedBody(event), validate, options)
   }
   const body = await readBody(event, { strict: true })
-  return _readValidatedBody(withJSONBody(event, body), validate as any) as Promise<T>
+  return _readValidatedBody(withJSONBody(event, body), validate)
 }
 
 /** The event with a request carrying `value` as its JSON body, for an h3 helper that parses the body itself. */
@@ -197,7 +197,7 @@ export function toWebRequest (event: H3Event): Request {
     headers: event.req.headers,
     body,
     ...body && { duplex: 'half' },
-  } as RequestInit)
+  })
 }
 
 export const MIMES = {
@@ -255,11 +255,15 @@ export async function sendIterable (event: H3Event, value: Parameters<typeof ite
 }
 
 export async function sendProxy (event: H3Event, target: string, options?: Parameters<typeof proxy>[2]): Promise<HTTPResponse> {
-  return endResponse(event, await proxy(event, target, options))
+  const response = await proxy(event, target, options)
+  markUpstreamResponse(event)
+  return endResponse(event, response)
 }
 
 export async function proxyRequest (event: H3Event, target: string, options?: Parameters<typeof _proxyRequest>[2]): Promise<HTTPResponse> {
-  return endResponse(event, await _proxyRequest(event, target, options))
+  const response = await _proxyRequest(event, target, options)
+  markUpstreamResponse(event)
+  return endResponse(event, response)
 }
 
 /** v1 `handleCacheHeaders`, which responds with `304 Not Modified` when the request matches. */

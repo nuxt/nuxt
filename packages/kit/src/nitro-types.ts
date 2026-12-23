@@ -15,7 +15,6 @@
  */
 interface NitroRouteConfigBase {
   cache?: Record<string, any> | false
-  headers?: Record<string, string>
   prerender?: boolean
   isr?: number | boolean | Record<string, any>
   swr?: boolean | number
@@ -26,6 +25,7 @@ interface NitroRouteConfigBase {
 
 /** Route rule shape accepted by nitro v2 (`nitropack`). */
 export interface NitroRouteConfigV2 extends NitroRouteConfigBase {
+  headers?: Record<string, string>
   /** A plain string defaults to status `302`. */
   redirect?: string | { to: string, statusCode?: number }
   proxy?: string | ({ to: string } & Record<string, any>)
@@ -34,6 +34,8 @@ export interface NitroRouteConfigV2 extends NitroRouteConfigBase {
 
 /** Route rule shape accepted by nitro v3 (`nitro`). */
 export interface NitroRouteConfigV3 extends NitroRouteConfigBase {
+  /** `false` resets headers inherited from a less specific pattern. */
+  headers?: Record<string, string> | false
   /** A plain string defaults to status `307`. */
   redirect?: string | { to: string, status?: number } | false
   /** `false` resets a rule inherited from a less specific pattern. */

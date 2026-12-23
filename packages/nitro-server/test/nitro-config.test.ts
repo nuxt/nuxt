@@ -11,6 +11,7 @@ import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { Nitro, NitroConfig } from 'nitro/types'
 import { resolveModulePath } from 'exsolve'
 import { defu } from 'defu'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID } from '../src/runtime-config.ts'
 import { distDir } from '../src/utils.ts'
@@ -145,7 +146,7 @@ describe('nitro config', () => {
   })
 
   it('emits the runtime config paths whose environment variables the build sets', async () => {
-    await withNitro({}, async (nitro, _nitroConfig, nuxt) => {
+    await withNitro({ experimental: { runtimeBaseURL: false } }, async (nitro, _nitroConfig, nuxt) => {
       const { skipEnvPaths, buildTimeValues } = await loadSchemaModule(nitro)
       expect(skipEnvPaths).toEqual(['app.buildAssetsDir', 'app.buildId', 'app.baseURL'])
       expect(buildTimeValues).toEqual({
@@ -203,11 +204,16 @@ describe('nitro config', () => {
   }, 60_000)
 
   it.for([
-    { renderJsonPayloads: undefined, files: ['_payload.json'] },
-    { renderJsonPayloads: false, files: ['_payload.json', '_payload.js'] },
-  ])('applies the rules of a route to its payload urls (renderJsonPayloads: $renderJsonPayloads)', async ({ renderJsonPayloads, files }) => {
+    { renderJsonPayloads: undefined, files: ['_payload.json'], nuxt4: false },
+    { renderJsonPayloads: false, files: ['_payload.json'], nuxt4: false },
+    { renderJsonPayloads: false, files: ['_payload.json', '_payload.js'], nuxt4: true },
+  ])('applies the rules of a route to its payload urls (renderJsonPayloads: $renderJsonPayloads, nuxt4: $nuxt4)', async ({ renderJsonPayloads, files, nuxt4 }) => {
     const experimental = (renderJsonPayloads === undefined ? {} : { renderJsonPayloads }) as NuxtConfig['experimental']
-    await withNitro({ experimental, routeRules: { '/**': { isr: 60 }, '/account': { isr: false }, '/admin': { redirect: '/login' } } }, async (nitro) => {
+    await withDiagnosticsAsync(() => withNitro({
+      experimental,
+      modules: nuxt4 ? [asNuxtMajor(4)] : [],
+      routeRules: { '/**': { isr: 60 }, '/account': { isr: false }, '/admin': { redirect: '/login' } },
+    }, async (nitro) => {
       await nitro.hooks.callHook('build:before', nitro)
       for (const page of ['account', 'admin']) {
         expect(Object.keys(nitro.options.routeRules).filter(key => key.startsWith(`/${page}/`)).sort()).toEqual(files.map(file => `/${page}/${file}`).sort())
@@ -216,7 +222,7 @@ describe('nitro config', () => {
         expect(nitro.options.routeRules[`/account/${file}`]).toMatchObject({ isr: false })
         expect(nitro.options.routeRules[`/admin/${file}`]).toMatchObject({ redirect: { to: '/login' } })
       }
-    })
+    }), renderJsonPayloads === false ? 'NUXT_B5030' : [])
   })
 
   it('passes the server replacements to nitro as `replace` with a separate server build', async () => {
@@ -382,12 +388,31 @@ describe('nitro config', () => {
 
   it('skips server auto-imports for paths in `nitro.imports.exclude`', async () => {
     await withNitro({ nitro: { imports: { exclude: [/[\\/]excluded[\\/]/, '/skipped/'] } } }, async (_nitro, nitroConfig) => {
-      const plugin = [nitroConfig.rollupConfig!.plugins].flat().find(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports') as { transform: (code: string, id: string) => Promise<{ code: string } | undefined> }
+      const plugin = [nitroConfig.rollupConfig!.plugins].flat().find(plugin => (plugin as { name?: string } | null)?.name === 'nuxt:server-auto-imports') as {
+        transform: ((code: string, id: string) => Promise<{ code: string } | undefined>) | {
+          filter?: { id?: { include?: RegExp | RegExp[], exclude?: RegExp | RegExp[] } }
+          handler: (code: string, id: string) => Promise<{ code: string } | undefined>
+        }
+      }
+      const runTransform = (code: string, id: string) => {
+        if (typeof plugin.transform === 'function') {
+          return plugin.transform.call({}, code, id)
+        }
+        const { filter, handler } = plugin.transform
+        const toList = (v?: RegExp | RegExp[]) => v ? (Array.isArray(v) ? v : [v]) : []
+        const includes = toList(filter?.id?.include)
+        const excludes = toList(filter?.id?.exclude)
+        if ((includes.length && !includes.some(r => r.test(id))) || excludes.some(r => r.test(id))) {
+          return Promise.resolve(undefined)
+        }
+        return handler.call({}, code, id)
+      }
       const code = 'export default () => useAppConfig()'
 
-      expect(await plugin.transform.call({}, code, join(fixtureDir, 'server/api/hello.ts'))).toBeDefined()
-      expect(await plugin.transform.call({}, code, join(fixtureDir, 'server/excluded/hello.ts'))).toBeUndefined()
-      expect(await plugin.transform.call({}, code, join(fixtureDir, 'server/skipped/hello.ts'))).toBeUndefined()
+      expect(await runTransform(code, join(fixtureDir, 'server/api/hello.ts'))).toBeDefined()
+      expect(await runTransform(code, join(fixtureDir, 'server/excluded/hello.ts'))).toBeUndefined()
+      expect(await runTransform(code, join(fixtureDir, 'server/skipped/hello.ts'))).toBeUndefined()
+      expect(await runTransform(code, `${fixtureDir}\\server\\skipped\\hello.ts`)).toBeUndefined()
     })
   })
 
@@ -428,6 +453,37 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it.for([undefined, true] as const)('forbids nitro from installing dependencies while preparing, even with `deps.install: %s`', async (install) => {
+    await withNitro({ _prepare: true, nitro: { deps: { install } } }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBe(false)
+    })
+  })
+
+  it('forbids nitro from installing dependencies while preparing, even when a `nitro:config` hook enables it', async () => {
+    const enablesInstall = (_options: unknown, nuxt: Nuxt) => {
+      nuxt.hook('nitro:config', (config: NitroConfig) => {
+        config.deps ??= {}
+        config.deps.install = true
+      })
+    }
+    await withNitro({ _prepare: true, modules: [enablesInstall] }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBe(false)
+    })
+  })
+
+  it('forbids nitro from installing dependencies while preparing, even through an environment override', async () => {
+    const overrides = { $production: { deps: { install: true } }, $development: { deps: { install: true } } }
+    await withNitro({ _prepare: true, nitro: overrides as unknown as NitroConfig }, (nitro) => {
+      expect(nitro.options.deps?.install).toBe(false)
+    })
+  })
+
+  it('leaves dependency installation to nitro when it is not preparing', async () => {
+    await withNitro({}, (_nitro, nitroConfig) => {
+      expect(nitroConfig.deps?.install).toBeUndefined()
+    })
+  })
+
   it('shares the `@rspack/core` of the app builder with the nitro `rspack` builder', async () => {
     await withNitro({ builder: 'rspack', nitro: { builder: 'rspack' } }, (nitro, nitroConfig) => {
       const builderRspack = resolveModulePath('@rspack/core', { from: resolveModulePath('@nuxt/rspack-builder', { from: import.meta.url }) })
@@ -455,11 +511,13 @@ describe('nitro config', () => {
   it.for([
     [4, false, true],
     [4, true, false],
+    [4, undefined, false],
     [5, false, false],
   ] as const)('keeps the arrival request for the error handler on a Nuxt %i host with `inlineErrorRendering: %s`: %s', async ([major, inlineErrorRendering, expected]) => {
-    await withNitro({ modules: [asNuxtMajor(major)], experimental: { inlineErrorRendering } }, (_nitro, nitroConfig) => {
+    const experimental = { inlineErrorRendering } as NuxtConfig['experimental']
+    await withDiagnosticsAsync(() => withNitro({ modules: [asNuxtMajor(major)], experimental }, (_nitro, nitroConfig) => {
       expect((nitroConfig.plugins as string[]).some(plugin => /runtime[\\/]plugins[\\/]arrival-request$/.test(plugin))).toBe(expected)
-    })
+    }), 'NUXT_B5030')
   })
 
   it.for([
@@ -603,16 +661,28 @@ describe('nitro config', () => {
   })
 
   it('lets dev error reports read the server bundle the vite dev server denies', async () => {
-    const buildDir = await mkdtemp(join(tmpdir(), 'nuxt-[dev](x)@-'))
+    const buildDir = await mkdtemp(join(tmpdir(), 'nuxt-[dev](x)$a,b@-'))
     onTestFinished(() => rm(buildDir, { recursive: true, force: true }))
     await withNitro({ dev: true, buildDir }, async (nitro, _nitroConfig, nuxt) => {
-      const outputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
-      const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', outputPattern], strict: true }
-      await nuxt.callHook('vite:serverCreated', { config: { server: { fs, allowedHosts: [] } } } as any, { isClient: true, isServer: false })
+      const nuxtOutputPattern = `${resolve(nitro.options.output.serverDir).replace(/[\\*?[\]{}()!+@|]/g, '\\$&')}/**`
+      const nitroOutputPattern = `${resolve(nitro.options.output.serverDir).replace(/[*?[\]{}()!+@|"'^$,\\]/g, '\\$&')}/**`
+      const fs = { allow: [nuxt.options.rootDir], deny: ['.env', '**/app-secret', nuxtOutputPattern, nitroOutputPattern], strict: true }
+      const viteServer = { config: { server: { fs, allowedHosts: [] } }, middlewares: { use: () => {} } }
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await nuxt.callHook('vite:serverCreated', viteServer as any, { isClient: true, isServer: true })
 
       const options = await (nitro.options.virtual['#internal/dev-server-logs-options'] as () => string)()
       const reportFs = JSON.parse(/^export const reportFs = (.+);$/m.exec(options)![1]!)
       expect(reportFs).toEqual({ ...fs, deny: ['.env', '**/app-secret'] })
+    })
+  }, 60_000)
+
+  it('disables nitro built-in devtools json unless explicitly configured', async () => {
+    await withNitro({}, (nitro) => {
+      expect(nitro.options.devServer.devtoolsJson).toBe(false)
+    })
+    await withNitro({ nitro: { devServer: { devtoolsJson: true } } }, (nitro) => {
+      expect(nitro.options.devServer.devtoolsJson).toBe(true)
     })
   }, 60_000)
 
@@ -638,13 +708,13 @@ describe('nitro config', () => {
   })
 
   it.each<[name: string, overrides: NuxtConfig, routes: string[], indexRoutes: string[]]>([
-    ['root enabled', { nitro: { prerender: { ignore: ['/about'] } } }, ['/'], ['/']],
+    ['root enabled', { prerender: { ignore: ['/about'] } }, ['/'], ['/']],
     ['both index routes configured', {}, ['/', '/index.html'], ['/']],
     ['root not scheduled', {}, ['/about'], ['/index.html']],
-    ['root ignored', { nitro: { prerender: { ignore: [/^\/$/] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by prefix', { nitro: { prerender: { ignore: ['/'] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by function', { nitro: { prerender: { ignore: [(path: string) => path === '/'] } } }, ['/'], ['/', '/index.html']],
-    ['root ignored by route pattern', { nitro: { prerender: { ignore: ['/:page(\\d+)?'] } } }, ['/'], ['/', '/index.html']],
+    ['root ignored', { prerender: { ignore: [/^\/$/] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by prefix', { prerender: { ignore: ['/'] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by function', { prerender: { ignore: [(path: string) => path === '/'] } }, ['/'], ['/', '/index.html']],
+    ['root ignored by route pattern', { prerender: { ignore: ['/:page(\\d+)?'] } }, ['/'], ['/', '/index.html']],
     ['root disabled by route rule', { routeRules: { '/': { prerender: false } } }, ['/'], ['/', '/index.html']],
     ['root re-enabled by a more specific route rule', { routeRules: { '/**': { prerender: false }, '/': { prerender: true } } }, ['/'], ['/']],
   ])('schedules the index.html fallback of a client-only app when %s', async (_name, overrides, routes, indexRoutes) => {
@@ -706,7 +776,7 @@ describe('nitro config from nuxt options', () => {
   })
 
   it('folds `nitro.routeRules` and `nitro.prerender` into the top-level options', async () => {
-    await withNitro({
+    await withDiagnosticsAsync(() => withNitro({
       routeRules: { '/a': { ssr: false }, '/c': { swr: 60 } },
       prerender: { routes: ['/a'], crawlLinks: true },
       nitro: { routeRules: { '/b': { prerender: true }, '/c': { cache: false } }, prerender: { routes: ['/b', '/a'] } } as NuxtConfig['nitro'],
@@ -716,7 +786,7 @@ describe('nitro config from nuxt options', () => {
       expect(nitro.options.prerender.routes).toEqual(['/a', '/b'])
       expect(nitroConfig.routeRules!['/c']).toEqual({ cache: false })
       expect(nitroConfig.prerender).toMatchObject({ routes: ['/a', '/b'], crawlLinks: true })
-    })
+    }), 'NUXT_B5042')
   })
 
   it('derives the runtime config Nitro receives after the `nitro:config` hook', async () => {
@@ -775,5 +845,108 @@ describe('nitro config from nuxt options', () => {
   it.each(['NUXT_', 1, true, []])('replaces `runtimeConfig.nitro` set to %j with the default prefix', (nitro) => {
     const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro } as unknown as NitroConfig['runtimeConfig']
     expect(resolveNitroRuntimeConfig(runtimeConfig)).toMatchObject({ nitro: { envPrefix: 'NUXT_' } })
+  })
+
+  it('drops ignore patterns outside `serverDir`', async () => {
+    await withNitro({ ignore: ['/vendor', '!/vendor', '/server/ignored.ts', '!/server/kept.ts', '/**/secret.ts', '/'] }, (_nitro, nitroConfig) => {
+      expect(nitroConfig.ignore?.filter(p => /^!?\.\.(?:$|\/)/.test(p))).toStrictEqual([])
+      expect(nitroConfig.ignore).not.toContain('../vendor')
+      expect(nitroConfig.ignore).not.toContain('!../vendor')
+      expect(nitroConfig.ignore).not.toContain('../.nuxt')
+      expect(nitroConfig.ignore).toContain('ignored.ts')
+      expect(nitroConfig.ignore).toContain('!kept.ts')
+      expect(nitroConfig.ignore).toContain('**/secret.ts')
+      expect(nitroConfig.ignore).toContain('**/*.spec.ts')
+    })
+  })
+
+  it('activates the island renderer under `auto` for nested server pages', async () => {
+    await withNitro({ dev: false, experimental: { componentIslands: 'auto' } }, (nitro, _nitroConfig, nuxt) => {
+      const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as () => string
+      nuxt.apps.default = {
+        components: [],
+        pages: [{
+          name: 'parent',
+          file: '/app/pages/parent.vue',
+          path: '/parent',
+          children: [{
+            name: 'parent-child',
+            file: '/app/pages/parent/child.vue',
+            path: 'child',
+          }],
+        }],
+      } as unknown as NonNullable<Nuxt['apps']['default']>
+
+      expect(renderVirtual()).toContain('export default { fetch: () => undefined }')
+
+      nuxt.apps.default.pages![0]!.children![0]!.mode = 'server'
+      expect(renderVirtual()).toContain('export { default, renderIslandInProcess } from ')
+    })
+  })
+
+  it.each([
+    ['no relevant rules', {}, true],
+    ['unrelated rules', { '/other/**': { headers: { 'x-test': 'other' } } }, true],
+    ['all islands', { '/__nuxt_island/**': { headers: { 'x-test': 'island' } } }, false],
+    ['one island URL', { '/__nuxt_island/Foo_abc.json': { headers: { 'x-test': 'specific' } } }, false],
+    ['a redirect on one percent-encoded island URL', { '/%5F%5Fnuxt_island/Foo_abc.json': { redirect: '/elsewhere' } }, false],
+    ['headers on one percent-encoded island URL', { '/%5F%5Fnuxt_island/Foo_abc.json': { headers: { 'x-test': 'specific' } } }, false],
+    ['custom module rule on islands', { '/__nuxt_island/**': { auth: true } as any }, false],
+  ] as const)('sets `islandInProcess` appropriately with %s', async (_name, routeRules, enabled) => {
+    await withNitro({ experimental: { componentIslands: 'v2' }, routeRules }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain(`export const islandInProcess = ${enabled}`)
+    })
+  })
+
+  it('sets `islandInProcess` to false with a rule on an island URL that starts with the base URL', async () => {
+    await withNitro({ app: { baseURL: '/__nuxt_island/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/__nuxt_island/Foo_abc.json': { redirect: '/elsewhere' } } }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it.each([
+    ['island middleware', [{ route: '/__nuxt_island/**', middleware: true }]],
+    ['wildcard root middleware', [{ route: '/*', middleware: true }]],
+    ['parameterized middleware', [{ route: '/:scope/**', middleware: true }]],
+    ['custom non-middleware island route handler', [{ route: '/__nuxt_island/**', middleware: false }]],
+  ] as const)('disables in-process islands when %s is registered', async (_name, entries) => {
+    const dir = await mkdtemp(join(tmpdir(), 'island-middleware-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const handler = join(dir, 'handler.ts')
+    writeFileSync(handler, 'export default () => undefined')
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      serverHandlers: entries.map(e => ({ ...e, handler })),
+    }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it('disables in-process islands when a user Nitro server plugin is registered', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'island-plugin-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const plugin = join(dir, 'auth.ts')
+    writeFileSync(plugin, 'export default () => {}')
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      nitro: { plugins: [plugin] },
+    }, async (_nitro, config) => {
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it('keeps in-process islands with the server plugins of the Nitro v2 compatibility layer', async () => {
+    await withNitro({
+      experimental: { componentIslands: 'v2' },
+      nitroLegacy: true,
+    }, async (nitro, config) => {
+      expect(nitro.options.plugins.some(plugin => plugin.includes('nitro-compat'))).toBe(true)
+      const generate = config.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await generate()).toContain('export const islandInProcess = true')
+    })
   })
 })

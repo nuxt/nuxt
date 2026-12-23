@@ -172,6 +172,19 @@ describe('a server builder matching', () => {
     expect(options._early404PagePatterns).toContain('builder:/admin/:_0')
     expect(Object.keys(options._spaPageSources!)).toContain('builder:/admin/:_0')
   })
+
+  it.each(['hashMode: true', 'history: base => createWebHashHistory(base)'])('skips the early 404 patterns when a router options file sets `%s`', async (option) => {
+    const dir = mkdtempSync(join(tmpdir(), 'nuxt-router-options-'))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    const path = join(dir, 'router.options.ts')
+    writeFileSync(path, `export default { ${option} }`)
+    const { nuxt, nitro } = await loadWithMatching(undefined, {
+      hooks: { 'pages:routerOptions': ({ files }) => { files.push({ path }) } },
+    })
+    nuxt.apps.default = createApp(nuxt, { pages: pages() })
+    await nuxt.callHook('nitro:build:before', nitro)
+    expect((nitro.options as { _early404PagePatterns?: string[] })._early404PagePatterns).toBeUndefined()
+  })
 })
 
 describe('getRouteRulesMatching', () => {

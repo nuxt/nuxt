@@ -30,13 +30,16 @@ const IMPORT_META_RESET_RE = /globalThis\._importMeta_\s*=(?!\s*globalThis\._imp
 const SHEBANG_RE = /^#![^\n]*\n/
 const PROVIDED_SUBPATH_RE = /^\.\/(?:package\.json|index\.m?js|dist\/[\w.-]+\.cjs(?:\.prod)?\.js|(?:server-renderer|jsx-runtime|jsx-dev-runtime)\/index\.m?js)$/
 const VUE_CJS_REGISTER_FILE = 'chunks/_/vue-cjs.mjs'
+const VUE_BUNDLED_DIR = 'chunks/_/vue-packages'
+const VUE_MODULES_DIR = 'node_modules'
 const VUE_REGISTRY_SYMBOL = `Symbol.for('nuxt.vue')`
 
 /**
  * Bundles the Vue runtime into a production server build that would otherwise trace Vue into
- * `node_modules`, and emits it as the `vue` and `@vue/*` packages in the output `node_modules`.
- * The app and any traced dependency importing or requiring Vue then share a single copy of its
- * ES module bundler build.
+ * `node_modules`. The bundle is emitted as the `vue` and `@vue/*` packages under
+ * `chunks/_/vue-packages`, so that the server entry only imports files inside the output, and
+ * mirrored into the output `node_modules` so that the app and any traced dependency importing or
+ * requiring Vue share a single copy of its ES module bundler build.
  */
 export function setupVuePackage (nuxt: Nuxt, nitro: Nitro): void {
   if (
@@ -80,9 +83,16 @@ function toRelativeImport (fromFile: string, toFile: string): string {
   return rel.startsWith('.') ? rel : `./${rel}`
 }
 
-function createCjsShim (esmFile: string): string {
+function createCjsShim (esmFile: string, cjsFile: string): string {
   const file = basename(esmFile)
-  return `module.exports=globalThis[${VUE_REGISTRY_SYMBOL}]?.[require('node:url').pathToFileURL(require('node:path').join(__dirname,${JSON.stringify(file)})).href]??require(${JSON.stringify(`./${file}`)});\n`
+  const target = JSON.stringify(toRelativeImport(cjsFile, esmFile))
+  return `module.exports=globalThis[${VUE_REGISTRY_SYMBOL}]?.[require('node:url').pathToFileURL(require('node:path').join(__dirname,${target})).href]??require(${JSON.stringify(`./${file}`)});\n`
+}
+
+function createModuleFacade (fromFile: string, toFile: string, exports: string[]): string {
+  const target = JSON.stringify(toRelativeImport(fromFile, toFile))
+  const reexport = `export*from${target};`
+  return `${exports.includes('default') ? `${reexport}export{default}from${target};` : reexport}\n`
 }
 
 function createCjsRegister (esmFiles: string[]): string {
@@ -93,6 +103,7 @@ function createCjsRegister (esmFiles: string[]): string {
 
 function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
   const packageFiles = new Set<string>()
+  const moduleFacades = new Map<string, string>()
   return {
     name: 'nuxt:vue-package',
     resolveId: {
@@ -117,7 +128,8 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
     },
     async buildStart () {
       packageFiles.clear()
-      const importer = resolveVuePackageImporter(resolveVuePackages(nuxt), 'vue') ?? join(nuxt.options.appDir, 'entry.js')
+      moduleFacades.clear()
+      const importer = resolveVuePackageImporter(resolveVuePackages(nuxt), 'vue') ?? join(nuxt.options.appDir, 'entry.mjs')
       const vue = await this.resolve('vue', importer, { skipSelf: false })
       if (!vue || vue.external) {
         this.error('Could not resolve `vue` to bundle it into the server build.')
@@ -125,7 +137,7 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
       const exports = new Map<string, Record<string, { import: string, require: string, default: string }>>()
       const versions = new Map<string, string>()
       const resolvedIds = new Map([['vue', vue.id]])
-      const esmFiles: string[] = []
+      const bundledFiles: string[] = []
       for (const [specifier, dependent] of VUE_SPECIFIERS) {
         const from = dependent ? resolvedIds.get(dependent) : importer
         if (!from) { continue }
@@ -137,11 +149,13 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
         const base = subpath ? `.${subpath}` : './index'
         const esmFile = `${base}.mjs`
         const cjsFile = `${base}.cjs`
-        const esmFileName = join('node_modules', pkg, esmFile)
-        packageFiles.add(esmFileName)
-        esmFiles.push(esmFileName)
-        this.emitFile({ type: 'chunk', id: resolved.id, fileName: esmFileName, preserveSignature: 'strict' })
-        this.emitFile({ type: 'asset', fileName: join('node_modules', pkg, cjsFile), source: createCjsShim(esmFile) })
+        const bundledFile = join(VUE_BUNDLED_DIR, pkg, esmFile)
+        const modulesFile = join(VUE_MODULES_DIR, pkg, esmFile)
+        packageFiles.add(bundledFile)
+        bundledFiles.push(bundledFile)
+        moduleFacades.set(bundledFile, modulesFile)
+        this.emitFile({ type: 'chunk', id: resolved.id, fileName: bundledFile, preserveSignature: 'strict' })
+        this.emitFile({ type: 'asset', fileName: join(VUE_MODULES_DIR, pkg, cjsFile), source: createCjsShim(bundledFile, join(VUE_MODULES_DIR, pkg, cjsFile)) })
         exports.set(pkg, { ...exports.get(pkg), [`.${subpath}`]: { import: esmFile, require: cjsFile, default: esmFile } })
         if (!versions.has(pkg)) {
           const { dir, name } = parseNodeModulePath(resolved.id)
@@ -151,7 +165,7 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
       for (const [pkg, pkgExports] of exports) {
         this.emitFile({
           type: 'asset',
-          fileName: join('node_modules', pkg, 'package.json'),
+          fileName: join(VUE_MODULES_DIR, pkg, 'package.json'),
           source: JSON.stringify({
             name: pkg,
             version: versions.get(pkg),
@@ -164,8 +178,17 @@ function VuePackagePlugin (nuxt: Nuxt, ignoredImports: Set<string>): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: VUE_CJS_REGISTER_FILE,
-        source: createCjsRegister(esmFiles),
+        source: createCjsRegister(bundledFiles),
       })
+    },
+    generateBundle (_options, bundle) {
+      for (const [bundledFile, modulesFile] of moduleFacades) {
+        const facade = bundle[bundledFile]
+        if (facade?.type !== 'chunk') {
+          this.error(`Could not emit \`${modulesFile}\` for the bundled Vue package.`)
+        }
+        this.emitFile({ type: 'asset', fileName: modulesFile, source: createModuleFacade(modulesFile, bundledFile, facade.exports) })
+      }
     },
     renderChunk: {
       order: 'post',

@@ -1,8 +1,8 @@
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
-import { readPackageJSON } from 'pkg-types'
 import { convertPathToPattern } from 'tinyglobby'
 import { getLayerDirectories, resolveAlias, resolveFiles, runWithNuxtContext } from '@nuxt/kit'
+import { tryGetPackageScope } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtPage } from '@nuxt/schema'
 
 const NODE_MODULES = '/node_modules/'
@@ -136,17 +136,17 @@ function isResolvableFrom (id: string, dir: string) {
  * Vite's nested `parent > dep` form, resolved relative to the parent package rather than
  * the project root.
  */
-export async function resolveOptimizeDepsInclude (nuxt: Nuxt, include: string[]): Promise<string[]> {
+export function resolveOptimizeDepsInclude (nuxt: Nuxt, include: string[]): Promise<string[]> {
   const layers: Array<{ name: string, root: string }> = []
   for (const dirs of getLayerDirectories(nuxt)) {
     if (dirs.root === nuxt.options.rootDir + '/' || !dirs.root.includes(NODE_MODULES)) { continue }
-    const name = await readPackageJSON(dirs.root).then(pkg => pkg.name).catch(() => undefined)
+    const name = tryGetPackageScope(dirs.root)?.name
     if (name) { layers.push({ name, root: dirs.root }) }
   }
 
-  if (!layers.length) { return include }
+  if (!layers.length) { return Promise.resolve(include) }
 
-  return include.map((entry) => {
+  return Promise.resolve(include.map((entry) => {
     if (entry.includes('>') || entry.startsWith('.') || isAbsolute(entry)) { return entry }
     if (isResolvableFrom(entry, nuxt.options.rootDir + '/')) { return entry }
 
@@ -157,5 +157,5 @@ export async function resolveOptimizeDepsInclude (nuxt: Nuxt, include: string[])
     }
 
     return entry
-  })
+  }))
 }

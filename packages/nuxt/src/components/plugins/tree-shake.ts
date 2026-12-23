@@ -133,7 +133,7 @@ function removeFromSetupReturn (codeAst: ESTree.Program, name: string, magicStri
         // walk into the setup function
         walkedInSetup = true
         if (node.value.body?.type === 'BlockStatement') {
-          const returnStatement = node.value.body.body.find(statement => statement.type === 'ReturnStatement') as ESTree.ReturnStatement
+          const returnStatement = node.value.body.body.find(statement => statement.type === 'ReturnStatement')
           if (returnStatement && returnStatement.argument?.type === 'ObjectExpression') {
             // remove from return statement
             removePropertyFromObject(returnStatement.argument, name, magicString)

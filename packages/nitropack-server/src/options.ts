@@ -1,6 +1,19 @@
 import type { NuxtOptions } from '@nuxt/schema'
 import type { NitroConfig } from 'nitropack/types'
 import { resolveAppBaseURL } from '@nuxt/kit/internal'
+import { normalize } from 'pathe'
+
+/**
+ * Normalise every string `handler` path Nitro receives to forward slashes. `file://` URLs are
+ * left as they are, because `pathe` collapses their slashes.
+ */
+export function normalizeNitroHandlerPaths (handlers: NitroConfig['handlers']): void {
+  for (const handler of handlers || []) {
+    if (typeof handler?.handler === 'string' && !handler.handler.startsWith('file://')) {
+      handler.handler = normalize(handler.handler)
+    }
+  }
+}
 
 /**
  * The runtime config Nitro receives: `nitro.envPrefix` defaults to `NUXT_`, and a relative
@@ -21,7 +34,7 @@ export function resolveNitroRuntimeConfig (runtimeConfig: NitroConfig['runtimeCo
     ...runtimeConfig,
     app: relativeBaseURL ? { ...app, baseURL } : runtimeConfig.app,
     nitro: { envPrefix: 'NUXT_', ...nitro },
-  } as NitroConfig['runtimeConfig']
+  }
 }
 
 /** The tracing channels Nitro receives: `tracingChannel`, with `nitro.tracingChannel` merged on top. */

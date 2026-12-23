@@ -7,6 +7,7 @@ import { HookableCore, createHooks } from 'hookable'
 import { H3, HTTPError, mockEvent } from 'nitro/h3'
 
 import { nitroCompatServerDiagnostics } from '../src/runtime/diagnostics.ts'
+import { markUpstreamResponse } from '../src/runtime/ended-response.ts'
 import { hasLegacyHookListener, observeLegacyHooks } from '../src/runtime/hook-registry.ts'
 import { markStreamedResponse } from '../src/runtime/render-response.ts'
 import { applyLegacyRenderBefore } from '../src/runtime/render-before.ts'
@@ -141,7 +142,149 @@ describe('nitro v2 runtime hook bridge', () => {
 
     expect(seen).toEqual([undefined])
     expect(pulls).toBeLessThan(300_000)
+    expect(report).toHaveBeenCalledTimes(1)
     report.mockRestore()
+  })
+
+  it('stops reading a stream that keeps producing nothing', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    let pulls = 0
+    const response = new Response(new ReadableStream({
+      pull (controller) {
+        controller.enqueue(new Uint8Array(0))
+        pulls++
+      },
+    }))
+    await handlers.get('response')!(response, {})
+
+    expect(seen).toEqual([undefined])
+    expect(pulls).toBeLessThan(2000)
+    expect(report).toHaveBeenCalledTimes(1)
+    report.mockRestore()
+  })
+
+  it('leaves the body of a proxied response to stream', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    const event = mockEvent('http://nuxt/api/proxied')
+    markUpstreamResponse(event)
+    const response = new Response('from upstream', { headers: { 'content-length': '13' } })
+    await handlers.get('response')!(response, event)
+
+    expect(seen).toEqual([undefined])
+    expect(await response.text()).toBe('from upstream')
+    expect(report).toHaveBeenCalledWith({ hook: 'beforeResponse' })
+  })
+
+  it('does not read a body of declared length larger than it can buffer', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    let pulls = 0
+    const response = new Response(new ReadableStream({
+      pull (controller) {
+        pulls++
+        controller.enqueue(new Uint8Array(64 * 1024))
+      },
+    }), { headers: { 'content-length': String(4 * 1024 * 1024) } })
+    await handlers.get('response')!(response, {})
+
+    expect(seen).toEqual([undefined])
+    expect(pulls).toBeLessThan(2)
+    expect(report).toHaveBeenCalledTimes(1)
+    report.mockRestore()
+  })
+
+  it('does not hold a body of declared length past the time it allows for one when every chunk is ready at once', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    let pulls = 0
+    const response = new Response(new ReadableStream({
+      pull (controller) {
+        vi.setSystemTime(Date.now() + 10_000)
+        controller.enqueue(new TextEncoder().encode('x'))
+        if (++pulls === 100) {
+          controller.close()
+        }
+      },
+    }), { headers: { 'content-length': '100' } })
+    await handlers.get('response')!(response, {})
+
+    expect(seen).toEqual([undefined])
+    expect(pulls).toBeLessThan(100)
+    expect(report).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a body of declared length that stops arriving to stream', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    const response = new Response(new ReadableStream({
+      start (controller) {
+        controller.enqueue(new TextEncoder().encode('first'))
+      },
+    }), { headers: { 'content-length': '100' } })
+
+    const handled = handlers.get('response')!(response, {})
+    await vi.advanceTimersByTimeAsync(60_000)
+    await handled
+
+    expect(seen).toEqual([undefined])
+    expect(report).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not hold a body of declared length past the time it allows for one', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    const response = new Response(new ReadableStream({
+      start (controller) {
+        const drip = () => {
+          controller.enqueue(new TextEncoder().encode('x'))
+          setTimeout(drip, 4000)
+        }
+        setTimeout(drip, 4000)
+      },
+    }), { headers: { 'content-length': '1000' } })
+
+    const handled = handlers.get('response')!(response, {})
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    await handled
+
+    expect(seen).toEqual([undefined])
+    expect(report).toHaveBeenCalledTimes(1)
   })
 
   it('hands over the body of a response of declared length that arrives after the first turn', async () => {
@@ -187,8 +330,9 @@ describe('nitro v2 runtime hook bridge', () => {
     expect([...seen]).toEqual([text])
   })
 
-  it('does not hold a response of declared length that does not end', async () => {
-    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+  it('keeps reading a body of declared length until it ends, however long that takes', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
     const { hooks, handlers } = createNitroApp()
 
     const seen: unknown[] = []
@@ -196,13 +340,59 @@ describe('nitro v2 runtime hook bridge', () => {
 
     const response = new Response(new ReadableStream({
       start (controller) {
-        controller.enqueue(new TextEncoder().encode('first'))
+        setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode('slo'))
+          setTimeout(() => {
+            controller.enqueue(new TextEncoder().encode('w'))
+            controller.close()
+          }, 4000)
+        }, 4000)
+      },
+    }), { headers: { 'content-length': '4' } })
+
+    const handled = handlers.get('response')!(response, {})
+    await vi.advanceTimersByTimeAsync(8500)
+    await handled
+
+    expect(seen).toEqual(['slow'])
+    expect(await response.text()).toBe('slow')
+  })
+
+  it('does not hold a response of declared length that runs past what it buffers', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    let pulls = 0
+    const chunk = new Uint8Array(64 * 1024)
+    const response = new Response(new ReadableStream({
+      pull (controller) {
+        controller.enqueue(chunk)
+        pulls++
       },
     }), { headers: { 'content-length': '100' } })
     await handlers.get('response')!(response, {})
 
     expect(seen).toEqual([undefined])
     expect(report).toHaveBeenCalledTimes(1)
+    expect(pulls).toBeLessThan(100)
+    report.mockRestore()
+  })
+
+  it('responds with no body for a response without one', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8011').mockImplementation(() => ({}) as any)
+    const { hooks, handlers } = createNitroApp()
+
+    const seen: unknown[] = []
+    hooks.hook('beforeResponse', (_event, response) => seen.push(response.body))
+
+    const response = new Response(null, { status: 304, headers: { 'content-length': String(4 * 1024 * 1024) } })
+    await handlers.get('response')!(response, {})
+
+    expect(seen).toEqual([''])
+    expect(report).not.toHaveBeenCalled()
     report.mockRestore()
   })
 
@@ -641,12 +831,15 @@ describe('nitro v2 plugin wrapper', () => {
   })
 
   it('registers and removes listeners on the hooks Nitro runs', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8010').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
     const listener = vi.fn()
     let off: (() => void) | undefined
     const { hooks } = runLegacyPlugin((nitroApp) => {
       off = nitroApp.hooks.hook('beforeResponse', listener)
     })
 
+    expect(report).toHaveBeenCalledWith({ hook: 'beforeResponse' })
     expect(hasLegacyHookListener(hooks, 'beforeResponse')).toBe(true)
     await hooks.callHook('beforeResponse')
     expect(listener).toHaveBeenCalledTimes(1)

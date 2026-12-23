@@ -29,7 +29,7 @@ export interface ModuleMeta {
   rawPath?: string
 
   /**
-   * Whether the module has been disabled in the Nuxt configuration.
+   * Whether the module was not set up, because it is disabled in the Nuxt configuration or incompatible.
    * @internal
    */
   disabled?: boolean

@@ -4,15 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { defineEventHandler } from 'h3'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { hasProtocol } from 'ufo'
+import { flushPromises } from '@vue/test-utils'
 import { NavigationFailureType, isNavigationFailure } from 'vue-router'
-import { createApp, inject } from 'vue'
+import { createApp, effectScope, inject } from 'vue'
 import { headSymbol } from '@unhead/vue'
 
 import * as composables from '#app/composables'
 import { _showErrorUnlessCrawler, clearError, showError, useError } from '#app/composables/error'
 import { useNuxtApp } from '#app/nuxt'
 import type { NuxtApp } from '#app/nuxt'
-import { injectHead, useHead, useServerHead, useServerHeadSafe, useServerSeoMeta } from '#app/composables/head'
+import { injectHead } from '#app/composables/head'
 import * as idleCallback from '#app/compat/idle-callback'
 import { onNuxtReady } from '#app/composables/ready'
 import { setResponseStatus, useRequestEvent, useRequestFetch, useRequestHeaders, useResponseHeader } from '#app/composables/ssr'
@@ -23,12 +24,14 @@ import { callOnce } from '#app/composables/once'
 import { useLoadingIndicator } from '#app/composables/loading-indicator'
 import { useRouteAnnouncer } from '#app/composables/route-announcer'
 import { useAnnouncer } from '#app/composables/announcer'
-import { encodeRoutePath, encodeURL, resolveRouteObject } from '#app/composables/router'
+import { encodeRoutePath, encodeURL, resolveRouteObject, useRouter } from '#app/composables/router'
 import { useRuntimeHook } from '#app/composables/runtime-hook'
 import { loadPayload, preloadPayload, shouldLoadPayload } from '#app/composables/payload'
 import { NuxtPage } from '#components'
 import routerOptions from '#build/router.options.mjs'
 import { navigateToDefaults } from '#build/nuxt.config.mjs'
+import { captureConsole, withAllowedLogs, withDiagnostics } from '../capture-console.ts'
+import type { ConsoleCapture } from '../capture-console.ts'
 
 import { isTestingAppManifest } from '../matrix'
 
@@ -119,6 +122,7 @@ describe('composables', () => {
       'callOnce',
       'setResponseStatus',
       'prerenderRoutes',
+      'useCspNonce',
       'useRequestEvent',
       'useRequestFetch',
       'isPrerendered',
@@ -127,6 +131,8 @@ describe('composables', () => {
       'useResponseHeader',
       'useLoadingIndicator',
       'useCookie',
+      'createUseCookie',
+      '$cookie',
       'clearNuxtState',
       'useState',
       'useRequestURL',
@@ -154,13 +160,9 @@ describe('composables', () => {
       'reloadNuxtApp',
       'refreshCookie',
       'onPrehydrate',
-      'useId',
       'useFetch',
       'useHead',
       'useHeadSafe',
-      'useServerHead',
-      'useServerHeadSafe',
-      'useServerSeoMeta',
       'useLazyFetch',
       'useLazyAsyncData',
       'useRouter',
@@ -172,6 +174,21 @@ describe('composables', () => {
   })
 })
 
+describe('useCspNonce', () => {
+  it('reads the nonce from meta[property="csp-nonce"] on the client', () => {
+    expect(useCspNonce()).toBeUndefined()
+    const meta = document.createElement('meta')
+    meta.setAttribute('property', 'csp-nonce')
+    meta.setAttribute('nonce', 'RUNTIME_NONCE')
+    document.head.append(meta)
+    try {
+      expect(useCspNonce()).toBe('RUNTIME_NONCE')
+    } finally {
+      meta.remove()
+    }
+  })
+})
+
 describe('errors', () => {
   it('global nuxt errors', () => {
     const error = useError()
@@ -180,6 +197,285 @@ describe('errors', () => {
     expect(error.value).toMatchInlineSnapshot('[HTTPError: new error]')
     clearError()
     expect(error.value).toBe(undefined)
+  })
+
+  describe('clearError', () => {
+    afterEach(async () => {
+      vi.restoreAllMocks()
+      await clearError({ redirect: '/' })
+    })
+
+    it('should keep the error when the redirect rejects', async () => {
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.unauthorized !== undefined) {
+          throw createError({ status: 401, message: 'unauthorized' })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      const original = showError('boom')
+      await expect(clearError({ redirect: '/?unauthorized' })).rejects.toThrow('unauthorized')
+
+      expect(useError().value).toBe(original)
+      showError('later')
+      expect(useError().value).toBe(original)
+    })
+
+    it('should keep the error when the redirect is aborted', async () => {
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.abort !== undefined) {
+          return abortNavigation()
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      const original = showError('boom')
+      await clearError({ redirect: '/?abort' })
+
+      expect(useError().value).toBe(original)
+      showError('later')
+      expect(useError().value).toBe(original)
+    })
+
+    it('should only remove the dev error overlay once the error is cleared', async () => {
+      vi.stubGlobal('__TEST_DEV__', true)
+      onTestFinished(() => { vi.unstubAllGlobals() })
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.abort !== undefined) {
+          return abortNavigation()
+        }
+        if (to.query.forbidden !== undefined) {
+          throw createError({ status: 403, message: 'forbidden', fatal: true })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+      const overlay = document.body.appendChild(document.createElement('nuxt-error-overlay'))
+      onTestFinished(() => overlay.remove())
+
+      showError('boom')
+      await clearError({ redirect: '/?abort' })
+      expect(overlay.isConnected).toBe(true)
+
+      await expect(clearError({ redirect: '/?forbidden' })).rejects.toThrow('forbidden')
+      expect(useError().value).toMatchObject({ message: 'forbidden' })
+      expect(overlay.isConnected).toBe(true)
+
+      await clearError()
+      expect(overlay.isConnected).toBe(false)
+    })
+
+    it('should call `app:error:cleared` once for a successful redirect', async () => {
+      const calls: unknown[] = []
+      onTestFinished(useNuxtApp().hook('app:error:cleared', (options) => { calls.push(options) }))
+
+      showError('boom')
+      await clearError({ redirect: '/?cleared' })
+
+      expect(useError().value).toBeUndefined()
+      expect(calls).toEqual([{ redirect: '/?cleared' }])
+    })
+
+    it('should clear the error when another navigation supersedes a pending redirect', async () => {
+      let release: (() => void) | undefined
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.pending !== undefined) {
+          return new Promise<void>((resolve) => { release = resolve })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      const calls: unknown[] = []
+      onTestFinished(useNuxtApp().hook('app:error:cleared', (options) => { calls.push(options) }))
+
+      showError('boom')
+      const settled = clearError({ redirect: '/?pending' })
+      await vi.waitFor(() => expect(release).toBeDefined())
+
+      await useRouter().push('/?other')
+      expect(useError().value).toBeUndefined()
+
+      release!()
+      await settled
+      expect(useError().value).toBeUndefined()
+      expect(calls).toEqual([{ redirect: '/?pending' }])
+    })
+
+    it('should stop letting `showError` replace the error once a cancelled redirect settles', async () => {
+      let release: (() => void) | undefined
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.pending !== undefined) {
+          return new Promise<void>((resolve) => { release = resolve })
+        }
+        if (to.query.abort !== undefined) {
+          return false
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      const original = showError('boom')
+      const settled = clearError({ redirect: '/?pending' })
+      await vi.waitFor(() => expect(release).toBeDefined())
+
+      const failure = await useRouter().push('/?abort')
+      expect(isNavigationFailure(failure, NavigationFailureType.aborted)).toBe(true)
+      release!()
+      await settled
+
+      expect(useError().value).toBe(original)
+      showError('later')
+      expect(useError().value).toBe(original)
+    })
+
+    it('should keep the error until the redirect settles, replacing it only with the first error shown meanwhile', async () => {
+      let release: (() => void) | undefined
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.pending !== undefined) {
+          return new Promise<void>((resolve) => { release = resolve })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      showError('boom')
+      const settled = clearError({ redirect: '/?pending' })
+      await vi.waitFor(() => expect(release).toBeDefined())
+      expect(useError().value).toMatchObject({ message: 'boom' })
+
+      showError('replacement')
+      showError('later')
+      expect(useError().value).toMatchObject({ message: 'replacement' })
+
+      release!()
+      await settled
+      expect(useError().value).toBeUndefined()
+    })
+
+    it('should keep the error until a superseding redirect settles', async () => {
+      const pending: Record<string, () => void> = {}
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        const key = to.query.pending as string | undefined
+        if (key) {
+          return new Promise<void>((resolve) => { pending[key] = resolve })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      showError('boom')
+      const first = clearError({ redirect: '/?pending=first' })
+      await vi.waitFor(() => expect(pending.first).toBeDefined())
+      const second = clearError({ redirect: '/?pending=second' })
+      await vi.waitFor(() => expect(pending.second).toBeDefined())
+
+      pending.first!()
+      await first
+      expect(useError().value).toMatchObject({ message: 'boom' })
+
+      showError('replacement')
+      expect(useError().value).toMatchObject({ message: 'replacement' })
+
+      pending.second!()
+      await second
+      expect(useError().value).toBeUndefined()
+    })
+
+    it('should notify `app:error:cleared` of a redirect that supersedes a pending one', async () => {
+      const pending: Record<string, () => void> = {}
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        const key = to.query.pending as string | undefined
+        if (key) {
+          return new Promise<void>((resolve) => { pending[key] = resolve })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      const calls: unknown[] = []
+      onTestFinished(useNuxtApp().hook('app:error:cleared', (options) => { calls.push(options) }))
+
+      showError('boom')
+      const first = clearError({ redirect: '/?pending=first' })
+      await vi.waitFor(() => expect(pending.first).toBeDefined())
+      const second = clearError({ redirect: '/?pending=second' })
+      await vi.waitFor(() => expect(pending.second).toBeDefined())
+
+      pending.first!()
+      await first
+      pending.second!()
+      await second
+
+      expect(calls).toEqual([{ redirect: '/?pending=first' }, { redirect: '/?pending=second' }])
+    })
+
+    it('should notify `app:error:cleared` of an explicit clear while a redirect is pending', async () => {
+      let release: (() => void) | undefined
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.pending !== undefined) {
+          return new Promise<void>((resolve) => { release = resolve })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      const calls: unknown[] = []
+      onTestFinished(useNuxtApp().hook('app:error:cleared', (options) => { calls.push(options) }))
+
+      showError('boom')
+      const redirected = clearError({ redirect: '/?pending' })
+      await vi.waitFor(() => expect(release).toBeDefined())
+
+      await clearError()
+      expect(useError().value).toBeUndefined()
+
+      release!()
+      await redirected
+
+      expect(calls).toEqual([{ redirect: '/?pending' }, {}])
+    })
+
+    it('should keep a fatal error raised while redirecting', async () => {
+      const middleware = defineNuxtRouteMiddleware((to) => {
+        if (to.query.forbidden !== undefined) {
+          throw createError({ status: 403, message: 'forbidden', fatal: true })
+        }
+      })
+      onTestFinished(addRouteMiddleware(middleware))
+
+      await useRouter().replace('/?from')
+      showError('boom')
+      await expect(clearError({ redirect: '/?forbidden' })).rejects.toThrow('forbidden')
+
+      expect(useError().value).toMatchObject({ status: 403, message: 'forbidden' })
+    })
+  })
+
+  describe('hook rejections', () => {
+    afterEach(async () => {
+      vi.restoreAllMocks()
+      await clearError()
+    })
+
+    it('should log rather than leave unhandled a rejection from `app:error`', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const hookError = new Error('hook failed')
+      onTestFinished(useNuxtApp().hook('app:error', () => { throw hookError }))
+
+      showError('boom')
+      await flushPromises()
+
+      expect(useError().value).toMatchObject({ message: 'boom' })
+      expect(consoleError).toHaveBeenCalledWith('[nuxt] Error in `app:error` hook', hookError)
+    })
+
+    it('should log rather than leave unhandled a rejection from `app:error:cleared`', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const hookError = new Error('hook failed')
+      const off = useNuxtApp().hook('app:error:cleared', () => { throw hookError })
+
+      showError('boom')
+      await clearError()
+      off()
+      await flushPromises()
+
+      expect(useError().value).toBeUndefined()
+      expect(consoleError).toHaveBeenCalledWith('[nuxt] Error in `app:error:cleared` hook', hookError)
+    })
   })
 
   describe('_showErrorUnlessCrawler', () => {
@@ -287,52 +583,12 @@ describe('onNuxtReady', () => {
 
 describe('ssr composables', () => {
   it('work on client', () => {
-    // @ts-expect-error This should work for backward compatibility
-    expect(setResponseStatus()).toBeUndefined()
+    expect(setResponseStatus(useRequestEvent()!)).toBeUndefined()
     expect(useRequestEvent()).toBeUndefined()
     expect(useRequestFetch()).toEqual($fetch)
     expect(useRequestHeaders()).toEqual({})
     expect(prerenderRoutes('/')).toBeUndefined()
     expect(useResponseHeader('x-test').value).toBeUndefined()
-  })
-
-  it('do not add server-only head entries on client', async () => {
-    await mountSuspended(defineComponent({
-      setup () {
-        useHead({ meta: [{ name: 'client-head', content: 'client' }] })
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        useServerHead({ meta: [{ name: 'server-head', content: 'server' }] })
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        useServerHeadSafe({ meta: [{ name: 'server-head-safe', content: 'server' }] })
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        useServerSeoMeta({ author: 'server' })
-        return () => h('div')
-      },
-    }))
-    onTestFinished(() => document.querySelector('meta[name="client-head"]')?.remove())
-
-    await vi.waitFor(() => {
-      expect(document.querySelector('meta[name="client-head"]')?.getAttribute('content')).toBe('client')
-    })
-
-    expect(document.querySelector('meta[name="server-head"]')).toBeNull()
-    expect(document.querySelector('meta[name="server-head-safe"]')).toBeNull()
-    expect(document.querySelector('meta[name="author"]')).toBeNull()
-  })
-
-  it('returns an inert head entry on client', () => {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const headEntry = useServerHead({ meta: [{ name: 'server-head', content: 'server' }] })
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const headSafeEntry = useServerHeadSafe({ meta: [{ name: 'server-head-safe', content: 'server' }] })
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const seoEntry = useServerSeoMeta({ author: 'server' })
-
-    for (const entry of [headEntry, headSafeEntry, seoEntry]) {
-      expect(entry._i).toBe(-1)
-      entry.patch({})
-      entry.dispose()
-    }
   })
 })
 
@@ -421,6 +677,38 @@ describe('useState', () => {
     }))
     state1.value.test = 3
     expect(state1.value).toBe(state2.value)
+  })
+
+  it('should not trigger parent re-renders when a child calling useState with init unmounts', async () => {
+    const Child = defineComponent({
+      setup () {
+        useState('remount-child-state', () => 0)
+        return () => h('p', 'child')
+      },
+    })
+
+    let parentRenders = 0
+    const count = ref(0)
+    const Parent = defineComponent({
+      setup () {
+        return () => {
+          parentRenders++
+          return h('div', { 'data-count': count.value }, [
+            h(() => h(Child)),
+          ])
+        }
+      },
+    })
+
+    const wrapper = await mountSuspended(Parent)
+    onTestFinished(() => wrapper.unmount())
+    expect(parentRenders).toBe(1)
+
+    count.value++
+    await nextTick()
+    await nextTick()
+
+    expect(parentRenders).toBe(2)
   })
 })
 
@@ -1001,12 +1289,14 @@ describe('compiled route rules', () => {
 
 describe('useRuntimeHook', () => {
   it('types work', () => {
-    // @ts-expect-error should not allow unknown hooks
-    useRuntimeHook('test', () => {})
-    useRuntimeHook('app:beforeMount', (_app) => {
-      // @ts-expect-error argument should be typed
-      _app = 'test'
-    })
+    withAllowedLogs(() => effectScope().run(() => {
+      // @ts-expect-error should not allow unknown hooks
+      useRuntimeHook('test', () => {})
+      useRuntimeHook('app:beforeMount', (_app) => {
+        // @ts-expect-error argument should be typed
+        _app = 'test'
+      })
+    }), [])
   })
 
   it('should call hooks', async () => {
@@ -1049,35 +1339,41 @@ describe('routing utilities: `navigateTo`', () => {
   })
 
   it('navigateTo should disallow navigation to external URLs by default', () => {
-    expect(() => navigateTo('https://test.com')).toThrowErrorMatchingInlineSnapshot(`[NUXT_E2001: https://nuxt.com/docs/5.x/errors/e2001]`)
-    expect(() => navigateTo('https://test.com', { external: true })).not.toThrow()
-    expect(() => navigateTo('/\t/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
-    expect(() => navigateTo('/\n\\test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
-    expect(() => navigateTo('https:test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
-    expect(() => navigateTo('https:/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    withDiagnostics(() => {
+      expect(() => navigateTo('https://test.com')).toThrowErrorMatchingInlineSnapshot(`[NUXT_E2001: https://nuxt.com/docs/5.x/errors/e2001]`)
+      expect(() => navigateTo('https://test.com', { external: true })).not.toThrow()
+      expect(() => navigateTo('/\t/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      expect(() => navigateTo('/\n\\test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      expect(() => navigateTo('https:test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      expect(() => navigateTo('https:/test.com')).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+    }, Array(5).fill('NUXT_E2001'))
   })
   it('navigateTo should disallow navigation to data/script URLs', () => {
-    const urls = [
-      ['data:alert("hi")', 'data'],
-      ['\0data:alert("hi")', 'data'],
-    ]
-    for (const [url] of urls) {
-      expect(() => navigateTo(url, { external: true })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
-    }
+    withDiagnostics(() => {
+      const urls = [
+        ['data:alert("hi")', 'data'],
+        ['\0data:alert("hi")', 'data'],
+      ]
+      for (const [url] of urls) {
+        expect(() => navigateTo(url, { external: true })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
+      }
+    }, ['NUXT_E2002', 'NUXT_E2002'])
   })
   it('navigateTo should disallow opening data/script URLs via the `open` option', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      const urls = [
-        'javascript:alert("hi")',
-        'data:alert("hi")',
-        'vbscript:alert("hi")',
-        '\0javascript:alert("hi")',
-      ]
-      for (const url of urls) {
-        expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
-      }
-      expect(open).not.toHaveBeenCalled()
+      withDiagnostics(() => {
+        const urls = [
+          'javascript:alert("hi")',
+          'data:alert("hi")',
+          'vbscript:alert("hi")',
+          '\0javascript:alert("hi")',
+        ]
+        for (const url of urls) {
+          expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2002' }))
+        }
+        expect(open).not.toHaveBeenCalled()
+      }, Array(4).fill('NUXT_E2002'))
     } finally {
       open.mockRestore()
     }
@@ -1085,8 +1381,24 @@ describe('routing utilities: `navigateTo`', () => {
   it('navigateTo should still allow opening safe URLs via the `open` option', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      expect(() => navigateTo('https://example.com', { open: { target: '_blank' } })).not.toThrow()
+      expect(() => navigateTo('https://example.com', { external: true, open: { target: '_blank' } })).not.toThrow()
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('navigateTo should require `external` to open an external URL', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      withDiagnostics(() => {
+        for (const url of ['https://example.com', '//example.com', '\\\\example.com', 'mailto:test@example.com']) {
+          expect(() => navigateTo(url, { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+        }
+        expect(open).not.toHaveBeenCalled()
+        navigateTo('/relative', { open: { target: '_blank' } })
+        expect(open).toHaveBeenCalledWith('/relative', '_blank', 'noopener=true')
+      }, Array(4).fill('NUXT_E2001'))
     } finally {
       open.mockRestore()
     }
@@ -1095,7 +1407,7 @@ describe('routing utilities: `navigateTo`', () => {
   it('navigateTo should default `open.target` to `_blank`', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
-      navigateTo('https://example.com', { open: {} })
+      navigateTo('https://example.com', { external: true, open: {} })
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
     } finally {
       open.mockRestore()
@@ -1110,17 +1422,17 @@ describe('routing utilities: `navigateTo`', () => {
       open.mockRestore()
     })
 
-    navigateTo('https://example.com', { open: { windowFeatures: { popup: true } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { popup: true } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'popup=true, noopener=true')
 
-    navigateTo('https://example.com', { open: { windowFeatures: { noopener: false } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { noopener: false } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'noopener=false')
 
     navigateToDefaults.noopener = false
-    navigateTo('https://example.com', { open: { windowFeatures: { popup: true } } })
+    navigateTo('https://example.com', { external: true, open: { windowFeatures: { popup: true } } })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', 'popup=true')
 
-    navigateTo('https://example.com', { open: {} })
+    navigateTo('https://example.com', { external: true, open: {} })
     expect(open).toHaveBeenLastCalledWith('https://example.com', '_blank', '')
   })
 
@@ -1134,7 +1446,7 @@ describe('routing utilities: `navigateTo`', () => {
       navigateTo({ path: '/guide' }, { open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('/docs/guide', '_blank', 'noopener=true')
 
-      navigateTo('https://example.com', { open: { target: '_blank' } })
+      navigateTo('https://example.com', { external: true, open: { target: '_blank' } })
       expect(open).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener=true')
     } finally {
       appBaseURL.value = undefined
@@ -1143,25 +1455,29 @@ describe('routing utilities: `navigateTo`', () => {
   })
 
   it('reloadNuxtApp should disallow paths with data/script URLs', () => {
-    const urls = [
-      'javascript:alert("hi")',
-      'data:alert("hi")',
-      '\0data:alert("hi")',
-    ]
-    for (const url of urls) {
-      expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
-    }
+    withDiagnostics(() => {
+      const urls = [
+        'javascript:alert("hi")',
+        'data:alert("hi")',
+        '\0data:alert("hi")',
+      ]
+      for (const url of urls) {
+        expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
+      }
+    }, Array(3).fill('NUXT_E2010'))
   })
   it('reloadNuxtApp should disallow cross-origin paths', () => {
-    const urls = [
-      '//evil.com',
-      'https://evil.com',
-      '\\\\evil.com',
-      `${window.location.protocol === 'https:' ? 'http:' : 'https:'}//${window.location.host}/legit/path`,
-    ]
-    for (const url of urls) {
-      expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
-    }
+    withDiagnostics(() => {
+      const urls = [
+        '//evil.com',
+        'https://evil.com',
+        '\\\\evil.com',
+        `${window.location.protocol === 'https:' ? 'http:' : 'https:'}//${window.location.host}/legit/path`,
+      ]
+      for (const url of urls) {
+        expect(() => reloadNuxtApp({ path: url })).toThrow(expect.objectContaining({ code: 'NUXT_E2010' }))
+      }
+    }, Array(4).fill('NUXT_E2010'))
   })
   it('reloadNuxtApp should allow same-origin paths', () => {
     expect(() => reloadNuxtApp({ path: '/legit/path' })).not.toThrow()
@@ -1311,6 +1627,7 @@ describe('routing utilities: `addRouteMiddleware`', () => {
 
   it('preserves registration order when unregistering a duplicate global middleware', () => {
     const nuxtApp = useNuxtApp()
+    const existingCount = nuxtApp._middleware.global.length
     const first = () => {}
     const second = () => {}
     const unregisterFirst = addRouteMiddleware(first)
@@ -1322,7 +1639,7 @@ describe('routing utilities: `addRouteMiddleware`', () => {
       unregisterDuplicate()
     })
     unregisterDuplicate()
-    expect(nuxtApp._middleware.global).toEqual([first, second])
+    expect(nuxtApp._middleware.global.slice(existingCount)).toEqual([first, second])
   })
 
   it('returns a function that unregisters named middleware', () => {
@@ -1480,8 +1797,10 @@ describe('routing utilities: `navigateTo` path encoding', () => {
 describe('routing utilities: `useRoute`', () => {
   let nuxtApp: ReturnType<typeof useNuxtApp>
   let router: ReturnType<typeof useRouter>
+  let logs: ConsoleCapture
 
   beforeEach(() => {
+    logs = captureConsole()
     nuxtApp = useNuxtApp()
     router = useRouter()
   })
@@ -1492,6 +1811,8 @@ describe('routing utilities: `useRoute`', () => {
 
   afterEach(() => {
     router.clearRoutes()
+    logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
   })
 
   it('should provide a route', async () => {
@@ -1606,6 +1927,15 @@ describe('routing utilities: `useRoute`', () => {
 })
 
 describe('routing utilities: `abortNavigation`', () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
+  })
+
   it('should throw an error if one is provided', () => {
     const error = useError()
     expect(() => abortNavigation({ message: 'Page not found' })).toThrowErrorMatchingInlineSnapshot('[HTTPError: Page not found]')
@@ -1673,6 +2003,15 @@ describe('routing utilities: `abortNavigation`', () => {
 })
 
 describe('routing utilities: `setPageLayout`', () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
+  })
+
   it('should set layout on page metadata if run outside middleware', () => {
     const route = useRoute()
     expect(route.meta.layout).toBeUndefined()
@@ -1760,6 +2099,15 @@ describe('routing utilities: `setPageLayout`', () => {
 })
 
 describe('callOnce', () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.restore()
+    logs.expectOnly([/^\[VUE_ROUTER_R0004\]/])
+  })
+
   describe.each([
     ['without options', undefined],
     ['with "render" option', { mode: 'render' as const }],
@@ -1978,7 +2326,9 @@ describe('namespace access to useNuxtApp', () => {
   })
 
   it('should throw an error when used with wrong appId', () => {
-    expect(() => useNuxtApp('nuxt-app-unknown')).toThrow()
+    withDiagnostics(() => {
+      expect(() => useNuxtApp('nuxt-app-unknown')).toThrow()
+    }, 'NUXT_E1001')
   })
 })
 

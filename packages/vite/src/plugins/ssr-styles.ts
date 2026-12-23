@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import type { Plugin, Rollup } from 'vite'
-import { basename, dirname, relative, resolve } from 'pathe'
+import { basename, dirname, isAbsolute, relative, resolve } from 'pathe'
 import { genArrayFromRaw, genImport, genObjectFromRawEntries } from 'knitwork'
 import { filename as _filename } from 'pathe/utils'
 import { setBuildOutput } from '@nuxt/kit'
@@ -21,9 +21,14 @@ const QUERY_RE = /\?.+$/
 const MACRO_QUERY_RE = /[?&]macro(?:=|&|$)/
 const NUXT_COMPONENT_QUERY_RE = /[?&]nuxt_component=/
 const STYLE_QUERY_RE = /[?&]type=style/
+const CSS_SPECIFIER_HINT_RE = /\.(?:css|scss|sass|postcss|pcss|less|stylus|styl)\b|[?&]type=style/
+const IMPORT_OR_FROM_RE = /\b(?:import|from)\b/g
+const WHITESPACE_RE = /\s/
+const MODULE_STYLE_RE = /\.module\.\w+$/
 // style blocks the server bundle reads exports from: `?inline` (inlined styles, custom elements) and CSS modules
 const STYLE_WITH_EXPORTS_RE = /[?&]inline(?:&|$)|\.module\.\w+$/
 const EMPTY_STYLE_ID = '\0nuxt:ssr-styles:empty'
+const SKIP_STYLE_STUB = 'nuxt:ssr-styles:skip-stub'
 const CLIENT_BUILD_ID = '\0nuxt:ssr-styles:client-build'
 const CLIENT_BUILD_ID_RE = new RegExp(`^${escapeStringRegexp(CLIENT_BUILD_ID)}$`)
 const EMPTY_STYLE_ID_RE = new RegExp(`^${escapeStringRegexp(EMPTY_STYLE_ID)}$`)
@@ -313,6 +318,18 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   // module graph is loading.
   let pendingExtractions: Array<[id: string, code: string]> | undefined
 
+  // a CSS source is resolved again for each component and page whose styles include it
+  const resolveCache = new Map<string, ReturnType<Rollup.PluginContext['resolve']>>()
+  const resolveCached = (ctx: Rollup.PluginContext, source: string, importer?: string) => {
+    const key = importer === undefined ? source : `${source}\n${importer}`
+    let resolved = resolveCache.get(key)
+    if (!resolved) {
+      resolved = ctx.resolve(source, importer, { skipSelf: true, custom: { [SKIP_STYLE_STUB]: true } })
+      resolveCache.set(key, resolved)
+    }
+    return resolved
+  }
+
   // Server pages (.server.vue) are not in the components list but still need
   // their CSS extracted for inline delivery via the island handler.
   const flattenPages = (pages?: NuxtPage[]): NuxtPage[] =>
@@ -328,6 +345,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   const noScriptsPagePaths = new Set(nuxt.options._noScriptsPageSources.map(src => resolve(nuxt.options.srcDir, src)))
 
   const isInlineOnlyModule = (path: string) => islandPaths.has(path) || serverPagePaths.has(path) || noScriptsPagePaths.has(path)
+
+  // with inlining disabled, only modules reachable from an inline-only render have styles to extract
+  const extractsStyles = options.shouldInline !== false || islandPaths.size > 0 || serverPagePaths.size > 0 || noScriptsPagePaths.size > 0
 
   /**
    * Extract the styles of modules passed over before their reachability was known, and
@@ -414,8 +434,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
       if (isEntryModule && typeof options.shouldInline === 'function' && !options.shouldInline(file)) { continue }
       if (emittedIds.has(file)) { continue }
       const fileInline = withInlineQuery(file)
-      const resolved = await ctx.resolve(file) ?? await ctx.resolve(file, id)
-      const res = await ctx.resolve(fileInline) ?? await ctx.resolve(fileInline, id)
+      const resolved = await resolveCached(ctx, file) ?? await resolveCached(ctx, file, id)
+      const res = await resolveCached(ctx, fileInline) ?? await resolveCached(ctx, fileInline, id)
       if (!resolved || !res) {
         if (!warnCache.has(file)) {
           warnCache.add(file)
@@ -445,13 +465,15 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     // a `.vue` id can still carry CSS as its module contents (`?type=style&lang.css`)
     if (!SUPPORTED_FILES_RE.test(pathname) || STYLE_QUERY_RE.test(search) || isCSS(search)) { return }
 
+    if (!CSS_SPECIFIER_HINT_RE.test(code) && !hasEscapedImportSpecifier(code)) { return }
+
     for (const specifier of getStaticImportSpecifiers(ctx, code)) {
       if (!IS_CSS_RE.test(specifier) && !STYLE_QUERY_RE.test(specifier)) { continue }
 
-      const resolved = await ctx.resolve(specifier, id)
-      if (!resolved) { continue }
+      const resolved = await resolveCached(ctx, specifier, id)
+      if (!resolved || emittedIds.has(resolved.id)) { continue }
       const resolvedIdInline = withInlineQuery(resolved.id)
-      const res = await ctx.resolve(resolvedIdInline)
+      const res = await resolveCached(ctx, resolvedIdInline)
       if (!res) {
         if (!warnCache.has(resolved.id)) {
           warnCache.add(resolved.id)
@@ -460,7 +482,6 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         continue
       }
 
-      if (emittedIds.has(resolved.id)) { continue }
       idCssIds.add(stripQuery(resolved.id))
 
       // Reuse ref from a previous emission of the same file
@@ -502,7 +523,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         enforce: 'pre',
         buildStart () {
           if (this.environment.name === 'ssr') {
-            pendingExtractions = nuxt._clientBuild ? [] : undefined
+            pendingExtractions = nuxt._clientBuild && extractsStyles ? [] : undefined
+            resolveCache.clear()
           }
           if (!envApi && this.environment.name === 'ssr') {
             const stylesPath = resolve(this.environment.config.build.outDir, 'styles.mjs')
@@ -523,8 +545,18 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
             if (id === CLIENT_BUILD_ID) {
               return { id, moduleSideEffects: false }
             }
+            if (_options.custom?.[SKIP_STYLE_STUB]) {
+              return
+            }
             if (environment.name === 'ssr' && STYLE_QUERY_RE.test(id) && !STYLE_WITH_EXPORTS_RE.test(id)) {
               return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
+            }
+            if (environment.name === 'ssr' && !environment.config?.build?.ssrEmitAssets && IS_CSS_RE.test(id) && !id.includes('?') && !MODULE_STYLE_RE.test(id)) {
+              const res = await this.resolve(id, importer, { ..._options, skipSelf: true, custom: { ..._options.custom, [SKIP_STYLE_STUB]: true } })
+              if (res && !res.external && isAbsolute(res.id) && IS_CSS_RE.test(res.id) && !res.id.includes('?') && !MODULE_STYLE_RE.test(res.id)) {
+                return { id: EMPTY_STYLE_ID, moduleSideEffects: false }
+              }
+              return res
             }
 
             // We want to remove side effects (namely, emitting CSS) from `.vue` files and explicitly imported `.css` files
@@ -772,6 +804,8 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               return
             }
 
+            if (!extractsStyles) { return }
+
             if (pendingExtractions) {
               pendingExtractions.push([id, code])
               if (stripQuery(id) === ssrEntry) {
@@ -790,6 +824,90 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
 
 function filename (name: string) {
   return _filename(name.replace(QUERY_RE, ''))
+}
+
+function hasEscapedImportSpecifier (code: string): boolean {
+  if (!code.includes('\\')) { return false }
+
+  let blockStart = -1
+  let blockClose = -1
+  let noBlockCloseFrom = code.length
+  let lineStart = -1
+  let lineBreak = -1
+  let noLineBreakFrom = code.length
+  const visited = new Set<number>()
+
+  IMPORT_OR_FROM_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = IMPORT_OR_FROM_RE.exec(code)) !== null) {
+    let i = match.index + match[0].length
+    while (i < code.length) {
+      if (visited.has(i)) { break }
+      visited.add(i)
+      const ch = code[i]!
+      if (WHITESPACE_RE.test(ch)) {
+        i++
+        continue
+      }
+      if (ch === '/' && code[i + 1] === '*') {
+        const searchFrom = i + 2
+        if (searchFrom >= noBlockCloseFrom) { break }
+        let close: number
+        if (searchFrom >= blockStart && searchFrom <= blockClose) {
+          close = blockClose
+        } else {
+          close = code.indexOf('*/', searchFrom)
+          if (close === -1) {
+            noBlockCloseFrom = searchFrom
+            break
+          }
+          if (match.index > blockClose) {
+            blockStart = searchFrom
+            blockClose = close
+          }
+        }
+        i = close + 2
+        continue
+      }
+      if (ch === '/' && code[i + 1] === '/') {
+        const searchFrom = i + 2
+        if (searchFrom >= noLineBreakFrom) { break }
+        let nl: number
+        if (searchFrom >= lineStart && searchFrom <= lineBreak) {
+          nl = lineBreak
+        } else {
+          nl = -1
+          for (let j = searchFrom; j < code.length; j++) {
+            const c = code.charCodeAt(j)
+            if (c === 10 || c === 13 || c === 0x2028 || c === 0x2029) {
+              nl = j
+              break
+            }
+          }
+          if (nl === -1) {
+            noLineBreakFrom = searchFrom
+            break
+          }
+          if (match.index > lineBreak) {
+            lineStart = searchFrom
+            lineBreak = nl
+          }
+        }
+        i = nl + 1
+        continue
+      }
+      if (ch === '\'' || ch === '"') {
+        const quote = ch.charCodeAt(0)
+        for (let j = i + 1; j < code.length; j++) {
+          const c = code.charCodeAt(j)
+          if (c === 92) { return true }
+          if (c === quote || c === 10 || c === 13) { break }
+        }
+      }
+      break
+    }
+  }
+  return false
 }
 
 /**

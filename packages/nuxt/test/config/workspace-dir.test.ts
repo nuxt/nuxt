@@ -5,10 +5,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { resolveNuxtOptions } from '../../src/config/index.ts'
 
-let parentDir: string
+const parentDirs: string[] = []
 
 async function resolveWorkspaceDir (parentFiles: Record<string, string>, projectFiles: Record<string, string>, config: { workspaceDir?: string } = {}) {
-  parentDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-workspace-dir-')))
+  const parentDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-workspace-dir-')))
+  parentDirs.push(parentDir)
   const rootDir = join(parentDir, 'project')
   for (const [dir, files] of [[parentDir, parentFiles], [rootDir, projectFiles]] as const) {
     for (const [file, contents] of Object.entries(files)) {
@@ -23,7 +24,7 @@ async function resolveWorkspaceDir (parentFiles: Record<string, string>, project
 
 describe('workspaceDir', () => {
   afterEach(async () => {
-    await rm(parentDir, { recursive: true, force: true })
+    await Promise.all(parentDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
   })
 
   it('does not resolve to a parent directory that only has a lockfile', async () => {
@@ -35,6 +36,11 @@ describe('workspaceDir', () => {
 
   it('does not resolve to a parent directory with a workspace file that declares no workspace', async () => {
     expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'onlyBuiltDependencies:\n  - esbuild\n' }, { 'package.json': '{}' })).toBe('project')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages: []\n' }, { 'package.json': '{}' })).toBe('project')
+    expect(await resolveWorkspaceDir({ 'package.json': '{"workspaces":[]}' }, { 'package.json': '{}' })).toBe('project')
+    expect(await resolveWorkspaceDir({ 'package.json': '{"workspaces":{"packages":[]}}' }, { 'package.json': '{}' })).toBe('project')
+    expect(await resolveWorkspaceDir({ 'deno.json': '{"workspace":[]}' }, { 'package.json': '{}' })).toBe('project')
+    expect(await resolveWorkspaceDir({ 'deno.json': '{"workspace":{"members":[]}}' }, { 'package.json': '{}' })).toBe('project')
     expect(await resolveWorkspaceDir({ 'deno.json': '{"tasks":{}}' }, { 'package.json': '{}' })).toBe('project')
     expect(await resolveWorkspaceDir({ 'deno.json': '{"tasks":{"workspace":"deno task build"}}' }, { 'package.json': '{}' })).toBe('project')
     expect(await resolveWorkspaceDir({ 'deno.json': '{"imports":{"workspace":"./x.ts"}}' }, { 'package.json': '{}' })).toBe('project')
@@ -45,7 +51,17 @@ describe('workspaceDir', () => {
   it('resolves to a parent directory that declares a workspace', async () => {
     expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages:\n  - project\n' }, { 'package.json': '{}' })).toBe('parent')
     expect(await resolveWorkspaceDir({ 'package.json': '{"workspaces":["project"]}' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'package.json': '{"workspaces":{"packages":["project"]}}' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages:\n- project\n' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages: [project]\n' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages:\n  [\'project\']\n' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages:\n  [\n    project,\n  ]\n' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages:\n  &ws\n  - project\n' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages: [\nproject\n]\n' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'packages:\n# members\n  - project\n' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'pnpm-workspace.yaml': 'patterns: &patterns [project]\npackages: *patterns\n' }, { 'package.json': '{}' })).toBe('parent')
     expect(await resolveWorkspaceDir({ 'deno.json': '{"workspace":["./project"]}' }, { 'package.json': '{}' })).toBe('parent')
+    expect(await resolveWorkspaceDir({ 'deno.json': '{"workspace":{"members":["./project"]}}' }, { 'package.json': '{}' })).toBe('parent')
     expect(await resolveWorkspaceDir({ 'deno.jsonc': '{\n  // members\n  "workspace": ["./project"],\n  /* "x" */ "imports": { "std": "https://jsr.io/@std", },\n}' }, { 'package.json': '{}' })).toBe('parent')
     expect(await resolveWorkspaceDir({ 'turbo.json': '{}' }, { 'package.json': '{}' })).toBe('parent')
   })

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import process from 'node:process'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { ErrorReport } from 'my-bad'
 
 const { nitroApp } = vi.hoisted(() => ({ nitroApp: {} as Record<string, unknown> }))
@@ -22,11 +24,39 @@ const { ERROR_CHANNEL_BROADCAST, ERROR_CHANNEL_ENV, clearErrorReport, createErro
 
 const report = { id: 'abc', kind: 'error', name: 'Error', message: 'boom', frames: [], causes: [], sections: [], timestamp: 0 } as ErrorReport
 
-afterEach(() => {
+afterEach(async () => {
   paths.srcDir = '/app/app'
   delete nitroApp.ssrSourceMaps
   delete process.env[ERROR_CHANNEL_ENV]
-  delete (globalThis as Record<symbol, unknown>)[Symbol.for('nuxt:dev:error-channel')]
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('nuxt:dev:error-published')]
+  const store = globalThis as Record<symbol, Promise<{ close: () => void }> | undefined>
+  const channel = store[Symbol.for('nuxt:dev:error-channel')]
+  delete store[Symbol.for('nuxt:dev:error-channel')]
+  ;(await channel)?.close()
+})
+
+describe('module graph', () => {
+  it('does not import the app module statically, directly or through a relative import', async () => {
+    const reached = new Set<string>()
+    const walk = async (file: string): Promise<void> => {
+      if (reached.has(file)) { return }
+      reached.add(file)
+      const source = (await readFile(file, 'utf8')).replace(/^\s*import\s+type\s[^\n]*from\s+['"][^'"]+['"]/gm, '')
+      const specifiers = [...source.matchAll(/(?:from\s+|^\s*import\s+)(['"])([^'"]+)\1/gm)].map(match => match[2]!)
+      for (const specifier of specifiers) {
+        const resolved = specifier.startsWith('.') && ['.ts', '.mjs', '/index.ts'].map(suffix => join(dirname(file), specifier + suffix)).find(path => existsSync(path))
+        if (resolved) {
+          await walk(resolved)
+        } else {
+          reached.add(specifier)
+        }
+      }
+    }
+
+    await walk(fileURLToPath(new URL('../src/runtime/utils/error-channel.ts', import.meta.url)))
+
+    expect(reached.has('nitro/app')).toBe(false)
+  })
 })
 
 describe('shouldForwardReports', () => {
@@ -118,7 +148,6 @@ describe('forwarding channel', () => {
     ])
 
     listener.close()
-    ;(await useErrorChannel()).close()
   })
 
   it('posts reports, paired with the request, to the owning dev server', async () => {
@@ -143,7 +172,6 @@ describe('forwarding channel', () => {
     expect(await channel.fetchHandler(new Request('http://localhost/__nuxt_dev__/error/events'))).toBeUndefined()
 
     listener.close()
-    channel.close()
   })
 
   it('retires only the reports published for a path once it renders', async () => {
@@ -167,7 +195,6 @@ describe('forwarding channel', () => {
     ])
 
     listener.close()
-    ;(await useErrorChannel()).close()
   })
 })
 
@@ -189,7 +216,6 @@ describe('warnings', () => {
     ]))
 
     listener.close()
-    channel.close()
   })
 
   it('retires a warning another thread published once it is fixed', async () => {
@@ -202,7 +228,6 @@ describe('warnings', () => {
     await vi.waitFor(() => expect(channel.history).toEqual([]))
 
     thread.close()
-    channel.close()
   })
 })
 

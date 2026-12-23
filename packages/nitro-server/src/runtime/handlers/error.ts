@@ -76,7 +76,7 @@ async function renderError (...[_error, event, { defaultHandler }]: Parameters<N
     applyPrerenderHints(event as H3Event, headers)
   }
   // with inline error rendering, page errors never reach this handler
-  if (NUXT_INLINE_ERROR_RENDERING || isJsonRequest(arrivalRequest(event as H3Event) as Request, new FastURL(event.req.url).pathname) || (status === 404 && defaultRes.status === 302)) {
+  if (NUXT_INLINE_ERROR_RENDERING || isJsonRequest(arrivalRequest(event as H3Event), new FastURL(event.req.url).pathname) || (status === 404 && defaultRes.status === 302)) {
     const headerEntries = [
       new Headers(defaultRes.headers),
       ...('res' in event ? [(event.res as Response).headers.entries()] : []),

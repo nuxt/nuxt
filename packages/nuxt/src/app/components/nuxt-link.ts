@@ -593,7 +593,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
         const normalizedPath = resolvedPath()
         await Promise.all([
           nuxtApp.hooks.callHook('link:prefetch', normalizedPath)?.catch(() => {}),
-          !import.meta.dev && !isExternal.value && !hasTarget.value && prefetchRouteComponents(to.value as string, router),
+          !import.meta.dev && !isExternal.value && !hasTarget.value && prefetchRouteComponents(to.value, router),
         ])
       }
 
@@ -736,7 +736,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
               // Focus the target element for hash links to restore accessibility behavior
               // that was prevented by event.preventDefault()
               if (import.meta.client && isHashLinkWithoutHashMode(to.value)) {
-                const rawHash = (to.value as string).slice(1)
+                const rawHash = to.value.slice(1)
                 let hash = rawHash
                 try {
                   hash = decodeURIComponent(rawHash)

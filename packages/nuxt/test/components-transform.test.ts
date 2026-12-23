@@ -5,6 +5,10 @@ import type { Component, Nuxt } from '@nuxt/schema'
 import { kebabCase } from 'scule'
 import { join, normalize } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
+import type { UnpluginContextMeta } from 'unplugin'
+import webpackTransformLoader from 'unplugin/webpack/loaders/transform'
+import webpack from 'webpack'
+import type { LoaderContext } from 'webpack'
 
 import { TransformPlugin } from '../src/components/plugins/transform.ts'
 
@@ -69,6 +73,27 @@ describe('components:transform', () => {
     `)
   })
 
+  it.each(['server', 'client,async'])('returns an empty source map for the %s wrapper, without the original source', async (mode) => {
+    const id = `/Foo.server.vue?nuxt_component=${mode}&nuxt_component_name=Foo&nuxt_component_export=default`
+    for (const framework of ['vite', 'rolldown', 'webpack', 'rspack'] as const) {
+      const result = await wrapperOf(framework).transform.handler('<template>secret</template>', id)
+      const webpackLike = framework === 'webpack' || framework === 'rspack'
+      expect(result.map).toEqual({ version: 3, sources: [], names: [], mappings: webpackLike ? ';' : '' })
+    }
+
+    // In webpack the previous loader passes the original source in its map, and unplugin merges it.
+    // The input map is kept when this one has empty `mappings`.
+    const inputMap = { version: 3, file: '/Foo.server.vue', sources: ['/Foo.server.vue'], sourcesContent: ['<template>secret</template>'], names: [], mappings: 'AAAA' }
+    const merged = await runWebpackLoader(wrapperOf('webpack'), '<template>secret</template>', id, inputMap)
+    expect(JSON.stringify(merged.map)).not.toContain('secret')
+    expect(JSON.stringify((await runWebpackLoader(wrapperOf('vite'), '<template>secret</template>', id, inputMap)).map)).toContain('secret')
+
+    // webpack reads a module's map through webpack-sources, which throws on a map without `sources`.
+    const bundled = new webpack.sources.ConcatSource('/* chunk */\n', new webpack.sources.SourceMapSource(merged.code, id, merged.map))
+    expect(() => bundled.sourceAndMap()).not.toThrow()
+    expect(JSON.stringify(bundled.map())).not.toContain('secret')
+  })
+
   it('should skip ignored files', async () => {
     const rootDir = fileURLToPath(new URL('./package-fixture/root/', import.meta.url))
     const transform = createTransformer([createComponent('Foo')], 'all', ['ignored/**'])
@@ -110,6 +135,44 @@ describe('components:transform', () => {
       export const Foo = defineAsyncComponent(() => import("/Foo.vue").then(r => createClientOnly(r["Foo"] || r.default || r)))"
     `)
   })
+
+  it('should not wrap paired .server/.client components in createServerComponent on server', async () => {
+    const components = [
+      createComponent('Paired', { filePath: '/Paired.server.vue', mode: 'server' }),
+      createComponent('Paired', { filePath: '/Paired.client.vue', mode: 'client' }),
+      createComponent('Standalone', { filePath: '/Standalone.server.vue', mode: 'server' }),
+      createComponent('StandaloneIsland', { filePath: '/StandaloneIsland.island.vue', mode: 'server', island: true }),
+      createComponent('PairedIsland', { filePath: '/PairedIsland.island.vue', mode: 'server', island: true }),
+      createComponent('PairedIsland', { filePath: '/PairedIsland.client.vue', mode: 'client' }),
+    ]
+
+    const serverTransform = createTransformer(components, 'server')
+    const serverCode = await serverTransform(`import { Paired, LazyPaired, Standalone, LazyStandalone, StandaloneIsland, LazyStandaloneIsland, PairedIsland, LazyPairedIsland } from '#components'`, '/app.vue')
+    expect(serverCode).toContain(`import Paired from '/Paired.server.vue';`)
+    expect(serverCode).toContain(`import LazyPaired from '/Paired.server.vue?nuxt_component=async&nuxt_component_name=Paired&nuxt_component_export=default';`)
+    expect(serverCode).toContain(`import Standalone from '/Standalone.server.vue?nuxt_component=server&nuxt_component_name=Standalone&nuxt_component_export=default';`)
+    expect(serverCode).toContain(`import LazyStandalone from '/Standalone.server.vue?nuxt_component=server,async&nuxt_component_name=Standalone&nuxt_component_export=default';`)
+    expect(serverCode).toContain(`import StandaloneIsland from '/StandaloneIsland.island.vue?nuxt_component=server&nuxt_component_name=StandaloneIsland&nuxt_component_export=default';`)
+    expect(serverCode).toContain(`import LazyStandaloneIsland from '/StandaloneIsland.island.vue?nuxt_component=server,async&nuxt_component_name=StandaloneIsland&nuxt_component_export=default';`)
+    expect(serverCode).toContain(`import PairedIsland from '/PairedIsland.island.vue';`)
+    expect(serverCode).toContain(`import LazyPairedIsland from '/PairedIsland.island.vue?nuxt_component=async&nuxt_component_name=PairedIsland&nuxt_component_export=default';`)
+
+    expect(await serverTransform('', '/Paired.server.vue?nuxt_component=async&nuxt_component_name=Paired&nuxt_component_export=default')).toContain('defineAsyncComponent')
+    expect(await serverTransform('', '/Standalone.server.vue?nuxt_component=server&nuxt_component_name=Standalone&nuxt_component_export=default')).toContain('createServerComponent("Standalone")')
+    expect(await serverTransform('', '/StandaloneIsland.island.vue?nuxt_component=server&nuxt_component_name=StandaloneIsland&nuxt_component_export=default')).toContain('createServerComponent("StandaloneIsland")')
+
+    const clientTransform = createTransformer(components, 'client')
+    const clientCode = await clientTransform(`import { Paired, LazyPaired, Standalone, LazyStandalone, StandaloneIsland, LazyStandaloneIsland, PairedIsland, LazyPairedIsland } from '#components'`, '/app.vue')
+    expect(clientCode).toContain(`import Paired from '/Paired.client.vue?nuxt_component=client&nuxt_component_name=Paired&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import LazyPaired from '/Paired.client.vue?nuxt_component=client,async&nuxt_component_name=Paired&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import Standalone from '/Standalone.server.vue?nuxt_component=server&nuxt_component_name=Standalone&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import LazyStandalone from '/Standalone.server.vue?nuxt_component=server,async&nuxt_component_name=Standalone&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import StandaloneIsland from '/StandaloneIsland.island.vue?nuxt_component=server&nuxt_component_name=StandaloneIsland&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import LazyStandaloneIsland from '/StandaloneIsland.island.vue?nuxt_component=server,async&nuxt_component_name=StandaloneIsland&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import PairedIsland from '/PairedIsland.client.vue?nuxt_component=client&nuxt_component_name=PairedIsland&nuxt_component_export=default';`)
+    expect(clientCode).toContain(`import LazyPairedIsland from '/PairedIsland.client.vue?nuxt_component=client,async&nuxt_component_name=PairedIsland&nuxt_component_export=default';`)
+    expect(await clientTransform('', '/Paired.client.vue?nuxt_component=client&nuxt_component_name=Paired&nuxt_component_export=default')).toContain('createClientOnly')
+  })
 })
 
 const repoRoot = await findWorkspaceDir()
@@ -130,7 +193,9 @@ function createTransformer (components: Component[], mode: 'client' | 'server' |
   } as unknown as Nuxt
   const plugins = TransformPlugin(stubNuxt, {
     mode,
-    getComponents: () => components,
+    getComponents: m => (m && m !== 'all')
+      ? components.filter(c => c.mode === m || c.mode === 'all' || (c.mode === 'server' && !components.some(other => other.mode !== 'server' && other.pascalName === c.pascalName)))
+      : components,
     serverComponentRuntime: '<repo>/nuxt/src/components/runtime/server-component',
   }).vite()
 
@@ -142,6 +207,32 @@ function createTransformer (components: Component[], mode: 'client' | 'server' |
     }
     return transformResult?.replaceAll(normalize(repoRoot), '<repo>/')
   }
+}
+
+function wrapperOf (framework: UnpluginContextMeta['framework']): any {
+  const stubNuxt = { _ignore: ignore(), options: { rootDir: '/', buildDir: '/.nuxt', _layers: [] } } as unknown as Nuxt
+  return (TransformPlugin(stubNuxt, {
+    mode: 'all',
+    getComponents: () => [],
+    serverComponentRuntime: '<repo>/nuxt/src/components/runtime/server-component',
+  }).raw(undefined, { framework, versions: {} } as UnpluginContextMeta) as any[])[0]
+}
+
+// Runs unplugin's webpack transform loader with the context it reads, as webpack would.
+function runWebpackLoader (plugin: unknown, code: string, id: string, inputMap: unknown): Promise<{ code: string, map: any }> {
+  return new Promise((resolve, reject) => {
+    const context = {
+      query: { plugin },
+      resource: id,
+      sourceMap: true,
+      async: () => (error: Error | null, code: string, map: unknown) => error ? reject(error) : resolve({ code, map }),
+      addDependency: () => {},
+      getDependencies: () => [],
+      emitError: reject,
+      emitWarning: () => {},
+    }
+    webpackTransformLoader.call(context as unknown as LoaderContext<unknown>, code, inputMap)
+  })
 }
 
 function createComponent (pascalName: string, options: Partial<Component> = {}) {

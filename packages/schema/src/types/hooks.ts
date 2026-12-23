@@ -346,6 +346,13 @@ export interface NuxtHooks {
    * @returns Promise
    */
   'build:manifest': (manifest: NuxtManifest) => HookResult
+  /**
+   * Called after build-time client Subresource Integrity digests have been computed,
+   * allowing modules to inspect or add integrity hashes (for example, for static files in `public/`).
+   * @param hashes Map of asset paths (relative to `buildAssetsDir`, root-relative `/...`, or full URLs) to SRI integrity strings
+   * @returns Promise
+   */
+  'csp:sriHashes': (hashes: Record<string, string>) => HookResult
 
   /**
    * Called in a production build when a bundle starts. Bundles may build concurrently, so
@@ -553,12 +560,17 @@ export interface NuxtHooks {
   /**
    * Called when the Vite server is created.
    * @param viteServer Vite development server
-   * @param env Server or client
-   * @param env.isClient Whether the server is for the client build
-   * @param env.isServer Whether the server is for the server build
+   * @param env Deprecated: Nuxt 5 creates a single Vite server for client and server, so both flags are always `true`.
+   * @param env.isClient Always `true`
+   * @param env.isServer Always `true`
    * @returns Promise
    */
-  'vite:serverCreated': (viteServer: ViteDevServer, env: { isClient: boolean, isServer: boolean }) => HookResult
+  'vite:serverCreated': (viteServer: ViteDevServer, env: {
+    /** @deprecated Nuxt 5 creates a single Vite server for client and server, so this is always `true`. */
+    isClient: boolean
+    /** @deprecated Nuxt 5 creates a single Vite server for client and server, so this is always `true`. */
+    isServer: boolean
+  }) => HookResult
   /**
    * Called after Vite server is compiled.
    * @returns Promise

@@ -2,8 +2,9 @@ import { withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
   devtools: { enabled: false },
-  experimental: {
-    staticRoutes: true,
+  routeRules: {
+    '/cached/**': { swr: 60 },
+    '/varied/**': { cache: { maxAge: 60, varies: ['x-tenant'] } },
   },
   compatibilityDate: 'latest',
 })

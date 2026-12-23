@@ -5,7 +5,7 @@ import { createRsbuild } from '@rsbuild/core'
 import { bundlerDiagnostics, resolveAllowedHosts } from '@nuxt/kit/internal'
 import { resolve } from 'pathe'
 import { joinURL } from 'ufo'
-import type { Compiler, Configuration, MultiCompiler, Stats } from 'webpack'
+import type { Compiler, Configuration, MultiCompiler } from 'webpack'
 
 import { compile, defineEventHandler, kHandled, resolveConfigs } from '../../webpack/src/webpack.ts'
 import { isSameOriginRequest } from '../../webpack/src/utils/same-origin.ts'
@@ -50,7 +50,7 @@ function createRsbuildInstance (configs: Configuration[], nuxt: Nuxt) {
     }
     const distPath = isServer && nuxt.options.dev
       ? resolve(nuxt.options.buildDir, 'dist/.rsbuild-server')
-      : config.output!.path as string
+      : config.output!.path
     environments[config.name!] = {
       output: {
         target: isServer ? 'node' : 'web',
@@ -101,7 +101,7 @@ async function startRsbuildDevServer (rsbuild: RsbuildInstance, nuxt: Nuxt) {
       let settled = false
       firstCompiles.push(new Promise<void>((resolve, reject) => {
         c.hooks.done.tap('load-resources', (stats) => {
-          nuxt.callHook('rspack:compiled', { name, compiler: c, stats: stats as Stats })
+          nuxt.callHook('rspack:compiled', { name, compiler: c, stats })
           if (!settled) {
             settled = true
             resolve()

@@ -5,6 +5,7 @@ import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it } from 'vitest'
 
 import type { NuxtApp, NuxtPage } from 'nuxt/schema'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from '../src/pages/route-patterns.ts'
 import { getRouterOptionsKeys, routerOptionsMayModifyRoutes } from '../src/pages/router-options.ts'
@@ -134,7 +135,7 @@ describe('pages module route patterns', () => {
 
       const nitro = (nuxt as any)._nitro
       nitro.options.ssrRoutes = ['/existing']
-      await nuxt.callHook('nitro:build:before', nitro)
+      await withDiagnosticsAsync(async () => { await nuxt.callHook('nitro:build:before', nitro) }, 'NUXT_B4019')
 
       expect(nitro.options.ssrRoutes).toStrictEqual([
         '/existing',
@@ -313,7 +314,7 @@ describe('collectRou3PageSources', () => {
     expect(collectRou3PageSources(pages, '/app')).toBeUndefined()
   })
 
-  it.each(['/foo/%2A', '/foo/%28bar%29', '/foo/%7Bbar%7D'])('should bail out when %s decodes to route syntax', (path) => {
+  it.each(['/foo/%2A', '/foo/%28bar%29', '/foo/%7Bbar%7D', '/foo/%3Abar'])('should bail out when %s decodes to route syntax', (path) => {
     const pages: NuxtPage[] = [
       { name: 'encoded', path, file: '/app/pages/encoded.vue' },
       { name: 'catchall', path: '/:slug(.*)*', file: '/app/pages/[...slug].vue' },

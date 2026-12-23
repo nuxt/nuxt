@@ -127,6 +127,8 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
     const nuxtApp = useNuxtApp()
     const mounted$ = shallowRef(nuxtApp.isHydrating === false)
     const instance = getCurrentInstance()!
+    instance._nuxtClientOnly = true
+    provide(clientOnlySymbol, true)
 
     if (nuxtApp.isHydrating) {
       const attrs = { ...instance.attrs }

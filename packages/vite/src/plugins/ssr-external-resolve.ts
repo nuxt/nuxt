@@ -1,10 +1,9 @@
-import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { dirname, extname, join } from 'pathe'
+import { extname } from 'pathe'
 import { createFilter } from 'vite'
 import type { DevEnvironment, FetchResult, Plugin } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
-import { parseNodeModulePath } from '@nuxt/kit/internal'
+import { parseNodeModulePath, tryGetPackageScope } from '@nuxt/kit/internal'
 
 const BARE_SPECIFIER_RE = /^(?![a-z][a-z\d+.-]*:)[^./\\]/i
 const QUERY_RE = /[?#].*$/
@@ -12,7 +11,7 @@ const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
 const EXTERNAL_EXTENSIONS = new Set(['', '.js', '.mjs', '.cjs'])
 
 type FetchModule = DevEnvironment['fetchModule']
-type PackageTypes = Map<string, Promise<boolean>>
+type PackageScopeCache = Map<string, unknown>
 type ResolveOptions = Pick<DevEnvironment['config']['resolve'], 'external' | 'noExternal'>
 
 const wrappedEnvironments = new WeakSet<DevEnvironment>()
@@ -28,7 +27,7 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
     configureServer: {
       order: 'pre',
       handler (server) {
-        const packageTypes: PackageTypes = new Map()
+        const packageCache: PackageScopeCache = new Map()
         for (const environment of Object.values(server.environments)) {
           if (environment.config.consumer !== 'server' || wrappedEnvironments.has(environment)) {
             continue
@@ -36,7 +35,7 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
           wrappedEnvironments.add(environment)
           const fetchModule = environment.fetchModule
           environment.fetchModule = function (id, importer, options) {
-            return fetchModuleWithResolve(environment, fetchModule.bind(this), id, importer, options, packageTypes)
+            return fetchModuleWithResolve(environment, fetchModule.bind(this), id, importer, options, packageCache)
           }
         }
       },
@@ -50,7 +49,7 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
  * in a package that is not `noExternal`, is loaded as an external file, and any other result is
  * inlined.
  */
-export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 'pluginContainer' | 'config'>, fetchModule: FetchModule, id: string, importer: string | undefined, options: Parameters<FetchModule>[2], packageTypes: PackageTypes = new Map()): Promise<FetchResult> {
+export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 'pluginContainer' | 'config'>, fetchModule: FetchModule, id: string, importer: string | undefined, options: Parameters<FetchModule>[2], packageCache: PackageScopeCache = new Map()): Promise<FetchResult> {
   if (!importer || !BARE_SPECIFIER_RE.test(id)) {
     return fetchModule(id, importer, options)
   }
@@ -66,7 +65,7 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   }
   return {
     externalize: pathToFileURL(file).href,
-    type: await isESM(file, packageTypes) ? 'module' : 'commonjs',
+    type: isESM(file, packageCache) ? 'module' : 'commonjs',
   }
 }
 
@@ -76,19 +75,8 @@ function isNoExternal ({ external, noExternal }: ResolveOptions, packageName: st
   return !createFilter(undefined, noExternal, { resolve: false })(packageName)
 }
 
-function isESM (file: string, packageTypes: PackageTypes): Promise<boolean> | boolean {
+function isESM (file: string, cache: PackageScopeCache): boolean {
   if (file.endsWith('.mjs')) { return true }
   if (file.endsWith('.cjs')) { return false }
-  return isModulePackage(dirname(file), packageTypes)
-}
-
-function isModulePackage (dir: string, packageTypes: PackageTypes): Promise<boolean> {
-  let type = packageTypes.get(dir)
-  if (!type) {
-    type = readFile(join(dir, 'package.json'), 'utf8')
-      .then(json => JSON.parse(json).type === 'module')
-      .catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' && dirname(dir) !== dir && isModulePackage(dirname(dir), packageTypes))
-    packageTypes.set(dir, type)
-  }
-  return type
+  return tryGetPackageScope(file, { cache })?.type === 'module'
 }

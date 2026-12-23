@@ -1,24 +1,31 @@
 import { existsSync } from 'node:fs'
 import type { EventType } from '@parcel/watcher'
 import type { FSWatcher } from 'chokidar'
-import { createIsIgnored, directoryToURL, getAddDependencyCommand, getLayerDirectories, importModule, isIgnored, recoverThrottledChanges, useNuxt, writeTypes } from '@nuxt/kit'
-import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
+import { createIsIgnored, directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, importModule, recoverThrottledChanges, writeTypes } from '@nuxt/kit'
+import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics, isBuildCacheEnabled, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
+import { consola } from 'consola'
 import { debounce } from 'perfect-debounce'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 
 import { isDirectory } from '../utils.ts'
-import { generateApp as _generateApp, assertNoCircularPluginDependencies, createApp, invalidateAppStructure } from './app.ts'
+import { generateApp as _generateApp, assertNoCircularPluginDependencies, clearPluginSourceCache, createApp, invalidateAppStructure } from './app.ts'
 import { checkForExternalConfigurationFiles } from './external-config-files.ts'
 import { createChangedFileFilter } from './template-dependencies.ts'
-import { cleanupCaches, getVueHash } from './cache.ts'
+import { BuildInputsPlugin, cleanupCaches, getVueHash, recordBundlerInputs, replaceRestoredBuildId } from './cache.ts'
+import { clearParseCache } from './utils/parse.ts'
 import type { Nuxt, NuxtBuilder, NuxtHooks } from 'nuxt/schema'
 
-export async function build (nuxt: Nuxt): Promise<void> {
+export function build (nuxt: Nuxt): Promise<void> {
+  return nuxt.runWithContext(() => buildNuxt(nuxt))
+}
+
+async function buildNuxt (nuxt: Nuxt): Promise<void> {
   const builderPromise = nuxt.options._prepare ? undefined : resolveBuilder(nuxt)
   builderPromise?.catch(() => {})
 
-  await ensureGeneratedTsConfigs(nuxt)
+  const tsConfigsPromise = ensureGeneratedTsConfigs(nuxt)
+  tsConfigsPromise.catch(() => {})
 
   nuxt._perf?.startPhase('app:generate')
   const app = createApp(nuxt)
@@ -32,25 +39,28 @@ export async function build (nuxt: Nuxt): Promise<void> {
     writes.add(p)
     try { await p } finally { writes.delete(p) }
   }
-  const generateApp = debounce(() => _generateApp(nuxt, app), undefined, { leading: true })
-  await generateApp()
+  try {
+    await _generateApp(nuxt, app)
+  } catch (error) {
+    await tsConfigsPromise.catch(() => {})
+    throw error
+  }
   nuxt._perf?.endPhase('app:generate')
 
+  await tsConfigsPromise
+
   if (!nuxt.options.dev && !nuxt.options._prepare) {
-    await assertNoCircularPluginDependencies(nuxt, app.plugins)
+    try {
+      await assertNoCircularPluginDependencies(nuxt, app.plugins)
+    } finally {
+      clearPluginSourceCache(nuxt)
+    }
   }
 
   const builder = await builderPromise
 
   if (nuxt.options.dev) {
-    if (nuxt.options.experimental.watcher === 'builder' && builder?.setupWatcher) {
-      await builder.setupWatcher(nuxt)
-    } else {
-      if (nuxt.options.experimental.watcher === 'builder') {
-        buildDiagnostics.NUXT_B1020()
-      }
-      watch(nuxt)
-    }
+    const generateApp = debounce(() => _generateApp(nuxt, app), undefined, { leading: true })
     nuxt.hook('close', async () => {
       closing = true
       generateApp.cancel()
@@ -94,10 +104,24 @@ export async function build (nuxt: Nuxt): Promise<void> {
       invalidateAppStructure(nuxt)
       return track(() => generateApp())
     })
+    if (nuxt.options.experimental.watcher === 'builder' && builder?.setupWatcher) {
+      await builder.setupWatcher(nuxt)
+    } else {
+      if (nuxt.options.experimental.watcher === 'builder') {
+        buildDiagnostics.NUXT_B1020()
+      }
+      await watch(nuxt)
+    }
   }
 
-  if (!nuxt.options._prepare && !nuxt.options.dev && nuxt.options.experimental.buildCache) {
-    const { restoreCache, collectCache, clientCachePlugin } = await getVueHash(nuxt)
+  const cache = isBuildCacheEnabled(nuxt)
+    ? await getVueHash(nuxt).catch(async (error) => {
+        consola.warn('Failed to read the build cache.', error)
+        await replaceRestoredBuildId(nuxt)
+      })
+    : undefined
+  if (cache) {
+    const { restoreCache, collectCache, collectServerCache, refreshSsrCache, isClientRebuilt, clientCachePlugins } = cache
     const hit = await restoreCache()
 
     if (hit && useServerBuild(nuxt).buildsSeparately) {
@@ -107,18 +131,23 @@ export async function build (nuxt: Nuxt): Promise<void> {
       return
     }
 
+    // Registered at the root rather than with `addVitePlugin`, which scopes plugins to the client
+    // and ssr environments, where an app-level `buildApp` hook is never called.
+    nuxt.options.vite.plugins.push(BuildInputsPlugin(nuxt))
+    recordBundlerInputs(nuxt)
     if (!useServerBuild(nuxt).buildsSeparately) {
-      // nitro only builds as part of the vite build, so a cache hit still has
-      // to run it. The plugin is registered at the root rather than with
-      // `addVitePlugin`, which in this path scopes plugins to the client and
-      // ssr environments, where its app-level `buildApp` hook is never called.
-      nuxt.options.vite.plugins.push(clientCachePlugin({ restore: hit }))
+      // the server builder builds as part of the vite build, so a cache hit still has to run it
+      nuxt.options.vite.plugins.push(...clientCachePlugins({ restore: hit }))
     }
 
-    if (!hit) {
-      nuxt.hooks.hookOnce('build:done', () => collectCache())
-      nuxt.hooks.hookOnce('close', () => cleanupCaches(nuxt))
-    }
+    nuxt.hooks.hookOnce('build:done', async () => {
+      try {
+        await Promise.all([hit && !isClientRebuilt() ? refreshSsrCache() : collectCache(), collectServerCache()])
+      } catch (error) {
+        consola.warn('Failed to write the build cache.', error)
+      }
+    })
+    nuxt.hooks.hookOnce('close', () => cleanupCaches(nuxt).catch(() => {}))
   }
 
   await nuxt.callHook('build:before')
@@ -135,7 +164,13 @@ export async function build (nuxt: Nuxt): Promise<void> {
   }
 
   nuxt._perf?.startPhase('build:bundle')
-  await builder?.bundle(nuxt)
+  try {
+    await builder?.bundle(nuxt)
+  } finally {
+    if (!nuxt.options.dev) {
+      clearParseCache()
+    }
+  }
   nuxt._perf?.endPhase('build:bundle')
 
   // release hooks that will never fire again.
@@ -195,22 +230,33 @@ function onWatchEvent (watcher: FSWatcher, callback: (event: WatchEvent, path: s
 
 async function watch (nuxt: Nuxt) {
   if (nuxt.options.experimental.watcher === 'parcel') {
-    const success = await createParcelWatcher()
+    const success = await createParcelWatcher(nuxt)
     if (success) { return }
   }
 
-  const { watch: chokidarWatch } = await import('chokidar')
-  if (nuxt.options.experimental.watcher === 'chokidar') {
-    return createWatcher(chokidarWatch)
+  if (!await ensureDependencyInstalled('chokidar', {
+    rootDir: nuxt.options.rootDir,
+    searchPaths: nuxt.options.modulesDir,
+    from: import.meta.url,
+  })) {
+    buildDiagnostics.NUXT_B1041({ installCommand: await getAddDependencyCommand('chokidar', nuxt.options.rootDir, { dev: true }) })
+    return
   }
 
-  return createGranularWatcher(chokidarWatch)
+  const { watch: chokidarWatch } = await import('chokidar')
+    .catch(() => importModule<typeof import('chokidar')>('chokidar', {
+      url: [nuxt.options.rootDir, ...nuxt.options.modulesDir].map(d => directoryToURL(d)),
+    }))
+  if (nuxt.options.experimental.watcher === 'chokidar') {
+    return createWatcher(nuxt, chokidarWatch)
+  }
+
+  return createGranularWatcher(nuxt, chokidarWatch)
 }
 
 type ChokidarWatch = typeof import('chokidar').watch
 
-function createWatcher (chokidarWatch: ChokidarWatch) {
-  const nuxt = useNuxt()
+function createWatcher (nuxt: Nuxt, chokidarWatch: ChokidarWatch) {
   const isIgnored = createIsIgnored(nuxt)
 
   const layerDirs = getLayerDirectories(nuxt)
@@ -251,8 +297,7 @@ function createWatcher (chokidarWatch: ChokidarWatch) {
   })
 }
 
-function createGranularWatcher (chokidarWatch: ChokidarWatch) {
-  const nuxt = useNuxt()
+function createGranularWatcher (nuxt: Nuxt, chokidarWatch: ChokidarWatch) {
   const isIgnored = createIsIgnored(nuxt)
 
   if (nuxt.options.debug && nuxt.options.debug.watchers) {
@@ -308,8 +353,8 @@ function createGranularWatcher (chokidarWatch: ChokidarWatch) {
   }
 }
 
-async function createParcelWatcher () {
-  const nuxt = useNuxt()
+async function createParcelWatcher (nuxt: Nuxt) {
+  const isIgnored = createIsIgnored(nuxt)
   if (nuxt.options.debug && nuxt.options.debug.watchers) {
     // eslint-disable-next-line no-console
     console.time('[nuxt] builder:parcel:watch')
@@ -355,6 +400,15 @@ async function resolveBuilder (nuxt: Nuxt): Promise<NuxtBuilder> {
   const source = typeof nuxt.options.builder === 'string'
     ? await loadBuilder(nuxt, nuxt.options.builder)
     : nuxt.options.builder
+  let preloadPromise: Promise<unknown> | undefined
+  if ('preload' in source && typeof source.preload === 'function') {
+    try {
+      preloadPromise = Promise.resolve(source.preload())
+    } catch (error) {
+      preloadPromise = Promise.reject(error)
+    }
+    preloadPromise.catch(() => {})
+  }
   nuxt._perf?.endPhase('builder:import')
 
   // Wrap `bundle` so the `build:error` hook fires for any builder, including
@@ -363,6 +417,7 @@ async function resolveBuilder (nuxt: Nuxt): Promise<NuxtBuilder> {
     ...source,
     async bundle (nuxt) {
       try {
+        await preloadPromise
         await source.bundle(nuxt)
       } catch (error: any) {
         await nuxt.callHook('build:error', error)
@@ -435,6 +490,7 @@ function clearBuildHooks (nuxt: Nuxt): void {
 }
 
 export function resolvePathsToWatch (nuxt: Nuxt, opts: { parentDirectories?: boolean } = {}): Set<string> {
+  const isIgnored = createIsIgnored(nuxt)
   const pathsToWatch = new Set<string>()
   for (const dirs of getLayerDirectories(nuxt)) {
     if (!isIgnored(dirs.app)) {

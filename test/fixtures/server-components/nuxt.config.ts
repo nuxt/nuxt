@@ -7,9 +7,7 @@ export default withMatrix({
     '/redirected-server-page': { redirect: '/server-page' },
   },
   experimental: {
-    componentIslands: {
-      selectiveClient: 'deep',
-    },
+    componentIslands: { remoteIsland: true },
     runtimeBaseURL: true,
   },
   nitro: {

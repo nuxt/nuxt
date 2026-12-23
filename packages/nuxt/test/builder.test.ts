@@ -1,13 +1,17 @@
 import { rmSync, writeFileSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 
 import type { FSWatcher } from 'vite'
 import type { Nuxt, ResolvedNuxtTemplate } from 'nuxt/schema'
 import { join, relative, resolve } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
 
+import { captureConsole } from '../../../test/capture-console.ts'
+import type { ConsoleCapture } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 import { resolvePathsToWatch } from '../src/core/builder.ts'
 
 describe('builder:watch', { concurrent: false, timeout: 60_000 }, async () => {
@@ -246,10 +250,8 @@ describe('builder:watch', { concurrent: false, timeout: 60_000 }, async () => {
     })
 
     let viteWatcher: FSWatcher | undefined
-    nuxt.hook('vite:serverCreated', (server, { isClient }) => {
-      if (isClient) {
-        viteWatcher = server.watcher
-      }
+    nuxt.hook('vite:serverCreated', (server) => {
+      viteWatcher = server.watcher
     })
 
     await build(nuxt)
@@ -276,15 +278,19 @@ describe('builder:watch', { concurrent: false, timeout: 60_000 }, async () => {
 
 describe('plugin dependencies', { timeout: 60_000 }, async () => {
   const rootDir = join(await findWorkspaceDir(), '.test/plugin-dependencies/project')
+  let logs: ConsoleCapture
   beforeEach(async () => {
     await rm(rootDir, { recursive: true, force: true })
     await mkdir(join(rootDir, 'node_modules'), { recursive: true })
     await mkdir(join(rootDir, 'app/plugins'), { recursive: true })
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    logs = captureConsole()
+  })
+
+  afterEach(() => {
+    logs.restore()
   })
 
   afterAll(async () => {
-    vi.restoreAllMocks()
     await rm(resolve(rootDir, '..'), { recursive: true, force: true, maxRetries: 3 })
   })
 
@@ -307,6 +313,7 @@ describe('plugin dependencies', { timeout: 60_000 }, async () => {
 
   it('fails a production build when plugins depend on each other in a cycle', async () => {
     await buildWith(cycle, false, result => expect(result).rejects.toThrow(/Circular dependency detected in plugins: a -> b -> a\./))
+    logs.expectDiagnostics('NUXT_B2009')
   })
 
   it('ignores the dependency that closes a cycle in `nuxt prepare`', async () => {
@@ -316,14 +323,14 @@ describe('plugin dependencies', { timeout: 60_000 }, async () => {
       expect(contents.indexOf('/plugins/b.ts')).toBeGreaterThan(-1)
       expect(contents.indexOf('/plugins/b.ts')).toBeLessThan(contents.indexOf('/plugins/a.ts'))
     })
+    logs.expectDiagnostics(['NUXT_B2009', 'NUXT_B2009'])
   })
 
   it('builds for production with a warning when plugin metadata cannot be statically analysed', async () => {
-    const warn = vi.mocked(console.warn)
     await buildWith({
       'dynamic.ts': 'const createPlugin = (name: string) => ({ name, setup () {} })\nexport default defineNuxtPlugin(createPlugin(\'dynamic\'))\n',
     }, false, result => expect(result).resolves.toBeUndefined())
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[NUXT_B2013\] The plugin passed to `defineNuxtPlugin` is a `CallExpression`[\s\S]*sources: \S*dynamic\.ts$/))
+    expect(logs.messages()).toEqual([expect.stringMatching(/^\[NUXT_B2013\] The plugin passed to `defineNuxtPlugin` is a `CallExpression`[\s\S]*sources: \S*dynamic\.ts$/)])
   })
 })
 
@@ -370,5 +377,204 @@ describe('resolvePathsToWatch', () => {
   it('keeps a watched path that is listed twice', () => {
     const paths = resolvePathsToWatch(createStubNuxt(['../../foo-bar', '../../foo-bar']))
     expect([...paths].filter(path => path.startsWith('/x/foo-bar'))).toEqual(['/x/foo-bar'])
+  })
+})
+
+describe('cold build type generation', { timeout: 60_000 }, () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.restore()
+    logs.expectNoLogs()
+  })
+
+  it('overlaps cold type generation with templates and finishes writing tsconfigs before bundling', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-types-overlap-'))
+    await linkWorkspacePackages(root)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let templatesStarted = false
+    let bundled = false
+    const nuxt = await loadNuxt({
+      cwd: root,
+      ready: true,
+      overrides: {
+        dev: false,
+        devtools: { enabled: false },
+        experimental: { buildCache: false },
+        builder: {
+          meta: { serverEnvironment: true },
+          async bundle (nuxt) {
+            const config = JSON.parse(await readFile(join(nuxt.options.typesDir, 'tsconfig.app.json'), 'utf8'))
+            expect(config.compilerOptions.paths['#overlap-probe']).toEqual(['./overlap-probe'])
+            bundled = true
+          },
+        },
+      },
+    })
+    let typesStarted = false
+    nuxt.hook('prepare:types', async ({ tsConfig }) => {
+      typesStarted = true
+      await gate
+      tsConfig.compilerOptions ||= {}
+      tsConfig.compilerOptions.paths ||= {}
+      tsConfig.compilerOptions.paths['#overlap-probe'] = ['./overlap-probe']
+    })
+    nuxt.hook('app:templates', async () => {
+      await vi.waitFor(() => expect(typesStarted).toBe(true))
+      templatesStarted = true
+    })
+    const building = build(nuxt)
+    building.catch(() => {})
+    try {
+      try {
+        await vi.waitFor(() => expect(templatesStarted).toBe(true))
+        expect(bundled).toBe(false)
+      } finally {
+        release()
+        await building
+      }
+      expect(bundled).toBe(true)
+    } finally {
+      await nuxt.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('overlaps builder preload with templates before bundling', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-builder-preload-'))
+    await linkWorkspacePackages(root)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let started = false
+    let finished = false
+    let templatesStarted = false
+    let bundled = false
+    const builder = {
+      meta: { serverEnvironment: true },
+      async preload () {
+        started = true
+        await gate
+        finished = true
+      },
+      bundle () {
+        expect(finished).toBe(true)
+        bundled = true
+        return Promise.resolve()
+      },
+    }
+    const nuxt = await loadNuxt({
+      cwd: root,
+      ready: true,
+      overrides: {
+        dev: false,
+        devtools: { enabled: false },
+        experimental: { buildCache: false },
+        builder,
+      },
+    })
+    nuxt.hook('app:templates', () => { templatesStarted = true })
+    const building = build(nuxt)
+    building.catch(() => {})
+    try {
+      try {
+        await vi.waitFor(() => expect(templatesStarted).toBe(true))
+        expect(started).toBe(true)
+        expect(finished).toBe(false)
+        expect(bundled).toBe(false)
+      } finally {
+        release()
+        await building
+      }
+      expect(bundled).toBe(true)
+    } finally {
+      await nuxt.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a builder preload failure through build:error', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-preload-error-'))
+    await linkWorkspacePackages(root)
+    const failure = new Error('implementation import failed')
+    const errors: unknown[] = []
+    const nuxt = await loadNuxt({
+      cwd: root,
+      ready: true,
+      overrides: {
+        dev: false,
+        devtools: { enabled: false },
+        experimental: { buildCache: false },
+        builder: {
+          meta: { serverEnvironment: true },
+          preload: () => Promise.reject(failure),
+          bundle: () => Promise.resolve(),
+        } as any,
+      },
+    })
+    nuxt.hook('build:error', (error) => { errors.push(error) })
+    try {
+      await expect(build(nuxt)).rejects.toThrow('implementation import failed')
+      expect(errors).toEqual([failure])
+    } finally {
+      await nuxt.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('waits for pending cold type generation to settle before rejecting when app generation fails', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-types-error-settle-'))
+    await linkWorkspacePackages(root)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let typesStarted = false
+    let typesSettled = false
+    let appResolveThrew = false
+    let buildSettled = false
+    const nuxt = await loadNuxt({
+      cwd: root,
+      ready: true,
+      overrides: {
+        dev: false,
+        devtools: { enabled: false },
+        experimental: { buildCache: false },
+        builder: {
+          meta: { serverEnvironment: true },
+          bundle: () => Promise.resolve(),
+        },
+      },
+    })
+    nuxt.hook('prepare:types', async () => {
+      typesStarted = true
+      await gate
+      typesSettled = true
+    })
+    nuxt.hook('app:resolve', async () => {
+      await vi.waitFor(() => expect(typesStarted).toBe(true), { timeout: 10_000 })
+      appResolveThrew = true
+      throw new Error('app resolve failed')
+    })
+    const building = build(nuxt).then(
+      () => { buildSettled = true },
+      (err) => {
+        buildSettled = true
+        throw err
+      },
+    )
+    building.catch(() => {})
+    try {
+      await vi.waitFor(() => expect(appResolveThrew).toBe(true), { timeout: 10_000 })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(buildSettled).toBe(false)
+      release()
+      await expect(building).rejects.toThrow('app resolve failed')
+      expect(typesSettled).toBe(true)
+    } finally {
+      release()
+      await nuxt.close()
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

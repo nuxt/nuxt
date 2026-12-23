@@ -16,13 +16,15 @@ function conflictsWithin (segments: string[], name: string, index: number): bool
  * Rename dynamic segments in route rule keys, in place, so sibling segments share a single name.
  * `radix3` keys dynamic segments without their placeholder name, so `/:slug/about` and
  * `/:locale/:slug/about` collide and one silently loses its rules. Rule objects are not mutated:
- * a rule whose `redirect` or `proxy` target is rewritten is replaced with a copy.
+ * a rule whose `redirect` or `proxy` target is rewritten is replaced with a copy. Returns the key
+ * each original key was renamed to.
  *
  * @internal
  */
-export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record<string, any>>): void {
+export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record<string, any>>): Map<string, string> {
   const unifiedNames = new Map<string, string>()
   const unified: Array<[string, Record<string, any>]> = []
+  const keys = new Map<string, string>()
   let renamed = false
 
   for (const [route, original] of Object.entries(routeRules)) {
@@ -59,9 +61,10 @@ export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record
     const key = segments.join('/')
     renamed ||= key !== route
     unified.push([key, rules])
+    keys.set(route, key)
   }
 
-  if (!renamed) { return }
+  if (!renamed) { return keys }
 
   for (const route of Object.keys(routeRules)) {
     delete routeRules[route]
@@ -69,4 +72,5 @@ export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record
   for (const [route, rules] of unified) {
     routeRules[route] = route in routeRules ? defu(rules, routeRules[route]) : rules
   }
+  return keys
 }

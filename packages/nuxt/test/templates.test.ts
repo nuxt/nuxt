@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { relative, resolve } from 'pathe'
+import { join, relative, resolve } from 'pathe'
 import ts from 'typescript'
 
 // `templates.ts` re-imports `./app.ts`, which reads `defaultTemplates.*` at
@@ -8,7 +10,7 @@ import ts from 'typescript'
 // it does in production; otherwise the test would see partially-initialised
 // exports and crash before any assertions run.
 import '../src/core/app.ts'
-import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchTemplate, inlineAppConfigTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
+import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchTemplate, inlineAppConfigTemplate, nuxtConfigTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
 
 import type { Nuxt, NuxtApp, NuxtPlugin } from 'nuxt/schema'
 import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
@@ -263,7 +265,7 @@ describe('dollarFetchTemplate', () => {
 
     expect(contents).toMatch(/import \{ fetch \} from "\/runtime\/fetch\.mjs"/)
     expect(contents).toMatch(/import \{ createFetch \} from "\/[^"]*ofetch[^"]*"/)
-    expect(contents).toMatch(/createFetch\(\{\s*fetch,/)
+    expect(contents).toMatch(/createFetch\(\{\s*fetch\s*\}/)
   })
 
   it('falls back to `ofetch` when the server runtime declares no `fetch` module', async () => {
@@ -276,7 +278,158 @@ describe('dollarFetchTemplate', () => {
     expect(contents).not.toMatch(/import \{ fetch \}/)
     expect(contents).not.toMatch(/createFetch/)
     expect(contents).toMatch(/import \{ \$fetch as _\$fetch \} from "\/[^"]*ofetch[^"]*"/)
-    expect(contents).toMatch(/globalThis\.\$fetch = _\$fetch\.create\(\{\s*baseURL: baseURL\(\)/)
+    expect(contents).toMatch(/globalThis\.\$fetch = _\$fetch\.create\(/)
+  })
+
+  it.each([
+    ['build-time baseURL', { app: { baseURL: '/prefix/', buildAssetsDir: '/_nuxt/', cdnURL: '' } }],
+    ['runtime baseURL', { experimental: { runtimeBaseURL: true } }],
+  ])('leaves absolute URLs unprefixed and prefixes near-miss paths with %s', async (_label, overrides) => {
+    const { createFetch } = await import('ofetch')
+    const contents = await dollarFetchTemplate.getContents!({
+      nuxt: makeNuxt(overrides, { runtime: { fetch: '/runtime/fetch.mjs', runtimeConfig: '/runtime/config.mjs' } }),
+      app: makeApp(),
+      options: {},
+    })
+    const source = contents
+      .replace(/^import .*$/gm, '')
+      .replace(/\bexport /g, '')
+
+    const requests: Array<{ input: unknown, context?: unknown }> = []
+    const fetch = (input: unknown, _init?: unknown, context?: unknown) => {
+      requests.push({ input, context })
+      return Promise.resolve(Response.json({}))
+    }
+    const previous = Object.getOwnPropertyDescriptor(globalThis, '$fetch')
+    delete (globalThis as { $fetch?: unknown }).$fetch
+    onTestFinished(() => {
+      delete (globalThis as { $fetch?: unknown }).$fetch
+      if (previous) {
+        Object.defineProperty(globalThis, '$fetch', previous)
+      }
+    })
+
+    const $fetch = new Function('createFetch', 'baseURL', 'fetch', `${source}\nreturn $fetch`)(createFetch, () => '/prefix/', fetch) as typeof globalThis.$fetch
+
+    await $fetch('https://example.com/x')
+    await $fetch('//example.com/x')
+    await $fetch('/\\example.com/x')
+    await $fetch('/prefixed/x')
+    await $fetch('/prefix/x')
+    await $fetch('/prefix#hash')
+    await $fetch('/api/x')
+    await $fetch('/api/x', { baseURL: '/other/' })
+    await $fetch('/api/x', { baseURL: '' })
+
+    expect(requests.map(r => r.input)).toEqual([
+      'https://example.com/x',
+      '//example.com/x',
+      '/\\example.com/x',
+      '/prefix/prefixed/x',
+      '/prefix/x',
+      '/prefix#hash',
+      '/prefix/api/x',
+      '/other/api/x',
+      '/api/x',
+    ])
+
+    requests.length = 0
+    const base = $fetch as unknown as { create: (defaults: object, options: object) => typeof globalThis.$fetch, native: (...args: unknown[]) => Promise<Response> }
+    const requestFetch = base.create({}, { fetch: (request: unknown, options: unknown) => base.native(request, options, { marker: 'forwarded' }) })
+    await requestFetch('https://example.com/x')
+    await requestFetch('/prefixed/x')
+
+    expect(requests).toEqual([
+      { input: 'https://example.com/x', context: { marker: 'forwarded' } },
+      { input: '/prefix/prefixed/x', context: { marker: 'forwarded' } },
+    ])
+  })
+
+  it('leaves absolute URLs unprefixed and prefixes near-miss paths in the fallback branch', async () => {
+    const { createFetch } = await import('ofetch')
+    const contents = await dollarFetchTemplate.getContents!({
+      nuxt: makeNuxt({ app: { baseURL: '/prefix/', buildAssetsDir: '/_nuxt/', cdnURL: '' } }, { runtime: { runtimeConfig: 'nitropack/runtime' } }),
+      app: makeApp(),
+      options: {},
+    })
+    const source = contents
+      .replace(/^import .*$/gm, '')
+      .replace(/\bexport /g, '')
+
+    const requests: unknown[] = []
+    const _$fetch = createFetch({
+      fetch: ((input: unknown) => {
+        requests.push(input)
+        return Promise.resolve(Response.json({}))
+      }) as typeof globalThis.fetch,
+    })
+    const previous = Object.getOwnPropertyDescriptor(globalThis, '$fetch')
+    delete (globalThis as { $fetch?: unknown }).$fetch
+    onTestFinished(() => {
+      delete (globalThis as { $fetch?: unknown }).$fetch
+      if (previous) {
+        Object.defineProperty(globalThis, '$fetch', previous)
+      }
+    })
+
+    const $fetch = new Function('_$fetch', 'baseURL', `${source}\nreturn $fetch`)(_$fetch, () => '/prefix/') as typeof globalThis.$fetch
+
+    await $fetch('https://example.com/x')
+    await $fetch('//example.com/x')
+    await $fetch('/prefixed/x')
+    await $fetch('/prefix/x')
+    await $fetch('/prefix#hash')
+    await $fetch('/api/x', { baseURL: '' })
+
+    expect(requests).toEqual([
+      'https://example.com/x',
+      '//example.com/x',
+      '/prefix/prefixed/x',
+      '/prefix/x',
+      '/prefix#hash',
+      '/api/x',
+    ])
+  })
+})
+
+describe('dollarFetchClientTemplate', () => {
+  it('leaves absolute URLs unprefixed and prefixes near-miss paths when `baseURL` is set', async () => {
+    const { createFetch } = await import('ofetch')
+    const contents = await dollarFetchClientTemplate.getContents!({
+      nuxt: makeNuxt({ app: { baseURL: '/prefix/', buildAssetsDir: '/_nuxt/', cdnURL: '' } }),
+      app: makeApp(),
+      options: {},
+    })
+    const source = contents
+      .replace(/^import .*$/gm, '')
+      .replace(/\bexport /g, '')
+      .replace(/import\.meta\.test/g, 'false')
+
+    const requests: unknown[] = []
+    const _$fetch = createFetch({
+      fetch: ((input: unknown) => {
+        requests.push(input)
+        return Promise.resolve(Response.json({}))
+      }) as typeof globalThis.fetch,
+    })
+
+    const $fetch = new Function('_$fetch', 'baseURL', `${source}\nreturn $fetch`)(_$fetch, () => '/prefix/') as typeof globalThis.$fetch
+
+    await $fetch('https://example.com/x')
+    await $fetch('//example.com/x')
+    await $fetch('/prefixed/x')
+    await $fetch('/prefix/x')
+    await $fetch('/prefix#hash')
+    await $fetch('/api/x', { baseURL: '' })
+
+    expect(requests).toEqual([
+      'https://example.com/x',
+      '//example.com/x',
+      '/prefix/prefixed/x',
+      '/prefix/x',
+      '/prefix#hash',
+      '/api/x',
+    ])
   })
 })
 
@@ -309,6 +462,162 @@ describe('schemaNodeTemplate', () => {
     expect(block('NuxtOptions')).toContain('["myModule"]: ')
     expect(block('NuxtConfig')).toContain('["devtools"]?: ')
     expect(block('NuxtConfig')).toContain('["telemetry"]?: ')
+  })
+
+  it('imports a module that only resolves from a layer by a path relative to the types directory', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-layer-module-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+
+    const layerModDir = join(rootDir, 'layers/base/node_modules/layer-only')
+    await mkdir(join(layerModDir, 'dist'), { recursive: true })
+    await writeFile(join(layerModDir, 'package.json'), JSON.stringify({ name: 'layer-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }))
+    await writeFile(join(layerModDir, 'dist/module.mjs'), 'export default {}')
+    await writeFile(join(layerModDir, 'dist/module.d.mts'), `import type { NuxtModule } from '@nuxt/schema'
+export interface Options { classSuffix: string }
+declare const mod: NuxtModule<Options, Options, false>
+export default mod
+`)
+
+    const legacyModDir = join(rootDir, 'layers/base/node_modules/legacy-only')
+    await mkdir(join(legacyModDir, 'dist'), { recursive: true })
+    await mkdir(join(legacyModDir, 'types'), { recursive: true })
+    await writeFile(join(legacyModDir, 'package.json'), JSON.stringify({ name: 'legacy-only', main: './dist/module.mjs', types: './types/index.d.ts' }))
+    await writeFile(join(legacyModDir, 'dist/module.mjs'), 'export default {}')
+    await writeFile(join(legacyModDir, 'types/index.d.ts'), `import type { NuxtModule } from '@nuxt/schema'
+export interface LegacyOptions { enabled: boolean }
+declare const mod: NuxtModule<LegacyOptions, LegacyOptions, false>
+export default mod
+`)
+
+    const subpathModDir = join(rootDir, 'layers/base/node_modules/subpath-only')
+    await mkdir(join(subpathModDir, 'dist'), { recursive: true })
+    await writeFile(join(subpathModDir, 'package.json'), JSON.stringify({ name: 'subpath-only', type: 'module', exports: { './nuxt': { import: './dist/nuxt.mjs', types: './dist/nuxt.d.mts' } } }))
+    await writeFile(join(subpathModDir, 'dist/nuxt.mjs'), 'export default {}')
+    await writeFile(join(subpathModDir, 'dist/nuxt.d.mts'), `import type { NuxtModule } from '@nuxt/schema'
+export interface SubpathOptions { prefix: string }
+declare const mod: NuxtModule<SubpathOptions, SubpathOptions, false>
+export default mod
+`)
+
+    const linkedSourceDir = join(rootDir, 'packages/linked-only')
+    await mkdir(join(linkedSourceDir, 'dist'), { recursive: true })
+    await writeFile(join(linkedSourceDir, 'package.json'), JSON.stringify({ name: 'linked-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }))
+    await writeFile(join(linkedSourceDir, 'dist/module.mjs'), 'export default {}')
+    await writeFile(join(linkedSourceDir, 'dist/module.d.mts'), `import type { NuxtModule } from '@nuxt/schema'
+export interface LinkedOptions { count: number }
+declare const mod: NuxtModule<LinkedOptions, LinkedOptions, false>
+export default mod
+`)
+    await symlink(linkedSourceDir, join(rootDir, 'layers/base/node_modules/linked-only'), 'junction')
+
+    await mkdir(join(rootDir, 'node_modules/root-module'), { recursive: true })
+    await writeFile(join(rootDir, 'node_modules/root-module/package.json'), JSON.stringify({ name: 'root-module', type: 'module', exports: { '.': { types: './index.d.ts', import: './index.js' } } }))
+    await writeFile(join(rootDir, 'node_modules/root-module/index.js'), 'export default {}')
+    await writeFile(join(rootDir, 'node_modules/root-module/index.d.ts'), `import type { NuxtModule } from '@nuxt/schema'
+declare const mod: NuxtModule<{ rootFlag: boolean }, { rootFlag: boolean }, false>
+export default mod
+`)
+
+    const _installedModules = [
+      { meta: { name: 'layer-only', configKey: 'layerOnly' }, entryPath: 'layer-only', resolvedPath: join(layerModDir, 'dist/module.mjs') },
+      { meta: { name: 'legacy-only', configKey: 'legacyOnly', rawPath: 'legacy-only' }, entryPath: 'legacy-only/dist/module.mjs', resolvedPath: join(legacyModDir, 'dist/module.mjs') },
+      { meta: { name: 'subpath-only', configKey: 'subpathOnly' }, entryPath: 'subpath-only/nuxt', resolvedPath: join(subpathModDir, 'dist/nuxt.mjs') },
+      { meta: { name: 'linked-only', configKey: 'linkedOnly' }, entryPath: 'linked-only', resolvedPath: join(linkedSourceDir, 'dist/module.mjs') },
+      { meta: { name: 'root-module', configKey: 'rootModule' }, entryPath: 'root-module', resolvedPath: join(rootDir, 'node_modules/root-module/index.js') },
+    ]
+    const contents = await schemaNodeTemplate.getContents!({
+      nuxt: makeNuxt({ rootDir, buildDir: join(rootDir, '.nuxt'), modulesDir: [join(rootDir, 'node_modules'), join(rootDir, 'layers/base/node_modules')], extensions: ['.ts'], _installedModules } as unknown as Partial<Nuxt['options']>),
+      app: makeApp(),
+      options: {},
+    })
+    expect(contents).toContain('typeof import("../../layers/base/node_modules/layer-only/dist/module.d.mts")')
+    expect(contents).toContain('typeof import("../../layers/base/node_modules/legacy-only/types/index.d.ts")')
+    expect(contents).toContain('typeof import("../../layers/base/node_modules/subpath-only/dist/nuxt.d.mts")')
+    expect(contents).not.toContain('typeof import("layer-only")')
+    expect(contents).not.toContain('typeof import("legacy-only/dist/module.mjs")')
+    expect(contents).not.toContain('typeof import("subpath-only/nuxt")')
+    expect(contents).not.toContain('typeof import("linked-only")')
+    expect(contents).toContain('typeof import("root-module")')
+    expect(contents).toContain('Configuration for `layer-only`')
+    expect(contents).toContain('@see https://www.npmjs.com/package/layer-only')
+    expect(contents).toContain('["layer-only", Exclude<NuxtConfig["layerOnly"], boolean>]')
+    expect(contents).toContain('["legacy-only", Exclude<NuxtConfig["legacyOnly"], boolean>]')
+    expect(contents).toContain('["subpath-only/nuxt", Exclude<NuxtConfig["subpathOnly"], boolean>]')
+    expect(contents).toContain('["linked-only", Exclude<NuxtConfig["linkedOnly"], boolean>]')
+
+    const typesDir = join(rootDir, '.nuxt/types')
+    await mkdir(typesDir, { recursive: true })
+    const modulesPath = join(typesDir, 'modules.d.ts')
+    const usagePath = join(rootDir, 'usage.mts')
+    await writeFile(modulesPath, contents)
+    await writeFile(usagePath, `import type { NuxtConfig } from '@nuxt/schema'
+
+export const valid: NuxtConfig = {
+  layerOnly: { classSuffix: '-dark' },
+  legacyOnly: { enabled: true },
+  subpathOnly: { prefix: 'ui' },
+  linkedOnly: { count: 1 },
+  rootModule: { rootFlag: true },
+  modules: [
+    ['layer-only', { classSuffix: '-dark' }],
+    ['legacy-only', { enabled: true }],
+    ['subpath-only/nuxt', { prefix: 'ui' }],
+    ['linked-only', { count: 1 }],
+  ],
+}
+
+export const invalidLayer: NuxtConfig = {
+  // @ts-expect-error
+  layerOnly: { classSufix: '-dark' },
+}
+
+export const invalidTuple: Extract<NonNullable<NuxtConfig['modules']>[number], ['layer-only', any]> = [
+  'layer-only',
+  // @ts-expect-error
+  { classSufix: '-dark' },
+]
+
+export const invalidLegacy: NuxtConfig = {
+  // @ts-expect-error
+  legacyOnly: { enabled: 'yes' },
+}
+
+export const invalidSubpath: NuxtConfig = {
+  // @ts-expect-error
+  subpathOnly: { prefix: 123 },
+}
+
+export const invalidLinked: NuxtConfig = {
+  // @ts-expect-error
+  linkedOnly: { count: 'one' },
+}
+`)
+
+    const program = ts.createProgram([modulesPath, usagePath], {
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      allowImportingTsExtensions: true,
+      noEmit: true,
+      strict: true,
+      skipLibCheck: false,
+      types: [],
+      paths: {
+        '@nuxt/schema': [resolve(import.meta.dirname, '../../schema/src/index.ts')],
+        'nuxt/schema': [resolve(import.meta.dirname, '../schema.d.ts')],
+      },
+    })
+    const diagnostics = [
+      ...ts.getPreEmitDiagnostics(program, program.getSourceFile(modulesPath)),
+      ...ts.getPreEmitDiagnostics(program, program.getSourceFile(usagePath)),
+    ].map((d) => {
+      const message = ts.flattenDiagnosticMessageText(d.messageText, '\n')
+      if (!d.file || d.start === undefined) {
+        return message
+      }
+      const { line, character } = ts.getLineAndCharacterOfPosition(d.file, d.start)
+      return `${relative(rootDir, d.file.fileName)}:${line + 1}:${character + 1} ${message}`
+    })
+    expect(diagnostics).toEqual([])
   })
 
   it('compiles with `skipLibCheck: false` and infers options for classic and `.with()` modules', async () => {
@@ -433,5 +742,63 @@ describe('pluginsDeclaration', () => {
     expect(contents).toContain('import("../../app/plugins/user")')
     expect(contents).toContain(`'user'`)
     expect(contents).not.toContain('dev-overlay')
+  })
+})
+
+describe('nuxtConfigTemplate', () => {
+  const makeConfigNuxt = (overrides: Record<string, any> = {}) => makeNuxt({
+    app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', rootAttrs: { id: '__nuxt' }, rootTag: 'div' },
+    dir: { pages: 'pages' },
+    experimental: {
+      componentIslands: 'auto',
+      defaults: { nuxtLink: {}, useAsyncData: {}, useState: {}, navigateTo: {}, useFetch: {} },
+    },
+    future: {},
+    nitro: {},
+    prerender: { routes: [] },
+    vue: {},
+    ...overrides,
+  })
+
+  it('enables component islands under `auto` when only a nested server page exists', async () => {
+    const nuxt = makeConfigNuxt()
+    const nestedApp = {
+      plugins: [],
+      components: [],
+      pages: [{
+        name: 'parent',
+        file: '/app/pages/parent.vue',
+        path: '/parent',
+        children: [{
+          name: 'parent-child',
+          mode: 'server',
+          file: '/app/pages/parent/child.server.vue',
+          path: 'child',
+        }],
+      }],
+    } as unknown as NuxtApp
+
+    const nestedContents = await nuxtConfigTemplate.getContents!({ nuxt, app: nestedApp, options: {} })
+    expect(nestedContents).toContain('export const componentIslands = true')
+    expect(nestedContents).toContain('export const componentIslandsActive = true')
+
+    const plainApp = {
+      plugins: [],
+      components: [],
+      pages: [{
+        name: 'parent',
+        file: '/app/pages/parent.vue',
+        path: '/parent',
+        children: [{
+          name: 'parent-child',
+          file: '/app/pages/parent/child.vue',
+          path: 'child',
+        }],
+      }],
+    } as unknown as NuxtApp
+
+    const plainContents = await nuxtConfigTemplate.getContents!({ nuxt, app: plainApp, options: {} })
+    expect(plainContents).toContain('export const componentIslands = false')
+    expect(plainContents).toContain('export const componentIslandsActive = false')
   })
 })

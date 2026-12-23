@@ -674,6 +674,9 @@ export function inferRuntimeConfigSchema (value: unknown): RuntimeConfigSchemaNo
     case 'number': return 'n'
     case 'boolean': return 'b'
   }
+  if (value === null) {
+    return { o: ['z', 's'] }
+  }
   if (Array.isArray(value)) {
     return { a: value.length ? union(value.map(inferRuntimeConfigSchema)) : '*' }
   }
@@ -861,6 +864,28 @@ export function getBuildTimeRuntimeConfigPaths (nuxt: Nuxt): string[] {
 /** The build id the app is built with: a pinned `runtimeConfig.app.buildId`, or the generated one. */
 export function resolveBuildId (nuxt: Nuxt): string {
   return nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
+}
+
+const SOURCE_DATE_EPOCH_RE = /^\d+$/
+
+/**
+ * When the build with the id {@link resolveBuildId} returns started, for the app manifest.
+ * A `SOURCE_DATE_EPOCH` (seconds, see https://reproducible-builds.org/specs/source-date-epoch/)
+ * replaces the current time, so that repeated builds of the same source give the same manifest.
+ */
+export function resolveBuildTimestamp (nuxt: Nuxt): number {
+  nuxt._buildTimestamp ??= resolveSourceDateEpoch() ?? Date.now()
+  return nuxt._buildTimestamp
+}
+
+/** The `SOURCE_DATE_EPOCH` in milliseconds, or `undefined` when it is unset or invalid. */
+export function resolveSourceDateEpoch (): number | undefined {
+  const value = process.env.SOURCE_DATE_EPOCH?.trim()
+  if (!value || !SOURCE_DATE_EPOCH_RE.test(value)) {
+    return
+  }
+  const timestamp = Number(value) * 1000
+  return Number.isSafeInteger(timestamp) ? timestamp : undefined
 }
 
 /** The values the build gives the paths in `getBuildTimeRuntimeConfigPaths`. */
