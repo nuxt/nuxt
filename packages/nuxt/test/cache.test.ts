@@ -1106,6 +1106,8 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       return files.filter((_, index) => matches[index])
     }
 
+    const clearCaches = () => Promise.all([tmpDir, rootDir].map(dir => rm(join(dir, 'node_modules/.cache'), { recursive: true, force: true })))
+
     async function readManifest (output = outputDir) {
       const dir = join(output, 'public/_nuxt/builds')
       const latest = JSON.parse(await readFile(join(dir, 'latest.json'), 'utf-8')) as { id: string, timestamp: number }
@@ -1175,6 +1177,7 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       ['`runtimeConfig.app.buildId`', { runtimeConfig: { app: { buildId: 'pinned-1' } } }, { runtimeConfig: { app: { buildId: 'pinned-2' } } }, 'pinned-2'],
     ])('should publish the configured id with %s', async (_, before, after, expected) => {
       for (const change of [changeTemplate, changeClientConfig]) {
+        await clearCaches()
         await buildWith(change, 1, before)
         const { timestamp } = await readManifest()
 
@@ -1195,6 +1198,7 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       vi.stubEnv('SOURCE_DATE_EPOCH', '1700000000')
       try {
         for (const change of [changeTemplate, changeClientConfig]) {
+          await clearCaches()
           for (const value of [1, 2]) {
             expect((await buildWith(change, value)).built).toContain('client')
             expect((await readManifest()).timestamp).toBe(1700000000000)
