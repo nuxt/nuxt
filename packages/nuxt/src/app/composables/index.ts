@@ -10,10 +10,10 @@ export { clearError, createError, isNuxtError, showError, useError } from './err
 export type { NuxtError } from './error'
 export { useFetch, useLazyFetch } from './fetch'
 export type { AnyServerRouteMethod, AvailableServerRouteMethod, DeclaredUseFetch, FetchResult, UseFetch, ServerRouteMethod, ServerRouteMethods, UseFetchOptions, $Fetch, TypedFetch, TypedFetchOptions, FetchOptions, TypedFetchRequest, TypedServerError, TypedServerResponse } from './fetch'
-export { useCookie, refreshCookie } from './cookie'
-export type { CookieOptions, CookieRef, UseCookieOptions } from './cookie'
+export { useCookie, createUseCookie, refreshCookie, $cookie } from './cookie'
+export type { CookieOptions, CookieRef, CookieSerializer, UseCookie, UseCookieOptions, $Cookie } from './cookie'
 // eslint-disable-next-line @typescript-eslint/no-deprecated
-export { onPrehydrate, prerenderRoutes, useRequestHeader, useRequestHeaders, useRequestEvent, useRequestFetch, setResponseStatus, useResponseHeader } from './ssr'
+export { onPrehydrate, prerenderRoutes, useCspNonce, useRequestHeader, useRequestHeaders, useRequestEvent, useRequestFetch, setResponseStatus, useResponseHeader } from './ssr'
 export type { NuxtRequestEvent } from './ssr'
 export { onNuxtReady } from './ready'
 export type { OnNuxtReadyOptions } from './ready'
@@ -21,15 +21,13 @@ export { abortNavigation, addRouteMiddleware, defineNuxtRouteMiddleware, onBefor
 export type { AddRouteMiddlewareOptions, RemovedRouterMethods, RouteMiddleware } from './router'
 export { preloadComponents, prefetchComponents, preloadRouteComponents } from './preload'
 export { isPrerendered, loadPayload, preloadPayload, definePayloadReducer, definePayloadReviver } from './payload'
-// eslint-disable-next-line @typescript-eslint/no-deprecated
+
 export { getAppManifest, getRouteRules } from './manifest'
 export type { NuxtAppManifest, NuxtAppManifestMeta } from './manifest'
 export type { ReloadNuxtAppOptions } from './chunk'
 export { reloadNuxtApp } from './chunk'
 export { useRequestURL } from './url'
 export { usePreviewMode } from './preview'
-// eslint-disable-next-line @typescript-eslint/no-deprecated
-export { useId } from './id'
 export { useLayout } from './layout'
 export { useLoadingIndicator } from './loading-indicator'
 export type { LoadingIndicator, LoadingIndicatorOpts } from './loading-indicator'
@@ -39,5 +37,4 @@ export type { Politeness } from './route-announcer'
 export { useAnnouncer } from './announcer'
 export type { AnnouncerPoliteness, NuxtAnnouncer, NuxtAnnouncerOpts } from './announcer'
 export { useRuntimeHook } from './runtime-hook'
-// eslint-disable-next-line @typescript-eslint/no-deprecated
-export { injectHead, useHead, useHeadSafe, useSeoMeta, useServerHead, useServerHeadSafe, useServerSeoMeta } from './head'
+export { injectHead, useHead, useHeadSafe, useSeoMeta } from './head'

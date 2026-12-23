@@ -89,6 +89,8 @@ describe('virtual fs plugin', () => {
     expect(lookups).toEqual([])
 
     expect(plugin.resolveId.handler('../.nuxt/foo', '/src/main.ts')).toBe('virtual:nuxt:%23build%2Ffoo.ts')
+    expect(plugin.resolveId.handler('./.nuxt/foo', '/main.ts')).toBe('virtual:nuxt:%23build%2Ffoo.ts')
+    expect(plugin.resolveId.handler('./foo', '\0virtual:nuxt:%23build%2Fbar.ts')).toBe('virtual:nuxt:%23build%2Ffoo.ts')
   })
 
   it('should resolve virtual files imported from a real build file', () => {

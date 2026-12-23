@@ -10,6 +10,7 @@ import layouts from '#build/layouts.mjs'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { useRoute } from '#app/composables/router'
 import { resolveLayoutName, useLayout } from '#app/composables/layout'
+import { withAllowedLogsAsync } from '../capture-console.ts'
 
 describe('NuxtLayout', () => {
   let router: ReturnType<typeof useRouter>
@@ -311,7 +312,7 @@ describe('layout switching', () => {
 })
 
 describe('layout hydration', () => {
-  it('should release the hydration guard when unmounted before its suspense resolves', async () => {
+  it('should release the hydration guard when unmounted before its suspense resolves', () => withAllowedLogsAsync(async () => {
     const nuxtApp = useNuxtApp()
     const done = vi.fn()
     const deferHydration = vi.spyOn(nuxtApp, 'deferHydration').mockReturnValue(done)
@@ -332,7 +333,7 @@ describe('layout hydration', () => {
 
     deferHydration.mockRestore()
     delete layouts['layout-pending']
-  })
+  }, [/^\[Vue warn\]: injection "Symbol\(route\)" not found\./]))
 })
 
 describe('layout transition', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseRequestPath, payloadRequestToRoute, routeToPayloadURL } from '../../src/runtime/server/renderer/url.ts'
+import { parseRequestPath, payloadRequestToRoute, relativeRequestPath, routeToPayloadURL } from '../../src/runtime/server/renderer/url.ts'
 
 describe('payload request paths', () => {
   it.each([
@@ -35,5 +35,22 @@ describe('payload request paths', () => {
     const slashes = '/'.repeat(200_000)
     expect(routeToPayloadURL('/', `/foo${slashes}x`, 'id')).toBe(`/foo${slashes}x/_payload.json?_b=id`)
     expect(routeToPayloadURL(`/base${slashes}x`, '/foo', 'id')).toBe(`/base${slashes}x/foo/_payload.json?_b=id`)
+  })
+})
+
+describe('relative request paths', () => {
+  it.each([
+    ['/', '/assets/entry.js', './assets/entry.js'],
+    ['/about', '/assets/entry.js', './assets/entry.js'],
+    ['/foo/', '/assets/entry.js', '../assets/entry.js'],
+    ['/foo/bar', '/assets/entry.js', '../assets/entry.js'],
+    ['/foo/bar/baz', '/assets/entry.js', '../../assets/entry.js'],
+    ['/assets/page', '/assets/entry.js', './entry.js'],
+    ['/assets/nested/page', '/assets/entry.js', '../entry.js'],
+    ['/foo//bar', '/assets/entry.js', '../../assets/entry.js'],
+  ])('resolves %s + %s to %s', (from, to, expected) => {
+    const relative = relativeRequestPath(from, to)
+    expect(relative).toBe(expected)
+    expect(new URL(relative, `http://localhost${from}`).pathname).toBe(to)
   })
 })

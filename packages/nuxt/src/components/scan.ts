@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'pathe'
 import { glob } from 'tinyglobby'
@@ -37,15 +38,31 @@ export async function scanComponents (dirs: ComponentsDir[], srcDir: string, rep
   // All scanned paths
   const scannedPaths: string[] = []
 
-  for (const dir of dirs) {
+  const dirFilesList = await Promise.all(dirs.map(dir =>
+    existsSync(dir.path)
+      ? glob(dir.pattern!, { cwd: dir.path, ignore: dir.ignore }).then(files => files.sort())
+      : Promise.resolve([] as string[]),
+  ))
+  const siblingsCache = new Map<string, Promise<Set<string>>>()
+  const getSiblings = (parentDir: string) => {
+    let cached = siblingsCache.get(parentDir)
+    if (!cached) {
+      cached = readdir(parentDir).then(entries => new Set(entries), () => new Set<string>())
+      siblingsCache.set(parentDir, cached)
+    }
+    return cached
+  }
+
+  for (let i = 0; i < dirs.length; i++) {
+    const dir = dirs[i]!
     // A map from resolved path to component name (used for making duplicate warning message)
     const resolvedNames = new Map<string, string>()
 
-    const files = (await glob(dir.pattern!, { cwd: dir.path, ignore: dir.ignore })).sort()
+    const files = dirFilesList[i]!
 
     // Check if the directory exists (globby will otherwise read it case insensitively on MacOS)
     if (files.length) {
-      const siblings = new Set(await readdir(dirname(dir.path)).catch(() => [] as string[]))
+      const siblings = await getSiblings(dirname(dir.path))
       const directory = basename(dir.path)
       if (!siblings.has(directory)) {
         const directoryLowerCase = directory.toLowerCase()

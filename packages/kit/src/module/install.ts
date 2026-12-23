@@ -1,18 +1,18 @@
 import { existsSync, promises as fsp, lstatSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { performance } from 'node:perf_hooks'
-import type { ModuleMeta, ModuleOptions, Nuxt, NuxtConfig, NuxtModule, NuxtOptions } from '@nuxt/schema'
+import type { ModuleMeta, ModuleOptions, Nuxt, NuxtCompatibilityIssues, NuxtConfig, NuxtModule, NuxtOptions } from '@nuxt/schema'
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import { resolveModulePath, resolveModuleURL } from 'exsolve'
-import { readPackageJSON, resolvePackageDir } from '../internal/package-json.ts'
+import { readPackageJSON, tryGetPackageScope } from '../internal/package-json.ts'
 import { read as readRc, update as updateRc } from 'rc9'
 import { isGreaterThan, satisfies } from 'verkit'
 import { directoryToURL } from '../internal/esm.ts'
 import { interopDefault } from '../internal/interop.ts'
 import { lookupNodeModuleSubpath, parseNodeModulePath } from '../internal/node-module.ts'
 import { isWithinDir } from '../internal/paths.ts'
-import { useNuxt } from '../context.ts'
+import { runWithNuxtContext, useNuxt } from '../context.ts'
 import { logger } from '../logger.ts'
 import { resolveAlias } from '../resolve.ts'
 import { getLayerDirectories } from '../layers.ts'
@@ -186,9 +186,6 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
 
     // Check if module should be disabled
     const isDisabled = configKey && !ignoredConfigKeys.has(configKey) && nuxt.options[configKey] === false
-    if (!isDisabled) {
-      await callLifecycleHooks(nuxtModule, meta, inlineOptions, nuxt)
-    }
     const path = typeof moduleToInstall === 'string' ? moduleToInstall : undefined
     await callModule(nuxt, nuxtModule, inlineOptions, {
       meta: defu({ disabled: isDisabled }, meta, buildTimeModuleMeta),
@@ -210,8 +207,11 @@ export async function installModule<
   T extends string | NuxtModule,
   Config extends Extract<NonNullable<NuxtConfig['modules']>[number], [T, any]>,
 > (moduleToInstall: T, inlineOptions?: [Config] extends [never] ? any : Config[1], nuxt: Nuxt = useNuxt()): Promise<void> {
-  const { nuxtModule, buildTimeModuleMeta, resolvedModulePath } = await loadNuxtModuleInstance(moduleToInstall, nuxt)
+  const instance = await loadNuxtModuleInstance(moduleToInstall, nuxt)
+  await runWithNuxtContext(nuxt, () => installModuleInContext(moduleToInstall, instance, inlineOptions, nuxt))
+}
 
+async function installModuleInContext (moduleToInstall: string | NuxtModule, { nuxtModule, buildTimeModuleMeta, resolvedModulePath }: Awaited<ReturnType<typeof loadNuxtModuleInstance>>, inlineOptions: any, nuxt: Nuxt): Promise<void> {
   const localLayerModuleDirs: string[] = []
   for (const dirs of getLayerDirectories(nuxt)) {
     if (!NODE_MODULES_RE.test(dirs.app)) {
@@ -219,7 +219,6 @@ export async function installModule<
     }
   }
 
-  // module lifecycle hooks
   const meta = await nuxtModule.getMeta?.()
 
   // Apply options from moduleDependencies if available
@@ -239,9 +238,6 @@ export async function installModule<
   // Check if module should be disabled
   const isDisabled = configKey && !ignoredConfigKeys.has(configKey) && nuxt.options[configKey] === false
 
-  if (!isDisabled) {
-    await callLifecycleHooks(nuxtModule, meta, mergedOptions, nuxt)
-  }
   const path = typeof moduleToInstall === 'string' ? moduleToInstall : undefined
   await callModule(nuxt, nuxtModule, mergedOptions, {
     meta: defu({ disabled: isDisabled }, meta, buildTimeModuleMeta),
@@ -303,6 +299,23 @@ function normalizeModuleId (id: string, nuxt: Nuxt): string {
 export function resolveModuleEntryPath (id: string, nuxt: Nuxt): string {
   const normalised = normalizeModuleId(id, nuxt)
   return resolveModulePath(normalised, { ...moduleResolveOptions(nuxt), try: true }) || normalised
+}
+
+function resolveModuleSpecifier (id: string, modulePath: string, nuxt: Nuxt): string {
+  if (id.startsWith('.') || isAbsolute(id)) {
+    return id
+  }
+  const { from, suffixes, extensions } = moduleResolveOptions(nuxt)
+  const path = normalize(modulePath)
+  // the package root comes first, as it may export the same file as a subpath
+  const specifiers = [id]
+  for (const suffix of suffixes) {
+    // an index file is imported by the id itself
+    if (suffix && suffix !== 'index') {
+      specifiers.push(...['', ...extensions].map(extension => `${id}/${suffix}${extension}`))
+    }
+  }
+  return specifiers.find(specifier => resolveModulePath(specifier, { from, try: true }) === path) || id
 }
 
 function moduleResolveOptions (nuxt: Nuxt) {
@@ -500,6 +513,34 @@ function getModuleName (nuxtModule: NuxtModule<any, Partial<any>, false>, meta: 
   return nuxtModule.name || 'anonymous module'
 }
 
+/**
+ * Call a module, marking it as disabled if its `compatibility` constraints stopped its setup from running.
+ *
+ * A module runs the check with its own copy of `@nuxt/kit`, so the result is read from the
+ * `kit:compatibility` hook. The return value is not enough: a plain function module returns
+ * `undefined` after it has run, and so does `defineNuxtModule` before kit 3.3. Only `defineNuxtModule`
+ * skips setup, and it always attaches `getOptions`.
+ */
+async function runModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, meta: ModuleMeta, run: () => ReturnType<typeof nuxtModule>) {
+  const compatibility = (await nuxtModule.getMeta?.())?.compatibility
+  let issues: NuxtCompatibilityIssues | undefined
+  const unregister = nuxt.hook('kit:compatibility', (constraints, foundIssues) => {
+    if (constraints === compatibility) {
+      issues = foundIssues
+    }
+  })
+  try {
+    const res = await run()
+    if (nuxtModule.getOptions && res === undefined && issues?.length) {
+      meta.disabled = true
+      return false
+    }
+    return res
+  } finally {
+    unregister()
+  }
+}
+
 interface CallModuleOptions {
   meta: ModuleMeta
   modulePath?: string
@@ -522,14 +563,47 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
     path: modulePath,
   }
 
+  const moduleMeta = await nuxtModule.getMeta?.()
+  const compatibility = moduleMeta?.compatibility
+  const runLifecycleHooks = () => callLifecycleHooks(nuxtModule, moduleMeta, moduleOptions, nuxt)
+  if (!options.meta.disabled && !compatibility) {
+    await runLifecycleHooks()
+  }
+
   // fired within `callModule` so modules installed as dependencies or via `installModule` are covered too
   await nuxt.callHook('module:before', moduleInfo)
 
   const start = performance.now()
-  const res = options.meta.disabled ? false : await fn()
-  const duration = Math.round((performance.now() - start) * 100) / 100
+  let lifecycleDuration = 0
+  let res: Awaited<ReturnType<typeof fn>> = false
+  let compatibilityChecked = !compatibility
+  if (!options.meta.disabled) {
+    // a module checks its constraints with its own copy of `@nuxt/kit`, so its lifecycle hooks run
+    // from `kit:compatibility` to follow the result of that check and still run before its setup
+    const unregister = nuxt.hook('kit:compatibility', async (constraints, issues) => {
+      if (compatibilityChecked || constraints !== compatibility) {
+        return
+      }
+      compatibilityChecked = true
+      if (!issues.length) {
+        const lifecycleStart = performance.now()
+        await runLifecycleHooks()
+        lifecycleDuration = performance.now() - lifecycleStart
+      }
+    })
+    try {
+      res = await runModule(nuxt, nuxtModule, options.meta, fn)
+    } finally {
+      unregister()
+    }
+  }
+  const duration = Math.round((performance.now() - start - lifecycleDuration) * 100) / 100
+  // a module not created with `defineNuxtModule` may declare constraints without checking them
+  if (!compatibilityChecked && res !== false) {
+    await runLifecycleHooks()
+  }
   // our measurement of the whole invocation is authoritative for `setup`; extra keys a module reports are kept
-  const timings = defu({ setup: duration }, (res || {} as Record<string, undefined>).timings)
+  const timings = defu({ setup: duration }, (res || {}).timings)
 
   if (!options.meta.disabled) {
     if (duration > 5000 && moduleInfo.name !== '@nuxt/telemetry') {
@@ -549,7 +623,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
     if (res !== false) {
       const moduleRoot = parsed.dir
         ? parsed.dir + parsed.name
-        : resolvePackageDir(modulePath, { try: true }) || modulePath
+        : tryGetPackageScope(modulePath)?.dir || modulePath
       nuxt.options.build.transpile.push(normalizeModuleTranspilePath(moduleRoot))
       if (moduleRoot !== nameOrPath && !localLayerModuleDirs.some(dir => isWithinDir(moduleRoot, dir))) {
         nuxt.options.modulesDir.push(join(moduleRoot, 'node_modules'))
@@ -558,7 +632,8 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   }
 
   if (nameOrPath) {
-    entryPath ||= resolveAlias(nameOrPath, nuxt.options.alias)
+    // a linked package resolves to a path outside `node_modules`, which does not carry its name
+    entryPath ||= resolveModuleSpecifier(resolveAlias(nameOrPath, nuxt.options.alias), modulePath || nameOrPath, nuxt)
 
     if (entryPath !== nameOrPath) {
       options.meta.rawPath = nameOrPath
@@ -566,12 +641,17 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   }
 
   nuxt.options._installedModules ||= []
-  nuxt.options._installedModules.push({
+  const installedModule: NuxtOptions['_installedModules'][number] = {
     meta: options.meta,
     module: nuxtModule,
     timings: options.meta.disabled ? undefined : timings,
     entryPath,
-  })
+  }
+  // the file installation loaded, so a module that a parent module installed keeps the copy that
+  // resolution picked for it. Set rather than declared: this source is synced into the 4.x line,
+  // whose schema does not carry the field.
+  ;(installedModule as { resolvedPath?: string }).resolvedPath = modulePath
+  nuxt.options._installedModules.push(installedModule)
 
   await nuxt.callHook('module:done', { ...moduleInfo, entryPath, timings })
 }

@@ -5,7 +5,7 @@ const ZERO_RE = /^0+$/
 
 /** The `cache-control` of the `headers` route rule matched for the request. */
 export function ruleCacheControl (event: H3Event): string | undefined {
-  const headers = event.context?.routeRules?.headers as Record<string, string> | undefined
+  const headers = event.context?.routeRules?.headers
   for (const name in headers) {
     if (name.toLowerCase() === 'cache-control') {
       return headers[name]?.trim()

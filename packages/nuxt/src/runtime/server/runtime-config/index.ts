@@ -6,6 +6,8 @@ import { describeIgnoredEnv, describeMismatch, fixIgnoredEnv, fixMismatch } from
 import type { RuntimeConfigValueMismatch } from './messages'
 import { guardMissingRuntimeConfig } from './prerender'
 
+export { checkAppConfig } from './app-config'
+
 /**
  * The diagnostics library is only bundled when a warning can be reported in development or while
  * prerendering. A production server prints the same text itself.

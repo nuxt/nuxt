@@ -15,7 +15,7 @@ import { getEndedResponse } from './ended-response.ts'
  * duration of that layer, and restored it for the next one, so it is restored here too.
  */
 export function wrapLegacyHandler (input: unknown, base?: string, getRouteRules?: RouteRulesResolver): unknown {
-  const handler = toEventHandler(input as any) as ((event: H3Event) => unknown) | undefined
+  const handler = toEventHandler(input as any)
   if (!handler) {
     return input
   }

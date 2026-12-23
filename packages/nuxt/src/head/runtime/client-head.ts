@@ -1,4 +1,3 @@
-import type { ActiveHeadEntry } from '@unhead/vue'
 import { headSymbol } from '@unhead/vue'
 import type { VueHeadClient } from '@unhead/vue/types'
 import type { NuxtApp } from '#app/nuxt'
@@ -46,7 +45,7 @@ export function installClientHead (nuxtApp: NuxtApp, head: VueHeadClient): void 
   // Defer head-entry disposal during a page transition.
   const originalPush = head.push.bind(head)
   head.push = ((input: Parameters<typeof head.push>[0], options?: Parameters<typeof head.push>[1]) => {
-    const entry = originalPush(input, options) as ActiveHeadEntry<typeof input>
+    const entry = originalPush(input, options)
     const originalDispose = entry.dispose.bind(entry)
     entry.dispose = () => {
       const transitionPromise = nuxtApp['~transitionPromise']

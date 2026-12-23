@@ -1,14 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { compileScript, parse } from '@vue/compiler-sfc'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { UnheadImportsPlugin } from '../src/head/plugins/unhead-imports.ts'
 import { matchesIdFilter } from './utils.ts'
 
 describe('UnheadImportsPlugin', () => {
   const plugin = UnheadImportsPlugin({ rootDir: import.meta.dirname }).raw({}, {} as any) as any
 
-  async function transform (code: string, id = '/project/components/MyComponent.vue'): Promise<string | undefined> {
-    return (await plugin.transform.handler(code, id))?.code.trim()
+  function transform (code: string, id = '/project/components/MyComponent.vue', diagnostics: string[] = []): Promise<string | undefined> {
+    return withDiagnosticsAsync(async () => (await plugin.transform.handler(code, id))?.code.trim(), diagnostics)
   }
 
   it.each([
@@ -37,26 +38,26 @@ describe('UnheadImportsPlugin', () => {
     ['multiple imports across lines', `import {\n  useHead,\n  useSeoMeta\n} from '@unhead/vue'\nimport { ref } from 'vue'`, 'import { useHead, useSeoMeta } from "#app/composables/head"'],
     ['imports merged with #app/composables/head', `import { useHead } from '@unhead/vue'\nimport { useSeoMeta } from '#app/composables/head'`, 'import { useHead, useSeoMeta } from "#app/composables/head"'],
   ])('should rewrite %s from @unhead/vue', async (_, code, expected) => {
-    const result = await transform(code, '/project/plugins/head.ts')
+    const result = await transform(code, '/project/plugins/head.ts', ['NUXT_B6001'])
     expect(result).toContain(expected)
     expect(result).not.toContain('@unhead/vue')
   })
 
   it('should keep imports from @unhead/vue that are not composables', async () => {
-    const result = await transform(`import { useHead, createHead } from '@unhead/vue'`)
+    const result = await transform(`import { useHead, createHead } from '@unhead/vue'`, undefined, ['NUXT_B6001'])
     expect(result).toContain('import { useHead } from "#app/composables/head"')
     expect(result).toContain('import { createHead } from "@unhead/vue"')
   })
 
-  it('should keep #app/composables/head server composables bound to Nuxt', async () => {
-    const result = await transform(`import { useServerHead } from '#app/composables/head'\nimport { headSymbol } from '@unhead/vue'`, '/project/plugins/head.ts')
-    expect(result).toContain('import { useServerHead } from "#app/composables/head"')
+  it('should keep #app/composables/head imports bound to Nuxt', async () => {
+    const result = await transform(`import { injectHead } from '#app/composables/head'\nimport { headSymbol } from '@unhead/vue'`, '/project/plugins/head.ts')
+    expect(result).toContain('import { injectHead } from "#app/composables/head"')
     expect(result).toContain('import { headSymbol } from "@unhead/vue"')
   })
 
   it('should rewrite imports in a compiled SFC', async () => {
     const sfc = `<script lang="ts" setup>\nimport { useHead } from '@unhead/vue'\nuseHead({ title: 'My Page' })\n</script>`
-    const result = await transform(compileScript(parse(sfc).descriptor, { id: 'component.vue' }).content)
+    const result = await transform(compileScript(parse(sfc).descriptor, { id: 'component.vue' }).content, undefined, ['NUXT_B6001'])
     expect(result).toContain('import { useHead } from "#app/composables/head"')
     expect(result).not.toContain('@unhead/vue')
   })

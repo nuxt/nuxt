@@ -6,10 +6,9 @@ import type { ViteDevServer } from 'vite'
 import type { Unimport } from 'unimport'
 import type { Compiler, Configuration, Stats } from 'webpack'
 import type { RsbuildConfig, Rspack } from '@rsbuild/core'
-import type { Schema, SchemaDefinition } from 'untyped'
 import type { RouteLocationRaw, RouteRecordRaw } from 'vue-router'
 import type { RawVueCompilerOptions } from '@vue/language-core'
-import type { ViteConfig } from './config.ts'
+import type { NuxtJSONSchema, ViteConfig } from './config.ts'
 import type { NuxtCompatibility, NuxtCompatibilityIssues } from './compatibility.ts'
 import type { Component, ComponentsOptions } from './components.ts'
 import type { NuxtImport, NuxtImportPreset, NuxtImportPresetSource } from './imports.ts'
@@ -347,6 +346,13 @@ export interface NuxtHooks {
    * @returns Promise
    */
   'build:manifest': (manifest: NuxtManifest) => HookResult
+  /**
+   * Called after build-time client Subresource Integrity digests have been computed,
+   * allowing modules to inspect or add integrity hashes (for example, for static files in `public/`).
+   * @param hashes Map of asset paths (relative to `buildAssetsDir`, root-relative `/...`, or full URLs) to SRI integrity strings
+   * @returns Promise
+   */
+  'csp:sriHashes': (hashes: Record<string, string>) => HookResult
 
   /**
    * Called in a production build when a bundle starts. Bundles may build concurrently, so
@@ -515,28 +521,12 @@ export interface NuxtHooks {
 
   // Schema
   /**
-   * Allows extending default schemas.
-   * @param schemas Schemas to be extend
+   * Called after modules are set up with the JSON Schema of the app config values declared with a
+   * schema, before it is written to `.nuxt/schema/nuxt.schema.json`.
+   * @param schema JSON Schema object
    * @returns void
    */
-  'schema:extend': (schemas: SchemaDefinition[]) => void
-  /**
-   * Allows extending resolved schema.
-   * @param schema Schema object
-   * @returns void
-   */
-  'schema:resolved': (schema: Schema) => void
-  /**
-   * Called before writing the given schema.
-   * @param schema Schema object
-   * @returns void
-   */
-  'schema:beforeWrite': (schema: Schema) => void
-  /**
-   * Called after the schema is written.
-   * @returns void
-   */
-  'schema:written': () => void
+  'schema:resolved': (schema: NuxtJSONSchema) => void
 
   // Vite
   /**
@@ -570,12 +560,17 @@ export interface NuxtHooks {
   /**
    * Called when the Vite server is created.
    * @param viteServer Vite development server
-   * @param env Server or client
-   * @param env.isClient Whether the server is for the client build
-   * @param env.isServer Whether the server is for the server build
+   * @param env Deprecated: Nuxt 5 creates a single Vite server for client and server, so both flags are always `true`.
+   * @param env.isClient Always `true`
+   * @param env.isServer Always `true`
    * @returns Promise
    */
-  'vite:serverCreated': (viteServer: ViteDevServer, env: { isClient: boolean, isServer: boolean }) => HookResult
+  'vite:serverCreated': (viteServer: ViteDevServer, env: {
+    /** @deprecated Nuxt 5 creates a single Vite server for client and server, so this is always `true`. */
+    isClient: boolean
+    /** @deprecated Nuxt 5 creates a single Vite server for client and server, so this is always `true`. */
+    isServer: boolean
+  }) => HookResult
   /**
    * Called after Vite server is compiled.
    * @returns Promise

@@ -10,14 +10,18 @@ export function ServerEntryPlugin (nuxt: Nuxt, entry: string): Plugin {
   const appEntryFile = pathToFileURL(entry).href
 
   const serverBuild = useServerBuild(nuxt)
-  if (serverBuild.buildsSeparately && nuxt.options.dev) {
-    bundlerDiagnostics.NUXT_B7043({ builder: serverBuild.label ?? serverBuild.name })
-  }
+  let warnOnUse = serverBuild.buildsSeparately && nuxt.options.dev
 
   const serverEntryCode = !serverBuild.buildsSeparately
     ? `export { default } from ${JSON.stringify(appEntryFile)}`
     : `export { default } from ${JSON.stringify(pathToFileURL(serverEntryFile).href)}`
-  setBuildOutput('serverEntry', () => serverEntryCode, nuxt)
+  setBuildOutput('serverEntry', () => {
+    if (warnOnUse) {
+      warnOnUse = false
+      bundlerDiagnostics.NUXT_B7043({ builder: serverBuild.label ?? serverBuild.name })
+    }
+    return serverEntryCode
+  }, nuxt)
 
   return {
     name: 'nuxt:server-entry',

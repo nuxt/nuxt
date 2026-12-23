@@ -5,6 +5,7 @@ import type { RawConfig } from '../validate.ts'
 import { resolveApp } from './app.ts'
 import { resolveBuilders } from './builders.ts'
 import { resolveCore } from './core.ts'
+import { resolveCsp } from './csp.ts'
 import { resolveEnv } from './env.ts'
 import { resolveExperimental } from './experimental.ts'
 import { resolveModuleOptions } from './modules.ts'
@@ -14,13 +15,13 @@ import type { LayerDirOptions } from './paths.ts'
 
 type InternalKeys =
   | '_prepare' | '_requiredModules' | '_nuxtConfigFiles' | 'appDir'
-  | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_spaOnlyPageSources'
+  | '_installedModules' | '_modules' | '_noScriptsPageSources' | '_payloadRouteRuleKeys' | '_dynamicPayloadRouteRuleKeys' | '_spaOnlyPageSources'
 
 /** Options that keep the value they were configured with. */
 type UnresolvedKeys = 'hooks' | 'ignoreOptions'
 
 /** Options set by `loadNuxtConfig`, by `createNuxt` or by the internal modules. */
-type LaterKeys = '$schema' | '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas' | '_nitroMajor'
+type LaterKeys = '_loadOptions' | '_nuxtConfigFile' | '_layers' | '_runtimeConfigSchemas' | '_appConfigSchemas' | '_nitroMajor'
 
 function resolveInternal (input: RawConfig): RawConfig & Pick<NuxtOptions, InternalKeys> {
   return withDefaults('', input, {
@@ -31,6 +32,8 @@ function resolveInternal (input: RawConfig): RawConfig & Pick<NuxtOptions, Inter
     _installedModules: [],
     _modules: [],
     _noScriptsPageSources: [],
+    _payloadRouteRuleKeys: [],
+    _dynamicPayloadRouteRuleKeys: [],
     _spaOnlyPageSources: [],
   }) as RawConfig & Pick<NuxtOptions, InternalKeys>
 }
@@ -55,6 +58,7 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
     ...paths,
     ...env,
     ...core,
+    csp: resolveCsp(input.csp),
     ...experimental,
     ...app,
     ...resolveModuleOptions(input),
@@ -69,5 +73,5 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
  * @internal
  */
 export function resolveLayerOptions<T extends NuxtConfig> (config: T): T & LayerDirOptions {
-  return { ...config, ...resolveLayerDirs(config as RawConfig) }
+  return { ...config, ...resolveLayerDirs(config) }
 }

@@ -1,4 +1,7 @@
+import { pathToFileURL } from 'node:url'
+import { resolveModulePath } from 'exsolve'
 import { resolve } from 'pathe'
+import { withTrailingSlash } from 'ufo'
 import type { EditableTreeNode, Options as TypedRouterOptions } from 'vue-router/unplugin'
 
 import { relativizeToParent } from './utils.ts'
@@ -10,9 +13,26 @@ interface TypedRouterContext {
   originalPagePaths: WeakMap<NuxtPage, string>
 }
 
-/** Generate `types/typed-router.d.ts` from the resolved pages with `vue-router/unplugin`. */
-export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
+/**
+ * Generate `types/typed-router.d.ts` from the resolved pages with `vue-router/unplugin`, loaded
+ * from the copy of `vue-router` the app builds with. Returns `false`, without registering any
+ * hook, when the project has no copy that can be loaded.
+ */
+export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext): Promise<boolean> {
+  const unpluginPath = resolveModulePath('vue-router/unplugin', { from: withTrailingSlash(nuxt.options.appDir), try: true })
+  if (!unpluginPath) { return false }
+
   const declarationFile = resolve(nuxt.options.buildDir, 'types/typed-router.d.ts')
+
+  nuxt.hook('prepare:types', ({ references }) => {
+    references.push({ path: declarationFile })
+  })
+
+  if (!nuxt.options.dev && !nuxt.options._prepare && !nuxt.options.typescript.typeCheck) {
+    return true
+  }
+
+  const { createRoutesContext, resolveOptions } = await import(pathToFileURL(unpluginPath).href) as typeof import('vue-router/unplugin')
 
   function addPage (parent: EditableTreeNode, page: NuxtPage) {
     let insertedPath = page.path
@@ -24,9 +44,9 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
       // back to the path derived by unrouting.
       insertedPath = relativizeToParent(parent.fullPath, page.path) ?? ctx.originalPagePaths.get(page) ?? page.path
     }
-    // TODO: waiting on vuejs/router#2748 to allow adding a route without a
-    // file, or we need to find another way if it is not merged
+    // TODO: switch to `insertRoute` once a route added with a `null` file keeps its name in the generated types
     // @ts-expect-error `page.file` is possibly undefined
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     const route = parent.insert(insertedPath, page.file)
     if (page.path[0] === '/' && route.path !== page.path) {
       // The path setter records the absolute path as an override on the node.
@@ -79,11 +99,6 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     },
   }
 
-  nuxt.hook('prepare:types', ({ references }) => {
-    references.push({ path: declarationFile })
-  })
-
-  const { createRoutesContext, resolveOptions } = await import('vue-router/unplugin')
   const context = createRoutesContext(resolveOptions(typedRouterOptions))
 
   // Generate types/typed-router.d.ts once app pages are resolved, and again when they change
@@ -93,4 +108,6 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
       await context.scanPages(false)
     }
   })
+
+  return true
 }

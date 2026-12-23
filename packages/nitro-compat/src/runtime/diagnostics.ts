@@ -37,7 +37,7 @@ export const nitroCompatServerDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_E8011: {
       why: (p: { hook: string }) => `A Nitro v2 \`${p.hook}\` hook read \`response.body\` for a streamed response, which the compatibility layer cannot provide: the body is already on the wire, so \`undefined\` was returned.`,
-      fix: 'Read the body from the `Response` passed to the Nitro v3 `response` hook instead, or opt the route out of streaming with the `streaming: false` route rule if the hook has to see the whole body.',
+      fix: 'Read the body from the `Response` passed to the Nitro v3 `response` hook instead. For a page rendered with streaming, the `streaming: false` route rule also hands the hook the whole body. A body larger than 1 MiB, relayed from upstream, or slow to arrive is only available from the `response` hook.',
       docs: false,
     },
     NUXT_E8017: {

@@ -8,9 +8,12 @@ import { getRandomPort } from 'get-port-please'
 import { join, relative } from 'pathe'
 import { joinURL } from 'ufo'
 
-import { isWebpack, runsOnceInMatrix } from './matrix'
+import { isNitropack, isWebpack, runsOnceInMatrix } from './matrix'
+import { copyFixture } from './fixture-copy'
 
-const rootDir = fileURLToPath(new URL('./fixtures/dev-server-fs/', import.meta.url))
+const runs = runsOnceInMatrix && !isWebpack
+
+const rootDir = fileURLToPath(runs ? copyFixture('dev-server-fs', 'dev-server-fs') : new URL('./fixtures/dev-server-fs/', import.meta.url))
 async function startDevServer () {
   const port = await getRandomPort('127.0.0.1')
   const url = `http://127.0.0.1:${port}`
@@ -48,14 +51,15 @@ async function findFilesContaining (dir: string, needle: string): Promise<string
   return found.sort()
 }
 
-describe.skipIf(!runsOnceInMatrix || isWebpack)('the vite dev server', () => {
+describe.skipIf(!runs)('the vite dev server', () => {
   it('does not serve the private runtime config', async () => {
     const { url, output } = await startDevServer()
 
     await expect.poll(() => fetch(url).then(r => r.ok).catch(() => output()), { timeout: 60 * 1000 }).toBe(true)
 
     const files = await findFilesContaining(rootDir, 'private-value')
-    expect(files.filter(file => file !== 'nuxt.config.ts')).toEqual([])
+    // nitropack inlines the runtime config into its dev bundle
+    expect(files.filter(file => file !== 'nuxt.config.ts')).toEqual(isNitropack ? ['.nuxt/dev/index.mjs'] : [])
 
     const fsURL = (path: string) => joinURL(url, '_nuxt/@fs', join(rootDir, path))
 

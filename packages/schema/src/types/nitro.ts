@@ -1,3 +1,4 @@
+import type { CSPRouteRule } from './csp.ts'
 import type { NuxtImport } from './imports.ts'
 import type { RequestEvent } from './server.ts'
 
@@ -186,8 +187,10 @@ export type ResolveRouteRuleConfig<T> = T extends { routeRuleConfig: infer R } ?
  * A server builder that resolves rules with its own types bridges these into them, so that a
  * rule is configurable whichever type describes the configuration.
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface RouteRuleConfigExtensions {}
+export interface RouteRuleConfigExtensions {
+  /** Per-route Content Security Policy override, or `false` to disable CSP on this route. */
+  csp?: CSPRouteRule
+}
 
 /**
  * The rules that may be configured for a route pattern. `AppRouteRules` describes the same
@@ -225,8 +228,14 @@ export interface NitroLegacyOptions {
    */
   imports?: boolean
   /**
-   * Resolve `h3` to the bundled h3 v1 helpers in server code and, on Nuxt 4, in the server build of
-   * the app, and remove server aliases that point `h3` at h3 v1.
+   * With the Nitro v3 server builder: resolve `h3` to the bundled h3 v1 helpers in server code and,
+   * on Nuxt 4, in the server build of the app, and remove server aliases that point `h3` at h3 v1.
+   * `event.res` is the web response. `event.node` is provided by the compatibility layer whenever
+   * it is active, independently of this toggle.
+   *
+   * With `@nuxt/nitropack-server`: `event.res` in render hooks, on `useRequestEvent()`, in
+   * `nuxt/server` handlers and in `nuxt` dev server handlers also exposes the members of the Node
+   * response (`setHeader`, `statusCode`, …).
    */
   h3?: boolean
   /** Resolve `nitropack`, `nitropack/runtime` and `#internal/nitro` to their Nitro v3 equivalents. */

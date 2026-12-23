@@ -10,6 +10,8 @@ import { logger, resolvePath, tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { findWorkspaceDir } from 'pkg-types'
 import { _generateTypes } from '../../kit/src/template.ts'
 import { configDiagnostics } from '@nuxt/kit/internal'
+import { captureConsole } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 import { loadNuxt } from '../src/index.ts'
 import type { NitroConfig, NuxtConfig, NuxtOptions } from '../schema.ts'
 import type { NuxtPerfProfiler } from '../src/core/perf.ts'
@@ -69,15 +71,6 @@ describe('loadNuxt', () => {
     expect(await resolvePath('nuxt/app', { alias: nuxt.options.alias })).toBe(customRuntime)
   })
 
-  it.each([
-    [{ staticRoutes: true }, true],
-    [{ staticRoutes: true, early404: false }, false],
-  ])('derives early404 from %o in overrides', async (experimental, early404) => {
-    const nuxt = await loadNuxt({ cwd: repoRoot, overrides: { experimental } })
-    onTestFinished(() => nuxt.close())
-    expect(nuxt.options.experimental.early404).toBe(early404)
-  })
-
   it('respects hook overrides', async () => {
     let hookRan = false
     const nuxt = await loadNuxt({
@@ -132,11 +125,14 @@ describe('loadNuxt', () => {
   it('profiles CLI startup and config loading when `debug.perf` is set by the environment', async () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-perf-config-'))
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
     writeFileSync(join(rootDir, 'nuxt.config.ts'), 'await new Promise(resolve => setTimeout(resolve, 50))\nexport default {}\n')
     vi.stubEnv('NUXT_DEBUG_PERF', 'quiet')
     onTestFinished(() => { vi.unstubAllEnvs() })
     ;(globalThis as any).__nuxt_cli__ = { startTime: Date.now() - 1000 }
     onTestFinished(() => { delete (globalThis as any).__nuxt_cli__ })
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false })
     onTestFinished(() => nuxt.close())
@@ -147,14 +143,18 @@ describe('loadNuxt', () => {
     expect(startup!.duration).toBeGreaterThanOrEqual(950)
     expect(config).toMatchObject({ memoryUnmeasured: true })
     expect(config!.duration).toBeGreaterThanOrEqual(45)
+    logs.expectNoLogs()
   })
 
   it('profiles config loading without a CLI start time', async () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-perf-config-'))
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
     writeFileSync(join(rootDir, 'nuxt.config.ts'), 'await new Promise(resolve => setTimeout(resolve, 50))\nexport default {}\n')
     vi.stubEnv('NUXT_DEBUG_PERF', 'quiet')
     onTestFinished(() => { vi.unstubAllEnvs() })
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false })
     onTestFinished(() => nuxt.close())
@@ -164,6 +164,7 @@ describe('loadNuxt', () => {
     expect(report.phases.find(p => p.name === 'startup')).toBeUndefined()
     expect(config!.duration).toBeGreaterThanOrEqual(45)
     expect(report.totalDuration).toBeGreaterThanOrEqual(config!.duration)
+    logs.expectNoLogs()
   })
 
   it('reports options that were removed', async () => {
@@ -171,12 +172,12 @@ describe('loadNuxt', () => {
     const reportExperimental = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { generate: { routes: ['/'] }, experimental: { viteEnvironmentApi: true, renderJsonPayloads: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
+      overrides: { generate: { routes: ['/'] }, app: { rootId: 'app', teleportId: false }, experimental: { viteEnvironmentApi: true, inlineErrorRendering: false, renderJsonPayloads: false, normalizeComponentNames: false, serverAppConfig: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
-    expect(report).toHaveBeenCalledWith({ options: '`generate`' })
+    expect(report).toHaveBeenCalledWith({ options: '`generate`, `app.rootId`, `app.teleportId`' })
     expect(reportExperimental).toHaveBeenCalledOnce()
-    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.renderJsonPayloads`, `experimental.viteEnvironmentApi`' })
+    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.inlineErrorRendering`, `experimental.normalizeComponentNames`, `experimental.renderJsonPayloads`, `experimental.serverAppConfig`, `experimental.viteEnvironmentApi`' })
     report.mockRestore()
     reportExperimental.mockRestore()
   })
@@ -191,7 +192,7 @@ describe('loadNuxt', () => {
       expect(useNuxt().__name).toBe(nuxt.__name)
     })
 
-    expect(tryUseNuxt()?.__name).not.toBe(nuxt.__name)
+    expect(tryUseNuxt()).toBeNull()
 
     // second nuxt context
     const second = await loadNuxt({
@@ -199,10 +200,12 @@ describe('loadNuxt', () => {
     })
 
     expect(second.__name).not.toBe(nuxt.__name)
-    expect(tryUseNuxt()?.__name).not.toBe(nuxt.__name)
+    expect(tryUseNuxt()).toBeNull()
 
     // @ts-expect-error - random hook
     await nuxt.callHook('test')
+    expect(second.runWithContext(() => useNuxt())).toBe(second)
+    expect(tryUseNuxt()).toBeNull()
 
     expect(loggerWarn).not.toHaveBeenCalled()
   })
@@ -216,11 +219,8 @@ describe('loadNuxt', () => {
     })
     onTestFinished(() => nuxt.close())
 
-    const { serverTsConfig, nodeTsConfig } = await _generateTypes(nuxt)
+    const { serverTsConfig } = await _generateTypes(nuxt)
     expect((serverTsConfig.include ?? []).some(p => p.replace(/\\/g, '/').includes('layers/auto/server'))).toBe(true)
-    // relative to `typesDir`
-    expect(nodeTsConfig.include).toContain('../nuxt.schema.*')
-    expect(nodeTsConfig.include).toContain('../layers/*/nuxt.schema.*')
 
     const modules = nuxt.options._installedModules.map(item => item.meta.name ?? item.module.name)
 
@@ -240,6 +240,7 @@ describe('loadNuxt', () => {
         "nuxt:pages",
         "nuxt:meta",
         "nuxt:components",
+        "nuxt:islands-v2",
         "nuxt:compiler",
         "nuxt:imports",
         "nuxt:nuxt-config-schema",
@@ -311,6 +312,28 @@ describe('loadNuxt', () => {
 
     await nuxt.close()
     rmSync(modulesDir, { recursive: true, force: true })
+  })
+
+  it('maps `#vue-router` only when `vue-router` can be resolved', async () => {
+    const generate = async (modulesDir?: string[]) => {
+      const nuxt = await loadNuxt({ cwd: repoRoot, ready: true, overrides: { future: { compatibilityVersion: 5 } } })
+      onTestFinished(() => nuxt.close())
+      if (modulesDir) {
+        nuxt.options.modulesDir = modulesDir
+      }
+      const { tsConfig } = await _generateTypes(nuxt)
+      return { nuxt, paths: tsConfig.compilerOptions?.paths }
+    }
+
+    const { nuxt, paths } = await generate()
+    const typesDir = nuxt.options.typesDir || nuxt.options.buildDir
+    const vueRouterDir = realpathSync(dirname(resolveModulePath('vue-router/package.json', { from: pathToFileURL(repoRoot + '/') })))
+    expect(realpathSync(resolve(typesDir, paths?.['#vue-router']?.[0] ?? ''))).toBe(vueRouterDir)
+
+    const emptyModulesDir = mkdtempSync(join(tmpdir(), 'nuxt-no-vue-router-'))
+    onTestFinished(() => rmSync(emptyModulesDir, { recursive: true, force: true }))
+    const unresolvable = await generate([emptyModulesDir])
+    expect(unresolvable.paths).not.toHaveProperty('#vue-router')
   })
 
   it('resolves `#server` and, when the project depends on `h3`, `h3/rules` types from the copy nitro uses', async () => {
@@ -386,11 +409,11 @@ describe('loadNuxt', () => {
           alias: {
             '#probe/base-url': './probe-target',
           },
-          typescript: {
-            tsConfig: {
-              compilerOptions: {
-                baseUrl: 'legacy-base',
-              },
+        },
+        typescript: {
+          serverTsConfig: {
+            compilerOptions: {
+              baseUrl: 'legacy-base',
             },
           },
         },

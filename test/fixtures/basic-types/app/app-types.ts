@@ -9,7 +9,7 @@ import type { AppConfig, AppConfigInput, NuxtConfig as NuxtConfigFromAt, NuxtHoo
 import type { AppConfigInput as AppConfigInputFromNuxt, NuxtConfig as NuxtConfigFromNuxt, NuxtHooks as NuxtHooksFromNuxt } from 'nuxt/schema'
 import { defineNuxtConfig } from 'nuxt/config'
 import { callWithNuxt, isVue3 } from '#app'
-import type { NuxtError, NuxtRequestEvent, NuxtSSRContext, PageMeta } from '#app'
+import type { CookieOptions, CookieRef, CookieSerializer, NuxtError, NuxtRequestEvent, NuxtSSRContext, PageMeta, UseCookieOptions } from '#app'
 import type { NavigateToOptions } from '#app/composables/router'
 import { LazyWithTypes, NuxtIsland, NuxtLayout, NuxtLink, NuxtPage, ServerComponent, WithTypes } from '#components'
 import type { IslandComponent, LazyComponent } from '#components'
@@ -28,6 +28,10 @@ declare module '@nuxt/schema' {
       [Endpoint]: { GET: { response: { augmented: true } }, POST: { response: { created: true } } }
       [DynamicParam]: { [Endpoint]: Record<HTTPMethod, { response: number }> }
     }
+    '/api/augmented-unlisted': {
+      [Endpoint]: { GET: { response: { unlisted: true } } }
+      [DynamicParam]: { [Endpoint]: Record<HTTPMethod, { response: number }> }
+    }
     '/api/augmented-mixed': {
       [Endpoint]: {
         GET: { response: { augmented: true } }
@@ -44,6 +48,18 @@ declare module '@nuxt/schema' {
         }
       }
     }
+  }
+  interface ServerPaths {
+    '/api/augmented': true
+    [path: `/api/augmented/${string}`]: true
+
+    '/api/not-in-server-routes': true
+  }
+}
+
+declare module 'nuxt/schema' {
+  interface ServerPaths {
+    '/api/augmented-nuxt-schema': true
   }
 }
 
@@ -92,14 +108,11 @@ describe('API routes', () => {
     expectTypeOf($fetch('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
     expectTypeOf($fetch('/api/augmented', { method: 'GET' })).toEqualTypeOf<Promise<{ augmented: true }>>()
     expectTypeOf($fetch('/api/augmented', { method: 'post' })).toEqualTypeOf<Promise<{ created: true }>>()
-    // a concrete segment resolves through the augmented parameter
     expectTypeOf($fetch('/api/augmented/anything')).toEqualTypeOf<Promise<number>>()
-    // a segment known only at runtime does not, where the route is contributed by augmentation: the
-    // emitted path union covers generated routes only, so the request falls to the signature that
-    // validates the path, and intersecting the validator onto the parameter stops a template
-    // literal from inferring as one. Concrete paths to augmented routes and template paths to
-    // generated routes both work; only the two together do not.
-    expectTypeOf($fetch(`/api/augmented/${String(Math.random())}`)).toEqualTypeOf<Promise<unknown>>()
+    expectTypeOf($fetch(`/api/augmented/${String(Math.random())}`)).toEqualTypeOf<Promise<number>>()
+    expectTypeOf($fetch('/api/augmented-unlisted')).toEqualTypeOf<Promise<{ unlisted: true }>>()
+    expectTypeOf($fetch('/api/augmented-unlisted/anything')).toEqualTypeOf<Promise<number>>()
+    expectTypeOf($fetch(`/api/augmented-unlisted/${String(Math.random())}`)).toEqualTypeOf<Promise<unknown>>()
   })
 
   it('registers scanned routes, including those from layers and modules', () => {
@@ -125,7 +138,21 @@ describe('API routes', () => {
     expectTypeOf(useFetch('/api/augmented').data).toEqualTypeOf<Ref<{ augmented: true } | DefaultAsyncDataValue>>()
     expectTypeOf(useFetch('/api/augmented', { method: 'post' }).data).toEqualTypeOf<Ref<{ created: true } | DefaultAsyncDataValue>>()
     expectTypeOf(useFetch('/api/augmented', { pick: ['augmented'] }).data).toEqualTypeOf<Ref<{ augmented: true } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch(`/api/augmented/${String(Math.random())}`).data).toEqualTypeOf<Ref<number | DefaultAsyncDataValue>>()
     expectTypeOf(useRequestFetch()('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
+  })
+
+  it('includes augmented paths in typed fetch requests', () => {
+    expectTypeOf($fetch('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
+    expectTypeOf<'/api/augmented'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/augmented-nuxt-schema'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/augmented-unlisted'>().not.toExtend<TypedFetchRequest>()
+  })
+
+  it('rejects unregistered routes in strict mode', () => {
+    expectTypeOf<'/api/not-in-server-routes'>().toExtend<TypedFetchRequest>()
+    // @ts-expect-error this test is not defined in server routes so it should error
+    $fetch('/api/not-in-server-routes')
   })
 
   it('generates types for routes', () => {
@@ -169,7 +196,9 @@ describe('API routes', () => {
     expectTypeOf(useAsyncData('api-union', () => $fetch('/api/union')).data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
     expectTypeOf(useAsyncData('api-union-with-pick', () => $fetch('/api/union'), { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
     expectTypeOf(useAsyncData('api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    expectTypeOf(useAsyncData<TestResponse>('api-generics', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData('api-generics', () => $fetch<TestResponse>('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    // @ts-expect-error the contextual type does not fit the route's response type
+    useAsyncData<TestResponse>('api-generics-contextual', () => $fetch('/api/hello'))
 
     // https://github.com/nuxt/nuxt/issues/28030
     function useGenericAsyncData<T extends { id: number }> () {
@@ -192,7 +221,7 @@ describe('API routes', () => {
     expectTypeOf(useLazyAsyncData('lazy-api-union', () => $fetch('/api/union')).data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
     expectTypeOf(useLazyAsyncData('lazy-api-union-with-pick', () => $fetch('/api/union'), { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
     expectTypeOf(useLazyAsyncData('lazy-api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    expectTypeOf(useLazyAsyncData<TestResponse>('lazy-api-generics', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-generics', () => $fetch<TestResponse>('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
 
     expectTypeOf(useLazyAsyncData('lazy-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
     expectTypeOf(useLazyAsyncData<any, string>('lazy-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<string> | DefaultAsyncDataErrorValue>>()
@@ -397,7 +426,7 @@ describe('nitro compatible APIs', () => {
 
 describe('aliases', () => {
   it('allows importing from path aliases', () => {
-    expectTypeOf(useRouter).toEqualTypeOf<typeof vueUseRouter>()
+    expectTypeOf(useRouter().push).toEqualTypeOf<ReturnType<typeof vueUseRouter>['push']>()
     expectTypeOf(isVue3).toEqualTypeOf<boolean>()
   })
 })
@@ -488,6 +517,13 @@ describe('typed router integration', () => {
     router.push({ name: 'param' })
     // @ts-expect-error this is an invalid route
     router.push({ name: '/param' })
+  })
+
+  it('removes the methods that change the route table', () => {
+    const router = useRouter()
+    expectTypeOf(router.addRoute).toBeNever()
+    expectTypeOf(router.removeRoute).toBeNever()
+    expectTypeOf(router.clearRoutes).toBeNever()
   })
 
   it('correctly reads custom names typed in `definePageMeta`', () => {
@@ -814,9 +850,97 @@ describe('composables', () => {
     expectTypeOf(useState('test', () => ref('hello'))).toEqualTypeOf<Ref<string>>()
     expectTypeOf(useState('test', () => 'hello')).toEqualTypeOf<Ref<string>>()
 
-    expectTypeOf(useCookie('test', { default: () => ref(500) })).toEqualTypeOf<Ref<number>>()
-    expectTypeOf(useCookie('test', { default: () => 500 })).toEqualTypeOf<Ref<number>>()
-    useCookie<number | null>('test').value = null
+    const csvSerializer: CookieSerializer<string[]> = {
+      encode: v => v.join(','),
+      decode: v => v ? v.split(',') : [],
+    }
+
+    expectTypeOf(useCookie('test', { default: () => ref('500') })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie('test', { default: () => '500' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => ref(500) })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { decode: Number })).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(useCookie('test', { serializer: 'json', default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(useCookie('test', { serializer: 'json' })).toEqualTypeOf<CookieRef<any>>()
+    expectTypeOf(useCookie<number>('test', { serializer: 'json' })).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(useCookie('test', { serializer: csvSerializer })).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(useCookie('test', { serializer: csvSerializer, default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+    useCookie<string | null>('test').value = null
+
+    expectTypeOf(createUseCookie()('test')).toEqualTypeOf<CookieRef<string | null | undefined>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })('test')).toEqualTypeOf<CookieRef<any>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })('test', { default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })('test', { serializer: 'string' })).toEqualTypeOf<CookieRef<string | null | undefined>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })('test', { serializer: 'string', default: () => 'ok' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(createUseCookie({ serializer: csvSerializer })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(createUseCookie({ decode: v => v ? v.split(',') : [] })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(createUseCookie({ decode: v => v ? v.split(',') : [] })('test', { default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+    expectTypeOf(createUseCookie<unknown>({ serializer: 'json' })('test')).toEqualTypeOf<CookieRef<unknown>>()
+    expectTypeOf(createUseCookie<unknown>({ serializer: 'json' })<number>('test')).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(createUseCookie<unknown>({ serializer: 'json' })('test', { default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(createUseCookie<unknown>({ serializer: 'json' })('test', { readonly: true })).toEqualTypeOf<Readonly<CookieRef<unknown>>>()
+    expectTypeOf(createUseCookie({ readonly: true })('test')).toEqualTypeOf<Readonly<CookieRef<string | null | undefined>>>()
+    expectTypeOf(createUseCookie({ readonly: true })('test', { readonly: false })).toEqualTypeOf<CookieRef<string | null | undefined>>()
+
+    expectTypeOf($cookie.get('test')).toEqualTypeOf<string | null | undefined>()
+    expectTypeOf($cookie.get('test', { default: () => '500' })).toEqualTypeOf<string>()
+    expectTypeOf($cookie.get('test', { decode: Number, default: () => 500 })).toEqualTypeOf<number>()
+    expectTypeOf($cookie.get('test', { serializer: 'json', default: () => ({ a: 1 }) })).toEqualTypeOf<{ a: number }>()
+    expectTypeOf($cookie.get('test', { serializer: 'json' })).toEqualTypeOf<any>()
+    expectTypeOf($cookie.get<number>('test', { serializer: 'json' })).toEqualTypeOf<number | undefined>()
+    expectTypeOf($cookie.get('test', { serializer: csvSerializer })).toEqualTypeOf<string[] | undefined>()
+    expectTypeOf($cookie.create({ serializer: 'json' }).get('test')).toEqualTypeOf<any>()
+    expectTypeOf($cookie.create({ serializer: 'json' }).get('test', { serializer: 'string' })).toEqualTypeOf<string | null | undefined>()
+    const listCookie = $cookie.create({ serializer: csvSerializer })
+    expectTypeOf(listCookie.get('test')).toEqualTypeOf<string[] | undefined>()
+    expectTypeOf(listCookie.getAll()).toEqualTypeOf<Record<string, string[] | undefined>>()
+    expectTypeOf(listCookie.create({ maxAge: 60 }).get('test')).toEqualTypeOf<string[] | undefined>()
+    // @ts-expect-error decodes to string[]
+    listCookie.get<number>('test')
+    listCookie.onChange('test', value => expectTypeOf(value).toEqualTypeOf<string[] | undefined>())
+    $cookie.onChange('test', value => expectTypeOf(value).toEqualTypeOf<string[] | undefined>(), { serializer: csvSerializer })
+    expectTypeOf($cookie.onChange('test', () => {})).toEqualTypeOf<() => void>()
+    listCookie.set('test', ['a'])
+    listCookie.set('test', null)
+    // @ts-expect-error not a string[]
+    listCookie.set('test', 1)
+    // @ts-expect-error not a string
+    $cookie.set('test', 1)
+    // @ts-expect-error not a string without encode
+    $cookie.set<number>('test', 1)
+    $cookie.set('test', 1, { encode: String })
+    $cookie.set('test', { a: 1 }, { serializer: 'json' })
+    $cookie.set('test', ['a'], { serializer: csvSerializer })
+    // @ts-expect-error not a string[] for csvSerializer
+    $cookie.set('test', 1, { serializer: csvSerializer })
+    const typedCookie = $cookie.create<unknown>({ serializer: 'json' })
+    expectTypeOf(typedCookie.get('test')).toEqualTypeOf<unknown>()
+
+    const $prefs = $cookie.create({ maxAge: 60, expires: () => new Date() })
+    const $jsonCookie = $cookie.create({ serializer: 'json' })
+    expectTypeOf(useCookie('test', { $cookie })).toEqualTypeOf<CookieRef<string | null | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: $prefs, default: () => 'light' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie<'light' | 'dark'>('test', { $cookie: $prefs })).toEqualTypeOf<CookieRef<'light' | 'dark' | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: $prefs, serializer: 'json', default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(useCookie('test', { $cookie: $prefs, encode: (v: number) => String(v), decode: v => Number(v), default: () => 0 })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { $cookie: $jsonCookie, default: () => ({ score: -1 }) })).toEqualTypeOf<CookieRef<{ score: number }>>()
+    expectTypeOf(useCookie('test', { $cookie: $jsonCookie, serializer: 'string' })).toEqualTypeOf<CookieRef<string | null | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie })).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie, default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+    expectTypeOf(useCookie('test', { $cookie: typedCookie })).toEqualTypeOf<CookieRef<unknown>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie, readonly: true })).toEqualTypeOf<Readonly<CookieRef<string[] | undefined>>>()
+    expectTypeOf(createUseCookie({ $cookie: listCookie })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(createUseCookie({ $cookie: listCookie })('test', { default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+
+    const stringCookieOpts: CookieOptions<string> = {}
+    const stringUseCookieOpts: UseCookieOptions<string> = {}
+    expectTypeOf($cookie.get('test', stringCookieOpts)).toEqualTypeOf<string | undefined>()
+    expectTypeOf($cookie.getAll(stringCookieOpts)).toEqualTypeOf<Record<string, string | undefined>>()
+    $cookie.set('test', 'val', stringCookieOpts)
+    $cookie.onChange('test', value => expectTypeOf(value).toEqualTypeOf<string | undefined>(), stringCookieOpts)
+    expectTypeOf($cookie.create(stringCookieOpts).get('test')).toEqualTypeOf<string | undefined>()
+    expectTypeOf(useCookie('test', stringUseCookieOpts)).toEqualTypeOf<CookieRef<string | undefined>>()
+    expectTypeOf(createUseCookie(stringUseCookieOpts)('test')).toEqualTypeOf<CookieRef<string | undefined>>()
 
     expectTypeOf(useAsyncData('test', () => Promise.resolve(500), { default: () => ref(500) }).data).toEqualTypeOf<Ref<number>>()
     expectTypeOf(useAsyncData('test', () => Promise.resolve(500), { default: () => 500 }).data).toEqualTypeOf<Ref<number>>()
@@ -827,9 +951,74 @@ describe('composables', () => {
     expectTypeOf(useFetch('/api/hello', { default: () => 500 }).data).toEqualTypeOf<Ref<string | number>>()
   })
 
+  it('only allows non-string cookie values with a matching decoder', () => {
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => ref(500) })
+    // @ts-expect-error read back as a string
+    useCookie<number>('test')
+    // @ts-expect-error read back as a string
+    useCookie<{ a: number }>('test', { default: () => ({ a: 1 }) })
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => 500, readonly: true })
+    // @ts-expect-error read back as a string
+    useCookie('test', { encode: (value: number) => String(value), default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie('test', { $cookie: $cookie.create({ maxAge: 60 }), default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie<number>('test', { $cookie: $cookie.create({ maxAge: 60 }) })
+
+    // @ts-expect-error explicit string serializer rejects number default
+    useCookie('test', { serializer: 'string', default: () => 500 })
+    // @ts-expect-error explicit string serializer rejects number generic
+    useCookie<number>('test', { serializer: 'string' })
+    // @ts-expect-error opting a json composable back to string rejects number default
+    createUseCookie({ serializer: 'json' })('test', { serializer: 'string', default: () => 500 })
+    // @ts-expect-error opting a json composable back to string rejects number generic
+    createUseCookie({ serializer: 'json' })<number>('test', { serializer: 'string' })
+    // @ts-expect-error opting a json $cookie back to string rejects number default
+    $cookie.create({ serializer: 'json' }).get('test', { serializer: 'string', default: () => 500 })
+    // @ts-expect-error opting a json $cookie back to string rejects number write
+    $cookie.create({ serializer: 'json' }).set('test', 500, { serializer: 'string' })
+    const numericCookie = $cookie.create({ decode: Number, encode: String })
+    // @ts-expect-error opting a numeric $cookie back to string rejects number read
+    numericCookie.get<number>('test', { serializer: 'string' })
+    // @ts-expect-error opting a numeric $cookie back to string rejects number write
+    numericCookie.set('test', 42, { serializer: 'string' })
+    const useNumericCookie = createUseCookie({ decode: Number, encode: String })
+    // @ts-expect-error opting a numeric composable back to string rejects number generic
+    useNumericCookie<number>('test', { serializer: 'string' })
+
+    expectTypeOf(useCookie<'a' | 'b'>('test')).toEqualTypeOf<CookieRef<'a' | 'b' | undefined>>()
+    expectTypeOf(useCookie('test', { default: () => '500', readonly: true })).toEqualTypeOf<Readonly<CookieRef<string>>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => 500, readonly: true })).toEqualTypeOf<Readonly<CookieRef<number>>>()
+    expectTypeOf(useCookie<number>('test', { serializer: 'json' })).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(useCookie<{ a: number }>('test', { serializer: 'json', default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(useCookie('test', { $cookie: $cookie.create({ decode: Number }), default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
+
+    // @ts-expect-error read back as a string
+    createUseCookie()('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    createUseCookie({ maxAge: 60 })<number>('test')
+    expectTypeOf(createUseCookie({ decode: Number })('test')).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })<number>('test')).toEqualTypeOf<CookieRef<number | undefined>>()
+
+    // @ts-expect-error read back as a string
+    $cookie.get('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    $cookie.get<number>('test')
+    // @ts-expect-error read back as a string
+    $cookie.create({ maxAge: 60 }).get('test', { default: () => 500 })
+    expectTypeOf($cookie.create({ decode: Number }).get('test', { default: () => 500 })).toEqualTypeOf<number>()
+    expectTypeOf($cookie.create({ serializer: 'json' }).get('test', { default: () => 500 })).toEqualTypeOf<number>()
+  })
+
   it('enforces readonly cookies', () => {
     // @ts-expect-error readonly cookie
     useCookie('test', { readonly: true }).value = 'thing'
+    // @ts-expect-error readonly cookie from factory
+    createUseCookie({ readonly: true })('test').value = 'thing'
   })
 
   it('correct types when using ResT type-assertion with default function', () => {
@@ -860,7 +1049,7 @@ describe('composables', () => {
   })
 
   it('supports asynchronous transform', () => {
-    const { data } = useAsyncData('test', () => $fetch('/api/hello') as Promise<{ foo: 'bar' }>, {
+    const { data } = useAsyncData('test', () => $fetch<{ foo: 'bar' }>('/api/hello'), {
       async transform (data) {
         await Promise.resolve()
         return data.foo
@@ -1295,8 +1484,12 @@ describe('app config', () => {
         val: number
       }
       userConfig: 123 | 456
-      someThing?: {
-        value?: string | false
+      someThing: {
+        value: string | false
+      }
+      theme: {
+        primary: string
+        dark: boolean
       }
       hookAugmentingModule?: { enabled: boolean }
       themed: {
@@ -1320,6 +1513,15 @@ describe('app config', () => {
       variants?: string[]
       format?: (value: string) => string
     } | undefined>()
+  })
+  it('types `app.config` values declared with a schema', () => {
+    expectTypeOf<AppConfigInput['userConfig']>().toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf<AppConfigInput['theme']>().toEqualTypeOf<{ primary?: string, dark?: boolean } | undefined>()
+    defineAppConfig({ theme: { dark: true } })
+    // @ts-expect-error not allowed by the schema
+    defineAppConfig({ userConfig: 789 })
+    // @ts-expect-error not allowed by the schema
+    defineAppConfig({ theme: { dark: 'yes' } })
   })
   it('resolves the same input type through `nuxt/schema` and `@nuxt/schema`', () => {
     expectTypeOf<AppConfigInputFromNuxt['themed']>().toEqualTypeOf<AppConfigInput['themed']>()

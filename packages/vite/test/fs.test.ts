@@ -8,6 +8,8 @@ import { dirname, join } from 'pathe'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildNuxt, loadNuxt } from '@nuxt/kit'
 import type { NuxtConfig, ViteConfig } from '@nuxt/schema'
+import { captureConsole } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 
 const nuxtDir = fileURLToPath(new URL('../../nuxt', import.meta.url))
 
@@ -27,6 +29,7 @@ describe('vite dev server fs restrictions', () => {
     await mkdir(join(rootDir, 'app'), { recursive: true })
     await mkdir(join(rootDir, 'node_modules'), { recursive: true })
     await symlink(nuxtDir, join(rootDir, 'node_modules/nuxt'), 'dir')
+    await linkWorkspacePackages(rootDir)
     await writeFile(join(rootDir, 'app/app.vue'), '<template><div/></template>')
     await writeFile(join(rootDir, '.env'), 'SECRET=value')
     await writeFile(join(rootDir, 'file.custom'), 'custom')
@@ -49,16 +52,16 @@ describe('vite dev server fs restrictions', () => {
   })
 
   async function fetchStatuses (vite: ViteConfig, files: (buildDir: string) => string[], overrides: NuxtConfig = {}) {
-    const nuxt = await loadNuxt({ cwd: rootDir, dev: true, overrides: { ...overrides, vite } })
+    const logs = captureConsole()
+    const nuxt = await loadNuxt({ cwd: rootDir, dev: true, overrides: { ...overrides, vite } }).finally(logs.restore)
     const middlewares = new Promise<Parameters<typeof createServer>[1]>((resolve) => {
-      nuxt.hook('vite:serverCreated', (server, { isClient }) => {
-        if (isClient) {
-          resolve(server.middlewares)
-        }
+      nuxt.hook('vite:serverCreated', (server) => {
+        resolve(server.middlewares)
       })
     })
 
     try {
+      logs.expectNoLogs()
       await buildNuxt(nuxt)
       expect(existsSync(join(nuxt.options.buildDir, 'app-secret'))).toBe(true)
 

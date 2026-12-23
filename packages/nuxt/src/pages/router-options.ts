@@ -21,6 +21,7 @@ export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string
   }
 
   const configRouterOptions = genObjectFromRawEntries(Object.entries(nuxt.options.router.options)
+    .filter(([key]) => key !== 'sensitive')
     .map(([key, value]) => [key, genString(value as string)]))
 
   const hashModes: string[] = []

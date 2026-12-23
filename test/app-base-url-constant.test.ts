@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { NuxtConfig } from 'nuxt/schema'
 
 import { copyFixture, editFixture } from './fixture-copy'
-import { runsOnceInMatrix } from './matrix'
+import { isNitropack, runsOnceInMatrix } from './matrix'
 import { buildInProcess } from './utils'
 
 async function buildProbe (dest: string, overrides: NuxtConfig) {
@@ -32,17 +32,25 @@ const { data } = await useFetch('/api/hello')
 `)
   fixture.write('app/pages/other.vue', '<template><p data-testid="other">other page</p></template>\n')
   fixture.write('app/pages/nested/index.vue', '<template><NuxtLink to="/other">nested</NuxtLink></template>\n')
-  fixture.write('server/api/hello.ts', `import { defineEventHandler } from 'nitro/h3'
+  fixture.write('server/api/hello.ts', `import { defineEventHandler } from 'nuxt/server'
 
 export default defineEventHandler(() => ({ hello: 'world' }))
 `)
-  fixture.write('server/api/app-config.get.ts', `import { defineEventHandler } from 'nitro/h3'
-import { useRuntimeConfig } from 'nuxt/server'
+  fixture.write('server/api/app-config.get.ts', `import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
 
 export default defineEventHandler(() => useRuntimeConfig().app)
 `)
-  await buildInProcess(rootDir, overrides)
+  fixture.write('server/api/global-fetch.ts', `import { defineEventHandler } from 'nuxt/server'
+
+export default defineEventHandler(() => globalThis.$fetch('/api/hello'))
+`)
+  await buildInProcess(rootDir, isNitropack ? { ...overrides, server: { builder: '@nuxt/nitropack-server' } } : overrides)
   return rootDir
+}
+
+async function fetchThroughGlobal (base: string) {
+  const res = await fetch(`${base}/api/global-fetch`)
+  return { status: res.status, body: await res.text() }
 }
 
 async function start (rootDir: string, env: Record<string, string>) {
@@ -95,6 +103,10 @@ describe.skipIf(!runsOnceInMatrix)('a base URL set at runtime', () => {
     expect(await (await fetch(`${url}/prefix/api/app-config`)).json()).toMatchObject({ baseURL: '/prefix/' })
   })
 
+  it('calls a server route through the global `$fetch`', async () => {
+    expect(await fetchThroughGlobal(`${url}/prefix`)).toEqual({ status: 200, body: '{"hello":"world"}' })
+  })
+
   it('leaves the built base URL in the client bundle', async () => {
     const bundle = await clientBundle(rootDir)
 
@@ -133,6 +145,10 @@ describe.skipIf(!runsOnceInMatrix)('a base URL set at runtime with `experimental
     expect(html).toContain('"/base/_nuxt/')
 
     expect(await (await fetch(`${url}/base/api/app-config`)).json()).toMatchObject({ baseURL: '/base/' })
+  })
+
+  it('calls a server route through the global `$fetch`', async () => {
+    expect(await fetchThroughGlobal(`${url}/base`)).toEqual({ status: 200, body: '{"hello":"world"}' })
   })
 
   it('does not warn about the base URL', () => {
@@ -207,5 +223,9 @@ describe.skipIf(!runsOnceInMatrix)('a runtime config that disagrees with the bui
     await vi.waitFor(() => expect(output.text).toContain('NUXT_E8022'))
     expect(output.text).toContain('`app.baseURL` is `/other/` in the runtime config, but the app is built with `/prefix/`')
     expect(await (await fetch(`${url}/prefix/api/app-config`)).json()).toMatchObject({ baseURL: '/other/' })
+  })
+
+  it('calls a server route through the global `$fetch`', async () => {
+    expect(await fetchThroughGlobal(`${url}/prefix`)).toEqual({ status: 200, body: '{"hello":"world"}' })
   })
 })

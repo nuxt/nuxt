@@ -10,8 +10,10 @@ import type { NuxtConfig } from 'nuxt/schema'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { copyFixture, editFixture } from './fixture-copy'
-import { runsOnceInMatrix } from './matrix'
+import { isNitropack, runsOnceInMatrix } from './matrix'
 import { buildInProcess } from './utils'
+
+const h3 = isNitropack ? 'h3' : 'nitro/h3'
 
 async function buildProbeApp (dest: string, overrides: NuxtConfig = {}) {
   const rootDir = fileURLToPath(copyFixture('minimal', dest))
@@ -26,7 +28,7 @@ const config = useRuntimeConfig()
   <p data-testid="build-id">{{ config.app.buildId }}</p>
 </template>
 `)
-  fixture.write('server/api/app-config.get.ts', `import { defineEventHandler } from 'nitro/h3'
+  fixture.write('server/api/app-config.get.ts', `import { defineEventHandler } from '${h3}'
 import { useRuntimeConfig } from 'nuxt/server'
 
 export default defineEventHandler(() => useRuntimeConfig().app)

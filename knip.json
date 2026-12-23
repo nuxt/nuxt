@@ -5,7 +5,7 @@
   },
   "ignoreExportsUsedInFile": true,
   "tags": ["-knipignore"],
-  "ignore": ["**/.nuxt-*/**", "packages/*/dist/**"],
+  "ignore": ["**/.nuxt-*/**", "**/.output-*/**", "packages/*/dist/**"],
   "ignoreIssues": {
     "**/.nuxt/**": ["unlisted", "unresolved"],
     "packages/{nuxt,rspack,vite,webpack}/package.json": ["subpaths"]
@@ -20,6 +20,7 @@
     "verkit",
     "@nuxt/devtools",
     "@nuxt/webpack-builder",
+    "@nuxt/nitropack-server",
     "@nuxt/rsbuild-builder",
     "@nuxt/rspack-builder",
     "@rsbuild/core",
@@ -34,11 +35,13 @@
         "test/*.ts",
         "test/bench/*.ts",
         "test/e2e/*.ts",
+        "test/fixtures/route-rules/**/*.{ts,vue}",
         "test/renderer/*.ts",
         "test/no-jiti/*.mjs",
         "test/runtime/app/**/*.ts",
         "test/mocks/app-config.ts",
         "test/mocks/app-manifest.ts",
+        "test/mocks/fetch.ts",
         "test/mocks/paths.ts"
       ]
     },
@@ -158,7 +161,8 @@
     },
     "packages/nitro-server": {
       "entry": [
-        "src/runtime/**/*.{js,ts,mjs}!"
+        "src/runtime/**/*.{js,ts,mjs}!",
+        "test/routing-module.ts"
       ],
       "ignoreDependencies": [
         "mocked-exports",
@@ -167,9 +171,25 @@
         "@babel/plugin-proposal-decorators",
         "@babel/plugin-syntax-typescript"
       ],
-      "ignoreUnresolved": ["#nitro/virtual/runtime-config"]
+      "ignoreUnresolved": ["#nitro/virtual/runtime-config", "#nitro/virtual/routing"]
+    },
+    "packages/nitropack-server": {
+      "entry": [
+        "src/runtime/**/*.{js,ts,mjs}!"
+      ],
+      "ignoreDependencies": [
+        "mocked-exports",
+        "ohash",
+        "vue-devtools-stub",
+        "@babel/plugin-proposal-decorators",
+        "@babel/plugin-syntax-typescript"
+      ],
+      "ignoreUnresolved": ["#nitro-internal-virtual/app-config"]
     },
     "packages/vite-server": {
+      "entry": [
+        "test/route-rules-matcher.ts"
+      ],
       "ignoreDependencies": [
         "mocked-exports"
       ]
@@ -180,7 +200,6 @@
       ],
       "ignoreDependencies": [
         "mocked-exports",
-        "nitropack",
         "autoprefixer",
         "cssnano",
         "@babel/plugin-proposal-decorators",
@@ -243,11 +262,11 @@
     "packages/rsbuild": {
       "ignoreDependencies": [
         "@vue/compiler-sfc",
+        "devalue",
         "escape-string-regexp",
         "exsolve",
         "knitwork",
         "ohash",
-        "seroval",
         "vue",
         "vue-bundle-renderer"
       ]
@@ -261,6 +280,7 @@
         "css-minimizer-webpack-plugin",
         "cssnano",
         "defu",
+        "devalue",
         "esbuild-loader",
         "escape-string-regexp",
         "file-loader",
@@ -278,7 +298,6 @@
         "pug-plain-loader",
         "raw-loader",
         "rolldown-string",
-        "seroval",
         "time-fix-plugin",
         "tinyglobby",
         "unenv",

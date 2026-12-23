@@ -1,4 +1,6 @@
+import { createRequire } from 'node:module'
 import type { AttributeNode, BindingMetadata, ElementNode, ExpressionNode, NodeTransform, RootNode, SourceLocation } from '@vue/compiler-core'
+import { camelize } from '@vue/shared'
 import type { Diagnostic } from 'nostics'
 import { componentDiagnostics, isWithinDir, pageDiagnostics } from '@nuxt/kit/internal'
 import { parseModule } from '../utils/parse.ts'
@@ -6,13 +8,16 @@ import { parseModule } from '../utils/parse.ts'
 type Finding =
   | { code: 'NUXT_B3014', loc: SourceLocation, params: { component: string, directive: string } }
   | { code: 'NUXT_B3015', loc: SourceLocation, params: { component: string, prop: string, value: string } }
+  | { code: 'NUXT_B3020', loc: SourceLocation, params: { component: string, prop: string } }
   | { code: 'NUXT_B4025', loc: SourceLocation, params: { tag: string, attribute: string, to: string } }
 
 export interface TemplateDiagnosticsOptions {
   /** Whether a path matches a route the app can render. Return `undefined` to skip the `<NuxtLink>` check. */
   getRouteMatcher?: () => ((path: string) => boolean) | undefined
   /** Tag names (in any casing a template may use) of components that only render on the server. */
-  getServerComponents?: () => ReadonlySet<string> | undefined
+  getServerComponents?: () => { has: (tag: string) => boolean } | undefined
+  /** Declared camelized prop names of a server component tag, or `undefined` to skip undeclared-prop checks. */
+  getServerComponentProps?: (tag: string) => ReadonlySet<string> | undefined
   /** The path shown for a file in messages and `sources`. */
   displayPath?: (file: string) => string
   /** Whether a file is checked. Defaults to every file. */
@@ -39,6 +44,7 @@ const NUXT_ISLAND_TAGS = new Set(['NuxtIsland', 'nuxt-island'])
 const ISLAND_SERIALIZED_PROPS = new Set(['props', 'context'])
 const LINK_TARGET_PROPS = new Set(['to', 'href', 'external'])
 const RESERVED_PROPS = new Set(['key', 'ref', 'ref_for', 'ref_key'])
+const SERVER_COMPONENT_WRAPPER_PROPS = new Set([...RESERVED_PROPS, 'is', 'lazy', 'nuxt-client'])
 const IDENTIFIER_RE = /^[$A-Z_][\w$]*$/i
 
 /**
@@ -123,8 +129,12 @@ export function createTemplateDiagnostics (options: TemplateDiagnosticsOptions =
     }
 
     const checkServerComponent = (element: ElementNode) => {
+      const declaredProps = options.getServerComponentProps?.(element.tag)
       for (const prop of element.props) {
-        if (prop.type !== NODE_DIRECTIVE) {
+        if (prop.type === NODE_ATTRIBUTE) {
+          if (declaredProps && !SERVER_COMPONENT_WRAPPER_PROPS.has(prop.name) && !prop.name.startsWith('data-v-') && !declaredProps.has(camelize(prop.name))) {
+            findings.push({ code: 'NUXT_B3020', loc: prop.loc, params: { component: element.tag, prop: prop.name } })
+          }
           continue
         }
         if (prop.name === 'model' || (prop.name === 'on' && prop.arg?.type === NODE_SIMPLE_EXPRESSION && prop.arg.isStatic && prop.arg.content !== 'error')) {
@@ -134,29 +144,42 @@ export function createTemplateDiagnostics (options: TemplateDiagnosticsOptions =
         if (prop.name !== 'bind' || !prop.exp || prop.arg?.type !== NODE_SIMPLE_EXPRESSION || !prop.arg.isStatic || RESERVED_PROPS.has(prop.arg.content)) {
           continue
         }
+        const propName = prop.arg.content
+        if (declaredProps && !SERVER_COMPONENT_WRAPPER_PROPS.has(propName) && !propName.startsWith('data-v-') && !declaredProps.has(camelize(propName))) {
+          findings.push({ code: 'NUXT_B3020', loc: prop.loc, params: { component: element.tag, prop: propName } })
+        }
         const value = describeExpression(prop.exp)
         if (value) {
-          findings.push({ code: 'NUXT_B3015', loc: prop.loc, params: { component: element.tag, prop: prop.arg.content, value } })
+          findings.push({ code: 'NUXT_B3015', loc: prop.loc, params: { component: element.tag, prop: propName, value } })
         }
       }
     }
 
     const checkIsland = (element: ElementNode) => {
       const name = element.props.find(prop => prop.type === NODE_ATTRIBUTE && prop.name === 'name') as AttributeNode | undefined
+      const hasSource = element.props.some(prop =>
+        (prop.type === NODE_ATTRIBUTE && prop.name === 'source')
+        || (prop.type === NODE_DIRECTIVE && prop.name === 'bind' && prop.arg?.type === NODE_SIMPLE_EXPRESSION && prop.arg.isStatic && prop.arg.content === 'source'),
+      )
+      const islandName = name?.value?.content
+      const declaredProps = islandName && !hasSource ? options.getServerComponentProps?.(islandName) : undefined
       const component = name?.value ? `${element.tag} name="${name.value.content}"` : element.tag
       for (const prop of element.props) {
         if (prop.type !== NODE_DIRECTIVE || prop.name !== 'bind' || prop.arg?.type !== NODE_SIMPLE_EXPRESSION || !prop.arg.isStatic || !ISLAND_SERIALIZED_PROPS.has(prop.arg.content)) {
           continue
         }
-        const ast = prop.exp?.ast as unknown as EstreeLike | null | undefined
+        const ast = prop.exp?.ast as EstreeLike | null | undefined
         if (ast?.type !== 'ObjectExpression') {
           continue
         }
         for (const property of ast.properties || []) {
+          const key = property.computed ? undefined : property.key?.name ?? property.key?.value
+          if (declaredProps && prop.arg.content === 'props' && typeof key === 'string' && !key.startsWith('data-v-') && !declaredProps.has(camelize(key))) {
+            findings.push({ code: 'NUXT_B3020', loc: prop.loc, params: { component: islandName!, prop: key } })
+          }
           const value = property.type === 'ObjectProperty' ? property.value : property.type === 'ObjectMethod' ? property : undefined
           const described = value && describeNode(value)
           if (described) {
-            const key = property.computed ? undefined : property.key?.name ?? property.key?.value
             findings.push({ code: 'NUXT_B3015', loc: prop.loc, params: { component, prop: typeof key === 'string' ? key : prop.arg.content, value: described } })
           }
         }
@@ -165,7 +188,7 @@ export function createTemplateDiagnostics (options: TemplateDiagnosticsOptions =
 
     const describeExpression = (exp: ExpressionNode): string | undefined => {
       if (exp.ast) {
-        return describeNode(exp.ast as unknown as EstreeLike)
+        return describeNode(exp.ast as EstreeLike)
       }
       if (exp.ast === null) {
         return describeBinding(exp.loc.source.trim())
@@ -271,7 +294,9 @@ export function createTemplateDiagnostics (options: TemplateDiagnosticsOptions =
       ? componentDiagnostics.NUXT_B3014({ ...finding.params, ...params })
       : finding.code === 'NUXT_B3015'
         ? componentDiagnostics.NUXT_B3015({ ...finding.params, ...params })
-        : pageDiagnostics.NUXT_B4025({ ...finding.params, ...params })
+        : finding.code === 'NUXT_B3020'
+          ? componentDiagnostics.NUXT_B3020({ ...finding.params, ...params })
+          : pageDiagnostics.NUXT_B4025({ ...finding.params, ...params })
     // the compiler's own frames say nothing about the template
     diagnostic.stack = `${diagnostic.name}: ${diagnostic.message}`
     return diagnostic
@@ -329,6 +354,197 @@ function toRoutePath (to: string): string | undefined {
 }
 
 const SCRIPT_SETUP_RE = /<script(\s[^>]*\bsetup\b[^>]*)>([\s\S]*?)<\/script>/i
+
+let cachedParseSfc: typeof import('vue/compiler-sfc').parse | null | undefined
+function getParseSfc (): typeof import('vue/compiler-sfc').parse | undefined {
+  if (cachedParseSfc === undefined) {
+    try {
+      cachedParseSfc = (createRequire(import.meta.url)('vue/compiler-sfc') as typeof import('vue/compiler-sfc')).parse
+    } catch {
+      cachedParseSfc = null
+    }
+  }
+  return cachedParseSfc ?? undefined
+}
+
+/**
+ * Extract the camelized prop names statically declared by a `.vue` SFC, or `undefined` when the
+ * component's prop set cannot be statically determined (e.g. external type imports, `extends`, `mixins`, spreads).
+ */
+export function readDeclaredComponentProps (source: string, file: string): ReadonlySet<string> | undefined {
+  const parseSfc = getParseSfc()
+  if (!parseSfc) { return }
+  const { descriptor, errors } = parseSfc(source, { filename: file, sourceMap: false })
+  if (errors.length > 0) { return }
+  if (descriptor.script?.src || descriptor.scriptSetup?.src) { return }
+
+  const props = new Set<string>()
+  if (descriptor.script) {
+    const lang = descriptor.script.lang || 'ts'
+    if (!collectOptionsProps(descriptor.script.content, `${file}.${lang}`, props)) {
+      return
+    }
+  }
+  if (descriptor.scriptSetup) {
+    const lang = descriptor.scriptSetup.lang || 'ts'
+    if (!collectSetupProps(descriptor.scriptSetup.content, `${file}.setup.${lang}`, props)) {
+      return
+    }
+  }
+  return props
+}
+
+function collectOptionsProps (code: string, filename: string, props: Set<string>): boolean {
+  let program: any
+  try {
+    program = parseModule(code, filename).program
+  } catch {
+    return false
+  }
+  for (const statement of program.body) {
+    if (statement.type !== 'ExportDefaultDeclaration') { continue }
+    let decl = statement.declaration
+    if (decl.type === 'CallExpression' && decl.callee?.type === 'Identifier' && (decl.callee.name === 'defineComponent' || decl.callee.name === 'defineNuxtComponent')) {
+      decl = decl.arguments[0]
+    }
+    if (!decl) { continue }
+    if (decl.type !== 'ObjectExpression') { return false }
+    for (const property of decl.properties || []) {
+      if (property.type === 'SpreadElement') { return false }
+      const key = property.computed ? staticStringOf(property.key) : property.key?.name ?? property.key?.value
+      // A computed key that is not a static string may be `props`.
+      if (property.computed && key === undefined) { return false }
+      if (key === 'extends' || key === 'mixins') { return false }
+      if (key === 'props') {
+        if (!collectRuntimePropsNode(property.value, props)) { return false }
+      }
+    }
+  }
+  return true
+}
+
+function staticStringOf (node: any): string | undefined {
+  if (node?.type === 'Literal' && typeof node.value === 'string') { return node.value }
+  if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) { return node.quasis[0]?.value.cooked }
+}
+
+function collectSetupProps (code: string, filename: string, props: Set<string>): boolean {
+  let program: any
+  try {
+    program = parseModule(code, filename).program
+  } catch {
+    return false
+  }
+  const localTypes = new Map<string, any>()
+  for (const statement of program.body) {
+    const inner = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+    if (!inner) { continue }
+    if (inner.type === 'TSInterfaceDeclaration' && inner.id?.name) {
+      localTypes.set(inner.id.name, inner)
+    } else if (inner.type === 'TSTypeAliasDeclaration' && inner.id?.name) {
+      localTypes.set(inner.id.name, inner.typeAnnotation)
+    }
+  }
+
+  let uncertain = false
+  const visit = (node: any): void => {
+    if (!node || typeof node !== 'object' || uncertain) { return }
+    if (Array.isArray(node)) {
+      for (const item of node) { visit(item) }
+      return
+    }
+    if (node.type === 'CallExpression' && node.callee?.type === 'Identifier') {
+      const name = node.callee.name
+      if (name === 'defineProps') {
+        const typeParam = node.typeArguments?.params?.[0] ?? node.typeParameters?.params?.[0]
+        if (typeParam) {
+          if (!collectTypePropsNode(typeParam, localTypes, props, new Set())) { uncertain = true }
+        } else if (node.arguments?.[0]) {
+          if (!collectRuntimePropsNode(node.arguments[0], props)) { uncertain = true }
+        } else {
+          uncertain = true
+        }
+        return
+      }
+      if (name === 'defineModel') {
+        const first = node.arguments?.[0]
+        if (!first || first.type === 'ObjectExpression') {
+          props.add('modelValue')
+        } else if (first.type === 'Literal' && typeof first.value === 'string') {
+          props.add(camelize(first.value))
+        } else {
+          uncertain = true
+        }
+        return
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === 'loc' || key === 'start' || key === 'end') { continue }
+      visit(node[key])
+    }
+  }
+  visit(program.body)
+  return !uncertain
+}
+
+function collectRuntimePropsNode (node: any, props: Set<string>): boolean {
+  if (!node) { return false }
+  if (node.type === 'ArrayExpression') {
+    for (const element of node.elements || []) {
+      if (!element || element.type !== 'Literal' || typeof element.value !== 'string') { return false }
+      props.add(camelize(element.value))
+    }
+    return true
+  }
+  if (node.type === 'ObjectExpression') {
+    for (const property of node.properties || []) {
+      if (property.type === 'SpreadElement' || property.computed) { return false }
+      const key = property.key?.name ?? property.key?.value
+      if (typeof key !== 'string') { return false }
+      props.add(camelize(key))
+    }
+    return true
+  }
+  return false
+}
+
+function collectTypePropsNode (node: any, localTypes: Map<string, any>, props: Set<string>, seen: Set<string>): boolean {
+  if (!node) { return false }
+  if (node.type === 'TSTypeLiteral') {
+    for (const member of node.members || []) {
+      if ((member.type !== 'TSPropertySignature' && member.type !== 'TSMethodSignature') || member.computed) { return false }
+      const key = member.key?.name ?? member.key?.value
+      if (typeof key !== 'string') { return false }
+      props.add(camelize(key))
+    }
+    return true
+  }
+  if (node.type === 'TSInterfaceDeclaration') {
+    if (node.extends?.length) { return false }
+    for (const member of node.body?.body || []) {
+      if ((member.type !== 'TSPropertySignature' && member.type !== 'TSMethodSignature') || member.computed) { return false }
+      const key = member.key?.name ?? member.key?.value
+      if (typeof key !== 'string') { return false }
+      props.add(camelize(key))
+    }
+    return true
+  }
+  if (node.type === 'TSTypeReference' && node.typeName?.type === 'Identifier') {
+    const name = node.typeName.name
+    if (seen.has(name)) { return true }
+    const target = localTypes.get(name)
+    if (!target) { return false }
+    seen.add(name)
+    return collectTypePropsNode(target, localTypes, props, seen)
+  }
+  if (node.type === 'TSIntersectionType') {
+    return (node.types || []).every((part: any) => collectTypePropsNode(part, localTypes, props, seen))
+  }
+  if (node.type === 'TSParenthesizedType') {
+    return collectTypePropsNode(node.typeAnnotation, localTypes, props, seen)
+  }
+  return false
+}
 const SCRIPT_LANG_RE = /\blang=["']?([a-z]+)/i
 
 /** The kind of value each top-level `<script setup>` declaration holds, where it is a function or class. */

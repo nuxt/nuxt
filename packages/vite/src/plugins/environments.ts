@@ -14,8 +14,6 @@ export function EnvironmentsPlugin (nuxt: Nuxt): Plugin {
 
   const clientAliases: Record<string, string> = {
     'nitro/runtime-config': join(nuxt.options.buildDir, 'nitro.client.mjs'),
-    // TODO: remove in v5
-    '#internal/nitro': join(nuxt.options.buildDir, 'nitro.client.mjs'),
     'nitropack/runtime': join(nuxt.options.buildDir, 'nitro.client.mjs'),
     // work around vite optimizer bug
     '#app-manifest': resolveModulePath('mocked-exports/empty', { from: import.meta.url }),

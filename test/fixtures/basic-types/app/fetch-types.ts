@@ -1,5 +1,6 @@
-import type { FetchOptions } from '#app'
+import type { AnyServerRouteMethod, AsyncData, FetchOptions, NuxtError, UseFetchOptions } from '#app'
 import type { FetchOptions as OFetchOptions } from 'ofetch'
+import type { MaybeRefOrGetter } from 'vue'
 import { expectTypeOf } from 'vitest'
 
 export async function probe () {
@@ -175,6 +176,16 @@ export async function externalFetchProbe<T> (url: string, options: FetchOptions 
   return await $fetch<T>(url, options)
 }
 
+type ExternalUseFetch = <Raw, Result, Default = undefined>(
+  request: MaybeRefOrGetter<string>,
+  options: UseFetchOptions<Raw, Result, never[], Default, string, AnyServerRouteMethod> & {
+    transform: NonNullable<UseFetchOptions<Raw, Result>['transform']>
+  },
+) => AsyncData<Result | Default, NuxtError | undefined>
+
+export const useExternalWithFactory: ExternalUseFetch = createUseFetch(() => ({ baseURL: 'https://example.com' }))
+export const useExternalWithDefaults: ExternalUseFetch = createUseFetch({ baseURL: 'https://example.com' })
+
 export async function ofetchOptionsProbe<T> (url: string, options: OFetchOptions) {
   // @ts-expect-error ofetch's `FetchOptions` types `method` as a plain `string`
   return await $fetch<T>(url, options)
@@ -192,4 +203,44 @@ export async function createdFetchProbe () {
   await api('/api/validated', { method: 'POST', body: { title: 'a', count: '1' } })
   // @ts-expect-error no GET route matches '/api/helo'
   await api('/api/helo')
+}
+
+/** Checking the type a route resolves to against the contextual type */
+export async function contextualResponseProbe () {
+  const box = {} as { value: number }
+  // @ts-expect-error `/api/hello` resolves to `string`, not number
+  box.value = await $fetch('/api/hello')
+
+  // @ts-expect-error `/api/hello` resolves to `string`, not number
+  const declared: number = await $fetch('/api/hello')
+
+  async function returnedWrong (): Promise<number> {
+    // @ts-expect-error `/api/hello` resolves to `string`, not number
+    return await $fetch('/api/hello')
+  }
+  async function returnedRawWrong (): Promise<{ _data?: number }> {
+    // @ts-expect-error `/api/hello` resolves to `string`
+    return await $fetch.raw('/api/hello')
+  }
+  async function returnedMatching (): Promise<string> {
+    return await $fetch('/api/hello')
+  }
+
+  function wrapped (): Promise<number> {
+    const wrapper = <R>(fn: () => Promise<R>): Promise<R> => fn()
+    // @ts-expect-error `/api/hello` resolves to `string`, not number
+    return wrapper(() => $fetch('/api/hello'))
+  }
+
+  async function namedTypeStillOverrides (): Promise<number> {
+    return await $fetch<number>('/api/hello')
+  }
+  expectTypeOf(await $fetch<number>('/api/hello')).toEqualTypeOf<number>()
+
+  // a URL no route matches resolves to `unknown`
+  // @ts-expect-error `unknown` is not assignable to `SearchResponse`
+  const external: SearchResponse = await $fetch('https://api.github.com/graphql')
+  const externalNamed: SearchResponse = await $fetch<SearchResponse>('https://api.github.com/graphql')
+
+  return { declared, returnedWrong, returnedRawWrong, returnedMatching, wrapped, namedTypeStillOverrides, external, externalNamed }
 }

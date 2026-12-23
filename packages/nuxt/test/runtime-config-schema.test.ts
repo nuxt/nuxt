@@ -2,6 +2,8 @@ import fc from 'fast-check'
 import { snakeCase } from 'scule'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
+import { getRuntimeConfigSchema } from '@nuxt/kit/internal'
+import { withDiagnostics } from '../../../test/capture-console.ts'
 
 import { applyRuntimeConfigSchema, formatRuntimeConfigIssues, toEnvKey } from '../src/runtime/server/runtime-config/schema'
 import { createRuntimeConfig } from '../src/runtime/server/runtime-config'
@@ -22,6 +24,13 @@ describe('applyRuntimeConfigSchema', () => {
     )
     expect(issues).toEqual([])
     expect(config).toEqual({ name: '0123', port: 4.5, workers: 4, secure: false, empty: null, list: ['b'], mode: 'prod', any: { a: 1 } })
+  })
+
+  it('should coerce environment variables for a `null` value to a string, or to `null`', () => {
+    const runtimeConfig = { a: null, b: null, c: null }
+    const { config, issues } = apply(runtimeConfig, getRuntimeConfigSchema(runtimeConfig), { NUXT_A: '123', NUXT_B: 'true', NUXT_C: 'null' })
+    expect(issues).toEqual([])
+    expect(config).toEqual({ a: '123', b: 'true', c: null })
   })
 
   it('should report values that cannot be coerced, keeping their defaults', () => {
@@ -204,6 +213,255 @@ describe('applyRuntimeConfigSchema', () => {
     expect(apply({ storage: { driver: 'fs', base: '/data' } }, schema, { NUXT_STORAGE_DRIVER: 'redis' })).toEqual({
       config: { storage: { driver: 'fs', base: '/data' } },
       issues: [{ path: 'storage.driver', env: 'NUXT_STORAGE_DRIVER', expected: '"fs"', received: 'redis' }],
+    })
+  })
+
+  it('should apply variables when the default matches a non-object member of a union', () => {
+    const schema: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: { e: ['redis'] }, port: 'n' }, r: ['driver', 'port'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs' } }, schema, { NUXT_STORAGE_DRIVER: 'redis', NUXT_STORAGE_PORT: '6380' })).toEqual({
+      config: { storage: { driver: 'redis', port: 6380 } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, schema)).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, schema, { NUXT_STORAGE_DRIVER: 'fs' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, schema, { NUXT_STORAGE_DRIVER: 's3' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [
+        { path: 'storage.driver', env: 'NUXT_STORAGE_DRIVER', expected: '"redis"', received: 's3' },
+        { path: 'storage.port', env: 'NUXT_STORAGE_PORT', expected: 'number' },
+      ],
+    })
+    expect(apply({}, schema, { NUXT_STORAGE: '{"driver":"fs"}' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+
+    const withDefaults: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: { e: ['redis'] }, port: 'n' }, r: ['driver', 'port'], d: { port: 6379 } },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs' } }, withDefaults)).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, withDefaults, { NUXT_STORAGE_DRIVER: 'fs' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, withDefaults, { NUXT_STORAGE_DRIVER: 'redis' })).toEqual({
+      config: { storage: { driver: 'redis', port: 6379 } },
+      issues: [],
+    })
+
+    const nullablePort: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs', port: null }] },
+            { p: { driver: { e: ['redis'] }, port: { o: ['n', 'z'] } }, r: ['driver', 'port'], d: { port: 6379 } },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs', port: null } }, nullablePort, { NUXT_STORAGE_DRIVER: 'redis' })).toEqual({
+      config: { storage: { driver: 'redis', port: null } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: 'fs' } }, nullablePort, { NUXT_STORAGE_DRIVER: 'redis' })).toEqual({
+      config: { storage: { driver: 'redis', port: 6379 } },
+      issues: [],
+    })
+
+    const stringDriver: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: 's', port: 'n' }, r: ['driver', 'port'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs' } }, stringDriver, { NUXT_STORAGE_DRIVER: 'fs' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [],
+    })
+
+    const nested: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ connection: { port: 'local' } }] },
+            { p: { connection: { p: { port: 'n' }, r: ['port'] } }, r: ['connection'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { connection: { port: 'local' } } }, nested, { NUXT_STORAGE_CONNECTION_PORT: '6380' })).toEqual({
+      config: { storage: { connection: { port: 6380 } } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: { port: 'local' } } }, nested)).toEqual({
+      config: { storage: { connection: { port: 'local' } } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: { port: 'local' } } }, nested, { NUXT_STORAGE_CONNECTION_PORT: 'local' })).toEqual({
+      config: { storage: { connection: { port: 'local' } } },
+      issues: [],
+    })
+
+    const nestedDefaults: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ connection: {} }, { connection: { port: null } }] },
+            {
+              p: {
+                connection: {
+                  o: [
+                    { e: [false] },
+                    { p: { host: 's', port: 'n' }, r: ['host', 'port'], d: { host: 'localhost', port: 6379 } },
+                  ],
+                },
+              },
+              r: ['connection'],
+            },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { connection: {} } }, nestedDefaults, { NUXT_STORAGE_CONNECTION_PORT: '6379' })).toEqual({
+      config: { storage: { connection: { host: 'localhost', port: 6379 } } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: { port: null } } }, nestedDefaults, { NUXT_STORAGE_CONNECTION_PORT: '6379' })).toEqual({
+      config: { storage: { connection: { host: 'localhost', port: 6379 } } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: {} } }, nestedDefaults)).toEqual({
+      config: { storage: { connection: {} } },
+      issues: [],
+    })
+    expect(apply({ storage: { connection: { port: null } } }, nestedDefaults)).toEqual({
+      config: { storage: { connection: { port: null } } },
+      issues: [],
+    })
+
+    const booleanFlag: RuntimeConfigSchemaObject = {
+      p: {
+        feature: {
+          o: [
+            { e: [{ enabled: false }] },
+            { p: { enabled: { e: [true] }, url: 's' }, r: ['enabled', 'url'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ feature: { enabled: false } }, booleanFlag, { NUXT_FEATURE_ENABLED: 'false' })).toEqual({
+      config: { feature: { enabled: false } },
+      issues: [],
+    })
+    expect(apply({ feature: { enabled: false } }, booleanFlag, { NUXT_FEATURE_ENABLED: 'other' })).toEqual({
+      config: { feature: { enabled: false } },
+      issues: [
+        { path: 'feature.enabled', env: 'NUXT_FEATURE_ENABLED', expected: 'true', received: 'other' },
+        { path: 'feature.url', env: 'NUXT_FEATURE_URL', expected: 'string' },
+      ],
+    })
+
+    const expandable: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: '{{DRIVER}}' }] },
+            { p: { driver: { e: ['redis'] } }, r: ['driver'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: '{{DRIVER}}' } }, expandable, { DRIVER: 'redis' }, true)).toEqual({
+      config: { storage: { driver: 'redis' } },
+      issues: [],
+    })
+    expect(apply({ storage: { driver: '{{DRIVER}}' } }, expandable, {}, true)).toEqual({
+      config: { storage: { driver: '{{DRIVER}}' } },
+      issues: [],
+    })
+
+    const multiMember: RuntimeConfigSchemaObject = {
+      p: {
+        feature: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: { e: ['redis'] }, port: 'n' }, r: ['driver', 'port'] },
+            { p: { driver: 's', group: { p: {} } }, r: ['driver', 'group'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ feature: { driver: 'fs' } }, multiMember, { NUXT_FEATURE_PORT: '6380' })).toEqual({
+      config: { feature: { driver: 'fs' } },
+      issues: [],
+    })
+    expect(apply({ feature: { driver: 'fs' } }, multiMember, { NUXT_FEATURE_DRIVER: 'other' })).toEqual({
+      config: { feature: { driver: 'other', group: {} } },
+      issues: [],
+    })
+
+    const multiMemberDefaults: RuntimeConfigSchemaObject = {
+      p: {
+        feature: {
+          o: [
+            { e: [{ mode: 'local' }] },
+            { p: { port: 'n', host: 's' }, r: ['port', 'host'], d: { host: 'localhost', port: 6379 } },
+            { p: { mode: 's', group: { p: {} } }, r: ['mode', 'group'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ feature: { mode: 'local' } }, multiMemberDefaults, { NUXT_FEATURE_PORT: '6379' })).toEqual({
+      config: { feature: { mode: 'local', host: 'localhost', port: 6379 } },
+      issues: [],
+    })
+
+    const disjoint: RuntimeConfigSchemaObject = {
+      p: {
+        storage: {
+          o: [
+            { e: [{ driver: 'fs' }] },
+            { p: { driver: { e: ['redis'] }, port: 'n' }, r: ['driver', 'port'] },
+            { p: { driver: { e: ['s3'] }, bucket: 's' }, r: ['driver', 'bucket'] },
+          ],
+        },
+      },
+    }
+    expect(apply({ storage: { driver: 'fs' } }, disjoint, { NUXT_STORAGE_BUCKET: 'my-bucket' })).toEqual({
+      config: { storage: { driver: 'fs' } },
+      issues: [
+        { path: 'storage.driver', env: 'NUXT_STORAGE_DRIVER', expected: '"redis"', received: 'fs' },
+        { path: 'storage.port', env: 'NUXT_STORAGE_PORT', expected: 'number' },
+      ],
     })
   })
 
@@ -394,8 +652,10 @@ describe('createRuntimeConfig', () => {
     vi.stubEnv('NUXT_PORT', 'abc')
     const useRuntimeConfig = createRuntimeConfig({ port: 3000 }, { p: { port: 'n' } })
 
-    expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
-    expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
+    withDiagnostics(() => {
+      expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
+      expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
+    }, 'NUXT_E8014')
   })
 
   it('should assign an explicitly empty environment value', () => {
@@ -482,11 +742,13 @@ describe('createRuntimeConfig', () => {
 
   it('should report an ignored value against the built value rather than the runtime config', () => {
     vi.stubEnv('NUXT_APP_BUILD_ASSETS_DIR', '/assets/')
-    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+    const reportEnv = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+    const reportMismatch = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8022').mockImplementation(() => ({}) as any)
 
     createRuntimeConfig({ app: { buildAssetsDir: '/assets/' } }, { p: { app: { p: { buildAssetsDir: 's' } } } }, undefined, ['app.buildAssetsDir'], { 'app.buildAssetsDir': '/_nuxt/' })()
 
-    expect(report).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', env: 'NUXT_APP_BUILD_ASSETS_DIR', value: '/assets/', buildValue: '/_nuxt/' })
+    expect(reportEnv).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', env: 'NUXT_APP_BUILD_ASSETS_DIR', value: '/assets/', buildValue: '/_nuxt/' })
+    expect(reportMismatch).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', value: '/assets/', buildValue: '/_nuxt/' })
   })
 
   it('should compare a build id exactly rather than as a path', () => {
@@ -502,11 +764,13 @@ describe('createRuntimeConfig', () => {
     vi.stubEnv('NITRO_ENV_EXPANSION', 'true')
     vi.stubEnv('NUXT_APP_BUILD_ID', 'other')
     vi.stubEnv('TOKEN', 'build-id')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
     const config = { app: { buildId: '{{TOKEN}}' } }
 
     const useRuntimeConfig = createRuntimeConfig(config, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'])
 
     expect(useRuntimeConfig().app.buildId).toBe('build-id')
+    expect(report).toHaveBeenCalledWith({ path: 'app.buildId', env: 'NUXT_APP_BUILD_ID', value: 'other', buildValue: '{{TOKEN}}' })
   })
 
   it('should treat a relative path setting as the root it resolves to', () => {

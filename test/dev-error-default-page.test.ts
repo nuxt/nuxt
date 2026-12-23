@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { isDev, legacyErrorRendering, runsOncePerEnvInMatrix } from './matrix'
+import { isDev, runsOncePerEnvInMatrix } from './matrix'
 import { renderErrorPage, sourcePosition } from './dev-error-utils'
 import { setupFixture } from './utils'
 
 const fixtureURL = new URL('./fixtures/dev-error-client/', import.meta.url)
 
-const runs = isDev && (runsOncePerEnvInMatrix || legacyErrorRendering)
+const runs = isDev && runsOncePerEnvInMatrix
 
 await setupFixture(fixtureURL, runs)
 

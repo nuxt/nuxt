@@ -1,4 +1,5 @@
 import type { CreateServerHeadOptions, SerializableHead } from 'unhead/types'
+import type { CspRendererInput } from '@nuxt/schema'
 
 /**
  * Build-time configuration for the SSR renderer, provided by the configured
@@ -15,6 +16,8 @@ export const NUXT_NO_SSR: boolean = false
 export const NUXT_PRERENDER_ERROR_PAGES: number[] = []
 /** Prerendered routes written out as an empty SPA shell. */
 export const NUXT_PRERENDER_NO_SSR_ROUTES: string[] = []
+/** The `SOURCE_DATE_EPOCH` of the build in milliseconds, which replaces the current time in prerendered payloads. */
+export const NUXT_SOURCE_DATE_EPOCH: number | undefined = undefined
 /** Whether to send `103 Early Hints`. */
 export const NUXT_EARLY_HINTS: boolean = false
 /** Whether every route is served without scripts. */
@@ -55,13 +58,19 @@ export const NUXT_SSR_STREAMING: boolean = false
 export const NUXT_SSR_STREAMING_BOT_RE: RegExp = /^$/
 /** Whether prefetch hints are rendered inert and activated by the client once the app is ready. */
 export const NUXT_DEFER_PREFETCH_HINTS: boolean = true
+/** Whether built-in Content Security Policy support is enabled. */
+export const NUXT_CSP: boolean = false
+/** Whether build-time Subresource Integrity hashes are attached to rendered client assets. */
+export const NUXT_CSP_SRI: boolean = false
+/** The global and route-rule CSP configuration the renderer compiles its policies from. */
+export const NUXT_CSP_INPUT: CspRendererInput | undefined = undefined
 
 /** Head entries configured in `app.head`. */
 export const appHead: SerializableHead = {}
 export const appRootTag: string = 'div'
-export const appRootAttrs: Record<string, string> = { id: '__nuxt' }
+export const appRootAttrs: Record<string, string | false> = { id: '__nuxt' }
 export const appTeleportTag: string = 'div'
-export const appTeleportAttrs: Record<string, string> = { id: 'teleports' }
+export const appTeleportAttrs: Record<string, string | false> = { id: 'teleports' }
 export const appSpaLoaderTag: string = 'div'
 export const appSpaLoaderAttrs: Record<string, string> = { id: '__nuxt-loader' }
 export const spaLoadingTemplateOutside: boolean = false
@@ -73,6 +82,10 @@ export const multiApp: boolean = false
 export const componentIslands: boolean = false
 /** Whether the app actually renders islands (server components or server pages). */
 export const componentIslandsActive: boolean = false
+/** Whether islands use legacy `<Teleport>` relocation during SSR. */
+export const islandTeleports: boolean = false
+/** Whether SSR page renders can execute local islands in process without bypassing route rules or middleware. */
+export const islandInProcess: boolean = false
 /** Whether Nuxt-owned `diagnostics_channel` tracing is enabled. */
 export const tracingChannelNuxt: boolean = false
 

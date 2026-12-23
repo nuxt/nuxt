@@ -20,7 +20,7 @@ describe('unheadDedupePlugin', () => {
     const options = { kind: 'import-statement' }
 
     expect(await plugin.resolveId.handler.call({ resolve }, 'unhead/server', '/project/node_modules/dep/index.mjs', options)).toEqual({ id: '/nuxt/node_modules/unhead/server.mjs' })
-    expect(resolve).toHaveBeenCalledWith('unhead/server', '/nuxt/app/index.js', { kind: 'import-statement', skipSelf: true })
+    expect(resolve).toHaveBeenCalledWith('unhead/server', '/nuxt/app/index.mjs', { kind: 'import-statement', skipSelf: true })
   })
 
   it('leaves entries to the default resolution', async () => {

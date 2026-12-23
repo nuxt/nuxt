@@ -655,6 +655,68 @@ describe('v2 globals', () => {
       }
     }
   })
+
+  it('leaves absolute URLs unprefixed and prefixes near-miss paths on the seeded `globalThis.$fetch`', async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, '$fetch')
+    delete (globalThis as { $fetch?: unknown }).$fetch
+    const requests: Array<{ input: unknown, context?: unknown }> = []
+
+    vi.resetModules()
+    vi.doMock('nitro', () => ({
+      definePlugin: (fn: unknown) => fn,
+      fetch: (input: unknown, _init?: unknown, context?: unknown) => {
+        requests.push({ input, context })
+        return Promise.resolve(Response.json({}))
+      },
+    }))
+    vi.doMock('#internal/nuxt/paths', () => ({
+      baseURL: () => '/prefix/',
+    }))
+
+    try {
+      const { default: freshPlugin } = await import('../src/runtime/event-plugin.ts')
+      freshPlugin({ hooks: { hook: () => {} } } as any)
+
+      const $fetch = (globalThis as { $fetch?: any }).$fetch
+      await $fetch('https://example.com/x')
+      await $fetch('//example.com/x')
+      await $fetch('/prefixed/x')
+      await $fetch('/prefix/x')
+      await $fetch('/prefix#hash')
+      await $fetch('/api/x')
+      await $fetch('/api/x', { baseURL: '/other/' })
+      await $fetch('/api/x', { baseURL: '' })
+
+      expect(requests.map(r => r.input)).toEqual([
+        'https://example.com/x',
+        '//example.com/x',
+        '/prefix/prefixed/x',
+        '/prefix/x',
+        '/prefix#hash',
+        '/prefix/api/x',
+        '/other/api/x',
+        '/api/x',
+      ])
+
+      requests.length = 0
+      const requestFetch = $fetch.create({}, { fetch: (request: unknown, options: unknown) => $fetch.native(request, options, { marker: 'forwarded' }) })
+      await requestFetch('https://example.com/x')
+      await requestFetch('/prefixed/x')
+
+      expect(requests).toEqual([
+        { input: 'https://example.com/x', context: { marker: 'forwarded' } },
+        { input: '/prefix/prefixed/x', context: { marker: 'forwarded' } },
+      ])
+    } finally {
+      vi.doUnmock('nitro')
+      vi.doUnmock('#internal/nuxt/paths')
+      vi.resetModules()
+      delete (globalThis as { $fetch?: unknown }).$fetch
+      if (previous) {
+        Object.defineProperty(globalThis, '$fetch', previous)
+      }
+    }
+  })
 })
 
 describe('decorateLegacyEvent', () => {

@@ -1,4 +1,5 @@
-interface StandardSchemaIssue {
+/** A validation issue, as a {@link StandardSchema} reports it. */
+export interface StandardSchemaIssue {
   readonly message: string
   readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined
 }
@@ -37,6 +38,13 @@ export interface StandardJSONSchema<Input = unknown, Output = Input> {
     }
   }
 }
+
+/**
+ * A schema implementing both [Standard Schema](https://standardschema.dev) and
+ * [Standard JSON Schema](https://standardschema.dev/json-schema), so the values it accepts can be
+ * validated and described as JSON Schema.
+ */
+export type StandardSchemaWithJSONSchema<Input = unknown, Output = Input> = StandardSchema<Input, Output> & StandardJSONSchema<Input, Output>
 
 /** The type a {@link StandardSchema} or {@link StandardJSONSchema} accepts. */
 export type InferInput<S extends StandardSchema | StandardJSONSchema> = NonNullable<S['~standard']['types']>['input']

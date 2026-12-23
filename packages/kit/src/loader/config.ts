@@ -13,7 +13,7 @@ import { directoryToURL } from '../internal/esm.ts'
 import { describeMissingPackage, describeNativeImportFailure, getMissingCjsGlobal, getMissingPackage, isLoaderError, loadJiti, shouldReportJitiFallbackOnce } from '../internal/jiti.ts'
 import type { Jiti } from '../internal/jiti.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
-import { extractRuntimeConfigSchemas, mergeRuntimeConfigSchemas, restoreRuntimeConfigSchemaNulls } from '../internal/runtime-config.ts'
+import { extractAppConfigSchemas, extractRuntimeConfigSchemas, mergeRuntimeConfigSchemas, restoreRuntimeConfigSchemaNulls } from '../internal/runtime-config.ts'
 import { ensureDependencyInstalled, getAddDependencyCommand } from '../dependency.ts'
 import { kitDiagnostics } from '../diagnostics/kit-api.ts'
 import { applyDefaults } from './apply-defaults.ts'
@@ -228,7 +228,7 @@ function interceptTypelessPackageWarnings (filePath: string): () => void {
         return (original as (...args: unknown[]) => void).call(process, warning, ...args)
       }
       configDiagnostics.NUXT_B5040({ filePath: modulePath, packageJson: normalize(packageJson) })
-    } as typeof process.emitWarning
+    }
   }
   return () => {
     const remaining = (activeConfigImports.get(filePath) ?? 1) - 1
@@ -271,8 +271,10 @@ function isMissingConfbox (error: unknown): boolean {
   return code === 'ERR_MODULE_NOT_FOUND' && typeof message === 'string' && message.includes(`'confbox`)
 }
 
+const SCHEMA_NAMESPACE_RE = /^(?:runtimeConfig|appConfig)(?:\.|$)/
+
 const merger = createDefu((obj, key, value, namespace) => {
-  if (namespace ? namespace === 'runtimeConfig' || namespace.startsWith('runtimeConfig.') : key === 'runtimeConfig') {
+  if (namespace ? SCHEMA_NAMESPACE_RE.test(namespace) : key === 'runtimeConfig' || key === 'appConfig') {
     const merged = mergeRuntimeConfigSchemas(value, obj[key])
     if (merged !== undefined) {
       obj[key] = merged as typeof obj[typeof key]
@@ -438,7 +440,7 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
       async resolve (source, resolveOptions) {
         // Respect a user-provided resolver
         const custom = await opts.resolve?.(source, resolveOptions)
-        if (custom) { return custom as { config: NuxtConfig } }
+        if (custom) { return custom }
         if (typeof source !== 'string') { return }
         // Fail early on a remote layer with no downloader, so the error names the project's own
         // package manager and the `package.json` alternative rather than the loader's generic hint
@@ -510,6 +512,10 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
   const runtimeConfigSchemas = extractRuntimeConfigSchemas(resolved.config.runtimeConfig)
   if (runtimeConfigSchemas.entries.length) {
     resolved.config.runtimeConfig = runtimeConfigSchemas.config as NuxtConfig['runtimeConfig']
+  }
+  const appConfigSchemas = extractAppConfigSchemas(resolved.config.appConfig)
+  if (appConfigSchemas.entries.length) {
+    resolved.config.appConfig = appConfigSchemas.config as NuxtConfig['appConfig']
   }
   const nuxtConfig = cloneConfig(resolved.config)
 
@@ -621,6 +627,8 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
   if (nitroRuntimeConfig) {
     restoreRuntimeConfigSchemaNulls(nitroRuntimeConfig, runtimeConfigSchemas.config, runtimeConfigSchemas.entries)
   }
+  options._appConfigSchemas = appConfigSchemas.entries
+  restoreRuntimeConfigSchemaNulls(options.appConfig, appConfigSchemas.config, appConfigSchemas.entries)
 
   for (const { missingPackage, ...fallback } of jitiFallbacks) {
     if (shouldReportJitiFallbackOnce(fallback.filePath, options.rootDir, options.future.compatibilityVersion, missingPackage)) {
@@ -824,9 +832,9 @@ async function loadSchemaOptionsResolver (from: Array<URL | string>): Promise<Op
     }
   }
   return {
-    resolveNuxtOptions: config => applyDefaults(schema, config as Record<string, unknown>) as unknown as Promise<NuxtOptions>,
+    resolveNuxtOptions: config => applyDefaults(schema, config) as Promise<NuxtOptions>,
     resolveLayerOptions: async (config) => {
-      const resolved = await applyDefaults(layerSchema, cloneConfig(config) as Record<string, unknown>) as NuxtConfig & Record<string, unknown>
+      const resolved = await applyDefaults(layerSchema, cloneConfig(config)) as NuxtConfig & Record<string, unknown>
       const layerConfig: Record<string, unknown> = { ...config }
       for (const key of LAYER_OPTIONS) {
         if (key in resolved) {

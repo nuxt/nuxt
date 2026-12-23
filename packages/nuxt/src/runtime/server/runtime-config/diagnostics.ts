@@ -41,5 +41,10 @@ export const runtimeConfigDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: RuntimeConfigValueMismatch) => fixMismatch(p.path),
       docs: false,
     },
+    NUXT_E8024: {
+      why: (p: { issues: string }) => `The app config does not match its schema:\n  - ${p.issues}`,
+      fix: 'Set the listed values in an `app.config` file, or update the schema they are declared with in `nuxt.config`.',
+      docs: false,
+    },
   },
 })

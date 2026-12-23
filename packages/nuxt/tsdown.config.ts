@@ -1,10 +1,10 @@
-import { copyFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 
 import { defineConfig } from 'tsdown'
 import { vueSfcPlugin } from 'vue-sfc-transformer/rolldown'
 
-import { failOnInvalidAnnotation } from '../../scripts/tsdown-plugins.ts'
+import { checkImportTargets, failOnInvalidAnnotation } from '../../scripts/tsdown-plugins.ts'
 
 let distCleaned: Promise<void> | undefined
 function cleanDist (outDir: string) {
@@ -14,8 +14,10 @@ function cleanDist (outDir: string) {
 
 const RUNTIME_TREES = [
   'src/app',
+  'src/csp/runtime',
   'src/head/runtime',
   'src/components/runtime',
+  'src/islands-v2/runtime',
   'src/pages/runtime',
   'src/compiler/runtime',
   'src/webmcp/runtime',
@@ -32,6 +34,7 @@ const RUNTIME_NEVER_BUNDLE = [
   /^#build(\/|$)/,
   /^#internal(\/|$)/,
   /^#imports$/,
+  /^#islands-v2-manifest$/,
   /^#pages(\/|$)/,
   /^#unhead(\/|$)/,
   /^nuxt(\/|$)/,
@@ -46,15 +49,18 @@ const RUNTIME_NEVER_BUNDLE = [
   /^vue-bundle-renderer(\/|$)/,
 ]
 
+// TODO: remove in the next alpha, once nuxt-og-image stops hardcoding `appDir` + `/island-hash.js`
+const ISLAND_HASH_STUB = 'export * from \'./island-hash.mjs\'\n'
+
 export default defineConfig([
   {
     dts: { generator: 'oxc' },
     entry: 'src/index.ts',
+    attw: { enabled: 'ci-only', level: 'error', ignoreRules: ['internal-resolution-error'] },
+    publint: 'ci-only',
     plugins: [failOnInvalidAnnotation()],
     deps: {
-      // `untyped` is inlined because its package pulls in `jiti` for a loader entry point Nuxt
-      // never imports.
-      onlyBundle: ['untyped'],
+      onlyBundle: [],
       neverBundle: [
         /^nuxt(\/|$)/,
         '@nuxt/schema',
@@ -67,13 +73,6 @@ export default defineConfig([
     clean: false,
     hooks: {
       'build:prepare': ({ options }) => cleanDist(options.outDir),
-      'build:done': async ({ options }) => {
-        // TODO: remove in Nuxt v5
-        await Promise.all([
-          copyFile(join(options.outDir, 'index.mjs'), join(options.outDir, 'index.js')),
-          copyFile(join(options.outDir, 'index.d.mts'), join(options.outDir, 'index.d.ts')),
-        ])
-      },
     },
   },
   {
@@ -100,24 +99,30 @@ export default defineConfig([
     // No `generator: 'oxc'`: it can't infer `defineDiagnostics()`'s return type, which the
     // diagnostics catalogs rely on. tsc handles it.
     dts: { sideEffects: true },
-    // TODO: remove in Nuxt v5 to switch to `.mjs`
-    fixedExtension: false,
     entry: RUNTIME_ENTRY_GLOBS,
     outDir: 'dist',
     plugins: [
       failOnInvalidAnnotation(),
+      checkImportTargets(import.meta.dirname),
+      {
+        name: 'nuxt:island-hash-stub',
+        async writeBundle (outputOptions) {
+          const file = join(resolve(import.meta.dirname, outputOptions.dir ?? 'dist'), 'app/island-hash.js')
+          await mkdir(dirname(file), { recursive: true })
+          await writeFile(file, ISLAND_HASH_STUB, 'utf-8')
+        },
+      },
       vueSfcPlugin({
         srcDir: 'src',
         cwd: import.meta.dirname,
         // Subpath path mappings relative to this package so vue-tsc can resolve
         // `#app`, `nuxt/app`, etc. when emitting declarations on a cold cache.
         tsconfig: './tsconfig.build.json',
-        // Type-augmentation side-effect import from `src/app/index.ts`:
+        outputExtension: '.mjs',
+        // Type-augmentation side-effect import from `src/app/nuxt.ts`:
         // `./types/augments.ts` contains only `declare global` blocks and
         // would otherwise be tree-shaken out of the built JS.
         preserveSideEffectImports: [/(?:^|\/)types\/augments(?:\.[tj]s)?$/],
-        // TODO: remove in Nuxt v5
-        emitLegacyDeclarationAlias: true,
       }),
     ],
     deps: {

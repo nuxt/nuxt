@@ -1,6 +1,5 @@
 import { createUnplugin } from 'unplugin'
 import { generateTransform, rolldownString } from 'rolldown-string'
-import { unheadVueComposablesImports } from '@unhead/vue'
 import { parseAndWalk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
 import { UNHEAD_EAGER_TRANSFORM_ID_FILTER } from './unhead-imports.ts'
@@ -16,7 +15,12 @@ const PURE_EXPORTS = new Set([
   'unheadVueComposablesImports',
 ])
 // imports of these composables outside virtual modules are rewritten to Nuxt's own by `UnheadImportsPlugin`; re-exports are not
-const NON_INJECTING_IMPORTS = new Set([...unheadVueComposablesImports['@unhead/vue'], ...PURE_EXPORTS])
+let nonInjectingImportsPromise: Promise<Set<string>> | undefined
+function getNonInjectingImports () {
+  return nonInjectingImportsPromise ??= import('@unhead/vue').then(({ unheadVueComposablesImports }) =>
+    new Set([...unheadVueComposablesImports['@unhead/vue'], ...PURE_EXPORTS]),
+  )
+}
 
 function specifierName (node: { type: string, name?: string, value?: unknown }) {
   return node.type === 'Identifier' ? node.name! : String(node.value)
@@ -53,9 +57,9 @@ export const UnheadClientEagerPlugin = (options: UnheadClientEagerPluginOptions)
         id: UNHEAD_EAGER_TRANSFORM_ID_FILTER,
         code: { include: /@unhead\/vue/ },
       },
-      handler (code, id, meta?: unknown) {
+      async handler (code, id, meta?: unknown) {
         let injects = false
-        const nonInjectingImports = id.startsWith('virtual:') ? PURE_EXPORTS : NON_INJECTING_IMPORTS
+        const nonInjectingImports = id.startsWith('virtual:') ? PURE_EXPORTS : await getNonInjectingImports()
         parseAndWalk(code, id, function (node, parent) {
           if (injects) { return }
           if (node.type === 'ImportDeclaration') {

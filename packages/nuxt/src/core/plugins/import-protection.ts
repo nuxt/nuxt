@@ -5,6 +5,64 @@ import { withTrailingSlash } from 'ufo'
 import { addBuildPlugin, addVitePlugin } from '@nuxt/kit'
 import type { Nuxt, NuxtOptions } from 'nuxt/schema'
 
+import { combineRE } from '../utils/plugins.ts'
+
+const IMPOUND_PROXY_ID_RE = /^\0impound:proxy$/
+const INDEX_RELATIVE_SPECIFIER_RE = /(?:^|[\\/])\.\.?[\\/]?$/
+
+function patternFilterHint (pattern: string | RegExp): RegExp | undefined {
+  if (typeof pattern === 'string') {
+    return new RegExp(`^${escapeRE(pattern)}$`)
+  }
+  const src = pattern.source
+  // Patterns anchored to a project-relative prefix (e.g. `^server/(api|routes|...)/` or
+  // `^/abs/module/entry$`) can be reached via relative imports, so match the distinguishing
+  // path segments instead of letting every relative specifier cross the Rust/JS boundary.
+  if (src.startsWith('^') && !src.startsWith('^#') && !src.startsWith('^(nuxt') && !src.startsWith('^nuxt')) {
+    const tail = src.replace(/^\^/, '').replace(/\$$/, '')
+    if (tail.includes('nuxt\\.config')) {
+      return /nuxt\.config/
+    }
+    if (tail.includes('(api|routes|middleware|plugins)')) {
+      return /(?:^|[\\/])(?:api|routes|middleware|plugins)(?:[\\/]|$)/
+    }
+    const cleanPath = tail.replace(/\\x([0-9a-f]{2})|\\(.)/gi, (_, hex: string | undefined, ch: string) =>
+      hex ? String.fromCharCode(Number.parseInt(hex, 16)) : ch,
+    )
+    const segments = cleanPath.split(/[\\/]/).filter(Boolean)
+    const base = segments.pop()?.replace(/\.[^.]+$/, '')
+    if (base) {
+      return new RegExp(`(?:^|[\\\\/])${escapeRE(base)}(?:\\.[^\\\\/?]+)?(?:\\?.*)?$`)
+    }
+    return undefined
+  }
+  return pattern
+}
+
+/**
+ * Build a native `resolveId.filter` regex for production (`trace: 'lazy'`) impound plugins so
+ * allowed bare and relative specifiers stay on the Rust side.
+ */
+export function createImportProtectionIdFilter (matchers: Array<{ patterns: ImportPattern[] }>): RegExp | undefined {
+  const parts: RegExp[] = [IMPOUND_PROXY_ID_RE, INDEX_RELATIVE_SPECIFIER_RE]
+  for (const matcher of matchers) {
+    for (const [pattern] of matcher.patterns) {
+      if (typeof pattern === 'function') {
+        return undefined
+      }
+      const hint = patternFilterHint(pattern)
+      if (!hint) {
+        return undefined
+      }
+      parts.push(hint)
+      if (pattern instanceof RegExp && hint !== pattern) {
+        parts.push(pattern)
+      }
+    }
+  }
+  return combineRE(parts)
+}
+
 type ImportPattern = [importPattern: string | RegExp | ((id: string, importer: string) => boolean | string), warning?: string, suggestions?: string[]]
 
 interface ImportProtectionOptions {
@@ -134,7 +192,16 @@ export function addImportProtectionPlugins (nuxt: Nuxt) {
       ? [{ ...sharedMatcher, ...matcherOptions }, { ...nuxtAppMatcher, ...matcherOptions }]
       : [{ ...nuxtAppMatcher, ...matcherOptions }]
     const vitePlugins = [ImpoundPlugin.vite({ cwd: nuxt.options.rootDir, trace, matchers })].flat()
-      .map(p => Object.assign(p, { name: `nuxt:import-protection:${p.name}` }))
+      .map((p) => {
+        const plugin = Object.assign(p, { name: `nuxt:import-protection:${p.name}` })
+        if (trace !== true && typeof plugin.resolveId === 'function') {
+          const idFilter = createImportProtectionIdFilter(matchers)
+          if (idFilter) {
+            plugin.resolveId = { filter: { id: idFilter }, handler: plugin.resolveId }
+          }
+        }
+        return plugin
+      })
     const mainPlugins = vitePlugins.filter(p => !p.name.includes('trace'))
     const tracePlugins = vitePlugins.filter(p => p.name.includes('trace'))
     if (mainPlugins.length) {

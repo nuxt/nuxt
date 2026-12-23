@@ -5,18 +5,20 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bundlerDiagnostics } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, kServerApi } from '@nuxt/kit/internal'
 import type { DevCssModuleNode } from '@nuxt/kit/internal'
-import type { Nuxt, NuxtRequestContext } from '@nuxt/schema'
+import type { DevServerHandler, Nuxt } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 
 import { setupDevServer } from '../src/dev.ts'
+import { DEV_CLIENT_CSS_EVENT, DEV_CLIENT_CSS_SEED } from '../src/runtime/dev-css.ts'
+import type { DevClientCssGetter } from '../src/runtime/dev-css.ts'
 
 type Handle = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void
 
 const spyOnFailure = () => vi.spyOn(bundlerDiagnostics, 'NUXT_B7036').mockImplementation(() => undefined as never)
 
-async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErrorLogged?: (error: unknown) => boolean, handle?: Handle, runnable?: boolean, rootDir?: string, baseURL?: string, ssrModules?: Map<string, DevCssModuleNode> }) {
+async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErrorLogged?: (error: unknown) => boolean, handle?: Handle, runnable?: boolean, rootDir?: string, baseURL?: string, ssrModules?: Map<string, DevCssModuleNode>, devServerHandlers?: DevServerHandler[] }) {
   let devMiddleware: Handle | undefined
   const viteServer = {
     middlewares: {
@@ -37,12 +39,13 @@ async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErro
       _layers: options.rootDir ? [{ config: { rootDir: options.rootDir } }] : [],
       app: { baseURL: options.baseURL ?? '/' },
       devServer: { errorChannel: '/__nuxt_dev__/error' },
+      devServerHandlers: options.devServerHandlers ?? [],
       vite: { plugins: [] },
     },
     hook: (name: string, fn: (server: unknown) => void) => name === 'vite:serverCreated' && fn(viteServer),
   } as unknown as Nuxt
   setupDevServer(nuxt, '/app/index.html', '/app/.nuxt/vite-server/server-entry.mjs')
-  if (options.rootDir) {
+  if (options.rootDir || options.devServerHandlers?.length) {
     const plugin = (nuxt.options.vite.plugins as Plugin[]).find(plugin => plugin.name === 'nuxt:vite-server:dev')!
     ;(plugin.configureServer as { handler: (server: unknown) => () => void }).handler({ ...viteServer, environments: {} })()
   }
@@ -78,13 +81,16 @@ describe('the dev server', () => {
   it('reads the styles of the ssr module graph each time the render asks for them', async () => {
     const ssrModules = new Map<string, DevCssModuleNode>()
     const style = '/app/pages/index.vue?vue&type=style&index=0&lang.css'
+    let getDevClientCss: DevClientCssGetter | undefined
     const server = await serve({
       ssrModules,
       ssrLoadModule: () => Promise.resolve({
-        fetch: async (_request: Request, context: { nuxt: NuxtRequestContext }) => {
-          const before = await context.nuxt['~getDevClientCss']!()
+        setDevClientCss: (getter: DevClientCssGetter) => { getDevClientCss = getter },
+        fetch: async (_request: Request, context?: unknown) => {
+          expect(context).toBeUndefined()
+          const before = await getDevClientCss!()
           ssrModules.set(style, { importers: new Set([{ id: '/app/pages/index.vue' }]) })
-          const after = await context.nuxt['~getDevClientCss']!()
+          const after = await getDevClientCss!()
           return Response.json({ before, after })
         },
       }),
@@ -145,5 +151,117 @@ describe('the dev server', () => {
       await server.close()
       await rm(rootDir, { recursive: true, force: true })
     }
+  })
+
+  it('serves portable dev server handlers with peer IP and falls through on non-matching paths', async () => {
+    const devHandler = Object.defineProperty({
+      route: '/.well-known/appspecific/com.chrome.devtools.json',
+      method: 'GET' as const,
+      handler: (event: { req: Request & { ip?: string } }) => ({ ip: event.req.ip }),
+    }, kServerApi, { value: 'nuxt' })
+    const server = await serve({
+      devServerHandlers: [devHandler],
+      ssrLoadModule: () => Promise.resolve({ fetch: () => new Response('rendered') }),
+    })
+
+    try {
+      const res = await server.fetch('/.well-known/appspecific/com.chrome.devtools.json')
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ ip: '127.0.0.1' })
+
+      const page = await server.fetch('/about')
+      expect(page.status).toBe(200)
+      expect(await page.text()).toBe('rendered')
+    } finally {
+      await server.close()
+    }
+  })
+})
+
+function createCssPlugin (serverEntry?: string) {
+  const nuxt = {
+    options: {
+      rootDir: '/app',
+      srcDir: '/app',
+      alias: {},
+      css: [],
+      modulesDir: [],
+      _layers: [],
+      app: { baseURL: '/' },
+      devServer: { errorChannel: '/__nuxt_dev__/error' },
+      vite: { plugins: [] },
+    },
+    hook: () => {},
+  } as unknown as Nuxt
+  setupDevServer(nuxt, '/app/index.html', serverEntry)
+  return (nuxt.options.vite.plugins as Plugin[]).find(plugin => plugin.name === 'nuxt:vite-server:dev-client-css')
+}
+
+function createEnvironment (consumer: 'client' | 'server', modules = new Map<string, DevCssModuleNode>()) {
+  const listeners = new Map<string, Array<() => void>>()
+  const sent: Array<{ event: string, data: unknown }> = []
+  return {
+    mode: 'dev' as const,
+    config: { consumer },
+    moduleGraph: { urlToModuleMap: modules },
+    hot: {
+      on: (event: string, listener: () => void) => {
+        listeners.set(event, [...(listeners.get(event) ?? []), listener])
+      },
+      send: (event: string, data: unknown) => {
+        sent.push({ event, data })
+      },
+    },
+    transformRequest: vi.fn(() => Promise.resolve(null)),
+    emit (event: string) {
+      for (const listener of listeners.get(event) ?? []) {
+        listener()
+      }
+    },
+    sent,
+    modules,
+  }
+}
+
+describe('dev client css plugin', () => {
+  it('is omitted when there is no server entry', () => {
+    expect(createCssPlugin(undefined)).toBeUndefined()
+  })
+
+  it('pushes css over the hot channel of each server environment, not the client', async () => {
+    const plugin = createCssPlugin('/app/.nuxt/vite-server/server-entry.mjs')!
+    const style = '/app/pages/styled.vue?vue&type=style&index=0&lang.css'
+    const client = createEnvironment('client')
+    const worker = createEnvironment('server', new Map([[style, { importers: new Set([{ id: '/app/pages/styled.vue' }]) }]]))
+
+    ;(plugin.configureServer as (server: unknown) => void)({ environments: { client, worker } })
+
+    client.emit(DEV_CLIENT_CSS_SEED)
+    worker.emit(DEV_CLIENT_CSS_SEED)
+    expect(client.sent).toEqual([])
+    expect(worker.sent).toEqual([{ event: DEV_CLIENT_CSS_EVENT, data: [style] }])
+
+    const transform = (plugin.transform as { handler: (this: { environment: unknown }, code: string, id: string) => void }).handler
+    const secondStyle = '/app/pages/about.vue?vue&type=style&index=0&lang.css'
+    worker.modules.set(secondStyle, { importers: new Set([{ id: '/app/pages/about.vue' }]) })
+    transform.call({ environment: client }, '', secondStyle)
+    transform.call({ environment: worker }, '', '/app/pages/about.vue')
+    expect(worker.sent).toHaveLength(1)
+
+    transform.call({ environment: worker }, '', secondStyle)
+    expect(worker.sent.at(-1)).toEqual({ event: DEV_CLIENT_CSS_EVENT, data: [style, secondStyle] })
+
+    const hotUpdate = plugin.hotUpdate as (this: { environment: unknown }, ctx: { modules: Array<{ url: string }> }) => Promise<void>
+    worker.transformRequest.mockImplementationOnce(() => {
+      worker.modules.delete(secondStyle)
+      return Promise.resolve(null)
+    })
+    await hotUpdate.call({ environment: client }, { modules: [{ url: '/app/pages/about.vue' }] })
+    await hotUpdate.call({ environment: worker }, { modules: [] })
+    expect(worker.sent).toHaveLength(2)
+
+    await hotUpdate.call({ environment: worker }, { modules: [{ url: '/app/pages/about.vue' }] })
+    expect(worker.transformRequest).toHaveBeenCalledWith('/app/pages/about.vue')
+    expect(worker.sent.at(-1)).toEqual({ event: DEV_CLIENT_CSS_EVENT, data: [style] })
   })
 })

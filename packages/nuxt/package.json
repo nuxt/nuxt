@@ -1,6 +1,6 @@
 {
   "name": "nuxt",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -10,7 +10,6 @@
   "description": "Nuxt is a free and open-source framework with an intuitive and extendable way to create type-safe, performant and production-grade full-stack web applications and websites with Vue.js.",
   "license": "MIT",
   "type": "module",
-  "types": "./types.dev.d.ts",
   "bin": {
     "nuxi": "bin/nuxt.mjs",
     "nuxt": "bin/nuxt.mjs"
@@ -42,22 +41,22 @@
   "typesVersions": {
     "*": {
       "server": [
-        "./dist/server/index.d.ts"
+        "./dist/server/index.d.mts"
       ],
       "internal/dev-error": [
-        "./dist/runtime/server/dev-error/index.d.ts"
+        "./dist/runtime/server/dev-error/index.d.mts"
       ],
       "internal/dev-error/sourcemap": [
-        "./dist/runtime/server/dev-error/sourcemap.d.ts"
+        "./dist/runtime/server/dev-error/sourcemap.d.mts"
       ],
       "internal/renderer": [
-        "./dist/runtime/server/renderer/index.d.ts"
+        "./dist/runtime/server/renderer/index.d.mts"
       ],
       "internal/runtime-config": [
-        "./dist/runtime/server/runtime-config/index.d.ts"
+        "./dist/runtime/server/runtime-config/index.d.mts"
       ],
       "internal/*": [
-        "./dist/runtime/server/*.d.ts"
+        "./dist/runtime/server/*.d.mts"
       ]
     }
   },
@@ -70,7 +69,6 @@
   "files": [
     "app.d.ts",
     "bin",
-    "types.d.ts",
     "types.d.mts",
     "dist",
     "config.*",
@@ -80,8 +78,7 @@
   ],
   "scripts": {
     "prepack": "node ../../scripts/prepack.ts && tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "build": "tsdown"
   },
   "dependencies": {
     "@dxup/nuxt": "catalog:build",
@@ -96,7 +93,6 @@
     "@nuxt/vite-server": "workspace:*",
     "@unhead/vue": "catalog:app-runtime",
     "@vue/shared": "catalog:app-runtime",
-    "chokidar": "catalog:build",
     "clickable-path": "catalog:build",
     "compatx": "catalog:build",
     "consola": "catalog:app-runtime",
@@ -145,20 +141,20 @@
   "devDependencies": {
     "@nuxt/scripts": "catalog:dev",
     "@parcel/watcher": "catalog:dev",
-    "@types/estree": "catalog:dev",
     "@types/picomatch": "catalog:dev",
     "@vitejs/plugin-vue": "catalog:vue",
     "@vitejs/plugin-vue-jsx": "catalog:dev",
     "@vue/compiler-core": "catalog:dev",
     "@vue/compiler-sfc": "catalog:vue",
+    "chokidar": "catalog:build",
     "jiti": "catalog:build",
+    "nitro": "catalog:nitro-runtime",
     "pug": "catalog:dev",
     "rolldown": "catalog:vite",
     "rou3": "catalog:build",
     "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
     "undici": "catalog:build",
-    "untyped": "catalog:build",
     "vite": "catalog:vite",
     "vitest": "catalog:dev",
     "vue": "catalog:app-runtime",
@@ -168,7 +164,10 @@
   "peerDependencies": {
     "@parcel/watcher": "^2.1.0",
     "@types/node": ">=18.12.0",
+    "chokidar": "^4.0.0 || ^5.0.0 || ^6.0.0",
     "jiti": "^2.7.0",
+    "nitro": "*",
+    "nitropack": "catalog:nitropack",
     "rolldown": "^1.1.5",
     "vue": "^3.5.46",
     "vue-router": "^5.5.1"
@@ -180,7 +179,16 @@
     "@types/node": {
       "optional": true
     },
+    "chokidar": {
+      "optional": true
+    },
     "jiti": {
+      "optional": true
+    },
+    "nitro": {
+      "optional": true
+    },
+    "nitropack": {
       "optional": true
     },
     "vue-router": {
@@ -203,24 +211,20 @@
       "./schema": "./schema.js",
       "./kit": "./kit.js",
       "./meta": "./meta.js",
-      "./app": "./dist/app/index.js",
-      "./server": "./dist/server/index.js",
-      "./internal/dev-error": "./dist/runtime/server/dev-error/index.js",
-      "./internal/dev-error/sourcemap": "./dist/runtime/server/dev-error/sourcemap.js",
-      "./internal/renderer": "./dist/runtime/server/renderer/index.js",
-      "./internal/runtime-config": "./dist/runtime/server/runtime-config/index.js",
-      "./internal/*": "./dist/runtime/server/*.js",
+      "./app": "./dist/app/index.mjs",
+      "./server": "./dist/server/index.mjs",
+      "./internal/dev-error": "./dist/runtime/server/dev-error/index.mjs",
+      "./internal/dev-error/sourcemap": "./dist/runtime/server/dev-error/sourcemap.mjs",
+      "./internal/renderer": "./dist/runtime/server/renderer/index.mjs",
+      "./internal/runtime-config": "./dist/runtime/server/runtime-config/index.mjs",
+      "./internal/*": "./dist/runtime/server/*.mjs",
       "./package.json": "./package.json"
     },
     "imports": {
-      "#app": "./dist/app/index.js",
-      "#app/nuxt": "./dist/app/nuxt.js",
-      "#unhead/composables": "./dist/head/runtime/composables.js",
-      "#pages/composables": "./dist/pages/runtime/composables.js"
-    },
-    "types": "./types.d.ts"
-  },
-  "inlinedDependencies": {
-    "untyped": "2.0.0"
+      "#app": "./dist/app/index.mjs",
+      "#app/nuxt": "./dist/app/nuxt.mjs",
+      "#unhead/composables": "./dist/head/runtime/composables.mjs",
+      "#pages/composables": "./dist/pages/runtime/composables.mjs"
+    }
   }
 }

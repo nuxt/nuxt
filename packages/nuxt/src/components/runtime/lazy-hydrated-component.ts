@@ -170,7 +170,7 @@ interface LazyMediaQueryProps { hydrateOnMediaQuery: string }
 /* @__NO_SIDE_EFFECTS__ */
 export const createLazyMediaQueryComponent: LazyComponentFactory<LazyMediaQueryProps> = (id, loader) => createLazyComponent(id, loader, {
   hydrateOnMediaQuery: {
-    type: String as unknown as () => string,
+    type: String as () => string,
     required: true,
   },
 },
