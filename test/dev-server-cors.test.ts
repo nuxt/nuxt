@@ -90,7 +90,7 @@ describe.skipIf(!runs)('`devServer.cors` applies to Vite routes', () => {
   })
 
   it('sets no allowed origin for any other origin', async () => {
-    const res = await fetch(viteRoute, { headers: { origin: 'http://127.0.0.1:5173' } })
+    const res = await fetch(viteRoute, { headers: { origin: 'http://example.com:5173' } })
 
     expect(res.status).toBe(200)
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
