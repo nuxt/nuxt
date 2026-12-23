@@ -73,7 +73,7 @@ function createNitropackApp (handlers: Array<[string, string, boolean]>) {
 async function load (handlers: Array<[string, string, boolean]>) {
   state.routeRules = ROUTE_RULES
   state.runtimeRouteRules = { ...ROUTE_RULES }
-  unifyDynamicRouteRuleSegments(state.runtimeRouteRules)
+  unifyDynamicRouteRuleSegments(state.runtimeRouteRules, true)
   state.serverHandlerRoutes = [...handlers, ['/**', 'all', true]]
   vi.resetModules()
   const { matchRouteRules } = await import('../src/runtime/utils/route-rules.ts')

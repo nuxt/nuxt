@@ -69,11 +69,16 @@ function genServerNormalizePathCode (fold: boolean): string {
  * `dynamicPayloadKeys`, the `generatedPayloadKeys` derived only from keys with a dynamic segment.
  */
 export function genServerRouteRulesCode (routeRules: Record<string, Record<string, any>>, fold: boolean, generatedPayloadKeys: string[] = [], dynamicPayloadKeys: string[] = []): string {
-  const runtimeKeys = unifyDynamicRouteRuleSegments({ ...routeRules })
   const generated = dynamicGeneratedPayloadKeys(generatedPayloadKeys, dynamicPayloadKeys)
-  const routes = Object.keys(routeRules)
-    .filter(route => !generated.has(route))
-    .map(route => ({ route, method: '', data: { key: runtimeKeys.get(route) ?? route } }))
+  const runtimeKeys = unifyDynamicRouteRuleSegments({ ...routeRules }, fold, generated)
+  const matchedKeys = new Set<string>()
+  const routes: RouteRulesRoute[] = []
+  for (const route of Object.keys(routeRules)) {
+    const key = runtimeKeys.get(route) ?? route
+    if (generated.has(route)) { continue }
+    routes.push({ route, method: '', data: { key, repeated: matchedKeys.has(key) } })
+    matchedKeys.add(key)
+  }
   const payloadPageRoutes: RouteRulesRoute[] = []
   for (const route of routes) {
     const page = generatedPayloadKeys.includes(route.route) ? undefined : toPayloadPageRouteRuleKey(route.route, fold, 'segment')
@@ -96,7 +101,7 @@ export function genServerRouteRulesCode (routeRules: Record<string, Record<strin
 
 function compileRouteRuleKeysMatcher (routes: RouteRulesRoute[], fold: boolean): string {
   return routes.length
-    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ serialize: data => JSON.stringify(data.key) })
+    ? createNormalizedRouteRulesRouter(routes, '', fold).compileToString({ serialize: data => JSON.stringify(data.key), filter: data => !data.repeated })
     : '() => []'
 }
 

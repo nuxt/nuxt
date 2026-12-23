@@ -660,6 +660,23 @@ export function rankRouteRulePatterns (patterns: string[], compare: (a: string, 
 const RANKED_MATCHER_CODE = `(m => (method, path) => m(method, path).map(r => r.data).sort((a, b) => a.rank - b.rank))`
 
 /**
+ * Create a serializer for the rules of a compiled matcher that never returns the same code for two
+ * routes. `compileRouterToString` emits one object per distinct code, and an object shared by two
+ * routes of equal rank has no position among the other routes of that rank.
+ *
+ * @internal
+ */
+export function createRankedRouteRulesSerializer (serialize: (data: Record<string, any>) => string): (route: RankedRouteRules) => string {
+  const routes = new Map<string, RankedRouteRules>()
+  return (route) => {
+    let code = `{rank:${route.rank},data:${serialize(route.data)}}`
+    while (routes.has(code) && routes.get(code) !== route) { code += ' ' }
+    routes.set(code, route)
+    return code
+  }
+}
+
+/**
  * Build a route-rules router over the rules that apply to a request with `method` (a page
  * request by default): patterns are registered under `baseURL`, and a lookup resolves every
  * pattern it matches, least specific first, as ranked by {@link rankRouteRulePatterns}.
@@ -686,7 +703,7 @@ export function createRouteRulesRouter (allRoutes: RouteRulesRoute[], baseURL: s
     matchAllRanked,
     compileToString ({ filter, serialize = JSON.stringify } = {}) {
       const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
-      const serializeRanked = ({ rank, data }: RankedRouteRules) => `{rank:${rank},data:${serialize(data)}}`
+      const serializeRanked = createRankedRouteRulesSerializer(serialize)
       // a lone catch-all under no base matches every path, so it compiles to its rules rather
       // than a lookup; under a base the router compiles the prefix check itself
       if (!base && compiledRoutes.length === 1 && compiledRoutes[0]!.route === '/**') {

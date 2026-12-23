@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
 
-function unify (routeRules: Record<string, Record<string, any>>) {
-  unifyDynamicRouteRuleSegments(routeRules)
+function unify (routeRules: Record<string, Record<string, any>>, fold = true) {
+  unifyDynamicRouteRuleSegments(routeRules, fold)
   return routeRules
 }
 
@@ -67,6 +67,32 @@ describe('unifyDynamicRouteRuleSegments', () => {
       '/:slug/about': { swr: 60 },
       '/:slug/moved': { redirect: { to: '/new/:slug', statusCode: 301 } },
       '/:slug/api': { proxy: { to: 'https://example.com/:slug' } },
+    })
+  })
+
+  it('holds the rules of keys that match the same paths under the last of them, in the order of the keys', () => {
+    const routeRules = {
+      '/A/:slug/x': { ssr: false, isr: true },
+      '/a/:id/x': { ssr: true, swr: 60 },
+      '/A/:name/x': { ssr: false },
+    }
+    const unified = { ...routeRules }
+    const keys = unifyDynamicRouteRuleSegments(unified, true)
+    expect([...new Set(keys.values())]).toEqual(['/A/:slug/x'])
+    expect(unified).toStrictEqual({
+      '/A/:slug/x': { ssr: false, isr: true, swr: 60 },
+      '/a/:id/x': { ssr: true, swr: 60 },
+    })
+  })
+
+  it('keeps the rules of keys that differ in letter case apart when matching is case-sensitive', () => {
+    expect(unify({
+      '/:slug/a': { ssr: false },
+      '/:id/A': { ssr: true },
+      '/:name/a': { isr: true },
+    }, false)).toStrictEqual({
+      '/:slug/a': { ssr: false, isr: true },
+      '/:slug/A': { ssr: true },
     })
   })
 })

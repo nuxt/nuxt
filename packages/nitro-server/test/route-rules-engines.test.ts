@@ -10,7 +10,7 @@ import { assertSupportedRouteRuleKey, getRouteRulesMatching, routePathReadings }
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
-import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, separatedRouteRulesExamples, specPathReadings, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 import { generateRouteRulesCorpusPaths } from '../../../test/route-rules-corpus.ts'
 import { getReadingRouteRules } from '../src/runtime/utils/route-rule-readings.ts'
 import { captureConsole } from '../../../test/capture-console.ts'
@@ -132,9 +132,6 @@ describe('route rule matching engines', () => {
   }, 60_000)
 
   it('resolve the rules of the specification for every reading of a path with separated segments at build time and on the client', async () => {
-    const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
-      [{ '/a/**': { appLayout: '/a/**' }, '/:p/b': { appLayout: '/:p/b' } }, ['/a//b', '/a%2fb']],
-    ]
     await fc.assert(fc.asyncProperty(routeRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey)), fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
       const { build, client } = await load(routeRules)
       for (const path of paths) {
@@ -142,7 +139,7 @@ describe('route rule matching engines', () => {
         expect(build(path), `build ${path}`).toEqual(expected)
         expect(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))
       }
-    }), { numRuns: 300, examples })
+    }), { numRuns: 300, examples: separatedRouteRulesExamples })
   }, 60_000)
 
   it('keep every named app middleware that the rules of any one reading of a path enable, at build time and on the client', async () => {

@@ -10,7 +10,7 @@ import { routeRulesMatching } from '../src/route-rules-matching.ts'
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../src/route-rules-utils.ts'
 import { captureConsole } from '../../../test/capture-console.ts'
 import type { ConsoleCapture } from '../../../test/capture-console.ts'
-import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, separatedRouteRulesExamples, specPathReadings, specReadingKeys, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 
 const CACHE_RULE_NAMES = ['cache', 'swr', 'isr']
 
@@ -78,10 +78,14 @@ describe('route rule matching engines', () => {
   it('resolve the rules of the specification on the server, at build time and on the client', async () => {
     const server = await import('../src/runtime/utils/route-rules.ts')
     const paths = fc.array(pathArbitrary.chain(path => fc.tuple(fc.constant(path), equivalentPathSpellingArbitrary(path), equivalentPathSpellingArbitrary(path, { query: true }))), { minLength: 1, maxLength: 5 })
-    const examples = routeRulesExamples.map(([routeRules, paths]) => [routeRules, paths.map(path => [path, path, path] as [string, string, string])] as [typeof routeRules, Array<[string, string, string]>])
+    const ruleExamples: typeof routeRulesExamples = [
+      ...routeRulesExamples,
+      [{ '/:q/*': { ssr: false, isr: true }, '/:p/:p': { ssr: true }, '/:q/A/_payload.json': {}, '/*': {}, '/:p/:q': { ssr: false, isr: true } }, ['/a/a']],
+    ]
+    const examples = ruleExamples.map(([routeRules, paths]) => [routeRules, paths.map(path => [path, path, path] as [string, string, string])] as [typeof routeRules, Array<[string, string, string]>])
     await fc.assert(fc.asyncProperty(routeRulesArbitrary, paths, async (routeRules, paths) => {
       const runtimeRouteRules = { ...routeRules }
-      unifyDynamicRouteRuleSegments(runtimeRouteRules)
+      unifyDynamicRouteRuleSegments(runtimeRouteRules, true)
       Object.assign(state, { fold: true, routeRules, runtimeRouteRules })
       const client = await compileClientRouteRules(routeRules)
       for (const [path, spelling, requestSpelling] of paths) {
@@ -104,11 +108,13 @@ describe('route rule matching engines', () => {
     const server = await import('../src/runtime/utils/route-rules.ts')
     const options = { emptyParam: true }
     const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
-      [{ '/a/**': { appLayout: '/a/**' }, '/:p/b': { appLayout: '/:p/b' } }, ['/a//b', '/a%2fb']],
+      ...separatedRouteRulesExamples,
+      [{ '/:q/:q/a/**': {}, '/*/:p/A/**': { appLayout: '/*/:p/A/**' }, '/:q/*/a/**': { appLayout: '/:q/*/a/**' } }, ['/a//a', '/a%2fa']],
+      [{ '/:q/:p/a/**': {}, '/:p/:q/A/**': { appLayout: '/:p/:q/A/**' }, '/:q/:q/a/**': { appLayout: '/:q/:q/a/**' } }, ['/a%2fa/a']],
     ]
     await fc.assert(fc.asyncProperty(routeRulesArbitrary, fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
       const runtimeRouteRules = { ...routeRules }
-      unifyDynamicRouteRuleSegments(runtimeRouteRules)
+      unifyDynamicRouteRuleSegments(runtimeRouteRules, true)
       Object.assign(state, { fold: true, routeRules, runtimeRouteRules })
       const client = await compileClientRouteRules(routeRules)
       for (const path of paths) {
@@ -147,7 +153,7 @@ describe('route rule matching engines', () => {
     const spelledPaths = fc.array(pathArbitrary.chain(path => fc.tuple(fc.constant(path), pathSpellingArbitrary(path))), { minLength: 1, maxLength: 5 })
     fc.assert(fc.property(headerRouteRulesArbitrary, spelledPaths, (routeRules, paths) => {
       const runtimeRouteRules = { ...routeRules }
-      unifyDynamicRouteRuleSegments(runtimeRouteRules)
+      unifyDynamicRouteRuleSegments(runtimeRouteRules, true)
       Object.assign(state, { fold: true, routeRules, runtimeRouteRules })
       for (const [path, spelling] of paths) {
         expect(weakenedRules(server.matchRouteRules(path), server.matchRouteRules(spelling)), `${path} as ${spelling}`).toEqual([])

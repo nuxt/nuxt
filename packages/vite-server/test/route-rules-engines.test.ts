@@ -3,7 +3,7 @@ import fc from 'fast-check'
 import type { Nuxt } from '@nuxt/schema'
 
 import { SERVER_ONLY_RULES, addRouteRulesTemplate, createRouteRulesMatcher } from '../src/route-rules'
-import { droppedMiddleware, headerRouteRulesArbitrary, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pickClientKeys, routeRulesArbitrary, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
+import { droppedMiddleware, headerRouteRulesArbitrary, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pickClientKeys, routeRulesArbitrary, separatedPathArbitrary, separatedRouteRulesExamples, specPathReadings, specReadingKeys, specReadingsRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 import { evaluateRouteRulesMatcher } from './route-rules-matcher.ts'
 
 const { templates } = vi.hoisted(() => ({ templates: [] as Array<{ getContents: (ctx: { nuxt: Nuxt }) => string }> }))
@@ -42,9 +42,6 @@ function load (routeRules: Record<string, Record<string, any>>) {
 
 describe('route rule matching engines', () => {
   it('resolve the rules of the specification for every reading of a path with separated segments in the server bundle and at build time', () => {
-    const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
-      [{ '/a/**': { appLayout: '/a/**' }, '/:p/b': { appLayout: '/:p/b' } }, ['/a//b', '/a%2fb']],
-    ]
     const routeRules = routeRulesArbitrary.filter(routeRules => Object.keys(routeRules).every(isValidKey))
     fc.assert(fc.property(routeRules, fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), (routeRules, paths) => {
       const { build, server } = load(routeRules)
@@ -58,7 +55,7 @@ describe('route rule matching engines', () => {
         }
         expect(server(path), `server ${path}`).toEqual(expectedServer)
       }
-    }), { numRuns: 300, examples })
+    }), { numRuns: 300, examples: separatedRouteRulesExamples })
   })
 
   it('keep every named app middleware that the rules of any one reading of a path enable at build time', () => {
