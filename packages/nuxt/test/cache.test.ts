@@ -1247,9 +1247,24 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       expect((await buildWith(change, 2)).built).toContain('client')
     })
 
+    it.each<[string, LateChange]>([
+      ['a template', changeTemplate],
+      ['the client config', changeClientConfig],
+    ])('should not restore an entry again when the build that rejected it fails after %s changes', async (_, changeEntry) => {
+      await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ id }}</div></template><script setup>import id from "#build/importer.mjs"</script>')
+      const change: LateChange = (value, nuxt) => {
+        changeEntry(value, nuxt)
+        addTemplate({ filename: `id-${nuxt.options.buildId}.mjs`, getContents: () => 'export default 1' })
+        addTemplate({ filename: 'importer.mjs', getContents: ({ nuxt }) => `export { default } from '#build/id-${nuxt.options.buildId}.mjs'` })
+      }
+      await buildWith(change, 1)
+      await expect(buildWith(change, 2)).rejects.toThrow()
+      expect((await buildWith(change, 2)).built).toContain('client')
+    })
+
     it('should keep an entry that another build wrote', async () => {
       const change: LateChange = (value, nuxt) => {
-        changeTemplate(value, nuxt)
+        changeClientConfig(value, nuxt)
         nuxt.options.vite.define = { ...nuxt.options.vite.define, __MODULE_ID__: JSON.stringify(nuxt.options.buildId) }
       }
       await buildWith(change, 1)
