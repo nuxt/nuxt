@@ -524,11 +524,23 @@ export interface ConfigSchema {
      * The key will be unique based on the location of the function being invoked within the file.
      *
      */
+    keyedFunctions: KeyedFunction[]
+    /**
+     * Functions to inject a key for.
+     *
+     * @deprecated Use `optimization.keyedFunctions` instead.
+     */
     keyedComposables: KeyedFunction[]
     /**
      * Factories for functions that should be registered for automatic key injection.
      *
-     * @see keyedComposables
+     * @see keyedFunctions
+     */
+    keyedFunctionFactories: KeyedFunctionFactory[]
+    /**
+     * Factories for functions that should be registered for automatic key injection.
+     *
+     * @deprecated Use `optimization.keyedFunctionFactories` instead.
      */
     keyedComposableFactories: KeyedFunctionFactory[]
 
@@ -1431,17 +1443,6 @@ export interface ConfigSchema {
      * @see [Nuxt PR #20918](https://github.com/nuxt/nuxt/pull/20918)
      */
     asyncContext: boolean
-
-    /**
-     * Use new experimental head optimisations:
-     *
-     * - Add the capo.js head plugin in order to render tags in of the head in a more performant way. - Uses the hash hydration plugin to reduce initial hydration
-     *
-     * @deprecated CAPO sorting is now the default in unhead v3.
-     * @default true
-     * @see [Nuxt Discussion #22632](https://github.com/nuxt/nuxt/discussions/22632)
-     */
-    headNext: boolean
 
     /**
      * Allow defining `routeRules` directly within your `~/pages` directory using `defineRouteRules`.

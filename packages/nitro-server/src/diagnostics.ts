@@ -49,5 +49,10 @@ export const nitroBuildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Move the logic into a Nuxt module in `modules/`, which can reach Nitro with `useNitro()` or the `nitro:config` hook. To keep loading a file as a Nitro module, list it in `nitro.modules` in your `nuxt.config`, for example `nitro: { modules: [\'./server/modules/my-module\'] }`.',
       docs: false,
     },
+    NUXT_B9019: {
+      why: (p: { count: number, files: string }) => `${p.count} server file${p.count === 1 ? '' : 's'} use${p.count === 1 ? 's' : ''} Nitro v2 auto-imports without importing them. They have no Nitro v3 equivalent and are only provided while \`nitroLegacy.imports\` is enabled, so the server throws a \`ReferenceError\` when it calls them:\n  - ${p.files}`,
+      fix: (p: { hints: string }) => `${p.hints ? p.hints + ' ' : ''}To keep the Nitro v2 behaviour while you migrate, enable \`nitroLegacy.imports\` (included in \`nitroLegacy: true\`).`,
+      docs: false,
+    },
   },
 })
